@@ -1,12 +1,13 @@
+// T-2507 C (moved from System > Checks, session-note-submit): the evening note is written in Trades > History > Journal
+// and evening notes, reached by its link /personal-trades?tab=history#evening-notes. The note stays in the box while the
+// save is pending and shows in the list once saved. SIMULATED reads (support/trades-fixtures).
 import {test, expect} from './support/test';
-import {PAGES} from './support/sweep-pages';
+import {NOW, mockTrades} from './support/trades-fixtures';
 
-const checks = PAGES.find(page => page.path === '/system?view=checks')!;
-
-test('System check note stays available while its save is pending', async ({page}) => {
+test('the evening notes link opens the Journal, and a note stays available while its save is pending', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
-  await page.clock.setFixedTime(new Date(checks.when));
-  await checks.mock(page);
+  await page.clock.setFixedTime(NOW);
+  await mockTrades(page);
 
   let releaseSave!: () => void;
   let requestStarted!: () => void;
@@ -19,18 +20,18 @@ test('System check note stays available while its save is pending', async ({page
       const body = route.request().postDataJSON();
       requestStarted();
       await held;
-      saved = {...body, recorded_at: new Date(checks.when).toISOString()};
-      return route.fulfill(json({ok: true}));
+      saved = {...body, recorded_at: NOW.toISOString()};
+      return route.fulfill(json(saved));
     }
-    return route.fulfill(json({items: saved ? [saved] : []}));
+    return route.fulfill(json({date: '2026-10-23', items: saved ? [saved] : []}));
   });
 
-  await page.goto(checks.path);
-  const notes = page.getByRole('region', {name: 'Notes for the evening review'});
+  await page.goto('/personal-trades?tab=history#evening-notes');
+  const notes = page.getByRole('region', {name: 'Evening notes'});
+  await expect(notes).toBeVisible();
   const input = notes.getByRole('textbox', {name: 'What did you see?'});
   await input.fill('opening range held');
-  const save = notes.getByRole('button', {name: 'Save note'});
-  await save.click();
+  await notes.getByRole('button', {name: 'Save note'}).click();
   await started;
   try {
     await expect(notes.getByRole('button', {name: 'Saving…'})).toBeDisabled();

@@ -3,7 +3,8 @@
 // and nothing here places, modifies or cancels an order. Unknown values render as "—", never 0.
 import { serverBaseUrl, trackerBaseUrl } from './backend-transport';
 import { kpiMoney, sentenceMoney } from './ui-core/money.js';
-import { formatDate, formatNumber } from './ui-core/intl-cache.js';
+import { formatNumber } from './ui-core/intl-cache.js';
+import { addDays, dayState } from './market-calendar.js';
 
 export const PERSONAL_LABEL = 'Personal trade';
 export const LEVELS_LABEL = 'MIA rule levels — decision support, not advice';
@@ -29,18 +30,6 @@ export function fmtRMultiple(v) { return isNum(v) ? `${sign(Number(v))}${IN(Math
 export function fmtInt(v) { return isNum(v) ? formatNumber(v, 'en-IN') : DASH; }
 export function toneOf(v) { return !isNum(v) ? undefined : Number(v) > 0 ? 'up' : Number(v) < 0 ? 'down' : undefined; }
 
-const IST = { timeZone: 'Asia/Kolkata' };
-export function fmtTime(v) {
-  if (!v) return DASH;
-  const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? DASH : formatDate(d, 'en-IN', { ...IST, hour: '2-digit', minute: '2-digit', hour12: false });
-}
-export function fmtDateTime(v) {
-  if (!v) return DASH;
-  const d = new Date(v);
-  if (Number.isNaN(d.getTime())) return DASH;
-  return `${formatDate(d, 'en-IN', { ...IST, day: '2-digit', month: 'short' })} ${fmtTime(v)}`;
-}
 export function fmtHold(minutes) {
   if (!isNum(minutes)) return DASH;
   const m = Math.max(0, Math.round(Number(minutes)));
@@ -53,7 +42,23 @@ export function fmtHold(minutes) {
 export function istDate(now = Date.now(), daysBack = 0) {
   return new Date(Number(now) + 5.5 * 3600 * 1000 - daysBack * 86400 * 1000).toISOString().slice(0, 10);
 }
-export function defaultRange(now = Date.now()) { return { from: istDate(now, 30), to: istDate(now, 0) }; }
+/** History's default range: the last 30 days; T-2507 C (design 8.2): on a day with no session (a weekend or a holiday, in
+ *  the served session calendar) this week from its Monday, so the week just traded is what History opens on. */
+export function defaultRange(now = Date.now(), sessionDays = null) {
+  const to = istDate(now, 0);
+  const state = dayState(sessionDays, to);
+  if (state !== 'WEEKEND' && state !== 'HOLIDAY') return { from: istDate(now, 30), to };
+  // this week = back over today's weekend, then back to the day after the previous weekend, all in the calendar's own
+  // answers (market_schedule; never a weekday rule); a day the calendar does not cover ends the walk
+  let from = to;
+  for (let i = 0; i < 3 && dayState(sessionDays, from) === 'WEEKEND'; i += 1) from = addDays(from, -1);
+  for (let i = 0; i < 7; i += 1) {
+    const before = dayState(sessionDays, addDays(from, -1));
+    if (before !== 'OPEN' && before !== 'HOLIDAY') break;
+    from = addDays(from, -1);
+  }
+  return { from, to };
+}
 
 // Zerodha Kite names (user, 5 Oct 2026): show contracts the way Kite does and copy the exact Kite tradingsymbol.
 // Same rules as market_contracts/kite_names.py::kite_display_name (Python); tests/personal-trades.test.js checks the
@@ -172,8 +177,8 @@ export function ladder(p = {}) {
   if (hi === lo) { lo -= 1; hi += 1; }
   // A short (stop above entry) reads right-to-left so the bar always runs stop → targets.
   const inverted = stop > entry;
-  const pct = v => { const x = ((v - lo) / (hi - lo)) * 100; return inverted ? 100 - x : x; };
-  return { marks: marks.map(m => ({ ...m, pct: pct(m.value) })), ltpPct: ltp == null ? null : pct(ltp), inverted };
+  const place = v => { const x = ((v - lo) / (hi - lo)) * 100; return inverted ? 100 - x : x; };
+  return { marks: marks.map(m => ({ ...m, pct: place(m.value) })), ltpPct: ltp == null ? null : place(ltp), inverted };
 }
 
 export function sortedEvents(events) {
@@ -380,21 +385,6 @@ export function sizingOf(p = {}) {
   };
 }
 
-// Design 9.2: risk at the CURRENT stop, from the average entry, incl. entry and exit charges and exit slippage (review M1).
-// Rendered from the Tracker's risk_now unchanged; the client computes nothing.
-export function riskNowLine(p = {}) {
-  const r = p.risk_now;
-  if (!r || !isNum(r.stop)) return { text: r?.text || 'Not known: no stop set', unknown: true };
-  // T-2050: the Tracker's stop_in_force sources (USER_PLAN / BROKER_GTT / MIA_RULE); USER is the older spelling
-  const src = r.stop_source === 'USER' || r.stop_source === 'USER_PLAN' ? 'your stop' : r.stop_source === 'BROKER_GTT' ? 'your broker GTT stop' : r.stop_source === 'MIA_RULE' ? 'MIA rule stop' : null;
-  if (!isNum(r.risk_at_stop)) {
-    return { text: `Risk at stop ${fmtPrice(r.stop)}: not known${r.reason ? ` (${r.reason})` : ''}`, unknown: true, source: src };
-  }
-  return { text: `Risk at stop ${fmtPrice(r.stop)}: ${fmtRupees(r.risk_at_stop, { signed: false })} (incl. charges and slippage)`,
-    unknown: false, source: src,
-    title: `From the average entry to the current stop (${src || 'stop'}), incl. entry charges ${fmtRupees(r.entry_charges, { signed: false })}, exit charges ${fmtRupees(r.exit_charges, { signed: false })} and exit slippage ${fmtRupees(r.exit_slippage, { signed: false })}.` };
-}
-
 // "N entries today": a fact; there is no personal trades-per-day limit (T-882).
 export function entriesLine(day) {
   if (!day || !isNum(day.entries_today)) return DASH;
@@ -449,7 +439,6 @@ export function metricText(m, fmt = v => String(v)) {
   if (!isNum(m.value)) return { value: DASH, note: m.reason ? String(m.reason).replace(/_/g, ' ').toLowerCase() : `n=${m.n ?? 0}` };
   return { value: fmt(Number(m.value)), note: `n=${m.n}` };
 }
-export const fmtRate = v => (isNum(v) ? `${Math.round(Number(v) * 100)}%` : DASH);
 
 export async function getPersonalAnalytics(period = 'month', fetcher) {
   const q = new URLSearchParams({ period });

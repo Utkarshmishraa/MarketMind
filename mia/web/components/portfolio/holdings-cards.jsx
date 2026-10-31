@@ -1,13 +1,14 @@
 // T-2446: the cards of the long-term Holdings view (act now, watch, news, concentration), drawn from buildHoldingsView.
-import {fmtRupees} from '@/lib/personal-trades';
+import {exactMoney, fixed} from '@/lib/ui-core/money.js';
+import {NEEDS_A_LOOK_RULE} from './holdings-view';
 import {safeHttpUrl} from '@/lib/safe-url';
 
-const pct = (v) => (typeof v === 'number' ? `${v.toFixed(1)}%` : '—');
+const share = (v) => (typeof v === 'number' ? `${fixed(v, 1)}%` : '—');
 
 function HoldingLine({h, showRupees}) {
   return <li data-testid="holding-line" data-symbol={h.symbol}>
     <b>{h.symbol}</b> · {h.dayChangeText} today
-    {showRupees && h.pnl != null ? ` · total ${fmtRupees(h.pnl)}` : ''}{h.why ? ` · ${h.why}` : ''}
+    {showRupees && h.pnl != null ? ` · total ${exactMoney(h.pnl, {sign: true})}` : ''}{h.why ? ` · ${h.why}` : ''}
   </li>;
 }
 
@@ -15,9 +16,10 @@ export function holdingsViewCards(view, {showRupees, kiteAt}) {
   if (!view.holdings.length) return [];
   const cards = [];
   const base = {asOf: kiteAt || undefined, staleAfterS: 300};
-  if (view.actNow.length) cards.push({id: 'act-now', title: 'Needs a look now', ...base,
+  if (view.actNow.length) cards.push({id: 'act-now', title: 'Needs a look', ...base,
     chip: <span className="ui-chip" data-tone="act">{view.actNow.length}</span>,
-    body: <ul className="ui-state" data-testid="holdings-act-now">{view.actNow.map((h) => <HoldingLine key={h.symbol} h={h} showRupees={showRupees} />)}</ul>});
+    body: <><p className="ui-state" data-testid="holdings-rule">{NEEDS_A_LOOK_RULE}</p>
+      <ul className="ui-state" data-testid="holdings-act-now">{view.actNow.map((h) => <HoldingLine key={h.symbol} h={h} showRupees={showRupees} />)}</ul></>});
   if (view.watch.length) cards.push({id: 'watch', title: 'Keep an eye on', ...base,
     body: <ul className="ui-state" data-testid="holdings-watch">{view.watch.map((h) => <HoldingLine key={h.symbol} h={h} showRupees={showRupees} />)}</ul>});
   cards.push({id: 'hold-news', title: 'News on what you hold',
@@ -28,9 +30,9 @@ export function holdingsViewCards(view, {showRupees, kiteAt}) {
   const {largest, topThreePct, perStock} = view.concentration;
   cards.push({id: 'concentration', title: 'Concentration and sectors', ...base,
     body: <div data-testid="holdings-concentration">
-      {largest ? <p className="ui-state">Largest: {largest.symbol}, {pct(largest.pct)} of the portfolio · top three {pct(topThreePct)}</p> : <p className="ui-state">Shares of the portfolio need Kite last prices.</p>}
-      <ul className="ui-state">{perStock.slice(0, 8).map((s) => <li key={s.symbol}>{s.symbol} {pct(s.pct)}</li>)}</ul>
-      {view.sectorsKnown ? <ul className="ui-state" data-testid="holdings-sectors">{view.sectors.map((s) => <li key={s.sector}>{s.sector} {pct(s.pct)}</li>)}</ul> : null}
+      {largest ? <p className="ui-state">Largest: {largest.symbol}, {share(largest.pct)} of the portfolio · top three {share(topThreePct)}</p> : <p className="ui-state">Shares of the portfolio need Kite last prices.</p>}
+      <ul className="ui-state">{perStock.slice(0, 8).map((s) => <li key={s.symbol}>{s.symbol} {share(s.pct)}</li>)}</ul>
+      {view.sectorsKnown ? <ul className="ui-state" data-testid="holdings-sectors">{view.sectors.map((s) => <li key={s.sector}>{s.sector} {share(s.pct)}</li>)}</ul> : null}
       {view.sectorNote ? <p className="ui-state" data-testid="holdings-sector-note">{view.sectorNote}</p> : null}
       {view.excluded > 0 ? <p className="ui-state" data-testid="holdings-excluded">{view.excluded} holding(s) left out: value unavailable</p> : null}
       <p className="ui-state">Shares only: you set your own limits (advisory).</p>
