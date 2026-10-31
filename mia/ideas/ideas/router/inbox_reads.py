@@ -24,7 +24,6 @@ from ideas.read_flights import KeptAnswers
 
 
 DETAIL_CACHE_SECONDS = FACTS_CACHE_SECONDS   # T-602: the case-file read reuses the card-facts window (technical)
-DETAIL_TIMING_STAGES = 6   # T-2274: annotation stages named in the case file's Server-Timing (parse_server_timing reads 12)
 
 
 def register(router: APIRouter, ctx: SimpleNamespace) -> None:
@@ -189,8 +188,8 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
 
         T-2274 (in-app timing 29 Oct 18:57 IST: 746 ms, while the same read alone takes 7-300 ms): the read names its
         steps as Server-Timing (T-1928; the request's http_request event records them as steps_ms): ``cache`` for a
-        kept body, else ``row``, ``lapses``, ``annotate`` (with its slowest annotation stages, DETAIL_TIMING_STAGES,
-        as ``a-<stage>``) and ``encode``, so the next slow case file names the input it waited for."""
+        kept body, else ``row``, ``lapses``, ``annotate`` (then its annotation stages, slowest first, as
+        ``a-<stage>``) and ``encode``, so the next slow case file names the input it waited for."""
         steps = StepTimer()
         store = store_for(mode)
         cacheable = mode == "live" and bus_seq() is not None
@@ -218,7 +217,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
                   "computed_at": datetime.now(timezone.utc).isoformat()}
         body = (await json_off_loop(result)).body
         steps.lap("encode")
-        slowest = sorted(stages.items(), key=lambda kv: -kv[1])[:DETAIL_TIMING_STAGES]
+        slowest = sorted(stages.items(), key=lambda kv: -kv[1])   # slowest first: the event keeps the first 12 entries
         timing = ", ".join([steps.header()] + [f"a-{name.removeprefix('annotate.').replace('.', '-')[:30]};dur="
                                                f"{seconds * 1000:.1f}" for name, seconds in slowest])
         if cacheable:
