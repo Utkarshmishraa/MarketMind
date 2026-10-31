@@ -32,6 +32,9 @@ READ_BY_CODE = {
     "docs/reviews/2026-10/t857-preregistration.md",  # core/ideas/paper_replay.py refuses a candidate without it
 }
 SKILLS = re.compile(r"^\.claude/skills/[^/]+/SKILL\.md$")
+# the recorded trading and test evidence (CLAUDE.md: kept apart from operational logs, never rewritten): its notes stay
+# as they were recorded, and their links point at the docs of their day
+EVIDENCE = re.compile(r"^(core/)?evidence/")
 ALLOWED = HOMES | GENERATED | READ_BY_CODE
 # links inside these are not ours to rewrite: generated from docs/board.json, or the owner's frozen text
 LINKS_NOT_CHECKED = {"docs/BOARD.md", "docs/architecture/target-2026-10/MASTER-SPEC.md"}
@@ -56,13 +59,13 @@ def md_files(root: Path = ROOT) -> list[str]:
 
 
 def outside(files: list[str]) -> list[str]:
-    return [f for f in files if f not in ALLOWED and not SKILLS.match(f)]
+    return [f for f in files if f not in ALLOWED and not SKILLS.match(f) and not EVIDENCE.match(f)]
 
 
 def broken_links(root: Path, files: list[str]) -> list[str]:
     bad = []
     for rel in files:
-        if rel in LINKS_NOT_CHECKED:
+        if rel in LINKS_NOT_CHECKED or EVIDENCE.match(rel):
             continue
         text = (root / rel).read_text(encoding="utf-8", errors="replace")
         text = re.sub(r"```.*?```", "", text, flags=re.S)   # code blocks are not links
@@ -99,6 +102,8 @@ def test_the_checks_catch_a_stray_doc_and_a_dead_link(tmp_path):
                                                    encoding="utf-8")
     (tmp_path / "docs" / "OPERATIONS.md").write_text("# ops\n", encoding="utf-8")
     (tmp_path / "docs" / "2026-10-31-review.md").write_text("# a review\n", encoding="utf-8")
+    (tmp_path / "evidence" / "sessions").mkdir(parents=True)
+    (tmp_path / "evidence" / "sessions" / "REPORT.md").write_text("[then](../../docs/OLD.md)\n", encoding="utf-8")
     (tmp_path / "node_modules").mkdir()
     (tmp_path / "node_modules" / "x.md").write_text("# pkg\n", encoding="utf-8")
     files = md_files(tmp_path)
