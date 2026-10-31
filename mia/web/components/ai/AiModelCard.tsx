@@ -6,7 +6,7 @@
 import {StatusChip} from '@/components/ui';
 import type {ChipState} from '@/components/ui';
 import type {AiModelState} from '@/hooks/useAiModel';
-import {fmtIst} from './model';
+import {istClockLabel} from '@/lib/ist-format';
 import styles from './AiBoard.module.css';
 
 const CHIP: Record<string, {state: ChipState; label: string}> = {
@@ -35,7 +35,7 @@ export interface AiModelViewProps {
 export function AiModelBody({model, pending = false, readError, starting = false, startError, onStart}: AiModelViewProps) {
   const word = starting ? 'loading' : readError ? 'unavailable' : pending && !model ? 'checking' : model?.state || 'unavailable';
   const chip = modelChip(word);
-  const checked = fmtIst(model?.checked_at);
+  const checked = istClockLabel(model?.checked_at);
   const canStart = word === 'idle' && !starting;
   const names = (model?.models || []).map((m) => m.name).filter(Boolean).join(', ');
   const why = word === 'loaded' ? 'The model is loaded.'

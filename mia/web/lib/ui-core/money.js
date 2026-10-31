@@ -46,3 +46,47 @@ export function sentenceMoney(value, {sign = false} = {}) {
   const rounded = Math.round(Math.abs(value));
   return rounded === 0 ? '₹0' : `${signOf(value, sign)}₹${WHOLE.format(rounded)}`;
 }
+
+// T-2507 wave 1 (audit M5): the number formats every page used to copy. Indian grouping, a fixed number of decimals,
+// rounding half up and binary-safe (262.725 -> 262.73, where toFixed / Intl give 262.72 because 262.725 is stored as
+// 262.72499...), the true minus sign U+2212 and "—" for a value that is not a number.
+const NF = new Map();
+const nf = digits => {
+  let f = NF.get(digits);
+  if (!f) { f = new Intl.NumberFormat('en-IN', {minimumFractionDigits: digits, maximumFractionDigits: digits}); NF.set(digits, f); }
+  return f;
+};
+/** `value` rounded half up to `digits` decimals, binary-safe; NaN for a value that is not a number. */
+export function roundHalfUp(value, digits = 2) {
+  const x = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;   // a served numeric string counts
+  if (!isNum(x)) return NaN;
+  const k = 10 ** digits;
+  return Math.round((x + Math.sign(x) * 1e-9) * k) / k;
+}
+/** "23,240.80" (a price, a level, a ratio): no sign for a loss either, the caller says what it is. */
+export function fixed(value, digits = 2) {
+  const r = roundHalfUp(value, digits);
+  return Number.isNaN(r) ? NO_VALUE : `${r < 0 ? MINUS : ''}${nf(digits).format(Math.abs(r))}`;
+}
+/** "+1,234.50", "−3.20", "0.00" (zero has no sign), with an optional unit ("+0.85 R", "−0.42%"). */
+export function signedNumber(value, digits = 2, unit = '') {
+  const r = roundHalfUp(value, digits);
+  if (Number.isNaN(r)) return NO_VALUE;
+  return `${r > 0 ? '+' : r < 0 ? MINUS : ''}${nf(digits).format(Math.abs(r))}${unit}`;
+}
+/** A price move in percent with its direction glyph: "▲ +0.42%", "▼ −1.10%", "0.00%" (index cards, the gap). */
+export function moveText(value, digits = 2) {
+  const r = roundHalfUp(value, digits);
+  if (Number.isNaN(r)) return NO_VALUE;
+  return `${r > 0 ? '▲ +' : r < 0 ? `▼ ${MINUS}` : ''}${nf(digits).format(Math.abs(r))}%`;
+}
+/** A share (0.52) as a whole percent "52%" (or with `digits` decimals); "—" when not a number. */
+export function percentOf(share, digits = 0) {
+  return isNum(share) ? `${fixed(share * 100, digits)}%` : NO_VALUE;
+}
+/** Rupees with paise in a sentence: "₹1,234.50", "−₹625.00" (`sign: true` adds "+" to a gain). */
+export function exactMoney(value, {sign = false, digits = 2} = {}) {
+  const r = roundHalfUp(value, digits);
+  if (Number.isNaN(r)) return NO_VALUE;
+  return `${signOf(r, sign)}₹${nf(digits).format(Math.abs(r))}`;
+}

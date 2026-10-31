@@ -11,7 +11,8 @@ import Shell, {pageViewportBounds, pageDrawerWidths} from '../components/shell/S
 import Strip, { clockView, istHeaderClock } from '../components/shell/Strip.jsx';
 import { indicesView, openRiskView, sessionView, statusView } from '../components/shell/market-panel.js';
 import { allLinks, documentTitleFor, isTypingTarget, PAGES, pageFor, pageNameFor, pageTabs, SHORTCUTS } from '../components/shell/nav.js';
-import { NO_ORDERS_CHIP, countdown, kiteView, phaseShort, shellPhase } from '../components/shell/model.js';
+import { NO_ORDERS_CHIP, countdown, kiteView, phaseShort } from '../components/shell/model.js';
+import { shellPhase } from '../lib/session-phase.js';
 import { INDICES_SESSION_MS, kiteBooleans, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
 import { OFF_MARKET_POLL_MS } from '../lib/poll-cadence.js';
 import {datasetQuery, QUERY_KEYS} from '../hooks/query-core';
@@ -247,7 +248,7 @@ describe('shell phase (review must-fix 1)', () => {
   it('15:40 is CLOSED with the next session', () => {
     const p = shellPhase({ server: server('CLOSED', 'POST_MARKET'), config, now: ist('2026-10-08', '15:40') });
     expect(p.id).toBe('CLOSED');
-    expect(p.label).toContain('next session Fri 09 Oct');
+    expect(p.label).toContain('next session Fri 9 Oct');
   });
 
   it('a holiday (Tue 20 Oct) names the next session Wed 21 Oct; a weekend says weekend', () => {

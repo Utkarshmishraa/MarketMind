@@ -5,8 +5,9 @@
 (function(factory){
   const facts=require('../ui-core/fact-format.js');
   const backtest=require('../ui-core/backtest-status.js');
-  module.exports=factory(require('./desk-model.js'),require('./desk-format.js'),()=>facts,backtest);
-})(function(M,F,FX,BT){
+  const levels=require('../position-levels.js');   // T-2507 audit M7: the one levels reader
+  module.exports=factory(require('./desk-model.js'),require('./desk-format.js'),()=>facts,backtest,levels);
+})(function(M,F,FX,BT,PL){
   const numeric=v=>typeof v==='number'&&Number.isFinite(v);
   const UNKNOWN='UNKNOWN';
   const forbidden=/\b1R\b|1 R =|daily budget|risk percent/i;
@@ -254,7 +255,7 @@
       /* T-1288: an APPROACHING row has no premium entry or stop yet; the ticket shows the underlying trigger instead */appr=kind!=='waiting'&&M.approachPlan?M.approachPlan(s,idea):null;
     }else if(isPosition){
       /* T-1311 follow-up: SL and targets are MIA's (level_sources.mia), the same as the row; your GTT rides along as yours */
-      const lv=M.positionLevels(s);posLv=lv;entry=s.avg_price;stop=lv.stop;targets=lv.targets;yours=lv.yoursText?{label:/^your GTT/.test(lv.yoursText)?'Your GTT':'Yours',text:lv.yoursText.replace(/^your GTT /,''),...lv.yours}:null;unit=s.kind==='OPTION'?'premium':'price';side=s.side||'UNKNOWN';lot=s.lot_size;
+      const lv=PL.positionLevels(s);posLv=lv;entry=s.avg_price;stop=lv.stop;targets=lv.targets;yours=lv.yoursText?{label:/^your GTT/.test(lv.yoursText)?'Your GTT':'Yours',text:lv.yoursText.replace(/^your GTT /,''),...lv.yours}:null;unit=s.kind==='OPTION'?'premium':'price';side=s.side||'UNKNOWN';lot=s.lot_size;
       const lots=numeric(s.quantity)&&numeric(lot)&&lot>0&&s.quantity%lot===0?` (${s.quantity/lot} lot${s.quantity/lot===1?'':'s'})`:'';
       sideLabel=`${side} ${s.quantity??'UNKNOWN'}${lots}`;
       plain=F.plainPosition(s,{noPnl:true});
@@ -425,7 +426,7 @@
   function chartLevelsOf(row){
     const s=(row&&row.src)||{};
     if(!row)return {};
-    if(row.kind==='position'){const lv=M.positionLevels(s);return {entry:s.avg_price,stop:lv.unavailable?s.current_stop??s.stop:lv.stop,targets:s.targets||[]};}   // T-2050: the stop in force (a row without a level block keeps its own stop)
+    if(row.kind==='position'){const lv=PL.positionLevels(s);return {entry:s.avg_price,stop:lv.unavailable?s.current_stop??s.stop:lv.stop,targets:s.targets||[]};}   // T-2050: the stop in force (a row without a level block keeps its own stop)
     if(row.kind==='idea'){const l=M.levelsOfItem(s,row.idea);return {entry:l.entry,stop:l.stop,targets:l.targets||[]};}
     if(row.kind==='waiting')return {entry:s.idea&&s.idea.entry,stop:s.idea&&s.idea.stop,targets:(s.idea&&s.idea.targets)||[]};
     if(row.kind==='pick')return {entry:s.levels&&s.levels.entry,stop:s.levels&&s.levels.stop,targets:(s.levels&&s.levels.targets)||[]};

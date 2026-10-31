@@ -4,6 +4,7 @@
 // No limit is invented (D-006: personal limits are advisory, and config has no holdings limit): "act now" is a holding that
 // is down today AND below what you paid, not a percentage cut-off; concentration is shown as shares, never as "above a limit".
 import {mapKiteHoldings} from './model.js';
+import {storiesAbout} from '../../lib/story-match.js';
 
 export const SECTOR_UNAVAILABLE = 'sector not available';
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -15,21 +16,6 @@ export function knownSector(row) {
   return !s || /^(unknown|n\/a|na|none|-|—)$/i.test(s) ? null : s;
 }
 
-/** Stories that name a holding's symbol (cheap: one pass over the stories already read for the News page). */
-export function newsBySymbol(stories = [], symbols = []) {
-  const want = new Set(symbols.map((s) => String(s).toUpperCase()));
-  const out = new Map();
-  for (const story of stories) {
-    for (const sym of story?.symbols || []) {
-      const key = String(sym).toUpperCase();
-      if (!want.has(key)) continue;
-      if (!out.has(key)) out.set(key, []);
-      out.get(key).push({title: story.title, url: story.url || null, published: story.published || '', outlet: story.outlet || ''});
-    }
-  }
-  return out;
-}
-
 /**
  * @param rows    Kite holdings rows (the server's shape)
  * @param stories mapped news stories ({title, url, symbols, published, outlet})
@@ -39,12 +25,14 @@ export function buildHoldingsView({rows = [], stories = [], closed = false} = {}
   const {valued, total} = mapKiteHoldings(rows);
   const held = valued.filter((r) => r.marketValue !== null || (isNum(r.displayQuantity) && r.displayQuantity > 0));
   const base = total > 0 ? total : 0;
-  const news = newsBySymbol(stories, held.map((r) => r.symbol || r.tradingsymbol).filter(Boolean));
+  // T-2507 audit M10: the one story-to-symbol matcher (lib/story-match.js)
+  const news = storiesAbout(stories, held.map((r) => r.symbol || r.tradingsymbol).filter(Boolean));
   const holdings = held.map((r) => {
     const symbol = r.symbol || r.tradingsymbol || '';
     const cost = isNum(r.pnl) && r.marketValue !== null ? r.marketValue - r.pnl : null;
     const sector = knownSector(r);
-    const items = news.get(String(symbol).toUpperCase()) || [];
+    const items = (news.get(String(symbol).toUpperCase()) || [])
+      .map((story) => ({title: story.title, url: story.url || null, published: story.published || '', outlet: story.outlet || ''}));
     const fellToday = isNum(r.dayChange) && r.dayChange < 0;
     const underwater = isNum(r.pnl) && r.pnl < 0;
     const tier = fellToday && underwater ? (closed ? 'watch' : 'act') : fellToday || items.length ? 'watch' : 'info';

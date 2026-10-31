@@ -12,14 +12,15 @@
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
   // T-1655: the Desk list's row model (buildDesk and everything it uses) lives in desk-rows.js, shared with the Charts list
   const R = require('./desk-rows.js');
+  const {positionLevels, LEVELS_UNAVAILABLE} = require('../position-levels.js');   // T-2507 audit M7: the one levels reader
   const {stamp, SETTINGS, LANES, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, FOLDED_ON_PHONE, tierOfAlert, RETIRED_ALERT_TYPES,
     SERVICE_ALERT_KINDS, serviceKindOf, groupAlerts, signedNum, rText, premiumFacts,
-    hardToExitLine, levelsOfItem, displayName, istClock, phaseOf, expiryFacts, positionLevels, LEVELS_UNAVAILABLE, positionPriceWord,
+    hardToExitLine, levelsOfItem, displayName, istClock, phaseOf, expiryFacts, positionPriceWord,
     PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, watchingRows, entryWaitRows,
     ideaStage, endedCounts, closedRows, orderLane, OPTION_SYM, FUTURE_SYM, sellMarked, ideaSideOf,
     INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, VERDICT_WORDS,
     familyEvidence, joinBacktestFamilies, joinSharedFacts, decidedEntriesToday, buildDesk, capFold, floodGroups, marketClosed,
-    productTag, HHMM_RE, closedReview, kv, decisionNote, dayLabel, ageText, setDeskNow} = R;
+    productTag, HHMM_RE, closedReview, kv, decisionNote, ageText, setDeskNow} = R;
   // T-1601: a section's empty line, one text for its list and its KPI drawer on both Desks
   const laneEmpty = id => (LANES.find(l => l.id === id) || {}).empty || '';
   // The display order of the sections, which is also the j / k order and the "g then 1-4" numbering
@@ -1025,7 +1026,7 @@
   // T-1348 (owner 22 Oct ~15:00: "one day strip ... no duplicate counts"): the ONE line over the sections: open trades, ideas
   // to decide and the alerts that reached you today; the per-segment gate / duplicate counts, the kept-for-review list and
   // the info-alert count are its details (behind "why?"). Replaces the stage chips and the F&O / info notice lines.
-  function dayLine(desk, monitor) {
+  function deskDayLine(desk, monitor) {
     const lane = id => (desk && desk.lanes ? desk.lanes.find(l => l.id === id) : null);
     const open = lane('active') ? lane('active').total : 0, decide = lane('decide') ? lane('decide').toDecide : 0;
     const segs = silencedLine(monitor?.silenced, 'ALL', monitor?.queue) || [];
@@ -1057,7 +1058,7 @@
   }
 
   // T-1833: the day, carry and context facts live in desk-day.js (re-exported in the api below)
-  const {GAP_TEXT, tradingDaysBetween, carryFacts, PAPER_LABEL, summaryGate, countingBasis, dailySummary, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, niftyContextCard, ADVISORY_TEXT, lossPatternBanner, weakEntryOf, chaseOf, guardWarnings, dayReviewView} = require('./desk-day.js');
+  const {GAP_TEXT, carryFacts, PAPER_LABEL, summaryGate, countingBasis, dailySummary, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, niftyContextCard, ADVISORY_TEXT, lossPatternBanner, weakEntryOf, chaseOf, guardWarnings, dayReviewView} = require('./desk-day.js');
 
   // owner 23 Oct: one sticky verdict per card. state: Map key -> {shown, cand, n, seq}; seq = the data refresh counter.
   // The shown verdict changes only after the opposite raw verdict is seen on 2 consecutive refreshes.
@@ -1300,11 +1301,11 @@
     // lib/personal-trades.js) took the sixth place of "Finished", whose exits and ended ideas are the list's Finished section
     return k;
   }
-  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionLevels, positionPriceWord, isLastStreamTrade, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, laneEmpty, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, FOLDED_ON_PHONE, ideaStage, endedCounts, laneOrder, lanesInOrder, viewRows, assetSections: R.assetSections, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, stopFillFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
-    unitOf, instrumentOf, plainOf, PLAIN_TONE, glossaryText, watchingRows, entryWaitRows, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, dayLine,
+  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionPriceWord, isLastStreamTrade, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, laneEmpty, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, FOLDED_ON_PHONE, ideaStage, endedCounts, laneOrder, lanesInOrder, viewRows, assetSections: R.assetSections, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, stopFillFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
+    unitOf, instrumentOf, plainOf, PLAIN_TONE, glossaryText, watchingRows, entryWaitRows, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, deskDayLine,
     levelsOfItem, displayName, phaseOf, expiryFacts, decidedEntriesToday, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle,
-    carryFacts, tradingDaysBetween, dailySummary, summaryGate, countingBasis, GAP_TEXT, PAPER_LABEL,
+    carryFacts, dailySummary, summaryGate, countingBasis, GAP_TEXT, PAPER_LABEL,
     niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, familyEvidence, VERDICT_WORDS,
     ADVISORY_TEXT, lossPatternBanner, weakEntryOf, guardWarnings, dayReviewView, chaseOf, joinBacktestFamilies, joinSharedFacts,
     focusTarget, srcBundle, caseEvents, rowView, watchLaneView, FOOTER_SHORT, API_BASE, SOURCES, CASE_DETAIL_KEYS, caseDetailNeeded, withCaseDetail, deskKpiFacts});

@@ -9,7 +9,7 @@ import { dayLine } from '../lib/personal-trades.js';
 import M from '../lib/desk-logic/desk-model.js';
 import { stripFigures } from '../components/personal/model.js';
 import { dayFigures } from '../lib/day-summary.js';
-import { kiteView } from '../lib/journal-view.js';
+import { kiteTodayView } from '../lib/journal-view.js';
 
 const DAY_NET = { version: 'DAY_NET_V2', date: '2026-10-29', value: 2253.5, gross: 2424.5, closed_gross: 9574.5,
   open_gross: -7150, charges: 171, charges_closed: 171, charges_open: 0, legs: 3, open_legs: 1, reason: null,
@@ -49,6 +49,6 @@ describe('T-2260 day net on the broker basis, every reader', () => {
   it('the manual journal day summary and its total read the day net, never the previous-close total', () => {
     const f = dayFigures(DAY);
     expect([f.total, f.realised, f.unrealised]).toEqual(['+₹2,424.50', '+₹9,574.50', '−₹7,150.00']);
-    expect(kiteView({ items: [], day: DAY }, { items: [] }).totals.pnl).toBe(2424.5);
+    expect(kiteTodayView({ items: [], day: DAY }, { items: [] }).totals.pnl).toBe(2424.5);
   });
 });

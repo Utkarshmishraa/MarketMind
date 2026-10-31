@@ -20,6 +20,11 @@ export function durationText(seconds) {
   return `${Math.floor(s / 86400)} d`;
 }
 
+/** durationText for a value that may be missing: null when `seconds` is not a number (T-2507: was ai/model.ts fmtAge). */
+export function durationOrNull(seconds) {
+  return typeof seconds === 'number' && Number.isFinite(seconds) ? durationText(seconds) : null;
+}
+
 // T-2113: `stale` = the source's own verdict (e.g. the Tracker day net: a price older than its quote age in the session);
 // true marks the value STALE whatever its age here, so a page never calls a figure fresh that its source calls stale.
 export function ageOf({asOf, now, staleAfterS, closed = false, stale = false} = {}) {

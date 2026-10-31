@@ -7,14 +7,16 @@
   const F = require('./desk-format.js');
   const {num, price, words, hhmm, tsOf, istDay} = F;
   const R = require('./desk-rows.js');
-  const {marketClosed, HHMM_RE, dayLabel, ageText} = R;
+  const {marketClosed, HHMM_RE, ageText} = R;
+  const CAL = require('../market-calendar.js');
+  const {dayLabel} = CAL;
 
   // ── 8 Oct 2026 (user: overnight carry ALLOWED for option and paper ideas; DECISION-LEDGER NOTE 8 Oct) ───────────────────
   // Carried option idea = an OPTION idea opened in an earlier IST session that is still open (entered, not closed). It shows:
   // the overnight gap warning; a weekend / NSE-holiday warning when the next session is after one; and the trading days left
   // to expiry (sessions after today up to and including the expiry day, the convention of orchestrator/option_guide.py
   // trading_days_between), highlighted at 2 or fewer. Days = the server schedule reader's answers (the config/context read's
-  // schedule.session_days.days, desk-format.js servedSession; time-awareness G10 #3: was GET /desk/day-policy's holiday list
+  // schedule.session_days.days, lib/market-calendar.js sessionStep; time-awareness G10 #3: was GET /desk/day-policy's holiday list
   // with its own weekday rule, so the Muhurat session Sun 8 Nov was missing: a Fri 6 Nov carry said "Next session Mon 9 Nov").
   // A missing answer or a day it does not cover says UNKNOWN, never a guess. Pure (the caller passes now).
   // T-1760: the ONE ended list, shared with the decisions service's carry view (mia/config/idea_carry.json)
@@ -22,18 +24,8 @@
   const CARRY_NOT_ENTERED = new Set(['PENDING', 'WATCH_ONLY', 'APPROACHING', 'WATCH', 'NOT_ENTERED']);
   const GAP_TEXT = 'Carried overnight: the price can open beyond the stop (gap); the stop does not protect overnight.';
   const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
-  const {dayAddIso: dayAdd, servedDayState, servedClosed, servedSession} = F;
-  /** Sessions after start up to and including end; null when a day on the way is not covered (UNKNOWN). */
-  function tradingDaysBetween(startIso, endIso, days) {
-    let n = 0, d = startIso;
-    for (let i = 0; i < 400 && d < endIso; i += 1) {
-      d = dayAdd(d, 1);
-      const st = servedDayState(days, d);
-      if (st === 'OPEN') n += 1;
-      else if (!servedClosed(st)) return null;
-    }
-    return n;
-  }
+  // T-2507 wave 1 (audit M3): the walks are the one calendar's (lib/market-calendar.js)
+  const {addDays: dayAdd, dayState: servedDayState, sessionStep, tradingSessions} = CAL;
   function carryFacts(idea, days, now) {
     if (!idea || idea.kind !== 'OPTION') return null;
     const status = String(idea.status || '').toUpperCase();
@@ -45,7 +37,7 @@
     const out = {carried: true, openedSession: opened, gap: GAP_TEXT, weekend: null, nextSession: null, dte: null, dteLow: false, dteText: null, notes};
     if (!c) { out.weekend = 'Next session UNKNOWN: the exchange calendar is not loaded'; notes.push(out.weekend); }
     else {
-      const {day: next, missing} = servedSession(c, today, 1);
+      const {day: next, missing} = sessionStep(c, today, 1);
       if (!next) { out.weekend = `Next session UNKNOWN: the exchange calendar for ${missing ? missing.slice(0, 4) : 'the coming days'} is not loaded`; notes.push(out.weekend); }
       else {
         out.nextSession = next;
@@ -63,9 +55,10 @@
     if (!ISO_DAY.test(expiry)) out.dteText = 'Trading days to expiry not known: no expiry on the contract';
     else if (!c) out.dteText = `Trading days to expiry not known: the exchange calendar is not loaded (expiry ${expiry})`;
     else if (expiry < today) out.dteText = `Contract expired on ${expiry}`;
-    else if (tradingDaysBetween(today, expiry, c) === null) out.dteText = `Trading days to expiry not known: the exchange calendar does not cover the days to ${expiry}`;
+    // sessions after today up to and including the expiry day (today itself is not counted)
+    else if ((expiry === today ? 0 : tradingSessions(dayAdd(today, 1), expiry, c)) === null) out.dteText = `Trading days to expiry not known: the exchange calendar does not cover the days to ${expiry}`;
     else {
-      out.dte = tradingDaysBetween(today, expiry, c);
+      out.dte = expiry === today ? 0 : tradingSessions(dayAdd(today, 1), expiry, c);
       out.dteLow = out.dte <= 2;
       out.dteText = out.dte === 0 ? `Expires today (${expiry})` : `${out.dte} trading day${out.dte === 1 ? '' : 's'} to expiry (${dayLabel(expiry)})`;
     }
@@ -389,5 +382,5 @@
       facts: (Array.isArray(body.facts) ? body.facts : []).filter(Boolean).map(String), unavailable};
   }
 
-  module.exports = Object.freeze({GAP_TEXT, tradingDaysBetween, carryFacts, PAPER_LABEL, summaryGate, countingBasis, dailySummary, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, niftyContextCard, ADVISORY_TEXT, lossPatternBanner, weakEntryOf, chaseOf, guardWarnings, dayReviewView});
+  module.exports = Object.freeze({GAP_TEXT, carryFacts, PAPER_LABEL, summaryGate, countingBasis, dailySummary, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, niftyContextCard, ADVISORY_TEXT, lossPatternBanner, weakEntryOf, chaseOf, guardWarnings, dayReviewView});
 })();

@@ -14,8 +14,8 @@ const HOSTILE = ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', ' javascript:aler
   'vbscript:x', '//evil.test/x', '/relative', '', null, undefined, 42];
 
 // an href from a value already checked upstream: the News page's StoryView.url is mapStory's safeHttpUrl (tested below),
-// KITE_DOC is a constant
-const CHECKED_UPSTREAM = new Set(['NewsBoard.tsx: href={story.url}', 'KiteSection.jsx: href={KITE_DOC.url}']);
+// KITE_TOKEN is a constant
+const CHECKED_UPSTREAM = new Set(['NewsBoard.tsx: href={story.url}', 'KiteSection.jsx: href={KITE_TOKEN.url}']);
 
 function sources(directory) {
   return readdirSync(directory, {withFileTypes: true}).flatMap((entry) => {

@@ -55,6 +55,39 @@ const dayText = ms => new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata'
 const level = v => numberText(Math.round(v));
 
 /**
+ * T-2507 wave 1 (audit M9): THE reader of the walls block of one /api/oi/analytics answer (insight_data/options.py
+ * wall_summary): the strike with the most put OI (`put`, the service's support_*) and with the most call OI (`call`,
+ * resistance_*), each with its OI, runner-up, margin to it and the service's strength word (WEAK = its own flag); the range
+ * between them and the service's caveat. -> {put, call, rangePts, caveat}; a side is null when its strike is missing.
+ */
+export function chainWalls(body) {
+  const w = body?.walls && typeof body.walls === 'object' ? body.walls : {};
+  const side = (key, type) => {
+    const strike = num(w[`${key}_strike`]);
+    if (strike === null) return null;
+    const strength = w[`${key}_strength`] || null;
+    return {type, strike, oi: num(w[`${key}_oi`]), runnerUp: num(w[`${key}_runner_up_strike`]), margin: num(w[`${key}_margin_pct`]),
+      strength, weak: String(strength || '').toUpperCase() === 'WEAK'};
+  };
+  return {put: side('support', 'PE'), call: side('resistance', 'CE'), rangePts: num(w.wall_range_pts), caveat: w.caveat || null};
+}
+
+/** The walls with their distance from the spot (none while the spot is frozen) and whether it is near (within
+ *  `nearWallPct` percent of the spot); null when the answer carries no walls block. */
+export function wallsSummary(body, {spot, nearWallPct = null, frozen = false} = {}) {
+  if (!body?.walls) return null;
+  const w = chainWalls(body);
+  const s = num(spot);
+  const placed = side => {
+    if (!side) return null;
+    const distance = !frozen && s !== null ? Math.round((side.strike - s) * 100) / 100 : null;
+    const pctAway = distance !== null && s ? Math.abs(distance) / s * 100 : null;
+    return {...side, distance, near: pctAway !== null && num(nearWallPct) !== null ? pctAway <= nearWallPct : null};
+  };
+  return {put: placed(w.put), call: placed(w.call), rangePts: w.rangePts, caveat: w.caveat};
+}
+
+/**
  * Everything the pages say about one /api/oi/analytics answer. `nowMs`: the page clock; `staleAfterS`: the quote stale
  * limit (config staleSeconds). A chain the service marks stale (KITE_STALE) or older than the limit in session is stale,
  * with its age; off-market (KITE_CLOSED / KITE_LAST_SESSION) it is the last session's chain, labelled so.
@@ -71,15 +104,14 @@ export function chainContext(body, {nowMs = Date.now(), staleAfterS = null} = {}
   const asOfText = known ? ist(at) : 'an unknown time';
   const when = closed ? `last session, as of ${asOfText} on ${known ? dayText(at) : '?'}`
     : stale ? `as of ${asOfText}, ${age.seconds === null ? 'STALE' : `STALE ${durationText(age.seconds)}`}` : `as of ${asOfText}`;
-  const walls = body.walls && typeof body.walls === 'object' ? body.walls : {};
+  const walls = chainWalls(body);
   const rows = Array.isArray(body.strike_comparison) ? body.strike_comparison : [];
-  const side = (key, chgKey) => {
-    const strike = num(walls[`${key}_strike`]);
-    if (strike === null) return null;
-    const row = rows.find(r => num(r?.strike) === strike) || null;
-    return {strike, oi: num(walls[`${key}_oi`]), change: num(row?.[chgKey]), weak: String(walls[`${key}_strength`] || '').toUpperCase() === 'WEAK'};
+  const side = (wall, chgKey) => {
+    if (!wall) return null;
+    const row = rows.find(r => num(r?.strike) === wall.strike) || null;
+    return {strike: wall.strike, oi: wall.oi, change: num(row?.[chgKey]), weak: wall.weak};
   };
-  const facts = {support: side('support', 'pe_oi_chg'), resist: side('resistance', 'ce_oi_chg'),
+  const facts = {support: side(walls.put, 'pe_oi_chg'), resist: side(walls.call, 'ce_oi_chg'),
     maxPain: num(body.max_pain), pcr: num(body.pcr), expiry: body.expiry || null};
   return {stale, closed, asOf: known ? at : null, when, label: `from the option chain, ${when}`, facts};
 }

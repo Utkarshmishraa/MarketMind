@@ -4,7 +4,7 @@
 // a saved list with every version, and the night results the server computed on DEVELOPMENT data only. Everything
 // here is RESEARCH / USER: never an alert, an idea, a Desk card or a trade, and never ranked against the families.
 import {useMemo, useState} from 'react';
-import {activeLimitReached, strategyRuns} from './model';
+import {activeLimitReached, shareOrUnknown, strategyRuns} from './model';
 import {Card, EmptyState, ErrorState, Loading, StatusChip} from '@/components/ui';
 import {useOnThisPc} from '@/lib/app-access';
 import {StrategyRefused, useSaveStrategy, useSetStrategyActive, useStrategyCatalogue, useUserStrategies,
@@ -152,7 +152,6 @@ function Builder({cat, editing, canWrite, onDone}) {
   </form>;
 }
 
-const pct = v => (v == null ? 'unknown' : `${Math.round(v * 100)}%`);
 const r = v => rFormat.rText(v, {unknown: 'unknown'});   // T-2155: the one R text
 
 function RunFacts({run}) {
@@ -164,7 +163,7 @@ function RunFacts({run}) {
     {run.status === 'COMPLETE' || run.status === 'TIMED_OUT' ? <dl className={styles.facts}>
       <div><dt>Trades</dt><dd>{res.trades ?? 'unknown'}</dd></div>
       <div><dt>Sessions</dt><dd>{res.sessions ?? 'unknown'}</dd></div>
-      <div><dt>Target first</dt><dd>{pct(res.target_rate)}</dd></div>
+      <div><dt>Target first</dt><dd>{shareOrUnknown(res.target_rate)}</dd></div>
       <div><dt>Mean</dt><dd>{r(res.mean_r)}</dd></div>
       <div><dt>95% range</dt><dd>{res.mean_r_ci95?.[0] == null ? 'too few sessions' : `${r(res.mean_r_ci95[0])} to ${r(res.mean_r_ci95[1])}`}</dd></div>
     </dl> : <p className={styles.hint}>{res.reason || 'No result for this night.'}</p>}

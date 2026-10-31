@@ -3,6 +3,12 @@
 // primitives show. Formatting only: every state (health, DEGRADING, freshness over budget, AI UNAVAILABLE) is decided
 // by the server and passed through; nothing here compares, sums or thresholds a number.
 import type {ChipState} from '@/components/ui';
+import {istClockLabel} from '@/lib/ist-format';
+import {durationOrNull} from '@/lib/ui-core/age.js';
+import {percentOf} from '@/lib/ui-core/money.js';
+
+// T-2507 audit M5: the shared percent rule (lib/ui-core/money.js), null when the value is missing
+const percentOrNull = (rate: unknown, digits: number): string | null => (num(rate) === null ? null : percentOf(rate as number, digits));
 import type {BoardHealth, OpsBoard, OpsBoardHeader, OpsSystemCard} from '@/hooks/useOpsBoard';
 
 export const AI_OFF_TEXT = 'AI is off (on demand; trading never waits on it)';
@@ -35,11 +41,6 @@ export function fmtMs(v: unknown): string | null {
   return n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)} s` : `${Math.round(n)} ms`;
 }
 
-export function fmtPercent(rate: unknown, digits = 1): string | null {
-  const n = num(rate);
-  return n === null ? null : `${(n * 100).toFixed(digits)} %`;
-}
-
 export function fmtBytes(v: unknown): string | null {
   const n = num(v);
   if (n === null) return null;
@@ -52,23 +53,6 @@ export function fmtCount(v: unknown): string | null {
   return n === null ? null : n.toLocaleString('en-IN', {maximumFractionDigits: 2});
 }
 
-export function fmtAge(seconds: unknown): string | null {
-  const n = num(seconds);
-  if (n === null) return null;
-  if (n < 120) return `${Math.max(0, Math.round(n))} s`;
-  if (n < 5400) return `${Math.round(n / 60)} min`;
-  if (n < 172_800) return `${Math.round(n / 3600)} h`;
-  return `${Math.round(n / 86_400)} d`;
-}
-
-/** 'HH:MM IST' for an ISO time, or null. */
-export function fmtIst(iso: unknown): string | null {
-  const s = str(iso);
-  if (!s) return null;
-  const at = new Date(s);
-  if (Number.isNaN(at.getTime())) return null;
-  return `${at.toLocaleTimeString('en-IN', {hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata'})} IST`;
-}
 
 // ── AI on / busy / off (T-1296) ─────────────────────────────────────────────────────────────────────────────
 
@@ -85,7 +69,7 @@ export function aiStatus(ai: {state?: unknown; message?: unknown} | null | undef
   const message = str(ai.message);
   if (message && message.startsWith(AI_SLOW_PREFIX)) {
     const at = lastOkAt ? Date.parse(lastOkAt) : NaN;
-    const age = Number.isFinite(at) ? fmtAge((now - at) / 1000) : null;
+    const age = Number.isFinite(at) ? durationOrNull((now - at) / 1000) : null;
     return {kind: 'busy', text: age ? `AI busy · status ${age} old` : 'AI busy · status not read yet'};
   }
   return {kind: 'off', text: message || AI_OFF_TEXT};
@@ -120,12 +104,12 @@ export function mapHeader(header: OpsBoardHeader | undefined, computedAt?: strin
     session: str(h.market_session),
     kite: {state: (kiteStatus && KITE_CHIP[kiteStatus]) || 'UNAVAILABLE', label: kiteStatus ? kiteStatus.replace('_', ' ') : 'UNAVAILABLE',
       detail: families.length ? families.join(' · ') : str(kite.reason)},
-    watchdog: {state: healthChip(wd.status), detail: fmtAge(wd.age_seconds) ? `checked ${fmtAge(wd.age_seconds)} ago` : null,
+    watchdog: {state: healthChip(wd.status), detail: durationOrNull(wd.age_seconds) ? `checked ${durationOrNull(wd.age_seconds)} ago` : null,
       title: str(wd.reason), memory: str(wd.memory)},   // T-1665: the dev memory guard's plain line
     incidents: {state: healthChip(inc.status), count: fmtCount(inc.count),
       detail: num(inc.needs_human) !== null ? `${fmtCount(inc.needs_human)} need you` : null,
-      latest: str(latest.title) ? `${latest.title}${fmtIst(latest.at) ? ` · ${fmtIst(latest.at)}` : ''}` : null},
-    computedAt: fmtIst(computedAt),
+      latest: str(latest.title) ? `${latest.title}${istClockLabel(latest.at) ? ` · ${istClockLabel(latest.at)}` : ''}` : null},
+    computedAt: istClockLabel(computedAt),
   };
 }
 
@@ -150,13 +134,13 @@ export interface SystemCardView {
 
 export function mapSystemCard(card: OpsSystemCard): SystemCardView {
   const fresh = card.freshness;
-  const freshAge = fresh ? fmtAge(fresh.age_seconds) : null;
+  const freshAge = fresh ? durationOrNull(fresh.age_seconds) : null;
   const ai = card.id === 'ai';
   const stats: Stat[] = [
     {key: 'p50', label: 'p50', value: fmtMs(card.p50_ms)},
     {key: 'p95', label: 'p95', value: fmtMs(card.p95_ms)},
-    ai ? {key: 'errors', label: 'Errors', value: fmtPercent(card.error_rate)}
-      : {key: '5xx', label: '5xx', value: fmtPercent(card.rate_5xx, 2)},
+    ai ? {key: 'errors', label: 'Errors', value: percentOrNull(card.error_rate, 1)}
+      : {key: '5xx', label: '5xx', value: percentOrNull(card.rate_5xx, 2)},
     {key: 'throughput', label: 'Throughput', value: fmtCount(card.throughput_per_min), unit: '/min'},
   ];
   if (!ai) {
@@ -181,7 +165,7 @@ export function mapSystemCard(card: OpsSystemCard): SystemCardView {
     freshness: fresh
       ? {state: fresh.over_budget || (num(fresh.age_seconds) !== null && num(fresh.budget_seconds) !== null
           && fresh.age_seconds! > fresh.budget_seconds!) ? 'STALE' : freshAge === null ? 'UNAVAILABLE' : 'LIVE',
-        detail: freshAge === null ? 'no data age' : `data ${freshAge} old${num(fresh.budget_seconds) !== null ? ` (budget ${fmtAge(fresh.budget_seconds)})` : ''}`}
+        detail: freshAge === null ? 'no data age' : `data ${freshAge} old${num(fresh.budget_seconds) !== null ? ` (budget ${durationOrNull(fresh.budget_seconds)})` : ''}`}
       : null,
     footer: [card.window || 'last hour', card.baseline_comparable === false && !ai ? 'too few requests to compare with the 7-day baseline' : null]
       .filter(Boolean).join(' · '),

@@ -8,8 +8,6 @@ import {emptyLine} from '@/lib/ui-core/empty-words.js';
 import {matchesFilter} from './model';
 
 const num = v => (isNum(v) ? Number(v) : null);
-// T-1478: a day's net is signed, the same rule as the Dashboard "My day, net" tile for the same figure (+₹1,924, never ₹1,924)
-const money = v => (num(v) === null ? null : kpiMoney(num(v), {sign: true}));
 
 function GainDetails({give, gains}) {
   const sincePeak = num(gains.entriesSincePeak);
@@ -72,8 +70,7 @@ export function tradesKpis({day, strip, lanes, ctx, riskDay, riskDayAt, riskDayE
   // figure as the Dashboard "My day, net"; its own as-of and STALE / closed state (the closed-legs-only sum is gone)
   const dn = dayNetView(day);
   const net = dn.value;
-  const trades = num(day?.trades);
-  const wins = num(day?.wins), losses = num(day?.losses);
+  const {trades, wins, losses} = dn;   // T-2507 audit M6: the day block's counts, read once by dayNetView
   const open = [...(lanes?.open || []), ...(lanes?.carried || [])];
   const unreal = num(strip?.open?.value);
   const counts = ruleCounts(lanes || {open: [], carried: [], closedToday: [], earlier: []}, ctx || {});
@@ -91,7 +88,7 @@ export function tradesKpis({day, strip, lanes, ctx, riskDay, riskDayAt, riskDayE
     // without trades, the last session's figure + "Closed · <date>" off-market. No day_net sent: the T-1012 words above
     na({...base, ...dayNetKpi(day, {id: 'net', label: 'Net today', loading, staleAfterS: base.staleAfterS}),
       ...(day?.day_net ? {} : {asOf: base.asOf, closed: base.closed,
-        value: net === null && (trades === 0 || (trades === null && !error && !loading && !(lanes?.closedToday || []).length)) ? 'No trades' : money(net)}),
+        value: net === null && (trades === 0 || (trades === null && !error && !loading && !(lanes?.closedToday || []).length)) ? 'No trades' : net === null ? null : kpiMoney(net, {sign: true})}),
       ...(day?.day_net && (dn.closed || day.day_net.legs === 0) ? {} : {change: trades === null ? '' : `${trades} trade${trades === 1 ? '' : 's'}`}),
       detail: <div data-testid="net-today-detail">
         <p data-testid="net-today-parts">{dn.partsLine}</p>

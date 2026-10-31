@@ -15,10 +15,12 @@ import {INDICES} from '@/components/chart/model';
 import {isIndexSymbol} from '@/components/chart/quick-contract';
 import {stockChoices} from '@/components/chart/stock-search';
 import {ideaLevelsFor} from '@/lib/chart-history';
-import {istClock, istDate} from '@/lib/ist-format';
+import {istDate, istDateTime} from '@/lib/ist-format';
+import {signedNumber} from '@/lib/ui-core/money.js';
+import {storiesAbout} from '@/lib/story-match';
 import {plainLabel} from '@/lib/ui-core/plain-words.js';
 import {orderedSections} from '@/lib/urgency';
-import {wallsSummary} from './model';
+import {wallsSummary} from '@/lib/option-context';
 
 export const RESEARCH_PAGE = 'research';
 export const DEFAULT_SYMBOL = 'NIFTY';
@@ -35,11 +37,6 @@ const SYMBOL = /^[A-Z0-9&._-]{1,30}$/;
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
 const up = v => String(v ?? '').trim().toUpperCase().replace(/^(NSE|BSE):/, '');
 const price = v => (isNum(v) ? v.toLocaleString('en-IN', {maximumFractionDigits: 2}) : '—');
-const signed = (v, digits = 2) => (isNum(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(digits)}` : '—');
-const timeText = value => {
-  const clock = istClock(value);
-  return clock ? `${istDate(value)}, ${clock} IST` : '';
-};
 const unavailable = (reason) => ({state: 'unavailable', reason});
 const loading = (what) => ({state: 'loading', reason: `Loading ${what}…`});
 
@@ -92,9 +89,9 @@ export function priceSection({subject, indices = null}) {
   const at = body?.orchestrator?.observed_at || row.timestamp || body?.timestamp || null;
   const source = String(body?.source || row.source || '').toUpperCase();
   return {...base, state: 'ok', quote: {
-    last: price(row.last), change: signed(row.change), changePct: `${signed(row.percent_change)}%`,
+    last: price(row.last), change: signedNumber(row.change), changePct: `${signedNumber(row.percent_change)}%`,
     direction: isNum(row.change) ? (row.change > 0 ? 'up' : row.change < 0 ? 'down' : 'flat') : 'flat',
-    at: at ? timeText(at) : 'time not reported', source: source ? plainLabel(source) : 'source not reported',
+    at: at ? `${istDateTime(at)} IST` : 'time not reported', source: source ? plainLabel(source) : 'source not reported',
   }};
 }
 
@@ -110,7 +107,7 @@ export function ideaResult(idea = {}) {
   else if (status) parts.push(plainLabel(status));
   else parts.push('Status not recorded');
   if (!open && hit) parts.push(`${hit} target${hit > 1 ? 's' : ''} reached`);
-  if (legs.length) parts.push(`${signed(total)}% booked`);
+  if (legs.length) parts.push(`${signedNumber(total)}% booked`);
   else if (!open) parts.push('no exit recorded');
   return {text: parts.join(' · '), open, tone: legs.length ? (total > 0 ? 'win' : total < 0 ? 'loss' : 'flat') : open ? 'open' : 'flat'};
 }
@@ -186,7 +183,7 @@ export function optionsSection({subject, oi = null}) {
   return {...base, urgency: gaps.length ? 'watch' : 'info', state: 'ok', facts,
     timeline: {points: timeline.length, first: timeline[0]?.time || null, last: timeline.at(-1)?.time || null},
     gapNote: d.timeline_status || null,
-    at: d.timestamp ? timeText(d.timestamp) : 'time not reported',
+    at: d.timestamp ? `${istDateTime(d.timestamp)} IST` : 'time not reported',
     source: lastSession ? 'Last recorded session (market closed)' : d.source ? plainLabel(d.source) : 'source not reported',
     note: 'Context only: open interest shows where contracts are open, not who holds them.'};
 }
@@ -197,8 +194,9 @@ export function newsSection({subject, news = null, stories = []}) {
   if (news?.loading && !stories.length) return {...base, ...loading('news')};
   if (news?.error && !stories.length) return {...base, ...unavailable(`News unavailable: ${news.error}`)};
   const words = subject.kind === 'index' ? [subject.symbol, subject.label.toUpperCase()] : [];
-  const mine = stories.filter(s => (Array.isArray(s.symbols) && s.symbols.includes(subject.symbol))
-    || words.some(w => String(s.title || '').toUpperCase().includes(w)));
+  // T-2507 audit M10: the one story-to-symbol matcher, plus an index's name in the title (indices are rarely tagged)
+  const named = new Set(storiesAbout(stories, [subject.symbol]).get(subject.symbol) || []);
+  const mine = stories.filter(s => named.has(s) || words.some(w => String(s.title || '').toUpperCase().includes(w)));
   if (!mine.length) return {...base, state: 'empty', reason: `No news matched to ${subject.label} in the last 72 hours.`};
   return {...base, state: 'ok', rows: mine.slice(0, NEWS_SHOWN).map(s => ({id: s.key || s.title, title: s.title, url: s.url || null,
     source: s.outlet || s.attribution || 'source not named', when: s.published || ''})), more: Math.max(0, mine.length - NEWS_SHOWN)};

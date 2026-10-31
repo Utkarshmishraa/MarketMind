@@ -6,8 +6,8 @@ import {createLearnPreference} from '../ui/learn-preference';
 // Sources: docs/audit/2026-10/RULES-VERIFICATION.md (R-20, R-24, R-38, R-39); NSE/CMTR/74466, NSE/FAOP/74467,
 // NSE/CMTR/73362 section 6.5 (closing auction, index frozen); NSE/FAOP/71777 (2026 holidays);
 // kite.trade/docs/connect/v3/user/ (token expiry 06:00, read 8 Oct 2026).
-import {hmText} from '../dashboard/schedule';
-import {KITE_TOKEN} from '@/lib/kite-token';
+import {hmText} from '@/lib/market-calendar';
+import {KITE_TOKEN} from '@/lib/kite-state';
 
 const at = (v) => (v === null || v === undefined ? '?' : hmText(v));
 
@@ -57,7 +57,7 @@ export function quoteWhy(staleSeconds) {
 }
 
 export const WHY = {
-  kite: `The Kite access token expires at ${KITE_TOKEN.expiresAt} the next day (${KITE_TOKEN.source}). Kite allows one session per `
+  kite: `The Kite access token expires at ${KITE_TOKEN.expiresAt} the next day (${KITE_TOKEN.source}, read ${KITE_TOKEN.read}). Kite allows one session per `
     + 'API key, so log in on the live PC only: the dev PC never logs in, because a login there would log the live PC out.',
   mode: 'There is no order code and Kite is read through a read-only allowlist, so this never changes.',
   readOnly: 'MarketMind provides decision support only. Approval and settings changes follow their server-side validation rules; '

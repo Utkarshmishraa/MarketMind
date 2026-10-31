@@ -3,10 +3,11 @@
 // and the shared risk-day read (/api/orchestrator/risk-day open_risk + its open legs; no maths here). Unit-tested in
 // tests/t1399-market-panel.test.js. Open risk only, never a P&L figure (owner 22 Oct).
 import {ageOf, durationText, quoteStaleLimit} from '../../lib/ui-core/age.js';
-import {ageText, timestampAge} from '../../lib/ist-format';
+import {ageText, istClock, timestampAge} from '../../lib/ist-format';
 import {kpiMoney} from '../../lib/ui-core/money.js';
 import {changeTone} from '../../lib/ui-core/kpi-state.js';
-import {NO_ORDERS_CHIP, countdown, kiteView, phaseShort, shellPhase} from './model';
+import {NO_ORDERS_CHIP, countdown, kiteView, phaseShort} from './model';
+import {shellPhase} from '../../lib/session-phase.js';
 import {wsView} from './ws-view';
 import {LAST_SESSION_SOURCE, lastSessionLabel} from '../../lib/last-session';
 
@@ -145,8 +146,8 @@ export function indicesView(status, now, phase) {
   } else if (!body) state = 'loading';
   else if (status?.indicesError) {
     state = 'stale';
-    warn = `Prices not readable since ${hhmm(status.indicesAt)}`;
-    warnTitle = `Index prices not readable since ${hhmm(status.indicesAt)} (${status.indicesError}): the last values are shown greyed`;
+    warn = `Prices not readable since ${istClock(status.indicesAt) || '?'}`;
+    warnTitle = `Index prices not readable since ${istClock(status.indicesAt) || '?'} (${status.indicesError}): the last values are shown greyed`;
   } else if (closed) state = 'closed';
   else if (list.some((r) => r.ageState === 'stale')) {
     state = 'stale';
@@ -157,10 +158,6 @@ export function indicesView(status, now, phase) {
   return {rows: list, state, warn, warnTitle};
 }
 
-const hhmm = (ms) => {
-  if (!Number.isFinite(ms)) return '?';
-  try { return new Date(ms).toLocaleTimeString('en-GB', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit'}); } catch { return '?'; }
-};
 
 /** The whole panel in one pure call. */
 export function marketPanelView(status, now, risk) {

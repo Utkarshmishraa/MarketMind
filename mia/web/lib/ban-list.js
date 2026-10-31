@@ -1,7 +1,26 @@
 // T-216: manual F&O ban-list load (Batch page). Pure helpers so parsing and validation are tested without rendering.
 // Accepted input: (a) NSE's csv text ("Securities in Ban For Trade Date 06-OCT-2026:" then "1,SYMBOL" rows),
 // (b) one symbol per line, (c) comma/space separated symbols.
-import {nearestSession, phaseAt} from '@/components/dashboard/schedule';
+import {nearestSession} from './market-calendar.js';
+import {phaseAt} from './session-phase.js';
+
+/**
+ * T-2507 wave 1 (audit M12): THE state of today's F&O ban list from batch-health's `ban_list` block (the nightly job and
+ * its retry timer). -> {state, session, hint}
+ *   state: 'unread' (no batch-health answer) | 'not-reported' (no ban_list block) | 'no-session' (no market session today)
+ *          | 'loaded' | 'missing' (a trading day and not loaded: ban status unknown, stock-option ideas fail closed)
+ *   hint:  the manual-load line when missing, else null.
+ */
+export function banListState(health) {
+  if (!health) return {state: 'unread', session: null, hint: null};
+  const ban = health.ban_list;
+  if (!ban || typeof ban !== 'object') return {state: 'not-reported', session: null, hint: null};
+  const session = ban.session || null;
+  if (!ban.trading_day) return {state: 'no-session', session, hint: null};
+  if (ban.loaded) return {state: 'loaded', session, hint: null};
+  return {state: 'missing', session, hint: `Today's (${session}) F&O ban list was not loaded by the nightly job, so ban status is unknown. `
+    + 'Paste the NSE list into the "Load F&O ban list" panel below (the retry timer also keeps trying).'};
+}
 
 export const SYMBOL_PATTERN = /^[A-Z0-9&-]{1,32}$/;
 export const MAX_SYMBOLS = 500;
@@ -50,7 +69,7 @@ export function parseBanListText(text) {
 /** Default trade date: today while today's session is still to come or running; once it is over (and on a weekend or
  *  holiday) the next session, since the list published in the evening is for the NEXT trading day. Time-awareness G10
  *  #3: the day facts are the server schedule reader's (`schedule` = config/context schedule with session_days,
- *  components/dashboard/schedule.js), so holidays and special sessions count (old code: its own 16:00 roll and a weekend
+ *  lib/market-calendar.js), so holidays and special sessions count (old code: its own 16:00 roll and a weekend
  *  skip, holidays unknown). '' when the calendar cannot say: the trader picks the date. */
 export function defaultBanDate(now = new Date(), schedule = null) {
   const phase = phaseAt({schedule}, now);

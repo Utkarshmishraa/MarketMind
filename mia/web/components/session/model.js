@@ -5,9 +5,12 @@ import {ageSeconds, ageText, istClock, timestampAge} from '@/lib/ist-format';
 import {SERVICE_LABELS, serviceLabel} from '@/lib/service-labels';
 import {buildBanPayload, parseBanListText} from '@/lib/ban-list';
 import {buildControls} from '@/lib/session-controls';
-import {KITE_TOKEN} from '@/lib/kite-token';
-import {eventsView, newestStamp, rupees, UNAVAILABLE} from '../dashboard/model';
-import {dayLabel, dayStatus, hm, hmText, istNow, misOfDay, nearestSession, phaseAt, specialSession} from '../dashboard/schedule';
+import {KITE_TOKEN, kiteState} from '@/lib/kite-state';
+import {accountCash} from '@/lib/account-cash';
+import {exactMoney} from '@/lib/ui-core/money.js';
+import {eventsView, newestStamp, UNAVAILABLE} from '../dashboard/model';
+import {addDays, dayLabel, dayStatus, hm, hmText, istNow, misOfDay, nearestSession, specialSession, tradingSessions} from '@/lib/market-calendar';
+import {phaseAt} from '@/lib/session-phase';
 
 export {UNAVAILABLE};
 
@@ -16,7 +19,6 @@ export const ROUTINE_OPENS = KITE_TOKEN.expiresAt;   // the routine is live from
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 /** "08-OCT-2026", the way NSE's fo_secban.csv header writes a trade date. */
 export const nseDate = iso => (iso ? `${iso.slice(8, 10)}-${MONTHS[Number(iso.slice(5, 7)) - 1]}-${iso.slice(0, 4)}` : '');
-const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 const time = value => istClock(value) || '';
 const timeSec = value => istClock(value, true) || '';
 
@@ -67,28 +69,29 @@ function check(id, title, fields) {
 
 /** 1. Kite login: the profile call made by the server's GET /broker/kite/status (cached up to 5 minutes there). */
 export function kiteCheck({status, error = '', readAt = null, machine = null, routine}) {
-  const why = `Kite allows one session per API key and the live machine owns it. The access token expires at ${KITE_TOKEN.expiresAt} the next day (${KITE_TOKEN.source}). A stored token can be dead; only a call proves it.`;
+  const why = `Kite allows one session per API key and the live machine owns it. The access token expires at ${KITE_TOKEN.expiresAt} the next day (${KITE_TOKEN.source}, read ${KITE_TOKEN.read}). A stored token can be dead; only a call proves it.`;
   const consequence = 'prices, fills and positions stop; Kite cash and the lots it allows read UNAVAILABLE';
   const fix = 'System → Zerodha Kite login, step 2 (live PC only)';
   const base = {why, consequence, fix, readAt, action: {kind: 'link', label: 'Open Kite login', href: '/system', pcOnly: true}};
-  if (machine?.role === 'dev') {
+  const k = kiteState({kite: status ?? null, machine: machine?.role ?? null});   // T-2507 audit M1: the one Kite state
+  if (k.state === 'dev') {
     return check('kite', 'Zerodha Kite login', {...base, state: 'N/A', consequence: '', action: null,
       detail: `Development PC (${machine.source}): never log in here. Kite allows one session per API key, so a login here would log the live machine out.`});
   }
-  if (!status) {
+  if (k.state === 'unreadable' || k.state === 'checking') {
     return check('kite', 'Zerodha Kite login', {...base, state: 'UNAVAILABLE', detail: `Kite status unreadable (${error || 'the MarketMind server did not answer'}) · Kite cash and lots UNAVAILABLE`});
   }
   const expiry = routine?.date ? `expires ${KITE_TOKEN.expiresAt} ${dayLabel(addDays(routine.date, 1))}` : `expires ${KITE_TOKEN.expiresAt} tomorrow`;
   const userLine = 'user ID: UNAVAILABLE (the status endpoint does not return a masked user ID)';
-  if (status.tokenValid === true) {
+  if (k.state === 'connected') {
     return check('kite', 'Zerodha Kite login', {...base, state: 'PASS', consequence: '', action: null,
       detail: `verified by a Kite profile call (MarketMind server, cached up to 5 min) · read ${time(readAt)} · ${expiry}`, lines: [userLine]});
   }
-  if (status.tokenUnverified) {
+  if (k.state === 'unverified') {
     return check('kite', 'Zerodha Kite login', {...base, state: 'UNKNOWN',
       detail: 'Kite did not answer the profile call (HTTP 5xx or rate limit): not an answer about the token; it is asked again on the next read'});
   }
-  const detail = status.tokenExpired ? `token rejected by the Kite profile call (expired at ${KITE_TOKEN.expiresAt} or revoked) · log in before the pre-open so today's start-of-day cash can be read`
+  const detail = k.state === 'expired' ? `token rejected by the Kite profile call (expired at ${KITE_TOKEN.expiresAt} or revoked) · log in before the pre-open so today's start-of-day cash can be read`
     : status.hasAccessToken ? 'token not accepted by Kite' : 'not logged in on this machine today';
   return check('kite', 'Zerodha Kite login', {...base, state: 'FAIL', detail: `${detail}${readAt ? ` · read ${time(readAt)}` : ''}`});
 }
@@ -219,18 +222,6 @@ export function expiryKind(expiries, iso) {
   return same.length && same[same.length - 1] === iso ? 'monthly' : 'weekly';
 }
 
-/** Trading days from today to `iso`, counting both (the calendar decides; null when it cannot). */
-export function tradingDaysTo(config, today, iso) {
-  if (!today || !iso || iso < today) return null;
-  let n = 0;
-  for (let d = today, i = 0; d <= iso && i < 400; d = addDays(d, 1), i += 1) {
-    const st = dayStatus(config?.schedule, d).state;
-    if (st === 'UNVERIFIED') return null;
-    if (st === 'OPEN') n += 1;
-  }
-  return n;
-}
-
 // T-2180: Zerodha's MIS square-off of the day per segment, as the server's one reader (market_contracts/broker_mis.py)
 // answers it in config/context facts.misToday; segment-generic (F&O contracts, stocks with F&O, other stocks).
 const MIS_SEGMENTS = [['fo', 'F&O contracts'], ['cas_stocks', 'stocks with F&O'], ['non_cas_stocks', 'other stocks']];
@@ -281,7 +272,7 @@ export function calendarCheck({config, routine, facts: cf, factsError = '', plan
       if (!near) { lines.push(`${row.symbol}: expiry ${UNAVAILABLE} (${row.state || 'no facts'})`); continue; }
       if (near === today) expiringToday.push(row.symbol);
       const kind = expiryKind(row.expiries, near);
-      const days = tradingDaysTo(config, today, near);
+      const days = near < today ? null : tradingSessions(today, near, config?.schedule?.session_days);   // T-2507 audit M3
       const after = (row.expiries || []).filter(e => e > near).sort()[0];
       lines.push(`${row.symbol} ${kind} ${dayLabel(near)}${days !== null ? ` · ${days} trading day${days === 1 ? '' : 's'} counting today and the expiry day` : ''}${after ? ` · then ${expiryKind(row.expiries, after)} ${dayLabel(after)}` : ''}${row.state && row.state !== 'FRESH' ? ` · facts ${row.state}` : ''}`);
     }
@@ -407,9 +398,9 @@ export function cashCheck({risk, riskError = '', routine, readAt = null}) {
   const preopen = routine?.phase?.times?.preopen?.[0] ?? null;
   const base = {why, readAt};
   if (!risk) return check('risk', 'Start-of-day cash read', {...base, state: 'UNAVAILABLE', detail: `account facts unreadable (${riskError || 'Orchestrator did not answer'}) · Kite cash and lots UNAVAILABLE`});
-  const cap = risk.capital || {};
+  const a = accountCash(risk);   // T-2507 audit M14: the one account reader
   if (risk.equity !== null && risk.equity !== undefined) {
-    return check('risk', 'Start-of-day cash read', {...base, state: 'PASS', detail: `first margins read ${time(cap.as_of || risk.equity_as_of)} · source ${risk.equity_source || cap.source || '?'}`});
+    return check('risk', 'Start-of-day cash read', {...base, state: 'PASS', detail: `first margins read ${time(a.baseAsOf)} · source ${risk.equity_source || risk.capital?.source || '?'}`});
   }
   const reason = risk.unavailable?.base || 'not read yet today';
   if (beforeMinute(routine, preopen)) {
@@ -537,25 +528,24 @@ export function readMark(today) {
  * was read; unknowns read UNAVAILABLE with the reason. No P&L here (P&L is on Trades only). */
 export function riskRows(risk, day, {riskError = '', dayError = '', routine, now = Date.now()} = {}) {
   if (!risk) return [{k: 'Account facts', v: `${UNAVAILABLE} · ${riskError || 'risk-budget unreadable'}`, tone: 'critical'}];
-  const cap = risk.capital || {};
-  const un = risk.unavailable || {};
+  const a = accountCash(risk);   // T-2507 audit M14: the one account reader
   const preopen = routine?.phase?.times?.preopen?.[0] ?? null;
   const waiting = beforeMinute(routine, preopen) && risk.equity == null;
-  const relation = cap.collateral_relation || 'UNVERIFIED';
+  const relation = a.relation || 'UNVERIFIED';
   let baseText;
-  if (risk.equity == null) baseText = waiting ? `UNKNOWN until the first margins read at or after ${hmText(preopen)}` : `${UNAVAILABLE} · ${un.base || 'not read'}`;
+  if (risk.equity == null) baseText = waiting ? `UNKNOWN until the first margins read at or after ${hmText(preopen)}` : `${UNAVAILABLE} · ${a.baseReason || 'not read'}`;
   else {
-    const kiteBase = cap.opening_balance != null ? `Kite opening balance ${rupees(cap.opening_balance)}${cap.collateral != null ? ` − collateral ${rupees(cap.collateral)}` : ''} (collateral relation ${relation})` : 'Kite opening balance';
-    baseText = `${rupees(risk.equity)} = ${kiteBase} · read ${time(cap.as_of || risk.equity_as_of)}`;
+    const kiteBase = a.openingBalance !== null ? `Kite opening balance ${exactMoney(a.openingBalance)}${a.collateral !== null ? ` − collateral ${exactMoney(a.collateral)}` : ''} (collateral relation ${relation})` : 'Kite opening balance';
+    baseText = `${exactMoney(risk.equity)} = ${kiteBase} · read ${time(a.baseAsOf)}`;
   }
-  const liveCash = risk.live_cash ?? cap.live_cash ?? null;
-  const cashAt = cap.live_cash_as_of || null;
+  const liveCash = a.cash;
+  const cashAt = a.cashAsOf;
   const cashAge = cashAt ? ageSeconds(cashAt, now) : null;
   const cashText = liveCash != null
-    ? `${rupees(liveCash)} · read ${cashAt ? `${time(cashAt)} (${ageText(cashAge)} ago)` : 'time unknown'}`
-    : `${waiting ? 'UNKNOWN' : UNAVAILABLE} · ${un.live_cash || 'not read'}`;
+    ? `${exactMoney(liveCash)} · read ${cashAt ? `${time(cashAt)} (${ageText(cashAge)} ago)` : 'time unknown'}`
+    : `${waiting ? 'UNKNOWN' : UNAVAILABLE} · ${a.cashReason || 'not read'}`;
   const openRisk = day && day.open_risk != null
-    ? `${rupees(day.open_risk)} · from entry to each current stop, charges and slippage included`
+    ? `${exactMoney(day.open_risk)} · from entry to each current stop, charges and slippage included`
     : `${UNAVAILABLE}${day?.unavailable?.open_risk ? ` (${day.unavailable.open_risk})` : day?.unavailable?.used ? ` (${day.unavailable.used})` : dayError ? ` (${dayError})` : ''}`;
   return [
     {k: 'Capital base (Kite)', v: baseText, tone: risk.equity == null ? 'action' : ''},

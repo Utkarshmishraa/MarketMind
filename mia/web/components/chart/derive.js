@@ -3,7 +3,8 @@
 import { buildLevelLines, trendLines } from '@/lib/chart-history';
 import { clampAge, sourceClockSkewTitle } from '@/lib/ist-format';
 import { coarseDuration } from '@/lib/ui-core/age.js';
-import { phaseAt, sessionTimes, eraFor, hmText } from '@/components/dashboard/schedule';
+import { phaseAt, sessionTimes } from '@/lib/session-phase';
+import { eraFor, hmText } from '@/lib/market-calendar';
 import { computeIndicators } from './indicators';
 import {
   ageState, closedCandles, closedDayNote, closeKnownMinFor, closeMarks, dataAsOf, emptyState, fillMarkers, fillsAsOf, fillsForTrade, freezeWindow, freezeZones,

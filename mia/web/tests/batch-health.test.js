@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { getBatchHealth } from '../lib/api-client.js';
-import { banListHint, batchAlertLines, schedulerJobCards } from '../lib/batch-health.js';
+import { batchAlertLines, schedulerJobCards } from '../lib/batch-health.js';
+import { banListState } from '../lib/ban-list.js';
 
 // T-216: shape of /api/orchestrator/batch-health after the 5 Oct 03:11 IST failure.
 const HEALTH = {
@@ -69,11 +70,13 @@ describe('batch health (T-216)', () => {
   });
 
   it('points to the Batch-page ban-list panel only when today\'s list is missing', () => {
-    expect(banListHint(HEALTH)).toContain('Load F&O ban list');
-    expect(banListHint(HEALTH)).not.toContain('curl');
-    expect(banListHint(HEALTH)).toContain('2026-10-05');
-    expect(banListHint({ban_list: {...HEALTH.ban_list, loaded: true}})).toBeNull();
-    expect(banListHint({ban_list: {...HEALTH.ban_list, trading_day: false}})).toBeNull();
+    expect(banListState(HEALTH).hint).toContain('Load F&O ban list');
+    expect(banListState(HEALTH).hint).not.toContain('curl');
+    expect(banListState(HEALTH).hint).toContain('2026-10-05');
+    expect(banListState({ban_list: {...HEALTH.ban_list, loaded: true}})).toMatchObject({state: 'loaded', hint: null});
+    expect(banListState({ban_list: {...HEALTH.ban_list, trading_day: false}})).toMatchObject({state: 'no-session', hint: null});
+    expect(banListState(null).state).toBe('unread');
+    expect(banListState({}).state).toBe('not-reported');
   });
 
   it('turns scheduler jobs into Batch page cards with the failure reason', () => {

@@ -8,7 +8,9 @@ import Popover from '../ui/Popover';
 import EmptyState from '../ui/EmptyState';
 import styles from './Dashboard.module.css';
 import LiveValue from './LiveValue';
-import {NOT_AVAILABLE, dir, fromOpen, indexName, isNum, price, rupees, signedPct, signedPts} from './model';
+import {NOT_AVAILABLE, dir, indexName, isNum, price} from './model';
+import {fromOpen} from '@/lib/market-day';
+import {exactMoney, moveText, signedNumber} from '@/lib/ui-core/money.js';
 import {LAST_SESSION_SOURCE} from '@/lib/last-session';
 import {safeHttpUrl} from '@/lib/safe-url';
 import {LAYOUT} from '@/lib/ui-layout.js';
@@ -66,7 +68,7 @@ export function IndexToday({row, phase, spark, can, selected, onSelect, reading 
       {row.move_label ? <small className={styles.dim}>{row.move_label}</small> : null}
       {/* T-1086: off-market, no live Kite read: the last session's close and move, labelled above, never live */}
       {row.source === LAST_SESSION_SOURCE && isNum(row.last) ? <p className={`${styles.line} ${styles.num}`} data-testid="index-last-close">
-        Close {price(row.last)} · <span data-dir={dir(row.change)}>{signedPts(row.change)} ({signedPct(row.percent_change)})</span>
+        Close {price(row.last)} · <span data-dir={dir(row.change)}>{signedNumber(row.change)} ({moveText(row.percent_change)})</span>
         {' '}<span className={styles.dim} data-testid="index-change-basis">vs previous close</span></p> : null}
       <IndexDayLine symbol={row.symbol} closes={spark} previous={row.previous_close} className={styles.spark} />
       <RangeBar low={row.low} high={row.high} last={row.last} previous={row.previous_close} open={row.open} reading={reading} />
@@ -76,7 +78,7 @@ export function IndexToday({row, phase, spark, can, selected, onSelect, reading 
         {/* T-2115: the levels and the move keep two lines of room and the button its own line, the same in the reading
             skeleton, so the card is its final height before the numbers land (CLS 0 at every card width) */}
         {reading ? <span className={`${styles.dim} ${styles.openText}`} role="status" aria-label="Loading indices">Reading the index feed…</span>
-          : fo ? <span className={styles.openText} data-dir={dir(fo.pts)} title="Now against today's open">from the open {signedPts(fo.pts)} ({signedPct(fo.pct)})</span>
+          : fo ? <span className={styles.openText} data-dir={dir(fo.pts)} title="Now against today's open">from the open {signedNumber(fo.pts)} ({moveText(fo.pct)})</span>
             : <span className={`${styles.dim} ${styles.openText}`}>from the open: after trading opens</span>}
         {can ? <button type="button" className="ui-btn" aria-pressed={selected} onClick={() => onSelect(row.provider)} title={`Load the ${name} companies in the heatmap`}>
           {selected ? 'in the heatmap' : 'show its companies'}</button> : null}
@@ -148,14 +150,14 @@ export function SectorBars({sectors, frozen}) {
   const best = sectors[0], worst = sectors.length > 1 ? sectors[sectors.length - 1] : null;
   return (
     <ol className={styles.sectorBars} data-stale={Boolean(frozen) || undefined} data-testid="sector-bars"
-      aria-label={`Best ${best.name} ${signedPct(best.avg)}${worst ? `, worst ${worst.name} ${signedPct(worst.avg)}` : ''}`}>
+      aria-label={`Best ${best.name} ${moveText(best.avg)}${worst ? `, worst ${worst.name} ${moveText(worst.avg)}` : ''}`}>
       {sectors.map(s => {
         const w = scale ? Math.min(50, (Math.abs(s.avg) / scale) * 50) : 0;
         return (
-          <li key={s.name} title={`${s.name}: ${signedPct(s.avg)} across ${s.count} priced ${s.count === 1 ? 'company' : 'companies'}`}>
+          <li key={s.name} title={`${s.name}: ${moveText(s.avg)} across ${s.count} priced ${s.count === 1 ? 'company' : 'companies'}`}>
             <span className={styles.secName}>{sectorLabel(s.name)}</span>
             <span className={styles.divTrack} data-viz><i data-dir={dir(s.avg)} style={s.avg >= 0 ? {left: '50%', width: `${w}%`} : {right: '50%', width: `${w}%`}} /></span>
-            <span className={styles.num} data-dir={dir(s.avg)}>{signedPct(s.avg)}</span>
+            <span className={styles.num} data-dir={dir(s.avg)}>{moveText(s.avg)}</span>
             <small className={`${styles.num} ${styles.dim}`}>{s.count}</small>
           </li>
         );
@@ -175,7 +177,7 @@ function MoverRows({rows, side, scale, onOpen, anyPriced}) {
         <li key={r.symbol}>
           <button type="button" className={styles.linkBtn} onClick={() => onOpen(r.symbol)} title={`${r.symbol} · ${r.sector}. Open research.`}>{r.symbol}</button>
           <span className={styles.barTrack} data-viz><i data-dir={dir(r.move)} style={{width: `${scale ? Math.min(100, (Math.abs(r.move) / scale) * 100) : 0}%`}} /></span>
-          <span className={styles.num} data-dir={dir(r.move)}>{signedPct(r.move)}</span>
+          <span className={styles.num} data-dir={dir(r.move)}>{moveText(r.move)}</span>
         </li>
       ))}
     </ol>
@@ -250,13 +252,12 @@ export function HeatControls({mode, onMode, choices, more, selected, onSelect}) 
 /** T-1536: the one-line diverging key of the tile colours, drawn with the tiles' own tint (moveTint), capped both ways. */
 export function HeatKey() {
   const cap = HEAT_FULL_PCT, steps = [-cap, -cap / 2, -cap / 8, cap / 8, cap / 2, cap];
-  const pct = v => `${v < 0 ? '−' : '+'}${Math.abs(v)} %`;
-  return <p className={styles.heatKey} data-testid="heat-key" aria-label={`Tile colour: falling orange to rising blue, full colour at ${pct(-cap)} and ${pct(cap)} or more`}>
-    <span>{pct(-cap)}</span>
+  return <p className={styles.heatKey} data-testid="heat-key" aria-label={`Tile colour: falling orange to rising blue, full colour at ${signedNumber(-cap, 1, " %")} and ${signedNumber(cap, 1, " %")} or more`}>
+    <span>{signedNumber(-cap, 1, " %")}</span>
     {steps.slice(0, 3).map(v => <i key={v} style={{background: moveTint(v)}} />)}
     <span>0</span>
     {steps.slice(3).map(v => <i key={v} style={{background: moveTint(v)}} />)}
-    <span>{pct(cap)}</span>
+    <span>{signedNumber(cap, 1, " %")}</span>
     <small>full colour at ±{cap} % or more</small>
   </p>;
 }
@@ -284,8 +285,8 @@ export function HeatBody({universe, groups, mode, onOpen, frozen, fresh, colMin 
           : <EmptyState state="unavailable" title="No company list for this index" reason="There is no verified company list for this index. No substitute list is shown." />)}
       {groups.map(g => (
         <div key={g.name || 'all'} className={styles.sector} data-sector={g.name || undefined}>
-          {g.name && <div className={styles.sectorHead} title={`${g.name}: ${g.items.length} ${g.items.length === 1 ? 'company' : 'companies'}${isNum(g.avg) ? `, equal-weighted ${signedPct(g.avg)}` : ''}`}>
-            <span>{sectorLabel(g.name)}</span>{isNum(g.avg) && <em data-dir={dir(g.avg)}>{signedPct(g.avg)}</em>}</div>}
+          {g.name && <div className={styles.sectorHead} title={`${g.name}: ${g.items.length} ${g.items.length === 1 ? 'company' : 'companies'}${isNum(g.avg) ? `, equal-weighted ${moveText(g.avg)}` : ''}`}>
+            <span>{sectorLabel(g.name)}</span>{isNum(g.avg) && <em data-dir={dir(g.avg)}>{moveText(g.avg)}</em>}</div>}
           {g.items.map(item => {
             const has = pricedItem(item);
             const lastClose = item.quoteStatus === 'LAST_CLOSE';
@@ -293,13 +294,13 @@ export function HeatBody({universe, groups, mode, onOpen, frozen, fresh, colMin 
             const none = item.quoteStatus === 'PENDING' ? 'loading…' : 'no quote';   // T-1328: still being fetched, not absent
             // T-2120 (live check 29 Oct: at the last close every tile showed its price and none its % change): a tile always
             // shows the day's % change; the last-close price is in its label and tooltip
-            const value = !has ? none : signedPct(item.dayChangePct);
-            const ariaValue = !has ? none : lastClose ? `last close ${rupees(item.currentPrice)} · ${signedPct(item.dayChangePct)}` : signedPct(item.dayChangePct);
+            const value = !has ? none : moveText(item.dayChangePct);
+            const ariaValue = !has ? none : lastClose ? `last close ${exactMoney(item.currentPrice)} · ${moveText(item.dayChangePct)}` : moveText(item.dayChangePct);
             return (
               <button key={item.symbol} type="button" className={styles.tile} data-stale={(has && stale) || undefined} data-missing={!has || undefined}
                 data-pending={item.quoteStatus === 'PENDING' || undefined}
                 style={has ? {background: moveTint(item.dayChangePct, stale)} : undefined} onClick={() => onOpen(item.symbol)}
-                title={`${item.symbol} · ${item.sector}${has && lastClose ? ` · last close ${rupees(item.currentPrice)}` : ''}`}
+                title={`${item.symbol} · ${item.sector}${has && lastClose ? ` · last close ${exactMoney(item.currentPrice)}` : ''}`}
                 aria-label={`${item.symbol} ${ariaValue}, ${item.sector}${frozen ? ', frozen in the closing auction' : ''}. Open research.`}>
                 <span className={styles.tileSym}>{item.symbol}</span>
                 <LiveValue className={styles.tilePct} value={!has ? null : item.dayChangePct} direction={dir(item.dayChangePct)}>{value}</LiveValue>

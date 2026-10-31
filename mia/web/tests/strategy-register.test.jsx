@@ -22,7 +22,7 @@ describe('strategy register view model', () => {
 
   it('shows the server interval and expectancy as given, INSUFFICIENT with its n, UNAVAILABLE with the reason', () => {
     const ok = liveView(fam('BREAKOUT').live);
-    expect(ok.line).toBe('T1 before stop 55% (95% 40%–69%) · expectancy +0.12 R after costs (95% -0.05 to +0.30) · n 42');
+    expect(ok.line).toBe('T1 before stop 55% (95% 40%–69%) · expectancy +0.12 R after costs (95% −0.05 to +0.30) · n 42');
     const small = liveView(fam('INTRADAY_44EMA_PULLBACK').live);
     expect(small.chip.state).toBe('INSUFFICIENT');
     expect(small.line).toBe('7 decided of 30 needed: no rate shown yet');

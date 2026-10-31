@@ -7,6 +7,8 @@ const {test} = require('node:test');
 const dash = path.join(__dirname, '../web/lib/desk-logic');
 const F = require(path.join(dash, 'desk-format.js'));
 const M = require(path.join(dash, 'desk-model.js'));
+const {positionLevels} = require(path.join(__dirname, '../web/lib/position-levels.js'));
+const {trackerPriceWord} = require(path.join(__dirname, '../web/lib/position-price-word.js'));
 
 const NOW = Date.parse('2026-10-13T06:00:00Z');   // Tue 13 Oct 2026 11:30 IST (SIMULATED clock)
 const iso = minAgo => new Date(NOW - minAgo * 60000).toISOString();
@@ -549,8 +551,8 @@ test('T-1720: a position price shows the Tracker price-state word', () => {
   const rest = row({price: {ltp: 110, source: 'KITE_REST_POSITIONS', state: 'delayed', label: 'delayed · Kite positions snapshot read 11:19:00', age_seconds: 20, delayed: true}});
   assert.match(rest.line2, /^LTP 110\.00 · delayed · /);                           // old code: 'delayed (Kite snapshot)'
   // the 1 s price feed overlay (price_state) wins over the older monitor block
-  assert.equal(M.positionPriceWord({price_state: 'last trade', price: {source: 'KITE_REST_POSITIONS', state: 'delayed'}}), 'last trade');
-  assert.equal(M.positionPriceWord({price: {source: 'KITE_WS_TICK'}}), '');           // no word sent: none invented from the source
+  assert.equal(trackerPriceWord({price_state: 'last trade', price: {source: 'KITE_REST_POSITIONS', state: 'delayed'}}), 'last trade');
+  assert.equal(trackerPriceWord({price: {source: 'KITE_WS_TICK'}}), '');           // no word sent: none invented from the source
   // live 23 Oct 17:07 ("9.30 live · Kite stream · Closed"): after the close the word is market closed, never "live"
   const closedRow = M.buildDesk(src({monitor: monitor({active: [pos('px', 5, {quote_state: 'MARKET_CLOSED', ltp: 9.3, price: {ltp: 9.3, source: 'KITE_WS_TICK', state: 'market closed', age_seconds: 5800}})]})}), {now: NOW}).byKey.get('pos:px');
   assert.match(closedRow.line2, /^LTP 9\.30 · market closed · /); assert.doesNotMatch(closedRow.line2, /live|market closed · market closed/);
@@ -568,7 +570,7 @@ test('T-1311: position SL and T1 come from level_sources.mia; your GTT from leve
   const gtt = {status: 'AVAILABLE', triggers: [{label: 'STOP_TRIGGER', trigger: 85, price: 84.9, quantity: 65, covers_position: true},
     {label: 'TARGET_TRIGGER', trigger: 150, price: 149.9, quantity: 65, covers_position: true}]};
   const r = pos('lv', 5, {stop: 90, current_stop: 92, current_stop_source: 'MIA_RULE', targets: [125, 140], level_sources: ls, broker_gtt: gtt});
-  assert.deepEqual(M.positionLevels(r).targets, [125, 140]);
+  assert.deepEqual(positionLevels(r).targets, [125, 140]);
   const s = src({monitor: monitor({active: [r]})});
   const row = M.buildDesk(s, {now: NOW}).byKey.get('pos:lv');
   assert.match(row.lvl, /^avg 100\.00 · SL 92\.00 · T1 125\.00 · your GTT SL 85\.00 \/ T 150\.00 · your stop 88\.00$/);

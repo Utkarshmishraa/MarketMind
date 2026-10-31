@@ -10,17 +10,17 @@
 // header incidents and watchdog, the AI section), batch-health (its `chain` summary and `ban_list`), the Kite status,
 // the storage view (`backups[]`) and the data collection view. Nothing here calls a market source. A read that did not
 // answer is said plainly ("could not check"), never shown as fine.
-import {aiStatus, fmtAge, fmtIst} from '@/components/ai/model';
-import {sessionValidUntil} from '@/components/settings/model';
-import {istStamp} from '@/lib/ist-format';
-import {banListHint} from '@/lib/batch-health';
+import {aiStatus} from '@/components/ai/model';
+import {durationOrNull} from '@/lib/ui-core/age.js';
+import {kiteState} from '@/lib/kite-state';
+import {istClock, istClockLabel, istStamp} from '@/lib/ist-format';
+import {banListState} from '@/lib/ban-list';
 import {plainText} from '@/lib/plain-words';
 
 const rec = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const list = v => (Array.isArray(v) ? v : []);
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const up = v => String(v || '').toUpperCase();
-const hhmm = iso => (fmtIst(iso) || '').replace(/ IST$/, '');
 
 /** The items' reading order inside one urgency level. */
 export const HEALTH_ITEMS = Object.freeze(['kite', 'ban', 'market', 'jobs', 'services', 'backups', 'incidents', 'ai']);
@@ -69,20 +69,22 @@ const reading = (id, title, what) => item(id, title, 'info', 'Checking…', `Rea
 // ── Kite login ──────────────────────────────────────────────────────────────────────────────────────────────
 export function kiteItem({kite, kiteFailed = false, dev = false, now = Date.now()}) {
   const title = 'Kite login';
-  if (dev) return item('kite', title, 'info', 'Dev PC: no login', 'This is the development PC: Kite is never logged in here (one login per key would log the live PC out).');
-  if (kite === undefined && !kiteFailed) return reading('kite', title, 'the Kite status');
-  if (!kite) return notChecked('kite', title, 'the Kite status');
-  if (kite.hasApiKey === false) {
+  // T-2507 audit M1: the one Kite state (lib/kite-state.js); Health words it and shows it only when it is not fine
+  const k = kiteState({kite: kite === undefined && kiteFailed ? null : kite, machine: dev ? 'dev' : null, now});
+  if (k.state === 'dev') return item('kite', title, 'info', k.word, 'This is the development PC: Kite is never logged in here (one login per key would log the live PC out).');
+  if (k.state === 'checking') return reading('kite', title, 'the Kite status');
+  if (k.state === 'unreadable') return notChecked('kite', title, 'the Kite status');
+  if (k.state === 'no-key') {
     return item('kite', title, 'act', 'No key saved', 'No Kite key is saved on this machine, so there is no market data or account read.',
       {todo: 'Save the Kite key on the Kite tab (step 1), then log in.', action: {kind: 'link', href: DETAIL_LINKS.kite[0], label: 'Save the key'}});
   }
-  if (kite.connected && !kite.tokenExpired) {
-    const since = kite.connectedSince ? istStamp(kite.connectedSince) : '';
-    const until = sessionValidUntil(now);
+  if (k.state === 'connected') {
+    const since = k.since ? istStamp(k.since) : '';
+    const until = k.validUntil;
     return item('kite', title, 'info', 'Logged in', `Logged in${since ? ` since ${since}` : ''}. Good until ${until} (Kite ends every login then).`,
       {meta: `until ${until}`});
   }
-  if (kite.tokenUnverified) {
+  if (k.state === 'unverified') {
     return item('kite', title, 'watch', 'Not verified', 'Kite could not be reached to check the login. This is not the same as logged out.',
       {todo: 'Wait a minute and reload; if it stays, log in again.', action: {kind: 'login', label: 'Log in again'}});
   }
@@ -95,12 +97,13 @@ export function banItem({batch, batchFailed = false}) {
   const title = 'F&O ban list';
   if (!batch) return batchFailed ? notChecked('ban', title, 'the nightly job status') : reading('ban', title, 'the ban-list status');
   const ban = batch.ban_list;
-  if (banListHint(batch)) {
+  const st = banListState(batch).state;   // T-2507 audit M12: the one ban-list state
+  if (st === 'missing') {
     return item('ban', title, 'act', 'Not loaded', `Today’s (${ban.session}) F&O ban list was not loaded by the nightly job, so ban status is unknown.`,
       {todo: 'Paste NSE’s list for today and load it.', action: {kind: 'ban', label: 'Load ban list'}});
   }
-  if (!ban || typeof ban !== 'object') return item('ban', title, 'info', 'Not reported', 'The nightly jobs did not report the ban list.');
-  if (ban.trading_day === false) return item('ban', title, 'info', 'No session today', 'No market session today, so no ban list is needed.');
+  if (st === 'not-reported') return item('ban', title, 'info', 'Not reported', 'The nightly jobs did not report the ban list.');
+  if (st === 'no-session') return item('ban', title, 'info', 'No session today', 'No market session today, so no ban list is needed.');
   return item('ban', title, 'info', 'Loaded', `Today’s F&O ban list is loaded${ban.session ? ` (${ban.session})` : ''}.`);
 }
 
@@ -115,12 +118,12 @@ export function marketItem({board, boardFailed = false, collection = null}) {
   const age = num(fresh.age_seconds);
   const budget = num(fresh.budget_seconds);
   const open = fresh.market_trading === true || (fresh.market_trading === undefined && rec(board.header).market_open === true);
-  const ageText = age === null ? 'the last update time is not reported' : `last update ${fmtAge(age)} ago`;
+  const ageText = age === null ? 'the last update time is not reported' : `last update ${durationOrNull(age)} ago`;
   const gaps = rec(collection);
   const gapLine = gaps.level === 'act' || gaps.level === 'check' ? ` Data collection: ${plainText(gaps.headline || 'a dataset needs a look')}.` : '';
   const sub = gaps.level === 'act' ? plainText(gaps.headline || 'a dataset has a gap') : '';
   const gapTodo = {todo: 'Open Services: data collection shows which dataset has a gap.', action: go('market')};
-  const meta = age === null ? '' : `${fmtAge(age)} ago`;
+  const meta = age === null ? '' : `${durationOrNull(age)} ago`;
   if (!md) return item('market', title, 'watch', 'Not on the board', 'The market data service is not on the operations board.', {todo: 'Open Services and check that market data is running.', action: go('market')});
   if (up(md.health) === 'FAULT' || up(md.health) === 'UNAVAILABLE') {
     return item('market', title, 'act', 'Not answering', `The market data service is not answering (${ageText}).${gapLine}`,
@@ -128,7 +131,7 @@ export function marketItem({board, boardFailed = false, collection = null}) {
   }
   if (open) {
     if (fresh.over_budget || age === null) {
-      return item('market', title, 'act', 'Late', `Late: ${ageText}${budget !== null ? `, it should be within ${fmtAge(budget)}` : ''}.${gapLine}`,
+      return item('market', title, 'act', 'Late', `Late: ${ageText}${budget !== null ? `, it should be within ${durationOrNull(budget)}` : ''}.${gapLine}`,
         {meta, todo: 'Check the Kite login first, then restart market data on Services if it stays late.', action: go('market')});
     }
     return item('market', title, gaps.level === 'act' ? 'watch' : 'info', gaps.level === 'act' ? 'Live · data gap' : 'Live', `Live: ${ageText}.${gapLine}`, {meta, sub, ...gapTodo});
@@ -199,9 +202,9 @@ export function incidentsItem({board, boardFailed = false}) {
   if (count === null) return item('incidents', title, 'unknown', 'Could not check', 'Could not check: the board has no incident count.', {todo: 'Open Services.', action: go('incidents')});
   const latest = list(inc.latest)[0];
   const labels = Object.fromEntries(list(board.cards).map(c => [c?.id, c?.label || c?.id]));
-  const at = latest ? hhmm(latest.at) : '';
+  const at = latest ? istClock(latest.at) : '';
   const sub = latest ? `${at ? `${at} ` : ''}${plainIncident(latest.title, labels)}` : '';
-  const last = latest ? ` Latest${fmtIst(latest.at) ? ` ${fmtIst(latest.at)}` : ''}: ${plainText(String(latest.title || 'incident'))}.` : '';
+  const last = latest ? ` Latest${istClockLabel(latest.at) ? ` ${istClockLabel(latest.at)}` : ''}: ${plainText(String(latest.title || 'incident'))}.` : '';
   const meta = at ? `newest ${at}` : '';
   if (human) {
     return item('incidents', title, 'act', `${human} need${human === 1 ? 's' : ''} you`, `${human} open incident${human === 1 ? ' needs' : 's need'} you (the watchdog stopped retrying).${last}`,
@@ -231,7 +234,7 @@ export function jobsItem({batch, batchFailed = false}) {
   const ok = num(counts.ok) ?? jobs.filter(j => /^(SUCCESS|OK)/.test(up(j.status))).length;
   const failed = list(chain.failed);
   const critical = list(chain.critical_not_ok);
-  const ended = chain.finished_at ? ` Ended ${fmtIst(chain.finished_at) || istStamp(chain.finished_at)}.` : '';
+  const ended = chain.finished_at ? ` Ended ${istClockLabel(chain.finished_at) || istStamp(chain.finished_at)}.` : '';
   const done = `${ok} of ${jobs.length}`;
   if (failed.length || critical.length) {
     const names = [...new Set([...failed, ...critical.map(c => c.job)])].map(jobName);
@@ -245,7 +248,7 @@ export function jobsItem({batch, batchFailed = false}) {
       {meta: `${done} done`, todo: 'Nothing to do while they run; if this still shows in the morning, open Jobs.', action: go('jobs')});
   }
   return item('jobs', title, 'info', 'All succeeded', `All ${jobs.length} after-close jobs for ${day} succeeded.${ended}`,
-    {meta: `${jobs.length} jobs${chain.finished_at ? ` · ${hhmm(chain.finished_at)}` : ''}`});
+    {meta: `${jobs.length} jobs${chain.finished_at ? ` · ${istClock(chain.finished_at)}` : ''}`});
 }
 
 // ── backups ─────────────────────────────────────────────────────────────────────────────────────────────────

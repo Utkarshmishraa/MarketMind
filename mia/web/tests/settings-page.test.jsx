@@ -3,6 +3,7 @@
 // override is possible; the risk % effect panel (UNAVAILABLE without a margins read, never a default figure); the switch.
 // Every figure below is a FIXTURE (SIMULATED), not live data.
 import { readFileSync } from 'node:fs';
+import { kiteValidUntil } from '../lib/kite-state.js';
 import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -14,7 +15,7 @@ import Settings, { SettingsView } from '../components/settings/Settings.jsx';
 import { KiteConnection, RedirectUrl } from '../components/settings/KiteSection.jsx';
 import { AccountFactsPanel, RulesRegistry } from '../components/settings/RulesSection.jsx';
 import {
-  anchoredTime, baseLine, enforcementChip, gateBlock, keyHintText, keyRows, kiteState, liveCashLine, plainWords, probeCause, sessionValidUntil,
+  anchoredTime, baseLine, enforcementChip, gateBlock, keyHintText, keyRows, kiteTabView, liveCashLine, plainWords, probeCause,
 } from '../components/settings/model.js';
 import { GLOSSARY, glossaryItems, releaseRule } from '../components/settings/teaching.js';
 import { FACTS_TEXT, registryValue } from '../components/settings/RulesSection.jsx';
@@ -229,32 +230,32 @@ describe('T-885: Rules and limits shows account facts only', () => {
 describe('T-397 must-fix 3 and 4: Kite expiry, mid-day loss, redirect URL from configuration', () => {
   const phase = (id) => ({ id, times: TIMES });
   it('connected: valid until 06:00 tomorrow (Kite docs)', () => {
-    const s = kiteState({ status: STATUS_OK, phase: phase('SESSION'), machineRole: 'live', now: ist('10:00') });
+    const s = kiteTabView({ status: STATUS_OK, phase: phase('SESSION'), machineRole: 'live', now: ist('10:00') });
     expect(s.code).toBe('CONNECTED');
     expect(s.line).toContain('valid until 06:00 tomorrow (Kite Connect docs, read 8 Oct 2026)');
-    expect(sessionValidUntil(ist('05:00'))).toBe('06:00 today');
+    expect(kiteValidUntil(ist('05:00'))).toBe('06:00 today');
   });
   it("T-2142: the login time comes from the server's connectedSince, never 'not reported' while it is sent", () => {
-    const s = kiteState({ status: { ...STATUS_OK, connectedSince: '2026-10-08T02:17:47+00:00' }, phase: phase('SESSION'), machineRole: 'live', now: ist('10:00') });
+    const s = kiteTabView({ status: { ...STATUS_OK, connectedSince: '2026-10-08T02:17:47+00:00' }, phase: phase('SESSION'), machineRole: 'live', now: ist('10:00') });
     expect(s.line).toContain('logged in 8 Oct 2026, 07:47');
     expect(s.line).not.toContain('not reported');
-    expect(kiteState({ status: STATUS_OK, phase: phase('SESSION'), machineRole: 'live', now: ist('10:00') }).line)
+    expect(kiteTabView({ status: STATUS_OK, phase: phase('SESSION'), machineRole: 'live', now: ist('10:00') }).line)
       .toContain('login time not recorded by the MarketMind server');
   });
   it('a session that dies mid-day says "log in again now" and that the capital base stays as read', () => {
-    const s = kiteState({ status: STATUS_EXPIRED, phase: phase('SESSION'), machineRole: 'live', now: ist('11:02'), frozenAt: '09:02' });
+    const s = kiteTabView({ status: STATUS_EXPIRED, phase: phase('SESSION'), machineRole: 'live', now: ist('11:02'), frozenAt: '09:02' });
     expect(s.code).toBe('ENDED_IN_SESSION');
     expect(s.banner).toBe("Kite session ended (noticed 11:02) · quotes, fills and positions stopped · today's capital base stays as read from 09:02 · log in again now (step 2, live PC).");
     expect(s.login).toBe('Log in again now');
     expect(s.banner).not.toMatch(/tomorrow/);
   });
   it('06:00 to the pre-open: log in before 09:00 (from the schedule)', () => {
-    const s = kiteState({ status: STATUS_EXPIRED, phase: phase('EARLY'), machineRole: 'live', now: ist('07:30') });
+    const s = kiteTabView({ status: STATUS_EXPIRED, phase: phase('EARLY'), machineRole: 'live', now: ist('07:30') });
     expect(s.banner).toBe("Log in before 09:00 so today's start-of-day cash can be read.");
   });
   it('dev PC hides step 2; unreadable status is not "disconnected"', () => {
-    expect(kiteState({ status: STATUS_OK, machineRole: 'dev' })).toMatchObject({ code: 'DEV_PC', step2: false });
-    expect(kiteState({ status: null, statusError: 'HTTP 503' }).line).toMatch(/not the same as disconnected/);
+    expect(kiteTabView({ status: STATUS_OK, machineRole: 'dev' })).toMatchObject({ code: 'DEV_PC', step2: false });
+    expect(kiteTabView({ status: null, statusError: 'HTTP 503' }).line).toMatch(/not the same as disconnected/);
   });
   it('key hint has one labelled form; probe failures name a likely cause', () => {
     expect(keyHintText(KEY_HINT)).toBe('abcd···· (first 4 characters shown)');
@@ -305,7 +306,7 @@ describe('Tailscale uses the full owner settings view', () => {
     expect(html).toContain('Ends the API session and keeps the key and secret; prices and fills stop until step 2.');
     expect(html).toContain('href="/api/broker/kite/login"');
     expect(html).not.toMatch(/request_token|Paste/);
-    const s = kiteState({ status: STATUS_OK, machineRole: 'dev' });
+    const s = kiteTabView({ status: STATUS_OK, machineRole: 'dev' });
     const dev = renderToStaticMarkup(<KiteConnection state={s} status={STATUS_OK} redirect={CONFIG.kiteRedirect} cashLine="x" learn={false} />);
     expect(dev).not.toContain('href="/api/broker/kite/login"');
     expect(dev).toContain('Never log in here');
@@ -405,9 +406,9 @@ describe('owner 17 Oct: Settings shows times and plain words', () => {
 // Kite and jumped to Rules when the status arrived. Loading is its own state and picks no section.
 describe('T-1080 settings section while the Kite status loads', () => {
   it('loading is LOADING (no attention), not UNREADABLE; an error is still UNREADABLE', () => {
-    const loading = kiteState({ status: null, loading: true, phase: null, machineRole: 'live', now: ist('10:00') });
+    const loading = kiteTabView({ status: null, loading: true, phase: null, machineRole: 'live', now: ist('10:00') });
     expect([loading.code, loading.attention]).toEqual(['LOADING', false]);
-    expect(kiteState({ status: null, statusError: 'timeout', loading: true, phase: null, machineRole: 'live', now: ist('10:00') }).code).toBe('UNREADABLE');
+    expect(kiteTabView({ status: null, statusError: 'timeout', loading: true, phase: null, machineRole: 'live', now: ist('10:00') }).code).toBe('UNREADABLE');
   });
   it('no section is selected or shown until the status is known; then the default appears', () => {
     const view = kite => renderToStaticMarkup(<SettingsView config={CONFIG} now={ist('10:00')} kite={kite}

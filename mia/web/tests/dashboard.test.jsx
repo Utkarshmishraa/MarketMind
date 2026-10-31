@@ -1,14 +1,16 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { breadthView, fromOpen, gapFor } from '../lib/market-day.js';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { phaseAt, phaseLabel, dayStatus } from '../components/dashboard/schedule.js';
+import { phaseAt, phaseLabel } from '../lib/session-phase.js';
+import { dayStatus } from '../lib/market-calendar.js';
 // T-1402: open risk (openRiskView), India VIX (vixView), readiness (readinessLine) and the Needs-you counts
 // (criticalAlerts / deskSummary) left the Dashboard: the Market & status panel and the Alert box show them once
 // (tests/shell.test.jsx, t1394-shell.spec.ts, t1360-alert-box.spec.ts). Their tests here are replaced, not weakened.
 import {
-  freshness, gapFor, movers, premiumFacts, toApprove, yourDayView, breadthView, fromOpen, indexName, eventsView,
+  freshness, movers, premiumFacts, toApprove, yourDayView, indexName, eventsView,
 } from '../components/dashboard/model.js';
 import { ageText } from '../lib/ist-format.js';
 import { WHY, GLOSSARY } from '../components/dashboard/teaching.js';
@@ -115,7 +117,7 @@ describe('phase states', () => {
     expect(phaseLabel(at('09:16:00'))).toBe('IN SESSION · entries to 15:15 · F&O to 15:40');   // T-874
     expect(phaseLabel(at('13:00:00'))).toBe('IN SESSION · entries to 15:15 · F&O to 15:40');
     expect(phaseLabel(at('15:20:00'))).toBe('CLOSING AUCTION 15:15–15:35 · options trade to 15:40 · spot frozen');
-    expect(phaseLabel(at('16:00:00'))).toBe('CLOSED · session of Thu 08 Oct · index close 15:35 · F&O 15:40');
+    expect(phaseLabel(at('16:00:00'))).toBe('CLOSED · session of Thu 8 Oct · index close 15:35 · F&O 15:40');
   });
   it('holiday and weekend name the next session from market_calendar.json (20 Oct holiday -> Wed 21 Oct)', () => {
     const hol = phaseAt(config, ist('2026-10-20', '10:00:00'));
@@ -270,7 +272,8 @@ describe('09:16 on a gap day (must-fix 3)', () => {
 describe('closing auction freeze (must-fix 4)', () => {
   it('15:20 greys the heatmap, movers, breadth and sectors with the auction window', () => {
     const { view, html } = page(ist(D, '15:20:00'), { insight: insightAt(`${D}T15:14:58+05:30`) });
-    expect(view.frozen).toBe('auction 15:15–15:35 · official close after 15:35 · these prices are frozen, not live');
+    // T-2507 audit M4: the one closing-auction note (lib/session-phase.js), the same words as Options
+    expect(view.frozen).toBe('Closing auction 15:15–15:35: index and stock prices are frozen, not live. Official close after 15:35. Options trade to 15:40.');
     const t = text(html);
     expect(view.phase.id).toBe('AUCTION');
     // T-1399: the index freeze is said once, by the Market & status panel's session (AUCTION, cash and index frozen)

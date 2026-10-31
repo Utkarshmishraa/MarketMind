@@ -12,7 +12,7 @@
 //   attention       what is wrong (results not current, older rules, partial data, recent rows missing) in short lines
 //   statusLine      the one line under the KPIs: exit judged, results through, run time (replaces the "How current" card)
 //   trendMatrix     family x market trend (long run), signed rupees
-import {familyName, pct, rupees} from './model';
+import {familyName, moneyOrUnknown, shareOrUnknown} from './model';
 import {closestView, shortDay} from './backtest-screens';
 import {backtestStatus} from '@/lib/ui-core/backtest-status.js';
 
@@ -51,11 +51,11 @@ export function familyRows(body) {
     const cert = certChip(f.certification);
     return {
       key: `${f.family}-${f.side}`, id: `fam-${f.family}-${f.side}`, family: f.family, side: f.side,
-      title: `${familyName(f.family)} · ${f.side}`, net, netText: net === null ? 'Not tested' : rupees(net), tone: toneOf(net),
+      title: `${familyName(f.family)} · ${f.side}`, net, netText: net === null ? 'Not tested' : moneyOrUnknown(net), tone: toneOf(net),
       word: verdictWord(net),
-      recent: num(r20?.expectancy_rs) === null ? null : {text: rupees(r20.expectancy_rs), tone: toneOf(r20.expectancy_rs), few: r20.enough === false},
+      recent: num(r20?.expectancy_rs) === null ? null : {text: moneyOrUnknown(r20.expectancy_rs), tone: toneOf(r20.expectancy_rs), few: r20.enough === false},
       points, low: vals.length ? Math.min(...vals) : null, high: vals.length ? Math.max(...vals) : null,
-      trades: num(f.trades), tradesText: count(f.trades), hit: pct(f.t1_rate),
+      trades: num(f.trades), tradesText: count(f.trades), hit: shareOrUnknown(f.t1_rate),
       years: f.from_session && f.to_session ? `${String(f.from_session).slice(0, 4)}–${String(f.to_session).slice(0, 4)}` : null,
       cert: {state: f.certification || null, ...cert},
     };
@@ -85,8 +85,8 @@ const CHECK_NUM = v => (Math.round(v * 100) / 100).toLocaleString('en-IN');
 export function checkFigures(c) {
   const have = num(c.have), need = num(c.need);
   if (c.kind === 'text' || have === null || need === null) return {have: c.detail || 'not measured yet', need: ''};
-  if (c.kind === 'rupees') return {have: rupees(have), need: `${rupees(need)}+`};
-  if (c.kind === 'share') return {have: pct(have), need: `${pct(need)}+`};
+  if (c.kind === 'rupees') return {have: moneyOrUnknown(have), need: `${moneyOrUnknown(need)}+`};
+  if (c.kind === 'share') return {have: shareOrUnknown(have), need: `${shareOrUnknown(need)}+`};
   if (c.kind === 'p') return {have: CHECK_NUM(have), need: `beat ${CHECK_NUM(need)}`};
   return {have: CHECK_NUM(have), need: CHECK_NUM(need)};
 }
@@ -142,7 +142,7 @@ export function trendMatrix(body) {
       return {key: r.key, title: r.title, cells: TRENDS.map(([id]) => {
         const g = list(f.by_regime).find(x => x.regime === id);
         const v = num(g?.expectancy_rs);
-        return {id, text: v === null ? '—' : rupees(v), tone: toneOf(v), trades: g ? count(g.trades) : null};
+        return {id, text: v === null ? '—' : moneyOrUnknown(v), tone: toneOf(v), trades: g ? count(g.trades) : null};
       })};
     })};
 }

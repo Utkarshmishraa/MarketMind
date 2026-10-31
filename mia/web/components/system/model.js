@@ -2,7 +2,6 @@
 // /api/orchestrator/settings-overview, /api/orchestrator/risk-budget) into the words, groups and stamps the page shows.
 // Formatting and grouping only: every status, value and time arrives from the server; nothing here decides a state.
 import {istStamp} from '@/lib/ist-format';
-import {banListHint} from '@/lib/batch-health';
 import {anchoredTime, plainWords} from '@/components/settings/model';
 import {readableValue} from './setting-value';
 
@@ -57,45 +56,6 @@ export function settingsGroups(rows, query = '') {
     grouped.set(group, [...(grouped.get(group) || []), row]);
   }
   return [...grouped.entries()].map(([group, list]) => ({group, title: displayWords(group), rows: list.map((row, i) => settingRow(row, i, group))}));
-}
-
-/** One nightly job: its name, status word and tone, and the last run in IST (the server's own field names). */
-export function jobRow(job) {
-  const name = job?.job || job?.name || job?.id;
-  const ran = job?.finished_at || job?.last_run_at || job?.started_at;
-  return {
-    key: `${name}-${job?.session || ''}`, name: displayWords(String(name || 'Job').replace(/_/g, ' ')),
-    status: displayWords(job?.status || 'Status unavailable'), tone: jobTone(job?.status),
-    ran: ran ? `Last run ${istStamp(ran)}` : 'Last run not recorded', ranTitle: ran ? `Last run ${istStamp(ran)}` : undefined,
-  };
-}
-
-/** The after-close chain summary, when batch-health has one. The server owns its results, end time and close estimate. */
-export function afterCloseChainView(chain) {
-  const jobs = Array.isArray(chain?.jobs) ? chain.jobs : [];
-  if (!jobs.length) return {available: false, jobs: [], finished: null, closeLine: null};
-  return {
-    available: true,
-    jobs: jobs.map(jobRow),
-    finished: chain.finished_at ? istStamp(chain.finished_at) : null,
-    closeLine: chain.close_line || null,
-  };
-}
-
-/** The overview's jobs, warnings and per-section read stamps. Platform services come from the shared operations board. */
-export function overviewView({batch = null, settings = null} = {}) {
-  const stale = (batch?.alerts || []).find(alert => alert.kind === 'BACKTEST_RESULTS_STALE');
-  return {
-    jobs: (batch?.jobs || []).map(jobRow),
-    settingsRows: Array.isArray(settings?.settings) ? settings.settings : [],
-    staleBacktest: stale ? {text: stale.summary || 'Backtest results are stale.', title: stale.message || undefined} : null,
-    missingBanList: Boolean(banListHint(batch)),
-    stamps: {
-      health: batch?.observed_at || batch?.as_of || null,
-      jobs: batch?.observed_at || batch?.as_of || null,
-      settings: settings?.generated_at || settings?.observed_at || null,
-    },
-  };
 }
 
 /** "Read <IST time>" for a section's freshness, or that the read time is unknown. */

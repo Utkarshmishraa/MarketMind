@@ -4,6 +4,7 @@
 // never a KPI here: index prices live only in the Market & status panel; `spot_price` only places the ladder's spot line
 // and the distances. Plain words, honest labels: the largest OI is crowding, never support or resistance.
 import { buildupCounts, countsShort, pcrWindows, shortDate } from './model';
+import { chainWalls } from '@/lib/option-context';
 import { fixed, isNum, strike as fmtStrike } from './lib/format';
 import { LAST_SESSION_SOURCE, lastSessionLabel } from '@/lib/last-session';
 
@@ -25,7 +26,7 @@ export function pcrWords(pcr) {
  */
 export function optionsKpis({ symbol, oiQuery, staleAfter = null, closed = false, expiryDay = false, withheld = '' }) {
   const oi = oiQuery?.data || null;
-  const w = oi?.walls || {};
+  const w = chainWalls(oi);   // T-2507 audit M9: the one walls reader
   const asOf = oi?.timestamp || null;
   const common = { asOf, staleAfterS: isNum(staleAfter) ? staleAfter : undefined, closed };
   const reason = withheld || (oiQuery?.error ? `OI not readable: ${oiQuery.error}` : oi ? '' : 'OI not read yet');
@@ -48,12 +49,12 @@ export function optionsKpis({ symbol, oiQuery, staleAfter = null, closed = false
       help: `The strike nearest the index price. The index price itself is in the Market panel on the right.${lastSession
         ? ` Market closed and no live Kite read: ${lastSessionLabel(oi.last_session?.date || oi.timestamp)}, from its last recorded option chain.` : ''}`,
       source: src('atm_strike · expiry') }),
-    kpi('puts', 'Most puts at', isNum(w.support_strike) ? fmtStrike(w.support_strike) : null, {
-      change: word(w.support_strength), state: 'info',
+    kpi('puts', 'Most puts at', w.put ? fmtStrike(w.put.strike) : null, {
+      change: word(w.put?.strength), state: 'info',
       help: `The strike with the largest put open interest: option sellers and buyers crowding, not a floor. ${w.caveat || WALLS_CAVEAT}`,
       source: src('walls.support_strike · support_strength') }),
-    kpi('calls', 'Most calls at', isNum(w.resistance_strike) ? fmtStrike(w.resistance_strike) : null, {
-      change: word(w.resistance_strength), state: String(w.resistance_strength || '').toUpperCase() === 'WEAK' ? 'act' : 'info',
+    kpi('calls', 'Most calls at', w.call ? fmtStrike(w.call.strike) : null, {
+      change: word(w.call?.strength), state: w.call?.weak ? 'act' : 'info',
       help: `The strike with the largest call open interest: crowding, not a cap. ${w.caveat || WALLS_CAVEAT}`,
       source: src('walls.resistance_strike · resistance_strength') }),
     kpi('pcr', 'Puts vs calls', isNum(oi?.pcr) ? fixed(oi.pcr, 2) : null, {
@@ -74,11 +75,11 @@ export function optionsKpis({ symbol, oiQuery, staleAfter = null, closed = false
 
 /** "What this means": the crowding in words, with the caveat (descriptive, never advice). */
 export function crowdingWords(oi) {
-  const w = oi?.walls;
-  if (!w || !isNum(w.support_strike) || !isNum(w.resistance_strike)) return null;
+  const w = chainWalls(oi);
+  if (!w.put || !w.call) return null;
   const pcr = isNum(oi?.pcr) ? ` Puts vs calls ${fixed(oi.pcr, 2)}: ${pcrWords(oi.pcr)}.` : '';
   return {
-    lead: `Most put open interest sits at ${fmtStrike(w.support_strike)} and most call open interest at ${fmtStrike(w.resistance_strike)}: option sellers and buyers are crowding there.${pcr}`,
+    lead: `Most put open interest sits at ${fmtStrike(w.put.strike)} and most call open interest at ${fmtStrike(w.call.strike)}: option sellers and buyers are crowding there.${pcr}`,
     caveat: w.caveat || WALLS_CAVEAT,
   };
 }

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { tradingSessions } from '../lib/market-calendar.js';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -9,7 +10,7 @@ import { configContext } from './support/config-context.js';
 import { SYSTEM_KEYS } from '../hooks/useSystem';
 import {
   attemptLine, banCheck, buildChecks, calendarCheck, CHECK_SLOTS, cashCheck, controlRows, dataCheck, expiryKind, kiteCheck, NEVER_FROM_BROWSER,
-  readiness, readMark, READ_STEPS, riskRows, routineAt, sessionChecks, serviceHealthLines, serviceSummary, SERVICE_LABELS, tradingDaysTo, validateBanPaste,
+  readiness, readMark, READ_STEPS, riskRows, routineAt, sessionChecks, serviceHealthLines, serviceSummary, SERVICE_LABELS, validateBanPaste,
 } from '../components/session/model.js';
 import { LEARN, readLearn, writeLearn, LEARN_KEY } from '../components/session/teaching.js';
 import Session, { BAN_FETCH_PATH, banFetchMessage, noteBody, noteView, ReadinessSummary, READ_PATHS, retryBanFetch, SessionView } from '../components/session/Session.jsx';
@@ -107,7 +108,7 @@ describe('routine phases (live from 06:00 on a trading day)', () => {
   it('after the F&O close: readings stay, tomorrow goes live at 06:00', () => {
     const r = R('16:00:00');
     expect(r.id).toBe('CLOSED');
-    expect(r.text).toMatch(/checks for Fri 09 Oct go live at 06:00/);
+    expect(r.text).toMatch(/checks for Fri 9 Oct go live at 06:00/);
   });
   it('holiday: no checks, the next session named (Tue 20 Oct 2026 → Wed 21 Oct)', () => {
     const r = R('08:30:00', '2026-10-20');
@@ -129,7 +130,7 @@ describe('1. Kite login', () => {
     const c = kiteCheck({ status: { tokenValid: true }, readAt: stamp('08:52:00'), routine: r });
     expect(c.state).toBe('PASS');
     expect(c.detail).toMatch(/verified by a Kite profile call/);
-    expect(c.detail).toMatch(/expires 06:00 Fri 09 Oct/);
+    expect(c.detail).toMatch(/expires 06:00 Fri 9 Oct/);
     expect(c.detail).not.toMatch(/00:00|midnight/);
   });
   it('FAIL names what stops: Kite cash and lots UNAVAILABLE, fix on the live PC', () => {
@@ -343,7 +344,7 @@ describe('3. Calendar, expiries and events', () => {
   });
   it('helpers', () => {
     expect(expiryKind(FACTS.symbols.NIFTY.expiries, '2026-10-27')).toBe('monthly');
-    expect(tradingDaysTo(config, '2026-10-19', '2026-10-21')).toBe(2);
+    expect(tradingSessions('2026-10-19', '2026-10-21', config.schedule.session_days)).toBe(2);   // T-2507 audit M3: the one calendar walk
   });
 });
 
@@ -356,7 +357,7 @@ describe('4. Data health', () => {
     expect(c.lines.join(' ')).toMatch(/Kite quote age: n\/a before 09:00/);
     expect(c.lines.join(' ')).toMatch(/first snapshot after 09:15 \(UNKNOWN until then, not a failure\)/);
     expect(c.lines.join(' ')).toMatch(/holiday list 2026 verified/);
-    expect(c.lines.join(' ')).toMatch(/previous-session candles \(Wed 07 Oct\) synced/);
+    expect(c.lines.join(' ')).toMatch(/previous-session candles \(Wed 7 Oct\) synced/);
     expect(c.lines.join(' ')).toMatch(/lots BANKNIFTY 30, NIFTY 65|lots NIFTY 65, BANKNIFTY 30/);
   });
   it('in session with fresh quotes: PASS; stale candles: FAIL', () => {
@@ -372,7 +373,7 @@ describe('4. Data health', () => {
       minute_history_data: {session: '2026-10-07', state: 'SYNCED', files_with_session: 235, files_total: 235, latest_candle_session: '2026-10-07'} };
     const synced = dataCheck({...base, health: dockerHealth, routine: R('10:00:05'), now,
       indices: {indices: [{timestamp: stamp('10:00:00')}]}});
-    expect(synced.lines.join(' | ')).toContain('previous-session candles (Wed 07 Oct) synced · Windows history 235/235 archive files');
+    expect(synced.lines.join(' | ')).toContain('previous-session candles (Wed 7 Oct) synced · Windows history 235/235 archive files');
     expect(synced.state).toBe('PASS');
     const partial = {...dockerHealth, minute_history_data: {...dockerHealth.minute_history_data, state: 'PARTIAL', files_with_session: 234}};
     expect(dataCheck({...base, health: partial, routine: R('10:00:05'), now,

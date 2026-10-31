@@ -16,7 +16,7 @@ import {mapBoard} from '@/components/ai/model';
 import {useBatchHealth, useDataCollection, useSettingsOverview} from '@/hooks/useSystem';
 import {dataCollectionCard} from './data-collection';
 import DataCollectionBody from './DataCollection';
-import {afterCloseChainView, settingsGroups} from './model';
+import {settingsGroups} from './model';
 import {SourceLinks} from '@/components/ui/SourceLinks';
 import {plainCode} from '@/lib/plain-words';
 
@@ -108,7 +108,6 @@ export default function SystemHealth() {
   const kpis = servicesKpis({board: settled(board), batch: settled(batch), errors: {board: board.isError, batch: batch.isError}});
   const boardAt = board.data?.computed_at || null;
   const jobs = jobsCard(batch.data, board.data);
-  const chain = afterCloseChainView(batch.data?.chain);
   const usage = board.data?.header?.kite_usage || null;
   const services = serviceCards(board.data);
   const restarts = useRestartState();
@@ -146,12 +145,8 @@ export default function SystemHealth() {
         {batch.isError ? <p role="alert" className={styles.warn}>Nightly job status is unavailable.</p> : null}
         {jobs.staleBacktest ? <p className={styles.warn} role="status" title={jobs.staleBacktest.title}>{jobs.staleBacktest.text}</p> : null}
         {batch.isPending ? <p role="status" className="ui-state">Checking nightly jobs…</p> : batch.isError ? null : <Rows rows={jobs.rows} />}
-        {batch.isError ? null : chain.available ? <div data-testid="after-close-chain" aria-label="After-close chain">
-          <h3 className={styles.sub}>After-close chain</h3>
-          <Rows rows={chain.jobs} />
-          {chain.finished ? <p className={styles.line}>Chain ended {chain.finished}</p> : <p className={styles.line}>Chain has not ended yet.</p>}
-          {chain.closeLine ? <p className={styles.line}>{chain.closeLine}</p> : null}
-        </div> : <p className={styles.line} data-testid="after-close-chain-not-run">After-close chain: not run yet.</p>}
+        {/* T-2507 audit M11: the after-close chain is the Jobs tab's (jobs-model.js), not repeated here */}
+        <p className={styles.line} data-testid="after-close-chain-link"><a href="/system?view=jobs">After-close chain: see Jobs ›</a></p>
       </>,
       // the research scans (run a scan, its progress, service health) need room: they open in the drawer
       footer: <OpenScans />},

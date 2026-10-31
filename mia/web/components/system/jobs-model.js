@@ -6,12 +6,14 @@
 //               served session calendar: today after the close, or the next session) · Chain ended (time)
 //   rows        state dot (level), name in plain words, state word, last run, duration, next run; a failed job carries
 //               ONE "what to do" line; failures first, then warnings, then the rest in the services' own order
-// The next after-close run is the next session's close from the server's schedule (components/dashboard/schedule.js
+// The next after-close run is the next session's close from the server's schedule (lib/market-calendar.js
 // phaseAt / nearestSession, the served market_schedule answer): no clock rule of its own; an unverified calendar says so.
-import {batchAlertLines, banListHint, schedulerJobCards} from '@/lib/batch-health';
+import {batchAlertLines, schedulerJobCards} from '@/lib/batch-health';
+import {banListState} from '@/lib/ban-list';
 import {istDateTime, istClock, istStamp} from '@/lib/ist-format';
 import {plainText} from '@/lib/plain-words';
-import {dayLabel, istNow, nearestSession, phaseAt} from '@/components/dashboard/schedule';
+import {dayLabel, istNow, nearestSession} from '@/lib/market-calendar';
+import {phaseAt} from '@/lib/session-phase';
 
 // T-1451: epoch 0 / any date before 2001 is "no time recorded"; a duration only counts with a run time
 export const recorded = value => {
@@ -89,7 +91,7 @@ function todoOf(job, level, next) {
  * nextChainRun(...) for the after-close jobs. Alerts that name no listed job become rows of their own (kind 'notice').
  */
 export function jobRows({health, overview, next}) {
-  const ban = banListHint(health);
+  const ban = banListState(health).hint;   // T-2507 audit M12: the one ban-list state
   const alerts = batchAlertLines(health).filter(a => !(ban && a.kind === 'FO_BAN_LIST_NOT_LOADED'));
   const base = [...schedulerJobCards(health), ...(Array.isArray(overview?.jobs) ? overview.jobs : [])];
   const alertFor = item => alerts.find(a => item.id === `scheduler-${a.job}` || item.id === a.job || item.name === a.job
@@ -164,6 +166,6 @@ export function jobsCardPlan(rows, {health, overviewFailed = false, healthFailed
   out.push({id: 'other', title: 'Through the day', urgency: 'info', rows: other, state: overviewFailed ? 'na' : undefined,
     reason: overviewFailed ? 'the MarketMind server’s job status did not answer' : undefined,
     empty: rows.some(r => r.kind === 'other') ? 'Every such job is in Needs a look.' : 'No other job is recorded.'});
-  out.push({id: 'ban', title: 'F&O ban list', urgency: 'info', missing: Boolean(banListHint(health))});
+  out.push({id: 'ban', title: 'F&O ban list', urgency: 'info', missing: banListState(health).state === 'missing'});
   return out;
 }

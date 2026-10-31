@@ -5,8 +5,7 @@ import { DASH, lakhs, oiChangePct, pct, price } from '../components/market-insig
 import { buildupLabel, dataState, pcrWindowLabel } from '../components/market-insight/lib/labels.js';
 import { GET } from '../app/api/market-insight/[...path]/route.js';
 import { CLOSED, NOW, OI, OPEN } from './market-insight-fixtures.js';
-import { previousTradingDay } from '../components/market-insight/model.js';
-import { previousSessionDay } from '../components/dashboard/schedule.js';
+import { previousSessionDay } from '../lib/market-calendar.js';
 import * as fixtures from './market-insight-fixtures.js';
 
 // T-387: the native Market Insight page reads only the existing Insight data service, through a read-only relay.
@@ -96,11 +95,10 @@ describe('browser fetchers', () => {
 
 describe('formatting and labels', () => {
   it('uses the dashboard schedule walk for the prior session and stops at an uncovered day', () => {
-    expect(previousTradingDay).toBe(previousSessionDay);
-    expect(previousTradingDay('2026-10-12', {days: {
+        expect(previousSessionDay('2026-10-12', {days: {
       '2026-10-11': 'WEEKEND', '2026-10-10': 'WEEKEND', '2026-10-09': 'OPEN',
     }})).toBe('2026-10-09');
-    expect(previousTradingDay('2026-10-12', {days: {'2026-10-11': 'WEEKEND'}})).toBeNull();
+    expect(previousSessionDay('2026-10-12', {days: {'2026-10-11': 'WEEKEND'}})).toBeNull();
   });
 
   it('prints a dash for a missing value, never zero', () => {

@@ -1,5 +1,6 @@
 'use client';
 import { useRef } from 'react';
+import { chainWalls } from '@/lib/option-context';
 import s from './InsightScreen.module.css';
 import { Fresh, Info } from './parts';
 import { cardState, lotsText } from './model';
@@ -19,10 +20,10 @@ export const ladderValue = v => (isNum(v) ? (v / 100000 >= 100 ? String(Math.rou
 
 /** T-1534: the largest-OI strike of each side that is NOT one of the drawn rows, with the edge it lies beyond. */
 export function offLadderWalls(rows, oi) {
-  const w = oi?.walls || {};
+  const w = chainWalls(oi);   // T-2507 audit M9: the one walls reader
   if (!rows.length) return [];
   const top = rows[0].strike, bottom = rows[rows.length - 1].strike;
-  return [['CE', 'call', w.resistance_strike, w.resistance_oi], ['PE', 'put', w.support_strike, w.support_oi]]
+  return [['CE', 'call', w.call?.strike, w.call?.oi], ['PE', 'put', w.put?.strike, w.put?.oi]]
     .filter(([, , k]) => isNum(k) && (k > top || k < bottom))
     .map(([side, word, strike, value]) => ({ side, word, strike, oi: value, edge: strike > top ? 'above' : 'below' }));
 }
@@ -32,13 +33,13 @@ export function ladderRows(oi) {
   const list = (Array.isArray(oi?.strike_comparison) ? [...oi.strike_comparison] : []).filter(r => isNum(r?.strike)).sort((a, b) => a.strike - b.strike);
   const i = list.findIndex(r => r.strike === oi?.atm_strike);
   const near = i < 0 ? list.slice(0, RANGE * 2 + 1) : list.slice(Math.max(0, i - RANGE), i + RANGE + 1);
-  const w = oi?.walls || {};
+  const w = chainWalls(oi);
   return near.reverse().map(r => ({
     ...r,
     atm: r.strike === oi?.atm_strike || Boolean(r.is_atm),
     maxPain: isNum(oi?.max_pain) ? r.strike === oi.max_pain : Boolean(r.is_max_pain),
-    largest: { CE: r.strike === w.resistance_strike, PE: r.strike === w.support_strike },
-    runnerUp: { CE: r.strike === w.resistance_runner_up_strike, PE: r.strike === w.support_runner_up_strike },
+    largest: { CE: r.strike === w.call?.strike, PE: r.strike === w.put?.strike },
+    runnerUp: { CE: r.strike === w.call?.runnerUp, PE: r.strike === w.put?.runnerUp },
   }));
 }
 

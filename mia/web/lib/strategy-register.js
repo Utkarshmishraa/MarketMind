@@ -3,6 +3,7 @@
 // interval, verdict and trend arrives from the server; this file turns them into words and formatted numbers and never
 // computes a statistic. Ticket ids in server text go to tooltips (owner R-105), never into visible text.
 import {plainWords, refsTitle} from '@/components/settings/model';
+import {percentOf, signedNumber} from '@/lib/ui-core/money.js';
 
 export const REGISTER_PATH = '/api/orchestrator/strategy-register';
 
@@ -30,8 +31,8 @@ const TREND_WORDS = {
 
 const plain = text => plainWords(text ?? '');
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-export const pct = v => (num(v) === null ? null : `${Math.round(v * 100)}%`);
-const signed = (v, digits = 2) => (num(v) === null ? null : `${v > 0 ? '+' : ''}${v.toFixed(digits)}`);
+/** A shared format (lib/ui-core/money.js) of a value, or null when it is missing (the line is then left out). */
+const orNull = (v, format) => (num(v) === null ? null : format(v));
 const ci = pair => (Array.isArray(pair) && pair.length === 2 && pair.every(x => num(x) !== null) ? pair : null);
 
 export function stageChip(stage) {
@@ -57,11 +58,11 @@ function cellView(c = {}) {
   const hit = ci(c.hit_rate_ci);
   const exp = ci(c.expectancy_r_ci);
   const ok = c.status === 'OK';
-  const rate = ok && pct(c.hit_rate) ? `T1 before stop ${pct(c.hit_rate)}${hit ? ` (95% ${pct(hit[0])}–${pct(hit[1])})` : ''}` : null;
-  const expectancy = ok && signed(c.expectancy_r) ? `expectancy ${signed(c.expectancy_r)} R after costs${exp ? ` (95% ${signed(exp[0])} to ${signed(exp[1])})` : ''}` : null;
+  const rate = ok && orNull(c.hit_rate, percentOf) ? `T1 before stop ${orNull(c.hit_rate, percentOf)}${hit ? ` (95% ${orNull(hit[0], percentOf)}–${orNull(hit[1], percentOf)})` : ''}` : null;
+  const expectancy = ok && orNull(c.expectancy_r, signedNumber) ? `expectancy ${orNull(c.expectancy_r, signedNumber)} R after costs${exp ? ` (95% ${orNull(exp[0], signedNumber)} to ${orNull(exp[1], signedNumber)})` : ''}` : null;
   return {
     key: `${c.gate_verdict}|${c.split}`, gate: c.gate_verdict, split: c.split, n: c.n ?? 0, minN: c.min_n, ok,
-    rate, expectancy, noSkill: pct(c.no_skill_rate), breakEven: pct(c.break_even_after_costs),
+    rate, expectancy, noSkill: orNull(c.no_skill_rate, percentOf), breakEven: orNull(c.break_even_after_costs, percentOf),
     summary: [rate, expectancy, `n ${c.n ?? 0}`].filter(Boolean).join(' · '),
   };
 }
@@ -71,8 +72,8 @@ export function backtestView(bt = {}) {
   if (!bt || !['OK', 'OLDER_VERSION', 'NONE', 'EMPTY'].includes(bt.state)) return {state: 'UNAVAILABLE', line: plain(bt?.reason || 'no answer').text, sides: []};
   const sides = (bt.sides || []).map(s => ({
     side: s.side, certification: s.certification || 'NOT_CERTIFIED',
-    line: [`${s.trades ?? 0} modelled trades`, num(s.expectancy_rs) !== null ? `₹${signed(s.expectancy_rs, 1)} per trade after costs` : null,
-      pct(s.t1_rate) ? `T1 ${pct(s.t1_rate)}` : null].filter(Boolean).join(' · '),
+    line: [`${s.trades ?? 0} modelled trades`, num(s.expectancy_rs) !== null ? `₹${(num(s.expectancy_rs) === null ? null : signedNumber(s.expectancy_rs, 1))} per trade after costs` : null,
+      orNull(s.t1_rate, percentOf) ? `T1 ${orNull(s.t1_rate, percentOf)}` : null].filter(Boolean).join(' · '),
   }));
   return {state: bt.state, line: sides.length ? (bt.state === 'OLDER_VERSION' ? 'built for an older rules version' : '') : plain(bt.reason || 'no backtest yet').text, sides};
 }
@@ -82,7 +83,7 @@ export function shadowView(sh = {}) {
   const parts = [];
   if (sh?.observed_state === 'UNAVAILABLE') parts.push(`observed signals: ${plain(sh.observed_reason).text}`);
   else parts.push(`${sh?.observed ?? 0} observed signals`);
-  if (out && out.n) parts.push(`${out.hit_1r} of ${out.n} reached 1R before the stop${pct(out.rate) ? ` (${pct(out.rate)})` : ''}${out.note ? ` · ${out.note}` : ''}`);
+  if (out && out.n) parts.push(`${out.hit_1r} of ${out.n} reached 1R before the stop${orNull(out.rate, percentOf) ? ` (${orNull(out.rate, percentOf)})` : ''}${out.note ? ` · ${out.note}` : ''}`);
   const ledger = sh?.ledger;
   let ledgerLine = null;
   if (ledger) ledgerLine = ledger.state === 'OK'

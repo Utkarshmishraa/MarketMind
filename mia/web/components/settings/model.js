@@ -1,7 +1,10 @@
 // T-397 Settings: pure functions (no I/O; unit-tested). Every value comes from the settings registry
 // (/api/orchestrator/settings-overview), the risk budget (/api/orchestrator/risk-budget, T-400), the server's Kite status
 // or the session schedule. A missing input is UNAVAILABLE with its reason, never a default figure.
-import {hm, hmText, istNow, phaseAt} from '../dashboard/schedule';
+import {hmText, istNow} from '@/lib/market-calendar';
+import {KITE_TOKEN, kiteState} from '@/lib/kite-state';
+import {accountCash} from '@/lib/account-cash';
+import {sentenceMoney} from '@/lib/ui-core/money.js';
 import {plainText, statusWord} from '@/lib/plain-words';
 import {istStamp} from '@/lib/ist-format';
 
@@ -70,65 +73,49 @@ export function anchoredTime(row, field = '') {
 }
 
 // ── Kite session (trader review must-fix 3) ──────────────────────────────────────────────────────────────────────────
-// Primary source: Kite Connect v3 "User" docs say the access token expires at 6 AM on the next day.
-export const KITE_DOC = Object.freeze({
-  sessionEndIst: '06:00',
-  source: 'kite.trade/docs/connect/v3/user/',
-  url: 'https://kite.trade/docs/connect/v3/user/',
-  read: '8 Oct 2026',
-});
-
+// T-2507 wave 1 (audit M1): the login state is lib/kite-state.js kiteState (the one reader, with the Kite Connect docs
+// fact KITE_TOKEN: a login ends at 06:00 IST the next day); this is the Kite tab's wording of it.
 const IN_MARKET = new Set(['SESSION', 'AUCTION', 'POSTAUCTION']);
 
-/** "06:00 tomorrow" or "06:00 today" (before 06:00 IST a session from yesterday still runs until 06:00 today). */
-export function sessionValidUntil(now) {
-  const clock = istNow(now);
-  const end = hm(KITE_DOC.sessionEndIst);
-  if (!clock || end === null) return `${KITE_DOC.sessionEndIst} the next day`;
-  return clock.minutes < end ? `${KITE_DOC.sessionEndIst} today` : `${KITE_DOC.sessionEndIst} tomorrow`;
-}
-
 /**
- * The connection state shown first on the page.
+ * The connection state shown first on the Kite tab.
  * {code, tag, tone, line, banner, attention, login, primary, step2}
  *   primary: the login is the page's main action (false while connected: T-1483, a healthy session looks calm and the
  *     page never invites a login that could log the live machine out)
- *   code: UNREADABLE | DEV_PC | NOT_CONFIGURED | CONNECTED | UNVERIFIED | ENDED_IN_SESSION | BEFORE_OPEN | EXPIRED
+ *   code: LOADING | UNREADABLE | DEV_PC | NOT_CONFIGURED | CONNECTED | UNVERIFIED | ENDED_IN_SESSION | BEFORE_OPEN | EXPIRED
  */
-export function kiteState({status, statusError = '', phase = null, machineRole = null, now = Date.now(), frozenAt = null, loading = false}) {
-  const docs = `Kite Connect docs, read ${KITE_DOC.read}`;
+export function kiteTabView({status, statusError = '', phase = null, machineRole = null, now = Date.now(), frozenAt = null, loading = false}) {
+  const docs = `Kite Connect docs, read ${KITE_TOKEN.read}`;
+  const end = KITE_TOKEN.expiresAt;
   const preopen = phase?.times?.preopen ? hmText(phase.times.preopen[0]) : null;
   const before = preopen ? `before ${preopen}` : 'before the pre-open (time not available: session schedule unreadable)';
   const noticed = istNow(now) ? hmText(istNow(now).minutes) : '';
-  const dev = machineRole === 'dev';
-  const base = {step2: !dev, login: 'Open Kite login', primary: true};
-  if (dev) {
+  // T-1080 root cause (RECURRING, 20 Oct): while the status was still loading it read as UNREADABLE (attention), so the
+  // page opened on Kite and jumped to Rules when the status arrived; "checking" is its own calm state.
+  const k = kiteState({kite: status ?? null, machine: machineRole, now, loading, error: statusError});
+  const base = {step2: k.state !== 'dev', login: 'Open Kite login', primary: true};
+  if (k.state === 'dev') {
     return {...base, code: 'DEV_PC', tag: 'DO NOT LOG IN', tone: 'act', attention: false,
       line: 'Development PC: never log in here. Kite allows one session per API key, so a login here logs the live machine out.',
       banner: null};
   }
-  // T-1080 root cause (RECURRING, 20 Oct): while the status was still loading it read as UNREADABLE (attention), so
-  // the page opened on Kite and jumped to Rules when the status arrived; a click on Kite in between raced that jump.
-  if (!status && loading && !statusError) {
-    return {...base, code: 'LOADING', tag: 'LOADING', tone: 'info', attention: false, line: 'Reading the Kite status...', banner: null};
-  }
-  if (!status) {
+  if (k.state === 'checking') return {...base, code: 'LOADING', tag: 'LOADING', tone: 'info', attention: false, line: 'Reading the Kite status...', banner: null};
+  if (k.state === 'unreadable') {
     return {...base, code: 'UNREADABLE', tag: UNAVAILABLE, tone: 'act', attention: true,
       line: `Kite status unreadable${statusError ? ` (${statusError})` : ''}. This is not the same as disconnected.`, banner: null};
   }
-  if (!status.hasApiKey) {
+  if (k.state === 'no-key') {
     return {...base, code: 'NOT_CONFIGURED', tag: 'NOT CONNECTED', tone: 'act', attention: true,
       line: 'No API key saved on this machine yet: start with step 1.', banner: null};
   }
-  if (status.connected) {
-    // T-2142 (owner 29 Oct: the Kite tab held old data): the server reports the login time (connectedSince, T-839) and
-    // this line still said "login time not reported"; the System health card already showed it.
-    const since = istStamp(status.connectedSince);
+  if (k.state === 'connected') {
+    // T-2142 (owner 29 Oct: the Kite tab held old data): the server reports the login time (connectedSince, T-839)
+    const since = k.since ? istStamp(k.since) : '';
     return {...base, code: 'CONNECTED', tag: 'CONNECTED', tone: 'ok', attention: false, login: 'Log in again', primary: false,
-      line: `Connected (checked ${noticed} by a live call) · valid until ${sessionValidUntil(now)} (${docs}) · ${since ? `logged in ${since}` : 'login time not recorded by the MarketMind server'}`,
+      line: `Connected (checked ${noticed} by a live call) · valid until ${k.validUntil} (${docs}) · ${since ? `logged in ${since}` : 'login time not recorded by the MarketMind server'}`,
       banner: null};
   }
-  if (status.tokenUnverified) {
+  if (k.state === 'unverified') {
     return {...base, code: 'UNVERIFIED', tag: 'UNVERIFIED', tone: 'act', attention: true,
       line: 'Kite could not be reached to check the session. That is not the same as expired: check again shortly.', banner: null};
   }
@@ -141,11 +128,11 @@ export function kiteState({status, statusError = '', phase = null, machineRole =
   }
   if (phase && (phase.id === 'EARLY' || phase.id === 'PREOPEN')) {
     return {...base, code: 'BEFORE_OPEN', tag: 'LOG IN', tone: 'act', attention: true,
-      line: `Expired at ${KITE_DOC.sessionEndIst} (${docs}) · log in ${before} so today's start-of-day cash can be read`,
+      line: `Expired at ${end} (${docs}) · log in ${before} so today's start-of-day cash can be read`,
       banner: `Log in ${before} so today's start-of-day cash can be read.`};
   }
   return {...base, code: 'EXPIRED', tag: 'EXPIRED', tone: 'act', attention: true,
-    line: `Expired: a Kite session ends at ${KITE_DOC.sessionEndIst} IST the next day (${docs}). Next trading day: log in from step 2 ${before}.`,
+    line: `Expired: a Kite session ends at ${end} IST the next day (${docs}). Next trading day: log in from step 2 ${before}.`,
     banner: null};
 }
 
@@ -245,7 +232,6 @@ export function enforcementChip(row, gate, check = CHECK_FOR[row?.id]) {
 }
 
 // ── the key rows (review must-fix 6 and 7: the missing gate rows, on the corrected T-400 basis) ─────────────────────
-const rupees = v => (Number.isFinite(v) ? `₹${Math.round(v).toLocaleString('en-IN')}` : null);
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const shown = (row) => {
   if (!row) return null;
@@ -384,37 +370,29 @@ export const KEY_GROUPS = ['All', 'Risk and sizing', 'Idea gate', 'Alerts', 'Ses
 
 /** The base line (facts only, T-885): "Base ₹x · Kite opening balance ₹y − collateral ₹z (collateral relation …)". */
 export function baseLine(budget) {
-  const c = budget?.capital;
-  if (!c) return `Base ${UNAVAILABLE}: ${budget?.unavailable?.base || 'risk-budget unreadable'}`;
-  const base = rupees(num(c.base));
-  const opening = rupees(num(c.opening_balance));
-  const coll = rupees(num(c.collateral));
+  if (!budget?.capital) return `Base ${UNAVAILABLE}: ${budget?.unavailable?.base || 'risk-budget unreadable'}`;
+  const a = accountCash(budget);   // T-2507 audit M14: the one account reader
+  const m = v => (v === null ? null : sentenceMoney(v));
+  const base = m(a.base), opening = m(a.openingBalance), coll = m(a.collateral);
   return [
-    `Base ${base || `${UNAVAILABLE} (${budget?.unavailable?.base || 'not read'})`}`,
-    `Kite opening balance ${opening || UNAVAILABLE}${coll ? ` − collateral ${coll}` : ''} (collateral relation ${statusWord(c.collateral_relation || 'UNVERIFIED')})`,
+    `Base ${base || `${UNAVAILABLE} (${a.baseReason})`}`,
+    `Kite opening balance ${opening || UNAVAILABLE}${coll ? ` − collateral ${coll}` : ''} (collateral relation ${statusWord(a.relation || 'UNVERIFIED')})`,
   ].join(' · ');
 }
 
 /** Kite live cash with its read time (facts only, T-885), or UNAVAILABLE with the reason. */
 export function liveCashLine(budget) {
-  const cash = num(budget?.live_cash ?? budget?.capital?.live_cash ?? null);
-  if (cash === null) return `Kite cash ${UNAVAILABLE}: ${budget?.unavailable?.live_cash || (budget ? 'not read' : 'risk-budget unreadable')}`;
-  const at = budget?.capital?.live_cash_as_of;
-  const clock = at ? istNow(at) : null;
-  return `Kite cash ${rupees(cash)}${clock ? ` · read ${hmText(clock.minutes)}` : ' · read time unknown'}`;
+  const a = accountCash(budget, {missing: 'risk-budget unreadable'});
+  if (a.cash === null) return `Kite cash ${UNAVAILABLE}: ${a.cashReason}`;
+  const clock = a.cashAsOf ? istNow(a.cashAsOf) : null;
+  return `Kite cash ${sentenceMoney(a.cash)}${clock ? ` · read ${hmText(clock.minutes)}` : ' · read time unknown'}`;
 }
 
 /** When the base was frozen today, as HH:MM IST, or null. */
 export function frozenAt(budget) {
-  const at = budget?.capital?.as_of || budget?.equity_as_of;
+  const at = accountCash(budget).baseAsOf;
   const clock = at ? istNow(at) : null;
   return clock ? hmText(clock.minutes) : null;
-}
-
-// ── phase helpers ────────────────────────────────────────────────────────────────────────────────────────────────────
-export function phaseFor(config, now) {
-  if (!config) return null;
-  try { return phaseAt({schedule: config.schedule, rules: config.rules || {}}, now); } catch { return null; }
 }
 
 /** Which section opens first: Kite when it needs attention, otherwise Rules and limits. */

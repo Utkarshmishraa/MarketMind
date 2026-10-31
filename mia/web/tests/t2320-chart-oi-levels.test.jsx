@@ -43,7 +43,7 @@ describe('T-2320 the OI overlay from a chain answer', () => {
     expect(o).toMatchObject({state: 'ready', stale: false, closed: false, missing: []});
     expect(o.lines.map(l => [l.id, l.price, l.title, l.lineStyle, l.group])).toEqual([
       ['oi:support', 25000, 'PUT OI 25,000 · +4,12,300 today', 0, 'oi'],
-      ['oi:resist', 25300, 'CALL OI 25,300 · -2,30,500 today · weak', 0, 'oi'],
+      ['oi:resist', 25300, 'CALL OI 25,300 · −2,30,500 today · weak', 0, 'oi'],
       ['oi:maxPain', 25150, 'MAX PAIN 25,150', 4, 'oi'],
     ]);
     for (const l of o.lines) expect(l.source).toBe('from the option chain, as of 11:40');

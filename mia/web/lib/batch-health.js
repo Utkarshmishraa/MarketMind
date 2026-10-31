@@ -60,14 +60,6 @@ export function batchAlertLines(health) {
   });
 }
 
-// Manual-load hint when today's F&O ban list is missing (null otherwise).
-export function banListHint(health) {
-  const ban = health?.ban_list;
-  if (!ban || !ban.trading_day || ban.loaded) return null;
-  return `Today's (${ban.session}) F&O ban list was not loaded by the nightly job, so ban status is unknown. `
-    + 'Paste the NSE list into the "Load F&O ban list" panel below (the retry timer also keeps trying).';
-}
-
 // Scheduler jobs in the Batch page's job-card shape.
 export function schedulerJobCards(health) {
   return (health?.jobs || []).map(job => {

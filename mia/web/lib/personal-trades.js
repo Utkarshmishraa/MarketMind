@@ -193,11 +193,13 @@ export function sortedEvents(events) {
 export function dayNetView(day) {
   const d = day?.day_net && typeof day.day_net === 'object' ? day.day_net : null;
   const val = v => (isNum(v) ? Number(v) : null);
+  // T-2507 wave 1 (audit M6): the day block's own counts, read once here for every page (never recounted from rows)
+  const counts = {wins: val(day?.wins), losses: val(day?.losses), trades: val(day?.trades), unrealised: val(day?.unrealised)};
   if (!d) {
     const reason = 'this Trade Tracker build sends no day net (T-2113)';
     return {value: null, gross: null, closedGross: null, openGross: null, charges: null, chargesClosed: null, chargesOpen: null,
       m2m: null, partsLine: '', m2mLine: '', version: null,
-      openLegs: null, date: null, state: null, reason, stale: true, closed: false, asOf: null, label: reason, source: null, basis: null, age: {asOf: null}};
+      openLegs: null, date: null, state: null, reason, stale: true, closed: false, asOf: null, label: reason, source: null, basis: null, age: {asOf: null}, ...counts};
   }
   const closed = d.state === 'MARKET_CLOSED', stale = d.stale === true;
   // T-2113 V2 (owner 29 Oct): the headline is Kite's positions P&L (each leg from its own entry) minus today's charges;
@@ -211,7 +213,7 @@ export function dayNetView(day) {
     m2m, partsLine, m2mLine, version: d.version || null,
     openLegs: val(d.open_legs), date: d.date || null, state: d.state || null, label: d.label || '', reason: d.reason || null,
     source: d.source || null, basis: d.basis || null, asOf: d.as_of || null, stale, closed,
-    age: {asOf: d.as_of || null, closed, stale}};
+    age: {asOf: d.as_of || null, closed, stale}, ...counts};
 }
 
 /**

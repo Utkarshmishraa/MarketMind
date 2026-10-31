@@ -47,7 +47,7 @@ describe('T-2492 Jobs: when the after-close chain runs next (served calendar, no
   it("after today's chain is done: the next session (Fri evening -> Mon)", () => {
     const n = nextChainRun(schedule, IST('2026-10-30T18:00:00'), HEALTH.chain);
     expect(n.day).toBe('2026-11-02');
-    expect(n.word).toMatch(/^Mon 02 Nov, after the close$/);
+    expect(n.word).toMatch(/^Mon 2 Nov, after the close$/);
   });
   it("after the close while today's chain still runs: running now", () => {
     const n = nextChainRun(schedule, IST('2026-10-30T16:30:00'), {...HEALTH.chain, done: false});
@@ -72,7 +72,7 @@ describe('T-2492 Jobs: one row per job, failures first, each with one thing to d
     const by = Object.fromEntries(rows.map((r) => [r.key, r]));
     expect(by['scheduler-market_events'].state).toBe('Failed');
     expect(by['scheduler-market_events'].nextRun).toBe('18:30 (retry)');
-    expect(by['scheduler-scoreboard']).toMatchObject({state: 'Succeeded', nextRun: 'Mon 02 Nov, after the close', duration: '3 min'});
+    expect(by['scheduler-scoreboard']).toMatchObject({state: 'Succeeded', nextRun: 'Mon 2 Nov, after the close', duration: '3 min'});
     expect(by['aiad-news']).toMatchObject({state: 'Succeeded', duration: '4.2 s', nextRun: '30 Oct, 18:00'});
     expect(by['aiad-knowledge-refresh']).toMatchObject({state: 'Not run yet', nextRun: '—', lastRun: '—'});
   });
@@ -101,7 +101,7 @@ describe('T-2492 Jobs: KPI strip and cards', () => {
     expect(k.failed).toMatchObject({value: '2', state: 'crit'});
     expect(k.failed.help).toMatch(/Market-data archive|After-close: market events/i);
     expect(k.warn).toMatchObject({value: '1', state: 'act'});
-    expect(k.next).toMatchObject({value: 'Mon 02 Nov', change: 'after close'});
+    expect(k.next).toMatchObject({value: 'Mon 2 Nov', change: 'after close'});
     expect(k.ended).toMatchObject({value: '16:10', state: 'crit'});
     for (const x of Object.values(k)) if (x.value) expect(x.value.length).toBeLessThanOrEqual(10);
   });

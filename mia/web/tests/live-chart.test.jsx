@@ -257,7 +257,7 @@ describe('honest empty states', () => {
     const view = resolveView({ kind: 'index', symbol: 'NIFTY' }, []);
     const d = deriveChart({ payload: payloadOf([]), timeframe: '5minute', nowSec: sec('11:00:00', '2026-10-02'), config, view, groupsOn });
     expect(d.empty.kind).toBe('holiday');
-    expect(d.empty.text).toBe('No candles: Fri 02 Oct is an NSE trading holiday. Next session Mon 05 Oct.');
+    expect(d.empty.text).toBe('No candles: Fri 2 Oct is an NSE trading holiday. Next session Mon 5 Oct.');
     expect(d.empty.text).not.toMatch(/reconnect/i);
     const wk = deriveChart({ payload: payloadOf([]), timeframe: '5minute', nowSec: sec('11:00:00', '2026-10-10'), config, view, groupsOn });
     expect(wk.empty.text).toMatch(/weekend.*Next session Mon 12 Oct/);
