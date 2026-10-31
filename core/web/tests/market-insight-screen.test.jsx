@@ -562,7 +562,7 @@ describe('T-608 question tabs, compact tables and liquidity visuals', () => {
     const stale = { kind: 'STALE', label: 'STALE', age: 600 };
     const thin = renderToStaticMarkup(<LiquidityVisual checks={liquidityChecks({ ...leg, bidprice: 10, askPrice: 11, totalTradedVolume: 75 * 99 }, { lotSize: 75, limits })} chainSt={stale} baselineText="" />);
     expect(thin).toMatch(/data-check="Spread" data-status="FAIL"/);
-    expect(thin).toContain('the Orchestrator gate (risk_gate.py) counts it FAIL; the ideas liquidity card (liquidity.py) calls it THIN');
+    expect(thin).toContain('the ideas service gate (risk_gate.py) counts it FAIL; the ideas liquidity card (liquidity.py) calls it THIN');
     expect(text(thin)).toContain('On this snapshot THIN');
     expect(text(thin)).toContain('STALE 10 min');
     expect(text(thin)).toContain('last 120.5 (outside bid/ask)');
