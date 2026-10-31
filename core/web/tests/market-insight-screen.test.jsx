@@ -489,17 +489,53 @@ describe('T-608 question tabs, compact tables and liquidity visuals', () => {
       renderers: FIXTURE_RENDERERS, data: { ...SCREEN_DATA, oi: { data: null, error: '', loading: true } } });
     expect(pending.cards).toEqual([]);
     expect(pending.kpis.every(k => k.loading)).toBe(true);
-    // T-2577 (e2e t895, CLS 0.008): the ATM ±2 read still pending also keeps the grid unplaced; the Change in positions and
-    // Near-price signals cards grew when it landed and moved Find a contract 70 px down. Old code placed them on OI alone.
-    const atmPending = optionsScreen({ symbol: 'NIFTY', symbols: ['NIFTY'], pair: 'NIFTY_BANKNIFTY', q: 'q1', ui: UI, now: F.NOW, actions,
-      renderers: FIXTURE_RENDERERS, data: { ...SCREEN_DATA, atm: { data: null, error: '', loading: true } } });
-    expect(atmPending.cards).toEqual([]);
-    const atmFailed = optionsScreen({ symbol: 'NIFTY', symbols: ['NIFTY'], pair: 'NIFTY_BANKNIFTY', q: 'q1', ui: UI, now: F.NOW, actions,
-      renderers: FIXTURE_RENDERERS, data: { ...SCREEN_DATA, atm: { data: null, error: 'HTTP 503', loading: false } } });
-    expect(atmFailed.cards.map(c => c.id)).toContain('signals');   // an answer, even a failure, places the grid
     // once placed (an index switch reloads the reads), the grid stays
     expect(optionsScreen({ symbol: 'NIFTY', symbols: ['NIFTY'], pair: 'NIFTY_BANKNIFTY', q: 'q1', ui: UI, now: F.NOW, actions, placed: true,
-      renderers: FIXTURE_RENDERERS, data: { ...SCREEN_DATA, atm: { data: null, error: '', loading: true } } }).cards.length).toBeGreaterThan(0);
+      renderers: FIXTURE_RENDERERS, data: { ...SCREEN_DATA, oi: { data: null, error: '', loading: true } } }).cards.length).toBeGreaterThan(0);
+  });
+
+  // T-2582 (T-2577 made the whole grid wait 3-4 s for the ATM ±2 read in a session; e2e t1439 ladder at 2080 ms): the
+  // grid is placed on the OI answer; the Change in positions and Near-price signals cards hold their answer's box (5 mirror
+  // rows, 4 signal lines) with the shared skeleton and its status, and the answer (or a failure) fills the same box.
+  const screenWith = atm => optionsScreen({ symbol: 'NIFTY', symbols: ['NIFTY'], pair: 'NIFTY_BANKNIFTY', q: 'q1', ui: UI, now: F.NOW, actions,
+    renderers: FIXTURE_RENDERERS, data: { ...SCREEN_DATA, atm } });
+  const ATM_PENDING = { data: null, error: '', loading: true };
+  const cardHtml = (screen, id) => renderToStaticMarkup(<>{screen.cards.find(c => c.id === id).body}</>);
+  const reserved = html => ({ rows: html.match(/data-reserved-rows="(\d+)"/)?.[1], lines: html.match(/data-reserved-lines="(\d+)"/)?.[1] });
+  const skeletons = html => (html.match(/data-ui="loading"[\s\S]*?<\/div>/)?.[0].match(/aria-hidden="true"/g) || []).length;
+
+  it('T-2582: the grid is placed once OI has answered while the ATM ±2 read is still pending', () => {
+    expect(screenWith(ATM_PENDING).cards.map(c => c.id)).toEqual(expect.arrayContaining(['ladder', 'change', 'signals', 'means', 'liquidity', 'find']));
+  });
+
+  it('T-2582: while ATM ±2 is pending the two ATM cards show the shared skeleton in their reserved boxes, with a status', () => {
+    const pending = screenWith(ATM_PENDING);
+    const change = cardHtml(pending, 'change'), signals = cardHtml(pending, 'signals');
+    for (const html of [change, signals]) {
+      expect(html).toContain('role="status"');
+      expect(text(html)).toContain('Loading the ATM ±2 rows for NIFTY…');
+    }
+    expect(skeletons(change)).toBe(5);
+    expect(skeletons(signals)).toBe(4);
+    expect(reserved(change)).toEqual({ rows: '5', lines: undefined });
+    expect(reserved(signals)).toEqual({ rows: undefined, lines: '4' });
+  });
+
+  it('T-2582: the ATM answer, or a failed one, fills the same reserved rows and lines (no skeleton left)', () => {
+    const loaded = screenWith(SCREEN_DATA.atm);
+    const change = cardHtml(loaded, 'change'), signals = cardHtml(loaded, 'signals');
+    expect(reserved(change).rows).toBe('5');
+    expect(reserved(signals).lines).toBe('4');
+    expect(change).not.toContain('data-ui="loading"');
+    expect(signals).not.toContain('data-ui="loading"');
+    expect((change.match(/data-strike="/g) || []).length).toBeGreaterThan(0);
+    expect((signals.match(/<li /g) || []).length).toBeLessThanOrEqual(4);
+    const failed = screenWith({ data: null, error: 'HTTP 503', loading: false });
+    const fChange = cardHtml(failed, 'change'), fSignals = cardHtml(failed, 'signals');
+    expect(reserved(fChange).rows).toBe('5');
+    expect(reserved(fSignals).lines).toBe('4');
+    expect(text(fChange)).toContain('Could not load the ATM ±2 rows for NIFTY.');
+    expect(text(fSignals)).toContain('Could not load the ATM ±2 rows for NIFTY.');
   });
 
   it('Q1 and Q2 tables fit: lots and ΔOI merged into fewer columns, units still named', () => {
