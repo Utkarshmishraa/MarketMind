@@ -131,7 +131,10 @@ describe('freshness is a KPI and one line; a card only when something is wrong',
     expect(older.map(i => i.id)).toEqual(['rules', 'exit']);
     expect(older[1].text).toMatch(/now judge the managed exit/);
     expect(attention({...BODY, freshness: {state: 'PARTIAL', stale: true, covered_through: '2026-10-30', data_coverage: {line: 'option prices short'}}})[0].text).toMatch(/partial: option prices short/);
-    expect(attention({...BODY, recent: {state: 'UNAVAILABLE', reason: 'file missing'}})).toEqual([{id: 'recent', text: 'Last 20 / 60 sessions not available: file missing.'}]);
+    // T-2532: each issue is a glance row (label, short value); the sentence is its drawer
+    expect(attention({...BODY, recent: {state: 'UNAVAILABLE', reason: 'file missing'}})).toEqual([{id: 'recent', label: 'Last 20 / 60 sessions',
+      value: 'Not available', text: 'Last 20 / 60 sessions not available: file missing.'}]);
+    expect(older.map(i => [i.label, i.value])).toEqual([['Results', 'Rules changed'], ['Exit judged', 'May differ']]);
     expect(statusLine({...BODY, judged_exit: undefined}).exit).toBe('The exit judged is not stated');
   });
 });
@@ -148,7 +151,8 @@ describe('Idea types page: rows, not text cards; nothing of Paper', () => {
     expect((html.match(/data-testid="backtest-family-row"/g) || []).length).toBe(4);
     expect(html).toContain('Figures judge the managed exit, after costs');
     expect(html).toContain('data-testid="backtest-help"');
-    expect(html).toMatch(/data-testid="closest-row"><b>1\. Staged breakdown · PE<\/b> <span>missing: Trades, Net per trade, Day-by-day t-score/);
+    // T-2532: a glance row per idea type (how many tests it misses); the names of the missing tests are its sentence
+    expect(html).toMatch(/data-testid="closest-row"[^>]*><button[^>]*title="1\. Staged breakdown · PE · missing: Trades, Net per trade, Day-by-day t-score"[^>]*>.*>1\. Staged breakdown · PE<\/span><b[^>]*>2 tests missing<\/b>/);
     expect(html).toContain('data-testid="closest-check"');   // the have / need table, in the card's drawer
     expect(html).not.toMatch(/Long run by market trend|Idea families|Certified|Closest to certified/);
     expect(html).toContain('Idea types, ranked');
@@ -208,12 +212,15 @@ describe('Paper: one row per family, numbers first', () => {
     expect(k.replay.reason).toBe('the replay scores did not answer');
   });
   it('a side as a tile: net after costs first, signed; calls and decided; the server words', () => {
-    expect(sideTile('MarketMind ideas (paper)', mmSide)).toMatchObject({netText: '−₹1,27,271', tone: 'loss', sub: '899 calls · 820 decided', words: '45% hit rate'});
+    // T-2532: the hit-rate words left the tile's face (they are its drawer's lines, sideView)
+    const tile = sideTile('MarketMind ideas (paper)', mmSide);
+    expect(tile).toMatchObject({netText: '−₹1,27,271', tone: 'loss', sub: '899 calls · 820 decided'});
+    expect('words' in tile).toBe(false);
     expect(sideTile('x', null)).toMatchObject({netText: 'No paper rows yet', tone: 'none'});
     const month = {sources: [{source: 'A', t1_first: 5, stop_first: 4, expired: 1, net_rupees_1_lot_average: 75}],
       marketmind: {live: {t1_first: 20, stop_first: 15, expired: 0, net_rupees_1_lot_average: -10}}};
-    expect(bestPerCall(month)).toBe('More per call after costs: Outside: A (+₹75); under 30 decided on a side, may be luck.');
-    expect(bestPerCall({sources: [], marketmind: {live: {net_rupees_1_lot_average: 3}}})).toBe('Not enough priced calls on both sides to compare yet.');
+    expect(bestPerCall(month)).toEqual({value: 'Outside: A · may be luck', text: 'More per call after costs: Outside: A (+₹75); under 30 decided on a side, may be luck.'});
+    expect(bestPerCall({sources: [], marketmind: {live: {net_rupees_1_lot_average: 3}}})).toEqual({value: 'Not enough yet', text: 'Not enough priced calls on both sides to compare yet.'});
   });
   it('the page: KPIs, the score source and Day review in the bar, five cards, no Idea families figure', () => {
     globalThis.__paper = {LIVE: {data: LIVE, isError: false, isPending: false}, REPLAY: {data: {status: 'OK', cells: []}, isError: false, isPending: false}};
@@ -224,7 +231,8 @@ describe('Paper: one row per family, numbers first', () => {
     expect(html).toContain('role="group" aria-label="Score source"');
     expect(html).toContain('data-testid="day-review-link"');
     expect(html).toContain('PAPER / SIMULATED');
-    expect((html.match(/data-testid="paper-family-row"/g) || []).length).toBe(2);
+    expect((html.match(/data-testid="paper-family-row"/g) || []).length).toBe(4);   // two on the face, the same two in the card's drawer (T-2532)
+    expect(html).toContain('Mean R after costs of the scores with enough trades; a row opens every score of that idea type.');
     expect(html).not.toMatch(/Certified|Passed all tests|Results as of|Trades tested|Scores built|by idea family/);
   });
 });

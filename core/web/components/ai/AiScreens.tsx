@@ -9,30 +9,27 @@ import type {OpsBoard} from '@/hooks/useOpsBoard';
 import {useAiModel, useStartAi} from '@/hooks/useAiModel';
 import {AiModelBody} from './AiModelCard';
 import {aiIsOn, loadedModel, modelKnown, systemAiCards, systemAiKpis, type AiCardSpec, type AiKpi, type ModelCheck} from './ai-screens';
+import GlanceRows from '@/components/ui/GlanceRows';
 import styles from './AiScreens.module.css';
 import {plain, plainText} from '@/lib/plain-words';
 
 const selectAi = (board: OpsBoard) => board.ai;
 
-function Rows({rows}: {rows: NonNullable<AiCardSpec['rows']>}) {
+const LEVEL = {act: 'watch', crit: 'act'} as const;
+
+/** T-2532: a card's rows as glance rows (label and short value); a row with a sentence opens it in the drawer. */
+function Rows({id, rows}: {id: string; rows: NonNullable<AiCardSpec['rows']>}) {
   if (!rows.length) return <p className="ui-state">Nothing recorded yet.</p>;
-  return (
-    <dl className={styles.rows}>
-      {rows.map((r, i) => (
-        <div key={`${r.label}-${i}`} className={styles.row} data-row={r.label}>
-          <dt title={r.label}>{plainText(r.label)}</dt>
-          <dd className="ui-tone" data-tone={r.tone || 'info'} title={plain(r.value).title}>{typeof r.value === 'string' ? plainText(r.value) : r.value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
+  return <GlanceRows scope={`ai-${id}`} rows={rows.map((r, i) => ({key: `${r.label}-${i}`, testId: `ai-row-${id}`, label: plainText(r.label),
+    value: plainText(r.value), tone: r.tone, level: r.tone ? LEVEL[r.tone as keyof typeof LEVEL] : undefined,
+    sentence: r.sentence ? plainText(r.sentence) : plain(r.value).title || undefined}))} />;
 }
 
 const toKpi = (k: AiKpi): Kpi => ({...k, value: k.value});
 const toCard = (c: AiCardSpec, asOf: string | null): GridCard => ({
   id: c.id, title: c.title, w: c.w, state: c.state, reason: c.reason, footer: c.footer,
   ...(asOf && c.state !== 'na' && c.rows ? {asOf, staleAfterS: 600} : {}),
-  body: c.rows ? <Rows rows={c.rows} /> : c.text ? <p className={styles.lead}>{c.text}</p> : null,
+  body: c.rows ? <Rows id={c.id} rows={c.rows} /> : null,
 });
 
 /** Start AI: the model state (from AIAD, its own check) and the one action of this page. */

@@ -1,16 +1,24 @@
-// T-2124 (owner 28 Oct 2026): the body of System › Health "Data collection": the market phase and headline, one row per
-// dataset (its verdict and newest session; the sessions held and the gaps in the row's title and, for a dataset that
-// needs a look, on its own line), and today's ticks accepted / rejected with the reasons. Plain words from the service
-// (core/orchestrator/data_collection.py) through ./data-collection; read-only.
+// T-2124 (owner 28 Oct 2026) / T-2532 (owner 31 Oct, "rows of sentences"): System › Services and jobs "Data collection".
+//   face    one glance row per dataset (its verdict word) and today's ticks (accepted · rejected); a row opens its full
+//           sentence (newest session, the sessions held, the gaps; the reject reasons)
+//   drawer  the card's title: the market phase, the headline, the gap window and every row's sentence
+// Plain words from the service (core/orchestrator/data_collection.py) through ./data-collection; read-only.
+import GlanceRows from '@/components/ui/GlanceRows';
 import styles from './SystemScreens.module.css';
 
 export default function DataCollectionBody({card}) {
+  const rows = [...card.rows.map(r => ({key: r.id, label: r.name, value: r.word, level: r.level, sentence: r.sentence, testId: `data-row-${r.id}`})),
+    ...(card.ticks ? [{key: 'ticks', label: card.ticks.label, value: card.ticks.value, level: card.ticks.level, sentence: card.ticks.text, testId: 'data-collection-ticks'}] : [])];
   return <div data-testid="system-data-collection" data-state={card.state}>
-    {card.lines.map((line, i) => <p key={line} className={i === 1 ? styles.lead : styles.line} data-tone={i === 1 ? card.tone : undefined}>{line}</p>)}
-    {card.rows.length ? <dl className={styles.rows} aria-label="Datasets">{card.rows.map(r => <div key={r.id} className={styles.row} data-row={r.id} title={r.detail}>
-      <dt>{r.name}</dt><dd data-tone={r.tone}>{r.text}</dd>
-    </div>)}</dl> : null}
-    {card.rows.filter(r => r.attention).map(r => <p key={r.id} className={styles.warn} data-attention={r.id}>{r.name}: {r.detail}</p>)}
-    {card.ticks ? <p className={styles.line} data-testid="data-collection-ticks" data-tone={card.ticks.tone}>{card.ticks.text}</p> : null}
+    {rows.length ? <GlanceRows scope="data" label="Datasets" rows={rows} /> : <p className="ui-state" title={card.lines.join(' ')}>{card.word || 'Reading'}</p>}
+  </div>;
+}
+
+/** The card's drawer: the phase, the headline, the gap window, then every dataset's and the ticks' sentence. */
+export function DataCollectionDetail({card}) {
+  return <div className={styles.detail} data-testid="data-collection-detail">
+    {card.lines.map(line => <p key={line} className={styles.line}>{line}</p>)}
+    {card.rows.length ? <ul className={styles.causes}>{card.rows.map(r => <li key={r.id} data-attention={r.attention ? r.id : undefined}>{r.sentence}</li>)}</ul> : null}
+    {card.ticks ? <p className={styles.line}>{card.ticks.text}</p> : null}
   </div>;
 }

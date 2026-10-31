@@ -106,19 +106,22 @@ export function sideTile(name, side, {month = false} = {}) {
   const v = side.score ? cellView(side.score) : null;
   return {name, net, netText: net === null ? 'nothing priced' : sentenceMoney(net, {sign: true}), tone: toneOf(net),
     sub: `${side.calls} ${side.calls === 1 ? 'call' : 'calls'} · ${decided} decided`,
-    words: month ? side.hit_rate_words || '' : v ? v.result : '',
     perCall: num(side.net_rupees_1_lot_average) === null ? null : `${sentenceMoney(side.net_rupees_1_lot_average, {sign: true})} per call`,
     interval: month ? null : v?.interval || null};
 }
 
 const MIN_DECIDED = 30;   // the server's own hit-rate floor (outside_calls: "it needs at least 30"), named, not judged here
-/** Which side made more per call after costs in one month (figures only, never advice); flagged when the sample is small. */
+/** Which side made more per call after costs in one month (figures only, never advice); flagged when the sample is small.
+ *  T-2532: {value, text}: the glance answer (the side, "may be luck" when small) and the sentence for the drawer. */
 export function bestPerCall(month) {
   const sides = [...list(month?.sources).map(s => ({name: `Outside: ${s.source}`, s})),
     ...(month?.marketmind?.live ? [{name: 'MarketMind ideas', s: month.marketmind.live}] : [])];
   const priced = sides.filter(x => num(x.s.net_rupees_1_lot_average) !== null);
-  if (priced.length < 2 || !priced.some(x => x.name === 'MarketMind ideas')) return 'Not enough priced calls on both sides to compare yet.';
+  if (priced.length < 2 || !priced.some(x => x.name === 'MarketMind ideas')) {
+    return {value: 'Not enough yet', text: 'Not enough priced calls on both sides to compare yet.'};
+  }
   const best = [...priced].sort((a, b) => b.s.net_rupees_1_lot_average - a.s.net_rupees_1_lot_average)[0];
   const few = priced.some(x => (num(x.s.t1_first) || 0) + (num(x.s.stop_first) || 0) + (num(x.s.expired) || 0) < MIN_DECIDED);
-  return `More per call after costs: ${best.name} (${sentenceMoney(best.s.net_rupees_1_lot_average, {sign: true})})${few ? `; under ${MIN_DECIDED} decided on a side, may be luck` : ''}.`;
+  return {value: `${best.name}${few ? ' · may be luck' : ''}`,
+    text: `More per call after costs: ${best.name} (${sentenceMoney(best.s.net_rupees_1_lot_average, {sign: true})})${few ? `; under ${MIN_DECIDED} decided on a side, may be luck` : ''}.`};
 }

@@ -7,7 +7,10 @@ import dynamic from 'next/dynamic';
 import {CHART_INDICATORS} from '@/components/chart/catalogue';
 import {paneDrawing} from '@/components/chart/pane-data';
 import {REVIEW, deskApi} from '@/components/desk/desk-core';
+import GlanceRows from '@/components/ui/GlanceRows';
 import styles from '@/components/desk/Review.module.css';
+
+const ABOUT = 'NIFTY day replay: closed 5-minute candles against the recorded decisions. Underlying diagnostics only; option trade eligibility requires historical evidence.';
 
 // the chart (and its styles) loads only after Load: the Backtest page carries no chart styles until then (T-1697)
 const PairedChart = dynamic(() => import('@/components/chart/PairedChart'), {ssr: false, loading: () => <p role="status">Loading the chart…</p>});
@@ -50,7 +53,6 @@ export default function BacktestDayReplay() {
     const a = document.createElement('a'); a.href = url; a.download = `nifty-replay-${report.session_date}.json`; a.click(); URL.revokeObjectURL(url);
   };
   return <section aria-label="Day replay" data-testid="backtest-day-replay"><h2 className="ui-sr">Day replay</h2>
-    <p className={styles.note}>NIFTY day replay: closed 5-minute candles against the recorded decisions. Underlying diagnostics only; option trade eligibility requires historical evidence.</p>
     <div className={styles.tools}>
       <label>Session date <input type="date" aria-label="Session date" value={day} onChange={e => setDay(e.target.value)} /></label>
       <button type="button" className="ui-btn" data-testid="replay-load" disabled={st.busy} onClick={load}>Load session from Kite</button>
@@ -58,7 +60,11 @@ export default function BacktestDayReplay() {
         {REVIEW.REPLAY_TFS.map(([m, label]) => <option key={m} value={m}>{label}</option>)}</select></label>
       <button type="button" className="ui-btn" disabled={!report} onClick={download}>Download report</button>
     </div>
-    <p className={styles.note} role="status" data-testid="replay-summary">{st.text}</p>
+    {/* T-2532: what it replays and where it stands as glance rows; each sentence opens in the drawer */}
+    <div role="status"><GlanceRows scope="replay" label="Day replay" rows={[
+      {key: 'about', label: 'Replays', value: 'NIFTY, 5-minute', sentence: ABOUT},
+      {key: 'state', testId: 'replay-summary', label: 'Chart', value: st.busy ? 'Loading…' : report ? 'Loaded' : st.box ? 'No chart' : 'Not loaded', sentence: st.text},
+    ]} /></div>
     {st.box ? <p className={styles.empty} data-testid="replay-empty">{st.box}</p> : null}
     {report ? <>
       <label className={styles.tools}>Replay time <input type="range" aria-label="Replay time" min={0} max={Math.max(report.timeline.length - 1, 0)} value={pos} onChange={e => setPos(Number(e.target.value))} /></label>

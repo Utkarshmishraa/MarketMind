@@ -80,7 +80,8 @@ const IN_MARKET = new Set(['SESSION', 'AUCTION', 'POSTAUCTION']);
 
 /**
  * The connection state shown first on the Kite tab.
- * {code, tag, tone, line, banner, attention, login, primary, step2}
+ * {code, tag, short, tone, line, banner, attention, login, primary, step2}
+ *   short: the session row's glance word (T-2532); `line` and `banner` are its sentence in the drawer
  *   primary: the login is the page's main action (false while connected: T-1483, a healthy session looks calm and the
  *     page never invites a login that could log the live machine out)
  *   code: LOADING | UNREADABLE | DEV_PC | NOT_CONFIGURED | CONNECTED | UNVERIFIED | ENDED_IN_SESSION | BEFORE_OPEN | EXPIRED
@@ -98,43 +99,43 @@ export function kiteTabView({item, status = null, error = '', phase = null, now 
   const state = item?.state || (loading && !error ? 'checking' : 'unreadable');
   const base = {step2: state !== 'dev', login: 'Open Kite login', primary: true};
   if (state === 'dev') {
-    return {...base, code: 'DEV_PC', tag: 'DO NOT LOG IN', tone: 'act', attention: false,
+    return {...base, code: 'DEV_PC', tag: 'DO NOT LOG IN', short: 'Dev PC', tone: 'act', attention: false,
       line: 'Development PC: never log in here. Kite allows one session per API key, so a login here logs the live machine out.',
       banner: null};
   }
-  if (state === 'checking') return {...base, code: 'LOADING', tag: 'LOADING', tone: 'info', attention: false, line: 'Reading the Kite status...', banner: null};
+  if (state === 'checking') return {...base, code: 'LOADING', tag: 'LOADING', short: 'Checking…', tone: 'info', attention: false, line: 'Reading the Kite status...', banner: null};
   if (state === 'unreadable') {
-    return {...base, code: 'UNREADABLE', tag: UNAVAILABLE, tone: 'act', attention: true,
+    return {...base, code: 'UNREADABLE', tag: UNAVAILABLE, short: 'Not readable', tone: 'act', attention: true,
       line: `Kite status unreadable${error ? ` (${error})` : ''}. This is not the same as disconnected.`, banner: null};
   }
   if (state === 'unconfigured' && status?.hasApiKey === false) {
-    return {...base, code: 'NOT_CONFIGURED', tag: 'NOT CONNECTED', tone: 'act', attention: true,
+    return {...base, code: 'NOT_CONFIGURED', tag: 'NOT CONNECTED', short: 'No key saved', tone: 'act', attention: true,
       line: 'No API key saved on this machine yet: start with step 1.', banner: null};
   }
   if (state === 'connected') {
     // T-2142 (owner 29 Oct: the Kite tab held old data): the server reports the login time (connectedSince, T-839)
     const since = status?.connectedSince ? istStamp(status.connectedSince) : '';
     const validUntil = kiteValidUntil(now);
-    return {...base, code: 'CONNECTED', tag: 'CONNECTED', tone: 'ok', attention: false, login: 'Log in again', primary: false, validUntil,
+    return {...base, code: 'CONNECTED', tag: 'CONNECTED', short: `OK until ${validUntil}`, tone: 'ok', attention: false, login: 'Log in again', primary: false, validUntil,
       line: `Connected (checked ${noticed} by a live call) · valid until ${validUntil} (${docs}) · ${since ? `logged in ${since}` : 'login time not recorded by the MarketMind server'}`,
       banner: null};
   }
   if (state !== 'expired' && state !== 'unconfigured') {
-    return {...base, code: 'UNVERIFIED', tag: 'UNVERIFIED', tone: 'act', attention: true,
+    return {...base, code: 'UNVERIFIED', tag: 'UNVERIFIED', short: 'Not checked', tone: 'act', attention: true,
       line: 'Kite could not be reached to check the session. That is not the same as expired: check again shortly.', banner: null};
   }
   // A key is saved but no valid session: why depends on the time of day.
   if (phase && IN_MARKET.has(phase.id)) {
-    return {...base, code: 'ENDED_IN_SESSION', tag: 'ENDED', tone: 'crit', attention: true, login: 'Log in again now',
+    return {...base, code: 'ENDED_IN_SESSION', tag: 'ENDED', short: 'Ended · log in', tone: 'crit', attention: true, login: 'Log in again now',
       line: `Session ended (noticed ${noticed}) · invalidated during the session`,
       banner: `Kite session ended (noticed ${noticed}) · quotes, fills and positions stopped · log in again now (step 2, live PC).`};
   }
   if (phase && (phase.id === 'EARLY' || phase.id === 'PREOPEN')) {
-    return {...base, code: 'BEFORE_OPEN', tag: 'LOG IN', tone: 'act', attention: true,
+    return {...base, code: 'BEFORE_OPEN', tag: 'LOG IN', short: `Log in ${preopen ? `by ${preopen}` : 'now'}`, tone: 'act', attention: true,
       line: `Expired at ${end} (${docs}) · log in ${before} so today's start-of-day cash can be read`,
       banner: `Log in ${before} so today's start-of-day cash can be read.`};
   }
-  return {...base, code: 'EXPIRED', tag: 'EXPIRED', tone: 'act', attention: true,
+  return {...base, code: 'EXPIRED', tag: 'EXPIRED', short: 'Expired', tone: 'act', attention: true,
     line: `Expired: a Kite session ends at ${end} IST the next day (${docs}). Next trading day: log in from step 2 ${before}.`,
     banner: null};
 }

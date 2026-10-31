@@ -8,6 +8,7 @@ import { useState, useEffect } from 'react';
 import { markRefreshed } from '@/lib/mia-refresh';
 import { useBrokerAccounts } from '@/hooks/useSystem';
 import { accountsView } from './model';
+import GlanceRows from '@/components/ui/GlanceRows';
 import styles from './AccountsView.module.css';
 import {
 addBrokerAccount,
@@ -52,6 +53,17 @@ padding: '1px 5px',
 borderRadius: 4,
 fontSize: 12,
 };
+
+// T-2532 (owner 31 Oct, "rows of sentences"): the card's help, each a short row whose sentence opens in the drawer.
+// T-1473: the mutual-fund file name and format are setup details for the drawer, not trader text.
+const ACCOUNT_HELP = [
+  {key: 'connect', label: 'How accounts connect', value: 'Through MCP', title: 'Broker connections',
+    sentence: 'Switch between Zerodha and Groww accounts via MCP. No credentials are stored here — only the account nickname and MCP server name. Click "+ Add account" to connect your Zerodha or Groww account.'},
+  {key: 'import', label: 'Manual holdings import', value: 'When MCP is off', title: 'Manual holdings import',
+    sentence: 'MCP not running? Paste your holdings JSON directly (Manual Holdings Import) to use MarketMind right now.'},
+  {key: 'funds', label: 'Mutual funds', value: 'In analysis', title: 'Mutual funds in portfolio analysis',
+    sentence: 'MarketMind includes mutual fund holdings in portfolio analysis when a mutual-fund snapshot file is in the Zerodha data folder, or the funds are added to your holdings snapshot. Both Zerodha and Groww fund snapshots are supported. File: data/zerodha/mutual_funds_snapshot.json with {"mutual_funds": [{symbol, fundName, units, navPrice, currentValue, pnl, category}]}, or a mutual_funds key in holdings_snapshot.json.'},
+];
 
 const EMPTY_FORM = {
 nickname: '',
@@ -740,16 +752,6 @@ flexWrap: 'wrap',
 }}
 > <div> <div className="panel-title">
 Broker Connections </div>
-
-
-        <div className="panel-sub">
-          Switch between Zerodha
-          and Groww accounts via
-          MCP. No credentials are
-          stored here — only the
-          account nickname and MCP
-          server name.
-        </div>
       </div>
 
       <button
@@ -1040,16 +1042,6 @@ Broker Connections </div>
           connected
         </div>
 
-        <div
-          style={{
-            fontSize: 12,
-          }}
-        >
-          Click "+ Add account"
-          to connect your
-          Zerodha or Groww
-          account via MCP.
-        </div>
       </div>
     ) : (
       <div
@@ -1181,12 +1173,6 @@ Broker Connections </div>
           Import
         </div>
 
-        <div className="panel-sub">
-          MCP not running? Paste
-          your holdings JSON
-          directly to use MarketMind
-          right now.
-        </div>
       </div>
 
       <span
@@ -1494,42 +1480,8 @@ required
     )}
   </section>
 
-  {/* Mutual Funds */}
-  <section className={styles.section}
-    style={{
-      marginBottom: 0,
-      border:
-        '1px solid color-mix(in srgb, var(--buy-text) 20%, transparent)',
-      borderRadius: 12,
-      padding:
-        '12px 16px',
-      background:
-        'color-mix(in srgb, var(--buy-text) 5%, transparent)',
-    }}
-  >
-    <div
-      className="panel-title"
-      style={{
-        marginBottom: 4,
-      }}
-    >
-      Mutual Funds in
-      Portfolio Analysis
-    </div>
-
-    {/* T-1473: the file name and format are setup details for the tooltip, not trader text */}
-    <div className="panel-sub" title={'File: data/zerodha/mutual_funds_snapshot.json with {"mutual_funds": [{symbol, fundName, units, navPrice, currentValue, pnl, category}]}, or a mutual_funds key in holdings_snapshot.json'}>
-      MarketMind includes mutual fund
-      holdings in portfolio analysis
-      when a mutual-fund snapshot file
-      is in the Zerodha data folder, or
-      the funds are added to your
-      holdings snapshot (file name and
-      format in the tooltip). Both
-      Zerodha and Groww fund snapshots
-      are supported.
-    </div>
-  </section>
+  {/* T-2532: the help sentences of this card, one glance row each (the sentence opens in the drawer) */}
+  <GlanceRows scope="accounts" label="About broker accounts" rows={ACCOUNT_HELP} />
 
 </div>
 );

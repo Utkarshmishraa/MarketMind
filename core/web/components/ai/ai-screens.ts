@@ -29,8 +29,9 @@ export interface AiKpi {
   numeric?: number | null; rules?: {op: '>' | '>=' | '<' | '<=' | '==' | '!='; value: number; state: 'ok' | 'act' | 'crit' | 'dec' | 'info'}[];
   state?: 'ok' | 'act' | 'crit' | 'dec' | 'info'; help: string; source: string;
 }
-export interface Row { label: string; value: string; tone?: 'ok' | 'act' | 'crit' }
-export interface AiCardSpec { id: string; title: string; rows?: Row[]; text?: string; w?: number; h?: number; state?: 'ok' | 'stale' | 'na'; reason?: string; footer?: string }
+/** A card row: a short label and value (T-2532: at most a few words); `sentence` = the full line, opened in the drawer. */
+export interface Row { label: string; value: string; tone?: 'ok' | 'act' | 'crit'; sentence?: string }
+export interface AiCardSpec { id: string; title: string; rows?: Row[]; w?: number; h?: number; state?: 'ok' | 'stale' | 'na'; reason?: string; footer?: string }
 
 /** The model the runtime reports as loaded (the provider label of local answers), or null. */
 export function loadedModel(ai: OpsBoardAi | undefined | null): string | null {
@@ -145,7 +146,8 @@ function taskRows(ai: OpsBoardAi | undefined | null): Row[] {
   return list(rec(ai?.requests).by_task).map(rec).map((r) => {
     const failed = Object.entries(rec(r.by_status)).reduce((n, [s, c]) => n + (FAILED_STATUSES.has(s) ? (num(c) ?? 0) : 0), 0);
     const why = failed ? reasonWords(r.by_reason) : '';
-    return {label: plainTask(String(r.task ?? '')), value: `${fmtCount(r.count) ?? 0} calls · ${fmtCount(failed) ?? 0} failed${why}`};
+    const value = `${fmtCount(r.count) ?? 0} calls · ${fmtCount(failed) ?? 0} failed`;
+    return {label: plainTask(String(r.task ?? '')), value, ...(why ? {sentence: `${plainTask(String(r.task ?? ''))}: ${value}${why}`} : {})};
   });
 }
 
@@ -155,14 +157,17 @@ export function libraryCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   const k = rec(ai?.knowledge), idx = rec(k.index);
   if (!Object.keys(k).length) return {id: 'library', title: 'Knowledge index', state: 'na', reason: 'the AI service sent no knowledge summary'};
   const status = str(idx.last_refresh_status);
-  const refreshed = status === 'NO_RUNS' || !idx.last_refresh_at ? 'not refreshed yet (runs after the close)'
-    : `${when(idx.last_refresh_at) || '—'}${status && status !== 'OK' ? ` · ${status}` : ''}`;
+  const refreshed = status === 'NO_RUNS' || !idx.last_refresh_at ? 'Not yet'
+    : `${when(idx.last_refresh_at) || '—'}${status && status !== 'OK' ? ` · ${plainCode(status)}` : ''}`;
   return {id: 'library', title: 'Knowledge index', rows: [
     {label: 'Documents', value: `${fmtCount(k.documents) ?? '—'}${fmtCount(k.chunks) ? ` · ${fmtCount(k.chunks)} passages` : ''}`},
     {label: 'Newest document', value: when(idx.newest_document_at) || '—'},
     {label: 'Last added', value: when(k.last_ingest_at) || '—'},
-    {label: 'Last index refresh', value: refreshed, ...(status && status !== 'OK' && status !== 'NO_RUNS' ? {tone: 'act' as const} : {})},
-  ], footer: str(idx.engine) || undefined};
+    {label: 'Last index refresh', value: refreshed, ...(status && status !== 'OK' && status !== 'NO_RUNS' ? {tone: 'act' as const} : {}),
+      ...(refreshed === 'Not yet' ? {sentence: 'Not refreshed yet: the index refresh runs after the close (after-close job knowledge_refresh).'} : {})},
+    // T-2532: the engine's technical name is the drawer's, never the card face's
+    ...(str(idx.engine) ? [{label: 'Search engine', value: 'How it searches', sentence: `Search engine: ${str(idx.engine)}`}] : []),
+  ]};
 }
 
 /** T-2143: how often Desk answers used the library (7 days) and the newest answers' sources (title, date). */
@@ -170,14 +175,17 @@ export function sourcesCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   const r = rec(ai?.retrieval);
   if (!Object.keys(r).length) return {id: 'sources', title: 'Answers and their sources', state: 'na', reason: 'the AI service sent no retrieval summary'};
   const latest = list(r.latest).map(rec);
-  const rows: Row[] = [{label: `Desk answers, ${num(r.window_days) ?? 7} days`, value: `${fmtCount(r.answers) ?? 0} · ${fmtCount(r.with_sources) ?? 0} used the library`}];
+  const rows: Row[] = [{label: `Desk answers, ${num(r.window_days) ?? 7} days`, value: `${fmtCount(r.answers) ?? 0} · ${fmtCount(r.with_sources) ?? 0} with sources`,
+    sentence: `Desk answers in ${num(r.window_days) ?? 7} days: ${fmtCount(r.answers) ?? 0}, of which ${fmtCount(r.with_sources) ?? 0} used the library.`}];
   for (const a of latest) {
     for (const s of list(a.sources).map(rec)) {
-      rows.push({label: str(s.title) || 'Untitled document', value: `${istDate(s.published_at) || 'date not recorded'} · ${sourceTypeLabel(s.source_type)} · answer ${when(a.at) || '—'}`});
+      const title = str(s.title) || 'Untitled document';
+      rows.push({label: title, value: istDate(s.published_at) || 'No date',
+        sentence: `${title}: ${istDate(s.published_at) || 'date not recorded'} · ${sourceTypeLabel(s.source_type)} · answer ${when(a.at) || '—'}`});
     }
   }
   return {id: 'sources', title: 'Answers and their sources', rows,
-    footer: latest.length ? 'The newest answers that used the library, with what they read' : 'No answer used the library yet'};
+    footer: latest.length ? 'Newest answers and what they read' : 'No answer used the library yet'};
 }
 
 /** System › AI cards: Start AI is drawn by the page (it has an action); these carry the facts. */
@@ -185,16 +193,17 @@ export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelChe
   if (!aiIsOn(ai) && ai && (modelKnown(model) || model?.state === 'unavailable')) {
     // T-1329: the activity report is missing: say that, never "AI is off" (the model status above is its own check)
     return [
-      {id: 'activity', title: 'Activity figures not available', text: modelKnown(model)
-        ? 'The activity report did not answer. The model status above comes from its own check.'
-        : 'The activity report did not answer, and neither did the model check. Nothing here is guessed.', w: 2},
+      {id: 'activity', title: 'Activity figures not available', w: 2, rows: [{label: 'Activity report', value: 'Not answering', tone: 'act',
+        sentence: modelKnown(model) ? 'The activity report did not answer. The model status above comes from its own check.'
+          : 'The activity report did not answer, and neither did the model check. Nothing here is guessed.'}]},
       {id: 'tasks', title: 'What it does', state: 'na', reason: 'the activity report is not available'},
     ];
   }
   if (!aiIsOn(ai)) {
     const why = ai ? (ai.message || AI_OFF_TEXT) : 'the operations board has not answered yet';
     return [
-      {id: 'off', title: 'When the AI is off', text: 'The pages work without it: cards show the facts and say "AI is off". Start it with Start AI here or mm ai on.', w: 2},
+      {id: 'off', title: 'When the AI is off', w: 2, rows: [{label: 'Every page', value: 'Still works',
+        sentence: 'The pages work without it: cards show the facts and say "AI is off". Start it with Start AI here or mm ai on.'}]},
       {id: 'tasks', title: 'What it does', state: 'na', reason: why},
     ];
   }
@@ -212,11 +221,11 @@ export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelChe
       {label: 'Timed out, last hour', value: fmtCount(errors.timeouts_expired_jobs) ?? '—'},
     ]},
     {id: 'tasks', title: 'What it does', rows: taskRows(ai),
-      footer: `last ${num(rec(ai?.requests).window_days) ?? 7} days · the AI service's own request record`},
+      footer: `Last ${num(rec(ai?.requests).window_days) ?? 7} days · AI's own record`},
     libraryCard(ai), readCard(ai), sourcesCard(ai),
     {id: 'checked', title: 'Checked answers by task', rows: byTaskRows(list(validation.by_task), (r) => (num(r.pass_rate) === null ? '—' : `${percentOf(r.pass_rate)} pass`),
       (r) => (num(r.pass_rate) !== null && (r.pass_rate as number) < 0.5 ? 'crit' : undefined)), footer: 'Pass: every number matches its evidence'},
-    {id: 'jobs', title: 'AI jobs', rows: list(ai?.jobs).map(rec).map((j) => ({label: String(j.name ?? j.id ?? ''), value: `${String(j.status ?? '—')} · ${when(j.last_run_at) || 'never run'}`}))},   // T-2142: with the date: a run days ago never reads as today
+    {id: 'jobs', title: 'AI jobs', rows: list(ai?.jobs).map(rec).map((j) => ({label: String(j.name ?? j.id ?? ''), value: `${j.status ? plainCode(String(j.status)) : '—'} · ${when(j.last_run_at) || 'never run'}`}))},   // T-2142: with the date: a run days ago never reads as today
     {id: 'admission', title: 'Where each task runs', rows: Object.entries(rec(runtime.admission)).map(([task, d]) => ({label: plainTask(task),
       value: [str(rec(d).action), str(rec(d).model_id)].filter(Boolean).join(' · ') || '—'}))},
   ];
@@ -260,5 +269,7 @@ export function readCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
     const prev = merged.get(label) || {n: null, any: false};
     merged.set(label, {n: n === null ? prev.n : (prev.n ?? 0) + n, any: prev.any || n !== null});
   }
-  return {id: 'read', title: 'What it has read', rows: [...merged].map(([label, m]) => ({label, value: m.any ? fmtCount(m.n) ?? '' : ''})), footer: [fmtCount(k.chunks) ? `${fmtCount(k.chunks)} chunks` : null, str(k.reason)].filter(Boolean).join(' · ') || undefined};
+  return {id: 'read', title: 'What it has read', rows: [...[...merged].map(([label, m]) => ({label, value: m.any ? fmtCount(m.n) ?? '' : ''})),
+    ...(str(k.reason) ? [{label: 'Note', value: '', sentence: str(k.reason)!}] : [])],
+    footer: fmtCount(k.chunks) ? `${fmtCount(k.chunks)} chunks` : undefined};
 }

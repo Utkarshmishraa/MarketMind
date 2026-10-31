@@ -8,6 +8,7 @@ import {REVIEW, deskApi} from '@/components/desk/desk-core';
 import {DESK_KEY} from '@/components/desk/desk-reads';
 import {useDeskLive} from '@/components/desk/DeskLive';
 import ReviewBlocks from '@/components/desk/ReviewBlocks';
+import GlanceRows from '@/components/ui/GlanceRows';
 import styles from '@/components/desk/Review.module.css';
 
 const failText = error => error?.message || 'network';
@@ -18,8 +19,8 @@ export function AlertFlaws() {
   const view = q.data ? REVIEW.flawsView(q.data) : null;
   return <>
     <div className={styles.tools}><span>Span</span>{[1, 2, 4].map(w => <button key={w} type="button" className="ui-btn" data-weeks={w} aria-pressed={weeks === w} title={`Review the last ${w} week(s)`} onClick={() => setWeeks(w)}>{`${w} week${w > 1 ? 's' : ''}`}</button>)}
-      <button type="button" className="ui-btn" title="Read the review again" onClick={() => q.refetch()}>Refresh</button><span role="status">{q.isFetching ? 'Loading…' : view ? view.status : ''}</span></div>
-    {q.error ? <p className={styles.empty}>{`The alert review could not be read (${failText(q.error)}).`}</p> : view ? <ReviewBlocks blocks={view.blocks} /> : null}
+      <button type="button" className="ui-btn" title="Read the review again" onClick={() => q.refetch()}>Refresh</button><span role="status" title={view?.statusTitle}>{q.isFetching ? 'Loading…' : view ? view.status : ''}</span></div>
+    {q.error ? <p className={styles.empty} title={`The alert review could not be read (${failText(q.error)}).`}>Review not readable</p> : view ? <ReviewBlocks blocks={view.blocks} /> : null}
   </>;
 }
 
@@ -42,19 +43,20 @@ export function AlertCandidates() {
   };
   return <div data-testid="alert-candidates">
     <p className={styles.note}><span className="ui-chip" data-tone="info">{view ? view.status : 'REPLAY / SIMULATED'}</span></p>
-    {q.error ? <p className={styles.empty}>{`The candidates could not be read (${failText(q.error)}).`}</p> : null}
-    {view?.empty ? <p className={styles.empty}>{view.empty}</p> : null}
+    {q.error ? <p className={styles.empty} title={`The candidates could not be read (${failText(q.error)}).`}>Candidates not readable</p> : null}
+    {view?.empty ? <GlanceRows scope="candidates" rows={[{key: 'none', label: 'Candidates', value: 'None waiting', sentence: view.empty}]} /> : null}
     {view ? view.cards.map(card => <article key={card.id} className="ui-card" data-testid="alert-candidate" data-id={card.id}>
       <h4 title={plainText(card.title) !== card.title ? card.title : undefined}>{plainText(card.title)}</h4>
-      <ReviewBlocks blocks={[{t: 'kv', rows: card.lines}]} />
+      <ReviewBlocks blocks={[{t: 'glance', testid: `candidate-${card.id}`, rows: card.rows}]} />
       <div className={styles.tools}>
         <label>Why <input type="text" aria-label="Why" placeholder={REVIEW.CANDIDATE_TEXT.reason} value={why[card.id] || ''} onChange={event => setWhy(state => ({...state, [card.id]: event.target.value}))} /></label>
         <button type="button" className="ui-btn" data-testid="candidate-approve" disabled={card.approve.disabled || live.readOnly} title={plainText(card.approve.title)} onClick={() => decide(card.id, 'APPROVE')}>Approve</button>
         <button type="button" className="ui-btn" data-testid="candidate-reject" disabled={live.readOnly || !String(why[card.id] || '').trim()} onClick={() => decide(card.id, 'REJECT')}>Reject</button>
       </div>
-      {card.approve.disabled ? <p className={styles.note} data-testid="candidate-why-not" title={card.approve.title}>{`Approve: ${plainText(card.approve.title)}`}</p> : null}
+      {card.approve.disabled ? <GlanceRows scope={`approve-${card.id}`} testId="candidate-why-not"
+        rows={[{key: 'approve', label: 'Approve', value: 'Not yet', level: 'watch', sentence: `Approve: ${plainText(card.approve.title)}`}]} /> : null}
       {said[card.id] ? <p className={styles.note} role="status">{said[card.id]}</p> : null}
     </article>) : null}
-    {view?.note ? <p className={styles.note}>{view.note}</p> : null}
+    {view?.note ? <GlanceRows scope="candidates-note" rows={[{key: 'note', label: 'About the candidates', sentence: plainText(view.note)}]} /> : null}
   </div>;
 }

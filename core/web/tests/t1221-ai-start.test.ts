@@ -31,7 +31,10 @@ describe('T-1221 Start AI', () => {
   it('loaded, loading and unavailable keep the button disabled and say why', () => {
     const loaded = view({model: {state: 'loaded', checked_at: at, models: [{name: 'qwen3.5:9b'}]} as AiModelState});
     expect(button(loaded)?.[0]).toContain(' disabled=""');
-    expect(loaded).toContain('Model: qwen3.5:9b');
+    // T-2532: the model is a glance row; why is the row's sentence (tooltip and drawer), under the button so it never moves
+    expect(loaded).toMatch(/>Model<\/span><b[^>]*>qwen3\.5:9b<\/b>/);
+    expect(loaded).toMatch(/title="The model is loaded\." aria-haspopup="dialog"/);
+    expect(loaded.indexOf('Start AI')).toBeLessThan(loaded.indexOf('>Model<'));
     const starting = view({model: {state: 'idle', checked_at: at} as AiModelState, starting: true});
     expect(button(starting)?.[1]).toBe('Starting AI...');
     expect(button(starting)?.[0]).toContain(' disabled=""');

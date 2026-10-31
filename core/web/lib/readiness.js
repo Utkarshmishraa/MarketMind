@@ -11,14 +11,14 @@ const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
 const str = v => (typeof v === 'string' ? v : '');
 
 /**
- * The served items, each {id, title, level, words, fix_href, valid_until, lines, state}; an item of an unknown level is
- * watch. `lines` = the drawer's detail (T-2514: ban fetch attempts, coming expiries, a special session's MIS time);
+ * The served items, each {id, title, level, words, glance, fix_href, valid_until, lines, state}; an item of an unknown
+ * level is watch. `glance` = the short card-face state (T-2532; '' from an older server). `lines` = the drawer's detail (T-2514: ban fetch attempts, coming expiries, a special session's MIS time);
  * `state` = the kite item's one Kite reading (connected / expired / unconfigured / unverified / unknown / dev).
  */
 export function readinessItems(served) {
   const s = obj(served);
   return (Array.isArray(s?.items) ? s.items : []).filter(obj).map(i => ({id: str(i.id), title: str(i.title) || str(i.id),
-    level: READINESS_LEVELS.includes(i.level) ? i.level : 'watch', words: str(i.words), fix_href: str(i.fix_href) || '/system',
+    level: READINESS_LEVELS.includes(i.level) ? i.level : 'watch', words: str(i.words), glance: str(i.glance), fix_href: str(i.fix_href) || '/system',
     valid_until: str(i.valid_until) || null, lines: Array.isArray(i.lines) ? i.lines.filter(l => typeof l === 'string') : [],
     state: str(i.state) || null}));
 }

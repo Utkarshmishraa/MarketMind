@@ -36,9 +36,10 @@ describe('T-2445 health summary', () => {
     expect(s.items.map(x => x.id)).toEqual(HEALTH_ITEMS.filter(id => id !== 'readiness'));
     expect(s.items.every(x => x.urgency === 'info' && !x.todo && !x.action)).toBe(true);
     const all = byId(s.items);
-    expect(all.kite).toMatchObject({state: 'Kite OK until 06:00', meta: 'until 06:00'});
-    expect(all.services).toMatchObject({state: 'All services answering', figure: {value: '7 of 7', change: 'all up'}});
-    expect(all.jobs).toMatchObject({state: 'Nightly jobs fine', figure: {value: '12 of 12', change: 'Fri 30 Oct'}});
+    // T-2532: the row's state is the server's glance; the served words are the sentence
+    expect(all.kite).toMatchObject({state: 'OK until 06:00', text: 'Kite OK until 06:00'});
+    expect(all.services).toMatchObject({state: 'All up', text: 'All services answering', figure: {value: '7 of 7', change: 'all up'}});
+    expect(all.jobs).toMatchObject({state: 'Fine', text: 'Nightly jobs fine', figure: {value: '12 of 12', change: 'Fri 30 Oct'}});
     expect(all.backups.text).toBe('All 4 kinds of backup are current.');
     expect(all.incidents.text).toBe('None today.');
     expect(all.ai.text).toMatch(/^Ready/);

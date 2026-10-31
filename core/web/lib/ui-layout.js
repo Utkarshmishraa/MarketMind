@@ -14,6 +14,7 @@ export const LAYOUT = deepFreeze({
   "drawerPct": 45,
   "drawerWidePct": 80,
   "kpiMax": 6,
+  "glanceWords": 6,
   "cardMinW": 250,
   "touchTarget": 44,
   "header": {

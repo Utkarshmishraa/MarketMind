@@ -22,6 +22,7 @@ import {istStamp} from '@/lib/ist-format';
 import {readLearn} from '@/components/shell/learn';
 import {familyCards, familyKpis, howToRead} from './backtest-screens';
 import {attention, barPos, certChecklist, familyRows, rangeScale, statusLine} from './families-board';
+import GlanceRows from '@/components/ui/GlanceRows';
 import own from './BacktestScreens.module.css';
 
 /** A contract may break after its symbol (BAJAJ-AUTO / 26OCT9000PE), never inside either part. */
@@ -119,22 +120,25 @@ export function FamilyRows({rows, cards, basis, learn}) {
   </ul>;
 }
 
-/** Closest to passing (T-2507): one line per idea type naming the tests it still misses. */
+/** T-2532: the list's age as a short glance row (its sentence in the drawer). */
+const oldRow = v => (v.old ? [{key: 'old', label: 'This list', value: 'From older rules', level: 'watch', sentence: v.old, testId: 'closest-old'}] : []);
+
+/** Closest to passing (T-2507, T-2532): one glance row per idea type, how many tests it still misses; the row opens the
+ *  names of the missing tests (the have / need table is the card's drawer). */
 function Closest({v}) {
-  return <>
-    {v.old ? <p className={own.line} data-testid="closest-old">{v.old}</p> : null}
-    <ol className={own.list} data-testid="closest-list">{v.rows.map(r => <li key={r.key} className={own.line} data-testid="closest-row">
-      <b>{r.rank}. {r.title}</b> <span>missing: {r.missing}</span></li>)}</ol>
-  </>;
+  return <GlanceRows scope="closest" label="Closest to passing" testId="closest-list" rows={[...oldRow(v),
+    ...v.rows.map(r => ({key: r.key, testId: 'closest-row', label: `${r.rank}. ${r.title}`, value: r.failing === 1 ? '1 test missing' : `${r.failing} tests missing`,
+      title: r.title, sentence: `${r.rank}. ${r.title} · missing: ${r.missing}`}))]} />;
 }
 
-/** Its drawer: each failing test with what it has and what passing needs. */
+/** Its drawer: the list's age and basis, each failing test with what it has and what passing needs. */
 function Checklist({v}) {
-  return <ol className={own.list}>{v.rows.map(r => <li key={r.key}>
+  return <>{v.old ? <p className={own.line}>{v.old}</p> : null}{v.basis ? <p className={own.line}>{v.basis}</p> : null}
+    <ol className={own.list}>{v.rows.map(r => <li key={r.key}>
     <p className={own.line}><b>{r.rank}. {r.title}</b> <span className={own.dim}>{r.evidence}</span></p>
     <table className={own.table}><thead><tr><th scope="col">Test</th><th scope="col">Has</th><th scope="col">Needs</th></tr></thead>
       <tbody>{r.checks.map(k => <tr key={k.id} data-testid="closest-check"><td className={own.miss}>{k.label}</td><td>{k.have}</td><td>{k.need}</td></tr>)}</tbody></table>
-  </li>)}</ol>;
+  </li>)}</ol></>;
 }
 
 /** The slim bar under the KPIs: REPLAY, the exit judged and the run time; "How to read this" opens the help drawer.
@@ -174,6 +178,7 @@ export function BacktestFamilies({family = null}) {
   const help = <div data-testid="backtest-how">
     {how.lines.map(l => <p key={l} className={own.line} data-testid="backtest-how-line">{l}</p>)}
     <p className={own.line}>Each row: the average trade after costs over the long run (the gate&apos;s basis), signed and coloured; the bar shows that figure over the last 20 and 60 sessions and the long run (square), zero in the middle; * = a recent window below the certification minimum.</p>
+    <p className={own.line}>The figures are advisory: a past loss never holds a card. A row opens the idea type&apos;s full card.</p>
     {how.recentNote ? <p className={own.line} data-testid="backtest-recent-note">{how.recentNote}</p> : null}
     {check.bar ? <p className={own.line}>{check.bar}</p> : null}
     {how.basis.map(b => <p key={b} className={own.line}>{b}</p>)}
@@ -185,17 +190,17 @@ export function BacktestFamilies({family = null}) {
         : [
           issues.length ? {id: 'attention', title: 'Needs a look', urgency: 'act', count: issues.length,
             chip: <Chip tone="act">{line.kind === 'rules' ? 'RULES CHANGED' : line.kind === 'partial' ? 'PARTIAL' : line.kind === 'current' ? 'CHECK' : 'NOT CURRENT'}</Chip>,
-            body: <ul className={own.list} data-testid="backtest-attention">{issues.map(i => <li key={i.id} className={own.line} data-issue={i.id}>{i.text}</li>)}</ul>} : null,
+            body: <GlanceRows scope="attention" label="Needs a look" testId="backtest-attention"
+              rows={issues.map(i => ({key: i.id, testId: `issue-${i.id}`, label: i.label, value: i.value, level: 'watch', sentence: i.text}))} />} : null,
           {id: 'families', title: 'Idea types, ranked', w: 2, urgency: 'info', count: rows.length, chip: <Chip tone="info">REPLAY</Chip>,
             body: <FamilyRows rows={rows} cards={famCards} basis={how.basis} learn={learn} />,
-            footer: 'Long run, after costs · advisory (a past loss never holds a card) · a row opens the full card'},
+            footer: 'Long run, after costs · advisory'},
           check.state === 'missing' ? null : check.state === 'na' ? {id: 'closest', title: 'Closest to passing', state: 'na', reason: check.reason}
             : {id: 'closest', title: 'Closest to passing', urgency: 'info', count: check.rows.length, chip: <Chip tone="info">REPLAY</Chip>,
-              body: check.state === 'empty' ? <>{check.old ? <p className={own.line} data-testid="closest-old">{check.old}</p> : null}
-                <p className={own.line} data-testid="closest-empty">No idea type is waiting on its tests.</p></> : <Closest v={check} />,
-              ...(check.state === 'ok' ? {detail: <Checklist v={check} />} : {}),
-              full: check.more || check.basis ? <>{check.more ? <p className={own.line}>And {check.more} more further away.</p> : null}
-                {check.basis ? <p className={own.line}>{check.basis}</p> : null}</> : undefined},
+              body: check.state === 'empty' ? <>{check.old ? <GlanceRows scope="closest" label="Closest to passing" rows={oldRow(check)} /> : null}
+                <p className={own.line} data-testid="closest-empty" title="No idea type is waiting on its tests.">None waiting on tests</p></> : <Closest v={check} />,
+              detail: <Checklist v={check} />,
+              full: check.more ? <p className={own.line}>And {check.more} more further away</p> : undefined},
         ].filter(Boolean);
   const top = view && !view.unavailable ? <StatusBar line={line} help={help} openKey={family} rows={rows} cards={famCards} basis={how.basis} learn={learn} /> : null;
   return <main className={own.screen} data-page="backtest-families" data-testid="backtest-families">

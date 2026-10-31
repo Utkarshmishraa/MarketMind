@@ -1,11 +1,8 @@
 /* T-2507: the rules and strategies register on Backtest > My strategies (moved from the System > Kite tab) */
 .note { margin: 0; font-size: 13.5px; color: var(--mu); }
 .mu { color: var(--mu); font-size: 13px; }
-.src { font-family: var(--font-mono); font-size: 12px; color: var(--dim); }
 .strategyCard { break-inside: avoid; margin-bottom: 12px; min-width: 0; }
 .strategyBody { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.strategyLine { font-size: 13px; min-width: 0; overflow-wrap: break-word; }
-.strategySide { display: block; }
 .strategyStrip { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .improve > summary { cursor: pointer; font-size: 13px; font-weight: 600; }
 .improveList { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }

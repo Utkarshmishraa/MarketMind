@@ -17,7 +17,8 @@ import {kiteItem} from '@/lib/readiness';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
 import {useBrokerAccounts, useKiteStatus} from '@/hooks/useSystem';
 import {consumeRequestToken} from '../../app/kite-callback/consume';
-import {KiteConnection} from '@/components/settings/KiteSection';
+import {KiteConnection, KiteHelp} from '@/components/settings/KiteSection';
+import GlanceRows from '@/components/ui/GlanceRows';
 import {kiteTabView} from '@/components/settings/model';
 import AccountsView from './AccountsView';
 import {kiteAccountsKpis} from './kite-accounts-model';
@@ -25,11 +26,13 @@ import {kiteUsageRows, kiteUsageSummary} from './kite-usage';
 import styles from './SystemScreens.module.css';
 
 const TONE = {ok: 'ok', act: 'act', crit: 'crit', info: 'info'};
+const LEVEL = {ok: 'info', info: undefined, action: 'watch', critical: 'act'};
 
-function UsageRows({rows}) {
-  return <dl className={styles.rows} data-testid="kite-usage-rows">{rows.map(r => <div key={r.id} className={styles.row} data-row={r.id} title={r.title || undefined}>
-    <dt>{r.name}</dt><dd data-tone={r.tone}>{r.text}</dd></div>)}</dl>;
-}
+/** T-2532: the verdict and each family as glance rows (its use now and peak); a row opens its sentence. */
+const usageRows = (summary, rows) => [
+  {key: 'verdict', label: 'All calls', value: summary.short, level: LEVEL[summary.tone], sentence: summary.text, testId: 'kite-usage-verdict'},
+  ...rows.map(r => ({key: r.id, label: r.name, value: r.text, level: LEVEL[r.tone], sentence: r.title || undefined, testId: `kite-usage-${r.id}`})),
+];
 
 /** The request token Kite may hand back to this tab is used once and dropped (the callback page normally takes it). */
 function useTokenNotice(onChanged) {
@@ -62,13 +65,13 @@ export default function KiteAccountsView({config}) {
   const summary = kiteUsageSummary(usage || null, board.isError ? 'the operations board did not answer' : '');
   const cards = [
     {id: 'kite-connection', title: 'Kite connection', urgency: state?.attention ? 'act' : 'info',
-      chip: state ? <Chip tone={TONE[state.tone] || 'info'}>{state.tag}</Chip> : null,
+      chip: state ? <Chip tone={TONE[state.tone] || 'info'}>{state.tag}</Chip> : null, detail: <KiteHelp redirect={config?.kiteRedirect} />,
       body: state ? <KiteConnection state={state} status={kite.isError ? null : kite.data} redirect={config?.kiteRedirect} onChanged={refetch} />
         : <p className="ui-state" role="status">Reading the Kite status…</p>},
     {id: 'kite-use', title: 'Kite API use', urgency: summary.tone === 'critical' ? 'act' : summary.tone === 'action' && usage ? 'watch' : 'info',
       ...(board.data?.computed_at ? {asOf: board.data.computed_at, staleAfterS: 120} : {}),
       body: <div data-testid="kite-usage" data-status={usage?.status || (board.isError ? 'UNAVAILABLE' : 'LOADING')}>
-        <p className={styles.line} data-tone={summary.tone}>{summary.text}</p><UsageRows rows={kiteUsageRows(usage || null)} /></div>},
+        <GlanceRows scope="kite-use" label="Kite API use" rows={usageRows(summary, kiteUsageRows(usage || null))} /></div>},
     {id: 'accounts', title: 'Broker accounts and holdings import', urgency: 'info', body: <AccountsView />},
   ];
   return <main className={styles.screen} data-page="system-kite" data-system-view="kite">

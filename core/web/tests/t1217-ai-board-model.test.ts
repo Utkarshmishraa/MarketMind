@@ -18,7 +18,7 @@ describe('AI board mapper (T-1217)', () => {
     const view = mapBoard(on);
     const market = view.cards.find((c) => c.id === 'market-data')!;
     expect(market).toMatchObject({degrading: true, health: 'WARN', reasons: ['slow: p95 0.92 s vs usual 0.31 s (over 1.5x the 7-day same-hour baseline)']});
-    expect(market.freshness).toEqual({state: 'STALE', detail: 'data 1 min old (budget 1 min)'});
+    expect(market.freshness).toEqual({state: 'STALE', detail: 'data 1 min old (budget 1 min)', age: '1 min'});
     // a slow p95 the server did NOT flag stays un-flagged
     expect(view.cards.find((c) => c.id === 'broker')!.degrading).toBe(false);
     expect(view.header.degrading).toEqual(['Market data']);
@@ -26,7 +26,7 @@ describe('AI board mapper (T-1217)', () => {
 
   it('an over-age figure cannot say LIVE even when the cached over_budget flag is false', () => {
     const card = {...on.cards[0], freshness: {age_seconds: 57600, budget_seconds: 300, over_budget: false, market_trading: true}};
-    expect(mapSystemCard(card as OpsSystemCard).freshness).toEqual({state: 'STALE', detail: 'data 16 h old (budget 5 min)'});
+    expect(mapSystemCard(card as OpsSystemCard).freshness).toEqual({state: 'STALE', detail: 'data 16 h old (budget 5 min)', age: '16 h'});
   });
 
   it('formats the figures (ms / s, %, MB / GB, restarts) and shows missing ones as unavailable', () => {

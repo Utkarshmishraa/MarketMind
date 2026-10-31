@@ -82,11 +82,14 @@ export function serviceCards(board) {
     const v = mapSystemCard(c);
     const word = v.health === 'OK' ? 'Running' : v.health === 'WARN' ? 'Check' : v.health === 'FAULT' ? 'Fault' : 'Unavailable';
     const p95 = v.stats.find(s => s.key === 'p95')?.value;
+    // T-2532: the foot keeps the window ("last hour"); the baseline note is a sentence for the drawer
+    const [window, ...notes] = String(v.footer || '').split(' · ');
     return {
       id: `svc-${v.id}`, title: v.title, health: v.health, word, degrading: v.degrading, reasons: v.reasons, message: v.message,
       // T-1473 (live 24 Oct: 'SIGNAL_ENGINE', 'BATCH_SCHEDULER' on the cards): a card with no latency names its service in words
       line: [p95 ? `Slow replies ${p95}` : null, v.freshness?.detail || null].filter(Boolean).join(' · ') || plainText(v.service || ''),
-      stats: v.stats, sparkline: v.sparkline, sparklineLabel: v.sparklineLabel, footer: v.footer, freshness: v.freshness, service: v.service,
+      p95: p95 || null, age: v.freshness?.age || null, late: String(v.freshness?.state || '').toUpperCase() === 'STALE',
+      stats: v.stats, sparkline: v.sparkline, sparklineLabel: v.sparklineLabel, footer: window || undefined, notes, freshness: v.freshness, service: v.service,
     };
   });
 }

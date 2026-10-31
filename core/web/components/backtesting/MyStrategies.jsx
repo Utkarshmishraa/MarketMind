@@ -9,6 +9,7 @@ import {Card, EmptyState, ErrorState, Loading, StatusChip} from '@/components/ui
 import {useOnThisPc} from '@/lib/app-access';
 import {StrategyRefused, useSaveStrategy, useSetStrategyActive, useStrategyCatalogue, useUserStrategies,
   useUserStrategyResults} from '@/hooks/useUserStrategies';
+import GlanceRows from '@/components/ui/GlanceRows';
 import styles from './MyStrategies.module.css';
 import rFormat from '@/lib/r-format.js';
 
@@ -136,7 +137,7 @@ function Builder({cat, editing, canWrite, onDone}) {
         <label>Stop (× ATR 14 = 1R)<select value={spec.stop_atr} onChange={e => set({stop_atr: Number(e.target.value)})}>{steps(cat.stop_atr).map(v => <option key={v} value={v}>{v}</option>)}</select></label>
         <label>Target (R)<select value={spec.target_r} onChange={e => set({target_r: Number(e.target.value)})}>{steps(cat.target_r).map(v => <option key={v} value={v}>{v}</option>)}</select></label>
       </div>
-      <p className={styles.hint}>All conditions must hold on the same closed bar. The first signal of a day enters at the next bar&apos;s open.</p>
+      <GlanceRows scope="builder" rows={[{key: 'rule', label: 'Conditions', value: 'All on one bar', sentence: HELP.conditions}]} />
       <ol className={styles.conditions}>
         {spec.conditions.map((c, i) => <ConditionRow key={i} cat={cat} cond={c} index={i} removable={spec.conditions.length > 1}
           onChange={next => set({conditions: spec.conditions.map((x, j) => (j === i ? next : x))})}
@@ -153,9 +154,16 @@ function Builder({cat, editing, canWrite, onDone}) {
 }
 
 const r = v => rFormat.rText(v, {unknown: 'unknown'});   // T-2155: the one R text
+// T-2532 (owner 31 Oct, "rows of sentences"): the help sentences, each one click away from a short glance row
+const HELP = Object.freeze({
+  conditions: 'All conditions must hold on the same closed bar. The first signal of a day enters at the next bar’s open.',
+  noRun: 'No night run yet: an active strategy is replayed after tonight’s backtest.',
+  label: 'Your own rules are replayed on development data only; they never become an alert or a trade.',
+  empty: 'Build one above; it is replayed at night once you activate it.',
+});
 
 function RunFacts({run}) {
-  if (!run) return <p className={styles.hint}>No night run yet: an active strategy is replayed after tonight&apos;s backtest.</p>;
+  if (!run) return <GlanceRows scope="run-none" rows={[{key: 'none', label: 'Night run', value: 'None yet', sentence: HELP.noRun}]} />;
   const res = run.result || {};
   const dev = res.split?.development;
   return <div data-testid="strategy-run">
@@ -166,9 +174,14 @@ function RunFacts({run}) {
       <div><dt>Target first</dt><dd>{shareOrUnknown(res.target_rate)}</dd></div>
       <div><dt>Mean</dt><dd>{r(res.mean_r)}</dd></div>
       <div><dt>95% range</dt><dd>{res.mean_r_ci95?.[0] == null ? 'too few sessions' : `${r(res.mean_r_ci95[0])} to ${r(res.mean_r_ci95[1])}`}</dd></div>
-    </dl> : <p className={styles.hint}>{res.reason || 'No result for this night.'}</p>}
-    {dev ? <p className={styles.hint}>Development data {dev[0]} to {dev[1]} ({res.split.development_sessions} sessions); {res.split.holdout_sessions_excluded} holdout sessions never looked at.</p> : null}
-    {res.basis ? <p className={styles.hint}>{res.basis}</p> : null}
+    </dl> : null}
+    {/* T-2532: the result's reason, the data it used and its basis as glance rows (each sentence in the drawer) */}
+    <GlanceRows scope={`run-${run.strategy_id || run.night}`} rows={[
+      ...(run.status === 'COMPLETE' || run.status === 'TIMED_OUT' ? [] : [{key: 'reason', label: 'Result', value: 'None', sentence: res.reason || 'No result for this night.'}]),
+      ...(dev ? [{key: 'dev', label: 'Development data', value: `${res.split.development_sessions} sessions`,
+        sentence: `Development data ${dev[0]} to ${dev[1]} (${res.split.development_sessions} sessions); ${res.split.holdout_sessions_excluded} holdout sessions never looked at.`}] : []),
+      ...(res.basis ? [{key: 'basis', label: 'How it is scored', sentence: res.basis}] : []),
+    ]} />
   </div>;
 }
 
@@ -177,7 +190,7 @@ function StrategyCard({cat, s, run, canWrite, onEdit, limitReached}) {
   const error = toggle.error ? (toggle.error.problems || [toggle.error.message]).join('; ') : '';
   return <Card title={s.latest.name} id={`strategy-${s.strategy_id}`}
     state={<StatusChip state={s.active ? 'ACTIVE' : 'OFF'} label={s.active ? 'ACTIVE' : 'OFF'} detail={s.active ? 'replayed each night' : 'not replayed'} />}
-    meta={`${s.latest.spec.instrument} · ${s.latest.spec.direction} · ${s.latest.spec.timeframe} · entries ${s.latest.spec.entry_from}–${s.latest.spec.entry_until}, exit by ${s.latest.spec.exit_by} · stop ${s.latest.spec.stop_atr}× ATR, target ${s.latest.spec.target_r} R`}
+    meta={`${s.latest.spec.instrument} · ${s.latest.spec.direction} · ${s.latest.spec.timeframe}`}
     actions={canWrite ? <>
       <button type="button" onClick={onEdit}>Edit</button>
       <button type="button" disabled={toggle.isPending || (!s.active && limitReached)} title={!s.active && limitReached ? 'At most 5 active strategies' : undefined}
@@ -185,6 +198,8 @@ function StrategyCard({cat, s, run, canWrite, onEdit, limitReached}) {
     </> : null}
     footer={<details><summary>{s.versions.length} version{s.versions.length === 1 ? '' : 's'}</summary>
       <ol className={styles.versions}>{s.versions.map(v => <li key={v.version}>v{v.version} · saved {v.created_at.slice(0, 16).replace('T', ' ')} UTC · {v.name}</li>)}</ol></details>}>
+    <GlanceRows scope={`strategy-${s.strategy_id}`} rows={[{key: 'times', label: 'Exit by', value: s.latest.spec.exit_by, title: s.latest.name,
+      sentence: `Entries ${s.latest.spec.entry_from}–${s.latest.spec.entry_until}, exit by ${s.latest.spec.exit_by} · stop ${s.latest.spec.stop_atr}× ATR, target ${s.latest.spec.target_r} R`}]} />
     <ul className={styles.rules} aria-label="Conditions">{s.latest.spec.conditions.map((c, i) => <li key={i}>{conditionText(cat, c)}</li>)}</ul>
     {error ? <p role="alert" className={styles.problems}>{error}</p> : null}
     <RunFacts run={run} />
@@ -203,16 +218,18 @@ export default function MyStrategies() {
   const strategies = list.data?.strategies || [];
   const limitReached = activeLimitReached(list.data);
   return <section className={styles.wrap} aria-label="My strategies" data-testid="my-strategies">
-    <p className={styles.banner} data-testid="my-strategies-label"><StatusChip state="RESEARCH" label="RESEARCH · USER" /> {cat?.label || 'Your own rules are replayed on development data only; they never become an alert or a trade.'}</p>
+    <div className={styles.banner} data-testid="my-strategies-label"><StatusChip state="RESEARCH" label="RESEARCH · USER" />
+      <GlanceRows scope="my-label" rows={[{key: 'label', label: 'Your rules', value: 'Never a trade', sentence: cat?.label || HELP.label}]} /></div>
     {catalogue.isPending ? <Loading label="Loading the strategy builder" /> : catalogue.isError ? <ErrorState title="Strategy builder unavailable" message={catalogue.error.message} /> : <Card title={editing ? `Edit ${editing.latest.name}` : 'Build a strategy'}
-      meta={onPc === false ? 'Saving is available on this PC only.' : `Pick every rule from the lists. At most ${cat.max_active} strategies are replayed each night.`}>
+      meta={onPc === false ? 'Saving on this PC only' : `At most ${cat.max_active} replayed each night`}>
       <Builder key={`${editing?.strategy_id || 'new'}-${formKey}`} cat={cat} editing={editing} canWrite={onPc === true}
         onDone={() => { setEditing(null); setFormKey(k => k + 1); }} />
     </Card>}
     {list.isPending ? <Loading label="Loading your strategies" /> : list.isError ? <ErrorState title="Your strategies are unavailable" message={list.error.message} />
-      : !strategies.length ? <EmptyState title="No strategies saved yet">Build one above; it is replayed at night once you activate it.</EmptyState>
+      : !strategies.length ? <EmptyState title="No strategies saved yet"><GlanceRows scope="my-empty" rows={[{key: 'how', label: 'Build one above', sentence: HELP.empty}]} /></EmptyState>
         : <div className={styles.cards} data-testid="my-strategy-cards">
-          <p className={styles.hint}>{list.data.active} of {list.data.max_active} active · results are never ranked against the idea families.</p>
+          <GlanceRows scope="my-active" rows={[{key: 'active', label: 'Active', value: `${list.data.active} of ${list.data.max_active}`,
+            sentence: `${list.data.active} of ${list.data.max_active} active · results are never ranked against the idea families.`}]} />
           {results.isError ? <ErrorState title="Night results unavailable" message={results.error.message} /> : null}
           {strategies.map(s => <StrategyCard key={s.strategy_id} cat={cat} s={s} run={latestRun[s.strategy_id]} canWrite={onPc === true}
             limitReached={limitReached} onEdit={() => setEditing(s)} />)}
