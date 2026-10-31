@@ -175,3 +175,17 @@ def test_hook_stages_into_the_index_git_commit_a_hands_it(tmp_path):
     assert "regen: ui_tokens:" in r.stdout + r.stderr, r.stdout + r.stderr
     assert _has_gap(git("show", f"HEAD:{WEB_CSS}").stdout, gap)
     assert git("status", "--porcelain", "--untracked-files=no").stdout == ""
+
+
+def test_hook_refuses_a_staged_merge_conflict_marker(tmp_path):
+    """T-2531 (31 Oct): merge 4fbbf79bb committed conflict markers after a failed write; the hook now refuses them.
+    The markers are built here, so this file never holds a marker line itself."""
+    repo, git = _repo(tmp_path)
+    ours, theirs, mid = "<" * 7 + " HEAD", ">" * 7 + " branch", "=" * 7
+    (repo / "notes.txt").write_text("\n".join(["a", ours, "mine", mid, "theirs", theirs, ""]), encoding="utf-8")
+    git("add", "notes.txt")
+    r = git("commit", "-m", "half-resolved merge", check=False)
+    assert r.returncode != 0 and "merge conflict markers in: notes.txt" in r.stdout + r.stderr, r.stdout + r.stderr
+    (repo / "notes.txt").write_text("\n".join(["a", "mine", mid, "a lone line of equals signs is fine", ""]), encoding="utf-8")
+    git("add", "notes.txt")
+    git("commit", "-m", "resolved")

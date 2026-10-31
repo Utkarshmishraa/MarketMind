@@ -4,6 +4,10 @@
 # regenerates the outputs, stages them and prints what it did. A failing generator stops the commit. Installed with the
 # other hooks (git config core.hooksPath .githooks); never bypass with --no-verify.
 root=$(git rev-parse --show-toplevel) || exit 1
+# T-2531 (31 Oct: merge 4fbbf79bb committed <<<<<<< / >>>>>>> after a failed write during conflict resolution): a staged
+# text file that still holds a merge conflict marker line is never committed.
+marked=$(git diff --cached --name-only --diff-filter=ACMR -z | xargs -0 -r -I{} sh -c 'git show ":{}" 2>/dev/null | grep -Iq -E "^(<<<<<<<|>>>>>>>)( |$)" && echo "{}"')
+if [ -n "$marked" ]; then echo "pre-commit: BLOCKED - merge conflict markers in: $marked (T-2531)"; exit 1; fi
 # Known problem 12: on Windows `python3` is the Store stub that runs nothing; `python` first, then python3 (WSL / Linux)
 py=""
 for c in python python3; do
