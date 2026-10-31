@@ -194,7 +194,14 @@ def advisory_limits(config_dir: Path | None = None) -> dict:
             "plan_exit": hhmm((early.get("time_stop") or {}).get("last_exit_ist")),
             "chase_pct": float(chase) if isinstance(chase, (int, float)) and not isinstance(chase, bool) else None,
             "trades_per_day": per_day if isinstance(per_day, int) and not isinstance(per_day, bool) else None,
-            "guardrails_enabled": guard.get("enabled") is True}
+            "guardrails_enabled": guard.get("enabled") is True,
+            # T-993: the after-exit card's window and the re-entry record's lookback (display values, UNCALIBRATED)
+            "after_exit_minutes": _positive(guard.get("after_exit_card_minutes")),
+            "reentry_lookback_days": _positive(guard.get("reentry_lookback_days"))}
+
+
+def _positive(value) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else None
 
 
 def resolve_limit(value, day) -> str | None:
@@ -513,106 +520,6 @@ def closed_rule_review(pos: dict, *, event_types, idea_linked: bool, limits: dic
             "verdict": "RULES_BROKEN" if broken else "PARTLY_CHECKED" if unchecked else "RULES_KEPT",
             "learn": " ".join(lesson(c) for c in broken) if broken else "Nothing broken.",
             "basis": REVIEW_BASIS}
-
-
-GIVE_BACK_BASIS = ("today's CLOSED legs only, in exit order (FIFO from fills), net of charges (costs.yaml, per executed "
-                   "order); the running total starts at 0 before the first exit; partial exits of open legs and open "
-                   "P&L are not included (open P&L is shown separately)")
-
-
-def peak_give_back(items: list[dict]) -> dict:
-    """User decision 8 Oct 2026 (second risk opinion, docs/reviews/2026-10/risk-second-opinion-2026-10-08.md: a fact,
-    no threshold, D-006): the day's highest running realised net and how much of it has been given back since.
-    `items` are today's leg records with `status`, `realised` (gross FIFO), `costs` (charges of a closed leg) and
-    `closed_at`. Unknown realised or charges on any closed leg make every figure None with the reason (never a partial
-    figure presented as the day's). T-887: rupees and percent of the peak only, no R against a personal 1R."""
-    out = {"peak_realised_net": None, "peak_realised_net_at": None, "realised_net_closed": None,
-           "given_back_from_peak": None, "given_back_pct_of_peak": None, "entries_since_peak": None,
-           "give_back_basis": GIVE_BACK_BASIS, "give_back_reason": None}
-    closed = [i for i in items if i.get("status") == "CLOSED"]
-    if any(_num(i.get("realised")) is None for i in closed):
-        out["give_back_reason"] = "a closed leg has no fills (realised unknown)"
-        return out
-    if any(_num(i.get("costs")) is None for i in closed):
-        out["give_back_reason"] = "charges unknown for a closed leg (costs.yaml unreadable or leg incomplete)"
-        return out
-    if any(_parse(i.get("closed_at")) is None for i in closed):
-        out["give_back_reason"] = "a closed leg has no close time"
-        return out
-    running, peak, peak_at = 0.0, 0.0, None
-    for leg in sorted(closed, key=lambda i: _parse(i["closed_at"])):
-        running += float(leg["realised"]) - float(leg["costs"])
-        if running > peak + 1e-9:
-            peak, peak_at = running, leg["closed_at"]
-    given = round(peak - running, 2)
-    peak_time = _parse(peak_at) if peak_at else None
-    # T-993 (1): the trades opened after the day's best point (a carried-in leg is not an entry of today)
-    since = (sum(1 for i in items if not i.get("carried") and (_opened(i) or peak_time) > peak_time)
-             if peak_time else None)
-    out.update(peak_realised_net=round(peak, 2), peak_realised_net_at=_iso(peak_time),
-               realised_net_closed=round(running, 2), given_back_from_peak=given,
-               given_back_pct_of_peak=round(given / peak * 100, 1) if peak > 0 else None, entries_since_peak=since)
-    return out
-
-
-def _opened(rec: dict) -> datetime | None:
-    return _parse(rec.get("opened_at")) or _parse(rec.get("first_seen"))
-
-
-def _net(rec: dict) -> float | None:
-    """A CLOSED leg's net (realised - charges); None when either is unknown."""
-    realised, costs = _num(rec.get("realised")), _num(rec.get("costs"))
-    return None if realised is None or costs is None else realised - costs
-
-
-# T-993 (owner 17 Oct, T-981: quick re-entries lose): the "just exited" card's window. A display window for a fact
-# about his own trades, never a gate or a limit (D-006); the owner named 5 minutes.
-REENTRY_WINDOW_MINUTES = 5
-REENTRY_BASIS = ("your stored legs: a re-entry is a leg opened within the window after another leg's exit on the same "
-                 "session day (any contract); won = closed with net > 0 after charges (costs.yaml); open re-entries "
-                 "are not counted and legs with unknown P&L are left out and counted")
-GAVE_BACK_DAYS_SHOWN = 30   # T-993 (7): the most recent session days in the per-day gave-back record (display)
-
-
-def reentry_record(records_by_day: dict[str, list[dict]], window_minutes: int = REENTRY_WINDOW_MINUTES) -> dict | None:
-    """T-993 (2): his own re-entry record, e.g. "re-entries within 5 min of an exit: 1 of 7 won". A fact about his
-    trades, never advice or a block (D-006). None when no closed re-entry has a known net (omitted, never guessed)."""
-    window = timedelta(minutes=window_minutes)
-    n = won = unknown = 0
-    days: list[str] = []
-    for day, recs in records_by_day.items():
-        exits = [at for at in (_parse(r.get("closed_at")) for r in recs if r.get("status") == "CLOSED") if at]
-        for rec in recs:
-            opened = _opened(rec)
-            if opened is None or rec.get("status") != "CLOSED" \
-                    or not any(timedelta(0) <= opened - at <= window for at in exits):
-                continue
-            net = _net(rec)
-            if net is None:
-                unknown += 1
-                continue
-            n, won = n + 1, won + (net > 0)
-            if day not in days:
-                days.append(day)
-    if not n:
-        return None
-    text = (f"re-entries within {window_minutes} min of an exit: {won} of {n} won"
-            + (f" ({unknown} with unknown P&L left out)" if unknown else ""))
-    return {"window_minutes": window_minutes, "reentries": n, "won": won, "unknown": unknown, "days": sorted(days),
-            "text": text, "basis": REENTRY_BASIS}
-
-
-def gave_back_days(records_by_day: dict[str, list[dict]], limit: int = GAVE_BACK_DAYS_SHOWN) -> list[dict]:
-    """T-993 (7): per session day, the day's best running realised net and how much was given back by the close of
-    the last leg (``peak_give_back`` on that day's legs), newest first, so any future threshold comes from his own
-    history. A day with an unknown figure keeps its reason."""
-    out = []
-    for day in sorted(records_by_day, reverse=True)[:limit]:
-        fact = peak_give_back(records_by_day[day])
-        out.append({"day": day, "peak": fact["peak_realised_net"], "peak_at": fact["peak_realised_net_at"],
-                    "end": fact["realised_net_closed"], "given_back": fact["given_back_from_peak"],
-                    "given_back_pct": fact["given_back_pct_of_peak"], "reason": fact["give_back_reason"]})
-    return out
 
 
 def _ordinal(n: int) -> str:

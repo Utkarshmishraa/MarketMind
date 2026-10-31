@@ -73,4 +73,12 @@ MIGRATIONS = (
         "state TEXT NOT NULL CHECK (state IN ('IDEA','OWN_CALL')), idea_id TEXT, idea_type TEXT, shown_at TEXT, "
         "entry_at TEXT, basis TEXT NOT NULL, window_minutes REAL, matched_at TEXT NOT NULL)",
     )),
+    # T-993 (owner 17 Oct, T-981: gains peak around 10:40 and are given back): the day's best point, one row per session:
+    # the running maximum of the served day net (best, best_at) written at each in-session worker pass, and at the read
+    # after the close the close and the amount given back (best - close). Written by trades.keep_gains only. A new
+    # table, no data rewrite: sessions before it have no row (their best is "not recorded").
+    Migration(8, "the day's best point and amount given back per session (T-993)", sql=(
+        "CREATE TABLE IF NOT EXISTS personal_day_best (session TEXT PRIMARY KEY, best REAL NOT NULL, "
+        "best_at TEXT NOT NULL, close REAL, close_at TEXT, given_back REAL, updated_at TEXT NOT NULL)",
+    )),
 )

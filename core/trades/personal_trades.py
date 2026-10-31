@@ -37,13 +37,13 @@ import shared.session
 from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.kite_names import index_spot_name   # T-850: NIFTY -> "NIFTY 50" for the underlying spot
 from shared.contracts.session_date import IST   # the one IST (was a second copy here)
-from trades import account_reads, delivery, fills_basis, holdings_sale_repair, idea_match, trade_advice
+from trades import account_reads, delivery, fills_basis, holdings_sale_repair, idea_match, keep_gains, trade_advice
 from trades.live_ticks import LivePriceMixin   # 8 Oct 2026: live position prices from the Kite stream
 from trades.personal_rules import (
     PLAN_BASES, _fmt_rupees, _iso, _num, _parse, _plan_exit_at, _plan_source, _superseded_carry_close,
     advisory_limits, advisory_rules, closed_r, closed_rule_review, entries_advisory, entries_history, entry_stop_of,
-    exit_slip, exits_today_of, gave_back_days, level_sources, lots_of, no_stop_reason_of, own_plan, peak_give_back,
-    reentry_record, set_leg_anchor, sizing_for, stop_in_force, stop_side_problem, verdict_for,
+    exit_slip, exits_today_of, level_sources, lots_of, no_stop_reason_of, own_plan, set_leg_anchor, sizing_for,
+    stop_in_force, stop_side_problem, verdict_for,
 )
 
 SOURCE = "PERSONAL"
@@ -2311,6 +2311,7 @@ class PersonalTracker(LivePriceMixin):
                 requested, self._sync_requested = self._sync_requested, False   # T-914: a "read now" request
                 if is_open:
                     await self.session_pass(now, requested)
+                    await self.record_day_best(now)   # T-993: the day's best point, each in-session pass
                 else:
                     await self.offhours_pass(now, requested)
                 await self.match_ideas(now)   # T-2512: new legs at once, past legs once (the backfill)
@@ -2360,6 +2361,7 @@ class PersonalTracker(LivePriceMixin):
         open_now = [p for p, _ in priced]
         self._open_figures(day, open_now, today)
         day["day_net"] = self._served_day_net(self._day_net(records, priced, today, now), today, now)
+        day.update(self._keep_gains(day["day_net"], records, now))
         return {"as_of": _iso(now), "source": SOURCE, "items": items, "sync": dict(self.state), "filter": status,
                 "superseded": superseded,
                 "day": day, "quote": self.quote_state(now),
@@ -2504,6 +2506,7 @@ class PersonalTracker(LivePriceMixin):
             conn.execute("INSERT INTO personal_day_net(session, payload, kept_at) VALUES (?,?,?) ON CONFLICT(session) "
                          "DO UPDATE SET payload=excluded.payload, kept_at=excluded.kept_at",
                          (today, json.dumps(net, sort_keys=True, allow_nan=False), _iso(now)))
+        self.note_day_net(net, now, close=True)   # T-993: the session's close and the amount given back
 
     @classmethod
     def _today(cls, pos: dict, today: str | None) -> dict:
@@ -2565,13 +2568,6 @@ class PersonalTracker(LivePriceMixin):
         out["last_loss_closed_at"] = _iso(last)
         now = datetime.now(timezone.utc)
         out["minutes_since_last_loss"] = round((now - last).total_seconds() / 60, 1) if last else None
-        # T-993 (2): the last exit of the day, for the "just exited" card (shown for REENTRY_WINDOW_MINUTES)
-        exits = [at for at in (_parse(r.get("closed_at")) for r in records if r.get("status") == "CLOSED") if at]
-        last_exit = max(exits) if exits else None
-        out["last_exit_closed_at"] = _iso(last_exit)
-        out["minutes_since_last_exit"] = round((now - last_exit).total_seconds() / 60, 1) if last_exit else None
-        # user 8 Oct 2026 (second risk opinion): give-back from today's peak (rupees, % of the peak) + the trade count
-        out.update(peak_give_back(items))
         if PersonalTracker._adv_limits is None:
             PersonalTracker._adv_limits = advisory_limits()
         adv = PersonalTracker._adv_limits
@@ -2580,10 +2576,50 @@ class PersonalTracker(LivePriceMixin):
         history = entries_history(by_day, per_day) if per_day and by_day is not None else None
         out["entries_advisory"] = entries_advisory(out.get("entries_today"), per_day, history,
                                                    bool(adv.get("guardrails_enabled")))
-        # T-993 (2, 7): facts about his own history (advisory only, D-006): re-entry record, per-day gave-back
-        out["reentry_record"] = reentry_record(by_day) if by_day is not None else None
-        out["gave_back_days"] = gave_back_days(by_day) if by_day is not None else None
         return out
+
+    def _keep_gains(self, day_net: dict, records: list[dict], now: datetime) -> dict:
+        """T-993 (owner 17 Oct; T-981): the keep-the-gains facts served with the day summary, all about his own trades
+        and advisory only (D-006): ``kept_today`` (the session's recorded best point of THE day net, the share of it in
+        hand now, trades opened since), ``after_exit`` (the last exit today and his re-entry record on the same
+        underlying, for the Desk's after-exit card) and ``gave_back_sessions`` (best, close and given back per session,
+        for Trades > History > Performance). ``now`` is the read's clock; the session comes from shared.session."""
+        if PersonalTracker._adv_limits is None:
+            PersonalTracker._adv_limits = advisory_limits()
+        adv = PersonalTracker._adv_limits
+        current = session_day(now, self.cfg)
+        session = day_net.get("date") or current
+        by_day = self._history_by_day(self._costs_cfg())
+        window, lookback = adv.get("after_exit_minutes"), adv.get("reentry_lookback_days")
+        with self.repo.connect() as conn:
+            row = keep_gains.best_row(conn, session)
+            sessions = keep_gains.gave_back_sessions(conn, current)
+        record = (keep_gains.reentry_record(by_day, date.fromisoformat(current), window, int(lookback))
+                  if by_day is not None and window and lookback else None)
+        return {"kept_today": keep_gains.kept_today(row, day_net, None if by_day is None else by_day.get(session, [])),
+                "after_exit": keep_gains.after_exit(records, now, window, record),
+                "gave_back_sessions": sessions}
+
+    def note_day_net(self, day_net: dict, now: datetime, close: bool = False) -> dict | None:
+        """T-993: record the session's running best of THE day net (keep_gains.record_best). In the session only a LIVE
+        figure of the current session (shared.session) counts; ``close`` = the read after the close, whose figure is the
+        session's close. A kept (earlier session's) or unknown figure is never recorded."""
+        session = session_day(now, self.cfg)
+        value = _num(day_net.get("value"))
+        if value is None or day_net.get("kept") or day_net.get("date") != session:
+            return None
+        if not close and day_net.get("state") != "LIVE":
+            return None
+        with self.repo.connect() as conn:
+            return keep_gains.record_best(conn, session, value, now, close=close)
+
+    async def record_day_best(self, now: datetime) -> dict | None:
+        """T-993: one worker pass's best-point sample, from the shared positions build (the day net other services
+        read; no second build of the day net)."""
+        if not market_open(now, self.cfg)[0]:
+            return None
+        body = json.loads(await self.shared_positions("open"))
+        return self.note_day_net((body.get("day") or {}).get("day_net") or {}, now)
 
     _hist_cache: tuple | None = None
 
