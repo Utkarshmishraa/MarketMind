@@ -1,0 +1,63 @@
+{
+  "_doc": "T-1575 (owner 24 Oct: remove proxies that are not needed, one route table): the ONE list of every way a browser request reaches a MarketMind service. The web app is the single front door: the services sit on Docker's internal network (no published port), and the service token that writes need is attached by the web server, never by the browser. T-2508 R2 (owner 31 Oct 2026): every browser address names its service, /api/<service>/<the service's own path>, keyed by the compose names; no other web route may use a service name as its first segment. Readers: lib/front-door.cjs (next.config.js rewrites and redirects, middleware.js, lib/service-write-routes.js, the route handlers' service origins), lib/owner-private.mjs (the private section), and the guards core/web/tests/t1575-front-door.test.js, tests/ops/test_t1575_routes_and_environments.py (no route outside this list; a removed route stays removed) and tests/ops/test_t2508_front_door_privacy.py (every proxied read is private or classified public). Doc: docs/architecture/routes-and-environments.md.",
+  "services": {
+    "broker": {"compose": "broker", "port": 8000, "port_env": "AI_PORT", "url_env": ["SERVER_INTERNAL_URL"]},
+    "ideas": {"compose": "ideas", "port": 8001, "port_env": "ORCHESTRATOR_PORT", "url_env": ["ORCHESTRATOR_INTERNAL_URL"]},
+    "trades": {"compose": "trades", "port": 8002, "port_env": "TRACKER_PORT", "url_env": ["TRACKER_INTERNAL_URL"]},
+    "market-data": {"compose": "market-data", "port": 8004, "port_env": "INSIGHT_DATA_PORT", "url_env": ["INSIGHT_DATA_INTERNAL_URL"]},
+    "collector": {"compose": "collector", "port": 8005, "port_env": "COLLECTOR_PORT", "url_env": ["COLLECTOR_INTERNAL_URL"]}
+  },
+  "proxies": [
+    {"prefix": "/api/broker", "service": "broker", "why": "every page's broker reads (Kite account, holdings, news, prices, research); writes go to the write proxy"},
+    {"prefix": "/api/ideas", "service": "ideas", "why": "every page's ideas reads (Desk, alerts, operations, settings); writes go to the write proxy"},
+    {"prefix": "/api/trades", "service": "trades", "why": "every page's trades reads (your trades, the tracker); writes go to the write proxy"}
+  ],
+  "handlers": [
+    {"path": "/api/service-write/[backend]/[...path]", "services": ["broker", "ideas", "trades"], "why": "the browser's writes; middleware.js sends them here and the web server attaches the service token"},
+    {"path": "/api/kite/credentials", "services": ["broker"], "why": "saves the Kite key/secret server-side with the service token; the reply is filtered so nothing secret comes back"},
+    {"path": "/api/kite/login", "services": ["broker"], "why": "redirects to Kite with a login URL the broker builds; the browser never sees the key"},
+    {"path": "/api/development/board", "services": ["broker"], "why": "T-1283: the Development page's board read with lean rows (the tickets' details only per ticket or for a search), from the broker's local-only GET /development/board"},
+    {"path": "/api/market-data/[...path]", "services": ["market-data"], "why": "market-data's front door: an allow-list of its read paths (components/market-insight/lib/relay-paths.js), not a whole-service proxy"},
+    {"path": "/api/private-read/[...path]", "services": ["ideas"], "why": "T-1981: a mixed ideas read (monitor, inbox, alerts, outcomes, day review) for anyone who is not the owner, with the owner's positions, personal alerts and P&L stripped (lib/owner-private.mjs; middleware.js sends it here)"},
+    {"path": "/api/shell/machine", "services": [], "why": "the status bar's machine role (live / dev) and read-only flag, from this web server's environment (not core/config)"},
+    {"path": "/api/shell/health", "services": ["ideas"], "why": "T-1697: the System pill's lean view of ideas' operations board (overall, incidents today, computed at) on every page"},
+    {"path": "/api/shell/stream", "services": ["collector"], "why": "the status bar's WS state from the collector's /health; the collector has no proxy prefix"}
+  ],
+  "private": {
+    "_doc": "T-1981 / T-2498 / T-2508 R2: the owner's personal reads, checked by lib/owner-private.mjs in middleware.js on the percent-decoded path. refused: a read that is the owner's own trading data as a whole (403 for anyone but the owner). stripped: a mixed ideas read under stripped_base, served through /api/private-read with every personal row removed.",
+    "refused": [
+      {"pattern": "^/api/trades/api/trades/(?:personal|analytics|manual-trades|risk-day)(?:/|$)", "why": "trades: personal positions / trades / prices / day KPIs, the journal, analytics of personal trades, the account's day risk"},
+      {"pattern": "^/api/ideas/api/ideas/(?:personal|risk-day|risk-budget)(?:/|$)", "why": "ideas: the personal reads, the account's day risk (alert bar 'Open 2 · risk at stops') and budget"},
+      {"pattern": "^/api/ideas/api/ideas/desk/ai/debrief(?:/|$)", "why": "T-2498: the desk AI's session debrief is written from the owner's own trades"},
+      {"pattern": "^/api/broker/(?:portfolio|orders)(?:/|$)", "why": "broker: holdings and orders"},
+      {"pattern": "^/api/broker/zerodha/(?:positions|holdings|orders|trades|margins|funds|profile|portfolio-analysis|portfolios)(?:/|$)", "why": "broker: the Kite account reads; T-2508 R2: + the holdings' portfolio analysis and portfolio list (found by the every-read guard)"},
+      {"pattern": "^/api/broker/broker/kite/(?:positions|orders|trades|trade-journal|margins|gtts)(?:/|$)", "why": "T-2508 R2 (found by the every-read guard; served whole to a viewer before): the broker's personal Kite reads (positions, order book and order history, fills and trade history, the trade journal, margins, GTT exit triggers)"},
+      {"pattern": "^/api/broker/(?:finance|wealth/portfolio|ws/portfolio)(?:/|$)", "why": "T-2508 R2 (found by the every-read guard): the owner's finance accounts, transactions and forecast, the portfolio optimisation and the portfolio push stream"}
+    ],
+    "stripped_base": "/api/ideas/api/ideas",
+    "stripped": ["monitor", "inbox", "alerts", "alerts/history", "session-outcomes", "day-review"]
+  },
+  "redirects": [
+    {"sources": ["/fno", "/fno/:path*", "/signals", "/analysis"], "destination": "/dashboard", "why": "user 8 Oct: these never had a page; old bookmarks land on the Dashboard"},
+    {"sources": ["/settings", "/session", "/batches", "/audit", "/ledger-maintenance"], "destination": "/system", "why": "their screens are tabs of System"},
+    {"sources": ["/ai"], "destination": "/system?tab=ai", "why": "T-1403: the AI board is System > AI"},
+    {"sources": ["/ai/news"], "destination": "/news", "why": "T-1403: News is /news again"},
+    {"sources": ["/chat"], "destination": "/news?tab=knowledge", "why": "T-1225: the old AI web app is retired"},
+    {"sources": ["/holdings"], "destination": "/portfolio", "why": "live check 29 Oct: /holdings was a 404; Holdings is the /portfolio page (Trades > Holdings, lib/page-names.js)"}
+  ],
+  "removed": [
+    {"path": "/api/zerodha/prices/stream", "why": "T-1209: one live-price stream path; the browser opens /api/broker/zerodha/prices/stream (the broker answers no-transform, so the rewrite passes each message as sent)"},
+    {"path": "/api/shell/context", "why": "T-1208: core/config is read by ideas only (GET /api/ideas/api/ideas/config-context); the machine role moved to /api/shell/machine"},
+    {"path": "/api/market-insight/context", "why": "T-1208: the Market insight context is part of ideas' config/context answer"},
+    {"path": "/documentation/:id", "why": "T-1575: no page or Desk file ever linked it (the Orchestrator's README endpoint went with it)"},
+    {"path": "/api/data-sources", "why": "T-1166: Kite is the one market-data provider, so the data-source selector (this relay and market-data's /api/sources) is deleted; payloads still name their provider and source"},
+    {"path": "http://localhost:3000 (next dev), :3017 (VS Code preview)", "why": "T-1575: one local copy, the dev stack"},
+    {"path": "/orchestrator-ui/*, the framed Desk's root files, /ui-core/:file", "why": "T-1645 (owner 24 Oct 2026): the old framed Desk is deleted; /orchestrator is the React Desk"},
+    {"path": "/api/operations/*, /api/market/*, /api/providers/* (bare, without a service prefix)", "why": "T-1757: the old same_origin_api rewrites; every browser read and write to ideas goes through its service prefix"},
+    {"path": "/mia-backend/server/*, /mia-backend/orchestrator/*, /mia-backend/tracker/*", "why": "T-2508 R2 (owner 31 Oct 2026): the proxy prefixes are /api/broker, /api/ideas and /api/trades; the old prefixes are removed, not aliased"},
+    {"path": "/api/news/*, /api/sources/*, /api/knowledge/*, /api/finance/*, /api/zerodha/*, /api/research/*, /api/tickers/*, /api/stocks/*, /api/portfolio/*, /api/orders/*, /api/audit/*, /api/settings/*, /api/ledger-maintenance/*", "why": "T-2508 R2: the broker's /api/<domain> shortcut (T-1598 server_api) is removed; the browser calls /api/broker/<domain>/*"},
+    {"path": "/api/broker/kite/credentials, /api/broker/kite/login (web handlers)", "why": "T-2508 R2: /api/broker/* is the broker's proxy, so the web's own Kite handlers are /api/kite/credentials and /api/kite/login"},
+    {"path": "/api/market-insight/*", "why": "T-2508 R2: market-data's allow-list relay is /api/market-data/*"},
+    {"path": "/api/orchestrator/*, /api/tracker/* (service routes)", "why": "T-2508 R2: ideas' routes are /api/ideas/*, trades' are /api/trades/*"}
+  ]
+}

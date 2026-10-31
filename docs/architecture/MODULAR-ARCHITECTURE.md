@@ -10,13 +10,13 @@ The repository already has useful layers, but they are applied unevenly:
 
 | Concern | Current implementation | Direction |
 | --- | --- | --- |
-| Page and view | Next.js App Router pages such as `mia/web/app/system/page.jsx`, plus shared and feature components under `components/` | Pages compose views and page state. Feature components own presentation. Pages do not call brokers or contain business rules. |
-| HTTP controller | Next.js route handlers under `mia/web/app/api/`, including `mia/web/app/api/broker/kite/credentials/route.js` | Route handlers validate transport details, apply access policy, call one use case, and map its result to HTTP. |
-| Client service | `mia/web/lib/api-client.js` and shared transport helpers | Browser code calls same-origin Next.js endpoints. A feature client module may wrap those calls and map DTOs to view state. |
+| Page and view | Next.js App Router pages such as `core/web/app/system/page.jsx`, plus shared and feature components under `components/` | Pages compose views and page state. Feature components own presentation. Pages do not call brokers or contain business rules. |
+| HTTP controller | Next.js route handlers under `core/web/app/api/`, including `core/web/app/api/kite/credentials/route.js` | Route handlers validate transport details, apply access policy, call one use case, and map its result to HTTP. |
+| Client service | `core/web/lib/api-client.js` and shared transport helpers | Browser code calls same-origin Next.js endpoints. A feature client module may wrap those calls and map DTOs to view state. |
 | Server service | Next.js server helpers and Python service modules | Services perform a use case and coordinate adapters. They do not render UI or depend on an HTTP response object. |
-| DTO / schema | Python Pydantic types under `mia/broker/src/dto/`; request models also exist beside some controllers | DTOs define validated input and output at a process or browser boundary. They are explicit allowlists, not persistence models. |
-| Domain model and policy | Domain logic lives in service-owned Python packages such as `mia/ideas/ideas/`, `mia/trades/`, and `mia/collector/` | Keep business rules with the service that owns them. Extract pure policies when that improves reuse and tests. |
-| Persistence | Service-owned SQLite stores and repositories, including `mia/broker/src/services/wealth_db.py` and Orchestrator storage modules | Persistence stays behind the owning service's repository or store. Use the established connection helpers and keep database records separate from API DTOs. |
+| DTO / schema | Python Pydantic types under `core/broker/src/dto/`; request models also exist beside some controllers | DTOs define validated input and output at a process or browser boundary. They are explicit allowlists, not persistence models. |
+| Domain model and policy | Domain logic lives in service-owned Python packages such as `core/ideas/ideas/`, `core/trades/`, and `core/collector/` | Keep business rules with the service that owns them. Extract pure policies when that improves reuse and tests. |
+| Persistence | Service-owned SQLite stores and repositories, including `core/broker/src/services/wealth_db.py` and Orchestrator storage modules | Persistence stays behind the owning service's repository or store. Use the established connection helpers and keep database records separate from API DTOs. |
 
 The Next.js client is a browser-facing application and a same-origin API boundary; it is not another owner of Kite, Orchestrator, or Tracker state. Python processes remain separate services. For example, Server owns Kite authentication, Orchestrator owns decisions and risk gates, Tracker owns trade lifecycle, and Insight data owns its read-only Kite-derived analytics. AIAD remains a separate advisory application.
 
@@ -39,7 +39,7 @@ The Next.js client is a browser-facing application and a same-origin API boundar
 Use these as destinations for new code and gradual extraction; do not create empty folders or move entire packages merely to match a diagram.
 
 ```text
-mia/web/
+core/web/
   app/<route>/page.jsx                 # route composition / view entry
   app/api/<feature>/route.js           # HTTP controller
   features/<feature>/
@@ -51,7 +51,7 @@ mia/web/
   components/                           # genuinely shared UI
   lib/platform/                         # transport, auth, logging, configuration
 
-mia/<service>/
+core/<service>/
   api/                                  # FastAPI controllers and app wiring
   dto/                                  # Pydantic request/response schemas
   services/                             # application use cases and provider adapters
@@ -60,7 +60,7 @@ mia/<service>/
   tests/                                # tests next to the owning service
 ```
 
-The Python tree is a destination convention, not a demand to relocate stable modules. The server already has `mia/broker/src/controllers/`, `mia/broker/src/dto/`, and `mia/broker/src/services/`. Orchestrator, Tracker, Insight data, and the signal engine can adopt the same vocabulary gradually while preserving their existing import paths and public HTTP contracts.
+The Python tree is a destination convention, not a demand to relocate stable modules. The server already has `core/broker/src/controllers/`, `core/broker/src/dto/`, and `core/broker/src/services/`. Orchestrator, Tracker, Insight data, and the signal engine can adopt the same vocabulary gradually while preserving their existing import paths and public HTTP contracts.
 
 ## Service and dependency boundaries
 
@@ -85,7 +85,7 @@ Shared code belongs in a small platform or contract module only when at least tw
 5. Run the feature unit tests, owning service tests, and mocked browser route test when UI behavior changes. Verify the Windows Docker build from that exact source commit.
 6. Repeat one feature at a time. Split oversized service modules only when a testable responsibility has a clear owner; do not combine services or change trading rules as part of architecture work.
 
-The first low-risk reference flow is Settings' Kite credential save: its page uses `mia/web/lib/api-client.js`, while `mia/web/app/api/broker/kite/credentials/route.js` is already the HTTP boundary and filters the upstream response. A follow-up implementation should extract request/response DTO mapping and the server call into a server-only feature service, preserving the current LAN refusal and ensuring neither API key nor secret is ever returned to the browser or logged.
+The first low-risk reference flow is Settings' Kite credential save: its page uses `core/web/lib/api-client.js`, while `core/web/app/api/kite/credentials/route.js` is already the HTTP boundary and filters the upstream response. A follow-up implementation should extract request/response DTO mapping and the server call into a server-only feature service, preserving the current LAN refusal and ensuring neither API key nor secret is ever returned to the browser or logged.
 
 ## Required checks for each extraction
 

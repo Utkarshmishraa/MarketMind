@@ -90,7 +90,7 @@ def test_a_full_uncached_pass_marks_the_weekly_run(tmp_path):
 # ---------------------------------------------------------------- the key and the on/off rules, on a real repository
 def _repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
-    for rel in ("mia/ideas/x.py", "mia/web/app/page.jsx", "mia/web/package.json", "docs/a.md"):
+    for rel in ("core/ideas/x.py", "core/web/app/page.jsx", "core/web/package.json", "docs/a.md"):
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
         (repo / rel).write_text("1\n")
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
@@ -135,10 +135,10 @@ def test_the_cache_is_off_without_a_recent_full_run_and_on_with_one(tmp_path):
     assert _keys(tmp_path, repo, "GATE_NO_CACHE=1", f"{int(time.time())} {head}\n")["ON"] == "0"
     stale = _keys(tmp_path, repo, marker=f"{int(time.time()) - 8 * 86400} {head}\n")
     assert stale["ON"] == "0" and "days old" in stale["WHY"]
-    (repo / "mia/web/package.json").write_text("2\n")
+    (repo / "core/web/package.json").write_text("2\n")
     _commit(repo)
     dep = _keys(tmp_path, repo, marker=f"{int(time.time())} {head}\n")
-    assert dep["ON"] == "0" and "mia/web/package.json" in dep["WHY"]
+    assert dep["ON"] == "0" and "core/web/package.json" in dep["WHY"]
 
 
 @linux
@@ -161,11 +161,11 @@ def test_t1708_the_key_is_computed_under_set_u_and_follows_the_playwright_versio
 def test_a_python_change_keeps_the_browser_keys_and_a_web_change_moves_both(tmp_path):
     repo = _repo(tmp_path)
     k0 = _keys(tmp_path, repo)
-    (repo / "mia/ideas/x.py").write_text("2\n")
+    (repo / "core/ideas/x.py").write_text("2\n")
     _commit(repo)
     k1 = _keys(tmp_path, repo)
     assert k1["KEY_orch"] != k0["KEY_orch"] and k1["KEY_vitest"] == k0["KEY_vitest"]
-    (repo / "mia/web/app/page.jsx").write_text("2\n")
+    (repo / "core/web/app/page.jsx").write_text("2\n")
     _commit(repo)
     k2 = _keys(tmp_path, repo)
     assert k2["KEY_orch"] != k1["KEY_orch"] and k2["KEY_vitest"] != k1["KEY_vitest"]
@@ -185,14 +185,14 @@ def test_a_cached_build_runs_again_when_its_e2e_has_to_run(tmp_path):
 
 # ---------------------------------------------------------------- inputs of the browser jobs cover what they read
 FRONT = re.search(r"^FRONT_INPUTS=\((.*?)\)", CACHE_SH.read_text(encoding="utf-8"), re.S | re.M).group(1).split()
-JS_DIRS = ("mia/web", "tests/e2e")   # the FRONT jobs' code (node --test mia/tests: whole tree)
+JS_DIRS = ("core/web", "tests/e2e")   # the FRONT jobs' code (node --test core/tests: whole tree)
 SKIP = {"node_modules", ".next", "public", "vendor"}
-LITERAL = re.compile(r"""(['"`])((?:\.\.?/|mia/|deploy/|scripts/|docs/|tests/)[^'"`$\s]*)\1""")
+LITERAL = re.compile(r"""(['"`])((?:\.\.?/|core/|deploy/|scripts/|docs/|tests/)[^'"`$\s]*)\1""")
 JOINED = re.compile(r"""path\.(?:join|resolve)\(([^()]*)\)""")
 SEGMENT = re.compile(r"""['"]([^'"]+)['"]""")
 # a path named in text the page shows, never opened by the job (file, literal) -> why
-NOT_READS = {("mia/web/components/DevelopmentBoard.jsx", "docs/BOARD.md"): "the board page's 'Source:' label",
-             ("mia/web/tests/t1168-architecture-reference.test.jsx", "README.md"):
+NOT_READS = {("core/web/components/DevelopmentBoard.jsx", "docs/BOARD.md"): "the board page's 'Source:' label",
+             ("core/web/tests/t1168-architecture-reference.test.jsx", "README.md"):
                  "joined to docs/architecture/target-2026-10 (inside), not the repository README",
              ("tests/e2e/post-deploy-smoke-sh.test.cjs", "local-data/deploy-smoke"):
                  "joined to the test's own temp repo, not this one (matched only once a deploy made the real folder)"}
@@ -217,7 +217,7 @@ def test_the_browser_jobs_read_nothing_outside_their_cache_inputs():
                 rel = p.relative_to(ROOT).as_posix()
                 if set(ref.strip("/").split("/")) <= {"..", "."} or (rel, ref) in NOT_READS:
                     continue   # bare navigation names no file; NOT_READS are display text
-                for start in (p.parent, ROOT / "mia" / "web", ROOT):   # the file's folder, the web app's cwd, the repo
+                for start in (p.parent, ROOT / "core" / "web", ROOT):   # the file's folder, the web app's cwd, the repo
                     try:
                         cand = (start / ref).resolve()
                         cand.relative_to(ROOT.resolve())

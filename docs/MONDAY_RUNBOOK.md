@@ -20,14 +20,14 @@ safety rule until approval wiring and a reviewed strategy report exist). Nothing
 The stack runs all the time under Docker Desktop; a deploy (`scripts\mm.ps1 deploy <sha>`) starts it. Only the web app
 publishes a port: the app is http://127.0.0.1:4000. The services (server, decisions, trades, market-data, live-signals,
 jobs, ai) are reached only inside the stack by service name ([routes and environments](architecture/routes-and-environments.md));
-from the PC read them through the web app (`/mia-backend/<server|orchestrator|tracker>/...`) or System > Health.
+from the PC read them through the web app (`/api/<broker|ideas|trades>/...`) or System > Health.
 
 Before 09:15 IST, in this order:
 1. MIA -> Settings -> **Connect Zerodha** (daily token). Everything below reads market data through this one Kite
    session (R-068: Kite is the source of truth for prices, option chain, lots, strikes and expiries).
 2. The morning go/no-go says GO (scheduled 08:30; `scripts\go_no_go.py`, [`COMMANDS.md`](COMMANDS.md)), and System >
    Health shows every service healthy.
-3. Recording: `curl.exe -s http://127.0.0.1:4000/api/market-insight/snapshots/status` -> `"recording": true` (after
+3. Recording: `curl.exe -s http://127.0.0.1:4000/api/market-data/snapshots/status` -> `"recording": true` (after
    09:15 `last_minute` advances every minute).
 4. The Orchestrator shows **SHADOW** and forwarding OFF.
 
@@ -48,13 +48,13 @@ Trade Tracker reads them); add a note on the trade for anything MIA cannot see.
 ## 9-10. Verify Qwen and MIA -> AIAD
 
 - AIAD: open the app's AI tab (http://127.0.0.1:4000/ai) -> the AI card shows the model loaded.
-- MIA -> AIAD: `curl.exe -s "http://127.0.0.1:4000/mia-backend/orchestrator/api/orchestrator/ai-validations?limit=5"`
+- MIA -> AIAD: `curl.exe -s "http://127.0.0.1:4000/api/ideas/api/ideas/ai-validations?limit=5"`
   -> `"enabled": true`; after the first WATCH/ARMED/ALERT signal a row appears with `status`
   `SUPPORTED | CONTRADICTED | INCONCLUSIVE | UNAVAILABLE | ERROR`, `error_code`, `model_used`, `latency_ms`.
 
 ## 11. Telegram
 
-OFF by design: `curl.exe -s http://127.0.0.1:4000/mia-backend/orchestrator/api/orchestrator/inbox` -> forwarding `false`.
+OFF by design: `curl.exe -s http://127.0.0.1:4000/api/ideas/api/ideas/inbox` -> forwarding `false`.
 
 ## 12. Where the session's data is stored (Docker volumes)
 
@@ -64,7 +64,7 @@ OFF by design: `curl.exe -s http://127.0.0.1:4000/mia-backend/orchestrator/api/o
 | AIAD request, full AI result, status, failure code, model, latency | same database, table `ai_validations` (keyed by `decision_id`) |
 | Notification outbox (what would be delivered) | same database, `delivery_outbox`; the Tracker's lifecycle in its own volume `tracker-state` |
 | Minute snapshots of the index option chains and indices, from Kite (T-164) | market-data's `snapshots.db` (volume `insight-data-state`); archived nightly by the jobs service (OPERATIONS section 7) |
-| Daily risk state used by the risk engine | `curl.exe -s http://127.0.0.1:4000/mia-backend/tracker/api/tracker/risk-day` |
+| Daily risk state used by the risk engine | `curl.exe -s http://127.0.0.1:4000/api/trades/api/trades/risk-day` |
 | Service logs / incidents | `docker logs --tail 100 marketmind-prod-<service>`; System > Operations |
 
 ## 13. If AI fails
@@ -90,6 +90,6 @@ Do not stop the stack in market hours. Outside 08:15-15:45 IST: the stop command
 
 1. The jobs service runs the after-close batches (minute history, archive, scoreboard, alert review):
    `docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli status"`.
-2. Evidence for any decision: `GET /api/orchestrator/evidence/{decision_id}/image` (through the web app) or the
+2. Evidence for any decision: `GET /api/ideas/evidence/{decision_id}/image` (through the web app) or the
    `decision_evidence` table.
 3. Backups: `Backup-MarketMind-Data.cmd` and the backup rows in [`COMMANDS.md`](COMMANDS.md).

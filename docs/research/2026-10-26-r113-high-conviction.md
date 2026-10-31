@@ -95,7 +95,7 @@ enters only 09:45-14:30, and R-112's window changed nothing.
   bootstrap p of expectancy <= 0, hit rate (net > 0), worst day, max drawdown (chronological), mean cost, cost-x2
   expectancy. Trading days = the NIFTY 50 5-minute sessions inside the span.
 - **Holm across all variants incl. prior ledger trials of the same families**: the 11 R-113 variants plus every earlier
-  trial of STAGED / BREAKOUT / PULLBACK in `mia/replay_lab/research_trials.jsonl` and the runtime ledger
+  trial of STAGED / BREAKOUT / PULLBACK in `core/replay_lab/research_trials.jsonl` and the runtime ledger
   (`/data/backtest/trials.jsonl`). Earlier trials' p-values are not stored and none was significant, so they are counted
   in m and ranked after ours (the most favourable assumption for us that still pays the full count).
 - **Selection (one variant per class):** among the class's variants with at least 300 development trades (NIFTY: 60)
@@ -105,15 +105,15 @@ enters only 09:45-14:30, and R-112's window changed nothing.
   layers, reported). **A setup qualifies for code** only when its primary-layer holdout 95 % lower bound is > 0 **and**
   its holdout one-sided p is < 0.05 after Holm across the R-113 holdout tests plus the two earlier holdout tests of the
   same families (R-111 V1, R-112 N8). If it qualifies: its filter and quality cap go behind a flag default OFF in
-  `mia/orchestrator/ideas` (option ideas stay PAPER ONLY, T-2018; the owner approves going live), with tests. Otherwise
+  `core/orchestrator/ideas` (option ideas stay PAPER ONLY, T-2018; the owner approves going live), with tests. Otherwise
   nothing is implemented.
-- Trials: every variant x layer is a STUDY_VARIANT row in `mia/replay_lab/research_trials.jsonl`, ticket R-113.
+- Trials: every variant x layer is a STUDY_VARIANT row in `core/replay_lab/research_trials.jsonl`, ticket R-113.
 
 ## 2. Results (run 26 Oct 2026 16:10-16:20 IST, after the pre-registration commit 501fbff3)
 
 Run offline in throwaway `--network none` containers from the decisions image (nice 19, at most 2 CPUs, at most 6 GB),
-the replay data volume and this branch's `mia/` mounted read-only; Kite never contacted. Tool:
-`mia/replay_lab/tools/high_conviction_study.py` (reuses `option_rebuild_study`, `target_exit_study`, `study_common`,
+the replay data volume and this branch's `core/` mounted read-only; Kite never contacted. Tool:
+`core/replay_lab/tools/high_conviction_study.py` (reuses `option_rebuild_study`, `target_exit_study`, `study_common`,
 `trial_ledger`; no new engine). Inputs: the engine's `trades.jsonl` of 25 Oct 16:57 (291,380 trades; ideas config
 99b4472f5cb5, costs aedff726567a) and the engine's EQUITY layer re-run on the 214 cached F&O stocks (19,871 trades,
 2016-11..2026-10, 5.4 minutes on 2 workers).
@@ -194,7 +194,7 @@ on the primary layer is -284 [-582 to +32]. It is expected by chance and is not 
 
 ## 3. Verdict
 
-**No setup qualifies. Nothing was implemented** in `mia/orchestrator/ideas`: the pre-registered rule allowed code
+**No setup qualifies. Nothing was implemented** in `core/orchestrator/ideas`: the pre-registered rule allowed code
 only for a setup whose holdout 95 % lower bound is above 0, and every selected setup's holdout expectancy is below 0
 (stock options -453 Rs per lot, NIFTY -307, cash -190 per Rs 1 lakh).
 
@@ -224,11 +224,11 @@ cards; let any future setup earn its place through this same pre-registered hold
 ## 4. Design: the "few but solid" card (no live switch; nothing built)
 
 - **One evidence source.** A setup appears only when a committed setup record exists (proposed
-  `mia/config/setups.yaml`, read like `family_basis.yaml`: display read model, never a second gate), written from a
+  `core/config/setups.yaml`, read like `family_basis.yaml`: display read model, never a second gate), written from a
   study report whose holdout lower bound is > 0. Each record: setup name in plain words, rule (filters + daily cap),
   asset class, layer, holdout window, n, hit rate, expectancy after costs with its 95 % interval (per lot or per
   Rs 1 lakh), worst day, max drawdown, ideas per day, study file and date. Today the file would be empty.
-- **Where the rule runs.** At idea creation in `mia/orchestrator/ideas` behind a flag default OFF (`ideas.yaml
+- **Where the rule runs.** At idea creation in `core/orchestrator/ideas` behind a flag default OFF (`ideas.yaml
   setups.enabled: false`): an idea is tagged with a setup only if it passes that setup's filters, and the causal daily
   cap (the first N qualifying ideas of the session, `market_schedule` session date) is counted in the idea store so a
   restart cannot reset it. Option ideas stay PAPER ONLY (T-2018) until the owner approves going live. Fail closed: no
@@ -258,8 +258,8 @@ cards; let any future setup earn its place through this same pre-registered hold
   rules of these families; it is counted in Holm (m = 5) but it is not pristine. 26 Oct is not in the replay.
 - The daily cap is causal (first N of the day); a whole-day ranking was not tested because it would use later ideas.
 
-Reproduction (offline, read-only data): the commands in the docstring of `mia/replay_lab/tools/high_conviction_study.py`
+Reproduction (offline, read-only data): the commands in the docstring of `core/replay_lab/tools/high_conviction_study.py`
 (`equity`, `evaluate`, `holdout`, `register`). The committed `equity` command re-created the cash trade file
 byte-identically, and after the guard fixes (family names imported from the engine, Holm through `study_common.holm`)
 `evaluate` re-created the development tables byte-identically; the holdout was not re-run. The 25 trials (11 variants x the layers each was scored on) are in
-`mia/replay_lab/research_trials.jsonl`, ticket R-113.
+`core/replay_lab/research_trials.jsonl`, ticket R-113.

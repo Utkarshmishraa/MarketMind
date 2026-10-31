@@ -37,7 +37,7 @@ h2{font-size:14px;letter-spacing:.06em;color:var(--dim);text-transform:uppercase
 </style></helmet>
 <div class="wrap">
   <h1>App shell: states of the strip and navigation<span class="demo">DEMO DATA</span></h1>
-  <p class="sub">The shell is the one place that tells the trader whether the system can be trusted right now: the session phase from the exchange calendar, the Kite login, the oldest quote age, the mode and the device. Every page inherits these states. Times are read from mia/config, never typed into the UI.</p>
+  <p class="sub">The shell is the one place that tells the trader whether the system can be trusted right now: the session phase from the exchange calendar, the Kite login, the oldest quote age, the mode and the device. Every page inherits these states. Times are read from core/config, never typed into the UI.</p>
   <h2>Session phase in the strip (from the exchange calendar, never the browser clock alone)</h2>
   <sc-for list="{{lanes}}" as="ln" hint-placeholder-count="3">
     <div class="lane"><h3>{{ln.title}}<span>{{ln.note}}</span></h3>

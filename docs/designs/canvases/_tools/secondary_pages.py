@@ -1,7 +1,7 @@
 """T-403 Secondary pages canvas (one artboard per page + Mapping + Phone). Revised 8 Oct 2026 for
 docs/reviews/2026-10/ux-T-403-review.md. Run from this folder: python secondary_pages.py.
 Facts that exist in the repo are READ here, never typed: the system links (system_controller.py SYSTEM_LINKS), the
-batch jobs and their times (mia/config/batches.yaml + session_schedule.yaml close), the systemd timers, the active
+batch jobs and their times (core/config/batches.yaml + session_schedule.yaml close), the systemd timers, the active
 branch (CLAUDE.md) and the change freeze (docs/PROCESS.md). Statuses, latencies and run results are DEMO data."""
 import ast
 import glob
@@ -25,14 +25,14 @@ def rd(*p):
 
 
 # ---- facts from the repo -------------------------------------------------------------------------------------------
-_sc = rd('mia', 'athena', 'app', 'ai', 'src', 'controllers', 'system_controller.py')
+_sc = rd('core', 'athena', 'app', 'ai', 'src', 'controllers', 'system_controller.py')
 _m = re.search(r'^SYSTEM_LINKS = (\[.*?^\])', _sc, re.S | re.M)
 SYSTEM_LINKS = ast.literal_eval(_m.group(1))            # (group, name, url, probe, description)
 
-_closes = set(re.findall(r'CM_NONCAS:\s*\n(?:\s+\w+:.*\n)*?\s+official_close_known_at:\s*"(\d\d:\d\d)"', rd('mia', 'config', 'session_schedule.yaml')))
+_closes = set(re.findall(r'CM_NONCAS:\s*\n(?:\s+\w+:.*\n)*?\s+official_close_known_at:\s*"(\d\d:\d\d)"', rd('core', 'config', 'session_schedule.yaml')))
 assert len(_closes) == 1, _closes
 CLOSE = _closes.pop()
-BATCH = yaml.safe_load(rd('mia', 'config', 'batches.yaml'))
+BATCH = yaml.safe_load(rd('core', 'config', 'batches.yaml'))
 _adv = re.search(r'^ADVISORY_BATCH_JOBS="([^"]*)"', rd('deploy', 'ops.conf'), re.M).group(1).split(',')
 
 
@@ -52,7 +52,7 @@ for j in BATCH['jobs']:
 JOBS.sort(key=lambda x: x['due'])
 
 TIMERS = []
-for f in sorted(glob.glob(os.path.join(REPO, 'deploy', 'systemd', '*.timer')) + glob.glob(os.path.join(REPO, 'mia', 'deploy', 'systemd', '*.timer'))):
+for f in sorted(glob.glob(os.path.join(REPO, 'deploy', 'systemd', '*.timer')) + glob.glob(os.path.join(REPO, 'core', 'deploy', 'systemd', '*.timer'))):
     txt = open(f, encoding='utf-8').read()
     cal = [c.replace(' Asia/Kolkata', '') for c in re.findall(r'^OnCalendar=(.*)$', txt, re.M)]
     other = re.findall(r'^(OnUnitActiveSec|OnBootSec)=(.*)$', txt, re.M)

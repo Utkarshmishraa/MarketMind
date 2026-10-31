@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCKER = ROOT / "deploy" / "docker"
-sys.path.insert(0, str(ROOT / "mia"))
+sys.path.insert(0, str(ROOT / "core"))
 
 from ideas import paper_replay as pr  # noqa: E402
 
@@ -31,14 +31,14 @@ def test_every_candidate_preregistration_is_in_the_docker_context():
 
 def test_both_runners_copy_the_reviews_next_to_the_code():
     sh = (DOCKER / "run-docker.sh").read_text(encoding="utf-8")
-    assert 'cp -R "$root/docs/reviews" "$root/mia/docs/"' in sh
+    assert 'cp -R "$root/docs/reviews" "$root/core/docs/"' in sh
     ps = (DOCKER / "Run-Docker.ps1").read_text(encoding="utf-8")
     assert "Join-Path $contextRoot 'docs\\reviews') -Destination $miaDocs -Recurse" in ps
 
 
 def test_the_image_layout_finds_the_preregistration(tmp_path):
     # the image: code at /opt/mia, REPO resolves to /opt (no docs), the context put docs/reviews under /opt/mia/docs
-    opt, mia = tmp_path / "opt", tmp_path / "opt" / "mia"
+    opt, mia = tmp_path / "opt", tmp_path / "opt" / "core"
     candidate = pr.CANDIDATES["t857-cap2-15m"]
     target = mia / candidate.preregistration
     target.parent.mkdir(parents=True)

@@ -40,8 +40,8 @@ def test_trading_days_come_from_the_one_hold_rule_and_fail_safe():
     """G9: the day is the session schedule's answer (scripts/market_hours_guard.py --json -> mm_policy.day_window),
     never a weekday rule, holiday list, YAML parse or UTC+05:30 arithmetic of this file's own."""
     code = _code()
-    assert "mia\config\market_calendar.json" in code
-    assert (ROOT / "mia" / "config" / "market_calendar.json").is_file()
+    assert "core\config\market_calendar.json" in code
+    assert (ROOT / "core" / "config" / "market_calendar.json").is_file()
     rule = _hold_rule()
     assert "market_hours_guard.py" in rule and "'--json'" in rule and "ConvertFrom-Json" in rule
     for own in ("AddMinutes(330)", "Saturday", "Sunday", "$calendar.holidays", "session_span:", "DayOfWeek"):

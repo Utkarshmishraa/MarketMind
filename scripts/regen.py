@@ -10,9 +10,9 @@ ui-tokens.css). Generated files are never edited by hand: change the source, the
     python scripts/regen.py --list      the generators with their sources and outputs
 
 Generators (each script stays the one owner of its rendering; this file only knows how to call it):
-    ui_tokens       scripts/ui_tokens.py              mia/config/ui/*.json -> web ui-tokens.css, ui-layout.js
+    ui_tokens       scripts/ui_tokens.py              core/config/ui/*.json -> web ui-tokens.css, ui-layout.js
     owners_table    scripts/owners_table.py --write   docs/architecture/owners.yaml -> docs/ARCHITECTURE.md section 2
-    batches_table   scripts/batches_table.py --write  mia/config/batches.yaml -> docs/BATCHES_AND_CALENDAR.md job table
+    batches_table   scripts/batches_table.py --write  core/config/batches.yaml -> docs/BATCHES_AND_CALENDAR.md job table
     architecture    scripts/architecture_diagrams.py  compose/services/config files -> architecture SVGs + JSON
     board           scripts/tasks.py export           the task database / docs/board.json -> docs/BOARD.md
 Sources and outputs are read from the generators' own constants, never repeated here. A generator whose script is

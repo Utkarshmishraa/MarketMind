@@ -64,7 +64,7 @@ advisory (D-006); demo and replay data are labelled.
 ## 3. How it works today (evidence)
 
 **The three "observe / shadow" ideas are different things:**
-- **Signal engine observe** (`mia/config/signal_engine.yaml` `gateway.mode: observe`). `signal_engine/gateway.py`
+- **Signal engine observe** (`core/config/signal_engine.yaml` `gateway.mode: observe`). `signal_engine/gateway.py`
   `signal_to_payload` stamps `gateway_mode`. `orchestrator/signal_router.py` `handle` records the signal as `observed`
   in `engine_signals` and creates no idea or inbox item. In `submit` it saves an UNPROVEN idea that goes through the
   normal inbox and gates. Research families (`RESEARCH_FAMILIES`) are always observe.
@@ -111,7 +111,7 @@ advisory (D-006); demo and replay data are labelled.
 |---|---|---|---|---|
 | Idea lifecycle events (target / stop / trail / time exit, `ideas/lifecycle.py`) | yes, every idea (evidence) | yes | yes | n/a (a match hint only) |
 | Alert tier (`alert_budget.tier_of`) | INFO; **ACTION for an activated idea's STOP_HIT** (`is_activated_idea_alert`, no approval check) | same as unapproved | **CRITICAL** stop / time / expiry exit (`mark_held_ideas`, `held_link_id`) | CRITICAL STOP_HIT / PLAN_EXIT_REACHED; ACTION STOP_NEAR / targets (`trade_tracker/personal_trades.py ALERT_CLASS`) |
-| Position levels | none | none | **Tracker's generic rule levels from the fill** (`POST /api/orchestrator/levels` → `ideas/levels.py levels_for`), not the approved plan | Tracker's rule levels; an approved idea's stop on the same contract is shown as "idea stop (not yours)" (`monitor.inherited_idea_stop`) |
+| Position levels | none | none | **Tracker's generic rule levels from the fill** (`POST /api/ideas/levels` → `ideas/levels.py levels_for`), not the approved plan | Tracker's rule levels; an approved idea's stop on the same contract is shown as "idea stop (not yours)" (`monitor.inherited_idea_stop`) |
 | Early-exit warnings (`ideas/early_exit.py`) | no | no | yes (active rows) | yes |
 | Desk lane | To approve → Ended today | Approved · waiting (options only) | Active ("MIA idea · linked") | Active ("personal") |
 | End of day | session outcomes (`session_outcomes.py`) | link state in the journal | `execution_comparison` (fill vs signal), journal | Review · closed trades |
@@ -182,7 +182,7 @@ current stop"), which is risk, not P&L. This design keeps that rule.
   what you approved) beside now (fill, current plan stop, R now, time left). No rupee P&L on the Desk.
 - **Exit discipline:** the plan-exit reminder re-fire, and the close classification `close_kind`, computed when the
   link closes from the idea's events against the position's `closed_at`.
-- **Lesson:** `POST /api/orchestrator/ideas/{idea_id}/journal` → `journal.add_process_entry`. It records "followed
+- **Lesson:** `POST /api/ideas/ideas/{idea_id}/journal` → `journal.add_process_entry`. It records "followed
   plan" yes or no and a reason code from the fixed `FAILURE_CODES` list; it is live only and refused for remote
   (read-only) clients like approve. The evening review lists the tracked trades with plan against actual.
 - **Quieter unapproved ideas** (O-4). Approval becomes the thing that turns attention on.
@@ -246,7 +246,7 @@ current stop"), which is risk, not P&L. This design keeps that rule.
 ## 5. Proposed tickets (small; each: files, acceptance, test)
 
 Test commands follow `docs/COMMANDS.md`: pytest under WSL with
-`cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider <file>`;
+`cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider <file>`;
 the Desk browser suites are `node tests/e2e/<suite>-ui.cjs`.
 
 **Phase 0: owner.** O-1 to O-4 (section 2).
@@ -260,7 +260,7 @@ the Desk browser suites are `node tests/e2e/<suite>-ui.cjs`.
 | AT-3 | Stock ideas get a waiting / entered link | `config/ideas.yaml` (link.categories), `ideas/monitor.py _auto_link` (exchange NSE, product), `settings_registry.yaml` | Approving a STOCK_IDEA creates WAITING_ENTRY; a NSE BUY fill links it | `test_t229_inbox.py` + a new stock case |
 | AT-4 | The close records how the trade ended | `ideas/persistence_migrations.py` (close_kind), `ideas/monitor.py _close_links`, `ideas/store.py` | The five close kinds are derived from idea events against `closed_at`; UNKNOWN when data is missing, never guessed | new `test_at4_close_kind.py` |
 | AT-5 | A lesson entry can be written | `ideas/router.py` (POST journal), `ideas/journal.py` | Live only; remote clients refused; reason codes only from `FAILURE_CODES`; shows in session outcomes | `test_t494_persistence.py` + a route test |
-| AT-6 | Plan-exit overdue reminder | `alerts/service.py`, `config/alerts.yaml`, `settings_registry.yaml`, `dashboard/alerts-fx.js` | A position still open N min after the plan stop or exit re-fires CRITICAL once; it never fires for an unlinked position | `test_t911_alert_service.py`, `mia/tests/test_t905_alert_types.js` |
+| AT-6 | Plan-exit overdue reminder | `alerts/service.py`, `config/alerts.yaml`, `settings_registry.yaml`, `dashboard/alerts-fx.js` | A position still open N min after the plan stop or exit re-fires CRITICAL once; it never fires for an unlinked position | `test_t911_alert_service.py`, `core/tests/test_t905_alert_types.js` |
 | AT-7 | Entry detected notice | `ideas/monitor.py _auto_link` reports a fact, `config/alerts.yaml` | ENTRY_DETECTED ACTION alert without sound on auto or manual enter | `test_t502_alert_policy.py` + a case |
 | AT-8 (O-4) | Unapproved idea STOP_HIT goes to INFO | `orchestrator/alert_budget.py`, `config/alerts.yaml` comment | ACTION only with a WAITING_ENTRY/ENTERED link; held stays CRITICAL | `test_t502_alert_policy.py` |
 | AT-9 (O-3) | Adopt the plan after a fill | `ideas/router.py` (`/links/adopt`), `ideas/store.py` | Runs `approval_decision`; REFUSED → 409; the snapshot says "after entry"; excluded from approved statistics | new `test_at9_adopt.py` |

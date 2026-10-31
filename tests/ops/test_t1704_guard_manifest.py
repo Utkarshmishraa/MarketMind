@@ -33,7 +33,7 @@ def test_every_manifest_entry_exists_and_none_is_listed_twice():
     assert errors == []
     overlap = [e for e in entries if _covered(e, [o for o in entries if o != e])]
     assert overlap == [], f"listed twice (an entry inside another entry): {overlap}"
-    assert all(e.startswith(("mia/", "aiad/", "tests/")) for e in entries), entries
+    assert all(e.startswith(("core/", "ai/", "tests/")) for e in entries), entries
 
 
 def test_every_repo_walking_test_is_in_the_manifest():
@@ -46,8 +46,8 @@ def test_every_repo_walking_test_is_in_the_manifest():
 
 def test_the_old_architecture_lane_and_these_checks_stay_listed():
     lines = manifest_lines(ROOT)
-    for entry in ("tests/ops/architecture", "mia/ideas/tests/test_settings_registry.py",
-                  "mia/ideas/tests/test_settings_enforcement.py", "mia/ideas/tests/test_t400_no_test_limits.py",
+    for entry in ("tests/ops/architecture", "core/ideas/tests/test_settings_registry.py",
+                  "core/ideas/tests/test_settings_enforcement.py", "core/ideas/tests/test_t400_no_test_limits.py",
                   "tests/ops/test_t1530_one_set_per_concept.py", "tests/ops/test_t1704_guard_manifest.py",
                   "tests/ops/test_t1709_timing_marker.py"):
         assert entry in lines, entry

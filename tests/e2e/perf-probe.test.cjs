@@ -13,12 +13,12 @@ const {EventEmitter} = require('node:events');
 const {execFile} = require('node:child_process');
 const ROOT = path.join(__dirname, '..', '..');
 const SMOKE = path.join(ROOT, 'scripts', 'post-deploy-smoke.cjs');
-// T-2290: Playwright from the install matching mia/web/package-lock.json (scripts/nm-cache.sh nm_for), never a shared folder
+// T-2290: Playwright from the install matching core/web/package-lock.json (scripts/nm-cache.sh nm_for), never a shared folder
 const NODE_MODULES = process.env.NODE_PATH || require('node:child_process').execFileSync('bash',
-  ['-c', '. "$0/scripts/nm-cache.sh" && nm_for "$0/mia/web"', ROOT], {encoding: 'utf8'}).trim();
+  ['-c', '. "$0/scripts/nm-cache.sh" && nm_for "$0/core/web"', ROOT], {encoding: 'utf8'}).trim();
 const smoke = require(SMOKE);
 const {trackQuiet} = require(path.join(ROOT, 'scripts', 'page-timing.cjs'));
-const REAL = JSON.parse(fs.readFileSync(path.join(ROOT, 'mia', 'config', 'ui', 'perf-budget.json'), 'utf8'));
+const REAL = JSON.parse(fs.readFileSync(path.join(ROOT, 'core', 'config', 'ui', 'perf-budget.json'), 'utf8'));
 
 // --- settled time and read names without a browser --------------------------------------------------------------
 const req = (url, type = 'fetch') => ({url: () => url, resourceType: () => type});
@@ -49,7 +49,7 @@ test('settled = no app data read in flight for 1 s; a slow image or font never h
   const timing = trackQuiet(page, {quietMs: smoke.SETTLED_QUIET_MS, capMs: 20000, now: clock.now, setTimer: clock.setTimer,
     counts: r => smoke.isApiRead(r.url(), base)});
   const font = req(`${base}/_next/static/font.woff2`, 'font');
-  const read = req(`${base}/mia-backend/orchestrator/api/orchestrator/atm-signals`);
+  const read = req(`${base}/api/ideas/api/ideas/atm-signals`);
   page.emit('request', font);
   page.emit('request', read);
   const done = timing.wait();
@@ -70,8 +70,8 @@ test('settled = no app data read in flight for 1 s; a slow image or font never h
 });
 
 test('a read is named by its route (service prefix, ids dropped, ?view kept) and budgeted from the one config', () => {
-  assert.equal(smoke.readName('http://x/mia-backend/orchestrator/api/orchestrator/atm-signals?limit=5'), 'atm-signals');
-  assert.equal(smoke.readName('http://x/mia-backend/orchestrator/monitor?view=alerts'), 'monitor?view=alerts');
+  assert.equal(smoke.readName('http://x/api/ideas/api/ideas/atm-signals?limit=5'), 'atm-signals');
+  assert.equal(smoke.readName('http://x/api/ideas/monitor?view=alerts'), 'monitor?view=alerts');
   assert.equal(smoke.readName('http://x/api/trades/123'), 'trades');
   assert.equal(smoke.readName('http://x/api/market/indices'), 'indices');
   const budget = {defaults: {}, reads: {default: 400, 'atm-signals': 900}};
@@ -260,7 +260,7 @@ test('API reads: budget = budgetMs, else apiP95Ms[service], else the read budget
   assert.equal(smoke.apiBudgetMs({service: 'other', route: '/x', path: '/api/x'}, {defaults: {}}), smoke.READ_FALLBACK_MS);
   const listed = smoke.apiReadList(REAL);
   assert.ok(listed.length >= 3, 'perf-budget.json apiReads lists the key API reads');
-  for (const e of listed) assert.match(e.path, /^\/(api|mia-backend)\//, JSON.stringify(e));
+  for (const e of listed) assert.match(e.path, /^\/api\//, JSON.stringify(e));
 });
 
 test('probe: the key API reads are timed directly (no browser needed) and named "[perf] api <service> <route>"', async () => {

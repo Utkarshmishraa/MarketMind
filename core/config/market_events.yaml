@@ -1,0 +1,139 @@
+# Market event calendar download (T-012). Read by `python -m market_events.cli`.
+# Nothing here is a trading rule: the events are context (results, board meetings, F&O ban, RBI MPC,
+# Kite-listed expiries) that selection/news features may query with `market_events.store.events_between`.
+# Every stored event carries `known_at` (when the information was public / first seen by us) so
+# back-tests can ask "what was known at time T" without look-ahead.
+
+# Where event JSON files live. Relative paths are resolved from the `core/` folder.
+# The environment variable MARKET_EVENTS_DIR overrides this (e.g. on the deployed WSL box).
+data_dir: orchestrator/data/market_events   # git-ignored runtime folder
+
+# Cache of raw HTTP responses (polite: a re-run within `cache_ttl_minutes` re-uses the cached body).
+# With MARKET_EVENTS_DIR set the cache is <MARKET_EVENTS_DIR>/cache (T-1640, market_events.store.cache_dir).
+cache_dir: orchestrator/data/market_events/cache
+cache_ttl_minutes: 120
+
+# Events with a date older than this many days are pruned from the stored files.
+retention_days: 400
+
+http:
+  # Used for non-NSE hosts only. NSE drops requests whose User-Agent names this tool (measured 8 Oct 2026), so
+  # market_events/sources.py sends a plain browser UA to NSE hosts (T-411).
+  user_agent: "Mozilla/5.0 (X11; Linux x86_64) MarketMind-MIA/1.0 (personal research tool; low-volume scheduled fetch)"
+  timeout_seconds: 20
+  # Minimum gap between two requests to the same host (seconds).
+  min_interval_seconds: 3
+  # Retries per request on transport errors / 5xx / 429 / 401 / 403 (with the home-page handshake redone).
+  retries: 3
+  # T-342: short per-request timeout, exponential backoff with jitter (Retry-After honoured), and a hard cap on the
+  # total time spent on one source so a night run never sits in retries for minutes.
+  request_timeout_seconds: 12
+  backoff_base_seconds: 2
+  backoff_cap_seconds: 20
+  max_total_seconds: 90
+
+# Restrict NSE corporate events to F&O underlyings, read from the Kite NFO catalogue that
+# `python -m backtest.tools.catalogue` caches. If the catalogue is missing every symbol is kept
+# and the run status notes `universe: UNFILTERED`.
+fo_universe_only: true
+kite_catalogue_file: replay_lab/data/catalogue/nfo_options.json
+
+sources:
+  nse_event_calendar:
+    enabled: true
+    # Public JSON behind https://www.nseindia.com/companies-listing/corporate-filings-event-calendar
+    # Needs the cookies set by the home page (handshake_url) first.
+    url: "https://www.nseindia.com/api/event-calendar?index=equities"
+    handshake_url: "https://www.nseindia.com/"
+    referer: "https://www.nseindia.com/companies-listing/corporate-filings-event-calendar"
+    page_url: "https://www.nseindia.com/companies-listing/corporate-filings-event-calendar"
+
+  nse_board_meetings:
+    enabled: true
+    # Public JSON behind https://www.nseindia.com/companies-listing/corporate-filings-board-meetings
+    # `bm_timestamp` (when NSE was informed) is used as known_at.
+    url: "https://www.nseindia.com/api/corporate-board-meetings?index=equities"
+    handshake_url: "https://www.nseindia.com/"
+    referer: "https://www.nseindia.com/companies-listing/corporate-filings-board-meetings"
+    page_url: "https://www.nseindia.com/companies-listing/corporate-filings-board-meetings"
+
+  nse_fo_ban:
+    enabled: true
+    # Static CSV on NSE archives; header line names the trade date ("Securities in Ban For Trade Date 05-OCT-2026:").
+    url: "https://nsearchives.nseindia.com/content/fo/fo_secban.csv"
+    # T-396 verified 8 Oct 2026 ~11:10 IST with one GET from the dev PC (browser-like User-Agent): HTTP 200,
+    # Content-Type text/csv, first line "Securities in Ban For Trade Date 08-OCT-2026:" then "1,AMBUJACEM" style rows.
+    # Timer slots and "Retry NSE fetch" on the Session page make ONE request each with this timeout (polite);
+    # the nightly batch keeps `attempts` below. The Session page refuses a retry within `retry_min_gap_seconds`.
+    slot_attempts: 1
+    slot_timeout_seconds: 10
+    retry_min_gap_seconds: 60
+    # T-216: NSE answers this machine only intermittently. Static file: no cookie handshake, one request per
+    # attempt with its own timeout, attempts spread `retry_gap_seconds` apart (never back-to-back). The
+    # ban-list slots in batches.yaml loop.ban_list_slots_ist (07:30-08:55 morning, 17:30, 19:00, 21:30 IST; skip once loaded) retries on top of the nightly batch.
+    timeout_seconds: 12
+    attempts: 3
+    retry_gap_seconds: 25
+    # The list published in the evening is for the NEXT trading day: the timer's skip-check targets the next
+    # trading day from this IST time on, today before it.
+    evening_cutoff_ist: "16:00"
+    # Re-use the existing Orchestrator ban-list store (ideas/ban_list.py) through its API instead of a
+    # second store. Empty string = do not push. Env MARKET_EVENTS_BAN_PUSH_URL overrides.
+    push_url: "http://127.0.0.1:8001/api/ideas/ban-list"
+
+  nse_combined_oi:
+    enabled: true
+    # T-2284 / T-991: NSE Clearing's "combined open interest across exchanges" file for one trade date: a zip holding
+    # combineoi_<DDMMYYYY>.csv (Date, ISIN, Scrip Name, NSE Symbol, MWPL, Open Interest, Future Equivalent Open
+    # Interest, Limit for Next Day). Fetched on session-day mornings for the PREVIOUS session by
+    # `python -m market_events.combined_oi --previous-session` (batches.yaml loop.combined_oi_slots_ist), parsed by
+    # market_events.sources.parse_combined_oi and pushed to decisions next to the ban list
+    # (<sources.nse_fo_ban.push_url>/mwpl; env MARKET_EVENTS_BAN_PUSH_URL overrides that base). Not part of `download`.
+    # Source: https://nsearchives.nseindia.com/archives/nsccl/mwpl/combineoi_28102026.zip, "Combined OI across
+    # exchanges" (NSE Clearing), read 29 Oct 2026; SEBI/HO/MRD/TPD-1/P/CIR/2025/79 para 5.1.3 (clearing corporations
+    # disseminate Future Equivalent OI), https://www.sebi.gov.in/sebi_data/attachdocs/may-2025/1748521484014.pdf
+    # (retrieved 29 Oct 2026). Publication time, from the files' Last-Modified headers (one HEAD each, 29 Oct 2026):
+    # 23 Oct 18:40, 26 Oct 18:24, 27 Oct 18:58, 28 Oct 18:56 IST. UNCALIBRATED (4 sessions; NSE states no time).
+    url_template: "https://nsearchives.nseindia.com/archives/nsccl/mwpl/combineoi_{DDMMYYYY}.zip"
+    # ONE request per run with this timeout (polite, like the ban-list slots); a failure waits for the next morning
+    # slot, never a back-to-back retry.
+    timeout_seconds: 12
+
+  rbi_mpc:
+    enabled: true
+    # Reviewed data, not scraped: RBI publishes the schedule once a year as a press release.
+    # Re-review when RBI publishes the next financial year's schedule (usually late March).
+    source_url: "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=62422"
+    title: "Meeting Schedule of the Monetary Policy Committee for 2026-2027"
+    published_on: "2026-03-23"       # press-release date -> known_at
+    reviewed_on: "2026-10-05"
+    # Policy decision is announced on the last day of each meeting; time is RBI's usual 10:00 IST
+    # statement slot and is marked `time_assumed: true` on the events.
+    decision_time_ist: "10:00"
+    meetings:
+      - ["2026-04-06", "2026-04-07", "2026-04-08"]
+      - ["2026-06-03", "2026-06-04", "2026-06-05"]
+      - ["2026-08-03", "2026-08-04", "2026-08-05"]
+      - ["2026-10-05", "2026-10-06", "2026-10-07"]
+      - ["2026-12-02", "2026-12-03", "2026-12-04"]
+      - ["2027-02-03", "2027-02-04", "2027-02-05"]
+
+  kite_expiries:
+    enabled: true
+    # Expiry dates are taken from Kite's NFO instrument list (the cached catalogue above), never inferred.
+    # known_at = the catalogue's fetched_at. Index rebalance dates are NOT available from Kite and are
+    # not produced here (see docs/BATCHES_AND_CALENDAR.md).
+    # NFO index underlyings only (SENSEX/BANKEX expire on BFO, which this catalogue does not cache).
+    underlyings: ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"]
+    source_url: "http://127.0.0.1:8004/api/market/instruments/NFO"
+
+  nifty50_constituents:
+    enabled: true
+    # T-377: the official NIFTY 50 constituent download (same file as https://www.niftyindices.com/IndexConstituent/
+    # ind_nifty50list.csv). Written to <data_dir>/index_nifty50.json with fetched_on, source_url and the official
+    # NSE industry per symbol; core/index_constituents.py serves the freshest copy and marks it STALE after 200 days
+    # (NSE reviews the index every March and September). A rejected download keeps the last good file.
+    url: "https://archives.nseindia.com/content/indices/ind_nifty50list.csv"
+    timeout_seconds: 12
+    attempts: 3
+    retry_gap_seconds: 25

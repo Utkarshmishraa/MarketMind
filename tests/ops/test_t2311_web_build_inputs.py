@@ -46,7 +46,7 @@ def build_input_hash(context: Path, recipe: str) -> str:
 
 def _context(tmp_path: Path) -> Path:
     """A mia build context as the deploy unpacks it: the app, config and the runtime docs next to the code."""
-    ctx = tmp_path / "mia"
+    ctx = tmp_path / "core"
     for rel, text in {"web/package.json": "{}", "web/package-lock.json": "{}", "web/app/page.jsx": "export default 1\n",
                       "config/ui/tokens.json": "{}", "docs/BOARD.md": "| T-1 | TODO |\n",
                       "docs/designs/ux-register.json": "{}", "docs/reviews/2026-10/x-prereg.md": "# p\n"}.items():
@@ -81,8 +81,8 @@ def test_the_web_app_reads_no_docs_file():
     labels aside), so nothing at build or run time misses it."""
     path_use = re.compile(r"""(?:readFile\w*|import|require|path\.(?:join|resolve))\s*\(?[^\n;]*['"][^'"\n]*\bdocs/""")
     bad = []
-    for path in (ROOT / "mia" / "web").rglob("*"):
-        rel = path.relative_to(ROOT / "mia" / "web")
+    for path in (ROOT / "core" / "web").rglob("*"):
+        rel = path.relative_to(ROOT / "core" / "web")
         if path.suffix not in SOURCE_EXT or SKIP.intersection(rel.parts) or ".test." in path.name or ".spec." in path.name:
             continue
         for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():

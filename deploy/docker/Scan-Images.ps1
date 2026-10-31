@@ -24,7 +24,7 @@ $ErrorActionPreference = 'Continue'
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 if (-not $OutRoot) { $OutRoot = Join-Path $repo 'local-data\image-scan' }
 . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
-$hold = Get-MarketHoursHold -CalendarFile (Join-Path $repo 'mia\config\market_calendar.json')
+$hold = Get-MarketHoursHold -CalendarFile (Join-Path $repo 'core\config\market_calendar.json')
 if ($hold.Held -and -not $Force) { Write-Output "SKIP: market hours ($($hold.Clock) IST); the next weekly run scans"; exit 0 }
 $gateRunning = @(& wsl.exe -d Ubuntu-22.04 -u root -- pgrep -f 'release-gate.sh' 2>$null).Count -gt 0
 if ($gateRunning -and -not $Force) { Write-Output 'SKIP: a release gate is running; the next weekly run scans'; exit 0 }

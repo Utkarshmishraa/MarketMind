@@ -10,7 +10,7 @@ a floor. A green test run says the tests pass; this says they can fail.
     python scripts/mutation_floor.py --set all --floor 0.55 --workers 4    # the whole catalogue (about 20 min serial)
     python scripts/mutation_floor.py --ids G09,L07 --floor 1.0             # chosen mutants
 
-Safety: the repository is never written. `mia/` is copied once per worker into a temp directory and each mutant is applied
+Safety: the repository is never written. `core/` is copied once per worker into a temp directory and each mutant is applied
 to, and restored in, that private copy. Tests run there with the interpreter given by --python (default: this one).
 No network, no Kite, no credentials. A mutant is KILLED when the selected tests fail or error, SURVIVED when they all pass.
 A module whose unmutated tests are not green is reported BASELINE_RED and left out of the score (a mutant cannot be
@@ -69,7 +69,7 @@ def load_catalogue(path: Path):
 
 
 def selection(module: str, owner: dict, net: str) -> list[tuple[str, str | None]]:
-    """[(test file relative to mia/, -k expression or None)] for one module."""
+    """[(test file relative to core/, -k expression or None)] for one module."""
     chosen = [(f, None) for f in owner.get(module, [])]
     if net == "extended":
         chosen += EXTRA.get(module, [])
@@ -108,7 +108,7 @@ def apply(source: str, mutant: dict) -> str | None:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--mia", type=Path, default=REPO / "mia", help="the mia/ directory to test (default: this checkout)")
+    ap.add_argument("--mia", type=Path, default=REPO / "core", help="the core/ directory to test (default: this checkout)")
     ap.add_argument("--catalogue", type=Path, default=CATALOGUE)
     ap.add_argument("--set", choices=["semantic", "all"], default="semantic", dest="which")
     ap.add_argument("--ids", help="comma-separated mutant ids (overrides --set)")
@@ -126,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"mutation floor: catalogue not found: {args.catalogue}", file=sys.stderr)
         return 2
     if not (args.mia / "ideas").is_dir():
-        print(f"mutation floor: {args.mia} is not a mia/ tree", file=sys.stderr)
+        print(f"mutation floor: {args.mia} is not a core/ tree", file=sys.stderr)
         return 2
     cat = load_catalogue(args.catalogue)
     wanted = set(args.ids.split(",")) if args.ids else (set(SEMANTIC) if args.which == "semantic" else None)
@@ -140,7 +140,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         workdirs = []
         for i in range(max(1, args.workers)):
-            copy = root / f"w{i}" / "mia"
+            copy = root / f"w{i}" / "core"
             shutil.copytree(args.mia, copy, ignore=IGNORE)
             workdirs.append(copy)
         # one shared baseline per module (tests must be green unmutated before a survivor means anything)

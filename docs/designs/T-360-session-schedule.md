@@ -24,10 +24,10 @@ recorded as OPENED. The lead should spot-check CMTR74466/FAOP74467 once before c
 Found in the uncommitted tree and verified by running `orchestrator/tests/test_t360_session_schedule.py`
 (32 passed, 1 failed: the hard-coded-close guard listed 4 remaining literals):
 
-- DONE: `mia/config/session_schedule.yaml` (two effective-dated eras NSE-PRE-CAS 2000-01-01..2026-08-02 and
+- DONE: `core/config/session_schedule.yaml` (two effective-dated eras NSE-PRE-CAS 2000-01-01..2026-08-02 and
   NSE-CAS-2026-08 from 2026-08-03; circular ids + nsearchives URLs + verified_on; holiday_sources incl. FAOP71777;
   segments CM_CAS, CM_NONCAS, FO, INDEX with auction/frozen/preopen/official_close_known_at/close_method).
-- DONE: `mia/market_schedule.py`, the single reader: stdlib only (own YAML-subset parser, parity-tested against
+- DONE: `core/market_schedule.py`, the single reader: stdlib only (own YAML-subset parser, parity-tested against
   PyYAML), eras with no overlap/gap check, `status()` OPEN/HOLIDAY/WEEKEND/UNVERIFIED (no era, unverified holiday year,
   pending special session, broken file), `health()`, `check_observed()` (data-contradicts-schedule), anchors
   (`CM_CAS.close-30m`, `FO.close`, `CM_CAS.official_close+5m`) via `resolve_time()`, `option_expiry_at()`.
@@ -52,12 +52,12 @@ Found in the uncommitted tree and verified by running `orchestrator/tests/test_t
 
 ## 3. Finished in this session
 
-- `mia/batch_scheduler/jobs.py`: defaults are schedule anchors (`DEFAULT_CLOSE_SPEC = "CM_NONCAS.close"`,
+- `core/batch_scheduler/jobs.py`: defaults are schedule anchors (`DEFAULT_CLOSE_SPEC = "CM_NONCAS.close"`,
   `DEFAULT_LIVE_END_SPEC = "FO.close"`); an explicit fixed time is still honoured; no row -> 23:59 (fail closed).
-- `mia/orchestrator/test_mode.py` `last_sessions`: today counts once that day's official close is known
+- `core/orchestrator/test_mode.py` `last_sessions`: today counts once that day's official close is known
   (15:30 pre-CAS, 15:35 CAS era); no row -> not yet.
-- `mia/orchestrator/ideas/backtest_gate.py` `covered_through`: same rule when `close` is not given.
-- New `mia/orchestrator/tests/test_t360_services.py` (15 tests): Tracker accepts 15:35/15:40 CAS-era fills, rejects
+- `core/orchestrator/ideas/backtest_gate.py` `covered_through`: same rule when `close` is not given.
+- New `core/orchestrator/tests/test_t360_services.py` (15 tests): Tracker accepts 15:35/15:40 CAS-era fills, rejects
   15:41 and 15:35 pre-CAS and an uncovered date; personal_trades bounds; Insight chain OPEN/frozen/POST-CLOSE/
   HOLIDAY/UNVERIFIED; Athena OPEN 15:35 CAS / closed pre-CAS / closed_holiday / unverified 2027; signal engine
   in_session per era, session_open, unverified day, scanner capacity >= longest era session; startup check flags a

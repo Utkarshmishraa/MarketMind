@@ -3,7 +3,7 @@
 # Run inside WSL as root:  wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh scripts/precheck.sh [client|python|ops|all]
 # T-1531: this is a thin caller of `scripts/release-gate.sh --area <area> HEAD`, so a precheck runs exactly the gate's
 # job table for that area (area_of in release-gate.sh): client = vitest, next build, client e2e (Playwright, mocked),
-# dashboard JS, node --test (mia/tests, tests/e2e/*.test.cjs), browser smoke and the desk browser panels; python = every mia/ and aiad/ pytest suite
+# dashboard JS, node --test (core/tests, tests/e2e/*.test.cjs), browser smoke and the desk browser panels; python = every core/ and ai/ pytest suite
 # (sharded, TIMING files serial); ops = tests/ops, the shell tests, the Windows deploy-script tests and the Docker
 # context check. `all` is the full gate (the release gate: once per release, not while developing).
 # ops and all also run scripts/cleanup-check.sh (owner 18 Oct: cleanup is part of done; not a gate suite).

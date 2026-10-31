@@ -10,7 +10,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
-BATCHES = ROOT / "mia" / "config" / "batches.yaml"
+BATCHES = ROOT / "core" / "config" / "batches.yaml"
 TRACKER_INTERNAL_URL = "http://trades:8002"
 
 
@@ -26,7 +26,7 @@ def _batch_modules_reading_tracker_url():
         module = entry.get("module") if isinstance(entry, dict) else None
         if not module:
             continue
-        source = ROOT / "mia" / Path(*module.split("."))
+        source = ROOT / "core" / Path(*module.split("."))
         source = source.with_suffix(".py") if source.with_suffix(".py").is_file() else source / "__main__.py"
         if source.is_file() and "TRADE_TRACKER_URL" in source.read_text(encoding="utf-8"):
             found.append(module)

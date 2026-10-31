@@ -29,5 +29,5 @@ def git_sandbox(tmp_path_factory, monkeypatch):
 
 
 def pytest_configure(config):
-    # T-1709: the timing marker (registered for mia/ in mia/conftest.py too)
+    # T-1709: the timing marker (registered for core/ in core/conftest.py too)
     config.addinivalue_line("markers", "timing: asserts wall-clock time; the release gate runs the file in its serial phase")

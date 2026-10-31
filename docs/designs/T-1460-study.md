@@ -1,6 +1,6 @@
 # T-1460 study: withdraw the older idea when the opposite direction posts on the same stock
 
-REPLAY DATA and RECORDED LIVE DATA, research only. The rule (`mia/config/ideas.yaml direction_arbiter.rule`) stays
+REPLAY DATA and RECORDED LIVE DATA, research only. The rule (`core/config/ideas.yaml direction_arbiter.rule`) stays
 `off`; no rule or behaviour changes in this study. Owner, 24 Oct 2026 ~13:20 IST: replay study first, then a reviewed
 change. Earlier evidence (5 live, 4 replayed sessions): `docs/reviews/2026-10/t1353-direction-arbiter.md`.
 

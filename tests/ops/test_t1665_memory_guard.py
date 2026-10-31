@@ -322,7 +322,7 @@ def test_the_thresholds_are_one_config_20_and_30():
     cfg = WD.memory_conf(conf)
     assert (cfg["free_pct"], cfg["resume_pct"], cfg["enabled"]) == (20.0, 30.0, True)
     assert WD.memory_conf({"MEMORY_GUARD_FREE_PCT": "25", "MEMORY_GUARD_RESUME_PCT": "20"})["resume_pct"] == 30.0
-    registry = (ROOT / "mia" / "config" / "settings_registry.yaml").read_text(encoding="utf-8")
+    registry = (ROOT / "core" / "config" / "settings_registry.yaml").read_text(encoding="utf-8")
     for key in ("DEV_MEMORY_GUARD", "HEAVY_RUN_SLOTS", "PW_GB_PER_WORKER", "MEMORY_GUARD_FREE_PCT",
                 "MEMORY_GUARD_RESUME_PCT", "HOLD_MAX_MIN", "ORPHAN_MAX_AGE_MIN", "REAPER_EVERY_MINUTES"):
         assert f"key: {key}\n" in registry
@@ -460,7 +460,7 @@ def test_the_line_reaches_system_health():
               "memory": {"line": "Memory: 40% free. Test runs are not held (they wait below 20%)."}}
     body = WD.status_body(report, interval_seconds=60)
     assert body["memory"].startswith("Memory: 40% free")
-    sys.path.insert(0, str(ROOT / "mia"))
+    sys.path.insert(0, str(ROOT / "core"))
     try:
         from ideas import ops_board, system_status   # noqa: PLC0415
         from ideas.operations import Operations   # noqa: PLC0415

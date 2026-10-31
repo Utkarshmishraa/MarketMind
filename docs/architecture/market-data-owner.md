@@ -53,7 +53,8 @@ Proposed (one engine, no second bar builder):
 ### 2a. As built (T-1552 / T-1553, 24 Oct 2026)
 
 - **Lease API** (live-signals, private network): `POST /leases` `{"contracts": [{"token", "symbol"}], "tier": "C"|"D",
-  "ttl_s"}` starts or renews (renewal = the same call), `GET /leases` lists them. Refusals are named per token:
+  "ttl_s"}` starts or renews (renewal = the same call; it needs the machine service token, T-2502, else 401), `GET
+  /leases` lists them. Refusals are named per token:
   `DISABLED`, `UNIVERSE` (a pinned universe token already has bars), `BAD_SYMBOL`, `SYMBOL_TAKEN`, `CAP`, `WATCH_CAP`.
   Config `config/signal_engine.yaml` `leases`: `max_contracts` 400 (inside `ws.watch_max` 1000; Kite allows 3000
   instruments per connection, https://kite.trade/docs/connect/v3/websocket/, retrieved 2026-10-22), `ttl_s` 300,
@@ -72,12 +73,16 @@ Proposed (one engine, no second bar builder):
   close (`ticks/symbol=<tradingsymbol>/date=<day>/part.parquet`), so a replay can prove stage 3.
 - **Read switch:** `ideas.option_bars_source` (config/ideas.yaml, registry `data.option_bars_source`, UNCALIBRATED):
   `kite_history` (default; the engine is never asked for an option contract) | `stream` (`GET /bars/{t}?leased=true`
-  first, under bar_source's rules; any window the engine cannot prove complete and current goes to history whole).
+  first, under bar_source's rules; T-2430: only the minutes the engine cannot prove complete and current go to one
+  history read of that span, every bar labelled `stream` / `history_fallback`) | `measure` (history serves; the engine's
+  proven minutes are compared, `timeliness.bar_source.option_measure`, log `bar_source_compare kind=option`). With
+  `measure` or `stream` and `ideas.option_bars_lease_picks` on (default off), the fast pass also leases the contracts it
+  picks (tier C, 150 s, at most `ideas.option_bars_pick_lease_max` at once) before reading their bars.
   Without `?leased=true` the engine answers UNKNOWN_TOKEN for a contract, so no other reader picks its bars up.
 
 ### 2b. Quotes from the stream first (T-1148, owner 24 Oct 2026: "lets get data from stream as that's more reliable and fast")
 
-- **One rule** (`mia/stream_quote.py`, shared by market-data and decisions): a token in the engine's `/ticks/latest`
+- **One rule** (`core/stream_quote.py`, shared by market-data and decisions): a token in the engine's `/ticks/latest`
   view is `LIVE` (a packet <= 10 s old), `QUIET` (no packet since, but the socket is connected, holds the token, and the
   last packet is from today within the engine's `ws.symbol_live_after_s`, 180 s, which `watch_state` now carries) or off
   the stream. Kite full mode sends a packet on every trade / book / OI change
@@ -157,7 +162,7 @@ because they drive the stop alerts.
 
 | # | Caller (exception path) | Move to | Risk | Check before the switch |
 |---|---|---|---|---|
-| 1 | `mia/ideas/operations.py` (reads limiter usage, no Kite call) | market-data `/health` (`kite_calls_by_family` + limiter usage) | none | card shows the same numbers |
+| 1 | `core/ideas/operations.py` (reads limiter usage, no Kite call) | market-data `/health` (`kite_calls_by_family` + limiter usage) | none | card shows the same numbers |
 | 2 | `server/.../candle_sync.py` + `mcp_sse_client.py` + `broker_config_service.py` (Kite MCP fallbacks) | delete: market-data history (day pieces) is the one source | low (fallback only) | holdings candle sync on a day with market-data down shows UNAVAILABLE, not MCP data |
 | 3 | `server/.../broker_controller.py` (user-run diagnostics probe) | market-data diagnostics route through the gateway queues | low | probe result equal on the live machine |
 | 4 | `server/.../holdings_sync_service.py` (holdings) | gateway account snapshot `GET /api/account/holdings` (daily + on demand) | low | Portfolio page equal |
@@ -173,12 +178,12 @@ because they drive the stop alerts.
 ## 6. What stage 2 already provides for this plan
 
 - One Kite REST client per class queue (`market_data/kite.py`) with the limits in one cited file
-  (`mia/config/kite_limits.yaml`), single flight on identical / contained misses, day-piece history kept on disk
+  (`core/config/kite_limits.yaml`), single flight on identical / contained misses, day-piece history kept on disk
   (`history_days.sqlite3`, bounded `INSIGHT_HISTORY_DAYS_MAX_MB`, default 256 MB) - the back-fill of a lease (step 2
   above) costs only the days not yet held. It is a cache, so the nightly snapshot leaves it out (T-1558:
-  store `history-days-cache` in `mia/config/storage_stores.json`, marked `"snapshot": {"excluded": true}`):
+  store `history-days-cache` in `core/config/storage_stores.json`, marked `"snapshot": {"excluded": true}`):
   after a restore the service starts without it and refills it from Kite on the first reads (one Kite call per
-  missing day piece; `mia/market_data/tests/test_t1558_history_days_restore.py`).
+  missing day piece; `core/market_data/tests/test_t1558_history_days_restore.py`).
 - Counters to measure each step: market-data `/health` -> `historical_cache` (requests, hits, misses, coalesced,
   upstream_calls, day_piece_hits, per caller) and `kite_calls_by_family`; server `/health/ready` -> `kite_reads`.
 

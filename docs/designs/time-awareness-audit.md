@@ -1,6 +1,6 @@
 # Time-awareness audit (24 Oct 2026, develop @ 4cafc005, read-only)
 
-Rule under audit (CLAUDE.md, owner 24 Oct): every decision that depends on time reads `mia/market_schedule.py`
+Rule under audit (CLAUDE.md, owner 24 Oct): every decision that depends on time reads `core/market_schedule.py`
 (day_state / is_trading_day, window / open_time / close_time, era_for, special_session, day_bar_end, quiet_since,
 bars_final_at, previous_session / next_session, resolve_time anchors), IST via `orchestrator.clock`
 (server: `market_state_service`). Off-market: serve last good data labelled, never block on a source that cannot
@@ -19,7 +19,7 @@ personal poll, LIVE_SESSIONS, Muhurat row, calendar coverage). Nothing was edite
   `MarketSessionEngine.is_market_open_today` (`orchestrator/session.py:175`) returns `is True`, and the batch
   scheduler's `ExchangeCalendar.is_trading_day` uses it, so UNKNOWN becomes "closed" (fails OPEN for holds).
   `ExchangeCalendar.answer()` (`batch_scheduler/jobs.py:430`) exists and is never called.
-* **F3. Calendar coverage: `mia/config/market_calendar.json` holds only 2026.** Every day from Fri 1 Jan 2027 is
+* **F3. Calendar coverage: `core/config/market_calendar.json` holds only 2026.** Every day from Fri 1 Jan 2027 is
   UNKNOWN; every F2 caller then misbehaves (10 weeks away; T-766 warning fires 30 days ahead).
 * **F4. Containers run on UTC (no `TZ` in compose).** Every bare `date.today()` is the previous IST day between
   00:00 and 05:30 IST (server data_fetcher, candle_sync, broker_controller, index_constituents, web desk-review).
@@ -27,12 +27,12 @@ personal poll, LIVE_SESSIONS, Muhurat row, calendar coverage). Nothing was edite
   continuous 14:20-15:15, CM auction to 15:35, F&O to 15:40. Anything with a fixed 09:15/09:30/15:30 or a
   `weekday() < 5` rule is wrong that day. Whether Kite's Muhurat 15m/60m candles anchor at 09:15 or 14:20 is
   UNVERIFIED (needs a primary source before changing bucket anchors).
-* **F6. The T-492 ratchet is narrow.** `mia/orchestrator/tests/test_t492_session_time_literals.py` scans only
+* **F6. The T-492 ratchet is narrow.** `core/orchestrator/tests/test_t492_session_time_literals.py` scans only
   orchestrator, signal_engine, insight_data, trade_tracker, batch_scheduler, data_quality, strategy_lab, server/src;
   only `"09:00|08|15|30"`, `"15:15..15:40"` quoted or `time(9|15, ...)`. It misses: `time(9,45)`, `time(11,0)`,
   `time(14,30)`, `time(8,35)`, `time(8,0)`, `"16:00"`, arithmetic (`9*60+15`, `15*60+30`), `(9,16)` tuples,
   `replace(hour=9, minute=15)`, every `weekday() < 5` rule, all YAML (`ideas.yaml`, `signal_engine.yaml`,
-  `batches.yaml`, `backtest.yaml`, `ops.conf`), and the folders aiad, mia/web, deploy, scripts, market_events,
+  `batches.yaml`, `backtest.yaml`, `ops.conf`), and the folders aiad, core/web, deploy, scripts, market_events,
   replay_lab, top-level mia modules. Allowlist today: 15 files (service.py 4, index_plan 1, levels 1, staged 2,
   session 1, signal_router 1, nifty_context 1, bars 1, scanner 1, options 1, jobs 2, validate 1, strategies 1,
   session_controller 1, market_state_service 1).
@@ -41,7 +41,7 @@ personal poll, LIVE_SESSIONS, Muhurat row, calendar coverage). Nothing was edite
 
 | # | Group | file:line | Problem | Cost |
 |---|---|---|---|---|
-| 1 | G10 web | `mia/web/lib/personal-poll.js:11-13`, `hooks/query-core.ts:110`, `hooks/usePersonalTrades.ts:56` | Trades page polls prices every 1 s and positions every 5 s whenever any position is open, at any hour (no phase input) | ~3,600 + 720 req/h per visible browser overnight/weekend with a carried position; reaches tracker -> orchestrator -> insight |
+| 1 | G10 web | `core/web/lib/personal-poll.js:11-13`, `hooks/query-core.ts:110`, `hooks/usePersonalTrades.ts:56` | Trades page polls prices every 1 s and positions every 5 s whenever any position is open, at any hour (no phase input) | ~3,600 + 720 req/h per visible browser overnight/weekend with a carried position; reaches tracker -> orchestrator -> insight |
 | 2 | G1 server | `server/src/services/holdings_sync_service.py:158-161,274`; `controllers/news_controller.py:322-343` (`/ws/portfolio`) | Holdings sync caches only success (60 s); portfolio socket ticks every 5 s; logged out = Kite `/portfolio/holdings` (15 s timeout) + MCP fallback (30 s) every tick | ~720 Kite calls/h per open tab logged out; 60/h logged in off-market for unchanged data; warning log each tick |
 | 3 | G1 server | `server/src/services/trade_journal.py:270-276` (started `app_factory.py:194`) | Broker fill capture every 60 s, 24x7, 2 Kite calls each (`/user/profile`, `/trades`) | ~120 Kite calls/h all night, ~5,800 per weekend |
 | 4 | G3 insight | `insight_data/chain.py:832-871` (`option_quotes`, `OPTION_QUOTE_TTL` 10 s, `_recent_quote` 60 s) | Option quotes ignore quiet_since: refetch every 10 s off-market, block readers up to 2 s, 503 when logged out instead of Friday's last quote | ~360 Kite `/quote`/h per active contract set at night (fed by #5, #8, #12) |
@@ -62,7 +62,7 @@ personal poll, LIVE_SESSIONS, Muhurat row, calendar coverage). Nothing was edite
 | 19 | G9 ops | `scripts/market_hours_guard.py:49-75`, `deploy/docker/MarketHoursHold.ps1:23-36,90-123`, `scripts/mm_policy.py:126-138`, `deploy/docker/ops.conf:13-14` | Change freeze coded three times with own weekday + holiday + IST-by-hand rules and fixed 08:15/15:45; only `watchdog.py:1112` uses the schedule. On Muhurat a full deploy/gate is allowed 13:00-14:05 (no lead); "15:45 IST" printed as the freeze end (`mm.ps1:333,343`, `hotfix-check.sh:40,87`, `DeployEvidence.ps1:239`, `hotfix_plan.py:345`) while Muhurat ends 15:50 | Cold services at Muhurat pre-open; three rules to drift |
 | 20 | G8 jobs | `batch_scheduler/loop.py:78-81,98-101,139-142`; `batches.yaml:68`; `scripts/live_session_recorder.py:189` | Loop day rule is `weekday() < 5 or special_session` (not holiday-aware): on weekday holidays the recorder polls decisions every 60 s 08:50-15:35 and writes a `live_sessions/<holiday>/session_log.jsonl`; the day hold blocks catch-up all holiday. Recorder stops 15:35, before the 15:40 F&O close, every CAS day; on Muhurat it starts 5 h early | Last 5 min of F&O events never recorded; a fake "session" log on holidays |
 | 21 | G7 orch ideas | `orchestrator/ideas/service.py:53` (`LIVE_SESSIONS`), `:808-809`; `session.py:164` | CLOSING_AUCTION (15:15-15:40, F&O still trades) is excluded from the live passes, so ACTIVE option ideas get no stop/target/trail tracking in the last 25 min. The session.py docstring says the exclusion is deliberate for entries; confirm the monitor covers exits before changing | Possible missed or late exit events daily (confirm first) |
-| 22 | G9 ops (aiad) | `aiad/src/aiad/core/warm.py:51-55,86-103`; `providers/ollama_provider.py:105-108`; `deploy/docker/watchdog.py:326,388-425` | Historical finding, resolved by G9: AIAD once used its own 08:55-15:45 market window and weekday check unless the Start AI hint arrived. A weekday holiday could hold the GPU ~5.75 h; Muhurat could trigger 30 min keep-alive and reload every 10 min (`AI_WARM_RETRY_S`). The caller now supplies the verified session end. | Historical impact: GPU held on holidays; model reload churn on Muhurat |
+| 22 | G9 ops (aiad) | `ai/src/aiad/core/warm.py:51-55,86-103`; `providers/ollama_provider.py:105-108`; `deploy/docker/watchdog.py:326,388-425` | Historical finding, resolved by G9: AIAD once used its own 08:55-15:45 market window and weekday check unless the Start AI hint arrived. A weekday holiday could hold the GPU ~5.75 h; Muhurat could trigger 30 min keep-alive and reload every 10 min (`AI_WARM_RETRY_S`). The caller now supplies the verified session end. | Historical impact: GPU held on holidays; model reload churn on Muhurat |
 | 23 | G1 server | `server/src/services/live_prices_service.py:215-260` | Holdings prices: off-market re-parses every holding's 5-year candle JSON every 5 s per portfolio socket; 09:00-09:15 and after the close serves `offline_close` (often the previous day per #13) labelled historical | CPU/disk every 5 s per tab; portfolio a day off after the close |
 | 24 | G4 signals | `signal_engine/scanner.py:27,72,134,277`, `filters.py:36`, `bars.py:33,89`, `service.py:86,313,316,355,370,489,620`, `leases.py:131`, `config/signal_engine.yaml:42-43,96`; `insight_data/history_days.py:54,104` | Fixed 09:15 anchor / 09:30 ORB end / `(9,16)` rewarm / 08:45-15:40 watch / 09:30-14:30 window: on Muhurat no ORB ever forms, relative volume compares offset 305+ with a normal day (near zero) and then skews the profile; rewarm at 09:16 Sunday clears its flag before any bar, so a late Muhurat login never rewarms | Muhurat signals silently wrong/empty; next sessions' volume profile distorted |
 | 25 | G7 orch ideas | `ideas.yaml:121-123`, `index_plan.PLAN_AT time(9,30)`, `staged.py:274,354`, `desk_watch.py:465`, `premarket_plan.py:485-517`, `premarket_plan_router.py:100-108`, `session_mode.py:15-19,38` | Muhurat: no staged watchlist, no NIFTY plan, `staged.py:274` `max()` of an empty opening-range list raises ValueError (latent); premarket plan: weekend bias "not today" stale, "set at 09:30" message on weekends, evening recap visible from literal 15:30; session_mode PRE_OPEN from 08:00 (Muhurat: 08:00-14:05) | Silent empty special session; wrong weekend labels |
@@ -72,8 +72,8 @@ Further items (lower cost) are in each group below.
 ## Work groups (disjoint files; one agent each)
 
 ### G1 - server: Kite account loops
-Files: `mia/server/src/services/trade_journal.py`, `holdings_sync_service.py`, `live_prices_service.py`,
-`kite_auth_service.py`, `mia/server/src/controllers/news_controller.py` (only `ws_portfolio`), `zerodha_service.py`
+Files: `core/server/src/services/trade_journal.py`, `holdings_sync_service.py`, `live_prices_service.py`,
+`kite_auth_service.py`, `core/server/src/controllers/news_controller.py` (only `ws_portfolio`), `zerodha_service.py`
 (log level only).
 1. #3 fill capture: run `capture()` while `ms.bars_final_at(now)` is None, plus one run once it turns non-None
    (mark the day done); otherwise wait until `session_open_at(next_session(today))`; 5 min on an unverified day.
@@ -85,7 +85,7 @@ Files: `mia/server/src/services/trade_journal.py`, `holdings_sync_service.py`, `
    `:113` `hour < 6` is the broker's token reset (Kite fact, keep but document).
 
 ### G2 - server: market data reads
-Files: `mia/server/src/services/data_fetcher.py`, `candle_sync.py`, `broker_positions.py`,
+Files: `core/server/src/services/data_fetcher.py`, `candle_sync.py`, `broker_positions.py`,
 `market_data/dashboard_market.py`, `controllers/prices_controller.py`, `controllers/broker_controller.py`,
 `controllers/session_controller.py`, `ticker_intelligence_service.py`, `chart_history_service.py` (line 720/751
 only), `market_state_service.py` (line 139 only), `market_data_service.py`, `decision_evidence_service.py`.
@@ -111,8 +111,8 @@ only), `market_state_service.py` (line 139 only), `market_data_service.py`, `dec
 8. `market_data_service.py:48` (300 s) key on `quiet_since`; `broker_controller.py:247` IST date.
 
 ### G3 - insight_data: instruments, option quotes, labels
-Files: `mia/insight_data/kite.py`, `chain.py` (option_quotes and last_sessions only), `signals.py`,
-`history_days.py` (54/104), `options.py` (75), `mia/stream_quote.py`, `mia/index_constituents.py`.
+Files: `core/insight_data/kite.py`, `chain.py` (option_quotes and last_sessions only), `signals.py`,
+`history_days.py` (54/104), `options.py` (75), `core/stream_quote.py`, `core/index_constituents.py`.
 1. #6 `instruments()`: key by `quiet_since(now).date()` when quiet, else today IST; on Kite error serve newest
    on-disk file labelled with its date; single-flight per exchange; re-check `_rejected` after
    `kite_limiter.acquire`; persist the rejection fingerprint; replace the former 08:35 readiness cutoff with "before
@@ -129,8 +129,8 @@ Files: `mia/insight_data/kite.py`, `chain.py` (option_quotes and last_sessions o
 8. `index_constituents.py:159` IST date (F4).
 
 ### G4 - signal_engine
-Files: `mia/signal_engine/collector.py`, `service.py`, `scanner.py`, `filters.py`, `bars.py`, `leases.py`,
-`validation.py`, `mia/config/signal_engine.yaml`.
+Files: `core/signal_engine/collector.py`, `service.py`, `scanner.py`, `filters.py`, `bars.py`, `leases.py`,
+`validation.py`, `core/config/signal_engine.yaml`.
 1. #18 `_supervise`: do not start the ticker port while `quiet_since(now)` is set and the next pre-open is far;
    `_session_tick` starts it from the pre-open lead.
 2. #24 anchors: `session_window(day)[0]` / `open_time(day,"CM_CAS")` for `orb_end`, minute offsets, relative
@@ -142,7 +142,7 @@ Files: `mia/signal_engine/collector.py`, `service.py`, `scanner.py`, `filters.py
 3. `validation.py:128,152` expiry weekday from `weekday()`: take from instrument expiry data (contract rule).
 
 ### G5 - trade_tracker
-Files: `mia/trade_tracker/api.py`, `monitor.py`, `personal_trades.py`, `order_history.py`.
+Files: `core/trade_tracker/api.py`, `monitor.py`, `personal_trades.py`, `order_history.py`.
 1. #5 monitor_quotes: when `quiet_since(now)` is set and the item's `last_observed_at >= since`, skip.
 2. #12 off-hours sync: on WEEKEND/HOLIDAY (`day_state`), or once `last_sync_at >= quiet_since(now)`, skip until
    the next pre-open unless requested; cache `market_open`'s calendar by mtime (or use `market_schedule.load`).
@@ -152,7 +152,7 @@ Files: `mia/trade_tracker/api.py`, `monitor.py`, `personal_trades.py`, `order_hi
    overrides of session open/close: delete or route through the schedule.
 
 ### G6 - orchestrator: background workers that call out
-Files: `mia/orchestrator/risk_budget_router.py`, `capital_snapshot.py`, `instruments.py`,
+Files: `core/orchestrator/risk_budget_router.py`, `capital_snapshot.py`, `instruments.py`,
 `ideas/early_exit.py`, `ideas/liquidity.py`, `ideas/picks.py`.
 1. #7 capital snapshot: `is_trading_day(today) is not True` -> return and sleep to the next session's pre-open;
    before the pre-open sleep to `sched.at(today, preopen)`; `_first_read` requires a trading day.
@@ -166,10 +166,10 @@ Files: `mia/orchestrator/risk_budget_router.py`, `capital_snapshot.py`, `instrum
    evaluate once and sleep to the next pre-open.
 
 ### G7 - orchestrator: ideas, context, plan, labels, clock seam
-Files: `mia/orchestrator/ideas/service.py`, `market_context.py`, `nifty_context.py`, `desk_watch.py`,
+Files: `core/orchestrator/ideas/service.py`, `market_context.py`, `nifty_context.py`, `desk_watch.py`,
 `premarket_plan.py`, `premarket_plan_router.py`, `session_mode.py`, `session.py`, `ideas/staged.py`,
-`ideas/index_plan.py`, `mia/config/ideas.yaml`, `batch_health.py`, `backtest_freshness.py`, `signal_router.py`,
-`observed_signals.py`, plus the clock-bypass list; `mia/orchestrator/tests/test_t492_session_time_literals.py`.
+`ideas/index_plan.py`, `core/config/ideas.yaml`, `batch_health.py`, `backtest_freshness.py`, `signal_router.py`,
+`observed_signals.py`, plus the clock-bypass list; `core/orchestrator/tests/test_t492_session_time_literals.py`.
 1. #15 daily scan: `last_completed_session` returns today only once `now >= bars_final_at(now, day_bars=True)`.
 2. #14 market context: `q = quiet_since(now)`; if `q` and `as_of >= q` not stale, label "market closed, last
    close data", keep until the next pre-open; same in `nifty_context.context_view` (194) and `desk_watch.py:342`.
@@ -197,9 +197,9 @@ Files: `mia/orchestrator/ideas/service.py`, `market_context.py`, `nifty_context.
    arithmetic and tuple forms, `weekday() < 5` outside market_schedule. Never weaken it.
 
 ### G8 - batch scheduler, night/evening jobs, data quality
-Files: `mia/batch_scheduler/runner.py`, `jobs.py`, `loop.py`, `retry_policy.py`, `mia/config/batches.yaml`,
-`mia/config/backtest.yaml`, `mia/replay_lab/backtest/data.py` (508-517 only), `mia/replay_lab/replay_ideas.py:175`,
-`mia/data_quality/validate.py`, `mia/market_events/ban_retry.py`, `mia/strategy_lab/user_replay.py`,
+Files: `core/batch_scheduler/runner.py`, `jobs.py`, `loop.py`, `retry_policy.py`, `core/config/batches.yaml`,
+`core/config/backtest.yaml`, `core/replay_lab/backtest/data.py` (508-517 only), `core/replay_lab/replay_ideas.py:175`,
+`core/data_quality/validate.py`, `core/market_events/ban_retry.py`, `core/strategy_lab/user_replay.py`,
 `scripts/live_session_recorder.py`.
 1. #9: pass `self.calendar.answer` (tri-state) to `night_hold_reason`, `night_hold_starts`,
    `night_start_decision`; `in_live_window` = `market_schedule.quiet_since(now) is None` (09:00 pre-open to F&O
@@ -223,8 +223,8 @@ Files: `mia/batch_scheduler/runner.py`, `jobs.py`, `loop.py`, `retry_policy.py`,
 Files: `scripts/market_hours_guard.py`, `scripts/mm_policy.py`, `deploy/docker/MarketHoursHold.ps1`,
 `deploy/docker/ops.conf`, `deploy/docker/Install-*.ps1`, `deploy/docker/Volume-Copy.ps1`, `scripts/mm.ps1`
 (text only), `scripts/hotfix-check.sh`, `deploy/docker/DeployEvidence.ps1`, `scripts/hotfix_plan.py`,
-`deploy/docker/watchdog.py`, `aiad/src/aiad/core/warm.py`, `aiad/src/aiad/providers/ollama_provider.py`,
-`aiad/src/aiad/api/app.py`, `aiad/src/aiad/news/job.py`, `aiad/src/aiad/api/operations_summary.py`.
+`deploy/docker/watchdog.py`, `ai/src/aiad/core/warm.py`, `ai/src/aiad/providers/ollama_provider.py`,
+`ai/src/aiad/api/app.py`, `ai/src/aiad/news/job.py`, `ai/src/aiad/api/operations_summary.py`.
 1. #19 one freeze rule: anchors `FREEZE_START=CM_CAS.open-60m`, `FREEZE_END=FO.close+5m` via `resolve_time`, hold
    `max(end, session_span end)` on a special day; `mm_policy.is_trading_day/previous_trading_day` ->
    `may_be_session`/`previous_session`; PowerShell reads exported `session_days.json`, not a regex YAML parser and
@@ -248,9 +248,9 @@ Files: `scripts/market_hours_guard.py`, `scripts/mm_policy.py`, `deploy/docker/M
    `live_session_recorder.py:27`, `data_backup/storage_survey.py:39`, `scripts/tasks.py:57,415` (formatting,
    low; use ZoneInfo).
 
-### G10 - mia/web polling and dates (Codex lane; Claude review)
-Files: `mia/web/hooks/query-core.ts`, `mia/web/lib/data-hub.js`, `mia/web/lib/use-live-query.js`,
-`mia/web/lib/personal-poll.js`, `hooks/usePersonalTrades.ts`, `lib/use-shell-status.js`,
+### G10 - core/web polling and dates (Codex lane; Claude review)
+Files: `core/web/hooks/query-core.ts`, `core/web/lib/data-hub.js`, `core/web/lib/use-live-query.js`,
+`core/web/lib/personal-poll.js`, `hooks/usePersonalTrades.ts`, `lib/use-shell-status.js`,
 `lib/desk-logic/desk-model.js`, `desk-review.js`, `desk-ai.js`, `desk-poll.js`, `components/desk/*`,
 `hooks/useMarketInsight.ts`, `components/market-insight/SmartOiTab.jsx`, `OiAnalyticsTab.jsx`,
 `components/dashboard/useDashboardData.js`, `components/alerts-global/useGlobalAlerts.js`, `coordinator.js`,
@@ -274,11 +274,11 @@ Files: `mia/web/hooks/query-core.ts`, `mia/web/lib/data-hub.js`, `mia/web/lib/us
 
 ## Places that keep their own time rule (consolidated)
 
-Weekday / holiday rules outside market_schedule: `mia/batch_scheduler/loop.py:81`, `scripts/market_hours_guard.py:72`,
+Weekday / holiday rules outside market_schedule: `core/batch_scheduler/loop.py:81`, `scripts/market_hours_guard.py:72`,
 `deploy/docker/MarketHoursHold.ps1:96-101`, `scripts/mm_policy.py:129,132-138`, `deploy/docker/watchdog.py:1127`,
-`aiad/src/aiad/core/warm.py:88`, `mia/replay_lab/backtest/data.py:514`, `mia/replay_lab/replay_ideas.py:175`,
-`mia/web/lib/desk-logic/desk-model.js:1025`, `mia/web/lib/ban-list.js:55`, `mia/web/lib/desk-logic/desk-review.js:619`,
-`mia/server/src/services/data_fetcher.py:283-297` (holiday estimate), `mia/signal_engine/validation.py:128,152` (expiry weekday).
+`ai/src/aiad/core/warm.py:88`, `core/replay_lab/backtest/data.py:514`, `core/replay_lab/replay_ideas.py:175`,
+`core/web/lib/desk-logic/desk-model.js:1025`, `core/web/lib/ban-list.js:55`, `core/web/lib/desk-logic/desk-review.js:619`,
+`core/server/src/services/data_fetcher.py:283-297` (holiday estimate), `core/signal_engine/validation.py:128,152` (expiry weekday).
 
 Fixed session / market times outside the schedule (beyond the T-492 allowlist): `server/.../chart_history_service.py:720`
 (9*60+15), `session_controller.py:96-103` (15:35, 08:50 text), `market_state_service.py:139` (allowlisted 09:00),
@@ -291,9 +291,9 @@ Fixed session / market times outside the schedule (beyond the T-492 allowlist): 
 (08:15/15:45), `storage_view.py:38` (10:00/16:00), `config/ideas.yaml:121-123`, `batches.yaml:39,56-68`,
 `backtest.yaml:48`, `deploy/docker/ops.conf:13-14`, `MarketHoursHold.ps1:91`, `data-volumes.json:39-40`,
 `strategy_lab/user_replay.py:41`, `data_quality/validate.py:10,63,139`, `scripts/live_session_recorder.py:189`,
-`market_events/ban_retry.py:21`, `deploy/docker/watchdog.py:326`, `aiad/.../warm.py:51-55` (the retired AIAD-local session window),
-`scripts/dev-replay-day.ps1:26-27`, `mia/web/components/market-insight/OiAnalyticsTab.jsx:12-14`,
-`mia/web/components/chart/live-candle.js:16-20`, `mia/web/lib/desk-logic/desk-ai.js:63`, freeze-end text
+`market_events/ban_retry.py:21`, `deploy/docker/watchdog.py:326`, `ai/.../warm.py:51-55` (the retired AIAD-local session window),
+`scripts/dev-replay-day.ps1:26-27`, `core/web/components/market-insight/OiAnalyticsTab.jsx:12-14`,
+`core/web/components/chart/live-candle.js:16-20`, `core/web/lib/desk-logic/desk-ai.js:63`, freeze-end text
 (`mm.ps1:333,343`, `hotfix-check.sh:40,87`, `DeployEvidence.ps1:239`, `hotfix_plan.py:345`).
 
 Freshness by age alone (no phase): `dashboard_market.py:97,122` (60 s), `market_context.py:346` (180 s),

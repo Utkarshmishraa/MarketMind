@@ -24,7 +24,7 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-MIA = ROOT / "mia"
+MIA = ROOT / "core"
 COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
 BATCHES = MIA / "config" / "batches.yaml"
 PY_ROOTS = (MIA, MIA / "broker")                 # PYTHONPATH=/opt/mia:/opt/mia/broker in every Python image
@@ -32,7 +32,7 @@ URL_NAME = re.compile(r"[A-Z][A-Z0-9_]*_URL")
 # Variables whose built-in default is the right address in every container: the public Kite API host (not a service).
 PUBLIC_DEFAULTS = {"ZERODHA_API_BASE_URL": "public Kite Connect API host; the same in every container",
                    "KITE_API_BASE_URL": "public Kite Connect API host; the same in every container"}
-NOT_SCANNED = {"ai": "AIAD is a separate application with its own env contract (aiad/)"}
+NOT_SCANNED = {"ai": "AIAD is a separate application with its own env contract (ai/)"}
 
 
 def load_compose() -> dict:
@@ -154,7 +154,7 @@ def python_reads(path: Path) -> set[str]:
 def web_reads() -> dict[str, set[str]]:
     # T-1608: walk the tree, not `git ls-files` (the gate and precheck run on a git-archive copy with no .git)
     skip = {"node_modules", ".next", "test-results", "playwright-report"}
-    files = [p.relative_to(ROOT).as_posix() for p in (ROOT / "mia" / "web").rglob("*")
+    files = [p.relative_to(ROOT).as_posix() for p in (ROOT / "core" / "web").rglob("*")
              if p.is_file() and not skip.intersection(p.relative_to(ROOT).parts)]
     out: dict[str, set[str]] = {}
     for rel in files:

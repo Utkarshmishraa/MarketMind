@@ -25,12 +25,12 @@ modifies or cancels an order.
 
 ## 0. Top findings (read this if nothing else)
 
-1. **Most of the engine already exists.** The signal engine (`mia/signal_engine`) runs one Kite WebSocket feed
+1. **Most of the engine already exists.** The signal engine (`core/signal_engine`) runs one Kite WebSocket feed
    (`ws.mode: full`).
    - It builds 1-minute bars from ticks, then 5m, 15m and 60m bars from **closed** 1m bars only (`bars.py`).
    - It already keeps EMA 9/21/44/200, Wilder RSI 14, Wilder ATR 14 and a 20-bar volume average live, for each symbol
      and timeframe (`indicators.py`, `IndicatorSeries`).
-   - **Supertrend exists, but not in the live engine.** `mia/orchestrator/indicators.py` has
+   - **Supertrend exists, but not in the live engine.** `core/orchestrator/indicators.py` has
      `supertrend_series(period=7, multiplier=3.0)`. The Orchestrator NIFTY pipeline computes it on closed **5m and
      15m** NIFTY candles every cycle. The values 7 and 3 are hard-coded in `compute_snapshot` and are not read from
      `config/indicators.yaml`.
@@ -303,7 +303,7 @@ parameters, which makes it highly exposed to the multiple-testing risk in §7.5.
 
 ### 5.1 Principles
 
-- **One file per user**, for example `mia/config/user_conditions.yaml`, validated at load.
+- **One file per user**, for example `core/config/user_conditions.yaml`, validated at load.
   - Unknown keys, unknown indicators or impossible values reject **that rule** with a plain message. The other rules
     keep running. This fails closed, like `signal_engine.yaml`.
 - **Named building blocks** (`define:`): each indicator is written once with its values, then referred to by name.
@@ -487,7 +487,7 @@ Where each custom value goes:
 
 ### 6.5 Where it lives
 
-The evaluator belongs next to the signal engine (`mia/signal_engine`, CPU, loopback :8005), because it reuses the bars
+The evaluator belongs next to the signal engine (`core/signal_engine`, CPU, loopback :8005), because it reuses the bars
 and warm-up.
 - Alerts go to the Orchestrator alert store, like engine signals in `observe` mode.
 - They are shown on desk v2. That is Claude's lane until the rebuild. Any Next.js UI goes to Codex's lane, with
@@ -685,9 +685,9 @@ follows once the user has seen the report.
 | S28 | Park & Irwin (2007), *What do we know about the profitability of technical analysis?*, J. Econ. Surveys 21(4) 786-826 (survey) | https://ideas.repec.org/a/bla/jecsur/v21y2007i4p786-826.html |
 
 Repo evidence used:
-- `mia/signal_engine/{bars,indicators,rules,scanner,filters,warmup}.py`
-- `mia/config/{signal_engine,indicators,insight_signals,costs,session_schedule,alerts}.yaml`
-- `mia/orchestrator/{indicators,pipeline}.py`, `mia/orchestrator/ideas/{staged,series}.py`
-- `mia/insight_data/{options,signals,snapshots}.py`, `mia/orchestrator/option_guide.py`
-- `mia/replay_lab/baseline.py`, `docs/BACKTEST.md`
+- `core/signal_engine/{bars,indicators,rules,scanner,filters,warmup}.py`
+- `core/config/{signal_engine,indicators,insight_signals,costs,session_schedule,alerts}.yaml`
+- `core/orchestrator/{indicators,pipeline}.py`, `core/orchestrator/ideas/{staged,series}.py`
+- `core/insight_data/{options,signals,snapshots}.py`, `core/orchestrator/option_guide.py`
+- `core/replay_lab/baseline.py`, `docs/BACKTEST.md`
 - `docs/reviews/2026-10/13-engine-validation.md`, `docs/reviews/2026-10/postsession-2026-10-09/T-557-exit-study.md`

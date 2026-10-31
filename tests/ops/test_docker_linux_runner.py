@@ -40,9 +40,9 @@ def test_runner_is_only_the_context_command_and_never_calls_docker_or_deletes():
 
 def _fixture_repo(tmp_path, extra: dict[str, str]):
     repo = tmp_path / "repo"
-    files = {"mia/app.py": "print('x')\n", "aiad/src/aiad/__init__.py": "", "aiad/pyproject.toml": "[project]\n",
-             # T-1772: every commit carries the AIAD dependency lock; the context fallback list names aiad/requirements
-             "aiad/requirements/runtime.lock.txt": "fixture==1.0\n",
+    files = {"core/app.py": "print('x')\n", "ai/src/aiad/__init__.py": "", "ai/pyproject.toml": "[project]\n",
+             # T-1772: every commit carries the AIAD dependency lock; the context fallback list names ai/requirements
+             "ai/requirements/runtime.lock.txt": "fixture==1.0\n",
              "docs/designs/ux-register.json": "{}\n", **extra}
     for rel, text in files.items():
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -58,7 +58,7 @@ def _fixture_repo(tmp_path, extra: dict[str, str]):
 
 @needs_bash
 def test_context_refuses_committed_credential_or_database_paths(tmp_path):
-    repo = _fixture_repo(tmp_path, {"mia/state.sqlite3": "not really a database\n"})
+    repo = _fixture_repo(tmp_path, {"core/state.sqlite3": "not really a database\n"})
     base = tmp_path / "contexts"
     result = subprocess.run([BASH, str(repo / "deploy" / "docker" / "run-docker.sh"), "context"], capture_output=True,
                             text=True, timeout=60, env={**os.environ, "MARKETMIND_CONTEXT_BASE": str(base)})
@@ -69,15 +69,15 @@ def test_context_refuses_committed_credential_or_database_paths(tmp_path):
 @needs_bash
 def test_context_unpacks_head_from_committed_source_only(tmp_path):
     repo = _fixture_repo(tmp_path, {})
-    (repo / "mia" / "uncommitted.py").write_text("x = 1\n", encoding="utf-8")
+    (repo / "core" / "uncommitted.py").write_text("x = 1\n", encoding="utf-8")
     base = tmp_path / "contexts"
     result = subprocess.run([BASH, str(repo / "deploy" / "docker" / "run-docker.sh"), "context"], capture_output=True,
                             text=True, timeout=60, env={**os.environ, "MARKETMIND_CONTEXT_BASE": str(base)})
     assert result.returncode == 0, result.stderr
     ctx = Path(result.stdout.strip())
-    assert ctx.parent == base and (ctx / "mia" / "app.py").is_file()
-    assert not (ctx / "mia" / "uncommitted.py").exists()
-    assert (ctx / "aiad" / "requirements" / "runtime.lock.txt").is_file()
+    assert ctx.parent == base and (ctx / "core" / "app.py").is_file()
+    assert not (ctx / "core" / "uncommitted.py").exists()
+    assert (ctx / "ai" / "requirements" / "runtime.lock.txt").is_file()
     assert (ctx / ".source-sha").read_text() == ctx.name
 
 
@@ -97,6 +97,6 @@ def test_t1750_no_comment_names_run_docker_sh_as_a_deploy_runner():
     # service token / volumes / news writer / Kite redirect, a freeze-guard caller or a stack runner
     for rel in ("deploy/docker/compose.yaml", "deploy/docker/compose.ai-always.yaml", "deploy/docker/environments.json",
                 "deploy/ops.conf", "deploy/live-machines.txt", "scripts/market_hours_guard.py",
-                "mia/shared/observability/page_timing.py", "mia/shared/observability/service_token.py",
+                "core/shared/observability/page_timing.py", "core/shared/observability/service_token.py",
                 "docs/architecture/owners.yaml"):
         assert "run-docker.sh" not in (ROOT / rel).read_text(encoding="utf-8-sig"), rel

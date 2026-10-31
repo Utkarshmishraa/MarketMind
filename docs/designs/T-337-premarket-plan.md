@@ -4,8 +4,8 @@ Decision support - not orders. A standard professional routine: plan before the 
 
 ## Endpoint
 
-`GET /api/orchestrator/premarket-plan` (schema `premarket_plan/1`). Read model only; never calls Kite, approves, alerts or orders.
-Built by `mia/orchestrator/premarket_plan.py` (pure `build_plan` + `PremarketPlanService`, 15 s cache, each source guarded with an
+`GET /api/ideas/premarket-plan` (schema `premarket_plan/1`). Read model only; never calls Kite, approves, alerts or orders.
+Built by `core/orchestrator/premarket_plan.py` (pure `build_plan` + `PremarketPlanService`, 15 s cache, each source guarded with an
 8 s timeout so one failure becomes null + reason). Wiring: `premarket_plan_router.py`, included from `api.py` with one line.
 
 | Section | Source (already held by the Orchestrator) |
@@ -33,7 +33,7 @@ First line per row is visible; remaining lines are in the row tooltip.
 ## UI
 
 `dashboard/plan-panel.js`: `<details id="plan-panel">` mounted directly above Active trades. Open by default only when the server
-session mode (`/api/orchestrator/session/mode`) is PRE_OPEN (clock fallback: weekday before 09:15 IST); otherwise collapsed.
+session mode (`/api/ideas/session/mode`) is PRE_OPEN (clock fallback: weekday before 09:15 IST); otherwise collapsed.
 Persistent DOM nodes patched in place, refresh every 60 s while the tab is visible, textContent only, nothing stored in the
 browser, missing-endpoint and error states.
 

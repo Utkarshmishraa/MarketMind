@@ -8,8 +8,8 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-AIAD = ROOT / "aiad" / "src" / "aiad" / "news" / "writer.py"
-SERVER = ROOT / "mia" / "broker" / "src" / "services" / "news_writer.py"
+AIAD = ROOT / "ai" / "src" / "aiad" / "news" / "writer.py"
+SERVER = ROOT / "core" / "broker" / "src" / "services" / "news_writer.py"
 
 
 def load(path: Path, name: str):
@@ -31,20 +31,20 @@ def test_exactly_one_news_writer_for_every_configuration(env):
 
 
 def test_each_registration_goes_through_its_switch():
-    factory = (ROOT / "mia" / "broker" / "src" / "app_factory.py").read_text(encoding="utf-8")
+    factory = (ROOT / "core" / "broker" / "src" / "app_factory.py").read_text(encoding="utf-8")
     assert "news_writer.server_writes()" in factory and "news_scheduler_enabled(settings)" in factory
-    feed = (ROOT / "mia" / "broker" / "src" / "services" / "market_feed.py").read_text(encoding="utf-8")
+    feed = (ROOT / "core" / "broker" / "src" / "services" / "market_feed.py").read_text(encoding="utf-8")
     for guarded in ("def start_news_ingestion_scheduler", "def start_news_refresh", "def _run_refresh_cycle"):
         body = feed[feed.index(guarded):]
         assert "_server_writes()" in body[: body.index("\ndef ", 1)], guarded
-    job = (ROOT / "aiad" / "src" / "aiad" / "news" / "job.py").read_text(encoding="utf-8")
+    job = (ROOT / "ai" / "src" / "aiad" / "news" / "job.py").read_text(encoding="utf-8")
     assert "if not aiad_writes(env):" in job
-    serve = (ROOT / "aiad" / "src" / "aiad" / "cli" / "main.py").read_text(encoding="utf-8")
+    serve = (ROOT / "ai" / "src" / "aiad" / "cli" / "main.py").read_text(encoding="utf-8")
     assert "news_job.register_writer()" in serve
 
 
 def test_owners_file_names_aiad_the_news_owner_and_the_server_a_reader():
     owners = yaml.safe_load((ROOT / "docs" / "architecture" / "owners.yaml").read_text(encoding="utf-8"))
     news = next(d for d in owners["domains"] if d["id"] == "news")
-    assert news["owner"]["service"] == "ai" and news["writers"] == ["aiad/src/aiad/news/"]
+    assert news["owner"]["service"] == "ai" and news["writers"] == ["ai/src/aiad/news/"]
     assert "server" in news["readers"] and "STALE" in news["readers"]

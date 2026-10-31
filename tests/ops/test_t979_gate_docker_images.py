@@ -32,7 +32,7 @@ _spec.loader.exec_module(dcc)
 
 COMPOSE = """x-python: &python
   build:
-    context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
+    context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/core
     dockerfile_inline: |
       FROM python:3.11-slim
       COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt
@@ -42,7 +42,7 @@ services:
     <<: *python
   web:
     build:
-      context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
+      context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/core
       dockerfile_inline: |
         FROM node:22 AS build
         COPY --chown=node:node web/ ./
@@ -73,10 +73,10 @@ def _git(repo, *args):
 @pytest.fixture()
 def fixture(tmp_path):
     repo = tmp_path / "repo"
-    for rel, text in {"mia/needed.js": "module.exports = 1;\n", "mia/app.py": "print('x')\n",
-                      "mia/requirements/runtime.lock.txt": "pyyaml==6.0\n", "mia/web/package.json": "{}\n",
-                      "aiad/src/aiad/__init__.py": "", "aiad/pyproject.toml": "[project]\nname='aiad'\n",
-                      "aiad/requirements/runtime.lock.txt": "fixture==1.0\n",   # T-1772: in every commit's context
+    for rel, text in {"core/needed.js": "module.exports = 1;\n", "core/app.py": "print('x')\n",
+                      "core/requirements/runtime.lock.txt": "pyyaml==6.0\n", "core/web/package.json": "{}\n",
+                      "ai/src/aiad/__init__.py": "", "ai/pyproject.toml": "[project]\nname='aiad'\n",
+                      "ai/requirements/runtime.lock.txt": "fixture==1.0\n",   # T-1772: in every commit's context
                       "docs/designs/ux-register.json": "{}\n", "deploy/docker/compose.yaml": COMPOSE}.items():
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
         (repo / rel).write_text(text, encoding="utf-8")
@@ -87,7 +87,7 @@ def fixture(tmp_path):
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "good")
     good = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-    _git(repo, "rm", "-q", "mia/needed.js")
+    _git(repo, "rm", "-q", "core/needed.js")
     _git(repo, "commit", "-q", "-m", "a COPY source is missing")
     bad = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     harness = tmp_path / "harness.sh"
@@ -139,14 +139,14 @@ def test_the_real_compose_file_names_only_sources_the_repository_has(tmp_path):
     # the working tree stands in for the deploy context (a superset of it): a typo in a COPY line fails here at once
     ctx = tmp_path / "ctx"
     ctx.mkdir()
-    (ctx / "aiad").symlink_to(ROOT / "aiad", target_is_directory=True)
-    # T-1749: the deploy context's mia/docs also holds docs/BOARD.md (Run-Docker.ps1 / run-docker.sh copy it there)
-    (ctx / "mia").mkdir()
-    for entry in (ROOT / "mia").iterdir():
+    (ctx / "ai").symlink_to(ROOT / "ai", target_is_directory=True)
+    # T-1749: the deploy context's core/docs also holds docs/BOARD.md (Run-Docker.ps1 / run-docker.sh copy it there)
+    (ctx / "core").mkdir()
+    for entry in (ROOT / "core").iterdir():
         if entry.name != "docs":
-            (ctx / "mia" / entry.name).symlink_to(entry, target_is_directory=entry.is_dir())
-    (ctx / "mia" / "docs").mkdir()
-    (ctx / "mia" / "docs" / "BOARD.md").symlink_to(ROOT / "docs" / "BOARD.md")
+            (ctx / "core" / entry.name).symlink_to(entry, target_is_directory=entry.is_dir())
+    (ctx / "core" / "docs").mkdir()
+    (ctx / "core" / "docs" / "BOARD.md").symlink_to(ROOT / "docs" / "BOARD.md")
     bad, lines = dcc.check(str(ROOT / "deploy" / "docker" / "compose.yaml"), str(ctx))
     assert bad == 0, lines
     assert len(lines) >= 7, lines   # every service image (web, server, ideas, trades, market-data, collector, jobs, ai)
@@ -174,6 +174,6 @@ def test_the_retired_ai_web_page_is_gone_from_the_stack_and_the_ai_session_route
     compose = (ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8")
     assert "\n  ai-web:\n" not in compose and "3100" not in compose
     assert "AIAD_SESSION_SERVICE_HOST" not in compose
-    assert not (ROOT / "aiad" / "apps").exists()
+    assert not (ROOT / "ai" / "apps").exists()
     for script in ("run-docker.sh", "Run-Docker.ps1", "context-paths.txt"):
-        assert "aiad/apps/web" not in (ROOT / "deploy" / "docker" / script).read_text(encoding="utf-8"), script
+        assert "ai/apps/web" not in (ROOT / "deploy" / "docker" / script).read_text(encoding="utf-8"), script

@@ -4,7 +4,7 @@ The jobs batches wrote into the ideas volume (paper-ledger side file, batch sche
 reports) and the market-data volume (the nightly archive). Now jobs is the only read-write user of jobs-state; ideas
 and market-data mount it read-only and find each file by the same variable as the writer (one compose anchor per
 path); jobs mounts the ideas store read-only. The one-time copy of the old files is jobs/store_move.py
-(its tests: mia/jobs/tests/test_t1640_store_move.py)."""
+(its tests: core/jobs/tests/test_t1640_store_move.py)."""
 from __future__ import annotations
 
 import json
@@ -59,7 +59,7 @@ def test_every_moved_file_has_one_place_shared_by_its_writer_and_readers():
 
 
 def test_the_storage_page_finds_the_moved_stores_in_the_jobs_volume():
-    stores = {s["id"]: s for s in json.loads((ROOT / "mia" / "config" / "storage_stores.json").read_text(encoding="utf-8"))["stores"]}
+    stores = {s["id"]: s for s in json.loads((ROOT / "core" / "config" / "storage_stores.json").read_text(encoding="utf-8"))["stores"]}
     for store in ("paper-ledger", "job-history", "market-events", "market-data-archive"):
         assert stores[store]["volume"] == "jobs-state", store
     assert "archive/**" not in stores["instruments"]["paths"]

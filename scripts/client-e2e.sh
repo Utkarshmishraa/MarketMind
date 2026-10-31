@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # T-618: client end-to-end tests (Playwright, every backend mocked, fixed clock) on a production build of the MIA client
-# (mia/web). Owner 24 Oct 2026: no pixel baselines or screenshots; the look of a page is checked live in Chrome.
+# (core/web). Owner 24 Oct 2026: no pixel baselines or screenshots; the look of a page is checked live in Chrome.
 #
 #   bash scripts/client-e2e.sh <client-dir> [extra playwright args, e.g. --grep "T-1515"]
 #

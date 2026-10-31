@@ -20,7 +20,7 @@ x-archive-dir: &archive-dir /var/lib/mia/jobs/archive
 # the four API services share this build, so their images are the same layers under four names.
 x-python-defaults: &python-defaults
   build: &python-build
-    context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
+    context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/core
     # T-1418 (owner 22 Oct: faster builds with cached downloads): the locked requirements are installed BEFORE the source
     # is copied, so a code-only change reuses the package layer; pip's downloads live in a BuildKit cache mount (never in
     # the image), so a requirements change or a pruned layer cache downloads only what changed. Same files, same versions.
@@ -78,7 +78,7 @@ x-python-defaults: &python-defaults
 # T-780). The collector is no longer in this project: deploy/docker/compose.feed.yaml, its own project
 # <stack>-feed with its own build context, so no app deploy, rest of this project or --remove-orphans touches it.
 x-signal-stack-build: &signal-stack-build
-    context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
+    context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/core
     dockerfile_inline: |
       FROM python:3.11-slim AS source
       COPY . /src
@@ -110,7 +110,7 @@ services:
     container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-web   # T-972: says what it does
     image: marketmind/web:${MARKETMIND_IMAGE_TAG:-prod}
     build:
-      context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
+      context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/core
       dockerfile_inline: |
         FROM node:20-bookworm-slim AS build
         WORKDIR /opt/mia/web
@@ -213,7 +213,7 @@ services:
     cpus: 1
     logging: *bounded-logging
 
-  # T-2508 R1 (owner 31 Oct 2026: names say the job): broker was `server` (code mia/broker, was mia/server). Its data
+  # T-2508 R1 (owner 31 Oct 2026: names say the job): broker was `server` (code core/broker, was mia/server). Its data
   # keeps the old names: the server-state / server-candles volumes at /opt/mia/server/data (no data moves).
   broker:
     container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-broker   # T-972: says what it does
@@ -338,8 +338,8 @@ services:
     cpus: 1
     logging: *bounded-logging
 
-  # T-2508 R1: ideas was `decisions` (code mia/ideas, was mia/orchestrator). The orchestrator-state volume keeps its
-  # name and its mount points (/var/lib/mia/orchestrator, /opt/mia/orchestrator/data); the web routes keep /api/orchestrator.
+  # T-2508 R1: ideas was `decisions` (code core/ideas, was mia/orchestrator). The orchestrator-state volume keeps its
+  # name and its mount points (/var/lib/mia/orchestrator, /opt/mia/orchestrator/data); the web routes keep /api/ideas.
   ideas:
     container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-ideas   # T-972: says what it does
     <<: *python-defaults
@@ -377,7 +377,7 @@ services:
       # Retry NSE fetch path; same address as jobs).
       MARKETMIND_WEB_URL: http://127.0.0.1:${MARKETMIND_WEB_PORT:-4000}
       WEB_INTERNAL_URL: http://web:3000
-      MARKET_EVENTS_BAN_PUSH_URL: http://ideas:8001/api/orchestrator/ban-list
+      MARKET_EVENTS_BAN_PUSH_URL: http://ideas:8001/api/ideas/ban-list
       # T-1211: scripts/go_no_go.py (Windows, scheduled 08:30) writes go-no-go-*.md to
       # local-data/docker/orchestrator-state/morning-check; the Desk pre-market checklist reads it from here.
       MARKETMIND_VERIFY_DIR: /var/lib/mia/orchestrator/morning-check
@@ -497,7 +497,7 @@ services:
       <<: *python-environment
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
       SERVER_API_BASE_URL: http://broker:8000
-      APPROVAL_INBOX_URL: http://ideas:8001/api/orchestrator/inbox/events
+      APPROVAL_INBOX_URL: http://ideas:8001/api/ideas/inbox/events
       TRACKER_DB_PATH: /var/lib/mia/tracker/tracker.sqlite3
       ORCHESTRATOR_URL: http://ideas:8001
       ORCHESTRATOR_API_BASE_URL: http://ideas:8001
@@ -601,7 +601,7 @@ services:
     logging: *bounded-logging
 
   # T-762 (C-04): the after-close batches, F&O ban list and live-session recorder (the WSL systemd timers) for
-  # Docker on any host. jobs.loop runs each job as a child process on the mia/config/batches.yaml schedule.
+  # Docker on any host. jobs.loop runs each job as a child process on the core/config/batches.yaml schedule.
   jobs:
     container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-jobs   # T-972: says what it does
     <<: *python-defaults
@@ -622,7 +622,7 @@ services:
       MIA_BUDGET_REPORT_DIR: /var/lib/mia/jobs/budget_reports
       SCHEDULER_ORCHESTRATOR_URL: http://ideas:8001
       SCHEDULER_HEARTBEAT: /tmp/scheduler-heartbeat
-      MARKET_EVENTS_BAN_PUSH_URL: http://ideas:8001/api/orchestrator/ban-list
+      MARKET_EVENTS_BAN_PUSH_URL: http://ideas:8001/api/ideas/ban-list
       AI_BASE_URL: http://broker:8000
       SERVER_INTERNAL_URL: http://broker:8000
       ORCHESTRATOR_URL: http://ideas:8001
@@ -750,7 +750,7 @@ services:
     profiles: [ai]
     image: marketmind/ai:${MARKETMIND_IMAGE_TAG:-prod}
     build:
-      context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/aiad
+      context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/ai
       dockerfile_inline: |
         FROM python:3.11-slim
         ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1

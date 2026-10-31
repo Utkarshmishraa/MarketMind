@@ -3,9 +3,9 @@
 Recommendation only. No code. Decision support only: nothing spoken or typed ever approves, sizes or places a trade.
 
 ## What exists today (checked in the repository, 25 Oct)
-- **No speech code at all.** A search of `aiad/src`, `mia/web/components`, `mia/web/lib` and `mia/web/hooks` for
+- **No speech code at all.** A search of `ai/src`, `core/web/components`, `core/web/lib` and `core/web/hooks` for
   speechSynthesis / TTS / Whisper / Piper finds nothing.
-- **Alert sound exists:** the Desk plays its CRITICAL siren from the first read (`mia/web/tests/e2e/t1601-react-desk-part-b.spec.ts`
+- **Alert sound exists:** the Desk plays its CRITICAL siren from the first read (`core/web/tests/e2e/t1601-react-desk-part-b.spec.ts`
   "sound" test), and there is one sounding tab across the app (global-alert-sound).
 - **Alert text exists as templates:** idea and alert messages are built in code (`orchestrator/ideas/messages.py`
   `render`, `render_index_levels`), so a spoken line can reuse the same words. No model is needed.

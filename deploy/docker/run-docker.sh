@@ -37,12 +37,12 @@ head_sha() {
 
 refuse_unsafe_paths() {  # same rule as Run-Docker.ps1: no credential or runtime-state file in committed source
     local sha="$1" unsafe
-    unsafe="$(git -C "$REPO_ROOT" ls-tree -r --name-only "$sha" -- mia \
+    unsafe="$(git -C "$REPO_ROOT" ls-tree -r --name-only "$sha" -- core \
         | grep -E '(^|/)\.env($|\.)|\.(sqlite|sqlite3|db|pem|key)$' | grep -Ev '(^|/)\.env\.example$' | head -n 1 || true)"
     [[ -z "$unsafe" ]] || die "refusing to build: committed MIA source contains a credential or runtime-state file path"
 }
 
-build_context() {  # unpack mia/ plus the UI's runtime docs at $sha into $CONTEXT_BASE/$sha (reused when present)
+build_context() {  # unpack core/ plus the UI's runtime docs at $sha into $CONTEXT_BASE/$sha (reused when present)
     local sha="$1" root="$CONTEXT_BASE/$1"
     if [[ ! -f "$root/.source-sha" ]]; then
         [[ ! -e "$root" ]] || die "Docker context is incomplete at $root; preserve it for inspection"
@@ -52,7 +52,7 @@ build_context() {  # unpack mia/ plus the UI's runtime docs at $sha into $CONTEX
         # T-1025: the one path list (deploy/docker/context-paths.txt) read from the commit being built; a commit from
         # before that file falls back to the list it would have used
         spec="$(git -C "$REPO_ROOT" show "$sha:deploy/docker/context-paths.txt" 2>/dev/null \
-            || printf '%s\n' mia aiad/src aiad/pyproject.toml aiad/requirements 're:^docs/designs/ux-register\.json$' \
+            || printf '%s\n' core ai/src ai/pyproject.toml ai/requirements 're:^docs/designs/ux-register\.json$' \
                 're:^docs/designs/[^/]+\.md$' 're:^docs/designs/design-system/tokens\.json$' \
                 're:^docs/reviews/[^/]+/[^/]*prereg[^/]*\.md$')"
         paths="$(printf '%s\n' "$spec" | grep -vE '^[[:space:]]*(#|$)' | grep -v '^re:' || true)"
@@ -60,11 +60,11 @@ build_context() {  # unpack mia/ plus the UI's runtime docs at $sha into $CONTEX
         docs="$(git -C "$REPO_ROOT" ls-tree -r --name-only "$sha" -- docs | grep -E "${pattern:-^$}" || true)"
         # shellcheck disable=SC2086 # paths and docs are newline-separated committed paths without spaces
         git -C "$REPO_ROOT" archive --format=tar "$sha" -- $paths $docs | tar -x -C "$root"
-        mkdir -p "$root/mia/docs"
-        [[ ! -d "$root/docs/designs" ]] || cp -R "$root/docs/designs" "$root/mia/docs/"
+        mkdir -p "$root/core/docs"
+        [[ ! -d "$root/docs/designs" ]] || cp -R "$root/docs/designs" "$root/core/docs/"
         # T-831 follow-up: the replay jobs refuse a candidate whose pre-registration is missing, so they ship with the code
-        [[ ! -d "$root/docs/reviews" ]] || cp -R "$root/docs/reviews" "$root/mia/docs/"
-        [[ -f "$root/mia/docs/designs/ux-register.json" ]] || die "Docker context is missing the committed UX register"
+        [[ ! -d "$root/docs/reviews" ]] || cp -R "$root/docs/reviews" "$root/core/docs/"
+        [[ -f "$root/core/docs/designs/ux-register.json" ]] || die "Docker context is missing the committed UX register"
         printf '%s' "$sha" > "$root/.source-sha"
     fi
     [[ "$(cat "$root/.source-sha")" == "$sha" ]] || die "Docker context source SHA does not match $sha"

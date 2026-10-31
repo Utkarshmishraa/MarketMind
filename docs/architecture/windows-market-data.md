@@ -65,7 +65,7 @@ Docker validation on 13 Oct: The Windows bind-mounted credentials initially appe
 
 Runtime validation after the fix: all six Compose services are healthy; `/`, `/settings`, and `/chart` return HTTP 200; Kite DNS resolves from Server and Insight Data; and the mounted Server database passes read-only SQLite integrity validation. Persistent Docker data is on Windows `local-data/docker/` bind mounts. Keep WSL originals and the C: recovery archive intact until the owner verifies Kite login and historical charts for a market day.
 
-The Windows Compose Signal Engine has its own image and installs the pinned, lock-constrained stack from `mia/requirements/signal-engine.optional.txt`; other Python services do not carry those extra packages. Its single `KiteTickerAdapter` streams live ticks into the bounded collector queue and local spool. REST remains in use for instruments, historical candles, and snapshot/chain queries that the Kite WebSocket does not provide.
+The Windows Compose Signal Engine has its own image and installs the pinned, lock-constrained stack from `core/requirements/signal-engine.optional.txt`; other Python services do not carry those extra packages. Its single `KiteTickerAdapter` streams live ticks into the bounded collector queue and local spool. REST remains in use for instruments, historical candles, and snapshot/chain queries that the Kite WebSocket does not provide.
 
 Runtime check after enabling the image: all four packages import and 215 symbols are subscribed, but Kite reports `KITE_SESSION_INVALID` (`ws.state=session_invalid`, zero connections/ticks). The collector rereads the session file on reconnect; complete Kite login in Settings to provide a valid session. A market-session health check must show `ws.state=connected` and incoming ticks before claiming the live stream is verified.
 
@@ -73,12 +73,12 @@ Runtime check after enabling the image: all four packages import and 215 symbols
 
 The code already contains a good ingestion foundation:
 
-1. `mia/collector/collector.py` owns the KiteTicker adapter. Its callback enters a thread-safe queue path; the
+1. `core/collector/collector.py` owns the KiteTicker adapter. Its callback enters a thread-safe queue path; the
    collector writes an append-only spool, sends data to a sink, and acknowledges only after the write. Connection
    gaps are emitted for bounded REST backfill instead of being hidden.
-2. `mia/trades/live_ticks.py` consumes the signal engine's SSE tick stream for open positions, so it can
+2. `core/trades/live_ticks.py` consumes the signal engine's SSE tick stream for open positions, so it can
    evaluate stops and targets without a second KiteTicker or a tight REST quote loop.
-3. `mia/kite_limiter.py` provides a shared, endpoint-family request budget for REST calls across processes. Keep REST
+3. `core/kite_limiter.py` provides a shared, endpoint-family request budget for REST calls across processes. Keep REST
    for login/session, instrument catalogues, historical backfill, snapshots and recovery; do not use quote REST as a
    substitute for the live stream.
 4. The server, Insight Data and Orchestrator still have direct Kite REST adapters for required snapshots. Inventory each

@@ -1,6 +1,6 @@
 # T-1461 study: hold entries that go against the current market regime
 
-REPLAY DATA and RECORDED LIVE DATA, research only. The rule (`mia/config/ideas.yaml intraday_regime.hold_against`)
+REPLAY DATA and RECORDED LIVE DATA, research only. The rule (`core/config/ideas.yaml intraday_regime.hold_against`)
 stays `false`; no rule or behaviour changes in this study. Owner, 24 Oct 2026 ~13:20 IST: replay study first, then a
 reviewed change. Earlier evidence (5 live, 4 replayed sessions): `docs/reviews/2026-10/t1354-intraday-regime.md`.
 

@@ -48,7 +48,7 @@ def test_memory_low_below_the_floor_only(tmp_path, avail_mb, floor, low):
 def test_the_gate_sizes_from_the_one_memory_helper_and_its_values_are_registered():
     assert 'heavy_gate_jobs "$GATE_JOBS"' in GATE and "GATE_SLOT_MB" not in GATE
     conf = (ROOT / "deploy" / "ops.conf").read_text(encoding="utf-8")
-    registry = (ROOT / "mia" / "config" / "settings_registry.yaml").read_text(encoding="utf-8")
+    registry = (ROOT / "core" / "config" / "settings_registry.yaml").read_text(encoding="utf-8")
     for key in ("GATE_MB_PER_SLOT", "GATE_MAX_JOBS", "GATE_MEM_RESERVE_MB", "GATE_MIN_FREE_MB"):
         assert re.search(rf"^{key}=\d+$", conf, re.M), key
         assert f"key: {key}" in registry, key
@@ -114,8 +114,8 @@ def test_the_three_tiers_are_written_once_and_the_dev_gate_keeps_its_architectur
     dev = (ROOT / "scripts" / "dev-gate.sh").read_text(encoding="utf-8")
     assert 'bash "$WORK/src/scripts/guards.sh" "$WORK/src"' in dev   # T-1704: the lane is the guard manifest
     manifest = (ROOT / "tests" / "guards.txt").read_text(encoding="utf-8").split()
-    for guard in ("tests/ops/architecture", "mia/ideas/tests/test_settings_registry.py",
-                  "mia/ideas/tests/test_t400_no_test_limits.py", "tests/ops/test_t1530_one_set_per_concept.py"):
+    for guard in ("tests/ops/architecture", "core/ideas/tests/test_settings_registry.py",
+                  "core/ideas/tests/test_t400_no_test_limits.py", "tests/ops/test_t1530_one_set_per_concept.py"):
         assert guard in manifest, guard
     claude = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
     assert "mm-live-check" in claude and "visual-regression baseline" not in claude

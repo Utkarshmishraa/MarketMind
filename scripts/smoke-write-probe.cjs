@@ -1,11 +1,11 @@
 // T-1275: the post-deploy smoke's one harmless write. T-1273 shipped because the smoke only read pages: every browser
 // write answered the web write proxy's own 404 {"detail":"Not found"} and nothing noticed. This makes one write along
-// the browser's path (POST /mia-backend/orchestrator/... -> middleware.js -> /api/service-write -> ideas, with the
+// the browser's path (POST /api/ideas/... -> middleware.js -> /api/service-write -> ideas, with the
 // service token attached server-side) that can change nothing: the alert-ack route with a JSON array as its body.
 // Decisions' token guard answers 401 before any route code when the token is missing; with the token, FastAPI rejects
 // the array at body validation with 422 (detail = a list of errors) before the handler runs. So 422 proves the proxy
 // reached ideas AND the token was accepted, and no acknowledgement can be written. Every other answer fails.
-const PROBE_PATH = '/mia-backend/orchestrator/api/orchestrator/alerts/ack';
+const PROBE_PATH = '/api/ideas/api/ideas/alerts/ack';
 const PROBE_BODY = '[]';
 
 function classifyWriteProbe(status, body) {

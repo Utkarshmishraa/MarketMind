@@ -1,4 +1,4 @@
-"""T-1630 compose contract: the Operations archive (mia/config/logging.yaml archive.root, the one source) is a writable
+"""T-1630 compose contract: the Operations archive (core/config/logging.yaml archive.root, the one source) is a writable
 path inside a data volume that ideas owns and mounts read-write. Before, archive.root was /var/lib/mia/archive: not
 mounted, on the read-only container file system, so the hourly prune could write no archive and deleted nothing."""
 from __future__ import annotations
@@ -11,11 +11,11 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = yaml.safe_load((ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8"))
-LOGGING = yaml.safe_load((ROOT / "mia" / "config" / "logging.yaml").read_text(encoding="utf-8"))
+LOGGING = yaml.safe_load((ROOT / "core" / "config" / "logging.yaml").read_text(encoding="utf-8"))
 OWNERS = yaml.safe_load((ROOT / "docs" / "architecture" / "owners.yaml").read_text(encoding="utf-8"))
 VOLUMES = {v["key"] for v in json.loads((ROOT / "deploy" / "docker" / "data-volumes.json").read_text(encoding="utf-8"))["volumes"]
            if "key" in v}
-STORES = json.loads((ROOT / "mia" / "config" / "storage_stores.json").read_text(encoding="utf-8"))["stores"]
+STORES = json.loads((ROOT / "core" / "config" / "storage_stores.json").read_text(encoding="utf-8"))["stores"]
 ARCHIVE_ROOT = PurePosixPath(LOGGING["archive"]["root"])
 
 

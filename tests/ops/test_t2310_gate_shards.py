@@ -131,7 +131,7 @@ def test_a_heavy_file_runs_split_over_shards_and_every_test_runs_exactly_once(tm
     (tmp_path / "cache").mkdir()
     (tmp_path / "cache" / "durations-impact-proj.json").write_text(
         json.dumps({"files": {"t/test_heavy.py": 120.0, "t/test_a.py": 5.0, "t/test_b.py": 5.0}}))
-    (proj / "conftest.py").write_text("", encoding="utf-8")   # as mia/conftest.py: node ids relative to the run dir
+    (proj / "conftest.py").write_text("", encoding="utf-8")   # as core/conftest.py: node ids relative to the run dir
     (tmp_path / "s" / "scripts").mkdir()
     (tmp_path / "s" / "scripts" / "gate_shards.py").write_bytes((ROOT / "scripts" / "gate_shards.py").read_bytes())
     r = _run(tmp_path, 'printf "t/test_heavy.py\\nt/test_a.py\\nt/test_b.py\\n" >$W/py1.txt\n'

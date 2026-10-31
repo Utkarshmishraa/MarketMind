@@ -146,7 +146,7 @@ def test_the_summary_path_is_the_scheduler_state_folder_of_compose():
     compose = (ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8")
     state = re.search(r"^x-batch-state-file:\s*&batch-state-file\s+(\S+)", compose, re.M).group(1)
     assert rc.summary_path() == state.rsplit("/", 1)[0] + "/chain/latest.json"
-    chain_src = (ROOT / "mia" / "jobs" / "chain.py").read_text(encoding="utf-8")
+    chain_src = (ROOT / "core" / "jobs" / "chain.py").read_text(encoding="utf-8")
     assert 'DIR_NAME = "chain"' in chain_src and '"latest.json"' in chain_src
 
 
@@ -176,7 +176,7 @@ class Host:
     def http(self, url, timeout=10):
         if url.endswith("/api/version"):
             return None, None
-        if url.endswith("/api/orchestrator/health"):
+        if url.endswith("/api/ideas/health"):
             self.health_calls += 1
             return 200, {"zerodha": "connected" if self.health_calls > self.login_after else "disconnected"}
         if url.endswith("/contract-facts"):
@@ -325,10 +325,10 @@ def _collector(jobs_state, compacted=True, **kw):
 def test_the_collector_jobs_are_the_ones_batches_yaml_flags_and_the_scheduler_parses(monkeypatch):
     import sys
     import yaml
-    raw = yaml.safe_load((ROOT / "mia" / "config" / "batches.yaml").read_text(encoding="utf-8"))
+    raw = yaml.safe_load((ROOT / "core" / "config" / "batches.yaml").read_text(encoding="utf-8"))
     flagged = tuple(j["name"] for j in raw["jobs"] if j.get("collector") is True)
     assert rc.collector_jobs() == flagged == COLLECTOR_JOBS
-    monkeypatch.syspath_prepend(str(ROOT / "mia"))
+    monkeypatch.syspath_prepend(str(ROOT / "core"))
     sys.modules.pop("jobs.jobs", None)
     from jobs.jobs import parse_config
     assert tuple(j.name for j in parse_config(raw).jobs if j.collector) == COLLECTOR_JOBS
@@ -338,10 +338,10 @@ def test_the_collector_jobs_are_the_ones_batches_yaml_flags_and_the_scheduler_pa
 
 
 def test_the_end_of_day_mark_is_the_collectors_own_compaction_marker_on_the_shared_volume():
-    spool = (ROOT / "mia" / "collector" / "spool.py").read_text(encoding="utf-8")
+    spool = (ROOT / "core" / "collector" / "spool.py").read_text(encoding="utf-8")
     assert f'COMPACTED_MARKER = "{rc.COMPACTED_MARKER}"' in spool
     assert f'return Path(root) / "{rc.SPOOL_DIR}" / day.isoformat()' in spool
-    service = (ROOT / "mia" / "collector" / "service.py").read_text(encoding="utf-8")
+    service = (ROOT / "core" / "collector" / "service.py").read_text(encoding="utf-8")
     assert "mark_compacted(self.cfg.data_root, day)" in service.split("async def end_session", 1)[1][:600]
     feed = (ROOT / "deploy" / "docker" / "compose.feed.yaml").read_text(encoding="utf-8")
     data_dir = re.search(r"MIA_SIGNAL_DATA_DIR:\s*(\S+)", feed).group(1)   # the collector writes where jobs reads

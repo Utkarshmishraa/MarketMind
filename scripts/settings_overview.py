@@ -3,7 +3,7 @@
 
     marketmind settings [--group limits|rules|engine|alerts|data|ops|safety] [--changed] [--json]
 
-Read-only and works with every service stopped: it reads mia/config/settings_registry.yaml, the real config files and
+Read-only and works with every service stopped: it reads core/config/settings_registry.yaml, the real config files and
 deploy/ops.conf directly. Nothing here changes a setting. Secrets are shown as "set" / "not set" only.
 Environment values are those of THIS shell; a service's own environment is not read (shown as the documented default).
 `--changed` lists what changed since the last release (needs the Orchestrator's settings_snapshot files; without them
@@ -21,7 +21,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-sys.path.insert(0, str(ROOT / "mia"))
+sys.path.insert(0, str(ROOT / "core"))
 
 from ideas import settings_overview as so  # noqa: E402
 from ideas.config import trading_db_path  # noqa: E402  T-1251: the ideas store's place, from its owner
@@ -128,10 +128,10 @@ def render(data: dict, only_changed: bool) -> str:
     return "\n".join(lines)
 
 
-# web app read-proxy paths (mia/web/lib/front-door-routes.json); T-1915: the Tracker's own effective settings
-LIVE_READS = {"version": "/mia-backend/orchestrator/version",
-              "overview": "/mia-backend/orchestrator/api/orchestrator/settings-overview",
-              "tracker": "/mia-backend/tracker/api/tracker/settings-effective"}
+# web app read-proxy paths (core/web/lib/front-door-routes.json); T-1915: the Tracker's own effective settings
+LIVE_READS = {"version": "/api/ideas/version",
+              "overview": "/api/ideas/api/ideas/settings-overview",
+              "tracker": "/api/trades/api/trades/settings-effective"}
 HOST_FILE = "deploy/ops.conf"   # T-1915: read by the host scripts (freeze, restart budget), not by any container
 
 

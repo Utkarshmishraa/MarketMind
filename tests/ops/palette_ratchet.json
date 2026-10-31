@@ -1,4 +1,4 @@
 {
- "mia/web/app/globals.css": 108,
- "mia/web/components/WorkspaceOperations.module.css": 1
+ "core/web/app/globals.css": 108,
+ "core/web/components/WorkspaceOperations.module.css": 1
 }

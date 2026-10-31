@@ -49,7 +49,7 @@ are required.
 | P6 | Headers explain the system instead of the state (O-18) | `04-ui-ux.md` |
 | P7 | Too many panels on one tab, even after T-338 (2,225 px down to 1,225 px at 1366x768) | `17-ui-audit-orchestrator.md` |
 | P8 | Crowded header that clips at 1600 px; duplicate "Orchestrator" title | trader review section 1; `CURRENT_STATE.md` |
-| P9 | About 20 independent timers, two of them polling `/monitor` (`ideas-view.js:2334`, `alerts-fx.js:458`); `alert-acks.js`, `engine-strip.js` and `option-alerts.js` have no hidden-tab check | `grep setInterval mia/orchestrator/dashboard/*.js` |
+| P9 | About 20 independent timers, two of them polling `/monitor` (`ideas-view.js:2334`, `alerts-fx.js:458`); `alert-acks.js`, `engine-strip.js` and `option-alerts.js` have no hidden-tab check | `grep setInterval core/orchestrator/dashboard/*.js` |
 | P10 | The money layer is incomplete: R:R without rupees, no open risk, liquidity as PASS words, sizing against retired amounts | `ux-T-389-trader-review.md` section 2 |
 
 Root cause: the page is organised by data source (one panel per endpoint and per ticket), not by the thing the trader
@@ -408,7 +408,7 @@ One consistent system for the desk, Personal trades and Market insight. It build
 | Learn mode | ON adds one explanation line per step and the glossary chips; OFF is compact | at 09:15 with Learn ON, a one-line offer to switch; never automatic, never modal; learn lines have reserved space, so toggling moves no row or button |
 | After the close | "Outcome and what to learn" on every closed trade: rules kept or broken (stop at entry, entry window, chase limit, exit at the stop, exit before 15:15), alert time vs your fill, trade R gross and net, MAE/MFE, what price did after the exit, and one "to learn" line naming the broken rule | "From your own rules and fills, not advice"; no generic tips |
 
-Content: one versioned file shared by both apps (proposed `mia/config/teach-content.yaml`, superseding
+Content: one versioned file shared by both apps (proposed `core/config/teach-content.yaml`, superseding
 `coach-content.json`). Each entry carries `source` (DECISIONS id, config key, review section). Numbers are templated
 from live config. A test checks that every source exists, and the T-363 grep covers teaching text.
 
@@ -452,7 +452,7 @@ from live config. A test checks that every source exists, and the T-363 grep cov
 
 ## 16. Migration plan and mapping
 
-Host: the existing Orchestrator static dashboard (`mia/orchestrator/dashboard/`), behind `?desk=v2` and a "New desk
+Host: the existing Orchestrator static dashboard (`core/orchestrator/dashboard/`), behind `?desk=v2` and a "New desk
 layout" item in `?`. One release as opt-in, one as default with "Old layout", then deletion after five sessions the
 user has accepted (R-086). Releases only in 15:45-20:00.
 
@@ -527,9 +527,9 @@ Settled by the user or the review: charts are reference only, with no docked cha
 
 | Ticket | Scope | Files | Acceptance | Test |
 |---|---|---|---|---|
-| T-389.1 | Desk bus: one timer per source, hidden pause; `alerts-fx.js` subscribes | new `desk-bus.js`; `alerts-fx.js`, `alert-acks.js`, `engine-strip.js`, `option-alerts.js`, `index.html` | one `/monitor` request per period; zero while hidden | `node --test mia/tests/test_t389_bus.js` |
-| T-389.2 | Pure row model: lanes, order, membership | new `desk-model.js`; fixtures | 5 Oct fixture: one row per idea; a state change never reorders | `node --test mia/tests/test_t389_model.js` |
-| T-389.3 | Shared formatters out of `ideas-view.js`, including `levelText(price, entry, lot, oneR)` → points · ₹/lot · R | new `desk-format.js` | old layout unchanged; formatter unit tests | `mia/orchestrator/tests/test_t254_desk.py` + node |
+| T-389.1 | Desk bus: one timer per source, hidden pause; `alerts-fx.js` subscribes | new `desk-bus.js`; `alerts-fx.js`, `alert-acks.js`, `engine-strip.js`, `option-alerts.js`, `index.html` | one `/monitor` request per period; zero while hidden | `node --test core/tests/test_t389_bus.js` |
+| T-389.2 | Pure row model: lanes, order, membership | new `desk-model.js`; fixtures | 5 Oct fixture: one row per idea; a state change never reorders | `node --test core/tests/test_t389_model.js` |
+| T-389.3 | Shared formatters out of `ideas-view.js`, including `levelText(price, entry, lot, oneR)` → points · ₹/lot · R | new `desk-format.js` | old layout unchanged; formatter unit tests | `core/orchestrator/tests/test_t254_desk.py` + node |
 | T-389.4 | Strip: Day P&L, open risk, Kite / Insight ages, frozen spot, phase times from the schedule | `desk-strip.js`, `index.html`, CSS | no clipping at 1366/1600/1920; no 15:30 literal | headless + grep test |
 | T-389.5 | Desk list: lanes, rows with live premium, age, CHASE chip, filters (`t`) | `desk-list.js` | CLS 0 over 20 polls; CHASE at the config limit | e2e `desk-list.cjs` |
 | T-389.6 | Case file steps 1-7 with the money layer (section 7) | `desk-case.js` | each kind matches section 6; sizing reads the T-400 sizing payload (Kite start-of-day cash, all-in loss, risk/cash/cap, daily budget); no retired amounts | node per kind + grep |

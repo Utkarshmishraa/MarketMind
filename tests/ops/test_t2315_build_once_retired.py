@@ -23,8 +23,8 @@ GONE_NAMES = (
 )
 CHECKED = (
     "scripts/mm.ps1", "deploy/docker/Run-Docker.ps1", "scripts/run-gate.sh", "scripts/release-gate.sh",
-    "scripts/client-e2e.sh", "deploy/ops.conf", "mia/config/settings_registry.yaml", "docs/COMMANDS.md",
-    "mia/web/tests/e2e/support/orchestrator-stub.cjs",
+    "scripts/client-e2e.sh", "deploy/ops.conf", "core/config/settings_registry.yaml", "docs/COMMANDS.md",
+    "core/web/tests/e2e/support/orchestrator-stub.cjs",
 )
 
 
@@ -38,7 +38,7 @@ def test_build_once_names_are_gone():
 
 
 def test_settings_rows_are_gone():
-    registry = (ROOT / "mia/config/settings_registry.yaml").read_text(encoding="utf-8")
+    registry = (ROOT / "core/config/settings_registry.yaml").read_text(encoding="utf-8")
     assert "ops.gate_build_once" not in registry and "ops.gate_image_web_mb" not in registry
 
 

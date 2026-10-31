@@ -1,0 +1,51 @@
+# Market context (R-089 / T-314): thresholds for GET /api/ideas/market-context.
+# INFORMATION ONLY. Nothing here approves, blocks, alerts on or orders anything. Every value is UNCALIBRATED: the PCR
+# bands are the common market convention, the wall distance and vote rules are first guesses until compared with
+# recorded outcomes (do not tune them to flatter a result).
+
+# Where to read from. null = environment (INSIGHT_DATA_BASE_URL, default http://127.0.0.1:8004; the Engine's
+# SIGNAL_ENGINE_URL, default http://127.0.0.1:8005). Loopback only, read-only GETs.
+insight_url: null
+engine_url: null
+timeout_seconds: 10.0         # per Insight call; the whole answer degrades, it never raises. T-836 (16 Oct live): 3 s was
+                              # below Insight's in-session latency (analytics 8.8 s cold, confluence 7-8 s, indices ~3 s behind
+                              # the shared Kite quote budget), so every refresh failed and the panel aged into STALE.
+engine_timeout_seconds: 1.5   # the ATR lookup is optional and must not slow the panel
+cache_seconds: 15             # server-side cache per symbol (several browsers, one fetch)
+serve_while_refreshing_seconds: 120   # T-966: a good answer older than cache_seconds but younger than this is returned at
+                              # once (with its real age) while ONE background read refreshes it; older = the read waits
+warm_interval_seconds: 60     # T-968: in session hours only, the Orchestrator refreshes NIFTY + BANKNIFTY this often so a
+                              # Desk open after a quiet spell is served from the cache (switch MARKET_CONTEXT_WARM_ENABLED)
+warm_lead_minutes: 35         # T-1717: the warm-up starts this many minutes before the day's trading window opens (from the
+                              # one session schedule: 09:15 - 35 = 08:40 IST), so the first Desk open after 08:45 is warm
+                              # (24 Oct: a cold start 08:45-09:15 cost 2.6-3.5 s every day). Trading days only.
+
+# Freshness. A number is "live" only when the source says so and it is younger than stale_after_seconds; anything
+# else is shown with its source label and marked stale.
+stale_after_seconds: 180
+live_sources: [KITE_LIVE, NSE_LIVE, FYERS_LIVE]
+
+# Put/Call ratio on open interest: T-906 (SSOT-05, lead 17 Oct 2026) there is ONE PCR band, Market Insight's
+# (config/insight_signals.yaml votes pcr_bullish_above / pcr_bearish_below, inclusive, UNCALIBRATED). No `pcr:` block
+# here: a second copy let the Desk and Market Insight label the same PCR differently (0.7 strict vs 0.8 inclusive).
+
+# Writer pressure (share of fresh OI written on each side). A side at or above this share dominates.
+writer_pressure:
+  dominance_pct: 55
+
+# Support = strike with the largest put OI, resistance = strike with the largest call OI.
+walls:
+  near_wall_pct: 0.3          # spot this close (percent of spot) to the wall it would have to break = "near"
+  atr_timeframe: "15m"        # ATR (14) read from the signal engine /indicators/{symbol}; skipped when unavailable
+
+# OI build-up near the money: price and OI change of the strikes ATM +/- this many steps, per side (CE / PE).
+buildup:
+  atm_strikes_each_side: 2
+
+# Position hint: each factor votes +1 (supports the direction of the position), -1 (against) or 0. A wall veto (spot
+# near the wall in the position's way, or already through the wall behind it) makes the hint CONFLICTING outright.
+hint:
+  aligned_min_score: 2          # one weak vote (e.g. "spot is above the put wall", true most days) is not enough
+  conflicting_max_score: -1
+  wall_veto: true
+  factors: [pcr, writer_pressure, wall, strike_vs_wall, confluence]

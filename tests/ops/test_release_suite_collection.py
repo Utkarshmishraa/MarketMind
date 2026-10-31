@@ -9,5 +9,5 @@ def test_release_gate_python_directory_jobs_are_collectable():
     loop = re.search(r"for d in ([^\n;]+); do\n[^\n]*pysuite", gate)
     assert loop, "expected the per-service Python suite registration"
     for target in loop.group(1).split():
-        directory = root / "mia" / target
+        directory = root / "core" / target
         assert any(directory.rglob("test_*.py")), f"Python gate suite has no Python tests: {target}"

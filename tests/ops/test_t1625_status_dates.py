@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("tasks_t1625", ROOT / "scripts" / "tasks.py")
 tasks = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tasks)
-sys.path.insert(0, str(ROOT / "mia" / "broker"))
+sys.path.insert(0, str(ROOT / "core" / "broker"))
 from src.services import development_workspace as page  # noqa: E402
 
 IST = timezone(timedelta(hours=5, minutes=30))

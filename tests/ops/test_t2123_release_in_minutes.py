@@ -32,29 +32,29 @@ hp = _load("hotfix_plan_t2123", ROOT / "scripts" / "hotfix_plan.py")
 pdc = _load("post_deploy_check_t2123", ROOT / "scripts" / "post_deploy_check.py")
 nr = _load("nightly_report_t2123", ROOT / "scripts" / "nightly_report.py")
 
-ALWAYS = """safety mia/broker/tests/test_safe.py
-integrity mia/ideas/tests/test_store_integrity.py
-collector mia/collector/tests/test_restart.py
+ALWAYS = """safety core/broker/tests/test_safe.py
+integrity core/ideas/tests/test_store_integrity.py
+collector core/collector/tests/test_restart.py
 """
 TREE = {
-    "mia/ideas/__init__.py": "",
-    "mia/ideas/core.py": "X = 1\n",
-    "mia/ideas/api.py": "from ideas.core import X\n",
-    "mia/ideas/lonely.py": "Y = 2\n",
-    "mia/ideas/tests/test_api.py": "import ideas.api\n",
-    "mia/ideas/tests/test_other.py": "def test_x(): pass\n",
-    "mia/ideas/tests/test_store_integrity.py": "",
-    "mia/collector/__init__.py": "",
-    "mia/collector/collector.py": "",
-    "mia/collector/tests/test_restart.py": "",
-    "mia/broker/src/__init__.py": "",
-    "mia/broker/tests/test_safe.py": "",
-    "mia/web/lib/format.js": "export const f = 1;\n",
-    "mia/web/components/Orphan.jsx": "export default 1;\n",
-    "mia/web/tests/format.test.js": "import {f} from '../lib/format.js';\n",
-    "mia/web/tests/e2e/page.spec.ts": "await page.goto('/');\n",
-    "mia/config/thing.yaml": "a: 1\n",
-    "mia/ideas/tests/test_thing_config.py": "open('mia/config/thing.yaml')\n",
+    "core/ideas/__init__.py": "",
+    "core/ideas/core.py": "X = 1\n",
+    "core/ideas/api.py": "from ideas.core import X\n",
+    "core/ideas/lonely.py": "Y = 2\n",
+    "core/ideas/tests/test_api.py": "import ideas.api\n",
+    "core/ideas/tests/test_other.py": "def test_x(): pass\n",
+    "core/ideas/tests/test_store_integrity.py": "",
+    "core/collector/__init__.py": "",
+    "core/collector/collector.py": "",
+    "core/collector/tests/test_restart.py": "",
+    "core/broker/src/__init__.py": "",
+    "core/broker/tests/test_safe.py": "",
+    "core/web/lib/format.js": "export const f = 1;\n",
+    "core/web/components/Orphan.jsx": "export default 1;\n",
+    "core/web/tests/format.test.js": "import {f} from '../lib/format.js';\n",
+    "core/web/tests/e2e/page.spec.ts": "await page.goto('/');\n",
+    "core/config/thing.yaml": "a: 1\n",
+    "core/ideas/tests/test_thing_config.py": "open('core/config/thing.yaml')\n",
     "tests/impact-always.txt": ALWAYS,
     "tests/ops/test_guard.py": "",
 }
@@ -75,41 +75,41 @@ def plan(changed, diff="", guards=()):
 
 
 def test_a_python_change_selects_the_tests_that_import_it_through_the_graph_and_the_safety_list():
-    r = plan(["mia/ideas/core.py"])
+    r = plan(["core/ideas/core.py"])
     assert r["areas"] == ["ideas"]
     # test_api reaches core through api (transitive); test_other does not; safety always; integrity/collector not
-    assert r["pytest"] == {"mia": ["ideas/tests/test_api.py"], "mia/broker": ["tests/test_safe.py"]}
+    assert r["pytest"] == {"core": ["ideas/tests/test_api.py"], "core/broker": ["tests/test_safe.py"]}
     assert r["always"] == {"safety": 1, "integrity": 0, "collector": 0}
     assert r["full"] == []
 
 
 def test_a_file_no_test_reaches_runs_its_whole_area_suite():
-    r = plan(["mia/ideas/lonely.py"])
-    assert set(r["pytest"]["mia"]) >= {"ideas/tests/test_api.py", "ideas/tests/test_other.py"}
-    assert any("no test reaches mia/ideas/lonely.py" in why for why in r["full"])
+    r = plan(["core/ideas/lonely.py"])
+    assert set(r["pytest"]["core"]) >= {"ideas/tests/test_api.py", "ideas/tests/test_other.py"}
+    assert any("no test reaches core/ideas/lonely.py" in why for why in r["full"])
 
 
 def test_a_web_change_runs_its_vitest_files_and_never_a_playwright_spec():
-    r = plan(["mia/web/lib/format.js", "mia/web/tests/e2e/page.spec.ts"])
+    r = plan(["core/web/lib/format.js", "core/web/tests/e2e/page.spec.ts"])
     assert r["vitest"] == ["tests/format.test.js"] and r["vitest_all"] is False
     assert "e2e" not in json.dumps(r["vitest"]) and any("Playwright" in s for s in r["skipped"])
-    assert plan(["mia/web/components/Orphan.jsx"])["vitest_all"] is True     # unreached: every vitest file runs
+    assert plan(["core/web/components/Orphan.jsx"])["vitest_all"] is True     # unreached: every vitest file runs
 
 
 def test_a_config_change_runs_the_tests_that_name_the_file():
-    r = plan(["mia/config/thing.yaml"])
-    assert "ideas/tests/test_thing_config.py" in r["pytest"]["mia"] and r["areas"] == ["config"]
+    r = plan(["core/config/thing.yaml"])
+    assert "ideas/tests/test_thing_config.py" in r["pytest"]["core"] and r["areas"] == ["config"]
 
 
 def test_integrity_runs_on_a_schema_change_and_collector_continuity_on_capture_code():
-    assert plan(["mia/ideas/core.py"], diff="+    CREATE TABLE ideas (id)\n")["always"]["integrity"] == 1
-    r = plan(["mia/collector/collector.py"])
-    assert r["always"]["collector"] == 1 and "collector/tests/test_restart.py" in r["pytest"]["mia"]
+    assert plan(["core/ideas/core.py"], diff="+    CREATE TABLE ideas (id)\n")["always"]["integrity"] == 1
+    r = plan(["core/collector/collector.py"])
+    assert r["always"]["collector"] == 1 and "collector/tests/test_restart.py" in r["pytest"]["core"]
 
 
 def test_the_guard_manifest_entries_are_left_to_the_runner():
-    r = plan(["mia/ideas/core.py"], guards=("mia/broker/tests/test_safe.py",))
-    assert "mia/broker" not in r["pytest"]
+    r = plan(["core/ideas/core.py"], guards=("core/broker/tests/test_safe.py",))
+    assert "core/broker" not in r["pytest"]
 
 
 def test_the_always_run_list_names_real_tests():
@@ -137,7 +137,7 @@ def test_the_release_gate_is_the_change_impact_gate_and_the_full_suite_is_the_ni
 
 # ---------------------------------------------------------------- the post-deploy check
 ROWS = {"web": {"health_reads": ["/api/shell/machine"]}, "jobs": {"health_reads": []},
-        "ideas": {"health_reads": ["/mia-backend/orchestrator/health/ready"]}}
+        "ideas": {"health_reads": ["/api/ideas/health/ready"]}}
 
 
 class Clock:
@@ -174,6 +174,24 @@ def test_the_check_fails_on_an_unhealthy_container_or_a_wrong_build_stamp():
     r = pdc.check(["web"], "http://x", "p", "abcdef12", 9, ROWS, get=lambda u: (200, {"build": "99999999"}),
                   health=lambda n: "healthy", clock=clock, sleep=clock.sleep)
     assert not r["ok"] and "build stamp is 99999999" in r["problems"]["web"]
+
+
+def test_the_check_reads_the_key_reads_of_the_deployed_commit():
+    """T-2508 R2: a rollback to a commit from before the web address rename checks that commit's own health_reads."""
+    old = {"services": [{"name": "ideas", "health_reads": ["/mia-backend/orchestrator/health/ready"]}]}
+
+    class Out:
+        returncode, stdout = 0, json.dumps(old)
+    asked = []
+    rows = pdc.services_rows(ROOT, "abcdef12", show=lambda ref: asked.append(ref) or Out())
+    assert asked == ["abcdef12:deploy/docker/services.json"]
+    assert rows["ideas"]["health_reads"] == ["/mia-backend/orchestrator/health/ready"]
+
+    class Missing:
+        returncode, stdout = 128, ""
+    here = pdc.services_rows(ROOT, "abcdef12", show=lambda ref: Missing())
+    assert here["ideas"]["health_reads"] == ["/api/ideas/health/ready"]   # unknown commit: this checkout's list
+    assert pdc.services_rows(ROOT)["ideas"]["health_reads"] == ["/api/ideas/health/ready"]
 
 
 def test_the_check_writes_one_attempt_folder_and_the_rollback_history_only_for_a_passed_live_check(tmp_path):
@@ -231,24 +249,24 @@ def test_a_green_night_files_nothing_and_a_crashed_gate_is_never_green(tmp_path)
 
 
 def test_fixture_sample_projects_are_never_selected_as_tests():
-    """29 Oct gate: aiad/tests/fixtures/bugfix* (sample projects broken on purpose, skipped by pytest norecursedirs in
+    """29 Oct gate: ai/tests/fixtures/bugfix* (sample projects broken on purpose, skipped by pytest norecursedirs in
     the full gate) were selected and failed the release gate."""
-    tree = {**TREE, "aiad/src/aiad/__init__.py": "", "aiad/src/aiad/core.py": "",
-            "aiad/tests/test_core.py": "import aiad.core\n",
-            "aiad/tests/fixtures/bugfix/chunks/test_listutil.py": "def test_broken(): assert False\n",
+    tree = {**TREE, "ai/src/aiad/__init__.py": "", "ai/src/aiad/core.py": "",
+            "ai/tests/test_core.py": "import aiad.core\n",
+            "ai/tests/fixtures/bugfix/chunks/test_listutil.py": "def test_broken(): assert False\n",
             "tests/fixtures/sample/test_x.py": "def test_broken(): assert False\n"}
     read, listdir = fs(tree)
-    r = hp.impact(["aiad/src/aiad/core.py"], read, listdir, "", ())
+    r = hp.impact(["ai/src/aiad/core.py"], read, listdir, "", ())
     picked = [f for files in r["pytest"].values() for f in files]
     assert not [f for f in picked if "fixtures" in f], picked
 
 
 def test_a_node_test_the_change_deleted_is_not_queued():
-    # 29 Oct night: T-1935 deleted mia/tests/test_desk_review_closed_tracker.js and the release gate tried to run it
-    tree = {**TREE, "mia/tests/test_kept.js": "require('x')\n"}
+    # 29 Oct night: T-1935 deleted core/tests/test_desk_review_closed_tracker.js and the release gate tried to run it
+    tree = {**TREE, "core/tests/test_kept.js": "require('x')\n"}
     read, listdir = fs(tree)
-    r = hp.impact(["mia/tests/test_gone.js", "mia/tests/test_kept.js"], read, listdir, "", ())
-    assert r["node"] == ["mia/tests/test_kept.js"]
+    r = hp.impact(["core/tests/test_gone.js", "core/tests/test_kept.js"], read, listdir, "", ())
+    assert r["node"] == ["core/tests/test_kept.js"]
 
 
 def test_a_windows_script_test_the_change_deleted_is_not_queued():

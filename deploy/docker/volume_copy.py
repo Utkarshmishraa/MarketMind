@@ -43,7 +43,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-# the same names as mia/data_backup/snapshot.py (this file runs stand-alone from `git show`, so it holds its own copy;
+# the same names as core/data_backup/snapshot.py (this file runs stand-alone from `git show`, so it holds its own copy;
 # tests/ops/test_t1449_backup_wiring.py keeps the two equal). backup-key: T-1449's key never enters a copy.
 SECRET_PATTERNS = (".env", ".env.*", "*.env", "session.env", "*.key", "*.pem", "client-token", "session_token",
                    "service-token", ".kite-env-*", ".kite-session-*", "backup-key")
@@ -347,8 +347,8 @@ def prune(dest: Path, keep: int) -> list[str]:
 
 def cache_skips() -> frozenset[str]:
     """T-1558: the refetchable caches (<volume>/<path>) the nightly snapshot leaves out, from the one reading of the
-    storage registry (mia/data_backup/snapshot.py SKIPPED_FILES). The safety copy runs in a MarketMind image
-    (PYTHONPATH /opt/mia), so that module is importable there; outside an image, add mia/ to sys.path."""
+    storage registry (core/data_backup/snapshot.py SKIPPED_FILES). The safety copy runs in a MarketMind image
+    (PYTHONPATH /opt/mia), so that module is importable there; outside an image, add core/ to sys.path."""
     from data_backup.snapshot import SKIPPED_FILES
     return frozenset(SKIPPED_FILES)
 

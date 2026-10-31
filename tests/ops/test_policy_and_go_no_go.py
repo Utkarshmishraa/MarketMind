@@ -60,11 +60,11 @@ class FakeEnv(go_no_go.Env):
                  rows=None, ai=None, ai_host=None):
         self.routes = {
             "/dashboard": (200, None),
-            "/api/orchestrator/health": (200, GOOD_HEALTH),
-            "/mia-backend/tracker/api/tracker/status": (200, {}),
-            "/api/orchestrator/contract-facts": (200, {"symbols": {"NIFTY": {"state": "FRESH"}}}),
-            "/api/orchestrator/batch-health": (200, GOOD_BATCH),
-            "/api/orchestrator/test-mode": (200, {"active": False}), "/api/orchestrator/status": (200, {"service": "market-orchestrator"}),
+            "/api/ideas/health": (200, GOOD_HEALTH),
+            "/api/trades/api/trades/status": (200, {}),
+            "/api/ideas/contract-facts": (200, {"symbols": {"NIFTY": {"state": "FRESH"}}}),
+            "/api/ideas/batch-health": (200, GOOD_BATCH),
+            "/api/ideas/test-mode": (200, {"active": False}), "/api/ideas/status": (200, {"service": "market-orchestrator"}),
             "/version": (200, {"commit": deployed[:8]}),
         }
         self.routes.update(routes or {})
@@ -80,8 +80,10 @@ class FakeEnv(go_no_go.Env):
     def http(self, url, timeout=8):
         self.urls.append(url)
         assert url.startswith(WEB), f"probed outside the web origin: {url}"
-        # T-1575: through the web app's front door (/mia-backend/<service>), never the framed Desk's /api/* paths
-        assert not url[len(WEB):].startswith("/api/"), f"probed a Desk-frame path: {url}"
+        # T-1575 / T-2508 R2: through the web app's front door (/api/<service>), never another /api/* path
+        path = url[len(WEB):]
+        assert not path.startswith("/api/") or path.startswith(("/api/broker/", "/api/ideas/", "/api/trades/")), \
+            f"probed an /api path outside a service proxy: {url}"
         for key, value in sorted(self.routes.items(), key=lambda kv: -len(kv[0])):
             if key in url:
                 return value
@@ -140,7 +142,7 @@ def test_no_wsl_service_port_is_probed_any_more():
 
 
 def test_desk_premarket_plan_reads_the_file_this_check_writes(tmp_path):
-    sys.path.insert(0, str(SCRIPTS.parent / "mia"))
+    sys.path.insert(0, str(SCRIPTS.parent / "core"))
     from ideas import premarket_plan as pp
     results = [go_no_go.Result("Kite session", go_no_go.FAIL, "expired")]
     go_no_go.write_log("text", results, "NO-GO", datetime(2026, 10, 6, 3, 0, tzinfo=timezone.utc), tmp_path)
@@ -179,24 +181,24 @@ def test_web_origin_unreachable_is_no_go_fail_closed(capsys):
 
 def test_not_ready_decisions_is_no_go_even_with_http_200(capsys):
     bad = dict(GOOD_HEALTH, ready=False, ready_detail={"failed_workers": ["ideas"]})
-    code, out = verdict(FakeEnv({"/api/orchestrator/health": (200, bad)}), capsys)
+    code, out = verdict(FakeEnv({"/api/ideas/health": (200, bad)}), capsys)
     assert code == 1 and "NOT READY" in out and "ideas" in out
     old = {k: v for k, v in GOOD_HEALTH.items() if k not in ("ready", "ready_detail")}
-    code, out = verdict(FakeEnv({"/api/orchestrator/health": (200, old)}), capsys)
+    code, out = verdict(FakeEnv({"/api/ideas/health": (200, old)}), capsys)
     assert code == 1    # fail closed: no readiness evidence is not a PASS
 
 
 @pytest.mark.parametrize("state", ["expired", "unverified", "unconfigured", None])
 def test_kite_not_connected_is_no_go(capsys, state):
-    code, out = verdict(FakeEnv({"/api/orchestrator/health": (200, dict(GOOD_HEALTH, zerodha=state))}), capsys)
+    code, out = verdict(FakeEnv({"/api/ideas/health": (200, dict(GOOD_HEALTH, zerodha=state))}), capsys)
     assert code == 1 and "Kite session" in out and "NO-GO because" in out
 
 
 def test_stale_contract_facts_and_mixed_commits_are_no_go(capsys):
-    env = FakeEnv({"/api/orchestrator/contract-facts": (200, {"symbols": {"NIFTY": {"state": "CONTRACT_FACTS_STALE"}}})})
+    env = FakeEnv({"/api/ideas/contract-facts": (200, {"symbols": {"NIFTY": {"state": "CONTRACT_FACTS_STALE"}}})})
     code, out = verdict(env, capsys)
     assert code == 1 and "Contract facts" in out
-    env = FakeEnv({"/mia-backend/server/version": (200, {"commit": "b" * 8})})
+    env = FakeEnv({"/api/broker/version": (200, {"commit": "b" * 8})})
     code, out = verdict(env, capsys)
     assert code == 1 and "services run different commits" in out
 
@@ -217,7 +219,7 @@ def test_ai_off_or_unhealthy_never_blocks(capsys):
 
 def test_ban_list_not_loaded_says_load_it(capsys):
     batch = dict(GOOD_BATCH, ban_list={"trading_day": True, "loaded": False, "session": "2026-10-06"})
-    code, out = verdict(FakeEnv({"/api/orchestrator/batch-health": (200, batch)}), capsys)
+    code, out = verdict(FakeEnv({"/api/ideas/batch-health": (200, batch)}), capsys)
     assert code == 0 and "LOAD IT" in out and "index ideas unaffected" in out
 
 
@@ -225,27 +227,27 @@ def test_ban_list_previous_day_fallback_is_warn_and_none_in_three_days_is_no_go(
     label = "previous day's ban list (08 Oct) - today's not loaded yet"
     fb = dict(GOOD_BATCH, ban_list={"trading_day": True, "loaded": False, "session": "2026-10-09",
                                      "fallback": {"as_of_date": "2026-10-08", "label": label}})
-    code, out = verdict(FakeEnv({"/api/orchestrator/batch-health": (200, fb)}), capsys)
+    code, out = verdict(FakeEnv({"/api/ideas/batch-health": (200, fb)}), capsys)
     assert code == 0 and label in out and "for information" in out
     none = dict(GOOD_BATCH, ban_list={"trading_day": True, "loaded": False, "session": "2026-10-09", "fallback": None})
-    code, out = verdict(FakeEnv({"/api/orchestrator/batch-health": (200, none)}), capsys)
+    code, out = verdict(FakeEnv({"/api/ideas/batch-health": (200, none)}), capsys)
     assert code == 1 and "no list from the last 3 trading days" in out
 
 
 def test_batch_jobs_failed_is_no_go_and_nse_dependent_is_advisory(capsys):
     batch = dict(GOOD_BATCH, jobs=[{"job": "market_events", "status": "FAILED", "last_success_session": "2026-10-01"}])
-    code, out = verdict(FakeEnv({"/api/orchestrator/batch-health": (200, batch)}), capsys)
+    code, out = verdict(FakeEnv({"/api/ideas/batch-health": (200, batch)}), capsys)
     assert code == 0 and "advisory" in out
     batch = dict(GOOD_BATCH, jobs=[{"job": "minute_history", "status": "FAILED", "last_success_session": "2026-10-01"}])
-    code, out = verdict(FakeEnv({"/api/orchestrator/batch-health": (200, batch)}), capsys)
+    code, out = verdict(FakeEnv({"/api/ideas/batch-health": (200, batch)}), capsys)
     assert code == 1 and "minute_history" in out
 
 
 def test_low_disk_test_mode_and_clock_drift_block(capsys):
     assert verdict(FakeEnv(disk=5.0), capsys)[0] == 1
-    code, out = verdict(FakeEnv({"/api/orchestrator/test-mode": (200, {"active": True})}), capsys)
+    code, out = verdict(FakeEnv({"/api/ideas/test-mode": (200, {"active": True})}), capsys)
     assert code == 1 and "TEST/REPLAY" in out
-    code, out = verdict(FakeEnv({"/api/orchestrator/test-mode": (200, {"active": True, "market_session": "CLOSED"})}), capsys)
+    code, out = verdict(FakeEnv({"/api/ideas/test-mode": (200, {"active": True, "market_session": "CLOSED"})}), capsys)
     assert code == 0 and "switches itself off" in out
     assert verdict(FakeEnv(clock_offset=120), capsys)[0] == 1
 
@@ -319,7 +321,7 @@ PARTIAL = {"state": "PARTIAL", "stale": True, "covered_through": "2026-10-05",
 
 def test_backtest_data_partial_is_a_warn_line_with_date_and_source_never_no_go(capsys):
     """Old code: no backtest line at all, so 24 Oct would have read GO with the night Kite fetch failed."""
-    code, out = verdict(FakeEnv({"/api/orchestrator/batch-health": (200, {**GOOD_BATCH, "backtest_results": PARTIAL})}), capsys)
+    code, out = verdict(FakeEnv({"/api/ideas/batch-health": (200, {**GOOD_BATCH, "backtest_results": PARTIAL})}), capsys)
     assert code == 0 and " GO " in out
     line = next(l for l in out.splitlines() if "Backtest data" in l)
     assert "[WARN]" in line and "data through Mon 05 Oct" in line and "source Kite cache (minute_history)" in line
@@ -331,5 +333,5 @@ def test_backtest_data_current_passes_and_missing_freshness_warns(capsys):
     line = next(l for l in out.splitlines() if "Backtest data" in l)
     assert "[PASS]" in line and "data through Mon 05 Oct; source Kite night fetch" in line
     bare = {k: v for k, v in GOOD_BATCH.items() if k != "backtest_results"}
-    code, out = verdict(FakeEnv({"/api/orchestrator/batch-health": (200, bare)}), capsys)
+    code, out = verdict(FakeEnv({"/api/ideas/batch-health": (200, bare)}), capsys)
     assert code == 0 and "[WARN]" in next(l for l in out.splitlines() if "Backtest data" in l)

@@ -1,5 +1,5 @@
 """T-1449: encrypted backups, the host wiring. The encryption itself is tested in
-mia/data_backup/tests/test_t1449_encrypted_backups.py; Get-MmBackupKey by deploy/docker/tests/Test-BackupKey.ps1 (the
+core/data_backup/tests/test_t1449_encrypted_backups.py; Get-MmBackupKey by deploy/docker/tests/Test-BackupKey.ps1 (the
 release gate runs every Test-*.ps1)."""
 import ast
 import fnmatch
@@ -19,7 +19,7 @@ def _patterns(path: Path) -> tuple:
 
 
 def test_the_two_secret_lists_are_equal_and_skip_the_service_token_and_the_backup_key():
-    snap = _patterns(ROOT / "mia" / "data_backup" / "snapshot.py")
+    snap = _patterns(ROOT / "core" / "data_backup" / "snapshot.py")
     copy = _patterns(DOCKER / "volume_copy.py")
     assert snap == copy
     for name in ("service-token", "backup-key", ".env.local", "session.env", "client-token", "session_token"):

@@ -16,7 +16,7 @@ def test_e2e_server_pins_the_machine_role_the_baselines_show():
 # that asserts elapsed wall time carries @timing in its title, and the runner gives those specs one worker after the rest,
 # inside the same "client e2e" verdict.
 
-E2E = Path(__file__).resolve().parents[2] / "mia" / "web" / "tests" / "e2e"
+E2E = Path(__file__).resolve().parents[2] / "core" / "web" / "tests" / "e2e"
 WALL_BUDGET = re.compile(r"Date\.now\(\)\s*-\s*t0[\s\S]{0,4000}?toBeLessThanOrEqual\(")
 
 
@@ -53,7 +53,7 @@ def test_no_visual_baselines_or_screenshot_captures_in_the_gate_suites():
              and CAPTURE.search(p.read_text(encoding="utf-8"))]
     found += [p.name for p in sorted(DESK_SCRIPTS.glob("*.cjs")) if CAPTURE.search(p.read_text(encoding="utf-8"))]
     assert found == [], f"screenshot capture in a gate suite (behaviour assertions only): {found}"
-    config = (REPO / "mia" / "web" / "playwright.config.ts").read_text(encoding="utf-8")
+    config = (REPO / "core" / "web" / "playwright.config.ts").read_text(encoding="utf-8")
     assert "toHaveScreenshot" not in config and "snapshotPathTemplate" not in config
 
 

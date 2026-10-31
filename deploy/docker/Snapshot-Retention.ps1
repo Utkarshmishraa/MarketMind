@@ -89,7 +89,7 @@ try {
     # T-1003: the same market-hours hold as the snapshot (one rule, MarketHoursHold.ps1): a late wake never deletes
     # during the session; the next night's run cleans up
     . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
-    if (-not $CalendarFile) { $CalendarFile = Join-Path $PSScriptRoot '..\..\mia\config\market_calendar.json' }
+    if (-not $CalendarFile) { $CalendarFile = Join-Path $PSScriptRoot '..\..\core\config\market_calendar.json' }
     $hold = Get-MarketHoursHold -Now $Now -CalendarFile $CalendarFile
     if ($hold.Held) {
         $reason = "started at $($hold.Clock) IST on trading day $($hold.Day), inside the $($hold.Start)-$($hold.End) hold; nothing deleted, the next night's run cleans up"

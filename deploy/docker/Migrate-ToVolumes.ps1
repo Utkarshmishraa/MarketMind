@@ -44,7 +44,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-if (-not $CalendarFile) { $CalendarFile = Join-Path $repoRoot 'mia\config\market_calendar.json' }
+if (-not $CalendarFile) { $CalendarFile = Join-Path $repoRoot 'core\config\market_calendar.json' }
 if (-not $DataRoot) { $DataRoot = Join-Path $repoRoot 'local-data\docker' }
 
 # ── 1. the change freeze (the one hold rule, with the freeze window) ──

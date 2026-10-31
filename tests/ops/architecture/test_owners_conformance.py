@@ -53,10 +53,10 @@ def test_kite_only_from_server_market_data_and_the_live_signals_collector(idx):
     allowed = {"broker"}
     for rel, f in idx.py.items():
         if f.kite:
-            assert f.service in allowed or rel in {"mia/market_data/kite.py", "mia/collector/collector.py"}, rel
+            assert f.service in allowed or rel in {"core/market_data/kite.py", "core/collector/collector.py"}, rel
     kite_allowed = [p for d in idx.owners["domains"] for c in d.get("checks") or [] if c["fact"] == "kite"
                     for p in c.get("allowed") or []]
-    assert sorted(kite_allowed) == ["mia/broker/", "mia/collector/collector.py", "mia/market_data/kite.py"]
+    assert sorted(kite_allowed) == ["core/broker/", "core/collector/collector.py", "core/market_data/kite.py"]
     assert not [e for d in idx.owners["domains"] for c in d.get("checks") or [] if c["fact"] == "kite"
                 for e in c.get("exceptions") or []], "Kite exceptions are not allowed"
 

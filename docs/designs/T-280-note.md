@@ -4,7 +4,7 @@ Decision: the block was **not added**. Adding it changes the backtest-gate cache
 
 ## How the version is computed (read from the code)
 
-`mia/replay_lab/backtest/gate_store.py`:
+`core/replay_lab/backtest/gate_store.py`:
 
 - `load_strategies()` sets `library["config_version"] = sha256(raw bytes of strategies.yaml)[:12]`.
 - `gate_config_version()` hashes, in order, the **raw bytes** of `ideas.yaml` (minus monitoring-only keys, T-229), `strategies.yaml`,
@@ -26,7 +26,7 @@ outcome (still HOLD, still nothing approvable by the gate's rules).
 
 ## Exact consequence of adding it, and the safe way to do it later
 
-1. Edit `mia/config/strategies.yaml` (new `families.INTRADAY_44EMA_PULLBACK` with `class: UNPROVEN`, `mapping: none`,
+1. Edit `core/config/strategies.yaml` (new `families.INTRADAY_44EMA_PULLBACK` with `class: UNPROVEN`, `mapping: none`,
    `status: UNPROVEN`, `vehicle: option_buying`, `direction_filter` omitted until decided).
 2. The version changes; the cache goes stale for all families until the nightly gate-cache build has completed once.
 3. Therefore ship it in a release where the nightly build runs before the next market open (R-084 / next release, as the board says),

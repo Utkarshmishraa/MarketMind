@@ -6,7 +6,7 @@
       "type": "chrome",
       "request": "launch",
       "url": "http://localhost:3000",
-      "webRoot": "${workspaceFolder}/mia/web"
+      "webRoot": "${workspaceFolder}/core/web"
     },
     {
       "name": "Browser: debug an already open Chrome (started with --remote-debugging-port=9222)",
@@ -14,7 +14,7 @@
       "request": "attach",
       "port": 9222,
       "urlFilter": "http://localhost:3000/*",
-      "webRoot": "${workspaceFolder}/mia/web"
+      "webRoot": "${workspaceFolder}/core/web"
     },
     {
       "name": "Python: this file (Windows Python, for scripts such as scripts/tasks.py)",

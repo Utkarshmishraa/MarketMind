@@ -1,14 +1,14 @@
 """T-1239 (owner 22 Oct 2026: "no assumptions, every information must be verified with reliable resources"; D-004:
 market rules from primary sources with URL and date).
 
-1. mia/config/settings_registry.yaml: a TRADING_RULE or SAFETY_LIMIT row with status VALIDATED carries
+1. core/config/settings_registry.yaml: a TRADING_RULE or SAFETY_LIMIT row with status VALIDATED carries
    evidence: [{url, title, retrieved: YYYY-MM-DD}] whose URL host is on PRIMARY_HOSTS. A row without such evidence is
    not VALIDATED: it is UNVALIDATED / UNCALIBRATED (or DECISION_PENDING / NOT_APPLICABLE), and then its enforcement is
    ADVISORY or the rule fails closed (D-006: personal limits are advisory, never gates).
-2. mia/config/strategies.yaml: a strategy class with status VALIDATED needs citation_verified: true and the same
+2. core/config/strategies.yaml: a strategy class with status VALIDATED needs citation_verified: true and the same
    evidence entries.
 3. Any `evidence` written on a registry row is well-formed, whatever the status.
-4. T-1548: mia/config/session_schedule.yaml (eras and special sessions) and mia/config/market_calendar.json, which the
+4. T-1548: core/config/session_schedule.yaml (eras and special sessions) and core/config/market_calendar.json, which the
    registry excludes as exchange data, carry primary-source URLs / evidence too, and a future special session that no
    reader serves stays pending (fail closed).
 
@@ -27,10 +27,10 @@ import yaml
 
 from .index import ROOT
 
-REGISTRY = ROOT / "mia" / "config" / "settings_registry.yaml"
-STRATEGIES = ROOT / "mia" / "config" / "strategies.yaml"
-SCHEDULE = ROOT / "mia" / "config" / "session_schedule.yaml"      # T-1548: exchange session data, outside the registry
-CALENDAR = ROOT / "mia" / "config" / "market_calendar.json"
+REGISTRY = ROOT / "core" / "config" / "settings_registry.yaml"
+STRATEGIES = ROOT / "core" / "config" / "strategies.yaml"
+SCHEDULE = ROOT / "core" / "config" / "session_schedule.yaml"      # T-1548: exchange session data, outside the registry
+CALENDAR = ROOT / "core" / "config" / "market_calendar.json"
 RULE_CLASSES = {"TRADING_RULE", "SAFETY_LIMIT"}
 # Primary sources: the regulator, the exchanges, the broker's own docs, RBI (policy rates), and DOI / journal hosts for
 # research. A blog, forum, summary site or a person's statement is not a primary source.
@@ -150,7 +150,7 @@ def calendar_citation_problems(cal: dict) -> list[str]:
 def schedule_citation_problems(raw: dict, pending: set[str], unserved: dict) -> list[str]:
     """T-1548: session_schedule.yaml (excluded from the settings registry as exchange data) carries checked citations:
     every era names https primary-source URLs and a past verified_on; every special session has well-formed evidence
-    and (T-1613) is served by mia/shared/session.py: a listed row the reader rejects would silently keep a real session
+    and (T-1613) is served by core/shared/session.py: a listed row the reader rejects would silently keep a real session
     closed, so it fails here (``unserved``: shared.session's ``special_problems``). The calendar keeps only days with no notified timings."""
     problems = []
     for era in raw.get("eras") or []:
@@ -184,8 +184,8 @@ def _calendar() -> dict:
 
 def _market_schedule():
     import sys
-    if str(ROOT / "mia") not in sys.path:
-        sys.path.insert(0, str(ROOT / "mia"))
+    if str(ROOT / "core") not in sys.path:
+        sys.path.insert(0, str(ROOT / "core"))
     import shared.session
     return shared.session
 
@@ -202,7 +202,7 @@ def test_session_schedule_cites_primary_sources():
 
 
 def test_the_schedule_reader_still_parses_the_file_with_special_sessions():
-    """The special_sessions block must not break mia/shared/session.py's small YAML reader (an unparsable file makes
+    """The special_sessions block must not break core/shared/session.py's small YAML reader (an unparsable file makes
     every day UNVERIFIED): its subset parse equals PyYAML's, the file loads without errors, and a normal day is open."""
     ms = _market_schedule()
     assert ms.parse_yaml_subset(SCHEDULE.read_text(encoding="utf-8"))["special_sessions"] == \

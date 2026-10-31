@@ -5,8 +5,8 @@ layer must be backtested on the largest set of data available."*
 
 Status: **SHADOW evidence.** Every option idea on the approval card carries the historical record of its own
 symbol and family, and the risk gate shows an advisory `historical_expectancy` check. Nothing here approves,
-blocks, sizes or routes a trade, and nothing places orders. Code: `mia/backtest/core/`; config:
-`mia/config/backtest.yaml` (every period, interval, threshold and rate limit lives there).
+blocks, sizes or routes a trade, and nothing places orders. Code: `core/backtest/core/`; config:
+`core/config/backtest.yaml` (every period, interval, threshold and rate limit lives there).
 
 ## What is tested
 
@@ -67,7 +67,7 @@ the holdout appears in the tooltip and must never be used to tune rules (T-052, 
 ## How to run (WSL, deployed venv)
 
 ```bash
-cd /opt/marketmind/mia           # or /mnt/c/DONOTDELETE/MarketMind/mia (data root then resolves to /opt/...)
+cd /opt/marketmind/mia           # or /mnt/c/DONOTDELETE/MarketMind/core (data root then resolves to /opt/...)
 .venv/bin/python -m backtest.core.cli fetch                  # incremental, resumable, Kite read-only
 .venv/bin/python -m backtest.core.cli fetch --only day 5minute --symbols RELIANCE NIFTY
 .venv/bin/python -m backtest.core.cli run                    # all underlyings, both layers (no Kite calls)
@@ -92,7 +92,7 @@ window starts mid-run; it paces requests at `rate_limit_per_second` (2/s; Kite a
 A Kite 403 (expired session) ends the run with exit 2. A full first fetch is about 220 symbols × (1 daily + 8
 five-minute + 1–2 one-minute requests) + up to 600 option contracts ≈ 3,000 requests ≈ 25–30 minutes.
 
-After each session (`mia/config/batches.yaml`, T-2063, owner 26 Oct 2026; was 01:30 / 02:00 under T-978): in the one
+After each session (`core/config/batches.yaml`, T-2063, owner 26 Oct 2026; was 01:30 / 02:00 under T-978): in the one
 after-close chain, straight after the evening jobs: `backtest_fetch`, then `backtest_run --gate` and
 `backtest_certify`, each when the one before it ends. They never start inside the 08:45-15:45 market-day hold or in the
 30 minutes before the open (`hold: night`); a machine that was off after the close catches up at its next start

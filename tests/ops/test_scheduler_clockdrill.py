@@ -1,12 +1,12 @@
 """T-332 / R-097: scheduler clock drill. Every scheduled task is run through a simulated trading day, a weekend day and an
 NSE holiday on a FAKE CLOCK (nothing sleeps, nothing is started, no Kite, no network) and must fire / not fire at the
 right times. Each piece of code is exercised through its own clock seam. The WSL systemd timers were retired on
-21 Oct 2026 (T-1162/T-1178); under Docker the one schedule is mia/config/batches.yaml, run by jobs.loop
-(its fixed-clock tests: mia/jobs/tests/test_batch_scheduler_loop.py).
+21 Oct 2026 (T-1162/T-1178); under Docker the one schedule is core/config/batches.yaml, run by jobs.loop
+(its fixed-clock tests: core/jobs/tests/test_batch_scheduler_loop.py).
 
-Run (WSL): cd /mnt/d/Projects/MarketMind/mia && /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ../tests/ops/test_scheduler_clockdrill.py
+Run (WSL): cd /mnt/d/Projects/MarketMind/core && /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ../tests/ops/test_scheduler_clockdrill.py
 
-Day types (2026 calendar in mia/config/market_calendar.json): TRADING Tue 6 Oct, WEEKEND Sat 10 Oct, HOLIDAY Tue 20 Oct.
+Day types (2026 calendar in core/config/market_calendar.json): TRADING Tue 6 Oct, WEEKEND Sat 10 Oct, HOLIDAY Tue 20 Oct.
 Known gaps that the drill documents (xfail / characterisation) are listed in evidence/testing/2026-10-06/coldstart-drill.md.
 """
 from __future__ import annotations
@@ -22,7 +22,7 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-for extra in (ROOT / "mia", ROOT / "scripts"):
+for extra in (ROOT / "core", ROOT / "scripts"):
     if str(extra) not in sys.path:
         sys.path.insert(0, str(extra))
 
@@ -322,7 +322,7 @@ def test_opening_quiet_window_is_off_now_that_the_owner_rule_is_removed():
     # is removed, so no time of day is quiet
     ab = pytest.importorskip("ideas.alert_budget")
     cfg = ab.load_config()
-    risk = yaml.safe_load((ROOT / "mia" / "config" / "risk.yaml").read_text(encoding="utf-8"))
+    risk = yaml.safe_load((ROOT / "core" / "config" / "risk.yaml").read_text(encoding="utf-8"))
     assert "session_rules" not in risk and cfg["opening_quiet_minutes"] == 0
     for day in DAYS.values():
         for hh, mm in ((9, 15), (9, 20), (12, 0)):

@@ -17,7 +17,7 @@ Orchestrator decisions/risk, tracking and UI; it calls AIAD for anything model-d
 | `rag_repository.py`, `knowledge_bridge.py`, `retrieval_evaluation.py`, knowledge controller | RAG store, evidence intake, retrieval eval | AIAD `context`/`storage` + a data/evidence view (the old Data tab) |
 | `grounded_research.py`, chat APIs, research lab "Chat & evidence" pane | grounded Q&A | AIAD chat (exists) with MIA evidence via the intelligence API |
 | `company_research_service.py` (document ingest — has an SSRF finding) | research documents | AIAD intake with an https/public-host allowlist |
-| Orchestrator `/api/orchestrator/ideas/{id}/explain` + `explanation` (direct Ollama) | trade explanations | AIAD `/v1/intelligence/analyze` (service-client bearer token, already built for MIA) |
+| Orchestrator `/api/ideas/ideas/{id}/explain` + `explanation` (direct Ollama) | trade explanations | AIAD `/v1/intelligence/analyze` (service-client bearer token, already built for MIA) |
 
 ## Phases (each one ticketed in both trackers, reviewed, deployable on its own)
 
@@ -31,5 +31,5 @@ Orchestrator decisions/risk, tracking and UI; it calls AIAD for anything model-d
 5. **Clean-up** — delete MIA AI services, Ollama settings and AI tests; AIAD rule "no Server dependency"
    holds because AIAD only consumes MIA's public HTTP API.
 
-Constraints: every AIAD change follows the root `CLAUDE.md` workflow and the product constraints in `aiad/AGENTS.md`. Not before Monday's live
+Constraints: every AIAD change follows the root `CLAUDE.md` workflow and the product constraints in `ai/AGENTS.md`. Not before Monday's live
 session: phases start after the test committee's GO and the live-day evidence review.
