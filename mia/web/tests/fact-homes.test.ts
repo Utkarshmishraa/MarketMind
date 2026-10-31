@@ -400,7 +400,7 @@ export const RETIRED_COPIES: Array<[string, string, string]> = [
   ['components/market-insight/model.js', 'dayLabel', 'M3: lib/market-calendar.js dayLabel'],
   ['components/market-insight/model.js', 'tradingSessions', 'M3: lib/market-calendar.js tradingSessions'],
   ['components/market-insight/model.js', 'previousTradingDay', 'M3: lib/market-calendar.js previousSessionDay (an alias)'],
-  ['components/market-insight/model.js', 'isTradingDay', 'M3: lib/market-calendar.js isTradingDay'],
+  ['components/market-insight/model.js', 'isTradingDay', 'M3: dead (no caller); the calendar answers isTradingDay through dayState'],
   ['components/market-insight/model.js', 'expiryInfo', 'M3: lib/market-calendar.js expiryInfo'],
   ['components/market-insight/model.js', 'frozenInfo', 'M4: lib/session-phase.js closingAuctionNote'],
   ['components/dashboard/model.js', 'freezeNote', 'M4: lib/session-phase.js closingAuctionNote'],

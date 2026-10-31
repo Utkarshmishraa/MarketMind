@@ -4,7 +4,7 @@
 // as schedule.session_days ({days: {ISO date: OPEN | WEEKEND | HOLIDAY | SPECIAL_PENDING}, special: {...}}, T-1641), so a
 // served special session (Muhurat Sun 8 Nov 2026) is a session and the browser holds no weekday or holiday rule. A day the
 // answers do not cover is unknown: walks stop and counts are null (shown as not available), never a guess.
-// Replaces: dashboard/schedule.js (calendar half), market-insight/model.js (addDays, dayLabel, isTradingDay,
+// Replaces: dashboard/schedule.js (calendar half), market-insight/model.js (addDays, dayLabel, an unused isTradingDay,
 // tradingSessions, expiryInfo), session/model.js (addDays, tradingDaysTo), desk-day.js tradingDaysBetween.
 
 const IST_OFFSET_MS = 5.5 * 3600 * 1000;
@@ -54,7 +54,6 @@ export const dayState = (sessionDays, iso) => {
   return a && typeof a[iso] === 'string' ? a[iso] : null;
 };
 const CLOSED = new Set(['WEEKEND', 'HOLIDAY']);
-export const isTradingDay = (iso, sessionDays) => isIsoDay(iso) && dayState(sessionDays, iso) === 'OPEN';
 
 /**
  * Sessions from `from` to `to`, both included (today counts while it is a session); null when a day on the way is not
