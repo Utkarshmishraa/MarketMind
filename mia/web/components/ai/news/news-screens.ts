@@ -141,7 +141,7 @@ export function newsCardPlan(view: NewsView, {status, error = '', loaded, matchi
       footer: view.mine.length ? undefined : footer});
   }
   if (!view.mine.length && !view.watch.length) {
-    out.push({id: 'yours', title: 'Your stocks', urgency: 'info', footer,
+    out.push({id: 'yours', title: 'Your trades and holdings', urgency: 'info', footer,
       line: mineState === 'loading' ? 'Reading your positions, holdings, watchlist and ideas…'
         : mineState === 'none' ? 'Your positions, holdings, watchlist and ideas could not be read, so no story is matched to them.'
           : 'No story shown names a stock you hold, trade, watch or have an idea on.'});
