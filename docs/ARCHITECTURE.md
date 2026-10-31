@@ -381,8 +381,8 @@ behind the owner's repository (WAL + busy_timeout helpers).
 never create empty folders or move stable packages only to match the picture.
 
 ### Service and dependency boundaries
-Page / view -> feature client -> same-origin controller -> service -> domain policy or repository / adapter. Do not
-import Python code across service boundaries, and no browser page calls a container API directly.
+Page / view -> feature client -> same-origin controller -> service -> domain policy or repository / adapter.
+Do not import Python code across service boundaries, and no browser page calls a container API directly.
 
 ### Migration sequence
 One feature at a time: a characterization test first, then DTO extraction, then the service, then the page as a pure
@@ -406,8 +406,10 @@ inventory test):
 | Trade Tracker FastAPI | — | 26 declarations | Tracker |
 | Insight Data FastAPI | — | 33 declarations | Insight Data |
 
-Waves: 1, the Settings credential save: Complete as part of the broker feature extraction. 2, broker and account
-routes: All 10 route modules delegate to a shared controller and server service with response DTOs. The migration
-remains incomplete: waves 3–6 are still open (portfolio and trades, market insight and charts, the remaining pages,
-the Python routers). The migration is complete only when all 15 pages and all 347 declared HTTP handlers are accounted
-for in their target layers.
+Waves: 1, the Settings credential save: Complete as part of the broker feature extraction.
+2, broker and account routes: All 10 route modules delegate to a shared controller and server service with response
+DTOs.
+The migration remains incomplete: waves 3–6 are still open (portfolio and trades, market insight and charts, the
+remaining pages, the Python routers).
+The migration is complete only when all 15 pages and all 347 declared HTTP handlers are accounted for in their target
+layers.
