@@ -23,11 +23,16 @@ export const STAGE_WORDS = {
   RESEARCH: 'research, not evaluated live',
   OFF: 'switched off',
 };
+/** T-2532: a stage in a few words (the card's glance row; STAGE_WORDS and the server's reason are its sentence). */
+export const STAGE_SHORT = {LIVE: 'Live, certified', UNCALIBRATED: 'Live, not certified', SHADOW: 'Watched only', RESEARCH: 'Research', OFF: 'Off'};
 const TREND_WORDS = {
-  IMPROVING: {text: 'better than the previous rules', direction: 'up'},
-  DEGRADING: {text: 'worse than the previous rules', direction: 'down'},
-  FLAT: {text: 'no measurable change', direction: 'flat'},
+  IMPROVING: {text: 'better than the previous rules', short: 'Better', direction: 'up'},
+  DEGRADING: {text: 'worse than the previous rules', short: 'Worse', direction: 'down'},
+  FLAT: {text: 'no measurable change', short: 'No change', direction: 'flat'},
 };
+// T-2532: a backtest side's test result in words (never the code)
+const CERT_WORDS = {CERTIFIED: 'passed', NOT_CERTIFIED: 'not passed', REJECTED: 'failed holdout', FAILED: 'failed'};
+const certWords = c => CERT_WORDS[c] || String(c || 'not known').replace(/_/g, ' ').toLowerCase();
 
 const plain = text => plainWords(text ?? '');
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -39,19 +44,20 @@ export function stageChip(stage) {
   return STAGE_CHIP[stage] || {state: 'UNAVAILABLE', label: stage ? String(stage) : undefined};
 }
 
-/** Live paper results of the current rule version: a scored headline, INSUFFICIENT with its n, or the reason. */
+/** Live paper results of the current rule version: a scored headline, INSUFFICIENT with its n, or the reason. `short` =
+ *  the glance row's answer (T-2532), `line` its sentence. */
 export function liveView(live = {}) {
   const state = live?.state;
-  if (state === 'NOT_APPLICABLE') return {chip: {state: 'SHADOW', label: 'NO LIVE RESULT'}, line: plain(live.reason).text, cells: []};
-  if (state !== 'OK' && state !== 'INSUFFICIENT') return {chip: {state: 'UNAVAILABLE'}, line: plain(live?.reason || 'no answer').text, cells: []};
+  if (state === 'NOT_APPLICABLE') return {chip: {state: 'SHADOW', label: 'NO LIVE RESULT'}, short: 'No live result', line: plain(live.reason).text, cells: []};
+  if (state !== 'OK' && state !== 'INSUFFICIENT') return {chip: {state: 'UNAVAILABLE'}, short: 'Not available', line: plain(live?.reason || 'no answer').text, cells: []};
   const cells = (live.cells || []).map(cellView);
   const head = live.headline ? cellView(live.headline) : null;
   if (state === 'INSUFFICIENT') {
     const n = head?.n ?? 0;
     const need = head?.minN ?? live.min_n;
-    return {chip: {state: 'INSUFFICIENT'}, line: head ? `${n} decided of ${need ?? 'the minimum'} needed: no rate shown yet` : plain(live.reason).text, cells};
+    return {chip: {state: 'INSUFFICIENT'}, short: head ? `${n} of ${need ?? '?'} decided` : 'Too few', line: head ? `${n} decided of ${need ?? 'the minimum'} needed: no rate shown yet` : plain(live.reason).text, cells};
   }
-  return {chip: {state: 'LIVE', label: 'SCORED'}, line: head.summary, head, cells};
+  return {chip: {state: 'LIVE', label: 'SCORED'}, short: head.hitText ? `T1 first ${head.hitText}` : `n ${head.n}`, line: head.summary, head, cells};
 }
 
 function cellView(c = {}) {
@@ -62,25 +68,27 @@ function cellView(c = {}) {
   const expectancy = ok && orNull(c.expectancy_r, signedNumber) ? `expectancy ${orNull(c.expectancy_r, signedNumber)} R after costs${exp ? ` (95% ${orNull(exp[0], signedNumber)} to ${orNull(exp[1], signedNumber)})` : ''}` : null;
   return {
     key: `${c.gate_verdict}|${c.split}`, gate: c.gate_verdict, split: c.split, n: c.n ?? 0, minN: c.min_n, ok,
-    rate, expectancy, noSkill: orNull(c.no_skill_rate, percentOf), breakEven: orNull(c.break_even_after_costs, percentOf),
+    rate, expectancy, hitText: ok ? orNull(c.hit_rate, percentOf) : null, noSkill: orNull(c.no_skill_rate, percentOf), breakEven: orNull(c.break_even_after_costs, percentOf),
     summary: [rate, expectancy, `n ${c.n ?? 0}`].filter(Boolean).join(' · '),
   };
 }
 
 export function backtestView(bt = {}) {
-  if (bt?.state === 'NOT_APPLICABLE') return {state: 'NOT_APPLICABLE', line: plain(bt.reason).text, sides: []};
-  if (!bt || !['OK', 'OLDER_VERSION', 'NONE', 'EMPTY'].includes(bt.state)) return {state: 'UNAVAILABLE', line: plain(bt?.reason || 'no answer').text, sides: []};
+  if (bt?.state === 'NOT_APPLICABLE') return {state: 'NOT_APPLICABLE', short: 'Not applicable', line: plain(bt.reason).text, sides: []};
+  if (!bt || !['OK', 'OLDER_VERSION', 'NONE', 'EMPTY'].includes(bt.state)) return {state: 'UNAVAILABLE', short: 'Not available', line: plain(bt?.reason || 'no answer').text, sides: []};
   const sides = (bt.sides || []).map(s => ({
-    side: s.side, certification: s.certification || 'NOT_CERTIFIED',
+    side: s.side, certification: s.certification || 'NOT_CERTIFIED', result: certWords(s.certification || 'NOT_CERTIFIED'),
     line: [`${s.trades ?? 0} modelled trades`, num(s.expectancy_rs) !== null ? `₹${(num(s.expectancy_rs) === null ? null : signedNumber(s.expectancy_rs, 1))} per trade after costs` : null,
       orNull(s.t1_rate, percentOf) ? `T1 ${orNull(s.t1_rate, percentOf)}` : null].filter(Boolean).join(' · '),
   }));
-  return {state: bt.state, line: sides.length ? (bt.state === 'OLDER_VERSION' ? 'built for an older rules version' : '') : plain(bt.reason || 'no backtest yet').text, sides};
+  return {state: bt.state, short: sides.length ? sides.map(s => `${s.side} ${s.result}`).join(' · ') : 'No backtest yet',
+    line: sides.length ? (bt.state === 'OLDER_VERSION' ? 'built for an older rules version' : '') : plain(bt.reason || 'no backtest yet').text, sides};
 }
 
 export function shadowView(sh = {}) {
   const out = sh?.outcomes;
   const parts = [];
+  const short = sh?.observed_state === 'UNAVAILABLE' ? 'Not available' : `${sh?.observed ?? 0} observed`;
   if (sh?.observed_state === 'UNAVAILABLE') parts.push(`observed signals: ${plain(sh.observed_reason).text}`);
   else parts.push(`${sh?.observed ?? 0} observed signals`);
   if (out && out.n) parts.push(`${out.hit_1r} of ${out.n} reached 1R before the stop${orNull(out.rate, percentOf) ? ` (${orNull(out.rate, percentOf)})` : ''}${out.note ? ` · ${out.note}` : ''}`);
@@ -89,13 +97,13 @@ export function shadowView(sh = {}) {
   if (ledger) ledgerLine = ledger.state === 'OK'
     ? `research ledger: ${ledger.candidates} candidates, ${ledger.rejected} rejected over ${ledger.sessions} sessions`
     : `research ledger: ${plain(ledger.reason).text}`;
-  return {line: parts.join(' · '), ledgerLine};
+  return {short, line: parts.join(' · '), ledgerLine};
 }
 
 export function trendView(t = {}) {
   const words = TREND_WORDS[t?.state];
-  if (!words) return {state: 'INSUFFICIENT', chip: {state: 'INSUFFICIENT'}, line: plain(t?.reason || 'not enough data').text, basis: t?.basis || ''};
-  return {state: t.state, delta: words, line: t.reason ? plain(t.reason).text : words.text, basis: t.basis || ''};
+  if (!words) return {state: 'INSUFFICIENT', chip: {state: 'INSUFFICIENT'}, short: 'Too few to say', line: plain(t?.reason || 'not enough data').text, basis: t?.basis || ''};
+  return {state: t.state, delta: words, short: words.short, line: t.reason ? plain(t.reason).text : words.text, basis: t.basis || ''};
 }
 
 export function evidenceView(ev = {}) {
@@ -106,12 +114,14 @@ export function evidenceView(ev = {}) {
     ? `${cls.status === 'PUBLISHED_PRIOR' ? 'Published prior' : 'No published rule set'}${cls.class_name ? `: ${cls.class_name}` : cls.nearest_class ? ` (nearest: ${cls.nearest_class})` : ''}${cls.state === 'OK' ? ` · citations ${cls.citation_verified ? 'verified' : 'not verified'}` : ''}`
     : plain(cls.reason || 'not listed').text;
   const registryLine = reg.state === 'UNAVAILABLE' ? `settings: ${plain(reg.reason).text}`
-    : counts.length ? `${counts.reduce((a, [, n]) => a + n, 0)} settings: ${counts.map(([k, n]) => `${n} ${k}`).join(', ')}` : 'no registered settings';
+    : counts.length ? `${counts.reduce((a, [, n]) => a + n, 0)} settings: ${counts.map(([k, n]) => `${n} ${k.replace(/_/g, ' ').toLowerCase()}`).join(', ')}` : 'no registered settings';
   const edge = ev?.measured_edge || {};
   const edgeWord = {ABOVE_CHANCE: 'above chance', AT_CHANCE: 'no edge shown (at chance)', BELOW_CHANCE: 'below chance',
     NOT_MEASURED: 'not measured yet', NOT_LISTED: 'not studied', UNAVAILABLE: 'unavailable'}[edge.verdict] || 'unavailable';
+  const short = {ABOVE_CHANCE: 'Edge above chance', AT_CHANCE: 'No edge shown', BELOW_CHANCE: 'Below chance', NOT_MEASURED: 'Not measured',
+    NOT_LISTED: 'Not studied'}[edge.verdict] || 'Not available';
   const basis = plain(edge.basis);
-  return {classLine, registryLine, edgeLine: `measured edge: ${edgeWord}`, edgeTitle: plain(edge.reason).text || undefined,
+  return {short, classLine, registryLine, edgeLine: `measured edge: ${edgeWord}`, edgeTitle: plain(edge.reason).text || undefined,
     basis: basis.text, basisTitle: refsTitle(basis.refs) || undefined};
 }
 

@@ -5,11 +5,17 @@
 // tooltip. A cell that acts: {select} opens that row's case file, {open} another Review section, {action} the
 // caller's button. Presentation only: nothing here approves, orders or hides anything.
 import FactRows from '@/components/ui/FactRows';
+import GlanceRows from '@/components/ui/GlanceRows';
 import {plainText} from '@/lib/ui-core/plain-words.js';
 import styles from './Review.module.css';
 
 const words = v => { const s = v == null ? '—' : String(v); const p = plainText(s); return {text: p, title: p !== s ? s : undefined}; };
 const kvRows = rows => rows.map((r, i) => { const w = words(r.v); return {key: `${r.k}-${i}`, label: r.k, value: w.text, hint: w.title, tone: r.tone || 'calm'}; });
+
+/** T-2532: {t: 'glance'} rows -> GlanceRows: a short label and value; the sentence (plain words) or the list opens in the drawer. */
+const glanceRows = rows => rows.map(r => ({key: r.k, label: r.label, value: r.value, level: r.level, title: r.label,
+  sentence: r.sentence ? plainText(r.sentence) : undefined,
+  detail: r.items?.length ? <ul className={styles.list} data-kind="unavailable" data-testid={r.testid}>{r.items.map((x, j) => <li key={j}>{plainText(x)}</li>)}</ul> : undefined}));
 
 function Cell({c, ctx, inSummary}) {
   if (c === null || c === undefined || typeof c !== 'object') {
@@ -44,6 +50,7 @@ export default function ReviewBlocks({blocks, ctx = {}}) {
     if (b.t === 'empty') return <p key={i} className={styles.empty}>{b.text}</p>;
     if (b.t === 'banner') return <p key={i} className={styles.banner} data-kind={b.kind}>{b.text}</p>;
     if (b.t === 'kv') return <FactRows key={i} rows={kvRows(b.rows)} />;
+    if (b.t === 'glance') return <GlanceRows key={i} scope={b.testid || `review-${i}`} testId={b.testid} rows={glanceRows(b.rows)} />;
     if (b.t === 'table') return <Table key={i} b={b} ctx={ctx} />;
     if (b.t === 'list') return <ul key={i} className={styles.list} data-kind={b.kind} data-testid={b.testid}>{b.items.map((x, j) => <li key={j}>{x}</li>)}</ul>;
     if (b.t === 'details') return <details key={i} className={styles.item}><summary>{b.summary.map((c, j) => <Cell key={j} c={c} ctx={ctx} inSummary />)}</summary><ReviewBlocks blocks={b.blocks} ctx={ctx} /></details>;

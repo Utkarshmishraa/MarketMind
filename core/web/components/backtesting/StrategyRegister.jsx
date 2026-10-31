@@ -7,13 +7,13 @@
 // lib/strategy-register.js. Read-only; decides nothing; never places, modifies or cancels an order.
 import PageGrid from '@/components/ui/PageGrid';
 import Card from '@/components/ui/Card';
-import StatTile from '@/components/ui/StatTile';
 import StatusChip from '@/components/ui/StatusChip';
 import ErrorState from '@/components/ui/ErrorState';
 import Loading from '@/components/ui/Loading';
 import {EmptyState} from '@/components/ui/EmptyState';
 import {useStrategyRegister} from '@/hooks/useBacktest';
-import {registerView, stageChip, STAGE_WORDS} from '@/lib/strategy-register';
+import GlanceRows from '@/components/ui/GlanceRows';
+import {registerView, stageChip, STAGE_SHORT, STAGE_WORDS} from '@/lib/strategy-register';
 import styles from './StrategyRegister.module.css';
 
 /** How each rule has been improved: its rule-version changes, newest first (config/rule_changelog.yaml). */
@@ -37,35 +37,32 @@ function RuleChanges({entries = [], missing = false}) {
   );
 }
 
+const join = parts => parts.filter(Boolean).join(' · ');
+
+/** T-2532: one rule set's facts as glance rows (a short answer each); every line is the row's sentence in the drawer. */
+export function strategyRows(row) {
+  const {live, backtest, shadow, trend, evidence} = row;
+  return [
+    {key: 'stage', label: 'Stage', value: STAGE_SHORT[row.stage] || 'Not known', sentence: join([row.stageWords, row.stageReason])},
+    {key: 'live', testId: 'live-line', label: 'Live paper result', value: live.short, sentence: live.line},
+    {key: 'trend', testId: 'trend-line', label: 'Change vs previous rules', value: trend.short, level: trend.state === 'DEGRADING' ? 'watch' : undefined,
+      sentence: join([trend.line, trend.basis])},
+    {key: 'backtest', testId: 'backtest-line', label: 'Backtest', value: backtest.short,
+      sentence: join([...backtest.sides.map(s => `${s.side}: ${s.line} · ${s.result}`), backtest.line])},
+    {key: 'shadow', testId: 'shadow-line', label: 'Watched', value: shadow.short, sentence: join([shadow.line, shadow.ledgerLine])},
+    {key: 'evidence', testId: 'evidence-line', label: 'Evidence', value: evidence.short,
+      sentence: join([evidence.classLine, evidence.registryLine, evidence.edgeLine, evidence.edgeTitle])},
+    {key: 'version', label: 'Rule version', value: row.version, sentence: join([`${row.label} (${row.id})`, `rules ${row.version}`, row.hash ? `rule hash ${row.hash}` : null])},
+  ];
+}
+
 /** One rule set or strategy as a card. */
 function StrategyCard({row}) {
-  const {live, backtest, shadow, trend, evidence} = row;
   return (
     <div className={styles.strategyCard} data-family={row.id} data-stage={row.stage}>
-      <Card title={row.label} state={<StatusChip {...row.chip} title={row.stageReason} />}
-        meta={<span title={row.stageReason}>{row.stageWords}</span>}
-        footer={<span className={styles.src} title={row.hash ? `rule hash ${row.hash}` : undefined}>{row.id} · rules {row.version}{row.hash ? ` · ${row.hash}` : ''}</span>}>
+      <Card title={row.label} state={<StatusChip {...row.chip} title={row.stageReason} />}>
         <div className={styles.strategyBody}>
-          <StatTile label="Live paper result" state={<StatusChip {...live.chip} />} value={live.head?.rate || null}
-            footnote={<span data-testid="live-line">{live.line}</span>} />
-          <StatTile label="Change vs previous rules" state={trend.chip ? <StatusChip {...trend.chip} /> : null}
-            value={trend.delta ? trend.state : null} delta={trend.delta}
-            footnote={<span title={trend.basis} data-testid="trend-line">{trend.line}</span>} />
-          <div className={styles.strategyLine} data-testid="backtest-line">
-            <b>Backtest</b>{' '}
-            {backtest.state === 'UNAVAILABLE' ? <StatusChip state="UNAVAILABLE" /> : null}
-            {backtest.sides.length ? backtest.sides.map(s => (
-              <span key={s.side} className={styles.strategySide}>{s.side}: {s.line} · <b>{s.certification.replace(/_/g, ' ')}</b></span>
-            )) : <span className={styles.mu}> {backtest.line}</span>}
-            {backtest.sides.length && backtest.line ? <span className={styles.mu}> ({backtest.line})</span> : null}
-          </div>
-          <div className={styles.strategyLine} data-testid="shadow-line">
-            <b>Watched</b> <span className={styles.mu}>{shadow.line}</span>
-            {shadow.ledgerLine ? <div className={styles.mu}>{shadow.ledgerLine}</div> : null}
-          </div>
-          <div className={styles.strategyLine} data-testid="evidence-line">
-            <b>Evidence</b> <span className={styles.mu}>{evidence.classLine} · {evidence.registryLine} · <span title={evidence.edgeTitle}>{evidence.edgeLine}</span></span>
-          </div>
+          <GlanceRows scope={`register-${row.id}`} label={row.label} rows={strategyRows(row)} />
           <RuleChanges entries={row.changelog} missing={row.changelogMissing} />
         </div>
       </Card>
@@ -78,7 +75,7 @@ export function RegisterBody({data, error}) {
   const view = data ? registerView(data) : null;
   return (
     <div data-testid="strategies-section">
-      <p className={styles.note}>{view?.paperLabel || 'PAPER / SIMULATED'} results, never an order · details: <a href="/backtesting">Idea types</a> · <a href="/paper-ledger">Paper</a></p>
+      <p className={styles.note}>{view?.paperLabel || 'PAPER / SIMULATED'} · never an order · <a href="/backtesting">Idea types</a> · <a href="/paper-ledger">Paper</a></p>
       {error ? <ErrorState title="Rules and strategies unavailable" message={error} /> : null}
       {!data && !error ? <Loading label="Loading rules and strategies" /> : null}
       {view ? (view.rows.length ? (
@@ -90,8 +87,8 @@ export function RegisterBody({data, error}) {
           {view.rows.map(row => <StrategyCard key={row.id} row={row} />)}
         </PageGrid>
       ) : <EmptyState title="No rules or strategies declared">The register lists none.</EmptyState>) : null}
-      {view ? <p className={styles.note} title={view.trendBasis}>A change counts as better or worse only when the
-        95% intervals of the two rule versions do not overlap{view.minN ? `, and only from ${view.minN} decided ideas per version` : ''}.</p> : null}
+      {view ? <GlanceRows scope="register-rule" rows={[{key: 'rule', label: 'Better or worse', value: 'Only when clear', title: 'When a change counts',
+        sentence: join([`A change counts as better or worse only when the 95% intervals of the two rule versions do not overlap${view.minN ? `, and only from ${view.minN} decided ideas per version` : ''}.`, view.trendBasis])}]} /> : null}
     </div>
   );
 }

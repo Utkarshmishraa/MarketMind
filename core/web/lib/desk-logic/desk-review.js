@@ -155,6 +155,12 @@
     const ci = Array.isArray(c.hit_rate_ci) ? `, ${Math.round(c.ci_level * 100)}% range ${pc(c.hit_rate_ci[0])}–${pc(c.hit_rate_ci[1])}` : '';
     return `${counts} (${pc(c.hit_rate)}${ci})${c.net_rupees_1_lot == null ? '' : ` · net ${sentenceMoney(c.net_rupees_1_lot, {sign: true})} (1 lot, paper)`}`;
   }
+  /** T-2532: flawOutcome's short answer for a glance row ("35% of 100", "12 decided · too few"); the sentence is the drawer's. */
+  function flawShort(c) {
+    if (!c || !c.n) return 'None decided';
+    if (c.status !== 'OK') return `${c.n} decided · too few`;
+    return `${Math.round(c.hit_rate * 100)}% of ${c.n}`;
+  }
   // T-1850: the OPEN alert candidates of the nightly search (GET /alert-review/candidates, REPLAY / SIMULATED). A card per
   // candidate: the flaw it targets, the one parameter it changes, development and holdout against the current rules.
   // Approve is disabled with the server's reason until the evidence bar is met (approve_allowed); Reject needs a
@@ -167,37 +173,56 @@
     const e = v => sentenceMoney(v, {sign: true});   // "—" when not a number
     return `${p.candidate.trades} trades · expectancy ${e(p.candidate.expectancy_rupees)} vs ${e(p.current.expectancy_rupees)} now (per trade, after costs)`;
   };
-  /** d = the candidates body (or null) -> {status, note, cards: [{id, title, lines: [{k, v}], approve: {disabled, title}}]}. */
+  const periodShort = p => (!p || !p.current || !p.candidate ? 'Not scored' : `${p.candidate.trades} trades · ${sentenceMoney(p.candidate.expectancy_rupees, {sign: true})}`);
+  /** d = the candidates body (or null) -> {status, note, cards: [{id, title, rows: [{k, label, value, sentence}], approve:
+   *  {disabled, title}}]}. T-2532: each row is a glance row (a short value; the full line is its sentence). */
   function candidatesView(d) {
     const list = Array.isArray(d?.candidates) ? d.candidates : [];
     return {status: d?.label || 'REPLAY / SIMULATED', note: d?.note || '', empty: list.length ? '' : CANDIDATE_TEXT.none,
       cards: list.map(c => {
         const r = c.result || {};
         return {id: c.evaluation_id, title: `${FLAW_TITLES[c.tag] || F.words(c.tag)}: ${c.param} → ${JSON.stringify(c.value)}`,
-          lines: [{k: 'Development', v: periodText(r.development)}, {k: 'Holdout (scored once)', v: periodText(r.holdout)},
-            {k: 'Holdout trades', v: String(c.holdout_trades ?? '—')}, {k: 'Forward paper track', v: (r.forward ? `${r.forward.sessions} sessions · ${r.forward.trades} trades` : 'not started')}],
+          rows: [{k: 'dev', label: 'Development', value: periodShort(r.development), sentence: `Development: ${periodText(r.development)}`},
+            {k: 'holdout', label: 'Holdout (scored once)', value: periodShort(r.holdout), sentence: `Holdout (scored once): ${periodText(r.holdout)}`},
+            {k: 'holdout-n', label: 'Holdout trades', value: String(c.holdout_trades ?? '—')},
+            {k: 'forward', label: 'Forward paper track', value: (r.forward ? `${r.forward.sessions} sessions · ${r.forward.trades} trades` : 'Not started')}],
           approve: {disabled: !c.approve_allowed, title: c.approve_allowed ? 'Records your approval only; a ticket, the gate and a deploy follow' : (c.approve_blocked_reason || 'not allowed yet')}};
       })};
   }
   // T-1346: the nightly candidate search's stored result, in the server's plain words (never 'not built')
   const CANDIDATE_TAGS = {OPEN: ['to decide', 'act'], NONE_OPEN: ['nothing to decide', 'mute'], UNAVAILABLE: ['not available', 'warn']};
-  const candidatesCard = c => ({testid: 'flaw-candidates', title: 'Tuning candidates', tag: CANDIDATE_TAGS[c?.status] || CANDIDATE_TAGS.UNAVAILABLE,
-    blocks: [{t: 'note', text: c?.note || 'The tuning-candidate results could not be read; check Operations.'}]});
+  const candidatesCard = c => {
+    const tag = CANDIDATE_TAGS[c?.status] || CANDIDATE_TAGS.UNAVAILABLE;
+    return {testid: 'flaw-candidates', title: 'Tuning candidates', tag, blocks: [{t: 'glance', testid: 'flaw-candidates-rows', rows: [{k: 'search',
+      label: 'Nightly search', value: tag[0].charAt(0).toUpperCase() + tag[0].slice(1), sentence: c?.note || 'The tuning-candidate results could not be read; check Operations.'}]}]};
+  };
   function flawsView(d) {
     if (d.status !== 'OK') return {status: '', blocks: [{t: 'empty', text: `Not available yet: ${d.reason || 'no alert review stored'}`}]};
     const first = d.sessions[0], last = d.sessions[d.sessions.length - 1];
     const card = x => {
       const kind = FLAW_KIND[x.kind] || [x.kind, 'mute'];
       const checked = x.chains.TAGGED + x.chains.CLEAR;
-      const blocks = [{t: 'note', text: x.meaning}, {t: 'kv', rows: [{k: 'Alerts with this flaw', v: `${x.chains.TAGGED} of ${checked} checked`, tone: x.chains.TAGGED ? 'act' : ''},
-        {k: 'Could not check', v: String(x.chains.UNAVAILABLE)}, {k: 'Flagged alerts ended (paper)', v: flawOutcome(x.tagged)}, {k: 'Other alerts ended (paper)', v: flawOutcome(x.untagged)}]}];
-      if (x.unavailable_reasons.length) blocks.push({t: 'list', kind: 'unavailable', testid: `flaw-${x.tag}-unavailable`, items: x.unavailable_reasons.map(u => `${u.n} × ${u.reason}`)});
+      // T-2532: one glance row per fact (a short value); the meaning, the outcomes and why an alert could not be checked
+      // (the list) are each row's sentence, opened in the drawer
+      const blocks = [{t: 'glance', testid: `flaw-${x.tag}-rows`, rows: [
+        {k: 'with', label: 'Alerts with this flaw', value: `${x.chains.TAGGED} of ${checked}`, level: x.chains.TAGGED ? 'watch' : undefined,
+          sentence: `${x.chains.TAGGED} of ${checked} checked alerts had this flaw.`},
+        {k: 'meaning', label: 'What it means', sentence: x.meaning},
+        {k: 'tagged', label: 'Flagged alerts ended', value: flawShort(x.tagged), sentence: `Flagged alerts ended (paper): ${flawOutcome(x.tagged)}`},
+        {k: 'untagged', label: 'Other alerts ended', value: flawShort(x.untagged), sentence: `Other alerts ended (paper): ${flawOutcome(x.untagged)}`},
+        {k: 'unavailable', label: 'Could not check', value: String(x.chains.UNAVAILABLE), testid: `flaw-${x.tag}-unavailable`,
+          items: x.unavailable_reasons.map(u => `${u.n} × ${u.reason}`)},
+      ]}];
       return {testid: `flaw-${x.tag}`, kind: x.kind, title: FLAW_TITLES[x.tag] || F.words(x.tag), tag: kind, blocks};
     };
     const items = d.tags.map(card);
     items.push(candidatesCard(d.candidates));
-    return {status: `${d.label} · ${first === last ? first : `${first} to ${last}`} · ${d.chains} alerts (repeats counted once)`,
-      blocks: [{t: 'cards', testid: 'flaw-cards', items}, {t: 'note', text: d.multiple_comparisons}, {t: 'note', text: d.note}]};
+    const notes = [{k: 'comparisons', label: 'Many flaws tested at once', sentence: d.multiple_comparisons}, {k: 'note', label: 'About this review', sentence: d.note}]
+      .filter(r => r.sentence);
+    // T-2532: the status on the face is short; the span and the repeats rule are its tooltip
+    return {status: `${d.label} · ${d.chains} alerts`,
+      statusTitle: `${d.label} · ${first === last ? first : `${first} to ${last}`} · ${d.chains} alerts (repeats counted once)`,
+      blocks: [{t: 'cards', testid: 'flaw-cards', items}, ...(notes.length ? [{t: 'glance', testid: 'flaw-notes', rows: notes}] : [])]};
   }
 
   // Alert history (GET /alerts/history?date=): every alert today with how it was shown
