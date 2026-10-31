@@ -11,7 +11,7 @@
 // "more" shows a card's extra detail in place; the title opens the drawer. Presentation only.
 import {useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
 import {LAYOUT} from '@/lib/ui-layout.js';
-import {fillRows, fitCols, gridCols} from '@/lib/ui-core/breakpoint.js';
+import {fillRows, fitCols, gridCols, placeCards} from '@/lib/ui-core/breakpoint.js';
 import {ageChip} from '@/lib/ui-core/age.js';
 import {applyOrder, foldSummary, moveBy, moveTo} from '@/lib/ui-core/viewer-prefs.js';
 import {useDrawer} from './Drawer';
@@ -86,26 +86,36 @@ function useFittedCols(gridRef: React.RefObject<HTMLDivElement | null>, cols: nu
 }
 
 /**
- * T-2115: each card spans the one-pixel grid rows of its own height plus the gap (the masonry), measured before the
- * first paint and again whenever a card's size changes (data arriving, a fold, "more"). Writes the span straight to the
- * card's style, so a measure never re-renders the page.
+ * T-2115 / T-2507 L: the one card flow. Every card's height is measured before the first paint and again whenever a
+ * card's size changes (data arriving, a fold, "more"); breakpoint placeCards then puts each card, in reading order, at
+ * the top of the column that ends highest, and the card is pinned there on the one-pixel grid rows (its column and its
+ * first row, spanning its height plus the gap). So a short column always takes the next card (no hole under it).
+ * Writes straight to the cards' style, so a measure never re-renders the page.
  */
-function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, sig: string) {
+function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, cols: number | null, sig: string) {
   useIsoLayoutEffect(() => {
     const grid = gridRef.current;
-    if (!grid) return undefined;
-    const span = (el: HTMLElement) => {
-      const gap = parseFloat(getComputedStyle(grid).columnGap) || LAYOUT.gap;
-      const want = `span ${Math.max(1, Math.ceil(el.getBoundingClientRect().height + gap))}`;
-      if (el.style.gridRowEnd !== want) el.style.gridRowEnd = want;
-    };
+    if (!grid || !cols) return undefined;
     const cards = () => Array.from(grid.querySelectorAll<HTMLElement>(':scope > [data-card]'));
-    cards().forEach(span);
+    const place = () => {
+      const gap = parseFloat(getComputedStyle(grid).columnGap) || LAYOUT.gap;
+      const els = cards();
+      const heights = els.map((el) => Math.ceil(el.getBoundingClientRect().height));
+      const {places} = placeCards(heights, els.map((el) => Number(el.dataset.cols) || 1), cols, gap);
+      els.forEach((el, i) => {
+        const p = places[i];
+        const column = `${p.col + 1} / span ${p.w}`;
+        const row = `${Math.round(p.top) + 1} / span ${Math.max(1, Math.ceil(heights[i] + gap))}`;
+        if (el.style.gridColumn !== column) el.style.gridColumn = column;
+        if (el.style.gridRow !== row) el.style.gridRow = row;
+      });
+    };
+    place();
     if (typeof ResizeObserver !== 'function') return undefined;
-    const ro = new ResizeObserver((entries) => entries.forEach((e) => span(e.target as HTMLElement)));
+    const ro = new ResizeObserver(place);
     cards().forEach((el) => ro.observe(el));
     return () => ro.disconnect();
-  }, [gridRef, sig]);
+  }, [gridRef, cols, sig]);
 }
 
 // T-1607: a card's drawer shows the card as it is NOW. The drawer keeps the body it was opened with, so a body built from
@@ -194,7 +204,7 @@ export default function CardGrid({cards, hasList = false, label = 'Cards', fill 
   const ordered = useMemo(() => applyOrder(cards, saved), [cards, saved]);
   const order = ordered.map((c) => c.id);
   const widths: number[] | null = fill && cols ? fillRows(ordered.map((c) => c.w || 1), cols) : null;
-  useMasonry(gridRef, `${cols}|${order.join(' ')}|${JSON.stringify(folds)}|${JSON.stringify(grown)}`);
+  useMasonry(gridRef, cols, `${cols}|${order.join(' ')}|${JSON.stringify(folds)}|${JSON.stringify(grown)}`);
   useIsoLayoutEffect(() => {
     if (!focusGrip.current) return;
     gridRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(focusGrip.current)}"] [data-card-grip]`)?.focus();

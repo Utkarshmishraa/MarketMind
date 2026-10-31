@@ -7,7 +7,7 @@
 //   3. One computation: the copies the shared modules replaced (audit M1-M14) stay deleted.
 //   4. No page-local price / rupee / signed / percent / time / age formatter outside the shared modules.
 //   5. No KPI strip with more than 6 tiles; no banned word (PCR, OI, ATM, FIFO, p95, CHASE, DECIDE, SHADOW, family, gate) on
-//      a KPI label or a card title.
+//      a KPI label, a card title or (T-2507 L) a card face's inner labels.
 // Wave 2 moved the pages and emptied its work list (tests/fact-homes-pending, deleted with it): every check is strict.
 import {describe, expect, it} from 'vitest';
 import fs from 'node:fs';
@@ -457,6 +457,55 @@ function cardTitles(page: string): string[] {
   return [...out];
 }
 
+// T-2507 L (owner 31 Oct, Options: "PUT OI MAX", "PCR (OI) BY WINDOW", "ΔOI BY STRIKE", "ATM" on the card faces while the
+// titles were clean): the inner labels of a card face are checked too. Two readers:
+//  - every page: the literal label text in the files it reaches (a term / column / caption / heading / summary / form
+//    label, and a fact row's `label:` beside its `value:`), drawer files excluded as for the titles;
+//  - Options (its question views draw both the card face and the drawer from one file): the face itself, rendered from the
+//    fixture payloads (each card's body and footer, never its drawer), and the label elements read from that markup.
+const FACE_LABEL = [
+  /<(?:dt|th|caption|summary|legend|h[1-6]|label)\b[^>]*>([^<>{}]*[A-Za-z][^<>{}]*)</g,
+  /\{\s*label:\s*(?:'([^']+)'|"([^"]+)"|`([^`$]+)`)\s*,\s*value:/g,
+];
+const RENDERED_FACES = new Set(['components/market-insight/']);
+/** Literal inner labels of the card faces in the files a page reaches (drawer files and rendered faces excluded). */
+export function faceLabels(page: string): Array<{text: string; at: string}> {
+  const out: Array<{text: string; at: string}> = [];
+  for (const abs of reachable(PAGES[page])) {
+    const file = rel(abs);
+    if (!file.startsWith('components/') || /Drawer|drawerTiles|teaching|glossary/i.test(file)) continue;
+    if ([...RENDERED_FACES].some(dir => file.startsWith(dir))) continue;
+    const src = stripComments(fs.readFileSync(abs, 'utf8'));
+    for (const re of FACE_LABEL) for (const m of src.matchAll(re)) {
+      const t = m.slice(1).find(Boolean)?.trim();
+      if (t) out.push({text: t, at: `${file}:${src.slice(0, m.index).split('\n').length}`});
+    }
+  }
+  return out;
+}
+
+/** The Options cards' faces as drawn from the fixture payloads: the text of every label element (no drawer). */
+export async function optionsFaceLabels(): Promise<string[]> {
+  const React = await import('react');
+  const {renderWithQuery} = await import('./support/render-query');
+  const {optionsScreen} = await import('../components/market-insight/InsightScreen.jsx');
+  const {FIXTURE_RENDERERS, SCREEN_DATA} = await import('./market-insight-screen-fixtures.jsx');
+  const F = await import('./market-insight-fixtures.js');
+  const noop = () => {};
+  const {cards} = optionsScreen({symbol: 'NIFTY', symbols: ['NIFTY', 'BANKNIFTY'], pair: 'NIFTY_BANKNIFTY', q: 'q1', strike: null,
+    ui: {bandWhy: '', aWhy: false, term: '', tour: 0, learn: false}, now: F.NOW, actions: new Proxy({}, {get: () => noop}),
+    renderers: FIXTURE_RENDERERS, data: SCREEN_DATA, staleAfter: F.CONTEXT_CONFIG.stale_after_seconds, placed: true});
+  const labels: string[] = [];
+  for (const c of cards) {
+    const html = renderWithQuery(React.createElement(React.Fragment, null, c.body, c.footer || null));
+    for (const m of html.matchAll(/<(dt|th|caption|summary|legend|h[1-6]|label|button)\b[^>]*>([\s\S]*?)<\/\1>/g)) {
+      const t = m[2].replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+      if (t) labels.push(t);
+    }
+  }
+  return labels;
+}
+
 describe('clear at a glance: KPI strips and card faces', () => {
   it('has no KPI strip with more than 6 tiles', async () => {
     const strips = await kpiStrips();
@@ -472,5 +521,20 @@ describe('clear at a glance: KPI strips and card faces', () => {
       if (hits.length) bad[page] = hits;
     }
     expect(bad).toEqual({});
+  });
+  it('has no banned word on a card face\'s inner labels (terms, columns, captions, headings, fact rows)', () => {
+    const bad: Record<string, string[]> = {};
+    // the reader finds the labels it guards (a pattern change cannot empty this check)
+    expect(Object.keys(PAGES).reduce((n, page) => n + faceLabels(page).length, 0)).toBeGreaterThan(20);
+    for (const page of Object.keys(PAGES)) {
+      const hits = faceLabels(page).filter(l => BANNED_CASED(l.text));
+      if (hits.length) bad[page] = [...new Set(hits.map(l => `${l.text} (${l.at})`))];
+    }
+    expect(bad).toEqual({});
+  });
+  it('Options: no banned word on the drawn card faces (the drawers may explain the terms)', async () => {
+    const labels = await optionsFaceLabels();
+    expect(labels.length).toBeGreaterThan(5);   // the faces were drawn (a fixture change cannot empty this check)
+    expect(labels.filter(t => BANNED_CASED(t))).toEqual([]);
   });
 });

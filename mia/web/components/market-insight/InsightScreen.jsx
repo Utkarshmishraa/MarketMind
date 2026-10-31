@@ -9,9 +9,9 @@ import { crowdingWords, nearPriceSignals, optionsKpis } from './options-model';
 import { DASH, isNum, lakhs, strike as fmtStrike } from './lib/format';
 import { fixed, signedNumber } from '@/lib/ui-core/money.js';
 import OiLadder from './OiLadder';
-import { ChartDrawer, DrawerLauncher, GlossaryCard, Seg, Term, TourBanner } from './parts';
+import { ChartDrawer, DrawerLauncher, GlossaryCard, Term, TourBanner } from './parts';
 import { TOUR } from './teach';
-import { DRAWERS, countsWords, lotsText, pcrWindows, requestPlan, shortDate } from './model';
+import { DRAWERS, TOOLS, countsWords, lotsText, pcrWindows, requestPlan, shortDate } from './model';
 import { insightScreenModel } from './screen-model';
 import { OiSymbolBlock } from './OiAnalyticsTab';
 import { useMarketInsight } from '@/hooks/useMarketInsight';
@@ -23,7 +23,7 @@ import dynamic from 'next/dynamic';
 import Loading from '@/components/ui/Loading';
 import EmptyState from '@/components/ui/EmptyState';
 import {layoutPhase} from '@/lib/poll-cadence';
-import {orderedSections} from '@/lib/urgency';
+import {byUrgency, orderedSections} from '@/lib/urgency';
 import {useShellSession} from '@/lib/shell-session';
 
 // T-1655: a drawer's own panel is downloaded when that drawer first opens, not with the page (the cards above need none).
@@ -33,16 +33,17 @@ const StrikeLabTab = dynamic(() => import('./StrikeLabTab'), { loading: panelLoa
 const SmartOiTab = dynamic(() => import('./SmartOiTab'), { loading: panelLoading });
 const PriceVsOiTab = dynamic(() => import('./PriceVsOiTab'), { loading: panelLoading });
 const OptionChartTab = dynamic(() => import('./OptionChartTab'), { loading: panelLoading });
-const IndexChartTab = dynamic(() => import('./IndexChartTab'), { loading: panelLoading });
 const OptionConfluenceTab = dynamic(() => import('./OptionConfluenceTab'), { loading: panelLoading });
 const ChainView = dynamic(() => import('./OptionChainTab').then(m => m.ChainView), { loading: panelLoading });
 
 // T-1402 (T-1394 spec 6.4), T-2507 (design 8.2, "Where are option positions building?"): Options on the one-layout
 // template: a KPI strip from ONE read of oi/analytics (Nearest strike with its expiry, Most put / call positions at, Puts vs
 // calls · near price, Expected move by expiry), the cards in urgency order (watch: Positions by strike with max pain and the
-// spot marked, Change today, Near-price signals; info: What this means, Easy to trade?, Find a contract) and the drawers
-// (the chart and table drawers, Rules and reference). The index's day is the Dashboard's and its price the header's: not
-// here. Header tabs NIFTY · BANKNIFTY and ?index= pick the index; deep links ?q=&strike=&view=pvo&date=&at= still work.
+// spot marked, Change in positions today, Near-price signals; info: What this means, Easy to trade?, Find a contract) and
+// the drawers (the chart and table drawers, Rules and reference). The index's day is the Dashboard's and its price the
+// header's: not here. The research page's index picker and ?index= pick the index; deep links ?q=&strike=&view=pvo&date=&at=
+// still work. T-2507 L: the research page's cards (past ideas, Ask) come in as `extraCards` and join THIS grid (one card
+// flow per page: a second grid under this one left holes under the short columns).
 // Read-only: every request is a GET through this app's relays; nothing here writes, sizes, approves or orders.
 // T-1227: container = hooks/useMarketInsight (React Query) -> screen-model.js (mapper) -> InsightScreenView.
 
@@ -52,7 +53,6 @@ export const DEFAULT_RENDERERS = {
   smartOi: ({ symbol, session, now }) => <SmartOiTab initialSymbol={symbol} session={session} now={now} />,
   pvo: ({ symbol, session, now, pvo }) => <PriceVsOiTab key={symbol} initialSymbol={symbol} session={session} now={now} link={pvo && pvo.symbol === symbol ? pvo : null} />,
   optionChart: ({ request, atm, session, now, onOpenChart }) => <OptionChartTab request={request} atm={atm} session={session} now={now} onOpenChart={onOpenChart} />,
-  indexChart: ({ symbol, session, now }) => <IndexChartTab initialSymbol={symbol} session={session} now={now} />,
   confluence: ({ symbol, session, now, onOpenChart, compact = false }) => <OptionConfluenceTab key={symbol} initialSymbol={symbol} session={session} now={now} onOpenChart={onOpenChart} compact={compact} />,
   // T-1655: the page's own reads, drawn by panels whose code comes when their drawer opens
   matrix: ({ symbol, atm, session, now, onOpenChart }) => <AtmSignalsTable {...(atm || {})} session={session} now={now} onOpenChart={onOpenChart} initialSymbol={symbol} />,
@@ -69,7 +69,7 @@ const MAXPAIN_WHY = 'Max pain (◇ on the ladder): the strike where the summed i
 const LEARN_KEY = 'marketmind.mi.v2.learn';
 const {readLearn, writeLearn} = createLearnPreference(LEARN_KEY, {enabledValue: '1', disabledValue: '0'});
 
-export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDERERS, layoutToggle = null, find = null }) {
+export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDERERS, layoutToggle = null, find = null, extraCards = null }) {
   const [symbol, setSymbol] = useState(initial.index || 'NIFTY');
   const [q, setQ] = useState(initial.q || (initial.strike ? 'q3' : 'q1'));
   const [strike, setStrike] = useState(initial.strike || null);
@@ -113,7 +113,6 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   const actions = useMemo(() => ({
     setQ: id => { setQ(id); setUi(u => ({ ...u, aWhy: false })); },
     setSymbol: pickSymbol,
-    setPair: p => pickSymbol(PAIRS[p].symbols[0]),
     setStrike: v => { setStrike(v); setChartRequest(null); },
     openDrawer: id => setDrawers(cur => [...cur.filter(x => x !== id), id]),
     closeDrawer: id => setDrawers(cur => (id ? cur.filter(x => x !== id) : [])),
@@ -149,7 +148,7 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   [chartRequest, symbol, strikeKey]);
   return (
     <StaleAfterContext.Provider value={staleAfter}>
-      <InsightScreenView {...{ symbol, symbols, pair, q, strike, drawers, chartRequest: optionRequest, ui, now, actions, renderers, staleAfter, layoutToggle, find }} placed={placed.current} pvoLink={initial.pvo ? { ...initial.pvo, symbol: initial.index } : null}
+      <InsightScreenView {...{ symbol, symbols, pair, q, strike, drawers, chartRequest: optionRequest, ui, now, actions, renderers, staleAfter, layoutToggle, find, extraCards }} placed={placed.current} pvoLink={initial.pvo ? { ...initial.pvo, symbol: initial.index } : null}
         data={{ config, catalogue, session, oi, atm, smartMoney, chain, decision }} testStatus={testStatus} />
     </StaleAfterContext.Provider>
   );
@@ -223,24 +222,29 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
     { id: 'ladder', title: 'Positions by strike', urgency: frozen.frozen ? 'act' : 'watch', ...age, chip: chips.length ? <>{chips}</> : null,
       body: <OiLadder ctx={ctx} />,
       detail: <>{notices}<p className="ui-state">{isNum(oi?.max_pain) ? `Max pain ${fmtStrike(oi.max_pain)} · ${frozen.frozen ? 'distance n/a' : pts(oi.max_pain)} · descriptive only; not a forecast.` : 'Max pain: not in the OI payload.'} {MAXPAIN_WHY}</p><OiTable ctx={ctx} /></> },
-    { id: 'change', title: 'Change today', urgency: 'watch', w: 2, ...atmAge, body: compactView('q2'), detail: view('q2') },
+    { id: 'change', title: 'Change in positions today', urgency: 'watch', w: 2, ...atmAge, body: compactView('q2'), detail: view('q2') },
     // T-2507 (design 8.2): the near-price signals in plain words from lib/option-context ("Calls being written at 25,050");
-    // the corridor ratio and the class codes are in the drawer
+    // the corridor ratio and the class codes are in the drawer (T-2507 L: never on the face, not even under "more")
     { id: 'signals', title: 'Near-price signals', urgency: near?.lines.length ? 'watch' : 'info', ...atmAge, body: signalsBody,
-      full: near ? <p className="ui-state">{near.pcr !== null ? `Puts vs calls (ATM ±2): ${near.pcr}. ` : ''}{windowText}. {BUILDUP_WHY} Calls: {countsWords(near.counts.ce)}. Puts: {countsWords(near.counts.pe)}. Written = sold to open (short build-up); bought = bought to open (long build-up); bought back = short covering; sold off = long unwinding.</p> : null,
+      detail: near ? <>{signalsBody}<p className="ui-state">{near.pcr !== null ? `Puts vs calls (ATM ±2): ${near.pcr}. ` : ''}{windowText}. {BUILDUP_WHY} Calls: {countsWords(near.counts.ce)}. Puts: {countsWords(near.counts.pe)}. Written = sold to open (short build-up); bought = bought to open (long build-up); bought back = short covering; sold off = long unwinding.</p></> : null,
       footer: <DrawerLauncher id="matrix" onOpen={actions.openDrawer} /> },
+    // T-2507 L: the face is one sentence (the gap); the strikes and puts vs calls are KPI tiles, so the figures behind
+    // them (largest put / call, max pain, the windows, change by strike) are this card's drawer, never its face
     { id: 'means', title: 'What this means', urgency: 'info', ...age,
       body: words ? <p className={s.cardLead} data-sentence>{words.lead}</p> : <EmptyState state="waiting" what="the option positions read" reason="This card is drawn from the largest put and call positions." />,
-      full: <>{words ? <p className="ui-state">{words.more} {words.caveat}</p> : null}{view('q1')}</> },
+      detail: <>{words ? <p className={s.cardLead}>{words.lead}</p> : null}{words ? <p className="ui-state">{words.more} {words.caveat}</p> : null}{view('q1')}</> },
     { id: 'liquidity', title: 'Easy to trade?', urgency: 'info', body: compactView('q3'), detail: view('q3') },
-    // T-2507 (design 8.2): the contract search, the other indices and every chart / table drawer, with Rules and reference
+    // T-2507 (design 8.2) / T-2507 L: the contract search, three tools in plain words and the rest behind "More tools"
+    // (the index is picked once, above the page: NIFTY · BANK NIFTY · FIN NIFTY · MIDCAP)
     { id: 'find', title: 'Find a contract', urgency: cfg?.problems?.length || (cfg === null && data.config && !data.config.loading) ? 'act' : 'info',
       chip: cfg?.problems?.length || (cfg === null && data.config && !data.config.loading) ? <Chip tone="act">Settings</Chip> : null,
       body: <div className={s.cardTools} data-testid="mi-tools">
         {find}
-        <Seg label="Index pair" value={pair} onChange={actions.setPair} options={Object.entries(PAIRS).map(([k, v]) => [k, v.label])} />
-        <Seg label="Context index" value={symbol} onChange={actions.setSymbol} options={symbols.map(x => [x, x])} />
-        <span className={s.cardLaunchers}>{Object.keys(DRAWERS).map(id => <DrawerLauncher key={id} id={id} onOpen={actions.openDrawer} />)}</span>
+        <span className={s.cardLaunchers}>{TOOLS.main.map(id => <DrawerLauncher key={id} id={id} onOpen={actions.openDrawer} />)}</span>
+        <details className={s.moreTools} data-tools-more="">
+          <summary>More tools</summary>
+          <span className={s.cardLaunchers}>{TOOLS.more.map(id => <DrawerLauncher key={id} id={id} onOpen={actions.openDrawer} />)}</span>
+        </details>
         <p className={s.cardNote}><Term id="kite" onOpen={actions.openTerm}>Kite-derived</Term> · {DECISION_SUPPORT}</p>
       </div>,
       detail: <>{notices}<p>{PROVIDER_NOTE} OI is reported by Kite in units and shown in lots too; every PCR names its strike window. The Desk reads the same Insight data with the same stale limit ({plainText(cfg?.stale_source || 'market_context.yaml')}). Context, never confirmation: nothing on this page is counted by a gate or an approval. {DECISION_SUPPORT}</p></> },
@@ -249,13 +253,22 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   return { ctx, kpis, cards: cards.map(card => ({ urgency: 'info', ...card })), demoView };
 }
 
+/**
+ * T-2507 L: the page's ONE grid: the options cards in the phase order, then the research page's cards (past ideas, Ask)
+ * once the options cards are placed (never before, so nothing they hold moves when the options cards arrive), all in the
+ * one urgency order (stable: the configured order within a level).
+ */
+export function gridCards(cards, extraCards, phase) {
+  const optionCards = orderedSections('options', phase, cards, card => card.urgency);
+  return cards.length && extraCards?.length ? byUrgency([...optionCards, ...extraCards], card => card.urgency || 'info') : optionCards;
+}
+
 /** Pure render of the page from the polled queries. */
 export function InsightScreenView(props) {
-  const { symbol, drawer = null, drawers = null, chartRequest = null, ui, actions, layoutToggle = null } = props;
+  const { symbol, drawer = null, drawers = null, chartRequest = null, ui, actions, layoutToggle = null, extraCards = null } = props;
   const openDrawers = drawers || (drawer ? [drawer] : []);
   const { ctx, kpis, cards, demoView } = optionsScreen(props);
-  const pagePhase = layoutPhase(useShellSession());
-  const orderedCards = orderedSections('options', pagePhase, cards, card => card.urgency);
+  const orderedCards = gridCards(cards, extraCards, layoutPhase(useShellSession()));
   return (
     <main className={`${s.scope} ${s.optionsPage}`} data-layout="market-insight" data-testid="market-insight-screen" data-symbol={symbol}>
       <h1 className="ui-sr">Options · {symbol}</h1>
@@ -277,7 +290,6 @@ export function InsightScreenView(props) {
 export function drawerBody(id, ctx, chartRequest) {
   const { symbol, symbols, session, now, data, renderers, actions, strike } = ctx;
   const request = chartRequest || (strike ? { symbol, strike: strike.strike, optionType: strike.type, at: 0 } : { symbol, strike: null, optionType: 'CE', at: 0 });
-  if (id === 'oiTable') return <OiTable ctx={ctx} />;
   if (id === 'oi') return <OiSymbolBlock symbol={symbol} {...(data.oi || {})} session={session} now={now} />;
   if (id === 'matrix') return renderers.matrix({ symbol, atm: data.atm, session, now, onOpenChart: actions.openChart });
   if (id === 'lab') return renderers.lab({ symbols, session, now });
@@ -286,7 +298,6 @@ export function drawerBody(id, ctx, chartRequest) {
   if (id === 'optionChart') {
     return renderers.optionChart({ request, atm: data.atm, session, now, onOpenChart: actions.openChart });
   }
-  if (id === 'indexChart') return renderers.indexChart({ symbol, session, now });
   if (id === 'chain') return renderers.chain({ symbol, symbols, setSymbol: actions.setSymbol, chain: data.chain, atm: data.atm, session, now });
   if (id === 'confluence') return renderers.confluence({ symbol, session, now, onOpenChart: actions.openChart, compact: true });
   if (id === 'rules') { const V = QUESTION_VIEWS.ref; return <div className={s.cardQ} data-question="ref"><V ctx={ctx} /></div>; }

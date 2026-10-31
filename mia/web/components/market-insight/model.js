@@ -22,25 +22,29 @@ const QUESTION_ALIAS = { q4: 'ref' };   // old deep links to the rules question 
 
 /** Chart drawers: nothing inside is created, and no chart / candle request is made, until the drawer is opened. */
 export const DRAWERS = {
-  oi: { q: 'q1', short: 'OI timeline', icon: '▤', title: 'Intraday OI timeline and strike OI chart', from: 'Call vs put OI analytics',
+  // T-2507 L (owner 31 Oct: a wall of 11 tool buttons, many in jargon): `short` is the plain button word on the face; the
+  // title and description (the drawer) may use the terms. TOOLS below says which three are buttons and which sit in
+  // "More tools". Retired: "OI table" (the Positions by strike drawer holds that table) and "Index chart" (Charts owns it).
+  oi: { q: 'q1', short: 'Positions over time', icon: '▤', title: 'Intraday OI timeline and strike OI chart', from: 'Call vs put OI analytics',
     desc: 'Put OI, call OI and spot through the day, and OI by strike. Drawn from the OI payload already loaded; not drawn until you open it.' },
-  oiTable: { q: 'q1', short: 'OI table', icon: '▦', title: 'Open interest by strike (table)', from: 'Call vs put OI analytics, Option chain matrix', label: 'Open table',
-    desc: 'OI and ΔOI per strike in lakh units and lots, ATM ±4 / ±10 / ±20. Drawn from the OI payload already loaded.' },
-  lab: { q: 'q2', short: 'Build-up lab', icon: '◎', title: 'Strike build-up lab', from: 'Strike buildup lab', desc: 'OI change % vs price change % per strike, with play. Loaded only when opened.' },
-  smartOi: { q: 'q2', short: 'Smart OI trends', icon: '▤', title: 'Smart OI trends', from: 'Smart OI trends', desc: 'OHLC with the Smart OI flow, OI change and PCR through the day. Loaded only when opened.' },
-  pvo: { q: 'q3', short: 'Price vs OI', icon: '▤', title: 'Price vs OI for a strike', from: 'Price vs OI matrix', desc: 'CE and PE price vs OI, straddle and strike PCR through the day. Loaded only when opened.' },
+  lab: { q: 'q2', short: 'Build-up by strike', icon: '◎', title: 'Strike build-up lab', from: 'Strike buildup lab', desc: 'OI change % vs price change % per strike, with play. Loaded only when opened.' },
+  smartOi: { q: 'q2', short: 'Position flow through the day', icon: '▤', title: 'Smart OI trends', from: 'Smart OI trends', desc: 'OHLC with the Smart OI flow, OI change and PCR through the day. Loaded only when opened.' },
+  pvo: { q: 'q3', short: 'Price vs positions', icon: '▤', title: 'Price vs OI for a strike', from: 'Price vs OI matrix', desc: 'CE and PE price vs OI, straddle and strike PCR through the day. Loaded only when opened.' },
   optionChart: { q: 'q3', short: 'Option chart', icon: '▤', title: '5-minute option chart', from: 'Option chart', desc: 'Option candles with OTT and ADX/DMI. Loaded only when opened.' },
-  matrix: { q: 'ref', short: 'ATM ±2 matrix', icon: '▦', title: 'Full ATM ±2 signals matrix', from: 'Live ATM ± 2 signals & matrix', desc: 'Every strike, filters and the 5-minute chart buttons. Opened on request.' },
-  indexChart: { q: 'q1', short: 'Index chart', icon: '▤', title: 'Index chart', from: 'Index chart', desc: 'Index candles at 1/3/5/15 minutes. Loaded only when opened.' },
+  matrix: { q: 'ref', short: 'Every strike near the price', icon: '▦', title: 'Full ATM ±2 signals matrix', from: 'Live ATM ± 2 signals & matrix', desc: 'Every strike, filters and the 5-minute chart buttons. Opened on request.' },
   // T-608: the two wide reference tables open as drawers, so the question panel never scrolls sideways
-  chain: { q: 'q3', short: 'Full chain', icon: '▦', title: 'Full option chain', from: 'Option chain matrix', label: 'Open table',
+  chain: { q: 'q3', short: 'Full option chain', icon: '▦', title: 'Full option chain', from: 'Option chain matrix', label: 'Open table',
     desc: 'Every strike of the loaded chain, calls and puts. Drawn from the chain payload already loaded; opened on request.' },
   // T-2507 (design 8.2: Rules / reference leave the card grid): the rule readings, cut-offs and flow folds, on request
   rules: { q: 'ref', short: 'Rules and reference', icon: '?', title: 'Rules and reference', from: 'Rules · Reference',
     desc: 'What the rules read near the price, their cut-offs (not yet tested) and the reference folds. Opened on request.' },
-  confluence: { q: 'ref', short: 'Confluence', icon: '▦', title: 'Option confluence (ATM ±2)', from: 'Option confluence (ATM ± 2)', label: 'Open table',
+  confluence: { q: 'ref', short: 'Where readings agree', icon: '▦', title: 'Option confluence (ATM ±2)', from: 'Option confluence (ATM ± 2)', label: 'Open table',
     desc: 'Per-strike confluence matrix and the corridor summary (uncalibrated). Loaded only when opened.' },
 };
+
+/** T-2507 L: the Find a contract card's tools: three buttons in plain words, the rest behind one "More tools" menu. */
+export const TOOLS = Object.freeze({ main: Object.freeze(['chain', 'oi', 'optionChart']),
+  more: Object.freeze(['lab', 'smartOi', 'pvo', 'matrix', 'confluence', 'rules']) });
 
 /** Endpoints that draw a chart (candles or a time series): never requested before their drawer is open. */
 export const CHART_ENDPOINTS = ['smart-oi/trend', 'smart-oi/dates', 'option-chart/candles', 'option-chart/active-strikes',
@@ -52,12 +56,11 @@ export const CHART_ENDPOINTS = ['smart-oi/trend', 'smart-oi/dates', 'option-char
 const BAND = ['market/session', 'oi/analytics', 'signals/atm-signals', 'signals/smart-money', 'context-config', 'market/option-chain', 'signals/decision'];
 const BY_QUESTION = { q1: [], q2: [], q3: [], ref: [] };
 const BY_DRAWER = {
-  oi: [], oiTable: [], matrix: [], rules: [],
+  oi: [], matrix: [], rules: [],
   lab: ['buildup-lab/dates', 'buildup-lab/strikes', 'buildup-lab/timeline'],
   smartOi: ['smart-oi/dates', 'smart-oi/trend'],
   pvo: ['price-vs-oi/dates', 'price-vs-oi/data'],
   optionChart: ['option-chart/active-strikes', 'option-chart/candles'],
-  indexChart: ['smart-oi/trend'],
   chain: ['market/option-chain'],
   confluence: ['confluence'],
 };

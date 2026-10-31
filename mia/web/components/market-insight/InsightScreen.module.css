@@ -470,6 +470,9 @@ span.indexSpark[data-state="none"] { border-bottom: 1px dashed var(--line); }
 .cardSplit .mirrorTrack { height: 12px; min-height: 12px; }
 .cardSplit .legend { flex-wrap: nowrap; gap: 0 8px; white-space: nowrap; }
 .cardLaunchers { display: flex; flex-wrap: wrap; gap: 4px; }
+/* T-2507 L: the tools past the three plain ones, folded behind one "More tools" line */
+.moreTools > summary { cursor: pointer; font-size: var(--fs-meta); color: var(--mu); min-height: 24px; }
+.moreTools[open] > summary { margin-bottom: 4px; }
 /* T-2507: the near-price signals, one plain line each ("Calls being written at 25,050") */
 .cardSignals { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
 .cardSignals li { line-height: 20px; }

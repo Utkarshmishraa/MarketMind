@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
 import MarketInsightSwitch from '../components/market-insight/MarketInsightSwitch.jsx';
-import { InsightScreenView, drawerBody, optionsScreen } from '../components/market-insight/InsightScreen.jsx';
+import { InsightScreenView, drawerBody, gridCards, optionsScreen } from '../components/market-insight/InsightScreen.jsx';
 import { optionsKpis } from '../components/market-insight/options-model.js';
 import TickValue, { tickFlash } from '../components/market-insight/TickValue.jsx';
 import { ChartDrawer } from '../components/market-insight/parts.jsx';
@@ -88,7 +88,7 @@ describe('single Market insight page', () => {
     const plain = renderToStaticMarkup(withClient(<MarketInsightSwitch searchParams={{}} />));
     expect(plain).toContain('data-testid="research-page"');
     expect(plain).toContain('data-testid="research-options-detail"');
-    // T-2428: the research details below are drawn once the options tool is on screen (t2428-research-first-paint), so
+    // T-2428 / T-2507 L: the research cards join the options tool's one grid once it is drawn (t2428-research-first-paint), so
     // the first paint holds them back (no layout shift when the tool's code arrives)
     expect(plain).not.toContain('More about NIFTY 50');
     expect(plain).not.toContain('data-testid="quick-view"');
@@ -131,7 +131,8 @@ describe('charts only on demand: no chart instance or chart request until a draw
   it('the request plan has no chart endpoint for any question while no drawer is open', () => {
     for (const q of QUESTION_IDS) expect([...requestPlan({ q })].filter(chartish)).toEqual([]);
     expect([...requestPlan({ q: 'q2', drawer: 'lab' })].filter(chartish)).toEqual(['buildup-lab/dates', 'buildup-lab/strikes', 'buildup-lab/timeline']);
-    expect([...requestPlan({ q: 'q5', drawer: 'indexChart' })]).toContain('smart-oi/trend');
+    expect([...requestPlan({ q: 'q2', drawer: 'smartOi' })]).toContain('smart-oi/trend');
+    expect(Object.keys(DRAWERS)).not.toContain('indexChart');   // T-2507 L: the index chart is Charts' (retired here)
     expect([...requestPlan({ q: 'q3', drawer: 'optionChart' })]).toContain('option-chart/candles');
     // T-1394: every question is a card on the one screen, so the chain (Liquidity card) is read whatever the deep-link question
     expect(requestPlan({ q: 'q1' }).has('market/option-chain')).toBe(true);
@@ -142,7 +143,7 @@ describe('charts only on demand: no chart instance or chart request until a draw
   it('self-fetching chart panels are never created while their drawer is closed', () => {
     const spies = Object.fromEntries(Object.keys(FIXTURE_RENDERERS).map(k => [k, vi.fn(FIXTURE_RENDERERS[k])]));
     for (const q of QUESTION_IDS) view({ q, renderers: spies });
-    for (const k of ['lab', 'smartOi', 'pvo', 'optionChart', 'indexChart']) expect(spies[k]).not.toHaveBeenCalled();
+    for (const k of ['lab', 'smartOi', 'pvo', 'optionChart']) expect(spies[k]).not.toHaveBeenCalled();
     const html = view({ q: 'q2', renderers: spies });
     expect(html).not.toContain('role="dialog"');
     expect(html).not.toMatch(/strike quadrant|Candles, Smart OI flow/);
@@ -155,8 +156,8 @@ describe('charts only on demand: no chart instance or chart request until a draw
   it('draws OI concentration and opens the full strike table by default', () => {
     const q1 = view({ q: 'q1' });
     expect(q1).toContain('OI ladder: 21 strikes, calls left, puts right');   // T-895: was the ATM ±4 butterfly
-    expect(q1).toContain('data-drawer-launcher="oiTable"');                      // T-895: the strike table is a drawer
-    expect(text(view({ q: 'q1', drawer: 'oiTable' }))).toContain('Open interest by strike (table)');
+    expect(q1).not.toContain('data-drawer-launcher="oiTable"');   // T-2507 L: one strike table, in the Positions by strike drawer
+    expect(q1.slice(q1.indexOf('data-card="ladder"'), q1.indexOf('data-card="change"'))).toContain('CE OI (L · lots)');
     expect(renderToStaticMarkup(<OiLadder ctx={{ symbol: 'NIFTY', data: SCREEN_DATA, frozen: { frozen: false }, lotSize: 75, baselineText: 'vs previous session', session: F.OPEN, now: F.NOW, staleAfter: 180 }} />))
       .toContain('data-atm="true"');
     expect(view({ q: 'q1', drawer: 'oi' })).toMatch(/aria-label="NIFTY intraday OI timeline"/);
@@ -179,9 +180,9 @@ describe('charts only on demand: no chart instance or chart request until a draw
 
   it('a closed drawer never calls its render function', () => {
     const body = vi.fn(() => <div>chart</div>);
-    expect(renderToStaticMarkup(<ChartDrawer id="indexChart" open={false} onClose={noop}>{body}</ChartDrawer>)).toBe('');
+    expect(renderToStaticMarkup(<ChartDrawer id="optionChart" open={false} onClose={noop}>{body}</ChartDrawer>)).toBe('');
     expect(body).not.toHaveBeenCalled();
-    expect(text(renderToStaticMarkup(<ChartDrawer id="indexChart" open onClose={noop}>{body}</ChartDrawer>))).toMatch(/Reference only\. Kite-derived\.\s*Close · Esc/);   // T-1666: the app's one drawer head
+    expect(text(renderToStaticMarkup(<ChartDrawer id="optionChart" open onClose={noop}>{body}</ChartDrawer>))).toMatch(/Reference only\. Kite-derived\.\s*Close · Esc/);   // T-1666: the app's one drawer head
     expect(body).toHaveBeenCalledTimes(1);
     expect(Object.keys(DRAWERS).map(id => drawerBody(id, { symbol: 'NIFTY', symbols: ['NIFTY'], data: {}, renderers: FIXTURE_RENDERERS, actions, strike: null }, null) !== undefined)).not.toContain(false);
   });
@@ -327,7 +328,7 @@ describe('context band and questions', () => {
     // T-895 / T-1402: the band became the KPIs (+ their drawers); T-2507: "OI share" and the Max pain card are gone (max
     // pain is the ladder's ◇ marker, explained in its drawer), the near-the-money counts are plain-word signals
     for (const part of ['Nearest strike', 'Expiry Tue 13 Oct', 'Most put positions at', 'Most call positions at', 'Puts vs calls · near price',
-      'Expected move by expiry', 'Positions by strike', 'Change today', 'Near-price signals', 'What this means', 'Easy to trade?', 'Find a contract',
+      'Expected move by expiry', 'Positions by strike', 'Change in positions today', 'Near-price signals', 'What this means', 'Easy to trade?', 'Find a contract',
       '1.13 puts per call over the ATM ±2 strikes corridor; 1.12 over the recorded ATM ±20 window', 'Put 24900', 'Call 25200', 'WEAK',
       'Max pain 24950', 'descriptive', 'since 09:15 today', 'Kite-derived']) expect(t).toContain(part);
     for (const gone of ['OI share', 'ATM straddle', 'At the money', 'Rules · Reference', 'Liquidity and cost', 'Near-the-money signals'])
@@ -357,12 +358,12 @@ describe('context band and questions', () => {
     const t = text(html);
     for (const part of ['Where is open interest concentrated?', 'Put OI max 24900 95.00 L · −110 pts', 'Call OI max 25200 WEAK 81.00 L · +190 pts',
       'Max pain 24950 descriptive only', 'Between them 300 pts', 'ΔOI by strike', 'PCR (OI) by window', '±2', '1.13', '±5', '0.94', '±20', '1.12',
-      'band: not yet tested on past data', 'Δ vs previous session (06 Oct)', 'no evidence', 'OI table', 'OI timeline']) expect(t).toContain(part);
+      'band: not yet tested on past data', 'Δ vs previous session (06 Oct)', 'no evidence', 'Positions over time']) expect(t).toContain(part);
     expect(html).toContain('title="Largest call OI 25200: 81.00 L units (1,08,000 lots), runner-up 25100, margin 6.1% (WEAK)"');
     expect(html).toContain('title="25100 · ΔOI CE +4.10 L · PE -0.60 L"');      // ΔOI per strike on hover
     expect(html.match(/data-viz="doi-bars"/g)).toHaveLength(1);   // Q1 once (the "What this means" card's more)
     expect(t.slice(t.indexOf('Where is open interest concentrated?'), t.indexOf('Max pain', t.indexOf('Where is open interest concentrated?')))).not.toMatch(/straddle|Movement through the day/i);   // M30
-    const table = T({ q: 'q1', drawer: 'oiTable' });
+    const table = T({ q: 'q1' });   // T-2507 L: the strike table is the Positions by strike card's drawer
     for (const part of ['CE OI (L · lots)', '1,05,333 lots', '95.00', 'Lots = units ÷ 75', 'max pain']) expect(table).toContain(part);
     expect(toLots(7900000, 75)).toBe(105333);
     expect(toLots(7900000, null)).toBeNull();
@@ -386,7 +387,7 @@ describe('context band and questions', () => {
     for (const part of ['Is it liquid, and what does it cost?', 'Liquidity and cost · 25000 CE', '25000 CE · ATM', '25100 PE', 'Quotes · ATM ±2', 'bid 120.4', 'ask 120.6', '₹0.20 · 0.17% of mid · ₹15.00/lot', 'limit ≤ 2%',
       '42,667 lots · 32.00 L units', 'limit ≥ 100 lots', 'limit ≥ 500 lots', '₹9,037.5 (premium × lot 75)', 'model IV (spot, no dividend) ⓘ', '◆ MODEL',
       'risk settings: option quality (not yet confirmed from an official source)', 'Contract 25000 CE', 'Premium 120.5', 'Spread 0.17% ₹0.20 · ₹15.00/lot', '1 lot ₹9,038 premium × 75',
-      '11.8% at ATM 25000', 'Full chain', 'Price vs OI', 'Option chart']) expect(t).toContain(part);
+      '11.8% at ATM 25000', 'Full option chain', 'Price vs positions', 'Option chart']) expect(t).toContain(part);
     // T-895 (audit M37, M15, B.5): no IV percentile promise, no "largest OI beyond the strike" line, no UNAVAILABLE delta/theta row
     expect(t).not.toMatch(/percentile|in the way|above the strike|Delta \/ theta/);
     expect(liquidity({ lastPrice: 10 }, { lotSize: 75, maxSpreadPct: 2 }).spread).toBeNull();
@@ -502,8 +503,8 @@ describe('T-608 question tabs, compact tables and liquidity visuals', () => {
 
   it('Q1 and Q2 tables fit: lots and ΔOI merged into fewer columns, units still named', () => {
     const head = html => (html.match(/<thead>[\s\S]*?<\/thead>/)[0].match(/<th[ >]/g) || []).length;
-    const q1 = view({ q: 'q1', drawer: 'oiTable' });   // T-895: the strike table opens as a drawer
-    const drawerHtml = q1.slice(q1.indexOf('data-drawer="oiTable"'));
+    const q1 = view({ q: 'q1' });   // T-2507 L: the strike table is the Positions by strike card's drawer
+    const drawerHtml = q1.slice(q1.indexOf('data-card="ladder"'));
     expect(head(drawerHtml)).toBe(5);
     expect(text(drawerHtml)).toContain('CE ΔOI (L) CE OI (L · lots) Strike PE OI (L · lots) PE ΔOI (L)');
     const q2all = view({ q: 'q2' });
@@ -601,5 +602,58 @@ describe('T-773 loading and catalogue lots', () => {
     expect(lotSizeOf({symbol: 'NIFTY', catalogue: {symbols: {NIFTY: {state: 'FRESH', lot_size: [65, 75]}}}})).toBeNull();
     expect(lotSizeOf({symbol: 'NIFTY', catalogue: {symbols: {NIFTY: {state: 'STALE', lot_size: 65}}}})).toBeNull();
     expect(lotSizeOf({entry: {lot_size: 75}})).toBe(75);
+  });
+});
+
+// T-2507 L (owner 31 Oct: a wall of 11 tool buttons, two index-pair switches, jargon and repeated figures on the faces, and
+// the research cards in a second grid under the options grid). Fails on the old code: the Find a contract card drew every
+// drawer as a button plus "Index pair" / "Context index" switches, What this means repeated the KPI strikes and opened
+// the Q1 figures in place, and InsightScreenView took no research cards.
+describe('T-2507 L Options declutter', () => {
+  const screen = (over = {}) => optionsScreen({ symbol: 'NIFTY', symbols: ['NIFTY', 'BANKNIFTY'], pair: 'NIFTY_BANKNIFTY', q: 'q1', strike: null, ui: UI,
+    now: F.NOW, actions, renderers: FIXTURE_RENDERERS, data: SCREEN_DATA, staleAfter: 180, placed: true, ...over });
+  const face = card => renderToStaticMarkup(<>{card.body}{card.footer || null}</>);
+
+  it('Find a contract: three plain tools, the rest behind one More tools menu; no index switch (the page has one picker)', () => {
+    const find = face(screen().cards.find(c => c.id === 'find'));
+    const outside = find.replace(/<details[\s\S]*?<\/details>/, '');
+    const shown = [...outside.matchAll(/data-drawer-launcher="(\w+)"/g)].map(m => m[1]);
+    expect(shown).toEqual(['chain', 'oi', 'optionChart']);
+    expect(text(outside)).toMatch(/Full option chain[\s\S]*Positions over time[\s\S]*Option chart/);
+    expect(find).toMatch(/<details[^>]*data-tools-more=""[^>]*><summary>More tools<\/summary>/);
+    expect(find).not.toMatch(/aria-label="Index pair"|aria-label="Context index"/);
+    expect(Object.keys(DRAWERS)).not.toContain('oiTable');   // one strike table: the Positions by strike drawer
+  });
+
+  it('What this means: one sentence that does not repeat the KPI strikes; the figures and jargon are its drawer', () => {
+    const means = screen().cards.find(c => c.id === 'means');
+    expect(means.full).toBeUndefined();   // nothing opens in place on the face
+    const body = text(face(means));
+    expect(body).toMatch(/300 points apart/);
+    expect(body).not.toMatch(/24,?900|25,?200/);   // the KPI tiles own the most put / call strikes
+    const drawer = text(renderToStaticMarkup(<>{means.detail}</>));
+    for (const part of ['Put OI max', 'PCR (OI) by window', 'ΔOI by strike']) expect(drawer).toContain(part);
+  });
+
+  it('Change in positions today: plain labels on the face, the one-strike ratio in the drawer', () => {
+    const change = screen().cards.find(c => c.id === 'change');
+    expect(change.title).toBe('Change in positions today');
+    const t = text(face(change));
+    expect(t).not.toMatch(/ATM strike PCR|\bATM\b|lakh units/);
+    expect(t).toMatch(/Calls[\s\S]*Puts[\s\S]*Since/);
+    expect(text(renderToStaticMarkup(<>{change.detail}</>))).toContain('ATM strike PCR');
+  });
+
+  it('the research cards join the options grid in the one urgency order (no second grid)', () => {
+    const extra = [{ id: 'ideas', title: 'Past ideas on NIFTY 50', urgency: 'watch', body: <p>ideas</p> }, { id: 'ask', title: 'Ask about this', urgency: 'info', body: <p>ask</p> }];
+    const page = renderToStaticMarkup(<InsightScreenView symbol="NIFTY" symbols={['NIFTY', 'BANKNIFTY']} pair="NIFTY_BANKNIFTY" q="q1" strike={null} drawer={null}
+      now={F.NOW} actions={actions} renderers={FIXTURE_RENDERERS} staleAfter={180} ui={UI} data={SCREEN_DATA} placed extraCards={extra} />);
+    expect(page.match(/class="ui-page"/g)).toHaveLength(1);
+    const order = gridCards(screen().cards, extra, 'session').map(c => c.id);
+    expect(order).toContain('ideas');
+    expect(order.indexOf('ideas')).toBeLessThan(order.indexOf('means'));   // a watch card reads before the info cards
+    expect(order.at(-1)).toBe('ask');
+    // while the options cards wait for their first read, the research cards wait too (nothing moves when they land)
+    expect(gridCards([], extra, 'session')).toEqual([]);
   });
 });

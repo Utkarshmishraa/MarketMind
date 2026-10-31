@@ -73,14 +73,16 @@ export function optionsKpis({ symbol, oiQuery, staleAfter = null, closed = false
   ];
 }
 
-/** "What this means": one line on the face (the crowding in plain words); the caveat is the card's drawer. */
+/** "What this means": one line on the face (the gap between the crowded strikes, in plain words); the strikes themselves
+ *  and puts vs calls are KPI tiles (one home per fact, T-2507 L), so they are only in the card's drawer with the caveat. */
 export function crowdingWords(oi) {
   const w = chainWalls(oi);
   if (!w.put || !w.call) return null;
+  const gap = isNum(w.rangePts) ? w.rangePts : Math.abs(w.call.strike - w.put.strike);
   const pcr = isNum(oi?.pcr) ? ` Puts vs calls ${fixed(oi.pcr, 2)}: ${pcrWords(oi.pcr)}.` : '';
   return {
-    lead: `Most put positions sit at ${numberText(w.put.strike)} and most call positions at ${numberText(w.call.strike)}.`,
-    more: `Option sellers and buyers are crowding there.${pcr}`,
+    lead: `Option sellers and buyers are crowding ${numberText(gap)} points apart: the gap between the most put and the most call positions.`,
+    more: `Most put positions at ${numberText(w.put.strike)}, most call positions at ${numberText(w.call.strike)}.${pcr}`,
     caveat: w.caveat || WALLS_CAVEAT,
   };
 }
