@@ -281,7 +281,7 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
               {/* T-1177: the Orchestrator (Desk) is the only risk and sizing authority; nothing is sized here. */}
               <div style={{ fontSize: 10, color: 'var(--buy-text)', fontWeight: 700, marginBottom: 7 }}>POSITION SIZE</div>
               <div data-testid="stock-sizing-source" style={{ fontSize: 11, color: 'var(--text)', fontWeight: 700 }}>{DESK_SIZING}</div>
-              <div style={{ fontSize: 9, color: 'var(--muted)', marginTop: 5 }}>Source: Orchestrator (Desk). Personal limits are advisory. It is not an order.</div>
+              <div style={{ fontSize: 9, color: 'var(--muted)', marginTop: 5 }}>Source: ideas service (Desk). Personal limits are advisory. It is not an order.</div>
             </div>
           )}
 

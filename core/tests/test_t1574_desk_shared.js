@@ -51,7 +51,7 @@ test('deskKpiFacts (T-2507): Ready, Not takeable now, Alerts today, Favoured sid
   assert.deepEqual(k.map(x => [x.id, x.label]), [['decide', 'Ready'], ['watch', 'Not takeable now'], ['alerts', 'Alerts today'], ['nifty', 'Favoured side']]);
   assert.ok(!k.some(x => ['open', 'losses', 'daynet'].includes(x.id)), 'open trades, losses in a row and the day net are Trades facts');
   const down = M.deskKpiFacts(desk, {monitorError: 'HTTP 503', at: {}, err: {riskDay: 'x'}}, T0);
-  assert.match(down[0].reason, /Orchestrator not answering \(HTTP 503\)/);
+  assert.match(down[0].reason, /ideas service not answering \(HTTP 503\)/);
 });
 
 test('focusTarget: latest = the newest CRITICAL; an alert id opens the row that carries it', () => {

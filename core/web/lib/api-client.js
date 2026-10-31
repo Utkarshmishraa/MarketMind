@@ -100,7 +100,7 @@ export async function getBatchHealth() {
   const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),20000);
   try {
     const response=await tracedFetch(`${base}/api/ideas/batch-health`,{signal:controller.signal});
-    if(!response.ok)throw new Error('Orchestrator batch health unavailable');
+    if(!response.ok)throw new Error('ideas service batch health unavailable');
     return response.json();
   } finally {clearTimeout(timer);}
 }
@@ -124,7 +124,7 @@ export async function loadFnoBanList(payload) {
   try {
     const response=await tracedFetch(`${base}/api/ideas/ban-list`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:controller.signal});
     const body=await response.json().catch(()=>null);
-    if(!response.ok)throw new Error(typeof body?.detail==='string'?body.detail:`Orchestrator refused the ban list (HTTP ${response.status})`);
+    if(!response.ok)throw new Error(typeof body?.detail==='string'?body.detail:`ideas service refused the ban list (HTTP ${response.status})`);
     return body;
   } finally {clearTimeout(timer);}
 }

@@ -1123,7 +1123,7 @@
       if ((def.id === 'decide' || def.id === 'watch') && !src.monitor) empty = 'Approval queue unavailable. No approval status is inferred.';
       if (def.id === 'decide' && capped.length && !visible.length) empty = 'Every idea today is past your daily cap: see the line below.';
       // before the first /monitor answer nothing is known: "Loading…", never "No open trades" (8 Oct, framed desk)
-      if (o.loading && !src.monitor) empty = 'Loading… (waiting for the first Orchestrator answer; nothing is inferred)';
+      if (o.loading && !src.monitor) empty = 'Loading… (waiting for the first ideas service answer; nothing is inferred)';
       // T-1341 / T-1357: a folded footer section's head still says how many and when the newest came
       const newestAt = def.footer ? Math.max(0, ...all.map(r => r.sortAt || 0)) : 0;
       if (newestAt > 0) title = `${def.title} · newest ${istClock(new Date(newestAt).toISOString())}`;

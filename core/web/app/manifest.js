@@ -4,7 +4,7 @@ export default function manifest() {
   return {
     name: 'MarketMind',
     short_name: 'MarketMind',
-    description: 'Decision support: market data, the Orchestrator desk and your trades. Never places orders.',
+    description: 'Decision support: market data, the ideas service desk and your trades. Never places orders.',
     start_url: '/',
     display: 'standalone',
     background_color: '#0b0f14',

@@ -449,8 +449,8 @@
   function monitorDownLine(monitor,error){
     if(!error)return null;
     const at=monitor&&monitor.as_of?F.istClock(monitor.as_of):'';
-    return {text:`Orchestrator DOWN · rows as of ${at||'UNKNOWN'} · retrying`,
-      title:`Orchestrator not answering (${error}); retrying. Rows are the last known${at?` (${at})`:''}; nothing is inferred.`};
+    return {text:`ideas service DOWN · rows as of ${at||'UNKNOWN'} · retrying`,
+      title:`ideas service not answering (${error}); retrying. Rows are the last known${at?` (${at})`:''}; nothing is inferred.`};
   }
   // R-101: the daily cap line under To decide ("+N more today (cap reached)"; open: "Hide the N capped ideas")
   function capLineOf(lane,cap,open){

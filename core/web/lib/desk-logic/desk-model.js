@@ -912,7 +912,7 @@
   }
   // Tab title: the React Desk's own title, "(N) <page name>" with its CRITICAL count. alerts-global/tab-title.js is the one
   // title writer; its hidden-tab "(!)" flash wins over this page title while it runs (T-1607).
-  function composeTitle(critCount, base = 'Orchestrator desk') {
+  function composeTitle(critCount, base = 'Desk') {
     return critCount ? `(${critCount}) ${base}` : base;
   }
 
@@ -1088,7 +1088,7 @@
     const d = reads || {}, at = d.at || {}, err = d.err || {};
     const lane = id => (desk && desk.lanes ? desk.lanes.find(l => l.id === id) : null) || {rows: [], total: 0};
     const mon = !d.monitorError && d.monitor ? at.monitor || null : null;
-    const monReason = d.monitorError ? `Orchestrator not answering (${d.monitorError})` : '';
+    const monReason = d.monitorError ? `ideas service not answering (${d.monitorError})` : '';
     const loading = !d.monitor && !d.monitorError;
     const dec = lane('decide'), wat = lane('watch');
     const newest = Math.max(0, ...dec.rows.map(r => r.sortAt || 0));

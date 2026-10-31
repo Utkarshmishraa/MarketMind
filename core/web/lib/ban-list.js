@@ -108,7 +108,7 @@ export async function retryBanFetch(post = fetch) {
     if (!response.ok) throw new Error(`NSE fetch not run: ${typeof body?.detail === 'string' ? body.detail : `HTTP ${response.status}`}`);
     return body;
   } catch (error) {
-    throw new Error(error?.name === 'AbortError' ? 'NSE fetch: no answer from the Orchestrator in 30 s' : error?.message || 'NSE fetch failed');
+    throw new Error(error?.name === 'AbortError' ? 'NSE fetch: no answer from the ideas service in 30 s' : error?.message || 'NSE fetch failed');
   } finally { clearTimeout(timer); }
 }
 /** The status line after a retry: what NSE answered. */

@@ -36,7 +36,7 @@ export {UNAVAILABLE, UNKNOWN, UNAVAILABLE_VALUE, UNKNOWN_VALUE, unavailableText}
 // Backend fields this page needs and the Tracker does not send yet. Each is shown as "not available" where it applies;
 // the ticket ids are for developers and never appear on screen (T-1506).
 export const BACKEND_TICKETS = Object.freeze([
-  {id: 'T-391.3', field: 'alert / Orchestrator idea link on a personal leg (idea id, alert time, idea entry, approval time)', where: 'steps 1, 2, 3, 5; chase check; chased-fill cost'},
+  {id: 'T-391.3', field: 'alert / ideas service idea link on a personal leg (idea id, alert time, idea entry, approval time)', where: 'steps 1, 2, 3, 5; chase check; chased-fill cost'},
   {id: 'T-391.BE1', field: 'per-fill list on each leg (time, side, qty, price, trade id)', where: 'step 6 fills table; partial-exit orders'},
   {id: 'T-391.BE2', field: 'nightly reconcile endpoint (Kite fills vs Console tradebook by trade id, qty, price; modelled charges vs contract note)', where: 'Reconcile block and strip state', owner: 'Reconcile with the contract note: not available yet'},
   {id: 'T-391.BE3', field: 'exit source on a closed leg (your order / broker MIS square-off) and the RMS charge in the net', where: 'fact "exit by broker square-off"'},
@@ -143,7 +143,7 @@ export function levelMeasure(level, p = {}) {
 export function ruleLevels(p = {}) {
   const lv = p.levels || (p.levels_at_entry ? {...p.levels_at_entry, status: 'AVAILABLE'} : null);
   if (!lv || lv.status !== 'AVAILABLE' || !isNum(lv.stop)) {
-    const why = (lv?.reasons || []).filter(Boolean).slice(0, 2).join('; ') || (lv ? 'the Orchestrator levels request failed' : 'no levels were requested for this leg');
+    const why = (lv?.reasons || []).filter(Boolean).slice(0, 2).join('; ') || (lv ? 'the ideas service levels request failed' : 'no levels were requested for this leg');
     return {available: false, reason: why, rows: []};
   }
   // T-2050 (live 29 Oct, RELIANCE NOV 1200 CE: Trades "MIA's rule stop ₹33.90" beside "Stop 38.15 (MIA rule)"): an OPEN
@@ -436,7 +436,7 @@ export function underlyingLine(p = {}, now = Date.now()) {
   const spot = num(p.underlying_ltp);
   if (spot == null) {
     const reason = p.underlying_reason || 'Tracker did not return an underlying quote for this leg';
-    const shortReason = reason === 'Signal Engine quote has not been captured' ? 'quote not captured' : reason;
+    const shortReason = reason === 'market data collector quote has not been captured' ? 'quote not captured' : reason;
     return {text: `${name} spot not available · ${shortReason}`, listText: 'Spot not available · quote missing', title: `${name} spot not available: ${reason}`};
   }
   const stamp = p.underlying_as_of ? Date.parse(p.underlying_as_of) : NaN;

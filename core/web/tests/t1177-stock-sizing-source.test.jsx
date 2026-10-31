@@ -28,7 +28,7 @@ describe('T-1177 stock panel sizing source', () => {
     expect(DESK_SIZING).toBe('Sizing comes from the Desk');
     expect(html).toContain('data-testid="stock-sizing-source"');
     expect(body).toContain('Sizing comes from the Desk');
-    expect(body).toContain('Source: Orchestrator (Desk)');
+    expect(body).toContain('Source: ideas service (Desk)');
     expect(body).toContain('Personal limits are advisory');
     // the old local engine's form and figures are gone
     for (const gone of ['Capital (₹)', 'Max loss (%)', 'Calculate', 'Whole shares', 'Risk budget', 'RISK-BASED POSITION SIZE']) {
