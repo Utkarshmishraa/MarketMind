@@ -7,6 +7,7 @@ const {test, before, after} = require('node:test');
 const dash = path.join(__dirname, '../web/lib/desk-logic');
 const M = require(path.join(dash, 'desk-model.js'));
 const V = require(path.join(dash, 'desk-view.js'));
+const {SOURCES} = require(path.join(dash, 'desk-sources.js'));   // T-2524: the Desk's read table
 const {createServer, T0} = require(path.join(__dirname, '../../tests/e2e/desk-fixture.cjs'));
 
 let fx, src, desk;
@@ -16,7 +17,7 @@ before(async () => {
   const base = `http://127.0.0.1:${fx.server.address().port}`;
   const get = async u => (await fetch(base + u)).json();
   const reads = {};
-  for (const [name, s] of Object.entries(M.SOURCES)) if (!['testQueue', 'outcomes'].includes(name)) reads[name] = await get(s.url);
+  for (const [name, s] of Object.entries(SOURCES)) if (!['testQueue', 'outcomes'].includes(name)) reads[name] = await get(s.url);
   const cfg = reads.config;
   src = M.srcBundle({...reads, ideas: reads.ideas.items, history: M.decidedEntriesToday(reads.history.items, T0),
     limits: {...cfg.risk_limits, backtest_gate: cfg.backtest_gate || null}, alertHistory: reads.alertHistory.items});

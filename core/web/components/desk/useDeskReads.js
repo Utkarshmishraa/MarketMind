@@ -3,7 +3,7 @@
 // data hub: one leader tab per browser, ETag 304s, list deltas; push first: a change event of the Orchestrator stream
 // re-reads what it names at once, useDataHubBridge). T-1607: the sources the shell and the Charts list also read are the
 // shared datasets (hooks/query-core DATASETS: monitorDesk, deskIdeas, deskInbox, riskDay; one cache entry for every
-// reader); the Desk's other sources keep their desk-model.js SOURCES periods with the same hub keys. The shell's one
+// reader); the Desk's other sources keep their desk-sources.js SOURCES periods with the same hub keys. The shell's one
 // session/mode answer comes from lib/shell-session, so no URL is read twice. Like the old Desk's data object
 // (desk-v2.js sub), each source keeps its LAST answer through a failed refresh with its read time (`at`) and the failure
 // in words (`err`): /monitor's rows stay with "Orchestrator DOWN · rows as of" (monitorError), the NIFTY watch says
