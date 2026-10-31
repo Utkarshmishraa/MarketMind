@@ -53,7 +53,7 @@ describe('T-2341 Backtest families page model', () => {
 
   it('shows what the newest run added since the previous run, or says nothing new came', () => {
     expect(staged.lines[3].text).toBe('The newest run added 1 session (29 Oct): 21 trades, −₹95 each.');
-    expect(cards[1].lines.at(-1).text).toBe('The newest run added 1 session (29 Oct): no trade of this family.');
+    expect(cards[1].lines.at(-1).text).toBe('The newest run added 1 session (29 Oct): no trade of this idea type.');
     expect(sinceLine(null, {covered_through: '2026-10-29', new_sessions: []})).toBe('No new session since the previous run.');
     expect(sinceLine(null, {covered_through: null, new_sessions: []})).toBe('No earlier run to compare with yet.');
   });
@@ -73,7 +73,7 @@ describe('T-2341 Backtest families page model', () => {
   it('a plain "what this means" line compares recent with the long run and flags a small sample', () => {
     expect(staged.meaning).toBe('Still losing lately, but less than over the long run.');
     expect(cards[1].meaning).toBe('Doing better lately than its long-run loss.');
-    expect(familyMeaning(fig(10, 20, {enough: false}), -5)).toContain('below the certification minimum');
+    expect(familyMeaning(fig(10, 20, {enough: false}), -5)).toContain('below the minimum the tests need');
     expect(familyMeaning(null, -5)).toBe('Lost money over the long run; the newest sessions show after the next nightly run.');
   });
 
@@ -81,7 +81,7 @@ describe('T-2341 Backtest families page model', () => {
     expect(staged.regimes.map(r => r.text)).toEqual(['Trending up: −₹210 per trade · 20,000 trades', 'Sideways: −₹340 per trade · 32,175 trades']);
     expect(staged.lossFilter).toBe('Last 60 sessions: the loss filters held back 300 trades that would have made −₹420 each; without the filters the average would be −₹293 per trade.');
     expect(staged.realOption).toBe('120 trades on real option prices, +₹48 each · too few to judge.');
-    expect(cards[1].lossFilter).toBe('Last 60 sessions: the loss filters held back no trade of this family.');
+    expect(cards[1].lossFilter).toBe('Last 60 sessions: the loss filters held back no trade of this idea type.');
     expect(cards[1].realOption).toBe('No trade on real option prices yet.');
   });
 

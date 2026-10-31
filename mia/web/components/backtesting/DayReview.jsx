@@ -147,8 +147,8 @@ export default function DayReview({session = null}) {
         </div>)}
       </div> : <p className={own.line}>No card priced on paper yet.</p>}
     </div>},
-    {id: 'families', title: 'Your marks by idea family', count: marks.length, body: marks.length ? <table className={board.table} data-testid="day-review-families">
-      <thead><tr><th scope="col">Idea family</th><th scope="col">Cards</th><th scope="col">Worked</th><th scope="col">Did not</th><th scope="col">Right to skip</th></tr></thead>
+    {id: 'families', title: 'Your marks by idea type', count: marks.length, body: marks.length ? <table className={board.table} data-testid="day-review-families">
+      <thead><tr><th scope="col">Idea type</th><th scope="col">Cards</th><th scope="col">Worked</th><th scope="col">Did not</th><th scope="col">Right to skip</th></tr></thead>
       <tbody>{marks.map(m => <tr key={m.name}><th scope="row">{m.name}</th><td>{m.cards}</td><td>{m.worked}</td><td>{m.did_not_work}</td><td>{m.right_to_skip}</td></tr>)}</tbody>
     </table> : <p className={own.line}>No cards on this session.</p>},
   ] : [{id: 'review', title: 'Day review', state: 'na', reason: query.isError ? query.error?.message || 'the day review did not answer' : body?.reason || 'reading the session'}];

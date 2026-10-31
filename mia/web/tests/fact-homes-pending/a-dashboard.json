@@ -1,15 +1,6 @@
 {
   "wave2": {},
-  "words": {
-    "/backtesting": [
-      "Idea families",
-      "Idea families, ranked"
-    ],
-    "/paper-ledger": [
-      "Your marks by idea family",
-      "Paper scores by idea family"
-    ]
-  },
+  "words": {},
   "kpi_count": {},
   "formatters": {}
 }

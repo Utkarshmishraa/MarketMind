@@ -26,9 +26,9 @@ describe('closestView', () => {
     expect(v.rows[0].checks[0].text).toBe('2.5 of 3 needed (0.5 short)');
     expect(v.rows[1].checks.map(c => c.text)).toEqual(['80 of 200 needed (120 short)', '20 of 40 needed (20 short)',
       '−₹5 per trade, needs ₹0 or more']);
-    expect(v.rows[1].misses).toBe('3 checks to pass');
+    expect(v.rows[1].misses).toBe('3 tests to pass');
     expect(v.rows[2].stage).toMatch(/waiting for enough holdout trades/);
-    expect(v.bar).toBe('Certification needs 200 trades, 40 trading days, a day-by-day t-score of 3, the false-discovery test at 0.1 and 60 holdout trades.');
+    expect(v.bar).toBe('Passing all tests needs 200 trades, 40 trading days, a day-by-day t-score of 3, the false-discovery test at 0.1 and 60 holdout trades.');
   });
 
   it('shows no internal codes and carries the paper label basis', () => {
