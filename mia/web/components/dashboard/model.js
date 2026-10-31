@@ -15,8 +15,6 @@ import {UNAVAILABLE as UNAVAILABLE_WORDS, UNAVAILABLE_VALUE} from '@/lib/missing
 export const NOT_AVAILABLE = UNAVAILABLE_VALUE;
 /** A missing-figure text without its leading "Not available" word (the KPI shows the word itself). */
 export const withoutUnavailable = s => { const t = String(s); return t.startsWith(NOT_AVAILABLE) ? t.slice(NOT_AVAILABLE.length).replace(/^\s*[:·]?\s*/, '') : t; };
-// The code word System › Checks still prints (components/session/model.js imports it; not a Dashboard word any more).
-export const UNAVAILABLE = 'UNAVAILABLE';
 /** True while a polled source has neither data nor an error yet. */
 export const isLoading = source => Boolean(source) && !source.data && !source.error;
 export const isNum = v => v !== null && v !== undefined && v !== '' && typeof v !== 'boolean' && Number.isFinite(Number(v));
@@ -136,15 +134,14 @@ export const eventText = e => `${e.label}${(e.symbols || []).length ? ` (${e.sym
 /**
  * T-2507 (design 8.2 / 8.4.9): the Events card from the pre-market plan calendar (config/event_calendar.yaml): today's
  * events while today is a session, and the next session's once the market has closed (after the close, on a weekend or
- * a holiday: `nextDay`, the next session the calendar names, Monday after a weekend). `groups` = [{when, items, empty}]; `text` is
- * today's list in one line (System › Checks reads it until it retires). The next session's list is the plan's
+ * a holiday: `nextDay`, the next session the calendar names, Monday after a weekend). `groups` = [{when, items, empty}];
+ * `detail` is the empty state's reason. The next session's list is the plan's
  * `calendar.events_next` ({session, items}); until the plan serves it, the group says so (never an invented date).
  */
 export function eventsView(plan, error = '', phase = null, nextDay = phase?.next || null) {
   const cal = plan?.calendar;
-  if (!cal) return {text: 'Events unavailable', detail: error || 'The pre-market calendar could not be read.', items: [], groups: []};
+  if (!cal) return {detail: error || 'The pre-market calendar could not be read.', groups: []};
   const items = Array.isArray(cal.events_today) ? cal.events_today : [];
-  const text = items.length ? items.map(eventText).join(' · ') : 'No market events listed for today';
   const detail = items.length ? 'Events listed in the pre-market calendar. Check each event and its linked symbols before making a decision.'
     : `${cal.events_reason || 'No events are listed for today.'} The calendar does not include a last-updated date, so this is not a safety signal.`;
   const closedDay = ['WEEKEND', 'HOLIDAY'].includes(phase?.id);
@@ -156,7 +153,7 @@ export function eventsView(plan, error = '', phase = null, nextDay = phase?.next
       items: Array.isArray(next?.items) ? next.items : [],
       empty: next ? 'No market events listed for the next session' : `${NOT_AVAILABLE} · the plan lists today's events only`});
   }
-  return {items, text, detail, groups};
+  return {detail, groups};
 }
 
 /** The first event to come: today's first while today is a session, else the next session's. null when none is listed. */

@@ -4,8 +4,8 @@ import { breadthView, fromOpen, gapFor } from '../lib/market-day.js';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { phaseAt, phaseLabel } from '../lib/session-phase.js';
-import { dayStatus } from '../lib/market-calendar.js';
+import { phaseAt } from '../lib/session-phase.js';
+import { dayLabel, dayStatus, hmText } from '../lib/market-calendar.js';
 // T-1402: open risk (openRiskView), India VIX (vixView), readiness (readinessLine) and the Needs-you counts
 // (criticalAlerts / deskSummary) left the Dashboard: the Market & status panel and the Alert box show them once
 // (tests/shell.test.jsx, t1394-shell.spec.ts, t1360-alert-box.spec.ts). Their tests here are replaced, not weakened.
@@ -112,18 +112,23 @@ describe('phase states', () => {
     expect(at('15:37:00').id).toBe('POSTAUCTION');
     expect(at('16:00:00').id).toBe('CLOSED');
   });
-  it('labels every boundary from the schedule and risk.yaml', () => {
-    expect(phaseLabel(at('08:55:00'))).toBe('EARLY · pre-open from 09:00 · opens 09:15');
-    expect(phaseLabel(at('09:05:00'))).toContain('pre-open prices from about 09:10');
-    expect(phaseLabel(at('09:16:00'))).toBe('IN SESSION · entries to 15:15 · F&O to 15:40');   // T-874
-    expect(phaseLabel(at('13:00:00'))).toBe('IN SESSION · entries to 15:15 · F&O to 15:40');
-    expect(phaseLabel(at('15:20:00'))).toBe('CLOSING AUCTION 15:15–15:35 · options trade to 15:40 · spot frozen');
-    expect(phaseLabel(at('16:00:00'))).toBe('CLOSED · session of Thu 8 Oct · index close 15:35 · F&O 15:40');
+  it('takes every boundary from the schedule and risk.yaml', () => {
+    const early = at('08:55:00').times;
+    expect([hmText(early.preopen[0]), hmText(early.open)]).toEqual(['09:00', '09:15']);
+    expect(hmText(at('09:05:00').times.foPreopen[1])).toBe('09:10');
+    for (const hms of ['09:16:00', '13:00:00']) {   // T-874
+      const t = at(hms).times;
+      expect([hmText(t.lastEntry), hmText(t.foCont[1])]).toEqual(['15:15', '15:40']);
+    }
+    const auction = at('15:20:00').times;
+    expect([hmText(auction.auction[0]), hmText(auction.auction[1]), hmText(auction.foCont[1])]).toEqual(['15:15', '15:35', '15:40']);
+    const closed = at('16:00:00');
+    expect([dayLabel(closed.date), hmText(closed.times.indexCloseKnown), hmText(closed.times.foCloseKnown)]).toEqual(['Thu 8 Oct', '15:35', '15:40']);
   });
   it('holiday and weekend name the next session from market_calendar.json (20 Oct holiday -> Wed 21 Oct)', () => {
     const hol = phaseAt(config, ist('2026-10-20', '10:00:00'));
     expect(hol.id).toBe('HOLIDAY');
-    expect(phaseLabel(hol)).toBe('HOLIDAY · next session Wed 21 Oct');
+    expect(dayLabel(hol.next)).toBe('Wed 21 Oct');
     const sat = phaseAt(config, ist('2026-10-17', '10:00:00'));
     expect(sat.id).toBe('WEEKEND');
     expect(sat.next).toBe('2026-10-19');
@@ -132,13 +137,13 @@ describe('phase states', () => {
     expect(phaseAt(config, ist('2027-01-05', '10:00:00')).id).toBe('UNVERIFIED');
     const none = phaseAt({ ...config, schedule: null }, ist(D, '10:00:00'));
     expect(none.id).toBe('UNVERIFIED');
-    expect(phaseLabel(none)).toContain('session schedule unreadable');
+    expect(none.reason).toContain('session schedule unreadable');
     // T-1641: the day answer is the server reader's (session_days); without it every day is UNVERIFIED
     expect(dayStatus(schedule, '2026-11-08').state).toBe('OPEN');               // Sunday Muhurat session, served
     expect(dayStatus({ ...schedule, session_days: null }, D).state).toBe('UNVERIFIED');
     const noRule = phaseAt({ ...config, rules: { lastEntry: null } }, ist(D, '09:16:00'));
     expect(noRule.id).toBe('SESSION');
-    expect(phaseLabel(noRule)).toContain('entry cut-off not known');
+    expect(noRule.times.lastEntry).toBeNull();   // the entry cut-off is not known, never assumed
   });
   it('the pre-CAS era has no auction phase', () => {
     expect(phaseAt(config, ist('2026-07-15', '15:20:00')).id).toBe('SESSION');
@@ -321,8 +326,8 @@ describe('UNAVAILABLE paths', () => {
     expect(html).not.toContain('Kite indices');
     expect(Object.keys(POLL_PATHS)).not.toContain('sessionToday');
     expect(breadthView({ data: {} }).main).toBe('Not available');
-    expect(eventsView(null, 'timed out').text).toBe('Events unavailable');
-    expect(eventsView({ calendar: { events_today: [] } }).text).toBe('No market events listed for today');
+    expect(eventsView(null, 'timed out')).toEqual({detail: 'timed out', groups: []});
+    expect(eventsView({ calendar: { events_today: [] } }).groups).toEqual([{when: 'Today', items: [], empty: 'No market events listed for today'}]);
     expect(eventsView({ calendar: { events_today: [] } }).detail).toContain('not a safety signal');
   });
   it('the page renders the reasons when the desk and the index feed are down', () => {

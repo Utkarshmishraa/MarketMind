@@ -66,12 +66,6 @@ export function positionWords(leg, buildup) {
   const words = POSITION_WORDS[String(buildup || '').toUpperCase()];
   return side && words ? words(side) : null;
 }
-/** One near-price signal in words: "Calls being written at 24,500"; null when positionWords is. */
-export function strikeSignalText(leg, buildup, strike) {
-  const words = positionWords(leg, buildup);
-  const k = num(strike);
-  return words ? (k === null ? words : `${words} at ${level(k)}`) : null;
-}
 
 const CLOSED_SOURCES = new Set(['KITE_CLOSED', 'KITE_LAST_SESSION']);
 export const num = v => (v === null || v === undefined || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null);
