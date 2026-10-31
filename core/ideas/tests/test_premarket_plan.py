@@ -242,7 +242,7 @@ def test_t1218_evening_recap_is_hidden_before_close_and_sourced_after_close():
     recap = after["evening_recap"]
     assert recap["visible"] is True
     assert (recap["ideas"], recap["hits"], recap["stops"], recap["total_r"]) == (3, 1, 1, 0.5)
-    assert recap["biggest_mover"] == {"symbol": "NIFTY", "r": 1.5, "source": "Orchestrator session outcomes",
+    assert recap["biggest_mover"] == {"symbol": "NIFTY", "r": 1.5, "source": "ideas service session outcomes",
                                       "as_of": outcomes["as_of"]}
 
 
