@@ -215,8 +215,8 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
   };
   const cards = [];
   // T-2507 (design 8.2): act now, one line, only while ideas wait; the decision is the Desk's
-  if (view.desk?.count || view.readFailures?.monitor?.error) cards.push({id: 'desk', title: 'Ideas on the Desk', urgency: 'act', ...(view.desk.asOf ? {asOf: view.desk.asOf, staleAfterS: 60} : {}),
-    body: <p className={styles.line} data-testid="desk-waiting"><a href="/orchestrator">{view.desk.count} waiting ›</a></p>});
+  if (view.desk?.count || view.readFailures?.monitor?.error) cards.push({id: 'desk', title: 'Ideas on the Desk', urgency: 'act', ...(view.desk?.asOf ? {asOf: view.desk.asOf, staleAfterS: 60} : {}),
+    body: <p className={styles.line} data-testid="desk-waiting"><a href="/orchestrator">{view.desk?.count} waiting ›</a></p>});
   // T-1448: the day's NIFTY plan in every phase; its drawer keeps the status, set time, next levels, contracts and history
   if (view.planCard || view.readFailures?.plan?.error) {
     cards.push({id: 'niftyplan', title: 'NIFTY plan', urgency: 'watch', body: view.planCard ? <NiftyPlanCard view={view.planCard} /> : null,
