@@ -1,12 +1,9 @@
 """SIMULATED sessions: reconnect must reach every read-only Kite consumer."""
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
 
-from ideas.api import create_app
 from ideas.config import _kite_credentials, current_kite_credentials
 from ideas.market_client import MarketClient
 from ideas.tests.test_runtime import make_settings
@@ -65,15 +62,3 @@ async def test_provider_requests_refresh_without_restart(tmp_path):
         settings.server_kite_env_file.write_text("")
         assert manager.zerodha_credentials() == (None, None)
     assert seen == [("/api/market/quotes", None), ("/api/market/quotes", None)]
-
-
-def test_chart_gateway_observes_reconnect_on_running_app(tmp_path, monkeypatch):
-    monkeypatch.setenv("IDEAS_WORKER_ENABLED", "false")
-    settings = make_settings(tmp_path / "test.db")
-    save_session(settings.server_kite_env_file)
-    with patch("ideas.candles.fetch_zerodha_candles", AsyncMock(return_value=[])) as fetch:
-        with TestClient(create_app(settings)) as client:
-            assert client.get("/api/ideas/chart-data?symbol=NIFTY").status_code == 200
-            save_session(settings.server_kite_env_file, "rotated-token")
-            assert client.get("/api/ideas/chart-data?symbol=NIFTY").status_code == 200
-    assert fetch.await_count == 2 and all("access_token" not in call.kwargs for call in fetch.call_args_list)

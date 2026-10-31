@@ -22,10 +22,7 @@ from ideas.ideas.barcache import read_closed
 from ideas.ideas.risk_gate import DayRiskMeter
 from ideas.storage import Repository, utc_iso
 from ideas.clock import IST
-from ideas.option_charts import TIMEFRAMES, alert_contract, chart_projection, sample_option_chart
-
-_CHART_INTERVALS = {'1m', '3m', '5m', '15m', '60m', 'day', 'minute', '3minute', '5minute', '15minute', '30minute',
-                    '60minute', 'week', 'month'}
+from ideas.option_charts import TIMEFRAMES, chart_projection, sample_option_chart
 
 
 def web_desk_url(request: Request) -> str:
@@ -568,43 +565,6 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(422,str(exc)) from exc
 
-    @app.get("/api/ideas/alerts/{decision_id}/chart")
-    async def option_alert_chart(decision_id: str, timeframe: str = "5m"):
-        from datetime import timedelta
-        if timeframe not in TIMEFRAMES:
-            raise HTTPException(422,"Supported timeframes: 1m, 3m, 5m, 15m, 60m, day")
-        evidence = await asyncio.to_thread(repo.decision_evidence, decision_id)
-        decision = await asyncio.to_thread(repo.decision, decision_id)
-        if not evidence or not decision:
-            raise HTTPException(404,"Alert evidence not found")
-        if decision["decision"] not in {"ALERT_CE","ALERT_PE"}:
-            raise HTTPException(422,"Option chart requires an entry alert")
-        try:
-            contract = alert_contract(evidence)
-        except ValueError as exc:
-            raise HTTPException(409,str(exc)) from exc
-        if contract["option_type"] != ("CE" if decision["decision"]=="ALERT_CE" else "PE"):
-            raise HTTPException(409,"Alert direction does not match contract")
-        key=(decision_id,timeframe)
-
-        async def build():
-            api_key, access_token = market.zerodha_credentials()
-            if not api_key or not access_token:
-                raise HTTPException(503,"Kite historical data credentials unavailable")
-            now=datetime.now(timezone.utc)
-            days={"1m":7,"3m":14,"5m":14,"15m":30,"60m":60,"day":365}[timeframe]
-            try:
-                candles=await bar_source.insight_history(market.client, strict=False)(
-                    int(contract["instrument_token"]), timeframe, now-timedelta(days=days), now)
-            except PermissionError as exc:
-                raise HTTPException(503,str(exc)) from exc
-            candles=[c for c in candles if c.is_closed and c.close_time<=now][-500:]
-            if not candles:
-                raise HTTPException(503,"No option candles available — check Kite token and market hours")
-            return await asyncio.to_thread(chart_projection,candles,contract,timeframe)
-
-        return await serve_chart(key, timeframe, build)
-
     @app.get("/", include_in_schema=False)
     @app.get("/dashboard", include_in_schema=False)
     async def dashboard(request: Request):
@@ -905,106 +865,6 @@ def create_app(
             "status": result_status,
             "as_of": utc_iso(datetime.now(timezone.utc)),
             "quotes": quotes,
-        }
-
-    @app.get("/api/ideas/chart-data")
-    async def chart_data(
-        symbol: str = "NIFTY",
-        interval: str = "5minute",
-        days: int = 2,
-    ) -> dict[str, Any]:
-        """Return Zerodha OHLCV candles for the requested symbol and interval.
-
-        symbol  : instrument id from the registry (NIFTY, BANKNIFTY, ...) or
-                  a Zerodha NSE/BSE symbol like 'NSE:RELIANCE'
-        interval: minute | 3minute | 5minute | 15minute | 30minute | 60minute | day | week | month
-        days    : number of calendar days of history (1–60)
-        """
-        if days < 1 or days > 60:
-            raise HTTPException(status_code=422, detail="days must be between 1 and 60")
-        # FT-34: an unknown interval was forwarded and silently answered with 5-minute candles.
-        if interval not in _CHART_INTERVALS:
-            raise HTTPException(status_code=422, detail="Unsupported interval")
-
-        api_key, access_token = market.zerodha_credentials()
-        if not api_key or not access_token:
-            raise HTTPException(status_code=503, detail=KITE_LOGIN_MESSAGE)
-
-        # Resolve instrument token
-        registry = get_registry()
-        token: int | None = None
-        clean_symbol = symbol.strip().upper()
-
-        inst = registry.get(clean_symbol)
-        if inst and inst.zerodha_token:
-            token = inst.zerodha_token
-        elif clean_symbol == "NIFTY":
-            token = 256265
-        elif clean_symbol == "BANKNIFTY":
-            token = 260105
-        elif clean_symbol == "FINNIFTY":
-            token = 257801
-        else:
-            raise HTTPException(
-                status_code=404,
-                detail=f"No instrument token found for '{symbol}'. "
-                       "Supported: NIFTY, BANKNIFTY, FINNIFTY, and configured instruments. "
-                       "Check config/instruments.yaml to add more."
-            )
-
-        from datetime import timedelta as _td
-        now = datetime.now(timezone.utc)
-        from_dt = now - _td(days=days)
-
-        try:
-            candles = await bar_source.insight_history(market.client, strict=False)(token, interval, from_dt, now)
-        except Exception as exc:
-            text = str(exc)
-            if "403" in text or "TokenException" in text or "access_token" in text.lower():
-                raise HTTPException(status_code=503, detail=KITE_LOGIN_MESSAGE) from exc
-            raise HTTPException(status_code=502, detail=f"Zerodha fetch failed: {exc}") from exc
-
-        # Convert to lightweight-charts compatible format
-        bars = [
-            {
-                "time": int(c.open_time.timestamp()),
-                "open": c.open,
-                "high": c.high,
-                "low": c.low,
-                "close": c.close,
-                "volume": c.volume,
-            }
-            for c in candles
-        ]
-
-        # EMA20 and EMA50 from the one indicator implementation (T-958, shared.contracts.indicators)
-        from shared.contracts.indicators import ema as _shared_ema
-
-        closes = [c.close for c in candles]
-        ema20 = _shared_ema(closes, 20)
-        ema50 = _shared_ema(closes, 50)
-
-        indicators = {
-            "ema20": [
-                {"time": int(c.open_time.timestamp()), "value": v}
-                for c, v in zip(candles, ema20)
-                if v is not None
-            ],
-            "ema50": [
-                {"time": int(c.open_time.timestamp()), "value": v}
-                for c, v in zip(candles, ema50)
-                if v is not None
-            ],
-        }
-
-        return {
-            "symbol": clean_symbol,
-            "interval": interval,
-            "from": from_dt.isoformat(),
-            "to": now.isoformat(),
-            "candles": bars,
-            "indicators": indicators,
-            "count": len(bars),
         }
 
     @app.get("/api/ideas/demo")

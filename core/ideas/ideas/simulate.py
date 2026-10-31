@@ -9,7 +9,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
-from shared.contracts.event_kinds import TERMINAL_EVENT_KINDS
+from shared.contracts.event_kinds import closes_idea
 from shared.contracts.kite_names import is_index
 from ideas.ideas import cash_short
 from ideas.ideas.equity import daily_contexts, find_setups, find_trigger, flash_levels
@@ -66,8 +66,7 @@ def prior_context(contexts, session: date):
 
 
 def active_at(idea: Idea, moment: datetime) -> bool:
-    closing = [e for e in idea.events if e.type in TERMINAL_EVENT_KINDS
-               or (e.type.startswith("TARGET_") and e.detail.get("final"))]
+    closing = [e for e in idea.events if closes_idea(e.type, e.detail.get("final"))]
     return idea.entry_at <= moment and not any(e.at <= moment for e in closing)
 
 

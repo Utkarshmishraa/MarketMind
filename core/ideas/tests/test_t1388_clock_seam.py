@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
+import shared.session
 from ideas import clock as clk
 from ideas import inbox, storage
 from ideas.alerts import service as alert_service
@@ -34,7 +35,7 @@ def manual(monkeypatch):
 
 
 def test_clock_seam_default_is_the_real_clock():
-    assert clk.current() is clk.REAL and clk.current().label == "LIVE"
+    assert clk.current() is shared.session.SYSTEM_CLOCK and clk.current().label == "LIVE"
     before_wall, before_mono, before_epoch = datetime.now(timezone.utc), time.monotonic(), time.time()
     at, mono, epoch, ist, today = clk.now(), clk.monotonic(), clk.epoch(), clk.now(IST), clk.today()
     after_wall, after_mono, after_epoch = datetime.now(timezone.utc), time.monotonic(), time.time()
@@ -52,7 +53,7 @@ def test_clock_seam_live_parity_of_engine_reads():
     after = datetime.now(timezone.utc)
     for stamp in stamps:
         assert before <= stamp <= after and stamp.utcoffset() == timedelta(0)
-    assert clk.current() is clk.REAL
+    assert clk.current() is shared.session.SYSTEM_CLOCK
 
 
 def test_clock_seam_manual_clock_moves_only_forward():
@@ -77,7 +78,7 @@ def test_clock_seam_use_restores_the_previous_clock_on_error():
         with clk.use(clock):
             assert clk.current() is clock and clk.now() == AT and clk.today() == date(2026, 10, 22)
             raise RuntimeError("boom")
-    assert clk.current() is clk.REAL
+    assert clk.current() is shared.session.SYSTEM_CLOCK
 
 
 def test_clock_seam_engine_reads_follow_the_installed_clock(manual):

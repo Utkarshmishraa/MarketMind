@@ -24,6 +24,7 @@ ENTRY_POINTS = ("ideas.ideas.service", "ideas.ideas.monitor", "ideas.alerts.serv
                 "ideas.ideas.store", "ideas.paper_ledger", "ideas.alert_review",
                 "ideas.session_outcomes")
 CLOCK_MODULE = "core/ideas/clock.py"
+REAL_CLOCK_MODULE = "core/shared/session.py"   # T-2167: SystemClock, the one real clock the seam installs live
 
 # loaded by the engine but not part of what it decides (the sandbox never runs them: routes are HTTP, network clients
 # are fenced off by backtest.sandbox.guard and replaced by the T-1389 data ports)
@@ -82,7 +83,12 @@ def test_clock_seam_engine_path_is_the_real_one():
     assert not [f for f in files if "router" in f.rsplit("/", 1)[-1]]
     for pattern in NOT_ENGINE:   # every exclusion still names a file (no dead reasons)
         assert any(fnmatch.fnmatchcase(rel, pattern) for rel in index().py), pattern
-    assert index().py[CLOCK_MODULE].clock_reads, "the clock module itself is the one real reader"
+    # T-2167: the one real clock is shared.session.SystemClock (every service's); the seam itself reads no wall clock,
+    # only the installed clock (SYSTEM_CLOCK live, a ManualClock in the sandbox)
+    real = {(func, read) for _, read, func in index().py[REAL_CLOCK_MODULE].clock_reads}
+    assert {("now", "datetime.datetime.now"), ("monotonic", "time.monotonic"), ("epoch", "time.time"),
+            ("sleep", "asyncio.sleep")} <= real, f"{REAL_CLOCK_MODULE} is no longer the one real reader: {real}"
+    assert not index().py[CLOCK_MODULE].clock_reads, "the seam reads the wall clock itself; use the installed clock"
 
 
 def test_clock_seam_checker_catches_each_form():

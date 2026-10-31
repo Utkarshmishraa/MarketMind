@@ -1,5 +1,5 @@
 import pytest
-from ideas.option_charts import sample_option_chart, alert_contract, TIMEFRAMES
+from ideas.option_charts import sample_option_chart, TIMEFRAMES
 
 
 @pytest.mark.parametrize('side', ['CE', 'PE'])
@@ -18,8 +18,6 @@ def test_sample_projection(side, timeframe):
     assert result['premium_levels']['option_stop'] < result['premium_levels']['entry']
     assert result['underlying_levels']['entry_trigger'] > 20000
     assert all(value is None or value < 1000 for value in result['premium_levels'].values())
-    with pytest.raises(ValueError):
-        alert_contract({'analysis': {'trade_setup': result['contract']}})
 
 
 def test_sample_rejects_unsupported_input():

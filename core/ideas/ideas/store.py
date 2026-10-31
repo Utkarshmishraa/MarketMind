@@ -11,7 +11,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Iterator
 
-from shared.contracts.event_kinds import STOP_HIT_KINDS, TERMINAL_EVENT_KINDS
+from shared.contracts.event_kinds import STOP_HIT_KINDS, closes_idea
 from ideas import rule_version
 from ideas.ideas.level_check import ENTRY_TYPES, levels_issue
 from ideas.ideas.lifecycle import STAGED_FAMILIES, Idea, IdeaEvent, event_id_for, instant_key, stable_id
@@ -220,8 +220,7 @@ def second_lifecycle_start(events: list[tuple[str, str, bool]]) -> int | None:
             return index
         if kind in ("ACTIVATED", "NEW_IDEA"):
             entered = True
-        if kind in TERMINAL_EVENT_KINDS or kind in ("IDEA_EXPIRED", "IDEA_CANCELLED", WITHDRAWAL_EVENT) or (
-                kind.startswith("TARGET_") and final):
+        if closes_idea(kind, final) or kind in ("IDEA_EXPIRED", "IDEA_CANCELLED", WITHDRAWAL_EVENT):
             ended = True
     return None
 

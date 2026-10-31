@@ -1,6 +1,7 @@
 """T-2165: the worker supervisor is shared plumbing. It reads only the clock its caller passes (decisions passes the
-engine clock seam so a sandbox keeps simulated time; trades passes the system clock), has no default clock, and no
-trades module imports decisions (orchestrator) code any more. Fixed clock; no real sleeps."""
+engine clock seam so a sandbox keeps simulated time; trades passes the one real clock, shared.session.SYSTEM_CLOCK),
+has no default clock, and no trades module imports decisions (orchestrator) code any more. Fixed clock; no real
+sleeps."""
 from __future__ import annotations
 
 import asyncio
@@ -11,7 +12,8 @@ from pathlib import Path
 import pytest
 
 from shared.observability import supervisor as supervision
-from shared.observability.supervisor import STALE, SYSTEM_CLOCK, Supervisor, SupervisorConfig, stop_tasks
+from shared.observability.supervisor import STALE, Supervisor, SupervisorConfig, stop_tasks
+from shared.session import SYSTEM_CLOCK
 
 T0 = datetime(2026, 10, 29, 4, 0, tzinfo=timezone.utc)
 MIA = Path(supervision.__file__).resolve().parents[2]

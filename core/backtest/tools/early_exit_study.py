@@ -24,7 +24,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from shared.contracts.event_kinds import STOP_HIT_KINDS
+from shared.contracts.event_kinds import STOP_HIT_KINDS, closes_idea
 from ideas.ideas import early_exit as ee
 from ideas.ideas.series import IST, Bar
 
@@ -68,8 +68,8 @@ def classify(idea) -> dict:
     """{group, end, exit_price, first_target_at} from the idea's recorded events."""
     targets = [e for e in idea.events if e.type.startswith("TARGET_") and e.type != "TARGET_HIT"]
     stop = next((e for e in idea.events if e.type in STOP_HIT_KINDS), None)
-    final = next((e for e in idea.events if e.type in {"TIME_EXIT", "EXPIRY_EXIT", "TARGET_HIT"}
-                  or (e.type.startswith("TARGET_") and e.detail.get("final"))), None)
+    final = next((e for e in idea.events
+                  if e.type not in STOP_HIT_KINDS and closes_idea(e.type, e.detail.get("final"))), None)
     first_target = min(targets, key=lambda e: e.at) if targets else None
     if first_target is not None or (final is not None and final.type == "TARGET_HIT"):
         pivot = first_target or final

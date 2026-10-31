@@ -1,7 +1,7 @@
 """Notification text for idea events. Our own branding; replay events carry an explicit TEST label."""
 from __future__ import annotations
 
-from shared.contracts.event_kinds import TERMINAL_EVENT_KINDS
+from shared.contracts.event_kinds import closes_idea
 from ideas import reward_risk
 from ideas.ideas.lifecycle import HORIZONS, INTRADAY_EXIT_LINE, PLAN_EXIT_REASON, TRACKING_ENDED, Idea, IdeaEvent
 from ideas.ideas.series import IST
@@ -69,8 +69,7 @@ def name(idea: Idea) -> str:
 
 def is_final(event: IdeaEvent) -> bool:
     """The event that closes the idea (a stop, a time / expiry exit, the last target)."""
-    return event.type in TERMINAL_EVENT_KINDS or (event.type.startswith("TARGET_") and event.type.endswith("_HIT")
-                                            and bool((event.detail or {}).get("final")))
+    return closes_idea(event.type, (event.detail or {}).get("final"))
 
 
 def _initial_stop(idea: Idea) -> float | None:
