@@ -68,7 +68,8 @@ def test_option_contract_reads_follow_the_switch():
     assert got == bars and engine.asked == [] and history_calls == [7]   # kite_history: the engine is never asked
     got = run(bar_source.read_candles(7, "1m", T0, end, history=history, engine=engine, client=object(),
                                       option_contract=True, option_source=bar_source.STREAM))
-    assert got == bars and engine.asked == [(7, True)] and history_calls == [7]   # stream: the leased series
+    # stream: the leased series, every bar labelled (T-2430)
+    assert got == [replace(b, source="stream") for b in bars] and engine.asked == [(7, True)] and history_calls == [7]
     assert engine.counters["option_engine_served"] == 1 and engine.counters["option_history_reads"] == 1
     behind = FakeEngine((bars[:5], T0, T0 + timedelta(minutes=5)))       # the engine is behind: history answers
     run(bar_source.read_candles(7, "1m", T0, end, history=history, engine=behind, client=object(),

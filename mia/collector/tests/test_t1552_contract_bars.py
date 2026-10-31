@@ -260,7 +260,9 @@ def test_stream_path_falls_back_to_history_for_a_window_with_a_missing_bar(tmp_p
     eng._on_gap(GapEvent(at(10, 9).astimezone(UTC), at(10, 10).astimezone(UTC), 60.0, (at(10, 9), at(10, 10)), (SYM,)))
     s, e = at(10, 0).astimezone(UTC), at(10, 29).astimezone(UTC)
     streamed, calls, reader = read(eng, rows, "1m", s, e, bar_source.STREAM)
-    assert calls == [("1m", s, e)] and reader.counters["option_history_reads"] == 1
+    # T-2430: history only for the minutes before the healed hole's end (10:11), the stream for the rest
+    assert calls == [("1m", s, at(10, 10).astimezone(UTC))] and reader.counters["option_history_reads"] == 1
+    assert reader.counters["option_engine_partial"] == 1 and reader.counters["option_fallback_bars"] == 11
     assert streamed == read(eng, rows, "1m", s, e, bar_source.KITE_HISTORY)[0]
     after, calls, _ = read(eng, rows, "1m", at(10, 11).astimezone(UTC), e, bar_source.STREAM)
     assert calls == [] and len(after) == 19                             # after the hole the stream answers again

@@ -1430,6 +1430,16 @@ class IdeasService:
         if targets["D"] or targets["C"]:
             await self.stream_leases.renew(self.manager.client, targets)
 
+    async def _lease_picks(self, picks: dict[int, str], params: dict) -> None:
+        """T-2430: the fast pass's picked contracts go on the stream (StreamLeases.lease_picks) before the pass reads
+        their 1-minute bars, only while ideas.option_bars_source is measure or stream (kite_history: exactly as before,
+        nothing leased), with leasing on, a live engine and outside a sandbox run. Never fails the pass."""
+        if (not picks or getattr(self, "option_bars", bar_source.KITE_HISTORY) == bar_source.KITE_HISTORY
+                or not stream_leases_enabled(params) or ports.bars() is not None or self.engine_bars is None
+                or self.manager.client is None):
+            return
+        await self.stream_leases.lease_picks(self.manager.client, picks)
+
     def _equity_setup_levels(self, symbol: str, today: date) -> list[tuple] | None:
         """(side, trigger, ATR, family) of the equity setups the previous session defined for ``symbol`` (the same
         find_setups on the same prior context simulate_equity uses; cached for the day). [] = no setup, so no equity
@@ -1877,6 +1887,8 @@ class IdeasService:
                 plans = picked
                 option_series = [(p.instrument_token, "1m", session_start) for _, _, _, _, ps, _ in plans for p in ps]
                 counts["option_series"] += len(option_series)   # T-2402: the pass's option-bar demand
+                await self._lease_picks({p.instrument_token: p.tradingsymbol for *_, ps, _ in plans for p in ps},
+                                        params)   # T-2430: on the stream before their bars are read
                 await self._prefetch(option_series + ([(market_token, "1m", session_start)]
                                                       if market_token is not None and plans else []),
                                      at, urgent, lane_deadline)
