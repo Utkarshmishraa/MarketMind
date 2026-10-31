@@ -536,6 +536,21 @@ def _sanitize_text(value: str, max_len: int = 500) -> str:
     return text
 
 
+def _sanitize_link(value: str, max_len: int = 800) -> str:
+    """An article link: the one absolute http(s) URL, or "" (T-2502: _sanitize_text strips URLs from prose, so every
+    link run through it came out empty). Any other scheme (javascript:, data:, a relative path), a URL with spaces or
+    one longer than max_len is dropped, never shortened into a different address."""
+    link = html.unescape(str(value or "")).strip()
+    try:
+        parts = urllib.parse.urlsplit(link)
+    except ValueError:
+        return ""
+    if parts.scheme.lower() not in ("http", "https") or not parts.netloc or re.search(r"[\s<>\"]", link) \
+            or len(link) > max_len:
+        return ""
+    return link
+
+
 def _normalize(value: str) -> str:
     return re.sub(r"\s+", " ", str(value or "").strip().lower())
 
@@ -699,8 +714,8 @@ def _fetch_source(source: dict) -> tuple[list[dict], dict, list[dict]]:
         title = _sanitize_text("".join(entry.findtext("title", default="")), 260)
         description = _sanitize_text(entry.findtext("description", default="") or entry.findtext("summary", default=""), 500)
         link_node = entry.find('link')
-        link = _sanitize_text(entry.findtext("link", default="") or
-            (link_node.get('href', '') if link_node is not None else '') or entry.findtext("id", default=""), 800)
+        link = _sanitize_link(entry.findtext("link", default="") or
+            (link_node.get('href', '') if link_node is not None else '') or entry.findtext("id", default=""))
         pub = (
             entry.findtext("pubDate", default="")
             or entry.findtext("published", default="")

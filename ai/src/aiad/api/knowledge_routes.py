@@ -9,6 +9,8 @@ Same paths, guards, limits and answers as before; nothing here calls a model.
 """
 from __future__ import annotations
 
+import logging
+import sqlite3
 import threading
 import time
 from datetime import UTC, datetime
@@ -22,6 +24,8 @@ from aiad.intelligence.safety import ContextRejected, check_context
 from aiad.knowledge import store as knowledge
 from aiad.knowledge.contracts import KnowledgeBatch, KnowledgePurge
 from aiad.security.redact import redact
+
+_log = logging.getLogger(__name__)
 
 
 def _now() -> datetime:
@@ -53,8 +57,11 @@ def register_service_routes(app: FastAPI, *, client_guard: Callable, require_cap
                             check_size: Callable, open_db: Callable, mia: Callable) -> None:
     """The service-client knowledge routes (moved from MIA, T-104): hosts publish documents and search; AIAD owns the
     store."""
-    def log_call(client: str, capability: str, context: dict, result: dict, started: float, status: str = "ok") -> None:
-        """T-117: knowledge calls appear in the Requests tab next to model requests. Never fails the call."""
+    def log_call(client: str, capability: str, context: dict, result: dict, started: float,
+                 status: str = "ok") -> dict | None:
+        """T-117: knowledge calls appear in the Requests tab next to model requests. A call log that cannot be written
+        never fails the call, but it is never silent either (T-2502): logged as a warning, and the answer says
+        ``callLog: {recorded: false, reason}`` so the caller knows the Requests tab misses it."""
         try:
             conn = open_db()
             try:
@@ -62,8 +69,15 @@ def register_service_routes(app: FastAPI, *, client_guard: Callable, require_cap
                                    seconds=time.monotonic() - started)
             finally:
                 conn.close()
-        except Exception:  # noqa: BLE001, S110 - logging is best effort
-            pass
+        except (sqlite3.Error, OSError) as exc:
+            reason = f"the request log could not be written ({type(exc).__name__})"
+            _log.warning("knowledge_call_log_failed capability=%s client=%s error=%s", capability, client,
+                         type(exc).__name__)
+            return {"recorded": False, "reason": reason}
+        return None
+
+    def answer(out: dict, call_log: dict | None) -> dict:
+        return {**out, "callLog": call_log} if call_log else out
 
     @app.post("/v1/knowledge/documents")
     def knowledge_publish(batch: KnowledgeBatch, request: Request, client: str = Depends(client_guard)) -> dict:
@@ -81,13 +95,14 @@ def register_service_routes(app: FastAPI, *, client_guard: Callable, require_cap
             results.append({"sourceKey": doc.source_key, **out})
         accepted = sum(1 for r in results if "rejected" not in r)
         # Only document identities are logged, not bodies (the store itself keeps the documents).
-        log_call(client, "knowledge/publish",
-                 {"documents": len(batch.documents),
-                  "source_types": sorted({d.source_type for d in batch.documents}),
-                  "source_keys": [d.source_key for d in batch.documents][:50]},
-                 {"status": "ok", "accepted": accepted, "rejected": [r for r in results if "rejected" in r][:20]},
-                 started, status="ok" if accepted or not results else "rejected")
-        return {"client": client, "accepted": accepted, "results": results}
+        call_log = log_call(
+            client, "knowledge/publish",
+            {"documents": len(batch.documents),
+             "source_types": sorted({d.source_type for d in batch.documents}),
+             "source_keys": [d.source_key for d in batch.documents][:50]},
+            {"status": "ok", "accepted": accepted, "rejected": [r for r in results if "rejected" in r][:20]},
+            started, status="ok" if accepted or not results else "rejected")
+        return answer({"client": client, "accepted": accepted, "results": results}, call_log)
 
     @app.get("/v1/knowledge/search")
     def knowledge_search_client(q: str = "", symbol: str | None = None, source_type: str | None = None,
@@ -108,12 +123,13 @@ def register_service_routes(app: FastAPI, *, client_guard: Callable, require_cap
                 out = {**out, "results": kept, "count": len(kept)}
         else:
             out = knowledge_search(q, symbol, source_type, limit, as_of)
-        log_call(client, "knowledge/search", {"q": redact(q[:300]), "symbol": symbol, "source_type": source_type,
-                                              "limit": limit, "as_of": as_of},
-                 {"status": "ok", "count": out.get("count"), "cache_hit": (out.get("cache") or {}).get("hit"),
-                  "results": [{"title": r.get("title"), "sourceType": r.get("sourceType"), "score": r.get("score")}
-                              for r in out.get("results") or []]}, started)
-        return out
+        call_log = log_call(
+            client, "knowledge/search",
+            {"q": redact(q[:300]), "symbol": symbol, "source_type": source_type, "limit": limit, "as_of": as_of},
+            {"status": "ok", "count": out.get("count"), "cache_hit": (out.get("cache") or {}).get("hit"),
+             "results": [{"title": r.get("title"), "sourceType": r.get("sourceType"), "score": r.get("score")}
+                         for r in out.get("results") or []]}, started)
+        return answer(out, call_log)
 
     @app.get("/v1/knowledge/documents")
     def knowledge_documents_client(limit: int = 20, symbol: str | None = None, source_type: str | None = None,
@@ -129,8 +145,9 @@ def register_service_routes(app: FastAPI, *, client_guard: Callable, require_cap
         require_capability(client, "knowledge/purge")
         started = time.monotonic()
         out = knowledge.purge_source_type(body.source_type)
-        log_call(client, "knowledge/purge", {"source_type": body.source_type}, {"status": "ok", **out}, started)
-        return out
+        call_log = log_call(client, "knowledge/purge", {"source_type": body.source_type}, {"status": "ok", **out},
+                            started)
+        return answer(out, call_log)
 
     # T-1206: the knowledge intake (pull recent Orchestrator evidence into the store), run by MIA's jobs loop on the
     # batches.yaml schedule; the jobs image has no AIAD package and must not write AIAD's store, so it asks here.
@@ -148,9 +165,9 @@ def register_service_routes(app: FastAPI, *, client_guard: Callable, require_cap
             out = run_once(mia())
         finally:
             intake_lock.release()
-        log_call(client, "knowledge/intake", {}, {"status": out.get("status")}, started,
-                 status="ok" if out.get("status") == "OK" else "error")
-        return out
+        call_log = log_call(client, "knowledge/intake", {}, {"status": out.get("status")}, started,
+                            status="ok" if out.get("status") == "OK" else "error")
+        return answer(out, call_log)
 
     @app.post("/v1/knowledge/refresh")
     def knowledge_refresh(client: str = Depends(client_guard)) -> dict:
@@ -165,9 +182,9 @@ def register_service_routes(app: FastAPI, *, client_guard: Callable, require_cap
             out = knowledge.refresh_index()
         finally:
             intake_lock.release()
-        log_call(client, "knowledge/refresh", {}, {"status": out.get("status")}, started,
-                 status="ok" if out.get("status") == "OK" else "error")
-        return out
+        call_log = log_call(client, "knowledge/refresh", {}, {"status": out.get("status")}, started,
+                            status="ok" if out.get("status") == "OK" else "error")
+        return answer(out, call_log)
 
 
 def register_ui_routes(app: FastAPI, *, guard: Callable) -> None:

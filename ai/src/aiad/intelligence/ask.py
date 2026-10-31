@@ -9,7 +9,8 @@ is returned. The first sentence that fails stops the answer: the reader sees "th
 text itself. Every answer names its provider and model. Advice questions ("should I buy ...") get a fixed plain line
 first and the answer still only describes. Nothing here places, sizes or approves a trade.
 
-The conversation is kept in AIAD's own database (``ask_messages``, append-only), never in the browser: a few earlier
+The conversation is kept in AIAD's own database (``ask_messages``, append-only, deleted after the retention window,
+T-2502: AIAD_ASK_MESSAGES_DAYS, 30 by default), never in the browser: a few earlier
 turns are sent with a follow-up so "and its news?" knows the subject.
 """
 from __future__ import annotations
@@ -18,12 +19,13 @@ import re
 import sqlite3
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from aiad.intelligence import grounding, library, trade_desk
 from aiad.intelligence.contracts import IntelligenceRequest, IntelligenceResult
 from aiad.intelligence.safety import check_context, forbidden_content
+from aiad.storage import runtime_settings
 
 HISTORY_TURNS = 3            # earlier turns of the same conversation sent with a follow-up
 HISTORY_CHARS = 400          # characters of each earlier answer sent
@@ -99,14 +101,25 @@ def history(conn: sqlite3.Connection, conversation_id: str, client: str, turns: 
     return [{"question": q, "answer": a[:HISTORY_CHARS], "subject": s, "at": at} for q, a, s, at in reversed(rows)]
 
 
+def prune(conn: sqlite3.Connection, now: datetime | None = None) -> int:
+    """T-2502: delete turns older than the retention window (runtime_settings.ask_messages_days, 30 days by default).
+    Returns the number of rows deleted; the caller commits."""
+    days = runtime_settings.ask_messages_days()["value"]
+    cutoff = ((now or datetime.now(UTC)) - timedelta(days=days)).isoformat()
+    return conn.execute("DELETE FROM ask_messages WHERE created_at < ?", (cutoff,)).rowcount
+
+
 def remember(conn: sqlite3.Connection, conversation_id: str, client: str, symbol: str | None, question: str,
-             sentences: list[str], withheld: str | None, provider: str | None, model: str | None) -> None:
-    """Append one turn (never an update): only the sentences that passed are stored."""
+             sentences: list[str], withheld: str | None, provider: str | None, model: str | None,
+             now: datetime | None = None) -> None:
+    """Append one turn (never an update): only the sentences that passed are stored. Turns past the retention window
+    are deleted in the same step."""
+    at = now or datetime.now(UTC)
     conn.execute(
         "INSERT INTO ask_messages (conversation_id, created_at, client, symbol, question, answer, withheld, provider, model)"
         " VALUES (?,?,?,?,?,?,?,?,?)",
-        (conversation_id, datetime.now(UTC).isoformat(), client, symbol, question, " ".join(sentences), withheld,
-         provider, model))
+        (conversation_id, at.isoformat(), client, symbol, question, " ".join(sentences), withheld, provider, model))
+    prune(conn, at)
     conn.commit()
 
 

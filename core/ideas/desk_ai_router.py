@@ -7,7 +7,8 @@ Three read-only routes, all advisory and labelled "AI-written - please verify":
   decisions go to ``market/explain_decision`` (data quality computed in code, the model cannot upgrade it).
   Cached per subject and per evidence fingerprint (``idea_fingerprint``: what the card shows), so a changed card
   explains again and an event that changes nothing on the card does not. T-1790: answered at once from that cache, else
-  ``pending`` while one background generation per key runs; the desk asks again for that one card.
+  ``pending`` while one background generation per key runs; the desk asks again for that one card. The evidence is
+  the idea alone, never the owner's trades (T-2502), so one cached answer is safe for any viewer.
 * ``POST /api/ideas/desk/ai/ask`` - a question about the selected row (focus) and today's session, answered
   by AIAD's trade-desk task (``market/answer_question``) from MIA's own evidence.
 * ``GET  /api/ideas/desk/ai/debrief`` - after-close session debrief: today's ideas and the user's
@@ -356,12 +357,12 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
 
     async def explain_idea(idea: dict, mode: str) -> dict:
         from ideas.explain import idea_evidence
-        # rehearsal 9 Oct: the user's own trades too; T-1292: the option's price state now (read side by side), which
-        # goes into the idea's card_state (29 Oct: plain quote state + age, checked by AIAD against the answer)
-        personal, quote = await asyncio.gather(personal_safe(), quote_now(idea))
+        # T-1292: the option's price state now, which goes into the idea's card_state (29 Oct: plain quote state + age,
+        # checked by AIAD against the answer). T-2502: never the owner's trades - an explanation is about the idea, and
+        # it is cached per idea and shown to every viewer (the owner's trades are private, T-1981).
+        quote = await quote_now(idea)
         ev = idea_evidence(idea, {"mode": mode.upper(), "note": "no computed review requested for this short explanation"},
                            quote)
-        ev["personal_trades"] = personal
         out = await _answer(EXPLAIN_IDEA_Q, ev, "desk_explain")
         if contradicts_direction(out.get("answer", ""), ev["idea"].get("direction")):
             return unavailable("the AI answer named the opposite market view of this card, so it is not shown")

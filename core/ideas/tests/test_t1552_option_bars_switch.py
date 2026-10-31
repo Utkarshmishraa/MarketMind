@@ -10,6 +10,7 @@ from ideas.ideas import ports
 from ideas.ideas.params import ROUTING_ONLY_BLOCKS, load_params
 from ideas.ideas.service import IdeasService
 from ideas.ideas.stream_leases import StreamLeases, enabled, lease_targets
+from shared.observability.service_token import HEADER, read_token
 
 UTC = timezone.utc
 T0 = datetime(2026, 10, 26, 4, 0, tzinfo=UTC)
@@ -173,8 +174,8 @@ def test_stream_leases_post_d_before_c_and_never_raise():
         def __init__(self, fail=False):
             self.posts, self.fail = [], fail
 
-        async def post(self, url, json=None, timeout=None):
-            self.posts.append((url, json))
+        async def post(self, url, json=None, timeout=None, headers=None):
+            self.posts.append((url, json, headers))
             if self.fail:
                 raise OSError("engine down")
             return Reply({"started": [t["token"] for t in json["contracts"]], "renewed": [],
@@ -184,6 +185,7 @@ def test_stream_leases_post_d_before_c_and_never_raise():
     out = run(leases.renew(client, {"D": {1: "A1CE"}, "C": {2: "A2CE", 3: "A3CE"}}))
     assert [p[1]["tier"] for p in client.posts] == ["D", "C"] and client.posts[0][0] == "http://e/leases"
     assert client.posts[0][1] == {"contracts": [{"token": 1, "symbol": "A1CE"}], "tier": "D", "ttl_s": 300.0}
+    assert all(p[2] == {HEADER: read_token()} and read_token() for p in client.posts)   # T-2502: the engine needs it
     assert out["leased"] == 3 and out["refused"] == {"3": "CAP"} and leases.counters["refused"] == 1
     down = run(StreamLeases(base="http://e").renew(Client(fail=True), {"D": {1: "A1CE"}, "C": {}}))
     assert down["failed"] == 1                                            # logged, never raised

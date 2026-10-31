@@ -22,6 +22,7 @@ import re
 
 from ideas import clock as clk
 from ideas.ideas.picks import OPEN_STATUSES
+from shared.observability.service_token import service_headers   # T-2502: the engine's POST /leases needs the token
 
 _log = logging.getLogger(__name__)
 
@@ -108,7 +109,7 @@ class StreamLeases:
             rows = [{"token": t, "symbol": s} for t, s in sorted((targets.get(tier) or {}).items())]
             for i in range(0, len(rows), MAX_PER_CALL):
                 try:
-                    response = await client.post(f"{self.base()}/leases", timeout=TIMEOUT_S,
+                    response = await client.post(f"{self.base()}/leases", timeout=TIMEOUT_S, headers=service_headers(),
                                                  json={"contracts": rows[i:i + MAX_PER_CALL], "tier": tier, "ttl_s": ttl_s})
                     body = response.json() if getattr(response, "status_code", 0) == 200 else None
                 except Exception as exc:   # noqa: BLE001 - leasing is an optimisation; a pass never fails on it

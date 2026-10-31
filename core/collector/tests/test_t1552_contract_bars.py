@@ -17,6 +17,7 @@ from collector import bars, config as C, service, warmup
 from collector.collector import Collector, GapEvent, Universe
 from collector.spool import SpoolWriter
 from collector.types import Bar, Tick
+from shared.observability.service_token import HEADER, REFUSAL, read_token, service_headers
 
 try:
     from .test_watch_ticks import WatchTicker
@@ -84,10 +85,12 @@ def hist_fetch(rows):
     return fetch
 
 
-async def call(eng, method, path, **kw):
+async def call(eng, method, path, headers=None, **kw):
+    """Like the decisions service (stream_leases): every request carries the machine's service token unless the test
+    passes its own headers."""
     app = service.create_app(eng)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
-        return await getattr(c, method)(path, **kw)
+        return await getattr(c, method)(path, headers=service_headers() if headers is None else headers, **kw)
 
 
 def bars_body(eng, **params):
@@ -185,6 +188,18 @@ def test_lease_routes_and_lease_end_writes_the_contract_bars(tmp_path):
     assert CE not in eng.contracts and eng.lease_counts["ended"] == 1
     stored = eng.parquet.read_bars(SYM, at(10, 1).date())
     assert [b.ts_open.astimezone(IST) for b in stored] == [at(10, 1)]  # kept with the engine's bars (10:02 still open)
+
+
+def test_lease_post_without_the_service_token_is_refused_and_leases_nothing(tmp_path):
+    """T-2502: the ai container shares the private network but has no service token; it must not subscribe contracts."""
+    eng, _ = make(tmp_path, at(10, 0, 30), backfill=False)
+    body = {"contracts": [{"token": CE, "symbol": SYM}], "tier": "C", "ttl_s": 60}
+    assert read_token()                                                 # the test process token (mia/conftest.py)
+    for headers in ({}, {HEADER: "wrong-token"}):
+        refused = asyncio.run(call(eng, "post", "/leases", headers=headers, json=body))
+        assert refused.status_code == 401 and refused.json() == REFUSAL
+    assert CE not in eng.contracts and asyncio.run(call(eng, "get", "/leases", headers={})).json()["count"] == 0
+    assert asyncio.run(call(eng, "post", "/leases", json=body)).json()["started"] == [CE]
 
 
 def test_order_updates_route_passes_the_collector_buffer(tmp_path):

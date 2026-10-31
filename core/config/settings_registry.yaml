@@ -4092,6 +4092,24 @@ settings:
   enforcement_evidence: 'ideas/operations.py Operations.prune (hourly, off the event loop).'
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: ops.aiad_ask_messages_days
+  group: ops
+  source:
+    kind: env
+    name: AIAD_ASK_MESSAGES_DAYS
+    service: ai
+  default: '30'
+  label: Ask MarketMind history kept
+  meaning: 'Days the AI app keeps Ask MarketMind questions and answers (they can name your own positions); older turns are deleted each time a new answer is stored.'
+  unit: days
+  range: 1-365
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: 'aiad/src/aiad/intelligence/ask.py prune (called by remember); value from aiad/src/aiad/storage/runtime_settings.py ask_messages_days.'
+  decided_by: ARCHITECT
+  how_to_change: 'AI app environment on the machine; ask Claude: changes are logged and need an AI app restart.'
+  note: 'T-2502 (31 Oct 2026, lead decision from the T-2498 audit): a privacy retention window, storage bookkeeping; no market data can be fitted to it, so validation does not apply.'
   note: 'T-1023 (18 Oct 2026): design or operations value, how many days a file stays in the hot store, storage bookkeeping; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: ops.telemetry_writer
   group: ops

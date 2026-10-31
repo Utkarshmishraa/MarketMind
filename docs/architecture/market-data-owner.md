@@ -53,7 +53,8 @@ Proposed (one engine, no second bar builder):
 ### 2a. As built (T-1552 / T-1553, 24 Oct 2026)
 
 - **Lease API** (live-signals, private network): `POST /leases` `{"contracts": [{"token", "symbol"}], "tier": "C"|"D",
-  "ttl_s"}` starts or renews (renewal = the same call), `GET /leases` lists them. Refusals are named per token:
+  "ttl_s"}` starts or renews (renewal = the same call; it needs the machine service token, T-2502, else 401), `GET
+  /leases` lists them. Refusals are named per token:
   `DISABLED`, `UNIVERSE` (a pinned universe token already has bars), `BAD_SYMBOL`, `SYMBOL_TAKEN`, `CAP`, `WATCH_CAP`.
   Config `config/signal_engine.yaml` `leases`: `max_contracts` 400 (inside `ws.watch_max` 1000; Kite allows 3000
   instruments per connection, https://kite.trade/docs/connect/v3/websocket/, retrieved 2026-10-22), `ttl_s` 300,
