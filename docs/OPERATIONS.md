@@ -877,9 +877,10 @@ Their numbers are separate evidence sets; neither approves a trade.
 
 - **Batch catch-up never competes with the live session.** Jobs marked `kite_heavy: true` in `core/config/batches.yaml`
   (`minute_history`, `session_options`, `replay_universe`, `backtest_fetch`) are DEFERRED (not run, state `DEFERRED` with
-  the reason) when the runner starts on a trading day between `live_window_start_ist` and `live_window_end_ist`
-  (09:15-15:30 IST). DEFERRED is not final: the next run after the close runs them. Light jobs are unaffected; weekends,
-  NSE holidays and 15:30+ run everything; `run --job X --force-session D` is an explicit operator override and bypasses the guard.
+  the reason) when the runner starts on a trading day inside the live window: from the session start that
+  `core/shared/session.py` gives (G8: no setting of its own) to `live_window_end_ist` (`FO.close`: 15:40 since 3 Aug
+  2026). DEFERRED is not final: the next run after the close runs them. Light jobs are unaffected; weekends,
+  NSE holidays and the time after the window run everything; `run --job X --force-session D` is an explicit operator override and bypasses the guard.
 - **Signal engine re-warm after a late Kite login.** If `start_session` ran with no usable Kite credential, the engine
   runs the REST back-fill once (all symbols) when the credential appears later in the same session (not before 09:16, not
   after the close). Idempotent; never logs in.

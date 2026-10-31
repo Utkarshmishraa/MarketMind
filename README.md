@@ -60,7 +60,7 @@ PC (one login per key logs the live app out), secrets in notes or tickets, hand 
 
 ```
 MarketMind.code-workspace   one VS Code window
-deploy/docker/              the Docker stack (compose.yaml, Run-Docker.ps1, watchdog, snapshots, cleanup)
+deploy/docker/              the Docker stack (compose files, the Docker runner, watchdog, snapshots, cleanup)
 scripts/                    mm.ps1 (the one runner), release gate, precheck, post-deploy smoke, ops tools
 docs/                       commands, operations, decisions, board
 core/  ai/                 the two projects
