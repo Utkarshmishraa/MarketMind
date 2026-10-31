@@ -29,8 +29,8 @@ from ideas.tests.test_t602_monitor_diet import realistic  # noqa: F401  (pytest 
 pytestmark = pytest.mark.timing   # asserts wall-clock time; the release gate runs it in the serial phase
 
 BUDGET = json.loads((Path(__file__).resolve().parents[2] / "config" / "ui" / "perf-budget.json").read_text("utf-8"))
-API_MS = BUDGET["apiP95Ms"]["decisions"]
-ROUTE_MS = {r["route"]: r.get("budgetMs", API_MS) for r in BUDGET["apiReads"] if r["service"] == "decisions"}
+API_MS = BUDGET["apiP95Ms"]["ideas"]
+ROUTE_MS = {r["route"]: r.get("budgetMs", API_MS) for r in BUDGET["apiReads"] if r["service"] == "ideas"}
 API = "/api/ideas"
 INBOX = f"{API}/inbox?mode=live&limit=200"
 HISTORY_READ = f"{API}/inbox?mode=live&limit=200&view=history"   # the Desk / Charts history read (desk-model, query-core)

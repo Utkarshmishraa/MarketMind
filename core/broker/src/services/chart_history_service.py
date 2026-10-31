@@ -91,7 +91,7 @@ _write_clock = time.monotonic          # the clock of _FILE_WRITTEN (a test repl
 _TAIL_FETCHED: dict[tuple, tuple[float, datetime]] = {}
 # T-1928: how long a chart read waits for its tail top-up (the forming bar, bars closed since the last read) before it
 # answers with the closed bars it holds; the top-up then finishes in the background for the next read. UNCALIBRATED
-# (a quarter of the server's 500 ms read budget, core/config/ui/perf-budget.json apiP95Ms.server, for the rest of the read).
+# (a quarter of the server's 500 ms read budget, core/config/ui/perf-budget.json apiP95Ms.broker, for the rest of the read).
 TAIL_WAIT_SECONDS = 0.25
 _TAIL_TASKS: dict[tuple, asyncio.Future] = {}   # one top-up in flight per (cache dir, symbol, interval)
 

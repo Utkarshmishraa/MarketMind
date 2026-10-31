@@ -4,7 +4,7 @@
 // /monitor answer (`snapshot`, which a spec may edit). Fixed clock: the fixture's T0 (11:30 IST).
 import path from 'node:path';
 import type {Page} from '@playwright/test';
-import {mockShell} from './shell-fixtures';
+import {type ShellMockOptions, mockShell} from './shell-fixtures';
 
 const DESK_FIXTURE = path.resolve(__dirname, '../../../../../tests/e2e/desk-fixture.cjs');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -33,9 +33,9 @@ const frozen = (fx: DeskFixture) => ({status: 200, contentType: 'application/jso
 export const PROXY = '/api/ideas';
 type Override = (u: URL) => unknown | undefined | Promise<unknown | undefined>;   // T-1607: a Promise answers later (a slow source)
 
-/** The React Desk inside the app shell (T-1645: the default /orchestrator). `override(url)` may answer a read itself (a JSON body), else the fixture does. */
-export async function openNew(page: Page, fx: DeskFixture, {query = '', override, fixedTime}: {query?: string; override?: Override; fixedTime?: Date} = {}) {
-  await mockShell(page);
+/** The React Desk inside the app shell (T-1645: the default /orchestrator). `override(url)` may answer a read itself (a JSON body), else the fixture does; `shell` = the shell's mocks (e.g. its machine answer). */
+export async function openNew(page: Page, fx: DeskFixture, {query = '', override, fixedTime, shell}: {query?: string; override?: Override; fixedTime?: Date; shell?: ShellMockOptions} = {}) {
+  await mockShell(page, shell);
   // T-1645: the app reads and writes the Orchestrator only through its proxy prefix (/api/ideas/api/...);
   // the retired addresses (the framed old Desk's bare /api/orchestrator/..., the old /mia-backend/...) answer 404 and are
   // recorded in fx.stray. No exception:

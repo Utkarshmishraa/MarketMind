@@ -148,7 +148,8 @@ test('T-1399 every old footer item has its new place (owner 22 Oct 19:05: lose n
   await page.goto('/personal-trades');
   const hdr = page.getByTestId('shell-header');
   // status pills of the old footer / top bar -> the Market panel
-  for (const chip of ['phase', 'mode', 'kite', 'data', 'system']) await expect(panel(page).locator(`[data-chip="${chip}"]`), chip).toBeVisible();
+  // (T-2507: the System pill became the Ready chip; "No orders" is a fixed fact in the ? menu, checked below)
+  for (const chip of ['phase', 'kite', 'data', 'ready']) await expect(panel(page).locator(`[data-chip="${chip}"]`), chip).toBeVisible();
   await panel(page).locator('[data-control="status-why"]').click();
   await expect(panel(page).locator('[data-chip="ws"]'), 'the Kite stream in full words').toHaveCount(1);
   // clock, Refresh + refreshed time -> header right end
@@ -158,11 +159,13 @@ test('T-1399 every old footer item has its new place (owner 22 Oct 19:05: lose n
   await hdr.locator('[data-control="menu"]').click();
   const menu = page.getByRole('menu', {name: 'Help and display'});
   for (const control of ['help', 'tour', 'learn', 'density']) await expect(menu.locator(`[data-control="${control}"]`), control).toHaveCount(1);
+  await expect(menu.getByTestId('no-orders-line'), 'the old mode pill: No orders').toBeVisible();
   await expect(menu.getByTestId('marketmind-version')).toContainText('Version');
   await menu.getByRole('button', {name: 'Compact'}).click();
   await expect(page.locator('html')).toHaveAttribute('data-density', 'compact');
   await menu.locator('[data-control="learn"]').click();
-  await expect(panel(page).getByTestId('market-why'), 'Learn mode explains the panel').toContainText('There is no order code');
+  // (T-2507: "No orders" is the ? menu's fixed line, checked above; the panel's words explain its own chips)
+  await expect(panel(page).getByTestId('market-why'), 'Learn mode explains the panel').toContainText('Open risk only, never P&L');
   await menu.locator('[data-control="help"]').click();
   await expect(page.getByRole('dialog', {name: 'Keyboard shortcuts'})).toBeVisible();
   await page.keyboard.press('Escape');

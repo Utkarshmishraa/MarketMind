@@ -60,7 +60,7 @@ test.describe('phone', () => {
     const context = await boxOf(page.locator('aside[aria-label="Context"]'), 'context');
     expect(rail.y, 'the symbol list is under the chart').toBeGreaterThanOrEqual(f.y + f.height - 1);
     expect(context.y, 'the context is under the chart').toBeGreaterThanOrEqual(f.y + f.height - 1);
-    const fold = page.getByRole('button', {name: 'Session, levels and symbol notes'});
+    const fold = page.getByRole('button', {name: 'Trade levels, high-low and ideas'});   // T-2507 D: the context's cards
     await expect(fold).toHaveAttribute('aria-expanded', 'false');
     await expect(page.getByTestId('live-chart-session-facts')).toBeHidden();
     await fold.tap();

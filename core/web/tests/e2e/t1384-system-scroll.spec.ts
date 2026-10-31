@@ -15,7 +15,7 @@ for (const input of ['wheel', 'keyboard']) {
     await page.goto('/system?view=services');
     // T-1403: the research scans (with Service health) open from the Nightly jobs card of System › Health into the
     // drawer; its body is the scroll owner, reached by wheel or keyboard
-    const card = page.locator('[data-card="jobs"]');
+    const card = page.locator('[data-card="jobs-other"]');   // T-2507: the scans open from the Other jobs card's foot
     await card.getByRole('button', {name: 'Research scans', exact: true}).click();
     const drawer = page.locator('.ui-drawer');
     const root = drawer.locator('.ui-drawer-body');

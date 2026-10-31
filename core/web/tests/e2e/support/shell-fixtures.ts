@@ -19,11 +19,28 @@ export const indicesBody = ({ageMs = 7000, missing = false} = {}) => missing ? {
   ],
   vix: {current: 15.76, change: 0.08, percent_change: 0.51}, breadth: {advances: 14, declines: 36, constituents_quoted: 50}});
 
-/** T-2509: the board with the server's two header facts (core/ideas/header_facts.py), all fine. SIMULATED. */
-const SHELL_BOARD = () => ({schema: 'mm.operations_board.v1', computed_at: iso(5000), header: {overall: 'OK', incidents_today: {count: 0},
-  readiness: {state: 'READY', count: 0, watch_count: 0, worst: null, items: [
-    {id: 'kite', title: 'Kite login', level: 'info', words: 'Kite OK until 06:00', fix_href: '/system?view=kite', valid_until: '2026-10-24T06:00:00+05:30'}]},
-  data: {prices_age_seconds: 7, budget_seconds: 60, capture: 'OK', capture_reason: null, as_of: iso(5000), market_open: true}}});
+/** T-2514: the server's kite item (core/ideas/header_facts.py kite_item) for the mocked Kite status: its one reading
+ *  (`state`), level and words, as the server builds them. SIMULATED. */
+function kiteReadinessItem(kite: Record<string, unknown> | null) {
+  const state = !kite ? 'unknown' : kite.connected ? 'connected' : kite.hasCredentials === false ? 'unconfigured'
+    : kite.tokenExpired ? 'expired' : kite.tokenUnverified ? 'unverified' : 'unknown';
+  const [level, words] = {connected: ['info', 'Kite OK until 06:00'], expired: ['act', 'Kite login needed: the token has expired'],
+    unconfigured: ['act', 'Kite not set up on this machine'], unverified: ['watch', 'Kite login not checked yet today'],
+    unknown: ['watch', 'Kite state not known (no answer)']}[state] as [string, string];
+  return {id: 'kite', title: 'Kite login', level, words, fix_href: '/system?view=kite', state,
+    ...(state === 'connected' ? {valid_until: '2026-10-24T06:00:00+05:30'} : {})};
+}
+
+/** T-2509: the board with the server's two header facts (core/ideas/header_facts.py); all fine but the Kite item, which
+ *  follows the mocked Kite status (T-2514). SIMULATED. */
+const SHELL_BOARD = (kite: Record<string, unknown> | null) => {
+  const item = kiteReadinessItem(kite);
+  const fix = item.level === 'act';
+  return {schema: 'mm.operations_board.v1', computed_at: iso(5000), header: {overall: 'OK', incidents_today: {count: 0},
+    readiness: {state: fix ? 'FIX' : 'READY', count: fix ? 1 : 0, watch_count: item.level === 'watch' ? 1 : 0,
+      worst: fix || item.level === 'watch' ? {id: 'kite', words: item.words, fix_href: item.fix_href} : null, items: [item]},
+    data: {prices_age_seconds: 7, budget_seconds: 60, capture: 'OK', capture_reason: null, as_of: iso(5000), market_open: true}}};
+};
 
 export const RISK_DAY = {open_risk: 16394, realised_net: -42264, used: 58658, legs: [{name: 'A'}, {name: 'B'}, {name: 'C'}], unavailable: {}};
 
@@ -72,9 +89,9 @@ export async function mockShell(page: Page, o: ShellMockOptions = {}) {
     if (p.endsWith('/session/today')) return route.fulfill(json({checks: [{name: 'Session recorder', status: 'PASS', detail: 'SIMULATED: recording'}]}));
     if (p.endsWith('/api/market/indices')) return route.fulfill(json(o.indices === undefined ? indicesBody() : o.indices));
     if (p.endsWith('/api/ideas/settings-overview')) return route.fulfill(json({settings: [{id: 'engine.mode', value: 'observe'}]}));
-    if (p.endsWith('/api/operations/board')) return route.fulfill(json(SHELL_BOARD()));
+    if (p.endsWith('/api/operations/board')) return route.fulfill(json(SHELL_BOARD(kite)));
     // T-1697 / T-2509: the Ready and Data chips read the web server's lean view of that board (its header facts)
-    if (p === SHELL_HEALTH_PATH) return route.fulfill(json(shellHealth(SHELL_BOARD())));
+    if (p === SHELL_HEALTH_PATH) return route.fulfill(json(shellHealth(SHELL_BOARD(kite))));
     if (p.endsWith('/api/ideas/risk-day')) return route.fulfill(json(o.riskDay === undefined ? RISK_DAY : o.riskDay));
     if (p.endsWith('/api/ideas/monitor') && url.searchParams.get('view') === 'alerts') return route.fulfill(json(o.alerts === undefined ? ALERTS_VIEW : o.alerts, {ETag: '"fixture-1"'}));
     if (p.endsWith('/api/ideas/alerts/acks')) return route.fulfill(json({acks: []}));

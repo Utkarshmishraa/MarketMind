@@ -24,10 +24,11 @@ type Entry = {page: string; path: string; mock?: 'board' | 'dashboard' | 'trades
 
 const SWEEP = [...PAGES, ...MORE_VIEWS];
 
-/** The entry's SIMULATED mocks and clock: its sweep page (same route), else the mock the entry names. */
+/** The entry's SIMULATED mocks and clock: its sweep page (same route), else the mock the entry names. The Dashboard's
+ *  sweep page carries the pre-market plan (its NIFTY plan and phase cards need it); the bare dashboard mock has none. */
 function mocksOf(entry: Entry): {when: Date | string | number; mock: (page: Page) => Promise<void>} {
   const swept = SWEEP.find(p => p.path === entry.path) || SWEEP.find(p => p.path.split('?')[0] === entry.path.split('?')[0]);
-  if (entry.mock === 'dashboard') return {when: DASH_AT, mock: page => mockDashboard(page)};
+  if (entry.mock === 'dashboard') return SWEEP.find(p => p.path === entry.path) || {when: DASH_AT, mock: page => mockDashboard(page)};
   if (entry.mock === 'trades') return {when: TRADES_NOW, mock: page => mockTrades(page)};
   return swept || {when: SHELL_NOW, mock: mockSystem};
 }

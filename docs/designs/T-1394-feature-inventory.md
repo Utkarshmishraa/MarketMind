@@ -338,7 +338,7 @@ own output, captured before it was deleted (`core/web/tests/fixtures/t1645-old-d
 | DESK-10 | Alert load pill "Load GREEN n/m" | strip | Desk tools line when AMBER / RED; the full figure in the "Decide now" KPI drawer | KEPT (T-1401) |
 | DESK-11 | Open-risk pill | strip | Market panel risk line | MERGED (Market panel) |
 | DESK-12 | Alert sound control | strip | the shell header sound control (the one control; the Desk has none of its own) | MERGED (header, T-1401) |
-| DESK-13 | Backtest freshness pill "Backtest results from … not current" | strip | Desk tools line while results are not current (Backtest KPI "Results through" is the Backtest page's) | KEPT (T-1401) |
+| DESK-13 | Backtest freshness pill "Backtest results from … not current" | strip | each idea's Past results chip in the case header says "· not current" while results are not current (T-2507 design 8.1 replaced the Desk banner; Backtest KPI "Results through" is the Backtest page's) | KEPT (T-1401; moved T-2507; proved by t2516-desk-states.spec.ts, T-2516) |
 | DESK-14 | Live / TEST data switch | strip | Desk tools line Live | TEST data | KEPT (T-1401) |
 | DESK-15 | Refresh now ↻ | strip | header Refresh | MERGED (header) |
 | DESK-16 | Refreshed time "↻ HH:MM:SS" | strip | header clock hover | MERGED (header) |
@@ -346,12 +346,12 @@ own output, captured before it was deleted (`core/web/tests/fixtures/t1645-old-d
 | DESK-18 | ? popover: keys, Learn, density, glossary | strip | Desk ? sheet (keys, glossary, Learn, alert settings); density in the header ? menu | KEPT (T-1401) |
 | DESK-19 | Alerts-per-day cap select | ? popover | Desk ? sheet | KEPT (T-1401) |
 | DESK-20 | Desk / Review switch | strip | Desk tools line Desk | Review (header page tabs need the shell, a follow-up) | KEPT (T-1401) |
-| DESK-21 | READ-ONLY pill (phone, remote host) | strip | Desk tools line READ-ONLY (phone, remote host) | KEPT (T-1401) |
+| DESK-21 | READ-ONLY pill (phone, remote host) | strip | READ-ONLY chip in the case header (phone, remote host); no decision buttons | KEPT (T-1401; proved by t2516-desk-states.spec.ts, T-2516) |
 | DESK-22 | Day line "n open · n to decide · n alerts today" + why | under strip | KPIs "Open trades", "Decide now"; the alert counts in the Decide now drawer | MERGED (KPI strip, T-1401) |
 | DESK-23 | "Kept for review (not sent to you): N" + Alert history | header popover | "Decide now" KPI drawer: Today, kept for review, info alerts + Alert history | KEPT (T-1401) |
 | DESK-24 | NIFTY context line + details panel (direction, levels, option-chain levels, staged ideas) | under strip | KPI "NIFTY side"; its drawer holds the context line, age and the details | MOVED (T-1401) |
 | DESK-25 | NIFTY bias chip + truth checks | under strip | KPI "NIFTY side" value; the bias chip with contract and truth checks in its drawer | MERGED (KPI NIFTY side, T-1401) |
-| DESK-26 | Loss warning chip | under strip | KPI "Losses in a row" (advisory, amber at your preference) | MOVED (T-1401) |
+| DESK-26 | Loss warning chip | under strip | the Desk's advisory loss-warning line over the case ("⚠ Losing streak: …"); the count of losses in a row is a Trades fact (T-2507 wave 2, design 8.2 Desk, owner 31 Oct 2026: the KPI left the Desk strip) | MOVED (T-1401, T-2507) |
 | DESK-27 | Discipline facts in loss popover | under strip | KPI "Losses in a row" drawer | MOVED (T-1401) |
 | DESK-28 | Loose-alerts / flood chip + Acknowledge | under strip | one state line over the case card ("n alerts not on a row · show"); the list + Acknowledge in the drawer | KEPT (T-1401; CRITICAL stays in the Alert box) |
 | DESK-29 | CRITICAL banners (max 3) Show / Acknowledge | alert bar | Alert box, CRITICAL pinned | MERGED (Alert box) |

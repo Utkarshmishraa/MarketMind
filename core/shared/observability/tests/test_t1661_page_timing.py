@@ -15,7 +15,7 @@ CAPTURE = {"enabled": True, "windowMinutes": 15, "windowHours": 24, "minSamples"
            "defaults": {"settledMs": 2000, "readMs": 500}, "pages": {"desk": {"settledMs": 3000}, "news": {"settledMs": None}},
            "reads": {"chain": 800},
            "apiReads": [{"service": "market-data", "route": "/api/market/history/{symbol}", "budgetMs": 2000}],
-           "apiP95Ms": {"decisions": 500, "market-data": 500},
+           "apiP95Ms": {"ideas": 500, "market-data": 500},
            "routes": {"/market-insight": "options", "/orchestrator": "desk", "/dashboard": "dashboard", "/news": "news"}}
 
 
@@ -91,7 +91,7 @@ def test_service_routes_are_sample_weighted_per_caller_and_use_the_route_budget(
         return (ts(minutes_ago), service, route, route.replace("{symbol}", "NIFTY"), ms, sampled, caller)
     raw = [api(1 + i % 10, "INSIGHT_DATA", "/api/market/quotes", 1200, caller="service") for i in range(15)]
     raw += [api(1 + i % 10, "INSIGHT_DATA", "/api/market/quotes", 900) for i in range(10)]
-    # fast decisions reads kept 1 in 4 (40 rows = 160 requests) + 8 slow always-kept rows: weighted p95 is fast
+    # fast ideas reads kept 1 in 4 (40 rows = 160 requests) + 8 slow always-kept rows: weighted p95 is fast
     raw += [api(2, "ORCHESTRATOR", "/api/ideas/picks", 40, 0.25) for _ in range(40)]
     raw += [api(2, "ORCHESTRATOR", "/api/ideas/picks", 3000) for _ in range(8)]
     raw += [api(3, "INSIGHT_DATA", "/api/market/history/{symbol}", 1500) for _ in range(30)]   # own 2 s budget
@@ -112,13 +112,13 @@ def test_switch_is_ops_conf_perf_capture_enabled_and_a_missing_section_is_off(tm
     off = pt.disabled_model(NOW)
     assert off["enabled"] is False and off["items"] == [] and off["incidents"] == 0
     budget = tmp_path / "perf-budget.json"
-    budget.write_text('{"apiP95Ms": {"decisions": 500}}', encoding="utf-8")
+    budget.write_text('{"apiP95Ms": {"ideas": 500}}', encoding="utf-8")
     assert pt.load_capture(budget, {"PERF_CAPTURE_ENABLED": "1"})["enabled"] is False     # no capture section
-    budget.write_text('{"apiP95Ms": {"decisions": 500}, "capture": {"windowMinutes": 15}}', encoding="utf-8")
+    budget.write_text('{"apiP95Ms": {"ideas": 500}, "capture": {"windowMinutes": 15}}', encoding="utf-8")
     assert pt.load_capture(budget, {})["enabled"] is False                                 # missing key = off
     assert pt.load_capture(budget, {"PERF_CAPTURE_ENABLED": "0"})["enabled"] is False
     on = pt.load_capture(budget, {"PERF_CAPTURE_ENABLED": "1"})
-    assert on["enabled"] is True and on["apiP95Ms"] == {"decisions": 500} and on["windowMinutes"] == 15
+    assert on["enabled"] is True and on["apiP95Ms"] == {"ideas": 500} and on["windowMinutes"] == 15
 
 
 def test_a_page_not_budgeted_is_never_listed():
@@ -143,7 +143,7 @@ def test_the_real_budget_file_has_the_capture_section():
     capture = pt.load_capture(env={"PERF_CAPTURE_ENABLED": "1"})
     assert capture["enabled"] is True and capture["routes"]["/market-insight"] == "options"
     assert capture["defaults"]["readMs"] > 0 and capture["defaults"]["settledMs"] > 0 and capture["apiReads"]
-    assert capture["apiP95Ms"]["decisions"] > 0 and capture["windowHours"] <= pt.MAX_DAYS * 24
+    assert capture["apiP95Ms"]["ideas"] > 0 and capture["windowHours"] <= pt.MAX_DAYS * 24
 
 
 def test_t2110_a_stream_is_never_a_slow_read_and_is_reported_as_connection_health():

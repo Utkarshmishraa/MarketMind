@@ -175,7 +175,7 @@ function ListFooter({strip, demo, positionsError, reconcile, breakdown}) {
       <summary data-testid="reconcile-state" data-state={reconcile?.state || 'unavailable'} data-tone={tone}
         title={reconcile?.short ? `${reconcile.text}. ${reconcile.title}` : reconcile?.title || 'Kite positions not read yet.'}>Check against Kite: {reconcile?.short?.replace(/^Reconcile: /, '') || UNAVAILABLE}</summary>
       <p>{breakdown?.note || reconcile?.title || 'Kite positions not read yet.'}</p>
-      <table aria-label="Kite versus the Trade Tracker by contract"><thead><tr><th>Contract</th><th>Kite</th><th>Tracker trade legs (oldest lots sold first)</th><th>Difference</th></tr></thead>
+      <div className={styles.breakdownScroll}><table aria-label="Kite versus the Trade Tracker by contract"><thead><tr><th>Contract</th><th>Kite</th><th>Tracker trade legs (oldest lots sold first)</th><th>Difference</th></tr></thead>
         <tbody>{(breakdown?.rows || []).map(row => <tr key={row.symbol} data-contract={row.symbol}>
           <th scope="row">{row.name || row.symbol}</th>
           <td>{row.kite || row.symbol === 'Unallocated day P&L' ? exactMoney(row.kitePnl, {sign: true}) : 'not returned'}{row.kite ? <small> Qty {row.kite.qty ?? 'unknown'} · Avg {row.kite.avg == null ? 'not reported' : fixed(row.kite.avg)}</small> : null}</td>
@@ -183,7 +183,7 @@ function ListFooter({strip, demo, positionsError, reconcile, breakdown}) {
           <td>{exactMoney(row.difference, {sign: true})}</td>
         </tr>)}</tbody>
         <tfoot><tr><th>Total</th><td>{breakdown?.kiteTotal == null ? 'unavailable' : exactMoney(breakdown.kiteTotal, {sign: true})}</td><td>{breakdown?.miaTotal == null ? 'unavailable' : exactMoney(breakdown.miaTotal, {sign: true})}</td><td>{breakdown?.difference == null ? 'unavailable' : exactMoney(breakdown.difference, {sign: true})}</td></tr></tfoot>
-      </table>
+      </table></div>
     </details>
   </footer>;
 }

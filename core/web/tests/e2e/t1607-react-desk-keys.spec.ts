@@ -60,10 +60,12 @@ test('keys 1-7 bring that step\'s card into view and flash it; Esc clears the fl
   await openNew(page, fx);
   await readyNew(page);
   await selectNew(page, 'q:25100');
-  await page.locator('body').press('1');
+  // T-2507 (design 8.2): an idea's case draws Decision, Size and the watch cards; its alert / idea / evidence steps are in
+  // the Decision card's drawer, so key 5 (Decision) is the step card every idea case has
+  await page.locator('body').press('5');
   const flashed = page.locator('[data-testid="react-desk"] [data-flash="true"]');
   await expect(flashed).toHaveCount(1);
-  await expect(flashed).toHaveAttribute('data-card', 'alert');
+  await expect(flashed).toHaveAttribute('data-card', 'decision');
   await page.keyboard.press('Escape');
   await expect(flashed).toHaveCount(0);
 });
