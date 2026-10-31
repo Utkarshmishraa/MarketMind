@@ -8,7 +8,7 @@
   --crit: #ff8a80; --critBg: #3b1c1e; --critL: #7a3236; --act: #f2b544; --actBg: #33290f; --actL: #5f4a1e;
   --dec: #c9b3ff; --decBg: #241a3a; --decL: #8a74c9; --info: #9aa9bd; --infoBg: #1e2530; --ok: #7fd8b4; --okBg: #13302a;
   --learn: #bfe9d8; --learnBg: #132620; --learnL: #23463b; --demo: #f2d16b; --onDemo: #1a1300; --sel: #cdd5df;
-  color: var(--tx); font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 1.42;
+  color: var(--tx); font-family: var(--font-sans); font-size: 14px; line-height: 1.42;
 }
 :global([data-theme='light']) .scope {
   --bg: #f6f7f9; --s1: #ffffff; --s2: #f0f2f5; --s3: #e6e9ee; --line: #d5dae1; --line2: #7d8795; --tx: #161b22; --mu: #4a5462;
@@ -20,7 +20,7 @@
 .scope *, .scope *::before, .scope *::after { box-sizing: border-box; }
 .scope button, .scope a, .scope select, .scope input { font: inherit; color: inherit; }
 .scope input { background: var(--s2); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; min-height: 32px; color: var(--tx); }
-.num { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .scope [data-tone='up'] { color: var(--up); }
 .scope [data-tone='down'] { color: var(--down); }
 .scope [data-tone='act'] { color: var(--act); }
@@ -106,7 +106,7 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 /* the orders-at-placement table: one fact per line inside a cell; a figure (".num") never breaks */
 .execTable .num { white-space: nowrap; }
 .cellLine { display: block; }
-.table .r, .r { text-align: right; font-family: 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums; }
+.table .r, .r { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 /* 9 Oct 2026 clarity pass (tokens v1.1): one plain sentence, key figures in labelled cards, a price ladder, the words
    explained in one line each; bases, formulas, sources and UNAVAILABLE reasons sit closed under "Details". */
 .note, .warn, .crit, .learnLine, .learnBox, .lead, .whyText, .facts { max-width: 72ch; }
@@ -178,13 +178,13 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .chartSvg { width: 100%; height: auto; display: block; background: var(--s2); border-radius: 6px; }
 .bar { fill: var(--up); }
 .barWarn { fill: var(--down); }
-.svgText { fill: var(--mu); font-size: 12px; font-family: 'IBM Plex Mono', monospace; }
+.svgText { fill: var(--mu); font-size: 12px; font-family: var(--font-mono); }
 .fixList { margin: 0; padding-left: 18px; display: grid; gap: 8px; font-size: 13.5px; }
 .calendars { display: flex; flex-wrap: wrap; gap: 12px; }
 .cal { border-collapse: separate; border-spacing: 3px; font-size: 12px; }
 .cal caption { text-align: left; font-weight: 600; color: var(--mu); padding-bottom: 2px; }
 .cal th { color: var(--dim); font-weight: 600; }
-.cal td { font-family: 'IBM Plex Mono', monospace; padding: 4px; border-radius: 4px; background: var(--s2); color: var(--mu); text-align: center; min-width: 46px; height: 38px; vertical-align: top; }
+.cal td { font-family: var(--font-mono); padding: 4px; border-radius: 4px; background: var(--s2); color: var(--mu); text-align: center; min-width: 46px; height: 38px; vertical-align: top; }
 .cal td small { display: block; font-size: 12px; }
 .cal td[data-kind='weekend'] { background: transparent; color: var(--dim); }
 .cal td[data-kind='holiday'] { background: transparent; border: 1px dashed var(--line2); }

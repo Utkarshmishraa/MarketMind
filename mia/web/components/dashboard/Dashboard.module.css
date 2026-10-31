@@ -3,97 +3,39 @@
    below are this module's aliases of those tokens; --s3, primary and learn have no token and are mixed from tokens
    (tokens.json is frozen; --s3 is the live chart's mix). Up/down are blue/orange and always carry a sign.
    Fixed tile and row heights keep CLS at 0. */
-.root, .scope {
+.scope {
   --s1: var(--panel); --s2: var(--panel2); --s3: color-mix(in srgb, var(--panel2), var(--lineStrong) 12%); --line2: var(--lineStrong);
   --tx: var(--text); --mu: var(--muted); --dim: var(--faint);
   --pri: color-mix(in srgb, var(--up) 30%, var(--bg)); --priL: color-mix(in srgb, var(--up) 50%, var(--bg)); --onpri: var(--text);
   --learn: color-mix(in srgb, var(--ok) 60%, var(--text)); --learnBg: var(--okBg); --learnL: var(--okL);
-  color: var(--tx); font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 1.42;
+  color: var(--tx); font-family: var(--font-sans); font-size: 14px; line-height: 1.42;
 }
-:is(.root, .scope) {
+.scope {
   background: var(--bg); max-width: 1880px; margin: 0 auto; padding: 10px 16px 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0;
 }
-:global([data-theme='light']) :is(.root, .scope) {
+:global([data-theme='light']) .scope {
   --pri: var(--up); --priL: color-mix(in srgb, var(--up) 75%, var(--text)); --onpri: var(--panel);
 }
-:is(.root, .scope) *, :is(.root, .scope) *::before, :is(.root, .scope) *::after { box-sizing: border-box; }
-:is(.root, .scope) button, :is(.root, .scope) a, :is(.root, .scope) select { font: inherit; color: inherit; }
-.num, .n { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
-:is(.root, .scope) [data-dir='up'] { color: var(--up); }
-:is(.root, .scope) [data-dir='down'] { color: var(--down); }
-:is(.root, .scope) [data-dir='flat'] { color: var(--dim); }
-:is(.root, .scope) [data-dir='critical'], :is(.root, .scope) [data-tone='critical'] { color: var(--crit); }
-:is(.root, .scope) [data-unavailable] { color: var(--crit); }
-
-/* ── page strip (one compact row; the shell strip above already carries the clock, Kite and "No orders") ─────── */
-.top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; }
-.title { margin: 0; font-size: 16px; font-weight: 700; }
-.srOnly { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-.grow { flex: 1 1 auto; }
-.pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; font-size: 13px; color: var(--mu); background: var(--s2); text-decoration: none; white-space: normal; }
-/* T-663: while the checks load, the reserve is a pill holding an invisible copy of a typical answer, so it has the
-   answer's size at every width (one line on a PC, two on a phone) and the answer replacing it moves nothing. */
-@media (min-width: 1100px) {
-  .root .top { flex-wrap: nowrap; min-width: 0; }
-  .top > .pill { flex: 0 1 auto; min-width: 0; }
-  .top > .grow { flex: 1 1 0; min-width: 0; }
-}
-.pill[data-tone='ok'] { color: var(--ok); border-color: var(--ok); }
-.pill[data-tone='action'] { color: var(--act); border-color: var(--actL); background: var(--actBg); }
-.pill[data-tone='decide'] { color: var(--dec); border-color: var(--decL); background: var(--decBg); }
-.pill[data-tone='critical'] { color: var(--crit); border-color: var(--critL); background: var(--critBg); }
-.pill[data-tone='info'] { color: var(--info); background: var(--infoBg); }
+.scope *, .scope *::before, .scope *::after { box-sizing: border-box; }
+.scope button, .scope a, .scope select { font: inherit; color: inherit; }
+.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.scope [data-dir='up'] { color: var(--up); }
+.scope [data-dir='down'] { color: var(--down); }
+.scope [data-dir='flat'] { color: var(--dim); }
+.scope [data-dir='critical'], .scope [data-tone='critical'] { color: var(--crit); }
+.scope [data-unavailable] { color: var(--crit); }
 .btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--s2); color: var(--tx); border-radius: 6px; padding: 3px 10px; cursor: pointer; text-decoration: none; font-size: 13px; min-height: 28px; }
 .btn:hover { background: var(--s3); }
 .btn[aria-pressed='true'] { background: var(--learnBg); border-color: var(--learnL); color: var(--learn); }
-.ghost { background: transparent; }
 .primary { background: var(--pri); border-color: var(--priL); color: var(--onpri); justify-content: center; font-size: 14px; min-height: 32px; flex-shrink: 0; margin-top: 8px; }
 .linkBtn { background: none; border: 0; padding: 0; cursor: pointer; color: var(--tx); text-decoration: underline dotted; text-underline-offset: 3px; text-align: left; }
 .linkBtn[aria-pressed='true'] { font-weight: 700; color: var(--dec); }
 
-/* ── teaching ─────────────────────────────────────────────────────────────────────────────────────────────────── */
-.kpiHead { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); letter-spacing: .04em; }
-.kpiHead a { color: inherit; }
-.glossary { position: absolute; z-index: 30; top: 48px; right: 12px; width: min(640px, calc(100% - 24px)); box-shadow: 0 8px 24px rgba(0, 0, 0, .53); background: var(--s1); border: 1px solid var(--learnL); border-radius: 8px; padding: 10px 12px; max-height: 40vh; overflow-y: auto; flex-shrink: 0; }
-.glossary dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px 16px; }
-.glossary dt { font-weight: 600; font-size: 14px; }
-.glossary dd { margin: 0; font-size: 13.5px; color: var(--mu); }
-
 /* ── the market in one line: index tiles, India VIX, breadth ─────────────────────────────────────────────────── */
-.marketLine { display: grid; grid-template-columns: minmax(0, 4.6fr) minmax(0, 1fr) minmax(0, 1.25fr); gap: 8px; }
-.idxGroup { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
-.idxWhy { position: absolute; top: 6px; right: 8px; }
-.idxTile { display: flex; flex-direction: column; align-items: stretch; gap: 1px; min-width: 0; text-align: left; color: var(--tx);
-  background: var(--s1); border: 1px solid var(--line); border-top: 3px solid var(--line2); border-radius: 8px; padding: 5px 10px 6px; font: inherit; }
-button.idxTile { cursor: pointer; }
-button.idxTile:hover { background: var(--s2); }
-.idxTile[aria-pressed='true'] { box-shadow: inset 0 0 0 1px var(--decL); background: var(--s2); }
-.idxTile[data-stale] .idxLast { color: var(--dim); }
-.idxName { font-size: 13px; font-weight: 600; color: var(--mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.idxGroup > :nth-last-child(2) .idxName { padding-right: 44px; }   /* room for the why? at the group's top right */
-.idxTile[aria-pressed='true'] .idxName { color: var(--dec); }
-.idxLast { font-size: 20px; font-weight: 600; line-height: 1.15; }
-.idxMoveLabel { color: var(--dim); font-size: 11px; line-height: 1.1; }
-:is(.root, .scope) [data-tick='up'], :is(.root, .scope) [data-tick='down'] { border-radius: 2px; animation: dash-tick-up .4s ease-out; }
-:is(.root, .scope) [data-tick='down'] { animation-name: dash-tick-down; }
+.scope [data-tick='up'], .scope [data-tick='down'] { border-radius: 2px; animation: dash-tick-up .4s ease-out; }
+.scope [data-tick='down'] { animation-name: dash-tick-down; }
 @keyframes dash-tick-up { from { background-color: color-mix(in srgb, var(--up) 24%, transparent); } to { background-color: transparent; } }
 @keyframes dash-tick-down { from { background-color: color-mix(in srgb, var(--down) 24%, transparent); } to { background-color: transparent; } }
-@media (prefers-reduced-motion: reduce) { .root [data-tick='up'] { box-shadow: inset 0 -1px var(--up); } .root [data-tick='down'] { box-shadow: inset 0 -1px var(--down); } }
-.idxChg { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.idxRange { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; }
-.idxOpen { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@media (max-height: 860px) { .idxOpen { display: none; } }   /* short screens: the open marker on the bar carries it */
-.idxEmpty { grid-column: 1 / -1; }
-/* T-663: the index row keeps one height whether it is loading (skeleton), loaded (tiles, 115 px) or empty (the
-   UNAVAILABLE tile), so the board below does not jump when the first index answer arrives. */
-.idxTileSkeleton, .idxGroup > .kpi.idxEmpty { min-height: 115px; }
-.idxTileSkeleton { border: 1px solid var(--line); border-top: 3px solid var(--line); border-radius: 8px; background: linear-gradient(100deg, var(--s1) 30%, var(--s2) 45%, var(--s1) 60%); background-size: 220% 100%; animation: dash-shimmer 1.2s ease-in-out infinite; }
-.kpi { background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px 6px; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.kpi b { display: block; font-size: 20px; font-weight: 600; line-height: 1.15; overflow-wrap: break-word; }
-.kpi[data-kpi='needs'] b { font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 16px; }
-.kpi small { display: block; font-size: 12px; color: var(--mu); overflow-wrap: break-word; }
-.kpi[data-stale] b { color: var(--dim); }
-.kpi[data-kpi='needs'], .kpi[data-kpi='day'] { display: none; }   /* PC: in the desk panel; phone: in the top four */
 .range { position: relative; display: block; height: 10px; min-width: 60px; border-radius: 5px; background: var(--s3); margin: 6px 0 2px; }
 .range b { position: absolute; top: -2px; width: 3px; height: 14px; background: var(--tx); transform: translateX(-50%); border-radius: 1px; }
 .markPrev { position: absolute; top: -2px; width: 2px; height: 14px; background: var(--dim); transform: translateX(-50%); }
@@ -123,9 +65,6 @@ span.sparkSvg { display: block; height: 100%; }
 /* T-1536: a 2 px surface gap between the breadth segments */
 
 /* ── panels ───────────────────────────────────────────────────────────────────────────────────────────────────── */
-.card { background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; min-width: 0; }
-.cardHead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 6px; flex-shrink: 0; }
-.cardHead h2 { margin: 0; font-size: 12px; letter-spacing: .07em; color: var(--dim); text-transform: uppercase; font-weight: 600; }
 .from { font-size: 12px; color: var(--dim); margin: 0; }
 .from[data-stale] { color: var(--act); }
 p.from { margin: 0 0 4px; flex-shrink: 0; }
@@ -134,20 +73,12 @@ p.from { margin: 0 0 4px; flex-shrink: 0; }
 .kv { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px 14px; }
 .kv > div { display: flex; flex-direction: column; min-width: 0; }
 .kv dt { font-size: 12px; color: var(--dim); }
-.kv dd { margin: 0; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; font-size: 14px; overflow-wrap: break-word; }
+.kv dd { margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 14px; overflow-wrap: break-word; }
 .kv dd small { color: var(--mu); font-size: 12px; }
 .kv[data-stale] dd { color: var(--dim); }
-.wide { grid-column: 1 / -1; }
 .notice { font-size: 13px; color: var(--act); margin: 0 0 6px; flex-shrink: 0; }
 .unavailable { color: var(--crit); border: 1px solid var(--critL); border-radius: 6px; padding: 6px 10px; font-size: 13.5px; margin: 0; }
-.loading, :is(.root, .scope) [data-loading] { color: var(--dim); font-style: italic; }
-p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed var(--line2); border-radius: 6px; }
-.empty { color: var(--mu); font-size: 13.5px; padding: 8px 0; margin: 0; }
-.reason { font-size: 12px; color: var(--mu); margin: 2px 0 0; }
-.reason [data-tone='critical'] { color: var(--crit); }
-.contractDetails { font-size: 12px; }
-.contractDetails > summary { cursor: pointer; color: var(--mu); }
-.phoneAge { display: none; }
+.scope [data-loading] { color: var(--dim); font-style: italic; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; flex-wrap: wrap; }
 .seg button { background: var(--s2); color: var(--mu); border: 0; padding: 2px 9px; cursor: pointer; font-size: 13px; min-height: 26px; }
 .seg button[aria-pressed='true'] { background: var(--s3); color: var(--tx); font-weight: 600; }
@@ -158,7 +89,6 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
    The map box is as tall as its content up to --heat-max-h and scrolls inside, never sideways; the sector blocks flow in
    balanced columns no narrower than --heat-col-min inside it (an un-capped inner box: T-1481, a height-capped column box
    adds its extra columns sideways). Each block lays out as many square tiles a row as fit; 'By move' is one grid of them. */
-@keyframes dash-shimmer { to { background-position-x: -220%; } }
 .heat { max-height: var(--heat-max-h); overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; }
 .heat[data-frozen] { filter: grayscale(.85); }
 .heatMap { columns: var(--heat-col-min); column-gap: calc(2 * var(--heat-gap)); column-fill: balance; }
@@ -167,12 +97,12 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
 .sector:not([data-sector]) { display: contents; }
 .sectorHead { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 4px; font-size: 12px; line-height: 1.2; color: var(--mu); min-width: 0; }
 .sectorHead > span { white-space: nowrap; }
-.sectorHead em { font-style: normal; font-family: 'IBM Plex Mono', monospace; }
+.sectorHead em { font-style: normal; font-family: var(--font-mono); }
 .tile { box-sizing: border-box; width: var(--heat-tile); height: auto; aspect-ratio: 1 / 1; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: var(--s2); cursor: pointer; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; text-align: center; color: var(--tx); min-width: 0; overflow: hidden; }
 .tile[data-stale] { color: var(--mu); border-style: dashed; }
 .tile[data-missing] { color: var(--dim); border-style: dotted; }
-.tileSym { font-family: 'IBM Plex Mono', monospace; font-size: var(--heat-sym); line-height: 1.2; font-weight: 600; white-space: nowrap; }   /* monospace: at most 0.6 em a letter, so the longest symbol fits (layout.json dashboardHeat._tile) */
-.tilePct { font-family: 'IBM Plex Mono', monospace; font-size: var(--heat-text-min); line-height: 1.2; white-space: nowrap; }
+.tileSym { font-family: var(--font-mono); font-size: var(--heat-sym); line-height: 1.2; font-weight: 600; white-space: nowrap; }   /* monospace: at most 0.6 em a letter, so the longest symbol fits (layout.json dashboardHeat._tile) */
+.tilePct { font-family: var(--font-mono); font-size: var(--heat-text-min); line-height: 1.2; white-space: nowrap; }
 
 /* bars: sectors (diverging around 0) and movers (one scale for both sides) */
 .sectorBars, .barList { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-rows: minmax(24px, 1fr); align-content: stretch; }
@@ -199,56 +129,21 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
 .barTrack { position: relative; height: 10px; background: var(--s2); border-radius: 3px; }
 .barTrack i { left: 0; }
 
-/* desk: your day as KPI tiles, needs you as count chips, budget as a meter */
-.h3Note { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--mu); }
-.stat { background: var(--s2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; min-width: 0; }
-.stat small { display: block; font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.stat b { display: block; font-size: 14px; font-weight: 600; white-space: normal; overflow-wrap: break-word; }
-.budget { margin-top: 8px; }
-.meter { position: relative; display: block; height: 10px; border-radius: 5px; background: var(--s3); overflow: hidden; margin: 4px 0; }
-.meter i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--act); }
-.meter[data-over] i { background: var(--crit); }
-.budgetText { margin: 0; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; font-size: 13.5px; }
-.budgetText small { font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 12px; color: var(--mu); }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip { display: inline-flex; align-items: baseline; gap: 5px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 11px; font-size: 13.5px; color: var(--mu); background: var(--s2); text-decoration: none; }
-.chip b { font-size: 17px; color: var(--tx); }
-.chip[data-tone='critical'] { color: var(--crit); border-color: var(--critL); background: var(--critBg); }
-.chip[data-tone='critical'] b { color: var(--crit); }
-.chip[data-tone='decide'] { color: var(--dec); border-color: var(--decL); background: var(--decBg); }
-.chip[data-tone='decide'] b { color: var(--dec); }
-
 .sources { padding-left: 18px; font-size: 13.5px; }
 .sources a { color: var(--dec); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.footer { font-size: 12px; color: var(--dim); padding-right: 48px; }   /* the fixed page help button sits at the right end */
 .phoneTabs { display: none; }
 /* The shell's Comfort density gives every button a 36 px minimum (globals.css); compact in-panel controls opt out so the
    page fits one screen. Font sizes are untouched (T-509). */
-:is(.root, .scope) .seg button, :is(.root, .scope) .select, :is(.root, .scope) .linkBtn, :is(.root, .scope) .tile, :is(.root, .scope) .btn, :is(.root, .scope) .idxTile { min-height: var(--tap-min) !important; }   /* T-1951: 0 with a mouse, the touch floor on a touch screen (ui.css) */
+.scope .seg button, .scope .select, .scope .linkBtn, .scope .tile, .scope .btn { min-height: var(--tap-min) !important; }   /* T-1951: 0 with a mouse, the touch floor on a touch screen (ui.css) */
 
 /* ── T-552 one screen (PC): strip, market line, board and footer fill the content area under the shell header ── */
 @media (min-width: 1181px) {
-  :global(.viewport-layout) :global(.content-wrap) > .root.screen { padding-bottom: 0; }   /* T-533 help gap: the footer row takes it */
   .screen { height: 100%; min-height: 0; overflow: hidden; padding: 4px 4px 2px; gap: 8px; }
-  .board { flex: 1 1 0; min-height: 0; display: grid; gap: 8px; align-items: stretch;
-    grid-template-columns: minmax(0, 2.6fr) minmax(0, 1.35fr) minmax(0, .9fr); grid-template-rows: minmax(0, 1fr); }
-  .panel { display: flex; flex-direction: column; min-height: 0; height: 100%; overflow: hidden; }
-  .cell { display: flex; min-height: 0; min-width: 0; }
-  .cell > .panel { flex: 1; }
-  .fillBody { flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
 }
 /* very short screens: keep panels usable and let the page scroll instead of squeezing them */
 @media (min-width: 1181px) and (max-height: 620px) {
   .screen { height: auto; overflow: visible; }
-  .board { flex: none; height: 440px; }
-}
-
-@media (max-width: 1180px) {
-  .marketLine { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .idxGroup { grid-column: 1 / -1; grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
-  .board { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
-  .board > [data-region='heat'] { grid-column: 1 / -1; }
 }
 
 /* Phone (T-395.7): read-only; KPIs 2 x 2 (Needs you in the top four: a CRITICAL on a held trade outranks breadth),
@@ -260,71 +155,18 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
   .scope :global(.ui-kpi-l1) { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; white-space: normal; }
   .scope :global(.ui-kpi-label) { width: 100%; white-space: normal; overflow: visible; text-overflow: clip; }
 
-  .root { padding: 8px 16px 16px; }
-  .marketLine { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .kpi[data-kpi='needs'], .kpi[data-kpi='day'] { display: flex; }
-  .kpi[data-kpi='nifty'] { order: 1; } .kpi[data-kpi='needs'] { order: 2; } .kpi[data-kpi='vix'] { order: 3; }
-  .kpi[data-kpi='day'] { order: 4; } .kpi[data-kpi='breadth'] { order: 5; } .kpi[data-kpi='sectors'] { order: 6; }
-  .idxGroup { order: 7; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .phoneTabs { display: flex; gap: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
   .phoneTabs button { flex: 1; min-height: 44px; background: var(--s2); border: 0; color: var(--mu); cursor: pointer; }
   .phoneTabs button[aria-pressed='true'] { background: var(--s3); color: var(--tx); font-weight: 600; }
-  .optCol { display: none !important; }
-  .phoneAge { display: block; font-size: 12px; color: var(--dim); }
-  .board { grid-template-columns: minmax(0, 1fr); }
-  .root [data-region='heat'], :is(.root, .scope) [data-region='sec'] { display: none; }
-  .root[data-tab='idx'] [data-region='mov'], .root[data-tab='idx'] [data-region='desk'] { display: none; }
-  .root[data-tab='mov'] [data-region='idx'], .root[data-tab='mov'] [data-region='desk'] { display: none; }
-  .root[data-tab='desk'] [data-region='idx'], .root[data-tab='desk'] [data-region='mov'] { display: none; }
+  .scope [data-region='sec'] { display: none; }
   .linkBtn { pointer-events: none; text-decoration: none; }   /* T-2120: a heatmap tile opens its details on tap */
   .movers { grid-template-rows: auto auto; }
 }
 
-
-@media (prefers-reduced-motion: reduce) { .root * { transition: none !important; animation: none !important; } }
-
-/* Card freshness is sourced from the same company quotes as the content. */
-.freshChip { border: 1px solid var(--line); border-radius: 999px; padding: 1px 6px; font-size: 12px; color: var(--mu); }
-
 .sectorBars li, .barList li { column-gap: 4px; }
 
-/* Sectors and movers stack in a vertical column, preserving the desk card's readable width. */
-.marketPanels { display: grid; grid-template-rows: minmax(0, .85fr) minmax(0, 1.15fr); gap: 8px; min-width: 0; min-height: 0; }
-@media (min-width: 1181px) {
-  .marketPanels .movers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
-  .marketPanels .barList li { column-gap: 0; }
-  .marketPanels .barList li > button { font-size: 13px; }
-  .marketPanels .sectorBars { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(var(--sector-rows), minmax(16px, 1fr)); grid-auto-flow: column; column-gap: 8px; }
-  .marketPanels .sectorBars li { grid-template-columns: max-content minmax(0, 1fr) max-content 2ch; column-gap: 1px; }
-  .marketPanels .barList { grid-auto-rows: minmax(20px, 1fr); min-height: 0; }
-  .marketPanels .movers > div { min-height: 0; }
-  .marketPanels .barList .num { font-size: 12px; }
-}
-@media (min-width: 1181px) and (max-width: 1350px) { .marketPanels .movers { display: flex; } }
-@media (max-width: 1180px) { .marketPanels { display: contents; } }
-
-/* On phones, quoted index cards precede summaries and range figures use separate lines. */
-@media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
-  .idxGroup { order: 0; }
-  .idxRange { flex-direction: column; align-items: flex-start; gap: 0; }
-  .phoneAge { white-space: normal; margin-top: 4px; }
-}
-
-@media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
-  .idxName, .idxChg { white-space: normal; overflow: visible; text-overflow: clip; }
-  .idxWhy { display: none; }
-}
-
-/* A compact Help menu; the glossary is a bounded reference card, not a full-width band. */
 .screen { position: relative; }
-.help { position: relative; flex-shrink: 0; }
-.help summary { cursor: pointer; list-style: none; }
-.help summary::-webkit-details-marker { display: none; }
-.helpMenu { position: absolute; z-index: 31; top: 100%; right: 0; padding: 6px; background: var(--s1); border: 1px solid var(--line); border-radius: 6px; }
-.phoneFooter { display: none; }
-@media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) { .phoneFooter { display: block; } }
 /* T-1017: the day's spot line inside each index tile; fixed height so nothing shifts when it arrives */
-.idxTile { position: relative; }
 /* overlaid on the empty right half beside the price: zero layout height, so tiles, skeletons and the map keep their size */
 .idxSpark { position: absolute; top: 24px; right: 8px; width: 44%; height: 26px; pointer-events: none; }
 span.idxSpark { display: none; }

@@ -29,7 +29,7 @@ export default function PeerTable({ peers = [], holding = null, isOwned = false 
         <tbody>
           {peers.map((p) => (
             <tr key={p.symbol}>
-              <td style={{ fontFamily: 'IBM Plex Mono, monospace', fontWeight: 700 }}>{p.symbol}</td>
+              <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 700 }}>{p.symbol}</td>
               <td>{p.name}</td>
               <td><span className="peer-sector-tag">{p.sector}</span></td>
               <td style={{ color: '#9ab5a7', fontSize: 11 }}>Sector peer – monitor relative performance</td>

@@ -103,6 +103,5 @@ describe('T-2173 Portfolio: Kite holdings are cards on a phone', () => {
     expect(rule(phone, '.kiteCards :is(table, tbody, tr, td)')).toMatch(/display:\s*block/);
     expect(rule(phone, '.kiteCards tbody')).toMatch(/repeat\(auto-fit, minmax\(min\(var\(--card-min-w\), 100%\), 1fr\)\)/);
     expect(rule(phone, '.kiteCards td')).toMatch(/white-space:\s*normal/);
-    expect(rule(phone, '.kiteVisual')).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
   });
 });

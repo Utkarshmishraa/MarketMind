@@ -438,6 +438,12 @@ const BANNED_CASED = (text: string) => {
   return m[1] ? /^(PCR|OI|ATM|FIFO|p95|CHASE|DECIDE|SHADOW)$/.test(m[1]) : true;
 };
 
+// T-2522: an ALL-CAPS word of 3+ letters (with or without underscores) on a tile face is a served code, except the
+// market names and abbreviations a trader reads as words and the T-1445 STALE age chip.
+const CAPS_CODE = /\b[A-Z][A-Z0-9]{2,}(?:_[A-Z0-9]+)*\b/g;
+const CAPS_OK = new Set(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX', 'IST', 'LTP', 'GTT', 'VIX', 'NSE', 'BSE', 'ATM', 'PCR',
+  'EMA', 'ATR', 'MIS', 'NRML', 'SEBI', 'STALE']);
+
 /** Each page's KPI strip as its builder returns it for an empty read (the strip always shows every tile). */
 async function kpiStrips(): Promise<Record<string, Array<{label: string}>>> {
   const out: Record<string, Array<{label: string}>> = {};
@@ -562,6 +568,30 @@ describe('clear at a glance: KPI strips and card faces', () => {
     for (const page of Object.keys(PAGES)) {
       const hits = faceLabels(page).filter(l => BANNED_CASED(l.text));
       if (hits.length) bad[page] = [...new Set(hits.map(l => `${l.text} (${l.at})`))];
+    }
+    expect(bad).toEqual({});
+  });
+  // T-2522 (live 31 Oct: the Dashboard's "Market trend" VALUE was the raw code "RANGE" while its label was clean): a KPI
+  // tile's face (its value and change line) never shows a served ALL-CAPS code. Swept: every strip as built for an empty
+  // read, and the Dashboard's trend KPI for every trend code the regime owner can send (read from
+  // mia/ideas/regime_vocab.py CANONICAL_TRENDS, so a new server code is covered) plus one it has never sent.
+  it('has no served ALL-CAPS code on a KPI tile face (value and change)', async () => {
+    const vocab = fs.readFileSync(path.join(ROOT, '..', 'ideas', 'regime_vocab.py'), 'utf8');
+    const served = [...(vocab.match(/^CANONICAL_TRENDS\s*=\s*\(([^)]*)\)/m)?.[1] || '').matchAll(/"([A-Z_]+)"/g)].map(m => m[1]);
+    expect(served).toEqual(expect.arrayContaining(['TREND_UP', 'TREND_DOWN', 'RANGE']));   // the reader found the codes
+    const {marketTrend} = await import('../components/dashboard/model.js');
+    const {dashboardKpis} = await import('../components/dashboard/template.js');
+    const strips = await kpiStrips();
+    for (const code of [...served, 'NEVER_SENT', 'CHOPPY']) {
+      const trend = marketTrend({session_plan: {bias: {value: code, as_of: '2026-10-30T09:00:00+05:30', stale: false,
+        reason: code === 'UNAVAILABLE' ? 'no regime label in the snapshot' : undefined}}}, Date.parse('2026-10-30T10:00:00+05:30'));
+      strips[`/dashboard (trend ${code})`] = dashboardKpis({trend}).filter(k => k.id === 'trend');
+    }
+    const bad: Record<string, string[]> = {};
+    for (const [page, kpis] of Object.entries(strips)) {
+      const hits = (kpis as Array<{value?: unknown; change?: unknown}>).flatMap(k => [k.value, k.change])
+        .flatMap(t => (typeof t === 'string' ? t.match(CAPS_CODE) || [] : [])).filter(w => !CAPS_OK.has(w));
+      if (hits.length) bad[page] = hits;
     }
     expect(bad).toEqual({});
   });

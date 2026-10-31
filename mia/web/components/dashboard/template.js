@@ -46,7 +46,7 @@ export function dashboardKpis(view) {
 
   const trend = view.trend || {};
   const trendKpi = view.planLoading ? {value: null, loading: true}
-    : trend.value ? {value: trend.value, state: trend.stale ? 'act' : 'info', change: trend.stale || undefined}
+    : trend.value ? {value: trend.value, state: trend.stale ? 'act' : 'info', change: trend.stale || undefined, reason: trend.reason}
       : unavailable(withoutUnavailable(trend.reason || 'no market trend reading'));
 
   const stocks = isNum(b?.advances) && isNum(b?.declines)

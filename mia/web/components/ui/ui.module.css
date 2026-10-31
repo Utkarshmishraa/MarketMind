@@ -16,16 +16,6 @@
 .headerSide { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .actions { display: flex; align-items: center; gap: 4px; }
 
-.pill {
-  display: inline-flex; align-items: center; gap: 5px;
-  height: 22px; padding: 0 8px; border-radius: 999px;
-  font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
-  border: 1px solid var(--chip-border); background: var(--chip-bg); color: var(--muted); white-space: nowrap;
-}
-.pill[data-tone='warn'] { color: var(--act); background: var(--actBg); border-color: var(--actL); }   /* T-1070: the shell strip's meaning colours */
-.pill[data-tone='bad'] { color: var(--crit); background: var(--critBg); border-color: var(--critL); }
-.pill[data-tone='good'] { color: var(--ok); background: var(--okBg); border-color: transparent; }   /* owner 19 Oct: no plain white status text */
-
 .iconButton.iconButton {
   position: relative;
   display: inline-grid; place-items: center;
@@ -39,8 +29,6 @@
 .iconButton:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .iconButton:disabled { opacity: .4; cursor: not-allowed; }
 .iconButton.iconButton[aria-pressed='true'] { background: var(--surface-soft); color: var(--accent); border-color: var(--border-strong); }
-.iconButton.primary { color: var(--accent-ink); background: var(--accent); }
-.iconButton.primary:hover:not(:disabled) { background: var(--accent); color: var(--accent-ink); filter: brightness(1.07); }
 .busy svg { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -72,7 +60,6 @@
 /* T-339: slim sticky page header (inside scrolling pages the title and status stay in view) */
 .pageHeader { position: sticky; top: 0; z-index: 20; background: var(--page-bg); min-height: 34px; margin-bottom: 6px; padding-bottom: 6px; }
 .headerSide { gap: 4px; }
-.pill { padding: 0 6px; }
 
 /* 6 Oct layered header: the page title lives in the app header (status strip); the h1 stays for screen readers only.
    Tripled class outranks the legacy global `main>header h1` size rules. */
@@ -99,7 +86,7 @@
 .kvRow:first-child { border-top: 0; }
 .kvLabel { margin: 0; color: var(--muted); font-size: 13px; font-weight: 600; overflow-wrap: break-word; }
 .kvValue { margin: 0; min-width: 0; color: var(--text); white-space: normal; overflow-wrap: break-word; word-break: break-word; }
-.kvValue[data-mono='true'] { font-family: 'IBM Plex Mono', ui-monospace, Consolas, monospace; font-size: 13px; }
+.kvValue[data-mono='true'] { font-family: var(--font-mono); font-size: 13px; }
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) { .kvRow { grid-template-columns: minmax(0, 1fr); gap: 1px; } }
 :global(html[data-density='comfort']) .kvLabel { font-size: 14.5px; }
 :global(html[data-density='comfort']) .kvValue[data-mono='true'] { font-size: 14.5px; }

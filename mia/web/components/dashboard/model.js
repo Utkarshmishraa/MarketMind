@@ -6,8 +6,7 @@ import {dayLabel, hmText, istNow} from '@/lib/market-calendar';
 import {isAfterClose, isBeforeOpen} from '@/lib/session-phase';
 import {OPEN_PHASES} from '@/lib/market-day';
 import {fixed} from '@/lib/ui-core/money.js';
-import {plain} from '@/lib/plain-words';
-import {biasStale} from '@/lib/ui-core/nifty-plan.js';
+import {biasStale, trendWord} from '@/lib/ui-core/nifty-plan.js';
 import rFormat from '@/lib/r-format.js';
 import {UNAVAILABLE as UNAVAILABLE_WORDS, UNAVAILABLE_VALUE} from '@/lib/missing-words';
 
@@ -168,8 +167,10 @@ export function marketTrend(plan, now = null) {
   const bias = plan?.session_plan?.bias || plan?.morning_brief?.bias || null;
   if (!bias) return {value: null, reason: 'the pre-market plan has no market trend reading'};
   if (!bias.value || bias.value === 'UNAVAILABLE') return {value: null, reason: bias.reason || 'no market trend reading'};
-  const word = plain(bias.value);
-  return {value: word.text.charAt(0).toUpperCase() + word.text.slice(1), title: word.title, asOf: bias.as_of || null, stale: biasStale(bias, now)};
+  // T-2522: the one trend-word map; a code with no word reads "Not known" and its drawer names the code
+  const word = trendWord(bias.value);
+  return {value: word.text, asOf: bias.as_of || null, stale: biasStale(bias, now),
+    ...(word.known ? {} : {reason: `the trend reading "${bias.value}" has no plain word yet`})};
 }
 
 /** Yesterday's result in one line: the ideas' total R and how many reached Target 1 or the stop first (the plan's

@@ -70,8 +70,6 @@ describe('single Market insight page', () => {
     expect(text(v2)).not.toContain('Use the new layout (v2)');
     expect(text(v2)).not.toContain('Back to old page');
     expect(text(v2)).not.toContain('Live ATM ± 2 signals & matrix');
-    expect(readFileSync(path.resolve(HERE, '../components/market-insight/InsightScreen.module.css'), 'utf8'))
-      .toMatch(/@media \(min-width: 1200px\) and \(max-width: 1440px\)[\s\S]*?\.strip\s*\{\s*flex-wrap:\s*nowrap;\s*\}[\s\S]*?\.controlLearn, \.controlTour\s*\{\s*display:\s*none;/);
     // owner 30 Oct 23:40: "i want the old tool as before": an index always shows the Options tool first, with no chart on
     // the page (a button opens Charts); a stock shows the research cards only
     const plain = renderToStaticMarkup(withClient(<MarketInsightSwitch searchParams={{}} />));

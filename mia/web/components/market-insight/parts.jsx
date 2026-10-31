@@ -70,7 +70,7 @@ export function Facts({ items, tour }) {
       {items.filter(Boolean).map(f => (
         <div key={f.label} className={s.fact} title={f.title || (typeof f.sub === 'string' ? f.sub : undefined)} data-fact={f.id || undefined}>
           <dt>{f.label}</dt>
-          <dd className={`${s.factValue} ${f.tone ? s[f.tone] : ''}`}>{f.value}</dd>
+          <dd className={s.factValue}>{f.value}</dd>
           <dd className={s.factSub}>{f.sub ?? '\u00a0'}</dd>
         </div>
       ))}

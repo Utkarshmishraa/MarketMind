@@ -19,7 +19,7 @@ const ACCENT  = '#54d18a';
 function ChartTooltip({ active, payload, label, suffix = '' }) {
   if (!active || !payload?.length) return null;
   return (
-    <div style={{ background: '#111e19', border: '1px solid #233b33', padding: '6px 10px', borderRadius: 8, fontSize: 11, fontFamily: 'IBM Plex Mono, monospace' }}>
+    <div style={{ background: '#111e19', border: '1px solid #233b33', padding: '6px 10px', borderRadius: 8, fontSize: 11, fontFamily: 'var(--font-mono)' }}>
       <div style={{ color: TEXT, marginBottom: 4 }}>{label}</div>
       {payload.map(p => (
         <div key={p.name} style={{ color: p.color || ACCENT }}>{p.name}: {p.value != null ? Number(p.value).toFixed(2) : '—'}{suffix}</div>

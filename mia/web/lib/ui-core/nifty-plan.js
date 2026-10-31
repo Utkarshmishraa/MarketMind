@@ -21,6 +21,18 @@ export function planStatus(t) {
 export const historyStatus = h => (h.status === 'LAPSED' ? `closed ${h.window_closes_ist || h.lapsed_at_ist || ''}`.trim()
   : String(h.status || '').toLowerCase().replace(/_/g, ' '));
 
+/** T-2522 (live 31 Oct: the Dashboard's "Market trend" showed the raw code "RANGE"): the regime owner's trend codes
+ *  (mia/ideas/regime_vocab.py CANONICAL_TRENDS; its UNAVAILABLE is "no reading", never a trend) in plain words. ONE map
+ *  for the Dashboard KPI and the Backtest regime rows. */
+export const TREND_WORDS = Object.freeze({TREND_UP: 'Trend up', TREND_DOWN: 'Trend down', RANGE: 'Sideways'});
+
+/** A trend code in words: {text, known}. A code with no word reads "Not known" (the caller keeps the code for its
+ *  drawer), never the raw code. */
+export function trendWord(code) {
+  const text = TREND_WORDS[String(code ?? '')];
+  return text ? {text, known: true} : {text: 'Not known', known: false};
+}
+
 /** "STALE · 3 min" (whole minutes, T-1445) only when the service marks the bias stale; '' otherwise. */
 export function biasStale(bias, now) {
   if (!bias || !bias.stale) return '';

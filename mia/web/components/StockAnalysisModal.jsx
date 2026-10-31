@@ -32,7 +32,7 @@ function StatRow({ label, value, color }) {
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid var(--border)' }}>
       <span style={{ fontSize: 12, color: 'var(--muted)' }}>{label}</span>
-      <span style={{ fontSize: 12, fontWeight: 600, color: color || 'var(--text)', fontFamily: "'IBM Plex Mono',monospace" }}>{value}</span>
+      <span style={{ fontSize: 12, fontWeight: 600, color: color || 'var(--text)', fontFamily: 'var(--font-mono)' }}>{value}</span>
     </div>
   );
 }
@@ -42,7 +42,7 @@ function FactorRow({ factor }) {
   const dirBg    = factor.dir === 'BUY' ? 'color-mix(in srgb, var(--buy-text) 10%, transparent)' : factor.dir === 'SELL' ? 'color-mix(in srgb, var(--sell-text) 10%, transparent)' : 'var(--surface-soft)';
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 0', borderBottom: '1px solid var(--border)' }}>
-      <span style={{ minWidth: 70, fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 999, background: dirBg, color: dirColor, fontFamily: "'IBM Plex Mono',monospace", textAlign: 'center' }}>
+      <span style={{ minWidth: 70, fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 999, background: dirBg, color: dirColor, fontFamily: 'var(--font-mono)', textAlign: 'center' }}>
         {factor.dir}
       </span>
       <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)', minWidth: 120 }}>{factor.label}</span>
@@ -79,7 +79,7 @@ function ScoreDial({ label, value }) {
   const display = value == null ? 'N/A' : Math.round(value);
   return (
     <div style={{ textAlign: 'center', padding: '10px 8px', background: 'var(--surface-soft)', borderRadius: 10, border: `1px solid color-mix(in srgb, ${color} 20.00%, transparent)` }}>
-      <div style={{ fontSize: 20, fontWeight: 800, color, fontFamily: "'IBM Plex Mono',monospace" }}>{display}</div>
+      <div style={{ fontSize: 20, fontWeight: 800, color, fontFamily: 'var(--font-mono)' }}>{display}</div>
       <div style={{ fontSize: 9, color: 'var(--muted)', marginTop: 2 }}>{label}</div>
     </div>
   );
@@ -133,7 +133,7 @@ function PositionIntelligenceCard({ pi }) {
       {/* Header band */}
       <div style={{ padding: '14px 18px', background: `color-mix(in srgb, ${color} 9.41%, transparent)`, borderBottom: `1px solid color-mix(in srgb, ${color} 20.00%, transparent)`, display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
         <div>
-          <div style={{ fontSize: 10, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", letterSpacing: '0.08em' }}>{decisionHeading}</div>
+          <div style={{ fontSize: 10, color: 'var(--muted)', fontFamily: 'var(--font-mono)', letterSpacing: '0.08em' }}>{decisionHeading}</div>
           <div style={{ fontSize: 28, fontWeight: 900, color, letterSpacing: '0.01em', lineHeight: 1.15 }}>{pi.recommendationLabel}</div>
           <div style={{ fontSize: 12, color: 'var(--text)' }}>{pi.suggestedAction}</div>
         </div>
@@ -157,7 +157,7 @@ function PositionIntelligenceCard({ pi }) {
             ].map(([l, v, c]) => (
               <div key={l} style={{ flex: '1 1 90px', textAlign: 'center', padding: '8px 10px', background: 'var(--surface-soft)', borderRadius: 8, border: '1px solid var(--border)' }}>
                 <div style={{ fontSize: 10, color: 'var(--muted)' }}>{l}</div>
-                <div style={{ fontSize: 15, fontWeight: 700, color: c || 'var(--text)', fontFamily: "'IBM Plex Mono',monospace" }}>{v}</div>
+                <div style={{ fontSize: 15, fontWeight: 700, color: c || 'var(--text)', fontFamily: 'var(--font-mono)' }}>{v}</div>
               </div>
             ))}
           </div>
@@ -166,7 +166,7 @@ function PositionIntelligenceCard({ pi }) {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
             <div style={{ padding: '10px 12px', background: 'var(--surface-soft)', borderRadius: 8, border: '1px solid var(--border)' }}>
               <div style={{ fontSize: 10, color: 'var(--muted)' }}>Position status</div>
-              <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--buy-text)', fontFamily: "'IBM Plex Mono',monospace" }}>NOT HELD</div>
+              <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--buy-text)', fontFamily: 'var(--font-mono)' }}>NOT HELD</div>
             </div>
             <div style={{ padding: '10px 12px', background: 'var(--surface-soft)', borderRadius: 8, border: '1px solid var(--border)' }}>
               <div style={{ fontSize: 10, color: 'var(--muted)' }}>Decision scope</div>
@@ -178,7 +178,7 @@ function PositionIntelligenceCard({ pi }) {
         {/* Reasons + trade plan */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16 }}>
           <div>
-            <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 8 }}>REASONING</div>
+            <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: 'var(--font-mono)', marginBottom: 8 }}>REASONING</div>
             <ul style={{ margin: 0, paddingLeft: 16, display: 'grid', gap: 5 }}>
               {(pi.reasons || []).map((r, i) => (
                 <li key={i} style={{ fontSize: 12.5, color: 'var(--text)', lineHeight: 1.45 }}>{r}</li>
@@ -186,7 +186,7 @@ function PositionIntelligenceCard({ pi }) {
             </ul>
           </div>
           <div>
-            <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 8 }}>{planHeading}</div>
+            <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: 'var(--font-mono)', marginBottom: 8 }}>{planHeading}</div>
             <div style={{ display: 'grid', gap: 6 }}>
               {pi.addMoreZone && (
                 <PlanRow label={zoneLabel} value={`₹${pi.addMoreZone.low} – ₹${pi.addMoreZone.high}`} color="var(--buy-text)" />
@@ -206,13 +206,13 @@ function PositionIntelligenceCard({ pi }) {
 
         {/* Scenarios */}
         <div>
-          <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 8 }}>1-YEAR SCENARIO PROBABILITIES</div>
+          <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: 'var(--font-mono)', marginBottom: 8 }}>1-YEAR SCENARIO PROBABILITIES</div>
           <ScenarioBar scenarios={pi.scenarios || { bullish: 33, neutral: 34, bearish: 33 }} />
         </div>
 
         {/* Health scores */}
         <div>
-          <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 8 }}>POSITION HEALTH SCORES</div>
+          <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: 'var(--font-mono)', marginBottom: 8 }}>POSITION HEALTH SCORES</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(76px, 1fr))', gap: 8 }}>
             <ScoreDial label={SCORE_LABELS.overall} value={hs.overall} />
             <ScoreDial label={SCORE_LABELS.technical} value={hs.technical} />
@@ -280,7 +280,7 @@ function PositionIntelligenceCard({ pi }) {
                 const st = CHECK_VERDICT_STYLE[c.verdict] || CHECK_VERDICT_STYLE.na;
                 return (
                   <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', borderRadius: 7, background: 'var(--surface-soft)', border: '1px solid var(--border)', opacity: c.verdict === 'na' ? 0.55 : 1 }}>
-                    <span style={{ minWidth: 58, fontSize: 8.5, fontWeight: 700, padding: '2px 5px', borderRadius: 999, background: st.bg, color: st.c, textAlign: 'center', fontFamily: "'IBM Plex Mono',monospace" }}>{st.t}</span>
+                    <span style={{ minWidth: 58, fontSize: 8.5, fontWeight: 700, padding: '2px 5px', borderRadius: 999, background: st.bg, color: st.c, textAlign: 'center', fontFamily: 'var(--font-mono)' }}>{st.t}</span>
                     <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text)', minWidth: 96 }}>{c.label}</span>
                     <span style={{ fontSize: 10.5, color: 'var(--muted)', flex: 1 }}>{c.note}</span>
                   </div>
@@ -298,7 +298,7 @@ function PlanRow({ label, value, color }) {
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 10px', background: 'var(--surface-soft)', borderRadius: 7, border: '1px solid var(--border)' }}>
       <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>{label}</span>
-      <span style={{ fontSize: 12.5, fontWeight: 700, color: color || 'var(--text)', fontFamily: "'IBM Plex Mono',monospace" }}>{value}</span>
+      <span style={{ fontSize: 12.5, fontWeight: 700, color: color || 'var(--text)', fontFamily: 'var(--font-mono)' }}>{value}</span>
     </div>
   );
 }
@@ -306,7 +306,7 @@ function PlanRow({ label, value, color }) {
 function SectionAnchor({ title, children, sectionRef }) {
   return (
     <section ref={sectionRef} style={{ display: 'grid', gap: 12, scrollMarginTop: 12 }}>
-      <div style={{ fontSize: 10, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", letterSpacing: '0.08em' }}>{title}</div>
+      <div style={{ fontSize: 10, color: 'var(--muted)', fontFamily: 'var(--font-mono)', letterSpacing: '0.08em' }}>{title}</div>
       {children}
     </section>
   );
@@ -487,7 +487,7 @@ export default function StockAnalysisModal({
         }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 20, fontWeight: 800, color: 'var(--text)', fontFamily: "'IBM Plex Mono',monospace", letterSpacing: '0.04em' }}>
+              <span style={{ fontSize: 20, fontWeight: 800, color: 'var(--text)', fontFamily: 'var(--font-mono)', letterSpacing: '0.04em' }}>
                 {companyName || symbol}
               </span>
               {headerLabel && (
@@ -495,7 +495,7 @@ export default function StockAnalysisModal({
                   padding: '4px 14px', borderRadius: 999, fontSize: 13, fontWeight: 800,
                   background: `color-mix(in srgb, ${headerColor} 13.33%, transparent)`, color: headerColor,
                   border: `1px solid color-mix(in srgb, ${headerColor} 33.33%, transparent)`,
-                  fontFamily: "'IBM Plex Mono',monospace",
+                  fontFamily: 'var(--font-mono)',
                 }}>
                   {headerLabel}
                 </span>
@@ -514,7 +514,7 @@ export default function StockAnalysisModal({
               </div>
             )}
             {companyName && companyName !== symbol && (
-              <div style={{ marginTop: 2, fontSize: 11, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>
+              <div style={{ marginTop: 2, fontSize: 11, color: 'var(--muted)', fontFamily: 'var(--font-mono)' }}>
                 {symbol}{exchange ? ` · ${exchange}` : ''}
               </div>
             )}
@@ -525,7 +525,7 @@ export default function StockAnalysisModal({
 
           {holdingRow && rating?.holdingPnl && (
             <div style={{ textAlign: 'right', minWidth: 120 }}>
-              <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 2, fontFamily: "'IBM Plex Mono',monospace" }}>YOUR HOLDING P&L</div>
+              <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 2, fontFamily: 'var(--font-mono)' }}>YOUR HOLDING P&L</div>
               <div style={{ fontSize: 16, fontWeight: 800, color: Number(rating.holdingPnl.abs) >= 0 ? 'var(--buy-text)' : 'var(--sell-text)' }}>
                 {Number(rating.holdingPnl.abs) >= 0 ? '+' : ''}₹{Math.abs(Number(rating.holdingPnl.abs)).toLocaleString('en-IN')}
               </div>
@@ -594,7 +594,7 @@ export default function StockAnalysisModal({
                   onKeyDown={e => e.key === 'Enter' && handleRetryWithOverride()}
                   placeholder="NSE symbol, e.g. COCHINSHIP"
                   style={{
-                    flex: 1, padding: '7px 10px', borderRadius: 6, fontSize: 12, fontFamily: "'IBM Plex Mono',monospace",
+                    flex: 1, padding: '7px 10px', borderRadius: 6, fontSize: 12, fontFamily: 'var(--font-mono)',
                     background: 'var(--surface-soft)', border: '1px solid color-mix(in srgb, var(--sell-text) 40%, transparent)',
                     color: 'var(--text)', letterSpacing: '0.04em',
                   }}
@@ -636,7 +636,7 @@ export default function StockAnalysisModal({
                   {/* Holding snapshot — always shown when holdingRow is present */}
                   {holdingRow && !data && (
                     <div style={{ padding: '16px 18px', borderRadius: 12, background: 'var(--surface)', border: '1px solid var(--border)', marginBottom: 16 }}>
-                      <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 10 }}>YOUR POSITION</div>
+                      <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: 'var(--font-mono)', marginBottom: 10 }}>YOUR POSITION</div>
                       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
                         {[
                           ['Qty', holdingRow.qty],
@@ -649,7 +649,7 @@ export default function StockAnalysisModal({
                         ].map(([l, v]) => (
                           <div key={l} style={{ textAlign: 'center', padding: '8px 14px', background: 'var(--surface-soft)', borderRadius: 8, border: '1px solid var(--border)' }}>
                             <div style={{ fontSize: 10, color: 'var(--muted)' }}>{l}</div>
-                            <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)', fontFamily: "'IBM Plex Mono',monospace" }}>{v}</div>
+                            <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)', fontFamily: 'var(--font-mono)' }}>{v}</div>
                           </div>
                         ))}
                       </div>
@@ -667,7 +667,7 @@ export default function StockAnalysisModal({
                       {pi ? (
                         // When PI is present, show as de-emphasised technical input data only
                         <div style={{ padding: '14px 16px', borderRadius: 12, background: 'var(--surface-soft)', border: '1px solid var(--border)' }}>
-                          <div style={{ fontSize: 10, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 8, letterSpacing: '0.06em' }}>TECHNICAL SIGNAL INPUTS</div>
+                          <div style={{ fontSize: 10, color: 'var(--muted)', fontFamily: 'var(--font-mono)', marginBottom: 8, letterSpacing: '0.06em' }}>TECHNICAL SIGNAL INPUTS</div>
                           <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 10 }}>
                             Count of rule-based factors by direction ({rating.total} factors; unproven)
                           </div>
@@ -687,7 +687,7 @@ export default function StockAnalysisModal({
                       ) : (
                         // No PI — show as the primary recommendation
                         <div style={{ padding: '16px 18px', borderRadius: 12, background: 'var(--surface-soft)', border: '1px solid var(--border)' }}>
-                          <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 10 }}>INDICATOR TALLY (RULE-BASED, UNPROVEN)</div>
+                          <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: 'var(--font-mono)', marginBottom: 10 }}>INDICATOR TALLY (RULE-BASED, UNPROVEN)</div>
                           <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text)', marginBottom: 12 }}>
                             {rating.rating}
                           </div>
@@ -705,7 +705,7 @@ export default function StockAnalysisModal({
 
                       {/* Key stats */}
                       <div style={{ padding: '16px 18px', borderRadius: 12, background: 'var(--surface)', border: '1px solid var(--border)' }}>
-                        <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 10 }}>KEY STATS</div>
+                        <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: 'var(--font-mono)', marginBottom: 10 }}>KEY STATS</div>
                         <StatRow label="Market snapshot" value={`₹${fixed(Number(marketSnapshotPrice || summary.lastClose) || 0)}`} />
                         {showsDistinctAnalysisClose && (
                           <StatRow label="Analysis close" value={`₹${fixed(Number(summary.lastClose) || 0)}`} color="var(--muted)" />
@@ -725,7 +725,7 @@ export default function StockAnalysisModal({
                       {/* Holding P&L card */}
                       {holdingRow && (
                         <div style={{ padding: '16px 18px', borderRadius: 12, background: 'var(--surface)', border: '1px solid var(--border)' }}>
-                          <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 10 }}>YOUR POSITION</div>
+                          <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: 'var(--font-mono)', marginBottom: 10 }}>YOUR POSITION</div>
                           <StatRow label="Qty held"    value={`${holdingRow.qty} shares`} />
                           <StatRow label="Avg cost"    value={`₹${fixed(Number(holdingRow.avgCost) || 0)}`} />
                           <StatRow label="Current LTP" value={`₹${fixed(Number(holdingRow.ltp) || 0)}`} />
@@ -741,7 +741,7 @@ export default function StockAnalysisModal({
 
                       {/* Factor breakdown */}
                       <div style={{ gridColumn: '1 / -1', padding: '16px 18px', borderRadius: 12, background: 'var(--surface)', border: '1px solid var(--border)' }}>
-                        <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 10 }}>
+                        <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: 'var(--font-mono)', marginBottom: 10 }}>
                           {pi
                             ? 'SIGNAL BREAKDOWN — technical factors analyzed'
                             : 'SIGNAL BREAKDOWN — the factors counted in the tally'}
@@ -752,7 +752,7 @@ export default function StockAnalysisModal({
                       {/* S/R levels */}
                       {srLevels.length > 0 && (
                         <div style={{ gridColumn: '1 / -1', padding: '16px 18px', borderRadius: 12, background: 'var(--surface)', border: '1px solid var(--border)' }}>
-                          <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 10 }}>
+                          <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: 'var(--font-mono)', marginBottom: 10 }}>
                             SUPPORT &amp; RESISTANCE LEVELS (nearest 8)
                           </div>
                           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -765,8 +765,8 @@ export default function StockAnalysisModal({
                                 const color = l.type === 'resistance' ? 'var(--sell-text)' : 'var(--buy-text)';
                                 return (
                                   <div key={i} style={{ padding: '6px 12px', borderRadius: 8, background: `color-mix(in srgb, ${color} 7.84%, transparent)`, border: `1px solid color-mix(in srgb, ${color} 20.00%, transparent)` }}>
-                                    <div style={{ fontSize: 9, color, fontFamily: "'IBM Plex Mono',monospace", fontWeight: 700 }}>{l.type.toUpperCase()}</div>
-                                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)', fontFamily: "'IBM Plex Mono',monospace" }}>₹{fixed(Number(l.price) || 0)}</div>
+                                    <div style={{ fontSize: 9, color, fontFamily: 'var(--font-mono)', fontWeight: 700 }}>{l.type.toUpperCase()}</div>
+                                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)', fontFamily: 'var(--font-mono)' }}>₹{fixed(Number(l.price) || 0)}</div>
                                     <div style={{ fontSize: 10, color: 'var(--muted)' }}>{isAbove ? '▲' : '▼'} {(Math.abs(l.price - summary.lastClose) / summary.lastClose * 100).toFixed(1)}%</div>
                                   </div>
                                 );
@@ -777,7 +777,7 @@ export default function StockAnalysisModal({
 
                       {/* Strategy summary table */}
                       <div style={{ gridColumn: '1 / -1', padding: '16px 18px', borderRadius: 12, background: 'var(--surface)', border: '1px solid var(--border)' }}>
-                        <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 10 }}>
+                        <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: 'var(--font-mono)', marginBottom: 10 }}>
                           STRATEGY SCORECARD (all 6)
                         </div>
                         <div style={{ overflowX: 'auto' }}>
@@ -785,7 +785,7 @@ export default function StockAnalysisModal({
                             <thead>
                               <tr style={{ borderBottom: '1px solid var(--border)' }}>
                                 {['Strategy', 'Last Signal', 'Win Rate', 'Trades', 'Reliability', 'Total Return', 'Profit Factor', 'Expectancy', 'Max DD', 'Sharpe', 'Open P&L'].map(h => (
-                                  <th key={h} style={{ padding: '7px 10px', textAlign: 'left', fontSize: 10, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", fontWeight: 700 }}>{h}</th>
+                                  <th key={h} style={{ padding: '7px 10px', textAlign: 'left', fontSize: 10, color: 'var(--muted)', fontFamily: 'var(--font-mono)', fontWeight: 700 }}>{h}</th>
                                 ))}
                               </tr>
                             </thead>
@@ -804,32 +804,32 @@ export default function StockAnalysisModal({
                                     <td style={{ padding: '8px 10px', color: 'var(--text)', fontWeight: 600 }}>{s.name}</td>
                                     <td style={{ padding: '8px 10px' }}>
                                       {last ? (
-                                        <span style={{ color: sigCol, fontWeight: 700, fontFamily: "'IBM Plex Mono',monospace" }}>
+                                        <span style={{ color: sigCol, fontWeight: 700, fontFamily: 'var(--font-mono)' }}>
                                           {last.signal} <span style={{ color: 'var(--muted)', fontWeight: 400 }}>₹{fixed(Number(last.price) || 0)}</span>
                                         </span>
                                       ) : <span style={{ color: 'var(--muted)' }}>—</span>}
                                     </td>
-                                    <td style={{ padding: '8px 10px', color: wrCol, fontFamily: "'IBM Plex Mono',monospace" }}>{bt.winRate ?? 0}%</td>
-                                    <td style={{ padding: '8px 10px', color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>{bt.totalTrades ?? 0}</td>
-                                    <td style={{ padding: '8px 10px', color: reliability.color, fontFamily: "'IBM Plex Mono',monospace", fontWeight: 700 }}>
+                                    <td style={{ padding: '8px 10px', color: wrCol, fontFamily: 'var(--font-mono)' }}>{bt.winRate ?? 0}%</td>
+                                    <td style={{ padding: '8px 10px', color: 'var(--muted)', fontFamily: 'var(--font-mono)' }}>{bt.totalTrades ?? 0}</td>
+                                    <td style={{ padding: '8px 10px', color: reliability.color, fontFamily: 'var(--font-mono)', fontWeight: 700 }}>
                                       {reliability.label}
                                     </td>
-                                    <td style={{ padding: '8px 10px', color: bt.totalReturnPct >= 0 ? 'var(--buy-text)' : 'var(--sell-text)', fontFamily: "'IBM Plex Mono',monospace', fontWeight: 600" }}>
+                                    <td style={{ padding: '8px 10px', color: bt.totalReturnPct >= 0 ? 'var(--buy-text)' : 'var(--sell-text)', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
                                       {bt.totalReturnPct >= 0 ? '+' : ''}{bt.totalReturnPct ?? 0}%
                                     </td>
-                                    <td style={{ padding: '8px 10px', color: (bt.profitFactor ?? 0) >= 1 ? 'var(--buy-text)' : 'var(--sell-text)', fontFamily: "'IBM Plex Mono',monospace" }}>
+                                    <td style={{ padding: '8px 10px', color: (bt.profitFactor ?? 0) >= 1 ? 'var(--buy-text)' : 'var(--sell-text)', fontFamily: 'var(--font-mono)' }}>
                                       {bt.profitFactor != null ? bt.profitFactor : '—'}
                                     </td>
-                                    <td style={{ padding: '8px 10px', color: (bt.expectancyPct ?? 0) >= 0 ? 'var(--buy-text)' : 'var(--sell-text)', fontFamily: "'IBM Plex Mono',monospace" }}>
+                                    <td style={{ padding: '8px 10px', color: (bt.expectancyPct ?? 0) >= 0 ? 'var(--buy-text)' : 'var(--sell-text)', fontFamily: 'var(--font-mono)' }}>
                                       {bt.expectancyPct != null ? `${bt.expectancyPct >= 0 ? '+' : ''}${bt.expectancyPct}%` : '—'}
                                     </td>
-                                    <td style={{ padding: '8px 10px', color: 'var(--sell-text)', fontFamily: "'IBM Plex Mono',monospace" }}>
+                                    <td style={{ padding: '8px 10px', color: 'var(--sell-text)', fontFamily: 'var(--font-mono)' }}>
                                       {bt.maxDrawdownPct != null ? `-${Math.abs(bt.maxDrawdownPct).toFixed(2)}%` : '—'}
                                     </td>
-                                    <td style={{ padding: '8px 10px', color: (bt.sharpe ?? 0) >= 1 ? 'var(--buy-text)' : (bt.sharpe ?? 0) >= 0 ? 'var(--watch-text)' : 'var(--sell-text)', fontFamily: "'IBM Plex Mono',monospace" }}>
+                                    <td style={{ padding: '8px 10px', color: (bt.sharpe ?? 0) >= 1 ? 'var(--buy-text)' : (bt.sharpe ?? 0) >= 0 ? 'var(--watch-text)' : 'var(--sell-text)', fontFamily: 'var(--font-mono)' }}>
                                       {bt.sharpe != null ? bt.sharpe : '—'}
                                     </td>
-                                    <td style={{ padding: '8px 10px', color: bt.openTradePnlPct >= 0 ? 'var(--buy-text)' : bt.openTradePnlPct == null ? 'var(--muted)' : 'var(--sell-text)', fontFamily: "'IBM Plex Mono',monospace" }}>
+                                    <td style={{ padding: '8px 10px', color: bt.openTradePnlPct >= 0 ? 'var(--buy-text)' : bt.openTradePnlPct == null ? 'var(--muted)' : 'var(--sell-text)', fontFamily: 'var(--font-mono)' }}>
                                       {bt.openTradePnlPct != null ? `${bt.openTradePnlPct >= 0 ? '+' : ''}${bt.openTradePnlPct}%` : '—'}
                                     </td>
                                   </tr>
@@ -882,7 +882,7 @@ export default function StockAnalysisModal({
                       ].map(item => (
                         <div key={item.label} style={{ padding: '12px 14px', borderRadius: 10, background: 'var(--surface)', border: '1px solid var(--border)' }}>
                           <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 4 }}>{item.label}</div>
-                          <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--text)', fontFamily: "'IBM Plex Mono',monospace" }}>{item.value}</div>
+                          <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--text)', fontFamily: 'var(--font-mono)' }}>{item.value}</div>
                           <div style={{ fontSize: 11, color: item.noteColor, marginTop: 2 }}>{item.note}</div>
                         </div>
                       ))}

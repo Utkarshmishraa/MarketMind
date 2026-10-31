@@ -30,8 +30,8 @@
   --f16: clamp(14px, calc(14px + 2 * (100vw - 384px) / 982), 16px);
   --f20: clamp(16px, calc(16px + 4 * (100vw - 384px) / 982), 20px);
   --body-fs: clamp(13.5px, calc(13.5px + 1.5 * (100vw - 384px) / 982), 15px);
-  --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
-  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace;
   --space: 4px;
   --r-control: 6px;
   --r-label: 4px;

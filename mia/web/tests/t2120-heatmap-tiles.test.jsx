@@ -21,7 +21,8 @@ const item = (symbol, pct, quoteStatus, price = 812.4, quoteTimestamp = '2026-10
 const render = (items, mode = 'move', groups = [{ name: '', items }]) => renderToStaticMarkup(<HeatBody universe={{ name: 'NIFTY 50', items, status: 'READY' }} mode={mode} onOpen={() => {}}
   groups={groups} fresh={{ stale: false }} />);
 
-// The widest advance of a monospace font is 0.6 em (IBM Plex Mono 600/1000 units; Consolas 0.55, DejaVu Sans Mono 0.602 -> 0.61)
+// The widest advance of the system monospace fonts in tokens.json font.mono (T-2517) is about 0.6 em (SF Mono, Menlo,
+// DejaVu Sans Mono 0.602, Liberation Mono 0.6, Cascadia Mono 0.586, Consolas 0.55 -> 0.61)
 const MONO_EM = 0.61;
 const BORDER = 1;
 
@@ -64,7 +65,17 @@ describe('T-2507 H square heatmap tiles', () => {
     expect(rule('.tile')).toMatch(/align-items:\s*center/);
     expect(rule('.tile')).toMatch(/justify-content:\s*center/);
     expect(rule('.tileSym')).toMatch(/font-size:\s*var\(--heat-sym\)/);
-    expect(rule('.tileSym')).toMatch(/monospace/);
+    expect(rule('.tileSym')).toMatch(/font-family:\s*var\(--font-mono\)/);
+  });
+
+  // T-2517: the symbol font is the one monospace token, and every face it names is one of the system faces whose
+  // advance is known to be within MONO_EM (a new face must be measured and added here first)
+  it('the monospace token names only faces within the width estimate', () => {
+    const MONO_ADVANCE = {'ui-monospace': 0.6, 'Cascadia Mono': 0.586, 'SF Mono': 0.6, Menlo: 0.602, Consolas: 0.55,
+      'DejaVu Sans Mono': 0.602, 'Liberation Mono': 0.6, monospace: 0.6};
+    const faces = JSON.parse(read('../../config/ui/tokens.json')).font.mono.split(',').map(f => f.trim().replace(/^'|'$/g, ''));
+    expect(faces.at(-1)).toBe('monospace');
+    expect(faces.filter(f => !(MONO_ADVANCE[f] <= MONO_EM))).toEqual([]);
   });
 
   it('every NIFTY 50 symbol fits whole inside a tile (monospace character-width estimate)', () => {

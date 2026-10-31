@@ -1,32 +1,9 @@
-.section {
-  min-width: 0;
-  color: var(--text);
-  font-size: 14px;
-  line-height: 1.5;
-  overflow-wrap: break-word;
-}
-
 .toolbar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 10px;
-}
-
-.section :is(input, select) {
-  box-sizing: border-box;
-  min-height: 34px;
-  max-width: 100%;
-}
-
-.section button {
-  min-height: 32px;
-}
-
-.section :is(button, input, select, summary, a):focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
 }
 
 .empty {
@@ -37,24 +14,11 @@
   background: var(--surface);
 }
 
-.holdingsReadMeta { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 12px; flex: 0 0 auto; min-width: 0; }
-.emptyHoldingsMeta { min-width: 0; color: var(--muted); font-size: 12px; }
-.portfolioContent { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(290px, 1.2fr) minmax(0, .8fr); gap: 8px; overflow: hidden; }
-.portfolioContent:has(.emptyLine) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
-.importedPanel { min-width: 0; min-height: 0; overflow: auto; scrollbar-width: thin; }
-.importedPanel:has(.emptyLine) { display: block; overflow: visible; }
-.portfolioContent:has(.emptyLine) .importedPanel { min-height: 0; }
 .portfolioFooterNote { display: none; }
 .emptyLine { margin: 0; padding: 7px 10px; border: 1px dashed var(--border-strong); border-radius: 8px; color: var(--muted); background: var(--surface); font-size: 13px; }
 .emptyLine summary { cursor: pointer; }
 .emptyLine > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0 0; }
 .emptyLine button { border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; background: var(--surface-soft); color: var(--text); cursor: pointer; font-size: 12px; }
-.kiteVisual { min-width: 0; min-height: 0; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr) minmax(130px, .23fr); grid-template-rows: auto auto minmax(0, 1fr); gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
-.kiteVisualHead, .kiteBroker { grid-column: 1 / -1; }
-.kiteVisualHead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.kiteVisualHead h3 { margin: 0; font-size: 14px; }
-.kiteVisualHead span, .kiteBroker { color: var(--muted); font-size: 12px; }
-.kiteBroker { display: grid; gap: 2px; padding: 7px 8px; border: 1px solid var(--border); border-radius: 7px; }
 .kiteCards { grid-column: 1; grid-row: 3; min-width: 0; min-height: 0; overflow: auto; scrollbar-width: thin; }
 /* T-1394 (t1095 root cause): the 700 px table minimum is deleted; it forced a sideways scroll inside the Kite holdings card */
 .kiteCards th { position: sticky; top: 0; z-index: 1; background: var(--surface-soft); color: var(--muted); font-size: 11px; white-space: nowrap; }
@@ -62,11 +26,6 @@
 .kiteCards table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .kiteCards :is(th, td) { padding: 9px; text-align: right; }
 .kiteCards :is(th, td):first-child { text-align: left; }
-.kitePositionsNote { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 12px; }
-.kitePositionsNote a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
-.kiteVisual [data-dir='up'] { color: var(--up); } .kiteVisual [data-dir='down'] { color: var(--down); } .kiteVisual [data-dir='flat'] { color: var(--muted); }
-.kiteVisual td[data-dir='up'] { background: color-mix(in srgb, var(--up) 10%, transparent); }
-.kiteVisual td[data-dir='down'] { background: color-mix(in srgb, var(--down) 10%, transparent); }
 .pnlTrack { display: block; height: 4px; margin-top: 4px; overflow: hidden; border-radius: 4px; background: var(--border); }
 .pnlTrack i { display: block; height: 100%; border-radius: inherit; }
 .pnlTrack i[data-dir='up'] { background: var(--up); } .pnlTrack i[data-dir='down'] { background: var(--down); }
@@ -76,7 +35,6 @@
    sideways scroll */
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   .toolbar { align-items: stretch; }
-  .kiteVisual { grid-template-columns: minmax(0, 1fr); }
   .kiteCards { grid-column: 1; grid-row: auto; overflow: visible; }
   .kiteCards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .kiteCards :is(table, tbody, tr, td) { display: block; }
@@ -87,17 +45,8 @@
   .kiteCards td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 11px; }
 }
 
-/* 6 Oct: header navigation + 4/3/2/1 grid + Comfort density */
-:global(html[data-density='comfort']) .section { font-size: 15px; }
-:global(html[data-density='comfort']) .section :is(input, select, button) { min-height: 38px; font-size: 14px; }
-
 /* T-1402 (T-1394 spec 6.3): Trades › Holdings on the one-layout template; the zones size from the layout tokens. */
 .holdingsPage { height: 100%; min-height: 0; }
 .imported { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .imported .toolbar { margin: 0; gap: 6px; }
 .kiteBody { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-/* T-1604: the allocation chart sits beside its legend (it was stacked above it, which cut the 2 x 2 Kite card at 1366) */
-/* T-1576: the Kite card spanning the grid's height (nothing imported, 4 columns): the state line on top, a larger allocation
-   chart beside its legend, centred in the free height, then the table and the Trades link. T-1604: the chart grows with
-   the screen (a 300 px cap left a 160 px band empty across the page at 1920; 26vw keeps it beside its legend) */
-.kiteBody[data-tall='short'] .donut { width: clamp(120px, 36vh, 400px); }

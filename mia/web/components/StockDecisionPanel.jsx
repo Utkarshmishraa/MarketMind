@@ -113,7 +113,7 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
         <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
           <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 800 }}>UNIFIED DECISION ANALYSIS</div>
           {analysis?._fromCache && analysis._snapshotAge != null && (
-            <div style={{ fontSize: 9, color: 'var(--muted)', fontFamily: 'IBM Plex Mono, monospace' }}>
+            <div style={{ fontSize: 9, color: 'var(--muted)', fontFamily: 'var(--font-mono)' }}>
               ⚡ Snapshot · {Number(analysis._snapshotAge) + ageTick}s ago · same data as alert card
             </div>
           )}
@@ -305,7 +305,7 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
                     <div style={{ flex: 1, height: 5, borderRadius: 999, background: 'var(--border)', overflow: 'hidden' }}>
                       <div style={{ width: `${liquidity.liquidity_score}%`, height: '100%', background: liquidity.liquidity_score >= 55 ? 'var(--buy-text)' : liquidity.liquidity_score >= 40 ? 'var(--watch-text)' : 'var(--sell-text)', borderRadius: 999 }} />
                     </div>
-                    <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)', fontFamily: 'IBM Plex Mono, monospace' }}>{liquidity.liquidity_score}</span>
+                    <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)', fontFamily: 'var(--font-mono)' }}>{liquidity.liquidity_score}</span>
                   </div>
                 </div>
                 <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px', background: 'var(--surface-soft)' }}>
