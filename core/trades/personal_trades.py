@@ -37,7 +37,7 @@ import shared.session
 from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.kite_names import index_spot_name   # T-850: NIFTY -> "NIFTY 50" for the underlying spot
 from shared.contracts.session_date import IST   # the one IST (was a second copy here)
-from trades import account_reads, delivery, fills_basis, holdings_sale_repair, trade_advice
+from trades import account_reads, delivery, fills_basis, holdings_sale_repair, idea_match, trade_advice
 from trades.live_ticks import LivePriceMixin   # 8 Oct 2026: live position prices from the Kite stream
 from trades.personal_rules import (
     PLAN_BASES, _fmt_rupees, _iso, _num, _parse, _plan_exit_at, _plan_source, _superseded_carry_close,
@@ -395,6 +395,7 @@ class PersonalTracker(LivePriceMixin):
         # Time-awareness audit G5 #12: failed off-hours account reads in a row (the back-off while the market is quiet)
         self._offhours_failures = 0
         self._missing: dict[str, int] = {}
+        self._idea_days_failed: dict[str, float] = {}   # T-2512: IST day -> monotonic time its ideas read failed
         self.beat: Any = lambda: None   # T-261: the Tracker's supervisor heartbeat, called once per worker pass
         self.report: Any = lambda error=None: None   # T-1002: the supervisor's pass report (raised errors only)
 
@@ -519,8 +520,50 @@ class PersonalTracker(LivePriceMixin):
             conn.execute("INSERT INTO personal_idea_link_events(event_id, position_id, action, idea_id, "
                          "recorded_at) VALUES (?,?,?,?,?)",
                          (uuid.uuid4().hex, position_id, action, idea_id, _iso(datetime.now(timezone.utc))))
+            idea_match.forget(conn, position_id)   # T-2512: the owner's link is recorded on the leg at the next pass
         self._shared_positions.clear()   # T-2258: the new link is in the next service read
         return self.idea_link_for(position_id)
+
+    async def match_ideas(self, now: datetime) -> int:
+        """T-2512: record the idea each leg came from (trades/idea_match.py: the rule, the window, the backfill). Every
+        leg without a recorded match, at most idea_match.MAX_DAYS_PER_PASS IST days of ideas reads per pass; a day whose
+        read failed writes nothing and is retried after RETRY_SECONDS. Returns the legs recorded."""
+        self.initialize()
+        with self.repo.connect() as conn:
+            legs = idea_match.unmatched(conn)
+        if not legs:
+            return 0
+        window = idea_match.load_window()
+        retry = self._idea_days_failed
+        mono = self._monotonic()
+        wanted: list[str] = []
+        for leg in legs:
+            for day in idea_match.days_for(leg, window):
+                if day not in wanted and mono - retry.get(day, -1e18) >= idea_match.RETRY_SECONDS:
+                    wanted.append(day)
+        ideas: dict[str, list[dict]] = {}
+        if wanted:
+            _local(self.cfg.orchestrator_base)
+            async with self._client() as client:
+                for day in sorted(wanted)[:idea_match.MAX_DAYS_PER_PASS]:
+                    try:
+                        ideas[day] = await idea_match.shown_ideas(client, self.cfg.orchestrator_base, day,
+                                                                  service_headers())
+                        retry.pop(day, None)
+                    except (httpx.HTTPError, ValueError) as exc:
+                        retry[day] = mono
+                        log.warning("personal_idea_match_read_failed day=%s error=%s", day, type(exc).__name__)
+        recorded = 0
+        with self.repo.connect() as conn:
+            for leg in legs:
+                days = idea_match.days_for(leg, window)
+                if days and not all(d in ideas for d in days):
+                    continue   # its ideas are not all read yet: never an "Own call" from a missing read
+                found, basis = idea_match.decide(leg, [i for d in days for i in ideas[d]], window)
+                recorded += idea_match.record(conn, leg["id"], found, basis, window, now)
+        if recorded:
+            log.info("personal_idea_match_recorded legs=%s", recorded)
+        return recorded
 
     # ── upstream HTTP (local MIA services only) ──
     def _client(self) -> httpx.AsyncClient:
@@ -2270,6 +2313,7 @@ class PersonalTracker(LivePriceMixin):
                     await self.session_pass(now, requested)
                 else:
                     await self.offhours_pass(now, requested)
+                await self.match_ideas(now)   # T-2512: new legs at once, past legs once (the backfill)
                 self.report(None)
             except Exception as exc:
                 log.warning("personal_trades_worker_failed error=%s", type(exc).__name__,

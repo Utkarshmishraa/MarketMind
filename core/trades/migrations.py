@@ -64,4 +64,13 @@ MIGRATIONS = (
         "CREATE TABLE IF NOT EXISTS personal_day_net (session TEXT PRIMARY KEY, payload TEXT NOT NULL, "
         "kept_at TEXT NOT NULL)",
     )),
+    # T-2512 (the T-391.3 gap): which idea each personal leg came from, one row per leg (personal_positions.id; that
+    # table is rewritten with INSERT OR REPLACE on every save, so the match lives beside it). state IDEA = the Desk idea
+    # shown on the same contract and side within the window before the leg's first fill (idea_id, idea_type = its
+    # family); OWN_CALL = no such idea. A leg with no row is not checked yet. Written by trades.idea_match only.
+    Migration(7, "idea each personal leg came from (T-2512)", sql=(
+        "CREATE TABLE IF NOT EXISTS personal_idea_match (position_id TEXT PRIMARY KEY, "
+        "state TEXT NOT NULL CHECK (state IN ('IDEA','OWN_CALL')), idea_id TEXT, idea_type TEXT, shown_at TEXT, "
+        "entry_at TEXT, basis TEXT NOT NULL, window_minutes REAL, matched_at TEXT NOT NULL)",
+    )),
 )

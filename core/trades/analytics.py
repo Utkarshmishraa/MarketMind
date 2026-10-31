@@ -533,6 +533,35 @@ def top_fixes(findings: list[dict], k: int = 3) -> list[dict]:
     return sorted(ranked, key=lambda f: f["impact_inr"])[:k]
 
 
+# ── results by idea type (T-2512) ─────────────────────────────────────────────────────────────────────────────────
+
+def by_idea_type(trades: list[dict], matches: dict[str, dict] | None) -> dict:
+    """Net result per idea type over the report's own trades (the same normalised rows and P&L basis as the
+    overview). ``matches``: trades.idea_match.matches_for. One row per idea type (idea_type = the idea's family code;
+    the web gives it its plain name), one "own_call" row for trades no idea matched, and ``not_checked`` for trades
+    whose match is not recorded yet (never counted as Own call). net_pnl sums the trades with a known P&L; n_unpriced
+    counts the others. Rows: the best net first, Own call last."""
+    groups: dict[tuple[str, str | None], list[dict]] = defaultdict(list)
+    not_checked = []
+    for t in trades:
+        m = (matches or {}).get(str(t["id"]))
+        if m is None:
+            not_checked.append(t)
+        elif m.get("state") == "IDEA":
+            groups[("IDEA", m.get("idea_type") or None)].append(t)
+        else:
+            groups[("OWN_CALL", None)].append(t)
+
+    def row(kind: str, idea_type: str | None, rows: list[dict]) -> dict:
+        priced = [t["pnl"] for t in rows if t["pnl"] is not None]
+        return {"kind": kind, "idea_type": idea_type, "trades": len(rows), "wins": sum(1 for p in priced if p > 0),
+                "losses": sum(1 for p in priced if p < 0), "net_pnl": _r2(sum(priced)) if priced else None,
+                "n_unpriced": len(rows) - len(priced)}
+    rows = [row(kind, idea_type, items) for (kind, idea_type), items in groups.items()]
+    rows.sort(key=lambda r: (r["kind"] == "OWN_CALL", r["net_pnl"] is None, -(r["net_pnl"] or 0), r["idea_type"] or ""))
+    return {"rows": rows, "not_checked": len(not_checked), "trades": len(trades)}
+
+
 # ── period + report ──────────────────────────────────────────────────────────────────────────────────────────
 
 def period_bounds(period: str, today: date) -> tuple[date, date]:
@@ -548,7 +577,8 @@ def period_bounds(period: str, today: date) -> tuple[date, date]:
 
 
 def report(rows: list[dict], start: date, end: date, period: str, basis: str = "net",
-           now: datetime | None = None, costs_config_version: str | None = None) -> dict:
+           now: datetime | None = None, costs_config_version: str | None = None,
+           idea_matches: dict[str, dict] | None = None) -> dict:
     trades = [t for t in normalise(rows, basis) if start <= t["exit_at"].date() <= end]
     points, mdd = equity_curve(trades)
     findings = behaviour(trades)
@@ -571,6 +601,7 @@ def report(rows: list[dict], start: date, end: date, period: str, basis: str = "
         "overview": over, "equity": points,
         "calendar": calendar(trades, start if period != "all" else (first or start), end),
         "breakdowns": breakdowns(trades), "behaviour": findings, "fixes": top_fixes(findings),
+        "by_idea_type": by_idea_type(trades, idea_matches),   # T-2512
         "limitations": [
             "Computed from the Trade Tracker's stored personal legs (fills basis, FIFO). Days before capture "
             "started, or days the Tracker missed, are absent; there is no per-day capture record yet, so an empty "
