@@ -196,7 +196,8 @@ describe('the card grid: cards as tall as their content (T-2115)', () => {
     expect(LAYOUT.rows).toBeUndefined();
     expect(LAYOUT.maxCards).toBeUndefined();
     const src = readFileSync(fileURLToPath(new URL('../../components/ui/CardGrid.tsx', import.meta.url)), 'utf8');
-    expect(src).toMatch(/gridRowEnd/);
+    expect(src).toMatch(/el\.style\.gridRow = row/);   // T-2507 L: pinned by placeCards (its first row + its height)
+    expect(src).toMatch(/placeCards\(/);
     expect(src).not.toMatch(/layout-cards|card-scroll/);
   });
 });

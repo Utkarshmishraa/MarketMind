@@ -137,8 +137,9 @@ export function mapSystemCard(card: OpsSystemCard): SystemCardView {
   const freshAge = fresh ? durationOrNull(fresh.age_seconds) : null;
   const ai = card.id === 'ai';
   const stats: Stat[] = [
-    {key: 'p50', label: 'p50', value: fmtMs(card.p50_ms)},
-    {key: 'p95', label: 'p95', value: fmtMs(card.p95_ms)},
+    // T-2507 L (design 8.3: p95 -> "Slow replies"): plain labels where the card shows them ("more"); the keys keep the terms
+    {key: 'p50', label: 'Typical reply', value: fmtMs(card.p50_ms)},
+    {key: 'p95', label: 'Slow replies', value: fmtMs(card.p95_ms)},
     ai ? {key: 'errors', label: 'Errors', value: percentOrNull(card.error_rate, 1)}
       : {key: '5xx', label: '5xx', value: percentOrNull(card.rate_5xx, 2)},
     {key: 'throughput', label: 'Throughput', value: fmtCount(card.throughput_per_min), unit: '/min'},

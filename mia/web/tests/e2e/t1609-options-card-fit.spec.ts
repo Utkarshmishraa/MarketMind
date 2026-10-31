@@ -3,7 +3,7 @@ import {mockInsightContext} from './support/config-context';
 import {mockShell} from './support/shell-fixtures';
 import * as F from '../market-insight-fixtures.js';
 
-// T-1609 (left by T-1534's no-inner-scroll rule): on Options at 1366 the 'Change in open interest today' card (T-2507: 'Change today') cut its
+// T-1609 (left by T-1534's no-inner-scroll rule): on Options at 1366 the 'Change in open interest today' card (T-2507: 'Change in positions today') cut its
 // third strike row (the ΔOI mirror rows sat below the card body, which hides overflow), and on the OI ladder the dashed
 // spot line's 'spot' label covered the CE OI value of the row it crossed. SIMULATED Insight payloads, fixed clock, the
 // owner's screen sizes. FUNCTIONAL: every ATM ±2 strike row of the change card (three in the fixture, five as live) is

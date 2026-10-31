@@ -3,7 +3,7 @@
 // the app already shares (the ticker universe, the history ideas list); view: the index row with the links to the symbol's
 // chart and news, the options tool for an option index (its Find a contract card holds the search), and the research cards
 // (past ideas, Ask) in the page's urgency order. Read-only.
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {useSearchParams} from 'next/navigation';
@@ -21,15 +21,13 @@ import {OPTIONS_INDICES_ONLY, chartHref, contractChartHref, looksLikeContract, n
 import s from './ResearchPage.module.css';
 
 // owner 30 Oct 23:40: "i want the old tool as before ... why we need charts on this page again": the Options tool is
-// the page's main screen for an index (always shown, first); the research details sit below it; no chart here, a
-// button opens Charts
-// T-2428 (layout shift 0.31 on first open): the research details below wait until the options tool is drawn, so its code
-// arriving never pushes cards that are already on screen (new content below moves nothing); while it loads, the
-// placeholder is the same page template, so the shell lays the page out the same way from the first paint
-const InsightScreen = dynamic(() => import('./InsightScreen').then(m => function OptionsDrawn({onDrawn, ...props}) {
-  useEffect(() => { onDrawn(); }, [onDrawn]);
-  return <m.default {...props} />;
-}), {ssr: false, loading: () => <PageLayout label="Options"><Loading label="Loading the options detail" /></PageLayout>});
+// the page's main screen for an index (always shown, first); no chart here, a button opens Charts.
+// T-2507 L (owner 31 Oct: big empty holes): the research cards (past ideas, Ask) are cards of the options tool's ONE grid
+// (InsightScreen extraCards), never a second grid under it, so a short column takes them. T-2428 still holds: they
+// arrive with the options cards (nothing on screen moves), and while the tool's code loads the placeholder is the same
+// page template, so the shell lays the page out the same way from the first paint.
+const InsightScreen = dynamic(() => import('./InsightScreen'),
+  {ssr: false, loading: () => <PageLayout label="Options"><Loading label="Loading the options detail" /></PageLayout>});
 
 const readOf = q => ({data: q?.data ?? null, loading: Boolean(q?.isPending ?? q?.loading), error: q?.error ? (q.error.message || String(q.error)) : ''});
 
@@ -131,8 +129,6 @@ export default function ResearchPage({initialParams = {}}) {
   const subject = researchSymbol(fromUrl.symbol);
   const isIndex = subject.kind === 'index';
   const phase = layoutPhase(useShellSession());
-  const [optionsDrawn, setOptionsDrawn] = useState(false);
-  const markDrawn = useCallback(() => setOptionsDrawn(true), []);
 
   const ideas = useDataset('ideasHistory');
   const model = researchPageModel({symbol: subject.symbol, phase, reads: {ideas: readOf(ideas)}});
@@ -148,14 +144,13 @@ export default function ResearchPage({initialParams = {}}) {
     <div className={s.page} data-testid="research-page" data-symbol={subject.symbol} data-kind={subject.kind}>
       <h1 className="ui-sr">Options · {subject.label}</h1>
       {isIndex ? (
-        // T-2428: the options tool and the research details are two templates on one page: one drawer scope above both,
-        // so the page holds one closed drawer (the app's one-drawer rule, T-1666)
+        // T-2428: one drawer scope above the picker and the options tool, so the page holds one closed drawer (the app's
+        // one-drawer rule, T-1666); T-2507 L: the research cards are the tool's own grid's cards (one grid per page)
         <DrawerProvider>
           <IndexRow subject={subject} />
           <section aria-label={`Options · ${subject.label}`} data-testid="research-options-detail">
-            <InsightScreen key={subject.symbol} onDrawn={markDrawn} find={<ContractSearch />} initial={{...parseDeepLink(urlParams || initialParams), index: subject.symbol}} />
+            <InsightScreen key={subject.symbol} find={<ContractSearch />} extraCards={cards} initial={{...parseDeepLink(urlParams || initialParams), index: subject.symbol}} />
           </section>
-          {optionsDrawn ? <PageLayout label={`More about ${subject.label}`} cards={cards} /> : null}
         </DrawerProvider>
       ) : (
         <PageLayout label={`Options · ${subject.label}`} top={<IndexRow subject={subject} />} cards={[findCard, ...cards]} />

@@ -18,8 +18,8 @@ export const STALE_AFTER_SECONDS = 120;
 
 export const SYMBOLS = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'];
 export const PAIRS = {
-  NIFTY_BANKNIFTY: { label: 'NIFTY & BANKNIFTY', symbols: ['NIFTY', 'BANKNIFTY'] },
-  FINNIFTY_MIDCPNIFTY: { label: 'FINNIFTY & MIDCAP', symbols: ['FINNIFTY', 'MIDCPNIFTY'] },
+  NIFTY_BANKNIFTY: { symbols: ['NIFTY', 'BANKNIFTY'] },   // T-2507 L: the pair only groups the two-index drawers (Build-up by strike, the chain)
+  FINNIFTY_MIDCPNIFTY: { symbols: ['FINNIFTY', 'MIDCPNIFTY'] },
 };
 export const pairOf = symbol => (symbol === 'FINNIFTY' || symbol === 'MIDCPNIFTY' ? 'FINNIFTY_MIDCPNIFTY' : 'NIFTY_BANKNIFTY');
 

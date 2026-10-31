@@ -10,7 +10,6 @@ import { SmartMoneyBlock } from '../components/market-insight/SmartMoneyTab.jsx'
 import { StrikeLabView, countBuildups } from '../components/market-insight/StrikeLabTab.jsx';
 import { PriceVsOiView, pointReading } from '../components/market-insight/PriceVsOiTab.jsx';
 import { SmartOiView } from '../components/market-insight/SmartOiTab.jsx';
-import { IndexChartView, indexCandles } from '../components/market-insight/IndexChartTab.jsx';
 import { OptionChartView, ottFor, optionCandles } from '../components/market-insight/OptionChartTab.jsx';
 import { StaleAfterContext } from '../components/market-insight/ui.jsx';
 import * as F from './market-insight-fixtures.js';
@@ -23,8 +22,8 @@ const noop = () => {};
 const base = { session: F.OPEN, now: F.NOW };
 
 describe('source panel catalog', () => {
-  it('keeps provenance labels for all twelve panels represented in the consolidated screen', () => {
-    expect(SOURCE_PANELS.map(x => x[0])).toEqual(['atm-signals', 'option-confluence', 'index-chart', 'option-chart', 'signals',
+  it('keeps provenance labels for every panel represented in the consolidated screen (T-2507 L: the index chart lives on Charts)', () => {
+    expect(SOURCE_PANELS.map(x => x[0])).toEqual(['atm-signals', 'option-confluence', 'option-chart', 'signals',
       'oi-analytics', 'strike-lab', 'price-vs-oi', 'smart-oi', 'chain', 'smart-money']);
   });
 
@@ -166,13 +165,7 @@ describe('smart OI', () => {
   });
 });
 
-describe('index and option charts', () => {
-  it('index candles come from the service `candles`, labelled as built from snapshots', () => {
-    expect(indexCandles(F.SMART_OI)).toHaveLength(2);
-    const t = R(<IndexChartView symbol="NIFTY" setSymbol={noop} interval={5} setInterval={noop} data={F.SMART_OI} loading={false} {...base} />);
-    expect(t).toContain('not exchange OHLC bars');
-    expect(t).toContain('C 25,010.5');
-  });
+describe('option charts', () => {   // T-2507 L: the index chart is Charts' (the Options copy and its test retired)
   it('option chart shows pills, status and says which original overlays the service does not provide', () => {
     const atm = F.q(F.ATM);
     const t = R(<OptionChartView symbol="NIFTY" setSymbol={noop} optionType="CE" setOptionType={noop} strike={25000} setStrike={noop}
