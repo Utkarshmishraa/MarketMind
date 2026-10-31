@@ -52,6 +52,9 @@ def test_rule_no_matching_idea_is_own_call_never_a_guess():
     assert late["state"] == "OWN_CALL", "a fill after the window is not credited to the idea"
     assert idea_match.match_leg({"id": "x", "tradingsymbol": "NIFTY26NOV24500CE", "side": "BUY"},
                                 [_idea("i1", SHOWN)], WINDOW)["state"] == "OWN_CALL"   # no entry time
+    no_side = _idea("i1", SHOWN, side=None)
+    assert idea_match.match_leg(_leg(SHOWN + timedelta(minutes=4)), [no_side], WINDOW)["state"] == "OWN_CALL", \
+        "an idea with no stated side is never assumed to be a BUY"
 
 
 def test_rule_two_ideas_on_the_same_contract_take_the_closest_earlier_one():

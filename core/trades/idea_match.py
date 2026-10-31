@@ -98,7 +98,7 @@ def match_leg(leg: dict, ideas: Iterable[dict], window_minutes: float) -> dict:
         idea_id = str(idea.get("idea_id") or "")
         shown = shown_at(idea)
         key, idea_exchange = idea_contract(idea)
-        if (not idea_id or shown is None or key != symbol or _up(idea.get("side") or "BUY") != side
+        if (not idea_id or shown is None or key != symbol or _up(idea.get("side")) != side   # an idea with no stated side never matches (no guess)
                 or (exchange and idea_exchange and exchange != idea_exchange)
                 or not shown <= entered <= shown + window):
             continue
