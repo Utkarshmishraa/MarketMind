@@ -67,10 +67,12 @@ describe('T-1697 the shell loads only what every page needs', () => {
     expect(src).not.toMatch(/const (num|dateOf|price|hhmm) = |function testGate|NF_PRICE|DT_HHMM/);   // no second copy
     for (const k of ['TEST_LABEL', 'TEST_TITLE']) expect(fmt[k], k).toBe(core[k]);
     for (const v of [1234.5, -0.05, NaN, null]) expect(fmt.price(v)).toBe(core.price(v));
-    expect(fmt.hhmm('2026-10-24T04:05:00Z')).toBe(core.hhmm('2026-10-24T04:05:00Z'));
+    // the clock comes from desk-format-core (it reads lib/ist-format.js istClock): one function, one answer
+    const deskCore = (await import('../lib/desk-logic/desk-format-core.js')).default;
+    expect(fmt.istClock('2026-10-24T04:05:00Z')).toBe(deskCore.istClock('2026-10-24T04:05:00Z'));
+    expect(deskCore.istClock('2026-10-24T04:05:00Z')).toBe('09:35');
     expect(fmt.testGate({available: true})).toEqual(core.testGate({available: true}));
     expect(core.price(1234.5)).toBe('1,234.50');
-    expect(core.hhmm('2026-10-24T04:05:00Z')).toBe('09:35');
     expect(core.testGate(null)).toMatchObject({available: false, label: 'TEST / HISTORICAL REPLAY'});
   });
 
