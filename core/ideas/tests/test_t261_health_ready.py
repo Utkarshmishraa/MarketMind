@@ -56,10 +56,10 @@ def test_a_stale_heartbeat_makes_ready_503_naming_the_loop_while_live_stays_200(
 
 
 def test_t585_health_is_also_served_under_the_proxied_prefix(build_app):
-    """The desk page behind the client (the published web port) can reach only /api/orchestrator/*; its health bar reads this."""
+    """The desk page behind the client (the published web port) can reach only /api/ideas/*; its health bar reads this."""
     app, _ = build_app()
     with TestClient(app) as client:
-        plain, proxied = client.get("/health"), client.get("/api/orchestrator/health")
+        plain, proxied = client.get("/health"), client.get("/api/ideas/health")
     assert proxied.status_code == plain.status_code == 200
     assert set(proxied.json()) == set(plain.json()) and "ready" in proxied.json()
 

@@ -9,7 +9,7 @@ trace and "placed" times were inferred from order ids. Now, in session, every OR
   session, and never any other Kite endpoint: nothing here places, modifies or cancels an order (guard:
   tests/test_t977_order_history.py).
 * for a newly seen placement, the recorded best bid / ask at that moment comes from the Orchestrator's read-only
-  ``GET /api/orchestrator/quote-tape/book`` (its quote tape); after the session close one more tape read stores the
+  ``GET /api/ideas/quote-tape/book`` (its quote tape); after the session close one more tape read stores the
   contract's whole-day volume. No other database is opened.
 
 The execution facts of a closed leg (time from placement to fill, the limit against the best bid / ask at placement,
@@ -40,7 +40,7 @@ WAKE_MIN_SECONDS = 2.0   # T-1556: an order update's book read waits this long (
 ORDERS_PATH = "/broker/kite/orders"
 # the id goes in the query string: request logs record the path only, so the order id never reaches a log line
 ORDER_HISTORY_PATH = "/broker/kite/orders/history?order_id={order_id}"
-TAPE_BOOK = "/api/orchestrator/quote-tape/book"
+TAPE_BOOK = "/api/ideas/quote-tape/book"
 # Owner 17 Oct 2026 (T-977): the pattern summary counts exits that waited more than 30 s. A display cut named by the
 # owner, not a market rule and not a gate.
 WAIT_CUT_S = 30

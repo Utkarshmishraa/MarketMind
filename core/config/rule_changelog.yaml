@@ -3,7 +3,7 @@
 # One entry per rule-version change of a strategy family: the idea families declared in config/rule_sets.yaml
 # (version = ideas/rule_version.py "<label>@<12 hex>") and the research strategies of
 # config/research_strategies.yaml (version = their `version` field). DISPLAY AND HISTORY ONLY: nothing reads this file
-# to decide, gate, rank or size anything; GET /api/orchestrator/strategy-register shows it on Settings.
+# to decide, gate, rank or size anything; GET /api/ideas/strategy-register shows it on Settings.
 #
 # Seeded 22 Oct 2026 from git history only: each rule_version hash below was recomputed by running
 # rule_version.versions() on the config files of the named commit (git show <sha>:core/config/...), and `what` names the

@@ -50,7 +50,7 @@ describe('one reader per browser', () => {
     const tabs = [tab({Channel, ES, startedAt: 1_000_000}), tab({Channel, ES, startedAt: 1_000_010}), tab({Channel, ES, startedAt: 1_000_020})];
     await vi.advanceTimersByTimeAsync(JOIN_MS + BEAT_MS);          // hello / beats: the oldest visible tab leads
     expect(tabs.map(t => t.hub.isLeader())).toEqual([true, false, false]);
-    const URL = '/mia-backend/orchestrator/api/orchestrator/monitor?mode=live&view=desk';
+    const URL = '/api/ideas/api/ideas/monitor?mode=live&view=desk';
     const got = [];
     for (let minute = 0; minute < 4; minute += 1) {                // each tab reads every 15 s, 5 s apart (out of phase)
       for (const [i, t] of tabs.entries()) {
@@ -65,9 +65,9 @@ describe('one reader per browser', () => {
   });
 
   it("the Desk's path and the web's proxy path of one read are the same key", () => {
-    expect(canonicalKey('/mia-backend/orchestrator/api/orchestrator/ideas?mode=live')).toBe('/api/orchestrator/ideas?mode=live');
-    expect(canonicalKey('http://app.test/api/orchestrator/inbox', 'http://app.test')).toBe('/api/orchestrator/inbox');
-    expect(canonicalKey('/mia-backend/tracker/api/tracker/personal/prices')).toBe('/mia-backend/tracker/api/tracker/personal/prices');
+    expect(canonicalKey('/api/ideas/api/ideas/ideas?mode=live')).toBe('/api/ideas/ideas?mode=live');
+    expect(canonicalKey('http://app.test/api/ideas/inbox', 'http://app.test')).toBe('/api/ideas/inbox');
+    expect(canonicalKey('/api/trades/api/trades/personal/prices')).toBe('/api/trades/api/trades/personal/prices');
   });
 
   it('a visible tab leads before a hidden one, and the lead moves when the leader closes', async () => {
@@ -97,9 +97,9 @@ describe('one reader per browser', () => {
     const leader = tab({Channel, ES, startedAt: 3_000_000, fetch: () => { leaderFetch += 1; return new Promise(() => {}); }});
     const follower = tab({Channel, ES, startedAt: 3_000_010});
     await vi.advanceTimersByTimeAsync(JOIN_MS + BEAT_MS);
-    const pending = follower.hub.read('/api/orchestrator/risk-day', {maxAgeMs: 48_000});
+    const pending = follower.hub.read('/api/ideas/risk-day', {maxAgeMs: 48_000});
     await vi.advanceTimersByTimeAsync(10_000);
-    await expect(pending).resolves.toMatchObject({url: '/api/orchestrator/risk-day'});
+    await expect(pending).resolves.toMatchObject({url: '/api/ideas/risk-day'});
     expect(leaderFetch).toBe(1);
     expect(follower.hub.stats().fallbacks).toBe(1);
     leader.hub.close(); follower.hub.close();
@@ -113,18 +113,18 @@ describe('one reader per browser', () => {
     expect(made.length).toBe(1, 'one EventSource for the browser (the old code: one per tab)');
     made[0].open(); await flush();
     expect(b.hub.streamOpen()).toBe(true);
-    const MON = '/mia-backend/orchestrator/api/orchestrator/monitor?mode=live&view=alerts';
+    const MON = '/api/ideas/api/ideas/monitor?mode=live&view=alerts';
     await b.hub.read(MON, {maxAgeMs: 12_000});
-    await b.hub.read('/api/orchestrator/risk-day', {maxAgeMs: 48_000});
+    await b.hub.read('/api/ideas/risk-day', {maxAgeMs: 48_000});
     expect(fetches.length).toBe(2);
     const seen = [];
     b.hub.onEvent((type, ev) => seen.push([type, ev.stale]));
     made[0].emit('change', JSON.stringify({type: 'monitor_changed', ids: ['live:all']}));
     await flush();
-    expect(seen).toEqual([['change', ['/api/orchestrator/monitor?mode=live&view=alerts']]]);
+    expect(seen).toEqual([['change', ['/api/ideas/monitor?mode=live&view=alerts']]]);
     await b.hub.read(MON, {maxAgeMs: 12_000});                      // re-read once for the browser
     await a.hub.read(MON, {maxAgeMs: 12_000});
-    await b.hub.read('/api/orchestrator/risk-day', {maxAgeMs: 48_000});   // not named by the event: still the kept answer
+    await b.hub.read('/api/ideas/risk-day', {maxAgeMs: 48_000});   // not named by the event: still the kept answer
     expect(fetches.length).toBe(3);
     a.hub.close(); b.hub.close();
   });
@@ -136,7 +136,7 @@ describe('one reader per browser', () => {
     const failing = async () => { n += 1; return new Response(JSON.stringify({detail: 'SIMULATED busy'}), {status: 503, headers: {'content-type': 'application/json'}}); };
     const a = tab({Channel, ES, startedAt: 6_000_000, fetch: failing}), b = tab({Channel, ES, startedAt: 6_000_010, fetch: failing});
     await vi.advanceTimersByTimeAsync(JOIN_MS + BEAT_MS);
-    const URL = '/mia-backend/orchestrator/api/operations/board';
+    const URL = '/api/ideas/api/operations/board';
     await expect(a.hub.read(URL, {maxAgeMs: 12_000})).rejects.toMatchObject({message: 'HTTP 503', detail: 'SIMULATED busy', status: 503});
     await expect(b.hub.read(URL, {maxAgeMs: 12_000})).rejects.toMatchObject({detail: 'SIMULATED busy'});
     expect(n).toBe(1, 'the follower read the leader\'s failure, not the backend');
@@ -152,13 +152,13 @@ describe('one reader per browser', () => {
     try {
       const {ES, made} = fakeES();
       const hub = createDataHub({fetch: okFetch, EventSource: ES, document: null, setTimeout, clearTimeout, setInterval, clearInterval});
-      expect(made.map(es => es.url)).toEqual(['/mia-backend/orchestrator/api/orchestrator/events']);
+      expect(made.map(es => es.url)).toEqual(['/api/ideas/api/ideas/events']);
       hub.close();
     } finally { delete globalThis.window; }
     const {ES} = fakeES();
     const old = deskPoll.createEvents({setTimeout, clearTimeout, EventSource: ES});
     old.on('change', () => {});
-    expect(old.facade().url).toBe('/api/orchestrator/events');
+    expect(old.facade().url).toBe('/api/ideas/events');
     old.close();
   });
 });

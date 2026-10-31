@@ -87,7 +87,7 @@ class PutUp(Up):
     """A long PE: MIA's underlying invalidation 25,060 sits ABOVE the spot 25,000."""
 
     def handler(self, request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/api/orchestrator/levels":
+        if request.url.path == "/api/ideas/levels":
             return httpx.Response(200, json={
                 "status": "AVAILABLE", "label": "MIA rule levels", "stop": 96.0, "targets": [150.0, 170.0, 190.0],
                 "underlying_invalidation": 25060.0, "setup_timeframe": "15m", "inputs": {"spot": 25000.0},
@@ -104,7 +104,7 @@ def test_a_long_put_is_directional_the_invalidation_above_the_spot(tmp_path):
     repo.initialize()
     up = PutUp()
     cfg = PersonalConfig()
-    cfg.inbox_path, cfg.sync_min_seconds = "/api/orchestrator/inbox/personal-events", 0
+    cfg.inbox_path, cfg.sync_min_seconds = "/api/ideas/inbox/personal-events", 0
     tracker = PersonalTracker(repo, cfg, transport=httpx.MockTransport(up.handler))
     open_b(up)
     up.rows = [{**row(65, 121.5), "option_type": "PE"}]

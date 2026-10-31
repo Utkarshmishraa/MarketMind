@@ -197,13 +197,13 @@ def test_inbox_items_carry_the_verdict_and_config_exposes_the_limits(tmp_path: P
     store.save_ideas([option_idea()])   # entry 51, stop 42, T1 60 (1.0R), T2 about 1.56R, lot 350 (Rs 3,150 at risk)
     with TestClient(create_app(settings)) as client:
         # T-566: the row is LAPSED (1 Oct event), so the list carries its light shape; view=full has the verdict
-        items = client.get("/api/orchestrator/inbox", params={"view": "full"}).json()["items"]
+        items = client.get("/api/ideas/inbox", params={"view": "full"}).json()["items"]
         gate = items[0]["risk_gate"]
         assert gate["verdict"] in ("BLOCK", "UNAVAILABLE", "PASS")
         assert items[0]["approval"]["state"] in ("OK", "OVERRIDE", "REFUSED")
         checks = by_name(gate)
         assert "per_trade_risk" not in checks and checks["risk_reward"]["value"] == 1.56   # T2 basis (T-349)
-        limits = client.get("/api/orchestrator/ideas/config").json()["risk_limits"]
+        limits = client.get("/api/ideas/ideas/config").json()["risk_limits"]
         # T-400: no rupee ceiling; the per-trade figure is the computed 1R (null without Kite margins), ADVISORY
         assert "max_risk_per_trade_rupees" not in limits and "one_r_rupees" in limits
         assert limits["limits_enforcement"] == "ADVISORY"
@@ -214,7 +214,7 @@ def test_inbox_items_carry_the_verdict_and_config_exposes_the_limits(tmp_path: P
         def broken(*_):
             raise RuntimeError("boom")
         monkeypatch.setattr(risk_gate, "evaluate", broken)
-        response = client.get("/api/orchestrator/inbox", params={"view": "full"})   # T-566: full annotation
+        response = client.get("/api/ideas/inbox", params={"view": "full"})   # T-566: full annotation
         assert response.status_code == 200
         assert response.json()["items"][0]["risk_gate"]["verdict"] == "UNAVAILABLE"
 
@@ -255,7 +255,7 @@ def test_enforce_mode_refuses_a_blocked_idea_even_with_a_written_reason(tmp_path
         # T-2127: a gate that cannot pass makes the card a WATCH row (desk_action.py); the written reason that used to
         # release it is refused with the watch reason, and the card stays pending
         for body in ({"note": ""}, {"override_reason": "SIMULATED: testing the override path"}):
-            refused = client.post("/api/orchestrator/inbox/blocked-1/approve", json=body)
+            refused = client.post("/api/ideas/inbox/blocked-1/approve", json=body)
             assert refused.status_code == 409 and "Watch only - do not trade: Risk checks" in refused.json()["detail"]
         assert store.inbox.get("blocked-1")["status"] == "PENDING_APPROVAL"
 
@@ -287,7 +287,7 @@ def test_inbox_card_carries_the_gate_basis_and_per_target_rr(tmp_path: Path):
     store.save_ideas([option_idea()])
     with TestClient(create_app(settings)) as client:
         # T-566: a lapsed row in the list is light; view=full (and GET /inbox/{event_id}) carry every gate check
-        item = client.get("/api/orchestrator/inbox", params={"view": "full"}).json()["items"][0]
+        item = client.get("/api/ideas/inbox", params={"view": "full"}).json()["items"][0]
         assert item["rr_basis"] == "t2" and item["reward_risk"] == item["rr_t2"] == by_name(item["risk_gate"])["risk_reward"]["value"]
         assert item["rr_t1"] == 1.0 and item["rr_used"] == "T2"
-        assert client.get("/api/orchestrator/ideas/config").json()["risk_limits"]["rr_basis"] == "t2"
+        assert client.get("/api/ideas/ideas/config").json()["risk_limits"]["rr_basis"] == "t2"

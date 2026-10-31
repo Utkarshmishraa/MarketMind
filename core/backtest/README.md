@@ -11,7 +11,7 @@ runs during live trading, and nothing here sends anything outside the app.
 - `MIA_TEST_MODE=0` in the environment also forces it off (the variable can never force it on).
 - Even when enabled, replay is refused while NSE is in session (pre-open through close, or an
   unverified calendar day), so test events cannot interleave with live ones.
-- Check the effective state at `GET /api/orchestrator/test-mode` or the amber banner on the
+- Check the effective state at `GET /api/ideas/test-mode` or the amber banner on the
   Orchestrator's *Triggered* tab.
 
 ## Isolation guarantees

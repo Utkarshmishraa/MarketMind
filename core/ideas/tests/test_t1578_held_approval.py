@@ -22,7 +22,7 @@ from ideas.tests.test_t1357_negative_expectancy_hold import by_key, cells, negat
 def held_card(client, event_id):
     """The case file's read (GET /inbox/{event_id}, the full annotation) and the row the approve route evaluates.
     /monitor lists held cards without an annotation (monitor.build_monitor annotates the pending rows only)."""
-    r = client.get(f"/api/orchestrator/inbox/{event_id}", params={"fresh": "true"})
+    r = client.get(f"/api/ideas/inbox/{event_id}", params={"fresh": "true"})
     assert r.status_code == 200, r.text
     return r.json()["item"]
 
@@ -45,7 +45,7 @@ def test_held_card_approval_is_override_with_the_backtest_loss(tmp_path, cells, 
         assert not approval["never"]
         # T-2127 (owner 28 Oct, T-2111): the approve route takes TAKE cards only; a held card is a WATCH row and the
         # written reason no longer releases it (the card file keeps the hold's own line above)
-        refused = client.post(f"/api/orchestrator/inbox/{held['event_id']}/approve",
+        refused = client.post(f"/api/ideas/inbox/{held['event_id']}/approve",
                               json={"override_reason": "SIMULATED: owner takes the negative family knowingly"})
         assert refused.status_code == 409 and "Watch only - do not trade: Backtest loses" in refused.json()["detail"]
         assert store.inbox.get(held["event_id"])["status"] == "HELD_BACKTEST"

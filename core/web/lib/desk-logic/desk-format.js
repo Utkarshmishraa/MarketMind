@@ -242,7 +242,7 @@
     ];
     return {sentence, cards, ladder: priceLadder(pts, {entry: trig, qty: 1, side: sell ? 'SELL' : 'BUY', paise: true}), ladderUnit: `1 ${unit}`};
   }
-  /** One of today's picks (GET /api/orchestrator/picks row). */
+  /** One of today's picks (GET /api/ideas/picks row). */
   function plainPick(p) {
     const s = p || {};
     return plainWatchLevels({name: s.symbol, side: s.side, trigger: num(s.trigger?.level) ? s.trigger.level : s.levels?.entry, triggerKind: s.trigger?.kind,

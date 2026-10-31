@@ -21,7 +21,7 @@ conventions, credential access) are reused. The new work is one new package `cor
 | Data directory convention | Per-machine, git-ignored `replay_lab/data/` (`scripts/machine-data.sh:12,32-37`: `marketmind data export/import` tars it minus `*.sqlite3*`, `*.db`, `.env*`, `*token*`). Runtime DBs under `/var/lib/mia/...` (`mia-insight-data.service.in:19`). No `market_minds_data/` anywhere. | One root (see D5). |
 | Indicators | Python (non-vectorised, `Candle` objects): `orchestrator/indicators.py` — `vwap:12`, `ema:63`, `ema_series:74`, `atr_series:120`, `supertrend_series:145`, `rsi_series:238`. `config/indicators.yaml` already lists EMA_20, **EMA_44, EMA_200**, RSI, ATR, VWAP (5m) as *display* specs. `orchestrator/ideas/series.py:77` `session_vwap`. No Numba/Polars. | New `indicators.py` (the spec wants Numba). Existing Python code is **not** imported (service boundary); it is used as an independent cross-check oracle in tests only if importable from the test path. |
 | Multi-timeframe data | 1m history for ~235 symbols nightly (above); 15m/day universe bars `replay_lab/data/universe/{day,15minute}` (`machine-data.sh:19`); Orchestrator pulls 5m/15m by REST every 5 min (`orchestrator/ideas/service.py:119 _history, :171 intraday_pass, :321 worker`). | 5m/15m/1H are aggregated from 1m by the engine; history provides warm-up. |
-| Idea/signal pipeline | `orchestrator/ideas/*`: `lifecycle.py` (`Idea`, `open_idea`), `options.py` (`find_intraday_signal:83` opening-range signal, `choose_contract:142`, `premium_levels:167` underlying invalidation → premium stop, targets `ideas.yaml options.targets_r [1.0,1.5,2.33]`), `staged.py` (STAGED_BREAKOUT/BREAKDOWN), `policy.py:12` budgets, `risk_gate.py`, `backtest_gate.py` (verdicts; `UNPROVEN_FAMILY` hold, :49,196-197), `store.py` (`save_ideas` routes each event to the inbox), `router.py` (`/api/orchestrator/inbox*`, approve/reject). Inbox: `orchestrator/inbox.py` (statuses `PENDING_APPROVAL…`, `forwarding_enabled()` env `NOTIFICATION_FORWARDING_ENABLED` default false, :40-41). | Signals become ideas of a new family through this path. |
+| Idea/signal pipeline | `orchestrator/ideas/*`: `lifecycle.py` (`Idea`, `open_idea`), `options.py` (`find_intraday_signal:83` opening-range signal, `choose_contract:142`, `premium_levels:167` underlying invalidation → premium stop, targets `ideas.yaml options.targets_r [1.0,1.5,2.33]`), `staged.py` (STAGED_BREAKOUT/BREAKDOWN), `policy.py:12` budgets, `risk_gate.py`, `backtest_gate.py` (verdicts; `UNPROVEN_FAMILY` hold, :49,196-197), `store.py` (`save_ideas` routes each event to the inbox), `router.py` (`/api/ideas/inbox*`, approve/reject). Inbox: `orchestrator/inbox.py` (statuses `PENDING_APPROVAL…`, `forwarding_enabled()` env `NOTIFICATION_FORWARDING_ENABLED` default false, :40-41). | Signals become ideas of a new family through this path. |
 | Approval / notifier | Approve/reject `router.py:417,483`; Telegram forwarding off by default (`inbox.py:40`); notifier `telegram_bot/`. `backtest_gate.mode: shadow` (`config/risk.yaml:107`). | Unchanged. The engine never talks to the notifier. |
 | Config loaders | `core/config/*.yaml` (`ideas`, `risk`, `strategies`, `costs`, `indicators`, `backtest`…) loaded per module with a `config_version` hash (e.g. `risk_gate.load_config`). `strategies.yaml:147-162` STAGED families as `UNPROVEN`. | New `signal_engine.yaml`; one new key block in `strategies.yaml`. |
 | Observability | `market_observability/client.py:37 TelemetryClient`, `configure(service)` :103; Orchestrator `operations.py:17 SERVICES` (allow-list; unknown services are rejected). | Register `SIGNAL_ENGINE`; no new logging backend. |
@@ -51,7 +51,7 @@ conventions, credential access) are reused. The new work is one new package `cor
 
 ## 2. Conflicts and decisions (final)
 **D1 (a) Alert gateway → existing pipeline.** A TRIGGERED signal is never a notification. The engine POSTs it
-(`/api/orchestrator/signals/intraday`, loopback) to the Orchestrator, which names the contract, maps levels, runs the
+(`/api/ideas/signals/intraday`, loopback) to the Orchestrator, which names the contract, maps levels, runs the
 existing risk gate and creates an idea of family `INTRADAY_44EMA_PULLBACK` (kind OPTION, side BUY, horizon OPTION,
 `strategies.yaml` status UNPROVEN) through `IdeaStore.save_ideas` → approval inbox `PENDING_APPROVAL`. Nothing is
 forwarded (`NOTIFICATION_FORWARDING_ENABLED` stays false), nothing is ordered. **Tonight's default is
@@ -197,7 +197,7 @@ Athena .env.local (token, re-read) ──► collector.py ─ KiteTicker(full, 1
         │                                                                 └─► state.step ─► Signal ─► gateway
         ▼ post-session / 5-min flush                                                          │ HTTP POST
    store.py  Parquet (bars_1m every 5 min, ticks at 15:35)  ◄── DuckDB read-only views        ▼
-                                                                       Orchestrator /api/orchestrator/signals/intraday
+                                                                       Orchestrator /api/ideas/signals/intraday
    service.py: /health /state /signals  ─── polled by Orchestrator (Engine strip), never by the browser directly
 ```
 
@@ -283,7 +283,7 @@ class Signal:
 
 ### 3.4 Message contracts
 
-Engine → Orchestrator `POST /api/orchestrator/signals/intraday` (loopback only):
+Engine → Orchestrator `POST /api/ideas/signals/intraday` (loopback only):
 ```json
 { "schema_version": 1, "source": "SIGNAL_ENGINE", "mode": "LIVE",
   "signal_id": "9f3c1a77b2d04e11", "family": "INTRADAY_44EMA_PULLBACK", "family_status": "UNPROVEN", "calibrated": false,
@@ -313,7 +313,7 @@ Engine health `GET :8005/health` (no secrets):
   "config_hash": "c41d…", "calibrated": false, "family_status": "UNPROVEN" }
 ```
 `GET /state` (per-symbol: state, side, last snapshots), `GET /signals?date=` (today's signals with conditions and delivery).
-Orchestrator `GET /api/orchestrator/signal-engine` proxies `/health` + today's signals (2 s timeout; on error returns
+Orchestrator `GET /api/ideas/signal-engine` proxies `/health` + today's signals (2 s timeout; on error returns
 `{"status":"DISABLED","reason":"ENGINE_UNREACHABLE"}`), the only thing the dashboard JS calls.
 
 ### 3.5 Bars and timeframe consistency
@@ -433,7 +433,7 @@ Polars: `polars_batch(df)` computes the same columns with `ewm_mean`-compatible 
   appear in the existing Operations tab. Add `mia-collector` to `scripts/watchdog.sh` CHECKS (`http://127.0.0.1:8005/health`),
   `scripts/verify.py` SERVICES (**warn, not fail**, so a missing engine never rolls back a release) and `Start-MarketMind.ps1` port list (shared files: minimal edits, C).
 - `/health` returns 200 always (even DISABLED) so supervision sees "up"; the *reason* is in the body.
-- Orchestrator dashboard (`orchestrator/dashboard/index.html`, one small additive block + JS poll of `/api/orchestrator/signal-engine`
+- Orchestrator dashboard (`orchestrator/dashboard/index.html`, one small additive block + JS poll of `/api/ideas/signal-engine`
   every 30 s with the existing poll loop): **Engine strip** `READY|DEGRADED|DISABLED` badge, reason, last tick age, symbols
   ticking/subscribed, signals today (triggered / submitted / blocked), mode `OBSERVE|SUBMIT`, and the fixed text
   `UNPROVEN · UNCALIBRATED rules — not validated on this system`. A table of today's signals: time, symbol, side, status
@@ -445,7 +445,7 @@ Polars: `polars_batch(df)` computes the same columns with `ewm_mean`-compatible 
 
 ## 4. Orchestrator integration (C; shared files edited minimally)
 New `orchestrator/signals_router.py` (`build_router(config, service, live) -> APIRouter`, included in `api.py` with one line next to
-`build_ideas_router`, ~api.py:340-343). Endpoints: `POST /api/orchestrator/signals/intraday`, `GET /api/orchestrator/signal-engine`.
+`build_ideas_router`, ~api.py:340-343). Endpoints: `POST /api/ideas/signals/intraday`, `GET /api/ideas/signal-engine`.
 POST logic: (1) validate schema (`schema_version==1`, `source=="SIGNAL_ENGINE"`, `mode=="LIVE"`, else `refused`; REPLAY never touches the live store);
 (2) `duplicate` if idea_id (= `stable_id(family, symbol, side, session, trigger_bar.ts_open)`) already stored; (3) fail-closed checks:
 engine `gateway.mode == "observe"` → store signal record only, return `observed`; symbol F&O-banned (`ban_list.banned_symbols`) → `blocked BAN_LIST`;
@@ -474,7 +474,7 @@ reconcile: {every_minutes: 30, sample: 20, tolerance_pct: 0.05, volume_tolerance
 clock: {max_skew_s: 15}
 gateway:
   mode: observe               # observe (record + show only) | submit (create approvable ideas). User decision.
-  url: http://127.0.0.1:8001/api/orchestrator/signals/intraday
+  url: http://127.0.0.1:8001/api/ideas/signals/intraday
   max_ideas_per_session: 3    # UNCALIBRATED
   max_signal_age_min: 5
   retries: 3

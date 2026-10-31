@@ -23,7 +23,7 @@ FETCH_DOWN = ("Traceback (most recent call last):\n"
               "httpcore.ConnectError: [Errno -2] Name or service not known\n\n"
               "The above exception was the direct cause of the following exception:\n\n"
               "httpx.ConnectError: [Errno -2] Name or service not known\n")
-REFUSED = "INFO GET http://ideas:8001/api/orchestrator/ban-list\nhttpx.ConnectError: [Errno 111] Connection refused\n"
+REFUSED = "INFO GET http://ideas:8001/api/ideas/ban-list\nhttpx.ConnectError: [Errno 111] Connection refused\n"
 BLACKOUT = {"start": "08:45", "end": "15:45"}
 FRI, SAT = date(2026, 10, 23), date(2026, 10, 24)
 

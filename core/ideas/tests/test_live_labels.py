@@ -57,7 +57,7 @@ def _clock(monkeypatch, now):
 def test_regime_after_close_says_closed_not_live(client):
     c, mp = client
     _clock(mp, AFTER_CLOSE)
-    body = c.get("/api/orchestrator/market/regime").json()
+    body = c.get("/api/ideas/market/regime").json()
     assert body["status"] == "CLOSED" and body["session"] == "POST_MARKET" and body["as_of"]
     assert body["canonical_regime"]["canonical"] == "TREND_UP"
 
@@ -65,4 +65,4 @@ def test_regime_after_close_says_closed_not_live(client):
 def test_unverified_calendar_year_is_never_live(client):
     c, mp = client
     _clock(mp, datetime(2099, 1, 5, 6, 30, tzinfo=timezone.utc))
-    assert c.get("/api/orchestrator/market/regime").json()["status"] == "STALE"
+    assert c.get("/api/ideas/market/regime").json()["status"] == "STALE"

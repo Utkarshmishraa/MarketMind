@@ -1,5 +1,5 @@
 // Live position prices for Personal trades (user, 8 Oct 2026: "position prices were not updating properly and lagging
-// a lot"). The Tracker's GET /api/tracker/personal/prices gives each open position's price from the Kite stream tick
+// a lot"). The Tracker's GET /api/trades/personal/prices gives each open position's price from the Kite stream tick
 // or, when the stream is down, the REST positions snapshot, with its one state word (price_state), its age, the
 // P&L at that price (the Tracker's one formula) and the quote state. Read every 1 s while a position is open
 // (hooks/usePersonalTrades.ts, paused while the tab is hidden). Display only: nothing here decides, sizes or places anything.

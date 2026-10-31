@@ -25,7 +25,7 @@ const insightApi = relayApi as unknown as Record<keyof typeof relayApi, (...args
 
 /** The read-only instrument catalogue (lot sizes) from the Orchestrator's contract facts. */
 export async function loadInstrumentCatalogue(fetcher: typeof fetch = fetch) {
-  const response = await fetcher(`${orchestratorBaseUrl()}/api/orchestrator/contract-facts`, {cache: 'no-store'});
+  const response = await fetcher(`${orchestratorBaseUrl()}/api/ideas/contract-facts`, {cache: 'no-store'});
   if (!response.ok) throw new Error(`Instrument catalogue HTTP ${response.status}`);
   return response.json();
 }

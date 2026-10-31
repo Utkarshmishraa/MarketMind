@@ -4,7 +4,7 @@
 // plain `detail` that names the service, so every page's read error (lib/get-json readError shows `detail`) says
 // "restarting, retrying" instead of a bare 500 / "Internal Server Error". Used by
 //   - the route handlers (app/api/*, lib/server/*): backendUnavailable(service) is their answer when fetch() throws;
-//   - the proxied paths (next.config.js rewrites of /mia-backend/*): Next's rewrite proxy answers every proxy error with
+//   - the proxied paths (next.config.js rewrites of /api/<service>/*): Next's rewrite proxy answers every proxy error with
 //     a hard-coded 500 (next/dist/server/lib/router-utils/proxy-request.js), so installProxyUnavailable() turns that
 //     answer into this one for a connection error. Pinned by tests/t1627-backend-unavailable.test.js, which drives Next's
 //     own proxyRequest against a closed port (a Next upgrade that changes the proxy fails that test, not production).
@@ -26,7 +26,7 @@ function serviceLabel(service) {
   return (SERVICES[service] && SERVICES[service].compose) || 'MarketMind';
 }
 
-/** The service a front-door path goes to (a /mia-backend/<name> prefix), else null. */
+/** The service a front-door path goes to (an /api/<service> prefix), else null. */
 function serviceOfPath(url) {
   const target = proxyTarget(String(url || '').split('?')[0]);
   return target ? target[0] : null;

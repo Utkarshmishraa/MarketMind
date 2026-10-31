@@ -19,7 +19,7 @@ vi.mock('@/hooks/useSystem', () => ({
 }));
 const FIXING = {kite: {level: 'act', words: 'Kite login needed: the token has expired'}, ban: {level: 'act', words: 'Ban list missing: stock-option ideas are held'}};
 state.readiness = servedReadiness(FIXING);
-vi.mock('@/lib/api-client', () => ({KITE_LOGIN_PATH: '/api/broker/kite/login'}));
+vi.mock('@/lib/api-client', () => ({KITE_LOGIN_PATH: '/api/kite/login'}));
 vi.mock('@/components/BanListPanel', () => ({default: () => <div data-testid="ban-list" />}));
 // the template's grid places cards after mount; here it draws them in the order given (the order is what is tested)
 vi.mock('@/components/ui', () => ({

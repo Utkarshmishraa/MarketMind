@@ -10,7 +10,7 @@ const json = (body: unknown, status = 200) => ({status, contentType: 'applicatio
 async function mockPortfolio(page: Page) {
   await page.route('**/*', async route => {
     const url = new URL(route.request().url()), base = new URL(BASE_URL);
-    if (url.origin === base.origin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.continue();
+    if (url.origin === base.origin && !url.pathname.startsWith('/api/')) return route.continue();
     if (route.request().method() !== 'GET') return route.abort();
     return route.fulfill(json({detail: 'T-1095 fixture: endpoint not mocked'}, 503));
   });

@@ -434,7 +434,7 @@ def ban_state(store: BanListStore, *, today: date, trading_day: bool | None, cal
             "check": check, "reason": reason, "list": load, "attempts": attempts,
             "basis": "TODAY" if load is not None else "PREVIOUS_DAY" if fallback else "NONE", "fallback": fallback,
             "source_url": source_url,
-            "retry": {"method": "POST", "path": "/api/orchestrator/ban-list/fetch", "min_gap_seconds": int(retry_gap_seconds),
+            "retry": {"method": "POST", "path": "/api/ideas/ban-list/fetch", "min_gap_seconds": int(retry_gap_seconds),
                       "wait_seconds": wait},
             "observed_at": now.isoformat()}
 

@@ -1,4 +1,4 @@
-"""R-089 / T-314: GET /api/orchestrator/market-context condenses the Insight analytics, information only."""
+"""R-089 / T-314: GET /api/ideas/market-context condenses the Insight analytics, information only."""
 from __future__ import annotations
 
 import copy
@@ -240,25 +240,25 @@ def client(svc):
 
 def test_endpoint_returns_condensed_context_with_hint_and_omits_501_confluence():
     c = client(service(insight()))
-    body = c.get("/api/orchestrator/market-context", params={"symbol": "nifty", "side": "CE", "action": "BUY", "strike": 22550}).json()
+    body = c.get("/api/ideas/market-context", params={"symbol": "nifty", "side": "CE", "action": "BUY", "strike": 22550}).json()
     assert body["available"] and body["symbol"] == "NIFTY" and body["information_only"] is True
     assert body["pcr"]["band"] == "PUT_HEAVY" and body["confluence"] is None and body["source"] == "KITE_LIVE"
     assert body["position_hint"]["status"] == "ALIGNED"
-    assert "position_hint" not in c.get("/api/orchestrator/market-context?symbol=NIFTY").json()
+    assert "position_hint" not in c.get("/api/ideas/market-context?symbol=NIFTY").json()
 
 
 def test_endpoint_with_confluence_and_engine_atr():
     svc = service(insight(conf={"bias": "BULLISH", "score": 55}, engine={"tf": {"15m": {"atr14": 40.0}}}))
-    body = client(svc).get("/api/orchestrator/market-context?symbol=NIFTY").json()
+    body = client(svc).get("/api/ideas/market-context?symbol=NIFTY").json()
     assert body["confluence"]["score"] == 55 and body["atr"] == 40.0 and body["walls"]["resistance"]["distance_atr"] == pytest.approx(3.6, abs=0.1)
 
 
 def test_symbol_without_options_and_invalid_symbol_answer_available_false():
     c = client(service(insight()))
-    body = c.get("/api/orchestrator/market-context?symbol=RELIANCE").json()
+    body = c.get("/api/ideas/market-context?symbol=RELIANCE").json()
     assert body == NOT_SERVED_RELIANCE   # Insight refused it ("Unknown symbol"): the chain is not built (T-2231)
-    assert c.get("/api/orchestrator/market-context?symbol=bad%20sym").json()["reason"] == "INVALID_SYMBOL"
-    assert c.get("/api/orchestrator/market-context?symbol=NIFTY&side=XX").status_code == 422
+    assert c.get("/api/ideas/market-context?symbol=bad%20sym").json()["reason"] == "INVALID_SYMBOL"
+    assert c.get("/api/ideas/market-context?symbol=NIFTY&side=XX").status_code == 422
 
 
 # T-2231: a stock market-data builds no chain for is said as that (old code: NO_OPTION_DATA, "no option data")
@@ -293,7 +293,7 @@ def test_t1566_a_stock_chain_is_never_requested_over_n_loads_and_the_answer_is_u
     old_svc = service(served_insight(old_requests))
     with monkeypatch.context() as m:                                    # the old code: the chain is always asked
         m.setattr(chain_symbols, "may_ask", lambda *a: True)
-        old = client(old_svc).get("/api/orchestrator/market-context?symbol=RELIANCE").json()
+        old = client(old_svc).get("/api/ideas/market-context?symbol=RELIANCE").json()
     assert sum("/option-context/RELIANCE" in u for u in old_requests) == 1 and old["reason"] == "NO_OPTION_DATA"
     monkeypatch.setenv("CHAIN_SYMBOLS_READ_ENABLED", "true")
     svc = service(served_insight(new_requests))
@@ -301,10 +301,10 @@ def test_t1566_a_stock_chain_is_never_requested_over_n_loads_and_the_answer_is_u
     c = client(svc)
     for _ in range(20):
         svc._cache.clear()                                               # every load past cache_seconds
-        assert c.get("/api/orchestrator/market-context?symbol=RELIANCE").json() == NOT_SERVED_RELIANCE   # T-2231
+        assert c.get("/api/ideas/market-context?symbol=RELIANCE").json() == NOT_SERVED_RELIANCE   # T-2231
     assert [u for u in new_requests if "/option-context/" in u] == []
     svc._cache.clear()
-    assert c.get("/api/orchestrator/market-context?symbol=NIFTY").json()["available"] is True   # served: unchanged
+    assert c.get("/api/ideas/market-context?symbol=NIFTY").json()["available"] is True   # served: unchanged
     assert sum("/option-context/NIFTY" in u for u in new_requests) == 1
 
 
@@ -317,7 +317,7 @@ def test_t1573_an_unserved_stock_gets_no_oi_analytics_or_confluence_request_and_
     old_requests, new_requests = [], []
     with monkeypatch.context() as m:                                    # the old behaviour: every read is asked
         m.setattr(chain_symbols, "may_ask", lambda *a: True)
-        old = client(service(served_insight(old_requests))).get("/api/orchestrator/market-context?symbol=RELIANCE").json()
+        old = client(service(served_insight(old_requests))).get("/api/ideas/market-context?symbol=RELIANCE").json()
     assert any("/option-context/RELIANCE" in u for u in old_requests)
     monkeypatch.setenv("CHAIN_SYMBOLS_READ_ENABLED", "true")
     svc = service(served_insight(new_requests))
@@ -325,10 +325,10 @@ def test_t1573_an_unserved_stock_gets_no_oi_analytics_or_confluence_request_and_
     c = client(svc)
     for _ in range(5):
         svc._cache.clear()
-        assert c.get("/api/orchestrator/market-context?symbol=RELIANCE").json() == NOT_SERVED_RELIANCE   # T-2231
+        assert c.get("/api/ideas/market-context?symbol=RELIANCE").json() == NOT_SERVED_RELIANCE   # T-2231
     assert [u for u in new_requests if "RELIANCE" in u] == []
     svc._cache.clear()
-    assert c.get("/api/orchestrator/market-context?symbol=NIFTY").json()["available"] is True   # served: still asked
+    assert c.get("/api/ideas/market-context?symbol=NIFTY").json()["available"] is True   # served: still asked
     assert any("/option-context/NIFTY" in u for u in new_requests)
 
 
@@ -340,14 +340,14 @@ def test_t1573_while_the_served_list_is_unknown_an_analytics_refusal_is_asked_on
     for _ in range(3):
         svc._cache.clear()
         # T-2231: the 400 "Unknown symbol" refusal is said as "chain not built", from the first load on
-        assert c.get("/api/orchestrator/market-context?symbol=RELIANCE").json() == NOT_SERVED_RELIANCE
+        assert c.get("/api/ideas/market-context?symbol=RELIANCE").json() == NOT_SERVED_RELIANCE
     assert sum("/option-context/RELIANCE" in u for u in requests) == 1
 
 
 def test_insight_down_never_raises():
     def down(request):
         raise httpx.ConnectError("refused")
-    body = client(service(down)).get("/api/orchestrator/market-context?symbol=NIFTY&side=CE").json()
+    body = client(service(down)).get("/api/ideas/market-context?symbol=NIFTY&side=CE").json()
     assert body["available"] is False and body["reason"] == "INSIGHT_UNREACHABLE" and "position_hint" not in body
 
 
@@ -355,18 +355,18 @@ def test_answers_are_cached_for_the_configured_seconds_and_age_keeps_moving():
     seen: list[str] = []
     svc = service(insight(requests=seen))
     c = client(svc)
-    first = c.get("/api/orchestrator/market-context?symbol=NIFTY").json()
+    first = c.get("/api/ideas/market-context?symbol=NIFTY").json()
     count = len(seen)
-    second = c.get("/api/orchestrator/market-context?symbol=NIFTY&side=PE").json()
+    second = c.get("/api/ideas/market-context?symbol=NIFTY&side=PE").json()
     assert len(seen) == count and second["position_hint"]["direction"] == "BEARISH"
     assert second["age_seconds"] >= first["age_seconds"]
     cfg = copy.deepcopy(CFG)
     cfg["cache_seconds"] = 0
     cfg["serve_while_refreshing_seconds"] = 0   # the blocking refetch path (T-966 serve-while-refreshing tested below)
     svc2 = service(insight(requests=seen), cfg)
-    client(svc2).get("/api/orchestrator/market-context?symbol=NIFTY")
+    client(svc2).get("/api/ideas/market-context?symbol=NIFTY")
     before = len(seen)
-    client(svc2).get("/api/orchestrator/market-context?symbol=NIFTY")
+    client(svc2).get("/api/ideas/market-context?symbol=NIFTY")
     assert len(seen) > before
 
 
@@ -383,11 +383,11 @@ def test_slow_insight_falls_back_to_last_good_value_with_its_age():
     cfg["cache_seconds"] = 0
     cfg["serve_while_refreshing_seconds"] = 0   # the blocking refetch path (T-966 serve-while-refreshing tested below)
     svc = service(handler, cfg)
-    good = client(svc).get("/api/orchestrator/market-context?symbol=NIFTY").json()
+    good = client(svc).get("/api/ideas/market-context?symbol=NIFTY").json()
     assert good["available"] is True
 
     mode["down"] = True
-    fallback = client(svc).get("/api/orchestrator/market-context?symbol=NIFTY").json()
+    fallback = client(svc).get("/api/ideas/market-context?symbol=NIFTY").json()
 
     assert fallback["available"] is True
     assert fallback["pcr"] == good["pcr"]
@@ -416,7 +416,7 @@ def test_t774_an_expired_kite_session_is_named_not_reported_as_insight_down():
         if request.url.port == 8005:
             return httpx.Response(404)
         return httpx.Response(403, json={"status": "error", "error_type": "TokenException", "detail": "TOKEN_EXPIRED"})
-    body = client(service(expired)).get("/api/orchestrator/market-context?symbol=NIFTY").json()
+    body = client(service(expired)).get("/api/ideas/market-context?symbol=NIFTY").json()
     assert body["available"] is False and body["reason"] == "KITE_SESSION_EXPIRED"
     from ideas import premarket_plan
     assert "Kite session has expired" in premarket_plan.CONTEXT_REASONS[body["reason"]]
@@ -437,11 +437,11 @@ def test_t836_stale_says_why_and_names_the_failed_refresh():
     cfg["cache_seconds"] = 0
     cfg["serve_while_refreshing_seconds"] = 0   # the blocking refetch path (T-966 serve-while-refreshing tested below)
     svc = service(handler, cfg)
-    good = client(svc).get("/api/orchestrator/market-context?symbol=NIFTY").json()
+    good = client(svc).get("/api/ideas/market-context?symbol=NIFTY").json()
     assert good["available"] is True and (good["stale_reason"] is None) == (good["stale"] is False)
     mode["down"] = True
     cfg["stale_after_seconds"] = -1   # the last good answer is now past the limit
-    old = client(svc).get("/api/orchestrator/market-context?symbol=NIFTY").json()
+    old = client(svc).get("/api/ideas/market-context?symbol=NIFTY").json()
     assert old["cached"] is True and old["stale"] is True
     assert "s old (limit -1 s)" in old["stale_reason"]
     assert "last refresh failed: " in old["stale_reason"] and old["refresh_failed"]

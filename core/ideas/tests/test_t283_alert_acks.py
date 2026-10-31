@@ -114,14 +114,14 @@ def test_router_endpoints(acks):
     app = FastAPI()
     app.include_router(build_router(acks))
     c = TestClient(app)
-    assert c.post("/api/orchestrator/alerts/ack", json={"key": "a", "symbol": "NIFTY", "kind": "TARGET_HIT"}).json()["ok"] is True
-    assert c.post("/api/orchestrator/alerts/snooze", json={"key": "b", "kind": "TARGET_HIT", "minutes": 15}).status_code == 200
-    assert c.post("/api/orchestrator/alerts/snooze", json={"key": "c", "kind": "STOP_HIT", "minutes": 5}).status_code == 409
-    assert c.post("/api/orchestrator/alerts/snooze", json={"key": "c", "kind": "X", "minutes": 99}).status_code == 400
-    assert c.post("/api/orchestrator/alerts/ack", json={"symbol": "no key"}).status_code == 422
-    body = c.get("/api/orchestrator/alerts/acks").json()
+    assert c.post("/api/ideas/alerts/ack", json={"key": "a", "symbol": "NIFTY", "kind": "TARGET_HIT"}).json()["ok"] is True
+    assert c.post("/api/ideas/alerts/snooze", json={"key": "b", "kind": "TARGET_HIT", "minutes": 15}).status_code == 200
+    assert c.post("/api/ideas/alerts/snooze", json={"key": "c", "kind": "STOP_HIT", "minutes": 5}).status_code == 409
+    assert c.post("/api/ideas/alerts/snooze", json={"key": "c", "kind": "X", "minutes": 99}).status_code == 400
+    assert c.post("/api/ideas/alerts/ack", json={"symbol": "no key"}).status_code == 422
+    body = c.get("/api/ideas/alerts/acks").json()
     assert {a["key"] for a in body["acks"]} == {"a", "b"} and body["snooze_minutes"] == [5, 15]
-    assert c.get("/api/orchestrator/session/mode").json()["mode"] in {"PRE_OPEN", "LIVE", "CLOSING", "CLOSED", "HOLIDAY", "UNKNOWN"}
+    assert c.get("/api/ideas/session/mode").json()["mode"] in {"PRE_OPEN", "LIVE", "CLOSING", "CLOSED", "HOLIDAY", "UNKNOWN"}
 
 def at(day, hh, mm):
     return datetime(2026, 10, day, hh, mm, tzinfo=IST)

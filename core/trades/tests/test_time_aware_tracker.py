@@ -168,7 +168,7 @@ def tracker(tmp_path):
     repo.initialize()
     account = Account()
     cfg = PersonalConfig()
-    cfg.inbox_path = "/api/orchestrator/inbox/personal-events"
+    cfg.inbox_path = "/api/ideas/inbox/personal-events"
     return PersonalTracker(repo, cfg, transport=httpx.MockTransport(account.handler)), account
 
 

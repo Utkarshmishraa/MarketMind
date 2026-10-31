@@ -39,10 +39,10 @@ def test_no_live_doc_points_the_reader_at_an_unpublished_service_port():
     assert offenders(HOST_CURL, LIVE_DOCS, inside_ok=True) == []
     assert offenders(HOST_URL, LIVE_DOCS, inside_ok=True) == []
     # the guard itself catches the old forms
-    assert HOST_CURL.search("`curl -s localhost:8001/api/orchestrator/contract-facts`")
+    assert HOST_CURL.search("`curl -s localhost:8001/api/ideas/contract-facts`")
     assert HOST_CURL.search("curl -s localhost:8005/health | jq .scanner")
     assert HOST_URL.search("3. http://127.0.0.1:8004/api/snapshots/status")
-    assert not HOST_CURL.search("curl.exe -s http://127.0.0.1:4000/mia-backend/orchestrator/api/orchestrator/inbox")
+    assert not HOST_CURL.search("curl.exe -s http://127.0.0.1:4000/api/ideas/api/ideas/inbox")
 
 
 def test_no_doc_holds_a_control_character():

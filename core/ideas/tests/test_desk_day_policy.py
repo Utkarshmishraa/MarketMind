@@ -1,4 +1,4 @@
-"""User decisions 8 Oct 2026 (market expert panel Q4): GET /api/orchestrator/desk/day-policy (ideas/desk_day.py).
+"""User decisions 8 Oct 2026 (market expert panel Q4): GET /api/ideas/desk/day-policy (ideas/desk_day.py).
 
 SIMULATED scans and config files only. The new-idea sound policy comes from alerts.yaml; the ranked shortlist is the latest
 daily scan cut to ideas.yaml ranking.top_n; the calendar is market_calendar.json. Read-only: nothing is written.
@@ -86,7 +86,7 @@ def test_calendar_and_router(tmp_path):
     assert body["session"]["trading_day"] is True
     app = FastAPI()
     app.include_router(desk_day.build_router(Store(scan("2026-10-07"))))
-    r = TestClient(app).get("/api/orchestrator/desk/day-policy")
+    r = TestClient(app).get("/api/ideas/desk/day-policy")
     assert r.status_code == 200
     data = r.json()
     assert data["new_idea_sound"]["mode"] == "top_ranked" and data["calendar"]["source"] == "config/market_calendar.json"

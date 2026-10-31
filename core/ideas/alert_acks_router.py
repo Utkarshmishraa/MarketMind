@@ -1,4 +1,4 @@
-"""T-283: POST /api/orchestrator/alerts/ack, POST /alerts/snooze, GET /alerts/acks and GET /api/orchestrator/session/mode.
+"""T-283: POST /api/ideas/alerts/ack, POST /alerts/snooze, GET /alerts/acks and GET /api/ideas/session/mode.
 Bookkeeping and display state only; nothing here approves, alerts or orders. Contract: ideas/alert_acks.py."""
 from __future__ import annotations
 
@@ -47,25 +47,25 @@ def build_router(acks) -> APIRouter:
             _log.warning("alert_acks_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Alert acknowledgements unavailable; check Operations.") from exc
 
-    @router.post("/api/orchestrator/alerts/ack")
+    @router.post("/api/ideas/alerts/ack")
     async def ack(body: AckBody):
         return {"ok": True, "ack": await run(acks.ack, **body.model_dump())}
 
-    @router.post("/api/orchestrator/alerts/snooze")
+    @router.post("/api/ideas/alerts/snooze")
     async def snooze(body: SnoozeBody):
         return {"ok": True, "ack": await run(acks.snooze, **body.model_dump())}
 
-    @router.post("/api/orchestrator/alerts/dismiss")
+    @router.post("/api/ideas/alerts/dismiss")
     async def dismiss(body: DismissBody):
         """T-2037: clear alerts from the live list (kept in history); a critical alert on a position is acknowledged."""
         return {"ok": True, **await run(acks.dismiss, **body.model_dump())}
 
-    @router.get("/api/orchestrator/alerts/acks")
+    @router.get("/api/ideas/alerts/acks")
     async def listing(events: bool = False, limit: int = 500, keys: str | None = None):
         """``keys`` (comma separated event ids) looks those alerts up directly, with no age limit (T-366)."""
         return await run(acks.current, events, limit, [k for k in (keys or "").split(",") if k.strip()] or None)
 
-    @router.get("/api/orchestrator/session/mode")
+    @router.get("/api/ideas/session/mode")
     async def mode():
         return session_mode.mode()
 

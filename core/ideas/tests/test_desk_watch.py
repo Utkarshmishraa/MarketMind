@@ -257,7 +257,7 @@ def test_route_answers_unavailable_without_data_and_names_no_contract():
 
     app = FastAPI()
     app.include_router(build_router(Repo(), None, Settings(), None, Insight()))
-    body = TestClient(app).get("/api/orchestrator/desk/watch").json()
+    body = TestClient(app).get("/api/ideas/desk/watch").json()
     assert body["information_only"] is True and body["entry_alerts"] is False
     assert body["bias"]["state"] == dw.UNAVAILABLE
     assert body["rule_contract"]["available"] is False
@@ -365,7 +365,7 @@ def test_t540_route_adds_index_why_none_from_the_rule_levels(monkeypatch):
     def body(ideas):
         app = FastAPI()
         app.include_router(build_router(Repo(), Store(ideas), Settings(), Service(), Insight()))
-        return TestClient(app).get("/api/orchestrator/desk/watch").json()["index_why_none"]
+        return TestClient(app).get("/api/ideas/desk/watch").json()["index_why_none"]
 
     inside = body([])
     assert inside["state"] == "INSIDE" and "high 22,400 vs trigger 22,599; low 22,302 vs 22,187" in inside["text"]

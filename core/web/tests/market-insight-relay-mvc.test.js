@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GET } from '../app/api/market-insight/[...path]/route.js';
+import { GET } from '../app/api/market-data/[...path]/route.js';
 
-const routeSource = readFileSync(join(__dirname, '..', 'app', 'api', 'market-insight', '[...path]', 'route.js'), 'utf8');
+const routeSource = readFileSync(join(__dirname, '..', 'app', 'api', 'market-data', '[...path]', 'route.js'), 'utf8');
 
 describe('Market Insight relay MVC boundary', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -18,7 +18,7 @@ describe('Market Insight relay MVC boundary', () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ indices: [], source: 'KITE_LIVE' }) });
     vi.stubGlobal('fetch', fetchMock);
     const response = await GET(
-      new Request('http://localhost/api/market-insight/market/indices?limit=3', { headers: { cookie: 'session=private' } }),
+      new Request('http://localhost/api/market-data/market/indices?limit=3', { headers: { cookie: 'session=private' } }),
       { params: { path: ['market', 'indices'] } },
     );
 

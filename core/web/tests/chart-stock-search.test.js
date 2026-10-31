@@ -6,7 +6,7 @@ describe('Charts stock search', () => {
   it('uses the existing read-only server universe read', () => {
     expect(DATASETS.tickerUniverse).toMatchObject({base: 'server', path: '/tickers/universe'});
   });
-  it('T-1941: reads the server route /tickers/universe (server ticker_controller; the /api prefix 404s through /mia-backend/server)', () => {
+  it('T-1941: reads the server route /tickers/universe (server ticker_controller; the /api prefix 404s through /api/broker)', () => {
     expect(datasetUrl('tickerUniverse')).toMatch(/\/tickers\/universe$/);
     expect(datasetUrl('tickerUniverse')).not.toContain('/api/');
   });

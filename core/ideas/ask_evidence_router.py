@@ -1,13 +1,13 @@
 """Ask MarketMind (T-2450, owner decisions 30 Oct D1-D5; design docs/reviews/2026-10-30-app-and-ai-review.md section 3).
 
-GET  /api/orchestrator/ask/evidence?symbol=  the facts card: computed here with NO AI, read-only, every part read in
+GET  /api/ideas/ask/evidence?symbol=  the facts card: computed here with NO AI, read-only, every part read in
      parallel with its own short deadline (ASK_PART_TIMEOUT_S) and served as soon as all parts answered or timed out:
      price + change with its time and source, the MarketMind levels (option walls, max pain, PCR) and the market trend
      (Insight confluence) from the ONE MarketContext (``get(wait=False)``: never waits on market-data and makes no new
      Kite call; the newest answer this process has, labelled), the newest live idea of that share with its checks, its
      family's backtest line (family_evidence), the F&O ban list and the newest library stories (AIAD knowledge search).
      A missing part says ``available: false`` with the reason; nothing is invented.
-POST /api/orchestrator/ask  {question, symbol?, conversation_id?}: the same facts, then AIAD ``POST /v1/ask`` writes the
+POST /api/ideas/ask  {question, symbol?, conversation_id?}: the same facts, then AIAD ``POST /v1/ask`` writes the
      answer; AIAD returns only sentences that passed its wording guard and figure check, with the provider label. The
      owner's positions are not part of these facts (owner-only data stays out of this first version).
 MarketMind never places, modifies or cancels an order; the AI never approves, sizes or executes a trade.
@@ -285,11 +285,11 @@ def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, contex
             raise HTTPException(422, "symbol must be a share or index name")
         return value or None
 
-    @router.get("/api/orchestrator/ask/evidence")
+    @router.get("/api/ideas/ask/evidence")
     async def ask_evidence(symbol: str | None = Query(default=None, max_length=30)):
         return await facts(symbol_of(symbol))
 
-    @router.post("/api/orchestrator/ask")
+    @router.post("/api/ideas/ask")
     async def ask(body: AskBody):
         symbol = symbol_of(body.symbol)
         card = await facts(symbol)

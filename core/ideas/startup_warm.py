@@ -30,22 +30,22 @@ from typing import Awaitable, Callable
 # (name, path): the Desk / Dashboard page load's reads, exactly as the Desk asks for them (same query, so the same
 # cache key). alerts/history is left out: its loader adds today's IST date, which the page computes.
 DESK_READS: tuple[tuple[str, str], ...] = (
-    ("monitor", "/api/orchestrator/monitor?mode=live&view=desk"),
-    ("ideas", "/api/orchestrator/ideas?mode=live&limit=400&notified_only=true&session=latest&carry=true"),
-    ("history", "/api/orchestrator/inbox?mode=live&limit=200&view=history"),
-    ("watch", "/api/orchestrator/desk/watch"),
-    ("observed", "/api/orchestrator/observed-signals"),
-    ("plan", "/api/orchestrator/premarket-plan"),
-    ("acks", "/api/orchestrator/alerts/acks"),
-    ("outcomes", "/api/orchestrator/session-outcomes"),
-    ("picks", "/api/orchestrator/picks"),
+    ("monitor", "/api/ideas/monitor?mode=live&view=desk"),
+    ("ideas", "/api/ideas/ideas?mode=live&limit=400&notified_only=true&session=latest&carry=true"),
+    ("history", "/api/ideas/inbox?mode=live&limit=200&view=history"),
+    ("watch", "/api/ideas/desk/watch"),
+    ("observed", "/api/ideas/observed-signals"),
+    ("plan", "/api/ideas/premarket-plan"),
+    ("acks", "/api/ideas/alerts/acks"),
+    ("outcomes", "/api/ideas/session-outcomes"),
+    ("picks", "/api/ideas/picks"),
 )
 # T-2361 (perf probe 30 Oct 06:01: /backtesting settled 4.1 s; backtest/families 3.5-8.3 s on the first read after a
 # start, 23 ms kept): other pages' slow first reads, exactly as their client asks (core/web/lib/api-client.js). The
 # night rest stops the stack after the after-close chain, so every morning start, deploy and restart begins cold: the
 # warm here is the one place that covers all of them.
 PAGE_READS: tuple[tuple[str, str], ...] = (
-    ("families", "/api/orchestrator/backtest/families"),
+    ("families", "/api/ideas/backtest/families"),
 )
 WARM_READS: tuple[tuple[str, str], ...] = DESK_READS + PAGE_READS
 Getter = Callable[[str, str], Awaitable[int]]

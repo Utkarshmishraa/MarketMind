@@ -1,4 +1,4 @@
-"""GET /api/orchestrator/risk-budget, GET /api/orchestrator/risk-day and POST /api/orchestrator/risk-budget/size
+"""GET /api/ideas/risk-budget, GET /api/ideas/risk-day and POST /api/ideas/risk-budget/size
 (T-323, T-400). Read-only, information only: no enforcement, no order, no broker write.
 
 The capital base comes from the server's read-only Kite margins route over loopback (T-400.1; the route refuses LAN and
@@ -273,7 +273,7 @@ async def fetch_closed_trade_nets(tracker_url: str | None, day: str) -> tuple[li
         return None, "Trade Tracker URL is not a loopback address"
     async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
         async with service_client(5) as client:
-            return await client.get(f"{tracker_url.rstrip('/')}/api/tracker/personal/trades",
+            return await client.get(f"{tracker_url.rstrip('/')}/api/trades/personal/trades",
                                     params={"from": day, "to": day})
     try:
         response = await within(call(), 5)
@@ -337,11 +337,11 @@ def build_router(repository=None, tracker_url: str | None = None) -> APIRouter:
     _state["repository"] = repository
     router = APIRouter()
 
-    @router.get("/api/orchestrator/risk-budget")
+    @router.get("/api/ideas/risk-budget")
     async def risk_budget():
         return (await current_budget())[1]
 
-    @router.get("/api/orchestrator/risk-day")
+    @router.get("/api/ideas/risk-day")
     async def risk_day():
         _, budget, legs, reason = await budget_and_legs(_state["tracker_url"])
         day, pattern = day_block(budget, legs, reason), await loss_pattern(_state["tracker_url"])
@@ -350,12 +350,12 @@ def build_router(repository=None, tracker_url: str | None = None) -> APIRouter:
         return {**day, "account": account_view(budget), "pattern": pattern,
                 "room_today": room_today.room(limit, day, pattern)}
 
-    @router.get("/api/orchestrator/ui-prefs/day-loss")
+    @router.get("/api/ideas/ui-prefs/day-loss")
     async def day_loss_limit():
         """T-2509: your own daily-loss limit (rupees; null = no limit), warning only (D-006)."""
         return await asyncio.to_thread(room_today.read_limit, _state["repository"])
 
-    @router.post("/api/orchestrator/ui-prefs/day-loss")
+    @router.post("/api/ideas/ui-prefs/day-loss")
     async def set_day_loss_limit(body: dict = Body(...)):
         """T-2509: set (or clear with null) your own daily-loss limit. Changes the Desk's Room today colour only."""
         if _state["repository"] is None:
@@ -366,7 +366,7 @@ def build_router(repository=None, tracker_url: str | None = None) -> APIRouter:
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
-    @router.get("/api/orchestrator/personal/closed-trades")
+    @router.get("/api/ideas/personal/closed-trades")
     async def closed_trade_nets(date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$")):
         items, reason = await fetch_closed_trade_nets(_state["tracker_url"], date)
         if items is None:
@@ -376,7 +376,7 @@ def build_router(repository=None, tracker_url: str | None = None) -> APIRouter:
         return {"available": items is not None, "date": date, "items": safe_items, "reason": reason,
                 "source": "Trade Tracker date-filtered closed trades (fills basis); read-only"}
 
-    @router.post("/api/orchestrator/risk-budget/size")
+    @router.post("/api/ideas/risk-budget/size")
     async def size(body: dict = Body(...)):
         cfg, budget = await current_budget()   # idea_sizing reads no day figure (T-882), so no Tracker read here
         g = lambda k: body.get(k)  # noqa: E731

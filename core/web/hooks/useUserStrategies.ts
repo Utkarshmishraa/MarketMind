@@ -8,7 +8,7 @@ import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {POLL_DEFAULTS} from './query-core';
 
-export const USER_STRATEGIES_PATH = '/api/orchestrator/strategy-lab/user-strategies';
+export const USER_STRATEGIES_PATH = '/api/ideas/strategy-lab/user-strategies';
 export const USER_STRATEGY_KEYS = {
   list: ['user-strategies'] as const,
   catalogue: ['user-strategies', 'catalogue'] as const,

@@ -1,4 +1,4 @@
-"""GET /api/orchestrator/option-guide: the information-only option selection guide (R-092 / T-316).
+"""GET /api/ideas/option-guide: the information-only option selection guide (R-092 / T-316).
 
 Reads the option chain from the Kite-built Insight data service over loopback (INSIGHT_DATA_BASE_URL, default
 :8004); never calls Kite or any broker. Never raises on upstream trouble: the answer is {"available": false, "reason"}.
@@ -43,7 +43,7 @@ def build_router(insight_base_url: str | None = None, client_factory=None, cfg: 
             return require_loopback(url, "http://127.0.0.1:8004", "INSIGHT_DATA_BASE_URL")
         return url
 
-    @api.get("/api/orchestrator/option-guide")
+    @api.get("/api/ideas/option-guide")
     async def option_guide_endpoint(symbol: str = Query("NIFTY", max_length=30), side: str = Query(..., pattern="^(BUY|SELL)$"),
                                     stop: float = Query(..., gt=0), entry: float | None = Query(None, gt=0),
                                     expiry: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),

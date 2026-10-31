@@ -25,6 +25,6 @@ describe('T-1574 desk core', () => {
   it('runs the Desk\'s own modules (imported, not copied)', () => {
     expect(typeof M.buildDesk).toBe('function');
     expect(typeof V.caseHead).toBe('function');
-    expect(M.SOURCES.monitor.url).toBe('/api/orchestrator/monitor?mode=live&view=desk');
+    expect(M.SOURCES.monitor.url).toBe('/api/ideas/monitor?mode=live&view=desk');
   });
 });

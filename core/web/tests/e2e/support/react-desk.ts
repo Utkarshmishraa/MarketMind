@@ -1,5 +1,5 @@
 // T-1574: the React Desk's spec helpers on the Desk's SIMULATED backend (tests/e2e/desk-fixture.cjs). The React Desk runs
-// inside the app shell with every read and write through the app's orchestrator proxy (/mia-backend/orchestrator/api/...)
+// inside the app shell with every read and write through the app's orchestrator proxy (/api/ideas/api/...)
 // sent to the fixture (T-1645). Its /monitor moves prices on every read (a tick per request), so the Desk gets ONE frozen
 // /monitor answer (`snapshot`, which a spec may edit). Fixed clock: the fixture's T0 (11:30 IST).
 import path from 'node:path';
@@ -14,7 +14,7 @@ export const T0: number = fixture.T0;
 export interface DeskFixture {
   base: string;
   posts: {path: string; note?: string; key?: string}[];
-  /** T-1645: the React Desk's reads/writes of the framed old Desk's same-origin /api/orchestrator paths (must stay empty) */
+  /** T-1645: the React Desk's reads/writes of the framed old Desk's same-origin /api/ideas paths (must stay empty) */
   stray: string[];
   snapshot: {queue: {items: Record<string, unknown>[]; held?: Record<string, unknown>[]}; [k: string]: unknown};
   close: () => Promise<void>;
@@ -23,20 +23,20 @@ export async function startDeskFixture(): Promise<DeskFixture> {
   const f = fixture.createServer();
   await new Promise<void>(r => f.server.listen(0, '127.0.0.1', () => r()));
   const base = `http://127.0.0.1:${f.server.address().port}`;
-  const snapshot = await (await fetch(`${base}/api/orchestrator/monitor?mode=live&view=desk`)).json();
+  const snapshot = await (await fetch(`${base}/api/ideas/monitor?mode=live&view=desk`)).json();
   return {base, posts: f.posts, stray: [], snapshot, close: () => new Promise<void>(r => f.server.close(() => r()))};
 }
-const isDeskMonitor = (u: URL) => u.pathname.endsWith('/api/orchestrator/monitor') && u.searchParams.get('view') === 'desk';
+const isDeskMonitor = (u: URL) => u.pathname.endsWith('/api/ideas/monitor') && u.searchParams.get('view') === 'desk';
 const frozen = (fx: DeskFixture) => ({status: 200, contentType: 'application/json', body: JSON.stringify(fx.snapshot)});
 /** the app's orchestrator proxy prefix (lib/front-door-routes.json proxies) */
-export const PROXY = '/mia-backend/orchestrator';
+export const PROXY = '/api/ideas';
 type Override = (u: URL) => unknown | undefined | Promise<unknown | undefined>;   // T-1607: a Promise answers later (a slow source)
 
 /** The React Desk inside the app shell (T-1645: the default /orchestrator). `override(url)` may answer a read itself (a JSON body), else the fixture does. */
 export async function openNew(page: Page, fx: DeskFixture, {query = '', override, fixedTime}: {query?: string; override?: Override; fixedTime?: Date} = {}) {
   await mockShell(page);
-  // T-1645: the app reads and writes the Orchestrator only through its proxy prefix (/mia-backend/orchestrator/api/...);
-  // the framed old Desk's same-origin paths (/api/orchestrator/...) answer 404 and are recorded in fx.stray. No exception:
+  // T-1645: the app reads and writes the Orchestrator only through its proxy prefix (/api/ideas/api/...);
+  // the framed old Desk's same-origin paths (/api/ideas/...) answer 404 and are recorded in fx.stray. No exception:
   // the app-wide data hub's event stream goes through the proxy too (T-1651)
   const toFixture = async (route: import('@playwright/test').Route) => {
     const u = new URL(route.request().url());
@@ -48,11 +48,11 @@ export async function openNew(page: Page, fx: DeskFixture, {query = '', override
     return route.fulfill({response: await route.fetch({url: `${fx.base}${u.pathname.slice(PROXY.length)}${u.search}`})});
   };
   const fixtureOrigin = new URL(fx.base).origin;
-  await page.route(u => u.origin !== fixtureOrigin && u.pathname.startsWith('/api/orchestrator/'), route => {
+  await page.route(u => u.origin !== fixtureOrigin && u.pathname.startsWith('/api/ideas/'), route => {
     fx.stray.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
     return route.fulfill({status: 404, contentType: 'application/json', body: '{"detail":"framed Desk path"}'});
   });
-  await page.route(u => /^\/mia-backend\/orchestrator\/api\/(orchestrator|operations)\//.test(u.pathname), toFixture);
+  await page.route(u => /^\/api\/ideas\/api\/(ideas|operations)\//.test(u.pathname), toFixture);
   await page.clock.setFixedTime(fixedTime ?? new Date(T0));
   await page.goto(`/orchestrator${query}`);
 }

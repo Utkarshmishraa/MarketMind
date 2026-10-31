@@ -890,7 +890,7 @@
     }
   }
   // ── T-870 / T-872: what an idea family's rule is based on and what it has measured ────────────────────────────────
-  // fe = GET /api/orchestrator/family-evidence (orchestrator/family_evidence.py; undefined before its first answer,
+  // fe = GET /api/ideas/family-evidence (orchestrator/family_evidence.py; undefined before its first answer,
   // {error} when it failed). Display only: never a gate, never hides or blocks a row (D-006). The chip is never blank
   // and never says "proven": loading / unavailable / family not stated / not measured / below chance / no edge shown /
   // above chance (the server's symmetric 95 % interval rule, family_evidence.py VERDICT_RULE).
@@ -1171,7 +1171,7 @@
     return {lanes, rows, byKey: new Map([...reviewRows, ...rows].map(r => [r.key, r])), phase, loose, looseOpen, criticalRows, critical, closedRows: closedLegs, trackerDown, flood, infoAlerts, now,
       reviewRows};
   }
-  // R-101 (user 6 Oct) per-user daily cap, GET /api/orchestrator/ui-prefs/alert-cap: the first `cap` new ideas of today
+  // R-101 (user 6 Oct) per-user daily cap, GET /api/ideas/ui-prefs/alert-cap: the first `cap` new ideas of today
   // (earliest first) stay rows; later ones fold into "+N more today (cap reached)" at the bottom of To decide. TEST rows
   // never count. Own-trade alerts are never capped: they live on Active rows, never in this lane. No cap = no fold.
   function capFold(rows, cap, now) {

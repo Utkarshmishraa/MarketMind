@@ -1,4 +1,4 @@
-"""T-1974 / T-2026 (live 28 Oct in session: GET /api/orchestrator/desk/watch 4.2 s, the watch read 2.6 s, budget 500 ms).
+"""T-1974 / T-2026 (live 28 Oct in session: GET /api/ideas/desk/watch 4.2 s, the watch read 2.6 s, budget 500 ms).
 
 Root cause: the Desk's read-only NIFTY watch quotes the rule's contract through the Insight option chain, cached for its
 10 s TTL; every watch read after the TTL waited for the chain read (review B: option quotes p50 1.65 s in session, the

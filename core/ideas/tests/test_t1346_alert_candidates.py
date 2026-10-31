@@ -209,8 +209,8 @@ def test_decision_route_is_behind_the_service_token(tmp_path):
     from ideas.tests.test_runtime import make_settings
     from starlette.testclient import TestClient
     client = TestClient(create_app(make_settings(tmp_path / "o.sqlite3")), raise_server_exceptions=False)
-    assert client.get("/api/orchestrator/alert-review/candidates").json()["candidates"] == []
+    assert client.get("/api/ideas/alert-review/candidates").json()["candidates"] == []
     body = {"evaluation_id": "nope", "decision": "REJECT", "reason": "x"}
-    assert client.post("/api/orchestrator/alert-review/decisions", json=body).status_code == 404   # through the guard
+    assert client.post("/api/ideas/alert-review/decisions", json=body).status_code == 404   # through the guard
     client.headers.pop(HEADER, None)
-    assert client.post("/api/orchestrator/alert-review/decisions", json=body).status_code == 401
+    assert client.post("/api/ideas/alert-review/decisions", json=body).status_code == 401

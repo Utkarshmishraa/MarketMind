@@ -28,7 +28,7 @@ Back ends the UI reads (only through the web app, `docs/architecture/routes-and-
   unreadable, and LAN read-only mode), order placement (never: no order execution, CLAUDE.md), notifications to external services
   (nothing leaves the app).
 - **WebSocket:** the browser does not hold a WebSocket. The desk and pages POLL; the Kite WebSocket lives server-side (signal engine,
-  Tracker). Push to the desk is ticket T-586 (SSE on `/api/orchestrator/events`). Audit polling cost and stale-state handling instead.
+  Tracker). Push to the desk is ticket T-586 (SSE on `/api/ideas/events`). Audit polling cost and stale-state handling instead.
 - **React-specific checks** (re-renders, effect deps, stale closures) apply to the Next.js apps only; the desk is plain JS (check full
   re-renders, timers, listener cleanup, DOM size: T-585 hidden old dashboard has 11k nodes).
 - **Visual regression (retired by the owner, 24 Oct 2026):** no screenshot baselines; Playwright specs on MOCKED/fixture data

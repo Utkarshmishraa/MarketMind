@@ -92,15 +92,15 @@ def test_ideas_and_inbox_endpoints_filter_by_segment(tmp_path: Path, monkeypatch
     store.initialize()
     store.save_ideas([equity_idea(), option_idea()])
     with TestClient(create_app(settings)) as client:
-        stock = client.get("/api/orchestrator/ideas", params={"segment": "stock"}).json()["items"]
-        fno = client.get("/api/orchestrator/ideas", params={"segment": "FNO"}).json()["items"]
+        stock = client.get("/api/ideas/ideas", params={"segment": "stock"}).json()["items"]
+        fno = client.get("/api/ideas/ideas", params={"segment": "FNO"}).json()["items"]
         assert [(i["symbol"], i["segment"]) for i in stock] == [("M", "STOCK")]
         assert [(i["symbol"], i["segment"]) for i in fno] == [("X", "FNO")]
-        assert client.get("/api/orchestrator/ideas", params={"segment": "bonds"}).status_code == 422
-        inbox = client.get("/api/orchestrator/inbox", params={"segment": "STOCK"}).json()
+        assert client.get("/api/ideas/ideas", params={"segment": "bonds"}).status_code == 422
+        inbox = client.get("/api/ideas/inbox", params={"segment": "STOCK"}).json()
         assert {i["category"] for i in inbox["items"]} == {"STOCK_IDEA"}
         assert inbox["pending_by_segment"] == {"STOCK": 1, "FNO": 1}
-        top = client.get("/api/orchestrator/ideas/top").json()
+        top = client.get("/api/ideas/ideas/top").json()
         assert top["stocks"] == {"buy": [], "sell": []} and top["fno"] == {"calls": [], "puts": []}
 
 
@@ -111,7 +111,7 @@ def test_ideas_config_serves_the_risk_limits_from_risk_yaml(tmp_path: Path):
     risk = yaml.safe_load(RISK_CONFIG.read_text(encoding="utf-8"))
     settings = make_settings(tmp_path / "orchestrator.sqlite3", insight=False)
     with TestClient(create_app(settings)) as client:
-        limits = client.get("/api/orchestrator/ideas/config").json()["risk_limits"]
+        limits = client.get("/api/ideas/ideas/config").json()["risk_limits"]
     # T-400: no rupee ceiling anywhere; 1R and the daily budget are computed (null without Kite margins), ADVISORY
     assert "trading" not in risk and "max_daily_loss_rupees" not in limits and "daily_budget_rupees" in limits
     assert limits["limits_enforcement"] == "ADVISORY"

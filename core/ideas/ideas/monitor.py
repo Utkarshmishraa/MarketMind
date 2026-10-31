@@ -874,7 +874,7 @@ async def tracker_positions(url: str | None, timeout: float) -> tuple[dict | Non
     if not url:
         return None, "Trade Tracker URL not configured"
     from ideas.loopback_url import service_client   # T-1568: shared TLS context (no CA-bundle load per read)
-    target = f"{url.rstrip('/')}/api/tracker/personal/positions"
+    target = f"{url.rstrip('/')}/api/trades/personal/positions"
 
     async def fetch() -> bytes:
         async with service_client(timeout) as client:
@@ -1528,7 +1528,7 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
                         segment: str | None = None, now: datetime | None = None,
                         persist_early_exit: bool = False, bookkeeping: bool | None = None,
                         quotes: Callable[[list], Awaitable[dict]] | None = None) -> dict:
-    """GET /api/orchestrator/monitor body (§3).
+    """GET /api/ideas/monitor body (§3).
     ``quotes`` (T-976): liquidity.prefetch_contract_quotes. With it every open option position carries ``exit_value``
     (the exit at the fresh best bid, LTP only as a labelled fallback); without it (tests) the rows are unchanged. T-1267:
     the browser GET passes the no-wait form (cache / WebSocket only, one background refresh); the worker pass passes the

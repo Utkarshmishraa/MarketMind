@@ -57,7 +57,7 @@ def test_option_guide_chain_read_carries_its_caller(monkeypatch):
     _default_client_records(monkeypatch, seen)
     app = FastAPI()
     app.include_router(build_router(BASE, day_source=None))
-    body = TestClient(app).get("/api/orchestrator/option-guide", params={"symbol": "NIFTY", "side": "BUY",
+    body = TestClient(app).get("/api/ideas/option-guide", params={"symbol": "NIFTY", "side": "BUY",
                                                                         "stop": 10}).json()
     assert body["available"] is False                                   # SIMULATED 404: no chain, still an answer
     assert seen == [("/api/market/option-chain/NIFTY", "orchestrator-option-guide")]   # old code: no header

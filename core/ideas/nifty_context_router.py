@@ -1,4 +1,4 @@
-"""GET /api/orchestrator/nifty-context (T-409 / U1): the NIFTY market-context card, READ-ONLY.
+"""GET /api/ideas/nifty-context (T-409 / U1): the NIFTY market-context card, READ-ONLY.
 
 The latest recorded NIFTY context (T-2144: ideas/nifty_context_source.py, storage nifty_contexts), the Insight OI levels (Kite-derived, labelled) and the
 staged NIFTY ideas open today with a context label. It never approves, ranks, gates, alerts or orders anything.
@@ -45,7 +45,7 @@ def build_router(repo, idea_store, settings, market_context_service=None) -> API
         from ideas.market_context import shared_context   # T-966: the one process-wide cache (plan, watch, card)
         market_context_service = shared_context()
 
-    @api.get("/api/orchestrator/nifty-context")
+    @api.get("/api/ideas/nifty-context")
     async def nifty_context_card(request: Request) -> dict[str, Any]:
         now = clk.now()   # the process clock seam (replay / sandbox time), not the wall clock
         today = now.astimezone(nifty_context.IST).date().isoformat()

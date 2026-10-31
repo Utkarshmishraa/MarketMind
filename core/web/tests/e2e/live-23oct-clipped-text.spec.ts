@@ -53,15 +53,15 @@ test('Trades: the orders-at-placement table shows every column in the drawer, no
   const base = new URL(BASE_URL);
   await page.route('**/*', async route => {
     const u = new URL(route.request().url());
-    if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && (!u.pathname.startsWith('/api/') || u.pathname === SHELL_MACHINE_PATH)) return route.continue();
+    if (u.origin === base.origin && (!u.pathname.startsWith('/api/') || u.pathname === SHELL_MACHINE_PATH)) return route.continue();
     if (isConfigContext(u)) return route.fallback();
     return route.fulfill(json({detail: 'fixture: not mocked'}, 503));
   });
-  await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json({as_of: at('16:05:00'), items: [],
+  await page.route('**/api/trades/api/trades/personal/positions*', route => route.fulfill(json({as_of: at('16:05:00'), items: [],
     day: {realised: -1131, closed_gross: -1131, costs: 49, unrealised: 0, open_legs: 0, entries_today: 1},
     sync: {last_ok_sync_at: at('16:05:00'), last_sync_at: at('16:05:00'), last_sync_status: 'OK', market: 'OUTSIDE_SESSION_HOURS'}})));
-  await page.route('**/mia-backend/tracker/api/tracker/personal/trades*', route => route.fulfill(json({items: [LEG], totals: null})));
-  await page.route('**/mia-backend/tracker/api/tracker/personal/prices*', route => route.fulfill(json({items: [], quote: {state: 'MARKET_CLOSED', label: 'market closed (simulated)'}})));
+  await page.route('**/api/trades/api/trades/personal/trades*', route => route.fulfill(json({items: [LEG], totals: null})));
+  await page.route('**/api/trades/api/trades/personal/prices*', route => route.fulfill(json({items: [], quote: {state: 'MARKET_CLOSED', label: 'market closed (simulated)'}})));
   await page.goto('/personal-trades');
   await page.getByTestId('trade-row').filter({hasText: 'IEX OCT 107 PE'}).click({timeout: 30_000});
   await page.locator('[data-card="now"] .ui-card-title').click();
@@ -99,12 +99,12 @@ test('Options: the Near-price signals drawer explanation wraps instead of being 
   await page.clock.setFixedTime(new Date(F.NOW));
   await mockShell(page);
   await mockInsightContext(page, F.CONTEXT_CONFIG);
-  await page.route('**/api/market-insight/market/session*', r => r.fulfill(json(F.OPEN)));
-  await page.route('**/api/market-insight/oi/analytics/*', r => r.fulfill(json(F.OI)));
-  await page.route('**/api/market-insight/signals/atm-signals*', r => r.fulfill(json(F.ATM)));
-  await page.route('**/api/market-insight/signals/smart-money/*', r => r.fulfill(json(F.SMART_MONEY)));
-  await page.route('**/api/market-insight/market/option-chain/*', r => r.fulfill(json(F.CHAIN)));
-  await page.route('**/api/market-insight/signals/decision/*', r => r.fulfill(json(F.DECISION)));
+  await page.route('**/api/market-data/market/session*', r => r.fulfill(json(F.OPEN)));
+  await page.route('**/api/market-data/oi/analytics/*', r => r.fulfill(json(F.OI)));
+  await page.route('**/api/market-data/signals/atm-signals*', r => r.fulfill(json(F.ATM)));
+  await page.route('**/api/market-data/signals/smart-money/*', r => r.fulfill(json(F.SMART_MONEY)));
+  await page.route('**/api/market-data/market/option-chain/*', r => r.fulfill(json(F.CHAIN)));
+  await page.route('**/api/market-data/signals/decision/*', r => r.fulfill(json(F.DECISION)));
   await page.setViewportSize({width: 1366, height: 768});
   await page.goto('/market-insight');
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
@@ -122,7 +122,7 @@ test('Backtest: example-trades table fits inside the drawer at 1366 and 851 px',
   const fam = {family: 'INTRADAY_BREAKDOWN', side: 'PE', trades: 46635, expectancy_rs: -390, t1_rate: 0.45, from_session: '2016-10-21', to_session: '2026-10-01', certification: 'NOT_CERTIFIED', examples: ex};
   await page.clock.setFixedTime(SHELL_NOW);
   await mockShell(page);
-  await page.route('**/api/orchestrator/backtest/families*', route => route.fulfill(json({state: 'OK', config_version: 'e19781d65813',
+  await page.route('**/api/ideas/backtest/families*', route => route.fulfill(json({state: 'OK', config_version: 'e19781d65813',
     run: {run_id: 'r1', started_at: iso(16 * 3600_000), finished_at: iso(15 * 3600_000), status: 'COMPLETE'},
     freshness: {state: 'CURRENT', stale: false, covered_through: '2026-10-21', message: 'current'}, basis: 'Replay data, not live results.', families: [fam]})));
   for (const w of [1366, 851]) {
@@ -153,7 +153,7 @@ test('News: every symbol row shows its whole time, even with chips beside the mo
   await page.clock.setFixedTime(SHELL_NOW);
   await mockShell(page);
   await page.route('**/api/operations/board', route => route.fulfill(json(BOARD_AI_ON)));
-  await page.route(u => /\/(api|mia-backend\/server)\/news$/.test(u.pathname), route => route.fulfill(json(feed)));
+  await page.route(u => /\/api\/broker\/news$/.test(u.pathname), route => route.fulfill(json(feed)));
   for (const w of [1366, 851]) {
     await page.setViewportSize({width: w, height: 768});
     await page.goto('/news');

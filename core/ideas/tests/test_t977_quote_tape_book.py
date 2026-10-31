@@ -1,4 +1,4 @@
-"""T-977: GET /api/orchestrator/quote-tape/book answers the recorded best bid / ask of one contract at a moment and the
+"""T-977: GET /api/ideas/quote-tape/book answers the recorded best bid / ask of one contract at a moment and the
 session's day volume, from the quote tape only (SIMULATED tape lines shaped like IEX OCT 107 PE on 16 Oct 2026)."""
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ def client(tmp_path, monkeypatch):
 
 def test_book_at_a_placement_and_the_day_volume(tmp_path, monkeypatch):
     c = client(tmp_path, monkeypatch)
-    r = c.get("/api/orchestrator/quote-tape/book", params={"session": "2026-10-16", "symbol": SYM,
+    r = c.get("/api/ideas/quote-tape/book", params={"session": "2026-10-16", "symbol": SYM,
                                                            "at": at("12:06:58").isoformat()})
     assert r.status_code == 200, r.text
     out = r.json()
@@ -48,10 +48,10 @@ def test_book_at_a_placement_and_the_day_volume(tmp_path, monkeypatch):
 def test_no_quote_before_the_first_line_stale_and_no_tape(tmp_path, monkeypatch):
     c = client(tmp_path, monkeypatch)
     q = {"session": "2026-10-16", "symbol": SYM}
-    assert c.get("/api/orchestrator/quote-tape/book", params={**q, "at": at("10:00:00").isoformat()}).json()["status"] == "NO_QUOTE"
-    stale = c.get("/api/orchestrator/quote-tape/book", params={**q, "at": at("14:00:00").isoformat()}).json()
+    assert c.get("/api/ideas/quote-tape/book", params={**q, "at": at("10:00:00").isoformat()}).json()["status"] == "NO_QUOTE"
+    stale = c.get("/api/ideas/quote-tape/book", params={**q, "at": at("14:00:00").isoformat()}).json()
     assert stale["status"] == "STALE" and "more than 120 s" in stale["reason"]
-    none = c.get("/api/orchestrator/quote-tape/book", params={**q, "session": "2026-10-15",
+    none = c.get("/api/ideas/quote-tape/book", params={**q, "session": "2026-10-15",
                                                               "at": at("12:00:00").isoformat()}).json()
     assert none["status"] == "UNAVAILABLE" and none["quote"] is None
-    assert c.get("/api/orchestrator/quote-tape/book", params={**q, "at": "2026-10-16T12:00:00"}).status_code == 422
+    assert c.get("/api/ideas/quote-tape/book", params={**q, "at": "2026-10-16T12:00:00"}).status_code == 422

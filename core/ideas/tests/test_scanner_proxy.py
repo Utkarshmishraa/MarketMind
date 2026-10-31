@@ -50,7 +50,7 @@ SCANNER_BODY = {"as_of": "2026-10-06T10:15:02+05:30", "session_open": True, "mod
 
 def test_scanner_proxy_reports_unreachable_engine_as_200_with_a_stale_shaped_body(tmp_path, cfg_file):
     h = Harness(tmp_path, cfg_file("observe"))
-    reply = h.call("GET", "/api/orchestrator/scanner")
+    reply = h.call("GET", "/api/ideas/scanner")
     body = reply.json()
     assert reply.status_code == 200 and body["engine"] == "UNREACHABLE" and body["stale"] is True
     assert body["reason"] == "ENGINE_UNREACHABLE" and body["rising"] == [] and body["falling"] == []
@@ -61,7 +61,7 @@ def test_scanner_proxy_reports_unreachable_engine_as_200_with_a_stale_shaped_bod
 def test_scanner_proxy_passes_the_engine_body_through(tmp_path, cfg_file, monkeypatch):
     calls = fake_httpx(monkeypatch, 200, SCANNER_BODY)
     h = Harness(tmp_path, cfg_file("observe"))
-    reply = h.call("GET", "/api/orchestrator/scanner")
+    reply = h.call("GET", "/api/ideas/scanner")
     assert reply.status_code == 200 and reply.json() == SCANNER_BODY
     assert ("get", "http://engine.invalid/scanner") in calls
 
@@ -69,18 +69,18 @@ def test_scanner_proxy_passes_the_engine_body_through(tmp_path, cfg_file, monkey
 @pytest.mark.parametrize("engine_reply", [(500, {"x": 1}), (200, ValueError("not json")), (200, ["not", "a", "dict"])])
 def test_scanner_proxy_treats_a_broken_engine_as_unreachable(tmp_path, cfg_file, monkeypatch, engine_reply):
     fake_httpx(monkeypatch, *engine_reply)
-    reply = Harness(tmp_path, cfg_file("observe")).call("GET", "/api/orchestrator/scanner")
+    reply = Harness(tmp_path, cfg_file("observe")).call("GET", "/api/ideas/scanner")
     assert reply.status_code == 200 and reply.json()["engine"] == "UNREACHABLE"
 
 
 def test_scanner_proxy_engine_transport_error(tmp_path, cfg_file, monkeypatch):
     fake_httpx(monkeypatch, raises=httpx.ConnectError("refused"))
-    reply = Harness(tmp_path, cfg_file("observe")).call("GET", "/api/orchestrator/scanner")
+    reply = Harness(tmp_path, cfg_file("observe")).call("GET", "/api/ideas/scanner")
     assert reply.status_code == 200 and reply.json()["reason"] == "ENGINE_UNREACHABLE"
 
 
 def test_indicators_proxy_unreachable_engine(tmp_path, cfg_file):
-    reply = Harness(tmp_path, cfg_file("observe")).call("GET", "/api/orchestrator/indicators/abc")
+    reply = Harness(tmp_path, cfg_file("observe")).call("GET", "/api/ideas/indicators/abc")
     body = reply.json()
     assert reply.status_code == 502 and body["engine"] == "UNREACHABLE" and body["symbol"] == "ABC"
 
@@ -89,32 +89,32 @@ def test_indicators_proxy_uppercases_validates_and_forwards(tmp_path, cfg_file, 
     payload = {"symbol": "M&M", "instrument_token": 7}
     calls = fake_httpx(monkeypatch, 200, payload)
     h = Harness(tmp_path, cfg_file("observe"))
-    reply = h.call("GET", "/api/orchestrator/indicators/m%26m")
+    reply = h.call("GET", "/api/ideas/indicators/m%26m")
     assert reply.status_code == 200 and reply.json() == payload
     assert ("get", "http://engine.invalid/indicators/M%26M") in calls
-    ok = h.call("GET", "/api/orchestrator/indicators/BAJAJ-AUTO")
+    ok = h.call("GET", "/api/ideas/indicators/BAJAJ-AUTO")
     assert ok.status_code == 200
     n_before = len(calls)
     for bad in ("bad%20sym", "NIFTY%2050", "A" * 41, "x;y", "..%5Cetc", "a%3Fb"):
-        r = h.call("GET", f"/api/orchestrator/indicators/{bad}")
+        r = h.call("GET", f"/api/ideas/indicators/{bad}")
         assert r.status_code == 422 and r.json()["error"] == "INVALID_SYMBOL", bad
     assert len(calls) == n_before                                  # an invalid symbol never reaches the engine
 
 
 def test_indicators_proxy_passes_404_through_and_hides_other_engine_errors(tmp_path, cfg_file, monkeypatch):
     fake_httpx(monkeypatch, 404, {"error": "UNKNOWN_SYMBOL", "symbol": "NOPE"})
-    reply = Harness(tmp_path, cfg_file("observe")).call("GET", "/api/orchestrator/indicators/NOPE")
+    reply = Harness(tmp_path, cfg_file("observe")).call("GET", "/api/ideas/indicators/NOPE")
     assert reply.status_code == 404 and reply.json()["error"] == "UNKNOWN_SYMBOL"
     fake_httpx(monkeypatch, 500, {"detail": "boom"})
-    reply = Harness(tmp_path, cfg_file("observe")).call("GET", "/api/orchestrator/indicators/ABC")
+    reply = Harness(tmp_path, cfg_file("observe")).call("GET", "/api/ideas/indicators/ABC")
     assert reply.status_code == 502
 
 
 def test_proxies_are_get_only(tmp_path, cfg_file):
     h = Harness(tmp_path, cfg_file("observe"))
-    assert h.call("POST", "/api/orchestrator/scanner", json={}).status_code == 405
-    assert h.call("POST", "/api/orchestrator/indicators/ABC", json={}).status_code == 405
-    assert h.call("DELETE", "/api/orchestrator/scanner").status_code == 405
+    assert h.call("POST", "/api/ideas/scanner", json={}).status_code == 405
+    assert h.call("POST", "/api/ideas/indicators/ABC", json={}).status_code == 405
+    assert h.call("DELETE", "/api/ideas/scanner").status_code == 405
 
 
 def test_full_app_serves_the_proxies(tmp_path, monkeypatch):
@@ -123,7 +123,7 @@ def test_full_app_serves_the_proxies(tmp_path, monkeypatch):
     from ideas.api import create_app
     from ideas.tests.test_runtime import make_settings
     with TestClient(create_app(make_settings(tmp_path / "orchestrator.sqlite3", insight=False))) as client:
-        scan = client.get("/api/orchestrator/scanner")
+        scan = client.get("/api/ideas/scanner")
         assert scan.status_code == 200 and scan.json()["engine"] == "UNREACHABLE" and scan.json()["rising"] == []
-        assert client.get("/api/orchestrator/indicators/ABC").status_code == 502
-        assert client.get("/api/orchestrator/indicators/not valid").status_code == 422
+        assert client.get("/api/ideas/indicators/ABC").status_code == 502
+        assert client.get("/api/ideas/indicators/not valid").status_code == 422

@@ -21,7 +21,7 @@ from ideas.ideas.series import IST
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_runtime import make_settings
 
-MONITOR = "/api/orchestrator/monitor"
+MONITOR = "/api/ideas/monitor"
 CONTRACT = {"label": "X 27 OCT 100 CE", "tradingsymbol": "X26OCT100CE", "option_type": "CE", "lot_size": 1000,
             "expiry_display": "27 Oct 2026", "underlying": "X"}
 
@@ -125,7 +125,7 @@ def test_hard_to_exit_approve_is_refused_even_with_the_written_reason(desk):
     state["chain"] = _chain(_leg(volume=1_000))
     assert _card(client.get(MONITOR).json())[0] == "hard_to_exit"
     for body in ({}, {"override_reason": "ok"}, {"override_reason": "SIMULATED: thin book accepted, one lot, limit exit"}):
-        refused = client.post("/api/orchestrator/inbox/hte-1/approve", json=body)
+        refused = client.post("/api/ideas/inbox/hte-1/approve", json=body)
         assert refused.status_code in (409, 422) and store.inbox.get("hte-1")["status"] == "PENDING_APPROVAL"
     assert "Watch only - do not trade" in refused.json()["detail"]
 

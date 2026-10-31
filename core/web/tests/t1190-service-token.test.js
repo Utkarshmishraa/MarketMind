@@ -21,7 +21,7 @@ const request = (pathname, { method = 'GET', headers = {} } = {}) => new NextReq
   new URL(pathname, 'http://localhost:3000'),
   { method, headers: new Headers({ host: 'localhost:3000', 'sec-fetch-site': 'same-origin', ...headers }) });
 
-const BACKENDS = { orchestrator: 'http://decisions:8001', tracker: 'http://trades:8002', server: 'http://server:8000' };
+const BACKENDS = { ideas: 'http://ideas:8001', trades: 'http://trades:8002', broker: 'http://broker:8000' };
 
 describe('service token file (server side only)', () => {
   it('reads and trims the token; unset or missing file means no header (the backend then refuses)', () => {
@@ -35,41 +35,41 @@ describe('service token file (server side only)', () => {
 
 describe('browser writes are routed to the token-attaching proxy', () => {
   it('maps every proxied backend write and leaves reads alone', () => {
-    expect(serviceWritePath('POST', '/mia-backend/orchestrator/api/orchestrator/ban-list')).toBe('/api/service-write/orchestrator/api/orchestrator/ban-list');
-    expect(serviceWritePath('PATCH', '/mia-backend/tracker/api/tracker/personal/positions/7')).toBe('/api/service-write/tracker/api/tracker/personal/positions/7');
-    expect(serviceWritePath('DELETE', '/mia-backend/server/zerodha/holdings/manual')).toBe('/api/service-write/server/zerodha/holdings/manual');
-    expect(serviceWritePath('POST', '/mia-backend/orchestrator/api/orchestrator/inbox/1/approve')).toBe('/api/service-write/orchestrator/api/orchestrator/inbox/1/approve');
-    expect(serviceWritePath('POST', '/mia-backend/orchestrator/api/operations/events')).toBe('/api/service-write/orchestrator/api/operations/events');
+    expect(serviceWritePath('POST', '/api/ideas/api/ideas/ban-list')).toBe('/api/service-write/ideas/api/ideas/ban-list');
+    expect(serviceWritePath('PATCH', '/api/trades/api/trades/personal/positions/7')).toBe('/api/service-write/trades/api/trades/personal/positions/7');
+    expect(serviceWritePath('DELETE', '/api/broker/zerodha/holdings/manual')).toBe('/api/service-write/broker/zerodha/holdings/manual');
+    expect(serviceWritePath('POST', '/api/ideas/api/ideas/inbox/1/approve')).toBe('/api/service-write/ideas/api/ideas/inbox/1/approve');
+    expect(serviceWritePath('POST', '/api/ideas/api/operations/events')).toBe('/api/service-write/ideas/api/operations/events');
     // T-1757: the bare same-origin API paths are no longer proxied, so they are not service writes either
-    expect(serviceWritePath('POST', '/api/orchestrator/inbox/1/approve')).toBeNull();
+    expect(serviceWritePath('POST', '/api/ideas/inbox/1/approve')).toBeNull();
     expect(serviceWritePath('POST', '/api/operations/events')).toBeNull();
-    expect(serviceWritePath('GET', '/mia-backend/orchestrator/api/orchestrator/status')).toBeNull();
+    expect(serviceWritePath('GET', '/api/ideas/api/ideas/status')).toBeNull();
     expect(serviceWritePath('POST', '/api/shell/machine')).toBeNull();
-    expect(serviceWritePath('POST', '/api/broker/kite/credentials')).toBeNull();
+    expect(serviceWritePath('POST', '/api/kite/credentials')).toBeNull();
   });
 
   it.each([
-    ['/mia-backend/server/ai/model/warm', '/api/service-write/server/ai/model/warm'],
-    ['/mia-backend/orchestrator/api/orchestrator/alerts/a1/ack', '/api/service-write/orchestrator/api/orchestrator/alerts/a1/ack'],
-    ['/mia-backend/tracker/api/trades', '/api/service-write/tracker/api/trades'],
-    ['/mia-backend/orchestrator/api/orchestrator/refresh', '/api/service-write/orchestrator/api/orchestrator/refresh'],
+    ['/api/broker/ai/model/warm', '/api/service-write/broker/ai/model/warm'],
+    ['/api/ideas/api/ideas/alerts/a1/ack', '/api/service-write/ideas/api/ideas/alerts/a1/ack'],
+    ['/api/trades/api/trades', '/api/service-write/trades/api/trades'],
+    ['/api/ideas/api/ideas/refresh', '/api/service-write/ideas/api/ideas/refresh'],
   ])('T-1273 routes the browser write %s through the service proxy', (path, expected) => {
     expect(serviceWritePath('POST', path)).toBe(expected);
   });
 
   it('middleware rewrites a same-origin desk write to the Node proxy and strips a browser-sent token', async () => {
-    const response = await middleware(request('/mia-backend/orchestrator/api/orchestrator/inbox/1/approve', {
+    const response = await middleware(request('/api/ideas/api/ideas/inbox/1/approve', {
       method: 'POST', headers: { origin: 'http://localhost:3000', [SERVICE_TOKEN_HEADER]: 'forged' },
     }));
-    expect(response.headers.get('x-middleware-rewrite')).toBe('http://localhost:3000/api/service-write/orchestrator/api/orchestrator/inbox/1/approve');
+    expect(response.headers.get('x-middleware-rewrite')).toBe('http://localhost:3000/api/service-write/ideas/api/ideas/inbox/1/approve');
     expect(response.headers.get('x-middleware-override-headers')).not.toContain('x-marketmind-service-token');
-    const read = await middleware(request('/mia-backend/orchestrator/api/orchestrator/status'));
+    const read = await middleware(request('/api/ideas/api/ideas/status'));
     expect(read.headers.get('x-middleware-rewrite')).toBeNull();
     expect(read.headers.get('x-middleware-next')).toBe('1');
   });
 
   it('still refuses a cross-site write before any rewrite', async () => {
-    const response = await middleware(request('/mia-backend/orchestrator/api/orchestrator/ban-list', {
+    const response = await middleware(request('/api/ideas/api/ideas/ban-list', {
       method: 'POST', headers: { origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' },
     }));
     expect(response.status).toBe(403);
@@ -85,12 +85,12 @@ describe('the Node proxy attaches the token server-side', () => {
       tokenHeaders: () => serviceTokenHeaders({ MARKETMIND_SERVICE_TOKEN_FILE: tokenFile('srv-token') }),
     });
     const body = new TextEncoder().encode('{"symbols":[]}');
-    const reply = await service.forward('orchestrator', 'api/orchestrator/ban-list', '?x=1', 'POST',
+    const reply = await service.forward('ideas', 'api/ideas/ban-list', '?x=1', 'POST',
       new Headers({ 'content-type': 'application/json', [SERVICE_TOKEN_HEADER]: 'forged', host: 'localhost:3000' }), body.buffer);
     expect(reply.status).toBe(202);
     expect(await reply.json()).toEqual({ status: 'accepted' });
     const [url, init] = upstream.mock.calls[0];
-    expect(url).toBe('http://decisions:8001/api/orchestrator/ban-list?x=1');
+    expect(url).toBe('http://decisions:8001/api/ideas/ban-list?x=1');
     expect(init.method).toBe('POST');
     expect(init.headers.get(SERVICE_TOKEN_HEADER)).toBe('srv-token');
     expect(init.headers.get('host')).toBeNull();
@@ -107,15 +107,15 @@ describe('the Node proxy attaches the token server-side', () => {
   });
 
   it('T-1273: after the middleware rewrite the target comes from the route params, not the browser path', async () => {
-    // live 22 Oct: nextUrl.pathname is still /mia-backend/server/... here; reading it gave 404 'Not found' on every write
+    // live 22 Oct: nextUrl.pathname is still /api/broker/... here; reading it gave 404 'Not found' on every write
     const forward = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
-    const reply = await writeProxyController.forward(request('/mia-backend/server/ai/model/warm', { method: 'POST' }),
+    const reply = await writeProxyController.forward(request('/api/broker/ai/model/warm', { method: 'POST' }),
       { params: { backend: 'server', path: ['ai', 'model', 'warm'] } }, { forward });
     expect(reply.status).toBe(202);
     expect(forward.mock.calls[0].slice(0, 2)).toEqual(['server', 'ai/model/warm']);
   });
 
-  const failedWrite = (error) => writeProxyController.forward(request('/api/service-write/tracker/api/trades', { method: 'POST' }),
+  const failedWrite = (error) => writeProxyController.forward(request('/api/service-write/trades/api/trades', { method: 'POST' }),
     { params: { backend: 'tracker', path: ['api', 'trades'] } }, { forward: () => Promise.reject(error) });
   const fetchFailed = (code) => Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(code), { code }) });
 

@@ -1,4 +1,4 @@
-"""T-830: GET /api/orchestrator/paper-ledger (scored cells) and GET /api/orchestrator/paper-ledger/sessions/{session}
+"""T-830: GET /api/ideas/paper-ledger (scored cells) and GET /api/ideas/paper-ledger/sessions/{session}
 (one session's PAPER rows). PAPER / SIMULATED, decision support only: read only (no write in a GET, T-442), never an
 order, never an approval. Contracts: ideas/paper_scores.py and ideas/paper_ledger.py.
 T-831: ``?kind=REPLAY`` returns the REPLAY scores / rows of candidate rule versions instead (ideas/paper_replay.py);
@@ -25,7 +25,7 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None) ->
     router = APIRouter()
     store = ledger or PaperLedger(ledger_path(trading_db))
 
-    @router.get("/api/orchestrator/paper-ledger")
+    @router.get("/api/ideas/paper-ledger")
     async def paper_ledger_scores(kind: Kind = "LIVE"):
         try:
             if kind == "REPLAY":
@@ -37,7 +37,7 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None) ->
             _log.warning("paper_ledger_scores_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Paper ledger unavailable; check Operations.") from exc
 
-    @router.get("/api/orchestrator/paper-ledger/sessions/{session}")
+    @router.get("/api/ideas/paper-ledger/sessions/{session}")
     async def paper_ledger_session(session: Date, kind: Kind = "LIVE"):
         try:
             if kind == "REPLAY":

@@ -39,11 +39,11 @@ test('a hard-to-exit card never chimes; a blocked card never chimes; an ordinary
   await page.addInitScript(AUDIO_STUB);
   let monitor: Record<string, unknown> = { alerts: [], active: [], queue: { items: [] } };
   let polls = 0;
-  await page.route('**/api/orchestrator/monitor**', (route) => { polls += 1; return route.fulfill(json((route.request().url().includes('view=alerts') ? {...monitor, view: 'alerts'} : monitor))); });   // T-1269: view=alerts
-  await page.route('**/api/orchestrator/alerts/acks**', (route) => route.fulfill(json({ acks: [] })));
-  await page.route('**/api/orchestrator/desk/day-policy', (route) => route.fulfill(json({})));
+  await page.route('**/api/ideas/monitor**', (route) => { polls += 1; return route.fulfill(json((route.request().url().includes('view=alerts') ? {...monitor, view: 'alerts'} : monitor))); });   // T-1269: view=alerts
+  await page.route('**/api/ideas/alerts/acks**', (route) => route.fulfill(json({ acks: [] })));
+  await page.route('**/api/ideas/desk/day-policy', (route) => route.fulfill(json({})));
   // the session schedule: an unverified day fails closed (NO CALENDAR: no new alert sounds), so the fixture is in session
-  await page.route('**/api/orchestrator/session/mode', (route) => route.fulfill(json({ mode: 'LIVE', session: 'ACTIVE', trading_day: true, closes_in_seconds: 16200, label: 'In session' })));
+  await page.route('**/api/ideas/session/mode', (route) => route.fulfill(json({ mode: 'LIVE', session: 'ACTIVE', trading_day: true, closes_in_seconds: 16200, label: 'In session' })));
   await mockConfigContext(page, {body: {}});   // T-1208: no config (the old shell context body carried none)
   await page.route('**/api/news**', (route) => route.fulfill(json({ items: [], total: 0, page: { nextOffset: 0, hasMore: false } })));
   await page.clock.install({ time: new Date(NOW) });

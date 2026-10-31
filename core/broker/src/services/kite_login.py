@@ -1,7 +1,7 @@
 """T-490: the Kite login is refused on any machine that is not the live one (CLAUDE.md "No Kite on the dev machine").
 
 The server owns the token exchange, and every browser path to it (the Next `/api/broker/kite/*` handlers and the
-`/mia-backend/server` proxy) ends here, so this is the one place the rule is enforced. The machine role itself is
+`/api/broker` proxy) ends here, so this is the one place the rule is enforced. The machine role itself is
 `shared/machine_role.py` (one reader, also used by decisions' readiness).
 """
 from __future__ import annotations

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // T-1208: the e2e runners' Orchestrator for SERVER-rendered pages. Dashboard, Charts, Trades and System read MIA's config
-// from GET /api/orchestrator/config-context while they render on the server, where Playwright's routes cannot reach. This
+// from GET /api/ideas/config-context while they render on the server, where Playwright's routes cannot reach. This
 // stub answers that one read with the generated fixture (tests/fixtures/config-context.json, the same body the browser
 // safety net serves) and drops every other connection unanswered, like the dead backend port it replaces (no market
 // data, no write). Usage: node orchestrator-stub.cjs <port-file>; it listens on a free loopback port and writes it there.
@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 
-const PATH = '/api/orchestrator/config-context';
+const PATH = '/api/ideas/config-context';
 const body = fs.readFileSync(path.resolve(__dirname, '../../fixtures/config-context.json'));
 const portFile = process.argv[2];
 if (!portFile) { console.error('usage: orchestrator-stub.cjs <port-file>'); process.exit(2); }

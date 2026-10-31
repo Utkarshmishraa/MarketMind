@@ -1,4 +1,4 @@
-// T-1208: the ONE mock of the Orchestrator's config/context read (GET /api/orchestrator/config-context: schedule,
+// T-1208: the ONE mock of the Orchestrator's config/context read (GET /api/ideas/config-context: schedule,
 // calendar, rules, stale limit, facts, Insight context) for every spec. The body is tests/fixtures/config-context.json,
 // generated from MIA's real config by `python -m orchestrator.config_context write` (guarded by
 // core/orchestrator/tests/test_t1208_config_context.py), so specs see what the old web config routes served.
@@ -12,7 +12,7 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import type {BrowserContext, Page, Route} from '@playwright/test';
 
-export const CONFIG_CONTEXT_PATH = '/api/orchestrator/config-context';
+export const CONFIG_CONTEXT_PATH = '/api/ideas/config-context';
 export const SHELL_MACHINE_PATH = '/api/shell/machine';
 export const CONFIG_CONTEXT_FIXTURE = path.resolve(__dirname, '../../fixtures/config-context.json');
 

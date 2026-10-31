@@ -31,6 +31,20 @@ describe('the one route table', () => {
     }
   });
 
+  it('T-2508 R2: names no web handler after a proxied service, and every proxy prefix is /api/<its service>', () => {
+    const proxied = ROUTES.proxies.map((p) => p.service);
+    for (const p of ROUTES.proxies) expect(p.prefix).toBe(`/api/${p.service}`);
+    for (const name of Object.keys(ROUTES.services)) expect(ROUTES.services[name].compose).toBe(name);
+    const firstSegments = readdirSync(path.join(WEB, 'app', 'api'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+    expect(firstSegments.filter((s) => proxied.includes(s))).toEqual([]);
+    // a service segment that is not proxied is used only by that service's own handler (market-data's allow-list)
+    for (const h of ROUTES.handlers) {
+      const seg = h.path.split('/')[2];
+      if (seg in ROUTES.services) expect(h.services, h.path).toEqual([seg]);
+    }
+    expect(ROUTES.server_api).toBeUndefined();
+  });
+
   it('keeps loopback addresses out of the route handlers (they resolve services through lib/front-door.cjs)', () => {
     const offenders = routeFiles(path.join(WEB, 'app', 'api')).filter((f) => /127\.0\.0\.1|localhost/.test(readFileSync(f, 'utf8')));
     expect(offenders).toEqual([]);
@@ -42,11 +56,11 @@ describe('the one route table', () => {
     Object.assign(process.env, env);
     try {
       const rewrites = await nextConfig.rewrites();
-      const proxies = rewrites.filter((r) => r.source.startsWith('/mia-backend/'));
+      const proxies = rewrites.filter((r) => /^\/api\/(?:broker|ideas|trades)\//.test(r.source));
       expect(proxies).toEqual([
-        { source: '/mia-backend/server/:path*', destination: 'http://broker:8000/:path*' },
-        { source: '/mia-backend/orchestrator/:path*', destination: 'http://ideas:8001/:path*' },
-        { source: '/mia-backend/tracker/:path*', destination: 'http://trades:8002/:path*' },
+        { source: '/api/broker/:path*', destination: 'http://broker:8000/:path*' },
+        { source: '/api/ideas/:path*', destination: 'http://ideas:8001/:path*' },
+        { source: '/api/trades/:path*', destination: 'http://trades:8002/:path*' },
       ]);
       // T-1757: nothing else (the bare same-origin API rewrites to decisions are deleted)
       expect(rewrites).toEqual(proxies);
@@ -83,51 +97,56 @@ describe('removed routes stay removed', () => {
 
 describe('proxied paths and writes', () => {
   it('proxies exactly the table: the three prefixes', () => {
-    for (const p of ['/mia-backend/server/news', '/mia-backend/orchestrator', '/mia-backend/tracker/api/tracker/status']) {
+    for (const p of ['/api/broker/news', '/api/ideas', '/api/trades/api/trades/status']) {
       expect(isProxiedPath(p)).toBe(true);
     }
     // T-1645: the framed Desk's page and root files are not proxied any more; T-1757: nor the bare same-origin API paths
     for (const p of ['/dashboard', '/api/shell/machine', '/api/data-sources', '/mia-backend-x/server', '/unknown.js', '/_next/x.js',
-      '/orchestrator-ui/', '/desk-v2.js', '/ui-kpi.js', '/dashboard.css', '/api/orchestrator/monitor', '/api/operations/board',
-      '/api/market/indices', '/api/providers/x']) {
+      '/orchestrator-ui/', '/desk-v2.js', '/ui-kpi.js', '/dashboard.css', '/api/operations/board',
+      '/api/market/indices', '/api/providers/x', '/api/brokerx/news', '/api/ideasx', '/api/kite/login', '/api/market-data/x',
+      // T-2508 R2: the old prefixes and the broker's old /api/<domain> shortcut are removed, not aliased
+      '/mia-backend/server/news', '/mia-backend/orchestrator/api/orchestrator/monitor', '/mia-backend/tracker/health/ready',
+      '/api/news', '/api/zerodha/holdings', '/api/portfolio', '/api/orchestrator/monitor', '/api/tracker/status']) {
       expect(isProxiedPath(p)).toBe(false);
     }
-    expect(proxyTarget('/mia-backend/server')).toEqual(['server', '']);
-    expect(proxyTarget('/mia-backend/serverx')).toBeNull();
+    expect(proxyTarget('/api/broker')).toEqual(['broker', '']);
+    expect(proxyTarget('/api/ideas/api/ideas/monitor')).toEqual(['ideas', 'api/ideas/monitor']);
+    expect(proxyTarget('/api/brokerx')).toBeNull();
   });
 
   it('sends every browser write to the token-attaching route, and reads nowhere', () => {
-    expect(serviceWritePath('GET', '/mia-backend/server/news')).toBeNull();
-    expect(serviceWritePath('POST', '/mia-backend/server/ai/model/warm')).toBe('/api/service-write/server/ai/model/warm');
-    expect(serviceWritePath('POST', '/mia-backend/orchestrator/api/orchestrator/alerts/ack')).toBe('/api/service-write/orchestrator/api/orchestrator/alerts/ack');
-    expect(serviceWritePath('POST', '/api/orchestrator/alerts/ack')).toBeNull();   // T-1757: no bare same-origin API path
-    expect(serviceWritePath('PUT', '/orchestrator-ui/api/orchestrator/x')).toBeNull();   // T-1645: no framed Desk page
+    expect(serviceWritePath('GET', '/api/broker/news')).toBeNull();
+    expect(serviceWritePath('POST', '/api/broker/ai/model/warm')).toBe('/api/service-write/broker/ai/model/warm');
+    expect(serviceWritePath('POST', '/api/ideas/api/ideas/alerts/ack')).toBe('/api/service-write/ideas/api/ideas/alerts/ack');
+    expect(serviceWritePath('POST', '/api/operations/events')).toBeNull();   // T-1757: no bare same-origin API path
+    expect(serviceWritePath('POST', '/mia-backend/orchestrator/api/orchestrator/alerts/ack')).toBeNull();   // T-2508 R2
+    expect(serviceWritePath('PUT', '/orchestrator-ui/api/ideas/x')).toBeNull();   // T-1645: no framed Desk page
     expect(serviceWritePath('POST', '/api/shell/machine')).toBeNull();
   });
 });
 
 describe('service origins for server-side code', () => {
   it('uses the private Compose service names from the URL settings', () => {
-    expect(serverBackend('server', { SERVER_INTERNAL_URL: 'http://broker:8000/' })).toBe('http://broker:8000');
-    expect(serverBackend('orchestrator', { ORCHESTRATOR_INTERNAL_URL: 'http://ideas:8001' })).toBe('http://ideas:8001');
-    expect(serverBackend('tracker', { TRACKER_INTERNAL_URL: 'http://trades:8002' })).toBe('http://trades:8002');
-    expect(serverBackend('insightData', { INSIGHT_DATA_INTERNAL_URL: 'http://market-data:8004' })).toBe('http://market-data:8004');
+    expect(serverBackend('broker', { SERVER_INTERNAL_URL: 'http://broker:8000/' })).toBe('http://broker:8000');
+    expect(serverBackend('ideas', { ORCHESTRATOR_INTERNAL_URL: 'http://ideas:8001' })).toBe('http://ideas:8001');
+    expect(serverBackend('trades', { TRACKER_INTERNAL_URL: 'http://trades:8002' })).toBe('http://trades:8002');
+    expect(serverBackend('market-data', { INSIGHT_DATA_INTERNAL_URL: 'http://market-data:8004' })).toBe('http://market-data:8004');
     expect(serverBackend('collector', { COLLECTOR_INTERNAL_URL: 'http://collector:8005' })).toBe('http://collector:8005');
   });
 
   it('falls back to loopback on the port setting (the e2e builds point it at a dead port)', () => {
-    expect(serverBackend('server', {})).toBe('http://127.0.0.1:8000');
-    expect(serverBackend('orchestrator', { ORCHESTRATOR_PORT: '9' })).toBe('http://127.0.0.1:9');
+    expect(serverBackend('broker', {})).toBe('http://127.0.0.1:8000');
+    expect(serverBackend('ideas', { ORCHESTRATOR_PORT: '9' })).toBe('http://127.0.0.1:9');
     // T-1598: one URL setting per service; the retired aliases are not read
-    expect(serverBackend('server', { AI_BASE_URL: 'http://127.0.0.1:18080' })).toBe('http://127.0.0.1:8000');
-    expect(serverBackend('orchestrator', { ORCHESTRATOR_URL: 'http://127.0.0.1:18080' })).toBe('http://127.0.0.1:8001');
-    expect(serverBackend('tracker', { TRACKER_URL: 'http://127.0.0.1:18080' })).toBe('http://127.0.0.1:8002');
+    expect(serverBackend('broker', { AI_BASE_URL: 'http://127.0.0.1:18080' })).toBe('http://127.0.0.1:8000');
+    expect(serverBackend('ideas', { ORCHESTRATOR_URL: 'http://127.0.0.1:18080' })).toBe('http://127.0.0.1:8001');
+    expect(serverBackend('trades', { TRACKER_URL: 'http://127.0.0.1:18080' })).toBe('http://127.0.0.1:8002');
   });
 
   it('knows only the table\'s services and refuses unsafe URLs', () => {
     expect(() => serverBackend('aiad', {})).toThrow(/Unknown/);   // T-1575: no web route reaches the AI service
-    expect(() => serverBackend('server', { SERVER_INTERNAL_URL: 'file:///tmp/service' })).toThrow(/Invalid internal URL/);
-    expect(() => serverBackend('server', { SERVER_INTERNAL_URL: 'http://user:pass@server:8000' })).toThrow(/Invalid internal URL/);
+    expect(() => serverBackend('broker', { SERVER_INTERNAL_URL: 'file:///tmp/service' })).toThrow(/Invalid internal URL/);
+    expect(() => serverBackend('broker', { SERVER_INTERNAL_URL: 'http://user:pass@server:8000' })).toThrow(/Invalid internal URL/);
   });
 
   it('matches the URL settings compose gives the web container', () => {

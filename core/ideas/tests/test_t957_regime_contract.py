@@ -1,4 +1,4 @@
-"""T-957: the Orchestrator owns the market regime; the server reads it from GET /api/orchestrator/market/regime.
+"""T-957: the Orchestrator owns the market regime; the server reads it from GET /api/ideas/market/regime.
 
 Contract (provider side): the live endpoint keeps returning every field of the shared fixture
 core/tests/fixtures/t957_orchestrator_market_regime.json with the same JSON type. The server's consumer test parses the
@@ -37,7 +37,7 @@ def test_regime_endpoint_returns_every_field_server_reads(tmp_path, monkeypatch)
                                "trend_score": 3, "volatility_category": "HIGH"})   # SIMULATED snapshot
     _fixed_clock(monkeypatch, AFTER_CLOSE)
     with TestClient(create_app(make_settings(tmp_path / "o.sqlite3"), repo)) as client:
-        body = client.get("/api/orchestrator/market/regime").json()
+        body = client.get("/api/ideas/market/regime").json()
     for key, sample in expected.items():
         assert key in body, key
         assert isinstance(body[key], type(sample)), (key, body[key])
@@ -49,5 +49,5 @@ def test_regime_endpoint_without_a_snapshot_is_unavailable_with_a_reason(tmp_pat
     repo = Repository(tmp_path / "o.sqlite3")
     repo.initialize()
     with TestClient(create_app(make_settings(tmp_path / "o.sqlite3"), repo)) as client:
-        body = client.get("/api/orchestrator/market/regime").json()
+        body = client.get("/api/ideas/market/regime").json()
     assert body["status"] == "UNAVAILABLE" and body["reason"] and "regime" not in body

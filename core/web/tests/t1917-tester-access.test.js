@@ -78,27 +78,27 @@ describe('middleware for a tester', () => {
       expect(await response.text()).toContain('Not available on this screen');
     }
     for (const path of ['/dashboard', '/orchestrator', '/system?tab=ai', '/icon.svg', '/api/shell/machine',
-      '/mia-backend/orchestrator/api/orchestrator/inbox']) expect((await middleware(request(path, tester))).status, path).toBe(200);
+      '/api/ideas/api/ideas/inbox']) expect((await middleware(request(path, tester))).status, path).toBe(200);
   });
 
   it('refuses every write (asking the AI too) and the Development board / Kite login APIs', async () => {
     process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
-    for (const path of ['/mia-backend/orchestrator/api/orchestrator/inbox/1/approve', '/api/orchestrator/desk/ai/ask',
-      '/mia-backend/server/broker/kite/complete']) {
+    for (const path of ['/api/ideas/api/ideas/inbox/1/approve', '/api/ideas/desk/ai/ask',
+      '/api/broker/broker/kite/complete']) {
       const response = await middleware(request(path, { ...tester, method: 'POST' }));
       expect(response.status, path).toBe(403);
       expect(await response.json()).toEqual({ detail: 'View only from this device' });
     }
-    for (const path of ['/api/development/board', '/api/broker/kite/login', '/api/broker/kite/credentials'])
+    for (const path of ['/api/development/board', '/api/kite/login', '/api/kite/credentials'])
       expect((await middleware(request(path, tester))).status, path).toBe(403);
   });
 
   it('the owner login keeps every page and writes; unset list keeps today', async () => {
     process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
     expect((await middleware(request('/system', { login: OWNER }))).status).toBe(200);
-    expect((await middleware(request('/mia-backend/orchestrator/api/orchestrator/inbox/1/approve', { login: OWNER, method: 'POST' }))).status).toBe(200);
+    expect((await middleware(request('/api/ideas/api/ideas/inbox/1/approve', { login: OWNER, method: 'POST' }))).status).toBe(200);
     delete process.env.MIA_OWNER_TAILSCALE_LOGINS;
     expect((await middleware(request('/system', tester))).status).toBe(200);
-    expect((await middleware(request('/mia-backend/orchestrator/api/orchestrator/inbox/1/approve', { ...tester, method: 'POST' }))).status).toBe(200);
+    expect((await middleware(request('/api/ideas/api/ideas/inbox/1/approve', { ...tester, method: 'POST' }))).status).toBe(200);
   });
 });

@@ -23,8 +23,8 @@ from ideas.ideas.store import IdeaStore
 from ideas.tests.test_t566_monitor_desk_diet import seed_desk
 from ideas.tests.test_t602_monitor_diet import realistic  # noqa: F401  (pytest fixture)
 
-MONITOR = "/api/orchestrator/monitor"
-INBOX = "/api/orchestrator/inbox"
+MONITOR = "/api/ideas/monitor"
+INBOX = "/api/ideas/inbox"
 COMPARED = ("risk_gate", "approval", "sizing", "backtest", "blocked_by", "reward_risk", "rr_used", "rr_basis",
             "levels_issue", "liquidity", "time_facts", "stop_check", "exposure", "risk_day", "guardrails")
 

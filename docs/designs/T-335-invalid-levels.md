@@ -1,7 +1,7 @@
 # T-335 - "stop >= entry" on option ideas (6 Oct committee finding)
 
 ## Finding
-`GET /api/orchestrator/ideas` showed 20 of 100 ideas with `stop >= entry` (VBL 14.1/14.1, ITC 5.6/6.3, UPL 13.3/15.0 ...)
+`GET /api/ideas/ideas` showed 20 of 100 ideas with `stop >= entry` (VBL 14.1/14.1, ITC 5.6/6.3, UPL 13.3/15.0 ...)
 and WATCH_ONLY rows with entry 0.0 / stop 0.0 (IEX, VMM).
 
 ## Cause (verified on the deployed rows, read-only)

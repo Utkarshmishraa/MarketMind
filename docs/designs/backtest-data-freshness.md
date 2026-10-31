@@ -100,7 +100,7 @@ definition as Kite history.** They are a usable last resort only under a label a
 
 ### 1.5 What the Backtest page says today
 
-`GET /api/orchestrator/backtest/families` -> `freshness` (live, 24 Oct 08:45 UTC):
+`GET /api/ideas/backtest/families` -> `freshness` (live, 24 Oct 08:45 UTC):
 `state CURRENT, covered_through 2026-10-23, message "Backtest results are current (through Fri 23 Oct 2026).",
 night_jobs "backtest_fetch FAILED (...ConnectError...); backtest_run SUCCESS; backtest_certify SUCCESS"`.
 

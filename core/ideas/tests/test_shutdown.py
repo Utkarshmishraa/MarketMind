@@ -168,7 +168,7 @@ def test_sigterm_with_an_open_event_stream_stops_promptly(tmp_path):
                     raise AssertionError(proc.stdout.read().decode(errors="replace"))
                 time.sleep(0.2)
         sock.settimeout(10)
-        sock.sendall(b"GET /api/orchestrator/events HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept: text/event-stream\r\n\r\n")
+        sock.sendall(b"GET /api/ideas/events HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept: text/event-stream\r\n\r\n")
         received = b""
         while b": connected" not in received:
             chunk = sock.recv(4096)

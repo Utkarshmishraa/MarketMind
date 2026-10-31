@@ -34,7 +34,7 @@ ban-list push to the Orchestrator failed; `1` configuration error.
   them, and NSE Indices announces them in press releases/PDFs. Add a reviewed data source like `rbi_mpc` if
   selection needs them.
 - The F&O ban list re-uses the existing store (`ideas/ban_list.py`): after download it is POSTed to
-  `/api/orchestrator/ban-list` (`sources.nse_fo_ban.push_url`, env `MARKET_EVENTS_BAN_PUSH_URL`; empty = off).
+  `/api/ideas/ban-list` (`sources.nse_fo_ban.push_url`, env `MARKET_EVENTS_BAN_PUSH_URL`; empty = off).
   The Orchestrator must be running at 16:00; otherwise the run exits 2 and the scheduler retries on recovery.
 - RBI publishes the next year's MPC schedule around late March. Update `sources.rbi_mpc.meetings`,
   `published_on`, `source_url` and `reviewed_on` then (reviewed data, not scraped).

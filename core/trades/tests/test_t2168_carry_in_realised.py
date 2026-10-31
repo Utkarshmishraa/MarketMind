@@ -66,7 +66,7 @@ def env(tmp_path):
     repo.initialize()
     upstream = StoreUpstream()
     cfg = PersonalConfig()
-    cfg.inbox_path, cfg.sync_min_seconds = "/api/orchestrator/inbox/personal-events", 0
+    cfg.inbox_path, cfg.sync_min_seconds = "/api/ideas/inbox/personal-events", 0
     return PersonalTracker(repo, cfg, transport=httpx.MockTransport(upstream.handler)), upstream, repo
 
 

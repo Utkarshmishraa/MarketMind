@@ -30,7 +30,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
     due_lapses, show_lapses, LAPSE_FIELDS = ctx.due_lapses, ctx.show_lapses, ctx.LAPSE_FIELDS
     detail_cache, detail_lock, detail_state = ctx.detail_cache, ctx.detail_lock, ctx.detail_state
 
-    @router.get("/api/orchestrator/inbox")
+    @router.get("/api/ideas/inbox")
     async def inbox(request: Request, mode: str = "live", status: str | None = None, category: str | None = None,
                     segment: str | None = None, limit: int = Query(default=100, ge=1, le=500),
                     view: str | None = Query(default=None, pattern="^(queue|all|full|history|events)$"),
@@ -175,7 +175,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         response.headers[SERVER_TIMING] = steps.header()
         return response
 
-    @router.get("/api/orchestrator/inbox/{event_id}")
+    @router.get("/api/ideas/inbox/{event_id}")
     async def inbox_item(event_id: str, mode: str = "live", fresh: bool = False):
         """T-566: one inbox row with the full annotation (gate, liquidity, sizing, card facts, the full backtest
         block), whatever its status. Read-only; the lists carry the light / summary shapes.

@@ -21,7 +21,7 @@ class ProcessNote(BaseModel):
 def register(router: APIRouter, ctx: SimpleNamespace) -> None:
     store_for, find_idea = ctx.store_for, ctx.find_idea
 
-    @router.get("/api/orchestrator/ideas/{idea_id}/process")
+    @router.get("/api/ideas/ideas/{idea_id}/process")
     async def idea_process_notes(idea_id: str, mode: str = "live"):
         """T-1657: the idea's saved process notes (journal.load, oldest first) and the vocabulary a new note may use
         (journal.process_vocabulary), for the Desk's process-note form. Read only. 404 = no such idea."""
@@ -31,7 +31,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         notes = await asyncio.to_thread(lambda: journal.load(store, [idea_id])[idea_id]["process"])
         return {"idea_id": idea_id, "mode": str(store.mode).upper(), "notes": notes, **journal.process_vocabulary()}
 
-    @router.post("/api/orchestrator/ideas/{idea_id}/process")
+    @router.post("/api/ideas/ideas/{idea_id}/process")
     async def idea_process_note(idea_id: str, body: ProcessNote, mode: str = "live"):
         """T-494: append the user's process note to idea_process_journal (followed the plan, rule broken, failure code
         from the fixed 05 §11.4 vocabulary, note, mood). Recording only: no decision path reads it. Before this route

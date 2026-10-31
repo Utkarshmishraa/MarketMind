@@ -157,9 +157,9 @@ def test_approve_is_refused_without_a_quote_and_when_thin(tmp_path, monkeypatch)
     monkeypatch.setattr(liquidity, "fetch_chain", fake_chain)
     monkeypatch.setattr(liquidity, "fetch_contract_quote", no_contract_quote)
     with TestClient(create_app(settings)) as client:
-        item = client.get("/api/orchestrator/inbox").json()["items"][0]
+        item = client.get("/api/ideas/inbox").json()["items"][0]
         assert item["liquidity"]["verdict"] == "NO_QUOTE" and item["blocked_by"] == ["LIQUIDITY_NO_QUOTE"]
-        refused = client.post("/api/orchestrator/inbox/liq-1/approve",
+        refused = client.post("/api/ideas/inbox/liq-1/approve",
                               json={"override_reason": "SIMULATED: must not override a missing quote"})
         assert refused.status_code == 409 and "Liquidity NO_QUOTE" in refused.json()["detail"]
         assert store.inbox.get("liq-1")["status"] == "PENDING_APPROVAL"
@@ -167,22 +167,22 @@ def test_approve_is_refused_without_a_quote_and_when_thin(tmp_path, monkeypatch)
         state["chain"] = chain(ce=leg(volume=1_000), ts=fresh)
         from ideas.ideas.router import shared as router_shared
         monkeypatch.setattr(router_shared, "kept_clock", lambda: float("inf"))   # past the kept-list window
-        thin = client.get("/api/orchestrator/inbox").json()["items"][0]
+        thin = client.get("/api/ideas/inbox").json()["items"][0]
         # owner 22 Oct 2026 (docs/DECISIONS.md): THIN is approvable with a written reason, never REFUSED; it keeps
         # its hard-to-exit line. Old code: blocked_by LIQUIDITY_THIN, approval REFUSED, every approve 409.
         assert thin["liquidity"]["verdict"] == "THIN" and "blocked_by" not in thin
         assert thin["hard_to_exit"]["line"].startswith("hard to exit: volume ")
         assert thin["approval"]["state"] == "OVERRIDE", thin["approval"]
         assert any(r.startswith("Liquidity THIN: ") for r in thin["approval"]["override"])
-        bare = client.post("/api/orchestrator/inbox/liq-1/approve", json={})
+        bare = client.post("/api/ideas/inbox/liq-1/approve", json={})
         assert bare.status_code == 409 and store.inbox.get("liq-1")["status"] == "PENDING_APPROVAL"
         state["chain"] = chain(ts=fresh)
-        good = client.get("/api/orchestrator/inbox").json()["items"][0]
+        good = client.get("/api/ideas/inbox").json()["items"][0]
         assert good["liquidity"]["verdict"] == "OK" and "blocked_by" not in good and "hard_to_exit" not in good
         assert good["liquidity"]["volume_lots"] == 200
         state["chain"] = chain(ce=leg(volume=1_000), ts=fresh)
         # T-2127: a thin card is a WATCH row (desk_action.py), so the written reason no longer releases it
-        refused = client.post("/api/orchestrator/inbox/liq-1/approve",
+        refused = client.post("/api/ideas/inbox/liq-1/approve",
                               json={"override_reason": "SIMULATED: accept the thin book, small size"})
         assert refused.status_code == 409 and "Watch only - do not trade" in refused.json()["detail"], refused.text
         assert store.inbox.get("liq-1")["status"] == "PENDING_APPROVAL"
@@ -340,20 +340,20 @@ def test_forty_five_pending_stock_ideas_cost_one_batch_request_per_inbox_read(tm
                     await asyncio.wait_for(asyncio.shield(flight), 5)
             client.portal.call(wait)
 
-        items = client.get("/api/orchestrator/inbox", params={"limit": 100}).json()["items"]
+        items = client.get("/api/ideas/inbox", params={"limit": 100}).json()["items"]
         # T-1316: a cold read answers without waiting; a card whose quote has not landed yet is not OK (fail closed)
         assert len(items) == 45
         landed()
         assert len(calls) == 1                                       # ONE request for 45 cards
         assert sorted(calls[0].split("?ts=", 1)[1].split(",")) == sorted(symbols)
-        items = client.get("/api/orchestrator/inbox", params={"limit": 100}).json()["items"]
+        items = client.get("/api/ideas/inbox", params={"limit": 100}).json()["items"]
         assert all(item["liquidity"]["verdict"] == "OK" for item in items), items[0]["liquidity"]
         assert len(calls) == 1                                       # the next read within the TTL: no request
         # the TTL runs out between reads: each read starts ONE background batch, never one request per card (the
         # reverted code sent one 1-symbol batch per card), and the cards read the cached answers meanwhile
         monkeypatch.setenv("IDEAS_QUOTE_TTL_SECONDS", "0")
         for n in (2, 3):
-            items = client.get("/api/orchestrator/inbox", params={"limit": 100}).json()["items"]
+            items = client.get("/api/ideas/inbox", params={"limit": 100}).json()["items"]
             landed()
             assert len(calls) == n and all(item["liquidity"]["verdict"] == "OK" for item in items)
 

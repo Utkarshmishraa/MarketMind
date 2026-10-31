@@ -253,7 +253,7 @@ async function call(fetcher, url, init, service) {
 
 export async function getPersonalPositions(fetcher) {
   // Live view: OPEN positions only (closed legs are in the closed-trades table below, with their own P&L).
-  const data = await call(fetcher, `${trackerBaseUrl()}/api/tracker/personal/positions?status=open`, undefined, 'Trade Tracker');
+  const data = await call(fetcher, `${trackerBaseUrl()}/api/trades/personal/positions?status=open`, undefined, 'Trade Tracker');
   return { as_of: data.as_of || null, items: Array.isArray(data.items) ? data.items : [], day: data.day || null, sync: data.sync || null };
 }
 
@@ -295,7 +295,7 @@ export async function getPersonalTrades({ from, to, view } = {}, fetcher) {
   if (from) q.set('from', from);
   if (to) q.set('to', to);
   if (view === 'list') q.set('view', 'list');
-  const url = `${trackerBaseUrl()}/api/tracker/personal/trades${q.toString() ? `?${q}` : ''}`;
+  const url = `${trackerBaseUrl()}/api/trades/personal/trades${q.toString() ? `?${q}` : ''}`;
   const data = view === 'list' ? await conditionalCall(fetcher, url, 'Trade Tracker') : await call(fetcher, url, undefined, 'Trade Tracker');
   // T-977: execution_summary = how often exits waited, by contract liquidity, over this range (Tracker, facts only)
   return { items: withCheckLabels(Array.isArray(data.items) ? data.items : [], data.check_labels), totals: data.totals || null,
@@ -304,7 +304,7 @@ export async function getPersonalTrades({ from, to, view } = {}, fetcher) {
 
 /** T-2241: one closed leg's whole file from the Tracker (the same leg the full closed-trades read sends). */
 export async function getPersonalTrade(id, fetcher) {
-  const data = await conditionalCall(fetcher, `${trackerBaseUrl()}/api/tracker/personal/trades/${encodeURIComponent(id)}`, 'Trade Tracker');
+  const data = await conditionalCall(fetcher, `${trackerBaseUrl()}/api/trades/personal/trades/${encodeURIComponent(id)}`, 'Trade Tracker');
   return data?.item || null;
 }
 
@@ -322,7 +322,7 @@ export function withTradeDetail(trades, detail) {
 }
 
 export async function syncPersonal(fetcher) {
-  return call(fetcher, `${trackerBaseUrl()}/api/tracker/personal/sync`, { method: 'POST' }, 'Trade Tracker');
+  return call(fetcher, `${trackerBaseUrl()}/api/trades/personal/sync`, { method: 'POST' }, 'Trade Tracker');
 }
 
 export async function importTradebook(file, fetcher) {
@@ -397,20 +397,20 @@ export function metricText(m, fmt = v => String(v)) {
 
 export async function getPersonalAnalytics(period = 'month', fetcher) {
   const q = new URLSearchParams({ period });
-  return call(fetcher, `${trackerBaseUrl()}/api/tracker/analytics?${q}`, undefined, 'Trade Tracker');
+  return call(fetcher, `${trackerBaseUrl()}/api/trades/analytics?${q}`, undefined, 'Trade Tracker');
 }
 
 // T-2513 (T-1048; was the Desk's My trades lane): "Track with this plan". The Orchestrator records that this open trade
 // follows the one matching idea's plan (bookkeeping only, nothing is ordered); it checks the exact contract and the risk
 // gate, whose refusal asks for an override reason (sent as override_reason, recorded with the link).
 export async function adoptIdeaPlan({positionId, ideaId, reason = ''}, fetcher) {
-  return call(fetcher, `${orchestratorBaseUrl()}/api/orchestrator/links/adopt?mode=live`,
+  return call(fetcher, `${orchestratorBaseUrl()}/api/ideas/links/adopt?mode=live`,
     { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ idea_id: ideaId, position_id: positionId, ...(reason ? { override_reason: reason } : {}) }) }, 'Orchestrator');
 }
 
 // The user's plan for an OPEN position (used for R and the outcome only; not the MIA rule stop, no alert).
 export async function setPersonalPlan(id, plan, fetcher) {
-  return call(fetcher, `${trackerBaseUrl()}/api/tracker/personal/positions/${encodeURIComponent(id)}/plan`,
+  return call(fetcher, `${trackerBaseUrl()}/api/trades/personal/positions/${encodeURIComponent(id)}/plan`,
     { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(plan) }, 'Trade Tracker');
 }

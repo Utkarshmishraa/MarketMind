@@ -52,8 +52,8 @@ TELEGRAM_URL = re.compile(r"/api/telegram|api\.telegram\.org")
 TELEGRAM_PACKAGES = {"telegram", "telegram_bot", "telebot"}
 JS_FUNC = re.compile(r"(?:function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\(|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*"
                      r"(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>))")
-# a string literal that IS the /monitor URL: '/monitor?..', `${API}/monitor?..` or '/api/orchestrator/monitor..'
-JS_MONITOR = re.compile(r"[\"'`](?:\$\{[^}]*\}|/api/orchestrator)?/monitor(?:\?|[\"'`])")
+# a string literal that IS the /monitor URL: '/monitor?..', `${API}/monitor?..` or '/api/ideas/monitor..'
+JS_MONITOR = re.compile(r"[\"'`](?:\$\{[^}]*\}|/api/ideas)?/monitor(?:\?|[\"'`])")
 CONFIG_DIR = "core/config"
 CONFIG_NOT_SCANNED = {"settings_registry.yaml"}   # documents the other files' defaults; not a schedule of its own
 CONFIG_SCHEDULE_KEY = re.compile(r"^(loop|cron|crontab|at_ist)$|_slots_ist$")

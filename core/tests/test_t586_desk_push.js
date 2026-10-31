@@ -59,20 +59,20 @@ test('coalescer: a burst of change hints gives ONE re-read per source, 250 ms af
 
 test('changedUrls: the documented types name their reads by URL (desk and web forms); unknown or broken hints name nothing', () => {
   // T-1380: a raw hint never re-reads /monitor (the server rebuilds its snapshot once, then sends monitor_changed)
-  const urls = ['/api/orchestrator/monitor?mode=live&view=desk', '/mia-backend/orchestrator/api/orchestrator/monitor?mode=live&view=alerts',
-    '/api/orchestrator/ideas?mode=live&limit=400&notified_only=true', '/api/orchestrator/ideas/top?n=10', '/api/orchestrator/ideas/config',
-    '/api/orchestrator/inbox?mode=live&limit=200', '/api/orchestrator/inbox?mode=replay&view=queue&limit=500', '/api/orchestrator/inbox/E1',
-    '/api/orchestrator/alerts/history', '/api/orchestrator/alerts/acks?keys=a', '/mia-backend/tracker/api/tracker/personal/positions?status=all',
-    '/api/orchestrator/risk-day'];
+  const urls = ['/api/ideas/monitor?mode=live&view=desk', '/api/ideas/api/ideas/monitor?mode=live&view=alerts',
+    '/api/ideas/ideas?mode=live&limit=400&notified_only=true', '/api/ideas/ideas/top?n=10', '/api/ideas/ideas/config',
+    '/api/ideas/inbox?mode=live&limit=200', '/api/ideas/inbox?mode=replay&view=queue&limit=500', '/api/ideas/inbox/E1',
+    '/api/ideas/alerts/history', '/api/ideas/alerts/acks?keys=a', '/api/trades/api/trades/personal/positions?status=all',
+    '/api/ideas/risk-day'];
   assert.deepEqual(changedUrls(JSON.stringify({type: 'new_idea', ids: ['I1'], seq: 4, epoch: 'aa', schema: 1}), urls),
-    ['/api/orchestrator/ideas?mode=live&limit=400&notified_only=true', '/api/orchestrator/ideas/top?n=10']);
+    ['/api/ideas/ideas?mode=live&limit=400&notified_only=true', '/api/ideas/ideas/top?n=10']);
   assert.deepEqual(changedUrls({type: 'idea_state_changed'}, urls), changedUrls({type: 'new_idea'}, urls));
-  assert.deepEqual(changedUrls({type: 'inbox_changed'}, urls), ['/api/orchestrator/inbox?mode=live&limit=200', '/api/orchestrator/inbox?mode=replay&view=queue&limit=500']);
-  assert.deepEqual(changedUrls({type: 'alert_raised'}, urls), ['/api/orchestrator/alerts/history']);
-  assert.deepEqual(changedUrls({type: 'alert_acked'}, urls), ['/api/orchestrator/alerts/acks?keys=a']);
-  assert.deepEqual(changedUrls({type: 'position_changed'}, urls), ['/mia-backend/tracker/api/tracker/personal/positions?status=all']);
+  assert.deepEqual(changedUrls({type: 'inbox_changed'}, urls), ['/api/ideas/inbox?mode=live&limit=200', '/api/ideas/inbox?mode=replay&view=queue&limit=500']);
+  assert.deepEqual(changedUrls({type: 'alert_raised'}, urls), ['/api/ideas/alerts/history']);
+  assert.deepEqual(changedUrls({type: 'alert_acked'}, urls), ['/api/ideas/alerts/acks?keys=a']);
+  assert.deepEqual(changedUrls({type: 'position_changed'}, urls), ['/api/trades/api/trades/personal/positions?status=all']);
   assert.deepEqual(changedUrls({type: 'monitor_changed', ids: ['live:all'], version: 'v2'}, urls),
-    ['/api/orchestrator/monitor?mode=live&view=desk', '/mia-backend/orchestrator/api/orchestrator/monitor?mode=live&view=alerts']);
+    ['/api/ideas/monitor?mode=live&view=desk', '/api/ideas/api/ideas/monitor?mode=live&view=alerts']);
   for (const raw of [{type: 'decision_recorded'}, {type: 'quote_freshness_changed'}, {type: 'toString'}, '{not json', null]) {
     assert.deepEqual(changedUrls(raw, urls), []);
   }
@@ -82,15 +82,15 @@ test('push first: while the stream is open an event-covered source polls at the 
   const c = clock(), calls = [];
   const p = create({...c, document: {hidden: false, addEventListener() {}}, fetch: async url => { calls.push(url); return {ok: true, status: 200, json: async () => ({})}; }});
   const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
-  p.subscribe('/api/orchestrator/monitor?mode=live&view=desk', 15000, () => {});
-  p.subscribe('/api/orchestrator/risk-day', 30000, () => {});
+  p.subscribe('/api/ideas/monitor?mode=live&view=desk', 15000, () => {});
+  p.subscribe('/api/ideas/risk-day', 30000, () => {});
   await flush();
   p.setPushHealthy(true);
   calls.length = 0;
   for (let i = 0; i < 24; i += 1) { c.advance(5000); await flush(); }   // two minutes
   assert.equal(calls.filter(u => u.includes('/monitor')).length, 1, 'monitor: once per PUSH_SAFETY_MS (was 8 at 15 s)');
   assert.equal(calls.filter(u => u.includes('/risk-day')).length, 4, 'not event-covered: its own 30 s');
-  assert.equal(p.stats()['/api/orchestrator/monitor?mode=live&view=desk'].intervalMs, PUSH_SAFETY_MS);
+  assert.equal(p.stats()['/api/ideas/monitor?mode=live&view=desk'].intervalMs, PUSH_SAFETY_MS);
   p.setPushHealthy(false);                                             // the stream went away: back to 15 s
   calls.length = 0;
   for (let i = 0; i < 12; i += 1) { c.advance(5000); await flush(); }
@@ -102,16 +102,16 @@ test('hidden tab: no poll at all while the stream is open, even for whileHidden;
   const document = {hidden: false, addEventListener(n, fn) { this.l = fn; }};
   const p = create({...c, document, fetch: async url => { calls.push(url); return {ok: true, status: 200, json: async () => ({})}; }});
   const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
-  const MON = '/api/orchestrator/monitor?mode=live&view=desk';
+  const MON = '/api/ideas/monitor?mode=live&view=desk';
   p.subscribe(MON, 15000, () => {}, null, {whileHidden: true});
-  p.subscribe('/api/orchestrator/picks', 10000, () => {});
+  p.subscribe('/api/ideas/picks', 10000, () => {});
   await flush();
   p.setPushHealthy(true);
   document.hidden = true; document.l();
   calls.length = 0;
   for (let i = 0; i < 60; i += 1) { c.advance(5000); await flush(); }  // five minutes hidden
   assert.deepEqual(calls, [], 'a hidden tab makes no request while push works');
-  await p.refreshNow(MON, {unlessPaused: true}); await p.refreshNow('/api/orchestrator/picks', {unlessPaused: true}); await flush();
+  await p.refreshNow(MON, {unlessPaused: true}); await p.refreshNow('/api/ideas/picks', {unlessPaused: true}); await flush();
   assert.deepEqual(calls, [MON], 'the CRITICAL source is woken by its event; the others wait for the tab to come back');
   calls.length = 0;
   p.setPushHealthy(false);                                             // stream lost while hidden: the safety source polls again

@@ -18,7 +18,7 @@ def test_the_positions_view_carries_the_entry_reward_risk_check(env):
 
     def handler(request):
         response = plain(request)
-        if request.url.path == "/api/orchestrator/levels":
+        if request.url.path == "/api/ideas/levels":
             body = response.json()
             body["risk"]["checks"] = [CHECK]
             return httpx.Response(200, json=body)

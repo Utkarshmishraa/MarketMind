@@ -111,7 +111,7 @@ advisory (D-006); demo and replay data are labelled.
 |---|---|---|---|---|
 | Idea lifecycle events (target / stop / trail / time exit, `ideas/lifecycle.py`) | yes, every idea (evidence) | yes | yes | n/a (a match hint only) |
 | Alert tier (`alert_budget.tier_of`) | INFO; **ACTION for an activated idea's STOP_HIT** (`is_activated_idea_alert`, no approval check) | same as unapproved | **CRITICAL** stop / time / expiry exit (`mark_held_ideas`, `held_link_id`) | CRITICAL STOP_HIT / PLAN_EXIT_REACHED; ACTION STOP_NEAR / targets (`trade_tracker/personal_trades.py ALERT_CLASS`) |
-| Position levels | none | none | **Tracker's generic rule levels from the fill** (`POST /api/orchestrator/levels` → `ideas/levels.py levels_for`), not the approved plan | Tracker's rule levels; an approved idea's stop on the same contract is shown as "idea stop (not yours)" (`monitor.inherited_idea_stop`) |
+| Position levels | none | none | **Tracker's generic rule levels from the fill** (`POST /api/ideas/levels` → `ideas/levels.py levels_for`), not the approved plan | Tracker's rule levels; an approved idea's stop on the same contract is shown as "idea stop (not yours)" (`monitor.inherited_idea_stop`) |
 | Early-exit warnings (`ideas/early_exit.py`) | no | no | yes (active rows) | yes |
 | Desk lane | To approve → Ended today | Approved · waiting (options only) | Active ("MIA idea · linked") | Active ("personal") |
 | End of day | session outcomes (`session_outcomes.py`) | link state in the journal | `execution_comparison` (fill vs signal), journal | Review · closed trades |
@@ -182,7 +182,7 @@ current stop"), which is risk, not P&L. This design keeps that rule.
   what you approved) beside now (fill, current plan stop, R now, time left). No rupee P&L on the Desk.
 - **Exit discipline:** the plan-exit reminder re-fire, and the close classification `close_kind`, computed when the
   link closes from the idea's events against the position's `closed_at`.
-- **Lesson:** `POST /api/orchestrator/ideas/{idea_id}/journal` → `journal.add_process_entry`. It records "followed
+- **Lesson:** `POST /api/ideas/ideas/{idea_id}/journal` → `journal.add_process_entry`. It records "followed
   plan" yes or no and a reason code from the fixed `FAILURE_CODES` list; it is live only and refused for remote
   (read-only) clients like approve. The evening review lists the tracked trades with plan against actual.
 - **Quieter unapproved ideas** (O-4). Approval becomes the thing that turns attention on.

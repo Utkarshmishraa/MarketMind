@@ -59,9 +59,9 @@ def test_a_served_card_carries_its_status_and_nothing_else_changes(tmp_path, cel
     store = negative_store(tmp_path / "live.sqlite3")
     held = by_key(store.save_ideas(scenario()))["neg1:NEW_IDEA"]
     with TestClient(create_app(make_settings(tmp_path / "live.sqlite3", insight=False))) as client:
-        item = client.get(f"/api/orchestrator/inbox/{held['event_id']}", params={"fresh": "true"}).json()["item"]
-        desk = client.get("/api/orchestrator/monitor", params={"view": "desk"}).json()
-        default = client.get("/api/orchestrator/monitor").json()
+        item = client.get(f"/api/ideas/inbox/{held['event_id']}", params={"fresh": "true"}).json()["item"]
+        desk = client.get("/api/ideas/monitor", params={"view": "desk"}).json()
+        default = client.get("/api/ideas/monitor").json()
     # T-566 budget: a Desk list row carries the word only (T-2243: a held row also leaves the status reason out, the
     # case file reads it from the detail read above); the three facts are on the detail read, and the default
     # /monitor body carries none (old code: the full block on every card of every list read)

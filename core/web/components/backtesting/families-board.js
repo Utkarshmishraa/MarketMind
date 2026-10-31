@@ -1,6 +1,6 @@
 // T-2491 (owner 30 Oct 2026 night: "look at the screen and understand what has to be done ... club them, show similar
 // details in the same places ... too complex"): the Backtest › Idea families board model. Pure (unit-tested in
-// tests/t2491-backtest-board.test.jsx). The long run by market trend is each idea type's drawer only (T-2507). Input: the one read GET /api/orchestrator/backtest/families (the latest COMPLETE
+// tests/t2491-backtest-board.test.jsx). The long run by market trend is each idea type's drawer only (T-2507). Input: the one read GET /api/ideas/backtest/families (the latest COMPLETE
 // nightly run per idea family and side, freshness, rules version, recent windows, judged_exit (T-2421) and
 // closest_to_certified (T-2432)). It ranks, labels and places the server's figures; it computes no statistic of its own
 // and unknown stays unknown (never 0). REPLAY figures, advisory (D-011); nothing here approves, sizes or places a trade.

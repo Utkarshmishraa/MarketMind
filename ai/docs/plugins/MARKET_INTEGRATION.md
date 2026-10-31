@@ -23,14 +23,14 @@ The owner decided that AI logic is handled **only in AIAD, not in MIA**, so AIAD
 - **Pull, not push, first.** AIAD reads MIA's existing read-only endpoints itself through a connector (`aiad.intelligence.connectors.mia`). MIA needs no change and carries no AI-aware code. The connector can only `GET` a fixed allowlist, talks only to loopback or private addresses, caps response size, never follows redirects, sends no credentials, and validates everything it receives (including refusing data that contains credential-like fields). The push API for service clients (`/v1/intelligence/jobs`, bearer tokens, hashed storage) also exists for later use but is not required.
 - **Prompts, schemas, validators and statistics all live in AIAD.** MIA contributes only data. Nothing in AIAD's output feeds MIA's risk gate or decision token.
 - **AIAD judges the data itself.** Data quality (live, fresh, conflicting, simulated) is computed by AIAD from the observations it pulled; it does not trust a label from the producer.
-- **Cleanup later (not now, and only in MIA's own repo under MIA's own `AGENTS.md` rules):** remove `GET /api/orchestrator/explanation/{decision_id}/ai` and the `?narrative=true` branch of `GET /api/orchestrator/ideas/{idea_id}/review`, plus `orchestrator/local_llm.py`, and point those two UI features at AIAD. Until then MIA's behavior is untouched.
+- **Cleanup later (not now, and only in MIA's own repo under MIA's own `AGENTS.md` rules):** remove `GET /api/ideas/explanation/{decision_id}/ai` and the `?narrative=true` branch of `GET /api/ideas/ideas/{idea_id}/review`, plus `orchestrator/local_llm.py`, and point those two UI features at AIAD. Until then MIA's behavior is untouched.
 
 ## 2. What exists in MIA today (and what AIAD replaces)
 
 MIA already uses a local model in two places, each calling Ollama directly with a free-text prompt and no validation:
 
-1. `GET /api/orchestrator/explanation/{decision_id}/ai` builds a prompt from the decision token, regime, bias, confidence, setup state and three reasons, and returns whatever the model writes.
-2. `GET /api/orchestrator/ideas/{idea_id}/review?narrative=true` asks a model to narrate a computed review ("explains the computed facts only").
+1. `GET /api/ideas/explanation/{decision_id}/ai` builds a prompt from the decision token, regime, bias, confidence, setup state and three reasons, and returns whatever the model writes.
+2. `GET /api/ideas/ideas/{idea_id}/review?narrative=true` asks a model to narrate a computed review ("explains the computed facts only").
 
 Problems AIAD solves for both: free text can contain numbers or claims that are not in the evidence; there is no check against order-like or predictive language; no record of whether the model is any good at this task; no resource admission (MIA's Ollama and AIAD's Ollama can fight over one GPU); and every caller re-implements timeouts and model fallback. Replacing the two call sites with one AIAD client call gives MIA validated, structured, measured answers and one owner of the GPU.
 

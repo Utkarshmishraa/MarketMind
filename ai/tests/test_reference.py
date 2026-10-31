@@ -171,7 +171,7 @@ def mia(handler):
 
 
 def ok_handler(request):
-    assert request.method == "GET" and request.url.path == "/api/orchestrator/ideas"
+    assert request.method == "GET" and request.url.path == "/api/ideas/ideas"
     return httpx.Response(200, json={"items": [idea("BELRISE", "2026-10-02T10:50:00+05:30", events=["TARGET_1_HIT"]),
                                                 {"symbol": "X", "token": "secret"}]})
 

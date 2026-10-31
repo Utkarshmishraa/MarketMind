@@ -6,7 +6,6 @@ const SERVICES = ROUTES.services;
 const PROXIES = ROUTES.proxies;
 const HANDLERS = ROUTES.handlers;
 const REDIRECTS = ROUTES.redirects;
-const SERVER_API = ROUTES.server_api;
 const escape = (text) => String(text).replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 
 /** The internal origin of one service for server-side code (route handlers, rewrites): its URL setting, else loopback
@@ -28,7 +27,8 @@ function serverBackend(name, env = process.env) {
   return parsed.origin;
 }
 
-/** next.config.js rewrites of the three proxy prefixes (destinations resolved at build time). */
+/** next.config.js rewrites of the proxy prefixes /api/<service> (destinations resolved at build time): the rest of the
+ *  path is the service's own path (T-2508 R2). */
 function proxyRewrites(env = process.env) {
   return PROXIES.map(({prefix, service}) => ({source: `${prefix}/:path*`, destination: `${serverBackend(service, env)}/:path*`}));
 }
@@ -45,15 +45,7 @@ function proxyPrefix(name) {
   return proxy.prefix;
 }
 
-/** A browser /api/<domain>[/<rest>] call -> the server's /<domain, or its rename>[/<rest>] (server_api), else null. */
-const SERVER_API_PATH = new RegExp(`^/api/(${[...SERVER_API.domains, ...Object.keys(SERVER_API.renamed)].map(escape).join('|')})(?=/|\\?|$)`);
-function serverApiPath(input) {
-  const match = SERVER_API_PATH.exec(String(input || ''));
-  if (!match) return null;
-  return `/${SERVER_API.renamed[match[1]] || match[1]}${String(input).slice(match[0].length)}`;
-}
-
-/** /mia-backend/<name>[/<rest>] -> [name, rest] for a proxy prefix, else null. */
+/** /api/<service>[/<rest>] -> [service, rest] for a proxy prefix, else null. */
 const PROXY_PATH = new RegExp(`^(?:${PROXIES.map((p) => escape(p.prefix)).join('|')})(?:/|$)`);
 function proxyTarget(pathname) {
   const path = String(pathname || '');
@@ -63,13 +55,13 @@ function proxyTarget(pathname) {
   return null;
 }
 
-/** Every proxied path (the /mia-backend/<name> prefixes only; T-1757 deleted the bare same-origin API rewrites):
+/** Every proxied path (the /api/<service> proxy prefixes only; T-1757 deleted the bare same-origin API rewrites):
  *  middleware.js rewrites its Origin to the backend's loopback origin and drops a browser token. */
 function isProxiedPath(pathname) {
   return PROXY_PATH.test(String(pathname || ''));
 }
 
 module.exports = {
-  ROUTES, SERVICES, PROXIES, HANDLERS, REDIRECTS, SERVER_API,
-  serverBackend, proxyPrefix, serverApiPath, proxyRewrites, pageRedirects, proxyTarget, isProxiedPath,
+  ROUTES, SERVICES, PROXIES, HANDLERS, REDIRECTS,
+  serverBackend, proxyPrefix, proxyRewrites, pageRedirects, proxyTarget, isProxiedPath,
 };

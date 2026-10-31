@@ -1,5 +1,5 @@
 """T-1323 evening review: your trades vs MIA's paper ideas, facts only. SIMULATED rows only, fixed clock, no network.
-Before T-1323 neither the module nor GET /api/orchestrator/personal/day-review existed."""
+Before T-1323 neither the module nor GET /api/ideas/personal/day-review existed."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -180,16 +180,16 @@ def test_t1323_endpoint_shape_and_past_day():
                                        mia_reader=lambda d: ([dr._ledger_row(r) for r in ideas()], "paper", None),
                                        clock=lambda: NOW))
     client = TestClient(app)
-    data = client.get("/api/orchestrator/personal/day-review").json()
+    data = client.get("/api/ideas/personal/day-review").json()
     assert set(data) >= {"date", "as_of", "label", "yours", "mia", "overlap", "facts", "unavailable"}
     assert data["date"] == DAY and data["as_of"].endswith("+05:30")
     assert set(data["yours"]) >= {"trades", "wins", "losses", "net", "weak_entries", "flips", "by_underlying", "items"}
     assert set(data["mia"]) >= {"ideas_alerted", "t1_before_stop", "stopped", "open", "net_after_costs", "source",
                                 "label"}
-    old = client.get("/api/orchestrator/personal/day-review", params={"date": "2026-10-21"}).json()
+    old = client.get("/api/ideas/personal/day-review", params={"date": "2026-10-21"}).json()
     assert old["yours"]["trades"] == 1 and old["yours"]["net"] == -400.0
     assert calls == [("today", "http://127.0.0.1:8002"), ("past", "2026-10-21")]
-    assert client.get("/api/orchestrator/personal/day-review", params={"date": "22-10-2026"}).status_code == 422
+    assert client.get("/api/ideas/personal/day-review", params={"date": "22-10-2026"}).status_code == 422
 
 
 def test_t1323_registered_in_api():

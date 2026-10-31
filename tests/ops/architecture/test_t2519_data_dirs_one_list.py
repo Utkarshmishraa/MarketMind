@@ -74,7 +74,7 @@ H = f"{MIA}/trade_tracker/data"
 # a comment: MIA / "replay_lab" / "data"
 HELP = "default: orchestrator/data/orchestrator.sqlite3 (the live database)"
 OK = MIA / "replay_lab" / "notes" / "data"
-URL = "/api/orchestrator/alerts"
+URL = "/api/ideas/alerts"
 '''
     found = sorted(line for line, _ in scan_python("core/x.py", source, None).data_paths)
     assert found == [5, 6, 7, 8, 9, 10, 11, 12]

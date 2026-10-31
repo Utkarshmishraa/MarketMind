@@ -10,7 +10,7 @@ import {cellView} from './model.js';
 
 export const OUTSIDE_LABEL = 'OUTSIDE CALL · PAPER / SIMULATED';
 export const DEFAULT_OUTSIDE_SOURCE = 'Liquide';
-const PATH = '/api/orchestrator/outside-calls';
+const PATH = '/api/ideas/outside-calls';
 
 /** Blank or whitespace-only source uses the same default in the Desk and Paper forms. */
 export const outsideCallSource = form => String(form?.source || '').trim() || DEFAULT_OUTSIDE_SOURCE;

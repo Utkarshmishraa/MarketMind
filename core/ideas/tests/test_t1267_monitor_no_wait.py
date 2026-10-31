@@ -24,7 +24,7 @@ from ideas.ideas.router import shared as router_shared
 from ideas.tests.test_monitor_links import at, position
 from ideas.tests.test_t602_monitor_diet import realistic  # noqa: F401  (pytest fixture)
 
-MONITOR = "/api/orchestrator/monitor"
+MONITOR = "/api/ideas/monitor"
 PREFETCH = liquidity.prefetch_contract_quotes   # the real read (conftest stubs it for other tests)
 LEG = {"tradingsymbol": "IEX26OCT107PE", "strike": 107.0, "option_type": "PE", "lot_size": 4350}
 

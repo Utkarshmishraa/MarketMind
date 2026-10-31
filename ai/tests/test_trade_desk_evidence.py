@@ -164,15 +164,15 @@ def mia_with(requests: list):
     def handler(request):
         requests.append((request.url.path, dict(request.url.params)))
         path = request.url.path
-        if path == "/api/orchestrator/history":
+        if path == "/api/ideas/history":
             return httpx.Response(200, json={"items": [_decision(1)]})
-        if path == "/api/orchestrator/ideas":
+        if path == "/api/ideas/ideas":
             return httpx.Response(200, json={"items": [TRAILED]})
-        if path == "/api/orchestrator/ideas/opt-1/review":
+        if path == "/api/ideas/ideas/opt-1/review":
             return httpx.Response(200, json={"idea": TRAILED, "review": "SIMULATED review"})
-        if path == "/api/orchestrator/personal/summary":
+        if path == "/api/ideas/personal/summary":
             return httpx.Response(200, json=PERSONAL)
-        if path == "/api/orchestrator/test-mode":   # outside market hours: TEST available (dummy-data gate, 8 Oct)
+        if path == "/api/ideas/test-mode":   # outside market hours: TEST available (dummy-data gate, 8 Oct)
             return httpx.Response(200, json={"available": True, "market_live": False, "reason": None, "label": "TEST"})
         return httpx.Response(404)
     return handler
@@ -220,9 +220,9 @@ def test_live_evidence_carries_a_token_free_personal_summary(desk):
 def test_replay_ask_reads_mia_replay_store_labels_it_and_skips_personal(desk):
     c, seen, requests = desk
     _ask(c, mode="replay")
-    idea_reads = [p for path, p in requests if path == "/api/orchestrator/ideas"]
+    idea_reads = [p for path, p in requests if path == "/api/ideas/ideas"]
     assert idea_reads and all(p["mode"] == "replay" for p in idea_reads)        # MIA answers 422 to mode=test
-    assert not any(path == "/api/orchestrator/personal/summary" for path, _ in requests)
+    assert not any(path == "/api/ideas/personal/summary" for path, _ in requests)
     ev = seen[0].context["evidence"]
     assert ev["data_mode"].startswith("REPLAY") and ev["personal_trades"]["available"] is False
 

@@ -494,7 +494,7 @@ def page_summary() -> dict:
 def build_router() -> APIRouter:
     router = APIRouter()
 
-    @router.get("/api/orchestrator/backtest/families")
+    @router.get("/api/ideas/backtest/families")
     def backtest_families():   # sync def: threadpool (SQLite reads)
         return page_summary()
 

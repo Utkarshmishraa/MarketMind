@@ -6,7 +6,7 @@ minute candles show targets crossed 1-47 minutes before the alert). Now:
 
   Kite WebSocket (the signal engine's ONE connection, :8005) -> `/ticks/stream?tokens=` (SSE, loopback) -> TickFeed
   -> PersonalTracker.on_ticks (stop / target / trail checked on the tick, coalesced) -> inbox at once -> UI
-  `/api/tracker/personal/prices` (1 s while a position is open and the tab is visible).
+  `/api/trades/personal/prices` (1 s while a position is open and the tab is visible).
 
 The held contracts (NFO/BFO options and futures, carried legs included) are leased on the engine's connection; Kite
 allows 3000 instruments per connection and 3 connections per API key (https://kite.trade/docs/connect/v3/websocket/,

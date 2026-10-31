@@ -137,7 +137,7 @@ def test_the_release_gate_is_the_change_impact_gate_and_the_full_suite_is_the_ni
 
 # ---------------------------------------------------------------- the post-deploy check
 ROWS = {"web": {"health_reads": ["/api/shell/machine"]}, "jobs": {"health_reads": []},
-        "ideas": {"health_reads": ["/mia-backend/orchestrator/health/ready"]}}
+        "ideas": {"health_reads": ["/api/ideas/health/ready"]}}
 
 
 class Clock:

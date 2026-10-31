@@ -92,7 +92,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
 
     async def deliver_events():
         """Lifecycle events go to the Orchestrator approval inbox, never straight to Telegram."""
-        url = os.getenv("APPROVAL_INBOX_URL", "http://127.0.0.1:8001/api/orchestrator/inbox/events").strip()
+        url = os.getenv("APPROVAL_INBOX_URL", "http://127.0.0.1:8001/api/ideas/inbox/events").strip()
         from trades.outbox import deliver_pending
         async with httpx.AsyncClient(timeout=5) as client:
             while True:
@@ -276,14 +276,14 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
-    @app.get("/api/tracker/risk-day")
+    @app.get("/api/trades/risk-day")
     async def risk_day(date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")) -> dict[str, Any]:
         """Account-wide daily risk state (trades, consecutive losses, loss, last stop) for Orchestrator's risk engine."""
         from shared.contracts.session_date import ist_today
         day = date or ist_today().isoformat()   # the one IST date (was its own +05:30 offset here)
         return _repo.risk_day(day)
 
-    @app.get("/api/tracker/outbox")
+    @app.get("/api/trades/outbox")
     async def outbox_status(limit: int = Query(default=50, ge=1, le=200)) -> dict[str, Any]:
         """Read-only outbox health: counts per outcome and the FAILED events with their reason (T-222)."""
         from trades.outbox import max_attempts
@@ -300,20 +300,20 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         body = await asyncio.to_thread(readiness)
         return JSONResponse(status_code=200 if body["ready"] else 503, content=body)
 
-    @app.get("/api/tracker/settings-effective")
+    @app.get("/api/trades/settings-effective")
     async def settings_effective() -> dict[str, Any]:
         """T-1915: the Tracker's own effective safety settings (read-only), so the live policy check
         (scripts/settings_overview.py --verify-live) can verify what only this process can see."""
         return effective_settings()
 
-    @app.get("/api/tracker/status")
+    @app.get("/api/trades/status")
     async def status() -> dict[str, Any]:
         """T-261: real state (was a constant "ok"). HTTP 200 for compatibility with existing callers; `status` is
         "ok" only when ready, else "degraded", and `ready` is false (the watchdog's probe reads that flag)."""
         body = await asyncio.to_thread(readiness)
         return {**body, "status": "ok" if body["ready"] else "degraded"}
 
-    @app.post("/api/tracker/trades")
+    @app.post("/api/trades/trades")
     async def log_trade(body: dict[str, Any]) -> dict[str, Any]:
         """Log a paper trade from a decision token.
 
@@ -346,7 +346,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         _repo.log_trade(trade)
         return {"status": "logged", "trade": trade}
 
-    @app.get("/api/tracker/trades")
+    @app.get("/api/trades/trades")
     async def list_trades(
         limit: int = Query(default=50, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
@@ -355,13 +355,13 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         trades = _repo.list_trades(limit=limit, offset=offset, trade_date=date)
         return {"items": trades, "count": len(trades), "limit": limit, "offset": offset}
 
-    @app.get("/api/tracker/performance")
+    @app.get("/api/trades/performance")
     async def performance(
         date: str | None = Query(default=None, description="ISO date YYYY-MM-DD, defaults to today"),
     ) -> dict[str, Any]:
         return _repo.daily_performance(date)
 
-    @app.get("/api/tracker/performance/history")
+    @app.get("/api/trades/performance/history")
     async def performance_history(
         limit: int = Query(default=30, ge=1, le=90),
     ) -> dict[str, Any]:

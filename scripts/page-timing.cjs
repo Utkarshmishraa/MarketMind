@@ -1,6 +1,6 @@
 // T-1515 (owner 23 Oct 2026 22:45: "response time of each page is too slow"). The post-deploy smoke timed each page
 // with Playwright's 'networkidle' (no request for 500 ms) and a 15 s cap. The Desk (/orchestrator) and Charts (/chart)
-// hold long-lived event streams open by design (GET /api/orchestrator/events, /api/zerodha/prices/stream), so they never
+// hold long-lived event streams open by design (GET /api/ideas/events, /api/zerodha/prices/stream), so they never
 // went idle and were reported as "15.1 s / 15.2 s, network still busy" on every deploy, hiding their real load time.
 // Here a page is SETTLED when no request other than a stream has been in flight for QUIET_MS; the streams that stay
 // open are named, never waited for. The first useful content is the first fresh card showing data (not its loading
@@ -27,7 +27,7 @@ function isStream(request) {
 
 /** Start tracking a page's requests at once (before goto). wait() resolves {settledMs, timedOut, busy, streams}.
  * T-1661: `counts(request)` picks the requests that keep the page busy (default every one; the smoke and the perf probe
- * pass the app's own /api and /mia-backend reads, so a slow font or image never counts as a data read in flight). */
+ * pass the app's own /api reads, so a slow font or image never counts as a data read in flight). */
 function trackQuiet(page, {quietMs = QUIET_MS, capMs = CAP_MS, now = Date.now, setTimer = setTimeout, counts = () => true} = {}) {
   const t0 = now();
   const inflight = new Set();

@@ -29,5 +29,5 @@ def test_every_web_inbox_list_read_names_a_view():
 
 def test_the_probe_times_the_inbox_read_a_screen_makes():
     budget = json.loads((REPO / "core" / "config" / "ui" / "perf-budget.json").read_text("utf-8"))
-    probe = [r["path"].split("?", 1)[1] for r in budget["apiReads"] if r["route"] == "/api/orchestrator/inbox"]
+    probe = [r["path"].split("?", 1)[1] for r in budget["apiReads"] if r["route"] == "/api/ideas/inbox"]
     assert probe and set(probe) <= {query for _, query in _web_list_reads()}, probe

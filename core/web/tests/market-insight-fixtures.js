@@ -181,7 +181,7 @@ export const CANDLES = { success: true, data: { symbol: 'NIFTY', strike: 25000, 
   indicators: {}, signals: [], current_state: {}, source: 'KITE_LIVE', provider: 'KITE' } };
 
 
-// T-392 / T-1208: the Insight context (the `insight` block of GET /api/orchestrator/config-context), in its shape
+// T-392 / T-1208: the Insight context (the `insight` block of GET /api/ideas/config-context), in its shape
 // (tests/t925-shared-schedule.test.js compares it with the generated tests/fixtures/config-context.json). These are
 // SIMULATED test values; e2e specs serve them with mockConfigContext (tests/e2e/support/config-context.ts).
 export const CONTEXT_CONFIG = {

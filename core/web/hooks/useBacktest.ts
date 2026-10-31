@@ -12,7 +12,7 @@ import {REGISTER_PATH} from '@/lib/strategy-register';
 type Json = any;   // mapped by components/backtesting/model.js
 
 export const BACKTEST_KEYS = {
-  families: ['orchestrator', '/api/orchestrator/backtest/families'],
+  families: ['orchestrator', '/api/ideas/backtest/families'],
   register: ['orchestrator', REGISTER_PATH],
 } as const;
 
@@ -22,6 +22,6 @@ const ONCE = {retry: false, refetchOnWindowFocus: false} as const;
 export const useBacktestFamilies = () => useQuery<Json>({queryKey: BACKTEST_KEYS.families, queryFn: getBacktestFamilies, staleTime: 60_000, ...ONCE});
 
 /** Owner 22 Oct / T-2507 (design 3: the register's home is Backtest > My strategies): every rule and strategy with its
- *  results (GET /api/orchestrator/strategy-register). */
+ *  results (GET /api/ideas/strategy-register). */
 export const useStrategyRegister = () => useQuery<Json>({queryKey: BACKTEST_KEYS.register,
   queryFn: () => getJson(`${orchestratorBaseUrl()}${REGISTER_PATH}`, 15_000), staleTime: 60_000, ...ONCE});

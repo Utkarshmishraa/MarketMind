@@ -57,9 +57,9 @@ export async function mockShell(page: Page, o: ShellMockOptions = {}) {
   rememberShellConfig(page, config);
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
-    if (url.origin === appOrigin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.fallback();
+    if (url.origin === appOrigin && !url.pathname.startsWith('/api/')) return route.fallback();
     o.onRequest?.(request);
-    if (request.method() === 'POST' && url.pathname.endsWith('/api/orchestrator/alerts/ack')) return route.fulfill(json({ok: true}));
+    if (request.method() === 'POST' && url.pathname.endsWith('/api/ideas/alerts/ack')) return route.fulfill(json({ok: true}));
     if (request.method() !== 'GET') return route.abort();
     const p = url.pathname;
     // T-1208: MIA's config is the Orchestrator's config/context read (here only the stale limit); the machine role is this
@@ -67,18 +67,18 @@ export async function mockShell(page: Page, o: ShellMockOptions = {}) {
     if (p.endsWith(CONFIG_CONTEXT_PATH)) return route.fulfill(json(config));
     if (p === SHELL_MACHINE_PATH) return route.fulfill(json({role: 'live', source: 'e2e fixture', access: 'owner', readOnly: false, ...(o.machine || {})}));
     if (p.endsWith('/api/shell/stream')) return route.fulfill(json({state: 'connected', connected: true, subscribed: 212, lastTickAgeS: 1}));
-    if (p.endsWith('/api/orchestrator/session/mode')) return session ? route.fulfill(json(session)) : route.fulfill({status: 503, body: '{}'});
+    if (p.endsWith('/api/ideas/session/mode')) return session ? route.fulfill(json(session)) : route.fulfill({status: 503, body: '{}'});
     if (p.endsWith('/broker/kite/status')) return kite ? route.fulfill(json(kite)) : route.fulfill({status: 503, body: '{}'});
     if (p.endsWith('/session/today')) return route.fulfill(json({checks: [{name: 'Session recorder', status: 'PASS', detail: 'SIMULATED: recording'}]}));
     if (p.endsWith('/api/market/indices')) return route.fulfill(json(o.indices === undefined ? indicesBody() : o.indices));
-    if (p.endsWith('/api/orchestrator/settings-overview')) return route.fulfill(json({settings: [{id: 'engine.mode', value: 'observe'}]}));
+    if (p.endsWith('/api/ideas/settings-overview')) return route.fulfill(json({settings: [{id: 'engine.mode', value: 'observe'}]}));
     if (p.endsWith('/api/operations/board')) return route.fulfill(json(SHELL_BOARD()));
     // T-1697 / T-2509: the Ready and Data chips read the web server's lean view of that board (its header facts)
     if (p === SHELL_HEALTH_PATH) return route.fulfill(json(shellHealth(SHELL_BOARD())));
-    if (p.endsWith('/api/orchestrator/risk-day')) return route.fulfill(json(o.riskDay === undefined ? RISK_DAY : o.riskDay));
-    if (p.endsWith('/api/orchestrator/monitor') && url.searchParams.get('view') === 'alerts') return route.fulfill(json(o.alerts === undefined ? ALERTS_VIEW : o.alerts, {ETag: '"fixture-1"'}));
-    if (p.endsWith('/api/orchestrator/alerts/acks')) return route.fulfill(json({acks: []}));
-    if (p.endsWith('/api/orchestrator/desk/day-policy')) return route.fulfill(json({}));
+    if (p.endsWith('/api/ideas/risk-day')) return route.fulfill(json(o.riskDay === undefined ? RISK_DAY : o.riskDay));
+    if (p.endsWith('/api/ideas/monitor') && url.searchParams.get('view') === 'alerts') return route.fulfill(json(o.alerts === undefined ? ALERTS_VIEW : o.alerts, {ETag: '"fixture-1"'}));
+    if (p.endsWith('/api/ideas/alerts/acks')) return route.fulfill(json({acks: []}));
+    if (p.endsWith('/api/ideas/desk/day-policy')) return route.fulfill(json({}));
     return route.fulfill({status: 503, contentType: 'application/json', body: JSON.stringify({detail: 'shell fixture: not mocked'})});
   });
 }

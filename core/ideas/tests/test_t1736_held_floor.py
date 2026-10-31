@@ -54,6 +54,6 @@ def test_the_held_lane_reads_no_card_of_the_previous_session(client, monkeypatch
             selects.append(len(out))
         return out
     monkeypatch.setattr(Inbox, "select", recorded)
-    body = c.get("/api/orchestrator/monitor", params={"mode": "live"}).json()
+    body = c.get("/api/ideas/monitor", params={"mode": "live"}).json()
     assert selects and all(n == 4 for n in selects), selects            # old code: 24 (all of yesterday too)
     assert sorted(i["event_id"] for i in body["queue"]["held"]) == ["today0", "today1", "today2"]

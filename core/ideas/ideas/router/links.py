@@ -47,7 +47,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
             raise HTTPException(404, "Link not found")
         return link
 
-    @router.post("/api/orchestrator/links/{link_id}/attribution")
+    @router.post("/api/ideas/links/{link_id}/attribution")
     async def classify_attribution(link_id: str, body: LinkAttribution, mode: str = "live"):
         if mode != "live":
             raise HTTPException(409, "Personal trade attribution is live-only")
@@ -61,7 +61,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
 
-    @router.post("/api/orchestrator/links/adopt")
+    @router.post("/api/ideas/links/adopt")
     async def link_adopt(body: LinkAdopt, mode: str = "live"):
         """Approve a matching idea after the user's fill and start its audited lifecycle at ENTERED."""
         from ideas.ideas import monitor, risk_gate
@@ -187,7 +187,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
                                          link.get("position_id"))
         return link
 
-    @router.post("/api/orchestrator/links/{link_id}/enter")
+    @router.post("/api/ideas/links/{link_id}/enter")
     async def link_enter(link_id: str, body: LinkEnter, mode: str = "live"):
         """The user's "I took this": link an OPEN Tracker position to an approved idea that waits for entry."""
         from ideas.ideas import monitor
@@ -212,7 +212,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         return await asyncio.to_thread(lambda: link_transition(link_id, "ENTERED", ("WAITING_ENTRY",), note,
                                                                basis="MANUAL", position_id=body.position_id))
 
-    @router.post("/api/orchestrator/links/{link_id}/skip")
+    @router.post("/api/ideas/links/{link_id}/skip")
     async def link_skip(link_id: str, mode: str = "live", body: LinkNote | None = None):
         if mode != "live":
             raise HTTPException(409, "Links are live-only")
@@ -220,7 +220,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         return await asyncio.to_thread(link_transition, link_id, "SKIPPED", ("WAITING_ENTRY",),
                                        "skipped by user" + (f": {note}" if note else ""))   # T-564: off the loop
 
-    @router.post("/api/orchestrator/links/{link_id}/unlink")
+    @router.post("/api/ideas/links/{link_id}/unlink")
     async def link_unlink(link_id: str, mode: str = "live", body: LinkNote | None = None):
         """Undo a wrong link: ENTERED -> WAITING_ENTRY. That position is never auto-linked to this idea again."""
         if mode != "live":

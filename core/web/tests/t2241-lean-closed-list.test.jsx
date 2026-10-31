@@ -1,5 +1,5 @@
 // T-2241: Trades reads the lean closed-trades list (`view=list`, ETag / 304) and each selected closed trade's whole file
-// from GET /api/tracker/personal/trades/{id}. The list rows, chips, closed summary, KPI rule counts and Performance's R
+// from GET /api/trades/personal/trades/{id}. The list rows, chips, closed summary, KPI rule counts and Performance's R
 // buckets and rule adherence work on the lean rows; the selected trade shows its cards from the whole file. Fails on the
 // old code: no view=list, no If-None-Match / 304 reuse, no per-trade read, no detail merge, no lean-row placeholder.
 // Every body here is SIMULATED (Tracker API shape).
@@ -56,7 +56,7 @@ describe('T-2241 the lean closed-trades read', () => {
       .mockResolvedValueOnce(res(null, 304, '"trades-list-1"'));
     const first = await getPersonalTrades({ from: '2026-09-08', to: D, view: 'list' }, f);
     const again = await getPersonalTrades({ from: '2026-09-08', to: D, view: 'list' }, f);
-    expect(f.mock.calls[0][0].endsWith(`/api/tracker/personal/trades?from=2026-09-08&to=${D}&view=list`)).toBe(true);
+    expect(f.mock.calls[0][0].endsWith(`/api/trades/personal/trades?from=2026-09-08&to=${D}&view=list`)).toBe(true);
     expect(f.mock.calls[0][1].headers['If-None-Match']).toBeUndefined();
     expect(f.mock.calls[1][1].headers['If-None-Match']).toBe('"trades-list-1"');
     expect(again).toEqual(first);

@@ -71,10 +71,10 @@ export const KITE_HOLDINGS = [
 export async function mockTrades(page: Page, o: {positions?: unknown; trades?: unknown; riskDay?: unknown; holdings?: unknown; session?: Record<string, unknown> | null; alerts?: unknown; onRequest?: (r: Request) => void} = {}) {
   await mockShell(page, {riskDay: o.riskDay === undefined ? RISK_DAY_T : o.riskDay, session: o.session, alerts: o.alerts, onRequest: o.onRequest});
   const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
-  await page.route('**/api/tracker/personal/positions*', r => r.fulfill(json(o.positions === undefined ? POSITIONS : o.positions)));
-  await page.route('**/api/tracker/personal/trades*', r => r.fulfill(json(o.trades === undefined ? TRADES : o.trades)));
-  await page.route('**/api/tracker/personal/prices*', r => r.fulfill(json({items: [], quote: {state: 'LIVE', label: 'live (simulated)'}})));
-  await page.route('**/api/tracker/analytics*', r => r.fulfill(json({period: 'month', n: 4, metrics: {}})));
+  await page.route('**/api/trades/personal/positions*', r => r.fulfill(json(o.positions === undefined ? POSITIONS : o.positions)));
+  await page.route('**/api/trades/personal/trades*', r => r.fulfill(json(o.trades === undefined ? TRADES : o.trades)));
+  await page.route('**/api/trades/personal/prices*', r => r.fulfill(json({items: [], quote: {state: 'LIVE', label: 'live (simulated)'}})));
+  await page.route('**/api/trades/analytics*', r => r.fulfill(json({period: 'month', n: 4, metrics: {}})));
   await page.route('**/broker/kite/positions', r => r.fulfill(json({net: [], day: []})));
   await page.route('**/zerodha/holdings/manual', r => r.fulfill(json({rows: [], count: 0, source: 'manual-store', updatedAt: null, rupees: true})));
   await page.route('**/zerodha/holdings?*', r => r.fulfill(json(o.holdings === undefined ? KITE_HOLDINGS : o.holdings)));

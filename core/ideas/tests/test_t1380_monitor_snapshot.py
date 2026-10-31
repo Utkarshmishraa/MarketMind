@@ -20,7 +20,7 @@ from ideas.tests.test_monitor_links import Tracker, position
 from ideas.tests.test_t566_inbox_diet import seed
 from ideas.tests.test_t602_monitor_diet import realistic  # noqa: F401 - fixture
 
-MONITOR = "/api/orchestrator/monitor"
+MONITOR = "/api/ideas/monitor"
 
 
 def every_read_rebuilds(monkeypatch) -> None:
@@ -86,7 +86,7 @@ def test_snapshot_a_change_hint_or_a_router_write_makes_the_next_read_current(re
     assert pending[0] not in {i["event_id"] for i in after["queue"]["items"] + after["queue"]["blocked"]}
     builds = len(calls)
     assert builds == 2
-    assert c.post("/api/orchestrator/links/nope/skip", json={}).status_code == 404   # through the router: a write
+    assert c.post("/api/ideas/links/nope/skip", json={}).status_code == 404   # through the router: a write
     assert c.get(MONITOR, params={"view": "desk"}).status_code == 200 and len(calls) == builds + 1
 
 

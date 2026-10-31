@@ -16,10 +16,10 @@ import pytest
 from ideas import http_perf
 from ideas.tests.test_t566_inbox_diet import client, seed  # noqa: F401  (fixture)
 
-IDEAS = "/api/orchestrator/ideas"
-INBOX = "/api/orchestrator/inbox"
-OUTCOMES = "/api/orchestrator/session-outcomes"
-ALERTS = "/api/orchestrator/alerts/history"
+IDEAS = "/api/ideas/ideas"
+INBOX = "/api/ideas/inbox"
+OUTCOMES = "/api/ideas/session-outcomes"
+ALERTS = "/api/ideas/alerts/history"
 READS = [(IDEAS, {"mode": "live", "limit": 400}), (INBOX, {"mode": "live", "limit": 200}),
          (OUTCOMES, {"date": "2026-10-06"}), (ALERTS, {"date": "2026-10-06"})]
 

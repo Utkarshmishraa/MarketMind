@@ -164,14 +164,14 @@ def test_endpoint_is_read_only_and_filters(mini, tmp_path, monkeypatch):
     monkeypatch.setattr(so, "load_registry", lambda path=None: mini.registry)
     monkeypatch.setenv("ZERODHA_ACCESS_TOKEN", FAKE_TOKEN)
     client = _app(mini, tmp_path)
-    body = client.get("/api/orchestrator/settings-overview")
+    body = client.get("/api/ideas/settings-overview")
     assert body.status_code == 200 and FAKE_TOKEN not in body.text
     assert body.json()["count"] == len(mini.registry["settings"])
-    limits = client.get("/api/orchestrator/settings-overview?group=limits").json()
+    limits = client.get("/api/ideas/settings-overview?group=limits").json()
     assert {r["group"] for r in limits["settings"]} == {"limits"}
-    assert client.get("/api/orchestrator/settings-overview?group=bogus").status_code == 422
+    assert client.get("/api/ideas/settings-overview?group=bogus").status_code == 422
     for method in ("post", "put", "delete", "patch"):
-        assert getattr(client, method)("/api/orchestrator/settings-overview").status_code == 405
+        assert getattr(client, method)("/api/ideas/settings-overview").status_code == 405
     assert (tmp_path / "data" / so.SNAPSHOT_NAME).exists()   # written at start
 
 

@@ -1,6 +1,6 @@
 """T-1651 follow-up: every server event stream says no-transform, so the web app's Next proxy streams it.
 
-Measured 24 Oct on a `next start` build through the /mia-backend/server rewrite: without no-transform Next gzips the
+Measured 24 Oct on a `next start` build through the /api/broker rewrite: without no-transform Next gzips the
 stream and five messages sent 0.7 s apart all arrived at 3.55 s; with it each arrived as sent.
 """
 from __future__ import annotations

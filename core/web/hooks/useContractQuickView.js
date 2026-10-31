@@ -6,7 +6,7 @@
 //   (T-1311) blocks;
 // - the shell's alerts feed (monitor-feed.js, view=alerts: no new read): the leg's link to an idea, a queue item's
 //   liquidity verdict;
-// - the ideas list GET {orchestrator}/api/orchestrator/ideas?mode=live (the Charts page's read), only while open;
+// - the ideas list GET {orchestrator}/api/ideas/ideas?mode=live (the Charts page's read), only while open;
 // - today's 5-minute candles GET {server}/zerodha/candles/history (model.historyQuery, the Charts page's read), every 60 s;
 // - the Kite stream for this contract (the forming 5-minute bar and the last tick, as the Charts pair panel).
 // T-1510: the contract's underlying pane of the paired chart reads its own candles inside PairedChart (same read as Charts).
@@ -44,7 +44,7 @@ export function quickViewHistoryQuery(contract) {
 /** The live ideas of today's session (the Charts page's read and shape). */
 export function quickViewIdeasQuery(session) {
   return liveQueryOptions({key: ['quick-view-ideas', session], intervalMs: QUICK_VIEW_POLL_MS, market: true,
-    queryFn: ({signal}) => getJson(`${orchestratorBaseUrl()}/api/orchestrator/ideas?mode=live&limit=100&session=${encodeURIComponent(session)}`, signal)
+    queryFn: ({signal}) => getJson(`${orchestratorBaseUrl()}/api/ideas/ideas?mode=live&limit=100&session=${encodeURIComponent(session)}`, signal)
       .then(b => (Array.isArray(b) ? b : (b?.ideas || b?.items || [])))});
 }
 

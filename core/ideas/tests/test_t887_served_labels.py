@@ -1,5 +1,5 @@
 """T-882 / T-887 (review 17 Oct 2026): no personal risk percent, daily loss budget or capital cap exists any more, so
-the labels served by /api/orchestrator/risk-budget, /risk-budget/size, /risk-day and the premarket risk block state
+the labels served by /api/ideas/risk-budget, /risk-budget/size, /risk-day and the premarket risk block state
 facts only. Guard: no served string uses the removed personal-budget vocabulary."""
 from __future__ import annotations
 
@@ -40,9 +40,9 @@ def test_served_risk_budget_size_and_risk_day_have_no_removed_vocabulary(monkeyp
     c = _router_client(monkeypatch, {"opening_balance": 100000.0, "live_balance": 90000.0, "collateral": 0.0,
                                      "fetched_at": "2026-10-08T09:05:00+05:30"})
     try:
-        budget = c.get("/api/orchestrator/risk-budget").json()
-        size = c.post("/api/orchestrator/risk-budget/size", json={"entry": 100, "stop": 95, "lot_size": 100}).json()
-        day = c.get("/api/orchestrator/risk-day").json()
+        budget = c.get("/api/ideas/risk-budget").json()
+        size = c.post("/api/ideas/risk-budget/size", json={"entry": 100, "stop": 95, "lot_size": 100}).json()
+        day = c.get("/api/ideas/risk-day").json()
     finally:
         capital_snapshot.reset_memory()
     assert budget["label"] == rb.LABEL and day["label"] == daily_budget.LABEL
@@ -152,7 +152,7 @@ def test_t950_served_sizing_has_no_dead_1r_fields(monkeypatch):
     c = _router_client(monkeypatch, {"opening_balance": 100000.0, "live_balance": 90000.0, "collateral": 0.0,
                                      "fetched_at": "2026-10-08T09:05:00+05:30"})
     try:
-        size = c.post("/api/orchestrator/risk-budget/size",
+        size = c.post("/api/ideas/risk-budget/size",
                       json={"entry": 100, "stop": 95, "lot_size": 100, "targets": [110]}).json()
     finally:
         capital_snapshot.reset_memory()

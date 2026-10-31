@@ -21,7 +21,7 @@ from ideas.ideas.store import IdeaStore
 from ideas.tests.test_runtime import make_settings
 from ideas.tests.test_t566_inbox_diet import INBOX, client, seed  # noqa: F401 (fixture)
 
-IDEAS = "/api/orchestrator/ideas"
+IDEAS = "/api/ideas/ideas"
 THU, FRI, SAT, MON = date(2026, 10, 22), date(2026, 10, 23), date(2026, 10, 24), date(2026, 10, 26)
 ROWS = [("thu-closed", THU, "CLOSED"), ("thu-active", THU, "ACTIVE"), ("thu-cancelled", THU, "CANCELLED"),
         ("fri-active", FRI, "ACTIVE"), ("fri-expired", FRI, "EXPIRED"), ("mon-future", MON, "ACTIVE")]

@@ -11,7 +11,7 @@ The repository already has useful layers, but they are applied unevenly:
 | Concern | Current implementation | Direction |
 | --- | --- | --- |
 | Page and view | Next.js App Router pages such as `core/web/app/system/page.jsx`, plus shared and feature components under `components/` | Pages compose views and page state. Feature components own presentation. Pages do not call brokers or contain business rules. |
-| HTTP controller | Next.js route handlers under `core/web/app/api/`, including `core/web/app/api/broker/kite/credentials/route.js` | Route handlers validate transport details, apply access policy, call one use case, and map its result to HTTP. |
+| HTTP controller | Next.js route handlers under `core/web/app/api/`, including `core/web/app/api/kite/credentials/route.js` | Route handlers validate transport details, apply access policy, call one use case, and map its result to HTTP. |
 | Client service | `core/web/lib/api-client.js` and shared transport helpers | Browser code calls same-origin Next.js endpoints. A feature client module may wrap those calls and map DTOs to view state. |
 | Server service | Next.js server helpers and Python service modules | Services perform a use case and coordinate adapters. They do not render UI or depend on an HTTP response object. |
 | DTO / schema | Python Pydantic types under `core/broker/src/dto/`; request models also exist beside some controllers | DTOs define validated input and output at a process or browser boundary. They are explicit allowlists, not persistence models. |
@@ -85,7 +85,7 @@ Shared code belongs in a small platform or contract module only when at least tw
 5. Run the feature unit tests, owning service tests, and mocked browser route test when UI behavior changes. Verify the Windows Docker build from that exact source commit.
 6. Repeat one feature at a time. Split oversized service modules only when a testable responsibility has a clear owner; do not combine services or change trading rules as part of architecture work.
 
-The first low-risk reference flow is Settings' Kite credential save: its page uses `core/web/lib/api-client.js`, while `core/web/app/api/broker/kite/credentials/route.js` is already the HTTP boundary and filters the upstream response. A follow-up implementation should extract request/response DTO mapping and the server call into a server-only feature service, preserving the current LAN refusal and ensuring neither API key nor secret is ever returned to the browser or logged.
+The first low-risk reference flow is Settings' Kite credential save: its page uses `core/web/lib/api-client.js`, while `core/web/app/api/kite/credentials/route.js` is already the HTTP boundary and filters the upstream response. A follow-up implementation should extract request/response DTO mapping and the server call into a server-only feature service, preserving the current LAN refusal and ensuring neither API key nor secret is ever returned to the browser or logged.
 
 ## Required checks for each extraction
 

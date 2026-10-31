@@ -20,7 +20,7 @@ from ideas.nifty_context_router import build_router
 from ideas.tests.test_runtime import make_settings
 from ideas.tests.test_t409_nifty_context import _ctx, _idea
 
-CARD = "/api/orchestrator/nifty-context"
+CARD = "/api/ideas/nifty-context"
 
 
 def test_t1978_an_unrelated_write_reuses_the_kept_inputs_and_a_new_decision_reads_them_again(tmp_path):

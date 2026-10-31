@@ -31,7 +31,7 @@ pytestmark = pytest.mark.timing   # asserts wall-clock time; the release gate ru
 BUDGET = json.loads((Path(__file__).resolve().parents[2] / "config" / "ui" / "perf-budget.json").read_text("utf-8"))
 API_MS = BUDGET["apiP95Ms"]["decisions"]
 ROUTE_MS = {r["route"]: r.get("budgetMs", API_MS) for r in BUDGET["apiReads"] if r["service"] == "decisions"}
-API = "/api/orchestrator"
+API = "/api/ideas"
 INBOX = f"{API}/inbox?mode=live&limit=200"
 HISTORY_READ = f"{API}/inbox?mode=live&limit=200&view=history"   # the Desk / Charts history read (desk-model, query-core)
 MONITOR_DESK = f"{API}/monitor?mode=live&view=desk"

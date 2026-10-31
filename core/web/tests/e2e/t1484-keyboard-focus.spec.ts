@@ -95,12 +95,12 @@ test('T-1484 Options: the toggles and cards draw a ring no clipping box hides', 
   await page.clock.install({time: new Date(F.NOW)});
   await mockShell(page);
   await mockInsightContext(page, F.CONTEXT_CONFIG);
-  await page.route('**/api/market-insight/market/session*', r => r.fulfill(json(F.OPEN)));
-  await page.route('**/api/market-insight/oi/analytics/*', r => r.fulfill(json(F.OI)));
-  await page.route('**/api/market-insight/signals/atm-signals*', r => r.fulfill(json(F.ATM)));
-  await page.route('**/api/market-insight/signals/smart-money/*', r => r.fulfill(json(F.SMART_MONEY)));
-  await page.route('**/api/market-insight/market/option-chain/*', r => r.fulfill(json(F.CHAIN)));
-  await page.route('**/api/market-insight/signals/decision/*', r => r.fulfill(json(F.DECISION)));
+  await page.route('**/api/market-data/market/session*', r => r.fulfill(json(F.OPEN)));
+  await page.route('**/api/market-data/oi/analytics/*', r => r.fulfill(json(F.OI)));
+  await page.route('**/api/market-data/signals/atm-signals*', r => r.fulfill(json(F.ATM)));
+  await page.route('**/api/market-data/signals/smart-money/*', r => r.fulfill(json(F.SMART_MONEY)));
+  await page.route('**/api/market-data/market/option-chain/*', r => r.fulfill(json(F.CHAIN)));
+  await page.route('**/api/market-data/signals/decision/*', r => r.fulfill(json(F.DECISION)));
   await page.setViewportSize({width: 1366, height: 768});
   await page.goto('/market-insight');
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});

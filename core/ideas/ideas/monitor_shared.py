@@ -1,4 +1,4 @@
-"""T-2128 / T-2131: market-wide facts sent ONCE per GET /api/orchestrator/monitor body (default and view=desk).
+"""T-2128 / T-2131: market-wide facts sent ONCE per GET /api/ideas/monitor body (default and view=desk).
 
 Root cause (29 Oct: the default body of 60 pending ideas at 457,700 B over its 450,000 B budget, view=desk at 398,896 of
 400,000 B after T-2111 added desk_action / watch_reason / paper): every queue card repeated facts that are the same for
@@ -13,7 +13,7 @@ The rule (one place, read by core/web/lib/desk-logic/desk-rows.js joinSharedFact
   another value keeps its own; a block that had no such key carries it as null, so a reader never borrows a fact the
   card did not have. A fact only one card carries stays on that card.
 - ``body.shared.events[id]`` = one calendar event; each card's ``event_check.events`` lists the ids of its events.
-Nothing is dropped: GET /api/orchestrator/inbox/{event_id} still carries every block whole. Pure on its input apart
+Nothing is dropped: GET /api/ideas/inbox/{event_id} still carries every block whole. Pure on its input apart
 from the in-place edit of the freshly encoded body it is given (router.shape_monitor encodes a copy first)."""
 from __future__ import annotations
 

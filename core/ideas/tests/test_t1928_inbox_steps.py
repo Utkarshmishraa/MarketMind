@@ -1,4 +1,4 @@
-"""T-1928 (live 25 Oct: decisions /api/orchestrator/inbox p95 738 ms over 142 reads, 0.5-1.2 s outliers with caller
+"""T-1928 (live 25 Oct: decisions /api/ideas/inbox p95 738 ms over 142 reads, 0.5-1.2 s outliers with caller
 browser, while a cold run takes 35-110 ms off-market): the log could not say which step of the read took the time.
 Now the inbox read times its steps (lapses, rows, annotate, shape, counts, encode), sends them as the standard
 Server-Timing header, and RequestTelemetry records them as ``steps_ms`` on the request's http_request event. Old code:
@@ -22,7 +22,7 @@ INBOX_STEPS = ["lapses", "rows", "annotate", "shape", "counts", "encode"]
 def test_the_inbox_read_names_its_steps(tmp_path):
     with TestClient(create_app(make_settings(tmp_path / "o.sqlite3", insight=False))) as client:
         for query in ("mode=live", "mode=live&view=history&limit=200", "mode=live&view=full"):
-            response = client.get(f"/api/orchestrator/inbox?{query}")
+            response = client.get(f"/api/ideas/inbox?{query}")
             assert response.status_code == 200
             steps = parse_server_timing(response.headers.get("server-timing"))
             assert list(steps) == INBOX_STEPS, query

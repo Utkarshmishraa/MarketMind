@@ -9,9 +9,9 @@ Everything below was observed against the running stack on `enable-notification`
 
 ---
 
-## MIA-T-101 (P1): `GET /api/orchestrator/paper-trades` always returns HTTP 500
+## MIA-T-101 (P1): `GET /api/ideas/paper-trades` always returns HTTP 500
 
-- **Observed:** every call returns 500, including MIA's own dashboard's call (`GET /api/orchestrator/paper-trades?limit=200&offset=0`). The Trade Tracker behind it is healthy and answers `GET :8002/api/tracker/trades` with `{"items":[],"count":0}`.
+- **Observed:** every call returns 500, including MIA's own dashboard's call (`GET /api/ideas/paper-trades?limit=200&offset=0`). The Trade Tracker behind it is healthy and answers `GET :8002/api/trades/trades` with `{"items":[],"count":0}`.
 - **Root cause (read from source):** `orchestrator/api.py` line 1082 reads `settings.trade_tracker_url`, but inside `create_app` the name `settings` is the *parameter* (default `None`, line 108); the loaded configuration is `config` (line 112). With the default argument, `settings` is `None`, so the handler raises `AttributeError` before its `try` block and the endpoint's own fallback (`TRADE_TRACKER_UNAVAILABLE`) is never reached.
 - **Fix:** use `config.trade_tracker_url` (same as lines 129, 189, 207).
 - **Test to add:** call the endpoint on an app created with default settings and assert 200 with `items`; and once with the tracker down, assert the `TRADE_TRACKER_UNAVAILABLE` body.
@@ -19,13 +19,13 @@ Everything below was observed against the running stack on `enable-notification`
 
 ## MIA-T-102 (P2): the decision payload has no per-source prices or timestamps
 
-- **Observed:** `GET /api/orchestrator/decision` returns `provider_results` (source, status, latency, error) and `created_at`, but no `observations` (price and observed-at per source) and `independent_live_sources` is empty. A consumer cannot tell how old each quote is, only that a source was `STALE` or `DELAYED`.
+- **Observed:** `GET /api/ideas/decision` returns `provider_results` (source, status, latency, error) and `created_at`, but no `observations` (price and observed-at per source) and `independent_live_sources` is empty. A consumer cannot tell how old each quote is, only that a source was `STALE` or `DELAYED`.
 - **Impact:** AIAD judges data quality from `provider_results` plus the decision's age. That works for stale data but cannot tell "fresh quote, 5 s old" from "fresh quote, 90 s old", or measure the price gap between providers.
 - **Suggested:** include `observations[]` (`source`, `price`, `observed_at`, `mode`, `status`) in the decision payload as `engine.create_decision` already builds them internally (they are in `docs/plugins/MARKET_INTEGRATION.md` section 4 of the AIAD repo as the shape AIAD expects).
 
 ## MIA-T-103 (P2): ideas cannot be fetched by trading date
 
-- **Observed:** `GET /api/orchestrator/ideas?mode=live&limit=N` returns the latest N ideas only. There is no `session=YYYY-MM-DD` filter, and past-session replay results live in the separate replay database that cannot be read over HTTP in live mode.
+- **Observed:** `GET /api/ideas/ideas?mode=live&limit=N` returns the latest N ideas only. There is no `session=YYYY-MM-DD` filter, and past-session replay results live in the separate replay database that cannot be read over HTTP in live mode.
 - **Impact:** AIAD's daily comparison of reference (Liquide) alerts against MIA's alerts cannot cover a past day once more than N newer ideas exist; today it reported "reference only" for 30 Sep because the live store had no ideas for that date.
 - **Suggested:** add an optional `session` filter (IST date) to `/ideas`, and a read-only way to fetch the stored replay ideas for a date (`/replay/ideas/report` exists but returns the report, not the ideas).
 
@@ -49,7 +49,7 @@ Everything below was observed against the running stack on `enable-notification`
 
 ## MIA-T-107 (planned, owner-gated): move MIA's AI calls to AIAD
 
-- Remove `GET /api/orchestrator/explanation/{decision_id}/ai`, the `?narrative=true` branch of `/ideas/{idea_id}/review` and `orchestrator/local_llm.py`, and point those UI features at AIAD (`/v1/market/explain`). Do not start without the owner's go-ahead. See `docs/plugins/MARKET_INTEGRATION.md` section 1a.
+- Remove `GET /api/ideas/explanation/{decision_id}/ai`, the `?narrative=true` branch of `/ideas/{idea_id}/review` and `orchestrator/local_llm.py`, and point those UI features at AIAD (`/v1/market/explain`). Do not start without the owner's go-ahead. See `docs/plugins/MARKET_INTEGRATION.md` section 1a.
 
 ---
 

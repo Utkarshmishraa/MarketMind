@@ -320,7 +320,7 @@ entry_timing:
     away_atr: 1.0               # T-1428: the notice ends (EXPIRED, "price moved away") once the close stays more than
     away_minutes: 15            # this many ATR short of the level for this many minutes in a row (UNCALIBRATED)
 
-# T-229 (R-074) monitoring focus: approval-queue lapse, idea<->position links and the /api/orchestrator/monitor read
+# T-229 (R-074) monitoring focus: approval-queue lapse, idea<->position links and the /api/ideas/monitor read
 # model (ideas/ideas/monitor.py). User decisions 5 Oct 2026: D1 the defaults below, D2 auto-link only for
 # APPROVED ideas within the window (an unapproved match is a hint only), D3 closed rows leave the live views at once,
 # D4 the pre-today pending backlog lapses by the same rule (status change with reason, history kept), D5 F&O first.

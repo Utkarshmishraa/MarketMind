@@ -1,4 +1,4 @@
-"""T-1683 (perf probe 24 Oct: GET /api/orchestrator/backtest/families 1.55-2.4 s, budget 500 ms).
+"""T-1683 (perf probe 24 Oct: GET /api/ideas/backtest/families 1.55-2.4 s, budget 500 ms).
 
 Root cause (timed in the decisions container on the live 133 MB gate cache): the read fetched EVERY cell of the
 version (~29 000 rows, by a full table scan; 1.77 s cold, 0.5 s warm), twice while the page shows the older version, to

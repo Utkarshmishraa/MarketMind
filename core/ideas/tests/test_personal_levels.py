@@ -123,7 +123,7 @@ def _app(tmp_path, service=None):
 
 def test_levels_route_fails_closed_when_kite_is_down(tmp_path):
     client, _ = _app(tmp_path)
-    body = client.post("/api/orchestrator/levels", json=option_req()).json()
+    body = client.post("/api/ideas/levels", json=option_req()).json()
     assert body["status"] == "UNAVAILABLE" and body["label"].startswith("MIA rule levels")
     assert any("catalogue" in n for n in body["notes"])
 
@@ -133,7 +133,7 @@ def test_levels_route_uses_gathered_inputs(tmp_path, monkeypatch):
         return ctx(), 2159.9, "UNDERLYING_1M_CLOSE_AT_ENTRY", []
     monkeypatch.setattr(lv, "gather", fake_gather)
     client, _ = _app(tmp_path)
-    body = client.post("/api/orchestrator/levels", json=option_req()).json()
+    body = client.post("/api/ideas/levels", json=option_req()).json()
     assert body["status"] == "AVAILABLE" and len(body["targets"]) == 3 and body["stop"] < 51.0
 
 
@@ -170,13 +170,13 @@ def test_personal_events_filed_as_personal_trade_with_label(tmp_path):
     event = {"event_id": "p1", "category": "PERSONAL_TRADE", "source": "PERSONAL", "event_type": "STOP_NEAR",
              "tradingsymbol": "APLAPOLLO26OCT2140PE", "underlying": "APLAPOLLO", "message": "Near the stop 42.",
              "event_timestamp": datetime.now(timezone.utc).isoformat()}
-    ok = client.post("/api/orchestrator/inbox/personal-events", json=event)
+    ok = client.post("/api/ideas/inbox/personal-events", json=event)
     assert ok.status_code == 200 and ok.json()["status"] == "accepted"
     item = store.inbox.get("p1")
     assert item["category"] == "PERSONAL_TRADE" and item["status"] == "ALERT_ONLY"   # T-229: never pending
     assert item["message"].startswith("Your position (personal trade) — MIA rule levels, decision support only")
-    assert client.post("/api/orchestrator/inbox/personal-events", json=event).status_code == 200  # idempotent
-    bad = client.post("/api/orchestrator/inbox/personal-events", json={**event, "event_id": "p2", "category": "TRADE"})
+    assert client.post("/api/ideas/inbox/personal-events", json=event).status_code == 200  # idempotent
+    bad = client.post("/api/ideas/inbox/personal-events", json={**event, "event_id": "p2", "category": "TRADE"})
     assert bad.status_code == 422
 
 
@@ -220,21 +220,21 @@ def test_personal_positions_passthrough_returns_open_chart_fields_only(tmp_path,
         {"id": "b", "tradingsymbol": "NIFTY26O0622500PE", "instrument_token": 6789, "quantity": 0, "status": "CLOSED"}]}
     real = httpx.AsyncClient
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(
-        lambda request: httpx.Response(200, json=body) if request.url.path == "/api/tracker/personal/positions"
+        lambda request: httpx.Response(200, json=body) if request.url.path == "/api/trades/personal/positions"
         else httpx.Response(404)), **kw))
     store = IdeaStore(tmp_path / "ideas.sqlite3", "LIVE")
     store.initialize()
     app = FastAPI()
     app.include_router(build_router(SimpleNamespace(trade_tracker_url="http://tracker"),
                                     SimpleNamespace(watch_market=BrokenCatalogue(), state={}), store))
-    data = TestClient(app).get("/api/orchestrator/personal/positions").json()
+    data = TestClient(app).get("/api/ideas/personal/positions").json()
     assert [p["instrument_token"] for p in data["items"]] == [12345]
     assert "pnl" not in data["items"][0] and data["mode"] == "WATCH_ONLY"
 
 
 def test_personal_positions_without_tracker_url_is_503(tmp_path):
     client, _ = _app(tmp_path)
-    assert client.get("/api/orchestrator/personal/positions").status_code == 503
+    assert client.get("/api/ideas/personal/positions").status_code == 503
 
 
 def test_risk_block_reports_sizing_facts_only_never_a_stop():

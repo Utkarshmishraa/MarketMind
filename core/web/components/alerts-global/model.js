@@ -7,9 +7,9 @@ import deskPoll from '@/lib/desk-logic/desk-poll.js';
 import {sessionPeriod} from '@/lib/poll-cadence';
 import {planServiceEffects} from './service-alerts';
 // The /monitor URLs: ./monitor-paths.js (the web app's one GET /monitor module).
-export const ACKS_PATH = '/api/orchestrator/alerts/acks';
-export const ACK_PATH = '/api/orchestrator/alerts/ack';
-export const DAY_POLICY_PATH = '/api/orchestrator/desk/day-policy';
+export const ACKS_PATH = '/api/ideas/alerts/acks';
+export const ACK_PATH = '/api/ideas/alerts/ack';
+export const DAY_POLICY_PATH = '/api/ideas/desk/day-policy';
 export const ALERTS_POLL_MS = 15000;
 /** The alerts poll period now: PUSH_SAFETY_MS while the event stream is open, else ALERTS_POLL_MS; off-market (the shell's
  *  session/mode answer, lib/poll-cadence) at least PUSH_SAFETY_MS, a hidden tab included (time-awareness G10 #10: a hidden
@@ -142,8 +142,8 @@ export const ackBody = (item) => ({key: item.id, symbol: item.symbol || '', kind
   tier: item.severity === 'critical' ? 'critical' : 'action', source: 'web-shell'});
 
 // ── T-2037: snooze, dismiss and Clear all (the one place these rules live; the Desk imports them from here) ─────────
-export const SNOOZE_PATH = '/api/orchestrator/alerts/snooze';
-export const DISMISS_PATH = '/api/orchestrator/alerts/dismiss';
+export const SNOOZE_PATH = '/api/ideas/alerts/snooze';
+export const DISMISS_PATH = '/api/ideas/alerts/dismiss';
 export const SESSION_END = 'session_end';   // POST /alerts/snooze minutes: until today's session end (server: market_schedule)
 
 /** An alert the one alert service holds (an id it can snooze / dismiss), not a browser-only check or a data notice. */

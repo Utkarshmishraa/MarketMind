@@ -90,7 +90,7 @@ class DecisionContext(BaseModel):
 
 
 class NiftyContext(BaseModel):
-    """MIA's GET /api/orchestrator/nifty-context (T-2144). Before the first recorded context it answers
+    """MIA's GET /api/ideas/nifty-context (T-2144). Before the first recorded context it answers
     {available: false, reason}; fields with no source read "not available". Unknown extra fields are tolerated."""
     model_config = ConfigDict(extra="ignore")
     kind: Literal["NIFTY_MARKET_CONTEXT"]

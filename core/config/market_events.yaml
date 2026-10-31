@@ -79,7 +79,7 @@ sources:
     evening_cutoff_ist: "16:00"
     # Re-use the existing Orchestrator ban-list store (ideas/ban_list.py) through its API instead of a
     # second store. Empty string = do not push. Env MARKET_EVENTS_BAN_PUSH_URL overrides.
-    push_url: "http://127.0.0.1:8001/api/orchestrator/ban-list"
+    push_url: "http://127.0.0.1:8001/api/ideas/ban-list"
 
   nse_combined_oi:
     enabled: true

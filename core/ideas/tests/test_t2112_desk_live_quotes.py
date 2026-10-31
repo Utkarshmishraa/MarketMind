@@ -46,7 +46,7 @@ def _store(tmp_path, monkeypatch):
 
 def _bodies(tmp_path):
     with TestClient(create_app(make_settings(tmp_path / "live.sqlite3", insight=False))) as client:
-        return [client.get("/api/orchestrator/monitor", params=p).json() for p in ({}, {"view": "desk"})]
+        return [client.get("/api/ideas/monitor", params=p).json() for p in ({}, {"view": "desk"})]
 
 
 def _lanes(body) -> dict:

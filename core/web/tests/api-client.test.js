@@ -17,7 +17,7 @@ describe('api-client domain fetchers', () => {
     vi.stubGlobal('window', {});   // T-1209: a browser (EventSource is browser-only), so the proxy prefix applies
     const onPrice = vi.fn();
     const subscription = subscribeLivePricesStream(onPrice, ['INFY', 'TCS']);
-    expect(streams[0].url).toBe('/mia-backend/server/zerodha/prices/stream?symbols=INFY,TCS');
+    expect(streams[0].url).toBe('/api/broker/zerodha/prices/stream?symbols=INFY,TCS');
     streams[0].onmessage({data: JSON.stringify({source: 'KITE_WEBSOCKET', prices: []})});
     streams[0].onerror();
     expect(onPrice).toHaveBeenCalledWith({source: 'KITE_WEBSOCKET', prices: []});
@@ -41,7 +41,7 @@ describe('api-client domain fetchers', () => {
     streams[0].onerror();
     vi.advanceTimersByTime(1000);
     expect(streams).toHaveLength(2);
-    expect(streams[1].url).toBe('/mia-backend/server/zerodha/prices/stream?symbols=NSE%3ANIFTY');
+    expect(streams[1].url).toBe('/api/broker/zerodha/prices/stream?symbols=NSE%3ANIFTY');
     streams[1].onmessage({data: JSON.stringify({source: 'KITE_WEBSOCKET', prices: [{symbol: 'NIFTY', ltp: 22753}]})});
     expect(onPrice).toHaveBeenLastCalledWith({source: 'KITE_WEBSOCKET', prices: [{symbol: 'NIFTY', ltp: 22753}]});
     streams[1].readyState = 0;                                 // a transient drop the browser retries itself

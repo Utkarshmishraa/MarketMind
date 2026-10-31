@@ -1,5 +1,5 @@
-// T-1227: the Backtest page's mapper. It turns GET /api/orchestrator/backtest/families, GET
-// /api/orchestrator/test-day/runs (T-1392), and the user strategies' night
+// T-1227: the Backtest page's mapper. It turns GET /api/ideas/backtest/families, GET
+// /api/ideas/test-day/runs (T-1392), and the user strategies' night
 // runs into the words and formatted numbers the page shows. Formatting only: every figure, verdict and state arrives
 // from the server; unknown stays "unknown" (never 0). Replay / research figures only; nothing here approves a trade.
 

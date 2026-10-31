@@ -362,7 +362,7 @@ export default function StockAnalysisModal({
         if (v != null && v !== '') params.set(k, String(v));
       });
     }
-    backendFetch(`/api/zerodha/holdings/${encodeURIComponent(symbol)}/analysis?${params.toString()}`, { cache: 'no-store' })
+    backendFetch(`/api/broker/zerodha/holdings/${encodeURIComponent(symbol)}/analysis?${params.toString()}`, { cache: 'no-store' })
       .then(async r => {
         const body = await r.json();
         if (!r.ok) throw new Error(body?.detail || `server returned ${r.status}`);

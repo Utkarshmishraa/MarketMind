@@ -5,7 +5,7 @@
 # selection rule and never hides anything that protects the user's money (CRITICAL is always shown, sound allowed,
 # never grouped, never suppressed, never collapsed by flood mode). Everything stays in the log and is expandable.
 # All values are UNCALIBRATED defaults; the evening session report ("Alert load") is the evidence to tune them.
-# Consumed by ideas/alert_budget.py; /api/orchestrator/monitor returns the active values (alerts_policy) and the
+# Consumed by ideas/alert_budget.py; /api/ideas/monitor returns the active values (alerts_policy) and the
 # day's statistics (alert_stats) so the dashboard is config-driven. An invalid file disables the load control (every
 # alert is then shown as before) and the monitor says so; it never hides an alert.
 schema_version: 1
@@ -194,7 +194,7 @@ alert_clear:
 # preference (U-Q4a/b) and a daily summary (panel lead-decides item 4, 15:45). "Every index idea is top-ranked" and the
 # top-N cut are the lead's implementation (06862fd2); no owner statement on them is recorded (T-879). Presentation
 # only: no alert is dropped (a silent new idea is still listed, with "no sound: ..."), and exit / stop sounds always play.
-# Served by GET /api/orchestrator/desk/day-policy (ideas/desk_day.py); an invalid value makes that policy
+# Served by GET /api/ideas/desk/day-policy (ideas/desk_day.py); an invalid value makes that policy
 # UNAVAILABLE and the desk keeps sounding every new idea (a config error never silences anything).
 new_idea_sound: top_ranked          # top_ranked | all | off. top_ranked = every index idea (instruments.yaml segment INDEX)
                                     # + stock ideas whose underlying + direction are in the day's top-N daily scan
@@ -203,7 +203,7 @@ new_idea_sound_until: "INDEX.close"   # T-874: no new-idea sound once new entrie
                                       # continuous close, NSE/CMTR/73362; was the owner's 14:45); resolved per day
 daily_summary_from: "15:45"         # IST: the read-only "Today's summary" in desk Review is available from this time
 
-# Desk watch (user 9 Oct 2026, live client demo): GET /api/orchestrator/desk/watch (ideas/desk_watch.py), shown by
+# Desk watch (user 9 Oct 2026, live client demo): GET /api/ideas/desk/watch (ideas/desk_watch.py), shown by
 # dashboard/desk-watch.js. PRESENTATION ONLY: the NIFTY bias is context, not a signal (the staged ideas are the alert
 # source, T-409 U1); nothing here approves, sizes, orders or sounds. Every value is UNCALIBRATED (no replay fit yet).
 # An invalid block makes the bias UNAVAILABLE (never a side computed from guessed constants).

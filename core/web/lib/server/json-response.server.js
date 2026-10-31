@@ -2,7 +2,7 @@ import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 
 // T-1283: the ONE JSON answer of this web server's own route handlers. Next compresses the responses it proxies
-// (/mia-backend/*) but not a route handler's body, so the Options page's market-data relay sent its 85 KB OI read, the
+// (/api/<service>/*) but not a route handler's body, so the Options page's market-data relay sent its 85 KB OI read, the
 // 42 KB option chain and the 37 KB ATM ±2 read uncompressed (live 24 Oct). A body over MIN_BYTES is gzipped when the
 // browser accepts gzip; 304s and small answers are sent as they are.
 const MIN_BYTES = 1024;

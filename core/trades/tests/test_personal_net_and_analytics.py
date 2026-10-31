@@ -190,11 +190,11 @@ def test_plan_route_and_cross_site_guard(tracker):
     install_cross_site_guard(app)
     app.include_router(personal_router(tracker))
     client = TestClient(app)
-    assert client.post("/api/tracker/personal/positions/o/plan", json={"stop": 95},
+    assert client.post("/api/trades/personal/positions/o/plan", json={"stop": 95},
                        headers={"Origin": "https://evil.example"}).status_code == 403
-    assert client.post("/api/tracker/personal/positions/o/plan", json={"stop": 95}).status_code == 200
-    assert client.post("/api/tracker/personal/positions/o/plan", json={"stop": 120}).status_code == 422
-    assert client.post("/api/tracker/personal/positions/zz/plan", json={"stop": 95}).status_code == 404
+    assert client.post("/api/trades/personal/positions/o/plan", json={"stop": 95}).status_code == 200
+    assert client.post("/api/trades/personal/positions/o/plan", json={"stop": 120}).status_code == 422
+    assert client.post("/api/trades/personal/positions/zz/plan", json={"stop": 95}).status_code == 404
 
 
 # ── analytics (T-353) ───────────────────────────────────────────────────────────────────────────────────────
@@ -262,8 +262,8 @@ def test_period_bounds_and_route(tracker):
     app = FastAPI()
     app.include_router(analytics_router(tracker))
     client = TestClient(app)
-    assert client.get("/api/tracker/analytics", params={"period": "all"}).status_code == 200
-    assert client.get("/api/tracker/analytics", params={"period": "year"}).status_code == 422
+    assert client.get("/api/trades/analytics", params={"period": "all"}).status_code == 200
+    assert client.get("/api/trades/analytics", params={"period": "year"}).status_code == 422
 
 
 def test_trade_number_of_day_and_after_loss_buckets():

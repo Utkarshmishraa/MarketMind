@@ -1,4 +1,4 @@
-"""T-1915: the Tracker answers for its own safety settings (GET /api/tracker/settings-effective), so the live policy
+"""T-1915: the Tracker answers for its own safety settings (GET /api/trades/settings-effective), so the live policy
 check can verify them. Old behaviour: no such read, so these rows were UNVERIFIED on every live check."""
 from trades import api
 from trades.storage import TradeRepository
@@ -29,4 +29,4 @@ def test_the_route_is_a_get(tmp_path):
     repo = TradeRepository(tmp_path / "t.sqlite3")
     repo.initialize()
     routes = {r.path: r.methods for r in iter_route_contexts(api.create_app(repo).routes) if hasattr(r, "methods")}
-    assert routes["/api/tracker/settings-effective"] == {"GET"}
+    assert routes["/api/trades/settings-effective"] == {"GET"}

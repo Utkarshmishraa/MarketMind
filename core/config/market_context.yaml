@@ -1,4 +1,4 @@
-# Market context (R-089 / T-314): thresholds for GET /api/orchestrator/market-context.
+# Market context (R-089 / T-314): thresholds for GET /api/ideas/market-context.
 # INFORMATION ONLY. Nothing here approves, blocks, alerts on or orders anything. Every value is UNCALIBRATED: the PCR
 # bands are the common market convention, the wall distance and vote rules are first guesses until compared with
 # recorded outcomes (do not tune them to flatter a result).

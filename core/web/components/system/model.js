@@ -1,4 +1,4 @@
-// T-1227/T-1286: the System mappers. They turn the read bodies (/api/orchestrator/settings-overview, the broker accounts)
+// T-1227/T-1286: the System mappers. They turn the read bodies (/api/ideas/settings-overview, the broker accounts)
 // into the words and groups the page shows (T-2507: Every setting on Storage and settings; the broker accounts card).
 // Formatting and grouping only: every status, value and time arrives from the server; nothing here decides a state.
 import {anchoredTime, enforcementChip, gateBlock, plainWords} from '@/components/settings/model';

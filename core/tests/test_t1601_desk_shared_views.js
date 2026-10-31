@@ -36,7 +36,7 @@ test('Review views: results by day, why no alert, flaws, alert history, and watc
   const al = R.alertsView({count: 1, by_tier: {critical: 1}, items: [{event_at: '2026-10-16T11:29:00+05:30', tier: 'critical', event_type: 'STOP_HIT', tradingsymbol: 'X', shown: true, capped: true, summary: 's'}]}, 10);
   assert.equal(al.capText, 'Alerts/day cap: 10 (change it in the ? menu; your own-trade alerts are never capped)');
   assert.deepEqual(al.blocks[0].rows[0], ['11:29', 'critical', 'stop hit', 'X', 'shown · capped', 's']);
-  assert.equal(R.alertsCsvHref('/api/orchestrator', '2026-10-16'), '/api/orchestrator/alerts/history.csv?date=2026-10-16');
+  assert.equal(R.alertsCsvHref('/api/ideas', '2026-10-16'), '/api/ideas/alerts/history.csv?date=2026-10-16');
   const w = R.watchingView([{key: 'pick:1', kind: 'pick', name: 'SIMSTK1', sub: 'sub', metric: null, chip: {text: 'WATCHING'}, flags: []}]);
   assert.deepEqual(w.blocks[0].rows[0], ['Pick', {select: 'pick:1', text: 'SIMSTK1'}, 'sub', '—', 'WATCHING']);
   assert.equal(R.watchingView([]).blocks[0].t, 'empty');

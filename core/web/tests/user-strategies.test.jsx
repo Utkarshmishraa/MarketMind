@@ -112,7 +112,7 @@ describe('writes', () => {
   it('a refusal carries every problem from the server', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({detail: {message: 'strategy refused',
       problems: ['stop_atr must be a number from 0.5 to 3', 'direction must be CE or PE']}}), {status: 422})));
-    await expect(postUserStrategy('/api/orchestrator/strategy-lab/user-strategies', {spec: {}})).rejects.toSatisfy(
+    await expect(postUserStrategy('/api/ideas/strategy-lab/user-strategies', {spec: {}})).rejects.toSatisfy(
       e => e instanceof StrategyRefused && e.problems.length === 2 && e.problems[1] === 'direction must be CE or PE');
   });
 

@@ -24,18 +24,18 @@ from aiad.intelligence.safety import ContextRejected, check_context
 DEFAULT_URL = "http://127.0.0.1:8001"
 ALLOWED_GET = frozenset({
     "/health",
-    "/api/orchestrator/nifty-context",   # T-2144: the NIFTY market context (the old /decision engine is retired)
-    "/api/orchestrator/history",
-    "/api/orchestrator/ideas",
-    "/api/orchestrator/paper-trades",
-    "/api/orchestrator/status",
+    "/api/ideas/nifty-context",   # T-2144: the NIFTY market context (the old /decision engine is retired)
+    "/api/ideas/history",
+    "/api/ideas/ideas",
+    "/api/ideas/paper-trades",
+    "/api/ideas/status",
     # review S6 (8 Oct 2026): a compact, projected, read-only summary of the user's own trades today (no fills,
     # no order ids, no account body); never the raw /personal/positions rows.
-    "/api/orchestrator/personal/summary",
+    "/api/ideas/personal/summary",
     # 8 Oct 2026 (live-demo rule): is TEST / replay data available now (outside market hours only)? ai/api/test_gate.py
-    "/api/orchestrator/test-mode",
+    "/api/ideas/test-mode",
 })
-_REVIEW_PATH = re.compile(r"^/api/orchestrator/ideas/[A-Za-z0-9_.:-]{1,120}/review$")
+_REVIEW_PATH = re.compile(r"^/api/ideas/ideas/[A-Za-z0-9_.:-]{1,120}/review$")
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 PAGE = 200
 MAX_PAGES = 5
@@ -149,7 +149,7 @@ class MiaConnector:
         return raw
 
     def latest_nifty_context(self) -> dict[str, Any]:
-        raw = self._get("/api/orchestrator/nifty-context")
+        raw = self._get("/api/ideas/nifty-context")
         if not isinstance(raw, dict):
             raise ConnectorError("MIA NIFTY context is not an object")
         try:
@@ -162,7 +162,7 @@ class MiaConnector:
         return raw
 
     def decision_history(self, limit: int = 50, offset: int = 0) -> list[dict[str, Any]]:
-        data = self._get("/api/orchestrator/history", {"limit": max(1, min(limit, PAGE)), "offset": max(0, offset)})
+        data = self._get("/api/ideas/history", {"limit": max(1, min(limit, PAGE)), "offset": max(0, offset)})
         items = data.get("items") if isinstance(data, dict) else None
         if not isinstance(items, list):
             raise ConnectorError("MIA history has an unexpected shape")
@@ -180,7 +180,7 @@ class MiaConnector:
         (decisions, complete); complete is False when the page cap stopped the read inside the session."""
         out: list[dict[str, Any]] = []
         for page in range(max_pages):
-            data = self._get("/api/orchestrator/history", {"limit": PAGE, "offset": page * PAGE})
+            data = self._get("/api/ideas/history", {"limit": PAGE, "offset": page * PAGE})
             items = data.get("items") if isinstance(data, dict) else None
             if not isinstance(items, list):
                 raise ConnectorError("MIA history has an unexpected shape")
@@ -216,7 +216,7 @@ class MiaConnector:
             if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", session):
                 raise ConnectorError("session must be YYYY-MM-DD")
             params["session"] = session
-        data = self._get("/api/orchestrator/ideas", params)
+        data = self._get("/api/ideas/ideas", params)
         items = data.get("items") if isinstance(data, dict) else None
         if not isinstance(items, list):
             raise ConnectorError("MIA ideas have an unexpected shape")
@@ -244,7 +244,7 @@ class MiaConnector:
     def personal_summary(self) -> dict[str, Any]:
         """The user's own trades today, as MIA's compact read-only summary (review S6). Only the projected fields
         are kept here as well; a body with credential-like content is refused, never forwarded."""
-        data = self._get("/api/orchestrator/personal/summary")
+        data = self._get("/api/ideas/personal/summary")
         if not isinstance(data, dict):
             raise ConnectorError("MIA personal summary has an unexpected shape")
         keep = {k: data.get(k) for k in PERSONAL_KEEP if k in data}
@@ -256,7 +256,7 @@ class MiaConnector:
 
     def idea_review(self, idea_id: str) -> dict[str, Any]:
         """Deterministic review of a closed idea (no narrative). Read-only."""
-        data = self._get(f"/api/orchestrator/ideas/{idea_id}/review", {"mode": "live", "narrative": "false"})
+        data = self._get(f"/api/ideas/ideas/{idea_id}/review", {"mode": "live", "narrative": "false"})
         if not isinstance(data, dict):
             raise ConnectorError("MIA review has an unexpected shape")
         return data
@@ -267,7 +267,7 @@ class MiaConnector:
         skipped = 0
         for page in range(MAX_PAGES):
             try:
-                data = self._get("/api/orchestrator/paper-trades", {"limit": PAGE, "offset": page * PAGE})
+                data = self._get("/api/ideas/paper-trades", {"limit": PAGE, "offset": page * PAGE})
             except ConnectorError as exc:
                 raise ConnectorError(f"MIA could not provide paper trades: {exc}") from exc
             items = data.get("items") if isinstance(data, dict) else None

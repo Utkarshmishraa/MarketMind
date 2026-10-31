@@ -169,14 +169,14 @@ def test_stops_retrying_when_the_signal_goes_stale():
 
 def test_non_loopback_url_is_refused_without_a_request():
     calls = []
-    c = cfg("submit", url="http://example.com/api/orchestrator/signals")
+    c = cfg("submit", url="http://example.com/api/ideas/signals")
     gw, _ = gateway_with(lambda r: calls.append(1) or httpx.Response(200), c)
     assert run(gw.deliver(make_signal()))["delivery"] == "REFUSED" and calls == []
 
 
 def test_compose_orchestrator_url_is_allowed():
     calls = []
-    c = cfg("observe", url="http://ideas:8001/api/orchestrator/signals/intraday")
+    c = cfg("observe", url="http://ideas:8001/api/ideas/signals/intraday")
     gw, _ = gateway_with(lambda r: calls.append(r.url.host) or httpx.Response(200, json={"status": "observed"}), c)
     result = run(gw.deliver(make_signal()))
     assert result["delivery"] == "OBSERVED" and calls == ["ideas"]
@@ -189,7 +189,7 @@ def test_default_gateway_url_uses_compose_orchestrator_service():
 @pytest.mark.parametrize("host", ["orchestrator.example.com", "orchestrator.evil", "not-orchestrator"])
 def test_gateway_host_allowlist_does_not_accept_lookalikes(host):
     calls = []
-    c = cfg("observe", url=f"http://{host}:8001/api/orchestrator/signals/intraday")
+    c = cfg("observe", url=f"http://{host}:8001/api/ideas/signals/intraday")
     gw, _ = gateway_with(lambda r: calls.append(r.url.host) or httpx.Response(200), c)
     assert run(gw.deliver(make_signal()))["delivery"] == "REFUSED" and calls == []
 

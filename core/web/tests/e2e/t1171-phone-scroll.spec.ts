@@ -19,7 +19,7 @@ for (const [width, height] of SIZES) {
     await page.clock.setFixedTime(new Date('2026-10-21T11:00:00+05:30'));
     await page.route('**/*', async route => {
       const url = new URL(route.request().url());
-      if (url.origin === app && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.continue();
+      if (url.origin === app && !url.pathname.startsWith('/api/')) return route.continue();
       if (route.request().method() !== 'GET') return route.abort();
       return route.fulfill({json: {mode: 'SIMULATED', items: [], checks: [], symbols: [], status: 'UNKNOWN', indices: [], settings: [], jobs: [], alerts: []}});
     });

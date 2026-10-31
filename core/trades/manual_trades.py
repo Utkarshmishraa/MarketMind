@@ -212,14 +212,14 @@ def manual_trades_router(repo) -> APIRouter:
     store = ManualTradeStore(repo)
     router = APIRouter()
 
-    @router.post("/api/tracker/manual-trades", status_code=201)
+    @router.post("/api/trades/manual-trades", status_code=201)
     async def create(body: ManualTradeIn) -> dict[str, Any]:
         try:
             return {"status": "recorded", "trade": store.create(body)}
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
-    @router.patch("/api/tracker/manual-trades/{trade_id}")
+    @router.patch("/api/trades/manual-trades/{trade_id}")
     async def add_exit(trade_id: str, body: ManualExitIn) -> dict[str, Any]:
         try:
             return {"status": "updated", "trade": store.add_exit(trade_id, body)}
@@ -228,7 +228,7 @@ def manual_trades_router(repo) -> APIRouter:
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
-    @router.get("/api/tracker/manual-trades")
+    @router.get("/api/trades/manual-trades")
     async def list_trades(session: date | None = Query(default=None, description="ISO date YYYY-MM-DD (IST)")) -> dict[str, Any]:
         day = session or today_ist()
         items = store.list(day)

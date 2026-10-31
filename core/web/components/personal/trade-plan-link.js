@@ -3,7 +3,7 @@
 // monitor-feed.js), whose open-position rows carry them (ideas read_views._alerts_active_row): no request of its own.
 //   tradeEvidence  the trade-evidence chip (T-1186 state, T-1896 words): how the trade lines up with its linked alert.
 //   adoptOffer     "Track with this plan" (T-1048): an unlinked open trade with exactly ONE matching idea may adopt that
-//                  idea's plan (POST /api/orchestrator/links/adopt). Bookkeeping only: nothing is ordered.
+//                  idea's plan (POST /api/ideas/links/adopt). Bookkeeping only: nothing is ordered.
 //   adoptNeed      the risk gate's refusal asks for an override reason of at least N characters.
 // Pure: no DOM, fetch or clock.
 

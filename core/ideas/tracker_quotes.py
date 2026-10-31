@@ -9,7 +9,7 @@ from ideas.session import MarketSessionEngine
 def router(manager, catalogue):
     routes = APIRouter()
 
-    @routes.get('/api/orchestrator/equity-quote')
+    @routes.get('/api/ideas/equity-quote')
     async def equity_quote(instrument_token: int, symbol: str):
         """Live spot price for a cash-equity stock; used by Trade Tracker for idea monitoring."""
         if not MarketSessionEngine().is_trading_active():
@@ -32,7 +32,7 @@ def router(manager, catalogue):
         except Exception as error:
             raise HTTPException(503, f'Equity quote unavailable ({type(error).__name__})') from error
 
-    @routes.get('/api/orchestrator/tracker-quote')
+    @routes.get('/api/ideas/tracker-quote')
     async def quote(instrument_token:int, provider_symbol:str, underlying:str, option_type:str, expiry:str):
         if not MarketSessionEngine().is_trading_active():
             raise HTTPException(503,'Market session is not active')

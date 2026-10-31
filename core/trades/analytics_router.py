@@ -1,4 +1,4 @@
-"""GET /api/tracker/analytics — personal trading analytics over the Tracker's stored closed legs (T-353).
+"""GET /api/trades/analytics — personal trading analytics over the Tracker's stored closed legs (T-353).
 
 Read-only: reads the Tracker's own `personal_positions` table through `PersonalTracker.closed_trades` (the same
 per-leg figures the closed-trades table shows). No broker call, no server/Orchestrator call, nothing written.
@@ -26,7 +26,7 @@ def compute(tracker: PersonalTracker, period: str, basis: str = "net", now: date
 def analytics_router(tracker: PersonalTracker) -> APIRouter:
     router = APIRouter()
 
-    @router.get("/api/tracker/analytics")
+    @router.get("/api/trades/analytics")
     async def personal_analytics(period: str = Query(default="month", pattern="^(today|week|month|all)$"),
                                  basis: str = Query(default="net", pattern="^(net|gross)$")) -> dict[str, Any]:
         """Metrics with n, intervals and minimum samples; behaviour checks with their rule and flagged trades."""

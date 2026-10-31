@@ -1,4 +1,4 @@
-// T-216: after-close batch health (Orchestrator /api/orchestrator/batch-health) for the Batch page.
+// T-216: after-close batch health (Orchestrator /api/ideas/batch-health) for the Batch page.
 // Pure helpers so the wording is tested without rendering; the page only lays them out.
 
 import {istClock, istDateTimeLong} from './ist-format';
@@ -77,7 +77,7 @@ export function schedulerJobCards(health) {
       next_attempt_at: job.next_attempt_at || null, retry_stopped: Boolean(job.retry_stopped), failure_class: job.failure_class || null,
       history: [],
       coverage: 'Latest recorded session of this after-close job (config/batches.yaml). A failed job is retried on the next scheduler run.',
-      source: 'Orchestrator /api/orchestrator/batch-health', href: '/system?view=services',
+      source: 'Orchestrator /api/ideas/batch-health', href: '/system?view=services',
     };
   });
 }

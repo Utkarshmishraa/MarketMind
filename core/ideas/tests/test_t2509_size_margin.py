@@ -132,12 +132,12 @@ def test_size_route_reads_the_margin_only_for_a_non_option_buy(monkeypatch):
     app = FastAPI()
     app.include_router(rbr.build_router())
     c = TestClient(app)
-    sell = c.post("/api/orchestrator/risk-budget/size",
+    sell = c.post("/api/ideas/risk-budget/size",
                   json={"entry": 120, "stop": 150, "lot_size": 75, "kind": "OPTION", "side": "SELL", "exchange": "NFO",
                         "tradingsymbol": "NIFTY26NOV24000PE"}).json()
     assert sell["margin_per_lot"] == 119000.5 and sell["lots_that_fit_by_margin"] == 3
     assert asked == [{"exchange": "NFO", "tradingsymbol": "NIFTY26NOV24000PE", "side": "SELL", "quantity": 75,
                       "kind": "OPTION", "price": 120.0}]
-    buy = c.post("/api/orchestrator/risk-budget/size", json={"entry": 120, "stop": 96, "lot_size": 65}).json()
+    buy = c.post("/api/ideas/risk-budget/size", json={"entry": 120, "stop": 96, "lot_size": 65}).json()
     assert len(asked) == 1 and buy["margin_per_lot"] is None and buy["cash_per_lot"] is not None
     assert not [k for k in {**sell, **buy} if k.startswith("kelly") or k == "alternatives"]

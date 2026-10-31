@@ -1,4 +1,4 @@
-"""T-1269 contract: GET /api/orchestrator/monitor?view=alerts carries the ROWS the app shell's global alerts evaluate.
+"""T-1269 contract: GET /api/ideas/monitor?view=alerts carries the ROWS the app shell's global alerts evaluate.
 
 Codex found (22 Oct) that the T-1267 view=alerts body held only counts and ids, while the shell's evaluate() /
 criticalAlertKeys() / bannerItems() (core/web/components/alerts-global/model.js, through the Desk's alerts-fx.js classify,

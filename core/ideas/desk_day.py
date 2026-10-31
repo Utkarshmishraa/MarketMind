@@ -1,4 +1,4 @@
-"""GET /api/orchestrator/desk/day-policy: the desk's day facts for sound, the 15:45 summary and carried ideas (8 Oct 2026).
+"""GET /api/ideas/desk/day-policy: the desk's day facts for sound, the 15:45 summary and carried ideas (8 Oct 2026).
 
 User decisions 8 Oct 2026 (docs/reviews/2026-10/market-expert-panel-2026-10-08.md Q4; DECISION-LEDGER NOTE 8 Oct):
 F&O count limits stay off; the new-idea SOUND plays only for top-ranked ideas and never after 14:45 IST (exit and stop
@@ -230,7 +230,7 @@ def _glossary() -> dict:
 def build_router(store) -> APIRouter:
     router = APIRouter()
 
-    @router.get("/api/orchestrator/desk/day-policy")
+    @router.get("/api/ideas/desk/day-policy")
     def day_policy():   # sync def: Starlette threadpool (SQLite + file reads), not the event loop
         return build_policy(store)
 

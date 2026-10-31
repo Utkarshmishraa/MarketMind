@@ -284,17 +284,17 @@ def test_enforce_approve_is_refused_and_override_is_a_config_key(tmp_path, gate_
     held = [c for c in store.save_ideas(scenario_ideas(1, held_stop=False)) if c["status"] == "HELD_BACKTEST"][0]
     settings = make_settings(tmp_path / "live.sqlite3", insight=False)
     with TestClient(create_app(settings)) as client:
-        listed = client.get("/api/orchestrator/inbox?status=HELD_BACKTEST").json()
+        listed = client.get("/api/ideas/inbox?status=HELD_BACKTEST").json()
         assert [i["event_id"] for i in listed["items"]] == [held["event_id"]]
         assert listed["pending_by_segment"]["FNO"] == 1
-        refused = client.post(f"/api/orchestrator/inbox/{held['event_id']}/approve",
+        refused = client.post(f"/api/ideas/inbox/{held['event_id']}/approve",
                               json={"override_reason": "SIMULATED reason long enough"})
         assert refused.status_code == 409 and "allow_override is false" in refused.json()["detail"]
-        assert client.post(f"/api/orchestrator/inbox/{held['event_id']}/reject", json={}).status_code == 409
+        assert client.post(f"/api/ideas/inbox/{held['event_id']}/reject", json={}).status_code == 409
         set_mode(monkeypatch, "enforce", allow_override=True)
         # T-2127: a held card is a WATCH row (desk_action.py); no written reason releases it, allow_override or not
         for reason in ("x", "SIMULATED: user accepts the unproven family"):
-            refused = client.post(f"/api/orchestrator/inbox/{held['event_id']}/approve", json={"override_reason": reason})
+            refused = client.post(f"/api/ideas/inbox/{held['event_id']}/approve", json={"override_reason": reason})
             assert refused.status_code == 409, refused.text
             assert "Watch only - do not trade: Backtest held it" in refused.json()["detail"]
         assert store.inbox.get(held["event_id"])["status"] == "HELD_BACKTEST"
@@ -363,7 +363,7 @@ def test_enforce_index_plan_is_information_only_and_idempotent(tmp_path, stub_pl
     assert store.inbox.counts() == {"INFO_ONLY": 1} and store.inbox.pending_by_segment()["FNO"] == 0
     settings = make_settings(tmp_path / "live.sqlite3", insight=False)
     with TestClient(create_app(settings)) as client:
-        refused = client.post("/api/orchestrator/inbox/INDEX_PLAN:NIFTY:2026-10-01/approve", json={})
+        refused = client.post("/api/ideas/inbox/INDEX_PLAN:NIFTY:2026-10-01/approve", json={})
         assert refused.status_code == 409 and "Information only" in refused.json()["detail"]
     # a plan already accepted today (before a mode switch) is left alone, never re-accepted with new content
     other = live_store(tmp_path / "other.sqlite3")

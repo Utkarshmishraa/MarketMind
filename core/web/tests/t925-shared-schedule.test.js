@@ -5,7 +5,7 @@ import {configContext} from './support/config-context.js';
 import {CONTEXT_CONFIG} from './market-insight-fixtures.js';
 
 // T-925 / T-1208: one reader per config file. The Orchestrator (core/orchestrator/config_context.py) reads core/config
-// and serves GET /api/orchestrator/config-context; the web parses no config file and names none as a file input. The
+// and serves GET /api/ideas/config-context; the web parses no config file and names none as a file input. The
 // only files the web runtime opens are this server's environment (machine role, Kite redirect) and the service token.
 const client = path.resolve(__dirname, '..');
 function sources(dir) {

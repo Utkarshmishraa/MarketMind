@@ -33,7 +33,7 @@ DATA = BACKTEST_DATA_DIR   # T-2508: the replay data keeps its folder (core/repl
 
 STOP_SPEC = "FO.close"   # G8 #20: the last trading phase of the day (was a fixed 15:35, before the 15:40 F&O close)
 EXIT_NOT_A_SESSION = 0   # nothing to record is not a failure (the loop must not restart it)
-# T-1964: the inbox's identity view (GET /api/orchestrator/inbox?view=events: the fields logged below, no card
+# T-1964: the inbox's identity view (GET /api/ideas/inbox?view=events: the fields logged below, no card
 # annotation) and this caller's tag in the request log (shared.observability X-MarketMind-Caller)
 RECORDER_QUERY = {"mode": "live", "view": "events", "limit": 100}
 RECORDER_HEADERS = {"X-MarketMind-Caller": "session-recorder"}
@@ -56,11 +56,11 @@ def _log_path(session_date: date) -> Path:
 
 async def poll_once(client: httpx.AsyncClient, base_url: str, seen_ids: set[str],
                     log_path: Path) -> tuple[int, int]:
-    """Fetch /api/orchestrator/inbox, record new events with delivery lag. Returns (new, total)."""
+    """Fetch /api/ideas/inbox, record new events with delivery lag. Returns (new, total)."""
     polled_at = _now_ist()
     try:
         # T-1964: the identity view (no card annotation: this log needs no gate, quote or backtest), named as its caller
-        resp = await client.get(f"{base_url}/api/orchestrator/inbox", params=RECORDER_QUERY, headers=RECORDER_HEADERS,
+        resp = await client.get(f"{base_url}/api/ideas/inbox", params=RECORDER_QUERY, headers=RECORDER_HEADERS,
                                 timeout=10)
         resp.raise_for_status()
         items = resp.json().get("items", [])

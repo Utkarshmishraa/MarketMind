@@ -42,7 +42,7 @@ def config(tmp_path, **overrides):
             "nse_board_meetings": {"enabled": True, "url": "https://www.nseindia.com/api/corporate-board-meetings?index=equities",
                                    "handshake_url": "https://www.nseindia.com/"},
             "nse_fo_ban": {"enabled": True, "url": "https://nsearchives.nseindia.com/content/fo/fo_secban.csv",
-                           "push_url": "http://127.0.0.1:8001/api/orchestrator/ban-list"},
+                           "push_url": "http://127.0.0.1:8001/api/ideas/ban-list"},
             "rbi_mpc": {"enabled": True, "source_url": "https://rbi/press", "published_on": "2026-03-23",
                         "reviewed_on": "2026-10-05", "decision_time_ist": "10:00",
                         "meetings": [["2026-10-05", "2026-10-06", "2026-10-07"], ["2026-12-02", "2026-12-03", "2026-12-04"]]},

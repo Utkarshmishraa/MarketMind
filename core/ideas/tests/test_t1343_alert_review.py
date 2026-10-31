@@ -420,15 +420,15 @@ def test_board_get_route_is_read_only(fx, tmp_path):
     empty = tmp_path / "other" / "orchestrator.sqlite3"
     app = FastAPI()
     app.include_router(build_router(empty))
-    body = TestClient(app).get("/api/orchestrator/alert-review/board?weeks=1").json()
+    body = TestClient(app).get("/api/ideas/alert-review/board?weeks=1").json()
     assert body["status"] == "UNAVAILABLE" and not pl.ledger_path(empty).exists()   # a GET never creates the file
     fx.run()
     app = FastAPI()
     app.include_router(build_router(fx.db))
     client = TestClient(app)
-    body = client.get("/api/orchestrator/alert-review/board", params={"weeks": 1}).json()
+    body = client.get("/api/ideas/alert-review/board", params={"weeks": 1}).json()
     assert body["status"] == "OK" and body["sessions"] == [ISO] and len(body["tags"]) == len(ar.TAG_ORDER)
-    assert client.get("/api/orchestrator/alert-review/board", params={"weeks": 0}).status_code == 422
+    assert client.get("/api/ideas/alert-review/board", params={"weeks": 0}).status_code == 422
 
 
 # -- boundaries ------------------------------------------------------------------------------------------------------

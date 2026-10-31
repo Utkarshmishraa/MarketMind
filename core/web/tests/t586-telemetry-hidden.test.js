@@ -24,19 +24,19 @@ async function load() {
 describe('request telemetry in a hidden tab', () => {
   it('sends nothing while the tab is hidden, then flushes once it is visible again', async () => {
     const {t, fetch, hide} = await load();
-    t.recordRequest({path: '/api/orchestrator/ideas', method: 'POST', status: 200, duration_ms: 12, request_id: 'sim-1'});
+    t.recordRequest({path: '/api/ideas/ideas', method: 'POST', status: 200, duration_ms: 12, request_id: 'sim-1'});
     hide(true);
     await vi.advanceTimersByTimeAsync(t.FLUSH_MS * 4);
     expect(fetch).not.toHaveBeenCalled();
     hide(false);
     await vi.advanceTimersByTimeAsync(t.FLUSH_MS);
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(fetch.mock.calls[0][1].body)[0].data.path).toBe('/api/orchestrator/ideas');
+    expect(JSON.parse(fetch.mock.calls[0][1].body)[0].data.path).toBe('/api/ideas/ideas');
   });
 
   it('sends the kept rows with the page when it is closed (pagehide, keepalive)', async () => {
     const {t, win, fetch, hide} = await load();
-    t.recordRequest({path: '/api/tracker/personal/positions', method: 'GET', status: 503, duration_ms: 8, request_id: 'sim-2'});
+    t.recordRequest({path: '/api/trades/personal/positions', method: 'GET', status: 503, duration_ms: 8, request_id: 'sim-2'});
     hide(true);
     win.dispatchEvent(new Event('pagehide'));
     await vi.advanceTimersByTimeAsync(0);

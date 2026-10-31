@@ -42,7 +42,7 @@ function server() {
 test('the poller sends the last ETag and a 304 hands subscribers the same body again', async () => {
   const s = server();
   const got = [];
-  s.poll.subscribe('/api/orchestrator/inbox?mode=live&limit=200', 60000, d => got.push(d));
+  s.poll.subscribe('/api/ideas/inbox?mode=live&limit=200', 60000, d => got.push(d));
   await s.advance(0);
   assert.equal(s.sent[0].inm, undefined, 'the first read has no validator');
   assert.equal(s.sent[0].cache, 'no-store', 'the browser cache stays out of it');
@@ -50,13 +50,13 @@ test('the poller sends the last ETag and a 304 hands subscribers the same body a
   assert.equal(s.sent[1].inm, '"inbox-v1"', 'the repeat names the last ETag');
   assert.equal(got.length, 2, 'a 304 is a successful load (no error, no gap)');
   assert.strictEqual(got[1], got[0], 'a 304 reuses the last body as it is');
-  assert.equal(s.poll.stats()['/api/orchestrator/inbox?mode=live&limit=200'].notModified, 1);
+  assert.equal(s.poll.stats()['/api/ideas/inbox?mode=live&limit=200'].notModified, 1);
 });
 
 test('after a write the server answers 200 and the new body replaces the kept one', async () => {
   const s = server();
   const got = [];
-  s.poll.subscribe('/api/orchestrator/ideas?limit=400', 60000, d => got.push(d));
+  s.poll.subscribe('/api/ideas/ideas?limit=400', 60000, d => got.push(d));
   await s.advance(0);
   s.write();
   await s.advance(60000);
@@ -68,8 +68,8 @@ test('after a write the server answers 200 and the new body replaces the kept on
 
 test('getJson is the conditional read custom loaders use (alerts history with its date)', async () => {
   const s = server();
-  const a = await s.poll.getJson('/api/orchestrator/alerts/history?date=2026-10-23');
-  const b = await s.poll.getJson('/api/orchestrator/alerts/history?date=2026-10-23');
+  const a = await s.poll.getJson('/api/ideas/alerts/history?date=2026-10-23');
+  const b = await s.poll.getJson('/api/ideas/alerts/history?date=2026-10-23');
   assert.equal(s.sent[1].inm, '"inbox-v1"');
   assert.strictEqual(b, a);
 });
@@ -77,7 +77,7 @@ test('getJson is the conditional read custom loaders use (alerts history with it
 test('no stale display: on a reused body the quote age still counts up from its own timestamp', async () => {
   const s = server();
   const got = [];
-  s.poll.subscribe('/api/orchestrator/inbox?mode=live&limit=200', 60000, d => got.push(d));
+  s.poll.subscribe('/api/ideas/inbox?mode=live&limit=200', 60000, d => got.push(d));
   await s.advance(0);
   await s.advance(60000);
   assert.strictEqual(got[1], got[0]);

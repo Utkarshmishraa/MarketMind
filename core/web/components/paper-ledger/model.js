@@ -23,8 +23,8 @@ export function cellView(cell = {}) {
 
 function kindValue(kind) { return kind === 'REPLAY' ? 'REPLAY' : 'LIVE'; }
 
-// T-1757: every paper-ledger read goes through the decisions proxy prefix (/mia-backend/orchestrator), the one browser
-// route to decisions; the bare same-origin /api/orchestrator rewrite is deleted.
+// T-1757: every paper-ledger read goes through the decisions proxy prefix (/api/ideas), the one browser
+// route to decisions; the bare same-origin /api/ideas rewrite is deleted.
 async function readJson(fetcher, path) {
   const response = await fetcher(`${orchestratorBaseUrl()}${path}`, {method: 'GET', cache: 'no-store'});
   const data = await response.json();
@@ -33,12 +33,12 @@ async function readJson(fetcher, path) {
 }
 
 export function fetchLedger(fetcher = fetch, kind = 'LIVE') {
-  return readJson(fetcher, `/api/orchestrator/paper-ledger?kind=${kindValue(kind)}`);
+  return readJson(fetcher, `/api/ideas/paper-ledger?kind=${kindValue(kind)}`);
 }
 
 export function fetchLedgerSession(fetcher = fetch, session, kind = 'LIVE') {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(session || ''))) throw new Error('Choose a valid session date');
-  return readJson(fetcher, `/api/orchestrator/paper-ledger/sessions/${session}?kind=${kindValue(kind)}`);
+  return readJson(fetcher, `/api/ideas/paper-ledger/sessions/${session}?kind=${kindValue(kind)}`);
 }
 
 export function cellTestId(cell, kind = 'LIVE') {

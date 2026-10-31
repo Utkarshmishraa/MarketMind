@@ -127,9 +127,9 @@ async def poll_equity_once(repo, client, base, now=None, cache=None, quiet=None)
         try:
             params = {'instrument_token': setup.instrument_token, 'symbol': setup.symbol}
             if cache is not None:
-                data = await cache.get_json(client, base + '/api/orchestrator/equity-quote', params)
+                data = await cache.get_json(client, base + '/api/ideas/equity-quote', params)
             else:
-                response = await client.get(base + '/api/orchestrator/equity-quote', params=params)
+                response = await client.get(base + '/api/ideas/equity-quote', params=params)
                 response.raise_for_status()
                 data = response.json()
             observed_at = datetime.fromisoformat(str(data['observed_at']).replace('Z', '+00:00'))
@@ -166,9 +166,9 @@ async def poll_once(repo,client,base,now=None,cache=None,quiet=None):
         try:
             params={'instrument_token':setup.instrument_token,'provider_symbol':setup.provider_symbol,'underlying':setup.underlying,'option_type':setup.option_type,'expiry':setup.expiry.date().isoformat()}
             if cache is not None:
-                payload=await cache.get_json(client,base+'/api/orchestrator/tracker-quote',params)
+                payload=await cache.get_json(client,base+'/api/ideas/tracker-quote',params)
             else:
-                response=await client.get(base+'/api/orchestrator/tracker-quote',params=params)
+                response=await client.get(base+'/api/ideas/tracker-quote',params=params)
                 response.raise_for_status()
                 payload=response.json()
             observation=PriceObservation.model_validate(payload)

@@ -32,7 +32,7 @@ class SelectiveGZip:
     """Wraps Starlette's GZipMiddleware but passes SSE and image routes straight through (gzip would buffer an
     event stream, and PNG is already compressed)."""
 
-    def __init__(self, app, minimum_size: int = 1024, bypass_paths: tuple[str, ...] = ("/api/orchestrator/events",),
+    def __init__(self, app, minimum_size: int = 1024, bypass_paths: tuple[str, ...] = ("/api/ideas/events",),
                  bypass_suffixes: tuple[str, ...] = ("/image", ".png")):
         self.app = app
         self.gzip = GZipMiddleware(JsonETag(app), minimum_size=minimum_size)   # T-570: ETag inside the gzip layer
@@ -93,9 +93,9 @@ def etag_matches(if_none_match: str | None, etag: str | None) -> bool:
 # `as_of` and, inside a row's display quote, its age (`age_s`, `cache_age_s`: seconds since a timestamp the body also
 # carries, which the Desk counts from itself) and the cache-read word (`read`, which only feeds `state`, still hashed).
 # Every other byte is hashed, so a changed row, state, price or count is a 200.
-VERSIONED_READS = {"/api/orchestrator/ideas": "ideas", "/api/orchestrator/inbox": "inbox",
-                   "/api/orchestrator/alerts/history": "alerts-history",
-                   "/api/orchestrator/session-outcomes": "outcomes"}
+VERSIONED_READS = {"/api/ideas/ideas": "ideas", "/api/ideas/inbox": "inbox",
+                   "/api/ideas/alerts/history": "alerts-history",
+                   "/api/ideas/session-outcomes": "outcomes"}
 READ_INSTANT_KEYS = ("as_of",)
 QUOTE_AGE_KEYS = ("age_s", "cache_age_s", "read")
 # T-1564: a repeat read naming the last ETag is answered 304 WITHOUT running the handler while the store's write
@@ -111,8 +111,8 @@ _READ_MEMO_MAX = 256
 # plus `delta` = {base, cursor, id, changed: the rows that are new or differ (same rule as the ETag: a display-quote age
 # alone is no change), removed: the row ids that left, order: every row id in the new order}. An unknown or expired cursor
 # is answered with the whole body (the client then reloads in full). The rows are keyed by the field named here.
-DELTA_READS = {"/api/orchestrator/ideas": "idea_id", "/api/orchestrator/inbox": "event_id",
-               "/api/orchestrator/session-outcomes": "idea_id"}
+DELTA_READS = {"/api/ideas/ideas": "idea_id", "/api/ideas/inbox": "event_id",
+               "/api/ideas/session-outcomes": "idea_id"}
 DELTA_ROWS = "items"
 DELTA_KEEP = 8          # cursors kept per query (a tab that missed a few changes still gets a delta)
 _DELTA_QUERIES_MAX = 64

@@ -6,7 +6,7 @@ export function insightRelayInvalidDto() {
 
 /** T-1627: the one "not answering, retrying" body (lib/server/backend-unavailable.cjs) with the relay's provider. */
 export function insightRelayUnavailableDto() {
-  return { ...unavailableBody('insightData'), provider: 'KITE' };
+  return { ...unavailableBody('market-data'), provider: 'KITE' };
 }
 
 export function insightRelayUpstreamErrorDto(body, status) {

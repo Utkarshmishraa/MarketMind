@@ -28,8 +28,8 @@ def _svc(report, name):
 
 def test_sampled_fast_reads_are_weighted_so_the_p95_is_not_biased_slow():
     # 76 fast reads kept at 1 in 4 (= 304 real reads) and 16 slow reads that are always kept: the real p95 is fast.
-    rows = [("ORCHESTRATOR", "/api/orchestrator/picks", 12.0, 0.25)] * 76
-    rows += [("ORCHESTRATOR", "/api/orchestrator/picks", 1500.0, None)] * 16
+    rows = [("ORCHESTRATOR", "/api/ideas/picks", 12.0, 0.25)] * 76
+    rows += [("ORCHESTRATOR", "/api/ideas/picks", 1500.0, None)] * 16
     report = br.build(rows, BUDGETS, SESSION, WINDOW)
     decisions = _svc(report, "decisions")
     assert decisions["p95_ms"] == 12.0 and decisions["verdict"] == "WITHIN" and decisions["reads"] == 320
@@ -38,19 +38,19 @@ def test_sampled_fast_reads_are_weighted_so_the_p95_is_not_biased_slow():
 
 
 def test_over_budget_names_the_slow_paths_and_a_quiet_service_is_no_data_not_within():
-    rows = [("TRACKER", "/api/tracker/status", 900.0, None)] * 30 + [("TRACKER", "/api/tracker/x", 5.0, None)] * 5
+    rows = [("TRACKER", "/api/trades/status", 900.0, None)] * 30 + [("TRACKER", "/api/trades/x", 5.0, None)] * 5
     rows += [("TRACKER", "/health/live", 9000.0, None)] * 50        # probes do not count
     report = br.build(rows, BUDGETS, SESSION, WINDOW)
     trades = _svc(report, "trades")
     assert trades["verdict"] == "OVER" and trades["budget_p95_ms"] == BUDGETS["trades"]
-    assert trades["slow_paths"] == [{"path": "/api/tracker/status", "p95_ms": 900.0, "reads": 30}]
+    assert trades["slow_paths"] == [{"path": "/api/trades/status", "p95_ms": 900.0, "reads": 30}]
     assert _svc(report, "server")["verdict"] == "NO DATA" and _svc(report, "server")["p95_ms"] is None
     assert report["verdict"] == "OVER" and report["over"] == ["trades"]
     assert br.build([], BUDGETS, SESSION, WINDOW)["verdict"] == "NO DATA"
 
 
 def _event(i, ts, service="ORCHESTRATOR", **data):
-    body = {"method": "GET", "path": "/api/orchestrator/picks", "status": 200, "duration_ms": 40.0, "streaming": False}
+    body = {"method": "GET", "path": "/api/ideas/picks", "status": 200, "duration_ms": 40.0, "streaming": False}
     body.update(data)
     return {"event_id": f"e{i}", "timestamp": ts, "service": service, "event": "http_request", "data": body}
 

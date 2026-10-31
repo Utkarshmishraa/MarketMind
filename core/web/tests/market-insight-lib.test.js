@@ -3,7 +3,7 @@ import { insightRelayPath } from '../components/market-insight/lib/relay-paths.j
 import { insightApi, insightGet, RELAY } from '../components/market-insight/lib/api.js';
 import { DASH, lakhs, oiChangePct, price } from '../components/market-insight/lib/format.js';
 import { buildupLabel, dataState, pcrWindowLabel } from '../components/market-insight/lib/labels.js';
-import { GET } from '../app/api/market-insight/[...path]/route.js';
+import { GET } from '../app/api/market-data/[...path]/route.js';
 import { CLOSED, NOW, OI, OPEN } from './market-insight-fixtures.js';
 import { previousSessionDay } from '../lib/market-calendar.js';
 import * as fixtures from './market-insight-fixtures.js';
@@ -45,7 +45,7 @@ describe('relay route', () => {
   it('forwards an allowed GET to the Insight data service without browser headers', async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ indices: [], source: 'KITE_LIVE' }) });
     vi.stubGlobal('fetch', fetchMock);
-    const res = await GET(new Request('http://localhost/api/market-insight/market/indices', { headers: { cookie: 'mia_session=secret' } }),
+    const res = await GET(new Request('http://localhost/api/market-data/market/indices', { headers: { cookie: 'mia_session=secret' } }),
       { params: { path: ['market', 'indices'] } });
     expect(res.status).toBe(200);
     expect((await res.json()).source).toBe('KITE_LIVE');
@@ -56,7 +56,7 @@ describe('relay route', () => {
   it('404s a path outside the allow-list without calling the service', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
-    const res = await GET(new Request('http://localhost/api/market-insight/tracker/toggle'), { params: { path: ['tracker', 'toggle'] } });
+    const res = await GET(new Request('http://localhost/api/market-data/tracker/toggle'), { params: { path: ['tracker', 'toggle'] } });
     expect(res.status).toBe(404);
     expect(fetchMock).not.toHaveBeenCalled();
   });

@@ -92,7 +92,7 @@ def build(ctx: SimpleNamespace) -> None:
             try:
                 from ideas.loopback_url import service_client   # T-1568: shared TLS context
                 async with service_client(5) as client:
-                    response = await client.get(f"{url.rstrip('/')}/api/tracker/personal/positions",
+                    response = await client.get(f"{url.rstrip('/')}/api/trades/personal/positions",
                                                 params={"status": "all"})
                 response.raise_for_status()
                 body = response.json()

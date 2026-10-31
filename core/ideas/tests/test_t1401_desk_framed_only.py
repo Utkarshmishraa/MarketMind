@@ -43,4 +43,4 @@ def test_every_visit_goes_to_the_web_desk_and_the_api_still_answers():
             assert r.status_code == 302 and r.headers["location"].endswith("/orchestrator"), headers
         for path in ("/desk-v2.js", "/dashboard.css", "/index.html", "/ui-kpi.js", "/chart-library.js", "/coach-content.json"):
             assert client.get(path).status_code == 404, path   # the old Desk's files are not served any more
-        assert client.get("/api/orchestrator/status", headers={"Sec-Fetch-Dest": "document"}).status_code == 200
+        assert client.get("/api/ideas/status", headers={"Sec-Fetch-Dest": "document"}).status_code == 200

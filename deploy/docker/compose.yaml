@@ -339,7 +339,7 @@ services:
     logging: *bounded-logging
 
   # T-2508 R1: ideas was `decisions` (code core/ideas, was mia/orchestrator). The orchestrator-state volume keeps its
-  # name and its mount points (/var/lib/mia/orchestrator, /opt/mia/orchestrator/data); the web routes keep /api/orchestrator.
+  # name and its mount points (/var/lib/mia/orchestrator, /opt/mia/orchestrator/data); the web routes keep /api/ideas.
   ideas:
     container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-ideas   # T-972: says what it does
     <<: *python-defaults
@@ -377,7 +377,7 @@ services:
       # Retry NSE fetch path; same address as jobs).
       MARKETMIND_WEB_URL: http://127.0.0.1:${MARKETMIND_WEB_PORT:-4000}
       WEB_INTERNAL_URL: http://web:3000
-      MARKET_EVENTS_BAN_PUSH_URL: http://ideas:8001/api/orchestrator/ban-list
+      MARKET_EVENTS_BAN_PUSH_URL: http://ideas:8001/api/ideas/ban-list
       # T-1211: scripts/go_no_go.py (Windows, scheduled 08:30) writes go-no-go-*.md to
       # local-data/docker/orchestrator-state/morning-check; the Desk pre-market checklist reads it from here.
       MARKETMIND_VERIFY_DIR: /var/lib/mia/orchestrator/morning-check
@@ -497,7 +497,7 @@ services:
       <<: *python-environment
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
       SERVER_API_BASE_URL: http://broker:8000
-      APPROVAL_INBOX_URL: http://ideas:8001/api/orchestrator/inbox/events
+      APPROVAL_INBOX_URL: http://ideas:8001/api/ideas/inbox/events
       TRACKER_DB_PATH: /var/lib/mia/tracker/tracker.sqlite3
       ORCHESTRATOR_URL: http://ideas:8001
       ORCHESTRATOR_API_BASE_URL: http://ideas:8001
@@ -622,7 +622,7 @@ services:
       MIA_BUDGET_REPORT_DIR: /var/lib/mia/jobs/budget_reports
       SCHEDULER_ORCHESTRATOR_URL: http://ideas:8001
       SCHEDULER_HEARTBEAT: /tmp/scheduler-heartbeat
-      MARKET_EVENTS_BAN_PUSH_URL: http://ideas:8001/api/orchestrator/ban-list
+      MARKET_EVENTS_BAN_PUSH_URL: http://ideas:8001/api/ideas/ban-list
       AI_BASE_URL: http://broker:8000
       SERVER_INTERNAL_URL: http://broker:8000
       ORCHESTRATOR_URL: http://ideas:8001

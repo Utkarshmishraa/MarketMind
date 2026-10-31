@@ -28,7 +28,7 @@ candidates; I approve each change before it goes live."
 - Job: `config/batches.yaml` `alert_review`, listed after `paper_ledger` (16:45 IST, catch_up each, require_output,
   not kite_heavy, timeout 300). It reports through `paper_ledger.report_job`, the one existing batch_scheduler import
   of that file, so the import boundaries gain no new exception.
-- `GET /api/orchestrator/alert-review/board?weeks=1` (`alert_review_router.py`; one api.py line) returns, per tag:
+- `GET /api/ideas/alert-review/board?weeks=1` (`alert_review_router.py`; one api.py line) returns, per tag:
   - chains tagged / clear / unavailable, plus the unavailable reasons;
   - the paper outcome of tagged vs clear chains (`paper_scores.score_cell`, counts only below min_n 30);
   - labels PAPER / SIMULATED and the "m tags, intervals not adjusted, association not cause" note.

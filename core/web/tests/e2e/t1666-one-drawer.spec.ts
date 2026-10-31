@@ -21,12 +21,12 @@ async function mockOptions(page: Page) {
   const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
   await mockShell(page);
   await mockInsightContext(page, F.CONTEXT_CONFIG);
-  await page.route('**/api/market-insight/market/session*', r => r.fulfill(json(F.OPEN)));
-  await page.route('**/api/market-insight/oi/analytics/*', r => r.fulfill(json(F.OI)));
-  await page.route('**/api/market-insight/signals/atm-signals*', r => r.fulfill(json(F.ATM)));
-  await page.route('**/api/market-insight/signals/smart-money/*', r => r.fulfill(json(F.SMART_MONEY)));
-  await page.route('**/api/market-insight/market/option-chain/*', r => r.fulfill(json(F.CHAIN)));
-  await page.route('**/api/market-insight/signals/decision/*', r => r.fulfill(json(F.DECISION)));
+  await page.route('**/api/market-data/market/session*', r => r.fulfill(json(F.OPEN)));
+  await page.route('**/api/market-data/oi/analytics/*', r => r.fulfill(json(F.OI)));
+  await page.route('**/api/market-data/signals/atm-signals*', r => r.fulfill(json(F.ATM)));
+  await page.route('**/api/market-data/signals/smart-money/*', r => r.fulfill(json(F.SMART_MONEY)));
+  await page.route('**/api/market-data/market/option-chain/*', r => r.fulfill(json(F.CHAIN)));
+  await page.route('**/api/market-data/signals/decision/*', r => r.fulfill(json(F.DECISION)));
 }
 
 const DRAWER = '.ui-drawer';

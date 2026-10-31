@@ -80,10 +80,10 @@ export async function mockBackends(page: Page, monitor = MONITOR, plan?: typeof 
   await page.route('**/*', async route => {   // refuse everything not mocked below (registered first, so specific routes win)
     const u = new URL(route.request().url());
     const base = new URL(BASE_URL);
-    if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && !u.pathname.startsWith('/api/')) return route.continue();
+    if (u.origin === base.origin && !u.pathname.startsWith('/api/')) return route.continue();
     return route.fulfill(json({detail: 'e2e fixture: not mocked'}, 503));
   });
-  await page.route('**/mia-backend/server/broker/kite/dashboard/**', async route => {
+  await page.route('**/api/broker/broker/kite/dashboard/**', async route => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith('/indices')) return route.fulfill(json({indices: ['NIFTY 50', 'NIFTY BANK', 'NIFTY NEXT 50', 'NIFTY 100'].map(s => ({symbol: s, provider_symbol: `NSE:${s}`, has_members: true}))}));
     if (url.pathname.endsWith('/members')) return route.fulfill(json({status: 'AVAILABLE', source: 'fixture', members: MEMBERS}));
@@ -92,27 +92,27 @@ export async function mockBackends(page: Page, monitor = MONITOR, plan?: typeof 
       return {instrument, last_price: 1000 + symbol.length * 137, change_pct: change(symbol), status: symbol === 'WIPRO' ? 'STALE' : 'VALID', timestamp: quoteAt};
     })}));
   });
-  await page.route('**/mia-backend/orchestrator/api/market/indices*', route => route.fulfill(json(INDICES)));
+  await page.route('**/api/ideas/api/market/indices*', route => route.fulfill(json(INDICES)));
   // T-1017: the day line of each index tile (fixture 5-minute closes, deterministic)
-  await page.route('**/mia-backend/server/zerodha/candles/history*', route => {
+  await page.route('**/api/broker/zerodha/candles/history*', route => {
     const sym = new URL(route.request().url()).searchParams.get('symbol') || '';
     const row = INDICES.indices.find(r => r.symbol === sym);
     const base = row ? row.previous_close : 100, end = row ? row.last : 100;
     return route.fulfill(json({candles: Array.from({length: 30}, (_, i) => ({time: 1759896000 + i * 300,
       close: Number((base + (end - base) * (i / 29) + Math.sin(i / 3) * (Math.abs(end - base) * 0.2)).toFixed(2))}))}));
   });
-  await page.route('**/mia-backend/orchestrator/api/orchestrator/monitor*', route => {
+  await page.route('**/api/ideas/api/ideas/monitor*', route => {
     const url = new URL(route.request().url());
     if (url.searchParams.get('view') === 'alerts') return route.fulfill({
       ...json({...monitor, view: 'alerts'}), headers: {'ETag': '"alerts-fixture-v1"'},
     });
     return route.fulfill(json(monitor));
   });
-  if (plan) await page.route('**/mia-backend/orchestrator/api/orchestrator/premarket-plan*', route => route.fulfill(json(plan)));
-  await page.route('**/mia-backend/orchestrator/api/orchestrator/alerts/acks*', route => route.fulfill(json({acks: []})));
-  await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-budget*', route => route.fulfill(json({daily_budget_rupees: null, one_r: null, confirmed: false, equity: 300000, live_cash: 152340.5})));   // T-882 facts-only shape
-  await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({daily_budget: null, one_r: null, used: 2210.4, open_risk: 2210.4, used_pct: null})));   // T-882 facts-only shape
-  await page.route('**/mia-backend/server/session/today*', route => route.fulfill(json({checks: [
+  if (plan) await page.route('**/api/ideas/api/ideas/premarket-plan*', route => route.fulfill(json(plan)));
+  await page.route('**/api/ideas/api/ideas/alerts/acks*', route => route.fulfill(json({acks: []})));
+  await page.route('**/api/ideas/api/ideas/risk-budget*', route => route.fulfill(json({daily_budget_rupees: null, one_r: null, confirmed: false, equity: 300000, live_cash: 152340.5})));   // T-882 facts-only shape
+  await page.route('**/api/ideas/api/ideas/risk-day*', route => route.fulfill(json({daily_budget: null, one_r: null, used: 2210.4, open_risk: 2210.4, used_pct: null})));   // T-882 facts-only shape
+  await page.route('**/api/broker/session/today*', route => route.fulfill(json({checks: [
     {name: 'Zerodha session', status: 'PASS'}, {name: 'Services', status: 'PASS'}, {name: 'Market data', status: 'PASS'},
     {name: 'Orchestrator', status: 'PASS'}, {name: 'Tracker sync', status: 'PASS'}, {name: 'Alerts', status: 'WARN'}]})));
 }

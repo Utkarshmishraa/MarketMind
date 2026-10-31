@@ -134,9 +134,9 @@ def test_price_vs_oi_series(client):
 
 def test_t895_paper_bot_tracker_paths_are_gone(client):
     """T-895 / R-107: the placeholder paper-bot routes were removed with the client fold."""
-    for path in ("/api/tracker/dashboard", "/api/tracker/history"):
+    for path in ("/api/trades/dashboard", "/api/trades/history"):
         assert client.get(path).status_code == 404
-    for path in ("/api/tracker/toggle", "/api/tracker/squareoff/T1"):
+    for path in ("/api/trades/toggle", "/api/trades/squareoff/T1"):
         assert client.post(path, json={}).status_code in (404, 405)
 
 

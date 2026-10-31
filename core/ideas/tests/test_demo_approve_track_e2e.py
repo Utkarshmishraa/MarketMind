@@ -81,7 +81,7 @@ def _entry_event(created: list[dict], event_type: str = "IDEA") -> str:
 
 
 def _approve(c, event_id: str, reason: str = REASON):
-    return c.post(f"/api/orchestrator/inbox/{event_id}/approve", json={"override_reason": reason})
+    return c.post(f"/api/ideas/inbox/{event_id}/approve", json={"override_reason": reason})
 
 
 def _monitor(c, store):
@@ -92,7 +92,7 @@ def _monitor(c, store):
     async def no_annotation(items):
         return None
     asyncio.run(monitor.build_monitor(store, "http://tracker.test", (None, None), no_annotation, bookkeeping=True))
-    return c.get("/api/orchestrator/monitor")
+    return c.get("/api/ideas/monitor")
 
 
 def _alerts_for(body: dict, symbol: str) -> list[str]:
@@ -136,7 +136,7 @@ def test_pending_to_approved_to_tracked_to_closed(demo, monkeypatch):
     # 3. double click: the second approval is refused, the row keeps ONE terminal state, ONE link
     again = _approve(c, event_id)
     assert again.status_code == 409 and "Already APPROVED" in again.json()["detail"]
-    assert c.post(f"/api/orchestrator/inbox/{event_id}/reject", json={}).status_code == 409
+    assert c.post(f"/api/ideas/inbox/{event_id}/reject", json={}).status_code == 409
     assert store.inbox.get(event_id)["status"] == "APPROVED" and len(store.links()) == 1
 
     body = _monitor(c, store).json()
@@ -210,13 +210,13 @@ def test_user_skip_is_never_overwritten_by_auto_link(demo, monkeypatch):
     c, store, tracker, clock, _ = demo
     event_id = _entry_event(store.save_ideas([make_idea("skip", SYMBOL, 1)]))
     link = _approve(c, event_id).json()["link"]
-    skipped = c.post(f"/api/orchestrator/links/{link['link_id']}/skip", json={"note": "not taking it"})
+    skipped = c.post(f"/api/ideas/links/{link['link_id']}/skip", json={"note": "not taking it"})
     assert skipped.status_code == 200 and skipped.json()["state"] == "SKIPPED"
     clock.set("10:20")
     tracker.items = [position("kite-2", SYMBOL, "10:15")]       # the user buys the contract anyway
     body = _monitor(c, store).json()
     assert body["active"][0]["link"] is None and store.link(link["link_id"])["state"] == "SKIPPED"
-    assert c.post(f"/api/orchestrator/links/{link['link_id']}/enter", json={"position_id": "kite-2"}).status_code == 409
+    assert c.post(f"/api/ideas/links/{link['link_id']}/enter", json={"position_id": "kite-2"}).status_code == 409
 
 
 def test_personal_position_can_adopt_one_exact_pending_idea_after_fresh_gates(demo, monkeypatch):
@@ -233,7 +233,7 @@ def test_personal_position_can_adopt_one_exact_pending_idea_after_fresh_gates(de
                 "oi_lots": 500, "lot_size": 100, "reasons": []}
 
     monkeypatch.setattr(liquidity, "option_quote", live_quote)
-    response = c.post("/api/orchestrator/links/adopt?mode=live", json={
+    response = c.post("/api/ideas/links/adopt?mode=live", json={
         "idea_id": "adopt", "position_id": "personal-adopt", "override_reason": REASON,
     })
 
@@ -255,10 +255,10 @@ def test_adoption_refuses_ambiguous_or_nonmatching_personal_positions(demo):
     c, store, tracker, _, _ = demo
     store.save_ideas([make_idea("adopt-a", SYMBOL, 1), make_idea("adopt-b", SYMBOL, 1, "10:01")])
     tracker.items = [position("personal-adopt", SYMBOL, "10:03")]
-    ambiguous = c.post("/api/orchestrator/links/adopt", json={"idea_id": "adopt-a", "position_id": "personal-adopt"})
+    ambiguous = c.post("/api/ideas/links/adopt", json={"idea_id": "adopt-a", "position_id": "personal-adopt"})
     assert ambiguous.status_code == 409 and "unique" in ambiguous.json()["detail"]
 
-    unmatched = c.post("/api/orchestrator/links/adopt", json={"idea_id": "adopt-a", "position_id": "missing"})
+    unmatched = c.post("/api/ideas/links/adopt", json={"idea_id": "adopt-a", "position_id": "missing"})
     assert unmatched.status_code == 409 and "not open" in unmatched.json()["detail"]
     assert store.links() == []
 
@@ -275,7 +275,7 @@ def test_adoption_refuses_a_hard_gate_block(demo, monkeypatch):
                 "reasons": ["simulated missing quote"]}
 
     monkeypatch.setattr(liquidity, "option_quote", no_quote)
-    response = c.post("/api/orchestrator/links/adopt", json={"idea_id": "adopt-blocked", "position_id": "personal-adopt"})
+    response = c.post("/api/ideas/links/adopt", json={"idea_id": "adopt-blocked", "position_id": "personal-adopt"})
     assert response.status_code == 409 and "Not approvable" in response.json()["detail"]
     assert store.inbox.get(event_id)["status"] == "PENDING_APPROVAL" and store.links() == []
 
@@ -315,7 +315,7 @@ def test_approval_after_the_window_is_refused_with_its_reason(demo):
     # a rejected item cannot be approved either
     other = _entry_event(store.save_ideas([make_idea("rej", "Y26OCT100CE", 2, when="15:02")]))
     clock.set("15:03")
-    assert c.post(f"/api/orchestrator/inbox/{other}/reject", json={}).status_code == 200
+    assert c.post(f"/api/ideas/inbox/{other}/reject", json={}).status_code == 200
     assert "Already REJECTED" in _approve(c, other).json()["detail"]
 
 

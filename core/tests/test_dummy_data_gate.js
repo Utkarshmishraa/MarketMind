@@ -1,5 +1,5 @@
 // 8 Oct 2026 (live-demo rule): the Orchestrator desk never shows TEST / replay / demo data while the market is live.
-// One shared gate (desk-format.js testGate) decides from GET /api/orchestrator/test-mode; desk v2, the classic
+// One shared gate (desk-format.js testGate) decides from GET /api/ideas/test-mode; desk v2, the classic
 // ideas view and the Review "Show TEST data" button all use it, so the TEST switch is disabled with the reason in
 // market hours and enabled (and labelled TEST) outside them.
 const test = require('node:test');

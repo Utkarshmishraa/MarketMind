@@ -3,7 +3,7 @@
 Live 26 Oct: ENTRY_DETECTED came a median 16.6 s (max 29.3 s) after the fill, while the same fill's PERSONAL_OPENED
 reached the decisions service in 3-6 s. Root cause: the link (monitor.auto_link / auto_link_alerted) was made only by
 the early-exit worker pass, every early_exit.yaml worker_interval_seconds (30 s); the open event that already arrives
-(POST /api/orchestrator/inbox/personal-events) did nothing for the link.
+(POST /api/ideas/inbox/personal-events) did nothing for the link.
 
 Fix: on PERSONAL_OPENED / POSITION_ADDED the decisions service runs the SAME link step (monitor.link_positions, shared
 with the worker pass) on one fresh Tracker read; the 30 s worker pass stays the safety net. Every idea and position
@@ -95,7 +95,7 @@ def test_t2030_the_open_event_starts_the_link_step_and_other_events_do_not(tmp_p
     with TestClient(create_app(settings)) as client:
         for event_id, kind in (("e1", "STOP_NEAR"), ("e2", "PERSONAL_OPENED"), ("e3", "TRAIL_MOVED"),
                                ("e4", "POSITION_ADDED")):
-            answer = client.post("/api/orchestrator/inbox/personal-events",
+            answer = client.post("/api/ideas/inbox/personal-events",
                                  json={**base, "event_id": event_id, "event_type": kind}).json()
             assert answer["status"] == "accepted"
     assert calls == [("LIVE", "http://tracker.test"), ("LIVE", "http://tracker.test")]

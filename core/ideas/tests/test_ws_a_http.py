@@ -50,7 +50,7 @@ def test_a_slow_database_read_does_not_block_a_concurrent_health_call(app_repo, 
         async with app.router.lifespan_context(app):
             async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
                 started = time.monotonic()
-                slow = asyncio.create_task(client.get("/api/orchestrator/history?limit=5"))
+                slow = asyncio.create_task(client.get("/api/ideas/history?limit=5"))
                 await asyncio.sleep(0.2)
                 health_started = time.monotonic()
                 health = await client.get("/health")
@@ -72,7 +72,7 @@ def _gzip_app():
     def big():
         return JSONResponse({"rows": [{"a": "x" * 50}] * 200})
 
-    @app.get("/api/orchestrator/events")
+    @app.get("/api/ideas/events")
     def events():
         def gen():
             yield "event: decision\ndata: {}\n\n"
@@ -83,7 +83,7 @@ def test_json_is_gzipped_and_sse_is_not():
     with TestClient(_gzip_app()) as client:
         big = client.get("/big", headers={"Accept-Encoding": "gzip"})
         assert big.headers["content-encoding"] == "gzip" and big.json()["rows"][0]["a"] == "x" * 50
-        stream = client.get("/api/orchestrator/events", headers={"Accept-Encoding": "gzip", "Accept": "text/event-stream"})
+        stream = client.get("/api/ideas/events", headers={"Accept-Encoding": "gzip", "Accept": "text/event-stream"})
         assert "content-encoding" not in stream.headers and stream.text.startswith("event: decision")
         plain = client.get("/big", headers={"Accept-Encoding": "identity"})
         assert "content-encoding" not in plain.headers
@@ -94,7 +94,7 @@ def test_the_real_app_compresses_history_but_never_the_event_stream(app_repo):
     with TestClient(app) as client:
         for i in range(40):   # T-2144: the recorded decisions (archive rows) make a list read worth compressing
             _alert(repo, f"h{i}", (base + timedelta(minutes=i)).isoformat(), "CONTEXT")
-        response = client.get("/api/orchestrator/history?limit=200", headers={"Accept-Encoding": "gzip"})
+        response = client.get("/api/ideas/history?limit=200", headers={"Accept-Encoding": "gzip"})
         assert response.status_code == 200 and response.headers.get("content-encoding") == "gzip"
         # the middleware stack must treat the SSE path as a pass-through
         stack = app.middleware_stack
@@ -115,13 +115,13 @@ def test_history_latest_returns_only_new_alerts_after_a_cursor(app_repo):
             _alert(repo, f"n{i}", (base + timedelta(minutes=i)).isoformat(), "NO_TRADE")
         _alert(repo, "a1", (base + timedelta(minutes=10)).isoformat())
         _alert(repo, "a2", (base + timedelta(minutes=20)).isoformat(), "ALERT_PE")
-        first = client.get("/api/orchestrator/history/latest").json()
+        first = client.get("/api/ideas/history/latest").json()
         assert [i["decision_id"] for i in first["items"]] == ["a2", "a1"] and first["latest_id"] == "a2"
         assert first["poll_seconds"] >= 10
-        assert client.get("/api/orchestrator/history/latest?after=a2").json()["items"] == []
-        after_a1 = client.get("/api/orchestrator/history/latest?after=a1").json()
+        assert client.get("/api/ideas/history/latest?after=a2").json()["items"] == []
+        after_a1 = client.get("/api/ideas/history/latest?after=a1").json()
         assert [i["decision_id"] for i in after_a1["items"]] == ["a2"]
-        unchanged = client.get("/api/orchestrator/history/latest?after=a2")
+        unchanged = client.get("/api/ideas/history/latest?after=a2")
         assert len(unchanged.content) < 200          # a tiny response, not 530 KB
 
 # ---- chart cache -----------------------------------------------------------------------------------------
@@ -173,20 +173,20 @@ def test_watch_chart_hits_kite_once_per_bar_and_serves_stale_on_failure(app_repo
         # watch_market is a closure; patch its resolve through the class
         from ideas.watch_market import WatchMarket
         monkeypatch.setattr(WatchMarket, "resolve", lambda self, token: resolve(token))
-        first = client.get("/api/orchestrator/watch/chart?instrument_token=1&timeframe=5m")
-        second = client.get("/api/orchestrator/watch/chart?instrument_token=1&timeframe=5m")
+        first = client.get("/api/ideas/watch/chart?instrument_token=1&timeframe=5m")
+        second = client.get("/api/ideas/watch/chart?instrument_token=1&timeframe=5m")
         assert first.status_code == 200 and second.status_code == 200 and len(calls) == 1
         # expire the entry, then make Kite fail: last good candles come back marked stale
         key = ("watch", 1, "5m")
         expires, stored, result = app.state.chart_cache._items[key]
         app.state.chart_cache._items[key] = (0.0, stored, result)      # expire the entry deterministically
         outcomes["fail"] = True
-        third = client.get("/api/orchestrator/watch/chart?instrument_token=1&timeframe=5m")
+        third = client.get("/api/ideas/watch/chart?instrument_token=1&timeframe=5m")
         assert key and third.status_code == 200 and third.json()["stale"] is True and "Kite 502" in third.json()["stale_reason"]
         assert len(calls) == 2
         # a different key with nothing cached surfaces the error (no fabricated candles)
         with pytest.raises(RuntimeError):
-            client.get("/api/orchestrator/watch/chart?instrument_token=2&timeframe=5m")
+            client.get("/api/ideas/watch/chart?instrument_token=2&timeframe=5m")
 
 # ---- operations summary ----------------------------------------------------------------------------------
 def test_summary_is_computed_in_sql_and_cached(tmp_path, monkeypatch):

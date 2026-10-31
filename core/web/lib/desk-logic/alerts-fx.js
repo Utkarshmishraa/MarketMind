@@ -378,7 +378,7 @@
   const chimeAllowed = c => !(c.muted || c.quiet || c.flood);
   // ── New-idea sound policy (user decisions 8 Oct 2026, market expert panel Q4; DECISION-LEDGER NOTE 8 Oct) ─────────────
   // Only top-ranked new ideas chime, and none from new_idea_sound_until (14:45 IST) on. The values come from
-  // config/alerts.yaml through GET /api/orchestrator/desk/day-policy (orchestrator/desk_day.py), never from this file.
+  // config/alerts.yaml through GET /api/ideas/desk/day-policy (orchestrator/desk_day.py), never from this file.
   // A silent idea is still listed with its note; exit and stop sounds (plan() above) are never touched by this.
   // Top-ranked = the idea's underlying + direction (CE / long = BUY, PE / short = SELL) is in the day's ranked shortlist
   // (the daily scan ranked by score, cut to ideas.yaml ranking.top_n). Policy not loaded or invalid: the earlier behaviour

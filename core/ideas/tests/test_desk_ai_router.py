@@ -64,19 +64,19 @@ def client(answer_text="Why it fired: SIMULATED breakout at 100.", fail=None, ca
 
 def test_idea_explain_is_labelled_ai_and_cached():
     c, calls = client()
-    r = c.get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"}).json()
+    r = c.get("/api/ideas/desk/ai/explain", params={"idea_id": "i-1"}).json()
     assert r["available"] and r["ai"] and r["text"].startswith("Why it fired")
     assert "please verify" in r["label"] and "never approves, sizes or executes" in r["label"]
     assert r["provider"] == "qwen via AIAD (local model)"
     assert calls[0][0] == "desk_explain" and "Data quality" in calls[0][1]
     assert calls[0][2]["idea"]["idea_id"] == "i-1"
-    again = c.get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"}).json()
+    again = c.get("/api/ideas/desk/ai/explain", params={"idea_id": "i-1"}).json()
     assert again["cached"] is True and len(calls) == 1
 
 
 def test_decision_explain_uses_explain_decision_and_computed_data_quality():
     c, calls = client()
-    r = c.get("/api/orchestrator/desk/ai/explain", params={"decision_id": "d-1"}).json()
+    r = c.get("/api/ideas/desk/ai/explain", params={"decision_id": "d-1"}).json()
     assert r["available"] and "Why it fired: SIMULATED: CE setup armed." in r["text"] and "What to check: spread wide" in r["text"]
     assert r["data_quality"] == "LIVE_FRESH" and calls[0][0] == "explain_decision"
 
@@ -84,39 +84,39 @@ def test_decision_explain_uses_explain_decision_and_computed_data_quality():
 def test_unavailable_returns_the_reason_and_is_not_cached():
     calls = []
     c, _ = client(fail="AIAD HTTP 401", calls=calls)
-    r = c.get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"}).json()
+    r = c.get("/api/ideas/desk/ai/explain", params={"idea_id": "i-1"}).json()
     assert r == {"available": False, "reason": "AIAD HTTP 401", "label": desk_ai_router.LABEL}
-    c.get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"})
+    c.get("/api/ideas/desk/ai/explain", params={"idea_id": "i-1"})
     assert len(calls) == 2
 
 
 def test_missing_subject_and_unknown_ids():
     c, _ = client()
-    assert c.get("/api/orchestrator/desk/ai/explain").status_code == 422
-    assert c.get("/api/orchestrator/desk/ai/explain", params={"idea_id": "nope"}).status_code == 404
-    assert c.get("/api/orchestrator/desk/ai/explain", params={"decision_id": "nope"}).status_code == 404
+    assert c.get("/api/ideas/desk/ai/explain").status_code == 422
+    assert c.get("/api/ideas/desk/ai/explain", params={"idea_id": "nope"}).status_code == 404
+    assert c.get("/api/ideas/desk/ai/explain", params={"decision_id": "nope"}).status_code == 404
 
 
 def test_approve_and_sizing_wording_is_withheld():
     for text in ("You could approve this idea.", "Position sizing: 3 lots.", "Take 2 lots here.", "Place an order now."):
         c, _ = client(answer_text=text)
-        r = c.get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"}).json()
+        r = c.get("/api/ideas/desk/ai/explain", params={"idea_id": "i-1"}).json()
         assert r["available"] is False and r["withheld"] is True and "text" not in r, text
 
 
 def test_ask_sends_focus_and_session_evidence():
     c, calls = client(answer_text="The evidence shows the stop at 80.")
-    r = c.post("/api/orchestrator/desk/ai/ask", json={"question": "Which risk checks applied?", "idea_id": "i-1"}).json()
+    r = c.post("/api/ideas/desk/ai/ask", json={"question": "Which risk checks applied?", "idea_id": "i-1"}).json()
     assert r["available"] and r["focus"] is True and r["question"] == "Which risk checks applied?"
     purpose, question, evidence = calls[0]
     assert purpose == "desk_ask" and evidence["focus"]["idea"]["idea_id"] == "i-1"
     assert "decisions_today" not in evidence and "no_trade_cycles_today" not in evidence   # T-2437: retired engine
-    assert c.post("/api/orchestrator/desk/ai/ask", json={"question": "x"}).status_code == 422
+    assert c.post("/api/ideas/desk/ai/ask", json={"question": "x"}).status_code == 422
 
 
 def test_debrief_includes_personal_trades_and_safe_side_words():
     c, calls = client(answer_text="Session: 1 idea, 1 alert. Your trades: 2 closed.")
-    r = c.get("/api/orchestrator/desk/ai/debrief").json()
+    r = c.get("/api/ideas/desk/ai/debrief").json()
     assert r["available"] and r["session"]
     evidence = calls[0][2]
     assert evidence["your_trades"] == {"available": True, "closed_count": 2}
@@ -139,7 +139,7 @@ def test_past_date_debrief_reads_the_trackers_matching_date():
 
     app = FastAPI()
     app.include_router(desk_ai_router.build_router(Repo(), Store(), answer_fn=answer_fn, personal_fn=historical_personal))
-    response = TestClient(app).get("/api/orchestrator/desk/ai/debrief?date=2026-10-08").json()
+    response = TestClient(app).get("/api/ideas/desk/ai/debrief?date=2026-10-08").json()
 
     assert response["available"] and dates == ["2026-10-08"]
     assert calls[0]["your_trades"]["date"] == "2026-10-08"
@@ -151,8 +151,8 @@ def test_no_order_or_decision_write_paths():
     for bad in ("place_order", "modify_order", "cancel_order", "/approve", "record_decision"):
         assert bad not in text
     routes = {(m, r.path) for r in desk_ai_router.build_router(Repo(), Store()).routes for m in r.methods}
-    assert routes == {("GET", "/api/orchestrator/desk/ai/explain"), ("POST", "/api/orchestrator/desk/ai/ask"),
-                      ("GET", "/api/orchestrator/desk/ai/debrief")}
+    assert routes == {("GET", "/api/ideas/desk/ai/explain"), ("POST", "/api/ideas/desk/ai/ask"),
+                      ("GET", "/api/ideas/desk/ai/debrief")}
 
 
 # --- T-1790: Explain answers at once (cached or pending); the model runs in the background; new ideas pre-generated
@@ -322,10 +322,10 @@ def test_ask_and_explain_carry_the_users_own_trades_from_the_tracker_summary():
     summary = {"available": True, "day_totals": {"open_legs": 1}, "open_legs": [{"name": "NIFTY 22200 CE (SIMULATED)",
                                                                               "r_multiple_now": -0.15}]}
     c, calls = client(answer_text="One trade of yours is open.", personal=summary)
-    assert c.post("/api/orchestrator/desk/ai/ask", json={"question": "What should I check?"}, headers=OWNER).json()["available"]
+    assert c.post("/api/ideas/desk/ai/ask", json={"question": "What should I check?"}, headers=OWNER).json()["available"]
     assert calls[-1][2]["personal_trades"] == summary
     assert "not the user's trades" in calls[-1][2]["note"]
-    c.get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"})
+    c.get("/api/ideas/desk/ai/explain", params={"idea_id": "i-1"})
     assert calls[-1][0] == "desk_explain" and calls[-1][2]["personal_trades"] == summary
 
 
@@ -337,10 +337,10 @@ def test_t2498_a_view_only_question_never_carries_the_owners_trades():
     # (service_token_setup gives every TestClient the owner's marker by default; each case overrides it)
     for headers in ({"X-MarketMind-Loopback-Write": ""}, {"X-MarketMind-Loopback-Write": "0"},
                     {"X-MarketMind-Loopback-Write": "true"}):
-        assert c.post("/api/orchestrator/desk/ai/ask", json={"question": "What are my trades?"}, headers=headers).json()["available"]
+        assert c.post("/api/ideas/desk/ai/ask", json={"question": "What are my trades?"}, headers=headers).json()["available"]
         asked = [ev for purpose, _, ev in calls if purpose == "desk_ask"][-1]
         assert asked["personal_trades"] == desk_ai_router.OWNER_ONLY_PERSONAL and "715" not in json.dumps(asked)
-    c.post("/api/orchestrator/desk/ai/ask", json={"question": "What are my trades?"}, headers=OWNER)
+    c.post("/api/ideas/desk/ai/ask", json={"question": "What are my trades?"}, headers=OWNER)
     assert [ev for purpose, _, ev in calls if purpose == "desk_ask"][-1]["personal_trades"] == summary
 
 
@@ -355,14 +355,14 @@ def test_a_failed_tracker_read_is_stated_not_hidden():
 
     app = FastAPI()
     app.include_router(desk_ai_router.build_router(Repo(), Store(), None, answer_fn=answer_fn, personal_fn=broken, inline_wait_s=2.0))
-    assert TestClient(app).post("/api/orchestrator/desk/ai/ask", json={"question": "Any trades?"}, headers=OWNER).json()["available"]
+    assert TestClient(app).post("/api/ideas/desk/ai/ask", json={"question": "Any trades?"}, headers=OWNER).json()["available"]
     assert calls[0]["personal_trades"] == {"available": False, "reason": "Trade Tracker read failed (RuntimeError)"}
 
 
 def test_answer_text_never_shows_raw_field_names():
     c, _ = client(answer_text="There are no user trades in personal_trades. The `focus` row is i-1; "
                               "day_ideas is 1. Focus on the stop 80.")
-    r = c.post("/api/orchestrator/desk/ai/ask", json={"question": "What should I check?"}).json()
+    r = c.post("/api/ideas/desk/ai/ask", json={"question": "What should I check?"}).json()
     assert r["text"] == ("There are no user trades in your own trades. The row you have open is i-1; "
                          "today's ideas is 1. Focus on the stop 80.")
 
@@ -401,7 +401,7 @@ def _fixture_app(answer_text="Session: three ideas.", personal=None):
 
 def test_debrief_evidence_lists_the_days_ideas_with_outcomes_and_alert_counts():
     c, calls, store = _fixture_app()
-    assert c.get("/api/orchestrator/desk/ai/debrief").json()["available"]
+    assert c.get("/api/ideas/desk/ai/debrief").json()["available"]
     block = calls[0][1]["day_ideas"]
     assert block["ideas_total"] == 3 and block["ideas_by_status"] == {"CLOSED": 2, "APPROACHING": 1}
     rows = {r["id"]: r for r in block["ideas_list"]}
@@ -416,7 +416,7 @@ def test_debrief_evidence_lists_the_days_ideas_with_outcomes_and_alert_counts():
 
 def test_ask_about_the_day_carries_the_days_ideas_not_only_the_decisions_table():
     c, calls, _ = _fixture_app()
-    assert c.post("/api/orchestrator/desk/ai/ask", json={"question": "how was my trading day today"}).json()["available"]
+    assert c.post("/api/ideas/desk/ai/ask", json={"question": "how was my trading day today"}).json()["available"]
     evidence = calls[0][1]
     assert [r["id"] for r in evidence["day_ideas"]["ideas_list"]][:2] == ["sim-a1", "sim-b2"]   # entered first
     assert evidence["is_today"] is True
@@ -425,23 +425,23 @@ def test_ask_about_the_day_carries_the_days_ideas_not_only_the_decisions_table()
 def test_live_mode_never_carries_a_test_data_label():
     c, calls, _ = _fixture_app(answer_text="The data shows this session is historical test data from today. "
                                            "Three ideas fired.")
-    debrief = c.get("/api/orchestrator/desk/ai/debrief").json()
-    ask = c.post("/api/orchestrator/desk/ai/ask", json={"question": "how was my day"}).json()
+    debrief = c.get("/api/ideas/desk/ai/debrief").json()
+    ask = c.post("/api/ideas/desk/ai/ask", json={"question": "how was my day"}).json()
     for (_, evidence), answer in zip(calls, (debrief, ask)):
         text = json.dumps(evidence).lower()
         assert evidence["data_mode"].startswith("LIVE")
         assert "test data" not in text and "replay" not in text and "historical" not in text
         assert answer["text"] == "Three ideas fired." and "test data" in answer["warnings"][0]
     # T-1851: the old TEST store is retired; a replay ask is refused, never answered from another store
-    assert c.post("/api/orchestrator/desk/ai/ask", json={"question": "how was my day", "mode": "replay"}).status_code == 422
-    assert c.get("/api/orchestrator/desk/ai/explain?idea_id=sim-a1&mode=replay").status_code == 422
+    assert c.post("/api/ideas/desk/ai/ask", json={"question": "how was my day", "mode": "replay"}).status_code == 422
+    assert c.get("/api/ideas/desk/ai/explain?idea_id=sim-a1&mode=replay").status_code == 422
 
 
 def test_evidence_stays_within_the_size_limit_with_a_full_day():
     many = [{**DAY[i % 3], "idea_id": f"sim-{i:03d}"} for i in range(150)]
     c, calls, store = _fixture_app()
     store.ideas_list = many
-    c.get("/api/orchestrator/desk/ai/debrief")
+    c.get("/api/ideas/desk/ai/debrief")
     evidence = calls[0][1]
     assert len(json.dumps(evidence, separators=(",", ":"))) <= desk_ai_router.EVIDENCE_MAX_CHARS
     block = evidence["day_ideas"]
@@ -458,7 +458,7 @@ def test_debrief_budget_is_the_trackers_day_budget():
     other = {**tracker_budget, "realised_net": -900.0, "used": 900.0, "remaining": 3986.07, "used_pct": 18.4}
     personal = summarise(body, other)    # the Orchestrator risk-day block differs: the Tracker's figure wins
     c, calls, _ = _fixture_app(personal=personal)
-    c.get("/api/orchestrator/desk/ai/debrief")
+    c.get("/api/ideas/desk/ai/debrief")
     risk = calls[0][1]["your_trades"]["risk_today"]
     for key in ("realised_net", "used"):
         assert risk[key] == tracker_budget[key]
@@ -472,12 +472,12 @@ def test_idea_explain_cache_survives_a_new_event_but_not_a_status_change(monkeyp
     c, calls = client()
     current = {**IDEA, "events": list(IDEA["events"])}
     monkeypatch.setattr(Store, "idea", lambda self, idea_id, events="full": dict(current) if idea_id == "i-1" else None)
-    c.get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"})
+    c.get("/api/ideas/desk/ai/explain", params={"idea_id": "i-1"})
     current["events"] = current["events"] + [{"type": "PRICE", "at": "2026-10-09T04:05:00+00:00", "price": 104}]
-    assert c.get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"}).json()["cached"] is True
+    assert c.get("/api/ideas/desk/ai/explain", params={"idea_id": "i-1"}).json()["cached"] is True
     assert len(calls) == 1                     # before: the event count was in the key, so every event re-asked the model
     current["status"] = "TARGET_1_HIT"
-    assert "cached" not in c.get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"}).json()
+    assert "cached" not in c.get("/api/ideas/desk/ai/explain", params={"idea_id": "i-1"}).json()
     assert len(calls) == 2
 
 
@@ -510,7 +510,7 @@ def test_idea_explain_reads_personal_trades_and_the_quote_side_by_side(monkeypat
 
     app = FastAPI()
     app.include_router(desk_ai_router.build_router(Repo(), Store(), None, answer_fn=answer_fn, personal_fn=personal_fn, inline_wait_s=2.0))
-    body = TestClient(app).get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"}).json()
+    body = TestClient(app).get("/api/ideas/desk/ai/explain", params={"idea_id": "i-1"}).json()
     assert body["available"], body
     # run one after the other, the first read times out waiting for the second and is reported as failed
     assert seen[0]["personal_trades"] == {"available": True, "closed_count": 0}

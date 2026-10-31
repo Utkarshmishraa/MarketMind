@@ -19,12 +19,12 @@ const slow = (body: unknown, ms: number) => async (r: {fulfill: (o: unknown) => 
 async function mockSlowOptions(page: Page) {
   await mockShell(page, {});
   await mockInsightContext(page, F.CONTEXT_CONFIG, {handle: (route, body) => slow(body, 300)(route)});
-  await page.route('**/api/market-insight/market/session*', slow(F.OPEN, 300));
-  await page.route('**/api/market-insight/oi/analytics/*', slow(F.OI, 500));
-  await page.route('**/api/market-insight/signals/atm-signals*', slow(F.ATM, 1800));
-  await page.route('**/api/market-insight/signals/smart-money/*', slow(F.SMART_MONEY, 1200));
-  await page.route('**/api/market-insight/market/option-chain/*', slow(F.CHAIN, 1200));
-  await page.route('**/api/market-insight/signals/decision/*', slow(F.DECISION, 800));
+  await page.route('**/api/market-data/market/session*', slow(F.OPEN, 300));
+  await page.route('**/api/market-data/oi/analytics/*', slow(F.OI, 500));
+  await page.route('**/api/market-data/signals/atm-signals*', slow(F.ATM, 1800));
+  await page.route('**/api/market-data/signals/smart-money/*', slow(F.SMART_MONEY, 1200));
+  await page.route('**/api/market-data/market/option-chain/*', slow(F.CHAIN, 1200));
+  await page.route('**/api/market-data/signals/decision/*', slow(F.DECISION, 800));
 }
 
 test('T-1439 Options first client navigation: KPI strip and OI ladder from the OI read alone, no layout shift @timing', async ({page}) => {

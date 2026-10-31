@@ -93,11 +93,11 @@ def seed(store, eid, contract=NIFTY, entry=100.0, stop=85.0, targets=(115.0, 122
 
 
 def approve(client, eid, body=None):
-    return client.post(f"/api/orchestrator/inbox/{eid}/approve", json=body or {})
+    return client.post(f"/api/ideas/inbox/{eid}/approve", json=body or {})
 
 
 def card(client, eid):
-    return next(i for i in client.get("/api/orchestrator/inbox").json()["items"] if i["event_id"] == eid)
+    return next(i for i in client.get("/api/ideas/inbox").json()["items"] if i["event_id"] == eid)
 
 
 # ── positive control and D-006 ─────────────────────────────────────────────────────────────────────────────────────────

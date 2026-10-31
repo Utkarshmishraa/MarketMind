@@ -195,7 +195,7 @@ def insight_levels(market_context: dict | None) -> dict:
 
 def assemble(context: dict | None, ideas: Iterable[dict], insight: dict | None, now: datetime,
              stale_after_seconds: float, schedule: shared.session.Schedule | None = None) -> dict:
-    """What GET /api/orchestrator/nifty-context answers. Read-only."""
+    """What GET /api/ideas/nifty-context answers. Read-only."""
     age, as_of = None, None
     if context and context.get("as_of"):
         try:

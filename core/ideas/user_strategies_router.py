@@ -1,6 +1,6 @@
 """T-1242 / T-1245: HTTP for the user's own strategies on the Backtest page (RESEARCH / USER only).
 
-The decisions service serves the Backtest page (/api/orchestrator/backtest/*), so it owns these routes. They read
+The decisions service serves the Backtest page (/api/ideas/backtest/*), so it owns these routes. They read
 and write ONLY the strategy_lab user store (strategy_lab/user_store.py): this module imports nothing of the idea
 pipeline, alerts, inbox, Desk, signal engine or Tracker (tests/ops/test_user_strategies_no_live_path.py).
 
@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from strategy_lab.user_spec import LABEL, UserSpecError, catalogue, load_bounds
 from strategy_lab.user_store import ActiveLimitError, UserStrategyStore
 
-PREFIX = "/api/orchestrator/strategy-lab/user-strategies"
+PREFIX = "/api/ideas/strategy-lab/user-strategies"
 
 
 class SaveBody(BaseModel):

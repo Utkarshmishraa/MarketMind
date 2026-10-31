@@ -11,13 +11,13 @@ describe('chart reads: a time limit or an AbortSignal', () => {
   it('turns a time limit into an AbortSignal fetch accepts', async () => {
     const fetch = vi.fn(async (_url, init) => { expect(init.signal).toBeInstanceOf(AbortSignal); expect(init.signal.aborted).toBe(false); return ok(); });
     vi.stubGlobal('fetch', fetch);
-    await expect(getJson('/mia-backend/server/zerodha/candles/history?symbol=X', 25_000)).resolves.toEqual({candles: []});
+    await expect(getJson('/api/broker/zerodha/candles/history?symbol=X', 25_000)).resolves.toEqual({candles: []});
     expect(fetch).toHaveBeenCalledTimes(1);
   });
   it("the caller's AbortSignal cancels the read ('aborted', never a time-out)", async () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
     const controller = new AbortController();
-    const pending = getJson('/mia-backend/server/zerodha/candles/history?symbol=Y', controller.signal, 25_000);
+    const pending = getJson('/api/broker/zerodha/candles/history?symbol=Y', controller.signal, 25_000);
     controller.abort();
     await expect(pending).rejects.toThrow('aborted');
   });

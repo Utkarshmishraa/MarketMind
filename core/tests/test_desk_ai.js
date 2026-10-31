@@ -192,11 +192,11 @@ test('Ask sends the open row as focus; Debrief calls its route', async () => {
   assert.equal(AI.subjectOf(ideaRow('7', {test: true})), null);
   const r = await h.core.ask('Which risk checks applied?', AI.subjectOf(ideaRow('7')));
   assert.equal(r.status, 'ok');
-  assert.equal(h.calls[0].url, '/api/orchestrator/desk/ai/ask');
+  assert.equal(h.calls[0].url, '/api/ideas/desk/ai/ask');
   assert.deepEqual(JSON.parse(h.calls[0].init.body), {question: 'Which risk checks applied?', mode: 'live', idea_id: 'i-7'});
   assert.equal((await h.core.ask('x', null)).status, 'unavailable');
   await h.core.debrief();
-  assert.equal(h.calls.at(-1).url, '/api/orchestrator/desk/ai/debrief');
+  assert.equal(h.calls.at(-1).url, '/api/ideas/desk/ai/debrief');
 });
 
 test('subjects: idea id, decision id, or nothing', () => {

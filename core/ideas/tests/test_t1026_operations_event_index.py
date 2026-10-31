@@ -1,4 +1,4 @@
-"""T-1026: GET /api/orchestrator/batch-health took ~19 s live (18 Oct). Measured in the container on the live file: the two
+"""T-1026: GET /api/ideas/batch-health took ~19 s live (18 Oct). Measured in the container on the live file: the two
 Operations.events(names) reads took 1.9 s and 9.9 s, walking the timestamp index over the slow Windows bind mount
 (603k rows, 375 MB). With the (event, timestamp) index they read a few pages (0.00 s on a copy; index build 0.3 s)."""
 from __future__ import annotations

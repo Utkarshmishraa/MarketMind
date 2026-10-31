@@ -1,5 +1,5 @@
 // T-2509 W (owner 31 Oct 2026: "ADD a warning-only personal daily-loss limit"): the limit is set in System › Storage and
-// settings › Every setting, beside the alerts-per-day cap, through POST /api/orchestrator/ui-prefs/day-loss (empty clears
+// settings › Every setting, beside the alerts-per-day cap, through POST /api/ideas/ui-prefs/day-loss (empty clears
 // it). The words say it only warns and never blocks. Fails on the old code: no day-loss control, path or input existed.
 // SIMULATED answers; fetch is a stub; nothing reaches a service.
 import {describe, expect, it, vi} from 'vitest';
@@ -33,7 +33,7 @@ describe('the daily-loss limit control (warning only)', () => {
   it('Save posts to ui-prefs/day-loss; the server\'s refusal is said in its words', async () => {
     const post = vi.fn(async () => new Response(JSON.stringify({value: 6000}), {status: 200}));
     await saveDayLoss('6000', post);
-    expect(DAY_LOSS_PATH).toBe('/api/orchestrator/ui-prefs/day-loss');
+    expect(DAY_LOSS_PATH).toBe('/api/ideas/ui-prefs/day-loss');
     expect(String(post.mock.calls[0][0])).toMatch(/\/api\/orchestrator\/ui-prefs\/day-loss$/);
     expect(post.mock.calls[0][1]).toMatchObject({method: 'POST', body: JSON.stringify({value: 6000, source: 'web'})});
     const refuse = vi.fn(async () => new Response(JSON.stringify({detail: 'value must be more than 0'}), {status: 422}));

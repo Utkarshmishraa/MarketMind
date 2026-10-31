@@ -7,7 +7,7 @@
 import {orchestratorBaseUrl} from './backend-transport';
 import {getJson} from './get-json';
 
-export const CONFIG_CONTEXT_PATH = '/api/orchestrator/config-context';
+export const CONFIG_CONTEXT_PATH = '/api/ideas/config-context';
 
 /** The payload; THROWS when it cannot be read (T-1431: a failed read keeps the last good answer and is read again). */
 export async function fetchConfigContext({timeoutMs = 15000} = {}) {

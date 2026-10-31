@@ -292,9 +292,9 @@ def test_link_routes_never_freeze_the_loop(tmp_path, monkeypatch):
     link = approve(store, make_idea("a", "X26OCT100CE", 1), "10:05")
     tracker.items = [position("p1", "X26OCT100CE", "10:02")]
     lid = link["link_id"]
-    steps = [(f"/api/orchestrator/links/{lid}/enter", {"position_id": "p1", "note": "SIMULATED"}, "ENTERED"),
-             (f"/api/orchestrator/links/{lid}/unlink", {"note": "SIMULATED wrong link"}, "WAITING_ENTRY"),
-             (f"/api/orchestrator/links/{lid}/skip", {"note": "SIMULATED not taking it"}, "SKIPPED")]
+    steps = [(f"/api/ideas/links/{lid}/enter", {"position_id": "p1", "note": "SIMULATED"}, "ENTERED"),
+             (f"/api/ideas/links/{lid}/unlink", {"note": "SIMULATED wrong link"}, "WAITING_ENTRY"),
+             (f"/api/ideas/links/{lid}/skip", {"note": "SIMULATED not taking it"}, "SKIPPED")]
     for path, body, state in steps:
         response = no_sqlite_on_the_loop(_post(client, path, body), path)
         assert response.status_code == 200, response.text
@@ -307,7 +307,7 @@ def test_reject_never_freezes_the_loop(tmp_path, monkeypatch):
     created = store.save_ideas([make_idea("r", "X26OCT100CE", 1)])
     event_id = [c for c in created if c["payload"]["event_type"] == "IDEA"][0]["event_id"]
     response = no_sqlite_on_the_loop(
-        _post(client, f"/api/orchestrator/inbox/{event_id}/reject", {"note": "SIMULATED"}), "reject")
+        _post(client, f"/api/ideas/inbox/{event_id}/reject", {"note": "SIMULATED"}), "reject")
     assert response.status_code == 200, response.text
     assert store.inbox.get(event_id)["status"] == "REJECTED"
 
@@ -321,7 +321,7 @@ def test_inbox_event_routes_never_freeze_the_loop(tmp_path, monkeypatch):
     personal = {"event_id": "p1", "category": "PERSONAL_TRADE", "source": "PERSONAL", "event_type": "STOP_NEAR",
                 "tradingsymbol": "X26OCT100CE", "underlying": "X", "message": "SIMULATED near the stop.",
                 "event_timestamp": now}
-    for path, body in (("/api/orchestrator/inbox/events", trade), ("/api/orchestrator/inbox/personal-events", personal)):
+    for path, body in (("/api/ideas/inbox/events", trade), ("/api/ideas/inbox/personal-events", personal)):
         response = no_sqlite_on_the_loop(_post(client, path, body), path)
         assert response.status_code == 200 and response.json()["status"] == "accepted", response.text
     assert store.inbox.get("t1") is not None and store.inbox.get("p1")["status"] == "ALERT_ONLY"
@@ -338,7 +338,7 @@ def test_approve_never_freezes_the_loop(tmp_path, monkeypatch):
     event_id = [c for c in created if c["payload"]["event_type"] == "IDEA"][0]["event_id"]
     body = {"note": "SIMULATED", "override_reason": "SIMULATED: checked the chart and the quote myself"}
     response = no_sqlite_on_the_loop(
-        _post(client, f"/api/orchestrator/inbox/{event_id}/approve?mode=live", body), "approve")
+        _post(client, f"/api/ideas/inbox/{event_id}/approve?mode=live", body), "approve")
     assert response.status_code in (200, 409), response.text
 
 
@@ -450,13 +450,13 @@ def test_no_sqlite_on_the_event_loop_during_inbox_monitor_and_decide_requests(tm
     with TestClient(create_app(settings)) as client:
         probe = LoopSqliteProbe(monkeypatch)   # after start-up: the requests are what is measured
         reasons = {"override_reason": "SIMULATED: checked the chart and the quote myself", "note": "SIMULATED"}
-        calls = [client.get("/api/orchestrator/monitor"),
-                 client.get("/api/orchestrator/inbox", params={"mode": "live", "limit": 200}),
-                 client.get("/api/orchestrator/inbox", params={"mode": "live", "view": "queue", "limit": 50}),
-                 client.post(f"/api/orchestrator/inbox/{pending[0]}/approve", json=reasons),
-                 client.post(f"/api/orchestrator/inbox/{pending[1]}/reject", json={"note": "SIMULATED"}),
-                 client.post(f"/api/orchestrator/links/{link['link_id']}/skip", json={"note": "SIMULATED"}),
-                 client.post("/api/orchestrator/inbox/events", json={
+        calls = [client.get("/api/ideas/monitor"),
+                 client.get("/api/ideas/inbox", params={"mode": "live", "limit": 200}),
+                 client.get("/api/ideas/inbox", params={"mode": "live", "view": "queue", "limit": 50}),
+                 client.post(f"/api/ideas/inbox/{pending[0]}/approve", json=reasons),
+                 client.post(f"/api/ideas/inbox/{pending[1]}/reject", json={"note": "SIMULATED"}),
+                 client.post(f"/api/ideas/links/{link['link_id']}/skip", json={"note": "SIMULATED"}),
+                 client.post("/api/ideas/inbox/events", json={
                      "event_id": "t1", "event_type": "TARGET_HIT", "mode": "ALERT", "underlying": "X",
                      "tradingsymbol": "X26OCT100CE", "event_timestamp": datetime.now(UTC).isoformat()})]
         monkeypatch.undo()
@@ -467,7 +467,7 @@ def test_no_sqlite_on_the_event_loop_during_inbox_monitor_and_decide_requests(tm
 
 
 def test_signal_gateway_post_runs_no_sqlite_on_the_loop(tmp_path, monkeypatch):
-    """POST /api/orchestrator/signals (signal engine, every 5-minute bar): evaluate read the session budget
+    """POST /api/ideas/signals (signal engine, every 5-minute bar): evaluate read the session budget
     (accepted_today) and the F&O ban list synchronously on the loop. The probe catches it deterministically (a
     lock-hold test cannot: the thread hops before it absorb the hold)."""
     from ideas.tests.test_signal_router import Harness, payload

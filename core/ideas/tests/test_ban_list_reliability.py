@@ -96,7 +96,7 @@ def test_all_attempts_fail_is_bounded_and_unavailable(tmp_path):
     results = cli.download(ban_config(tmp_path), only=["nse_fo_ban"], http=http(handler, sleeps), now=lambda: FETCHED,
                            push_transport=httpx.MockTransport(lambda r: recorded.append(r) or httpx.Response(200, json={})))
     assert results["nse_fo_ban"]["status"] == "UNAVAILABLE" and "ReadTimeout" in results["nse_fo_ban"]["error"]
-    assert [r.url.path for r in recorded] == ["/api/orchestrator/ban-list/attempts"]
+    assert [r.url.path for r in recorded] == ["/api/ideas/ban-list/attempts"]
     assert len(calls) == 3 and sleeps == [90, 90]                   # no storm of 6 requests in 2 minutes
 
 
@@ -154,7 +154,7 @@ def test_target_date_is_next_trading_day_after_the_evening_cutoff():
 
 def test_timer_skips_closed_days_and_loaded_lists_but_runs_when_unknown(monkeypatch):
     monkeypatch.delenv("MARKET_EVENTS_BAN_PUSH_URL", raising=False)
-    cfg = {"sources": {"nse_fo_ban": {"push_url": "http://127.0.0.1:8001/api/orchestrator/ban-list"}}}
+    cfg = {"sources": {"nse_fo_ban": {"push_url": "http://127.0.0.1:8001/api/ideas/ban-list"}}}
     loaded = lambda body: httpx.MockTransport(lambda r: httpx.Response(200, json=body))  # noqa: E731
 
     def down(request):
@@ -203,14 +203,14 @@ def test_manual_load_clears_the_incident_and_stays_guarded(monkeypatch, tmp_path
         incident = _snapshot(tmp_path, today=day, loaded=batch_health.ban_list_loaded(store, day))
         assert "FO_BAN_LIST_NOT_LOADED" in {a["kind"] for a in incident["alerts"]}
 
-        assert client.post("/api/orchestrator/ban-list", headers={"Origin": "https://evil.example"},
+        assert client.post("/api/ideas/ban-list", headers={"Origin": "https://evil.example"},
                            json={"symbols": ["SAIL"], "as_of": "2026-10-06", "source": "MANUAL"}).status_code == 403
         for bad in ({"symbols": ["BAD SYMBOL"], "as_of": "2026-10-06"}, {"symbols": ["SAIL"], "as_of": "6 Oct"},
                     {"symbols": ["SAIL"], "as_of": "2026-10-06", "source": "TELEGRAM"}):
-            assert client.post("/api/orchestrator/ban-list", json=bad).status_code == 422
+            assert client.post("/api/ideas/ban-list", json=bad).status_code == 422
         assert not batch_health.ban_list_loaded(store, day)
 
-        ok = client.post("/api/orchestrator/ban-list", json={"symbols": ["sail", "AMBUJACEM"], "as_of": "2026-10-06",
+        ok = client.post("/api/ideas/ban-list", json={"symbols": ["sail", "AMBUJACEM"], "as_of": "2026-10-06",
                                                              "source": "MANUAL"})
         assert ok.status_code == 200 and ok.json() == {"set": 2, "as_of": "2026-10-06", "source": "MANUAL"}
         assert batch_health.ban_list_loaded(BanListStore(db), day)
@@ -219,7 +219,7 @@ def test_manual_load_clears_the_incident_and_stays_guarded(monkeypatch, tmp_path
 
         # "no stocks in ban" is a valid explicit load
         empty_day = date(2026, 10, 7)
-        assert client.post("/api/orchestrator/ban-list", json={"symbols": [], "as_of": "2026-10-07", "source": "MANUAL"}).status_code == 200
+        assert client.post("/api/ideas/ban-list", json={"symbols": [], "as_of": "2026-10-07", "source": "MANUAL"}).status_code == 200
         assert batch_health.ban_list_loaded(BanListStore(db), empty_day)
-        listing = client.get("/api/orchestrator/ban-list").json()
+        listing = client.get("/api/ideas/ban-list").json()
         assert {row["as_of_date"] for row in listing["loads"]} == {"2026-10-06", "2026-10-07"}

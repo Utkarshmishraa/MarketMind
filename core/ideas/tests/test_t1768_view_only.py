@@ -17,7 +17,7 @@ def test_a_write_without_the_from_this_pc_marker_is_refused_and_changes_nothing(
     seed(store, "v1")
     before = card(client, "v1")["status"]
     client.headers.pop(LOOPBACK_WRITE_HEADER)
-    response = client.post(f"/api/orchestrator/inbox/v1/{action}", json={})
+    response = client.post(f"/api/ideas/inbox/v1/{action}", json={})
     assert response.status_code == 403
     assert response.json() == {"detail": "View only from this device"}
     assert card(client, "v1")["status"] == before
@@ -28,10 +28,10 @@ def test_only_the_exact_marker_counts(app, value):  # noqa: F811
     client, store, _ = app
     seed(store, "v2")
     client.headers[LOOPBACK_WRITE_HEADER] = value
-    assert client.post("/api/orchestrator/inbox/v2/approve", json={}).status_code == 403
+    assert client.post("/api/ideas/inbox/v2/approve", json={}).status_code == 403
 
 
 def test_a_marked_write_from_this_pc_still_approves(app):  # noqa: F811
     client, store, _ = app
     seed(store, "v3")
-    assert client.post("/api/orchestrator/inbox/v3/approve", json={}).status_code == 200
+    assert client.post("/api/ideas/inbox/v3/approve", json={}).status_code == 200

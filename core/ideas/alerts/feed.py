@@ -7,7 +7,7 @@ row per alert (the newest evidence, with ``reports`` = how many reports it folde
   ``alert_state``, ``fire_no``, ``fired_at``, ``data_as_of`` / ``data_age_s`` / ``data_source``, ``expires_at``,
   ``acked`` (the current firing), ``reports``.
 * A row whose alert expired, resolved or was suppressed is history: it leaves the feed (still in the inbox, the alert
-  history and GET /api/orchestrator/alerts?day=).
+  history and GET /api/ideas/alerts?day=).
 * A row the service never saw (stored before T-911 and older than the backfill) is kept as it was, without an id.
 """
 from __future__ import annotations

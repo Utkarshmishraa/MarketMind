@@ -89,9 +89,9 @@ def test_t830_api_contract_and_gets_never_write(tmp_path):
     sqlite_pool.close_all()                       # checkpoint the writer's WAL so the files are at rest
     before = _checksum(ledger.database_path)
     api = client(ledger)
-    scores = api.get("/api/orchestrator/paper-ledger")
-    rows = api.get(f"/api/orchestrator/paper-ledger/sessions/{DAY.isoformat()}")
-    other = api.get("/api/orchestrator/paper-ledger/sessions/2026-10-07")
+    scores = api.get("/api/ideas/paper-ledger")
+    rows = api.get(f"/api/ideas/paper-ledger/sessions/{DAY.isoformat()}")
+    other = api.get("/api/ideas/paper-ledger/sessions/2026-10-07")
     assert scores.status_code == rows.status_code == other.status_code == 200
     body = scores.json()
     assert body["label"] == "PAPER / SIMULATED" and body["simulated"] is True and body["decision_support_only"] is True
@@ -103,7 +103,7 @@ def test_t830_api_contract_and_gets_never_write(tmp_path):
     assert rows.json()["label"] == "PAPER / SIMULATED" and len(items) == 3
     assert all(i["basis"] == "PAPER" and isinstance(i["targets"], list) for i in items)
     assert other.json()["status"] == "UNAVAILABLE" and other.json()["items"] == []
-    assert api.get("/api/orchestrator/paper-ledger/sessions/not-a-date").status_code == 422
+    assert api.get("/api/ideas/paper-ledger/sessions/not-a-date").status_code == 422
     sqlite_pool.close_all()
     assert _checksum(ledger.database_path) == before            # GETs changed nothing
 
@@ -111,7 +111,7 @@ def test_t830_api_contract_and_gets_never_write(tmp_path):
 def test_t830_no_ledger_yet_is_unavailable_and_nothing_is_created(tmp_path):
     ledger = pl.PaperLedger(tmp_path / "absent" / "ledger.sqlite3")
     api = client(ledger)
-    for url in ("/api/orchestrator/paper-ledger", "/api/orchestrator/paper-ledger/sessions/2026-10-16"):
+    for url in ("/api/ideas/paper-ledger", "/api/ideas/paper-ledger/sessions/2026-10-16"):
         body = api.get(url).json()
         assert body["status"] == "UNAVAILABLE" and body["label"] == "PAPER / SIMULATED"
     assert not ledger.database_path.exists()

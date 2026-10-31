@@ -4,7 +4,7 @@ AIAD pulls MIA's public, read-only Orchestrator reviews of closed live ideas, ke
 (credentials and account bodies never enter the store), skips SIMULATED/DEMO/MOCK/REPLAY/TEST records, and indexes each
 record once under an immutable identity. Run by MIA's jobs loop through POST /v1/knowledge/intake.
 
-T-2493 (T-2144): the intake no longer pulls /api/orchestrator/history and /batch/daily. Those were the retired NIFTY
+T-2493 (T-2144): the intake no longer pulls /api/ideas/history and /batch/daily. Those were the retired NIFTY
 decision engine's "CONTEXT" cycles (3,145 of 27,779 library documents on 30 Oct, every one NIFTY) and the daily reports
 built from them; the engine is deleted, so they were dead records that crowded the NIFTY searches. The stored ones stay
 (revisions are immutable) and searches leave them out (store.RETIRED_SOURCE_TYPES).

@@ -246,7 +246,7 @@ def _status(checks: list[dict]) -> str:
 # ── public ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 def evaluate(cfg: dict, positions: dict | None, now: datetime, source_reason: str | None = None,
              card: dict | None = None) -> dict:
-    """The advisory block for one card. `positions` = the Tracker /api/tracker/personal/positions?status=all body
+    """The advisory block for one card. `positions` = the Tracker /api/trades/personal/positions?status=all body
     (None when it could not be read, with `source_reason`). `card` = the inbox item (underlying + option type or
     equity side, and its risk gate checks); without it there is no flip or weak-entry row."""
     base = {"label": LABEL, "enforcement": "ADVISORY", "blocking": False, "enabled": cfg.get("enabled") is True,
@@ -274,7 +274,7 @@ def for_list(block: dict) -> dict:
 
 
 def day_pattern(cfg: dict, positions: dict | None, now: datetime, source_reason: str | None = None) -> dict:
-    """The Desk-wide loss pattern for today (served as `pattern` on GET /api/orchestrator/risk-day): the day facts,
+    """The Desk-wide loss pattern for today (served as `pattern` on GET /api/ideas/risk-day): the day facts,
     the losing-streak and cool-down rows, and the flip row for the latest open personal position against earlier
     losing closes. Status WARN | OK | UNKNOWN | OFF. Advisory only: `blocking` is always False."""
     enabled = cfg.get("enabled") is True

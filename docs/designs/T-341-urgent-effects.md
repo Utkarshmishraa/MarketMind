@@ -8,7 +8,7 @@ Request (user, 6 Oct 2026): the UI should start flashing or making sound when so
 - Tests: `core/tests/test_t341_alerts_fx.js` (decision logic + static checks), `tests/e2e/alerts-fx-ui.cjs` (headless Chromium, stubbed AudioContext, screenshots in `evidence/private/ui-review/fx/`).
 
 ## Inputs (read-only GETs, same endpoints as the panels)
-`/api/orchestrator/monitor?mode=live` (alerts, active rows, `queue.items`, `alerts_policy`, `alert_stats.flood`) every 15 s. ideas-view.js emits nothing per alert, so this file polls. Acknowledge goes through `MIA_ALERT_ACKS.ack` (alert-acks.js, `/alerts/ack`); derived events (approach) are acknowledged locally (sessionStorage).
+`/api/ideas/monitor?mode=live` (alerts, active rows, `queue.items`, `alerts_policy`, `alert_stats.flood`) every 15 s. ideas-view.js emits nothing per alert, so this file polls. Acknowledge goes through `MIA_ALERT_ACKS.ack` (alert-acks.js, `/alerts/ack`); derived events (approach) are acknowledged locally (sessionStorage).
 
 ## Events, effects, sounds
 | Event | Source | Row | Banner | Tone (WebAudio) |

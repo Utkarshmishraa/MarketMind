@@ -1,15 +1,15 @@
 """T-2218: the OUTSIDE benchmark routes (contract: ideas/outside_calls.py). PAPER / SIMULATED, decision support
 only: never an order, never an approval, never mixed into MarketMind's own paper scores or the backtest.
 
-GET  /api/orchestrator/outside-calls?weeks=4   the pasted calls with their paper result and the comparison (read only)
-POST /api/orchestrator/outside-calls/parse     what a pasted text (or a searched contract) parses to, with MarketMind's
+GET  /api/ideas/outside-calls?weeks=4   the pasted calls with their paper result and the comparison (read only)
+POST /api/ideas/outside-calls/parse     what a pasted text (or a searched contract) parses to, with MarketMind's
                                                rule checks on one quote (nothing is written)
-POST /api/orchestrator/outside-calls           save one confirmed call as WATCHING or BOUGHT (append-only; behind the
+POST /api/ideas/outside-calls           save one confirmed call as WATCHING or BOUGHT (append-only; behind the
                                                service token, T-1190)
 T-2435 your watchlist (ideas/outside_watchlist.py):
-GET  /api/orchestrator/outside-calls/search?q=NIFTY 22750 CE   contracts of the instrument list already in memory
-GET  /api/orchestrator/outside-calls/watchlist                 the open watchlist cards (price, levels, checks, position)
-POST /api/orchestrator/outside-calls/{call_id}/mark            one append-only mark: BOUGHT, CLOSED, WITHDRAWN, WATCHING
+GET  /api/ideas/outside-calls/search?q=NIFTY 22750 CE   contracts of the instrument list already in memory
+GET  /api/ideas/outside-calls/watchlist                 the open watchlist cards (price, levels, checks, position)
+POST /api/ideas/outside-calls/{call_id}/mark            one append-only mark: BOUGHT, CLOSED, WITHDRAWN, WATCHING
 """
 from __future__ import annotations
 
@@ -88,7 +88,7 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None, wa
             answer = (None, f"price read failed ({type(exc).__name__})")
         return outside_watchlist.verdict(call, contract, answer, now, view)
 
-    @router.get("/api/orchestrator/outside-calls")
+    @router.get("/api/ideas/outside-calls")
     async def outside_calls_view(weeks: int = Query(4, ge=1, le=26), months: int | None = Query(None, ge=1, le=12)):
         try:
             return await asyncio.to_thread(outside_calls.compare_view, trading_db, store, weeks, months)
@@ -96,7 +96,7 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None, wa
             _log.warning("outside_calls_view_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Outside calls unavailable; check Operations.") from exc
 
-    @router.get("/api/orchestrator/outside-calls/search")
+    @router.get("/api/ideas/outside-calls/search")
     async def outside_calls_search(q: str = Query("", max_length=80)):
         rows = await catalogue()
         if rows is None:
@@ -104,7 +104,7 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None, wa
         items = outside_watchlist.search(rows, q, clk.today())
         return {"items": items, "query": q, "source": "Kite instrument list (in memory; no Kite call per search)"}
 
-    @router.get("/api/orchestrator/outside-calls/watchlist")
+    @router.get("/api/ideas/outside-calls/watchlist")
     async def outside_calls_watchlist():
         rows = await catalogue()
 
@@ -118,7 +118,7 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None, wa
             _log.warning("outside_watchlist_view_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Your watchlist is unavailable; check Operations.") from exc
 
-    @router.post("/api/orchestrator/outside-calls/parse")
+    @router.post("/api/ideas/outside-calls/parse")
     async def outside_calls_parse(body: dict = Body(...)):
         rows = await catalogue()
         try:
@@ -129,7 +129,7 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None, wa
             out["verdict"] = await checks(out["call"], rows)
         return out
 
-    @router.post("/api/orchestrator/outside-calls")
+    @router.post("/api/ideas/outside-calls")
     async def outside_calls_save(body: dict = Body(...)):
         rows = await catalogue()
         contract = await contract_of(body, rows)
@@ -143,7 +143,7 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None, wa
         saved["verdict"] = await checks(saved["call"], rows)
         return {"ok": True, "call": saved}
 
-    @router.post("/api/orchestrator/outside-calls/{call_id}/mark")
+    @router.post("/api/ideas/outside-calls/{call_id}/mark")
     async def outside_calls_mark(call_id: str, body: dict = Body(...)):
         try:
             return {"ok": True, "mark": await asyncio.to_thread(outside_calls.mark, trading_db, call_id, body)}

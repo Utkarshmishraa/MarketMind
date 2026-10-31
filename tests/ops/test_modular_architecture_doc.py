@@ -21,7 +21,7 @@ def test_modular_architecture_documents_layers_and_existing_boundaries():
 
     representative_paths = (
         "core/web/app/system/page.jsx",
-        "core/web/app/api/broker/kite/credentials/route.js",
+        "core/web/app/api/kite/credentials/route.js",
         "core/web/lib/api-client.js",
         "core/broker/src/controllers/",
         "core/broker/src/dto/",

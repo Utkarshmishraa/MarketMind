@@ -43,7 +43,7 @@ def _emit(message: str, level: int, fields: dict) -> None:
 
 
 # T-1568 (23 Oct: 47 stalls over 2 s, but nothing said how often the loop was late by less): counters of every
-# lag_monitor wake-up since the process started, read by /api/orchestrator/status ("event_loop"). Observer only.
+# lag_monitor wake-up since the process started, read by /api/ideas/status ("event_loop"). Observer only.
 LAG_BUCKETS_MS = (100, 500, 2000)
 
 

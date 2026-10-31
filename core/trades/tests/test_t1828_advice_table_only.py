@@ -24,7 +24,7 @@ def _tracker(path, table_only):
     repo.initialize()
     upstream = Upstream()
     cfg = PersonalConfig()
-    cfg.inbox_path, cfg.sync_min_seconds, cfg.advice_table_only = "/api/orchestrator/inbox/personal-events", 0, table_only
+    cfg.inbox_path, cfg.sync_min_seconds, cfg.advice_table_only = "/api/ideas/inbox/personal-events", 0, table_only
     return PersonalTracker(repo, cfg, transport=httpx.MockTransport(upstream.handler)), upstream, repo
 
 

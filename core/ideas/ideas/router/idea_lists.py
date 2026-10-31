@@ -76,11 +76,11 @@ def desk_events(items: list[dict]) -> None:
 def register(router: APIRouter, ctx: SimpleNamespace) -> None:
     live, service, catalogue_snapshot, store_for = ctx.live, ctx.service, ctx.catalogue_snapshot, ctx.store_for
 
-    @router.get("/api/orchestrator/test-mode")
+    @router.get("/api/ideas/test-mode")
     async def test_mode_status():
         return test_mode.status()
 
-    @router.get("/api/orchestrator/ideas/top")
+    @router.get("/api/ideas/ideas/top")
     def top(n: int = Query(default=5, ge=1, le=20)):   # T-250 V2: sync def = Starlette threadpool, not the event loop
         scan = live.latest_scan()
         view = top_view(scan, live.ideas(limit=300), n)
@@ -90,25 +90,25 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
                                                   "algorithm_version", "all_candidates")} if scan else None,
                 "state": service.state, "test_mode": test_mode.status(), "disclaimer": DISCLAIMER}
 
-    @router.post("/api/orchestrator/ideas/scan")
+    @router.post("/api/ideas/ideas/scan")
     async def scan_now():
         if service.state["state"] != "RUNNING":
             asyncio.create_task(service.scan())
             await asyncio.sleep(0)
         return service.state
 
-    @router.get("/api/orchestrator/ideas/status")
+    @router.get("/api/ideas/ideas/status")
     async def scan_status():
         return service.state
 
-    @router.get("/api/orchestrator/ideas/stock-profiles")
+    @router.get("/api/ideas/ideas/stock-profiles")
     async def stock_profiles(symbols: str = Query(default="", max_length=4000)):
         # T-018: sector + market-cap bucket for stock cards (display only; cached niftyindices lists, no network).
         from ideas.ideas.stock_profile import stock_profiles as profiles
         wanted = [s for s in symbols.split(",") if s.strip()][:200]
         return await asyncio.to_thread(profiles, wanted)
 
-    @router.get("/api/orchestrator/ideas")
+    @router.get("/api/ideas/ideas")
     async def ideas(request: Request, mode: str = "live", status: str | None = None, limit: int = Query(default=100, ge=1, le=500),
                     notified_only: bool = False, segment: str | None = None,
                     session: str | None = Query(default=None, pattern=SESSION_PATTERN),

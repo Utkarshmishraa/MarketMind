@@ -10,7 +10,7 @@ container. Everything it reads comes from two places only:
   ai is required too (it writes the news; an unloaded model is normal); on an on-demand host it is advisory and
   "AI off" is a normal state.
 * The published web origin (production's url in deploy/docker/environments.json, or MARKETMIND_WEB_ORIGIN): each service through the web app's
-  same-origin proxy (/mia-backend/<service>/..., /api/orchestrator/...). No service port is probed directly.
+  same-origin proxy (/api/<service>/...). No service port is probed directly.
 
 Read-only: GET requests, `docker inspect`, `git rev-parse` / `git ls-remote`, free disk space. It never logs in to Kite,
 restarts, starts or changes anything. Fail closed: a source that does not answer or answers something unreadable is a
@@ -45,7 +45,7 @@ PASS, WARN, FAIL = "PASS", "WARN", "FAIL"
 PROD = json.loads((mm_policy.ROOT / "deploy" / "docker" / "environments.json").read_text(encoding="utf-8"))["environments"]["prod"]
 WEB = os.environ.get("MARKETMIND_WEB_ORIGIN", PROD["url"]).rstrip("/")
 # the web app's front door to each service (core/web/lib/front-door-routes.json); never the framed Desk's /api/* paths
-ORCH, SERVER, TRACKER = (f"{WEB}/mia-backend/{s}" for s in ("orchestrator", "server", "tracker"))
+ORCH, SERVER, TRACKER = (f"{WEB}/api/{s}" for s in ("ideas", "broker", "trades"))   # T-2508 R2: /api/<service>
 # Tier 1 (T-1172): every compose service except the on-demand AI ones. T-1495: read from the one service list,
 # deploy/docker/services.json, which tests/ops checks against compose.yaml.
 TIER1 = tuple(s["name"] for s in json.loads((mm_policy.ROOT / "deploy" / "docker" / "services.json")
@@ -264,7 +264,7 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
                 "run the session on the deployed release; update only in the evening window")
 
     # 3. platform health and readiness (ideas /health: orchestrator, server, tracker, Kite session)
-    code, health = env.http(f"{ORCH}/api/orchestrator/health", 10)
+    code, health = env.http(f"{ORCH}/api/ideas/health", 10)
     if code != 200 or not isinstance(health, dict):
         add("Services healthy and ready", FAIL, f"ideas /health HTTP {code or 'no answer'} through the web app",
             "scripts\\mm.ps1 status; do not deploy, roll back if a release caused it")
@@ -277,7 +277,7 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
         for key in ("orchestrator", "server", "tracker"):
             if health.get(key) != "healthy":
                 problems.append(f"{key} is {health.get(key)}")
-        code_t, tracker = env.http(f"{TRACKER}/api/tracker/status", 10)
+        code_t, tracker = env.http(f"{TRACKER}/api/trades/status", 10)
         if code_t != 200:
             problems.append(f"trades status HTTP {code_t or 'no answer'}")
         elif isinstance(tracker, dict) and tracker.get("ready") is False:
@@ -294,7 +294,7 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
                 "MIA -> Settings -> Connect Zerodha (the user logs in; this tool never does)")
 
     # 4. data freshness: contract facts
-    code, facts = env.http(f"{ORCH}/api/orchestrator/contract-facts", 10)
+    code, facts = env.http(f"{ORCH}/api/ideas/contract-facts", 10)
     state = _get(facts, "symbols", "NIFTY", "state", default=None)
     if state == "FRESH":
         add("Contract facts (NIFTY)", PASS, "FRESH")
@@ -302,7 +302,7 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
         add("Contract facts (NIFTY)", FAIL, f"state {state or f'HTTP {code}'}", "log in to Kite; facts reload within 2 minutes, then run this again")
 
     # 5/6. batch health: ban list, last night's chain (the scoreboard job labels the session)
-    code, bh = env.http(f"{ORCH}/api/orchestrator/batch-health", 15)
+    code, bh = env.http(f"{ORCH}/api/ideas/batch-health", 15)
     if code != 200 or not isinstance(bh, dict):
         for n in ("Today's F&O ban list", "Last night's batch chain"):
             add(n, FAIL, f"batch-health HTTP {code or 'no answer'}", "open MIA -> System -> Batch jobs")
@@ -377,8 +377,8 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
                 "sync the Windows clock" if st != PASS else "")
 
     # 10. Orchestrator in Live mode
-    code, tm = env.http(f"{ORCH}/api/orchestrator/test-mode", 8)
-    code2, st = env.http(f"{ORCH}/api/orchestrator/status", 8)
+    code, tm = env.http(f"{ORCH}/api/ideas/test-mode", 8)
+    code2, st = env.http(f"{ORCH}/api/ideas/status", 8)
     if code == 200 and isinstance(tm, dict) and not tm.get("active") and code2 == 200:
         add("Orchestrator mode", PASS, "LIVE data")
     elif (code == 200 and isinstance(tm, dict) and tm.get("active") and code2 == 200

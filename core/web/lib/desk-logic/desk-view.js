@@ -429,7 +429,7 @@
   const CHART_TFS=Object.freeze([['1m','1m',null],['5m','5m','5m'],['15m','15m','15m'],['1h','60m','60m'],['1D','day','day']]);
   // the timeframe a chart opens on: an NSE stock / index watch row on 15m, everything else on 5m
   const chartDefaultTf=(row,src)=>(src&&src.kind==='watch'&&row&&row.exchange==='NSE'?'15m':'5m');
-  // the read of one chart (apiBase: '/api/orchestrator'): {url, tf, note}
+  // the read of one chart (apiBase: '/api/ideas'): {url, tf, note}
   function chartRequest(apiBase,src,tfLabel){
     const spec=CHART_TFS.find(t=>t[0]===tfLabel)||CHART_TFS[1];
     if(src.kind==='watch')return {url:`${apiBase}/watch/chart?instrument_token=${src.token}&timeframe=${spec[1]}`,tf:spec[0],note:''};

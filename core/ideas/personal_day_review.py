@@ -1,12 +1,12 @@
-"""T-1323 (advisory loss warnings 4/4): GET /api/orchestrator/personal/day-review?date=YYYY-MM-DD, the evening review.
+"""T-1323 (advisory loss warnings 4/4): GET /api/ideas/personal/day-review?date=YYYY-MM-DD, the evening review.
 
 Owner, 22 Oct 2026 (14 of 15 trades lost): show your own trades of a session next to what MIA's own ideas did the same
 day, so you can see the facts side by side. FACTS, NOT ADVICE: nothing here approves, sizes, places, changes or cancels
 anything, no AI reads or writes it, and no figure is recomputed where an owner already computes it.
 
 Readers reused (no second engine):
-* Your trades: the Trade Tracker. Today: `/api/tracker/personal/positions?status=all` (personal_closed_router.
-  fetch_tracker, the read the Review card and risk-day use); a past session: `/api/tracker/personal/trades?from=&to=`
+* Your trades: the Trade Tracker. Today: `/api/trades/personal/positions?status=all` (personal_closed_router.
+  fetch_tracker, the read the Review card and risk-day use); a past session: `/api/trades/personal/trades?from=&to=`
   (personal_summary_router.fetch_past_day). The net of a leg is the Tracker's own P&L contract (pnl_contract,
   net since entry after charges, T-620); the reward:risk FAIL is the levels' own `risk_reward` check when the Tracker
   sends it (levels.risk.checks); the linked idea is the Tracker's own idea link (T-1044: linking is not working, so
@@ -386,7 +386,7 @@ def build_router(tracker_url: str | None = None, idea_store=None, trading_db=Non
         from ideas.paper_ledger import PaperLedger, ledger_path
         ledger = PaperLedger(ledger_path(trading_db))
 
-    @router.get("/api/orchestrator/personal/day-review")
+    @router.get("/api/ideas/personal/day-review")
     async def personal_day_review(date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
         now = now_fn()
         today = now.astimezone(IST).date().isoformat()

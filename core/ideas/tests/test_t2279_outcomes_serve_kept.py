@@ -15,7 +15,7 @@ from fastapi import FastAPI
 from ideas import session_outcomes as so
 from ideas import session_outcomes_router as sor
 
-OUTCOMES = "/api/orchestrator/session-outcomes"
+OUTCOMES = "/api/ideas/session-outcomes"
 
 
 def harness(monkeypatch):

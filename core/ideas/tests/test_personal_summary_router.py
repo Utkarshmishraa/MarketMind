@@ -1,4 +1,4 @@
-"""Review S6 (8 Oct 2026): GET /api/orchestrator/personal/summary gives AIAD's trade desk a compact, read-only,
+"""Review S6 (8 Oct 2026): GET /api/ideas/personal/summary gives AIAD's trade desk a compact, read-only,
 advisory summary of the user's own trades: counts, realised gross/net/charges, open legs with R now and the advisory
 rules broken, exit sources, today's 1R and daily budget. Nothing outside the projection (fills, ids, account) leaves."""
 from __future__ import annotations
@@ -80,13 +80,13 @@ def _client(body, reason=None, risk=(RISK, None)):
 
 
 def test_route_is_read_only_and_says_unknown_honestly():
-    d = _client(BODY).get("/api/orchestrator/personal/summary").json()
+    d = _client(BODY).get("/api/ideas/personal/summary").json()
     assert d["available"] is True and d["mode"] == "READ_ONLY" and d["day_totals"]["completed_trades"] == 2
-    gone = _client(None, "Trade Tracker unreachable (ConnectError)").get("/api/orchestrator/personal/summary").json()
+    gone = _client(None, "Trade Tracker unreachable (ConnectError)").get("/api/ideas/personal/summary").json()
     assert gone == {"available": False, "reason": "Trade Tracker unreachable (ConnectError)", "label": gone["label"],
                     "mode": "READ_ONLY"}
     no_risk = _client(BODY, risk=(None, "risk budget unavailable (RuntimeError)")).get(
-        "/api/orchestrator/personal/summary").json()
+        "/api/ideas/personal/summary").json()
     assert no_risk["risk_today"] == {"available": False, "reason": "risk budget unavailable (RuntimeError)",
                                      "enforcement": "ADVISORY"}
     assert summarise({"items": None}, RISK)["available"] is False
@@ -100,5 +100,5 @@ def test_t613_budget_is_the_trackers_day_budget_and_the_route_skips_the_risk_day
     assert "remaining" not in s["risk_today"]   # T-887: no personal daily budget
     assert "today's basis" in s["risk_today"]["source"]
     assert "Orchestrator risk-day" in summarise(BODY, RISK)["risk_today"]["source"]   # fallback when missing
-    d = _client(body, risk=(None, "must not be read")).get("/api/orchestrator/personal/summary").json()
+    d = _client(body, risk=(None, "must not be read")).get("/api/ideas/personal/summary").json()
     assert d["risk_today"]["used"] == 0.0 and "must not be read" not in json.dumps(d)

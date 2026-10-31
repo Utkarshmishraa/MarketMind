@@ -128,11 +128,11 @@ def test_api_approval_stores_the_snapshot_that_matches_the_response(tmp_path):
              "provider_symbol": "NFO:NIFTY26OCT25000CE", "event_timestamp": "2026-10-01T06:00:00+00:00",
              "setup": {"entry": 100, "target_1": 120}, "entry": 100, "stop": 90, "targets": [120, 130]}
     with TestClient(create_app(settings)) as client:
-        assert client.post("/api/orchestrator/inbox/events", json=event).json()["inbox_status"] == "PENDING_APPROVAL"
-        approved = client.post(f"/api/orchestrator/inbox/{event['event_id']}/approve").json()
-        stored = client.get("/api/orchestrator/inbox", params={"limit": 50}).json()["items"]
-        again = client.post(f"/api/orchestrator/inbox/{event['event_id']}/approve")
-        missing = client.post("/api/orchestrator/inbox/nope/approve")
+        assert client.post("/api/ideas/inbox/events", json=event).json()["inbox_status"] == "PENDING_APPROVAL"
+        approved = client.post(f"/api/ideas/inbox/{event['event_id']}/approve").json()
+        stored = client.get("/api/ideas/inbox", params={"limit": 50}).json()["items"]
+        again = client.post(f"/api/ideas/inbox/{event['event_id']}/approve")
+        missing = client.post("/api/ideas/inbox/nope/approve")
     row = next(i for i in stored if i["event_id"] == event["event_id"])
     snap = approved["decision_snapshot"]
     assert approved["status"] == "APPROVED" and snap == row["decision_snapshot"]

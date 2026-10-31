@@ -59,28 +59,64 @@ CORS and no service address ever appears in a page. The web server also checks t
 | ai | 8766 | no (reaches Ollama on the PC, :11434, through its own egress network) |
 | jobs | none | no |
 
+## The address scheme: `/api/<service>/<the service's own path>` (T-2508 R2, owner 31 Oct 2026)
+
+Every browser address names the service it reaches, by its compose name. A proxy prefix is `/api/<service>`, and the rest
+of the path is the service's own path, unchanged: `GET /api/ideas/api/ideas/monitor` is ideas' `GET /api/ideas/monitor`,
+`GET /api/broker/zerodha/holdings` is broker's `GET /zerodha/holdings`, `GET /api/trades/health/ready` is trades'
+`GET /health/ready`. The services' own route prefixes carry the same names (ideas `/api/ideas/*`, was
+`/api/orchestrator/*`; trades `/api/trades/*`, was `/api/tracker/*`), so no old name is left in any URL. The old
+addresses are removed, not aliased.
+
+**No clash with the web's own handlers.** The first segment after `/api/` is either a service name (`broker`, `ideas`,
+`trades`, `market-data`, `collector`) or a web handler, never both: `/api/broker/*`, `/api/ideas/*` and `/api/trades/*`
+are whole-service proxies; `/api/market-data/*` is market-data's front door as an allow-list handler (no whole-service
+proxy); `collector` has no browser route (its state comes through `/api/shell/stream`). Every other handler lives under
+a segment that is not a service name (`service-write`, `private-read`, `kite`, `development`, `shell`). The web's two Kite
+handlers moved from `/api/broker/kite/{credentials,login}` to `/api/kite/{credentials,login}` because `/api/broker/*` is
+the broker's proxy, and the broker's `/api/<domain>` shortcut (`server_api`, T-1598) is deleted: the browser calls
+`/api/broker/<domain>/*`. Guards: `core/web/tests/t1575-front-door.test.js` (no `app/api` folder is named after a proxied
+service) and `tests/ops/test_t2508_front_door_privacy.py` (every GET route of broker, ideas and trades, as the browser
+reaches it, is matched by a private pattern of the route table or listed public in
+`tests/ops/t2508_front_door_public_reads.json`, so a renamed private read can never become public).
+
+| Old address (browser) | New address |
+|---|---|
+| `/mia-backend/server/<path>` | `/api/broker/<path>` |
+| `/mia-backend/orchestrator/<path>` | `/api/ideas/<path>` |
+| `/mia-backend/tracker/<path>` | `/api/trades/<path>` |
+| `/mia-backend/orchestrator/api/orchestrator/<path>` | `/api/ideas/api/ideas/<path>` |
+| `/mia-backend/tracker/api/tracker/<path>` | `/api/trades/api/trades/<path>` |
+| `/mia-backend/tracker/api/trades/<path>` | `/api/trades/api/trades/<path>` (trades' own `/api/trades/*` routes, unchanged in the service) |
+| `/api/<domain>/<path>` (`news`, `zerodha`, `tickers`, `broker`, `knowledge`, ... : the old `server_api`) | `/api/broker/<domain>/<path>` |
+| `/api/broker/kite/credentials`, `/api/broker/kite/login` (web handlers) | `/api/kite/credentials`, `/api/kite/login` |
+| `/api/market-insight/<path>` (market-data allow-list) | `/api/market-data/<path>` |
+| `/api/service-write/{server,orchestrator,tracker}/<path>` | `/api/service-write/{broker,ideas,trades}/<path>` |
+| service route `/api/orchestrator/*` (ideas) | `/api/ideas/*` |
+| service route `/api/tracker/*` (trades) | `/api/trades/*` |
+
 ## Routes: every way a browser request reaches a service
 
 | Route | Goes to | Status and why |
 |---|---|---|
-| `/mia-backend/server/*` | broker :8000 | NEEDED: every page's server reads (rewrite) |
-| `/mia-backend/orchestrator/*` | ideas :8001 | NEEDED: every page's decisions reads (rewrite) |
-| `/mia-backend/tracker/*` | trades :8002 | NEEDED: every page's trades reads (rewrite) |
+| `/api/broker/*` | broker :8000 | NEEDED: every page's broker reads (rewrite) |
+| `/api/ideas/*` | ideas :8001 | NEEDED: every page's ideas reads (rewrite) |
+| `/api/trades/*` | trades :8002 | NEEDED: every page's trades reads (rewrite) |
 | `/api/service-write/[backend]/[...path]` | broker, ideas, trades | NEEDED: every browser write; middleware.js sends it here and the web server adds the service token |
-| `/api/broker/kite/credentials` | broker | NEEDED: saves the Kite key/secret with the token; the reply is filtered |
-| `/api/broker/kite/login` | broker | NEEDED: redirect to Kite with a login URL the server builds |
+| `/api/kite/credentials` | broker | NEEDED: saves the Kite key/secret with the token; the reply is filtered |
+| `/api/kite/login` | broker | NEEDED: redirect to Kite with a login URL the server builds |
 | `/api/development/board` (GET) | broker :8000 | NEEDED (T-1283): the Development page's board with lean rows; a ticket's details (`?ticket=`) and the search (`?q=`) on demand |
 | `/api/data-sources` (GET, POST) | market-data | DEAD: one provider, nothing to choose; the POST went in T-1575, the GET and market-data's `/api/sources` in T-1166, **removed** |
-| `/api/market-insight/[...path]` | market-data | NEEDED: an allow-list of read paths only |
-| `/api/market-insight/context`, `/api/shell/context` | none (core/config) | DUPLICATE of the Orchestrator's config readers, **removed** (T-1208): every page reads `GET /api/orchestrator/config-context` through `/mia-backend/orchestrator` (server-rendered pages through the internal origin); the web parses no core/config file |
+| `/api/market-data/[...path]` | market-data | NEEDED: an allow-list of read paths only |
+| `/api/market-insight/context`, `/api/shell/context` | none (core/config) | DUPLICATE of the Orchestrator's config readers, **removed** (T-1208): every page reads ideas' `GET /api/ideas/config-context` through `/api/ideas` (server-rendered pages through the internal origin); the web parses no core/config file |
 | `/api/shell/machine` | none (this web server's environment) | NEEDED: the status bar's machine role (live / dev) and read-only flag; the role is the environment (`MARKETMIND_ROLE`, `/etc/mia/mia.conf`, `deploy/live-machines.txt`), not core/config, so it stays in the web |
 | `/api/shell/health` (GET) | ideas :8001 | NEEDED (T-1697): the System pill's lean view of `/api/operations/board` (overall, incidents today, computed at) on every page; System and News read the full board |
-| `/api/private-read/[...path]` (GET) | ideas :8001 | NEEDED (T-1981, owner 26 Oct: testers never see the owner's trades or P&L): middleware.js refuses every personal read (403 "Your trades are private to the account owner.") and sends the mixed decisions reads (monitor, inbox, alerts, outcomes, day review) of anyone who is not the owner here, served with the owner's positions, personal alerts and P&L stripped (`core/web/lib/owner-private.mjs`) |
+| `/api/private-read/[...path]` (GET) | ideas :8001 | NEEDED (T-1981, owner 26 Oct: testers never see the owner's trades or P&L): middleware.js refuses every personal read (403 "Your trades are private to the account owner.") and sends the mixed ideas reads (monitor, inbox, alerts, outcomes, day review) of anyone who is not the owner here, served with the owner's positions, personal alerts and P&L stripped (`core/web/lib/owner-private.mjs`; the patterns are the route table's `private` section) |
 | `/api/shell/stream` | collector :8005 | NEEDED: the status bar's WS state (the collector has no proxy prefix) |
-| `/api/zerodha/prices/stream` | broker | DUPLICATE of the `/mia-backend/server` rewrite, **removed** (T-1209): the browser opens `/mia-backend/server/zerodha/prices/stream`; the server answers `Cache-Control: no-transform`, so each message passes as sent |
-| Same-origin API: `/api/orchestrator/*`, `/api/operations/*`, `/api/market/*`, `/api/providers/*` (the old route table `same_origin_api`) | ideas | LEGACY, **removed** (T-1757): T-1645 (owner 24 Oct 2026) deleted the framed Desk (`/orchestrator-ui/*`, its 35 root files, `/ui-core/:file`) and the React Desk reads and writes through `/mia-backend/orchestrator` (guard `core/web/tests/t1645-react-desk-proxy.test.js`); the Paper ledger's reads were the last bare caller and now use the proxy prefix too |
+| `/api/zerodha/prices/stream` | broker | DUPLICATE of the `/api/broker` rewrite, **removed** (T-1209): the browser opens `/api/broker/zerodha/prices/stream`; the server answers `Cache-Control: no-transform`, so each message passes as sent |
+| Same-origin API: `/api/orchestrator/*`, `/api/operations/*`, `/api/market/*`, `/api/providers/*` without a service prefix (the old route table `same_origin_api`) | ideas | LEGACY, **removed** (T-1757): T-1645 (owner 24 Oct 2026) deleted the framed Desk (`/orchestrator-ui/*`, its 35 root files, `/ui-core/:file`) and the React Desk reads and writes through `/api/ideas` (guard `core/web/tests/t1645-react-desk-proxy.test.js`); the Paper ledger's reads were the last bare caller and now use the proxy prefix too |
 | `/documentation/:id` | ideas | DEAD (no page or Desk file linked it), **removed** with the Orchestrator's README endpoint |
 | Redirects `/fno`, `/signals`, `/analysis`, `/settings`, `/session`, `/batches`, `/audit`, `/ledger-maintenance`, `/ai`, `/ai/news`, `/chat`, `/holdings` (-> `/portfolio`, Holdings) | pages | LEGACY bookmarks, kept (cheap; in the route table) |
 | Server-side service lookup `lib/server-backends.js` (with the unused `aiad` backend and the `AI_SERVICE_URL`, `NEXT_PUBLIC_AI_BASE_URL`, `COLLECTOR_URL` aliases) | - | DUPLICATE of next.config.js's own lookup, **removed**: both now use `lib/front-door.cjs` |
-| Browser transport `lib/backend-transport.js`: its own copy of the three prefixes, the `/api/<domain>` list, the `AI_BASE_URL` / `ORCHESTRATOR_URL` / `TRACKER_URL` fallbacks, the browser opt-ins `NEXT_PUBLIC_AI_BASE_URL` / `NEXT_PUBLIC_ORCHESTRATOR_URL` / `NEXT_PUBLIC_TRACKER_URL` (set nowhere) and a `http://127.0.0.1:8001` frame fallback | - | DUPLICATE, **removed** (T-1598): it reads `lib/front-door.cjs`; the `/api/<domain>` list is the table's `server_api`; compose's web aliases `AI_BASE_URL`, `ORCHESTRATOR_URL`, `TRACKER_URL` are gone (one URL setting per service) |
+| Browser transport `lib/backend-transport.js`: its own copy of the three prefixes, the `/api/<domain>` list, the `AI_BASE_URL` / `ORCHESTRATOR_URL` / `TRACKER_URL` fallbacks, the browser opt-ins `NEXT_PUBLIC_AI_BASE_URL` / `NEXT_PUBLIC_ORCHESTRATOR_URL` / `NEXT_PUBLIC_TRACKER_URL` (set nowhere) and a `http://127.0.0.1:8001` frame fallback | - | DUPLICATE, **removed** (T-1598): it reads `lib/front-door.cjs`; the `/api/<domain>` list became the table's `server_api`, itself deleted in T-2508 R2 (`/api/broker/<domain>`); compose's web aliases `AI_BASE_URL`, `ORCHESTRATOR_URL`, `TRACKER_URL` are gone (one URL setting per service) |
 | CORS middleware for `http://127.0.0.1:3000` in decisions, market-data, server and trades | - | DEAD (no browser calls a service cross-origin), **removed** (T-1599); `tests/ops/test_t1599_no_cors_middleware.py` keeps it out |

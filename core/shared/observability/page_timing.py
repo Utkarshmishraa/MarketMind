@@ -6,7 +6,7 @@ Three kinds of item, one answer (GET /api/operations/slow, contract docs/SYSTEM_
             ``page_timing`` event per view, service CLIENT, through POST /api/operations/events):
                 data = {page: '/market-insight', view: load | route, settled, settled_ms, reads_total,
                         reads: [{path, duration_ms, size_bytes, count}]}   (slowest first, at most maxReadsPerView)
-* ``read``  one /api/* or /mia-backend/* read as the browser saw it (the same events' reads); never a long-lived
+* ``read``  one /api/* read as the browser saw it (the same events' reads); never a long-lived
             stream (T-2110, ``is_stream_path``: those are the answer's ``streams`` connection health, never judged)
 * ``api``   one service route as the service answered it: the existing ``http_request`` rows every service's
             RequestTelemetry records (route template, caller class, status, duration, sampling weight). GET/HEAD only;
@@ -51,7 +51,7 @@ SERVICE_LABELS = {"decisions": "Decisions", "market-data": "Market data", "trade
 _ID = re.compile(r"^(?:\d+|[0-9a-f]{8}-[0-9a-f-]{27,}|[0-9a-f]{16,}|[A-Za-z0-9_-]{32,})$", re.I)
 _ACRONYMS = {"atm": "ATM", "oi": "OI", "pcr": "PCR", "vix": "VIX", "iv": "IV", "ai": "AI", "fno": "F&O", "nse": "NSE",
              "api": "API", "ltp": "LTP", "ohlc": "OHLC", "pnl": "P&L", "kite": "Kite"}
-_SKIP = {"api", "mia-backend", "orchestrator", "server", "tracker", "insight", "v1"}
+_SKIP = {"api", "ideas", "broker", "trades", "market-data", "insight", "v1"}
 _STAMP = "%Y-%m-%dT%H:%M:%S"
 
 
@@ -122,11 +122,9 @@ def page_label(page: str, capture: dict) -> str:
 
 def read_name(path: str) -> str:
     """A browser read's stable name, the probe's rule (scripts/post-deploy-smoke.cjs readName): the last path segment
-    without the /mia-backend/<service>/ or /api/ prefix and without id-like segments."""
+    without the /api/ prefix and without id-like segments."""
     segs = [p for p in path.split("/") if p]
-    if segs[:1] == ["mia-backend"]:
-        segs = segs[2:]
-    elif segs[:1] == ["api"]:
+    if segs[:1] == ["api"]:
         segs = segs[1:]
     named = [p for p in segs if p != ":id" and not re.fullmatch(r"\d+", p) and not re.fullmatch(r"[0-9a-f-]{12,}", p, re.I)]
     return named[-1] if named else path

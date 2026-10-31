@@ -228,7 +228,7 @@ def test_a_rule_change_without_changelog_shows_missing(tmp_path):
 def test_route_contract_read_only(tmp_path):
     app = FastAPI()
     app.include_router(sr.build_router(tmp_path / "trading.sqlite3"))
-    body = TestClient(app).get("/api/orchestrator/strategy-register").json()
+    body = TestClient(app).get("/api/ideas/strategy-register").json()
     assert body["schema"] == sr.SCHEMA and body["decision_support_only"] is True
     assert {"families", "stage_rule", "trend_basis", "sources", "min_n_source", "changelog_file"} <= set(body)
     assert body["sources"]["paper_ledger"] == sr.UNAVAILABLE   # no ledger file: stated, never zero

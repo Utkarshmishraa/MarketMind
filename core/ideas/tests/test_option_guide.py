@@ -403,7 +403,7 @@ def test_endpoint_serves_the_guide_from_the_loopback_chain_with_the_requested_ex
         seen.append(str(request.url))
         return httpx.Response(200, json=chain_fixture())
 
-    body = _client(handler).get("/api/orchestrator/option-guide",
+    body = _client(handler).get("/api/ideas/option-guide",
                                 params={"symbol": "nifty", "side": "BUY", "entry": 22550, "stop": 22450, "expiry": "2026-10-13"}).json()
     assert seen == ["http://insight.test/api/market/option-chain/NIFTY?expiry=2026-10-13"]
     assert body["available"] and body["information_only"] and body["option_side"] == "CE" and len(body["rows"]) == 3
@@ -416,11 +416,11 @@ def test_endpoint_answers_unavailable_when_insight_is_down_and_validates_input()
         raise httpx.ConnectError("refused")
 
     client = _client(down)
-    body = client.get("/api/orchestrator/option-guide", params={"side": "BUY", "stop": 22450}).json()
+    body = client.get("/api/ideas/option-guide", params={"side": "BUY", "stop": 22450}).json()
     assert body["available"] is False and body["reason"] == "INSIGHT_UNREACHABLE_OR_NO_CHAIN" and body["information_only"]
-    assert client.get("/api/orchestrator/option-guide", params={"side": "HOLD", "stop": 1}).status_code == 422
-    assert client.get("/api/orchestrator/option-guide", params={"side": "BUY"}).status_code == 422
-    assert client.get("/api/orchestrator/option-guide", params={"side": "BUY", "stop": 1, "symbol": "bad symbol!"}).status_code == 422
+    assert client.get("/api/ideas/option-guide", params={"side": "HOLD", "stop": 1}).status_code == 422
+    assert client.get("/api/ideas/option-guide", params={"side": "BUY"}).status_code == 422
+    assert client.get("/api/ideas/option-guide", params={"side": "BUY", "stop": 1, "symbol": "bad symbol!"}).status_code == 422
 
 
 def test_t1566_a_stock_guide_asks_no_chain_and_says_so(monkeypatch):
@@ -443,10 +443,10 @@ def test_t1566_a_stock_guide_asks_no_chain_and_says_so(monkeypatch):
                                       lambda timeout: httpx.AsyncClient(transport=httpx.MockTransport(handler))))
     client = _client(handler)
     for _ in range(10):
-        body = client.get("/api/orchestrator/option-guide", params={"symbol": "RELIANCE", "side": "BUY", "stop": 1390}).json()
+        body = client.get("/api/ideas/option-guide", params={"symbol": "RELIANCE", "side": "BUY", "stop": 1390}).json()
         assert body["available"] is False and body["reason"] == "CHAIN_NOT_SERVED" and "RELIANCE" in body["detail"]
     assert [u for u in seen if "/option-chain/" in u] == []
-    ok = client.get("/api/orchestrator/option-guide", params={"side": "BUY", "entry": 22550, "stop": 22450}).json()
+    ok = client.get("/api/ideas/option-guide", params={"side": "BUY", "entry": 22550, "stop": 22450}).json()
     assert ok["available"] and [u for u in seen if "/option-chain/" in u] == ["http://insight.test/api/market/option-chain/NIFTY"]
 
 

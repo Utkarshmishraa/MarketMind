@@ -37,13 +37,13 @@ from ideas.watch_market import WatchMarket
 SESSION = date(2026, 10, 15)
 FRESH = {"tradingsymbol": "NIFTY26O2125000CE", "instrument_token": 111, "exchange": "NFO", "expiry": "2026-10-21"}
 HELD = {"tradingsymbol": "NIFTY26O2124900PE", "instrument_token": 222, "exchange": "NFO", "expiry": "2026-10-21"}
-STREAMS = {"/api/orchestrator/events", "/api/operations/events"}
+STREAMS = {"/api/ideas/events", "/api/operations/events"}
 EXCLUDED = STREAMS
 # T-948: these made their own (empty) bookkeeping tables on first use; startup makes them now, so a first GET finds them.
-FIRST_USE_TABLES = ("/api/orchestrator/ai-validations", "/api/orchestrator/alerts/acks",
-                    "/api/orchestrator/alerts/history", "/api/orchestrator/ideas/config",
-                    "/api/orchestrator/observed-signals", "/api/orchestrator/signal-engine",
-                    "/api/orchestrator/picks", "/api/orchestrator/premarket-plan", "/api/orchestrator/risk-budget")
+FIRST_USE_TABLES = ("/api/ideas/ai-validations", "/api/ideas/alerts/acks",
+                    "/api/ideas/alerts/history", "/api/ideas/ideas/config",
+                    "/api/ideas/observed-signals", "/api/ideas/signal-engine",
+                    "/api/ideas/picks", "/api/ideas/premarket-plan", "/api/ideas/risk-budget")
 MARGINS = {"opening_balance": 300000.0, "live_balance": 286000.0, "collateral": 0.0,
            "fetched_at": "2026-10-15T09:05:00+05:30"}
 
@@ -156,7 +156,7 @@ def test_every_get_route_leaves_the_database_unchanged_and_projects_expiry(tmp_p
         for url in FIRST_USE_TABLES:
             assert client.get(url).status_code == 200, url
             assert database_state(tmp_path) == made, f"GET {url} created or changed a table on first use"
-        budget = client.get("/api/orchestrator/risk-budget").json()
+        budget = client.get("/api/ideas/risk-budget").json()
         assert budget["equity"] == 300000.0 and budget["equity_source"] == "KITE_MARGINS"   # shown, not stored
         assert database_state(tmp_path) == made
 
@@ -166,12 +166,12 @@ def test_every_get_route_leaves_the_database_unchanged_and_projects_expiry(tmp_p
         start = database_state(tmp_path)
 
         # T-953: a read after the session's time exit shows the bar outcome (old code stored it right here).
-        observed = client.get(f"/api/orchestrator/observed-signals?date={OBSERVED_DAY}").json()
+        observed = client.get(f"/api/ideas/observed-signals?date={OBSERVED_DAY}").json()
         assert observed["signals"][0]["outcome"]["first_event"] == "TIME"
         assert database_state(tmp_path) == start, "GET /observed-signals stored a bar outcome"
 
         # Reads that show the projected lapse, before anything else could have stored it.
-        queue = client.get("/api/orchestrator/inbox?view=all").json()
+        queue = client.get("/api/ideas/inbox?view=all").json()
         rows = {row["event_id"]: row for row in queue["items"]}
         assert rows["expired-idea"]["status"] == "LAPSED"
         assert rows["expired-idea"]["decision_note"].startswith("lapsed: age (30 min after activated)")
@@ -179,14 +179,14 @@ def test_every_get_route_leaves_the_database_unchanged_and_projects_expiry(tmp_p
         assert queue["counts"] == {"PENDING_APPROVAL": 1, "LAPSED": 1}
         assert queue["pending_by_segment"]["FNO"] == 1
         assert database_state(tmp_path) == start, "GET /inbox wrote (the read-time lapse sweep or the contract memory)"
-        assert [i["event_id"] for i in client.get("/api/orchestrator/inbox?view=queue").json()["items"]] == ["fresh-idea"]
-        lapsed = client.get("/api/orchestrator/inbox?status=LAPSED").json()["items"]   # T-948: due, not yet swept
+        assert [i["event_id"] for i in client.get("/api/ideas/inbox?view=queue").json()["items"]] == ["fresh-idea"]
+        lapsed = client.get("/api/ideas/inbox?status=LAPSED").json()["items"]   # T-948: due, not yet swept
         assert [(i["event_id"], i["status"]) for i in lapsed] == [("expired-idea", "LAPSED")]
-        assert client.get("/api/orchestrator/inbox?status=LAPSED&segment=STOCK").json()["items"] == []
-        pending = client.get("/api/orchestrator/inbox?status=PENDING_APPROVAL").json()["items"]
+        assert client.get("/api/ideas/inbox?status=LAPSED&segment=STOCK").json()["items"] == []
+        pending = client.get("/api/ideas/inbox?status=PENDING_APPROVAL").json()["items"]
         assert [i["event_id"] for i in pending] == ["fresh-idea"]
-        assert client.get("/api/orchestrator/inbox/expired-idea").json()["item"]["status"] == "LAPSED"
-        body = client.get("/api/orchestrator/monitor").json()
+        assert client.get("/api/ideas/inbox/expired-idea").json()["item"]["status"] == "LAPSED"
+        body = client.get("/api/ideas/monitor").json()
         assert database_state(tmp_path) == start, "GET /monitor wrote (sweep, link lapse, auto-link or contract memory)"
         assert [i["event_id"] for i in body["queue"]["items"]] == ["fresh-idea"]
         assert [w["idea_id"] for w in body["waiting"]] == ["idea-4"]   # the past-lapse_at link is shown lapsed
@@ -206,7 +206,7 @@ def test_every_get_route_leaves_the_database_unchanged_and_projects_expiry(tmp_p
                                                                               "idea-4": "WAITING_ENTRY"}
 
         # Approving the expired, not-yet-swept item is refused; the approval check (a write path) records the lapse.
-        refused = client.post("/api/orchestrator/inbox/expired-idea/approve", json={})
+        refused = client.post("/api/ideas/inbox/expired-idea/approve", json={})
         assert refused.status_code == 409, refused.text
         assert store.inbox.get("expired-idea")["status"] == "LAPSED"
 

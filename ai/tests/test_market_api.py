@@ -24,11 +24,11 @@ def mia_handler(state):
         path = request.url.path
         if path == "/health":
             return httpx.Response(200, json={"status": "ok"})
-        if path == "/api/orchestrator/nifty-context":
+        if path == "/api/ideas/nifty-context":
             return httpx.Response(200, json=state.get("context", NIFTY_CONTEXT))
-        if path == "/api/orchestrator/history":
+        if path == "/api/ideas/history":
             return httpx.Response(200, json={"items": [FIXTURE, SECOND]})
-        if path == "/api/orchestrator/paper-trades":
+        if path == "/api/ideas/paper-trades":
             return httpx.Response(200, json=state.get("trades", {"items": TRADES}))
         return httpx.Response(404)
     return handler

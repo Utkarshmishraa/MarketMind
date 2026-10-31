@@ -172,9 +172,9 @@ settings:
   risk_class: DISPLAY
   status: UNVALIDATED
   enforcement: ADVISORY
-  enforcement_evidence: 'ideas/room_today.py (GET /api/orchestrator/risk-day room_today): read only to colour the Desk Room today; blocking is always False; no gate, alert or approval module imports it (ideas/tests/test_t2509_room_today.py, D-006).'
+  enforcement_evidence: 'ideas/room_today.py (GET /api/ideas/risk-day room_today): read only to colour the Desk Room today; blocking is always False; no gate, alert or approval module imports it (ideas/tests/test_t2509_room_today.py, D-006).'
   decided_by: USER
-  how_to_change: 'Your saved value (POST /api/orchestrator/ui-prefs/day-loss, the same store as the alerts-per-day cap) wins over this file default; the System > Every setting control for it is the web follow-up of T-2509.'
+  how_to_change: 'Your saved value (POST /api/ideas/ui-prefs/day-loss, the same store as the alerts-per-day cap) wins over this file default; the System > Every setting control for it is the web follow-up of T-2509.'
   note: 'Owner preference (22 Oct 2026, T-1320 / T-1321, docs/DECISIONS.md), advisory only: not a market rule; no exchange, SEBI or broker rule sets it. Source: owner setting 31 Oct 2026 (T-2509: "ADD a warning-only personal daily-loss limit").'
 - id: ops.family_ladder
   group: ops
@@ -552,7 +552,7 @@ settings:
     path: option_bars_source
   default: measure
   label: Option contract bars from
-  meaning: 'Where decisions read option contracts'' intraday (1m / 5m / 15m) bars. kite_history = the market-data history endpoint only (the behaviour before stage 3). stream = the signal engine''s 1-minute bars of the leased contract, built from its WebSocket ticks; any window the engine cannot prove complete and current falls through to history for the whole window. measure (T-2028, the shadow step) = exactly kite_history, plus the engine''s bars of the leased contract read alongside and compared bar by bar (open, high, low, close within one tick of 0.05; volume counted apart) in GET /api/orchestrator/ideas/status, timeliness.bar_source.option_measure; changes no idea.'
+  meaning: 'Where decisions read option contracts'' intraday (1m / 5m / 15m) bars. kite_history = the market-data history endpoint only (the behaviour before stage 3). stream = the signal engine''s 1-minute bars of the leased contract, built from its WebSocket ticks; any window the engine cannot prove complete and current falls through to history for the whole window. measure (T-2028, the shadow step) = exactly kite_history, plus the engine''s bars of the leased contract read alongside and compared bar by bar (open, high, low, close within one tick of 0.05; volume counted apart) in GET /api/ideas/ideas/status, timeliness.bar_source.option_measure; changes no idea.'
   unit: choice
   range: kite_history | measure | stream
   risk_class: OPERATIONS
@@ -569,7 +569,7 @@ settings:
     service: orchestrator
   default: kite_history
   label: Index and stock bars from (one candle owner)
-  meaning: 'Where decisions read the intraday (1m / 5m / 15m) bars of NIFTY and the stocks (the ideas passes and the NIFTY pipeline). kite_history = the market-data history endpoint only (the code default when unset). The live stack sets engine in deploy/docker/compose.yaml (since 21 Oct, T-1176): index and stock bars come from the signal engine first; option bars still come from Kite history (ideas.option_bars_source, T-2204). measure = the same answers, plus the signal engine''s bars of each window read alongside and compared, with history calls per hour and how many the engine could have answered (GET /api/orchestrator/ideas/status, timeliness.bar_source; log line bar_source_hour). engine = the signal engine''s completed 1-minute bars first; any window the engine cannot prove complete and current falls through to history. Unset or unknown means kite_history.'
+  meaning: 'Where decisions read the intraday (1m / 5m / 15m) bars of NIFTY and the stocks (the ideas passes and the NIFTY pipeline). kite_history = the market-data history endpoint only (the code default when unset). The live stack sets engine in deploy/docker/compose.yaml (since 21 Oct, T-1176): index and stock bars come from the signal engine first; option bars still come from Kite history (ideas.option_bars_source, T-2204). measure = the same answers, plus the signal engine''s bars of each window read alongside and compared, with history calls per hour and how many the engine could have answered (GET /api/ideas/ideas/status, timeliness.bar_source; log line bar_source_hour). engine = the signal engine''s completed 1-minute bars first; any window the engine cannot prove complete and current falls through to history. Unset or unknown means kite_history.'
   unit: choice
   range: kite_history | measure | engine
   risk_class: OPERATIONS
@@ -2248,7 +2248,7 @@ settings:
     service: tracker
   default: '3'
   label: Positions answer shared by other services
-  meaning: 'T-2258 (live 29 Oct: /api/tracker/personal/positions p95 401 ms, 172 of 188 reads in 15 min from other services): the positions answer that other MIA services read (decisions monitor, risk-day, closed-trade and summary reads) is built at most once per this many seconds per filter and shared by all of them; its as_of says when it was built. Browser reads are built per request. 0 = every read builds its own.'
+  meaning: 'T-2258 (live 29 Oct: /api/trades/personal/positions p95 401 ms, 172 of 188 reads in 15 min from other services): the positions answer that other MIA services read (decisions monitor, risk-day, closed-trade and summary reads) is built at most once per this many seconds per filter and shared by all of them; its as_of says when it was built. Browser reads are built per request. 0 = every read builds its own.'
   unit: seconds
   range: 0-15
   risk_class: OPERATIONS
@@ -6690,7 +6690,7 @@ ignored:
   reason: 'Research strategy specs (T-776, docs/transformation/STRATEGY-LAB.md): every strategy is SHADOW, observe-only and never approvable; read only by the signal engine research ledger, by no gate or approval. The user_strategies section (T-1242..T-1245) holds the UNCALIBRATED bounds of the user''s own research strategies, read only by strategy_lab/user_spec.py (refuses a spec outside them) and the night replay budget of strategy_lab/user_replay.py; research / USER only, never an alert, idea or trade. Promotion beyond SHADOW needs an owner approval reference in the file itself; per-key registration is a follow-up before any strategy can become actionable.'
 - file: core/config/rule_changelog.yaml
   pattern: entries
-  reason: 'Display-only history (T-1230): one line per rule-version change of a strategy family, shown on Settings by GET /api/orchestrator/strategy-register; nothing reads it to decide, gate, rank or size anything.'
+  reason: 'Display-only history (T-1230): one line per rule-version change of a strategy family, shown on Settings by GET /api/ideas/strategy-register; nothing reads it to decide, gate, rank or size anything.'
 - file: core/config/signal_variants.yaml
   pattern: '*'
   reason: Offline research harness (exit and selection variants for the replay study); nothing here is read by the live system or any gate, so it is not a setting a person changes during trading.

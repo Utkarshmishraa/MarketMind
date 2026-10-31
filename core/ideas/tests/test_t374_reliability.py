@@ -337,7 +337,7 @@ def test_crash_between_marker_and_idea_leaves_a_retryable_signal(tmp_path, monke
     body = h.post(payload()).json()
     assert body["status"] == "accepted"                      # the old code answered 'duplicate' with no idea behind it
     assert len(h.live.ideas(limit=10)) == 1
-    assert h.call("GET", "/api/orchestrator/signals").json()["counts"]["accepted"] == 1
+    assert h.call("GET", "/api/ideas/signals").json()["counts"]["accepted"] == 1
 
 
 def test_transient_lookup_failure_is_not_a_permanent_block(tmp_path, monkeypatch):

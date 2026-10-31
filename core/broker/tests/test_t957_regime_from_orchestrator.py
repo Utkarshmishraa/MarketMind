@@ -51,7 +51,7 @@ def test_consumer_reads_the_contract_fixture(monkeypatch):
     body = json.loads(FIXTURE.read_text(encoding="utf-8"))
     seen = _orchestrator(monkeypatch, body=body)
     got = market_regime.get_current_regime()
-    assert seen == ["http://ideas:8001/api/orchestrator/market/regime"]
+    assert seen == ["http://ideas:8001/api/ideas/market/regime"]
     assert got["regime"] == "TRENDING_BULLISH" and got["volatilityCategory"] == "HIGH"
     assert got["status"] == "CLOSED" and got["reason"] == body["status_reason"]
     assert got["asOf"] == body["as_of"] and got["source"] == "ORCHESTRATOR"

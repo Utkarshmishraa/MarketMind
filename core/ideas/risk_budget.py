@@ -118,7 +118,7 @@ REMOVED_REASON = ("removed (T-882): no personal rule; no SEBI / NSE / broker sou
 
 
 def build_budget(cfg: dict, capital: dict | None, capital_reason: str | None = None) -> dict:
-    """The GET /api/orchestrator/risk-budget body. ``capital`` = capital_snapshot.capital(...) (None: unreadable)."""
+    """The GET /api/ideas/risk-budget body. ``capital`` = capital_snapshot.capital(...) (None: unreadable)."""
     notes: list[str] = []
     unavailable: dict[str, str] = {}
     cap = capital if isinstance(capital, dict) else {}

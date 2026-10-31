@@ -21,7 +21,7 @@ from ideas.ideas.router import card_annotation
 from ideas.tests.test_t566_monitor_desk_diet import ENTRY_ROWS, WATCH_ROWS, seed_desk
 from ideas.tests.test_t602_monitor_diet import realistic  # noqa: F401  (pytest fixture)
 
-MONITOR = "/api/orchestrator/monitor"
+MONITOR = "/api/ideas/monitor"
 COMPARED = ("risk_gate", "approval", "sizing", "backtest", "blocked_by", "reward_risk", "rr_used", "rr_basis",
             "levels_issue", "liquidity", "time_facts", "stop_check", "exposure", "risk_day", "guardrails")
 

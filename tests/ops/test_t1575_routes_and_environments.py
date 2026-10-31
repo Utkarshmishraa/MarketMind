@@ -132,7 +132,7 @@ def test_removed_routes_and_launchers_stay_removed():
     assert "desk_frame" not in ROUTES   # T-1645
     # T-1208: core/config is read by the Orchestrator only; the web's config readers stay deleted
     web = ROOT / "core" / "web"
-    for rel in ("app/api/shell/context", "app/api/market-insight/context", "lib/server/mia-config.js",
+    for rel in ("app/api/shell/context", "app/api/market-data/context", "lib/server/mia-config.js",
                 "components/dashboard/server-config.js", "components/personal/server-config.js",
                 "components/market-insight/lib/context-config.js"):
         assert not (web / rel).exists(), rel

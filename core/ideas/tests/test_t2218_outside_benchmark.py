@@ -280,14 +280,14 @@ def test_routes_parse_save_and_read(env):
     app = FastAPI()
     app.include_router(build_router(db, ledger))
     client = TestClient(app)
-    preview = client.post("/api/orchestrator/outside-calls/parse", json={"text": TEXT, "called_at": "10:40"}).json()
+    preview = client.post("/api/ideas/outside-calls/parse", json={"text": TEXT, "called_at": "10:40"}).json()
     assert preview["ok"] and preview["saved"] is False and not oc.calls_path(db).exists()
-    rejected = client.post("/api/orchestrator/outside-calls/parse", json={"text": "NIFTY 3 NOV 22750 CE"}).json()
+    rejected = client.post("/api/ideas/outside-calls/parse", json={"text": "NIFTY 3 NOV 22750 CE"}).json()
     assert not rejected["ok"] and rejected["reasons"]
-    assert client.post("/api/orchestrator/outside-calls", json={"text": TEXT}).status_code == 422
-    saved = client.post("/api/orchestrator/outside-calls", json={"text": TEXT, "confirm": True, "called_at": "10:40"})
+    assert client.post("/api/ideas/outside-calls", json={"text": TEXT}).status_code == 422
+    saved = client.post("/api/ideas/outside-calls", json={"text": TEXT, "confirm": True, "called_at": "10:40"})
     assert saved.status_code == 200 and saved.json()["call"]["label"] == oc.LABEL
-    view = client.get("/api/orchestrator/outside-calls").json()
+    view = client.get("/api/ideas/outside-calls").json()
     assert view["status"] == "OK" and view["calls"][0]["tracked"] is False and view["calls"][0]["waiting"]
 
 

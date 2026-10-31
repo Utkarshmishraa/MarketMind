@@ -304,7 +304,7 @@ def test_all_core_gateway_readers_have_the_addresses_their_source_consumes():
     for name in ("broker", "ideas", "collector"):
         assert services[name]["environment"]["INSIGHT_DATA_BASE_URL"] == "http://market-data:8004"
     assert services["broker"]["environment"]["ORCHESTRATOR_API_BASE_URL"] == "http://ideas:8001"
-    assert services["trades"]["environment"]["APPROVAL_INBOX_URL"] == "http://ideas:8001/api/orchestrator/inbox/events"
+    assert services["trades"]["environment"]["APPROVAL_INBOX_URL"] == "http://ideas:8001/api/ideas/inbox/events"
 
 
 def test_all_broker_readers_share_one_writable_limiter_directory():
@@ -432,7 +432,7 @@ def test_scheduler_runs_the_timer_jobs_privately_with_capped_resources():
         assert mounts[target]["read_only"] is True, target   # T-1640: the ideas store is only read
     env = scheduler["environment"]
     assert env["BATCH_SCHEDULER_STATE"].startswith("/var/lib/mia/jobs/")   # T-1640: the jobs-owned volume
-    assert env["MARKET_EVENTS_BAN_PUSH_URL"] == "http://ideas:8001/api/orchestrator/ban-list"
+    assert env["MARKET_EVENTS_BAN_PUSH_URL"] == "http://ideas:8001/api/ideas/ban-list"
     assert env["SCHEDULER_ORCHESTRATOR_URL"] == "http://ideas:8001"
     assert "127.0.0.1" not in str(env) and "localhost" not in str(env)
 

@@ -1,5 +1,5 @@
-"""T-911: GET /api/orchestrator/alerts (the one alert read API: Desk, the web app's global alerts and AIAD) and
-POST /api/orchestrator/alerts/{alert_id}/ack. Read and bookkeeping only; nothing here approves, sends or orders."""
+"""T-911: GET /api/ideas/alerts (the one alert read API: Desk, the web app's global alerts and AIAD) and
+POST /api/ideas/alerts/{alert_id}/ack. Read and bookkeeping only; nothing here approves, sends or orders."""
 from __future__ import annotations
 
 import asyncio
@@ -31,7 +31,7 @@ def build_router(store, acks=None) -> APIRouter:
                 "alert_key adds #n after a re-fire; data_age_s = age of the data when it fired; expires_at = TTL",
                 "disclaimer": "Decision support only. Nothing here places, modifies or cancels an order."}
 
-    @router.get("/api/orchestrator/alerts")
+    @router.get("/api/ideas/alerts")
     async def alerts(open: bool = True, day: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
                      ids: str | None = None, limit: int = 500):
         wanted = [k for k in (ids or "").split(",") if k.strip()] or None
@@ -41,7 +41,7 @@ def build_router(store, acks=None) -> APIRouter:
             _log.warning("alerts_read_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Alerts unavailable; check Operations.") from exc
 
-    @router.post("/api/orchestrator/alerts/{alert_id}/ack")
+    @router.post("/api/ideas/alerts/{alert_id}/ack")
     async def ack(alert_id: str, body: AckBody | None = None):
         body = body or AckBody()
         if acks is None:

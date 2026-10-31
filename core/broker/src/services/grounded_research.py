@@ -53,7 +53,7 @@ def ask(query, symbol=None, source_type=None, as_of=None, client=None):
         parsed = urlparse(base)
         if parsed.hostname not in {'127.0.0.1','localhost','::1'} or parsed.scheme not in {'http','https'}:
             raise ValueError('Structured tools only use a configured local Orchestrator')
-        path = '/api/orchestrator/history?limit=200' if category == 'setup' else '/api/orchestrator/batch/daily?limit=30'
+        path = '/api/ideas/history?limit=200' if category == 'setup' else '/api/ideas/batch/daily?limit=30'
         owned = client is None
         client = client or httpx.Client(timeout=4)
         try:

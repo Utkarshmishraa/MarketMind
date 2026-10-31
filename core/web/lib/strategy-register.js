@@ -1,11 +1,11 @@
 // Owner 22 Oct 2026: Settings lists every rule and strategy with how well it is doing and how it is being improved.
-// View model for GET /api/orchestrator/strategy-register (orchestrator/strategy_register.py). MAPPING ONLY: every stage,
+// View model for GET /api/ideas/strategy-register (orchestrator/strategy_register.py). MAPPING ONLY: every stage,
 // interval, verdict and trend arrives from the server; this file turns them into words and formatted numbers and never
 // computes a statistic. Ticket ids in server text go to tooltips (owner R-105), never into visible text.
 import {plainWords, refsTitle} from '@/components/settings/model';
 import {percentOf, signedNumber} from '@/lib/ui-core/money.js';
 
-export const REGISTER_PATH = '/api/orchestrator/strategy-register';
+export const REGISTER_PATH = '/api/ideas/strategy-register';
 
 // stage -> StatusChip props (one state per stage).
 const STAGE_CHIP = {

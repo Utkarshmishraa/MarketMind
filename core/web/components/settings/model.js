@@ -1,5 +1,5 @@
 // T-397 Settings: pure functions (no I/O; unit-tested). Every value comes from the settings registry
-// (/api/orchestrator/settings-overview), the server's Kite status or the session schedule. A missing input is UNAVAILABLE
+// (/api/ideas/settings-overview), the server's Kite status or the session schedule. A missing input is UNAVAILABLE
 // with its reason, never a default figure. T-2507: used by System › Kite and accounts (the Kite connection) and System ›
 // Storage and settings (every setting with its enforcement chip); the Kite tab's cash lines and key-rule table are gone.
 import {hmText, istNow} from '@/lib/market-calendar';

@@ -15,7 +15,7 @@ from trades.api import create_app
 from trades.outbox import deliver_pending, max_attempts
 from trades.storage import TradeRepository
 
-URL = "http://localhost:8001/api/orchestrator/inbox/events"
+URL = "http://localhost:8001/api/ideas/inbox/events"
 NOW = datetime(2026, 10, 5, 5, 0, tzinfo=timezone.utc)
 
 
@@ -143,7 +143,7 @@ def test_outbox_route_lists_failed_events(tmp_path, monkeypatch):
     monkeypatch.setenv("TRACKER_OUTBOX_MAX_ATTEMPTS", "1")
     repo = repo_with_events(tmp_path, "bad")
     assert repo.record_notification_rejection("bad", "HTTP 422: invalid", max_attempts(), NOW) is True
-    body = TestClient(create_app(repo)).get("/api/tracker/outbox").json()
+    body = TestClient(create_app(repo)).get("/api/trades/outbox").json()
     assert body["max_attempts"] == 1 and body["counts"]["FAILED"] == 1
     assert body["failed"][0]["event_id"] == "bad" and body["failed"][0]["reason"] == "HTTP 422: invalid"
 
@@ -167,5 +167,5 @@ def test_shutdown_awaits_the_personal_worker(tmp_path, monkeypatch):
     monkeypatch.setenv("ORCHESTRATOR_API_BASE_URL", "http://127.0.0.1:9")  # nothing tracked, so never called
     repo = TradeRepository(tmp_path / "tracker.sqlite3")
     with TestClient(create_app(repo)) as client:
-        assert client.get("/api/tracker/status").json()["status"] == "ok"
+        assert client.get("/api/trades/status").json()["status"] == "ok"
     assert finished == [True]

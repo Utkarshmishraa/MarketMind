@@ -1,6 +1,6 @@
 """In-memory UI fan-out after durable writes (T-586). History and the read APIs stay the recovery source.
 
-One stream, ``GET /api/orchestrator/events`` (SSE), carries two event names (T-2144: the ``decision`` frame and its
+One stream, ``GET /api/ideas/events`` (SSE), carries two event names (T-2144: the ``decision`` frame and its
 ``decision_recorded`` hint retired with the old NIFTY decision engine):
 
 * ``change``: a small invalidation hint ``{type, ids, seq, epoch, at, schema}`` published AFTER the write commits

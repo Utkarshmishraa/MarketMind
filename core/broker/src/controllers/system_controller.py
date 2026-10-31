@@ -113,7 +113,7 @@ SYSTEM_LINKS = [
     ("MIA", "Development board", "http://127.0.0.1:3000/development", "http://127.0.0.1:3000/development", "docs/BOARD.md: tickets and owners"),
     ("MIA APIs", "MarketMind server API", "http://127.0.0.1:8000/docs", "http://127.0.0.1:8000/health", "Kite session, quotes, news, portfolio (API docs)"),
     ("MIA APIs", "Orchestrator API", "http://127.0.0.1:8001/docs", "http://127.0.0.1:8001/health", "Decisions, ideas, AI validations (API docs)"),
-    ("MIA APIs", "Trade Tracker API", "http://127.0.0.1:8002/docs", "http://127.0.0.1:8002/api/tracker/status", "Trade lifecycle (API docs)"),
+    ("MIA APIs", "Trade Tracker API", "http://127.0.0.1:8002/docs", "http://127.0.0.1:8002/api/trades/status", "Trade lifecycle (API docs)"),
     # T-1277: the AIAD web app (:3100) is retired (T-1225); its screens live in this site under /ai.
     ("AI", "AI", "http://127.0.0.1:3000/system?tab=ai", "http://127.0.0.1:3000/system?tab=ai", "System › AI: model state, local model, answer times (T-1403)"),
     ("AI", "News & knowledge", "http://127.0.0.1:3000/news?tab=knowledge", "http://127.0.0.1:3000/news?tab=knowledge", "News › Knowledge: market news and evidence search (T-1403)"),
@@ -132,9 +132,9 @@ DOCKER_PROBE_HOSTS = {
     "127.0.0.1:11434": "host.docker.internal:11434",
 }
 DOCKER_LINK_PREFIXES = (
-    ("http://127.0.0.1:3000/", "/"), ("http://127.0.0.1:8001/docs", "/mia-backend/orchestrator/docs"),
-    ("http://127.0.0.1:8001/", "/orchestrator-ui/"), ("http://127.0.0.1:8000/docs", "/mia-backend/server/docs"),
-    ("http://127.0.0.1:8002/docs", "/mia-backend/tracker/docs"),
+    ("http://127.0.0.1:3000/", "/"), ("http://127.0.0.1:8001/docs", "/api/ideas/docs"),
+    ("http://127.0.0.1:8001/", "/orchestrator-ui/"), ("http://127.0.0.1:8000/docs", "/api/broker/docs"),
+    ("http://127.0.0.1:8002/docs", "/api/trades/docs"),
 )
 
 

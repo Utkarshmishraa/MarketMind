@@ -138,8 +138,8 @@ def test_the_tracker_is_read_through_its_http_read_api_only():
     client = TrackerClient()
     trades, positions, why = asyncio.run(tool.read_tracker("http://trades:8002/", SESSION, lambda: client))
     assert why is None and trades == TRADES and positions == POSITIONS
-    assert client.urls == [("http://trades:8002/api/tracker/personal/trades", {"from": "2026-10-23", "to": "2026-10-23"}),
-                           ("http://trades:8002/api/tracker/personal/positions", {"status": "all"})]
+    assert client.urls == [("http://trades:8002/api/trades/personal/trades", {"from": "2026-10-23", "to": "2026-10-23"}),
+                           ("http://trades:8002/api/trades/personal/positions", {"status": "all"})]
     down = asyncio.run(tool.read_tracker("http://trades:8002", SESSION, lambda: TrackerClient(503)))
     assert down[:2] == (None, None) and "HTTPStatusError" in down[2]
     assert asyncio.run(tool.read_tracker(None, SESSION))[2] == "Trade Tracker URL not configured"

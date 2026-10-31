@@ -17,7 +17,7 @@ from ideas.inbox import ALERT_ONLY
 def register(router: APIRouter, ctx: SimpleNamespace) -> None:
     config, service, live = ctx.config, ctx.service, ctx.live
 
-    @router.get("/api/orchestrator/ideas/config")
+    @router.get("/api/ideas/ideas/config")
     async def ideas_config():
         params = load_params()
         from ideas.ideas.risk_gate import load_config
@@ -59,14 +59,14 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
 
     # ── Personal trades (the user's own broker positions): rule levels + evidence events, decision support only ──
 
-    @router.post("/api/orchestrator/levels")
+    @router.post("/api/ideas/levels")
     async def personal_levels(body: dict = Body(...)):
         """MIA rule levels (stop, targets, trailing, risk) for a position the user holds; UNAVAILABLE with
         reasons when an input is missing. Never sizes, approves or places anything."""
         from ideas.ideas.levels import levels_for
         return await levels_for(service, body)
 
-    @router.get("/api/orchestrator/personal/positions")
+    @router.get("/api/ideas/personal/positions")
     async def personal_positions():
         """Read-only pass-through of the Tracker's open personal positions, so the Markets tab can chart the user's
         own trades (user, 5 Oct 2026). Only chart fields are returned; no account body, nothing written."""
@@ -77,7 +77,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         from ideas.loopback_url import service_client   # T-1568: shared TLS context
         try:
             async with service_client(5) as client:
-                response = await client.get(f"{url.rstrip('/')}/api/tracker/personal/positions")
+                response = await client.get(f"{url.rstrip('/')}/api/trades/personal/positions")
             response.raise_for_status()
             body = response.json()
         except (httpx.HTTPError, ValueError) as exc:
@@ -89,7 +89,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
                  if str(p.get("status") or "").upper() != "CLOSED" and p.get("quantity")]
         return {"as_of": body.get("as_of"), "items": items, "mode": "WATCH_ONLY"}
 
-    @router.post("/api/orchestrator/inbox/personal-events")
+    @router.post("/api/ideas/inbox/personal-events")
     async def accept_personal_event(event: dict = Body(...)):
         """Trade Tracker PERSONAL_TRADE events (the user's own positions). Filed as category PERSONAL_TRADE with the
         Tracker's own message; the fixed label below is always prepended. T-229: status ALERT_ONLY (alerts feed and the

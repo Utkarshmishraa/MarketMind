@@ -44,7 +44,7 @@ function harness({fail = () => false, hold = false} = {}) {
 test('three subscribers to one URL share one request and one timer', async () => {
   const h = harness();
   const got = [[], [], []];
-  got.forEach((list, i) => h.poll.subscribe('/api/orchestrator/monitor?mode=live', 15000, d => list.push(d.n)));
+  got.forEach((list, i) => h.poll.subscribe('/api/ideas/monitor?mode=live', 15000, d => list.push(d.n)));
   await h.advance(0);
   assert.equal(h.calls.length, 1);
   assert.equal(h.timers.size, 1);

@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { middleware } from '../middleware.js';
 import { hostRefusal } from '../lib/host-guard.mjs';
-import { GET as kiteLogin } from '../app/api/broker/kite/login/route.js';
-import { POST as saveCredentialsRoute } from '../app/api/broker/kite/credentials/route.js';
+import { GET as kiteLogin } from '../app/api/kite/login/route.js';
+import { POST as saveCredentialsRoute } from '../app/api/kite/credentials/route.js';
 
 const REFUSAL = 'Kite login is blocked on this machine: it is a development PC (MARKETMIND_ROLE). Log in on the live machine only.';
 
@@ -25,11 +25,11 @@ afterEach(() => {
 describe('host guard is on by default (DNS rebinding)', () => {
   it('refuses a rebinding page whose Origin equals its own foreign Host, for reads and writes', async () => {
     vi.stubEnv('MIA_HOST_GUARD', '');
-    const write = await middleware(request('/mia-backend/server/broker/kite/credentials', {
+    const write = await middleware(request('/api/broker/broker/kite/credentials', {
       method: 'POST', host: 'rebind.example:3300', origin: 'http://rebind.example:3300', site: 'same-origin',
     }));
     expect(write.status).toBe(403);
-    const read = await middleware(request('/mia-backend/server/broker/kite/margins', {
+    const read = await middleware(request('/api/broker/broker/kite/margins', {
       host: 'rebind.example:3300', site: 'same-origin',
     }));
     expect(read.status).toBe(403);
@@ -52,8 +52,8 @@ describe('host guard is on by default (DNS rebinding)', () => {
 });
 
 describe('proxied backend writes are checked before the Origin rewrite', () => {
-  it('refuses a foreign Origin on /mia-backend even without Sec-Fetch-Site (older browsers)', async () => {
-    const response = await middleware(request('/mia-backend/server/broker/kite/complete', {
+  it('refuses a foreign Origin on a service proxy even without Sec-Fetch-Site (older browsers)', async () => {
+    const response = await middleware(request('/api/broker/broker/kite/complete', {
       method: 'POST', origin: 'http://evil.example',
     }));
     expect(response.status).toBe(403);
@@ -62,11 +62,11 @@ describe('proxied backend writes are checked before the Origin rewrite', () => {
 
   it('still rewrites a same-origin write for the backend', async () => {
     // T-1768: only the PC itself writes, so the same-origin write comes from the loopback host (the tailnet host is view only)
-    const response = await middleware(request('/mia-backend/orchestrator/api/orchestrator/inbox', {
+    const response = await middleware(request('/api/ideas/api/ideas/inbox', {
       method: 'POST', host: 'localhost:3300', origin: 'http://localhost:3300', site: 'same-origin',
     }));
     // T-1190: a write is rewritten to the Node proxy that attaches the service token, with the loopback Origin
-    expect(response.headers.get('x-middleware-rewrite')).toBe('http://localhost:3300/api/service-write/orchestrator/api/orchestrator/inbox');
+    expect(response.headers.get('x-middleware-rewrite')).toBe('http://localhost:3300/api/service-write/ideas/api/ideas/inbox');
     expect(response.headers.get('x-middleware-request-origin')).toBe('http://127.0.0.1:3000');
   });
 });
@@ -76,7 +76,7 @@ describe("the server's live-machine refusal reaches the user in plain words", ()
 
   it('save credentials shows the reason instead of "check both values"', async () => {
     vi.stubGlobal('fetch', refused());
-    const res = await saveCredentialsRoute(new Request('http://127.0.0.1:3300/api/broker/kite/credentials', {
+    const res = await saveCredentialsRoute(new Request('http://127.0.0.1:3300/api/kite/credentials', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ api_key: 'fixturekey123456', api_secret: 'fixture-secret' }),
     }));
@@ -86,7 +86,7 @@ describe("the server's live-machine refusal reaches the user in plain words", ()
 
   it('the login redirect goes back to Settings with its own code', async () => {
     vi.stubGlobal('fetch', refused());
-    const res = await kiteLogin(new Request('http://127.0.0.1:3300/api/broker/kite/login'));
+    const res = await kiteLogin(new Request('http://127.0.0.1:3300/api/kite/login'));
     expect(res.status).toBe(303);
     expect(res.headers.get('location')).toBe('/system?kite_error=not_live_machine');
   });

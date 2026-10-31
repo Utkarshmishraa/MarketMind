@@ -68,29 +68,29 @@ async function mockBackends(page: Page, status: Status = 'calm') {
   const base = new URL(BASE_URL);
   await page.route('**/*', async route => {   // refuse everything not mocked below (registered first, so specific routes win)
     const u = new URL(route.request().url());
-    if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && (!u.pathname.startsWith('/api/') || u.pathname === SHELL_MACHINE_PATH)) return route.continue();
+    if (u.origin === base.origin && (!u.pathname.startsWith('/api/') || u.pathname === SHELL_MACHINE_PATH)) return route.continue();
     if (isConfigContext(u)) return route.fallback();
     return route.fulfill(json({detail: 'e2e fixture: not mocked'}, 503));
   });
   const warn = status === 'warnings';
-  await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json(POSITIONS)));
-  await page.route('**/mia-backend/tracker/api/tracker/personal/trades*', route => route.fulfill(json(TRADES)));
-  await page.route('**/mia-backend/tracker/api/tracker/personal/prices*', route => route.fulfill(json({items: [], quote: {state: 'LIVE', label: 'live (simulated)'}})));
-  await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, one_r: null, daily_budget: null, realised_net: 2930.5, open_risk: 1000, used: null, used_pct: null, legs: [],
+  await page.route('**/api/trades/api/trades/personal/positions*', route => route.fulfill(json(POSITIONS)));
+  await page.route('**/api/trades/api/trades/personal/trades*', route => route.fulfill(json(TRADES)));
+  await page.route('**/api/trades/api/trades/personal/prices*', route => route.fulfill(json({items: [], quote: {state: 'LIVE', label: 'live (simulated)'}})));
+  await page.route('**/api/ideas/api/ideas/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, one_r: null, daily_budget: null, realised_net: 2930.5, open_risk: 1000, used: null, used_pct: null, legs: [],
     account: {live_cash: 152340.5, live_cash_as_of: new Date(NOW.getTime() - 60_000).toISOString(), opening_balance: 150000, unavailable: null}})));   // T-837
-  await page.route('**/api/tracker/analytics?*', route => route.fulfill(json({
+  await page.route('**/api/trades/analytics?*', route => route.fulfill(json({
     period: {from: today, to: today}, coverage: {trades: 1, sessions: 1},
     overview: {net_pnl: {value: 2930.5, n: 1}, win_rate: {value: 1, n: 1}, charges: {value: 69.5, n: 1}},
     equity: [{date: today, net: 2930.5, cumulative: 2930.5, drawdown: 0}], calendar: [], fixes: [], behaviour: [],
     limitations: ['SIMULATED test fixture; small sample.'],
   })));
   // shell status: a calm session, or every warning at once (unverified calendar, Kite expired, a remote data source)
-  await page.route('**/mia-backend/orchestrator/api/orchestrator/session/mode*', route => route.fulfill(warn
+  await page.route('**/api/ideas/api/ideas/session/mode*', route => route.fulfill(warn
     ? json({detail: 'down'}, 503)
     : json({mode: 'LIVE', session: 'ACTIVE', trading_day: true, calendar_verified: true, label: 'LIVE', closes_in_seconds: 13_000})));
   await page.route('**/broker/kite/status*', route => route.fulfill(json(warn ? {connected: false, hasCredentials: true, tokenExpired: true} : {connected: true, hasCredentials: true})));
-  await page.route('**/mia-backend/orchestrator/api/market/indices*', route => route.fulfill(json({indices: [{symbol: 'NIFTY', timestamp: new Date(NOW.getTime() - 3000).toISOString()}]})));
-  await page.route('**/mia-backend/orchestrator/api/orchestrator/settings-overview*', route => route.fulfill(json({settings: [
+  await page.route('**/api/ideas/api/market/indices*', route => route.fulfill(json({indices: [{symbol: 'NIFTY', timestamp: new Date(NOW.getTime() - 3000).toISOString()}]})));
+  await page.route('**/api/ideas/api/ideas/settings-overview*', route => route.fulfill(json({settings: [
     {id: 'engine.mode', value: 'observe', display: 'observe'}]})));
 }
 

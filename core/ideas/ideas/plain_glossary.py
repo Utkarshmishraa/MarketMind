@@ -1,7 +1,7 @@
 """T-1359 (owner 22 Oct 2026: "user is not market expert"): the one shared glossary behind the Desk's '?' marks.
 
 Plain words for the terms a card shows. Facts only: no term here says what to do (D-008, D-009). Served once, on the
-Desk's existing day-policy read (GET /api/orchestrator/desk/day-policy, key ``glossary``), so no new route and no
+Desk's existing day-policy read (GET /api/ideas/desk/day-policy, key ``glossary``), so no new route and no
 per-card copy. The four plain_facts questions are listed with it, so the card list carries only their answers.
 """
 from __future__ import annotations

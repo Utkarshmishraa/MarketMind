@@ -312,18 +312,18 @@ def create_app(
 
     app.state.decision_events = decision_events
 
-    @app.get('/api/orchestrator/events')
+    @app.get('/api/ideas/events')
     async def decision_stream(request: Request, last_event_id: str | None = Query(default=None, max_length=64)):
         """T-586: decisions + small change hints. Resume with the Last-Event-ID header (EventSource sends it on
         reconnect) or ?last_event_id= (first connect). Contract: docs/ORCHESTRATOR_EVENTS.md."""
         from fastapi.responses import StreamingResponse
         resume = (request.headers.get('last-event-id') or last_event_id or '')[:64] or None
         # T-1651: no-transform, or the web app's Next proxy (compress on) gzips the stream and holds every frame
-        # until the stream ends (measured 24 Oct through /mia-backend/orchestrator and the old /api/orchestrator rewrite)
+        # until the stream ends (measured 24 Oct through /api/ideas and the old /api/ideas rewrite)
         return StreamingResponse(decision_events.stream(resume), media_type='text/event-stream',
             headers={'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no'})
 
-    @app.get('/api/orchestrator/events/stats')
+    @app.get('/api/ideas/events/stats')
     async def decision_stream_stats():
         """T-586: subscriber, drop and resync counters of the event stream (in memory; no SQLite)."""
         return decision_events.stats()
@@ -426,13 +426,13 @@ def create_app(
                                 signal_gateway.ensure_schema, lambda: _observed.initialize(idea_store),
                                 app.state.picks_service.initialize, lambda: _capital_snapshot.initialize(repo))
 
-    @app.get('/api/orchestrator/ban-list')
+    @app.get('/api/ideas/ban-list')
     async def get_ban_list():
         """Return the stored F&O derivatives ban list (most recent 90 day-entries)."""
         return {"entries": await asyncio.to_thread(ban_list_store.list_all),
                 "loads": await asyncio.to_thread(ban_list_store.list_loads)}  # T-216: incl. "no bans" lists
 
-    @app.post('/api/orchestrator/ban-list')
+    @app.post('/api/ideas/ban-list')
     async def set_ban_list(body: dict):
         """Replace the F&O derivatives ban list for a given date.
 
@@ -483,7 +483,7 @@ def create_app(
     from ideas.config_context import router as config_context_router; app.include_router(config_context_router())   # T-1208: the web's one config/context read (schedule, calendar, rules, facts, Insight context), read-only
     from ideas.risk_budget_router import build_router as build_risk_budget_router; app.include_router(build_risk_budget_router(repo, getattr(config, "trade_tracker_url", None)))   # T-323 / T-400: computed sizing display, no enforcement
 
-    @app.get('/api/orchestrator/watch/catalogue')
+    @app.get('/api/ideas/watch/catalogue')
     async def watch_catalogue():
         try:
             rows = await watch_market.catalogue()
@@ -498,7 +498,7 @@ def create_app(
             'stock_scope': 'OFFICIAL_NIFTY50', 'membership': membership,
             'mode': 'WATCH_ONLY', 'cache_ttl_seconds': 3600}
 
-    @app.get('/api/orchestrator/watch/contracts')
+    @app.get('/api/ideas/watch/contracts')
     async def watch_contracts(underlying: str = Query(min_length=1, max_length=80)):
         try:
             rows = await watch_market.catalogue()
@@ -507,7 +507,7 @@ def create_app(
         return {'items': [r for r in rows if r['exchange'] == 'NFO' and r['underlying'] == underlying],
             'mode': 'WATCH_ONLY'}
 
-    @app.get('/api/orchestrator/watch/related')
+    @app.get('/api/ideas/watch/related')
     async def related_market(instrument_token: int = Query(gt=0)):
         try:
             selected = await watch_market.resolve(instrument_token)
@@ -520,7 +520,7 @@ def create_app(
         return {'items': related_instruments(selected, rows), 'mode': 'WATCH_ONLY',
                 'quote_poll_seconds': 5, 'candle_poll_seconds': 60}
 
-    @app.get('/api/orchestrator/watch/chart')
+    @app.get('/api/ideas/watch/chart')
     async def watch_chart(instrument_token: int = Query(gt=0), timeframe: str = '5m'):
         from datetime import timedelta
         if timeframe not in TIMEFRAMES:
@@ -558,7 +558,7 @@ def create_app(
             raise HTTPException(403, availability['reason'])
         return availability
 
-    @app.get("/api/orchestrator/demo/option-chart")
+    @app.get("/api/ideas/demo/option-chart")
     async def demo_option_chart(option_type: str = "PE", timeframe: str = "5m"):
         require_sample_session()
         try:
@@ -566,7 +566,7 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(422,str(exc)) from exc
 
-    @app.get("/api/orchestrator/alerts/{decision_id}/chart")
+    @app.get("/api/ideas/alerts/{decision_id}/chart")
     async def option_alert_chart(decision_id: str, timeframe: str = "5m"):
         from datetime import timedelta
         if timeframe not in TIMEFRAMES:
@@ -643,8 +643,8 @@ def create_app(
         return JSONResponse(status_code=200 if ready else 503, content=body)
 
     # T-585: the same aggregate under the proxied prefix. The desk page is served behind the client (the published web port), which
-    # proxies /api/orchestrator/* but not /health, so the old health bar's /health read was a 404 there (every service red).
-    @app.get("/api/orchestrator/health")
+    # proxies /api/ideas/* but not /health, so the old health bar's /health read was a 404 there (every service red).
+    @app.get("/api/ideas/health")
     @app.get("/health")
     async def health() -> dict[str, Any]:
         """Aggregated platform health — checks all configured services.
@@ -708,7 +708,7 @@ def create_app(
         def _probes():
             # built only when they will run: creating them on a cache hit left un-awaited coroutines (a RuntimeWarning
             # on every cached /health call, 8 Oct)
-            out = [_probe(f"{server_base}/health", "server"), _probe(f"{tracker_base}/api/tracker/status", "tracker")]
+            out = [_probe(f"{server_base}/health", "server"), _probe(f"{tracker_base}/api/trades/status", "tracker")]
             if insight_data_base:
                 out.append(_probe_insight_data(insight_data_base))
             return out
@@ -790,7 +790,7 @@ def create_app(
 
         async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
             async with service_client(3.0) as client:
-                response = await client.get(f"{base.rstrip('/')}/api/tracker/risk-day")
+                response = await client.get(f"{base.rstrip('/')}/api/trades/risk-day")
                 response.raise_for_status()
                 return response.json()
         try:
@@ -799,7 +799,7 @@ def create_app(
             _log.warning("Trade Tracker day state unavailable; the advisory day meter reads unavailable")
             return None
 
-    @app.get("/api/orchestrator/status")
+    @app.get("/api/ideas/status")
     async def status() -> dict[str, Any]:
         now = datetime.now(timezone.utc)
         latest = await asyncio.to_thread(repo.latest_nifty_context)
@@ -816,7 +816,7 @@ def create_app(
             "event_loop": loop_watchdog.stats(),        # T-1568: how often the loop woke late since the start
         }
 
-    @app.get("/api/orchestrator/contract-facts")
+    @app.get("/api/ideas/contract-facts")
     async def contract_facts() -> dict[str, Any]:
         """T-189: Kite contract facts per option underlying — source, lot, strike step, expiries, fetch times,
         state (FRESH / CONTRACT_FACTS_MISSING / _STALE / _EARLY), last error and config drift."""
@@ -905,7 +905,7 @@ def create_app(
             "quotes": quotes,
         }
 
-    @app.get("/api/orchestrator/chart-data")
+    @app.get("/api/ideas/chart-data")
     async def chart_data(
         symbol: str = "NIFTY",
         interval: str = "5minute",
@@ -1005,7 +1005,7 @@ def create_app(
             "count": len(bars),
         }
 
-    @app.get("/api/orchestrator/demo")
+    @app.get("/api/ideas/demo")
     async def demo_snapshot() -> dict[str, Any]:
         """Deterministic SIMULATED snapshot for dashboard evaluation when markets
         are closed or credentials are not configured. Never treat as live data."""
@@ -1104,7 +1104,7 @@ def create_app(
             },
         }
 
-    @app.get("/api/orchestrator/market/regime")
+    @app.get("/api/ideas/market/regime")
     async def market_regime() -> dict[str, Any]:
         stored = await asyncio.to_thread(repo.latest_regime_snapshot, "NIFTY")
         if stored is None:
@@ -1122,7 +1122,7 @@ def create_app(
             "canonical_regime": regime_vocab.evidence_regime(stored, captured),
         }
 
-    @app.get("/api/orchestrator/ai-validations")
+    @app.get("/api/ideas/ai-validations")
     async def ai_validations(limit: int = 50, decision_id: str | None = None) -> dict[str, Any]:
         """AIAD's advisory analysis of signals (read-only; never affects decisions)."""
         from ideas import aiad_validation
@@ -1130,7 +1130,7 @@ def create_app(
         return {**aiad_validation.summary(repo),
                 "validations": aiad_validation.list_validations(repo, limit, decision_id)}
 
-    @app.get("/api/orchestrator/options")
+    @app.get("/api/ideas/options")
     async def options(
         symbol: str = Query(default="NIFTY", min_length=1, max_length=30,
                             pattern=r"^[A-Z0-9][A-Z0-9&_-]{0,29}$"),
@@ -1155,7 +1155,7 @@ def create_app(
             "provider_label": f"{provider} via MIA Insight data",
         }
 
-    @app.get("/api/orchestrator/history")
+    @app.get("/api/ideas/history")
     async def history(
         limit: int = Query(default=50, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
@@ -1189,7 +1189,7 @@ def create_app(
         compact["view"] = "compact"
         return {**decision, "nifty_context": compact}
 
-    @app.get("/api/orchestrator/history/latest")
+    @app.get("/api/ideas/history/latest")
     async def history_latest(after: str | None = Query(default=None, max_length=80),
                              limit: int = Query(default=20, ge=1, le=50)) -> dict[str, Any]:
         """T-250 V1: the alarm's cheap poll. Entry-alert decisions newer than `after` (a decision id) only; an
@@ -1201,7 +1201,7 @@ def create_app(
             poll = 30.0
         return {"latest_id": latest_id, "items": items, "poll_seconds": poll}
 
-    @app.get('/api/orchestrator/evidence/{decision_id}/image')
+    @app.get('/api/ideas/evidence/{decision_id}/image')
     async def frozen_evidence_image(decision_id:str):
         from fastapi.responses import Response
         from ideas.evidence_image import render
@@ -1215,7 +1215,7 @@ def create_app(
             raise HTTPException(409,f'Cannot render frozen evidence ({type(error).__name__})') from error
         return Response(png,media_type='image/png',headers={'Cache-Control':'private, max-age=86400'})
 
-    @app.get("/api/orchestrator/paper-trades")
+    @app.get("/api/ideas/paper-trades")
     async def paper_trades(
         limit: int = Query(default=50, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
@@ -1227,7 +1227,7 @@ def create_app(
             async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
                 async with service_client(5.0) as _c:
                     resp = await _c.get(
-                        f"{tracker_url}/api/tracker/trades",
+                        f"{tracker_url}/api/trades/trades",
                         params={"limit": limit, "offset": offset},
                     )
                     resp.raise_for_status()
@@ -1239,14 +1239,14 @@ def create_app(
                 _log.warning("Trade Tracker proxy failed: %s", exc)
         return {"items": [], "limit": limit, "offset": offset, "status": "TRADE_TRACKER_UNAVAILABLE"}
 
-    @app.get("/api/orchestrator/evidence/{decision_id}")
+    @app.get("/api/ideas/evidence/{decision_id}")
     async def evidence(decision_id: str) -> dict[str, Any]:
         found = await asyncio.to_thread(repo.decision_evidence, decision_id)
         if found is None:
             raise HTTPException(status_code=404, detail="Decision evidence not found")
         return found
 
-    @app.post("/api/orchestrator/batch/daily")
+    @app.post("/api/ideas/batch/daily")
     async def daily_batch(
         date: str | None = Query(default=None, description="ISO date YYYY-MM-DD, defaults to today"),
     ) -> dict[str, Any]:
@@ -1263,7 +1263,7 @@ def create_app(
         repo.save_daily_summary(summary)
         return {"status": "ok", "summary": summary}
 
-    @app.get("/api/orchestrator/batch/daily")
+    @app.get("/api/ideas/batch/daily")
     async def daily_batch_history(
         limit: int = Query(default=30, ge=1, le=90),
     ) -> dict[str, Any]:

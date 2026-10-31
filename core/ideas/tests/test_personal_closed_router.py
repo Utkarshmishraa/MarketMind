@@ -1,4 +1,4 @@
-"""GET /api/orchestrator/personal/closed: read-only pass-through of the Tracker's closed legs for the Review card."""
+"""GET /api/ideas/personal/closed: read-only pass-through of the Tracker's closed legs for the Review card."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -30,23 +30,23 @@ def client(body=BODY, reason=None):
 
 
 def test_closed_legs_of_the_day_only_listed_fields_and_the_trackers_review_as_is():
-    d = client().get("/api/orchestrator/personal/closed").json()
+    d = client().get("/api/ideas/personal/closed").json()
     assert d["available"] is True and d["date"] == "2026-10-08" and [i["id"] for i in d["items"]] == ["6403088057399cfd"]
     item = d["items"][0]
     assert item["levels"]["stop"] == 139.0 and item["anchor_entry"] == 192.0 and item["risk_inputs"]["charges"] == 295.02
     assert "account" not in item
     # T-1525: the Tracker's rule review is passed through unchanged; the route adds no plan exit of its own
     assert item["review"] == BODY["items"][0]["review"] and "plan_exit" not in d
-    assert [i["id"] for i in client().get("/api/orchestrator/personal/closed?date=2026-10-07").json()["items"]] == ["old"]
+    assert [i["id"] for i in client().get("/api/ideas/personal/closed?date=2026-10-07").json()["items"]] == ["old"]
 
 
 def test_tracker_unreachable_is_unavailable_with_the_reason_never_an_empty_clean_day():
-    d = client(None, "Trade Tracker unreachable (ConnectError)").get("/api/orchestrator/personal/closed").json()
+    d = client(None, "Trade Tracker unreachable (ConnectError)").get("/api/ideas/personal/closed").json()
     assert d["available"] is False and d["items"] == [] and d["reason"] == "Trade Tracker unreachable (ConnectError)"
 
 
 def test_t1813_the_trackers_trade_r_is_passed_through_unchanged():
-    item = client().get("/api/orchestrator/personal/closed").json()["items"][0]
+    item = client().get("/api/ideas/personal/closed").json()["items"][0]
     src = BODY["items"][0]
     for k in ("r_multiple", "r_gross", "r_net", "r_basis", "r_stop", "r_stop_source", "r_anchor", "risk_per_unit"):
         assert item[k] == src[k], k

@@ -27,10 +27,10 @@ const body = (item, active) => ({ as_of: '2026-10-29T05:00:00Z', counts: { queue
 
 describe('the Dashboard reads its own monitor view', () => {
   it('its dataset is view=dashboard; the Desk and the shell keep their own views', () => {
-    expect(DASHBOARD_MONITOR_PATH).toBe('/api/orchestrator/monitor?mode=live&view=dashboard');
+    expect(DASHBOARD_MONITOR_PATH).toBe('/api/ideas/monitor?mode=live&view=dashboard');
     expect(DATASETS.monitorDashboard.path).toBe(DASHBOARD_MONITOR_PATH);
-    expect(DESK_MONITOR_PATH).toBe('/api/orchestrator/monitor?mode=live&view=desk');
-    expect(MONITOR_PATH).toBe('/api/orchestrator/monitor?mode=live&view=alerts');
+    expect(DESK_MONITOR_PATH).toBe('/api/ideas/monitor?mode=live&view=desk');
+    expect(MONITOR_PATH).toBe('/api/ideas/monitor?mode=live&view=alerts');
   });
 
   // T-2507: the Dashboard reads only the waiting count and the symbols now (the To approve table and My day left)

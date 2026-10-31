@@ -196,11 +196,11 @@ def test_endpoint_default_date_bad_date_and_failure(tmp_path):
     app = FastAPI()
     app.include_router(build_router(s))
     client = TestClient(app)
-    body = client.get("/api/orchestrator/session-outcomes", params={"date": "2026-10-06"}).json()
+    body = client.get("/api/ideas/session-outcomes", params={"date": "2026-10-06"}).json()
     assert body["schema"] == so.SCHEMA and body["items"][0]["idea_id"] == "A"
-    default = client.get("/api/orchestrator/session-outcomes").json()
+    default = client.get("/api/ideas/session-outcomes").json()
     assert default["session"] == so.today_ist().isoformat()
-    assert client.get("/api/orchestrator/session-outcomes", params={"date": "nope"}).status_code == 422
+    assert client.get("/api/ideas/session-outcomes", params={"date": "nope"}).status_code == 422
 
     class Broken:
         mode = "LIVE"
@@ -210,7 +210,7 @@ def test_endpoint_default_date_bad_date_and_failure(tmp_path):
 
     broken = FastAPI()
     broken.include_router(build_router(Broken()))
-    res = TestClient(broken).get("/api/orchestrator/session-outcomes")
+    res = TestClient(broken).get("/api/ideas/session-outcomes")
     assert res.status_code == 503 and "secret" not in res.text
 
 

@@ -81,7 +81,7 @@ header (that repeats what the panel shows).
   15 s in session, 60 s outside; the same cadence `useDashboard.js` uses today) and shares it with every page. The
   Dashboard's breadth KPI reads the same answer (`breadth`). Session state comes from the existing shell status hook
   (`lib/use-shell-status.js`, `/api/shell/context`, `/api/shell/stream`), Kite from `/api/broker/kite/status` (only
-  `connected`, never a token field), open risk from `/api/orchestrator/risk-day` `open_risk` (the Trades payload, no maths in
+  `connected`, never a token field), open risk from `/api/ideas/risk-day` `open_risk` (the Trades payload, no maths in
   the browser). The stand-alone Desk uses its shared poller for the same URL; inside the web app it reads the shell's copy
   (postMessage) and makes no request of its own.
 - **Phone:** the indices become a sideways ticker under the header; open risk joins the Alert bottom bar.
@@ -253,11 +253,11 @@ the page (it moves to a card, the drawer, System, or is deleted).
 | Stocks up / down | shell copy of `/api/market/indices` `breadth.advances`, `declines`, `constituents_quoted` |
 | Sectors up | `/api/broker/kite/dashboard/members` sector averages (count of sectors with a positive average) |
 | NIFTY range today | `indices[NIFTY].high - low` (a range, not the price) |
-| My day, net | Tracker `/api/tracker/personal/day` `closed_net`, `trades`, `wins`, `as_of` |
+| My day, net | Tracker `/api/trades/personal/day` `closed_net`, `trades`, `wins`, `as_of` |
 | News on your stocks | news `detail.ticker` in the trader's symbols |
 | Gap at the open (6th) | `indices[NIFTY].open` vs `previous_close` |
 Cards: NIFTY 50 today (chart, low / high / previous close, no price), NIFTY BANK today, Breadth through the day, Levels to
-watch (`/api/orchestrator/premarket-plan` previous-day ranges), Sectors, Biggest moves, Market news (3 headlines), NIFTY 50
+watch (`/api/ideas/premarket-plan` previous-day ranges), Sectors, Biggest moves, Market news (3 headlines), NIFTY 50
 heatmap (wide). Drawer: an index's day chart and levels; My day's trades. Removed: index prices and the VIX / FIN NIFTY
 cards (Market panel), the My day card (its KPI + drawer), "Needs you" block, "From the Desk" text, per-card "not a
 recommendation" (one footer line), the separate index strip.
@@ -268,7 +268,7 @@ recommendation" (one footer line), the separate index strip.
 | Open trades (state red if any at its stop) | Tracker positions `items`, Desk model position rows (`pastSl`, alerts) |
 | Decide now | monitor queue rows in the "entry reached" section (T-1348 lane) |
 | Waiting for entry (nearest %) | monitor rows waiting · `distPct` of the nearest |
-| Losses in a row | `/api/orchestrator/risk-day` `pattern.facts.losses_in_a_row` (advisory, warns at the owner's preference) |
+| Losses in a row | `/api/ideas/risk-day` `pattern.facts.losses_in_a_row` (advisory, warns at the owner's preference) |
 | NIFTY side | the Desk's NIFTY market-context / bias read (`desk-watch.js` bias chip source): "None since 10:35" (context, not a price) |
 | Done today (6th) | Tracker closed legs today + ended ideas |
 Layout: list column (My trades -> Decide now -> Waiting -> folded Done / Hard to exit / Held by backtest), 3-line case card
@@ -294,7 +294,7 @@ Imported list. Removed: the 7 summary tiles (now the KPI strip), developer text 
 chips only: Rule broken, No stop).
 
 ### 6.4 Options (`/market-insight`, was Insight; tabs NIFTY · BANKNIFTY) — where option sellers and buyers are crowding
-| KPI | Source (`/api/market-insight/oi/analytics/{symbol}`) |
+| KPI | Source (`/api/market-data/oi/analytics/{symbol}`) |
 |---|---|
 | At the money | `atm_strike`, `expiry` (the spot price is in the Market panel; `spot_price` only feeds the cards) |
 | Most puts at | `walls.support_strike`, `support_strength` (label "crowding, not a floor": `walls.caveat`) |
@@ -320,11 +320,11 @@ KPIs: Stories today, About your stocks (`detail.ticker` in my symbols), Newest (
 ### 6.7 Backtest (`/backtesting`, tabs Idea families · Paper results · Test a day · Run a backtest)
 | KPI | Source |
 |---|---|
-| Idea families | `/api/orchestrator/backtest/families` `families.length` |
+| Idea families | `/api/ideas/backtest/families` `families.length` |
 | Made money / Lost money | `families[].expectancy_rs` sign |
 | Trades tested | sum `families[].trades`, `from_session` / `to_session` |
 | Results through | `freshness.covered_through`, `freshness.state`, `run.finished_at`; amber "older rules" while `state` is `OLDER_VERSION` |
-| Paper results (6th) | `/api/orchestrator/paper-ledger` `cells[].n` vs `min_n` ("too few to judge") |
+| Paper results (6th) | `/api/ideas/paper-ledger` `cells[].n` vs `min_n` ("too few to judge") |
 Cards: one per family (rupees per trade after costs, trades, Target 1 rate vs break-even, certification), Held from alerts
 today, How to read this, Rules version (`state: OLDER_VERSION` -> amber "Built for an older rules version", honest).
 Removed: "Unproven" next to negative figures (say "Lost money in testing"), rule hashes in first lines (drawer).
@@ -334,7 +334,7 @@ Removed: "Unproven" next to negative figures (say "Lost money in testing"), rule
 |---|---|
 | Overall | `/api/operations/board` `header.overall` (OK / DEGRADED -> words "Running" / "Slow") |
 | Kite login good until | `/api/broker/kite/status` `connectedSince` + Kite's daily logout (never any token field); "Kite OK" itself is in the Market panel |
-| Nightly jobs | `/api/orchestrator/batch-health` `jobs[].status` SUCCESS count |
+| Nightly jobs | `/api/ideas/batch-health` `jobs[].status` SUCCESS count |
 | Incidents today | `header.incidents_today.count`, `needs_human` |
 | Kite API use | `header.kite_usage.status`, quote rate |
 | Data (6th) | `batch-health.minute_history_data.state`, `backtest_results.state` |

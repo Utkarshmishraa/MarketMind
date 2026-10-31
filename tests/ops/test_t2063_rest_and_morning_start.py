@@ -176,7 +176,7 @@ class Host:
     def http(self, url, timeout=10):
         if url.endswith("/api/version"):
             return None, None
-        if url.endswith("/api/orchestrator/health"):
+        if url.endswith("/api/ideas/health"):
             self.health_calls += 1
             return 200, {"zerodha": "connected" if self.health_calls > self.login_after else "disconnected"}
         if url.endswith("/contract-facts"):

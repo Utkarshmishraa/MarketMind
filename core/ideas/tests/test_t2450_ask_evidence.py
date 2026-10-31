@@ -1,5 +1,5 @@
-"""T-2450 Ask MarketMind: the facts card (GET /api/orchestrator/ask/evidence, no AI, read-only) and the ask relay
-(POST /api/orchestrator/ask: the facts first, then AIAD's checked answer). Old code: both routes were 404.
+"""T-2450 Ask MarketMind: the facts card (GET /api/ideas/ask/evidence, no AI, read-only) and the ask relay
+(POST /api/ideas/ask: the facts first, then AIAD's checked answer). Old code: both routes were 404.
 SIMULATED data only; no model, no Kite, no orders."""
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ def client(**kw) -> TestClient:
 
 
 def test_the_facts_card_carries_every_part_with_its_source_and_no_ai():
-    body = client().get("/api/orchestrator/ask/evidence", params={"symbol": "simstock"}).json()
+    body = client().get("/api/ideas/ask/evidence", params={"symbol": "simstock"}).json()
     items = body["items"]
     assert body["symbol"] == "SIMSTOCK" and body["ai"] is False and body["session"] == DAY
     assert items["price"] == {"available": True, "last": 812.5, "previous_close": 801.3, "change": 11.2,
@@ -75,7 +75,7 @@ def test_the_facts_card_carries_every_part_with_its_source_and_no_ai():
 def test_missing_parts_say_not_available_and_why():
     async def no_news(symbol):
         return {"results": []}
-    items = client(news_fn=no_news).get("/api/orchestrator/ask/evidence", params={"symbol": "NOIDEA"}).json()["items"]
+    items = client(news_fn=no_news).get("/api/ideas/ask/evidence", params={"symbol": "NOIDEA"}).json()["items"]
     assert items["price"]["available"] is False and items["price"]["reason"].startswith("not available")
     assert items["idea"] == {"available": False, "reason": "no MarketMind idea for NOIDEA in the latest session"}
     assert items["backtest"]["available"] is False and "no live idea" in items["backtest"]["reason"]
@@ -85,14 +85,14 @@ def test_missing_parts_say_not_available_and_why():
 def test_a_slow_part_is_cut_at_its_deadline_and_the_card_still_answers():
     async def hang(symbol):
         await asyncio.sleep(5)
-    body = client(news_fn=hang, part_timeout=0.2).get("/api/orchestrator/ask/evidence",
+    body = client(news_fn=hang, part_timeout=0.2).get("/api/ideas/ask/evidence",
                                                      params={"symbol": "SIMSTOCK"}).json()
     assert body["items"]["news"] == {"available": False, "reason": "not available: the news library did not answer within 0.2 s"}
     assert body["items"]["price"]["available"] is True
 
 
 def test_a_bad_symbol_is_refused():
-    assert client().get("/api/orchestrator/ask/evidence", params={"symbol": "../etc"}).status_code == 422
+    assert client().get("/api/ideas/ask/evidence", params={"symbol": "../etc"}).status_code == 422
 
 
 def test_the_ask_relay_sends_the_facts_and_returns_the_checked_answer():
@@ -102,12 +102,12 @@ def test_the_ask_relay_sends_the_facts_and_returns_the_checked_answer():
         sent.append(request)
         return {"available": True, "sentences": ["SIMSTOCK last traded at 812.5."], "conversation_id": "a" * 32,
                 "provider": {"label": "Local AI (qwen3:8b) · explanation only · not advice"}}
-    body = client(ask_fn=ask_fn).post("/api/orchestrator/ask", json={"question": "How is SIMSTOCK?",
+    body = client(ask_fn=ask_fn).post("/api/ideas/ask", json={"question": "How is SIMSTOCK?",
                                                                       "symbol": "SIMSTOCK"}).json()
     assert body["facts"]["items"]["price"]["last"] == 812.5
     assert body["answer"]["sentences"] == ["SIMSTOCK last traded at 812.5."]
     assert sent[0]["facts"]["symbol"] == "SIMSTOCK" and sent[0]["question"] == "How is SIMSTOCK?"
-    assert client(ask_fn=ask_fn).post("/api/orchestrator/ask", json={"question": "x"}).status_code == 422
+    assert client(ask_fn=ask_fn).post("/api/ideas/ask", json={"question": "x"}).status_code == 422
 
 
 def test_without_an_aiad_token_the_answer_says_so(monkeypatch):
@@ -128,16 +128,16 @@ async def nifty_fn():
 
 
 def test_nifty_trend_is_read_from_the_nifty_context_when_the_market_read_has_none():   # T-2475 item 2
-    trend = client(context_fn=no_conf, nifty_fn=nifty_fn).get("/api/orchestrator/ask/evidence",
+    trend = client(context_fn=no_conf, nifty_fn=nifty_fn).get("/api/ideas/ask/evidence",
                                                             params={"symbol": "NIFTY"}).json()["items"]["trend"]
     assert trend["available"] is True and trend["bias"] == "BULLISH" and trend["regime"] == "TREND_UP"
     assert trend["as_of"] == NIFTY_CONTEXT["as_of"] and "NIFTY context" in trend["source"]
-    market = client(context_fn=no_conf, nifty_fn=nifty_fn).get("/api/orchestrator/ask/evidence").json()["items"]["trend"]
+    market = client(context_fn=no_conf, nifty_fn=nifty_fn).get("/api/ideas/ask/evidence").json()["items"]["trend"]
     assert market["bias"] == "BULLISH"   # "the market" reads the NIFTY context too
 
 
 def test_a_stock_without_a_trend_read_says_not_available_and_never_borrows_the_nifty_trend():
-    trend = client(context_fn=no_conf, nifty_fn=nifty_fn).get("/api/orchestrator/ask/evidence",
+    trend = client(context_fn=no_conf, nifty_fn=nifty_fn).get("/api/ideas/ask/evidence",
                                                             params={"symbol": "SIMSTOCK"}).json()["items"]["trend"]
     assert trend == {"available": False, "reason": "not available: no market trend read for this symbol"}
 
@@ -156,9 +156,9 @@ def test_a_cold_news_library_finishes_behind_the_deadline_and_the_next_card_is_s
         app.include_router(router_mod.build_router(Ideas(), Ban(), context_fn=ctx_fn, family_fn=family_fn,
                                                    news_fn=slow_news, today_fn=lambda: DAY, part_timeout=0.1))
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as http:
-            first = (await http.get("/api/orchestrator/ask/evidence", params={"symbol": "SIMSTOCK"})).json()
+            first = (await http.get("/api/ideas/ask/evidence", params={"symbol": "SIMSTOCK"})).json()
             await asyncio.sleep(0.5)
-            second = (await http.get("/api/orchestrator/ask/evidence", params={"symbol": "SIMSTOCK"})).json()
+            second = (await http.get("/api/ideas/ask/evidence", params={"symbol": "SIMSTOCK"})).json()
         return first, second
     first, second = asyncio.run(go())
     assert first["items"]["news"]["available"] is False

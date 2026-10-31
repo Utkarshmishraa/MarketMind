@@ -103,7 +103,7 @@ describe('T-397 must-fix 2: the request token never stays in the URL or the page
       expect(html).not.toMatch(/request.?token<|REQUEST TOKEN|Copy/i);
       if (phase === 'failed') {
         expect(html).toContain('Open Kite login again');
-        expect(html).toContain('href="/api/broker/kite/login"');
+        expect(html).toContain('href="/api/kite/login"');
       }
     }
   });
@@ -228,11 +228,11 @@ describe('the Kite connection card', () => {
     expect(html).toContain('abcd···· (first 4 characters shown)');
     expect(html).toContain('Saving a new key and secret ends the current session.');
     expect(html).toContain('Ends the API session and keeps the key and secret; prices and fills stop until step 2.');
-    expect(html).toContain('href="/api/broker/kite/login"');
+    expect(html).toContain('href="/api/kite/login"');
     expect(html).not.toMatch(/request_token|Paste|start-of-day cash|Kite cash/);
     const s = kiteTabView({ item: DEV, status: null });
     const dev = renderToStaticMarkup(<KiteConnection state={s} status={STATUS_OK} redirect={CONFIG.kiteRedirect} />);
-    expect(dev).not.toContain('href="/api/broker/kite/login"');
+    expect(dev).not.toContain('href="/api/kite/login"');
     expect(dev).toContain('Never log in here');
   });
 });

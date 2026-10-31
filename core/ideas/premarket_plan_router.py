@@ -1,4 +1,4 @@
-"""GET /api/orchestrator/premarket-plan: "Today's game plan" (T-337). Read model only: it re-uses in-process helpers and the
+"""GET /api/ideas/premarket-plan: "Today's game plan" (T-337). Read model only: it re-uses in-process helpers and the
 loopback engine / Insight clients the Orchestrator already has, never calls Kite and never approves, alerts or orders.
 Contract: docs/designs/T-337-premarket-plan.md."""
 from __future__ import annotations
@@ -149,7 +149,7 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
                                      serve_while_rebuilding_seconds=PLAN_SERVE_STALE_S)   # T-966 / T-1677
     router = APIRouter()
 
-    @router.get("/api/orchestrator/premarket-plan")
+    @router.get("/api/ideas/premarket-plan")
     async def premarket_plan():
         return await service.plan()
 

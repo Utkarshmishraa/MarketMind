@@ -157,7 +157,7 @@ def test_unlinking_an_automatic_link_skips_it_and_it_never_relinks(tmp_path, mon
     build(store, "13:36")
     link = store.links()[0]
     with TestClient(create_app(settings)) as c:
-        out = c.post(f"/api/orchestrator/links/{link['link_id']}/unlink", json={"note": "not that idea"}).json()
+        out = c.post(f"/api/ideas/links/{link['link_id']}/unlink", json={"note": "not that idea"}).json()
     assert out["state"] == "SKIPPED" and out["position_id"] is None, "never an approved idea waiting for entry"
     build(store, "13:41")
     assert [ln["state"] for ln in store.links()] == ["SKIPPED"]

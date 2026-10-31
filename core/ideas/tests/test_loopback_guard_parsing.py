@@ -78,7 +78,7 @@ def test_option_guide_falls_back_to_the_local_insight_for_an_evil_host(recorder)
     async def run():
         transport = httpx.ASGITransport(app=app)
         async with _real_client(transport) as c:
-            return await c.get("/api/orchestrator/option-guide", params={"side": "BUY", "stop": 100})
+            return await c.get("/api/ideas/option-guide", params={"side": "BUY", "stop": 100})
     asyncio.run(run())
     assert recorder.urls and all(u.startswith("http://127.0.0.1:8004/") for u in recorder.urls), recorder.urls
 

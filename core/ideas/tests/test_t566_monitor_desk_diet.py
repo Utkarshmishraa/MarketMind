@@ -6,7 +6,7 @@ uses: the level-calculation inputs and an evidence copy of entry / stop / target
 the server's approval texts `override` / `why` (~430 B), the gate's config stamp and lists of failed / unavailable
 check names, a `passed` flag on every check, and the event check's coverage table and its copies of its own detail
 text (~1 KB per card; the case file shows its flag / state / detail line). view=desk now leaves them out
-(ideas/router.py DESK_LIST_TRIM); the default body and GET /api/orchestrator/inbox/{event_id} keep them. A contract
+(ideas/router.py DESK_LIST_TRIM); the default body and GET /api/ideas/inbox/{event_id} keep them. A contract
 test pins every field the desk reads.
 
 Every row and quote is SIMULATED; no Kite, no network, no orders."""
@@ -23,8 +23,8 @@ from ideas.tests.test_monitor_links import at, contract
 from ideas.tests.test_t566_inbox_diet import gate_record
 from ideas.tests.test_t602_monitor_diet import realistic  # noqa: F401  (pytest fixture)
 
-MONITOR = "/api/orchestrator/monitor"
-INBOX = "/api/orchestrator/inbox"
+MONITOR = "/api/ideas/monitor"
+INBOX = "/api/ideas/inbox"
 ENTRY_ROWS, WATCH_ROWS = 61, 39
 DASHBOARD = Path(__file__).resolve().parents[2] / "web" / "lib" / "desk-logic"
 REACT_DESK = Path(__file__).resolve().parents[2] / "web" / "components" / "desk"

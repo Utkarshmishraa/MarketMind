@@ -4,29 +4,25 @@
 //   - 403 { detail: PRIVATE_LINE, private: true } for a read that is personal as a whole (PRIVATE_READS), or
 //   - the read through the strip handler (app/api/private-read) for a mixed read (STRIPPED_READS): the backend body with
 //     every personal row, position, P&L block and taken-trade link removed (stripPrivate).
-// Applied in middleware.js only, never per page. Checks: tests/t1981-owner-private.test.js.
+// Applied in middleware.js only, never per page. Checks: tests/t1981-owner-private.test.js and
+// tests/ops/test_t2508_front_door_privacy.py (every proxied read is private or classified public).
+import { ROUTES } from './front-door.cjs';
 
 export const PRIVATE_LINE = 'Your trades are private to the account owner.';
 
-const ORCH = '/mia-backend/orchestrator/api/orchestrator';
+// T-2508 R2: the patterns live in the one route table (front-door-routes.json "private"), beside the proxy prefixes they
+// name, so tests/ops/test_t2508_front_door_privacy.py can check every proxied service read against the same list.
+const PRIVATE = ROUTES.private;
+const escapeRe = (text) => String(text).replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&');
 
-/** Reads that are the owner's own trading data as a whole: refused for anyone but the owner. */
-export const PRIVATE_READS = [
-  // trades service: personal positions / trades / prices / day KPIs, the journal, analytics of personal trades, the
-  // account's day risk
-  /^\/mia-backend\/tracker\/api\/tracker\/(?:personal|analytics|manual-trades|risk-day)(?:\/|$)/,
-  // decisions service: the personal reads, the account's day risk (alert bar "Open 2 · risk ₹… at stops") and budget
-  /^\/mia-backend\/orchestrator\/api\/orchestrator\/(?:personal|risk-day|risk-budget)(?:\/|$)/,
-  // T-2498: the desk AI's session debrief is written from the owner's own trades (Trade Tracker summary)
-  /^\/mia-backend\/orchestrator\/api\/orchestrator\/desk\/ai\/debrief(?:\/|$)/,
-  // server: holdings, orders and the broker account reads (both the /api/<domain> and the proxy spelling)
-  /^(?:\/mia-backend\/server|\/api)\/(?:portfolio|orders)(?:\/|$)/,
-  /^(?:\/mia-backend\/server|\/api)\/zerodha\/(?:positions|holdings|orders|trades|margins|funds|profile)(?:\/|$)/,
-];
+/** Reads that are the owner's own trading data as a whole: refused for anyone but the owner (trades: personal
+ *  positions / trades / prices / day KPIs, the journal, analytics, the account's day risk; ideas: the personal reads,
+ *  day risk and budget, the desk AI's debrief; broker: holdings, orders and the Kite account reads). */
+export const PRIVATE_READS = PRIVATE.refused.map(({pattern}) => new RegExp(pattern));
 
-/** Mixed decisions reads (ideas AND the owner's positions / personal alerts / taken-trade links): served stripped. */
-export const STRIPPED_READS = ['monitor', 'inbox', 'alerts', 'alerts/history', 'session-outcomes', 'day-review'];
-const STRIPPED = new RegExp(`^${ORCH.replace(/[/.-]/g, '\\$&')}/((?:${STRIPPED_READS.map((p) => p.replace(/\//g, '\\/')).join('|')})(?:/[^/]+)?)$`);
+/** Mixed ideas reads (ideas AND the owner's positions / personal alerts / taken-trade links): served stripped. */
+export const STRIPPED_READS = [...PRIVATE.stripped];
+const STRIPPED = new RegExp(`^${escapeRe(PRIVATE.stripped_base)}/((?:${STRIPPED_READS.map(escapeRe).join('|')})(?:/[^/]+)?)$`);
 
 /** The role that may see personal data; anything else (tester, viewer, unknown) may not. */
 export const seesOwnerTrades = (role) => role === 'owner';

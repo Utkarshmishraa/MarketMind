@@ -4,8 +4,8 @@
 ideas plus the index option chains, so a contract the owner traded outside those (a stock option off the chain window,
 a future, a cash stock) was never archived, and expired option bars cannot be fetched again later. This job asks the
 Trade Tracker's read API (never its database file) which contracts were traded that session: the closed legs of the
-day (``GET /api/tracker/personal/trades?from=D&to=D``) and the still-open positions opened on or before it
-(``GET /api/tracker/personal/positions?status=all``). It fetches each one's 1-minute bars from Kite (read-only
+day (``GET /api/trades/personal/trades?from=D&to=D``) and the still-open positions opened on or before it
+(``GET /api/trades/personal/positions?status=all``). It fetches each one's 1-minute bars from Kite (read-only
 history endpoint through the Insight gateway, first 401/403 stops with exit 77) and merges them into the same
 archive folders (options and futures: ``data/universe/options_minute``; stocks: ``data/minute_history/minute``), which
 ``kite_archive`` then copies into the day's archive. A contract already archived for the session is skipped.
@@ -88,9 +88,9 @@ async def read_tracker(tracker_url: str | None, session: date, client_factory=No
     try:
         async with factory() as client:
             day = session.isoformat()
-            trades = await client.get(f"{base}/api/tracker/personal/trades", params={"from": day, "to": day})
+            trades = await client.get(f"{base}/api/trades/personal/trades", params={"from": day, "to": day})
             trades.raise_for_status()
-            positions = await client.get(f"{base}/api/tracker/personal/positions", params={"status": "all"})
+            positions = await client.get(f"{base}/api/trades/personal/positions", params={"status": "all"})
             positions.raise_for_status()
             bodies = trades.json(), positions.json()
     except (httpx.HTTPError, ValueError) as exc:

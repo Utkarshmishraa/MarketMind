@@ -22,7 +22,7 @@ pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release
 BUDGET = json.loads((Path(__file__).resolve().parents[2] / "config" / "ui" / "perf-budget.json").read_text("utf-8"))
 API_P95_MS = BUDGET["apiP95Ms"]["decisions"]
 DESK_REFRESH_MS = BUDGET["pages"]["desk"]["refreshP95Ms"]
-API = "/api/orchestrator"
+API = "/api/ideas"
 # The Desk's load reads (desk-model.js SOURCES + the shell's alerts view; T-1645: the React Desk), each read once per poll.
 DESK_READS = [
     f"{API}/monitor?mode=live&view=desk", f"{API}/monitor?mode=live&view=alerts", f"{API}/picks",

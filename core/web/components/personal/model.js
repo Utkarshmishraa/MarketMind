@@ -1,6 +1,6 @@
 import {ageLabel, istClock, istDate, istDateKey, istStamp, timestampAge} from '@/lib/ist-format';
 // T-391 Personal trades: pure view-model. Every figure comes from the Trade Tracker personal payloads
-// (/api/tracker/personal/positions?status=all, /api/tracker/personal/trades), GET /api/orchestrator/risk-day (T-400) and
+// (/api/trades/personal/positions?status=all, /api/trades/personal/trades), GET /api/ideas/risk-day (T-400) and
 // MIA's config (the Orchestrator's config/context answer, lib/config-context.js). Nothing here computes risk from assumptions: risk, trade R, charges and slip
 // are the backend's numbers. The few sums and ratios below (points × quantity, a level's distance ÷ the entry risk) are
 // arithmetic on those numbers, each labelled with its basis. A missing input is UNAVAILABLE or UNKNOWN, never 0.

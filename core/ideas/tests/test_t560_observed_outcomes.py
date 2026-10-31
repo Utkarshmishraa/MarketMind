@@ -171,6 +171,6 @@ def test_endpoint_uses_the_apps_ideas_service_bars(live):
     app.state.ideas_service = SimpleNamespace(cache=Cache(), _history=history)
     feed = Feed(AFTER)
     app.include_router(build_router(live, clock=lambda: feed.now, ltp_fetch=feed.fetch))
-    body = run_app(app, "GET", "/api/orchestrator/observed-signals").json()
+    body = run_app(app, "GET", "/api/ideas/observed-signals").json()
     assert calls == [(256265, "1m", False)]
     assert body["signals"][0]["outcome"]["first_event"] == "TIME" and body["observed_hit_rate"]["session"]["n"] == 1

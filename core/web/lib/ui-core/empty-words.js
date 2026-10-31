@@ -3,7 +3,7 @@
 //   waiting     - data is expected: what it waits for, since when, and off-market when it can arrive
 //   none        - an honest empty: nothing happened (not zero, not an error); `today` adds where the session stands
 //   unavailable - the data cannot be read: the plain reason
-// The session words read the shell's one GET /api/orchestrator/session/mode answer (core/orchestrator/session_mode.py over
+// The session words read the shell's one GET /api/ideas/session/mode answer (core/orchestrator/session_mode.py over
 // core/market_schedule.py; the web publishes it through lib/shell-session): no clock, weekday or holiday rule here, and the
 // open time is the answer's own (pre-open countdown, or the schedule block it carries). In session, UNKNOWN or not read
 // yet adds no session words (never a guessed "closed").

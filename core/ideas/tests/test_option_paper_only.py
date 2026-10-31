@@ -74,12 +74,12 @@ def test_option_idea_stored_tracked_and_approve_refused(tmp_path, cells, monkeyp
     assert facts.from_inbox(store.inbox.get(good["event_id"]), alert_service.inbox_tiers()) is None
     assert not [a for a in alert_events(tmp_path / "live.sqlite3", good["event_id"]) if a[0] != "NOT_ALERT"]
     with TestClient(create_app(make_settings(tmp_path / "live.sqlite3", insight=False))) as client:
-        r = client.get(f"/api/orchestrator/inbox/{good['event_id']}", params={"fresh": "true"})
+        r = client.get(f"/api/ideas/inbox/{good['event_id']}", params={"fresh": "true"})
         assert r.status_code == 200, r.text
         item = r.json()["item"]
         assert item["approval"]["state"] == "REFUSED" and item["approval"]["never"][0] == paper_only.REASON
         assert item["paper_only"]["label"] == "PAPER ONLY"
-        refused = client.post(f"/api/orchestrator/inbox/{good['event_id']}/approve",
+        refused = client.post(f"/api/ideas/inbox/{good['event_id']}/approve",
                               json={"override_reason": "SIMULATED: trying to take a paper-only option idea"})
         assert refused.status_code >= 400 and paper_only.REASON in refused.text, refused.text
         assert store.inbox.get(good["event_id"])["status"] == "PENDING_APPROVAL"
@@ -95,13 +95,13 @@ def test_every_desk_list_read_labels_option_ideas_paper_only(tmp_path, cells, mo
     store.save_ideas(scenario())
     with TestClient(create_app(make_settings(tmp_path / "live.sqlite3", insight=False))) as client:
         for params in ({"mode": "live", "limit": 200, "view": "history"}, {"mode": "live", "limit": 200}):
-            rows = [i for i in client.get("/api/orchestrator/inbox", params=params).json()["items"]
+            rows = [i for i in client.get("/api/ideas/inbox", params=params).json()["items"]
                     if i.get("category") == "OPTION_IDEA"]
             assert rows and all((i.get("paper_only") or {}).get("label") == "PAPER ONLY" for i in rows), params
-        ideas = [i for i in client.get("/api/orchestrator/ideas", params={"mode": "live", "limit": 400}).json()["items"]
+        ideas = [i for i in client.get("/api/ideas/ideas", params={"mode": "live", "limit": 400}).json()["items"]
                  if i.get("kind") == "OPTION"]
         assert ideas and all((i.get("paper_only") or {}).get("label") == "PAPER ONLY" for i in ideas)
-        queue = client.get("/api/orchestrator/monitor", params={"mode": "live", "view": "desk"}).json()["queue"]
+        queue = client.get("/api/ideas/monitor", params={"mode": "live", "view": "desk"}).json()["queue"]
         held = [i for rows in queue.values() if isinstance(rows, list) for i in rows if paper_only.is_option_idea(i)]
         assert held and all((i.get("paper_only") or {}).get("label") == "PAPER ONLY" for i in held)
 

@@ -3,7 +3,7 @@
 # The system has two jobs: create alerts and track the user's own trades. How many trades the user takes does not
 # matter to it, so these numbers NEVER block an alert, an approval or anything else. When enabled, every entry card
 # in the approval inbox carries an "ADVISORY personal guardrails" block with a warning per limit reached, computed
-# from the user's OWN tracked trades (the Trade Tracker personal positions read: /api/tracker/personal/positions,
+# from the user's OWN tracked trades (the Trade Tracker personal positions read: /api/trades/personal/positions,
 # fills basis, today in IST). When the personal trades cannot be read the block says so (UNKNOWN); it never assumes a
 # clean day. Values are the user's earlier personal limits (5 Oct 2026); they are preferences, not market rules.
 # T-400 (8 Oct 2026): the per-trade and daily rupee test values are REMOVED (user: "get them off completely"). The
@@ -24,4 +24,4 @@ flip_window_minutes: 30            # owner preference (22 Oct 2026): warn on the
                                    # the same underlying within 30 min of a losing close
 day_loss_rupees: null              # owner setting 31 Oct 2026 (T-2509): your own daily-loss limit, WARNING ONLY (the Desk
                                    # Room today, ideas/room_today.py); null = no limit. Your saved value (System, POST
-                                   # /api/orchestrator/ui-prefs/day-loss) wins over this default. Never blocks (D-006)
+                                   # /api/ideas/ui-prefs/day-loss) wins over this default. Never blocks (D-006)

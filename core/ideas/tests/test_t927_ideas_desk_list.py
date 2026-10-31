@@ -1,4 +1,4 @@
-"""T-927 (17 Oct, coordinator): the desk's idea list, GET /api/orchestrator/ideas?mode=live&limit=400&notified_only=true.
+"""T-927 (17 Oct, coordinator): the desk's idea list, GET /api/ideas/ideas?mode=live&limit=400&notified_only=true.
 
 Root cause: measured live 17 Oct at 2.2 s and up to 1.08 MB. With notified_only the handler read the newest 5000 ideas
 with their events, filtered them in Python and only then applied the limit; 79% of the body was the events arrays
@@ -20,7 +20,7 @@ from ideas.ideas.series import IST
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_runtime import make_settings
 
-URL = "/api/orchestrator/ideas"
+URL = "/api/ideas/ideas"
 DAY = date(2026, 10, 16)
 NOTIFIED, SILENT = 400, 120
 BUDGET = 800_000   # bytes for 400 notified ideas with six events each (old shape here: 1.86 MB, now ~0.74 MB)

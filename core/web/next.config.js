@@ -38,7 +38,7 @@ const nextConfig = {
     return pageRedirects();
   },
   async rewrites() {
-    return proxyRewrites();   // T-1757: only the /mia-backend/<name> prefixes; no bare same-origin API rewrite
+    return proxyRewrites();   // T-1757: only the /api/<service> prefixes; no bare same-origin API rewrite
   },
   webpack: (config, { dev }) => {
     // T-1607: a named import the module does not export fails the build. Without it webpack only warns and the

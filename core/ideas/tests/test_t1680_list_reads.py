@@ -27,8 +27,8 @@ from ideas.tests.test_runtime import make_settings
 from ideas.tests.test_t566_inbox_diet import client, seed  # noqa: F401  (pytest fixture)
 from ideas.tests.test_monitor_links import DAY
 
-IDEAS = "/api/orchestrator/ideas"
-INBOX = "/api/orchestrator/inbox"
+IDEAS = "/api/ideas/ideas"
+INBOX = "/api/ideas/inbox"
 
 
 def _count_contract_reads(monkeypatch) -> list[int]:
@@ -154,7 +154,7 @@ def test_t1703_the_monitor_build_reads_held_cards_from_yesterday_on_only(client,
         selects.append((k, len(out)))
         return out
     monkeypatch.setattr(Inbox, "select", recorded)
-    body = c.get("/api/orchestrator/monitor", params={"mode": "live"}).json()
+    body = c.get("/api/ideas/monitor", params={"mode": "live"}).json()
     held_reads = [(k, n) for k, n in selects if list(k.get("statuses") or []) == [HELD_BACKTEST]]
     assert held_reads and all(n <= 6 for _, n in held_reads), held_reads   # today's 3 + yesterday's 3, never all 33
     assert sorted(i["event_id"] for i in body["queue"]["held"]) == ["held030", "held031", "held032"]

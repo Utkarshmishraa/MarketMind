@@ -43,13 +43,13 @@ def quote(price, observed_at, quality="VALID", mode="LIVE", event_id=None):
 
 
 class Quotes:
-    """Mock `/api/orchestrator/equity-quote`; records every request (GET only)."""
+    """Mock `/api/ideas/equity-quote`; records every request (GET only)."""
 
     def __init__(self, *responses):
         self.responses, self.requests = list(responses), []
 
     def handler(self, request: httpx.Request) -> httpx.Response:
-        assert request.method == "GET" and request.url.path == "/api/orchestrator/equity-quote"
+        assert request.method == "GET" and request.url.path == "/api/ideas/equity-quote"
         self.requests.append(request)
         item = self.responses.pop(0) if len(self.responses) > 1 else self.responses[0]
         return item if isinstance(item, httpx.Response) else httpx.Response(200, json=item)

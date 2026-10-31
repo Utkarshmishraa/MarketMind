@@ -212,10 +212,10 @@ Write routes reachable through the page (all blocked by the rule above while HTT
   data-sources, finance/{accounts,salary-credit,transactions}, knowledge/sync, research/[...path],
   tickers/{scan/run,universe}, web-access/{login,logout}, zerodha/{candles/sync, holdings/import, holdings/sync,
   live-prices/refresh-snapshot, offline-data/sync, portfolio/[id], portfolio/[id]/import-csv, portfolio/insights}.
-- Orchestrator (via `/mia-backend/orchestrator` and `/api/orchestrator` rewrites; 19 POST): alerts/{ack,snooze},
+- Orchestrator (via `/api/ideas` and `/api/ideas` rewrites; 19 POST): alerts/{ack,snooze},
   batch/daily, refresh, replay/{day,kite,ideas}, ideas/scan, inbox/events, inbox/personal-events,
   inbox/{id}/{approve,reject}, levels, links/{id}/{enter,skip,unlink}, risk-budget/size, signals, signals/intraday.
-- Tracker (via `/mia-backend/tracker`; 7): equity-ideas, tracker/trades, trades, trades/{id}/observations,
+- Tracker (via `/api/trades`; 7): equity-ideas, tracker/trades, trades, trades/{id}/observations,
   tracker/manual-trades (POST, PATCH), tracker/personal/sync.
 - Athena (via `/mia-backend/athena`; ~45 POST/PUT/PATCH/DELETE): broker/* (incl. `PATCH broker/accounts/{id}`,
   R-004), zerodha/*, finance/*, research/*, session/*, tickers/*, knowledge/*, backtest/*.
@@ -255,15 +255,15 @@ curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: evil.example' http://192.168.
 # 3. Log in (passcode typed into the shell prompt, not on the command line) and keep the cookie jar
 read -s -p 'passcode: ' PC; echo; curl -s -c jar.txt -H 'Content-Type: application/json' -d "{\"passcode\":\"$PC\"}" http://192.168.1.20:3000/api/web-access/login; unset PC
 # 4. Reads work with the cookie (expect 200)
-curl -s -b jar.txt -o /dev/null -w '%{http_code}\n' http://192.168.1.20:3000/api/orchestrator/status
+curl -s -b jar.txt -o /dev/null -w '%{http_code}\n' http://192.168.1.20:3000/api/ideas/status
 # 5. Writes are refused even when logged in (expect 403 with the read-only reason, for each)
-curl -s -b jar.txt -X POST -H 'Content-Type: application/json' -d '{}' http://192.168.1.20:3000/api/orchestrator/refresh
-curl -s -b jar.txt -X POST -H 'Content-Type: application/json' -d '{}' http://192.168.1.20:3000/mia-backend/orchestrator/api/orchestrator/inbox/000/approve
-curl -s -b jar.txt -X POST -H 'Content-Type: application/json' -d '{}' http://192.168.1.20:3000/mia-backend/tracker/api/trades
+curl -s -b jar.txt -X POST -H 'Content-Type: application/json' -d '{}' http://192.168.1.20:3000/api/ideas/refresh
+curl -s -b jar.txt -X POST -H 'Content-Type: application/json' -d '{}' http://192.168.1.20:3000/api/ideas/api/ideas/inbox/000/approve
+curl -s -b jar.txt -X POST -H 'Content-Type: application/json' -d '{}' http://192.168.1.20:3000/api/trades/api/trades
 curl -s -b jar.txt -X PATCH -H 'Content-Type: application/json' -d '{}' http://192.168.1.20:3000/mia-backend/athena/broker/accounts/x
 curl -s -b jar.txt -X POST http://192.168.1.20:3000/api/zerodha/holdings/sync
 # 6. A spoofed proto header must not lift read-only (expect 403: the gateway overwrites it)
-curl -s -b jar.txt -X POST -H 'x-forwarded-proto: https' -H 'x-mia-lan-gateway: 0' http://192.168.1.20:3000/api/orchestrator/refresh
+curl -s -b jar.txt -X POST -H 'x-forwarded-proto: https' -H 'x-mia-lan-gateway: 0' http://192.168.1.20:3000/api/ideas/refresh
 # 7. WebSocket upgrade refused (expect 403)
 curl -s -o /dev/null -w '%{http_code}\n' -H 'Connection: Upgrade' -H 'Upgrade: websocket' http://192.168.1.20:3000/ws
 # 8. Switch OFF on the PC (Disable Phone Access), then step 0 must fail to connect.

@@ -71,11 +71,11 @@ def test_only_get_and_only_allowlisted_paths():
         return ok({"items": []})
 
     c = connector(handler)
-    for path in ("/api/orchestrator/refresh", "/api/orchestrator/replay/day", "/api/orchestrator/ban-list", "/../etc", "/"):
+    for path in ("/api/ideas/refresh", "/api/ideas/replay/day", "/api/ideas/ban-list", "/../etc", "/"):
         with pytest.raises(ConnectorError):
             c._get(path)
     c.decision_history(5)
-    assert methods == [("GET", "/api/orchestrator/history")]  # nothing else ever left the process
+    assert methods == [("GET", "/api/ideas/history")]  # nothing else ever left the process
 
 
 def test_no_credentials_or_cookies_are_sent():
@@ -126,7 +126,7 @@ def test_redirects_are_not_followed():
 
     with pytest.raises(ConnectorError, match="HTTP 302"):
         connector(handler).latest_nifty_context()
-    assert calls == ["http://127.0.0.1:8001/api/orchestrator/nifty-context"]
+    assert calls == ["http://127.0.0.1:8001/api/ideas/nifty-context"]
 
 
 def test_oversized_responses_are_cut_off():
@@ -153,12 +153,12 @@ def test_the_latest_context_is_read_from_nifty_context_and_returned_unchanged():
         return ok(NIFTY_CONTEXT)
 
     assert connector(handler).latest_nifty_context() == NIFTY_CONTEXT
-    assert seen == ["/api/orchestrator/nifty-context"]
+    assert seen == ["/api/ideas/nifty-context"]
 
 
 def test_the_retired_decision_route_is_no_longer_allowed():
     with pytest.raises(ConnectorError):
-        connector(lambda r: ok(FIXTURE))._get("/api/orchestrator/decision")
+        connector(lambda r: ok(FIXTURE))._get("/api/ideas/decision")
     assert not hasattr(MiaConnector, "latest_decision")
 
 

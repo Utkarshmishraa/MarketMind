@@ -48,7 +48,7 @@ describe the retired WSL layout and are kept as history until each section is re
   header of `core/config/batches.yaml` (office hours replaced by the owner's 26 Oct decision; one job at a time, so no
   shared Kite history budget; the Kite token is safest the same evening).
 - **The summary.** `chain_summary` checks every job's result and writes one summary (System > Jobs: GET
-  `/mia-backend/orchestrator/api/orchestrator/batch-health` field `chain`; file `chain/latest.json` next to the
+  `/api/ideas/api/ideas/batch-health` field `chain`; file `chain/latest.json` next to the
   scheduler state): ok / failed / waiting / not run, when it ended, and "Machine can close at ~HH:MM IST (typical),
   ~HH:MM at the worst" from the measured run times of the last 10 sessions.
 - **The rest.** The host watchdog (every minute) reads that summary from the jobs container; once the newest closed
@@ -112,7 +112,7 @@ describe the retired WSL layout and are kept as history until each section is re
 | "Kite session expired" / prices stale / Insight empty | System → Kite (`/system#kite`) → log in again. No restart needed: Insight data reads the new token on its next request (`market_data/kite.py` `credentials()`) |
 | Snapshots not recording after 09:15 | the snapshots status endpoint → read `last_error`; usually Kite login (log in again; the next snapshot picks the token up by itself) |
 | Every decision says NO_TRADE | Normal. Read the reasons in the Orchestrator. `DAILY_RISK_STATE_UNAVAILABLE` → the tracker container; `OPTION_*_UNAVAILABLE` → Kite login / before 09:15 |
-| DAILY_BUDGET_USED "Realised net loss today ₹… has used your daily budget ₹… (3 R)" | Information only (D-006, T-400): nothing is blocked and no order is placed. The daily budget is `daily_limit_r` x 1R, and 1R is your `risk_pct` x Kite start-of-day cash (GET /api/orchestrator/risk-day). You decide whether to trade on |
+| DAILY_BUDGET_USED "Realised net loss today ₹… has used your daily budget ₹… (3 R)" | Information only (D-006, T-400): nothing is blocked and no order is placed. The daily budget is `daily_limit_r` x 1R, and 1R is your `risk_pct` x Kite start-of-day cash (GET /api/ideas/risk-day). You decide whether to trade on |
 | AI answers are slow or failing | Ignore during the session (advisory only, on demand: `scripts/mm.ps1 ai status`) |
 | Git says `Unable to create '...\.git\index.lock': File exists` | Another Git is running or one crashed. `Get-Process git -ErrorAction SilentlyContinue` must print nothing (wait, or restart the PC); then `Remove-Item .git\index.lock` in the MarketMind folder and repeat the command |
 
@@ -133,7 +133,7 @@ the one-volume copy again.
 
 ## 5. Safety rules (never change these yourself)
 
-- Mode stays **SHADOW** (`/api/orchestrator/status`).
+- Mode stays **SHADOW** (`/api/ideas/status`).
 - MarketMind never places, modifies or cancels orders. Your manual trades are separate — note them on
   **Session control → Note something odd** (contract, side, entry/exit time and price) for the after-close review.
 - Never paste tokens, passwords or account numbers into notes, chats or tickets.
@@ -238,7 +238,7 @@ Full Monday procedure: [`MONDAY_RUNBOOK.md`](MONDAY_RUNBOOK.md). Tickets and own
 | Release gate (every release) | `scripts/mm.ps1 gate` ([`COMMANDS.md`](COMMANDS.md)) ends with RELEASE GATE PASSED | Do not push; the FAIL lines name the suite and test |
 | Risk gate on approval cards (T-181) | Each pending card shows PASS / BLOCK / UNAVAILABLE with reasons; reward:risk 1.5 comes from `core/config/risk.yaml`; the per-trade and daily rupee checks are removed from the gate (T-400: size is shown against 1R = your `risk_pct` x Kite start-of-day cash, advisory) | UNAVAILABLE "needs a live quote" is normal in phase 1; BLOCK means a limit is broken — the card is still shown |
 | Trailing-stop notices | STOP_TRAILED cards give the new stop, current premium and next/final target (`exits.trailing` in `core/config/ideas.yaml`) | Set `mode: "off"` there and deploy to stop them |
-| Kite contract facts (T-189) | `curl.exe -s http://127.0.0.1:4000/mia-backend/orchestrator/api/orchestrator/contract-facts` (through the web app: no service publishes a port) — NIFTY FRESH after 08:35 IST | CONTRACT_FACTS_MISSING/EARLY blocks NIFTY ideas on purpose: check the market-data service is healthy (System > Health, `docker ps`) |
+| Kite contract facts (T-189) | `curl.exe -s http://127.0.0.1:4000/api/ideas/api/ideas/contract-facts` (through the web app: no service publishes a port) — NIFTY FRESH after 08:35 IST | CONTRACT_FACTS_MISSING/EARLY blocks NIFTY ideas on purpose: check the market-data service is healthy (System > Health, `docker ps`) |
 | After-close batches (T-024) | `docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli status"`; `docker logs --tail 50 marketmind-prod-jobs` | It retries missed days on the next run; exit 75 (busy) is normal |
 | Historical backtest (T-190) | Approval cards show a Backtest row (REAL_OPTION or MODELLED); `docs/BACKTEST.md` | "UNAVAILABLE" until the nightly fetch/run has data for that symbol; fetches never run 08:45-15:45 IST |
 | Manual trade journal (T-166) | MIA Session control → Manual trades; records are evidence only | Never changes MIA's risk or notifications |
@@ -380,13 +380,13 @@ watchdog (`deploy/docker/perf_capture.py`, called once per run; no other schedul
 - every `PERF_PROBE_EVERY_MINUTES` (30), in session and off-market, but never during a deploy (maintenance flag), starts
   `scripts/perf-probe.sh` in WSL, detached: ONE headless browser opens every page of the live app in turn, read-only
   (`post-deploy-smoke.cjs --probe`: no write probe, no screenshots, every non-GET aborted), and records each page's
-  settled time (no `/api` or `/mia-backend` read in flight for 1 s, 20 s cap) and every data read's time and size, plus
+  settled time (no `/api` read in flight for 1 s, 20 s cap) and every data read's time and size, plus
   the key API reads of `core/config/ui/perf-budget.json` `apiReads`, timed directly through the front door. Output:
   `local-data\perf-probe\<UTC stamp>.json` + `latest.json` (+ `probe.log`); the probe keeps the newest
   `PERF_PROBE_KEEP` (48 = one day) itself (the one trim; `tests/e2e/perf-probe.test.cjs` guards it).
 - Budgets: `perf-budget.json` (page `settledMs`, else 3000 ms; read `reads[name]` / `reads.default` /
   `defaults.readMs`, else 500 ms; API `budgetMs`, else `apiP95Ms[service]`).
-- A page, read or API over budget in 2 probes in a row, or a row of `GET /mia-backend/orchestrator/api/operations/slow`
+- A page, read or API over budget in 2 probes in a row, or a row of `GET /api/ideas/api/operations/slow`
   (part A, when built; kinds page / read / api) over budget for 15 minutes, gets ONE board ticket owned by Claude, with a
   stable key at the start of its title: `[perf] /market-insight settled`, `[perf] read atm-signals`,
   `[perf] api market-data /api/market/option-chain/{symbol}` (+ " over budget"). It runs
@@ -449,8 +449,8 @@ as a list (even an empty one) is stored for the day.
 (`combineoi_<DDMMYYYY>.zip`: MWPL and Future Equivalent OI per stock) around 18:30-19:00 IST, after the chain and the
 night rest, so the jobs container fetches the PREVIOUS session's file on a session-day morning at
 `combined_oi_slots_ist` (08:10 and 08:35 on a regular day; schedule anchors), one request each, and pushes it to
-ideas (`POST /api/orchestrator/ban-list/mwpl`, labelled with the file's own trade date). A bad or missing file
-writes nothing; the second slot skips a stored file. Check: `GET /api/orchestrator/ban-list/mwpl` (newest as_of and
+ideas (`POST /api/ideas/ban-list/mwpl`, labelled with the file's own trade date). A bad or missing file
+writes nothing; the second slot skips a stored file. Check: `GET /api/ideas/ban-list/mwpl` (newest as_of and
 row count) or the `combined_oi` runs in `docker logs marketmind-prod-jobs`.
 
 ## Scanner, per-stock indicators and the price-action pre-filter (R-088, T-310..T-312)
@@ -459,12 +459,12 @@ Display and observe only: no alert, no approvable item, no order. UNPROVEN, ever
 `core/config/signal_engine.yaml`, design `docs/designs/T-310-scanner.md`). The engine (:8005) computes it from the same ticks and
 CLOSED bars as the signal rules: previous-day close/high/low (PDC, PDH, PDL), change and gap vs PDC, rising/falling/flat, breakout /
 breakdown (a closed 5m bar beyond PDH/PDL when `confirm_on_close`), opening-range breakout, inside day, time-of-day relative volume.
-- `GET :8005/scanner` and `GET :8005/indicators/{symbol}` (Orchestrator: `/api/orchestrator/scanner`, `/api/orchestrator/indicators/{symbol}`,
+- `GET :8005/scanner` and `GET :8005/indicators/{symbol}` (Orchestrator: `/api/ideas/scanner`, `/api/ideas/indicators/{symbol}`,
   GET-only, symbol `[A-Z0-9&-]`; engine down -> HTTP 502 with `engine: "UNREACHABLE"`). Engine DISABLED/DEGRADED/scanner off -> 200 with
   `stale: true`, a `reason` and empty lists. Unknown values are `null`, never 0.
 - Check on a session day: the `scanner` block of the engine's `/health` (read inside collector, see "CPU only" above; stocks with
   PDC / PDH+PDL / volume profile / formed opening range, `stale_prev_session`, refreshes), and the scanner through the Orchestrator relay
-  `curl.exe -s http://127.0.0.1:4000/mia-backend/orchestrator/api/orchestrator/scanner` (`universe`, `ticking`, `counts`).
+  `curl.exe -s http://127.0.0.1:4000/api/ideas/api/ideas/scanner` (`universe`, `ticking`, `counts`).
   `with_pdh_pdl` far below the stock count means the stored history lacks the previous trading day (PDH/PDL stay null on purpose; the
   engine falls back to its own stored bars of that day); run the nightly minute-history update.
 - Pre-filter (`scanner.prefilter`, default on, `require_tag: false`): the CE rules run only while the 5m close is >= `min_move_pct` above
@@ -498,18 +498,18 @@ INSUFFICIENT_DATA is HTTP 200 with null values; nothing is zero-filled. Weights 
 - Also computed (same module family, `atm_api.py`, `history_api.py`): `/api/signals/atm-signals` (OTT = Anil Ozeksi's published Optimized Trend Tracker,
   length 2 / 1.4 %, ADX = Wilder 14; rows show a neutral pattern label (no BUY / SELL verb, T-898) from the rule written in `insight_signals.yaml`, TQS = the strike score aligned with the trade
   direction), `/api/smart-oi/*`, `/api/buildup-lab/*`, `/api/price-vs-oi/*` (aggregates of recorded snapshot rows, changes since the session's first
-  snapshot; candle volume = option contracts traded). `/api/tracker/*` answers NOT_APPLICABLE: Insight has no paper-trading bot and its toggle /
+  snapshot; candle volume = option contracts traded). `/api/trades/*` answers NOT_APPLICABLE: Insight has no paper-trading bot and its toggle /
   square-off POSTs answer 409; the Trade Tracker (:8002) is the lifecycle record.
 - Recording: the recorder now stores NIFTY, BANKNIFTY, FINNIFTY and MIDCPNIFTY by default (`INSIGHT_SNAPSHOT_SYMBOLS`, no env change needed on the
   machine; takes effect when the market-data container restarts). Measured disk cost: about 2.5 MB per symbol per session in `snapshots.db`, so about 10 MB a
   day and about 310 MB at the default 30-day retention (the nightly archive of each completed session is about the same size again). FINNIFTY and
   MIDCPNIFTY show INSUFFICIENT_DATA until their first recorded session (or until Kite is open and the live chain answers).
-- Check: `curl.exe -s "http://127.0.0.1:4000/api/market-insight/confluence/NIFTY?range=2"` (the web app's market-data relay; market-data
+- Check: `curl.exe -s "http://127.0.0.1:4000/api/market-data/confluence/NIFTY?range=2"` (the web app's market-data relay; market-data
   publishes no port): `status`, `source`, `summary.overall_bias`, `strikes`; tests `market_data/tests/test_signals.py`.
 
 ## Today's picks / breakout watch board (R-093, T-324..T-326)
 
-`GET /api/orchestrator/picks` (Orchestrator :8001): up to `board.max_picks` (5) stocks nearing a breakout / breakdown with entry, stop and
+`GET /api/ideas/picks` (Orchestrator :8001): up to `board.max_picks` (5) stocks nearing a breakout / breakdown with entry, stop and
 targets, tracked from WATCHING to their outcome. Decision support only: nothing is approved, alerted or ordered; a triggered pick is not an
 idea (the existing pipeline creates the idea; the board only links its `idea_id`). Settings: `core/config/picks.yaml` (all UNCALIBRATED).
 Design and score rationale: `docs/designs/T-324-picks.md`.
@@ -584,7 +584,7 @@ Design and score rationale: `docs/designs/T-324-picks.md`.
 
 ## T-323 risk budget (display only)
 
-GET /api/orchestrator/risk-budget shows `one_r`, `daily_budget_rupees`, `equity`, `equity_source`, `live_cash`, `your_setting`, `recommended` and `unavailable` (T-400: there are no rupee ceilings and no `ceilings` / `effective_per_trade` keys). 1R = `risk_pct` x the capital base; the base is Kite start-of-day cash (`opening_balance` at the first successful read at or after the 09:00 pre-open, frozen for the day), read through the server's same-origin GET /broker/kite/margins route. Until the live machine shows whether `opening_balance` includes pledged collateral, base = opening_balance - collateral, labelled "KITE_MARGINS (collateral relation unverified)". The optional `risk_budget.equity.trading_capital_cap_rupees` (was `manual_rupees`) caps it: the lower wins. Margins not read -> 1R and the daily budget are UNAVAILABLE (never a typed fallback). GET /api/orchestrator/risk-day gives the daily budget block (used = realised net loss after charges + each open leg from its average entry to its current stop, charges included). Nothing is enforced (D-006). See docs/designs/T-323-risk-budget.md.
+GET /api/ideas/risk-budget shows `one_r`, `daily_budget_rupees`, `equity`, `equity_source`, `live_cash`, `your_setting`, `recommended` and `unavailable` (T-400: there are no rupee ceilings and no `ceilings` / `effective_per_trade` keys). 1R = `risk_pct` x the capital base; the base is Kite start-of-day cash (`opening_balance` at the first successful read at or after the 09:00 pre-open, frozen for the day), read through the server's same-origin GET /broker/kite/margins route. Until the live machine shows whether `opening_balance` includes pledged collateral, base = opening_balance - collateral, labelled "KITE_MARGINS (collateral relation unverified)". The optional `risk_budget.equity.trading_capital_cap_rupees` (was `manual_rupees`) caps it: the lower wins. Margins not read -> 1R and the daily budget are UNAVAILABLE (never a typed fallback). GET /api/ideas/risk-day gives the daily budget block (used = realised net loss after charges + each open leg from its average entry to its current stop, charges included). Nothing is enforced (D-006). See docs/designs/T-323-risk-budget.md.
 
 ## T-300 signal engine shadow outcomes (observe-only evidence)
 
@@ -676,7 +676,7 @@ Existing fields are unchanged.
 
 ## Option selection guide (R-092 / T-316, T-320): information only
 
-`GET /api/orchestrator/option-guide?symbol=NIFTY&side=BUY|SELL&stop=<underlying level>[&entry=&expiry=YYYY-MM-DD&exit_minutes=60&hold_trading_days=0]` (T-400: the old `realised_loss` / `open_risk` query values are gone; the server computes the daily budget)
+`GET /api/ideas/option-guide?symbol=NIFTY&side=BUY|SELL&stop=<underlying level>[&entry=&expiry=YYYY-MM-DD&exit_minutes=60&hold_trading_days=0]` (T-400: the old `realised_loss` / `open_risk` query values are gone; the server computes the daily budget)
 (`BUY` = long CE, `SELL` = long PE). It reads the chain from the Insight data service on loopback (:8004, never Kite) and returns
 the ATM strike and one strike either side: modelled Black-Scholes delta and theta from the chain IV (European approximation,
 rate from `core/config/option_guide.yaml`), mid premium, spread %, OI and volume in lots, risk per lot at the TECHNICAL stop
@@ -754,12 +754,12 @@ to the item and APPROVE answers 409 with the reason; there is no override (a mis
 Alert acknowledgements are stored server-side in the Orchestrator database table `alert_acks` (append-only: one row per
 acknowledge or snooze with its timestamp, `by` and `source` = phone / desktop; created idempotently on first use, never
 deleted), so an acknowledgement survives a reload and is the same on the phone and the desktop.
-`POST /api/orchestrator/alerts/ack`, `POST /api/orchestrator/alerts/snooze` and `GET /api/orchestrator/alerts/acks`
+`POST /api/ideas/alerts/ack`, `POST /api/ideas/alerts/snooze` and `GET /api/ideas/alerts/acks`
 (`?events=true` for the event rows). A snooze expires on its own and is refused (HTTP 409) for a CRITICAL alert
 (stop hit / exit / daily limit on a held position); acknowledging never hides an alert and approves nothing.
 Environment (defaults in brackets): `ALERT_SNOOZE_MINUTES` [5,15] allowed snooze lengths; `ALERT_ACK_LOOKBACK_HOURS` [36]
 how far back `GET /alerts/acks` reads.
-`GET /api/orchestrator/session/mode` returns `PRE_OPEN | LIVE | CLOSING | CLOSED | HOLIDAY | UNKNOWN` from the exchange
+`GET /api/ideas/session/mode` returns `PRE_OPEN | LIVE | CLOSING | CLOSED | HOLIDAY | UNKNOWN` from the exchange
 calendar (`config/market_calendar.json` through `MarketSessionEngine`), never from the browser clock; UNKNOWN when the
 calendar is not verified for today. PRE_OPEN is the schedule's pre-open (`core/shared/session.py`: 09:00-09:15 on a regular day). The
 dashboard shows it as a badge in the top bar (`alert-acks.js`). Hooks wanted in `ideas-view.js`: `docs/designs/T-283-hooks.md`.
@@ -774,7 +774,7 @@ warning only: the rule stop is not moved, nothing is ordered, and the thresholds
 registered in the settings registry; `enabled: false` switches it off). Each cause fires once per position (table
 `early_exit_warnings`, created idempotently, never deleted) as one quiet ACTION-tier alert `EARLY_EXIT_WARNING`, grouped by the
 alert budget; a near-stop warning after the Tracker's STOP_NEAR is merged, not repeated. Causes without data (no bars, no
-invalidation level) are listed under `early_exit.not_evaluated` in `/api/orchestrator/monitor`, never shown as "all clear".
+invalidation level) are listed under `early_exit.not_evaluated` in `/api/ideas/monitor`, never shown as "all clear".
 The bar source must be registered once (`early_exit.set_bars_source`, see `docs/designs/T-331-early-exit.md`). Evidence of
 usefulness: `python -m backtest.tools.early_exit_study --sessions ... --out docs/reviews/2026-10/14-early-exit-study.md`
 (read-only; run it on the machine with the replay cache).
@@ -807,7 +807,7 @@ Every new switch below defaults to the old behaviour. Config: `core/config/signa
 ## T-335 (6 Oct 2026): idea level coherence
 
 `stop >= entry` on option ideas seen on 6 Oct was the trailed (current) stop after target 1 / 2, not a creation bug (initial
-stops were all below entry); WATCH_ONLY 0.0/0.0 rows are unpriced watches. `/api/orchestrator/ideas` now carries
+stops were all below entry); WATCH_ONLY 0.0/0.0 rows are unpriced watches. `/api/ideas/ideas` now carries
 `levels_valid`, `levels_issue`, `initial_stop`, `stop_trailed`; an entry card with incoherent initial levels is
 `blocked_by INVALID_LEVELS` and cannot be approved (409, no override); `session_outcomes` drops R/rupees for such rows
 (`summary.levels_invalid`). Stored rows are not rewritten. See `docs/designs/T-335-invalid-levels.md`.

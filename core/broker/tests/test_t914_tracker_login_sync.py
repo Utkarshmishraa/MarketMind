@@ -62,7 +62,7 @@ def test_t914_login_sends_exactly_one_tracker_sync_request_without_credentials(l
     seen, _ = login
     result = kas.exchange_request_token(FAKE_KEY, FAKE_SECRET, "fixture-request-token")
     assert result["connected"] is True and result["already_connected"] is False
-    assert [(r.method, str(r.url)) for r in seen] == [("POST", "http://trades:8002/api/tracker/personal/sync-request")]
+    assert [(r.method, str(r.url)) for r in seen] == [("POST", "http://trades:8002/api/trades/personal/sync-request")]
     sent = seen[0]
     assert sent.content == b""
     blob = (str(sent.url) + str(dict(sent.headers))).lower()

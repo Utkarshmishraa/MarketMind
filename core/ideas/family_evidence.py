@@ -8,7 +8,7 @@ the UNDERLYING, T1 before the stop, against the TIMED no-skill rate (driftless w
 must resolve before the 15:15 exit; D-19, docs/reviews/2026-10/postsession-2026-10-09/expert-D19-D22.md).
 
 Never a gate: nothing here is read by a rule, the ranking, the risk gate or an approval, and no verdict hides, blocks or
-sizes a card (D-006 / alert-flow audit). Pure: ``build`` reads files only; GET /api/orchestrator/family-evidence serves it.
+sizes a card (D-006 / alert-flow audit). Pure: ``build`` reads files only; GET /api/ideas/family-evidence serves it.
 """
 from __future__ import annotations
 
@@ -255,7 +255,7 @@ def build_router(basis_path: Path | None = None, root: Path | None = None) -> AP
     kept = KeptAnswers(lambda: clk.monotonic(), lambda: KEEP_SECONDS, lambda: SERVE_STALE_SECONDS, 1,
                        on_error=lambda exc: _log.warning("family_evidence_rebuild_failed error=%s", exc))
 
-    @router.get("/api/orchestrator/family-evidence")
+    @router.get("/api/ideas/family-evidence")
     async def family_evidence():
         try:
             hard = _file_stamp(Path(basis_path or BASIS_PATH), VALIDATION_PATH)

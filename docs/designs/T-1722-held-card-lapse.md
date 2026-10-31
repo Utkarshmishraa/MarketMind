@@ -2,7 +2,7 @@
 
 Status: RECOMMENDATION for the owner. Nothing in the approval rules is changed by this document.
 Written 24 Oct 2026 (Saturday) from the code at develop c3a29d59, a read-only copy of the live orchestrator database
-(last row 23 Oct 15:03 IST) and three read-only GETs of the live `/api/orchestrator/inbox?mode=live&limit=200`.
+(last row 23 Oct 15:03 IST) and three read-only GETs of the live `/api/ideas/inbox?mode=live&limit=200`.
 
 ## 1. The question in plain words
 
@@ -57,7 +57,7 @@ Rows of 23 Oct by kind of event:
 The same exit and notice events of a not-held idea are lapsed at the end of the session ("lapsed: end of session",
 90 rows); the held ones stay.
 
-Live `GET /api/orchestrator/inbox?mode=live&limit=200` (the Desk's `deskInbox` dataset, polled every 60 s,
+Live `GET /api/ideas/inbox?mode=live&limit=200` (the Desk's `deskInbox` dataset, polled every 60 s,
 `core/web/hooks/query-core.ts`), Sat 24 Oct ~13:45 IST:
 
 | | rows | body bytes | share |
@@ -131,7 +131,7 @@ ACTIVATED / NEW_IDEA, the idea's own expiry or invalidation, the end of session 
   show every held card with its outcome.
 
 ### D. Leave the rule, move held rows out of the default inbox page
-`/api/orchestrator/inbox` leaves `HELD_BACKTEST` out unless `status=HELD_BACKTEST` is asked for (the Desk's held lane
+`/api/ideas/inbox` leaves `HELD_BACKTEST` out unless `status=HELD_BACKTEST` is asked for (the Desk's held lane
 already comes from `/monitor`).
 - Gain: no rule change; the same body saving as C on the default page.
 - Cost: Friday's held entries stay approvable on Monday through the case-file read and the approve route; finding 1

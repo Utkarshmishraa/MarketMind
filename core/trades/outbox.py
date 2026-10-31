@@ -4,7 +4,7 @@ T-222 / F-05-5: one permanently rejected event must not block later events. Each
 - `accepted`  -> ACCEPTED (delivered), `skipped` (e.g. SHADOW) -> SKIPPED (delivered, reason kept);
 - a rejection that names this event (4xx other than 408/429, a 200 with another status, an unreadable body)
   counts one attempt and delivery continues with the next event; after `TRACKER_OUTBOX_MAX_ATTEMPTS`
-  attempts the event becomes FAILED with the reason and stays visible (`GET /api/tracker/outbox`);
+  attempts the event becomes FAILED with the reason and stays visible (`GET /api/trades/outbox`);
 - an outage (no response, timeout, 5xx, 408, 429) is not the event's fault: no attempt is counted and the
   round stops, so an Orchestrator outage never dead-letters the queue.
 """

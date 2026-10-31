@@ -15,7 +15,7 @@ describe('T-1564 conditional getJson', () => {
   it('sends the kept ETag and returns the same body on a 304', async () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
-    const url = '/api/orchestrator/inbox?mode=live&limit=200&case=304';
+    const url = '/api/ideas/inbox?mode=live&limit=200&case=304';
     const body = {as_of: '2026-10-23T11:00:00+05:30', items: [{event_id: 'SIM1'}]};
     fetch.mockResolvedValueOnce(answer(200, body, '"inbox-abc"'));
     const first = await getJson(url);
@@ -30,7 +30,7 @@ describe('T-1564 conditional getJson', () => {
   it('takes a changed body and its new ETag after a write', async () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
-    const url = '/api/orchestrator/ideas?limit=400&case=write';
+    const url = '/api/ideas/ideas?limit=400&case=write';
     fetch.mockResolvedValueOnce(answer(200, {v: 1}, '"ideas-1"'));
     await getJson(url);
     fetch.mockResolvedValueOnce(answer(200, {v: 2}, '"ideas-2"'));
@@ -43,7 +43,7 @@ describe('T-1564 conditional getJson', () => {
   it('keeps no validator for a body without an ETag and fails with the server detail on errors', async () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
-    const url = '/api/orchestrator/risk-day?case=plain';
+    const url = '/api/ideas/risk-day?case=plain';
     fetch.mockResolvedValueOnce(answer(200, {ok: 1}, null));
     await getJson(url);
     fetch.mockResolvedValueOnce(answer(503, {detail: 'SIMULATED down'}, null));

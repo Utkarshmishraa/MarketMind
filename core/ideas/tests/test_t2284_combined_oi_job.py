@@ -29,7 +29,7 @@ HEADER = ("Date, ISIN, Scrip Name, NSE Symbol, MWPL, Open Interest, Future Equiv
 GOOD_CSV = (HEADER
             + "28-OCT-2026,INE000S01011,SIMULATED NEAR LTD,SIMNEAR,1000000,900000,724000.5,250000\n"
             + "28-OCT-2026,INE000S01029,SIMULATED BAN LTD,SIMBAN,1000000,1100000,962000,No Fresh Positions\n")
-PUSH_BASE = "http://ideas:8001/api/orchestrator/ban-list"
+PUSH_BASE = "http://ideas:8001/api/ideas/ban-list"
 URL = "https://nsearchives.nseindia.com/archives/nsccl/mwpl/combineoi_28102026.zip"
 
 
@@ -90,7 +90,7 @@ def test_good_file_is_fetched_once_and_pushed_with_its_own_trade_date():
     assert [u for u, _ in nse.calls] == [URL]                          # ONE request
     assert "MarketMind" not in nse.calls[0][1]                         # the ban-list fetch's browser UA (T-411)
     [(path, body)] = decisions.posts
-    assert path == "/api/orchestrator/ban-list/mwpl"
+    assert path == "/api/ideas/ban-list/mwpl"
     assert body["as_of"] == "2026-10-28" and body["source_url"] == URL and body["fetched_at"] == FETCHED.isoformat()
     assert {r["symbol"]: r["no_fresh_positions"] for r in body["rows"]} == {"SIMNEAR": False, "SIMBAN": True}
 
@@ -126,9 +126,9 @@ def test_push_refused_by_decisions_fails_the_job():
 
 
 def test_env_push_base_is_the_ban_lists(monkeypatch):
-    monkeypatch.setenv("MARKET_EVENTS_BAN_PUSH_URL", "http://ideas:8001/api/orchestrator/ban-list")
+    monkeypatch.setenv("MARKET_EVENTS_BAN_PUSH_URL", "http://ideas:8001/api/ideas/ban-list")
     nse, decisions = Nse(httpx.Response(200, content=zipped(GOOD_CSV))), Decisions()
-    assert run(nse, decisions)[0] == 0 and decisions.posts[0][0] == "/api/orchestrator/ban-list/mwpl"
+    assert run(nse, decisions)[0] == 0 and decisions.posts[0][0] == "/api/ideas/ban-list/mwpl"
 
 
 # ---------------------------------------------------------------- the push route in the real decisions app
@@ -141,18 +141,18 @@ def test_push_route_stores_rows_labelled_with_as_of_and_refuses_bad_files(monkey
     monkeypatch.setattr(api, "load_settings", lambda: make_settings(db, insight=False))
     body = {"as_of": "2026-10-28", "rows": ROWS, "source_url": URL, "fetched_at": FETCHED.isoformat()}
     with TestClient(api.create_app()) as client:
-        assert client.get("/api/orchestrator/ban-list/mwpl").json()["as_of"] is None
-        assert client.post("/api/orchestrator/ban-list/mwpl", json=body,
+        assert client.get("/api/ideas/ban-list/mwpl").json()["as_of"] is None
+        assert client.post("/api/ideas/ban-list/mwpl", json=body,
                            headers={"Origin": "https://evil.example"}).status_code == 403   # cross-site guard
-        ok = client.post("/api/orchestrator/ban-list/mwpl", json=body)
+        ok = client.post("/api/ideas/ban-list/mwpl", json=body)
         assert ok.status_code == 200 and ok.json() == {"stored": 2, "as_of": "2026-10-28"}
         for bad in ({**body, "rows": []}, {**body, "as_of": "28-10-2026"},
                     {**body, "as_of": (datetime.now(IST).date() + timedelta(days=2)).isoformat()},
                     {**body, "rows": ROWS + [{"symbol": "BAD SYM", "mwpl": 1, "futeq_oi": 0, "no_fresh_positions": False}]},
                     {**body, "rows": [{**ROWS[0], "mwpl": 0}]}, {**body, "rows": [{**ROWS[0], "no_fresh_positions": "no"}]},
                     {**body, "rows": [ROWS[0], ROWS[0]]}):
-            assert client.post("/api/orchestrator/ban-list/mwpl", json=bad).status_code == 422
-        summary = client.get("/api/orchestrator/ban-list/mwpl").json()
+            assert client.post("/api/ideas/ban-list/mwpl", json=bad).status_code == 422
+        summary = client.get("/api/ideas/ban-list/mwpl").json()
     assert summary["as_of"] == "2026-10-28" and summary["rows"] == 2 and summary["source_url"] == URL
     level = BanListStore(db).mwpl_level("SIMBAN", date(2026, 10, 29))
     assert level["as_of_date"] == "2026-10-28" and level["no_fresh_positions"] is True   # untouched by refused pushes

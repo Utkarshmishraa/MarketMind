@@ -21,7 +21,7 @@ alert_budget tiers as ACTION (config/alerts.yaml) and groups by symbol + type in
 A cause 6 that fires after the Tracker already raised STOP_NEAR is recorded (`merged_with_stop_near`) without a second alert.
 Inside the opening quiet window (risk.yaml) a warning is held unless the stop is within `opening_quiet.stop_within_pct_of_risk`.
 
-**Payload.** `/api/orchestrator/monitor` `active[i].early_exit = {active, history, enabled, not_evaluated, uncalibrated}`
+**Payload.** `/api/ideas/monitor` `active[i].early_exit = {active, history, enabled, not_evaluated, uncalibrated}`
 (additive). `active` = causes true now; `history` = every cause that has fired for the position. A cause without data is listed
 in `not_evaluated` with the reason (no bars, no level), never reported as "all clear". Invalid config -> `enabled:false` + error.
 Dashboard: `ideas-view.js` shows the first active reason on the position row, in the detail and in the chart panel (textContent).

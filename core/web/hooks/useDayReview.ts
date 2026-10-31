@@ -1,5 +1,5 @@
 'use client';
-// T-1594 (owner 24 Oct 2026): Backtest › Day review. One read (GET /api/orchestrator/day-review) and one write (POST
+// T-1594 (owner 24 Oct 2026): Backtest › Day review. One read (GET /api/ideas/day-review) and one write (POST
 // .../day-review/feedback, which middleware sends through the service-write proxy with the machine's token). The
 // decisions service picks the session, prices every outcome and stores the marks; the page only shows and sends them.
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
@@ -8,7 +8,7 @@ import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {POLL_DEFAULTS} from './query-core';
 
-export const DAY_REVIEW_PATH = '/api/orchestrator/day-review';
+export const DAY_REVIEW_PATH = '/api/ideas/day-review';
 export const dayReviewKey = (session: string | null) => ['orchestrator', DAY_REVIEW_PATH, session || 'latest'] as const;
 
 export interface DayReviewFeedback { verdict: string; tags: string[]; note: string | null; by: string; at: string; revision: number }

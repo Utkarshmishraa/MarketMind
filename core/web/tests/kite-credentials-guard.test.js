@@ -4,8 +4,8 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { GET as kiteLogin } from '../app/api/broker/kite/login/route.js';
-import { POST as saveCredentialsRoute } from '../app/api/broker/kite/credentials/route.js';
+import { GET as kiteLogin } from '../app/api/kite/login/route.js';
+import { POST as saveCredentialsRoute } from '../app/api/kite/credentials/route.js';
 import { KITE_LOGIN_PATH, saveKiteAppCredentials } from '../lib/api-client.js';
 
 const ROOT = join(__dirname, '..');
@@ -99,7 +99,7 @@ describe('T-147 Kite login route (server-side URL)', () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 302, headers: { location } }));
     vi.stubGlobal('fetch', fetchMock);
 
-    const res = await kiteLogin(new Request('http://localhost:3000/api/broker/kite/login'));
+    const res = await kiteLogin(new Request('http://localhost:3000/api/kite/login'));
 
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toBe(location);
@@ -110,20 +110,20 @@ describe('T-147 Kite login route (server-side URL)', () => {
 
   it('sends the user back to Settings when no key is saved', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"detail":"x"}', { status: 409 })));
-    const res = await kiteLogin(new Request('http://0.0.0.0:3000/api/broker/kite/login'));
+    const res = await kiteLogin(new Request('http://0.0.0.0:3000/api/kite/login'));
     expect(res.status).toBe(303);
     expect(res.headers.get('location')).toBe('/system?kite_error=no_saved_key');
   });
 
   it('refuses a redirect that is not the Kite login page', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 302, headers: { location: 'https://evil.example/login' } })));
-    const res = await kiteLogin(new Request('http://0.0.0.0:3000/api/broker/kite/login'));
+    const res = await kiteLogin(new Request('http://0.0.0.0:3000/api/kite/login'));
     expect(res.headers.get('location')).toBe('/system?kite_error=unavailable');
   });
 
   it('handles the server being down', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('down')));
-    const res = await kiteLogin(new Request('http://0.0.0.0:3000/api/broker/kite/login'));
+    const res = await kiteLogin(new Request('http://0.0.0.0:3000/api/kite/login'));
     expect(res.headers.get('location')).toBe('/system?kite_error=unavailable');
   });
 });
@@ -137,10 +137,10 @@ describe('T-083 saveKiteAppCredentials', () => {
 
     expect(result).toEqual({ saved: true, apiKeyHint: 'fixt…' });
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe('/api/broker/kite/credentials');
+    expect(url).toBe('/api/kite/credentials');
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body)).toEqual({ api_key: FAKE_KEY, api_secret: 'fixture-secret' });
-    expect(KITE_LOGIN_PATH).toBe('/api/broker/kite/login');
+    expect(KITE_LOGIN_PATH).toBe('/api/kite/login');
   });
 
   it("surfaces the server's validation errors", async () => {
@@ -161,7 +161,7 @@ describe('T-083 server-side credentials route', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    const request = new Request('http://localhost:3000/api/broker/kite/credentials', {
+    const request = new Request('http://localhost:3000/api/kite/credentials', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ api_key: FAKE_KEY, api_secret: 'fixture-secret' }),
     });

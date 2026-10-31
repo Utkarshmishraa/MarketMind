@@ -159,7 +159,7 @@ def test_contract_facts_route_and_startup_worker(tmp_path, monkeypatch):
     monkeypatch.setattr(api_mod, 'get_contract_facts', lambda: store)
     monkeypatch.setattr(api_mod, 'contract_facts_worker', fake_worker)
     with TestClient(api_mod.create_app(make_settings(tmp_path / 'route.db'))) as client:
-        body_ = client.get('/api/orchestrator/contract-facts').json()
+        body_ = client.get('/api/ideas/contract-facts').json()
     assert started, 'contract facts worker must start with the app'
     assert body_['source'] == 'KITE' and body_['symbols']['NIFTY']['state'] == 'FRESH'
     assert body_['symbols']['NIFTY']['lot_size'] == 65 and 'BANKNIFTY' in body_['symbols']

@@ -14,7 +14,7 @@ function refuse(status, detail) {
 }
 
 // T-1917: what a tester may not read besides other pages: the Development board and the Kite login / credential handlers
-const TESTER_REFUSED_API = /^\/api\/(?:development|broker\/kite\/(?:credentials|login))(?:\/|$)/;
+const TESTER_REFUSED_API = /^\/api\/(?:development|kite\/(?:credentials|login))(?:\/|$)/;
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const NOT_AVAILABLE = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
   + '<title>Not available · MarketMind</title></head><body style="font-family:system-ui,sans-serif;margin:2rem">'

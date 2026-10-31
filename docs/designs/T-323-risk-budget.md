@@ -18,11 +18,11 @@ Current design: `docs/designs/T-400-risk-and-sizing.md`; where this file differs
 - Kelly = p_lb - (1 - p_lb)/RR, floored at 0 (negative edge = size zero); fractional Kelly shown beside it.
 
 ## API (read-only)
-- `GET /api/orchestrator/risk-budget` -> equity (the capital base; null when unknown), equity_source, live_cash, capital,
+- `GET /api/ideas/risk-budget` -> equity (the capital base; null when unknown), equity_source, live_cash, capital,
   risk_pct, one_r, daily_limit_r, daily_budget_rupees, max_capital_per_trade_pct / _rupees, your_setting, recommended,
   unavailable, confirmed, notes (T-400: the `ceilings`, `effective_per_trade` and `effective_daily` keys are gone).
-- `GET /api/orchestrator/risk-day` -> the daily budget block (budget, realised net, open risk, left, 1R available).
-- `POST /api/orchestrator/risk-budget/size` with `{entry, stop, lot_size, lots?, target1?, kind?, t1_rate?, n?,
+- `GET /api/ideas/risk-day` -> the daily budget block (budget, realised net, open risk, left, 1R available).
+- `POST /api/ideas/risk-budget/size` with `{entry, stop, lot_size, lots?, target1?, kind?, t1_rate?, n?,
   hit_rate_lb?}` -> the per-idea `sizing` block (`risk_budget.idea_sizing` is the same function for in-process callers).
 
 ## Equity source

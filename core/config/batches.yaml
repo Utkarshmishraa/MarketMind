@@ -301,7 +301,7 @@ jobs:
     # T-829: PAPER / SIMULATED ledger of every entered idea of the session (1 lot at the card's entry / stop / targets,
     # recorded quote else candle fills, basis labelled) into <db stem>-paper-ledger.sqlite3 next to the trading
     # database. Local data only, no Kite call, never an order. Idempotent per session; also re-settles earlier
-    # sessions whose rows were still OPEN. Scored by GET /api/orchestrator/paper-ledger (T-830).
+    # sessions whose rows were still OPEN. Scored by GET /api/ideas/paper-ledger (T-830).
     module: ideas.paper_ledger
     args: ["--session", "{session}"]
     schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
@@ -349,7 +349,7 @@ jobs:
     # T-1343: flaw tags per LIVE entered idea of the session (ideas/alert_review.py; review labels, never a rule
     # change or an order) from the paper ledger above, the idea events and the archived 1-minute bars (minute_history),
     # into the paper-ledger file. DEFERRED while the session's ledger run or bars are missing. Local data only, no Kite
-    # call. Read by GET /api/orchestrator/alert-review/board (Desk Review "Alert flaws & tuning").
+    # call. Read by GET /api/ideas/alert-review/board (Desk Review "Alert flaws & tuning").
     module: ideas.alert_review
     args: ["--session", "{session}"]
     schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order

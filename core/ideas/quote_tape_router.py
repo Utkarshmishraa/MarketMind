@@ -1,4 +1,4 @@
-"""T-977: GET /api/orchestrator/quote-tape/book?session=&symbol=&at= : the recorded best bid / ask of one contract at a
+"""T-977: GET /api/ideas/quote-tape/book?session=&symbol=&at= : the recorded best bid / ask of one contract at a
 moment, and how much it traded that session, from the quote tape (quote_tape files, read only).
 
 Who reads it: the Trade Tracker, to put each of the owner's own order placements next to the book at that moment (the
@@ -62,7 +62,7 @@ def _day(last: dict | None) -> dict | None:
 def build_router() -> APIRouter:
     router = APIRouter()
 
-    @router.get("/api/orchestrator/quote-tape/book")
+    @router.get("/api/ideas/quote-tape/book")
     async def quote_tape_book(session: Date = Query(), symbol: str = Query(min_length=1, max_length=60),
                               at: datetime = Query()):
         if at.tzinfo is None:

@@ -4,7 +4,7 @@ import { getBatchHealth } from '../lib/api-client.js';
 import { batchAlertLines, schedulerJobCards } from '../lib/batch-health.js';
 import { banListState } from '../lib/ban-list.js';
 
-// T-216: shape of /api/orchestrator/batch-health after the 5 Oct 03:11 IST failure.
+// T-216: shape of /api/ideas/batch-health after the 5 Oct 03:11 IST failure.
 const HEALTH = {
   observed_at: '2026-10-05T02:00:00+00:00',
   jobs: [
@@ -14,7 +14,7 @@ const HEALTH = {
       reason: null, started_at: null, finished_at: null, last_success_session: '2026-10-01'},
   ],
   ban_list: {session: '2026-10-05', trading_day: true, loaded: false,
-    manual_load: {method: 'POST', path: '/api/orchestrator/ban-list', body: {as_of: '2026-10-05', source: 'MANUAL'}}},
+    manual_load: {method: 'POST', path: '/api/ideas/ban-list', body: {as_of: '2026-10-05', source: 'MANUAL'}}},
   alerts: [
     {severity: 'INCIDENT', kind: 'BATCH_JOB_FAILED', job: 'market_events', at: '2026-10-04T21:41:46+00:00', attempts: 3,
       reason: 'exit code 2', sources_unavailable: ['nse_fo_ban'], message: 'market_events failed'},
@@ -92,6 +92,6 @@ describe('batch health (T-216)', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => HEALTH })));
     const body = await getBatchHealth();
     expect(body.alerts).toHaveLength(2);
-    expect(String(fetch.mock.calls[0][0])).toContain('/api/orchestrator/batch-health');
+    expect(String(fetch.mock.calls[0][0])).toContain('/api/ideas/batch-health');
   });
 });

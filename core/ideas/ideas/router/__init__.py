@@ -74,7 +74,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         return getattr(current, "seq", None) if current is not None else None
 
     async def track_writes(request: Request):
-        if request.method in ("GET", "HEAD", "OPTIONS") or request.url.path.startswith("/api/orchestrator/replay/"):
+        if request.method in ("GET", "HEAD", "OPTIONS") or request.url.path.startswith("/api/ideas/replay/"):
             yield   # reads, and TEST-mode replays (their own store, never the live monitor), leave the window alone
             return
         from ideas.ideas import monitor as _mon
@@ -157,8 +157,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         if mode == "live":
             return live
         # T-1851: the old shared TEST store (mode=replay) is retired; TEST rows come from a Test-a-day run
-        # (GET /api/orchestrator/test-day/runs/{id}/desk), each run in its own sandbox database
-        raise HTTPException(422, "mode must be live (TEST rows: /api/orchestrator/test-day/runs)")
+        # (GET /api/ideas/test-day/runs/{id}/desk), each run in its own sandbox database
+        raise HTTPException(422, "mode must be live (TEST rows: /api/ideas/test-day/runs)")
 
     ctx = SimpleNamespace(config=config, service=service, live=live, monitor_writes=monitor_writes,
                           detail_cache=detail_cache, detail_state=detail_state, detail_lock=detail_lock,

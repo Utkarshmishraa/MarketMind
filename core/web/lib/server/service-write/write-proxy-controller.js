@@ -3,7 +3,7 @@ import { writeFailed } from '../backend-unavailable.cjs';
 
 // T-1190: /api/service-write/<backend>/<path> (reached through middleware.js) -> the backend write route.
 // T-1273 (22 Oct, live): the backend and path come from the route's own params. After the middleware rewrite,
-// request.nextUrl.pathname is still the browser's path (/mia-backend/server/...), so reading it found no backend and
+// request.nextUrl.pathname is still the browser's path (/api/broker/...), so reading it found no backend and
 // every browser write answered 404 "Not found" (Start AI, Desk approve, alert ack).
 export function writeTarget(params) {
   const segments = Array.isArray(params?.path) ? params.path : [params?.path].filter(Boolean);

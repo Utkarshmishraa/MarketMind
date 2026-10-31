@@ -77,9 +77,9 @@ def test_within_budget_and_older_than_the_window_are_not_listed():
 def test_paths_lose_query_and_ids_and_labels_are_plain_words():
     assert pt.normalise_path("/api/trades/123?token=x#y") == "/api/trades/:id"
     assert pt.normalise_path("https://evil/x") is None
-    assert pt.read_label("/mia-backend/orchestrator/api/orchestrator/picks") == "Picks"
+    assert pt.read_label("/api/ideas/api/ideas/picks") == "Picks"
     assert pt.read_label("/api/market-insight/{symbol}") == "Market insight"
-    assert pt.read_name("/mia-backend/orchestrator/api/orchestrator/monitor") == "monitor"
+    assert pt.read_name("/api/ideas/api/ideas/monitor") == "monitor"
     assert pt.read_name("/api/market-insight/chain") == "chain" and pt.read_name("/api/trades/:id") == "trades"
     assert pt.read_budget("/api/market-insight/chain", CAPTURE) == 800
     assert pt.read_budget("/api/market-insight/atm-signals", CAPTURE) == 500
@@ -92,8 +92,8 @@ def test_service_routes_are_sample_weighted_per_caller_and_use_the_route_budget(
     raw = [api(1 + i % 10, "INSIGHT_DATA", "/api/market/quotes", 1200, caller="service") for i in range(15)]
     raw += [api(1 + i % 10, "INSIGHT_DATA", "/api/market/quotes", 900) for i in range(10)]
     # fast decisions reads kept 1 in 4 (40 rows = 160 requests) + 8 slow always-kept rows: weighted p95 is fast
-    raw += [api(2, "ORCHESTRATOR", "/api/orchestrator/picks", 40, 0.25) for _ in range(40)]
-    raw += [api(2, "ORCHESTRATOR", "/api/orchestrator/picks", 3000) for _ in range(8)]
+    raw += [api(2, "ORCHESTRATOR", "/api/ideas/picks", 40, 0.25) for _ in range(40)]
+    raw += [api(2, "ORCHESTRATOR", "/api/ideas/picks", 3000) for _ in range(8)]
     raw += [api(3, "INSIGHT_DATA", "/api/market/history/{symbol}", 1500) for _ in range(30)]   # own 2 s budget
     raw += [api(3, "INSIGHT_DATA", "/health/live", 9000) for _ in range(30)]                   # probes never count
     model = pt.slow_model([], CAPTURE, NOW, pt.api_samples(raw))
@@ -103,7 +103,7 @@ def test_service_routes_are_sample_weighted_per_caller_and_use_the_route_budget(
     assert quotes["name"] == "market-data /api/market/quotes" and quotes["over_s"] == 900
     assert list(quotes["callers"]) == ["service", "browser"] and quotes["callers"]["service"]["requests"] == 15
     assert quotes["text"].startswith("Market data: Quotes answers in 1.2 s (budget 500 ms)")
-    assert by_id(model, "api", "ORCHESTRATOR /api/orchestrator/picks") is None
+    assert by_id(model, "api", "ORCHESTRATOR /api/ideas/picks") is None
     assert by_id(model, "api", "INSIGHT_DATA /api/market/history/{symbol}") is None
     assert all("/health" not in i["id"] for i in model["items"])
 
@@ -150,7 +150,7 @@ def test_t2110_a_stream_is_never_a_slow_read_and_is_reported_as_connection_healt
     # live 28 Oct: "Stream read takes 15.4 s (budget 500 ms)", "Charts takes ... slowest read: Stream 15.4 s". Rows the
     # old beacon logged carry the price stream as a read; the one rule (capture.streams, perf-budget.json) drops it.
     capture = {**CAPTURE, "streams": pt.load_capture()["streams"]}
-    stream = "/mia-backend/server/zerodha/prices/stream"
+    stream = "/api/broker/zerodha/prices/stream"
     rows = [view(m, "/chart", 2600, [(stream, 15400), ("/api/market-insight/market/indices", 900)]) for m in (1, 3, 5, 7, 9)]
     rows[0]["streams"] = [{"path": stream, "first_event_ms": 40, "errors": 0}]
     rows[1]["streams"] = [{"path": stream, "first_event_ms": None, "errors": 2}]
@@ -161,5 +161,5 @@ def test_t2110_a_stream_is_never_a_slow_read_and_is_reported_as_connection_healt
     assert all("Stream" not in i["text"] for i in model["items"])
     assert model["streams"] == [{"id": stream, "label": "Stream", "opened": 2, "no_event": 1, "errors": 2,
                                  "first_event_p50_ms": 40.0, "first_event_p95_ms": 40.0}]
-    assert pt.is_stream_path("/mia-backend/orchestrator/api/orchestrator/events?x=1", capture)
+    assert pt.is_stream_path("/api/ideas/api/ideas/events?x=1", capture)
     assert not pt.is_stream_path("/api/shell/stream", capture)

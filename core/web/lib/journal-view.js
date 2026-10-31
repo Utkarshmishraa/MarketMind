@@ -23,7 +23,7 @@ export function levelsSummary(levels) {
     .filter(Boolean).join(' · ');
 }
 
-// One table row for an open Kite position (Tracker /api/tracker/personal/positions item).
+// One table row for an open Kite position (Tracker /api/trades/personal/positions item).
 export function positionRow(p = {}) {
   const levels = levelsSummary(p.levels);
   return {
@@ -35,7 +35,7 @@ export function positionRow(p = {}) {
   };
 }
 
-// One table row for a closed personal trade (Tracker /api/tracker/personal/trades item = one completed leg). The shown P&L
+// One table row for a closed personal trade (Tracker /api/trades/personal/trades item = one completed leg). The shown P&L
 // is the leg's GROSS fills-basis figure so the rows add up to the day's realised total; the net figure (when costs are
 // known) is carried separately. Closed rows never get a verdict: BOOK / EXIT only apply to a position that is open.
 export function closedRow(t = {}) {
@@ -86,7 +86,7 @@ export function syncNote(sync) {
   return `Last Kite read failed${sync.last_error ? `: ${sync.last_error}` : ''}`;
 }
 
-// Message after "Sync from Kite" (POST /api/tracker/personal/sync returns the Tracker's sync state).
+// Message after "Sync from Kite" (POST /api/trades/personal/sync returns the Tracker's sync state).
 export function syncResult(state) {
   const status = String(state?.last_sync_status || state?.status || '').toUpperCase();
   if (status === 'DEGRADED') return syncNote(state);

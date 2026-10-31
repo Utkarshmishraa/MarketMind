@@ -1,12 +1,12 @@
 "use strict";
 // Desk AI assistant (9 Oct 2026): AIAD-written help inside the desk v2 case file. Three things, all advisory:
 //  1. Auto explain: when the user opens a case file, or a new idea / alert row appears, the desk asks AIAD once for a
-//     short "why it fired, what to check, data quality" (GET /api/orchestrator/desk/ai/explain). One request at a time,
+//     short "why it fired, what to check, data quality" (GET /api/ideas/desk/ai/explain). One request at a time,
 //     cached per row subject, held back while a CRITICAL banner / entry alarm is on screen, and paused while AIAD is
 //     unavailable ("AI assistant unavailable: <reason>", never a blank). One answer that fails the evidence check marks
 //     only that row ("AI answer withheld ..."), is not retried and does not pause the other rows (T-515).
-//  2. Ask the AI: a question about the open row (focus) and today's session (POST /api/orchestrator/desk/ai/ask).
-//  3. Debrief my day: after the close, one click (GET /api/orchestrator/desk/ai/debrief).
+//  2. Ask the AI: a question about the open row (focus) and today's session (POST /api/ideas/desk/ai/ask).
+//  3. Debrief my day: after the close, one click (GET /api/ideas/desk/ai/debrief).
 // Every AI block carries the "AI" chip (desk-format.js aiChip: "AI-written — please verify."). The AI never approves,
 // sizes or executes a trade: AIAD's guard and the server's second guard withhold such text, and this file checks again.
 // No sound, no decision write, no order. The panel sits between the case head and body at a FIXED height, so text that
@@ -15,7 +15,7 @@
   const api = factory();
   module.exports = api;
 })(function () {
-  const API = '/api/orchestrator/desk/ai';
+  const API = '/api/ideas/desk/ai';
   const RETRY_UNAVAILABLE_MS = 120000;   // after AIAD said unavailable, wait this long before the next automatic ask
   const CRITICAL_RETRY_MS = 15000;       // a CRITICAL moment holds the queue; look again after this
   const QUEUE_MAX = 6;

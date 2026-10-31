@@ -83,7 +83,7 @@ def test_health_probes_compose_service_urls(monkeypatch, app_factory, tmp_path):
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.host == "broker" and request.url.path == "/health":
             return httpx.Response(200, json={"status": "ok"})
-        if request.url.host == "trades" and request.url.path == "/api/tracker/status":
+        if request.url.host == "trades" and request.url.path == "/api/trades/status":
             return httpx.Response(200, json={"status": "ok"})
         if request.url.host == "market-data" and request.url.path == "/health":
             return httpx.Response(200, json={"kite_token_state": "VALID"})

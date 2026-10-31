@@ -2,7 +2,7 @@
 // Owner 22 Oct 2026 ("list out rules and strategies ... with their performance as in how well they are doing and how we
 // are improving the system") / T-2507 (design 3: the register's one home is Backtest > My strategies; it was a System >
 // Kite tab section). One card per rule set or research strategy, in vertical columns (owner R-108), from GET
-// /api/orchestrator/strategy-register: its stage in words, how it does on paper, in the backtest and while watched,
+// /api/ideas/strategy-register: its stage in words, how it does on paper, in the backtest and while watched,
 // whether the latest rule change helped, its evidence and its rule changes. Every value arrives mapped from
 // lib/strategy-register.js. Read-only; decides nothing; never places, modifies or cancels an order.
 import PageGrid from '@/components/ui/PageGrid';

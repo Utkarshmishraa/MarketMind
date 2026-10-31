@@ -1,7 +1,7 @@
 """Personal trades (source PERSONAL): track the user's own broker positions against MIA rule levels.
 
 Evidence and decision support only. The Tracker reads positions from the server (`GET /broker/kite/positions`,
-which itself only reads Kite), asks the Orchestrator for MIA rule levels (`POST /api/orchestrator/levels`), and
+which itself only reads Kite), asks the Orchestrator for MIA rule levels (`POST /api/ideas/levels`), and
 records events. It never places, modifies or cancels anything, never approves anything and makes no trading
 decision: every event goes to the Orchestrator approval inbox as category PERSONAL_TRADE. Personal trades are
 stored in their own tables and are NOT part of `risk_day` (MIA's own risk-day state reads `tracked_setups` only).
@@ -130,7 +130,7 @@ class PersonalConfig:
     orchestrator_base: str = field(default_factory=lambda: _env("ORCHESTRATOR_API_BASE_URL",
                                                                 "http://127.0.0.1:8001").rstrip("/"))
     inbox_path: str = field(default_factory=lambda: _env("PERSONAL_TRADES_INBOX_PATH",
-                                                         "/api/orchestrator/inbox/personal-events"))
+                                                         "/api/ideas/inbox/personal-events"))
     # T-400 (design H1, review M2): STOP_NEAR is one ATR of the setup timeframe from the stop, in the SAME units (the
     # underlying ATR against the underlying distance). The underlying LTP and ATR come from the signal engine
     # (`/indicators/{symbol}`, loopback). PERSONAL_STOP_NEAR_PCT_OF_RISK (25 % of the initial risk) is removed.
@@ -605,7 +605,7 @@ class PersonalTracker(LivePriceMixin):
         if plan_check:   # T-1338: only "is this leg linked to an idea plan now?" (NO_PLAN when not)
             request["plan_check"] = True
         try:
-            response = await client.post(self.cfg.orchestrator_base + "/api/orchestrator/levels", json=request,
+            response = await client.post(self.cfg.orchestrator_base + "/api/ideas/levels", json=request,
                                          headers=service_headers())   # T-1190
             response.raise_for_status()
             body = response.json()
@@ -3036,7 +3036,7 @@ class PersonalTracker(LivePriceMixin):
 # adherence, core/web/components/personal), the review as its verdict and checks' id / status (each check's label once,
 # in the body's `check_labels`). Everything else (execution, fills, the review's details and lesson, levels at entry,
 # charges and their parts, today's contract, every basis text, events) is in the per-trade read
-# GET /api/tracker/personal/trades/{id}. `rev` = the hash of the whole leg: the web re-reads a trade's file only when it
+# GET /api/trades/personal/trades/{id}. `rev` = the hash of the whole leg: the web re-reads a trade's file only when it
 # changed. Acceptance: 140 legs <= 15 KB gzip.
 LIST_FIELDS = (
     "id", "source", "tradingsymbol", "name", "kind", "underlying", "side", "product", "entry_at", "exit_at",
@@ -3126,7 +3126,7 @@ def service_reader(request: Request) -> bool:
 def personal_router(tracker: PersonalTracker) -> APIRouter:
     router = APIRouter()
 
-    @router.get("/api/tracker/personal/positions")
+    @router.get("/api/trades/personal/positions")
     async def personal_positions(request: Request, status: str = Query(default="open", pattern="^(open|closed|all)$"),
                                  open_only: bool = False) -> Any:
         """``status=open`` (default, T-253: live views show open positions only) | closed | all, or
@@ -3138,29 +3138,29 @@ def personal_router(tracker: PersonalTracker) -> APIRouter:
             return Response(content=await tracker.shared_positions(status), media_type="application/json")
         return await asyncio.to_thread(tracker.positions, None, status)
 
-    @router.get("/api/tracker/personal/prices")
+    @router.get("/api/trades/personal/prices")
     async def personal_prices() -> dict[str, Any]:
         """Open positions' live price (Kite stream) or the delayed REST snapshot, its age, P&L at that price and the
         alert sequence. Small and cheap: the UI reads it every second while a position is open (8 Oct 2026)."""
         return await asyncio.to_thread(tracker.live_prices)
 
-    @router.get("/api/tracker/personal/day")
+    @router.get("/api/trades/personal/day")
     async def personal_day() -> dict[str, Any]:
         """The one day summary (trades = completed legs, realised, unrealised, total, entries vs limit)."""
         body = await asyncio.to_thread(tracker.positions, None, "open")
         return {"as_of": body["as_of"], "source": SOURCE, **body["day"]}
 
-    @router.get("/api/tracker/personal/trades")
+    @router.get("/api/trades/personal/trades")
     async def personal_trades(request: Request, from_: date = Query(alias="from"), to: date = Query(),
                               view: str = Query(default="full", pattern="^(full|list)$")) -> Response:
         """Closed legs of the range; ``view=list`` (T-2241, the Trades page) = each leg's list facts only, the whole
-        leg is GET /api/tracker/personal/trades/{id}. ETag / 304 on both."""
+        leg is GET /api/trades/personal/trades/{id}. ETag / 304 on both."""
         if to < from_:
             raise HTTPException(422, "'to' is before 'from'")
         raw, etag = await asyncio.to_thread(tracker.closed_trades_wire, from_, to, view)
         return conditional_wire(request, raw, etag)
 
-    @router.get("/api/tracker/personal/trades/{position_id}")
+    @router.get("/api/trades/personal/trades/{position_id}")
     async def personal_trade(request: Request, position_id: str) -> Response:
         """T-2241: one closed leg's whole file (execution facts, fills, full review, levels at entry, charge parts)."""
         body = await asyncio.to_thread(tracker.closed_trade, position_id)
@@ -3168,7 +3168,7 @@ def personal_router(tracker: PersonalTracker) -> APIRouter:
             raise HTTPException(404, "closed trade not found")
         return conditional_json(request, body, "trade")
 
-    @router.post("/api/tracker/personal/positions/{position_id}/plan")
+    @router.post("/api/trades/personal/positions/{position_id}/plan")
     async def personal_plan(position_id: str, body: dict = Body(...)) -> dict[str, Any]:
         """Record the user's own plan for an OPEN position: stop, optional targets, exit_at ('HH:MM' IST), source.
         On an own trade it drives the stop / target / plan-exit alerts (T-1906)."""
@@ -3180,7 +3180,7 @@ def personal_router(tracker: PersonalTracker) -> APIRouter:
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
-    @router.post("/api/tracker/personal/positions/{position_id}/idea-link")
+    @router.post("/api/trades/personal/positions/{position_id}/idea-link")
     async def personal_idea_link(position_id: str, body: dict = Body(...)) -> dict[str, Any]:
         """Store or remove the user's annotation linking a personal position to an idea; no trade action occurs."""
         try:
@@ -3190,7 +3190,7 @@ def personal_router(tracker: PersonalTracker) -> APIRouter:
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
-    @router.post("/api/tracker/personal/sync")
+    @router.post("/api/trades/personal/sync")
     async def personal_sync() -> dict[str, Any]:
         """Force one read (cross-site guard applies; rate-limited by PERSONAL_SYNC_MIN_SECONDS)."""
         import time as _time
@@ -3200,7 +3200,7 @@ def personal_router(tracker: PersonalTracker) -> APIRouter:
         tracker._last_manual = now
         return await tracker.sync_once()
 
-    @router.post("/api/tracker/personal/sync-request", status_code=202)
+    @router.post("/api/trades/personal/sync-request", status_code=202)
     async def personal_sync_request() -> dict[str, Any]:
         """T-914: The server calls this right after a new Kite token is saved. Returns at once; the worker reads on its next
         pass (cross-site guard applies; debounced by PERSONAL_SYNC_MIN_SECONDS; no body, no credentials)."""

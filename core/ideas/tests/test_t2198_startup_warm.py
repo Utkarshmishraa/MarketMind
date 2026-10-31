@@ -77,14 +77,14 @@ def test_t2198_the_warm_reads_are_the_desks_own_reads():
     desk = set(re.findall(r"url: `\$\{API_BASE\}(/[^`]+)`", text))
     assert desk, "the Desk's SOURCES list was not found"
     for name, path in startup_warm.DESK_READS:
-        assert path.removeprefix("/api/orchestrator") in desk, f"{name}: {path} is not a Desk read"
+        assert path.removeprefix("/api/ideas") in desk, f"{name}: {path} is not a Desk read"
 
 
 def test_t2361_the_backtesting_families_read_is_warmed_at_start_up_as_its_page_asks():
     """T-2361: the night rest stops the stack, so the first /backtesting read after every start built the families
     answer cold (3.5-8.3 s). The start-up warm asks for it, with the same path as the web client (same kept answer)."""
     client = (DESK_MODEL.parents[1] / "api-client.js").read_text(encoding="utf-8")
-    assert ("families", "/api/orchestrator/backtest/families") in startup_warm.WARM_READS
+    assert ("families", "/api/ideas/backtest/families") in startup_warm.WARM_READS
     for name, path in startup_warm.PAGE_READS:
         assert f"${{base}}{path}`" in client, f"{name}: {path} is not the web client's read"
 

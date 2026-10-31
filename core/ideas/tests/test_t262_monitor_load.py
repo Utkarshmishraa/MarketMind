@@ -1,4 +1,4 @@
-"""T-262: GET /api/orchestrator/monitor under load (8 Oct live: 2.6-3.6 s per call, 5 concurrent calls serialised to
+"""T-262: GET /api/ideas/monitor under load (8 Oct live: 2.6-3.6 s per call, 5 concurrent calls serialised to
 4.2-6.5 s, /health above 1 s while they ran).
 
 Root cause: build_monitor and the queue annotation ran their SQLite reads / writes, YAML config reads, gate evaluation,
@@ -27,7 +27,7 @@ from ideas.tests.test_runtime import make_settings
 
 pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
 
-MONITOR = "/api/orchestrator/monitor"
+MONITOR = "/api/ideas/monitor"
 # T-826: the HTTP body adds the shared quote-feed state (from Insight /health) to the build_monitor result
 QUOTE_FEED = {"state": "OK", "token_state": "VALID", "detail": "SIMULATED quote feed", "login": None}
 
@@ -110,12 +110,12 @@ def test_a_write_ends_the_reuse_window(client, monkeypatch):
     calls = count_builds(monkeypatch)
     before = c.get(MONITOR).json()
     assert [w["link_id"] for w in before["waiting"]] == [link["link_id"]]
-    skipped = c.post(f"/api/orchestrator/links/{link['link_id']}/skip", json={"note": "SIMULATED: not taking it"})
+    skipped = c.post(f"/api/ideas/links/{link['link_id']}/skip", json={"note": "SIMULATED: not taking it"})
     assert skipped.status_code == 200, skipped.text
     after = c.get(MONITOR).json()
     assert after["waiting"] == [] and len(calls) == 2
     # a rejected write (404) also ends the window: it went through the router
-    assert c.post("/api/orchestrator/links/nope/skip", json={}).status_code == 404
+    assert c.post("/api/ideas/links/nope/skip", json={}).status_code == 404
     assert c.get(MONITOR).status_code == 200 and len(calls) == 3
 
 
@@ -175,7 +175,7 @@ def test_health_answers_while_monitor_is_computing(client, monkeypatch, stage):
         started = _time.monotonic()
         health = c.get("/health")
         took = _time.monotonic() - started
-        probe = c.get("/api/orchestrator/test-mode")
+        probe = c.get("/api/ideas/test-mode")
         assert not pending.done(), "the slow stage should still be running"
         result = pending.result()
     assert result.status_code == 200, result.text

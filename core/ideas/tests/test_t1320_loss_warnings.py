@@ -228,7 +228,7 @@ def test_risk_day_serves_the_pattern(monkeypatch):
     monkeypatch.setattr(guardrails, "load", lambda path=None: CFG)
     app = FastAPI()
     app.include_router(rbr.build_router(tracker_url="http://127.0.0.1:8002"))
-    pattern = TestClient(app).get("/api/orchestrator/risk-day").json()["pattern"]
+    pattern = TestClient(app).get("/api/ideas/risk-day").json()["pattern"]
     assert pattern["status"] == "WARN" and pattern["facts"]["losses_in_a_row"] == 3
     assert pattern["blocking"] is False and pattern["enforcement"] == "ADVISORY"
 

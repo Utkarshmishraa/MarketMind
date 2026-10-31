@@ -76,7 +76,7 @@ test.describe('T-1981 owner trades are private', () => {
   const asTester = (page: Page) => page.route('**/api/shell/machine', (route) => route.fulfill({status: 200, contentType: 'application/json',
     body: JSON.stringify({role: 'live', source: 'e2e fixture', access: 'tester', readOnly: true})}));
   const refusePersonal = async (page: Page) => {
-    for (const glob of ['**/api/tracker/personal/**', '**/api/tracker/analytics*', '**/api/orchestrator/risk-day*', '**/api/orchestrator/risk-budget*']) {
+    for (const glob of ['**/api/trades/personal/**', '**/api/trades/analytics*', '**/api/ideas/risk-day*', '**/api/ideas/risk-budget*']) {
       await page.route(glob, (route) => route.fulfill(refused));
     }
   };

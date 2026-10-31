@@ -1,4 +1,4 @@
-// SIMULATED fixture of GET /api/orchestrator/strategy-register (orchestrator/strategy_register.py), shared by the vitest
+// SIMULATED fixture of GET /api/ideas/strategy-register (orchestrator/strategy_register.py), shared by the vitest
 // (tests/strategy-register.test.jsx) and the Playwright spec (tests/e2e/t1232-strategy-register.spec.ts). Four rows
 // cover every stage the screen words: UNCALIBRATED with a scored result and an IMPROVING trend, SHADOW with too few
 // decided ideas (INSUFFICIENT), a research strategy with an unreadable ledger, and OFF.

@@ -58,7 +58,7 @@ created with CREATE IF NOT EXISTS through the idea store's connect() (WAL, busy_
 - `ack`: {state NONE|ACKNOWLEDGED|APPROVED|REJECTED, at, by}, read-only from the linked idea's inbox rows (latest decided row). The inbox has no
   separate acknowledgement record, so ACKNOWLEDGED is not produced yet. Approval stays with the Orchestrator.
 
-## 6. Contract: `GET /api/orchestrator/picks`
+## 6. Contract: `GET /api/ideas/picks`
 `{as_of, session_open, mode: "LIVE", rules{max_picks, max_triggered_per_day, rescore_times_ist, near_atr, min_rr, confirm_on_close},
 counts{watching, near, triggered_today, cap, candidates}, engine: OK|UNREACHABLE|STALE, picks[], more[], events[<=50 newest first], notes[]}`.
 Pick: `rank, slot, symbol, name, side, instrument_token, status, locked, score, score_parts{momentum, proximity, rvol, market, rr, liquidity,

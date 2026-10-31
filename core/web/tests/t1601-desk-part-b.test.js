@@ -24,12 +24,12 @@ describe('desk-view.js: the chart of a row (shared by both Desks)', () => {
     const src = V.chartSourceOf(watch);
     expect(src).toEqual({kind: 'watch', token: 256265});
     expect(V.chartDefaultTf(watch, src)).toBe('15m');
-    expect(V.chartRequest('/api/orchestrator', src, '15m', false).url).toBe('/api/orchestrator/watch/chart?instrument_token=256265&timeframe=15m');
+    expect(V.chartRequest('/api/ideas', src, '15m', false).url).toBe('/api/ideas/watch/chart?instrument_token=256265&timeframe=15m');
     const testRow = {key: 'q:T1', kind: 'idea', test: true, token: 9, ideaId: 'i-T1', symbol: 'NIFTY26OCTT1CE', exchange: 'NFO', name: 'SIMULATED T1'};
     const tsrc = V.chartSourceOf(testRow);
     expect(tsrc).toBeNull();
-    const r = V.chartRequest('/api/orchestrator', {kind: 'idea', ideaId: 'i-L1', instrument: 'contract'}, '1m');
-    expect(r.url).toBe('/api/orchestrator/ideas/i-L1/chart?mode=live&instrument=contract&timeframe=5m');
+    const r = V.chartRequest('/api/ideas', {kind: 'idea', ideaId: 'i-L1', instrument: 'contract'}, '1m');
+    expect(r.url).toBe('/api/ideas/ideas/i-L1/chart?mode=live&instrument=contract&timeframe=5m');
     expect(r.note).toMatch(/1m is not stored/);
     expect(V.chartStatus(testRow, '5m', null, '')).toBe('Reference only · 5m closed candles · none yet · TEST DATA');
     expect(V.chartSourceOf({key: 'x'})).toBeNull();

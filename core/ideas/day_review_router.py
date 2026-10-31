@@ -1,6 +1,6 @@
-"""T-1594: GET /api/orchestrator/day-review?session=YYYY-MM-DD (default: the last completed session),
-POST /api/orchestrator/day-review/feedback (the owner's mark on one card; the service token guard covers every write,
-T-1190) and GET /api/orchestrator/day-review/families?weeks=4 (per-family counts of the marks, data for the learning
+"""T-1594: GET /api/ideas/day-review?session=YYYY-MM-DD (default: the last completed session),
+POST /api/ideas/day-review/feedback (the owner's mark on one card; the service token guard covers every write,
+T-1190) and GET /api/ideas/day-review/families?weeks=4 (per-family counts of the marks, data for the learning
 loop). PAPER / SIMULATED outcomes, decision support only: no order, no approval, no rule change. Contract:
 ideas/day_review.py."""
 from __future__ import annotations
@@ -27,7 +27,7 @@ def build_router(store, trading_db: "str | Path", tracker_url: str | None = None
     paper = ledger or PaperLedger(ledger_path(trading_db))
     marks = feedback or day_review.FeedbackStore(day_review.feedback_path(trading_db))
 
-    @router.get("/api/orchestrator/day-review")
+    @router.get("/api/ideas/day-review")
     async def day_review_view(session: Date | None = Query(default=None)):
         from ideas.session_outcomes_router import _costs, _positions
         positions = reason = None
@@ -41,7 +41,7 @@ def build_router(store, trading_db: "str | Path", tracker_url: str | None = None
             _log.warning("day_review_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Day review unavailable; check Operations.") from exc
 
-    @router.post("/api/orchestrator/day-review/feedback")
+    @router.post("/api/ideas/day-review/feedback")
     async def day_review_feedback(body: dict = Body(...)):
         try:
             saved = await asyncio.to_thread(day_review.save_feedback, store, marks, body)
@@ -52,7 +52,7 @@ def build_router(store, trading_db: "str | Path", tracker_url: str | None = None
             raise HTTPException(503, "Day review feedback could not be saved; check Operations.") from exc
         return {"ok": True, "feedback": saved}
 
-    @router.get("/api/orchestrator/day-review/families")
+    @router.get("/api/ideas/day-review/families")
     async def day_review_families(weeks: int = Query(4, ge=1, le=52)):
         try:
             return await asyncio.to_thread(day_review.families_view, marks, weeks)

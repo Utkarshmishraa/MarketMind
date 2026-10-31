@@ -1,5 +1,5 @@
 """AT-1 (T-1036, approve-to-track): a trade the trader approved and bought is tracked on the approved plan's levels.
-Before, the Tracker asked POST /api/orchestrator/levels for generic rule levels recomputed from the fill, so one linked
+Before, the Tracker asked POST /api/ideas/levels for generic rule levels recomputed from the fill, so one linked
 trade was alerted on two different stops (the Tracker's rule stop and the idea's stop; T-1005 / R-109)."""
 from __future__ import annotations
 

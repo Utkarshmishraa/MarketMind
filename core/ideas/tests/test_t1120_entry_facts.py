@@ -18,7 +18,7 @@ from ideas.tests.test_monitor_links import at, contract
 from ideas.tests.test_t566_inbox_diet import gate_record
 from ideas.tests.test_t602_monitor_diet import realistic  # noqa: F401 - the pytest fixture
 
-INBOX = "/api/orchestrator/inbox"
+INBOX = "/api/ideas/inbox"
 CASH = 480000.0   # the fixture's SIMULATED Kite live cash
 FACTS = re.compile(r"^1 lot costs ₹1,000 \(premium ₹10\.00 × lot size 100\) · loss at stop ₹200 per lot · "
                    r"your Kite cash ₹4,80,000 covers (\d+) lots · charges per lot ₹[\d.,]+ · worst case per lot ₹[\d.,]+$")

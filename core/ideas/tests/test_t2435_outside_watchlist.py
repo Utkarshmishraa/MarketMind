@@ -286,18 +286,18 @@ def test_routes_search_check_save_mark_and_watchlist(env):
     app = FastAPI()
     app.include_router(build_router(db, watch_market=FakeCatalogue(), quote_read=quote_read))
     client = TestClient(app)
-    hits = client.get("/api/orchestrator/outside-calls/search", params={"q": "NIFTY 22750 CE"}).json()["items"]
+    hits = client.get("/api/ideas/outside-calls/search", params={"q": "NIFTY 22750 CE"}).json()["items"]
     assert hits[0]["instrument_token"] == 12345 and reads == []          # search never quotes
     body = {"instrument_token": 12345, "levels": LEVELS, "state": "WATCHING"}
-    checked = client.post("/api/orchestrator/outside-calls/parse", json=body).json()
+    checked = client.post("/api/ideas/outside-calls/parse", json=body).json()
     assert checked["ok"] and checked["verdict"]["label"] == ow.VERDICT_LABEL and reads == [((SYMBOL,), True)]
-    saved = client.post("/api/orchestrator/outside-calls", json={**body, "confirm": True}).json()["call"]
+    saved = client.post("/api/ideas/outside-calls", json={**body, "confirm": True}).json()["call"]
     assert saved["state"] == "WATCHING" and saved["verdict"]["quote"]["price"] == 221
-    pasted = client.post("/api/orchestrator/outside-calls/parse",
+    pasted = client.post("/api/ideas/outside-calls/parse",
                          json={"text": "NIFTY 3 NOV 22800 CE above 150 T 170 SL 130"}).json()
     assert pasted["call"]["tradingsymbol"] == "NIFTY26N0322800CE" and pasted["source"] == "Liquide"
-    assert client.post(f"/api/orchestrator/outside-calls/{saved['call_id']}/mark", json={"mark": "BOUGHT"}).status_code == 200
-    view = client.get("/api/orchestrator/outside-calls/watchlist").json()
+    assert client.post(f"/api/ideas/outside-calls/{saved['call_id']}/mark", json={"mark": "BOUGHT"}).status_code == 200
+    view = client.get("/api/ideas/outside-calls/watchlist").json()
     (card,) = view["cards"]
     assert card["state"] == "BOUGHT" and card["price"] == 221 and reads[-1] == ((SYMBOL,), False)
-    assert client.post("/api/orchestrator/outside-calls/nope/mark", json={"mark": "CLOSED"}).status_code == 404
+    assert client.post("/api/ideas/outside-calls/nope/mark", json={"mark": "CLOSED"}).status_code == 404

@@ -123,10 +123,10 @@ def test_approved_rows_are_never_forwarded_even_with_the_retired_switch_on(tmp_p
              "provider_symbol": "NFO:NIFTY26OCT25000CE", "event_timestamp": "2026-10-01T06:00:00+00:00",
              "setup": {"entry": 100, "target_1": 120}}
     with TestClient(create_app(settings, repo), headers={HEADER: "t1182-token", LOOPBACK_WRITE_HEADER: "1"}) as client:   # T-1768: from this PC
-        inbox = lambda: {i["event_id"]: i for i in client.get("/api/orchestrator/inbox").json()["items"]}  # noqa: E731
-        assert "forwarding_enabled" not in client.get("/api/orchestrator/inbox").json()   # no switch to report
-        assert client.post("/api/orchestrator/inbox/events", json=event).json()["inbox_status"] == "PENDING_APPROVAL"
-        assert client.post(f"/api/orchestrator/inbox/{event['event_id']}/approve").json()["status"] == "APPROVED"
+        inbox = lambda: {i["event_id"]: i for i in client.get("/api/ideas/inbox").json()["items"]}  # noqa: E731
+        assert "forwarding_enabled" not in client.get("/api/ideas/inbox").json()   # no switch to report
+        assert client.post("/api/ideas/inbox/events", json=event).json()["inbox_status"] == "PENDING_APPROVAL"
+        assert client.post(f"/api/ideas/inbox/{event['event_id']}/approve").json()["status"] == "APPROVED"
         row = _wait(lambda: inbox().get(event["event_id"]))
         assert "forward_status" not in row and "forwarded_at" not in row   # retired columns are not served
         assert "forward_approved" not in client.app.state.supervisor.states()

@@ -19,7 +19,7 @@ What this is and is not
   Levels / risk: ``staged_levels`` (the engine's own pricing). Rule-based (UNPROVEN), not advice. T-872: the staged
   rule's basis is stated as a fact, never as a justification: its values were fitted to an external app's alerts
   (config/ideas.yaml staged) and the replay shows no edge over chance for its entries (T-557 / T-869;
-  config/family_basis.yaml, GET /api/orchestrator/family-evidence).
+  config/family_basis.yaml, GET /api/ideas/family-evidence).
 * Market Insight cross-check: PCR, writer pressure, OI build-up on the side, max pain, the wall ahead, confluence from
   ideas/market_context.py (Insight :8004). Kite-derived, NOT an independent source (D-002 / U2). Per item
   AGREES / DISAGREES / NEUTRAL / UNAVAILABLE with the value; a stale or non-live Insight answer is UNAVAILABLE.

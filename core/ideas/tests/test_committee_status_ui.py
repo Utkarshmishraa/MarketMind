@@ -41,6 +41,6 @@ def test_personal_event_message_states_the_rule_levels_label_once(tmp_path):
     event = {"event_id": "p9", "category": "PERSONAL_TRADE", "source": "PERSONAL", "event_type": "STOP_NEAR",
              "tradingsymbol": "APLAPOLLO26OCT2140PE", "underlying": "APLAPOLLO", "message": "Near the stop 42.",
              "event_timestamp": datetime.now(timezone.utc).isoformat()}
-    assert client.post("/api/orchestrator/inbox/personal-events", json=event).status_code == 200
+    assert client.post("/api/ideas/inbox/personal-events", json=event).status_code == 200
     message = store.inbox.get("p9")["message"]
     assert message.count("MIA rule levels") == 1 and message.endswith("Near the stop 42.")

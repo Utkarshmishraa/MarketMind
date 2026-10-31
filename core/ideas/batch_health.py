@@ -418,7 +418,7 @@ def snapshot(ban_store, operations=None, *, now: datetime | None = None, idea_co
 def build_router(ban_store, operations=None, idea_store=None) -> APIRouter:
     router = APIRouter()
 
-    @router.get('/api/orchestrator/batch-health')
+    @router.get('/api/ideas/batch-health')
     async def batch_health():
         try:
             return await asyncio.to_thread(snapshot, ban_store, operations,

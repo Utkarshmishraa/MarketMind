@@ -1,4 +1,4 @@
-"""Ideas router: GET /api/orchestrator/monitor and its one-writer snapshot build (T-2146: moved out of ideas/router.py
+"""Ideas router: GET /api/ideas/monitor and its one-writer snapshot build (T-2146: moved out of ideas/router.py
 build_router unchanged)."""
 from __future__ import annotations
 
@@ -43,21 +43,21 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
 
     # -- T-229 monitoring focus: one read model and the user's own link bookkeeping (no orders, no approvals) --
 
-    @router.get("/api/orchestrator/monitor")
+    @router.get("/api/ideas/monitor")
     async def monitor_view(request: Request, mode: str = "live", segment: str | None = None,
                            view: str | None = Query(default=None, pattern=MONITOR_VIEWS)):
         """Active trades (open personal positions, enriched when linked to an approved idea), approved ideas waiting
         for entry, the compact approval queue and the alerts feed, with a version hash for patch-only UIs.
 
         T-602: `view=desk` leaves each entry card's evidence (DESK_DETAIL_KEYS) out of the queue rows; the case file
-        reads it from GET /api/orchestrator/inbox/{event_id}. T-570: every 200 carries an ETag; a request whose
+        reads it from GET /api/ideas/inbox/{event_id}. T-570: every 200 carries an ETag; a request whose
         If-None-Match names it gets 304 with no body, at once and with no SQLite / Tracker work while nothing can have
         changed (see MONITOR_IDLE_REVALIDATE_SECONDS), else after the usual build when the new body is the same. A
         request without If-None-Match always gets the body.
         T-1267: `view=alerts` is the compact body for the global alerts poll (alerts_view), with its own ETag / 304.
         T-1380: every view is served from the one-writer snapshot (desk_snapshot.MonitorSnapshot: one build per change
         per (mode, segment), rendered once per view, quote ages as of the serve instant, `snapshot` block + headers);
-        a new build is announced as `monitor_changed` on GET /api/orchestrator/events."""
+        a new build is announced as `monitor_changed` on GET /api/ideas/events."""
         if mode != "live":
             raise HTTPException(422, "The monitor covers live positions only")
         if segment is not None and segment.upper() not in SEGMENTS:

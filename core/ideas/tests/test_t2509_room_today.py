@@ -1,4 +1,4 @@
-"""T-2509 F2 (owner 31 Oct 2026: "ADD a warning-only personal daily-loss limit"): GET /api/orchestrator/risk-day serves
+"""T-2509 F2 (owner 31 Oct 2026: "ADD a warning-only personal daily-loss limit"): GET /api/ideas/risk-day serves
 ``room_today`` {limit, used, left, losses_in_a_row, warn_at, state OK|NEAR|OVER|NO_LIMIT|UNKNOWN, source} and the
 owner's limit is set like the alerts-per-day cap (ui_prefs). It only WARNS: no gate, alert, approval or size reads it.
 
@@ -80,7 +80,7 @@ def test_risk_day_serves_room_today_from_the_day_loss(monkeypatch):
     legs = [{"status": "CLOSED", "name": "NIFTY PE", "realised_gross": -8000.0, "charges": 40.0, "side": "BUY",
              "kind": "OPTION"}]
     try:
-        body = _client(monkeypatch, legs, 10000.0).get("/api/orchestrator/risk-day").json()
+        body = _client(monkeypatch, legs, 10000.0).get("/api/ideas/risk-day").json()
     finally:
         capital_snapshot.reset_memory()
     room = body["room_today"]                                            # old code: KeyError
@@ -96,10 +96,10 @@ def test_the_day_loss_routes_read_and_validate(monkeypatch, repo):
     app.include_router(rbr.build_router(repository=repo))
     c = TestClient(app)
     try:
-        assert c.get("/api/orchestrator/ui-prefs/day-loss").json()["value"] is None   # old code: 404
-        assert c.post("/api/orchestrator/ui-prefs/day-loss", json={"value": 5000}).json()["value"] == 5000.0
-        assert c.post("/api/orchestrator/ui-prefs/day-loss", json={"value": "lots"}).status_code == 422
-        assert c.get("/api/orchestrator/ui-prefs/day-loss").json()["value"] == 5000.0
+        assert c.get("/api/ideas/ui-prefs/day-loss").json()["value"] is None   # old code: 404
+        assert c.post("/api/ideas/ui-prefs/day-loss", json={"value": 5000}).json()["value"] == 5000.0
+        assert c.post("/api/ideas/ui-prefs/day-loss", json={"value": "lots"}).status_code == 422
+        assert c.get("/api/ideas/ui-prefs/day-loss").json()["value"] == 5000.0
     finally:
         capital_snapshot.bind(None)
         capital_snapshot.reset_memory()

@@ -104,7 +104,7 @@ class Harness:
         return asyncio.run(run())
 
     def post(self, body, **kw):
-        return self.call("POST", "/api/orchestrator/signals", json=body, **kw)
+        return self.call("POST", "/api/ideas/signals", json=body, **kw)
 
     def inbox(self):
         return self.live.inbox.items(limit=50)
@@ -140,7 +140,7 @@ def test_observe_records_only_and_reports_what_would_happen(tmp_path, cfg_file, 
     body = h.post(payload()).json()
     assert body["status"] == "observed" and body["idea_id"] is None and body["would_be"]["status"] == "accepted"
     assert h.inbox() == [] and h.live.ideas(limit=10) == []
-    listing = h.call("GET", "/api/orchestrator/signals").json()
+    listing = h.call("GET", "/api/ideas/signals").json()
     assert listing["mode"] == "observe" and listing["counts"]["observed"] == 1
     row = listing["signals"][0]
     assert row["status"] == "observed" and row["family_status"] == "UNPROVEN" and row["calibrated"] is False
@@ -169,7 +169,7 @@ def test_unreadable_config_fails_closed_to_observe(tmp_path, no_gate_block):
 def test_invalid_or_replay_payloads_are_refused(tmp_path, cfg_file, over, code):
     h = Harness(tmp_path, cfg_file("submit"))
     body = payload(**over)
-    reply = h.call("POST", "/api/orchestrator/signals", content=json.dumps(body, allow_nan=True),
+    reply = h.call("POST", "/api/ideas/signals", content=json.dumps(body, allow_nan=True),
                    headers={"content-type": "application/json"})
     assert reply.status_code == code and reply.json()["status"] == "refused"
     assert h.inbox() == [] and h.live.ideas(limit=10) == []
@@ -181,7 +181,7 @@ def test_non_loopback_and_browser_requests_are_refused(tmp_path, cfg_file):
     assert h.post(payload(), headers={"Sec-Fetch-Site": "same-origin"}).status_code == 403
     h.host = "192.168.1.9"
     assert h.post(payload()).status_code == 403
-    assert h.call("GET", "/api/orchestrator/signals").status_code == 200      # reading stays open like other GETs
+    assert h.call("GET", "/api/ideas/signals").status_code == 200      # reading stays open like other GETs
     assert h.inbox() == []
 
 
@@ -208,7 +208,7 @@ def test_blocked_signals_never_reach_the_inbox(tmp_path, cfg_file, no_gate_block
     body = h.post(payload(**payload_over)).json()
     assert body["status"] == "blocked" and body["reason"].startswith(reason), body
     assert h.inbox() == [] and h.live.ideas(limit=10) == []
-    row = h.call("GET", "/api/orchestrator/signals").json()["signals"][0]
+    row = h.call("GET", "/api/ideas/signals").json()["signals"][0]
     assert row["status"] == "blocked" and row["reason"].startswith(reason)
 
 
@@ -288,7 +288,7 @@ def test_root_mapping():
 
 def test_engine_proxy_reports_unreachable(tmp_path, cfg_file):
     h = Harness(tmp_path, cfg_file("observe"))
-    body = h.call("GET", "/api/orchestrator/signal-engine").json()
+    body = h.call("GET", "/api/ideas/signal-engine").json()
     assert body["health"] == {"status": "DISABLED", "reason": "ENGINE_UNREACHABLE"}
     assert body["signals"]["family_status"] == "UNPROVEN" and body["signals"]["signals"] == []
 
@@ -300,11 +300,11 @@ def test_app_registers_the_router_and_service_name(tmp_path):
     from ideas.tests.test_runtime import make_settings
     assert "SIGNAL_ENGINE" in SERVICES
     with TestClient(create_app(make_settings(tmp_path / "orchestrator.sqlite3", insight=False))) as client:
-        listing = client.get("/api/orchestrator/signals").json()
+        listing = client.get("/api/ideas/signals").json()
         assert listing["signals"] == [] and listing["family_status"] == "UNPROVEN"
-        refused = client.post("/api/orchestrator/signals", json={"schema_version": 1})
+        refused = client.post("/api/ideas/signals", json={"schema_version": 1})
         assert refused.status_code in (403, 422)        # TestClient's host is not loopback: refused either way
-        assert client.get("/api/orchestrator/inbox").json()["items"] == []
+        assert client.get("/api/ideas/inbox").json()["items"] == []
 
 
 @pytest.mark.parametrize("family", ["S01_ORB", "S02_TREND_PULLBACK", "S03_VOL_COMPRESSION"])

@@ -73,7 +73,7 @@ def test_chart_gateway_observes_reconnect_on_running_app(tmp_path, monkeypatch):
     save_session(settings.server_kite_env_file)
     with patch("ideas.candles.fetch_zerodha_candles", AsyncMock(return_value=[])) as fetch:
         with TestClient(create_app(settings)) as client:
-            assert client.get("/api/orchestrator/chart-data?symbol=NIFTY").status_code == 200
+            assert client.get("/api/ideas/chart-data?symbol=NIFTY").status_code == 200
             save_session(settings.server_kite_env_file, "rotated-token")
-            assert client.get("/api/orchestrator/chart-data?symbol=NIFTY").status_code == 200
+            assert client.get("/api/ideas/chart-data?symbol=NIFTY").status_code == 200
     assert fetch.await_count == 2 and all("access_token" not in call.kwargs for call in fetch.call_args_list)

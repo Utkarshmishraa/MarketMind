@@ -2,7 +2,7 @@ import { serverBaseUrl, backendUrl, createReadTransport, orchestratorBaseUrl } f
 import { recordRequest } from './telemetry';
 
 export async function getDashboardMarket(path, params = '') {
-  const response = await tracedFetch(`/api/broker/kite/dashboard/${path}${params ? `?${params}` : ''}`);
+  const response = await tracedFetch(`/api/broker/broker/kite/dashboard/${path}${params ? `?${params}` : ''}`);
   if (!response.ok) throw new Error('Dashboard market source unavailable');
   return response.json();
 }
@@ -40,7 +40,7 @@ const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 async function tracedFetch(input, init = {}) {
   const method = (init?.method || 'GET').toUpperCase();
-  const url = backendUrl(typeof input === 'string' ? input : String(input?.url || ''), AI_BASE_URL);
+  const url = backendUrl(typeof input === 'string' ? input : String(input?.url || ''));
   const rid = _requestId();
   const cid = rid;
   const started = Date.now();
@@ -80,7 +80,7 @@ export async function getMarketNews({ offset = 0, limit = 60, refresh = false, w
     limit: String(Math.max(1, Math.min(60, Number(limit) || 60))),
     refresh: String(Boolean(refresh)),
   });
-  const response = await tracedFetch(`/api/news?${params.toString()}`, { cache: 'no-store', signal });
+  const response = await tracedFetch(`/api/broker/news?${params.toString()}`, { cache: 'no-store', signal });
   const data = await response.json();
   if (!response.ok) {
     throw new Error(data?.detail || data?.message || 'Failed to fetch market news');
@@ -99,7 +99,7 @@ export async function getBatchHealth() {
   // read to finish instead of converting a slow local volume into a false UNAVAILABLE state.
   const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),20000);
   try {
-    const response=await tracedFetch(`${base}/api/orchestrator/batch-health`,{signal:controller.signal});
+    const response=await tracedFetch(`${base}/api/ideas/batch-health`,{signal:controller.signal});
     if(!response.ok)throw new Error('Orchestrator batch health unavailable');
     return response.json();
   } finally {clearTimeout(timer);}
@@ -110,7 +110,7 @@ export async function getBacktestFamilies() {
   const base=orchestratorBaseUrl();
   const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),20000);
   try {
-    const response=await tracedFetch(`${base}/api/orchestrator/backtest/families`,{signal:controller.signal});
+    const response=await tracedFetch(`${base}/api/ideas/backtest/families`,{signal:controller.signal});
     if(!response.ok)throw new Error(`Backtest results unavailable (HTTP ${response.status})`);
     return response.json();
   } finally {clearTimeout(timer);}
@@ -122,7 +122,7 @@ export async function loadFnoBanList(payload) {
   const base=orchestratorBaseUrl();
   const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),10000);
   try {
-    const response=await tracedFetch(`${base}/api/orchestrator/ban-list`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:controller.signal});
+    const response=await tracedFetch(`${base}/api/ideas/ban-list`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:controller.signal});
     const body=await response.json().catch(()=>null);
     if(!response.ok)throw new Error(typeof body?.detail==='string'?body.detail:`Orchestrator refused the ban list (HTTP ${response.status})`);
     return body;
@@ -133,7 +133,7 @@ export async function loadFnoBanList(payload) {
 // on a failed read would be shown as "no holdings". Never throws.
 export async function getKiteHoldingsResult(portfolioId = 'utkarsh') {
   try {
-    const response = await tracedFetch(`/api/zerodha/holdings?portfolio=${encodeURIComponent(portfolioId)}`, { cache: 'no-store' });
+    const response = await tracedFetch(`/api/broker/zerodha/holdings?portfolio=${encodeURIComponent(portfolioId)}`, { cache: 'no-store' });
     const body = await response.json().catch(() => null);
     if (!response.ok) return { ok: false, status: response.status, detail: typeof body?.detail === 'string' ? body.detail : '', rows: [] };
     return { ok: true, status: response.status, detail: '', rows: Array.isArray(body) ? body : [],
@@ -161,7 +161,7 @@ export function priceStreamKey(symbol, exchange = '') {
 const rowKey = row => priceStreamKey(row?.symbol, row?.exchange);
 
 function openPriceChannel(channel) {
-  // T-1209: one path, the web app's /mia-backend/server rewrite (front-door-routes.json), like every other server read;
+  // T-1209: one path, the web app's /api/broker rewrite (front-door-routes.json), like every other server read;
   // the server's SSE answer says Cache-Control: no-transform, so the proxy passes each message as sent (measured 25 Oct
   // on the live app: first message 0.036 s, the same as the retired Next handler's 0.039 s). A non-200 answer (the
   // server restarting -> proxy 503) closes an EventSource for good, so the price froze until a page reload (T-786).
@@ -255,7 +255,7 @@ export function subscribeLivePricesStream(onPrice, symbols) {
 }
 
 export async function getTickerScanStatus() {
-  const response = await tracedFetch('/api/tickers/scan/status', { cache: 'no-store' });
+  const response = await tracedFetch('/api/broker/tickers/scan/status', { cache: 'no-store' });
   if (!response.ok) {
     // CURRENT_STATE 7 Oct ("Scan status unavailable" over LAN, cause unconfirmed): keep the reason the gate or the
     // service gave (for example, 502 from an unavailable upstream) so the banner can show it.
@@ -267,7 +267,7 @@ export async function getTickerScanStatus() {
 }
 
 export async function triggerTickerScan(payload = {}) {
-  const response = await tracedFetch('/api/tickers/scan/run', {
+  const response = await tracedFetch('/api/broker/tickers/scan/run', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(payload),
@@ -289,7 +289,7 @@ export async function getTickerAnalysis(symbol, exchange = '', force = false) {
   if (exchange) params.set('exchange', exchange);
   if (force) params.set('force', 'true');
   const query = params.toString();
-  const response = await tracedFetch(`/api/tickers/${encodeURIComponent(symbol)}/analysis${query ? `?${query}` : ''}`, { cache: 'no-store' });
+  const response = await tracedFetch(`/api/broker/tickers/${encodeURIComponent(symbol)}/analysis${query ? `?${query}` : ''}`, { cache: 'no-store' });
   if (!response.ok) {
     let message = `Failed to fetch analysis for ${symbol}`;
     try {
@@ -304,13 +304,13 @@ export async function getTickerAnalysis(symbol, exchange = '', force = false) {
 
 // ── Broker account management ─────────────────────────────────────────────────
 export async function getBrokerAccounts() {
-  const res = await tracedFetch('/api/broker/accounts', { cache: 'no-store' });
+  const res = await tracedFetch('/api/broker/broker/accounts', { cache: 'no-store' });
   if (!res.ok) throw new Error('Failed to fetch broker accounts');
   return res.json();
 }
 
 export async function addBrokerAccount(payload) {
-  const res = await tracedFetch('/api/broker/accounts', {
+  const res = await tracedFetch('/api/broker/broker/accounts', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(payload),
@@ -323,7 +323,7 @@ export async function addBrokerAccount(payload) {
 }
 
 export async function activateBrokerAccount(id) {
-  const res = await tracedFetch(`/api/broker/accounts/${encodeURIComponent(id)}/activate`, {
+  const res = await tracedFetch(`/api/broker/broker/accounts/${encodeURIComponent(id)}/activate`, {
     method: 'PUT',
   });
   if (!res.ok) throw new Error('Failed to activate broker account');
@@ -331,7 +331,7 @@ export async function activateBrokerAccount(id) {
 }
 
 export async function updateBrokerAccount(id, fields) {
-  const res = await tracedFetch(`/api/broker/accounts/${encodeURIComponent(id)}`, {
+  const res = await tracedFetch(`/api/broker/broker/accounts/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(fields),
@@ -341,7 +341,7 @@ export async function updateBrokerAccount(id, fields) {
 }
 
 export async function removeBrokerAccount(id) {
-  const res = await tracedFetch(`/api/broker/accounts/${encodeURIComponent(id)}`, {
+  const res = await tracedFetch(`/api/broker/broker/accounts/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   });
   if (!res.ok) throw new Error('Failed to remove broker account');
@@ -350,12 +350,12 @@ export async function removeBrokerAccount(id) {
 
 export async function syncHoldingsFromMcp(accountId) {
   const suffix = accountId ? `?account_id=${encodeURIComponent(accountId)}` : '';
-  const res = await tracedFetch(`/api/zerodha/holdings/sync${suffix}`, { method: 'POST' });
+  const res = await tracedFetch(`/api/broker/zerodha/holdings/sync${suffix}`, { method: 'POST' });
   return res.json();
 }
 
 export async function importHoldingsManual(holdings, broker = 'zerodha', account = 'manual') {
-  const res = await tracedFetch('/api/zerodha/holdings/import', {
+  const res = await tracedFetch('/api/broker/zerodha/holdings/import', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ holdings, broker, account }),
@@ -372,7 +372,7 @@ export async function importHoldingsManual(holdings, broker = 'zerodha', account
 // ---------------------------------------------------------------------------
 
 export async function getKiteStatus() {
-  const res = await tracedFetch('/api/broker/kite/status', { cache: 'no-store' });
+  const res = await tracedFetch('/api/broker/broker/kite/status', { cache: 'no-store' });
   if (!res.ok) return { connected: false, hasApiKey: false, hasAccessToken: false, apiKeyHint: '' };
   return res.json();
 }
@@ -380,14 +380,14 @@ export async function getKiteStatus() {
 // T-256: null when the status cannot be read, so "unreadable" is never shown as "not connected".
 export async function getKiteConnection() {
   try {
-    const res = await tracedFetch('/api/broker/kite/status', { cache: 'no-store' });
+    const res = await tracedFetch('/api/broker/broker/kite/status', { cache: 'no-store' });
     const body = await res.json().catch(() => null);
     return res.ok && body && typeof body.connected === 'boolean' ? { connected: body.connected } : null;
   } catch { return null; }
 }
 
 async function manualHoldingsRequest(path, method, rows) {
-  const response = await tracedFetch(`/api/zerodha/holdings/manual${path}`, {
+  const response = await tracedFetch(`/api/broker/zerodha/holdings/manual${path}`, {
     method,
     cache: 'no-store',
     ...(rows === undefined ? {} : {
@@ -409,7 +409,7 @@ export function replaceManualHoldings(rows) {
 }
 
 export async function getKiteDiagnostics() {
-  const res = await tracedFetch('/api/broker/kite/diagnostics', { cache: 'no-store' });
+  const res = await tracedFetch('/api/broker/broker/kite/diagnostics', { cache: 'no-store' });
   if (!res.ok) return { connected: false, checks: [], message: 'Diagnostics unavailable' };
   return res.json();
 }
@@ -417,12 +417,12 @@ export async function getKiteDiagnostics() {
 // T-083/T-147: the browser never builds the Kite login URL or keeps the key/secret. It posts them
 // once to the server (saved server-side, never echoed) and then navigates to this same-origin route,
 // which redirects to Kite with a login URL built on the server.
-export const KITE_LOGIN_PATH = '/api/broker/kite/login';
+export const KITE_LOGIN_PATH = '/api/kite/login';
 
 export async function saveKiteAppCredentials({ api_key, api_secret }) {
-  // This endpoint intentionally has a same-origin Next handler which filters the server's response.
-  // backendUrl() would otherwise rewrite /api/broker/* to the generic server proxy and bypass it.
-  const res = await _resolveFetch()('/api/broker/kite/credentials', {
+  // This endpoint intentionally has a same-origin Next handler (outside the /api/broker proxy, T-2508 R2) which filters
+  // the broker's response.
+  const res = await _resolveFetch()('/api/kite/credentials', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ api_key, api_secret }),
@@ -433,7 +433,7 @@ export async function saveKiteAppCredentials({ api_key, api_secret }) {
 }
 
 export async function completeKiteWithSavedSecret(request_token) {
-  const res = await tracedFetch('/api/broker/kite/complete', {
+  const res = await tracedFetch('/api/broker/broker/kite/complete', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ request_token }),
@@ -444,13 +444,13 @@ export async function completeKiteWithSavedSecret(request_token) {
 }
 
 export async function disconnectKite() {
-  const res = await tracedFetch('/api/broker/kite/disconnect', { method: 'POST' });
+  const res = await tracedFetch('/api/broker/broker/kite/disconnect', { method: 'POST' });
   if (!res.ok) throw new Error('Disconnect failed');
   return res.json();
 }
 
 export async function getPortfolioInsights(holdings) {
-  const res = await tracedFetch('/api/zerodha/portfolio/insights', {
+  const res = await tracedFetch('/api/broker/zerodha/portfolio/insights', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ holdings }),
@@ -467,7 +467,7 @@ export async function getPortfolioInsights(holdings) {
 
 export async function getLivePrices(symbols = []) {
   const qs = symbols.length ? `?symbols=${encodeURIComponent(symbols.join(','))}` : '';
-  const res = await tracedFetch(`/api/zerodha/live-prices${qs}`, { cache: 'no-store' });
+  const res = await tracedFetch(`/api/broker/zerodha/live-prices${qs}`, { cache: 'no-store' });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data?.detail || data?.error || 'Failed to fetch live prices');
   return data;
@@ -476,7 +476,7 @@ export async function getLivePrices(symbols = []) {
 export const backendFetch = tracedFetch;
 
 export async function askResearch({query, symbol, sourceType, asOf}) {
-  const response = await tracedFetch('/api/knowledge/ask', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({query,symbol:symbol || null,source_type:sourceType || null,as_of:asOf || null})});
+  const response = await tracedFetch('/api/broker/knowledge/ask', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({query,symbol:symbol || null,source_type:sourceType || null,as_of:asOf || null})});
   if(!response.ok) throw new Error('Research source request failed');
   return response.json();
 }

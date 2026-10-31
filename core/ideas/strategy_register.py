@@ -410,7 +410,7 @@ def build_router(trading_db: "str | Path", idea_store=None, config_dir: Path | N
                      observed=lambda: observed_counts(idea_store.connect if idea_store is not None else None),
                      research=lambda: research_counts(research_ledger_path(config_dir)))
 
-    @router.get("/api/orchestrator/strategy-register")
+    @router.get("/api/ideas/strategy-register")
     async def strategy_register():
         return await asyncio.to_thread(compute)
 

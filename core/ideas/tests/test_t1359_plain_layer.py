@@ -234,13 +234,13 @@ def test_desk_list_carries_compact_plain_detail_the_full_block_and_day_policy_th
         return _quote(ltp=9.6, bid=9.5, ask=9.7)
     monkeypatch.setattr(liquidity, "option_quote", quote)
     with TestClient(create_app(settings)) as client:
-        desk = client.get("/api/orchestrator/monitor", params={"view": "desk"}).json()["queue"]
+        desk = client.get("/api/ideas/monitor", params={"view": "desk"}).json()["queue"]
         row = next(i for lane in ("items", "blocked", "hard_to_exit", "held") for i in desk.get(lane) or []
                    if i["event_id"] == "pl-1")
-        full_body = client.get("/api/orchestrator/monitor").json()["queue"]
-        listed = next(i for i in client.get("/api/orchestrator/inbox").json()["items"] if i["event_id"] == "pl-1")
-        detail = client.get("/api/orchestrator/inbox/pl-1").json()["item"]
-        policy = client.get("/api/orchestrator/desk/day-policy").json()
+        full_body = client.get("/api/ideas/monitor").json()["queue"]
+        listed = next(i for i in client.get("/api/ideas/inbox").json()["items"] if i["event_id"] == "pl-1")
+        detail = client.get("/api/ideas/inbox/pl-1").json()["item"]
+        policy = client.get("/api/ideas/desk/day-policy").json()
     small = row["plain"]
     assert len(small["q"]) == 4 and all(c in {"GREEN", "AMBER", "RED", "GREY"} for c, _ in small["q"])
     assert small["q"][2] == ["GREEN", "Yes: 1,850 lots traded today"]

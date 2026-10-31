@@ -1,6 +1,6 @@
 """T-229: idea <-> position links, auto-link (D2), the /monitor read model and its stability (no Kite, no orders).
 
-The Tracker is replaced by a stub of /api/tracker/personal/positions; every position is SIMULATED."""
+The Tracker is replaced by a stub of /api/trades/personal/positions; every position is SIMULATED."""
 from __future__ import annotations
 
 import asyncio
@@ -294,31 +294,31 @@ def test_approve_enter_unlink_skip_over_http(client, monkeypatch):
     c, store, tracker = client
     created = store.save_ideas([make_idea("a", "X26OCT100CE", 1)])
     event_id = created[0]["event_id"]
-    approved = c.post(f"/api/orchestrator/inbox/{event_id}/approve",
+    approved = c.post(f"/api/ideas/inbox/{event_id}/approve",
                       json={"override_reason": "SIMULATED: test approval of a blocked idea"})
     assert approved.status_code == 200, approved.text
     link = approved.json()["link"]
     assert link["state"] == "WAITING_ENTRY"
     tracker.items = [position("mine", "Z26OCT100CE", "10:04"), position("gone", "X26OCT100CE", "10:04",
                                                                          status="CLOSED")]
-    assert c.post(f"/api/orchestrator/links/{link['link_id']}/enter", json={"position_id": "gone"}).status_code == 409
-    entered = c.post(f"/api/orchestrator/links/{link['link_id']}/enter", json={"position_id": "mine"}).json()
+    assert c.post(f"/api/ideas/links/{link['link_id']}/enter", json={"position_id": "gone"}).status_code == 409
+    entered = c.post(f"/api/ideas/links/{link['link_id']}/enter", json={"position_id": "mine"}).json()
     assert entered["state"] == "ENTERED" and entered["link_basis"] == "MANUAL" and entered["position_id"] == "mine"
-    unlinked = c.post(f"/api/orchestrator/links/{link['link_id']}/unlink", json={"note": "wrong trade"}).json()
+    unlinked = c.post(f"/api/ideas/links/{link['link_id']}/unlink", json={"note": "wrong trade"}).json()
     assert unlinked["state"] == "WAITING_ENTRY" and unlinked["position_id"] is None
     assert unlinked["unlinked_positions"] == ["mine"]
     # an unlinked position is never auto-linked back, even on the exact contract
     tracker.items = [position("mine", "X26OCT100CE", "10:04")]
-    body = c.get("/api/orchestrator/monitor").json()
+    body = c.get("/api/ideas/monitor").json()
     assert body["active"][0]["link"] is None and store.link(link["link_id"])["state"] == "WAITING_ENTRY"
     assert body["waiting"][0]["candidates"]["same_contract"] == ["mine"]
-    skipped = c.post(f"/api/orchestrator/links/{link['link_id']}/skip", json={"note": "not taking it"}).json()
+    skipped = c.post(f"/api/ideas/links/{link['link_id']}/skip", json={"note": "not taking it"}).json()
     assert skipped["state"] == "SKIPPED" and [h["to"] for h in skipped["history"]] == [
         "WAITING_ENTRY", "ENTERED", "WAITING_ENTRY", "SKIPPED"]
-    assert c.post(f"/api/orchestrator/links/{link['link_id']}/skip", json={}).status_code == 409
-    assert c.post("/api/orchestrator/links/nope/skip", json={}).status_code == 404
-    assert c.post(f"/api/orchestrator/links/{link['link_id']}/skip?mode=replay", json={}).status_code == 409
-    assert c.get("/api/orchestrator/monitor", params={"mode": "replay"}).status_code == 422
+    assert c.post(f"/api/ideas/links/{link['link_id']}/skip", json={}).status_code == 409
+    assert c.post("/api/ideas/links/nope/skip", json={}).status_code == 404
+    assert c.post(f"/api/ideas/links/{link['link_id']}/skip?mode=replay", json={}).status_code == 409
+    assert c.get("/api/ideas/monitor", params={"mode": "replay"}).status_code == 422
 
 
 def test_link_posts_are_same_origin_guarded_and_enter_fails_closed(client):
@@ -326,9 +326,9 @@ def test_link_posts_are_same_origin_guarded_and_enter_fails_closed(client):
     link = approve(store, make_idea("a", "X26OCT100CE", 1), "10:05")
     evil = {"Origin": "https://evil.example"}
     for action, body in (("enter", {"position_id": "p"}), ("skip", {}), ("unlink", {})):
-        assert c.post(f"/api/orchestrator/links/{link['link_id']}/{action}", json=body, headers=evil).status_code == 403
+        assert c.post(f"/api/ideas/links/{link['link_id']}/{action}", json=body, headers=evil).status_code == 403
     tracker.items = None   # Tracker down: never link a position we cannot see
-    assert c.post(f"/api/orchestrator/links/{link['link_id']}/enter", json={"position_id": "p"}).status_code == 503
+    assert c.post(f"/api/ideas/links/{link['link_id']}/enter", json={"position_id": "p"}).status_code == 503
 
 
 def test_monitor_body_shape(client):
@@ -338,7 +338,7 @@ def test_monitor_body_shape(client):
                        event_at=at("10:01").isoformat(), status="ALERT_ONLY")
     store.save_ideas([make_idea("a", "X26OCT100CE", 1)])
     tracker.items = [position("p1", "X26OCT100CE", "10:02")]
-    body = c.get("/api/orchestrator/monitor").json()
+    body = c.get("/api/ideas/monitor").json()
     assert set(body) >= {"as_of", "version", "active", "waiting", "queue", "alerts", "closed_today", "catalogue",
                          "counts", "config"}
     assert body["catalogue"]["status"] == "UNAVAILABLE" and body["active"][0]["contract_state"] == "UNVERIFIED"
@@ -364,7 +364,7 @@ def _ideas_endpoint_reports_contract_state_and_approval(client):
     old.opened_session, old.contract = past, {**old.contract, "expiry": "2026-09-29"}   # valid on its own session
     store.save_ideas([old])
     approve(store, make_idea("a", "X26OCT100CE", 1), "10:05")
-    items = {i["idea_id"]: i for i in c.get("/api/orchestrator/ideas").json()["items"]}
+    items = {i["idea_id"]: i for i in c.get("/api/ideas/ideas").json()["items"]}
     assert items["old"]["status"] == "EXPIRED" and items["old"]["stored_status"] == "ACTIVE"   # display only
     assert items["old"]["contract_state"] == "EXPIRED"
     assert items["a"]["contract_state"] == "UNVERIFIED" and items["a"]["status"] == "ACTIVE"   # no list: not "valid"

@@ -67,7 +67,7 @@
     return out;
   }
 
-  // ── T-409 / U1 (user 8 Oct 2026): the NIFTY market-context card (GET /api/orchestrator/nifty-context, read-only) ──
+  // ── T-409 / U1 (user 8 Oct 2026): the NIFTY market-context card (GET /api/ideas/nifty-context, read-only) ──
   // Context, not a signal: the NIFTY engine does not alert; the staged NIFTY ideas are the alert source. The idea labels
   // are AGREES / DISAGREES / UNAVAILABLE exactly as the server sends them (never turned into a verdict or an order here).
   const NIFTY_CONTEXT_WHY = 'What this is: a read-only NIFTY market context from Kite NIFTY 5-minute bars: the live regime, '

@@ -25,7 +25,7 @@ def test_demo_api_rejects_market_session(tmp_path):
     from ideas.tests.test_runtime import make_settings
     with TestClient(create_app(make_settings(tmp_path/'test.sqlite3'))) as client:
         with patch('ideas.release.sample_availability', return_value={'enabled': False, 'reason': 'UI_SAMPLE_DATA_REMOVED'}):
-            for url in ['/api/orchestrator/demo', '/api/orchestrator/demo/option-chart']:
+            for url in ['/api/ideas/demo', '/api/ideas/demo/option-chart']:
                 response = client.get(url)
                 assert response.status_code == 403
                 assert response.json()['detail'] == 'UI_SAMPLE_DATA_REMOVED'
@@ -35,7 +35,7 @@ def test_demo_apis_stay_disabled_after_market_close(tmp_path):
     from ideas.api import create_app
     from ideas.tests.test_runtime import make_settings
     with TestClient(create_app(make_settings(tmp_path/'test.sqlite3'))) as client:
-        for url in ['/api/orchestrator/demo', '/api/orchestrator/demo/option-chart']:
+        for url in ['/api/ideas/demo', '/api/ideas/demo/option-chart']:
             response = client.get(url)
             assert response.status_code == 403
             assert response.json()['detail'] == 'UI_SAMPLE_DATA_REMOVED'

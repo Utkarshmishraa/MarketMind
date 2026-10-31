@@ -33,7 +33,7 @@ test('the reader asks since=<cursor> after a cursor was named and merges the del
     return response(304, null, {etag: '"ideas-k2"'});
   };
   const r = createReader({fetch});
-  const url = '/api/orchestrator/ideas?mode=live&limit=400';
+  const url = '/api/ideas/ideas?mode=live&limit=400';
   const first = await r.getJson(url);
   const second = await r.getJson(url);
   assert.equal(sent[0].url, url);
@@ -58,9 +58,9 @@ test('a delta against another cursor or a broken one is a full reload without si
       return response(200, {items: [row('a', 'STOPPED')]}, {etag: '"k3"', 'x-delta-cursor': 'k3'});
     };
     const r = createReader({fetch});
-    await r.getJson('/api/orchestrator/inbox?mode=live');
-    const body = await r.getJson('/api/orchestrator/inbox?mode=live');
-    assert.deepEqual(sent, ['/api/orchestrator/inbox?mode=live', '/api/orchestrator/inbox?mode=live&since=k1', '/api/orchestrator/inbox?mode=live']);
+    await r.getJson('/api/ideas/inbox?mode=live');
+    const body = await r.getJson('/api/ideas/inbox?mode=live');
+    assert.deepEqual(sent, ['/api/ideas/inbox?mode=live', '/api/ideas/inbox?mode=live&since=k1', '/api/ideas/inbox?mode=live']);
     assert.deepEqual(body, {items: [row('a', 'STOPPED')]});
   }
 });
@@ -68,13 +68,13 @@ test('a delta against another cursor or a broken one is a full reload without si
 test('a read without a cursor header never sends since (old servers, every other read)', async () => {
   const sent = [];
   const r = createReader({fetch: async url => { sent.push(url); return response(200, {items: []}, {etag: 'W/"x"'}); }});
-  await r.getJson('/api/orchestrator/risk-day');
-  await r.getJson('/api/orchestrator/risk-day');
-  assert.deepEqual(sent, ['/api/orchestrator/risk-day', '/api/orchestrator/risk-day']);
+  await r.getJson('/api/ideas/risk-day');
+  await r.getJson('/api/ideas/risk-day');
+  assert.deepEqual(sent, ['/api/ideas/risk-day', '/api/ideas/risk-day']);
 });
 
 test('a failed read names the status and keeps the body detail', async () => {
   const r = createReader({fetch: async () => response(503, {detail: 'Session outcomes unavailable; check Operations.'})});
-  await assert.rejects(r.getJson('/api/orchestrator/session-outcomes'), e => e.message === 'HTTP 503' && e.status === 503
+  await assert.rejects(r.getJson('/api/ideas/session-outcomes'), e => e.message === 'HTTP 503' && e.status === 503
     && e.detail === 'Session outcomes unavailable; check Operations.');
 });

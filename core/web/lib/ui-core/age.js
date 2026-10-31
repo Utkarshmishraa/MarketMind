@@ -69,7 +69,7 @@ export function ageChip(args = {}) {
   return {chip: 'No data', exact, state: a.state, tone: a.tone, seconds: null};
 }
 
-/** T-1431: the quote stale limit in seconds from the config/context body (GET /api/orchestrator/config-context), or null
+/** T-1431: the quote stale limit in seconds from the config/context body (GET /api/ideas/config-context), or null
  *  when it is not known.
  *  The ONE reader: the Kite chip and the index ages both call it, so no page can see a different limit. */
 export function quoteStaleLimit(context) {

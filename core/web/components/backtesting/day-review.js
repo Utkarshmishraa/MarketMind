@@ -1,5 +1,5 @@
 // T-1594 (owner 24 Oct 2026): Backtest › Day review, the pure view model (unit-tested in tests/t1594-day-review.test.js).
-// Input: the GET /api/orchestrator/day-review body. Every figure, state and outcome comes from the decisions service;
+// Input: the GET /api/ideas/day-review body. Every figure, state and outcome comes from the decisions service;
 // this only orders, groups and words them. Unknown stays unknown (never 0); PAPER figures keep their label.
 import {kpiMoney, sentenceMoney, NO_VALUE} from '../../lib/ui-core/money.js';
 import {istClock, istDateWeekday, istDateTime} from '../../lib/ist-format.js';

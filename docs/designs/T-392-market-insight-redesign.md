@@ -167,7 +167,7 @@ read-only. See `States.dc.html`.
 - **One builder, two screens.** The context summary per underlying (corridor PCR with its window, all-quoted PCR,
   walls and distances, near-wall flag, build-up at ATM ±2 and at the idea's strike, agreement index, source and age)
   is built once on the server from Insight data and `market_context.yaml`. Today's `GET
-  /api/orchestrator/market-context` is the natural home (it already caches per symbol for 15 s). The Market insight
+  /api/ideas/market-context` is the natural home (it already caches per symbol for 15 s). The Market insight
   band and the Orchestrator case-file "Market context" card read the same object, so the two screens can never disagree.
 - **Subset on the desk:** corridor PCR (window named), the wall in the trade's way with its distance, build-up at the
   idea's strike, agreement index, Insight age. Label: "context, not confirmation".

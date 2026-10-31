@@ -10,7 +10,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('T-1269 compact monitor read', () => {
   it('uses the alerts view (the monitorAlerts dataset) and sends the last ETag on revalidation', async () => {
-    expect(MONITOR_PATH).toBe('/api/orchestrator/monitor?mode=live&view=alerts');
+    expect(MONITOR_PATH).toBe('/api/ideas/monitor?mode=live&view=alerts');
     expect(DATASETS.monitorAlerts.path).toBe(MONITOR_PATH);
     const fetch = vi.fn().mockResolvedValueOnce(response(200, {view: 'alerts', alerts: []}, '"alerts-abc"'))
       .mockResolvedValueOnce(response(304, null, '"alerts-abc"'));

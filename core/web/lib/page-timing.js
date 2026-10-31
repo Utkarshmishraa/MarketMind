@@ -11,7 +11,7 @@
 //               React Query's kept answers) the first poll or click seconds later was timed as "loading". A quiet gap
 //               from the view's start now ends loading; serial reads, a slow chunk or a long render still extend it.
 //   pending     (an unsettled view only) the read paths still in flight when it was cut or left
-//   reads       every /api/* and /mia-backend/* read this tab made during the view (PerformanceResourceTiming): path only (the
+//   reads       every /api/* read this tab made during the view (PerformanceResourceTiming): path only (the
 //               query and fragment are never kept), duration and size, the slowest per path, slowest first, at most
 //               capture.maxReadsPerView
 //   streams     T-2110 (live 28 Oct: "Stream read takes 15.4 s", "Charts takes 60.6 s to finish"): the long-lived streams
@@ -33,11 +33,11 @@ import {flush, recordEvent} from './telemetry';
 
 export const CAPTURE = Object.freeze({settleQuietMs: 1000, minObserveMs: 10000, maxObserveMs: 60000,
   maxReadsPerView: 20, ...(budget.capture || {})});
-const READ = /^\/(?:api|mia-backend)\//;
+const READ = /^\/api\//;
 const CHUNK = new Set(['script', 'link', 'css']);   // resource initiators that are the page's own code and styles
 const TICK_MS = 250;
 
-/** The path of a data read worth timing, or null: same origin, /api/* or /mia-backend/*, never the telemetry itself.
+/** The path of a data read worth timing, or null: same origin, /api/*, never the telemetry itself.
  *  Only the pathname is returned: the query string and fragment are dropped here. */
 export function readPath(url, origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost') {
   let u;

@@ -34,39 +34,39 @@ async function mockBackends(page: import('@playwright/test').Page) {
   const origin = new URL(BASE_URL).origin;
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin === origin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.continue();
+    if (url.origin === origin && !url.pathname.startsWith('/api/')) return route.continue();
     if (route.request().method() !== 'GET') return route.abort();
     return route.fulfill(json({detail: 'T-1081 fixture: endpoint not mocked'}, 503));
   });
 
   // Trades: the long order and trade identifiers reproduce the narrow fills-table case.
-  await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json({as_of: AT, items: [POSITION], day: {realised: 0, unrealised: 87.5, open_legs: 1}, sync: {last_ok_sync_at: AT, last_sync_status: 'OK', market: 'OPEN'}})));
-  await page.route('**/mia-backend/tracker/api/tracker/personal/trades*', route => route.fulfill(json({items: [], totals: null})));
-  await page.route('**/mia-backend/tracker/api/tracker/personal/prices*', route => route.fulfill(json({items: [], quote: {state: 'SIMULATED', label: 'simulated fixture'}})));
-  await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, realised_net: 0, open_risk: 0, used: 0, legs: []})));
-  await page.route('**/api/tracker/analytics*', route => route.fulfill(json({period: {}, coverage: {}, overview: {}, equity: [], calendar: [], fixes: [], behaviour: [], limitations: ['Simulated fixture.']})));
+  await page.route('**/api/trades/api/trades/personal/positions*', route => route.fulfill(json({as_of: AT, items: [POSITION], day: {realised: 0, unrealised: 87.5, open_legs: 1}, sync: {last_ok_sync_at: AT, last_sync_status: 'OK', market: 'OPEN'}})));
+  await page.route('**/api/trades/api/trades/personal/trades*', route => route.fulfill(json({items: [], totals: null})));
+  await page.route('**/api/trades/api/trades/personal/prices*', route => route.fulfill(json({items: [], quote: {state: 'SIMULATED', label: 'simulated fixture'}})));
+  await page.route('**/api/ideas/api/ideas/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, realised_net: 0, open_risk: 0, used: 0, legs: []})));
+  await page.route('**/api/trades/analytics*', route => route.fulfill(json({period: {}, coverage: {}, overview: {}, equity: [], calendar: [], fixes: [], behaviour: [], limitations: ['Simulated fixture.']})));
 
   // Insight: use the repository's deterministic mock fixture set; no service or market connection is used.
   await mockInsightContext(page, F.CONTEXT_CONFIG);
-  await page.route('**/api/market-insight/market/session*', route => route.fulfill(json(F.OPEN)));
-  await page.route('**/api/market-insight/market/indices*', route => route.fulfill(json(F.INDICES)));
-  await page.route('**/api/market-insight/fyers/status*', route => route.fulfill(json(F.PROVIDER)));
-  await page.route('**/api/market-insight/oi/analytics/NIFTY*', route => route.fulfill(json(F.OI)));
-  await page.route('**/api/market-insight/signals/atm-signals*', route => route.fulfill(json(F.ATM)));
-  await page.route('**/api/market-insight/signals/smart-money/NIFTY*', route => route.fulfill(json(F.SMART_MONEY)));
-  await page.route('**/api/market-insight/signals/decision/NIFTY*', route => route.fulfill(json(F.DECISION)));
-  await page.route('**/api/market-insight/market/option-chain/NIFTY*', route => route.fulfill(json(F.CHAIN)));
-  await page.route('**/api/market-insight/confluence/NIFTY*', route => route.fulfill(json(F.CONFLUENCE)));
+  await page.route('**/api/market-data/market/session*', route => route.fulfill(json(F.OPEN)));
+  await page.route('**/api/market-data/market/indices*', route => route.fulfill(json(F.INDICES)));
+  await page.route('**/api/market-data/fyers/status*', route => route.fulfill(json(F.PROVIDER)));
+  await page.route('**/api/market-data/oi/analytics/NIFTY*', route => route.fulfill(json(F.OI)));
+  await page.route('**/api/market-data/signals/atm-signals*', route => route.fulfill(json(F.ATM)));
+  await page.route('**/api/market-data/signals/smart-money/NIFTY*', route => route.fulfill(json(F.SMART_MONEY)));
+  await page.route('**/api/market-data/signals/decision/NIFTY*', route => route.fulfill(json(F.DECISION)));
+  await page.route('**/api/market-data/market/option-chain/NIFTY*', route => route.fulfill(json(F.CHAIN)));
+  await page.route('**/api/market-data/confluence/NIFTY*', route => route.fulfill(json(F.CONFLUENCE)));
 
   // Backtest: only fixture results are rendered, and all run / publish requests remain refused.
-  await page.route('**/api/orchestrator/backtest/families*', route => route.fulfill(json(FAMILIES)));
+  await page.route('**/api/ideas/backtest/families*', route => route.fulfill(json(FAMILIES)));
 
   // Charts: static group labels plus a deliberately long idea label, with empty simulated candles.
-  await page.route('**/mia-backend/orchestrator/api/orchestrator/ideas*', route => route.fulfill(json({items: [{idea_id: 'phone-idea',
+  await page.route('**/api/ideas/api/ideas/ideas*', route => route.fulfill(json({items: [{idea_id: 'phone-idea',
     status: 'ACTIVE', underlying: 'NIFTY', kind: 'OPTION',
     opened_session: '2026-10-19', entry_at: AT,
     contract: {display_name: 'NIFTY OCT CONTRACT NAME THAT STAYS LONG ON A PHONE WIDTH', tradingsymbol: 'NIFTY26OCT25200CE', exchange: 'NFO'}}]})));
-  await page.route('**/api/tracker/personal/positions*', route => route.fulfill(json({items: [POSITION]})));
+  await page.route('**/api/trades/personal/positions*', route => route.fulfill(json({items: [POSITION]})));
   // T-1510: the Charts list is the Desk list (the idea is a Decide now card, the leg a My trades row)
   await mockDeskList(page, {positions: [POSITION], ideas: [{idea_id: 'phone-idea', status: 'ACTIVE', underlying: 'NIFTY', symbol: 'NIFTY', kind: 'OPTION', entry_at: AT,
     contract: {display_name: 'NIFTY OCT CONTRACT NAME THAT STAYS LONG ON A PHONE WIDTH', tradingsymbol: 'NIFTY26OCT25200CE', exchange: 'NFO'}}]});

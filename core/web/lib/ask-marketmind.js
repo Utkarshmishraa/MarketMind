@@ -1,14 +1,14 @@
 // T-2450 Ask MarketMind (owner decisions 30 Oct D1-D5): the panel model behind the floating Ask button on every page.
 // Pure (no DOM, no fetch): the panel shows, for each question, the FACTS CARD first (MarketMind's own facts, no AI:
-// GET /api/orchestrator/ask/evidence), then the AI answer's sentences appended one by one, each already checked by AIAD
+// GET /api/ideas/ask/evidence), then the AI answer's sentences appended one by one, each already checked by AIAD
 // (wording guard + figure check) before it reached the browser, with the sources and the provider label. A missing fact
 // reads "not available" with its reason; nothing is invented. The conversation id is kept in memory only (the history
 // itself is in AIAD's database on the PC, never in browser storage). The AI never approves, sizes or places a trade.
 import {numberText} from './ui-core/fact-format.js';   // T-2507: the one number format (was a local fmt)
 
 export const ASK_EVENT = 'mm:ask';          // window.dispatchEvent(new CustomEvent(ASK_EVENT, {detail: {symbol}}))
-export const EVIDENCE_PATH = '/api/orchestrator/ask/evidence';
-export const ASK_PATH = '/api/orchestrator/ask';
+export const EVIDENCE_PATH = '/api/ideas/ask/evidence';
+export const ASK_PATH = '/api/ideas/ask';
 export const NOT_AVAILABLE = 'not available';
 const SYMBOL = /^[A-Z0-9&_.-]{1,30}$/;
 const NOT_A_SYMBOL = new Set(['I', 'A', 'AI', 'IS', 'IT', 'OI', 'PCR', 'NSE', 'BSE', 'F&O', 'FNO', 'ATM', 'CE', 'PE',

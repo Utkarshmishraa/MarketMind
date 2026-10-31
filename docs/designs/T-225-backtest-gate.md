@@ -498,7 +498,7 @@ Each batch: run safe-edit-preflight, claim files on BOARD T-225, grep for `place
   - `core/replay_lab/backtest/certify.py` (new; one-time holdout per family × regime × config version; ledger refuses
     repeats)
   - `core/orchestrator/ideas/store.py` (store the verdict in the event detail and inbox payload; routing unchanged)
-  - `core/orchestrator/ideas/router.py` (card shows the stored verdict; `/api/orchestrator/ideas/config` exposes
+  - `core/orchestrator/ideas/router.py` (card shows the stored verdict; `/api/ideas/ideas/config` exposes
     `backtest_gate`)
   - `core/config/risk.yaml` and `core/config/validation.yaml` (new blocks, `mode: shadow`)
   - `core/config/batches.yaml` (`backtest_certify`)

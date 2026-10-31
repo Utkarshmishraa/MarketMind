@@ -55,13 +55,13 @@ def test_the_desk_card_reason_carries_the_previous_build_figure(tmp_path, older_
     assert pending["status"] == "HELD_BACKTEST"
     assert pending["payload"]["backtest_hold"]["code"] == backtest_gate.NO_FIGURE_HOLD
     with TestClient(create_app(make_settings(tmp_path / "live.sqlite3", insight=False))) as client:
-        body = client.get("/api/orchestrator/monitor", params={"view": "desk"}).json()
+        body = client.get("/api/ideas/monitor", params={"view": "desk"}).json()
         cards = {r["event_id"]: r for lane in body["queue"].values() if isinstance(lane, list) for r in lane
                  if isinstance(r, dict) and r.get("event_id")}
         assert pending["event_id"] in cards
         # T-2243: a held list row leaves the gate reason out; the Desk case file reads it from GET /inbox/{event_id}
         # (desk-model.js withCaseDetail merges payload.backtest_gate), so that is the card reason the trader sees
-        item = client.get(f"/api/orchestrator/inbox/{pending['event_id']}", params={"fresh": "true"}).json()["item"]
+        item = client.get(f"/api/ideas/inbox/{pending['event_id']}", params={"fresh": "true"}).json()["item"]
         reason = item["payload"]["backtest_gate"]["reason"]
         assert LABEL in reason and "150 rupees per lot" in reason, reason
 

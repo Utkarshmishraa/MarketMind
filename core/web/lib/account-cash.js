@@ -1,8 +1,8 @@
 // T-2507 wave 1 (audit M14): the ONE reader of the Kite account's cash and start-of-day capital base, as the Orchestrator
 // serves them (read-only Kite margins, T-400 / T-885: facts only, no personal sizing rule). It reads either body the pages
-// load: the risk budget (GET /api/orchestrator/risk-budget: live_cash, capital {live_cash, live_cash_as_of, base,
+// load: the risk budget (GET /api/ideas/risk-budget: live_cash, capital {live_cash, live_cash_as_of, base,
 // opening_balance, collateral, collateral_relation, as_of}, unavailable {live_cash, base}) or the risk-day account block
-// (GET /api/orchestrator/risk-day account: live_cash, live_cash_as_of, opening_balance, unavailable). Pure; it formats
+// (GET /api/ideas/risk-day account: live_cash, live_cash_as_of, opening_balance, unavailable). Pure; it formats
 // nothing (pages word it with lib/ui-core/money.js). A missing figure is null with the server's reason, never 0.
 // Was: settings/model.js liveCashLine / baseLine / frozenAt field picks, session/model.js riskRows, the Holdings page.
 

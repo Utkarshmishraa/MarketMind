@@ -40,7 +40,7 @@ export function scanStatusError(error) {
 }
 
 export function useScanStatus(getStatus) {
-  const read = useLiveQuery({key: ['server', '/api/tickers/scan/status'], queryFn: getStatus, intervalMs: 10_000, market: true});
+  const read = useLiveQuery({key: ['server', '/api/broker/tickers/scan/status'], queryFn: getStatus, intervalMs: 10_000, market: true});
   return {...read, error: read.error ? scanStatusError(new Error(read.error)) : '', at: read.updatedAt, reload: read.refetch};
 }
 

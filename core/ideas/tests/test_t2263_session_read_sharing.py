@@ -31,7 +31,7 @@ from ideas.tests.test_t236_session_outcomes import ACT, DAY, T1, make
 from ideas.tests.test_t333_observed_signals import OPEN_AT, Feed, add, live, no_memo, run_app  # noqa: F401
 from ideas.tests.test_t566_inbox_diet import client  # noqa: F401  (fixture)
 
-OUTCOMES = "/api/orchestrator/session-outcomes"
+OUTCOMES = "/api/ideas/session-outcomes"
 
 
 def held(ltp: float, pnl: float, pid: str = "P1") -> dict:
@@ -195,9 +195,9 @@ def test_observed_signals_build_runs_off_the_loop_and_sends_the_same_bytes(live,
         views.append(await real_view(*a, **k))
         return views[-1]
     router.observed_service.view = view
-    first = run_app(app, "GET", "/api/orchestrator/observed-signals")
+    first = run_app(app, "GET", "/api/ideas/observed-signals")
     feed.now += timedelta(minutes=1)
-    second = run_app(app, "GET", "/api/orchestrator/observed-signals")   # samples exist now: track() runs
+    second = run_app(app, "GET", "/api/ideas/observed-signals")   # samples exist now: track() runs
     assert first.status_code == second.status_code == 200
     assert loop_threads and all(ran_on.values()), ran_on
     for name, threads in ran_on.items():

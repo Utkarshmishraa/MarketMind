@@ -138,7 +138,7 @@ def build(tmp_path, cfg: AccountReadsConfig, trades: list[Trade], name: str = "t
     repo.initialize()
     upstream, clock = SimUpstream(trades), Clock()
     pcfg = PersonalConfig()
-    pcfg.inbox_path, pcfg.sync_min_seconds = "/api/orchestrator/inbox/personal-events", 0
+    pcfg.inbox_path, pcfg.sync_min_seconds = "/api/ideas/inbox/personal-events", 0
     tracker = PersonalTracker(repo, pcfg, transport=httpx.MockTransport(upstream.handler), reads_cfg=cfg)
     tracker.reads = AccountReadSchedule(cfg, clock=clock.mono)
     tracker.feed = TickFeed("http://127.0.0.1:8005")

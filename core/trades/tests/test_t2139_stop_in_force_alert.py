@@ -51,7 +51,7 @@ def trailed_with_gtt(tmp_path, gtt_trigger):
     repo.initialize()
     upstream = GttUpstream([gtt(gtt_trigger)])
     cfg = PersonalConfig()
-    cfg.inbox_path, cfg.sync_min_seconds = "/api/orchestrator/inbox/personal-events", 0
+    cfg.inbox_path, cfg.sync_min_seconds = "/api/ideas/inbox/personal-events", 0
     tracker = PersonalTracker(repo, cfg, transport=httpx.MockTransport(upstream.handler))
     run(sync(upstream, tracker, NOW))
     upstream.ltp = 61.0                                       # T1 60 reached; MIA trails its stop 42 -> 54.25
@@ -144,7 +144,7 @@ class ShortUp(Up):
         self.kind, self.symbol, self.exchange = kind, symbol, exchange
 
     def handler(self, request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/api/orchestrator/levels":
+        if request.url.path == "/api/ideas/levels":
             return httpx.Response(200, json={
                 "status": "AVAILABLE", "label": "MIA rule levels", "stop": 130.0, "targets": [110.0, 100.0, 90.0],
                 "method": "test", "config_version": "t", "entry_price": 120.0,
@@ -168,7 +168,7 @@ def test_a_short_positions_stop_alert_is_on_its_gtt_stop_in_force_above_the_pric
     repo.initialize()
     up = ShortUp(kind, symbol, exchange)
     cfg = PersonalConfig()
-    cfg.inbox_path, cfg.sync_min_seconds = "/api/orchestrator/inbox/personal-events", 0
+    cfg.inbox_path, cfg.sync_min_seconds = "/api/ideas/inbox/personal-events", 0
     tracker = PersonalTracker(repo, cfg, transport=httpx.MockTransport(up.handler))
     up.gtts = [gtt(140.0, side="BUY", qty=65, symbol=symbol, exchange=exchange, product="MIS", token=7)]
     up.rows = [up.short_row(121.0)]

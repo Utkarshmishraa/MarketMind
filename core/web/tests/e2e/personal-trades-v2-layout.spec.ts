@@ -73,14 +73,14 @@ async function mockBackends(page: Page, positions = POSITIONS, trades: typeof TR
   await page.route('**/*', async route => {
     const u = new URL(route.request().url());
     const base = new URL(page.url() === 'about:blank' ? BASE_URL : page.url());
-    if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && (!u.pathname.startsWith('/api/') || u.pathname === SHELL_MACHINE_PATH)) return route.continue();
+    if (u.origin === base.origin && (!u.pathname.startsWith('/api/') || u.pathname === SHELL_MACHINE_PATH)) return route.continue();
     if (isConfigContext(u)) return route.fallback();
     return route.fulfill({status: 503, ...json({detail: 'e2e fixture: not mocked'})});
   });
-  await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json(positions)));
-  await page.route('**/mia-backend/tracker/api/tracker/personal/trades*', route => route.fulfill(json(typeof trades === 'function' ? trades() : trades)));
-  await page.route('**/mia-backend/tracker/api/tracker/personal/prices*', route => route.fulfill(json(prices)));
-  await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, one_r: null, daily_budget: null, realised_net: 2930.5, open_risk: 1357.2, used: null, used_pct: null, legs: []})));   // T-882 facts-only shape
+  await page.route('**/api/trades/api/trades/personal/positions*', route => route.fulfill(json(positions)));
+  await page.route('**/api/trades/api/trades/personal/trades*', route => route.fulfill(json(typeof trades === 'function' ? trades() : trades)));
+  await page.route('**/api/trades/api/trades/personal/prices*', route => route.fulfill(json(prices)));
+  await page.route('**/api/ideas/api/ideas/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, one_r: null, daily_budget: null, realised_net: 2930.5, open_risk: 1357.2, used: null, used_pct: null, legs: []})));   // T-882 facts-only shape
 }
 
 test('T-532 at 1280: selected trade details and ladder fit side by side', async ({page}) => {

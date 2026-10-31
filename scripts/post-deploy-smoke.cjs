@@ -5,13 +5,13 @@
 // approve or order. T-1275: plus ONE write that changes nothing (scripts/smoke-write-probe.cjs: POST along the browser's
 // path through the web write proxy, refused by ideas at body validation); it fails the smoke when browser writes do
 // not reach the backend with the service token (the T-1273 defect: every write answered the proxy's own 404).
-// T-1539: a page whose /api or /mia-backend read still answers 5xx after one retry FAILS the smoke (5xx was only a
+// T-1539: a page whose /api read still answers 5xx after one retry FAILS the smoke (5xx was only a
 // console warning, so a deploy with a broken API passed); requests that failed in the browser (net::ERR_FAILED ...)
 // are counted per page and compared with the last good run (--baseline <its result.json>).
 // T-1404 (T-1394 section 10, F2): a read-only performance probe per page, reported against that page's budget in the one
 // config (core/config/ui/perf-budget.json): first content, LCP, CLS, transfer / JS / CSS / data KB, DOM nodes. Over budget
 // is a WARNING with both figures (the budgets gate in the release gate's Playwright specs, not in the live smoke).
-// T-1661 (owner 24 Oct: "capture slowness automatically"): every page's SETTLED time (until no /api or /mia-backend read
+// T-1661 (owner 24 Oct: "capture slowness automatically"): every page's SETTLED time (until no /api read
 // has been in flight for 1 s, capped) and every data read's duration and size, against the budgets in the one config.
 // T-1692 (24 Oct): slowness never fails the smoke. A deploy restarts every service, so the first reads hit cold caches
 // (24 Oct: c899f2c4 and the old 859872e2 both read 1.5-2.6 s cold, and the 3x rule rolled back a good release);
@@ -63,11 +63,11 @@ const ASKED = String(arg('pages', '') || '').split(',').map(p => p.trim()).filte
 const PAGES = ASKED.length ? ASKED : ALL_PAGES;
 
 // --- T-1539: API reads that keep answering 5xx -------------------------------------------------------------------
-/** A read of the app's own API (same origin, /api/... or /mia-backend/...): its 5xx answers are checked. */
+/** A read of the app's own API (same origin, /api/...): its 5xx answers are checked. */
 function isApiRead(url, base) {
   try {
     const u = new URL(url);
-    return u.origin === new URL(base).origin && (u.pathname.startsWith('/api/') || u.pathname.startsWith('/mia-backend/'));
+    return u.origin === new URL(base).origin && u.pathname.startsWith('/api/');
   } catch { return false; }
 }
 
@@ -249,7 +249,7 @@ async function measurePerf(page, firstContent) {
 }
 
 // --- T-1661: settled time and every data read against its budget ------------------------------------------------
-const SETTLED_QUIET_MS = 1000;        // settled = no /api or /mia-backend read in flight for 1 s
+const SETTLED_QUIET_MS = 1000;        // settled = no /api read in flight for 1 s
 const PROBE_CAP_MS = 20000;           // the probe waits a little longer than the smoke (Options took 6 s on 24 Oct)
 // Fallbacks while perf-budget.json has no figure: a page's settled budget (pages[name].settledMs / defaults.settledMs;
 // null = not budgeted) and a read's budget (reads[name] / reads.default / defaults.readMs; owner 24 Oct: 500 ms a read)
@@ -257,13 +257,13 @@ const SETTLED_FALLBACK_MS = 3000;
 const READ_FALLBACK_MS = 500;
 const SLOW_READ_FACTOR = 3;           // a read slower than 3x its budget is listed apart (a warning; T-1692)
 
-/** A data read's stable name: its last path segment without the /mia-backend/<service>/ or /api/ prefix and without
+/** A data read's stable name: its last path segment without the /api/ prefix and without
  * id-like segments, plus ?view=... when the read is one view of a route (monitor?view=alerts). */
 function readName(url) {
   let u;
   try { u = new URL(url); } catch { return String(url); }
   const segs = u.pathname.split('/').filter(Boolean);
-  if (segs[0] === 'mia-backend') segs.splice(0, 2); else if (segs[0] === 'api') segs.splice(0, 1);
+  if (segs[0] === 'api') segs.splice(0, 1);
   const named = segs.filter(x => !/^\d+$/.test(x) && !/^[0-9a-f-]{12,}$/i.test(x));
   const name = named.at(-1) || u.pathname;
   const view = u.searchParams.get('view');
@@ -430,7 +430,7 @@ async function checkPage(browser, p, baseline) {
   page.on('requestfailed', req => { if (READ_METHODS.includes(req.method())) failedErrors.push((req.failure() || {}).errorText || 'failed'); });
   await page.route('**/*', route => (READ_METHODS.includes(route.request().method()) ? route.continue() : route.abort()));
   const t0 = Date.now();
-  // T-1661: settled = no /api or /mia-backend read in flight for 1 s (T-1515: event streams are named, not waited for)
+  // T-1661: settled = no /api read in flight for 1 s (T-1515: event streams are named, not waited for)
   const quiet = trackQuiet(page, {quietMs: SETTLED_QUIET_MS, capMs: PROBE ? PROBE_CAP_MS : CAP_MS, counts: req => isApiRead(req.url(), BASE)});
   const timer = readTimer(page, BASE);
   const budget = pageBudget(p);

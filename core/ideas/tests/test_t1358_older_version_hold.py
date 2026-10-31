@@ -107,15 +107,15 @@ def test_held_on_the_older_figure_is_refused(tmp_path, older_run, monkeypatch):
     held = by_key(store.save_ideas(scenario()))["neg1:NEW_IDEA"]
     settings = make_settings(tmp_path / "live.sqlite3", insight=False)
     with TestClient(create_app(settings)) as client:
-        body = client.get("/api/orchestrator/monitor", params={"view": "desk"}).json()
+        body = client.get("/api/ideas/monitor", params={"view": "desk"}).json()
         rows = {r["event_id"]: r for r in body["queue"]["held"]}
         assert held["event_id"] in rows
         # T-2243: a held list row with figures leaves the hold reason out; the case file reads it from GET /inbox/{id}
-        item = client.get(f"/api/orchestrator/inbox/{held['event_id']}", params={"fresh": "true"}).json()["item"]
+        item = client.get(f"/api/ideas/inbox/{held['event_id']}", params={"fresh": "true"}).json()["item"]
         assert LABEL in item["payload"]["backtest_hold"]["reason"]
         # T-2127: a held card is a WATCH row (desk_action.py): no written reason releases it
         for reason in ("x", "SIMULATED: owner takes the older negative figure knowingly"):
-            refused = client.post(f"/api/orchestrator/inbox/{held['event_id']}/approve", json={"override_reason": reason})
+            refused = client.post(f"/api/ideas/inbox/{held['event_id']}/approve", json={"override_reason": reason})
             # T-2121: an older build's figure is "not available" for the running code, never "Backtest loses"
             detail = refused.json()["detail"]
             assert refused.status_code == 409 and "Watch only - do not trade: Backtest not available" in detail, detail

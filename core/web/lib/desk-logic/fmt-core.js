@@ -13,7 +13,7 @@
     return Number.isFinite(date.getTime()) ? date : null;
   };
   const price = v => num(v) ? NF_PRICE.format(v) : '—';
-  // 8 Oct (live-demo rule): ONE answer to "may this screen show TEST / replay data now?", from GET /api/orchestrator/test-mode
+  // 8 Oct (live-demo rule): ONE answer to "may this screen show TEST / replay data now?", from GET /api/ideas/test-mode
   // (the server's session engine + holiday calendar). Missing status, or a live / unverified session: NOT available, and
   // the reason is shown on the disabled TEST switch. Fails closed: no status means live data only.
   const TEST_TITLE = 'REPLAY / TEST DATA: recorded sessions only, never forwarded, never approvable. Only outside market hours. Not remembered across reloads.';

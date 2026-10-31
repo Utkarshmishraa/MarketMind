@@ -31,8 +31,8 @@ schema_version: 1
 services:   # role name (docs/ARCHITECTURE.md section 1) -> code paths, top-level import packages, owned route prefixes
   web: {paths: [core/web/], packages: [], routes: []}
   broker: {paths: [core/broker/], packages: [src], routes: [/broker/, /zerodha/]}
-  ideas: {paths: [core/ideas/], packages: [ideas], routes: [/api/orchestrator/]}
-  trades: {paths: [core/trades/], packages: [trades], routes: [/api/tracker/, /api/trades, /api/equity-ideas]}
+  ideas: {paths: [core/ideas/], packages: [ideas], routes: [/api/ideas/]}
+  trades: {paths: [core/trades/], packages: [trades], routes: [/api/trades/, /api/trades, /api/equity-ideas]}
   market-data:
     paths: [core/market_data/]
     packages: [market_data]

@@ -89,6 +89,6 @@ def test_the_route_takes_months(env):
     app = FastAPI()
     app.include_router(build_router(db, ledger))
     client = TestClient(app)
-    assert client.get("/api/orchestrator/outside-calls?months=3").json()["monthly"] == []
-    assert client.get("/api/orchestrator/outside-calls?months=13").status_code == 422
+    assert client.get("/api/ideas/outside-calls?months=3").json()["monthly"] == []
+    assert client.get("/api/ideas/outside-calls?months=13").status_code == 422
     assert NOW  # the shared fixed clock

@@ -1,10 +1,10 @@
-"""GET /api/orchestrator/personal/summary: a compact, read-only summary of the user's own trades today for AIAD's
+"""GET /api/ideas/personal/summary: a compact, read-only summary of the user's own trades today for AIAD's
 trade desk (review S6, 8 Oct 2026).
 
 AIAD's desk said "nothing is traded" while the user had 33 personal trades. This route gives it a small, projected
-view of the day from the Trade Tracker (`/api/tracker/personal/positions?status=all`, the same body the risk-day and
+view of the day from the Trade Tracker (`/api/trades/personal/positions?status=all`, the same body the risk-day and
 Review card read) plus today's facts: realised net and open risk at the stops (T-887: no personal 1R or daily
-budget exists, T-882; the same facts as `/api/orchestrator/risk-day`). Only named fields are copied: no fills, no order or trade ids, no instrument tokens, no
+budget exists, T-882; the same facts as `/api/ideas/risk-day`). Only named fields are copied: no fills, no order or trade ids, no instrument tokens, no
 account body and no credential ever leave this route. Everything is ADVISORY (D-006): personal limits never gate
 anything, and the system never places, changes or cancels an order. Unknown figures stay null with a reason.
 """
@@ -143,7 +143,7 @@ async def fetch_past_day(tracker_url: str | None, day: str) -> tuple[dict | None
 
     async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
         async with service_client(5) as client:
-            return await client.get(f"{tracker_url.rstrip('/')}/api/tracker/personal/trades",
+            return await client.get(f"{tracker_url.rstrip('/')}/api/trades/personal/trades",
                                     params={"from": day, "to": day})
     try:
         response = await within(call(), 5)
@@ -176,7 +176,7 @@ def summarise_past_day(body: Any, day: str) -> dict:
 
 
 async def _risk_block(body: Any) -> tuple[dict | None, str | None]:
-    """Today's facts (realised net, open risk), computed exactly like GET /api/orchestrator/risk-day."""
+    """Today's facts (realised net, open risk), computed exactly like GET /api/ideas/risk-day."""
     try:
         from ideas import risk_budget_router as rbr
         _, budget = await rbr.current_budget()
@@ -192,7 +192,7 @@ def build_router(tracker_url: str | None = None,
                  risk: Callable[[Any], Awaitable[tuple[dict | None, str | None]]] = _risk_block) -> APIRouter:
     router = APIRouter()
 
-    @router.get("/api/orchestrator/personal/summary")
+    @router.get("/api/ideas/personal/summary")
     async def personal_summary():
         from ideas.personal_closed_router import fetch_tracker
         body, reason = await (fetch or fetch_tracker)(tracker_url)

@@ -188,9 +188,9 @@ def test_alert_snooze_router_takes_session_end(tmp_path):
     app.include_router(build_router(acks))
     c = TestClient(app)
     body = {"kind": "TARGET_1_HIT"}
-    assert c.post("/api/orchestrator/alerts/snooze", json={**body, "key": "a", "minutes": "session_end"}).status_code == 200
-    assert c.post("/api/orchestrator/alerts/snooze", json={**body, "key": "b", "minutes": 15}).status_code == 200
-    assert c.post("/api/orchestrator/alerts/snooze", json={**body, "key": "c", "minutes": "later"}).status_code == 400
+    assert c.post("/api/ideas/alerts/snooze", json={**body, "key": "a", "minutes": "session_end"}).status_code == 200
+    assert c.post("/api/ideas/alerts/snooze", json={**body, "key": "b", "minutes": 15}).status_code == 200
+    assert c.post("/api/ideas/alerts/snooze", json={**body, "key": "c", "minutes": "later"}).status_code == 400
 
 
 # ── dismiss (DISMISSED: hidden, kept in history) and quiet until new ────────────────────────────────────────────────
@@ -225,10 +225,10 @@ def test_alert_dismiss_router_and_acks(tmp_path, store, monkeypatch):
     app = FastAPI()
     app.include_router(build_router(acks))
     c = TestClient(app)
-    res = c.post("/api/orchestrator/alerts/dismiss", json={"alert_ids": [ids["near2"], ids["stop2"]], "source": "web-shell"})
+    res = c.post("/api/ideas/alerts/dismiss", json={"alert_ids": [ids["near2"], ids["stop2"]], "source": "web-shell"})
     assert res.status_code == 200
     assert res.json()["dismissed"] == [ids["near2"]] and res.json()["acked"] == [ids["stop2"]]
-    assert c.post("/api/orchestrator/alerts/dismiss", json={"alert_ids": []}).status_code == 422
+    assert c.post("/api/ideas/alerts/dismiss", json={"alert_ids": []}).status_code == 422
 
 
 def test_alert_dismissed_never_refires_but_a_different_event_does(store):

@@ -12,7 +12,7 @@ from ideas.tests.test_t362_fail_closed import OVERRIDE, STATE, app, approve, leg
 def test_a_take_card_approves(app):   # noqa: F811
     client, store, _ = app
     seed(store, "take")
-    assert desk_action.verdict(client.get("/api/orchestrator/inbox/take", params={"fresh": "true"}).json()["item"],
+    assert desk_action.verdict(client.get("/api/ideas/inbox/take", params={"fresh": "true"}).json()["item"],
                                "items")["desk_action"] == desk_action.TAKE
     r = approve(client, "take")
     assert r.status_code == 200, r.text

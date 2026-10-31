@@ -12,20 +12,20 @@ Tests: `core/tests/test_t586_desk_push.js`, `core/web/tests/t586-data-hub.test.j
 `core/web/tests/e2e/t586-one-poller.spec.ts`. Polling stays
 the fallback and the source of the data: an event only says *what changed*, never *what it now is*.
 
-Code: `core/ideas/events.py` (bus, store hooks), `core/ideas/api.py` (`/api/orchestrator/events`),
+Code: `core/ideas/events.py` (bus, store hooks), `core/ideas/api.py` (`/api/ideas/events`),
 publish points in `core/ideas/ideas/store.py`, `core/ideas/inbox.py`, `core/ideas/alert_acks.py`.
 Tests: `core/ideas/tests/test_t586_change_events.py`.
 
 ## Endpoint
 
-`GET /api/orchestrator/events` on the Orchestrator (:8001), `Content-Type: text/event-stream`, never gzipped
+`GET /api/ideas/events` on the Orchestrator (:8001), `Content-Type: text/event-stream`, never gzipped
 (`http_perf.SelectiveGZip` bypasses it). Browsers reach it only through the web app's
-`/mia-backend/orchestrator` proxy (same origin; no CORS, T-1599). It sends `Cache-Control: no-cache, no-transform`:
+`/api/ideas` proxy (same origin; no CORS, T-1599). It sends `Cache-Control: no-cache, no-transform`:
 without `no-transform` Next's response compression gzips the proxied stream and holds every frame until it ends (T-1651).
 
 - Resume: the browser's `EventSource` sends `Last-Event-ID` on reconnect by itself. For a first connect that should
   resume (for example after a page reload), pass `?last_event_id=<id>`. The header wins when both are present.
-- `GET /api/orchestrator/events/stats`: in-memory counters (`subscribers`, `peak_subscribers`, `connects`,
+- `GET /api/ideas/events/stats`: in-memory counters (`subscribers`, `peak_subscribers`, `connects`,
   `disconnects`, `published`, `changes`, `drops`, `resync_slow_consumer`, `resync_gap`, `replayed`, `seq`, `epoch`,
   `ring_size`, `ring_oldest`, `queue_size`, `heartbeat_seconds`). The same counters go to shared.observability as
   `sse_subscriber_connected`, `sse_subscriber_disconnected` and `sse_resync` (WARNING). These are throttled to one
@@ -81,8 +81,8 @@ One alert service (`ideas/alerts/`) creates every alert. Each alert has a stable
 Every alert carries `data_as_of`, `data_age_s`, `data_source` and `expires_at` (tier TTL from `config/alerts.yaml`,
 `service.ttl_seconds` / `ttl_by_kind`). A repeat inside the kind's cooldown is stored as SUPPRESSED; an escalated or
 critical alert always fires. `STOP_HIT` resolves an open `STOP_NEAR` for the same subject. Acknowledgements are stored
-by `alert_id` (`POST /api/orchestrator/alerts/{alert_id}/ack`); old key-based acks were carried over. The open list is
-`GET /api/orchestrator/alerts`; `/monitor` alerts carry the same ids.
+by `alert_id` (`POST /api/ideas/alerts/{alert_id}/ack`); old key-based acks were carried over. The open list is
+`GET /api/ideas/alerts`; `/monitor` alerts carry the same ids.
 
 Replay (`mode=replay`) stores never publish. Replay data stays out of the live stream.
 
@@ -117,7 +117,7 @@ Replay (`mode=replay`) stores never publish. Replay data stays out of the live s
 ## Client rules (web app)
 
 ```js
-const es = new EventSource('/mia-backend/orchestrator/api/orchestrator/events');   // one per browser: the hub's leader tab (T-1651: via the proxy)
+const es = new EventSource('/api/ideas/api/ideas/events');   // one per browser: the hub's leader tab (T-1651: via the proxy)
 es.addEventListener('change', e => { const c = JSON.parse(e.data); POLL.refreshNow(SOURCES[c.type]); });
 es.addEventListener('resync', () => POLL.refreshAll());
 es.onerror = () => { /* EventSource reconnects by itself with Last-Event-ID; keep the polls running */ };

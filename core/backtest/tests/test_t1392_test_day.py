@@ -182,21 +182,21 @@ def _client(available: bool, monkeypatch, clock):
 def test_api_is_read_only_labelled_and_refused_in_session(spool, monkeypatch):
     req, runs = spool
     shut = _client(False, monkeypatch, ist(DAY, "10:00"))
-    for url in ("/api/orchestrator/test-day/runs", f"/api/orchestrator/test-day/runs/{DAY}_20261022T123000Z/report",
-                f"/api/orchestrator/test-day/runs/{DAY}_20261022T123000Z/desk?at=2026-10-22T09:30:00%2B05:30"):
+    for url in ("/api/ideas/test-day/runs", f"/api/ideas/test-day/runs/{DAY}_20261022T123000Z/report",
+                f"/api/ideas/test-day/runs/{DAY}_20261022T123000Z/desk?at=2026-10-22T09:30:00%2B05:30"):
         r = shut.get(url)
         assert r.status_code == 403 and "MARKET_SESSION_LIVE" in r.json()["detail"], url
-    assert shut.post("/api/orchestrator/test-day/runs", json={"session": DAY}).status_code == 403
+    assert shut.post("/api/ideas/test-day/runs", json={"session": DAY}).status_code == 403
     c = _client(True, monkeypatch, ist(DAY, "18:00"))
-    started = c.post("/api/orchestrator/test-day/runs", json={"session": DAY})
+    started = c.post("/api/ideas/test-day/runs", json={"session": DAY})
     assert started.status_code == 202 and started.json()["state"] == "QUEUED"
-    assert c.post("/api/orchestrator/test-day/runs", json={"session": DAY}).status_code == 409
-    body = c.get("/api/orchestrator/test-day/runs").json()
+    assert c.post("/api/ideas/test-day/runs", json={"session": DAY}).status_code == 409
+    body = c.get("/api/ideas/test-day/runs").json()
     assert body["test"] is True and body["label"] == day_runs.LABEL and body["days"] == [DAY, "2026-10-21"]
     assert [r["state"] for r in body["runs"]] == ["QUEUED"] and body["freeze"]["held"] is False
     run_id = started.json()["run_id"]
-    assert c.get(f"/api/orchestrator/test-day/runs/{run_id}/report").status_code == 404
-    assert c.get(f"/api/orchestrator/test-day/runs/{run_id}/desk?at=09:30").status_code == 422
+    assert c.get(f"/api/ideas/test-day/runs/{run_id}/report").status_code == 404
+    assert c.get(f"/api/ideas/test-day/runs/{run_id}/desk?at=09:30").status_code == 422
 
 
 def test_jobs_loop_starts_the_worker_only_while_a_request_waits_outside_the_freeze(open_air):

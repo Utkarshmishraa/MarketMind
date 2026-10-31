@@ -74,7 +74,7 @@ def test_approaching_option_row_gets_a_display_quote_and_no_gate_field_while_the
             detail={"level": 1010.0, "spot": 1012.4, "distance_atr": 0.12})
     _accept(store, "idea-1", "IDEA", ENTRY, price=12.0, detail={"stop": 9.0, "targets": [15.0, 18.0]})
     with TestClient(create_app(settings)) as client:
-        items = {i["event_id"]: i for i in client.get("/api/orchestrator/inbox").json()["items"]}
+        items = {i["event_id"]: i for i in client.get("/api/ideas/inbox").json()["items"]}
     appr, entry = items["appr-1"], items["idea-1"]
     q = appr["quote_display"]
     assert q["state"] == "LIVE" and q["ltp"] == 16.0 and q["bid"] == 15.5 and q["age_s"] == 5.0 and q["display_only"]

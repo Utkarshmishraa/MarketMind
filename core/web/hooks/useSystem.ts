@@ -21,12 +21,12 @@ type Json = any;   // the bodies are mapped by components/system/model.js and th
  * shell and other pages share are query-core datasets (Kite status, data sources, risk-day, premarket plan, readiness). */
 export const SYSTEM_KEYS = {
   serviceHealth: ['orchestrator', '/health'],
-  batchHealth: ['orchestrator', '/api/orchestrator/batch-health'],
+  batchHealth: ['orchestrator', '/api/ideas/batch-health'],
   batchOverview: ['ai', '/operations/batches'],
   settingsOverview: QUERY_KEYS.settingsOverview,
-  brokerAccounts: ['next', '/api/broker/accounts'],
-  testMode: ['orchestrator', '/api/orchestrator/test-mode'],
-  signalEngine: ['orchestrator', '/api/orchestrator/signal-engine'],
+  brokerAccounts: ['next', '/api/broker/broker/accounts'],
+  testMode: ['orchestrator', '/api/ideas/test-mode'],
+  signalEngine: ['orchestrator', '/api/ideas/signal-engine'],
   alertCap: ['orchestrator', ALERT_CAP_PATH],
   dayLoss: ['orchestrator', DAY_LOSS_PATH],
   storage: ['orchestrator', '/api/operations/storage'],
@@ -49,7 +49,7 @@ export function useOrchestratorHealth(o: ReadOptions = {pollMs: 60_000}) {
   return {data: query.data ?? null, error: query.error ? (query.error as Error)?.message || 'Health read failed' : '',
     at: query.dataUpdatedAt || null, reload: query.refetch};
 }
-/** Nightly jobs and their alerts (GET /api/orchestrator/batch-health; 20 s bound for a cold candle-archive scan). */
+/** Nightly jobs and their alerts (GET /api/ideas/batch-health; 20 s bound for a cold candle-archive scan). */
 export const useBatchHealth = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.batchHealth, queryFn: getBatchHealth, ...opts(o)});
 export const useBatchOverview = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.batchOverview, queryFn: getBatchOverview, ...opts(o)});
 /** Every setting with its meaning and effective value (read-only; secrets arrive as set / not set). */
@@ -97,8 +97,8 @@ export function useControlReads() {
   return {
     today: useSessionDataset('sessionToday'),
     batch: useSessionRead(SYSTEM_KEYS.batchHealth, getBatchHealth, 60_000),
-    testMode: useSessionRead(SYSTEM_KEYS.testMode, () => orch('/api/orchestrator/test-mode'), 300_000),
-    engine: useSessionRead(SYSTEM_KEYS.signalEngine, () => orch('/api/orchestrator/signal-engine'), 300_000),
+    testMode: useSessionRead(SYSTEM_KEYS.testMode, () => orch('/api/ideas/test-mode'), 300_000),
+    engine: useSessionRead(SYSTEM_KEYS.signalEngine, () => orch('/api/ideas/signal-engine'), 300_000),
     cap: useSessionRead(SYSTEM_KEYS.alertCap, () => orch(ALERT_CAP_PATH), 300_000),
     dayLoss: useSessionRead(SYSTEM_KEYS.dayLoss, () => orch(DAY_LOSS_PATH), 300_000),
   };

@@ -101,7 +101,7 @@
   // `oneR`, `oneRAvailable`, `cap`, `oneRText` and `capText` stay in the shape and are always null: no personal 1R or
   // capital cap exists, even when an older server body still carries one. Information only (D-006).
   function sizingFacts({entry, stop, lotSize, budget, server}) {
-    const src = 'sizing facts (/api/orchestrator/risk-budget, config/risk_budget.yaml; T-400, T-882)';
+    const src = 'sizing facts (/api/ideas/risk-budget, config/risk_budget.yaml; T-400, T-882)';
     const s = server && typeof server === 'object' && ('lots_that_fit' in server || 'lots_that_fit_by_risk' in server || 'fit' in server) ? server : null;
     const oneR = null, cap = null, oneRText = null, capText = null;   // T-887: no personal 1R or capital cap
     if (s) {
@@ -144,7 +144,7 @@
     return {text: `UNAVAILABLE${z.server === false ? ' (no server sizing)' : ''}${be}`, tone: 'act'};
   }
   // T-882 (owner 16 Oct: no personal rules): no daily budget. The desk shows the open risk at the current stops of your
-  // tracked trades (GET /api/orchestrator/risk-day) and never a P&L figure (owner decision Q3, T-612.7: P&L is on Trades).
+  // tracked trades (GET /api/ideas/risk-day) and never a P&L figure (owner decision Q3, T-612.7: P&L is on Trades).
   function riskDayFacts(rd) {
     if (!rd || typeof rd !== 'object') return {ok: false, text: 'Open risk UNAVAILABLE: /risk-day not loaded', strip: 'Open risk UNAVAILABLE (not loaded)', reason: 'not loaded'};
     const un = rd.unavailable || {};
@@ -636,7 +636,7 @@
           kv('Break-even', be),
           ...cardFactLines(row.src),
           kv('Capital', `1 lot ${sentenceMoney(sz.notional)}`)],
-        notes: [`Source: ${sz.source}; today GET /api/orchestrator/risk-day. Facts only (T-882): no personal limit applies; nothing is enforced or ordered. The stop is never tightened to fit.`,
+        notes: [`Source: ${sz.source}; today GET /api/ideas/risk-day. Facts only (T-882): no personal limit applies; nothing is enforced or ordered. The stop is never tightened to fit.`,
           ...(row.src?._detail === 'error' ? [`The card's evidence read failed (${row.src._detail_reason || 'network'}): server sizing and card facts are missing until it answers (retrying).`] : []),
           ...(sz.notes || []), ...disc], actions: [],
         headline: [
@@ -1041,7 +1041,7 @@
       dayPolicy: r.dayPolicy || null, sessionDays: r.sessionDays || null, familyEvidence: r.familyEvidence || null, indices: r.indices || null, soundNote: typeof r.soundNote === 'function' ? r.soundNote : () => ''};
   }
   // The Desk's same-origin reads and their poll periods (ms), one list for both Desks.
-  const API_BASE = '/api/orchestrator';
+  const API_BASE = '/api/ideas';
   const SOURCES = Object.freeze({
     // T-602: view=desk leaves each entry card's evidence out (CASE_DETAIL_KEYS); the case file reads it from
     // GET /inbox/{event_id} when the card opens. alerts-fx.js polls this SAME url.

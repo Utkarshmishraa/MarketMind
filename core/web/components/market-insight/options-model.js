@@ -1,5 +1,5 @@
 // T-1402 (T-1394 section 6.4), T-2507 (design 8.2: "Where are option positions building?"): the Options page's KPI strip
-// and card summaries, from the ONE read of /api/market-insight/oi/analytics/{symbol} (plus the shared atm-signals read for
+// and card summaries, from the ONE read of /api/market-data/oi/analytics/{symbol} (plus the shared atm-signals read for
 // the near-price signals). Pure: no fetch, no React; every figure comes from the Insight service (model.js only picks and
 // words them). The spot price is never a KPI here: index prices live only in the header strip; `spot_price` only places
 // the ladder's spot line and the distances. Plain words on the face ("positions", never OI / PCR / ATM: those terms are in

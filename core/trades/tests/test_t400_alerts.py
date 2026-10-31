@@ -55,7 +55,7 @@ class Up:
                                              "open": [r for r in self.rows if r["quantity"]], "net": self.rows})
         if path == "/broker/kite/trade-journal":
             return httpx.Response(200, json={"status": "AVAILABLE", "items": self.fills})
-        if path == "/api/orchestrator/risk-budget":
+        if path == "/api/ideas/risk-budget":
             return httpx.Response(200, json=self.budget)
         if path.startswith("/indicators/"):
             if self.spot is None:
@@ -63,7 +63,7 @@ class Up:
             return httpx.Response(200, json={"as_of": self.clock.isoformat(), "price": {"ltp": self.spot},
                                              "tf": {tf: {"atr14": v, "close": self.bar_close.get(tf)}
                                                     for tf, v in self.atr.items()}})
-        if path == "/api/orchestrator/levels":
+        if path == "/api/ideas/levels":
             return httpx.Response(200, json={
                 "status": "AVAILABLE", "label": "MIA rule levels", "stop": 96.0, "targets": [150.0, 170.0, 190.0],
                 "underlying_invalidation": 24940.0, "setup_timeframe": "15m", "inputs": {"spot": 25000.0},
@@ -72,7 +72,7 @@ class Up:
                 "risk": {"rupees_to_stop": 1560.0, "reward_risk_t1": 1.25}})
         if path == "/broker/kite/gtts" and self.gtts is not None:
             return httpx.Response(200, json={"status": "AVAILABLE", "as_of": stamp, "items": self.gtts})
-        if path == "/api/orchestrator/inbox/personal-events":
+        if path == "/api/ideas/inbox/personal-events":
             self.inbox.append(json.loads(request.content))
             return httpx.Response(200, json={"status": "accepted"})
         return httpx.Response(404)
@@ -87,7 +87,7 @@ def env(tmp_path):
     repo.initialize()
     up = Up()
     cfg = PersonalConfig()
-    cfg.inbox_path, cfg.sync_min_seconds = "/api/orchestrator/inbox/personal-events", 0
+    cfg.inbox_path, cfg.sync_min_seconds = "/api/ideas/inbox/personal-events", 0
     tracker = PersonalTracker(repo, cfg, transport=httpx.MockTransport(up.handler))
     return tracker, up
 

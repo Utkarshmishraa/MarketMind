@@ -90,7 +90,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         bucket = "final" if final else int(now.timestamp() // (minutes * 60))
         return (idea.get("idea_id"), len(events), last.get("at"), last.get("type"), bucket)
 
-    @router.get("/api/orchestrator/ideas/{idea_id}/review")
+    @router.get("/api/ideas/ideas/{idea_id}/review")
     async def idea_review(idea_id: str, response: Response, mode: str = "live", narrative: bool = False):
         from ideas.ideas.review import review_idea, review_prompt
         steps = StepTimer()
@@ -155,7 +155,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
                 review["narrative_error"] = f"AI explanation unavailable (AIAD): {exc}"
         return review
 
-    @router.get("/api/orchestrator/ideas/{idea_id}/chart")
+    @router.get("/api/ideas/ideas/{idea_id}/chart")
     async def idea_chart(idea_id: str, mode: str = "live", instrument: str = "auto",
                          timeframe: str = Query(default="15m", pattern="^(5m|15m|60m|day)$")):
         idea = find_idea(store_for(mode), idea_id)

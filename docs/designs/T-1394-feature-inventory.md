@@ -465,7 +465,7 @@ Endpoints: `/api/zerodha/holdings/manual`, `/api/broker/kite/status`, `/api/zero
 
 ## 7. Insight `/market-insight` (→ Options; `/insight` redirects)
 
-Endpoints: `/api/market-insight/{context, market/session, market/indices, fyers/status, oi/analytics/{SYM},
+Endpoints: `/api/market-data/{context, market/session, market/indices, fyers/status, oi/analytics/{SYM},
 signals/atm-signals, signals/smart-money/{SYM}, market/option-chain, signals/decision, buildup-lab, smart-oi,
 price-vs-oi, option-chart, confluence}`, `orchestrator/contract-facts`, `zerodha/candles/history`.
 

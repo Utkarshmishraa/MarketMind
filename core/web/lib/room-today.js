@@ -1,6 +1,6 @@
 // T-2507 / T-2509 W (design 8.1 / 8.2 Desk, owner 31 Oct 2026): "Room today", the Desk's one advisory fact about today's
 // losses against YOUR OWN daily-loss limit. The server computes it once (core/ideas/room_today.py room, served on
-// GET /api/orchestrator/risk-day as `room_today`: {limit, used, left, losses_in_a_row, warn_at, state OK|NEAR|OVER|
+// GET /api/ideas/risk-day as `room_today`: {limit, used, left, losses_in_a_row, warn_at, state OK|NEAR|OVER|
 // NO_LIMIT|UNKNOWN, source, set_at, enforcement ADVISORY, blocking false, reason}); this file only words it. Advisory
 // only (D-006): it never blocks, gates, sizes or approves anything, and it changes only the KPI's colour (amber near the
 // limit, red past it). UNKNOWN is never shown as room left. A risk-day body without `room_today` (an older decisions

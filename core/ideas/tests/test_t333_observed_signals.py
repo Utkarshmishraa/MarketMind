@@ -277,12 +277,12 @@ def test_endpoint_is_read_only_and_no_route_can_approve_an_observed_signal(live)
     feed = Feed(OPEN_AT + timedelta(minutes=1))
     app = FastAPI()
     app.include_router(build_router(live, clock=lambda: feed.now, ltp_fetch=feed.fetch))
-    r = run_app(app, "GET", "/api/orchestrator/observed-signals")
+    r = run_app(app, "GET", "/api/ideas/observed-signals")
     assert r.status_code == 200 and r.json()["signals"][0]["id"] == "ep000001" and r.json()["approvable"] is False
-    assert run_app(app, "GET", "/api/orchestrator/observed-signals?date=bad").status_code == 422
+    assert run_app(app, "GET", "/api/ideas/observed-signals?date=bad").status_code == 422
     for method in ("POST", "PUT", "PATCH", "DELETE"):
-        assert run_app(app, method, "/api/orchestrator/observed-signals", json={}).status_code == 405
-        assert run_app(app, method, "/api/orchestrator/observed-signals/ep000001/approve", json={}).status_code == 404
+        assert run_app(app, method, "/api/ideas/observed-signals", json={}).status_code == 405
+        assert run_app(app, method, "/api/ideas/observed-signals/ep000001/approve", json={}).status_code == 404
     from fastapi.routing import iter_route_contexts   # T-823: FastAPI >= 0.137 keeps included routers as a tree
     methods = {m for route in iter_route_contexts(app.routes) if "observed" in (route.path or "") for m in (route.methods or ())}
     assert "GET" in methods and methods <= {"GET", "HEAD"}   # non-empty: an empty route walk must not pass
@@ -290,7 +290,7 @@ def test_endpoint_is_read_only_and_no_route_can_approve_an_observed_signal(live)
     from ideas.signal_router import build_router as build_signal_router
     gw = build_signal_router(None, None, live)
     posts = sorted(route.path for route in gw.routes if "POST" in getattr(route, "methods", ()))
-    assert posts == ["/api/orchestrator/signals", "/api/orchestrator/signals/intraday"]
+    assert posts == ["/api/ideas/signals", "/api/ideas/signals/intraday"]
     for module in ("observed_signals.py", "observed_signals_router.py"):
         text = (Path(__file__).resolve().parents[1] / module).read_text(encoding="utf-8")
         for banned in ("place_order", "modify_order", "cancel_order", "save_ideas", "approve(", "/approve", "inbox", "import collector", "from collector"):

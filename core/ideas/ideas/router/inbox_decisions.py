@@ -23,7 +23,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
     live, service, store_for, catalogue_snapshot = ctx.live, ctx.service, ctx.store_for, ctx.catalogue_snapshot
     annotate_gate, approval_decision, desk_watch_reason = ctx.annotate_gate, ctx.approval_decision, ctx.desk_watch_reason
 
-    @router.post("/api/orchestrator/inbox/events")
+    @router.post("/api/ideas/inbox/events")
     async def accept_event(event: dict = Body(...)):
         """External services (Trade Tracker) submit lifecycle events here for approval."""
         event_id = event.get("event_id")
@@ -44,7 +44,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         if not marked(request.headers):
             raise HTTPException(403, VIEW_ONLY_REFUSAL)
 
-    @router.post("/api/orchestrator/inbox/{event_id}/approve", dependencies=[Depends(from_this_pc)])
+    @router.post("/api/ideas/inbox/{event_id}/approve", dependencies=[Depends(from_this_pc)])
     async def approve(event_id: str, mode: str = "live", body: Decision | None = None):
         body = body or Decision()
         from ideas.ideas import monitor, risk_gate
@@ -129,7 +129,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
                                                         type(exc).__name__)
         return result
 
-    @router.post("/api/orchestrator/inbox/{event_id}/reject", dependencies=[Depends(from_this_pc)])
+    @router.post("/api/ideas/inbox/{event_id}/reject", dependencies=[Depends(from_this_pc)])
     async def reject(event_id: str, mode: str = "live", body: Decision | None = None):
         return await asyncio.to_thread(decide, event_id, mode, False, body)   # T-564: SQLite write off the loop
 

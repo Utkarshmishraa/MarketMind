@@ -1,4 +1,4 @@
-"""GET /api/orchestrator/session-outcomes?date= : every idea MIA triggered on a session and how it ended (T-236, R-082).
+"""GET /api/ideas/session-outcomes?date= : every idea MIA triggered on a session and how it ended (T-236, R-082).
 Read model only; nothing here approves, alerts or orders. Contract: ideas/session_outcomes.py."""
 from __future__ import annotations
 
@@ -85,7 +85,7 @@ def build_router(store, tracker_url: str | None = None) -> APIRouter:
                                                          type(exc).__name__))
     router.rebuilding = kept.rebuilding   # the background builds in flight (tests await them; nothing else reads it)
 
-    @router.get("/api/orchestrator/session-outcomes")
+    @router.get("/api/ideas/session-outcomes")
     async def session_outcomes_view(request: Request, date: Date | None = Query(default=None),
                                     limit: int = Query(default=500, ge=1, le=2000),
                                     journal: str = Query(default="summary", pattern="^(summary|full)$")):

@@ -1,5 +1,5 @@
 "use strict";
-// Desk watch (user 9 Oct 2026, live client demo). PRESENTATION ONLY: it reads GET /api/orchestrator/desk/watch
+// Desk watch (user 9 Oct 2026, live client demo). PRESENTATION ONLY: it reads GET /api/ideas/desk/watch
 // (orchestrator/desk_watch.py) and fills the mount point desk-v2.js creates:
 //   #dv-watchslot  - one fixed-height chip in the header row: "NIFTY bias: calls side since 10:05" + why? + details popover
 //                    (the staged rule's contract, Market Insight cross-check, truth checks, 1-lot risk in R)

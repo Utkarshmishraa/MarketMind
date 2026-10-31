@@ -88,7 +88,7 @@ folders and mount points (`/opt/mia/server/data`, `/opt/mia/orchestrator/data`, 
 checkout `core/server/data`, `core/orchestrator/data`, `core/trade_tracker/data`, `core/replay_lab/data`,
 `core/insight_data/.cache`; one list: `core/shared/data_dirs.py`), the SQLite file names (`orchestrator.sqlite3`, ...), the
 secret file path (`SERVER_KITE_ENV_FILE`), every environment variable name (`ORCHESTRATOR_URL`, `SIGNAL_ENGINE_URL`, ...),
-the web routes (`/mia-backend/server|orchestrator|tracker/...`, `/api/orchestrator/...`), and the values stored in logs
+the web routes (`/api/broker|orchestrator|tracker/...`, `/api/ideas/...`), and the values stored in logs
 and records: the telemetry `service` field (`ORCHESTRATOR`, `SERVER`, `SIGNAL_ENGINE`, `INSIGHT_DATA`, `TRACKER`,
 `BATCH_SCHEDULER`), logger names, Kite-limiter caller tags (`orchestrator`, `signal-engine`) and the
 `MARKETMIND_NEWS_WRITER=server` value. A stored row that says `orchestrator` / `server` / `signal_engine` means ideas /

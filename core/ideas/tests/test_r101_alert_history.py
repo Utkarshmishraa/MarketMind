@@ -76,12 +76,12 @@ def test_cap_is_server_side_and_validated(hist, tmp_path):
 def test_router(hist):
     app = FastAPI(); app.include_router(build_router(hist))
     client = TestClient(app)
-    assert client.get(f"/api/orchestrator/alerts/history?date={DAY}").json()["count"] == 3
-    assert client.get("/api/orchestrator/alerts/history?date=nope").status_code == 400
-    r = client.get(f"/api/orchestrator/alerts/history.csv?date={DAY}")
+    assert client.get(f"/api/ideas/alerts/history?date={DAY}").json()["count"] == 3
+    assert client.get("/api/ideas/alerts/history?date=nope").status_code == 400
+    r = client.get(f"/api/ideas/alerts/history.csv?date={DAY}")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv") and "attachment" in r.headers["content-disposition"]
-    assert client.post("/api/orchestrator/alerts/history/marks", json={"items": [{"event_id": "e1", "state": "SHOWN"}]}).json()["new"] == 1
-    assert client.post("/api/orchestrator/ui-prefs/alert-cap", json={"value": 20}).json()["value"] == 20
-    assert client.post("/api/orchestrator/ui-prefs/alert-cap", json={"value": 0}).json()["value"] is None
-    assert client.post("/api/orchestrator/ui-prefs/alert-cap", json={"value": 999}).status_code == 400
+    assert client.post("/api/ideas/alerts/history/marks", json={"items": [{"event_id": "e1", "state": "SHOWN"}]}).json()["new"] == 1
+    assert client.post("/api/ideas/ui-prefs/alert-cap", json={"value": 20}).json()["value"] == 20
+    assert client.post("/api/ideas/ui-prefs/alert-cap", json={"value": 0}).json()["value"] is None
+    assert client.post("/api/ideas/ui-prefs/alert-cap", json={"value": 999}).status_code == 400
 

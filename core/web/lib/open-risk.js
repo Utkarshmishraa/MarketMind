@@ -1,5 +1,5 @@
 // T-2507 (owner 31 Oct 2026, design 8.1 / 8.2): the ONE reader of the money at risk at your stops.
-//   openRiskTotal: the header's "3 open · ₹16,394 at stops" (GET /api/orchestrator/risk-day open_risk and its open legs;
+//   openRiskTotal: the header's "3 open · ₹16,394 at stops" (GET /api/ideas/risk-day open_risk and its open legs;
 //                  the server sums, nothing is added here). Its link opens Trades sorted by risk.
 //   tradeRisk:     one open trade's "₹4,200 to stop" (the Tracker's risk_now on the leg: from your average entry to the
 //                  stop in force, charges and slippage included). The breakdown of the header total, on the Trades rows.

@@ -1,5 +1,5 @@
 """T-1275: the post-deploy smoke's write probe (scripts/smoke-write-probe.cjs) relies on decisions answering its
-POST /api/orchestrator/alerts/ack with a JSON array body as 401 without the service token and 422 (detail = a list)
+POST /api/ideas/alerts/ack with a JSON array body as 401 without the service token and 422 (detail = a list)
 with it, before any acknowledgement code runs. This pins that contract with the real router and the real token guard,
 so a change that would let the probe write (or answer like the proxy's own 404) fails here, not on the live PC."""
 from fastapi import FastAPI
@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from shared.observability.service_token import ENV, HEADER, install_service_token_guard
 from ideas.alert_acks_router import build_router
 
-PROBE_PATH = "/api/orchestrator/alerts/ack"   # = scripts/smoke-write-probe.cjs PROBE_PATH after /mia-backend/orchestrator
+PROBE_PATH = "/api/ideas/alerts/ack"   # = scripts/smoke-write-probe.cjs PROBE_PATH after /api/ideas
 
 
 class NoWrites:
@@ -39,4 +39,4 @@ def test_without_the_token_it_is_401_not_404(tmp_path, monkeypatch):
 def test_the_probe_path_in_the_smoke_matches_this_route():
     from pathlib import Path
     probe = (Path(__file__).resolve().parents[3] / "scripts" / "smoke-write-probe.cjs").read_text(encoding="utf-8")
-    assert f"'/mia-backend/orchestrator{PROBE_PATH}'" in probe and "PROBE_BODY = '[]'" in probe
+    assert f"'/api/ideas{PROBE_PATH}'" in probe and "PROBE_BODY = '[]'" in probe

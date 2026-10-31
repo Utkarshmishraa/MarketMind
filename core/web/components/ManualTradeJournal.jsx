@@ -17,7 +17,7 @@ import {NO_VALUE, exactMoney, fixed} from '@/lib/ui-core/money.js';
 
 // T-166 manual trade journal. Records what the user traded by hand, as evidence for the post-market review.
 // It never places, sizes, approves or rejects anything; MIA stays in SHADOW. Records carry source "MANUAL".
-// The Trade Tracker owns the data (SQLite, /api/tracker/manual-trades), reached through the T-129 same-origin proxy.
+// The Trade Tracker owns the data (SQLite, /api/trades/manual-trades), reached through the T-129 same-origin proxy.
 // User 5 Oct 2026: trades already in the Kite account fill the top section automatically (Tracker personal endpoints,
 // read-only); the manual form is only for trades outside this Kite account and stays collapsed by default.
 const TRACKER_URL = trackerBaseUrl();
@@ -153,7 +153,7 @@ export default function ManualTradeJournal({ session: sessionProp, kite: showKit
   const [kite, setKite] = useState(null);
 
   const load = useCallback(async () => {
-    try { setData(await tracker(`/api/tracker/manual-trades?session=${encodeURIComponent(session)}`)); setError(''); }
+    try { setData(await tracker(`/api/trades/manual-trades?session=${encodeURIComponent(session)}`)); setError(''); }
     catch (e) { setError(e instanceof Error ? e.message : 'Manual trades unavailable'); }
   }, [session]);
   useEffect(() => { load(); }, [load]);
@@ -196,7 +196,7 @@ export default function ManualTradeJournal({ session: sessionProp, kite: showKit
         lots: Number(form.lots), lot_size: Number(form.lotSize), entry_at: at(session, form.entryTime), entry_price: Number(form.entryPrice),
         reason: form.reason.trim(), note: form.note.trim() };
       if (form.exitTime) Object.assign(body, { exit_at: at(session, form.exitTime), exit_price: Number(form.exitPrice) });
-      const saved = await tracker('/api/tracker/manual-trades', { method: 'POST', body: JSON.stringify(body) });
+      const saved = await tracker('/api/trades/manual-trades', { method: 'POST', body: JSON.stringify(body) });
       setMessage(`Recorded ${saved.trade.contract} at ${istTime(saved.trade.entry_at)} IST`);
       setForm(v => ({ ...EMPTY, lots: v.lots, lotSize: v.lotSize }));
       await load();
@@ -215,7 +215,7 @@ export default function ManualTradeJournal({ session: sessionProp, kite: showKit
     if (!validTime(exitForm.time, exitWindow)) { setMessage(timeProblem('Exit', exitWindow)); return; }
     if (!(Number(exitForm.price) > 0)) { setMessage('Exit price must be above 0'); return; }
     try {
-      await tracker(`/api/tracker/manual-trades/${encodeURIComponent(trade.id)}`, { method: 'PATCH',
+      await tracker(`/api/trades/manual-trades/${encodeURIComponent(trade.id)}`, { method: 'PATCH',
         body: JSON.stringify({ exit_at: at(trade.session, exitForm.time), exit_price: Number(exitForm.price) }) });
       setMessage(`Exit recorded for ${trade.contract}`); setExitFor(null); await load();
     } catch (e) { setMessage(e instanceof Error ? e.message : 'Exit not recorded'); }

@@ -488,7 +488,7 @@ def morning_brief_block(backdrop: dict, calendar: dict, yesterday: dict, now: da
                                      "option_interest": [v for v in option_levels if v["value"] is not None]},
             "india_vix": vix_value, "pcr": pcr_value, "events": events, "fno_ban": bans,
             "yesterday": yesterday_copy,
-            "source": "GET /api/orchestrator/premarket-plan", "as_of": now.isoformat()}
+            "source": "GET /api/ideas/premarket-plan", "as_of": now.isoformat()}
 
 
 # -- T-1448: the day's NIFTY plan, all session ------------------------------------------------------------------------

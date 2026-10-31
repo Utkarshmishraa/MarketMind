@@ -55,11 +55,11 @@ def mia(request):
     path = request.url.path
     if path == "/health":
         return httpx.Response(200, json={"status": "ok"})
-    if path == "/api/orchestrator/history":
+    if path == "/api/ideas/history":
         return httpx.Response(200, json={"items": [BLOCKED, FIXTURE]})
-    if path == "/api/orchestrator/ideas":
+    if path == "/api/ideas/ideas":
         return httpx.Response(200, json={"items": [IDEA]})
-    if path == "/api/orchestrator/ideas/idea-1/review":
+    if path == "/api/ideas/ideas/idea-1/review":
         return httpx.Response(200, json={"idea": IDEA, "review": "SIMULATED review"})
     return httpx.Response(404)
 

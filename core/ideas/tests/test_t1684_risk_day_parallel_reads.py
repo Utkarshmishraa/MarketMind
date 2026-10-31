@@ -1,4 +1,4 @@
-"""T-1684 (perf probe 24 Oct: GET /api/orchestrator/risk-day 647-876 ms on the System page, over its 500 ms budget).
+"""T-1684 (perf probe 24 Oct: GET /api/ideas/risk-day 647-876 ms on the System page, over its 500 ms budget).
 
 Root cause: the read waited for the server's Kite margins read (cached 10 s on the server) and only then started the
 Trade Tracker positions read (memo 2 s), so a read after both caches expired paid the two round trips one after the
@@ -45,7 +45,7 @@ def test_risk_day_reads_margins_and_positions_at_the_same_time(monkeypatch):
     started = _paired_fakes(monkeypatch)
     app = FastAPI()
     app.include_router(rbr.build_router(tracker_url="http://127.0.0.1:8002"))
-    response = TestClient(app).get("/api/orchestrator/risk-day")
+    response = TestClient(app).get("/api/ideas/risk-day")
     assert response.status_code == 200, response.text
     assert all(e.is_set() for e in started.values())
     body = response.json()

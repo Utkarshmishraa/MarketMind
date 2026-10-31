@@ -23,7 +23,7 @@ _KITE_TOKEN_URL = "https://api.kite.trade/session/token"
 _KITE_PROFILE_URL = "https://api.kite.trade/user/profile"
 _log = logging.getLogger(__name__)
 # T-914: the Tracker's "read now" request after a login is best-effort and short; it never delays or fails the login.
-_TRACKER_SYNC_PATH = "/api/tracker/personal/sync-request"
+_TRACKER_SYNC_PATH = "/api/trades/personal/sync-request"
 _TRACKER_SYNC_TIMEOUT_SECONDS = 2.0
 
 # Save to core/server/.env.local (T-2508: the file keeps its place after the code moved to core/broker)

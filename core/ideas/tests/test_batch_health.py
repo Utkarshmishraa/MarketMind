@@ -98,7 +98,7 @@ def test_operations_accepts_batch_services_and_filters_alerts(tmp_path):
 
 
 # ---------------------------------------------------------------- the snapshot / Batch page data
-EVENTS_CONFIG = {"sources": {"nse_fo_ban": {"enabled": True, "push_url": "http://127.0.0.1:8001/api/orchestrator/ban-list"},
+EVENTS_CONFIG = {"sources": {"nse_fo_ban": {"enabled": True, "push_url": "http://127.0.0.1:8001/api/ideas/ban-list"},
                              "nse_board_meetings": {"enabled": True}, "rbi_mpc": {"enabled": True},
                              "kite_expiries": {"enabled": False}}}
 FAILED_STATE = {"jobs": {"market_events": {"2026-10-01": {
@@ -248,7 +248,7 @@ def test_snapshot_reports_failed_job_unavailable_source_and_missing_ban_list(tmp
     assert [s["source"] for s in snap["sources"]] == ["nse_fo_ban", "rbi_mpc"]
     ban = next(a for a in snap["alerts"] if a["kind"] == "FO_BAN_LIST_NOT_LOADED")
     assert "Load F&O ban list" in ban["message"] and "curl" not in ban["message"] and "2026-10-05" in ban["message"]
-    assert snap["ban_list"]["manual_load"]["path"] == "/api/orchestrator/ban-list"
+    assert snap["ban_list"]["manual_load"]["path"] == "/api/ideas/ban-list"
     assert snap["ban_list"]["manual_load"]["body"]["source"] == "MANUAL"
     assert snap["incident_count"] == 2 and snap["warning_count"] == 1
     jobs = {j["job"]: j for j in snap["jobs"]}
@@ -296,7 +296,7 @@ def test_endpoint_reads_deployed_files_and_ban_store(tmp_path, monkeypatch):
 
     app = FastAPI()
     app.include_router(batch_health.build_router(store, ops))
-    body = TestClient(app).get("/api/orchestrator/batch-health").json()  # real clock: shape only
+    body = TestClient(app).get("/api/ideas/batch-health").json()  # real clock: shape only
     assert body["read_only"] is True and body["jobs"][0]["status"] == "FAILED"
 
 
@@ -304,7 +304,7 @@ def test_endpoint_reports_unreadable_state_as_incident(monkeypatch, tmp_path):
     monkeypatch.setenv("BATCH_SCHEDULER_CONFIG", str(tmp_path / "missing.yaml"))
     app = FastAPI()
     app.include_router(batch_health.build_router(BanListStore(tmp_path / "o.sqlite3")))
-    body = TestClient(app).get("/api/orchestrator/batch-health").json()
+    body = TestClient(app).get("/api/ideas/batch-health").json()
     assert body["incident_count"] == 1 and body["alerts"][0]["kind"] == "BATCH_HEALTH_UNAVAILABLE"
 
 

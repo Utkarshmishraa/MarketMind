@@ -25,8 +25,8 @@ from ideas.tests.test_runtime import make_settings
 
 pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
 
-INBOX = "/api/orchestrator/inbox"
-MONITOR = "/api/orchestrator/monitor"
+INBOX = "/api/ideas/inbox"
+MONITOR = "/api/ideas/monitor"
 LAPSED_ROWS, PENDING_ROWS = 190, 60
 
 
@@ -316,8 +316,8 @@ def test_history_list_compacts_the_nifty_context_and_full_view_keeps_it(tmp_path
                              " payload_json) VALUES (?,?,?,?,?,?,?)",
                              (f"d{i}", (base + timedelta(seconds=i)).isoformat(), "NIFTY", "NO_TRADE", 0, "HIGH",
                               json.dumps(payload)))
-        listed = c.get("/api/orchestrator/history", params={"limit": 20})
-        full = c.get("/api/orchestrator/history", params={"limit": 20, "view": "full"})
+        listed = c.get("/api/ideas/history", params={"limit": 20})
+        full = c.get("/api/ideas/history", params={"limit": 20, "view": "full"})
     assert listed.status_code == full.status_code == 200
     row = next(i for i in listed.json()["items"] if i.get("decision_id") == "d0")
     compact = row["nifty_context"]

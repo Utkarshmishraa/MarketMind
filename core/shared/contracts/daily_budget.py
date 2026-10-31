@@ -98,7 +98,7 @@ def day_facts(legs: list[dict] | None, costs: dict | None, legs_reason: str | No
     """T-887 (owner 16 Oct 2026: no personal rules): the day's FACTS only, with no personal daily budget, 1R or
     remaining: realised_net (closed legs and partial exits, after actual charges), open_risk (each open leg from its
     average entry to its current stop, all charges and exit slippage, clipped at 0) and used = the worst-case day loss.
-    ``legs`` = today's legs from the Tracker (`/api/tracker/personal/positions?status=all` item `risk_inputs`), each
+    ``legs`` = today's legs from the Tracker (`/api/trades/personal/positions?status=all` item `risk_inputs`), each
     {status, side, kind, name, realised_gross, charges (closed), partial_exit_charges, entry_charges, avg_entry,
     open_quantity, current_stop}. None = the Tracker could not be read (``legs_reason``). Unknown -> None + reason."""
     out: dict[str, Any] = {"label": DAY_FACTS_LABEL, "enforcement": "INFORMATION", "blocking": False,

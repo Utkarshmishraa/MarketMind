@@ -88,8 +88,8 @@ describe('loading (mocked fetch)', () => {
     const fetcher = vi.fn(async url => (String(url).includes('/personal/positions') ? json({ items: [OPEN] }) : json({ items: [TRADE] })));
     const v = await loadKiteToday(fetcher, NOW);
     const urls = fetcher.mock.calls.map(c => String(c[0]));
-    expect(urls.some(u => u.endsWith('/api/tracker/personal/positions?status=open'))).toBe(true);
-    expect(urls.some(u => u.endsWith('/api/tracker/personal/trades?from=2026-10-05&to=2026-10-05'))).toBe(true);
+    expect(urls.some(u => u.endsWith('/api/trades/personal/positions?status=open'))).toBe(true);
+    expect(urls.some(u => u.endsWith('/api/trades/personal/trades?from=2026-10-05&to=2026-10-05'))).toBe(true);
     expect(fetcher.mock.calls.every(c => !c[1]?.method || c[1].method === 'GET')).toBe(true);
     expect(v).toMatchObject({ today: '2026-10-05', error: '' });
     expect(v.rows).toHaveLength(2);

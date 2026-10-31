@@ -75,7 +75,7 @@ class Upstream:
                                              "net": [self.row] if self.row else [], "day": []})
         if path == "/broker/kite/trade-journal":
             return httpx.Response(200, json={"status": "AVAILABLE", "items": self.fills})
-        if path == "/api/orchestrator/levels":
+        if path == "/api/ideas/levels":
             entry = body["entry_price"]
             self.level_entries.append(entry)
             stop = round(entry * (1.1 if self.stop_above_entry else 0.825), 2)   # 181.58125 -> 149.80 (live)
@@ -83,7 +83,7 @@ class Upstream:
                 "status": "AVAILABLE", "stop": stop, "targets": [round(entry * 1.35, 2)], "entry_price": entry,
                 "underlying_invalidation": None, "method": "same-day premium levels", "config_version": "t2031",
                 "trailing": {"mode": "apply", "moved": False, "trailing_stop": stop, "state": {"stop": stop}}})
-        if path == "/api/orchestrator/inbox/personal-events":
+        if path == "/api/ideas/inbox/personal-events":
             return httpx.Response(200, json={"status": "accepted", "event_id": body["event_id"]})
         return httpx.Response(404)
 
@@ -94,7 +94,7 @@ def setup(tmp_path):
     repo.initialize()
     upstream = Upstream()
     cfg = PersonalConfig()
-    cfg.inbox_path, cfg.sync_min_seconds = "/api/orchestrator/inbox/personal-events", 0
+    cfg.inbox_path, cfg.sync_min_seconds = "/api/ideas/inbox/personal-events", 0
     return PersonalTracker(repo, cfg, transport=httpx.MockTransport(upstream.handler)), upstream
 
 

@@ -68,7 +68,7 @@ HISTORY = {
 TAPE = {"11:18:57": (2.39, 2.45, "11:18:40"), "12:04:10": (2.00, 2.07, "12:04:00"), "12:06:58": (1.99, 2.05, "12:06:30")}
 DAY_UNITS_SO_FAR, DAY_UNITS_FINAL = 21750, 56550   # 5 lots by midday, 13 lots all day
 ALLOWED = {("GET", "/broker/kite/orders"), ("GET", "/broker/kite/orders/history"),
-           ("GET", "/api/orchestrator/quote-tape/book")}
+           ("GET", "/api/ideas/quote-tape/book")}
 
 
 class Fake:
@@ -86,7 +86,7 @@ class Fake:
         if path == "/broker/kite/orders/history":
             oid = parse_qs(request.url.query.decode())["order_id"][0]
             return httpx.Response(200, json={"status": "AVAILABLE", "items": HISTORY[oid]})
-        if path == "/api/orchestrator/quote-tape/book":
+        if path == "/api/ideas/quote-tape/book":
             q = parse_qs(request.url.query.decode())
             at = datetime.fromisoformat(q["at"][0]).astimezone(IST).strftime("%H:%M:%S")
             bid, ask, rec = TAPE[at]
@@ -306,7 +306,7 @@ def test_a_tracker_database_from_newer_code_is_refused(tmp_path):
 
 # ── every Tracker GET leaves the database unchanged ─────────────────────────────────────────────────────────────
 
-FIRST_USE_TABLES = ("/api/tracker/manual-trades",)
+FIRST_USE_TABLES = ("/api/trades/manual-trades",)
 
 
 def database_state(path: Path, rows_only: bool = False) -> str:
@@ -338,9 +338,9 @@ def test_every_tracker_get_route_leaves_the_database_unchanged(world, monkeypatc
     client = TestClient(app)   # no lifespan: the workers (the only writers besides POST routes) do not start
     tracker_app_paths = sorted({r.path for r in iter_route_contexts(app.routes)
                                 if r.path and "GET" in (r.methods or set())})
-    assert "/api/tracker/personal/trades" in tracker_app_paths and len(tracker_app_paths) >= 15
-    queries = {"/api/tracker/personal/trades": "?from=2026-10-16&to=2026-10-16"}
-    # Known before T-977 (reported as a follow-up, not changed here): GET /api/tracker/manual-trades makes its own empty
+    assert "/api/trades/personal/trades" in tracker_app_paths and len(tracker_app_paths) >= 15
+    queries = {"/api/trades/personal/trades": "?from=2026-10-16&to=2026-10-16"}
+    # Known before T-977 (reported as a follow-up, not changed here): GET /api/trades/manual-trades makes its own empty
     # table on first use (ManualTradeStore._ensure). Its first call may add that empty table and nothing else.
     for url in FIRST_USE_TABLES:
         start = database_state(repo.database_path, rows_only=True)
@@ -351,5 +351,5 @@ def test_every_tracker_get_route_leaves_the_database_unchanged(world, monkeypatc
         url = re.sub(r"\{[^}]+\}", "x", path) + queries.get(path, "")
         client.get(url)
         assert database_state(repo.database_path) == before, f"GET {url} changed the Tracker database"
-    trades = client.get("/api/tracker/personal/trades?from=2026-10-16&to=2026-10-16").json()
+    trades = client.get("/api/trades/personal/trades?from=2026-10-16&to=2026-10-16").json()
     assert trades["items"][0]["execution"]["status"] == "AVAILABLE"

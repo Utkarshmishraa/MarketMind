@@ -60,7 +60,7 @@ class DailyStats:
 
 
 class DayRiskMeter:
-    """The ADVISORY day meter of GET /api/orchestrator/status `risk_today` (T-340 polish; T-2144 moved it here from
+    """The ADVISORY day meter of GET /api/ideas/status `risk_today` (T-340 polish; T-2144 moved it here from
     the old NIFTY RiskEngine). It holds the Trade Tracker's account-wide day state and never blocks an entry
     (T-362 / D-006: personal limits are advisory)."""
 
@@ -123,7 +123,7 @@ class DayRiskMeter:
     def risk_today(self, daily_budget_rupees: float | None = None) -> dict[str, Any]:
         """Read-only snapshot for the top-bar meter (no decision). T-400: there is no rupee ceiling; the meter's scale
         is the computed daily budget when the caller passes it, else null (the status strip reads GET
-        /api/orchestrator/risk-day). The trades guardrail is ADVISORY (D-006). `available` is False until the Trade
+        /api/ideas/risk-day). The trades guardrail is ADVISORY (D-006). `available` is False until the Trade
         Tracker's day state was read (never shows a clean day as fact)."""
         stats = self.daily_stats()
         from ideas import guardrails

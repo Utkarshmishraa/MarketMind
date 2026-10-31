@@ -38,6 +38,6 @@ test('the probe goes along the browser path, same origin, with a body no route c
   assert.equal(seen.init.body, PROBE_BODY);
   assert.equal(seen.init.headers.Origin, 'http://127.0.0.1:3400');
   assert.equal(seen.init.headers['X-MarketMind-Service-Token'], undefined);   // only the Next.js server adds it
-  assert.ok(PROBE_PATH.startsWith('/mia-backend/orchestrator/'));
+  assert.ok(PROBE_PATH.startsWith('/api/ideas/'));
   assert.equal(classifyWriteProbe(422, {detail: []}).ok, true);
 });

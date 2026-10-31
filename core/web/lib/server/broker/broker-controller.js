@@ -4,7 +4,7 @@ import { brokerService } from './broker-service.server.js';
 
 // The two Kite steps the browser cannot send straight to the server proxy: saving the key/secret (the reply is filtered
 // to non-secret fields here) and the login redirect (built on the server, checked here before the browser follows it).
-// Every other broker call goes through lib/backend-transport.js backendUrl() to /mia-backend/server (T-1207).
+// Every other broker call goes through lib/backend-transport.js backendUrl() to /api/broker (T-1207).
 const response = (data, status = 200, headers) => NextResponse.json(data, { status, headers });
 
 function backToSettings(code) {

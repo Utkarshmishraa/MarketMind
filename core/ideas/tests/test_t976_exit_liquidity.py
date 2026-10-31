@@ -21,7 +21,7 @@ from ideas.tests.test_monitor_links import at, position
 from ideas.tests.test_t566_monitor_desk_diet import seed_desk
 from ideas.tests.test_t602_monitor_diet import realistic  # noqa: F401  (pytest fixture)
 
-MONITOR = "/api/orchestrator/monitor"
+MONITOR = "/api/ideas/monitor"
 LIMITS = {"max_bid_ask_spread_percent": 2.0, "min_option_volume": 100, "min_option_oi": 500}   # risk.yaml option_quality
 PREFETCH_CONTRACT_QUOTES = liquidity.prefetch_contract_quotes
 

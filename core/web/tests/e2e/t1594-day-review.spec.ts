@@ -53,7 +53,7 @@ async function open(page: Page, now: Date, {size = LAYOUT.viewports.laptop, path
       counts: {cards: cards.length, paper_net_rupees_1_lot: -135, paper_priced: 4}, cards,
       bar_sources: {symbols: {NIFTY: {source: 'RECORDED_LIVE', words: 'recorded live, not exchange history'}}}};
   };
-  await page.route(u => u.pathname.endsWith('/api/orchestrator/day-review'), route => route.fulfill(json(body())));
+  await page.route(u => u.pathname.endsWith('/api/ideas/day-review'), route => route.fulfill(json(body())));
   await page.route(u => u.pathname.endsWith('/day-review/feedback'), async route => {
     const sent = route.request().postDataJSON();
     posts.push({url: route.request().url(), method: route.request().method(), body: sent});
@@ -62,7 +62,7 @@ async function open(page: Page, now: Date, {size = LAYOUT.viewports.laptop, path
     if (heldSave && sent.note) await heldSave;
     return route.fulfill(json({ok: true, feedback: saved}));
   });
-  await page.route(u => u.pathname.endsWith('/api/orchestrator/paper-ledger'), route => route.fulfill(json({status: 'OK', kind: 'LIVE', live_rows: 4, min_n: 30, cells: [], runs: [], sessions: [SESSION]})));
+  await page.route(u => u.pathname.endsWith('/api/ideas/paper-ledger'), route => route.fulfill(json({status: 'OK', kind: 'LIVE', live_rows: 4, min_n: 30, cells: [], runs: [], sessions: [SESSION]})));
   await page.goto(path);
   if (path.includes('day-review')) await expect(page.locator('[data-review-card]')).toHaveCount(CARDS.length, {timeout: 30_000});
   return {posts, releaseHeldSave: () => releaseHeldSave?.()};

@@ -25,14 +25,14 @@ export const QUERY_KEYS = {
   // T-1208: the Orchestrator's one config/context read (schedule, calendar, rules, stale limit, facts, Insight context)
   configContext: ['orchestrator', CONFIG_CONTEXT_PATH] as const,
   shellMachine: ['next', SHELL_MACHINE_PATH] as const,   // this web server's machine role and read-only flag
-  settingsOverview: ['orchestrator', '/api/orchestrator/settings-overview'] as const,
+  settingsOverview: ['orchestrator', '/api/ideas/settings-overview'] as const,
   marketIndices: ['orchestrator', '/api/market/indices'] as const,
   dashboardMarket: (resource: string, params = '') => ['server', `/broker/kite/dashboard/${resource}`, params] as const,
   opsBoard: ['ops-board'] as const,
   serviceRestart: ['orchestrator', '/api/system/restart'] as const,   // T-1519: System › Health Restart (hooks/useServiceRestart.ts)
-  paperLedger: (kind: 'LIVE' | 'REPLAY') => ['orchestrator', '/api/orchestrator/paper-ledger', kind] as const,
-  outsideCalls: (weeks: number, months = 0) => ['orchestrator', '/api/orchestrator/outside-calls', weeks, months] as const,   // T-2218
-  outsideWatchlist: () => ['orchestrator', '/api/orchestrator/outside-calls/watchlist'] as const,   // T-2435
+  paperLedger: (kind: 'LIVE' | 'REPLAY') => ['orchestrator', '/api/ideas/paper-ledger', kind] as const,
+  outsideCalls: (weeks: number, months = 0) => ['orchestrator', '/api/ideas/outside-calls', weeks, months] as const,   // T-2218
+  outsideWatchlist: () => ['orchestrator', '/api/ideas/outside-calls/watchlist'] as const,   // T-2435
   aiModel: ['ai-model'] as const,   // T-1221: GET /ai/model on the server (hooks/useAiModel.ts)
   news: (params: Record<string, string | number | boolean>) => ['news', params] as const,
   // T-1227: Personal trades (hooks/usePersonalTrades.ts) and Market insight (hooks/useMarketInsight.ts); the positions and
@@ -100,31 +100,31 @@ export const DATASETS = {
   // the shell's compact alerts view (T-1267), every page
   monitorAlerts: {base: 'orchestrator', path: MONITOR_PATH, intervalMs: 15_000, offMarketMs: PUSH_SAFETY_MS},
   // T-1510: the Desk's ideas and decided-entries lists (the same URLs desk-v2.js polls)
-  deskIdeas: {base: 'orchestrator', path: '/api/orchestrator/ideas?mode=live&limit=400&notified_only=true&session=latest&carry=true', intervalMs: 60_000},
-  deskInbox: {base: 'orchestrator', path: '/api/orchestrator/inbox?mode=live&limit=200&view=history', intervalMs: 60_000},
+  deskIdeas: {base: 'orchestrator', path: '/api/ideas/ideas?mode=live&limit=400&notified_only=true&session=latest&carry=true', intervalMs: 60_000},
+  deskInbox: {base: 'orchestrator', path: '/api/ideas/inbox?mode=live&limit=200&view=history', intervalMs: 60_000},
   // T-1919: Charts reuses the server's read-only ticker universe; no stock catalogue endpoint of its own. T-1941: the
-  // server route is /tickers/universe (no /api prefix, like /session/today); /api/... 404s through /mia-backend/server.
+  // server route is /tickers/universe (no /api prefix, like /session/today); /api/... 404s through /api/broker.
   tickerUniverse: {base: 'server', path: '/tickers/universe', intervalMs: 300_000},
-  topIdeas: {base: 'orchestrator', path: '/api/orchestrator/ideas/top?n=10', intervalMs: 60_000},
+  topIdeas: {base: 'orchestrator', path: '/api/ideas/ideas/top?n=10', intervalMs: 60_000},
   // T-2449: Market insight's "our past ideas" on a symbol: the newest notified ideas of every session (no events), filtered
   // on the page; the same ideas list the Desk reads, without its session filter
-  ideasHistory: {base: 'orchestrator', path: '/api/orchestrator/ideas?mode=live&limit=300&notified_only=true&events=none', intervalMs: 300_000},
+  ideasHistory: {base: 'orchestrator', path: '/api/ideas/ideas?mode=live&limit=300&notified_only=true&events=none', intervalMs: 300_000},
   // T-1399: the one /risk-day read (the shell's open-risk line, Trades, Dashboard, System)
-  riskDay: {base: 'orchestrator', path: '/api/orchestrator/risk-day', intervalMs: 60_000},
+  riskDay: {base: 'orchestrator', path: '/api/ideas/risk-day', intervalMs: 60_000},
   // the phase source of every cadence (lib/poll-cadence): off-market once a minute, so the 08:00 pre-open is seen at once
-  sessionMode: {base: 'orchestrator', path: '/api/orchestrator/session/mode', intervalMs: 15_000, timeoutMs: 4_000, offMarketMs: 60_000},
+  sessionMode: {base: 'orchestrator', path: '/api/ideas/session/mode', intervalMs: 15_000, timeoutMs: 4_000, offMarketMs: 60_000},
   sessionToday: {base: 'server', path: '/session/today', intervalMs: 60_000, timeoutMs: 6_000},
   // the shell strip (lib/use-shell-status.js) and System: the server's Kite booleans, the WS line
   kiteStatus: {base: 'server', path: '/broker/kite/status', intervalMs: 15_000, timeoutMs: 10_000, offMarketMs: 60_000},
   shellStream: {base: 'next', path: '/api/shell/stream', intervalMs: 15_000, timeoutMs: 4_000},
   // T-1697: the System pill's lean view of the operations board (app/api/shell/health; System and News read the full board)
   shellHealth: {base: 'next', path: SHELL_HEALTH_PATH, intervalMs: 15_000, timeoutMs: 8_000, offMarketMs: 60_000},
-  premarketPlan: {base: 'orchestrator', path: '/api/orchestrator/premarket-plan', intervalMs: 300_000, timeoutMs: 12_000, rebuildRetry: true},
+  premarketPlan: {base: 'orchestrator', path: '/api/ideas/premarket-plan', intervalMs: 300_000, timeoutMs: 12_000, rebuildRetry: true},
   // T-1227: positions every 5 s in session (or, phase unknown, while a position is open), else 15 s; prices every 1 s;
   // off-market both every 15 min (time-awareness G10 #1: was 5 s + 1 s all night with a carried position)
-  personalPositions: {base: 'tracker', path: '/api/tracker/personal/positions?status=all',
+  personalPositions: {base: 'tracker', path: '/api/trades/personal/positions?status=all',
     intervalMs: (data: unknown) => personalPollMs(data as any)},
-  personalPrices: {base: 'tracker', path: '/api/tracker/personal/prices', intervalMs: LIVE_PRICES_MS},
+  personalPrices: {base: 'tracker', path: '/api/trades/personal/prices', intervalMs: LIVE_PRICES_MS},
 } as const satisfies Record<string, Dataset>;
 export type DatasetName = keyof typeof DATASETS;
 

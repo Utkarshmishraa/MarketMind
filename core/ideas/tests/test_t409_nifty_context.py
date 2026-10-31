@@ -202,9 +202,9 @@ def test_router_is_read_only_and_answers(tmp_path):
     app = FastAPI()
     app.include_router(build_router(Repo(), Store(), make_settings(tmp_path / "r.db"), Insight()))
     client = TestClient(app)
-    body = client.get("/api/orchestrator/nifty-context").json()
+    body = client.get("/api/ideas/nifty-context").json()
     assert body["kind"] == nc.KIND and body["staged_nifty_ideas"][0]["context"]["agreement"] == "AGREES"
     assert body["insight"]["available"] is False
-    assert client.post("/api/orchestrator/nifty-context").status_code == 405
+    assert client.post("/api/ideas/nifty-context").status_code == 405
 
 

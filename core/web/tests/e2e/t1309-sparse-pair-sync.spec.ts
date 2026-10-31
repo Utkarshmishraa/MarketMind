@@ -15,7 +15,7 @@ for (const [width, height] of [[1366, 768], [1568, 950]]) {
       class OfflineStream extends EventTarget { close() {} }
       Object.defineProperty(window, 'EventSource', {value: OfflineStream, configurable: true});
     });
-    await page.route('**/api/orchestrator/ideas*', route => route.fulfill({json: {mode: 'SIMULATED', items: [idea]}}));
+    await page.route('**/api/ideas/ideas*', route => route.fulfill({json: {mode: 'SIMULATED', items: [idea]}}));
     await page.route('**/zerodha/candles/history*', route => {
       const query = new URL(route.request().url()).searchParams;
       const interval = query.get('interval');

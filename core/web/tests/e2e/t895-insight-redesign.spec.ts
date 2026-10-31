@@ -11,23 +11,23 @@ async function mockInsight(page: Page) {
   const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin === new URL(BASE_URL).origin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.continue();
+    if (url.origin === new URL(BASE_URL).origin && !url.pathname.startsWith('/api/')) return route.continue();
     if (route.request().method() !== 'GET') return route.abort();
     return route.fulfill(json({detail: 'T-895 fixture: endpoint not mocked'}, 503));
   });
   await mockShell(page);
   await mockInsightContext(page, F.CONTEXT_CONFIG);
-  await page.route('**/mia-backend/orchestrator/api/orchestrator/ideas*', route => route.fulfill(json([])));
+  await page.route('**/api/ideas/api/ideas/ideas*', route => route.fulfill(json([])));
   await page.route('**/api/news*', route => route.fulfill(json({items: [], total: 0})));
-  await page.route('**/api/market-insight/market/session*', route => route.fulfill(json(F.OPEN)));
-  await page.route('**/mia-backend/orchestrator/api/market/indices*', route => route.fulfill(json(F.INDICES)));
-  await page.route('**/api/market-insight/fyers/status*', route => route.fulfill(json(F.PROVIDER)));
-  await page.route('**/api/market-insight/oi/analytics/NIFTY*', route => route.fulfill(json(F.OI)));
-  await page.route('**/api/market-insight/signals/atm-signals*', route => route.fulfill(json(F.ATM)));
-  await page.route('**/api/market-insight/signals/smart-money/NIFTY*', route => route.fulfill(json(F.SMART_MONEY)));
-  await page.route('**/api/market-insight/signals/decision/NIFTY*', route => route.fulfill(json(F.DECISION)));
-  await page.route('**/api/market-insight/market/option-chain/NIFTY*', route => route.fulfill(json(F.CHAIN)));
-  await page.route('**/api/market-insight/confluence/NIFTY*', route => route.fulfill(json(F.CONFLUENCE)));
+  await page.route('**/api/market-data/market/session*', route => route.fulfill(json(F.OPEN)));
+  await page.route('**/api/ideas/api/market/indices*', route => route.fulfill(json(F.INDICES)));
+  await page.route('**/api/market-data/fyers/status*', route => route.fulfill(json(F.PROVIDER)));
+  await page.route('**/api/market-data/oi/analytics/NIFTY*', route => route.fulfill(json(F.OI)));
+  await page.route('**/api/market-data/signals/atm-signals*', route => route.fulfill(json(F.ATM)));
+  await page.route('**/api/market-data/signals/smart-money/NIFTY*', route => route.fulfill(json(F.SMART_MONEY)));
+  await page.route('**/api/market-data/signals/decision/NIFTY*', route => route.fulfill(json(F.DECISION)));
+  await page.route('**/api/market-data/market/option-chain/NIFTY*', route => route.fulfill(json(F.CHAIN)));
+  await page.route('**/api/market-data/confluence/NIFTY*', route => route.fulfill(json(F.CONFLUENCE)));
 }
 
 test('T-895 Market Insight does not shift layout during data polls', async ({page}) => {

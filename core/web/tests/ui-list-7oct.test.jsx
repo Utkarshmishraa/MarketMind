@@ -69,7 +69,7 @@ describe('4. session control: a real control only where a safe endpoint exists',
   const row = (id) => rows.find((r) => r.id === id);
 
   it('the alerts-per-day display cap is writable, backed by the existing ui-prefs endpoint', () => {
-    expect(ALERT_CAP_PATH).toBe('/api/orchestrator/ui-prefs/alert-cap');
+    expect(ALERT_CAP_PATH).toBe('/api/ideas/ui-prefs/alert-cap');
     expect(row('alert-cap')).toMatchObject({ writable: true, readOnly: null, selected: '20', state: 'on' });
     expect(row('alert-cap').choices).toEqual(['', '5', '10', '20', '30', '50']);
     expect(alertCapChoices({ value: 7, choices: [5, 10] })).toEqual(['', '5', '7', '10']);

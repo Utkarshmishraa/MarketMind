@@ -1,9 +1,9 @@
-"""T-1380: the one writer of the Desk / monitor view (GET /api/orchestrator/monitor).
+"""T-1380: the one writer of the Desk / monitor view (GET /api/ideas/monitor).
 
 Owner 22 Oct 2026: every open screen made the Orchestrator rebuild /monitor (read the stores, annotate every card, wait
 for quotes: ~3 s per build, every ~10 s per screen). Now ONE component per process builds the view once per change and
 keeps it in memory with its version; every GET is served from it in milliseconds, and screens learn about a new build
-from the existing event stream (``monitor_changed`` on GET /api/orchestrator/events) instead of rebuilding by polling.
+from the existing event stream (``monitor_changed`` on GET /api/ideas/events) instead of rebuilding by polling.
 It replaces the router's T-262 single-flight window and T-570 ETag window (one component, no second engine).
 
 What triggers a build (per (mode, segment); every view of it is rendered from the same build):

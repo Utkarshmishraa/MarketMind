@@ -1,6 +1,6 @@
-"""GET /api/orchestrator/personal/closed: the user's closed legs for the desk v2 Review card (8 Oct 2026).
+"""GET /api/ideas/personal/closed: the user's closed legs for the desk v2 Review card (8 Oct 2026).
 
-Read-only pass-through of the Trade Tracker's own closed-leg records (`/api/tracker/personal/positions?status=all`),
+Read-only pass-through of the Trade Tracker's own closed-leg records (`/api/trades/personal/positions?status=all`),
 limited to the fields the "what happened, what to learn" card needs: the MIA rule stop recorded at entry, the trail,
 targets, the first entry the levels are anchored to, the user's own plan, charges and their basis, events and fills.
 Nothing is recomputed here, nothing is written, and no account body or credential is passed on. Every unknown is null
@@ -41,7 +41,7 @@ async def fetch_tracker(tracker_url: str | None) -> tuple[dict | None, str | Non
         return None, "Trade Tracker URL is not an approved local service address"
     async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
         async with service_client(5) as client:
-            return await client.get(f"{tracker_url.rstrip('/')}/api/tracker/personal/positions",
+            return await client.get(f"{tracker_url.rstrip('/')}/api/trades/personal/positions",
                                     params={"status": "all"})
     try:
         response = await within(call(), 5)
@@ -76,7 +76,7 @@ def build_router(tracker_url: str | None = None,
     router = APIRouter()
     now_fn = clock or (lambda: datetime.now(timezone.utc))
 
-    @router.get("/api/orchestrator/personal/closed")
+    @router.get("/api/ideas/personal/closed")
     async def personal_closed(date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
         day = date or now_fn().astimezone(IST).date().isoformat()
         body, reason = await fetch(tracker_url)

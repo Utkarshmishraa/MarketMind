@@ -2,7 +2,7 @@ import { serverBackend } from '@/lib/front-door.cjs';
 import { serviceTokenHeaders } from '@/lib/server/service-token.server.js';
 
 export function createBrokerService({
-  backendUrl = () => serverBackend('server'),
+  backendUrl = () => serverBackend('broker'),
   request = (...args) => fetch(...args),
   timeout = seconds => AbortSignal.timeout(seconds),
   tokenHeaders = () => serviceTokenHeaders(),   // T-1190: the server's write routes need the service token

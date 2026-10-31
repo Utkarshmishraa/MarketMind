@@ -8,7 +8,7 @@ import {
   insightRelayUpstreamErrorDto,
 } from './relay-dto.js';
 
-export function createMarketInsightRelayService({ backendUrl = () => serverBackend('insightData'), request = (...args) => fetch(...args) } = {}) {
+export function createMarketInsightRelayService({ backendUrl = () => serverBackend('market-data'), request = (...args) => fetch(...args) } = {}) {
   return {
     async get(segments, query) {
       const target = insightRelayPath(segments, query);

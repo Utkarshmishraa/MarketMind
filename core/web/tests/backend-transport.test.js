@@ -4,7 +4,7 @@ import path from 'node:path';
 import {createRequire} from 'node:module';
 import {backendUrl,createReadTransport,isTrustedAppHostname,isTailnetHostname,serverBaseUrl,orchestratorBaseUrl,trackerBaseUrl} from '../lib/backend-transport';
 const ROUTES=createRequire(import.meta.url)('../lib/front-door-routes.json');
-const PROXIES=['server','orchestrator','tracker'].map(s=>ROUTES.proxies.find(p=>p.service===s));
+const PROXIES=['broker','ideas','trades'].map(s=>ROUTES.proxies.find(p=>p.service===s));
 describe('direct backend transport',()=>{
   it('trusts loopback and private Tailscale Serve hosts for app controls',()=>{
     expect(isTrustedAppHostname('localhost')).toBe(true);
@@ -13,10 +13,21 @@ describe('direct backend transport',()=>{
     expect(isTrustedAppHostname('public.example.com')).toBe(false);
     expect(isTailnetHostname('not-ts.net.attacker.example')).toBe(false);
   });
-  it('removes verified proxy hops without changing research or broker contracts',()=>{
-    expect(backendUrl('/api/news?region=ALL','http://backend')).toBe('http://backend/news?region=ALL');
-    expect(backendUrl('/api/research/company/INFY','http://backend')).toBe('http://backend/research/company/INFY');
-    expect(backendUrl('/api/broker/accounts/1/activate','http://backend')).toBe('http://backend/broker/accounts/1/activate');
+  it('server-side, an /api/<service> path goes to that service with its own path unchanged (T-2508 R2)',()=>{
+    vi.stubEnv('SERVER_INTERNAL_URL','http://backend:8000');
+    vi.stubEnv('ORCHESTRATOR_INTERNAL_URL','http://ideas:8001');
+    try {
+      expect(backendUrl('/api/broker/news?region=ALL')).toBe('http://backend:8000/news?region=ALL');
+      expect(backendUrl('/api/broker/research/company/INFY')).toBe('http://backend:8000/research/company/INFY');
+      expect(backendUrl('/api/broker/broker/accounts/1/activate')).toBe('http://backend:8000/broker/accounts/1/activate');
+      expect(backendUrl('/api/ideas/api/ideas/monitor?view=desk')).toBe('http://ideas:8001/api/ideas/monitor?view=desk');
+    } finally { vi.unstubAllEnvs(); }
+  });
+  it('in the browser an /api/<service> path stays as written (the proxy prefix)',()=>{
+    vi.stubGlobal('window',{location:{origin:'http://127.0.0.1:4000'}});
+    try {
+      for (const p of ['/api/broker/news?region=ALL','/api/ideas/api/ideas/monitor','/api/trades/api/trades/status']) expect(backendUrl(p)).toBe(p);
+    } finally { vi.unstubAllGlobals(); }
   });
   it('coalesces concurrent JSON reads and invalidates after mutation',async()=>{
     const fetcher=vi.fn(async()=>new Response('{"items":[1]}',{headers:{'content-type':'application/json'}}));
@@ -36,8 +47,8 @@ describe('direct backend transport',()=>{
   it('leaves live market index snapshots to the React Query cache',async()=>{
     const fetcher=vi.fn(async()=>new Response('{"indices":[]}',{headers:{'content-type':'application/json'}}));
     const read=createReadTransport(fetcher);
-    await read('http://127.0.0.1/mia-backend/orchestrator/api/market/indices');
-    await read('http://127.0.0.1/mia-backend/orchestrator/api/market/indices');
+    await read('http://127.0.0.1/api/ideas/api/market/indices');
+    await read('http://127.0.0.1/api/ideas/api/market/indices');
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 });
@@ -54,21 +65,19 @@ describe('T-1598 one route table: the transport keeps no copy of it',()=>{
     } finally { vi.unstubAllGlobals(); vi.unstubAllEnvs(); }
   });
   it('server-side code uses the table\'s service URL settings and ignores the retired aliases',()=>{
-    vi.stubEnv('SERVER_INTERNAL_URL','http://server:8000');
-    vi.stubEnv('ORCHESTRATOR_INTERNAL_URL','http://decisions:8001');
+    vi.stubEnv('SERVER_INTERNAL_URL','http://broker:8000');
+    vi.stubEnv('ORCHESTRATOR_INTERNAL_URL','http://ideas:8001');
     vi.stubEnv('TRACKER_INTERNAL_URL','http://trades:8002');
     try {
-      expect([serverBaseUrl(),orchestratorBaseUrl(),trackerBaseUrl()]).toEqual(['http://server:8000','http://decisions:8001','http://trades:8002']);
+      expect([serverBaseUrl(),orchestratorBaseUrl(),trackerBaseUrl()]).toEqual(['http://broker:8000','http://ideas:8001','http://trades:8002']);
     } finally { vi.unstubAllEnvs(); }
     for (const alias of ['AI_BASE_URL','ORCHESTRATOR_URL','TRACKER_URL']) vi.stubEnv(alias,'http://alias:1');
     try {
       expect([serverBaseUrl(),orchestratorBaseUrl(),trackerBaseUrl()].some(u=>u.includes('alias'))).toBe(false);
     } finally { vi.unstubAllEnvs(); }
   });
-  it('every server_api domain (and rename) goes to the server, other /api paths stay',()=>{
-    for (const d of ROUTES.server_api.domains) expect(backendUrl(`/api/${d}/x?y=1`,'B')).toBe(`B/${d}/x?y=1`);
-    for (const [from,to] of Object.entries(ROUTES.server_api.renamed)) expect(backendUrl(`/api/${from}/x`,'B')).toBe(`B/${to}/x`);
-    for (const p of ['/api/shell/machine','/api/shell/health','/api/orchestrator/monitor','/api/newsletter','/news']) expect(backendUrl(p,'B')).toBe(p);
+  it('only the table's proxy prefixes are resolved; every other /api path stays (T-2508 R2: no /api/<domain> shortcut)',()=>{
+    for (const p of ['/api/shell/machine','/api/shell/health','/api/kite/login','/api/news','/api/zerodha/holdings','/api/brokerx/y','/news']) expect(backendUrl(p)).toBe(p);
   });
   it('holds no prefix, domain list, service port or NEXT_PUBLIC_* setting of its own',()=>{
     expect(SOURCE).not.toMatch(/mia-backend|orchestrator-ui|NEXT_PUBLIC_|127\.0\.0\.1:\d|AI_BASE_URL|ORCHESTRATOR_URL|TRACKER_URL|ledger-maintenance/);

@@ -58,7 +58,7 @@ def test_t914_without_a_request_the_off_hours_worker_waits_for_its_timer(monkeyp
 
 def test_t914_sync_request_endpoint_makes_the_next_worker_pass_read(monkeypatch):
     tracker = _tracker()
-    response = _client(tracker).post("/api/tracker/personal/sync-request")
+    response = _client(tracker).post("/api/trades/personal/sync-request")
     assert response.status_code == 202 and response.json() == {"status": "QUEUED"}
     assert _one_pass(monkeypatch, tracker) == [False]   # one read, no price alerts outside the session
     assert tracker._sync_requested is False             # consumed: the pass after it waits for the timer again
@@ -67,15 +67,15 @@ def test_t914_sync_request_endpoint_makes_the_next_worker_pass_read(monkeypatch)
 def test_t914_repeated_logins_are_debounced_to_one_read(monkeypatch):
     tracker = _tracker(min_seconds=10)
     client = _client(tracker)
-    assert client.post("/api/tracker/personal/sync-request").json()["status"] == "QUEUED"
-    second = client.post("/api/tracker/personal/sync-request").json()
+    assert client.post("/api/trades/personal/sync-request").json()["status"] == "QUEUED"
+    second = client.post("/api/trades/personal/sync-request").json()
     assert second["status"] == "DEBOUNCED" and 0 < second["retry_after_seconds"] <= 10
     assert _one_pass(monkeypatch, tracker) == [False]
 
 
 def test_t914_sync_request_refuses_a_cross_site_browser_post():
     tracker = _tracker()
-    response = _client(tracker).post("/api/tracker/personal/sync-request", headers={"Origin": "https://evil.example"})
+    response = _client(tracker).post("/api/trades/personal/sync-request", headers={"Origin": "https://evil.example"})
     assert response.status_code == 403 and tracker._sync_requested is False
 
 
@@ -84,4 +84,4 @@ def test_t914_tracker_app_registers_the_sync_request_route(tmp_path):
     repo = TradeRepository(tmp_path / "t.sqlite3")
     repo.initialize()
     from fastapi.routing import iter_route_contexts   # T-823: FastAPI >= 0.137 keeps included routers as a tree
-    assert "/api/tracker/personal/sync-request" in {r.path for r in iter_route_contexts(create_app(repo).routes)}
+    assert "/api/trades/personal/sync-request" in {r.path for r in iter_route_contexts(create_app(repo).routes)}

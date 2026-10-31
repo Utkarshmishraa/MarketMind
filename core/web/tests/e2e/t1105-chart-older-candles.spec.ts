@@ -20,7 +20,7 @@ async function mock(page: Page, older: string[]) {
   const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
   await page.route('**/*', async route => {
     const u = new URL(route.request().url());
-    if (u.origin === new URL(BASE_URL).origin && !u.pathname.startsWith('/mia-backend/') && !u.pathname.startsWith('/api/')) return route.continue();
+    if (u.origin === new URL(BASE_URL).origin && !u.pathname.startsWith('/api/')) return route.continue();
     if (route.request().method() !== 'GET') return route.abort();
     if (u.pathname.endsWith('/zerodha/candles/history')) {
       if (u.searchParams.get('before')) { older.push(u.searchParams.get('before')!); return route.fulfill(json({symbol: 'NIFTY 50', source: 'fixture', is_index: true, candles: bars('2026-10-16', '09:15:00', '15:25:00'), has_more: true})); }

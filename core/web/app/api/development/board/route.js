@@ -12,12 +12,12 @@ import { backendUnavailable } from '@/lib/server/backend-unavailable.cjs';
 //   GET ?q=<words>     {ids}: the tickets whose words, details included, contain the words (the search)
 // The lean answer carries an ETag (the board's revision + the IST day the derived ages are capped at), so the page's
 // 30 s re-read is a 304 while the board is unchanged. Nothing is written; the server's own local-only rule still applies
-// (this web server is its caller, as for the /mia-backend/server proxy). Answers are gzipped (lib/server/json-response).
+// (this web server is its caller, as for the /api/broker proxy). Answers are gzipped (lib/server/json-response).
 
 const istDay = now => new Date(now + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 async function fullBoard(path = 'board') {
-  const response = await fetch(`${serverBackend('server')}/development/${path}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+  const response = await fetch(`${serverBackend('broker')}/development/${path}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
   const body = await response.json().catch(() => null);
   if (!response.ok || !body || !Array.isArray(body.items)) {
     const detail = body && typeof body.detail === 'string' ? body.detail : `Development board returned HTTP ${response.status}`;
@@ -33,7 +33,7 @@ export async function GET(request) {
   try {
     read = await fullBoard(summary ? 'summary' : 'board');
   } catch {
-    return backendUnavailable('server');   // T-1627: 503 + Retry-After
+    return backendUnavailable('broker');   // T-1627: 503 + Retry-After
   }
   if (read.error) return read.error;
   const { body } = read;

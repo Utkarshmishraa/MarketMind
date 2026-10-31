@@ -103,7 +103,7 @@ export const isBeforeOpen = id => id === 'EARLY' || id === 'PREOPEN';
 export const isAfterClose = id => id === 'CLOSED' || id === 'HOLIDAY' || id === 'WEEKEND';
 
 // ── the header's session state ──────────────────────────────────────────────────────────────────────────────────────
-// T-394.2: the Orchestrator's session mode (GET /api/orchestrator/session/mode, the exchange calendar) is preferred; the
+// T-394.2: the Orchestrator's session mode (GET /api/ideas/session/mode, the exchange calendar) is preferred; the
 // served schedule prints the boundaries and splits phases the server reports as one (auction vs after-auction, early vs
 // overnight). Phase model: EARLY · PRE-OPEN · IN SESSION · [LAST HOUR] · AUCTION · AFTER AUCTION · CLOSED · HOLIDAY ·
 // NO CALENDAR (id UNVERIFIED). A failure reads NO CALENDAR, never "open" (T-1728).

@@ -70,7 +70,7 @@ def held(tmp_path, monkeypatch):
 
 
 def _approve(client):
-    return client.post("/api/orchestrator/inbox/held-1/approve", json={"override_reason": REASON})
+    return client.post("/api/ideas/inbox/held-1/approve", json={"override_reason": REASON})
 
 
 def test_held_option_card_without_a_quote_is_refused(held):
@@ -103,7 +103,7 @@ def test_held_option_card_with_a_fresh_quote_is_still_refused_as_watch_only(held
     and a written reason the approve route refuses it with its watch reason (it used to approve it)."""
     client, store, state = held
     state["chain"] = _chain(_leg())
-    card = client.get("/api/orchestrator/inbox/held-1", params={"fresh": "true"}).json()["item"]
+    card = client.get("/api/ideas/inbox/held-1", params={"fresh": "true"}).json()["item"]
     assert card["liquidity"]["verdict"] == "OK"
     calls = state["calls"]
     r = _approve(client)

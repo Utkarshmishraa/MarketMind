@@ -5,7 +5,7 @@ The server used to classify a Nifty "volatility regime" itself from yfinance ^NS
 Orchestrator classifies the live regime from Kite NIFTY 5m evidence (ideas/ideas/regime.py, ATR% buckets 0.3 / 0.8 /
 1.5), recorded as regime snapshots by ideas/nifty_context_source.py. The two disagreed (ATR 1.2% was LOW here and HIGH there) and the server brought in a second, non-Kite NIFTY source.
 The server no longer computes a regime: it reads the Orchestrator's current verdict over HTTP from
-``GET {ORCHESTRATOR_API_BASE_URL}/api/orchestrator/market/regime`` and passes it on with its ``as_of`` and source.
+``GET {ORCHESTRATOR_API_BASE_URL}/api/ideas/market/regime`` and passes it on with its ``as_of`` and source.
 When the Orchestrator is down or has no snapshot yet, the answer is ``UNAVAILABLE`` with a reason, never a guess.
 """
 
@@ -17,7 +17,7 @@ from typing import Any
 
 import httpx
 
-REGIME_PATH = "/api/orchestrator/market/regime"
+REGIME_PATH = "/api/ideas/market/regime"
 SOURCE = "ORCHESTRATOR"
 SOURCE_DETAIL = "Orchestrator live regime (Kite NIFTY 5m, snapshots from ideas/nifty_context_source.py)"
 UNAVAILABLE = "UNAVAILABLE"

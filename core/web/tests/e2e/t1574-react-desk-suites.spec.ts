@@ -53,7 +53,7 @@ test('desk-case-order: the Levels card is first (top-left), the action cards rig
 });
 
 test('desk-loss-warnings: three losses in a row warn (advisory, nothing blocked)', async ({page}) => {
-  const riskDay = await (await fetch(`${fx.base}/api/orchestrator/risk-day`)).json();
+  const riskDay = await (await fetch(`${fx.base}/api/ideas/risk-day`)).json();
   riskDay.pattern = {enabled: true, status: 'WARN', facts: {losses_in_a_row: 3, realised_net: -2400},
     checks: [{name: 'loss_streak', label: 'Losing trades in a row today', status: 'WARN', value: 3, limit: 3, text: '3 losing trades in a row today.'}], warnings: []};
   await openNew(page, fx, {override: u => (u.pathname.endsWith('/risk-day') ? riskDay : undefined)});

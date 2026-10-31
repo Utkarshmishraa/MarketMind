@@ -2,15 +2,15 @@
 
 Three read-only routes, all advisory and labelled "AI-written - please verify":
 
-* ``GET  /api/orchestrator/desk/ai/explain?idea_id=..|decision_id=..`` - why this row fired, what to check, data
+* ``GET  /api/ideas/desk/ai/explain?idea_id=..|decision_id=..`` - why this row fired, what to check, data
   quality. Ideas go to AIAD's grounded Q&A (``market/answer_question``, every figure checked against the evidence);
   decisions go to ``market/explain_decision`` (data quality computed in code, the model cannot upgrade it).
   Cached per subject and per evidence fingerprint (``idea_fingerprint``: what the card shows), so a changed card
   explains again and an event that changes nothing on the card does not. T-1790: answered at once from that cache, else
   ``pending`` while one background generation per key runs; the desk asks again for that one card.
-* ``POST /api/orchestrator/desk/ai/ask`` - a question about the selected row (focus) and today's session, answered
+* ``POST /api/ideas/desk/ai/ask`` - a question about the selected row (focus) and today's session, answered
   by AIAD's trade-desk task (``market/answer_question``) from MIA's own evidence.
-* ``GET  /api/orchestrator/desk/ai/debrief`` - after-close session debrief: today's ideas and the user's
+* ``GET  /api/ideas/desk/ai/debrief`` - after-close session debrief: today's ideas and the user's
   own trades (Trade Tracker summary, read-only), answered by the same grounded task.
 
 Rules (CLAUDE.md, D-006): AI never approves, sizes or executes a trade. AIAD's own output guard refuses trade
@@ -474,7 +474,7 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
     if bus is not None and hasattr(bus, "add_listener"):
         bus.add_listener(on_change)
 
-    @router.get("/api/orchestrator/desk/ai/explain")
+    @router.get("/api/ideas/desk/ai/explain")
     async def desk_ai_explain(idea_id: str | None = Query(default=None, max_length=120),
                               decision_id: str | None = Query(default=None, max_length=120),
                               mode: str = Query(default="live", pattern="^live$")):
@@ -520,7 +520,7 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         failures.pop(key, None)   # answered here: not again
         return body
 
-    @router.post("/api/orchestrator/desk/ai/ask")
+    @router.post("/api/ideas/desk/ai/ask")
     async def desk_ai_ask(body: AskBody, request: Request):
         from shared.observability.service_token import from_this_pc
         from ideas.aiad_text import AiadUnavailable
@@ -602,7 +602,7 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         except Exception as exc:   # noqa: BLE001 - the answer still runs; the gap is stated in the evidence
             return {"available": False, "reason": f"Trade Tracker read failed ({type(exc).__name__})"}
 
-    @router.get("/api/orchestrator/desk/ai/debrief")
+    @router.get("/api/ideas/desk/ai/debrief")
     async def desk_ai_debrief(date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
         from ideas.aiad_text import AiadUnavailable
         day = date or _today_ist()

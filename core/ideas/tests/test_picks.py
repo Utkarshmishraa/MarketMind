@@ -604,7 +604,7 @@ def test_router_serves_the_view(tmp_path):
     service, _ = make_service(tmp_path, engine({"/scanner": (200, SCANNER)}))
     app = FastAPI()
     app.include_router(build_router(service))
-    reply = TestClient(app).get("/api/orchestrator/picks")
+    reply = TestClient(app).get("/api/ideas/picks")
     assert reply.status_code == 200 and reply.json()["mode"] == "LIVE"
 
 

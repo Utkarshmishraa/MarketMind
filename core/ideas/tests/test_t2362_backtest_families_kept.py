@@ -1,4 +1,4 @@
-"""T-2362 (perf probe 30 Oct 06:01 IST: GET /api/orchestrator/backtest/families 3.9 s against 500 ms).
+"""T-2362 (perf probe 30 Oct 06:01 IST: GET /api/ideas/backtest/families 3.9 s against 500 ms).
 
 Root cause: every read opened the gate store and rebuilt the family table and the recent windows, although they change
 only when a backtest run or an approval writes the store, the night run rewrites its trades files, or a deploy changes

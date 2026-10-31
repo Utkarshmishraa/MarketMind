@@ -27,7 +27,7 @@ from ideas.ideas.router import monitor_view
 from ideas.tests.test_t566_inbox_diet import seed
 from ideas.tests.test_t602_monitor_diet import realistic  # noqa: F401  (pytest fixture)
 
-MONITOR = "/api/orchestrator/monitor"
+MONITOR = "/api/ideas/monitor"
 PREFETCH = liquidity.prefetch_contract_quotes   # the real read (conftest stubs it for other tests)
 REST_SECONDS = 2.0                              # Insight's batch while the quote class queues (23 Oct: 1.5-3.6 s)
 ON_STREAM = {"tradingsymbol": "NIFTY26OCT25000CE", "instrument_token": 1111, "lot_size": 75, "strike": 25000.0,

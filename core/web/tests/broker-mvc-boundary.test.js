@@ -21,7 +21,7 @@ describe('broker API MVC boundary', () => {
 
   it('keeps every broker route as a transport adapter to the feature controller', () => {
     const routes = routeFiles(ROUTES);
-    expect(routes.length).toBe(2);   // T-1207: only credentials and login; every other broker call goes to /mia-backend/server
+    expect(routes.length).toBe(2);   // T-1207: only credentials and login; every other broker call goes to /api/broker
 
     const violations = routes.flatMap((path) => {
       const source = readFileSync(path, 'utf8');

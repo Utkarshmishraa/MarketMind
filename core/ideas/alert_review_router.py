@@ -1,4 +1,4 @@
-"""T-1343: GET /api/orchestrator/alert-review/board?weeks=1, the flaw board of the nightly alert review.
+"""T-1343: GET /api/ideas/alert-review/board?weeks=1, the flaw board of the nightly alert review.
 
 Per flaw tag: how many alerts (successor chains counted once) had it, how many could not be checked and why, and the
 PAPER outcome of the tagged chains against the clear ones (paper_scores.score_cell: counts only below min_n).
@@ -23,7 +23,7 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None) ->
     store = ledger or PaperLedger(ledger_path(trading_db))
     marks = day_review.FeedbackStore(day_review.feedback_path(trading_db))   # T-1594 owner marks beside the tags
 
-    @router.get("/api/orchestrator/alert-review/board")
+    @router.get("/api/ideas/alert-review/board")
     async def alert_review_board(weeks: int = Query(1, ge=1, le=12)):
         try:
             return await asyncio.to_thread(alert_review.board_view, store, weeks, feedback=marks)
@@ -33,7 +33,7 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None) ->
 
     # T-1346 phase 2: OPEN alert candidates of the nightly search and the owner's append-only decisions. The POST is
     # behind the service token (install_service_token_guard, T-1190) like every write of this service.
-    @router.get("/api/orchestrator/alert-review/candidates")
+    @router.get("/api/ideas/alert-review/candidates")
     async def alert_review_candidates():
         try:
             return await asyncio.to_thread(tuning_decisions.candidates_view, trading_db, store)
@@ -41,7 +41,7 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None) ->
             _log.warning("alert_review_candidates_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Alert candidates unavailable; check Operations.") from exc
 
-    @router.post("/api/orchestrator/alert-review/decisions")
+    @router.post("/api/ideas/alert-review/decisions")
     async def alert_review_decision(body: dict = Body(...)):
         try:
             saved = await asyncio.to_thread(tuning_decisions.decide, trading_db, store, body)

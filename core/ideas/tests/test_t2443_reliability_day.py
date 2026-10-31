@@ -149,8 +149,8 @@ def test_deploys_are_not_available_inside_the_stack_but_say_what_is_seen(tmp_pat
 def test_restart_latency_first_five_minutes_after_a_restart_vs_the_rest_of_the_day(tmp_path):
     # probe reports every minute 10:00-10:10; decisions restarts alone between 10:04 and 10:05 (cpu drops)
     reports = [(ist(10, m), (100.0 + m if m < 5 else 1.0 + m, 50.0 + m)) for m in range(0, 11)]
-    slow = [(ist(10, 4, 30 + i * 5), "ORCHESTRATOR", 2000.0 + i, "/api/orchestrator/inbox") for i in range(6)]
-    calm = [(ist(11, 0, i), "ORCHESTRATOR", 100.0, "/api/orchestrator/inbox") for i in range(20)]
+    slow = [(ist(10, 4, 30 + i * 5), "ORCHESTRATOR", 2000.0 + i, "/api/ideas/inbox") for i in range(6)]
+    calm = [(ist(11, 0, i), "ORCHESTRATOR", 100.0, "/api/ideas/inbox") for i in range(20)]
     probes = [(ist(10, 5, 1), "ORCHESTRATOR", 9000.0, "/health")]          # a /health probe: never a read
     store = ops_store(tmp_path, reports, slow + calm + probes)
     lo, hi = rd.day_bounds(DAY)

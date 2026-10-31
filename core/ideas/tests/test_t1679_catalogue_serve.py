@@ -1,6 +1,6 @@
 """T-1679: the watch catalogue read never waits for the hourly instrument-list reload or the daily membership fetch.
 
-Perf probe 24 Oct: /api/orchestrator/watch/catalogue 989-1327 ms. Root cause: past its 1 h TTL the catalogue reader
+Perf probe 24 Oct: /api/ideas/watch/catalogue 989-1327 ms. Root cause: past its 1 h TTL the catalogue reader
 waited for both Kite instrument lists through Insight (~3.5 MB NFO) and their parse, and once a day the membership read
 waited for niftyindices.com (up to 8 s). Kite publishes one instrument list per IST day, so today's rows (and a stored
 membership, labelled STALE) answer at once while ONE background reload runs. Mock transports, manual clock, no network."""

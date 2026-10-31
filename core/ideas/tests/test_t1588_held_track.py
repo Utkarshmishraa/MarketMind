@@ -143,12 +143,12 @@ def test_the_paper_ledger_run_writes_the_held_track_and_the_api_serves_it(store,
     app = FastAPI()
     app.include_router(build_router(tmp_path / "orchestrator.sqlite3", ledger))
     client = TestClient(app)
-    body = client.get("/api/orchestrator/paper-ledger", params={"kind": "HELD"}).json()
+    body = client.get("/api/ideas/paper-ledger", params={"kind": "HELD"}).json()
     assert body["status"] == "OK" and body["track"] == "HELD" and body["counterfactual"] is True
     assert body["cells"][0]["ideas"] == 1 and body["promotion_rule"] == RULE
-    session = client.get(f"/api/orchestrator/paper-ledger/sessions/{DAY}", params={"kind": "HELD"}).json()
+    session = client.get(f"/api/ideas/paper-ledger/sessions/{DAY}", params={"kind": "HELD"}).json()
     assert [r["idea_id"] for r in session["items"]] == ["h1"]
-    live = client.get("/api/orchestrator/paper-ledger").json()
+    live = client.get("/api/ideas/paper-ledger").json()
     assert "track" not in live   # the LIVE scores are never mixed with the HELD track
 
 

@@ -25,8 +25,8 @@ from ideas.tests.test_monitor_links import Tracker, at, position
 from ideas.tests.test_runtime import make_settings
 from ideas.tests.test_t566_inbox_diet import backtest_block, seed
 
-MONITOR = "/api/orchestrator/monitor"
-INBOX = "/api/orchestrator/inbox"
+MONITOR = "/api/ideas/monitor"
+INBOX = "/api/ideas/inbox"
 PENDING_ROWS = 60
 
 

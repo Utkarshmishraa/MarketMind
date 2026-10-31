@@ -747,7 +747,7 @@ def build_overview(registry: dict | None = None, files: Files | None = None, env
 
 
 def router(settings: Any):
-    """GET /api/orchestrator/settings-overview. Read-only; writes only the snapshot files next to the database."""
+    """GET /api/ideas/settings-overview. Read-only; writes only the snapshot files next to the database."""
     from fastapi import APIRouter, Query
 
     api = APIRouter()
@@ -759,7 +759,7 @@ def router(settings: Any):
     except Exception:  # noqa: BLE001 - the overview must never stop the Orchestrator from starting
         pass
 
-    @api.get("/api/orchestrator/settings-overview")
+    @api.get("/api/ideas/settings-overview")
     def settings_overview(group: str | None = Query(None, pattern="^(limits|rules|engine|alerts|data|ops|safety)$"),
                           changed: bool = Query(False)):
         return build_overview(files=files_factory(), data_dir=data_dir, group=group, only_changed=changed, write_daily=True)

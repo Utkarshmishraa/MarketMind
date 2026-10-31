@@ -4,7 +4,7 @@
 
 Flow (each service writes only its own store, T-1640):
 
-1. ``submit`` (decisions, POST /api/orchestrator/test-day/runs) writes one request file ``<requests>/<run_id>.json`` in
+1. ``submit`` (decisions, POST /api/ideas/test-day/runs) writes one request file ``<requests>/<run_id>.json`` in
    the decisions-owned volume (MIA_TEST_DAY_REQUESTS_DIR). It refuses inside the change freeze
    (shared.session.change_freeze: deploy/ops.conf FREEZE_START / FREEZE_END on a trading day), a day without recorded
    data, and a second run while one waits or runs.

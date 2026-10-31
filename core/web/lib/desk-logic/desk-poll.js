@@ -285,7 +285,7 @@
   // connection opens (true) and when it errors or closes (false): the poller's push-first cadence follows it.
   // env.url (T-1651): the stream's URL; the old Desk keeps its own path (the default), the web app's data hub passes its
   // orchestrator proxy URL.
-  const EVENTS_PATH = '/api/orchestrator/events';
+  const EVENTS_PATH = '/api/ideas/events';
   function createEvents(env) {
     const T = env.setTimeout, C = env.clearTimeout, ES = env.EventSource, win = env.window || null;
     const url = env.url ? String(env.url) : EVENTS_PATH;

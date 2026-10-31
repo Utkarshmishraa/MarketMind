@@ -25,16 +25,16 @@ def test_unknown_watch_instrument_is_404_not_503(client, monkeypatch):
     async def empty_catalogue(self):
         return [{"instrument_token": 5, "exchange": "NSE", "symbol": "X"}]
     monkeypatch.setattr(WatchMarket, "catalogue", empty_catalogue)
-    assert client.get("/api/orchestrator/watch/chart?instrument_token=1&timeframe=5m").status_code == 404
-    assert client.get("/api/orchestrator/watch/related?instrument_token=1").status_code == 404
+    assert client.get("/api/ideas/watch/chart?instrument_token=1&timeframe=5m").status_code == 404
+    assert client.get("/api/ideas/watch/related?instrument_token=1").status_code == 404
 
 
 def test_chart_data_rejects_an_unknown_interval(client):
-    assert client.get("/api/orchestrator/chart-data?symbol=NIFTY&interval=zz").status_code == 422
+    assert client.get("/api/ideas/chart-data?symbol=NIFTY&interval=zz").status_code == 422
 
 
 def test_daily_batch_rejects_a_malformed_date(client):
-    assert client.post("/api/orchestrator/batch/daily?date=2026-13-45").status_code == 422
+    assert client.post("/api/ideas/batch/daily?date=2026-13-45").status_code == 422
 
 
 def test_operations_events_limit_is_validated(client):

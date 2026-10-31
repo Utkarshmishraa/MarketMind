@@ -1,6 +1,6 @@
 // T-1399 (T-1394 section 2.1); T-2507 (design 8.1 / 8.2): the header strip model. Pure: everything comes from the
 // shell's one status hook (lib/use-shell-status.js: session mode, WS stream, the lean board view, the ONE
-// /api/market/indices poll) and the shared risk-day read (/api/orchestrator/risk-day open_risk + its open legs; no maths
+// /api/market/indices poll) and the shared risk-day read (/api/ideas/risk-day open_risk + its open legs; no maths
 // here). The strip, in this order: Session "In session · 3 h 19 m left" (+ the holiday or special-session line) · Kite
 // "Kite OK until 06:00" (T-2514: the server's kite item of header.readiness, lib/readiness.js kiteItem) · Data "Prices 2 s · capture OK" (lib/data-freshness.js, the reader of the board's header.data;
 // the status read age is its tooltip) · Ready (lib/readiness.js headerReadiness, the reader of header.readiness) · Open risk "3 open · ₹16,394 at stops" · Alerts (alerts-global/alert-count.js)

@@ -2,21 +2,21 @@
 // who/what it affects and where it is changed. Pure helpers (tested without rendering).
 //
 // READ-ONLY. Every value comes from an EXISTING read endpoint:
-//   GET /api/orchestrator/settings-overview  (settings registry rows: label, meaning, effective value, how_to_change)
+//   GET /api/ideas/settings-overview  (settings registry rows: label, meaning, effective value, how_to_change)
 //   GET /api/session/today                    (live checks: services, recorder, AI)
-//   GET /api/orchestrator/test-mode           (replay/test mode active + reason)
-//   GET /api/orchestrator/signal-engine       (engine health)
-//   GET /api/orchestrator/batch-health        (after-close batch incidents)
+//   GET /api/ideas/test-mode           (replay/test mode active + reason)
+//   GET /api/ideas/signal-engine       (engine health)
+//   GET /api/ideas/batch-health        (after-close batch incidents)
 // No write endpoint exists for these switches, and none is invented here: each row says where the change is made
 // (Settings, a Windows Tools script, or the service environment) and WHY it is read-only (`readOnly`):
 //   'safety'      - a safe default from CLAUDE.md (the observe-only engine): deliberately not
 //                   switchable from a browser, even if an endpoint existed;
 //   'no-endpoint' - no safe write endpoint exists yet.
 // T-385 (user 7 Oct): the ONE real control is the alerts-per-day display cap, backed by the EXISTING
-//   GET/POST /api/orchestrator/ui-prefs/alert-cap (orchestrator/alert_history_router.py, also used by the Orchestrator
+//   GET/POST /api/ideas/ui-prefs/alert-cap (orchestrator/alert_history_router.py, also used by the Orchestrator
 //   dashboard's "Alerts/day" selector). It only collapses extra new-idea ACTION / INFO alerts in the feed (they stay in
 //   the alert history); alerts about your own taken trades are never capped. It approves, sends and orders nothing.
-// T-2509 W (owner 31 Oct 2026): the second control, your own daily-loss limit (GET/POST /api/orchestrator/ui-prefs/day-loss,
+// T-2509 W (owner 31 Oct 2026): the second control, your own daily-loss limit (GET/POST /api/ideas/ui-prefs/day-loss,
 //   ideas/room_today.py; stored like the alerts-per-day cap, shared by every device; empty clears it). It only colours the
 //   Desk's Room today (amber near it, red past it); it never blocks, gates or sizes a trade (D-006).
 
@@ -41,7 +41,7 @@ export function switchState(value) {
   return 'unknown';
 }
 
-export const ALERT_CAP_PATH = '/api/orchestrator/ui-prefs/alert-cap';
+export const ALERT_CAP_PATH = '/api/ideas/ui-prefs/alert-cap';
 const SAFETY_ROWS = new Set(['engine']);
 
 /** Choices for the alert-cap select: '' (no cap) first, then the server's choices, plus the stored value if odd. */
@@ -59,7 +59,7 @@ export function alertCapBody(selected, source = 'web') {
   return {value, source};
 }
 
-export const DAY_LOSS_PATH = '/api/orchestrator/ui-prefs/day-loss';
+export const DAY_LOSS_PATH = '/api/ideas/ui-prefs/day-loss';
 
 /** Body for POST ui-prefs/day-loss from the typed rupees ('' = no limit). Rejects anything that is not more than 0. */
 export function dayLossBody(text, source = 'web') {

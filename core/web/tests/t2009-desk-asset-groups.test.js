@@ -39,7 +39,7 @@ export const MIXED = {
   history: [],
   session: null,
 };
-// the live read of 26 Oct 15:00 (http://127.0.0.1:4000/mia-backend/orchestrator/api/orchestrator/monitor?mode=live&view=desk):
+// the live read of 26 Oct 15:00 (http://127.0.0.1:4000/api/ideas/api/ideas/monitor?mode=live&view=desk):
 // a stock card whose compact plain answers are GREY, RED, GREY, AMBER (no GREEN answer came that day); symbol anonymised
 const LIVE_STOCK_CARD = {event_id: '2fa83bf6b88dc68c', status: 'PENDING_APPROVAL', category: 'STOCK_IDEA', segment: 'STOCK', event_at: '2026-10-26T09:45:00+05:30',
   payload: {idea_id: 'a9d6a1952c7f1cd8', event_type: 'NEW_IDEA', symbol: 'STOCKX', side: 'BUY', price: 7256.0, contract: null},

@@ -61,7 +61,7 @@ class Upstream:
             if self.fills is None:
                 return httpx.Response(404)
             return httpx.Response(200, json={"status": self.journal_status, "items": self.fills})
-        if request.url.path == "/api/orchestrator/levels":
+        if request.url.path == "/api/ideas/levels":
             trail = (body or {}).get("trail_state")
             moved = bool(trail and trail.get("peak", 0) >= 55.5)
             stop = 54.25 if moved else 42.0
@@ -73,7 +73,7 @@ class Upstream:
                              "state": {"peak": (trail or {}).get("peak"), "stop": stop, "trail_level": 61.0 if moved else None,
                                        "notices": 1 if moved else 0, "targets_hit": 0}},
                 "risk": {"rupees_to_stop": 6300.0, "max_trades_per_day": self.max_trades, "reward_risk_t1": 1.0}})
-        if request.url.path == "/api/orchestrator/risk-budget":
+        if request.url.path == "/api/ideas/risk-budget":
             return httpx.Response(200, json=self.budget) if self.budget is not None else httpx.Response(503)
         if request.url.path.startswith("/indicators/"):
             if self.underlying is None:
@@ -82,7 +82,7 @@ class Upstream:
             return httpx.Response(200, json={"as_of": as_of, "price": {"ltp": self.underlying["ltp"]},
                                              "tf": {tf: {"atr14": v, "close": (self.underlying.get("close") or {}).get(tf)}
                                                     for tf, v in self.underlying["atr"].items()}})
-        if request.url.path == "/api/orchestrator/inbox/personal-events":
+        if request.url.path == "/api/ideas/inbox/personal-events":
             self.inbox.append(body)
             return httpx.Response(200, json={"status": "accepted", "event_id": body["event_id"]})
         return httpx.Response(404)
@@ -97,7 +97,7 @@ def setup(tmp_path):
     repo.initialize()
     upstream = Upstream()
     cfg = PersonalConfig()
-    cfg.inbox_path, cfg.sync_min_seconds = "/api/orchestrator/inbox/personal-events", 0
+    cfg.inbox_path, cfg.sync_min_seconds = "/api/ideas/inbox/personal-events", 0
     tracker = PersonalTracker(repo, cfg, transport=httpx.MockTransport(upstream.handler))
     return tracker, upstream, repo
 
@@ -137,7 +137,7 @@ def test_open_levels_once_events_deduped_and_delivered(setup):
     assert view["risk"]["rupees_to_stop"] == 6300.0 and "one_r" not in view["risk"]   # T-887: no personal 1R
     assert "within_limit" not in view["risk"] and "per_trade_limit" not in view["risk"]
     # asked once per new position; T-1338: a minute later the young leg only checks whether it is linked to an idea
-    levels_calls = [body for _, path, body in upstream.calls if path == "/api/orchestrator/levels"]
+    levels_calls = [body for _, path, body in upstream.calls if path == "/api/ideas/levels"]
     assert [bool(body.get("plan_check")) for body in levels_calls] == [False, True]
     assert types(tracker) == ["PERSONAL_OPENED"]
     assert [e["event_type"] for e in upstream.inbox] == ["PERSONAL_OPENED"]
@@ -231,7 +231,7 @@ def index_setup(tmp_path):
     repo.initialize()
     upstream = IndexEngine({"NIFTY 50": 22987.4, "NIFTY BANK": 51234.5, "APLAPOLLO": 2144.25})
     cfg = PersonalConfig()
-    cfg.inbox_path, cfg.sync_min_seconds = "/api/orchestrator/inbox/personal-events", 0
+    cfg.inbox_path, cfg.sync_min_seconds = "/api/ideas/inbox/personal-events", 0
     return PersonalTracker(repo, cfg, transport=httpx.MockTransport(upstream.handler)), upstream
 
 
@@ -302,7 +302,7 @@ def test_target_and_trailing_then_close_with_net_pnl(setup):
     assert types(tracker) == ["PERSONAL_OPENED", "TARGET_1_HIT", "TRAIL_MOVED"]
     view = tracker.positions(NOW)["items"][0]
     assert view["levels"]["current_stop"] == 54.25 and view["levels"]["trailing_stop"] == 54.25
-    trail_calls = [b for _, p, b in upstream.calls if p == "/api/orchestrator/levels" and b.get("trail_state")]
+    trail_calls = [b for _, p, b in upstream.calls if p == "/api/ideas/levels" and b.get("trail_state")]
     assert len(trail_calls) == 1 and trail_calls[0]["trail_state"]["peak"] == 61.0
 
     upstream.open = False  # gone from net positions; the day's fills carry the exit
@@ -436,7 +436,7 @@ def test_levels_unavailable_is_retried_after_the_configured_wait(setup):
     original = upstream.handler
 
     def down(request):
-        if request.url.path == "/api/orchestrator/levels":
+        if request.url.path == "/api/ideas/levels":
             upstream.calls.append((request.method, request.url.path, None))
             return httpx.Response(200, json={"status": "UNAVAILABLE", "reasons": ["underlying daily ATR unavailable"]})
         return original(request)
@@ -444,11 +444,11 @@ def test_levels_unavailable_is_retried_after_the_configured_wait(setup):
     tracker.cfg.levels_retry_seconds = 300
     run(sync(upstream, tracker, NOW))
     run(sync(upstream, tracker, NOW + timedelta(minutes=1)))
-    assert upstream.count("/api/orchestrator/levels") == 1
+    assert upstream.count("/api/ideas/levels") == 1
     view = tracker.positions(NOW)["items"][0]
     assert view["levels"]["status"] == "UNAVAILABLE" and view["levels"]["stop"] is None
     run(sync(upstream, tracker, NOW + timedelta(minutes=6)))
-    assert upstream.count("/api/orchestrator/levels") == 2
+    assert upstream.count("/api/ideas/levels") == 2
 
 
 def test_market_hours_from_calendar(tmp_path):
@@ -477,12 +477,12 @@ def test_routes_and_sync_guard(setup):
     app.include_router(personal_router(tracker))
     install_cross_site_guard(app)
     client = TestClient(app)
-    assert client.post("/api/tracker/personal/sync", headers={"Origin": "https://evil.example"}).status_code == 403
-    assert client.post("/api/tracker/personal/sync").json()["last_sync_status"] == "OK"
-    body = client.get("/api/tracker/personal/positions").json()
+    assert client.post("/api/trades/personal/sync", headers={"Origin": "https://evil.example"}).status_code == 403
+    assert client.post("/api/trades/personal/sync").json()["last_sync_status"] == "OK"
+    body = client.get("/api/trades/personal/positions").json()
     assert body["source"] == "PERSONAL" and len(body["items"]) == 1
-    assert client.get("/api/tracker/personal/trades", params={"from": "2026-10-01", "to": "2026-10-05"}).json()["items"] == []
-    assert client.get("/api/tracker/personal/trades", params={"from": "2026-10-05", "to": "2026-10-01"}).status_code == 422
+    assert client.get("/api/trades/personal/trades", params={"from": "2026-10-01", "to": "2026-10-05"}).json()["items"] == []
+    assert client.get("/api/trades/personal/trades", params={"from": "2026-10-05", "to": "2026-10-01"}).status_code == 422
 
 
 def test_tracker_app_registers_personal_routes(tmp_path):
@@ -491,7 +491,7 @@ def test_tracker_app_registers_personal_routes(tmp_path):
     repo.initialize()
     from fastapi.routing import iter_route_contexts   # T-823: FastAPI >= 0.137 keeps included routers as a tree
     paths = {r.path for r in iter_route_contexts(create_app(repo).routes)}
-    assert {"/api/tracker/personal/positions", "/api/tracker/personal/trades", "/api/tracker/personal/sync"} <= paths
+    assert {"/api/trades/personal/positions", "/api/trades/personal/trades", "/api/trades/personal/sync"} <= paths
 
 
 def test_outside_session_positions_and_levels_load_without_price_alerts(setup):
@@ -524,7 +524,7 @@ def test_a_rejected_event_does_not_block_later_ones(setup):
     refused = {"PERSONAL_OPENED"}
 
     def handler(request):
-        if request.url.path == "/api/orchestrator/inbox/personal-events":
+        if request.url.path == "/api/ideas/inbox/personal-events":
             body = json.loads(request.content)
             if body["event_type"] in refused:
                 return httpx.Response(422, json={"detail": "bad"})
@@ -566,14 +566,14 @@ def test_positions_route_filters(setup):
     app.include_router(personal_router(tracker))
     client = TestClient(app)
     run(sync(upstream, tracker, ))
-    assert len(client.get("/api/tracker/personal/positions", params={"status": "open"}).json()["items"]) == 1
+    assert len(client.get("/api/trades/personal/positions", params={"status": "open"}).json()["items"]) == 1
     upstream.open = False
     run(sync(upstream, tracker, ))
-    assert client.get("/api/tracker/personal/positions", params={"open_only": "true"}).json()["items"] == []
-    assert client.get("/api/tracker/personal/positions", params={"status": "open"}).json()["items"] == []
-    assert client.get("/api/tracker/personal/positions").json()["items"] == []   # T-253: default = open only
-    assert len(client.get("/api/tracker/personal/positions", params={"status": "all"}).json()["items"]) == 1
-    assert client.get("/api/tracker/personal/positions", params={"status": "bogus"}).status_code == 422
+    assert client.get("/api/trades/personal/positions", params={"open_only": "true"}).json()["items"] == []
+    assert client.get("/api/trades/personal/positions", params={"status": "open"}).json()["items"] == []
+    assert client.get("/api/trades/personal/positions").json()["items"] == []   # T-253: default = open only
+    assert len(client.get("/api/trades/personal/positions", params={"status": "all"}).json()["items"]) == 1
+    assert client.get("/api/trades/personal/positions", params={"status": "bogus"}).status_code == 422
 
 
 # ── T-253 / R-083: fills basis, legs, anchored levels, retired limit alerts, one day summary (SYNTHETIC shapes) ──
@@ -634,7 +634,7 @@ def test_partial_exit_uses_fifo_and_keeps_levels_anchored_when_size_is_added(set
     after = tracker.positions(NOW)["items"][0]
     assert after["avg_price"] == 55.5 and after["quantity"] == 700 and after["anchor_entry"] == 51.0
     assert after["levels"]["stop"] == 42.0 and after["levels"]["targets"] == [60.0, 65.0, 72.0]
-    rule_requests = [b for _, p, b in upstream.calls if p == "/api/orchestrator/levels" and not b.get("trail_state")
+    rule_requests = [b for _, p, b in upstream.calls if p == "/api/ideas/levels" and not b.get("trail_state")
                      and not b.get("plan_check")]   # T-1338: the young leg's linked-plan check recomputes nothing
     assert len(rule_requests) == 1 and rule_requests[0]["entry_price"] == 51.0   # asked once, anchored to entry
     # 2 lots held, stop risk per lot = (55.5-42) x 350 = 4,725: facts only (T-887: no 1R, no lot count or flag)
@@ -1021,22 +1021,22 @@ def test_t2258_other_services_share_one_positions_build_per_window(setup):
     app.include_router(personal_router(tracker))
     client = TestClient(app)
     service = {"user-agent": "python-httpx/0.27.0"}
-    bodies = [client.get("/api/tracker/personal/positions", params={"status": "all"}, headers=service).content
+    bodies = [client.get("/api/trades/personal/positions", params={"status": "all"}, headers=service).content
               for _ in range(4)]
     assert calls == ["all"]                      # four service reads, one build
     assert len(set(bodies)) == 1
     assert json.loads(bodies[0])["items"] and json.loads(bodies[0])["filter"] == "all"
-    client.get("/api/tracker/personal/positions", params={"status": "open"}, headers=service)
+    client.get("/api/trades/personal/positions", params={"status": "open"}, headers=service)
     assert calls == ["all", "open"]              # one build per filter
     tagged = {"x-marketmind-caller": "orchestrator-monitor", "user-agent": "python-httpx/0.27.0"}
-    client.get("/api/tracker/personal/positions", params={"status": "all"}, headers=tagged)
+    client.get("/api/trades/personal/positions", params={"status": "all"}, headers=tagged)
     assert calls == ["all", "open"]              # an explicit caller tag is a service too
     for _ in range(2):                           # the browser: a build per read, as before
-        client.get("/api/tracker/personal/positions", params={"status": "all"},
+        client.get("/api/trades/personal/positions", params={"status": "all"},
                    headers={"user-agent": "Mozilla/5.0"})
     assert calls == ["all", "open", "all", "all"]
     clock[0] += 3.0                              # the window is over: the next service read builds again
-    client.get("/api/tracker/personal/positions", params={"status": "all"}, headers=service)
+    client.get("/api/trades/personal/positions", params={"status": "all"}, headers=service)
     assert calls[-1] == "all" and len(calls) == 5
     # the shared answer is the per-request answer's exact bytes (FastAPI's own encoding)
     raw = run(tracker.shared_positions("all"))
@@ -1044,7 +1044,7 @@ def test_t2258_other_services_share_one_positions_build_per_window(setup):
     # a plan the user sets is in the very next service read
     position_id = json.loads(raw)["items"][0]["id"]
     tracker.set_plan(position_id, 40.0)
-    client.get("/api/tracker/personal/positions", params={"status": "all"}, headers=service)
+    client.get("/api/trades/personal/positions", params={"status": "all"}, headers=service)
     assert len(calls) == 6
 
 
@@ -1069,5 +1069,5 @@ def test_t2258_window_zero_builds_every_service_read(setup):
     app.include_router(personal_router(tracker))
     client = TestClient(app)
     for _ in range(3):
-        client.get("/api/tracker/personal/positions", headers={"user-agent": "python-httpx/0.27.0"})
+        client.get("/api/trades/personal/positions", headers={"user-agent": "python-httpx/0.27.0"})
     assert calls == ["open", "open", "open"]

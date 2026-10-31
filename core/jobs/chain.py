@@ -8,7 +8,7 @@ last job, ``chain_summary``, checks every other job's recorded result for the se
 writes ONE summary next to the scheduler state: ``chain/<session>.json`` and ``chain/latest.json``. The summary says
 which jobs succeeded, failed, waited or never ran, when the chain ended, and, from the MEASURED run times of the last
 ``HISTORY_SESSIONS`` sessions, at about what time the machine can close on a typical and on the worst night. The
-decisions service shows it on System > Jobs (GET /api/orchestrator/batch-health ``chain``); the host watchdog reads
+decisions service shows it on System > Jobs (GET /api/ideas/batch-health ``chain``); the host watchdog reads
 ``done`` to stop the stack for the night (deploy/docker/rest_cycle.py). Never runs a job, never touches Kite or orders.
 """
 from __future__ import annotations

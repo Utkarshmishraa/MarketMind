@@ -21,7 +21,7 @@ from fastapi.testclient import TestClient
 from ideas import http_perf
 from ideas.tests.test_t566_inbox_diet import client, seed  # noqa: F401  (fixture)
 
-INBOX = "/api/orchestrator/inbox"
+INBOX = "/api/ideas/inbox"
 DESK_POLL = Path(__file__).resolve().parents[2] / "web" / "lib" / "desk-logic" / "desk-poll.js"
 NODE = shutil.which("node") or ("/opt/node/bin/node" if Path("/opt/node/bin/node").exists() else None)
 
@@ -121,8 +121,8 @@ def test_the_live_inbox_list_answers_a_delta_after_a_write(client):  # noqa: F81
 
 
 def test_the_three_list_reads_are_delta_reads():
-    assert http_perf.DELTA_READS == {"/api/orchestrator/ideas": "idea_id", "/api/orchestrator/inbox": "event_id",
-                                     "/api/orchestrator/session-outcomes": "idea_id"}
+    assert http_perf.DELTA_READS == {"/api/ideas/ideas": "idea_id", "/api/ideas/inbox": "event_id",
+                                     "/api/ideas/session-outcomes": "idea_id"}
     assert set(http_perf.DELTA_READS) <= set(http_perf.VERSIONED_READS)
     assert http_perf.split_since(b"mode=live&since=abc&limit=4") == (b"mode=live&limit=4", "abc")
 

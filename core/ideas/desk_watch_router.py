@@ -1,4 +1,4 @@
-"""GET /api/orchestrator/desk/watch (user 9 Oct 2026): the stable NIFTY bias, the staged rule's contract with the Market
+"""GET /api/ideas/desk/watch (user 9 Oct 2026): the stable NIFTY bias, the staged rule's contract with the Market
 Insight cross-check and the truth checks, and why there is no index idea today. READ-ONLY; logic in
 ideas/desk_watch.py. T-1348 (owner 22 Oct ~15:00): the morning watchlist and "Options to watch" blocks are gone
 (their contracts are the Desk's Ideas cards); the Desk's NIFTY bias chip is this route's one reader.
@@ -112,7 +112,7 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
         from ideas.ideas import liquidity
         return await liquidity.option_quote(symbol, contract, {})
 
-    @api.get("/api/orchestrator/desk/watch")
+    @api.get("/api/ideas/desk/watch")
     async def desk_watch() -> dict[str, Any]:
         now = datetime.now(timezone.utc)
         today = now.astimezone(dw.IST).date()

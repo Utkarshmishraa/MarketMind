@@ -98,7 +98,7 @@ export const nseDate = iso => (iso ? `${iso.slice(8, 10)}-${NSE_MONTHS[Number(is
 /** T-396 "Retry NSE fetch" (T-2507: a fix in the System › Health drawer; was System › Checks): the Orchestrator does ONE
  *  request to NSE (10 s timeout) and refuses a retry within a minute of the last attempt (429); the reply carries the
  *  attempt and the new state. */
-export const BAN_FETCH_PATH = '/api/orchestrator/ban-list/fetch';
+export const BAN_FETCH_PATH = '/api/ideas/ban-list/fetch';
 export async function retryBanFetch(post = fetch) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30_000);

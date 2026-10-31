@@ -6,7 +6,7 @@
 // Option buying: cash per lot = premium + buy charges (the idea's server sizing block, risk_budget.idea_sizing:
 // cash_per_lot, lots_that_fit_by_cash) with the Kite cash through the one account reader (lib/account-cash.js).
 // Option selling, futures and shorts: the margin one lot needs comes from Kite's margin calculation, read for the
-// SELECTED idea only (POST /api/orchestrator/risk-budget/size with exchange, tradingsymbol, kind and side:
+// SELECTED idea only (POST /api/ideas/risk-budget/size with exchange, tradingsymbol, kind and side:
 // margin_per_lot, margin_as_of, lots_that_fit_by_margin, or null with unavailable.margin); a list row's block never
 // carries it, so it says "margin read for the selected idea". Today's room is the server's room_today
 // (lib/room-today.js). Segment-generic: the kind and side come from the idea, never an option-buy default. Pure.

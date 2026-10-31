@@ -1,15 +1,16 @@
 // Explicit contract mapping: browser calls the server (via this origin), never a broker.
 // T-1598: every prefix, path and service URL comes from the one route table (lib/front-door-routes.json, read through
-// lib/front-door.cjs). The browser always uses this origin's proxy prefixes (T-129, T-771; T-1575: the web app is the
-// only published port); server-side code (SSR, route handlers) uses the internal service origin.
-import { proxyPrefix, serverApiPath, serverBackend } from './front-door.cjs';
+// lib/front-door.cjs). The browser always uses this origin's proxy prefixes /api/<service> (T-129, T-771; T-1575: the web
+// app is the only published port; T-2508 R2: the prefix names the service); server-side code (SSR, route handlers) uses
+// the internal service origin.
+import { proxyPrefix, proxyTarget, serverBackend } from './front-door.cjs';
 
 const isServer = () => typeof window === 'undefined';
 const baseUrl = (name) => (isServer() ? serverBackend(name) : proxyPrefix(name));
 
-export const serverBaseUrl = () => baseUrl('server');
-export const orchestratorBaseUrl = () => baseUrl('orchestrator');
-export const trackerBaseUrl = () => baseUrl('tracker');
+export const serverBaseUrl = () => baseUrl('broker');
+export const orchestratorBaseUrl = () => baseUrl('ideas');
+export const trackerBaseUrl = () => baseUrl('trades');
 
 export const isLoopbackHostname = (name) => ['localhost', '127.0.0.1', '[::1]', '::1'].includes(String(name || '').toLowerCase());
 
@@ -19,11 +20,14 @@ export const isLoopbackHostname = (name) => ['localhost', '127.0.0.1', '[::1]', 
 export const isTailnetHostname = (name) => /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+ts\.net$/i.test(String(name || '').trim());
 export const isTrustedAppHostname = (name) => isLoopbackHostname(name) || isTailnetHostname(name);
 
-// A browser /api/<domain>/* call goes to the server under base (the route table's server_api); anything else is unchanged.
-export function backendUrl(input, base) {
+// A /api/<service>/<path> call: unchanged in the browser (the proxy prefix), the service's internal origin + /<path> on the
+// server (SSR); anything else is unchanged.
+export function backendUrl(input) {
   if (typeof input !== 'string') return input;
-  const path = serverApiPath(input);
-  return path === null ? input : `${base}${path}`;
+  const target = proxyTarget(input.split('?')[0]);
+  if (!target) return input;
+  const [service] = target;
+  return `${baseUrl(service)}${input.slice(proxyPrefix(service).length)}`;
 }
 
 export function createReadTransport(fetcher, maxEntries = 100) {

@@ -7,7 +7,7 @@ Market Insight band (config/insight_signals.yaml votes, home market_data.signals
 Optional blocks (confluence, ATR) are simply omitted when their source does not answer a usable payload: nothing is
 estimated or invented.
 
-GET /api/orchestrator/market-context?symbol=NIFTY[&side=CE|PE&action=BUY|SELL[&strike=22500]]
+GET /api/ideas/market-context?symbol=NIFTY[&side=CE|PE&action=BUY|SELL[&strike=22500]]
 Never raises on upstream trouble: the answer is {"available": false, "reason": ...} instead.
 """
 from __future__ import annotations
@@ -684,7 +684,7 @@ def router(service: MarketContext | None = None) -> APIRouter:
     svc = service or shared_context()
     api = APIRouter()
 
-    @api.get("/api/orchestrator/market-context")
+    @api.get("/api/ideas/market-context")
     async def market_context(symbol: str = Query("NIFTY", max_length=30), side: str | None = Query(None, pattern="^(CE|PE)$"),
                              action: str = Query("BUY", pattern="^(BUY|SELL)$"), strike: float | None = Query(None, gt=0)):
         data = await svc.get(symbol.strip().upper())

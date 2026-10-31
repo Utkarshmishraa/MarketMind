@@ -313,10 +313,10 @@ def test_new_entry_event_carries_a_frozen_verdict(tmp_path, gate_root, enforce_p
     settings = make_settings(tmp_path / "live.sqlite3", insight=False)
     with TestClient(create_app(settings)) as client:
         # T-566: lists carry the compact record (verdict kept); view=full returns the stored one unchanged
-        assert client.get("/api/orchestrator/inbox").json()["items"][0]["payload"]["backtest_gate"]["verdict"] == "ELIGIBLE"
-        item = client.get("/api/orchestrator/inbox", params={"view": "full"}).json()["items"][0]
+        assert client.get("/api/ideas/inbox").json()["items"][0]["payload"]["backtest_gate"]["verdict"] == "ELIGIBLE"
+        item = client.get("/api/ideas/inbox", params={"view": "full"}).json()["items"][0]
         assert item["payload"]["backtest_gate"] == stored
-        config = client.get("/api/orchestrator/ideas/config").json()
+        config = client.get("/api/ideas/ideas/config").json()
         assert config["backtest_gate"]["mode"] == "enforce" and config["backtest_gate"]["min_trades"] == GATE["min_trades"]
 
 
@@ -365,10 +365,10 @@ def test_shadow_hold_routes_exactly_as_with_the_gate_off(tmp_path, gate_root, mo
         created = store.save_ideas([idea("STAGED_BREAKDOWN", "PE")])   # UNPROVEN family: HOLD
         settings = make_settings(tmp_path / f"{name}.sqlite3", insight=False)
         with TestClient(create_app(settings)) as client:
-            listed = client.get("/api/orchestrator/inbox").json()
+            listed = client.get("/api/ideas/inbox").json()
             event_id = created[0]["event_id"]
-            refused = client.post(f"/api/orchestrator/inbox/{event_id}/approve", json={"note": ""})
-            approved = client.post(f"/api/orchestrator/inbox/{event_id}/approve",
+            refused = client.post(f"/api/ideas/inbox/{event_id}/approve", json={"note": ""})
+            approved = client.post(f"/api/ideas/inbox/{event_id}/approve",
                                    json={"override_reason": "SIMULATED: same path in both modes"})
         return created, listed, refused, approved
     off, off_list, off_refused, off_ok = run("off", "off")

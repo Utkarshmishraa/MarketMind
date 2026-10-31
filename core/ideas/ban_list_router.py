@@ -1,18 +1,18 @@
 """T-396: F&O ban-list state for the Session page, the "Retry NSE fetch" button and the attempt ledger.
 
-GET  /api/orchestrator/ban-list/state     today's list (source, the file's trade date, fetched_at, count, names), the
+GET  /api/ideas/ban-list/state     today's list (source, the file's trade date, fetched_at, count, names), the
                                           attempts that concern it (each with its error) and the check: PASS / WARN /
                                           FAIL / N/A. WARN (D-35, user 9 Oct 2026): today's list missing, the
                                           previous trading day's list is shown for information (basis PREVIOUS_DAY
                                           + label) and stock F&O ideas are blocked until today's loads. FAIL (closed): no
                                           list from the last 3 trading days on a (possibly) trading day.
-POST /api/orchestrator/ban-list/fetch     one polite fetch of NSE fo_secban.csv now (one request, slot timeout),
+POST /api/ideas/ban-list/fetch     one polite fetch of NSE fo_secban.csv now (one request, slot timeout),
                                           refused within `retry_min_gap_seconds` of the last attempt and while one runs.
-POST /api/orchestrator/ban-list/attempts  the timer / nightly job records its attempt (OK or FAILED with the error).
-POST /api/orchestrator/ban-list/mwpl      T-2284: the after-close combined_oi job pushes NSE Clearing's MWPL / FutEq OI
+POST /api/ideas/ban-list/attempts  the timer / nightly job records its attempt (OK or FAILED with the error).
+POST /api/ideas/ban-list/mwpl      T-2284: the after-close combined_oi job pushes NSE Clearing's MWPL / FutEq OI
                                           rows of one trade date (as_of = the file's own date); every row is checked
                                           first, a bad one refuses the whole file (nothing written).
-GET  /api/orchestrator/ban-list/mwpl      the newest stored MWPL trade date, row count and source.
+GET  /api/ideas/ban-list/mwpl      the newest stored MWPL trade date, row count and source.
 
 All writes sit behind the app-wide cross-site guard (shared.observability.web_guard). Nothing here touches a broker.
 """
@@ -70,11 +70,11 @@ def build_router(store: ban_mod.BanListStore, *, events_config: Callable[[], dic
 
     router.ban_state = state   # T-2509: the operations board header reads the same state (one rule)
 
-    @router.get("/api/orchestrator/ban-list/state")
+    @router.get("/api/ideas/ban-list/state")
     async def ban_list_state():
         return await asyncio.to_thread(state)
 
-    @router.post("/api/orchestrator/ban-list/fetch")
+    @router.post("/api/ideas/ban-list/fetch")
     async def ban_list_fetch():
         if lock.locked():
             raise HTTPException(409, "An NSE fetch is already running; wait for it to finish.")
@@ -96,7 +96,7 @@ def build_router(store: ban_mod.BanListStore, *, events_config: Callable[[], dic
                                               "file_trade_date": attempt.get("file_trade_date"), "count": attempt.get("count")}})
             return {"attempt": attempt, "state": await asyncio.to_thread(state)}
 
-    @router.post("/api/orchestrator/ban-list/attempts")
+    @router.post("/api/ideas/ban-list/attempts")
     async def ban_list_attempt(body: dict):
         try:
             trigger = str(body.get("trigger") or "").upper()
@@ -111,7 +111,7 @@ def build_router(store: ban_mod.BanListStore, *, events_config: Callable[[], dic
             raise HTTPException(422, f"Invalid ban-list attempt: {exc}") from exc
         return {"recorded": row}
 
-    @router.post("/api/orchestrator/ban-list/mwpl")
+    @router.post("/api/ideas/ban-list/mwpl")
     async def ban_list_mwpl(body: dict):
         """T-2284: replace the MWPL levels of one NSE trade date (same service-token guard as POST /ban-list)."""
         try:
@@ -128,7 +128,7 @@ def build_router(store: ban_mod.BanListStore, *, events_config: Callable[[], dic
                                          fetched_at=str(fetched_at))
         return {"stored": stored, "as_of": as_of.isoformat()}
 
-    @router.get("/api/orchestrator/ban-list/mwpl")
+    @router.get("/api/ideas/ban-list/mwpl")
     async def ban_list_mwpl_summary():
         return await asyncio.to_thread(store.mwpl_summary)
 

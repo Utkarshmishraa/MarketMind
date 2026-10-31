@@ -42,7 +42,7 @@ function candles5m(untilHms, { base = 100, volume = 1000, day = D } = {}) {
 const payloadOf = (cs, extra = {}) => ({ symbol: 'X', candles: cs, source: 'kite+cache', levels: {}, is_index: false, ...extra });
 const groupsOn = { ...LEVEL_GROUPS_DEFAULT, mine: true };
 
-// SIMULATED Tracker legs (the /api/tracker/personal/positions?status=all item shape) and Kite fills (trade journal).
+// SIMULATED Tracker legs (the /api/trades/personal/positions?status=all item shape) and Kite fills (trade journal).
 const OPT = {
   id: 'P1', tradingsymbol: 'NIFTY26O1325200CE', display_name: 'NIFTY 13th w OCT 25200 CE', underlying: 'NIFTY', kind: 'OPTION', option_type: 'CE',
   expiry: '2026-10-13', exchange: 'NFO', product: 'MIS', side: 'BUY', quantity: 130, status: 'OPEN', avg_price: 118.6, avg_basis: 'FILLS_FIFO_V1',

@@ -22,20 +22,20 @@ def test_tracker_events_wait_for_approval_and_an_approval_is_never_forwarded(tmp
 
     monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
     with TestClient(create_app(settings, repo)) as client:
-        inbox = lambda: client.get("/api/orchestrator/inbox").json()  # noqa: E731
+        inbox = lambda: client.get("/api/ideas/inbox").json()  # noqa: E731
         assert "forwarding_enabled" not in inbox()
         assert not {"deliver_outbox", "deliver_handoffs"} & app_workers(client)
         tracker_event = {"event_id": "trade-1:TARGET_1_HIT", "event_type": "TARGET_1_HIT", "mode": "PAPER",
                          "underlying": "NIFTY", "provider_symbol": "NFO:NIFTY26OCT25000CE",
                          "event_timestamp": "2026-10-01T06:00:00+00:00", "setup": {"entry": 100, "target_1": 120}}
-        accepted = client.post("/api/orchestrator/inbox/events", json=tracker_event).json()
+        accepted = client.post("/api/ideas/inbox/events", json=tracker_event).json()
         assert accepted["inbox_status"] == "PENDING_APPROVAL"
-        assert client.post("/api/orchestrator/inbox/events", json={**tracker_event, "mode": "ALERT"}).status_code == 409
+        assert client.post("/api/ideas/inbox/events", json={**tracker_event, "mode": "ALERT"}).status_code == 409
         # T-2134: no SHADOW skip any more (old code answered "skipped" to any event labelled SHADOW: a mode nobody sends)
         shadow = {**tracker_event, "event_id": "trade-2:TARGET_1_HIT", "mode": "SHADOW"}
-        assert client.post("/api/orchestrator/inbox/events", json=shadow).json()["inbox_status"] == "PENDING_APPROVAL"
-        assert client.post(f"/api/orchestrator/inbox/{shadow['event_id']}/reject").status_code == 200
-        approved = client.post(f"/api/orchestrator/inbox/{tracker_event['event_id']}/approve").json()
+        assert client.post("/api/ideas/inbox/events", json=shadow).json()["inbox_status"] == "PENDING_APPROVAL"
+        assert client.post(f"/api/ideas/inbox/{shadow['event_id']}/reject").status_code == 200
+        approved = client.post(f"/api/ideas/inbox/{tracker_event['event_id']}/approve").json()
         assert approved["status"] == "APPROVED" and "forward_status" not in approved
         assert "forward_approved" not in app_workers(client)
         row = next(i for i in inbox()["items"] if i["event_id"] == tracker_event["event_id"])
@@ -51,8 +51,8 @@ def app_workers(client) -> set[str]:
 def test_ideas_endpoints_without_a_scan(tmp_path):
     settings = make_settings(tmp_path / "orchestrator.sqlite3", insight=False)
     with TestClient(create_app(settings)) as client:
-        top = client.get("/api/orchestrator/ideas/top").json()
+        top = client.get("/api/ideas/ideas/top").json()
         assert top["buy"] == [] and top["sell"] == [] and top["mode"] == "LIVE"
-        assert client.get("/api/orchestrator/ideas").json()["items"] == []
-        assert client.get("/api/orchestrator/ideas", params={"mode": "bogus"}).status_code == 422
-        assert "active" in client.get("/api/orchestrator/test-mode").json()
+        assert client.get("/api/ideas/ideas").json()["items"] == []
+        assert client.get("/api/ideas/ideas", params={"mode": "bogus"}).status_code == 422
+        assert "active" in client.get("/api/ideas/test-mode").json()

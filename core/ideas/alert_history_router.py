@@ -1,5 +1,5 @@
-"""R-101: GET /api/orchestrator/alerts/history?date=, GET /alerts/history.csv?date=, POST /alerts/history/marks and
-GET / POST /api/orchestrator/ui-prefs/alert-cap. Study and display state only; nothing here approves, alerts or orders.
+"""R-101: GET /api/ideas/alerts/history?date=, GET /alerts/history.csv?date=, POST /alerts/history/marks and
+GET / POST /api/ideas/ui-prefs/alert-cap. Study and display state only; nothing here approves, alerts or orders.
 Contract: ideas/alert_history.py."""
 from __future__ import annotations
 
@@ -49,27 +49,27 @@ def build_router(history) -> APIRouter:
         except HistoryError as exc:
             raise HTTPException(400, str(exc)) from exc
 
-    @router.get("/api/orchestrator/alerts/history")
+    @router.get("/api/ideas/alerts/history")
     async def listing(date: str | None = None):
         return await run(history.day, day_of(date))
 
-    @router.get("/api/orchestrator/alerts/history.csv")
+    @router.get("/api/ideas/alerts/history.csv")
     async def export(date: str | None = None):
         day = day_of(date)
         text = await run(history.csv, day)
         return Response(text, media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="alert-history-{day}.csv"'})
 
-    @router.post("/api/orchestrator/alerts/history/marks")
+    @router.post("/api/ideas/alerts/history/marks")
     async def marks(body: MarksBody):
         items = [m.model_dump() for m in body.items]
         return {"ok": True, "new": await run(history.mark, items, body.source or "dashboard")}
 
-    @router.get("/api/orchestrator/ui-prefs/alert-cap")
+    @router.get("/api/ideas/ui-prefs/alert-cap")
     async def cap():
         return await run(history.cap)
 
-    @router.post("/api/orchestrator/ui-prefs/alert-cap")
+    @router.post("/api/ideas/ui-prefs/alert-cap")
     async def set_cap(body: CapBody):
         return await run(history.set_cap, body.value, body.source or "dashboard")
 

@@ -1,6 +1,6 @@
 # T-870 / T-872 (industry-standard audit 16 Oct 2026, docs/reviews/2026-10/industry-standard-audit-2026-10-16.md):
 # what each idea family's rule is BASED ON and what it has actually MEASURED, shown on every Desk idea card.
-# DISPLAY ONLY: read by ideas/family_evidence.py (GET /api/orchestrator/family-evidence). Nothing here is read
+# DISPLAY ONLY: read by ideas/family_evidence.py (GET /api/ideas/family-evidence). Nothing here is read
 # by a gate, a rule, the ranking or an approval; a family's verdict never hides, blocks or sizes a card (D-006).
 #
 # families.<F>:

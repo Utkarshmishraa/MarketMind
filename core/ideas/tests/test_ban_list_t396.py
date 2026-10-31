@@ -138,7 +138,7 @@ def test_timer_slot_makes_one_request_and_records_the_attempt(tmp_path):
     assert results["nse_fo_ban"]["status"] == "UNAVAILABLE"
     assert len(calls) == 1 and calls[0].extensions["timeout"]["read"] == 10       # one polite request per slot
     [(path, sent)] = recorded
-    assert path == "/api/orchestrator/ban-list/attempts"
+    assert path == "/api/ideas/ban-list/attempts"
     assert sent["trigger"] == "TIMER" and sent["status"] == "FAILED" and "ReadTimeout" in sent["error"]
 
 
@@ -152,7 +152,7 @@ def test_timer_slot_success_reports_file_date_and_names(tmp_path):
     cli.download(slot_config(tmp_path), only=["nse_fo_ban"], http=nse(lambda r: httpx.Response(200, text=CSV_TODAY), lambda: AT_0805),
                  now=lambda: AT_0805, push_transport=httpx.MockTransport(orchestrator), ban_slot=True, trigger="TIMER")
     paths = [p for p, _ in sent]
-    assert paths == ["/api/orchestrator/ban-list", "/api/orchestrator/ban-list/attempts"]
+    assert paths == ["/api/ideas/ban-list", "/api/ideas/ban-list/attempts"]
     attempt = sent[1][1]
     assert attempt["status"] == "OK" and attempt["file_trade_date"] == "2026-10-08"
     assert attempt["symbols"] == ["AMBUJACEM", "BANDHANBNK", "LICHSGFIN", "SAIL"] and attempt["fetched_at"]
@@ -180,20 +180,20 @@ def test_state_route_and_retry_fetch(store, tmp_path):
         return reply
 
     client = app_for(store, tmp_path, handler, now)
-    before = client.get("/api/orchestrator/ban-list/state").json()
-    assert before["check"] == "FAIL" and before["retry"]["path"] == "/api/orchestrator/ban-list/fetch"
+    before = client.get("/api/ideas/ban-list/state").json()
+    assert before["check"] == "FAIL" and before["retry"]["path"] == "/api/ideas/ban-list/fetch"
 
-    failed = client.post("/api/orchestrator/ban-list/fetch").json()
+    failed = client.post("/api/ideas/ban-list/fetch").json()
     assert failed["attempt"]["status"] == "FAILED" and "ReadTimeout" in failed["attempt"]["error"]
     assert failed["attempt"]["trigger"] == "RETRY" and failed["state"]["check"] == "FAIL"
     assert len(calls) == 1                                                  # one request, no hidden retries
 
-    too_soon = client.post("/api/orchestrator/ban-list/fetch")
+    too_soon = client.post("/api/ideas/ban-list/fetch")
     assert too_soon.status_code == 429 and len(calls) == 1                 # polite: refused, NSE not asked
-    assert client.get("/api/orchestrator/ban-list/state").json()["retry"]["wait_seconds"] == 60
+    assert client.get("/api/ideas/ban-list/state").json()["retry"]["wait_seconds"] == 60
 
     clock["t"] = AT_0805 + timedelta(seconds=61)
-    ok = client.post("/api/orchestrator/ban-list/fetch").json()
+    ok = client.post("/api/ideas/ban-list/fetch").json()
     assert ok["attempt"]["status"] == "OK" and ok["state"]["check"] == "PASS"
     listed = ok["state"]["list"]
     assert listed["source"] == "NSE" and listed["file_trade_date"] == "2026-10-08" and listed["count"] == 4
@@ -216,7 +216,7 @@ def test_t1640_retry_never_writes_the_jobs_event_store(store, tmp_path):
 
 def test_retry_of_yesterdays_file_stays_fail(store, tmp_path):
     client = app_for(store, tmp_path, lambda r: httpx.Response(200, text=CSV_YESTERDAY), lambda: AT_0805)
-    body = client.post("/api/orchestrator/ban-list/fetch").json()
+    body = client.post("/api/ideas/ban-list/fetch").json()
     assert body["attempt"]["status"] == "OK" and body["attempt"]["file_trade_date"] == "2026-10-07"
     # user 9 Oct 2026: yesterday's file is stored for its own date and used as the previous day's list (WARN), not today's
     assert body["state"]["check"] == "WARN" and body["state"]["list"] is None
@@ -225,12 +225,12 @@ def test_retry_of_yesterdays_file_stays_fail(store, tmp_path):
 
 def test_attempt_route_accepts_only_job_triggers(store, tmp_path):
     client = app_for(store, tmp_path, lambda r: httpx.Response(500), lambda: AT_0805)
-    ok = client.post("/api/orchestrator/ban-list/attempts", json={"attempted_at": AT_0805.isoformat(), "trigger": "TIMER",
+    ok = client.post("/api/ideas/ban-list/attempts", json={"attempted_at": AT_0805.isoformat(), "trigger": "TIMER",
                                                                  "status": "FAILED", "error": "HTTP 403"})
     assert ok.status_code == 200 and ok.json()["recorded"]["error"] == "HTTP 403"
     for bad in ({"trigger": "RETRY", "status": "OK"}, {"trigger": "TIMER", "status": "OK", "symbols": ["BAD SYMBOL"]},
                 {"trigger": "TIMER", "status": "WHO"}):
-        assert client.post("/api/orchestrator/ban-list/attempts", json=bad).status_code == 422
+        assert client.post("/api/ideas/ban-list/attempts", json=bad).status_code == 422
 
 
 # ---------------------------------------------------------------- the paste fallback and the real app
@@ -239,17 +239,17 @@ def test_paste_with_require_today_refuses_another_date(monkeypatch, tmp_path):
     monkeypatch.setattr(api, "load_settings", lambda: make_settings(db, insight=False))
     monkeypatch.setattr(ban_mod, "ist_today", lambda: DAY)
     with TestClient(api.create_app()) as client:
-        wrong = client.post("/api/orchestrator/ban-list", json={"symbols": ["SAIL"], "as_of": "2026-10-07", "source": "MANUAL",
+        wrong = client.post("/api/ideas/ban-list", json={"symbols": ["SAIL"], "as_of": "2026-10-07", "source": "MANUAL",
                                                                 "header_trade_date": "2026-10-07", "require_today": True})
         assert wrong.status_code == 422 and "not today" in wrong.json()["detail"]
-        mismatch = client.post("/api/orchestrator/ban-list", json={"symbols": ["SAIL"], "as_of": "2026-10-08", "source": "MANUAL",
+        mismatch = client.post("/api/ideas/ban-list", json={"symbols": ["SAIL"], "as_of": "2026-10-08", "source": "MANUAL",
                                                                    "header_trade_date": "2026-10-07"})
         assert mismatch.status_code == 422
-        assert client.post("/api/orchestrator/ban-list/fetch", headers={"Origin": "https://evil.example"}).status_code == 403
-        ok = client.post("/api/orchestrator/ban-list", json={"symbols": ["SAIL"], "as_of": "2026-10-08", "source": "MANUAL",
+        assert client.post("/api/ideas/ban-list/fetch", headers={"Origin": "https://evil.example"}).status_code == 403
+        ok = client.post("/api/ideas/ban-list", json={"symbols": ["SAIL"], "as_of": "2026-10-08", "source": "MANUAL",
                                                              "header_trade_date": "2026-10-08", "require_today": True})
         assert ok.status_code == 200
         load = BanListStore(db).load_for(DAY)
         assert load["source"] == "MANUAL" and load["file_trade_date"] == "2026-10-08" and load["names"] == ["SAIL"]
-        state = client.get("/api/orchestrator/ban-list/state")
+        state = client.get("/api/ideas/ban-list/state")
         assert state.status_code == 200 and "check" in state.json()

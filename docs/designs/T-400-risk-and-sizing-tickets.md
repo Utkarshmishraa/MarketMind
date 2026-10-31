@@ -150,7 +150,7 @@ loss and the open risk to the stops. Advisory only (D-006). No "stop the day" ru
 Files:
 - new `core/orchestrator/daily_budget.py` (pure)
 - `core/orchestrator/risk.py` (`risk_today`)
-- `core/orchestrator/risk_budget_router.py` (adds `GET /api/orchestrator/risk-day`)
+- `core/orchestrator/risk_budget_router.py` (adds `GET /api/ideas/risk-day`)
 - new `core/orchestrator/tests/test_daily_budget.py`
 
 Build:
@@ -260,7 +260,7 @@ Files: new `core/orchestrator/exposure.py` (pure), `core/orchestrator/ideas/rout
 new `core/orchestrator/tests/test_exposure.py`
 
 Build:
-- Open positions come from the Tracker (`/api/tracker/personal/positions?status=open`). Unreadable → UNKNOWN, never "none".
+- Open positions come from the Tracker (`/api/trades/personal/positions?status=open`). Unreadable → UNKNOWN, never "none".
 - Direction: long CE, short PE and long futures or stock are +1. Long PE, short CE and short futures are −1.
 - `same_underlying`, `same_direction`, and `rho` = the correlation of daily log returns of the two underlyings over the
   last 60 completed sessions from stored Kite daily bars. The window is a method choice, written in the output.

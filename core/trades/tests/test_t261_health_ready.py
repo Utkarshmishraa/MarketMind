@@ -1,4 +1,4 @@
-"""T-261: Tracker /health/live, /health/ready and a real /api/tracker/status (was a constant "ok")."""
+"""T-261: Tracker /health/live, /health/ready and a real /api/trades/status (was a constant "ok")."""
 from __future__ import annotations
 
 import asyncio
@@ -38,7 +38,7 @@ def test_live_ready_and_status_report_real_state(app):
     with TestClient(app) as client:
         live = client.get("/health/live")
         ready = client.get("/health/ready")
-        status = client.get("/api/tracker/status").json()
+        status = client.get("/api/trades/status").json()
     assert live.status_code == 200 and live.json()["status"] == "live"
     assert ready.status_code == 200, ready.json()
     body = ready.json()
@@ -57,7 +57,7 @@ def test_a_stale_personal_sync_heartbeat_makes_ready_503_and_status_degraded(app
         supervisor.beat = lambda name: None if name == "personal_sync" else real_beat(name)
         supervisor.workers["personal_sync"].last_beat = time.monotonic() - 10_000
         ready = client.get("/health/ready")
-        status = client.get("/api/tracker/status")
+        status = client.get("/api/trades/status")
         live = client.get("/health/live")
     assert ready.status_code == 503 and ready.json()["failing_workers"] == ["personal_sync"]
     assert ready.json()["failing"][0]["state"] == "stale"
@@ -71,7 +71,7 @@ def test_ready_is_503_when_the_database_cannot_be_read(app, monkeypatch):
     monkeypatch.setattr(api_mod, "_db_check", lambda repo: (False, "OperationalError: unable to open database file"))
     with TestClient(app) as client:
         ready = client.get("/health/ready")
-        status = client.get("/api/tracker/status").json()
+        status = client.get("/api/trades/status").json()
     assert ready.status_code == 503 and ready.json()["database_reachable"] is False
     assert status["status"] == "degraded"
 
@@ -148,7 +148,7 @@ def test_ready_names_each_check_and_the_failed_one(app, monkeypatch):
         ok = client.get("/health/ready").json()
         monkeypatch.setattr(api_mod, "_config_check", lambda repo, personal: (False, "personal-sync settings not loaded"))
         bad = client.get("/health/ready")
-        status = client.get("/api/tracker/status").json()
+        status = client.get("/api/trades/status").json()
     assert ok["checks"] == {"workers": True, "database": True, "config": True} and ok["failed_checks"] == []
     assert bad.status_code == 503 and bad.json()["failed_checks"] == ["config"]
     assert status["status"] == "degraded" and status["config_error"] == "personal-sync settings not loaded"
@@ -156,7 +156,7 @@ def test_ready_names_each_check_and_the_failed_one(app, monkeypatch):
 
 def test_status_reports_db_and_last_positions_read(app):
     with TestClient(app) as client:
-        body = client.get("/api/tracker/status").json()
+        body = client.get("/api/trades/status").json()
     assert body["database_reachable"] is True and body["database_error"] is None
     sync = body["personal_sync"]
     assert {"last_ok_sync_at", "seconds_since_last_ok_sync", "last_error", "last_sync_status"} <= set(sync)

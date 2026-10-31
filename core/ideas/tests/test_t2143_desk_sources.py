@@ -32,7 +32,7 @@ def test_the_desk_explanation_body_lists_the_library_sources():
     app = FastAPI()
     app.include_router(desk_ai_router.build_router(Repo(), Store(), None, answer_fn=answer_fn,
                                                    personal_fn=lambda day=None: asyncio.sleep(0, {"available": True}), inline_wait_s=2.0))
-    r = TestClient(app).get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"}).json()
+    r = TestClient(app).get("/api/ideas/desk/ai/explain", params={"idea_id": "i-1"}).json()
     assert r["available"] is True
     assert r["sources"] == [{k: SOURCES[0][k] for k in ("title", "published_at", "source_type", "source_name", "url")}]
     assert r["retrieval"] == {"used": True, "count": 1}

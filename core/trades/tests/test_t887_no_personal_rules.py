@@ -63,7 +63,7 @@ def test_open_leg_above_an_old_1r_gets_no_personal_flag_rule_or_r_and_the_budget
     assert "above_1r" not in [r["rule"] for r in item["verdict"]["rules_broken"]]
     assert not PERSONAL.search(json.dumps(body)), PERSONAL.search(json.dumps(body))
     assert not PERSONAL.search(json.dumps(upstream.inbox))
-    assert upstream.count("/api/orchestrator/risk-budget") == 0
+    assert upstream.count("/api/ideas/risk-budget") == 0
 
 
 def test_realised_loss_past_an_old_daily_budget_raises_no_daily_budget_alert(setup, monkeypatch):

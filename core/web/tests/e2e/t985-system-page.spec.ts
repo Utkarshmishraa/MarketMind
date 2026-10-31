@@ -9,7 +9,7 @@ async function mockSystemData(page: import('@playwright/test').Page) {
     const request = route.request();
     const url = new URL(request.url());
     if (request.method() !== 'GET' && request.method() !== 'HEAD' && request.method() !== 'OPTIONS') return route.abort();
-    if (url.origin === appOrigin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.continue();
+    if (url.origin === appOrigin && !url.pathname.startsWith('/api/')) return route.continue();
     if (url.pathname.endsWith('/system/links')) {
       return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({items: [
         {name: 'Market feed', group: 'Market data', status: 'UP', ms: 18, description: 'Latest fixture observation', url: 'http://127.0.0.1:8000/health'},
@@ -17,14 +17,14 @@ async function mockSystemData(page: import('@playwright/test').Page) {
         {name: 'Nightly jobs', group: 'Operations', status: 'DEGRADED', ms: 34, description: 'One result needs attention', url: 'http://127.0.0.1:8000/health'},
       ], observed_at: '2026-10-08T06:10:00Z'})});
     }
-    if (url.pathname.endsWith('/api/orchestrator/batch-health')) {
+    if (url.pathname.endsWith('/api/ideas/batch-health')) {
       return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({
         observed_at: '2026-10-08T06:10:00Z', alerts: [{kind: 'BACKTEST_RESULTS_STALE', severity: 'WARNING',
           summary: 'Backtest results are from 7 Oct 2026', message: 'Fixture backtest results are from 7 Oct 2026.'}],
         jobs: [],
       })});
     }
-    if (url.pathname.endsWith('/api/orchestrator/settings-overview')) {
+    if (url.pathname.endsWith('/api/ideas/settings-overview')) {
       return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({settings: [
         {key: 'MARKET_DATA_MODE', value: 'SIMULATED', group: 'Market data', updated_at: '2026-10-08T06:10:00Z'},
         {key: 'DESK_SOUND', value: 'OFF', group: 'Desk', updated_at: '2026-10-08T06:10:00Z'},

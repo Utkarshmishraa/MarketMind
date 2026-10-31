@@ -5,11 +5,11 @@ for (const input of ['wheel', 'keyboard']) {
   test(`T-1384 Service health is reachable by ${input} at 1366x768`, async ({page}) => {
     await page.setViewportSize({width: 1366, height: 768});
     await page.clock.setFixedTime(new Date(BOARD_AT));
-    await page.route('**/mia-backend/**', route => route.fulfill({json: {
+    await page.route('**/api/{broker,ideas,trades}/**', route => route.fulfill({json: {
       mode: 'SIMULATED', status: 'UNKNOWN', items: [], checks: [], jobs: [], settings: [],
     }}));
     await page.route('**/api/operations/board', route => route.fulfill({json: BOARD_AI_ON}));
-    await page.route('**/orchestrator/health', route => route.fulfill({json: {
+    await page.route('**/api/ideas/health', route => route.fulfill({json: {
       platform: 'UP', orchestrator: 'UP', server: 'UP', insight: 'UP', tracker: 'UP', zerodha: 'UP',
     }}));
     await page.goto('/system?view=services');

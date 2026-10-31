@@ -3,7 +3,7 @@
 // a heartbeat (the oldest VISIBLE tab; with every tab hidden, the oldest tab). The leader alone fetches (through the one
 // conditional GET of desk-poll.js createReader: ETag 304s and list deltas) and broadcasts each answer; the other tabs
 // keep the broadcast answers and read from them. The leader also holds the browser's ONE Orchestrator event stream
-// (the orchestrator proxy's /api/orchestrator/events, T-1651) and relays its frames to every tab.
+// (the orchestrator proxy's /api/ideas/events, T-1651) and relays its frames to every tab.
 //
 //   hub.read(url, {maxAgeMs, timeoutMs, signal}) -> Promise<body>
 //       A poll (maxAgeMs > 0): an answer at most maxAgeMs old (fetched by any tab) is reused; otherwise the leader fetches
@@ -40,7 +40,7 @@ export const PEER_TTL_MS = 3500;     // a tab silent this long has gone
 export const JOIN_MS = 150;          // a new tab listens this long for older tabs before it opens the event stream
 export const LEADER_WAIT_MS = 10000; // a follower whose leader has not answered by then fetches itself
 const MAX_CACHED = 96;               // answers kept per tab (the oldest go first; a page reads a few dozen URLs)
-const PROXY_API = /^\/mia-backend\/orchestrator(\/api\/(orchestrator|operations|market|providers)\/)/;
+const PROXY_API = /^\/api\/ideas(\/api\/(ideas|operations|market|providers)\/)/;
 
 /** The browser-wide key of a GET: same-origin path + query; the web's proxy path and the Desk's path of one Orchestrator
  * read are the same key (both reach the same backend through this origin). */

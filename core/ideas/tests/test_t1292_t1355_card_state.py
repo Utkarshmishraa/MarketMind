@@ -81,13 +81,13 @@ def test_the_explain_route_sends_the_quote_inside_the_card_state(monkeypatch):
     app = FastAPI()
     app.include_router(desk_ai_router.build_router(_Repo(), _Store(), None, answer_fn=answer_fn, personal_fn=personal_fn, inline_wait_s=2.0))
     c = TestClient(app)
-    assert c.get("/api/orchestrator/desk/ai/explain", params={"idea_id": "sim-w"}).json()["available"]
+    assert c.get("/api/ideas/desk/ai/explain", params={"idea_id": "sim-w"}).json()["available"]
     question, evidence = seen[0]
     state = evidence["idea"]["card_state"]
     assert state["entered"] is False and state["quote"] == "missing"
     assert "quote_now" not in evidence and "card_state.entered" in question and "card_state.quote" in question
     # the ask route's focus row carries the same card state; no evidence note says SHADOW any more
-    c.post("/api/orchestrator/desk/ai/ask", json={"question": "what about this one", "idea_id": "sim-w"})
+    c.post("/api/ideas/desk/ai/ask", json={"question": "what about this one", "idea_id": "sim-w"})
     ask_evidence = seen[1][1]
     assert ask_evidence["focus"]["idea"]["card_state"]["quote"] == "missing"
     assert "shadow" not in json.dumps(ask_evidence).lower()

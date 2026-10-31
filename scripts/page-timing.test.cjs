@@ -27,15 +27,15 @@ function fakeClock() {
 }
 
 test('the ideas event stream, the price stream and EventSource requests are streams; data reads are not', () => {
-  assert.equal(isStream(req('http://x/api/orchestrator/events')), true);
+  assert.equal(isStream(req('http://x/api/ideas/events')), true);
   assert.equal(isStream(req('http://x/api/zerodha/prices/stream?symbols=A')), true);
   assert.equal(isStream(req('http://x/anything', 'eventsource')), true);
   // T-2110: the browser's front-door paths, the one rule shared with the in-app beacon (core/web/lib/stream-paths.cjs)
-  assert.equal(isStream(req('http://x/mia-backend/server/zerodha/prices/stream?symbols=NSE%3ANIFTY')), true);
-  assert.equal(isStream(req('http://x/mia-backend/orchestrator/api/orchestrator/events')), true);
-  assert.equal(isStream(req('http://x/api/market-insight/stream-health')), false);
-  assert.equal(isStream(req('http://x/api/orchestrator/monitor?view=desk')), false);
-  assert.equal(isStream(req('http://x/mia-backend/orchestrator/api/operations/events')), false);   // a POST beacon, it ends
+  assert.equal(isStream(req('http://x/api/broker/zerodha/prices/stream?symbols=NSE%3ANIFTY')), true);
+  assert.equal(isStream(req('http://x/api/ideas/api/ideas/events')), true);
+  assert.equal(isStream(req('http://x/api/market-data/stream-health')), false);
+  assert.equal(isStream(req('http://x/api/ideas/monitor?view=desk')), false);
+  assert.equal(isStream(req('http://x/api/ideas/api/operations/events')), false);   // a POST beacon, it ends
   assert.equal(isStream(req('http://x/api/shell/stream')), false);   // a plain GET of the WebSocket's health
 });
 
@@ -43,9 +43,9 @@ test('a page with an open event stream settles when its data reads are done (old
   const page = new EventEmitter();
   const clock = fakeClock();
   const timing = trackQuiet(page, {now: clock.now, setTimer: clock.setTimer});
-  const stream = req('http://x/api/orchestrator/events', 'eventsource');
-  const monitor = req('http://x/api/orchestrator/monitor?view=desk');
-  const inbox = req('http://x/api/orchestrator/inbox?limit=200');
+  const stream = req('http://x/api/ideas/events', 'eventsource');
+  const monitor = req('http://x/api/ideas/monitor?view=desk');
+  const inbox = req('http://x/api/ideas/inbox?limit=200');
   page.emit('request', stream);
   page.emit('request', monitor);
   page.emit('request', inbox);
@@ -56,20 +56,20 @@ test('a page with an open event stream settles when its data reads are done (old
   const r = await done;
   assert.equal(r.timedOut, false);
   assert.equal(r.settledMs, 2900);
-  assert.deepEqual(r.streams, ['http://x/api/orchestrator/events']);
+  assert.deepEqual(r.streams, ['http://x/api/ideas/events']);
 });
 
 test('a read that never answers is named at the cap', async () => {
   const page = new EventEmitter();
   const clock = fakeClock();
   const timing = trackQuiet(page, {now: clock.now, setTimer: clock.setTimer, capMs: 15000});
-  page.emit('request', req('http://x/mia-backend/server/news'));
+  page.emit('request', req('http://x/api/broker/news'));
   const done = timing.wait();
   clock.run(20000);
   const r = await done;
   assert.equal(r.timedOut, true);
   assert.equal(r.settledMs, 15000);
-  assert.deepEqual(r.busy, ['http://x/mia-backend/server/news']);
+  assert.deepEqual(r.busy, ['http://x/api/broker/news']);
 });
 
 test('a failed read ends like a finished one', async () => {
@@ -107,12 +107,12 @@ test('a path polling every 1 s after its first answer does not keep the page loa
   const page = new EventEmitter();
   const clock = fakeClock();
   const timing = trackQuiet(page, {now: clock.now, setTimer: clock.setTimer, capMs: 15000});
-  const positions = req('http://x/mia-backend/tracker/api/tracker/personal/positions?status=all');
+  const positions = req('http://x/api/trades/api/trades/personal/positions?status=all');
   page.emit('request', positions);
   const done = timing.wait();
   clock.at(250); page.emit('requestfinished', positions);
   for (let i = 0; i < 14; i += 1) {
-    const prices = req('http://x/mia-backend/tracker/api/tracker/personal/prices');
+    const prices = req('http://x/api/trades/api/trades/personal/prices');
     clock.at(300 + i * 450); page.emit('request', prices);
     clock.at(330 + i * 450); page.emit('requestfinished', prices);
   }

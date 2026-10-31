@@ -21,7 +21,7 @@ from ideas.ideas import monitor_shared
 from ideas.inbox import HELD_BACKTEST
 
 # T-602: GET /monitor?view=desk leaves each entry card's evidence out of the queue rows (0.63 -> ~0.23 MB on the
-# 9 Oct-sized fixture); GET /api/orchestrator/inbox/{event_id} returns it when the case file opens. Row-level fields
+# 9 Oct-sized fixture); GET /api/ideas/inbox/{event_id} returns it when the case file opens. Row-level fields
 # (status, payload, risk_gate verdict / checks / reasons, approval, liquidity, blocked_by, reward:risk, contract state,
 # already_approved) stay on the row because the lists, chips, CHASE flag and sounds read them.
 DESK_DETAIL_KEYS = ("sizing", "risk_day", "time_facts", "stop_check", "exposure", "guardrails", "message", "history",
@@ -30,7 +30,7 @@ DESK_DETAIL_KEYS = ("sizing", "risk_day", "time_facts", "stop_check", "exposure"
 # T-566 (9 Oct session: /monitor p50 5.8 s, /inbox p50 4.3 s, 1.6 MB bodies). Only rows the desk can act on get the
 # full gate / liquidity / backtest annotation; a lapsed or decided row gets a light shape (its stored fields, the
 # rule limits stamped by the gate, no backtest). Lists carry a backtest summary; the full block is on
-# GET /api/orchestrator/inbox/{event_id} and on /inbox?view=full. Technical cache windows only (no trading value):
+# GET /api/ideas/inbox/{event_id} and on /inbox?view=full. Technical cache windows only (no trading value):
 # a light row's annotation depends on nothing but the row and risk.yaml; card facts and the sizing block are
 # information only (D-006) and already read 30 s-cached Tracker positions.
 FULL_STATUSES = frozenset({"PENDING_APPROVAL", HELD_BACKTEST})
@@ -46,7 +46,7 @@ def actionable_row(item: dict) -> bool:
 
 
 # T-1731: what the inbox list keeps of an out-of-window held row's stored hold record (the plain reason and its code);
-# the figures, run and version stamps (~0.9 KB a row, 144 rows on Sat 24 Oct) stay on GET /api/orchestrator/inbox/{id}
+# the figures, run and version stamps (~0.9 KB a row, 144 rows on Sat 24 Oct) stay on GET /api/ideas/inbox/{id}
 HOLD_COMPACT_KEYS = ("gate", "status", "mode", "code", "reason")
 
 
@@ -74,7 +74,7 @@ def backtest_summary(block) -> Any:
     shown layer only (`primary`, else the first): its symbol development figures and the universe development n /
     T1 rate / expectancy, which is what the desk case file and the coach read. `summary` names n, expectancy and the
     evidence class of that layer. The other layers, holdout figures and per-stat baselines are on the detail read
-    (GET /api/orchestrator/inbox/{event_id}, /inbox?view=full)."""
+    (GET /api/ideas/inbox/{event_id}, /inbox?view=full)."""
     if not isinstance(block, dict) or block.get("view") == "summary":
         return block
     layers = block.get("layers") if isinstance(block.get("layers"), dict) else {}
@@ -139,7 +139,7 @@ def list_row(item: dict, actionable: bool = True, keep_message: bool = True) -> 
     """T-566: the list form of an annotated row (in place). The backtest block becomes its summary, the stored
     backtest-gate record its compact form and PASS checks lose their reason text. A row that is not actionable also
     leaves out its status-change log (`history`) and, when `keep_message` is False (a notice the desk never lists),
-    its notification text; both are on GET /api/orchestrator/inbox/{event_id}."""
+    its notification text; both are on GET /api/ideas/inbox/{event_id}."""
     if isinstance(item.get("backtest"), dict):
         item["backtest"] = backtest_summary(item["backtest"])
     item["payload"] = light_payload(item.get("payload"))
@@ -206,7 +206,7 @@ def project(value: Any, spec: Any) -> Any:
 # approval texts `override` / `why` (the desk words its own approval line and reads only `state` and `never`), the
 # gate's config stamp and its lists of failed / unavailable check names (the desk reads every check itself) and each
 # check's `passed` flag (its `status` says the same), and the event check's coverage table, its unavailable / notes
-# lists and checklist copy (the case file shows its `flag` / `state` / `detail` line). Everything stays on GET /api/orchestrator/inbox/{event_id} and on
+# lists and checklist copy (the case file shows its `flag` / `state` / `detail` line). Everything stays on GET /api/ideas/inbox/{event_id} and on
 # the default /monitor body.
 DESK_LIST_TRIM = {"payload.detail": ("level_inputs", "evidence", "short_rule"),
                   "approval": ("override", "why"),
@@ -262,7 +262,7 @@ def desk_row(item: dict) -> dict:
 # "Backtest gate" line and the family name), and the values its family's held cards share are sent ONCE in the body's
 # `backtest_families` map. The card names its family in payload.backtest_family; desk-model.js joinBacktestFamilies puts
 # the card back together ({...family part, ...card part}, exact for these keys). The full records (reasons, regime,
-# older-version figures, cache keys) stay on GET /api/orchestrator/inbox/{event_id}, which the case file reads on open
+# older-version figures, cache keys) stay on GET /api/ideas/inbox/{event_id}, which the case file reads on open
 # (T-602), and on the default /monitor body.
 DESK_HELD_BACKTEST_KEYS = {
     # T-2243: no `reason` (the case file's "Backtest gate" line takes it from the full record on GET /inbox/{event_id})
@@ -471,7 +471,7 @@ def desk_view(result: dict) -> dict:
     if isinstance(result.get("active"), list):
         result = {**result, "active": [active_list_row(r) for r in result["active"]]}
     return {**result, "queue": queue, "view": "desk", "backtest_families": families,
-            "detail": {"path": "/api/orchestrator/inbox/{event_id}", "omitted": list(DESK_DETAIL_KEYS),
+            "detail": {"path": "/api/ideas/inbox/{event_id}", "omitted": list(DESK_DETAIL_KEYS),
                        "lanes": ["queue.items", "queue.blocked", "queue.hard_to_exit", "queue.held", "queue.notices"],
                        "trimmed": [f"{where}.{k}" for where, keys in DESK_LIST_TRIM.items() for k in keys],
                        "trimmed_lanes": ["queue.items", "queue.blocked", "queue.hard_to_exit", "queue.held",

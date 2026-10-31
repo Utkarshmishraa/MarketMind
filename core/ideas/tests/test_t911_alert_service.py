@@ -286,15 +286,15 @@ def test_the_read_api_and_the_monitor_feed_carry_the_same_ids(store):
     app = FastAPI()
     app.include_router(build_router(store, acks))
     client = TestClient(app)
-    body = client.get("/api/orchestrator/alerts").json()
+    body = client.get("/api/ideas/alerts").json()
     (item,) = body["items"]
     assert item["event_id"] == "p-api" and item["alert_key"] == item["alert_id"]
     assert item["data_as_of"].startswith("2026-10-19T03:59:57") and item["data_source"] == "kite_tick"
     with store.connect() as conn:
         shown = feed.annotate(conn, [{"event_id": "p-api", "event_at": "2026-10-19T04:00:00+00:00"}], datetime.now(UTC))
     assert shown[0]["alert_key"] == item["alert_key"]
-    assert client.post(f"/api/orchestrator/alerts/{item['alert_id']}/ack", json={"source": "aiad"}).status_code == 200
-    assert client.get("/api/orchestrator/alerts").json()["items"][0]["acked"] is True
+    assert client.post(f"/api/ideas/alerts/{item['alert_id']}/ack", json={"source": "aiad"}).status_code == 200
+    assert client.get("/api/ideas/alerts").json()["items"][0]["acked"] is True
 
 
 def test_the_desk_and_the_app_shell_key_on_the_same_alert_ids():

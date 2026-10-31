@@ -33,15 +33,15 @@ deleted; the folder, its compose COPY lines, the `services.json` `also_copies` c
 | The Desk's copy of the token CSS | `scripts/ui_tokens.py` / `scripts/regen.py` output `core/orchestrator/dashboard/ui-tokens.css` |
 | The old Desk's gate jobs | `scripts/release-gate.sh`: the O-08 "browser panels (e2e)" block (`ui_one`, `ui_aggregate`, the `*-ui.cjs` loop, the `uiagg` job), the "browser smoke (Orchestrator dashboard)" job, their `area_of` / `FAIL_ORDER` / `FIRST` / slot-weight entries; the `nodetest` guard now checks `core/tests/*.js` instead of a deleted file |
 
-Kept for now: the same-origin API prefixes (`/api/orchestrator|operations|market|providers`, route table
+Kept for now: the same-origin API prefixes (`/api/ideas|operations|market|providers`, route table
 `same_origin_api`) are still proxied to decisions. The React Desk never uses them (`t1645-react-desk-proxy.test.js`);
-whether any other page still names them without `/mia-backend/orchestrator` needs its own check before they go.
+whether any other page still names them without `/api/ideas` needs its own check before they go.
 T-1745 check (24 Oct): one caller is left, so the prefixes stay: the Paper ledger page's session read
-(`components/paper-ledger/PaperLedger.jsx` `fetchLedgerSession(fetch, ...)` -> `/api/orchestrator/paper-ledger/sessions/...`
+(`components/paper-ledger/PaperLedger.jsx` `fetchLedgerSession(fetch, ...)` -> `/api/ideas/paper-ledger/sessions/...`
 on the page's own origin). Once it reads through the proxy (`backendFetch` / the orchestrator base), `same_origin_api` and
 its middleware branch can be deleted.
 T-1757 (24 Oct): done. The Paper ledger's reads (`components/paper-ledger/model.js`, both the scores and the session read)
-use the orchestrator base `/mia-backend/orchestrator`; `same_origin_api`, `orchestrator-routes.cjs`, its next.config.js
+use the orchestrator base `/api/ideas`; `same_origin_api`, `orchestrator-routes.cjs`, its next.config.js
 rewrites and the middleware / write-route / backend-unavailable branches are deleted (route table `removed`).
 
 ## Tests: deleted, and what replaces each

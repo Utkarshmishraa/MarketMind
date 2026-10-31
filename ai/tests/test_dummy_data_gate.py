@@ -23,11 +23,11 @@ CLOSED = {"enabled": True, "active": True, "available": True, "market_live": Fal
 def make_client(tmp_path, test_mode, seen):
     def mia(request):
         seen.append((request.url.path, dict(request.url.params)))
-        if request.url.path == "/api/orchestrator/test-mode":
+        if request.url.path == "/api/ideas/test-mode":
             return httpx.Response(200, json=test_mode) if test_mode is not None else httpx.Response(500)
-        if request.url.path == "/api/orchestrator/ideas":
+        if request.url.path == "/api/ideas/ideas":
             return httpx.Response(200, json={"items": [], "test": request.url.params.get("mode") == "replay"})
-        if request.url.path == "/api/orchestrator/history":
+        if request.url.path == "/api/ideas/history":
             return httpx.Response(200, json={"items": []})
         return httpx.Response(404)
     db = tmp_path / "d.sqlite3"
@@ -55,7 +55,7 @@ def test_replay_refused_while_market_live_or_unknown(tmp_path, status):
     assert r.status_code == 409 and r.json()["detail"] == gate["reason"]
     r = c.post("/v1/market/ask", headers=H, json={"question": "What happened?", "mode": "replay", "session": "2026-10-08"})
     assert r.status_code == 409
-    assert not [p for p in seen if p[0] == "/api/orchestrator/ideas" and p[1].get("mode") == "replay"]   # never fetched
+    assert not [p for p in seen if p[0] == "/api/ideas/ideas" and p[1].get("mode") == "replay"]   # never fetched
     assert c.get("/v1/market/desk?mode=live&session=2026-10-08", headers=H).status_code == 200      # live untouched
 
 

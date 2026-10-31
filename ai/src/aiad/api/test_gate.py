@@ -1,6 +1,6 @@
 """8 Oct 2026 (live-demo rule): AIAD's one test-mode state for the Trade desk.
 
-MIA's Orchestrator owns the answer (GET /api/orchestrator/test-mode: its session engine, the NSE holiday calendar and
+MIA's Orchestrator owns the answer (GET /api/ideas/test-mode: its session engine, the NSE holiday calendar and
 session_schedule.yaml). Replay / TEST ideas are offered only when MIA says TEST data is available, i.e. outside market
 hours; during the session, or when MIA cannot be asked, the gate is closed (fails closed) and replay is refused."""
 from __future__ import annotations
@@ -9,7 +9,7 @@ from typing import Any
 
 from aiad.intelligence.connectors.mia import ConnectorError
 
-PATH = "/api/orchestrator/test-mode"
+PATH = "/api/ideas/test-mode"
 LABEL = "TEST / HISTORICAL REPLAY"
 
 

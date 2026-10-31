@@ -111,15 +111,15 @@ def test_personal_events_are_alert_only_and_never_pending(tmp_path, pinned):
              "avg_price": 10.0, "contract": {"tradingsymbol": "X26OCT100CE", "label": "X OCT 100 CE"},
              "event_timestamp": ist(DAY, "11:00").isoformat()}
     with TestClient(create_app(settings)) as client:
-        accepted = client.post("/api/orchestrator/inbox/personal-events", json=event).json()
+        accepted = client.post("/api/ideas/inbox/personal-events", json=event).json()
         assert accepted["inbox_status"] == "ALERT_ONLY"
-        listed = client.get("/api/orchestrator/inbox").json()
+        listed = client.get("/api/ideas/inbox").json()
         assert listed["pending_by_segment"] == {"STOCK": 0, "FNO": 0}
         row = listed["items"][0]
         assert row["payload"]["avg_price"] == 10.0 and row["payload"]["contract"]["label"] == "X OCT 100 CE"  # T-218
         assert "forward_status" not in row and row["decision_note"].startswith("T-229")
-        assert client.get("/api/orchestrator/inbox", params={"view": "queue"}).json()["items"] == []
-        refused = client.post("/api/orchestrator/inbox/p1/approve", json={})
+        assert client.get("/api/ideas/inbox", params={"view": "queue"}).json()["items"] == []
+        refused = client.post("/api/ideas/inbox/p1/approve", json={})
         assert refused.status_code == 409 and "ALERT_ONLY" in refused.json()["detail"]
 
 
@@ -131,7 +131,7 @@ def test_queue_is_oldest_first_and_lapsed_items_cannot_be_approved(tmp_path, pin
     accept(store, "early", ist(DAY, "10:00"))
     accept(store, "activated", ist(DAY, "11:00"), event_type="ACTIVATED")   # lapses at 11:30
     with TestClient(create_app(settings)) as client:
-        queue = client.get("/api/orchestrator/inbox", params={"view": "queue"}).json()["items"]
+        queue = client.get("/api/ideas/inbox", params={"view": "queue"}).json()["items"]
         assert [i["event_id"] for i in queue] == ["early", "late"]
         # T-442: the read leaves the expired item out of the queue and writes nothing; the background sweep stores it
         assert store.inbox.get("activated")["status"] == "PENDING_APPROVAL"
@@ -140,7 +140,7 @@ def test_queue_is_oldest_first_and_lapsed_items_cannot_be_approved(tmp_path, pin
         assert lapsed["status"] == "LAPSED" and lapsed["decision_note"] == "lapsed: age (30 min after activated)"
         assert lapsed["history"][-1]["from"] == "PENDING_APPROVAL" and lapsed["history"][-1]["to"] == "LAPSED"
         pinned(ist(DAY, "15:00"))
-        refused = client.post("/api/orchestrator/inbox/early/approve", json={})
+        refused = client.post("/api/ideas/inbox/early/approve", json={})
         assert refused.status_code == 409 and refused.json()["detail"].startswith("Lapsed: idea expired")
         assert store.inbox.get("early")["status"] == "LAPSED"
     # reversible: restore puts it back (history kept); the next sweep applies the rules again

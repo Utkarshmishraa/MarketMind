@@ -43,7 +43,7 @@ from ideas.clock import IST
 from ideas.ideas.params import quote_stale_seconds
 
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
-PATH = "/api/orchestrator/config-context"
+PATH = "/api/ideas/config-context"
 SCHEMA = "mm.config_context.v1"
 FILES = {"risk": "risk.yaml", "ideas": "ideas.yaml", "earlyExit": "early_exit.yaml", "broker": "broker_rules.yaml",
          "batches": "batches.yaml", "marketEvents": "market_events.yaml"}

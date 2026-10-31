@@ -10,7 +10,7 @@ Tests: `core/ideas/tests/test_t491_system_status.py`.
 ## Endpoint
 
 `GET /api/system/status` on the Orchestrator (:8001). From the Next.js client use
-`${orchestratorBaseUrl()}/api/system/status` (the `/mia-backend/orchestrator/*` rewrite). It is read-only: no
+`${orchestratorBaseUrl()}/api/system/status` (the `/api/ideas/*` rewrite). It is read-only: no
 broker call, no order and no secret.
 
 - **Cache.** The answer is computed at most once every `SYSTEM_STATUS_CACHE_SECONDS` (default 5 s).
@@ -106,7 +106,7 @@ Alarm codes: `WORKER_NOT_READY`, `WORKER_DEGRADED`, `SERVICE_DOWN`, `KITE_EXPIRE
 
 ## Slow pages and APIs: `GET /api/operations/slow` (T-1661, dev perf capture)
 
-Read-only, served by decisions (browser: `/mia-backend/orchestrator/api/operations/slow`; inside Docker
+Read-only, served by decisions (browser: `/api/ideas/api/operations/slow`; inside Docker
 `http://ideas:8001/api/operations/slow`). Cached 30 s (the services' 24 h rows are re-read every 5 min; the 15-min
 window, which decides an INCIDENT, is read fresh). The operations board (`GET /api/operations/board`) carries the same
 answer as `slow`, and an INCIDENT adds a WARN cause `{"id": "slow", "label": "Slow pages and APIs"}` to
@@ -116,7 +116,7 @@ Three kinds of item, one rule (`shared/observability/page_timing.py judge`):
 
 - `page`: a page view's settled time, from the web app's beacon (`core/web/lib/page-timing.js`, one `page_timing`
   event per view, service CLIENT): from the view's start until its last data read finished and none started for 1 s.
-- `read`: one `/api/*` or `/mia-backend/*` read as the browser saw it (PerformanceResourceTiming; path only).
+- `read`: one `/api/*` read as the browser saw it (PerformanceResourceTiming; path only).
 - Never an item (T-2110): the long-lived streams (`perf-budget.json capture.streams`, one rule read by
   `core/web/lib/stream-paths.cjs` and `page_timing.is_stream_path`: the price stream, the decisions event stream, any
   EventSource or `text/event-stream` answer). They are not reads and do not keep a page loading; the answer's
@@ -147,9 +147,9 @@ segment), a service route its `apiReads` entry's `budgetMs` / `apiP95Ms[service]
      "over_since": "2026-10-24T05:45:00+00:00", "over_s": 900, "ratio": 2.17,
      "recent": {"n": 5, "requests": 5.0, "p50_ms": 6400.0, "p95_ms": 6500.0}, "day": {"n": 9, "requests": 9.0, "p50_ms": 5100.0, "p95_ms": 6500.0},
      "over_recent": true, "over_day": true,
-     "slowest_read": {"id": "/api/market-insight/signals/atm-signals", "label": "ATM signals", "p95_ms": 1500.0, "n": 5},
+     "slowest_read": {"id": "/api/market-data/signals/atm-signals", "label": "ATM signals", "p95_ms": 1500.0, "n": 5},
      "text": "Options takes 6.5 s to finish (budget 3.0 s); slowest read: ATM signals 1.5 s · last 15 min, 5 page views"},
-    {"kind": "read", "name": "atm-signals", "id": "/api/market-insight/signals/atm-signals", "label": "ATM signals", "...": "the same fields, no slowest_read"},
+    {"kind": "read", "name": "atm-signals", "id": "/api/market-data/signals/atm-signals", "label": "ATM signals", "...": "the same fields, no slowest_read"},
     {"kind": "api", "name": "market-data /api/market/quotes", "id": "INSIGHT_DATA /api/market/quotes",
      "service": "market-data", "route": "/api/market/quotes", "label": "Market data: Quotes",
      "ms": 1200.0, "p95_ms": 1200.0, "budget_ms": 500.0, "incident": true, "over_since": "...", "over_s": 900, "ratio": 2.4,

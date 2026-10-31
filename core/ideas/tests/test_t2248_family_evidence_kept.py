@@ -10,7 +10,7 @@ from ideas import clock as clk
 from ideas import family_evidence as fe
 from ideas.tests.test_t870_family_evidence import root  # noqa: F401  (pytest fixture)
 
-ROUTE = "/api/orchestrator/family-evidence"
+ROUTE = "/api/ideas/family-evidence"
 
 
 def test_t2248_repeat_reads_build_once_and_a_basis_edit_is_read_at_once(root, monkeypatch):  # noqa: F811

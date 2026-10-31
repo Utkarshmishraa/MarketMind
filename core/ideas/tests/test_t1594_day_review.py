@@ -188,21 +188,21 @@ def test_routes_read_without_writing_and_the_write_needs_the_service_token(tmp_p
     app = FastAPI()
     app.include_router(build_router(s, s.database_path, ledger=ledger, feedback=marks))
     client = TestClient(app)
-    got = client.get("/api/orchestrator/day-review", params={"session": DAY.isoformat()})
+    got = client.get("/api/ideas/day-review", params={"session": DAY.isoformat()})
     assert got.status_code == 200 and len(got.json()["cards"]) == 5
     assert not marks.database_path.exists()                               # a GET never creates the feedback file
-    refused = client.post("/api/orchestrator/day-review/feedback", json={"session": DAY.isoformat(), "idea_id": "WIN",
+    refused = client.post("/api/ideas/day-review/feedback", json={"session": DAY.isoformat(), "idea_id": "WIN",
                                                                         "verdict": "maybe"})
     assert refused.status_code == 422 and refused.json()["detail"]["problems"]
-    ok = client.post("/api/orchestrator/day-review/feedback", json={"session": DAY.isoformat(), "idea_id": "WIN",
+    ok = client.post("/api/ideas/day-review/feedback", json={"session": DAY.isoformat(), "idea_id": "WIN",
                                                                    "verdict": "worked", "tags": ["hard_to_exit"]})
     assert ok.status_code == 200 and ok.json()["feedback"]["tag_words"] == ["Hard to exit"]
-    assert client.get("/api/orchestrator/day-review/families").json()["families"]["STAGED_BREAKOUT"]["worked"] == 1
+    assert client.get("/api/ideas/day-review/families").json()["families"]["STAGED_BREAKOUT"]["worked"] == 1
     # the decisions app: the write route is behind the machine's service token (T-1190)
     real = TestClient(create_app(make_settings(tmp_path / "o.sqlite3")), raise_server_exceptions=False)
     real.headers.pop(HEADER, None)
     body = {"session": DAY.isoformat(), "idea_id": "WIN", "verdict": "worked"}
-    assert real.post("/api/orchestrator/day-review/feedback", json=body).status_code == 401
-    assert real.post("/api/orchestrator/day-review/feedback", json=body, headers={HEADER: "wrong"}).status_code == 401
-    assert real.post("/api/orchestrator/day-review/feedback", json=body,
+    assert real.post("/api/ideas/day-review/feedback", json=body).status_code == 401
+    assert real.post("/api/ideas/day-review/feedback", json=body, headers={HEADER: "wrong"}).status_code == 401
+    assert real.post("/api/ideas/day-review/feedback", json=body,
                      headers={HEADER: read_token()}).status_code == 404     # through the guard; WIN is not in that store

@@ -1,5 +1,5 @@
 // Time-awareness audit G10 (#1, #10; owner 24 Oct "every process is time-aware"): the ONE poll cadence of the web.
-// The phase is the decisions service's answer (GET /api/orchestrator/session/mode, core/orchestrator/session_mode.py over
+// The phase is the decisions service's answer (GET /api/ideas/session/mode, core/orchestrator/session_mode.py over
 // the exchange calendar), read by the shell (lib/use-shell-status.js) and published by lib/shell-session.js. The browser
 // holds no clock, weekday or holiday rule here: it only reads that answer's `mode`.
 //   in session (PRE_OPEN, LIVE, CLOSING)  -> the poll's own period

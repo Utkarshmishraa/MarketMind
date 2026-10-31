@@ -183,7 +183,7 @@ class ApiTests(unittest.TestCase):
             with TestClient(app) as client:
                 for origin in ("http://localhost:3000", "http://127.0.0.1:3000", "http://evil.test"):
                     preflight = client.options(
-                        "/api/orchestrator/batch/daily",
+                        "/api/ideas/batch/daily",
                         headers={"Origin": origin, "Access-Control-Request-Method": "GET"},
                     )
                     self.assertNotIn("access-control-allow-origin", preflight.headers, origin)
@@ -212,7 +212,7 @@ class ApiTests(unittest.TestCase):
             market = MarketClient(settings, client)
             app = create_app(settings, repository, market=market)
             with TestClient(app) as test_client:
-                response = test_client.get("/api/orchestrator/options?symbol=NIFTY")
+                response = test_client.get("/api/ideas/options?symbol=NIFTY")
             asyncio.run(client.aclose())
 
         self.assertEqual(response.status_code, 200)
@@ -232,10 +232,10 @@ class ApiTests(unittest.TestCase):
                 dashboard_route = client.get("/dashboard", follow_redirects=False)
                 review_js = client.get("/desk-review.js")
                 documentation = client.get("/documentation/readme")   # T-1575: no caller; removed with the web rewrite
-                status = client.get("/api/orchestrator/status")
-                decision = client.get("/api/orchestrator/decision")   # T-2144: retired with the NIFTY engine
-                history = client.get("/api/orchestrator/history")
-                trades = client.get("/api/orchestrator/paper-trades")
+                status = client.get("/api/ideas/status")
+                decision = client.get("/api/ideas/decision")   # T-2144: retired with the NIFTY engine
+                history = client.get("/api/ideas/history")
+                trades = client.get("/api/ideas/paper-trades")
 
             self.assertEqual(health.status_code, 200)
             # T-1645: the old Desk page and its files are deleted; this service's page sends every visit to the web Desk

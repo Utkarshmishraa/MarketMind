@@ -146,15 +146,15 @@ def test_router_endpoints(monkeypatch):
     monkeypatch.setattr(capital_snapshot, "preopen_start", lambda day: datetime(2000, 1, 1).time())
     c = _router_client(monkeypatch, {"opening_balance": 100000.0, "live_balance": 90000.0, "collateral": 0.0,
                                      "fetched_at": "2026-10-08T09:05:00+05:30"})
-    body = c.get("/api/orchestrator/risk-budget").json()
+    body = c.get("/api/ideas/risk-budget").json()
     # T-882: no 1R; the base and live cash are the Kite facts
     assert body["one_r"] is None and body["equity"] == 100000.0 and body["confirmed"] is False
     assert body["enforced"] is False
     assert body["equity_source"] == "KITE_MARGINS" and body["live_cash"] == 90000.0 and "ceilings" not in body
-    s = c.post("/api/orchestrator/risk-budget/size", json={"entry": 100, "stop": 95, "lot_size": 100}).json()
+    s = c.post("/api/ideas/risk-budget/size", json={"entry": 100, "stop": 95, "lot_size": 100}).json()
     # T-882: lots that fit by Kite live cash, none by risk
     assert "lots_that_fit_by_risk" not in s and s["lots_that_fit_by_cash"] == int(90000 // s["cash_per_lot"])
-    d = c.get("/api/orchestrator/risk-day").json()
+    d = c.get("/api/ideas/risk-day").json()
     # T-882: no daily budget; realised net, open risk and used are still facts
     assert d["daily_budget"] is None and d["unavailable"]["daily_budget"].startswith(REMOVED)
     assert d["used"] == 0 and d["realised_net"] == 0 and d["open_risk"] == 0 and d["one_r_available"] is None
@@ -187,14 +187,14 @@ def test_closed_trade_net_proxy_returns_only_tracker_net_fields(monkeypatch):
     monkeypatch.setattr(rbr, "fetch_closed_trade_nets", fake)
     app = FastAPI()
     app.include_router(rbr.build_router(tracker_url="http://127.0.0.1:8002"))
-    body = TestClient(app).get("/api/orchestrator/personal/closed-trades?date=2026-10-09").json()
+    body = TestClient(app).get("/api/ideas/personal/closed-trades?date=2026-10-09").json()
     assert body["available"] is True and body["date"] == "2026-10-09"
     assert body["items"] == [{"id": "carried-closed", "net_pnl": 170.0, "net_pnl_reason": None}]
 
 
 def test_router_kite_unavailable_gives_unavailable_never_a_typed_number(monkeypatch):
     c = _router_client(monkeypatch, None)
-    body = c.get("/api/orchestrator/risk-budget").json()
+    body = c.get("/api/ideas/risk-budget").json()
     # T-882: the Kite reason is on the base and the live cash; 1R is removed
     assert body["one_r"] is None and body["equity"] is None and "Kite" in body["unavailable"]["base"]
     assert body["live_cash"] is None and "Kite" in body["unavailable"]["live_cash"]

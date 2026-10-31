@@ -34,7 +34,7 @@ def test_docker_probes_use_service_names_and_links_use_this_site(monkeypatch):
     assert "http://ideas:8001/health" in seen and "http://host.docker.internal:11434/api/version" in seen
     by = {i["name"]: i for i in items}
     assert by["Dashboard"]["url"] == "/dashboard" and by["Orchestrator"]["url"] == "/orchestrator-ui/"
-    assert by["MarketMind server API"]["url"] == "/mia-backend/server/docs"
+    assert by["MarketMind server API"]["url"] == "/api/broker/docs"
     assert "Project Insight" not in by   # T-1144: retired, no longer listed
     assert all(i["status"] == "UP" for i in items)
 

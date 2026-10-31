@@ -56,7 +56,7 @@ describe('fetchers', () => {
   it('reads positions through the tracker proxy', async () => {
     const f = vi.fn(async () => json({ as_of: 'x', items: [{ id: 1 }] }));
     const r = await getPersonalPositions(f);
-    expect(f.mock.calls[0][0]).toBe('/mia-backend/tracker/api/tracker/personal/positions?status=open');
+    expect(f.mock.calls[0][0]).toBe('/api/trades/api/trades/personal/positions?status=open');
     expect(r).toEqual({ as_of: 'x', items: [{ id: 1 }], day: null, sync: null });
   });
   it('defaults missing items to an empty list', async () => {
@@ -65,7 +65,7 @@ describe('fetchers', () => {
   it('passes the date range for closed trades', async () => {
     const f = vi.fn(async () => json({ items: [] }));
     await getPersonalTrades({ from: '2026-09-05', to: '2026-10-05' }, f);
-    expect(f.mock.calls[0][0]).toBe('/mia-backend/tracker/api/tracker/personal/trades?from=2026-09-05&to=2026-10-05');
+    expect(f.mock.calls[0][0]).toBe('/api/trades/api/trades/personal/trades?from=2026-09-05&to=2026-10-05');
   });
   it('surfaces the 503 detail text', async () => {
     const f = async () => json({ detail: 'Kite not logged in on this machine' }, 503);
@@ -84,7 +84,7 @@ describe('fetchers', () => {
     const file = new File(['a,b\n'], 'tradebook.csv', { type: 'text/csv' });
     const r = await importTradebook(file, f);
     const [url, init] = f.mock.calls[0];
-    expect(url).toBe('/mia-backend/server/broker/kite/tradebook/import');
+    expect(url).toBe('/api/broker/broker/kite/tradebook/import');
     expect(init.method).toBe('POST');
     expect(init.body.get('file').name).toBe('tradebook.csv');
     expect(init.headers).toBeUndefined();

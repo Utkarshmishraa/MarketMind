@@ -442,8 +442,8 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
                 return JSONResponse({"status": "duplicate", "idea_id": idea.idea_id, "reason": "concurrent duplicate"})
             return JSONResponse({"status": "accepted", "idea_id": idea.idea_id, "reason": reason})
 
-    @router.post("/api/orchestrator/signals")
-    @router.post("/api/orchestrator/signals/intraday")
+    @router.post("/api/ideas/signals")
+    @router.post("/api/ideas/signals/intraday")
     async def post_signal(request: Request, body: dict = Body(...)):
         # T-1110 (owner approved 22 Oct 12:30; live: engine_signals 0 rows, every delivery REFUSED): under Docker the
         # signal engine posts from the live-signals container, never loopback. A caller holding the machine's service
@@ -476,7 +476,7 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
                         "calibrated": False})
         return out
 
-    @router.get("/api/orchestrator/signals")
+    @router.get("/api/ideas/signals")
     async def get_signals(session: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
         await asyncio.to_thread(ensure)
         day = session or clock().astimezone(IST).date().isoformat()
@@ -489,7 +489,7 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
                 "counts": counts, "signals": rows,
                 "notice": "UNPROVEN · UNCALIBRATED rules, not validated on this system. Decision support only."}
 
-    @router.get("/api/orchestrator/signal-engine")
+    @router.get("/api/ideas/signal-engine")
     async def collector(session: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
         """The only thing the dashboard calls: engine /health (2 s timeout) plus today's signals."""
         base = (engine_url or os.environ.get(ENGINE_URL_ENV) or "http://127.0.0.1:8005").rstrip("/")
@@ -523,7 +523,7 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
         except (httpx.HTTPError, ValueError, asyncio.TimeoutError):
             return None
 
-    @router.get("/api/orchestrator/scanner")
+    @router.get("/api/ideas/scanner")
     async def scanner_proxy():
         """Display-only scanner lists from the engine. Engine down -> 200 with a stale-shaped body and engine: UNREACHABLE."""
         got = await engine_get("/scanner")
@@ -536,7 +536,7 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
                 "rising": [], "falling": [], "breakouts": [], "breakdowns": []})
         return got[1]
 
-    @router.get("/api/orchestrator/indicators/{symbol}")
+    @router.get("/api/ideas/indicators/{symbol}")
     async def indicators_proxy(symbol: str):
         sym = symbol.strip().upper()
         if not _SYMBOL.fullmatch(sym):

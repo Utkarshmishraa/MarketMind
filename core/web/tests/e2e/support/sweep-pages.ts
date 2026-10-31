@@ -57,15 +57,15 @@ const DATA_COLLECTION = {schema: 'mm.data_collection.v1', computed_at: iso(20_00
 export async function mockSystem(page: Page) {
   await mockShell(page);
   await page.route('**/api/operations/board', r => r.fulfill(json({...BOARD_AI_ON, computed_at: iso(5_000)})));
-  await page.route('**/api/orchestrator/batch-health', r => r.fulfill(json(BATCH)));
+  await page.route('**/api/ideas/batch-health', r => r.fulfill(json(BATCH)));
   await page.route('**/operations/batches', r => r.fulfill(json(OPS_BATCHES)));
   await page.route('**/batch/daily', r => r.fulfill(json({items: []})));
   await page.route('**/system/links', r => r.fulfill(json({items: [{name: 'Orchestrator', status: 'UP', ms: 12}], observed_at: iso(20_000)})));
-  await page.route('**/api/orchestrator/strategy-register*', r => r.fulfill(json(REGISTER)));
+  await page.route('**/api/ideas/strategy-register*', r => r.fulfill(json(REGISTER)));
   await page.route('**/api/operations/storage', r => r.fulfill(json(STORAGE)));   // T-1516: the service's real answer (fixture)
   await page.route('**/api/operations/data-collection', r => r.fulfill(json(DATA_COLLECTION)));   // T-2124 (fixture)
   await page.route('**/ai/model', r => r.fulfill(json({state: 'loaded', checked_at: iso(30_000), models: [{name: 'qwen2.5:7b-instruct'}]})));
-  await page.route('**/api/orchestrator/settings-overview', r => r.fulfill(json({generated_at: iso(1000), settings: [
+  await page.route('**/api/ideas/settings-overview', r => r.fulfill(json({generated_at: iso(1000), settings: [
     {key: 'engine.mode', label: 'Signal engine mode', value: 'observe', group: 'Safety'},
     {key: 'ideas.monitoring.quote_stale_seconds', label: 'Quote stale after', value: '60', group: 'Alerts'}]})));
 }
@@ -79,18 +79,18 @@ export const PAGES: {name: string; path: string; when: Date | string | number; m
   {name: 'News › India', path: '/news', when: SHELL_NOW, mock: async page => {
     await mockShell(page);
     await page.route('**/api/operations/board', r => r.fulfill(json(BOARD_AI_ON)));
-    await page.route(u => /\/(api|mia-backend\/server)\/news$/.test(u.pathname), r => r.fulfill(json(NEWS)));
+    await page.route(u => /\/api\/broker\/news$/.test(u.pathname), r => r.fulfill(json(NEWS)));
   }},
   {name: 'News › World', path: '/news?tab=world', when: SHELL_NOW, mock: async page => {
     await mockShell(page);
     await page.route('**/api/operations/board', r => r.fulfill(json(BOARD_AI_ON)));
-    await page.route(u => /\/(api|mia-backend\/server)\/news$/.test(u.pathname), r => r.fulfill(json(NEWS)));
+    await page.route(u => /\/api\/broker\/news$/.test(u.pathname), r => r.fulfill(json(NEWS)));
   }},
   ...['/backtesting', '/backtesting?tab=alert-review', '/backtesting?tab=test-day', '/backtesting?tab=my-strategies', '/paper-ledger'].map(path => ({name: `Backtest ${path}`, path, when: SHELL_NOW, mock: async (page: Page) => {
     await mockShell(page);
-    await page.route('**/api/orchestrator/backtest/families*', r => r.fulfill(json(FAMILIES)));
-    await page.route(u => u.pathname.endsWith('/api/orchestrator/paper-ledger'), r => r.fulfill(json(PAPER(new URL(r.request().url()).searchParams.get('kind') || 'LIVE'))));
-    await page.route('**/api/orchestrator/test-day/runs*', r => r.fulfill(json({days: ['2026-10-21'], runs: [], label: 'TEST / HISTORICAL REPLAY (SIMULATED)'})));
+    await page.route('**/api/ideas/backtest/families*', r => r.fulfill(json(FAMILIES)));
+    await page.route(u => u.pathname.endsWith('/api/ideas/paper-ledger'), r => r.fulfill(json(PAPER(new URL(r.request().url()).searchParams.get('kind') || 'LIVE'))));
+    await page.route('**/api/ideas/test-day/runs*', r => r.fulfill(json({days: ['2026-10-21'], runs: [], label: 'TEST / HISTORICAL REPLAY (SIMULATED)'})));
   }})),
   ...['/system', '/system?view=kite', '/system?view=services', '/system?view=storage', '/system?tab=ai']
     .map(path => ({name: `System ${path}`, path, when: SHELL_NOW, mock: mockSystem})),
@@ -98,7 +98,7 @@ export const PAGES: {name: string; path: string; when: Date | string | number; m
   // monitor (no rows), every other Desk read left to the safety net (unavailable), as a quiet start of day
   {name: 'Desk', path: '/orchestrator', when: SHELL_NOW, mock: async page => {
     await mockShell(page);
-    await page.route(u => u.pathname.endsWith('/api/orchestrator/monitor'), r => r.fulfill(json({alerts: [], active: [], queue: {items: []}, view: 'desk'})));
+    await page.route(u => u.pathname.endsWith('/api/ideas/monitor'), r => r.fulfill(json({alerts: [], active: [], queue: {items: []}, view: 'desk'})));
   }},
 ];
 

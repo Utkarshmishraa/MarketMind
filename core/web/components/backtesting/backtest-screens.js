@@ -1,7 +1,7 @@
 // T-1403 P6 (T-1394 section 6.7): the Backtest KPI strips and family cards on the one-layout template. Pure (unit-tested
-// in tests/t1403-page-screens.test.js). Inputs are the read bodies: GET /api/orchestrator/backtest/families (the
+// in tests/t1403-page-screens.test.js). Inputs are the read bodies: GET /api/ideas/backtest/families (the
 // latest COMPLETE nightly run per idea family and side, its freshness and rules version) and GET
-// /api/orchestrator/paper-ledger?kind=LIVE|REPLAY (server-scored paper cells). Formatting and colour rules only: every
+// /api/ideas/paper-ledger?kind=LIVE|REPLAY (server-scored paper cells). Formatting and colour rules only: every
 // figure, verdict and state comes from the server; unknown stays unknown (never 0). Replay / paper figures are labelled
 // as such; nothing here approves, sizes or places a trade.
 import {familiesView, familyName, moneyOrUnknown, shareOrUnknown} from './model';

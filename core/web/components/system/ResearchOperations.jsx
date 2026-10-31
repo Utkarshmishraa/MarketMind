@@ -42,7 +42,7 @@ export function serviceHealthLines(health, error = '') {
 export async function runResearchScan(trigger = triggerTickerScan, post = fetch) {
   await Promise.all([
     trigger({forceUniverseRefresh: false, maxSymbols: 50}),
-    post(`${ORCHESTRATOR_URL}/api/orchestrator/ideas/scan`, {method: 'POST'}).then(response => {
+    post(`${ORCHESTRATOR_URL}/api/ideas/ideas/scan`, {method: 'POST'}).then(response => {
       if (!response.ok) throw new Error('Research scan rejected');
     }),
   ]);

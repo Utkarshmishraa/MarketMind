@@ -17,7 +17,7 @@ from ideas.tests.test_t566_inbox_diet import INBOX, backtest_block, client, seed
 
 # the history body's size per row (core/config/ui/perf-budget.json, the inbox apiReads entry's maxBytesPerRow)
 BUDGET = json.loads((Path(__file__).resolve().parents[2] / "config" / "ui" / "perf-budget.json").read_text("utf-8"))
-HISTORY_ROW_MAX_BYTES = next(r["maxBytesPerRow"] for r in BUDGET["apiReads"] if r["route"] == "/api/orchestrator/inbox")
+HISTORY_ROW_MAX_BYTES = next(r["maxBytesPerRow"] for r in BUDGET["apiReads"] if r["route"] == "/api/ideas/inbox")
 # what desk-rows.js decidedEntriesToday / endedRows and the closed-trade review read from a history row
 SCREEN_FIELDS = ("event_id", "status", "category", "event_at", "received_at", "title", "symbol", "segment", "source")
 

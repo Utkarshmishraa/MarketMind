@@ -171,7 +171,7 @@ def test_desk_held_list_carries_the_figures_and_approval_is_refused(tmp_path, ce
     settings = make_settings(tmp_path / "live.sqlite3", insight=False)
     with TestClient(create_app(settings)) as client:
         for params in ({}, {"view": "desk"}):
-            body = client.get("/api/orchestrator/monitor", params=params).json()
+            body = client.get("/api/ideas/monitor", params=params).json()
             rows = {r["event_id"]: r for r in body["queue"]["held"]}
             assert set(rows) == {held["event_id"], unknown["event_id"]}, params   # T-2077: no figure is held too
             figures = rows[held["event_id"]]["payload"]["backtest_hold"]["figures"]
@@ -179,7 +179,7 @@ def test_desk_held_list_carries_the_figures_and_approval_is_refused(tmp_path, ce
             assert held["event_id"] not in {r["event_id"] for r in body["queue"]["items"] + body["queue"]["blocked"]}
         # T-2127: a held card is a WATCH row (desk_action.py): refused with its watch reason, written reason or not
         for reason in ("x", "SIMULATED: owner takes the negative family knowingly"):
-            refused = client.post(f"/api/orchestrator/inbox/{held['event_id']}/approve", json={"override_reason": reason})
+            refused = client.post(f"/api/ideas/inbox/{held['event_id']}/approve", json={"override_reason": reason})
             assert refused.status_code == 409, refused.text
             assert "Watch only - do not trade: Backtest loses: −₹211/lot after costs" in refused.json()["detail"]
         assert store.inbox.get(held["event_id"])["status"] == "HELD_BACKTEST"

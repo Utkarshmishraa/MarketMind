@@ -36,7 +36,7 @@ def at(monkeypatch, *when):
 
 
 def case_file(client, event_id):
-    r = client.get(f"/api/orchestrator/inbox/{event_id}", params={"fresh": "true"})
+    r = client.get(f"/api/ideas/inbox/{event_id}", params={"fresh": "true"})
     assert r.status_code == 200, r.text
     return r.json()["item"]
 
@@ -57,7 +57,7 @@ def test_a_fresh_held_entry_stays_approvable_with_a_reason_inside_the_window(tmp
         approval = case_file(client, held["event_id"])["approval"]
         assert approval["state"] == "OVERRIDE", approval
         assert approval["override"][0].startswith(HELD_PREFIX) and not approval["never"]
-        row = next(i for i in client.get("/api/orchestrator/inbox").json()["items"]
+        row = next(i for i in client.get("/api/ideas/inbox").json()["items"]
                    if i["event_id"] == held["event_id"])
         assert row["status"] == "HELD_BACKTEST" and row["approval"]["state"] == "OVERRIDE"
         assert row["risk_gate"].get("view") != "light" and "held_window_passed" not in row
@@ -72,7 +72,7 @@ def test_the_same_held_entry_after_the_window_is_refused_and_stays_held(tmp_path
         approval = case_file(client, held["event_id"])["approval"]
         assert approval["state"] == "REFUSED", approval
         assert any(n.startswith(WINDOW) for n in approval["never"]), approval["never"]
-        r = client.post(f"/api/orchestrator/inbox/{held['event_id']}/approve", json={"override_reason": REASON})
+        r = client.post(f"/api/ideas/inbox/{held['event_id']}/approve", json={"override_reason": REASON})
         assert r.status_code == 409 and WINDOW in r.text, r.text
     # nothing was rewritten: the row is still held, so the held paper track and the day review still see it as held
     assert store.inbox.get(held["event_id"])["status"] == "HELD_BACKTEST"
@@ -102,7 +102,7 @@ def test_held_exit_notices_are_never_approvable(tmp_path, cells, monkeypatch):  
         assert approval["state"] == "REFUSED", approval
         assert "STOP_HIT is a notice of a held idea, not an entry: it cannot be approved" in approval["never"]
         assert not any(o.startswith(HELD_PREFIX) for o in approval["override"])
-        r = client.post(f"/api/orchestrator/inbox/{notice['event_id']}/approve", json={"override_reason": REASON})
+        r = client.post(f"/api/ideas/inbox/{notice['event_id']}/approve", json={"override_reason": REASON})
         assert r.status_code == 409 and "not an entry" in r.text, r.text
 
 
@@ -112,7 +112,7 @@ def test_out_of_window_held_rows_list_in_the_light_shape(tmp_path, cells, monkey
     _store, created = setup(tmp_path)
     held = created["neg1:NEW_IDEA"]
     with TestClient(create_app(make_settings(tmp_path / "live.sqlite3", insight=False))) as client:
-        row = next(i for i in client.get("/api/orchestrator/inbox").json()["items"]
+        row = next(i for i in client.get("/api/ideas/inbox").json()["items"]
                    if i["event_id"] == held["event_id"])
         detail = case_file(client, held["event_id"])
     assert row["status"] == "HELD_BACKTEST"

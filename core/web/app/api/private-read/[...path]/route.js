@@ -17,10 +17,10 @@ export async function GET(request, context) {
   if (!STRIPPED_READS.some((p) => read === p || read.startsWith(`${p}/`))) return refused();
   let response;
   try {
-    response = await fetch(`${serverBackend('orchestrator')}/api/orchestrator/${read}${new URL(request.url).search}`,
+    response = await fetch(`${serverBackend('ideas')}/api/ideas/${read}${new URL(request.url).search}`,
       { cache: 'no-store', signal: AbortSignal.timeout(15000) });
   } catch {
-    return backendUnavailable('orchestrator');
+    return backendUnavailable('ideas');
   }
   // a CSV or any other non-JSON body cannot be stripped: refused (fail closed)
   if (!/json/i.test(response.headers.get('content-type') || '')) return response.ok ? refused() : NextResponse.json(

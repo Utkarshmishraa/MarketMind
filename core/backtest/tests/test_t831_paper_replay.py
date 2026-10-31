@@ -54,15 +54,15 @@ def test_t831_replay_rows_never_appear_in_live_scores(tmp_path, monkeypatch):
     app = FastAPI()
     app.include_router(build_router("unused.sqlite3", ledger))
     api = TestClient(app)
-    default = api.get("/api/orchestrator/paper-ledger").json()
-    replay = api.get("/api/orchestrator/paper-ledger", params={"kind": "REPLAY"}).json()
+    default = api.get("/api/ideas/paper-ledger").json()
+    replay = api.get("/api/ideas/paper-ledger", params={"kind": "REPLAY"}).json()
     assert default["label"] == "PAPER / SIMULATED" and default["cells"] == live_before["cells"]
     assert replay["label"] == "REPLAY / SIMULATED" and replay["kind"] == "REPLAY"
     assert replay["rule_versions"] == ["current", "t857-cap2-15m"] and {c["rule_version_id"] for c in replay["cells"]} \
         == {"current", "t857-cap2-15m"}
-    rows = api.get(f"/api/orchestrator/paper-ledger/sessions/{DAY.isoformat()}", params={"kind": "REPLAY"}).json()
+    rows = api.get(f"/api/ideas/paper-ledger/sessions/{DAY.isoformat()}", params={"kind": "REPLAY"}).json()
     assert len(rows["items"]) == 6 and all(i["basis"] == "REPLAY" for i in rows["items"])
-    assert api.get("/api/orchestrator/paper-ledger", params={"kind": "PAPER"}).status_code == 422
+    assert api.get("/api/ideas/paper-ledger", params={"kind": "PAPER"}).status_code == 422
 
 
 def test_t831_fills_tape_within_60_s_else_candle(tmp_path):

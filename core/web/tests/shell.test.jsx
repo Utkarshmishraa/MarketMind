@@ -94,10 +94,10 @@ describe('T-1266 / T-1399 shared shell reads', () => {
     expect(shellIndicesPollMs(server('CLOSED', 'POST_MARKET'))).toBe(OFF_MARKET_POLL_MS);
     expect(shellIndicesPollMs({mode: 'HOLIDAY', trading_day: false})).toBe(OFF_MARKET_POLL_MS);
     expect(OFF_MARKET_POLL_MS).toBe(15 * 60_000);
-    expect(QUERY_KEYS.configContext).toEqual(['orchestrator', '/api/orchestrator/config-context']);   // T-1208
+    expect(QUERY_KEYS.configContext).toEqual(['orchestrator', '/api/ideas/config-context']);   // T-1208
     expect(QUERY_KEYS.shellMachine).toEqual(['next', '/api/shell/machine']);
     expect(QUERY_KEYS.marketIndices).toEqual(['orchestrator', '/api/market/indices']);
-    expect(QUERY_KEYS.settingsOverview).toEqual(['orchestrator', '/api/orchestrator/settings-overview']);
+    expect(QUERY_KEYS.settingsOverview).toEqual(['orchestrator', '/api/ideas/settings-overview']);
   });
 });
 

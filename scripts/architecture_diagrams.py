@@ -269,7 +269,7 @@ def model() -> dict:
         "direct_callers": [{"path": e["path"], "reason": e["reason"], "ticket": e["ticket"]} for e in exceptions],
         "event_stream": events.group(1),
         # T-1209: the one live-price path, the EventSource URL on the server proxy prefix (no Next handler)
-        "price_stream": next(p["prefix"] for p in routes["proxies"] if p["service"] == "server") + re.search(
+        "price_stream": next(p["prefix"] for p in routes["proxies"] if p["service"] == "broker") + re.search(
             r"new EventSource\(`\$\{serverBaseUrl\(\)\}(/[^$`?]+)", _read("api_client")).group(1),
         "proxies": [p["prefix"] for p in routes["proxies"]],
     }

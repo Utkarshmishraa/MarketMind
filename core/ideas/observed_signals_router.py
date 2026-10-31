@@ -1,4 +1,4 @@
-"""GET /api/orchestrator/observed-signals (T-333 / R-098): the Observed-signals live board. Read model only; there is
+"""GET /api/ideas/observed-signals (T-333 / R-098): the Observed-signals live board. Read model only; there is
 deliberately NO write route here (an observed signal can never be approved, rejected or acted on from this board)."""
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def build_router(live, *, settings_path: Path | None = None, engine_url: str | N
     service = ObservedSignals(live, window_end=window_end, clock=clock, ltp_fetch=ltp_fetch, engine_url=engine_url,
                               bars_fetch=bars_fetch)
 
-    @router.get("/api/orchestrator/observed-signals")
+    @router.get("/api/ideas/observed-signals")
     async def observed_signals(request: Request, date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
         if service.bars_fetch is None:   # T-560: the app's ideas service (set in create_app) supplies the 1m bars
             ideas = getattr(request.app.state, "ideas_service", None)
