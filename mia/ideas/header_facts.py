@@ -66,7 +66,7 @@ def _ist(value: Any) -> datetime | None:
 
 
 def _clock(value: Any, seconds: bool = False) -> str:
-    """"10:29" (or "10:29:58") IST of an ISO time; '' when unreadable."""
+    """HH:MM (or HH:MM:SS) IST of an ISO time; '' when unreadable."""
     stamp = _ist(value)
     return stamp.strftime("%H:%M:%S" if seconds else "%H:%M") if stamp else ""
 
@@ -133,7 +133,7 @@ _TRIGGER = {"TIMER": "timer", "BATCH": "nightly job", "RETRY": "Retry NSE fetch"
 
 
 def attempt_line(a: dict) -> str:
-    """One recorded ban-list fetch attempt: "08:05 timer: FAILED (ReadTimeout) · file trade date 30-OCT-2026"."""
+    """One recorded ban-list fetch attempt: "HH:MM timer: FAILED (ReadTimeout) · file trade date 30-OCT-2026"."""
     file = f" · file trade date {_nse_date(a.get('file_trade_date'))}" if a.get("file_trade_date") else ""
     count = a.get("count")
     names = f" · {_plural(count, 'name')}" if a.get("status") == "OK" and isinstance(count, int) else ""
@@ -143,7 +143,7 @@ def attempt_line(a: dict) -> str:
 
 
 def next_try(now: datetime | None, slots: list | None, cutoff: str | None) -> str:
-    """" · next automatic try 16:30 (that one is for the next trading day)" from the jobs' ban-list slots
+    """" · next automatic try HH:MM (that one is for the next trading day)" from the jobs' ban-list slots
     (batches.yaml loop.ban_list_slots_ist, served by config_context ``banSlots``); '' when none is left today."""
     import shared.session
     if now is None or not slots:

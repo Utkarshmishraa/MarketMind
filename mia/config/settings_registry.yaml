@@ -7170,6 +7170,10 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/ideas/ops_board.py, class: DISPLAY, names: ["SPARKLINE_HOURS"],
      reason: "what a chart or report shows; it changes no idea, level or verdict"}
+  - {file: mia/ideas/ops_board.py, class: OPERATIONS, names: ["RECORDER_TIMEOUT_SECONDS"],
+     reason: "T-2514: how long the board waits for the broker's session checks (the recorder item); unanswered is a watch item"}
+  - {file: mia/ideas/header_facts.py, class: DISPLAY, names: ["HOLIDAY_LOOKAHEAD_DAYS"],
+     reason: "T-2514: how many days ahead the Health calendar item lists exchange holidays (the old web's two weeks); it changes no verdict"}
   - {file: mia/ideas/option_charts.py, class: DISPLAY, names: ["EMA_PERIODS"],
      reason: "what a chart or report shows; it changes no idea, level or verdict"}
   - {file: mia/ideas/paper_ledger.py, class: OPERATIONS, names: ["REFRESH_OPEN_SESSIONS"],
