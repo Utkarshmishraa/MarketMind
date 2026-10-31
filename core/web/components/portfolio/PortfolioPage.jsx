@@ -850,7 +850,7 @@ export default function PortfolioPage() {
         >
           ↑ Upload CSV / Excel
         </button>
-        <input ref={fileRef} type="file" accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style={{ display: 'none' }} onChange={handleFileChange} />
+        <input ref={fileRef} type="file" aria-label="Import holdings file" accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style={{ display: 'none' }} onChange={handleFileChange} />
 
         <button
           onClick={() => setShowAddForm(v => !v)}

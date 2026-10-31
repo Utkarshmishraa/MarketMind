@@ -162,7 +162,7 @@ export default function Performance({data, error, period, onPeriod, trades = [],
           </section>
         </div>
         <div className={styles.performanceColumn}>
-          <section className={styles.performanceCard} data-content-card><h3 className={styles.sub}>Equity and drawdown {noCharts ? null : <button type="button" className={styles.btn} aria-expanded={charts.equity} onClick={() => toggle('equity')}>{charts.equity ? 'Close chart' : 'Open chart'}</button>}</h3>
+          <section className={styles.performanceCard} data-content-card><h3 className={styles.sub}>Equity and drawdown {noCharts ? null : <button type="button" className={styles.btn} aria-expanded={charts.equity} aria-label={`${charts.equity ? 'Close' : 'Open'} equity and drawdown chart`} onClick={() => toggle('equity')}>{charts.equity ? 'Close chart' : 'Open chart'}</button>}</h3>
           {charts.equity && !noCharts ? <EquityChart points={data.equity} /> : null}
           {days.length ? <details className={styles.performanceMore}><summary>Daily figures ({days.length})</summary><table className={styles.table} data-testid="equity-table">
             <thead><tr><th scope="col">Date</th><th scope="col" className={styles.r}>Net</th><th scope="col" className={styles.r}>Cumulative</th><th scope="col" className={styles.r}>Drawdown ₹</th></tr></thead>
@@ -178,7 +178,7 @@ export default function Performance({data, error, period, onPeriod, trades = [],
       </table></details></section>
         </div>
         <div className={styles.performanceColumn}>
-          <section className={styles.performanceCard} data-content-card><h3 className={styles.sub}>Trade R buckets (net) {noCharts ? null : <button type="button" className={styles.btn} aria-expanded={charts.buckets} onClick={() => toggle('buckets')}>{charts.buckets ? 'Close chart' : 'Open chart'}</button>}</h3>
+          <section className={styles.performanceCard} data-content-card><h3 className={styles.sub}>Trade R buckets (net) {noCharts ? null : <button type="button" className={styles.btn} aria-expanded={charts.buckets} aria-label={`${charts.buckets ? 'Close' : 'Open'} trade result buckets chart`} onClick={() => toggle('buckets')}>{charts.buckets ? 'Close chart' : 'Open chart'}</button>}</h3>
           <Buckets buckets={buckets} open={charts.buckets && !noCharts} />
           <p className={styles.dim}>{buckets.n} trades with known trade R · {buckets.unknown} without a stop</p>
           <details className={styles.performanceMore}><summary>Review bucket counts</summary><table className={styles.table} data-testid="bucket-table">
