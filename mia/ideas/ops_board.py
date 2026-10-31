@@ -563,14 +563,13 @@ def start_window(signal: dict | None, now: datetime, grace_seconds: float | None
     operations.startup_grace_seconds) of the restart ``signal``; None otherwise (a service still not answering is down)."""
     if signal is None or grace_seconds is None:
         return None
-    import shared.session
+    from ideas.clock import ist_hhmm
     since, until = signal["at"], signal["at"] + timedelta(seconds=grace_seconds)
     if now > until:
         return None
-    clock = lambda moment: moment.astimezone(shared.session.IST).strftime("%H:%M")   # noqa: E731
     return {"since": _iso(since), "until": _iso(until),
-            "message": f"Starting after a restart at {clock(since)} IST ({signal['why']}); shown as down if it still "
-                       f"does not answer by {clock(until)} IST"}
+            "message": f"Starting after a restart at {ist_hhmm(since)} IST ({signal['why']}); shown as down if it "
+                       f"still does not answer by {ist_hhmm(until)} IST"}
 
 
 def startup_grace_seconds() -> float:
