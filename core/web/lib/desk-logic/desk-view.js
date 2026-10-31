@@ -504,15 +504,16 @@
   // T-1607: the Desk's keys, ONE map for both Desks (spec 9 + trader review; no key approves or rejects). deskKeyOf(key,
   // gPending) -> {id, ...} or null; the help sheet's lines are KEY_HELP. Ack / snooze targets: the selected row's first
   // unacknowledged CRITICAL or ACTION alert (snooze: ACTION only, never CRITICAL); Shift+A = every ACTION alert, never CRITICAL.
-  const STEP_IDS=Object.freeze(['alert','idea','evidence','risk','decision','trade','outcome']);
-  const KEY_HELP=Object.freeze([['j / ↓, k / ↑','next / previous row'],['Enter','into the case file'],['1 … 7',"bring that step's card into view (flash)"],['Esc','clear the flash · back to the list · close the chart or a popover'],
+  // T-2578: 1-9 are the case file's cards in the order shown (an idea's alert, idea and evidence steps are in its Decision
+  // card's drawer since T-2507, so the old step numbers 1-7 named cards an idea's case no longer draws)
+  const KEY_HELP=Object.freeze([['j / ↓, k / ↑','next / previous row'],['Enter','into the case file'],['1 … 9',"bring the case file's card in that place into view (flash): 1 is the first card shown"],['Esc','clear the flash · back to the list · close the chart or a popover'],
     ['a','acknowledge the selected row\'s alert'],['Shift+A','acknowledge all ACTION alerts (never CRITICAL)'],['s','snooze the selected ACTION alert 15 min (never CRITICAL)'],
     ['c','copy the Kite symbol'],['f','open the chart (reference only)'],['g then 1-3','jump to a section: 1 Ready, 2 Not takeable now, 3 Done today'],['?','this sheet']]);
   const SNOOZE_KEY_MIN=15;
   const typingIn=t=>Boolean(t&&(/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName||'')||t.isContentEditable));
   function deskKeyOf(k,gPending){
     if(gPending&&/^[1-3]$/.test(k))return {id:'lane',n:Number(k)};
-    if(/^[1-7]$/.test(k))return {id:'step',n:Number(k),step:STEP_IDS[Number(k)-1]};
+    if(/^[1-9]$/.test(k))return {id:'card',n:Number(k)};
     if(k==='j'||k==='ArrowDown')return {id:'move',dir:1};
     if(k==='k'||k==='ArrowUp')return {id:'move',dir:-1};
     if(k==='Enter')return {id:'enter'};
@@ -602,5 +603,5 @@
   }
   return Object.freeze({ticketOf,factCards,wordCount,phraseCut,caseHead,kindLabel,WARN_RANK,levelsCardOf,CARD_ORDER,CARD_NAMES,
     chartSourceOf,chartLevelsOf,chartLevelList,chartStatus,CHART_TFS,chartDefaultTf,chartRequest,testBanner,monitorDownLine,capLineOf,looseTagOf,looseAckRow,alertLineOf,displayMarks,PHONE_TABS,phoneTabOf,phoneTabCounts,
-    STEP_IDS,KEY_HELP,SNOOZE_KEY_MIN,typingIn,deskKeyOf,ackTargetOf,snoozeTargetOf,ackAllTargets,laneOfKey,BOOT_HOLD_MAX_MS,bootPhase,BELOW_LANES,belowText,newSinceText,DECIDE_NOTE,stateLines,lossLine,alertLoadLine,entriesLine});
+    KEY_HELP,SNOOZE_KEY_MIN,typingIn,deskKeyOf,ackTargetOf,snoozeTargetOf,ackAllTargets,laneOfKey,BOOT_HOLD_MAX_MS,bootPhase,BELOW_LANES,belowText,newSinceText,DECIDE_NOTE,stateLines,lossLine,alertLoadLine,entriesLine});
 });

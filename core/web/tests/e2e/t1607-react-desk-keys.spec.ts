@@ -56,16 +56,20 @@ test('keys: j / k walk the sections, g then 1-3 jumps to a section (a folded one
   await expect.poll(() => caseKey(page)).toBe(decide[0]);
 });
 
-test('keys 1-7 bring that step\'s card into view and flash it; Esc clears the flash', async ({page}) => {
+test('keys 1-9 bring the case file\'s card in that place into view and flash it; Esc clears the flash', async ({page}) => {
   await openNew(page, fx);
   await readyNew(page);
   await selectNew(page, 'q:25100');
-  // T-2507 (design 8.2): an idea's case draws Decision, Size and the watch cards; its alert / idea / evidence steps are in
-  // the Decision card's drawer, so key 5 (Decision) is the step card every idea case has
-  await page.locator('body').press('5');
+  // T-2578: the keys follow the cards as shown (an idea's case: Decision, Size, Trade levels, ...; its alert / idea /
+  // evidence steps are in the Decision card's drawer, T-2507), not the old step numbers
+  const shown = await page.locator('[data-testid="react-desk"] article.ui-card[data-card]').evaluateAll(els => els.map(e => e.getAttribute('data-card')));
+  expect(shown.length).toBeGreaterThan(1);
   const flashed = page.locator('[data-testid="react-desk"] [data-flash="true"]');
-  await expect(flashed).toHaveCount(1);
-  await expect(flashed).toHaveAttribute('data-card', 'decision');
+  for (const n of [1, 2]) {
+    await page.locator('body').press(String(n));
+    await expect(flashed).toHaveCount(1);
+    await expect(flashed).toHaveAttribute('data-card', shown[n - 1]);
+  }
   await page.keyboard.press('Escape');
   await expect(flashed).toHaveCount(0);
 });
