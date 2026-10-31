@@ -222,7 +222,13 @@ python -X utf8 scripts/tasks.py list --owner Codex
 python scripts/tasks.py export --check
 ```
 - Commit `docs/board.json` and `docs/BOARD.md` with every change; never edit them by hand.
-- Add a ticket before mentioning its ID in another row (a mention bumps the next ID).
+- Add a ticket before mentioning its ID in another row (a mention bumps the next ID; the next id also counts
+  `docs/board-archive/2026-10.md`, the closed rows of early October).
+- T-908: the database is `.collaboration/tasks.sqlite3` (git-ignored, rebuilt from `docs/board.json` whenever that
+  file changed); `docs/board.json` is its lossless one-row-per-line dump and `docs/BOARD.md` its rendering, all three
+  written in one transaction. A write refuses when `docs/BOARD.md` was edited by hand: adopt the edit with
+  `python scripts/tasks.py import --force` then `export`, or drop it with `export --discard-hand-edits`. Resolve a git
+  conflict in `docs/board.json`, then `export --discard-hand-edits`. Guard: `tests/ops/test_t908_board_from_db.py`.
 
 ## Deploy (PowerShell; only a SHA that passed the gate)
 

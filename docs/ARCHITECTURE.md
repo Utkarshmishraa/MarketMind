@@ -3,7 +3,7 @@
 This file describes the code as it is on `develop`. **Live** today is build `e2d17931` (27 Oct, read from the running
 containers' `MARKETMIND_BUILD_SHA`); everything marked *merged, not yet live* below is on `develop` and reaches the
 live app with the next release. The target is the owner's architecture of 21 Oct (`docs/architecture/target-2026-10/`)
-and the 26 Oct review (`docs/reviews/2026-10-26-architecture-review.md`, Option C: protected collector project plus the
+and the 26 Oct review (`543472879:docs/reviews/2026-10-26-architecture-review.md`, Option C: protected collector project plus the
 hardened Python app). Generated pictures of the running system (every box read from its source file):
 `docs/architecture/diagrams/` (`python scripts/architecture_diagrams.py`). Section 2 is generated; never edit it by hand.
 
@@ -172,7 +172,7 @@ flowchart LR
 - **Decisions and ideas** are stamped with `code_commit` and `config_id` (T-365). Past-dated items found in the live
   store are quarantined as `REPLAYED_INTO_LIVE` and never deleted.
 - **Index option expiry** settles at 15:30. The cash-market closing auction for F&O stocks runs 15:15-15:35, and
-  derivatives trade to 15:40, from 3 Aug 2026 per NSE CMTR/74466 and FAOP/74467 (`docs/designs/T-360-session-schedule.md`).
+  derivatives trade to 15:40, from 3 Aug 2026 per NSE CMTR/74466 and FAOP/74467 (`543472879:docs/designs/T-360-session-schedule.md`).
 - **AIAD** reads MIA's public HTTP API (evidence only, after decisions are final) and never writes trading state.
 
 ## 4. Stores and writers
@@ -207,7 +207,7 @@ Volumes are listed in `deploy/docker/data-volumes.json`, stores in `core/config/
 
 ## 6. Remote access and service token
 Tailscale Serve forwards private tailnet HTTPS to `http://127.0.0.1:4000` (no Funnel, no router forwarding;
-`docs/DOCKER-LOCAL.md`). Every write route of ideas, trades and broker needs the machine's service token (T-1190):
+`docs/OPERATIONS.md`). Every write route of ideas, trades and broker needs the machine's service token (T-1190):
 the web server attaches it to proxied browser writes, ai (internet access) does not hold it.
 
 ## 7. Release and quality pipeline
@@ -223,7 +223,7 @@ the web server attaches it to proxied browser writes, ai (internet access) does 
   (`scripts/nightly_report.py`), never a release blocker.
 
 ## 8. UI: one layout for the whole app (T-1394)
-Spec `docs/designs/T-1394-layout-system.md`. Every screen (the React Desk in `core/web/components/desk` on
+Spec `543472879:docs/designs/T-1394-layout-system.md`. Every screen (the React Desk in `core/web/components/desk` on
 `core/web/lib/desk-logic`, and every web page including the AI tab) uses the same zones: header with the page tabs, a
 KPI strip, an equal-height card grid with a detail drawer, and the right rail (Market & status panel, Alert box:
 CRITICAL pinned, newest first). The shell reads `GET /api/market/indices` once per poll for the whole app. Visual
@@ -250,7 +250,7 @@ Import exceptions added 30 Oct: `core/backtest/tools/strategy_research_study.py`
 read-only to replay them (research report only, T-2350); listed in `docs/architecture/owners.yaml` like the other
 research tools.
 
-Structure moves of 29 Oct (no behaviour change, `docs/reviews/2026-10-29-service-structure-A.md` section 7):
+Structure moves of 29 Oct (no behaviour change, `543472879:docs/reviews/2026-10-29-service-structure-A.md` section 7):
 - the jobs' market-data HTTP client is `shared/contracts/market_data_client.py` (was `insight_data/gateway_client.py`;
   backtest no longer imports the market-data package, 7 import exceptions deleted).
 - market-data (`market_data/kite.py`, `api.py`) and the collector (`collector/collector.py`) read the server's
@@ -265,7 +265,7 @@ Structure moves of 29 Oct (no behaviour change, `docs/reviews/2026-10-29-service
 - the jobs scheduler's own tests are `core/jobs/tests` (12 files moved from `ideas/tests`; the release
   gate runs the folder as its own suite). Tests that mainly check ideas code reading batch results stay there.
 
-Structure moves of 29 Oct, half B (no behaviour change, `docs/reviews/2026-10-29-service-structure-B.md`, T-2159):
+Structure moves of 29 Oct, half B (no behaviour change, `543472879:docs/reviews/2026-10-29-service-structure-B.md`, T-2159):
 - one IST zone: `shared.session.IST`; `ideas.clock.IST` is that object, ideas import `ideas.clock.IST`
   and trades `shared.session.IST` (28 ideas and 6 trades copies deleted; the T-1530 guard keeps the list empty).
 - the pure view shapers of the ideas HTTP surface (list rows, light / compact shapes, desk and alerts views, the monitor
@@ -292,3 +292,122 @@ Structure moves of 29 Oct, half B (no behaviour change, `docs/reviews/2026-10-29
 | Signals stored twice (ideas `engine_signals`) | two copies can disagree | no ticket yet |
 | Desk-to-trade link stored three ways | ambiguous association | T-1044 (blocked) |
 | Server news store still kept | rollback copy only | T-1257, T-1259 |
+
+## 11. Interfaces (short form; the code and its tests are the full contract)
+Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git history, see `docs/PROCESS.md` section 10).
+- **Change events** (T-586, `core/ideas/events.py`, route in `core/ideas/api.py`): `GET /api/ideas/events` is a
+  server-sent stream (never gzipped, `Cache-Control: no-cache, no-transform`; browsers only through the web app's
+  `/api/ideas` proxy). Frames: `: connected`, `: heartbeat` after 15 s idle (no frame for 30 s = reconnect),
+  `event: change` (`type`, `ids` up to 50 else `truncated`, `seq`, `epoch`, `at`, `schema` 1) and `event: resync`
+  (`slow_consumer`, `gap`, `restarted`, `bad_last_event_id`). Types: `new_idea`, `idea_state_changed`, `inbox_changed`,
+  `alert_raised`, `alert_acked`, `position_changed`, `nifty_context_recorded`, `monitor_changed` (T-1380: the one
+  `/monitor` re-read hint). Hints go out only after COMMIT, one per type per transaction, in `seq` order; a 256-frame
+  queue per subscriber and a 256-frame ring for `Last-Event-ID` resume; replay stores never publish. An event says
+  what changed, never what it now is: polling stays the fallback and the data source. In the browser one leader tab
+  holds the stream (`core/web/lib/data-hub.js`); `desk-poll.js` maps types to reads; covered reads poll every 120 s
+  while the stream is open. Alert ids (T-911): `sha256(kind|subject|IST session)[:24]`, repeats `<alert_id>#n`.
+- **Platform health** (T-491, `core/ideas/system_status.py`): `GET /api/system/status`, schema `mm.system_status.v1`,
+  always HTTP 200, read-only, cached `SYSTEM_STATUS_CACHE_SECONDS` (5 s; callers never wait, a refresh serves the old
+  snapshot with `refreshing: true`), each source in a worker thread with its own timeout (2 s). Sources `workers`,
+  `services`, `kite`, `data`, `incidents`, `watchdog`, `http_5xx`, each `OK | WARN | FAULT | UNAVAILABLE` with
+  `observed_at`, `age_seconds`, `reason`; `overall` is FAULT if any source is, else DEGRADED on any WARN or UNAVAILABLE.
+  Nothing reads OK without evidence; UNAVAILABLE shows as unknown, never green. Alarm codes: `WORKER_NOT_READY`,
+  `WORKER_DEGRADED`, `SERVICE_DOWN`, `KITE_EXPIRED`, `INCIDENT_NEEDS_HUMAN`, `WATCHDOG_STALE`.
+- **Slow pages and APIs** (T-1661, `shared/observability/page_timing.py`): `GET /api/operations/slow`, schema
+  `mm.operations_slow.v1`, cached 30 s. Items: `page` (settled time from the web beacon `core/web/lib/page-timing.js`),
+  `read` (a browser `/api/*` read), `api` (a service route from `http_request` rows); streams are never items. Over
+  budget = sample-weighted p95 above the budget in `core/config/ui/perf-budget.json` with enough samples; INCIDENT =
+  over budget for the last 15 min (`over_s >= 900`); `kind` + `name` is the auto-ticket key. Switch:
+  `deploy/ops.conf` `PERF_CAPTURE_ENABLED` (off = no beacon, no rows, `enabled: false`). **Retire the dev perf
+  capture** by deleting, in one commit, the beacon and its Shell loader, `SlowPages.jsx`, `page_timing.py`, the `/slow`
+  route and its ops-board cause, the `capture` section of perf-budget.json and their tests; keep `nearest_rank`, the
+  request telemetry's `route` / `caller` fields and the budget defaults (the smoke and the probe read them).
+- **Personal trades** (`core/trades`): your own Kite positions, tracked read-only as evidence beside MIA's rule
+  levels ("decision support, not advice"). Every per-leg figure comes from the day's fills, computed once in
+  `trades/fills_basis.py` (`FILLS_FIFO_V1`, T-253; Kite's day average is never used). A leg is one flat-to-flat run in
+  one contract; a trade is a completed leg. Realised is FIFO; `anchor_entry` (first fill) anchors the rule levels.
+  The P&L contract (T-620, `pnl_contract`, `TRACKER_PNL_CONTRACT_V1`): `gross_since_entry`, `charges_since_entry`,
+  `net_since_entry`, `pnl_today`, `charges_today`, `net_today`, each with a `_reason`; unknown is null, never 0; every
+  service passes these through and never recomputes them. Personal trades never count in MIA's risk-day state. Kite
+  returns only today's orders; older history comes from the daily `trade_journal` capture and a Console tradebook CSV
+  import. Costs (`config/costs.yaml`) cover bought options only; other kinds report gross. Tracker settings are
+  environment variables read in `trades/personal_trades.py` (defaults there).
+- **Initial and current stop** (T-543, 9 Oct): a long option's initial stop is always below entry (`staged_levels` and
+  `premium_levels` return no levels otherwise); after targets the trail moves the current stop, which may then sit at
+  or above entry by design. Level checks (`level_check.annotate_levels`) validate the initial stop and report
+  `stop_trailed` separately.
+- **Order updates** (T-1552): live-signals passes Kite's WebSocket order updates through read-only at
+  `GET /orders/updates?after=<seq>` and `/orders/stream` (500-update ring, `missed: true` when it dropped unread ones;
+  user ids dropped; memory only, never logged).
+- **Backtest evidence** (T-190, `core/backtest/core/`, `config/backtest.yaml`): two layers, never mixed:
+  `REAL_OPTION` (real Kite 1-minute premiums of live contracts; expired contracts have no Kite history, so only the
+  last 2-3 months) and `MODELLED` (the underlying's candles with a configured synthetic contract; no IV changes, today's
+  lot sizes). Stats per (symbol, family, side) after costs in `<data root>/backtest/stats.json`; the most recent 25 % of
+  sessions is the holdout, never used to tune (T-052, T-187); the card and the gate read development numbers. Test
+  mode (`core/backtest/settings.yaml` `test_mode.enabled`; `MIA_TEST_MODE=0` forces it off) is refused while NSE is
+  in session; replay runs write their own sandbox database and every message starts with "TEST / HISTORICAL REPLAY".
+- **Candles and corporate actions** (T-820): Kite re-adjusts an equity's past candles on an ex-date; indices are not
+  adjusted. Every kept candle store re-reads an overlap (ideas daily bars 10 sessions, the 1-minute archive 7 days,
+  the chart cache 7 sessions) and replaces its series when a past close moved.
+- **One market-data owner** (T-1520): every Kite call goes through market-data except the named exceptions in
+  `owners.yaml` `kite_gateway` (guard `tests/ops/architecture/test_kite_gateway.py`). Stage 2 (one queue per endpoint
+  class, single flight, day-piece history cache) is live. Stage 3 is built behind switches: live-signals leases
+  contracts (`POST /leases`, tiers D positions / C candidates, `config/signal_engine.yaml` `leases`) and builds their
+  1-minute bars from the stream with one back-fill per lease; decisions read option bars by
+  `ideas.option_bars_source` (`kite_history` default, `stream`, `measure`) until a recorded day passes the comparison
+  harness (`core/backtest/tools/stage3_compare.py`).
+
+## 12. Code layout (MVC layers) and the route inventory
+Folded from the modular-architecture note and the MVC migration ledger (T-2529). Guards:
+`tests/ops/test_modular_architecture_doc.py`, `tests/ops/test_app_mvc_migration_inventory.py`.
+
+### Current structure
+Pages and views are Next.js pages such as `core/web/app/system/page.jsx` with components under `components/`;
+HTTP controllers are Next route handlers such as `core/web/app/api/kite/credentials/route.js` and the FastAPI routers;
+the browser's client service is `core/web/lib/api-client.js`; Python DTOs live in `core/broker/src/dto/` and services
+in `core/broker/src/services/` beside `core/broker/src/controllers/`; domain logic stays with its owner
+(`core/ideas/ideas/`, `core/trades/`, `core/collector/`).
+
+### Responsibility rules
+Pages render and collect input, with explicit loading, stale, unavailable and error states, and never call a broker,
+a database or a risk rule. Controllers only parse, check access, call one service and map the result to a DTO and a
+status. Services perform one named action and import no React, `NextResponse`, FastAPI request or another service's
+private package. DTOs are explicit allowlists that omit secrets, internal paths and raw provider payloads. SQLite stays
+behind the owner's repository (WAL + busy_timeout helpers).
+
+### Target folder conventions
+`core/web/features/<feature>/{components,client,server,dto,domain}` and
+`core/<service>/{api,dto,services,domain,repositories,tests}` are destinations for new code and gradual extraction;
+never create empty folders or move stable packages only to match the picture.
+
+### Service and dependency boundaries
+Page / view -> feature client -> same-origin controller -> service -> domain policy or repository / adapter. Do not
+import Python code across service boundaries, and no browser page calls a container API directly.
+
+### Migration sequence
+One feature at a time: a characterization test first, then DTO extraction, then the service, then the page as a pure
+view; URLs, methods, contracts and visible behaviour stay the same. The Settings Kite credential save was the first
+flow: neither API key nor secret is ever returned to the browser or logged.
+
+### Required checks for each extraction
+A test that fails on the old behaviour; controller tests for invalid input, refusal, upstream failure and safe
+mapping; service tests on fakes (never live Kite, never an order call); DTO redaction tests; logs only through
+`shared.observability`.
+
+Route inventory (the page/view -> controller -> service -> DTO boundary; the counts are guardrails kept current by the
+inventory test):
+
+| Surface | Pages / route modules | HTTP handlers | Domain owner |
+| --- | ---: | ---: | --- |
+| Web Next.js pages | 15 | — | web client views |
+| Web Next.js API | 0 pages | 12 across 9 route modules | same-origin controllers |
+| Server FastAPI | — | 122 declarations | Server |
+| Orchestrator FastAPI | — | 153 declarations | Orchestrator |
+| Trade Tracker FastAPI | — | 26 declarations | Tracker |
+| Insight Data FastAPI | — | 33 declarations | Insight Data |
+
+Waves: 1, the Settings credential save: Complete as part of the broker feature extraction. 2, broker and account
+routes: All 10 route modules delegate to a shared controller and server service with response DTOs. The migration
+remains incomplete: waves 3–6 are still open (portfolio and trades, market insight and charts, the remaining pages,
+the Python routers). The migration is complete only when all 15 pages and all 347 declared HTTP handlers are accounted
+for in their target layers.

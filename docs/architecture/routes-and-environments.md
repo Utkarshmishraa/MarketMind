@@ -12,7 +12,7 @@ runs, with what was kept and why. Two files hold the lists; everything else read
 Guards: `core/web/tests/t1575-front-door.test.js` (every route handler, rewrite and proxied path is in the route table;
 removed routes stay removed) and `tests/ops/test_t1575_routes_and_environments.py` (two environments only, no other
 app port or stack in code or live docs, compose defaults equal production, this page names every route).
-Commands to start, stop and test: [COMMANDS.md](../COMMANDS.md); the owner's one page: [OWNER-GUIDE.md](../OWNER-GUIDE.md).
+Commands to start, stop and test: [COMMANDS.md](../COMMANDS.md); the owner's one page: [README.md](../../README.md).
 
 Ports (T-1603, owner 24 Oct 2026): the live app is http://127.0.0.1:4000 and the local copy http://localhost:3000; the
 web app listens on 3000 inside its container in both stacks. A port changes only in `environments.json` (plus the

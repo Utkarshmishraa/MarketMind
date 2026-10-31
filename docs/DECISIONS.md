@@ -1,6 +1,6 @@
 # Decisions (do not reverse without an explicit review with the user)
 
-The full audit decisions with evidence are in `docs/audit/2026-10/DECISION-LEDGER.md` (D-001..D-010).
+The full audit decisions with evidence are in `543472879:docs/audit/2026-10/DECISION-LEDGER.md` (D-001..D-010).
 Requirements are recorded as R-xxx in `docs/BOARD.md`. This file collects the decisions a new agent must know.
 
 ## Safety and authority (permanent)
@@ -17,7 +17,7 @@ Requirements are recorded as R-xxx in `docs/BOARD.md`. This file collects the de
 ## Product and trading-logic decisions
 | ID | Decision |
 |---|---|
-| D-001 | **Flat by the close is every card's default plan (owner, 30 Oct 2026 07:05, T-2348; revises the 8 Oct carry default).** Every option idea's plan exits by the plan exit time (early_exit.yaml `time_stop.last_exit_ist` = INDEX.close via `shared.session`: 15:15 since 3 Aug 2026; never a clock literal): an idea still open then closes at the close of the last bar ending by it (TIME_EXIT, reason PLAN_EXIT; `ideas.yaml plan_exit.flat_by_close`), live and backtest alike. Carrying overnight is the trader's own choice (his own plan; on his own position the product NRML / CNC with a later expiry, T-2100), never the card's. Evidence: replay H3a, docs/reviews/2026-10-30-strategy-research.md (the overnight part of a bought option loses 0.03-0.08 R per trade). Earlier text: Carry allowed (owner, 8 Oct 2026 17:45, against the market expert panel's intraday-only recommendation; replaces "intraday only"). Option cards show gap and weekend risk and a 15:15 notice (recommended by the panel, docs/reviews/2026-10/market-expert-panel-2026-10-08.md Q1-Q2). Equity Flash and Short Term ideas are POSITIONAL. Flash ideas that hit the stop close at the stop (`convert_on_flash_stop: false`): recommended by the panel (same doc, Q3 / U-Q3, 8 Oct 2026); accepted by the owner 8 Oct ~22:00 (DECISION-LEDGER NOTE); built 9 Oct. The positional follow-up switch defaults to false (lead, 9 Oct) |
+| D-001 | **Flat by the close is every card's default plan (owner, 30 Oct 2026 07:05, T-2348; revises the 8 Oct carry default).** Every option idea's plan exits by the plan exit time (early_exit.yaml `time_stop.last_exit_ist` = INDEX.close via `shared.session`: 15:15 since 3 Aug 2026; never a clock literal): an idea still open then closes at the close of the last bar ending by it (TIME_EXIT, reason PLAN_EXIT; `ideas.yaml plan_exit.flat_by_close`), live and backtest alike. Carrying overnight is the trader's own choice (his own plan; on his own position the product NRML / CNC with a later expiry, T-2100), never the card's. Evidence: replay H3a, 543472879:docs/reviews/2026-10-30-strategy-research.md (the overnight part of a bought option loses 0.03-0.08 R per trade). Earlier text: Carry allowed (owner, 8 Oct 2026 17:45, against the market expert panel's intraday-only recommendation; replaces "intraday only"). Option cards show gap and weekend risk and a 15:15 notice (recommended by the panel, 543472879:docs/reviews/2026-10/market-expert-panel-2026-10-08.md Q1-Q2). Equity Flash and Short Term ideas are POSITIONAL. Flash ideas that hit the stop close at the stop (`convert_on_flash_stop: false`): recommended by the panel (same doc, Q3 / U-Q3, 8 Oct 2026); accepted by the owner 8 Oct ~22:00 (DECISION-LEDGER NOTE); built 9 Oct. The positional follow-up switch defaults to false (lead, 9 Oct) |
 | D-002 | Remove volume from index calculations (index VWAP is shown as unavailable); NIFTY futures volume/VWAP later, only if needed (user, 8 Oct) |
 | D-003 | Follow the real exchange schedule, including future changes: one effective-dated schedule (`config/session_schedule.yaml`) |
 | D-005 | Regime layer has no decision value; keep only volatility context (OPEN for final removal) |
@@ -27,23 +27,23 @@ Requirements are recorded as R-xxx in `docs/BOARD.md`. This file collects the de
 | D-009 | No conviction score. Show checkable facts and, later, measured hit rates with n and intervals |
 | D-010 | Personal analytics page from read-only Kite data |
 | D-011 | The backtest gate is ADVISORY for every idea family (owner, 29 Oct 2026; section below): its verdict is shown on every card, it never holds a card or keeps it out of Ready to take |
-| R-100 (6 Oct) | Risk 2% per trade (display; the owner's own choice, re-confirmed 8 Oct against both expert reviews' 1 %); capital cap 15% per trade (recommended range 12-15 % by the risk second opinion, docs/reviews/2026-10/risk-second-opinion-2026-10-08.md D2a; the owner chose 15 % on 8 Oct ~23:15; was 4%); advisory trade-count chip at 10 (recommended by the same review, D3a; accepted by the owner 8 Oct ~23:15). Risk %, capital cap and the chip were removed 16 Oct (owner, T-882). Reference capital Rs 3 lakh; NIFTY options first, stocks on paper; no stop-the-day rule; weekly/monthly brakes display-only; event days annotated, not blocked; sound/flash only for taken trades; renew Kite after 4 Nov and keep the data layer provider-neutral |
+| R-100 (6 Oct) | Risk 2% per trade (display; the owner's own choice, re-confirmed 8 Oct against both expert reviews' 1 %); capital cap 15% per trade (recommended range 12-15 % by the risk second opinion, 543472879:docs/reviews/2026-10/risk-second-opinion-2026-10-08.md D2a; the owner chose 15 % on 8 Oct ~23:15; was 4%); advisory trade-count chip at 10 (recommended by the same review, D3a; accepted by the owner 8 Oct ~23:15). Risk %, capital cap and the chip were removed 16 Oct (owner, T-882). Reference capital Rs 3 lakh; NIFTY options first, stocks on paper; no stop-the-day rule; weekly/monthly brakes display-only; event days annotated, not blocked; sound/flash only for taken trades; renew Kite after 4 Nov and keep the data layer provider-neutral |
 | 2 Oct | Every notification goes to the Orchestrator first and needs approval; dashboards show the top buy/sell, not the universe |
-| 5 Oct | Accuracy = T1 before stop, always with net rupees after costs; the most recent 25% of sessions is the holdout (T-052); an ambiguous bar counts as stop (T-053). All three recommended by the lead (docs/LIQUIDE_PLAN.md, commit fccc746d; research docs/research/T-053-ambiguous-bars.md); accepted by the owner 5 Oct 2026 |
+| 5 Oct | Accuracy = T1 before stop, always with net rupees after costs; the most recent 25% of sessions is the holdout (T-052); an ambiguous bar counts as stop (T-053). All three recommended by the lead (543472879:docs/LIQUIDE_PLAN.md, commit fccc746d; research 543472879:docs/research/T-053-ambiguous-bars.md); accepted by the owner 5 Oct 2026 |
 | 7 Oct | Alerts-per-day cap never hides alerts about the user's own trades; buy-above cards say stop-limit |
 
 ### Who recommended, who accepted (T-879, 17 Oct 2026)
 Board decisions whose values came from our reviews, not from the owner's knowledge. Evidence and old wording:
-`docs/reviews/2026-10/t879-attribution-2026-10-17.md`.
+`543472879:docs/reviews/2026-10/t879-attribution-2026-10-17.md`.
 
 | Decision | Recommended by | Accepted by the owner |
 |---|---|---|
-| D-16 certification (>= 200 trades, >= 40 sessions, t >= 3, trial ledger, embargo) | trading-domain review `docs/reviews/2026-10/05-trading-domain.md` change 8 (5 Oct) and the T-225 gate design | 8 Oct ~22:05 (DECISION-LEDGER) |
-| D-19 judge signals on the underlying first | expert panel `docs/reviews/2026-10/postsession-2026-10-09/expert-D19-D22.md` (9 Oct) | 9 Oct ~18:00 |
+| D-16 certification (>= 200 trades, >= 40 sessions, t >= 3, trial ledger, embargo) | trading-domain review `543472879:docs/reviews/2026-10/05-trading-domain.md` change 8 (5 Oct) and the T-225 gate design | 8 Oct ~22:05 (DECISION-LEDGER) |
+| D-19 judge signals on the underlying first | expert panel `543472879:docs/reviews/2026-10/postsession-2026-10-09/expert-D19-D22.md` (9 Oct) | 9 Oct ~18:00 |
 | D-22 index floor 3 trading sessions to expiry; stock options no new idea inside E-4 | same panel (9 Oct) | 9 Oct ~18:00 |
-| D-24 alert budget (<= 6 interrupting alerts an hour, dedupe 300 s, exits always sound) | UI/UX review `docs/reviews/2026-10/04-ui-ux.md` 6.2-6.3 (5 Oct; EEMUA 191 / ISA-18.2) | 9 Oct ~08:00 |
-| D-35 ban list: stock F&O ideas block until today's NSE list loads | the options and the fail-closed fix: trading re-review `docs/reviews/2026-10/rereview-2026-10-09/trading-claude.md` C-02 (9 Oct) | the owner chose this option 9 Oct ~09:20 |
-| FT-53 no stock trigger after 15:00 (now CM_CAS.close, T-873) | "no new idea on the last bar": `docs/reviews/2026-10/18-market-expert-guidance.md`; the 15:00 value: origin not recorded | recorded as "decided by the user 9 Oct ~08:00" (board, a18dafaf) |
+| D-24 alert budget (<= 6 interrupting alerts an hour, dedupe 300 s, exits always sound) | UI/UX review `543472879:docs/reviews/2026-10/04-ui-ux.md` 6.2-6.3 (5 Oct; EEMUA 191 / ISA-18.2) | 9 Oct ~08:00 |
+| D-35 ban list: stock F&O ideas block until today's NSE list loads | the options and the fail-closed fix: trading re-review `543472879:docs/reviews/2026-10/rereview-2026-10-09/trading-claude.md` C-02 (9 Oct) | the owner chose this option 9 Oct ~09:20 |
+| FT-53 no stock trigger after 15:00 (now CM_CAS.close, T-873) | "no new idea on the last bar": `543472879:docs/reviews/2026-10/18-market-expert-guidance.md`; the 15:00 value: origin not recorded | recorded as "decided by the user 9 Oct ~08:00" (board, a18dafaf) |
 
 ## Platform and operations decisions
 | Decision | Why |
@@ -85,11 +85,11 @@ User approved `synchronous=NORMAL` with WAL for the MarketMind SQLite databases 
 
 
 ## 9 Oct 2026: desk writes need a desk login (T-367, user decision)
-The local API token protects mutating routes. Machine-to-machine routes require the token; the desk's own writes (approve/reject, acknowledge, AI ask) require a desk login: a passcode like the LAN passcode (T-231), writes bound to that session. Chosen by the user over the same-origin-cookie option after the independent security review (docs/reviews/2026-10/t367-security-review.md) blocked the first build.
+The local API token protects mutating routes. Machine-to-machine routes require the token; the desk's own writes (approve/reject, acknowledge, AI ask) require a desk login: a passcode like the LAN passcode (T-231), writes bound to that session. Chosen by the user over the same-origin-cookie option after the independent security review (543472879:docs/reviews/2026-10/t367-security-review.md) blocked the first build.
 
 
 ## 15 Oct 2026: cloud transformation ADRs approved (owner)
-The owner approved ADR-C1..C8 in `docs/transformation/README.md`: Compose modular monolith; SQLite + Parquet/DuckDB, no PostgreSQL in v1; one Oracle Always Free A1 VM (2 OCPU / 12 GB) later, Docker on the laptop until then (this replaces the 11 Oct "no cloud VM" decision for the target); Tailscale-only access; one Kite session owner; long-term storage of Kite data for personal research/ML approved; backups pulled by the laptop when online plus an on-demand export to an external disk, with a hard laptop disk budget; local AI loads only on the GPU. Tickets T-759..T-768 (C-01..C-10).
+The owner approved ADR-C1..C8 in `543472879:docs/transformation/README.md`: Compose modular monolith; SQLite + Parquet/DuckDB, no PostgreSQL in v1; one Oracle Always Free A1 VM (2 OCPU / 12 GB) later, Docker on the laptop until then (this replaces the 11 Oct "no cloud VM" decision for the target); Tailscale-only access; one Kite session owner; long-term storage of Kite data for personal research/ML approved; backups pulled by the laptop when online plus an on-demand export to an external disk, with a hard laptop disk budget; local AI loads only on the GPU. Tickets T-759..T-768 (C-01..C-10).
 
 ## 15 Oct 2026: external-disk backups are copy-only (owner)
 Backups to the external disk copy `D:\MarketMind\local-data` and never move or delete anything on D:; D: keeps everything. The owner cleans up older history by hand when D: fills. No automatic move-off-D: step will be built (T-767 revised).
@@ -110,7 +110,7 @@ Owner, 22 Oct ~15:00 IST, after the live engine review (STAGED_BREAKDOWN: 39 clo
 
 ## 22 Oct 2026: UX redesign approved; open risk only in the top bar (owner)
 Owner, ~15:50: "Approve the redesign as in the mockup and spec, but keep the earlier rule: open risk only in the top bar,
-no P&L figure. Go with the designer's choices on the 4 open points." Spec docs/designs/T-1361-ux-redesign.md and mockup
+no P&L figure. Go with the designer's choices on the 4 open points." Spec 543472879:docs/designs/T-1361-ux-redesign.md and mockup
 docs/designs/T-1361-mockup/index.html (T-1361): one right-side Alert box on every page (T-1360, CRITICAL pinned on top),
 8-page navigation (Insight renamed Options, News its own item, AI health and the Dev board inside System), equal-height
 card grid with at most 10 cards in 2 rows (wide/tall exception for charts, the OI ladder, tables, the Dev board), Desk case
@@ -152,7 +152,7 @@ backtest/core/gate_rules.py. Operations shows the share of the day's checks that
 
 ## 22 Oct 2026: one UI layout for the whole app, approved (owner)
 Owner, ~20:50: "Approve the Recommended layout as in the mockup; freeze it and start building, preview on
-localhost:3000 first. Keep the designer's KPI picks; no SENSEX for now." Spec docs/designs/T-1394-layout-system.md and
+localhost:3000 first. Keep the designer's KPI picks; no SENSEX for now." Spec 543472879:docs/designs/T-1394-layout-system.md and
 mockup docs/designs/T-1394-mockup/index.html: one-line header (pages + tabs), no footer, a right rail on every page with
 the always-visible Market & status panel (indices + VIX with ages, session, Kite, data age, SHADOW, open risk only -
 never P&L) above the one Alert box; every page = KPI strip of page-specific facts + equal-height card grid + drawer;
@@ -169,7 +169,7 @@ remain available in their run folders. The earlier SQLite Codex coordinator, per
 and UI ownership lane were replaced by `docs/CODEX_PROMPT.md` and the task board.
 
 ## 26 Oct 2026: a backtest verdict with no figure is held, not released (owner)
-Owner, ~21:15, on architecture review 26 Oct defect #8 (C-alerts-trading.md 5c: `enforce_negative` failed open): hold.
+Owner, ~21:15, on architecture review 26 Oct defect #8 (543472879:docs/reviews/2026-10-26-architecture/C-alerts-trading.md 5c: `enforce_negative` failed open): hold.
 In `mode: enforce_negative` a HOLD verdict without an expectancy after costs (NO_CACHE, a config-version mismatch
 without an older negative figure, UNPROVEN with no cell, an evaluation error) is HELD_BACKTEST like a negative one,
 code NO_BACKTEST_FIGURE, reason "no backtest figure: <fault>", approvable with a written reason; a verdict with zero
@@ -179,7 +179,7 @@ FIGURE / NO_EVIDENCE / DATA_FAULT, `data_faults`, T-2121), so a data fault is ne
 
 ## 28 Oct 2026: dead switches and the trading mode are deleted (owner)
 
-The owner approved items 1-4 of the flags trim audit (`docs/reviews/2026-10-28-flags-trim-audit.md`; T-2122):
+The owner approved items 1-4 of the flags trim audit (`543472879:docs/reviews/2026-10-28-flags-trim-audit.md`; T-2122):
 "Yes, remove 1-4". Deleted, not switched off: (1) the SHADOW / PAPER / ALERT trading mode (`ORCHESTRATOR_TRADING_MODE`,
 `risk.yaml mode`), the unreachable NIFTY ALERT release gates, the dead decision outbox and tracker hand-off chain and the
 Tracker's option ALERT branch; every screen says the true fact instead: "Decision support only: MarketMind never places
@@ -207,7 +207,7 @@ liquidity, entry triggered, inside the entry window, the T-1006 loss filters and
 before the switch keep their stored HELD_BACKTEST status (history, never rewritten); new ideas follow the new mode.
 **Supersedes:** the 22 Oct enforce_negative hold (T-1357) with its 22 Oct version-mismatch and 26 Oct no-figure
 extensions (T-1358, T-2077) above; rule A1 "backtest not negative" for the Ready lane in
-`docs/reviews/2026-10-28-ui-rethink.md` (28 Oct); and the 25 Oct owner decision that the gate leaves shadow only after a
+`543472879:docs/reviews/2026-10-28-ui-rethink.md` (28 Oct); and the 25 Oct owner decision that the gate leaves shadow only after a
 certified family. The holding modes stay in the code for a future owner decision.
 
 ## 30 Oct 2026: the live regime LOW_VOLATILITY is a RANGE day (owner)
@@ -232,7 +232,7 @@ fresh one, recorded in the card's history and judged again by the one alert serv
 replay-tested on the day's recorded ideas, live from Monday's open (not an in-session hotfix).
 
 ## 30 Oct 2026: the certification holdout drops the calibration sessions from both sets (owner, T-2349)
-Owner, 30 Oct 18:00 IST (multiple choice, option A; docs/reviews/2026-10-30-strategy-research.md rule S2 and P4): the
+Owner, 30 Oct 18:00 IST (multiple choice, option A; 543472879:docs/reviews/2026-10-30-strategy-research.md rule S2 and P4): the
 three calibration sessions (validation.yaml `split.calibration_sessions`, 29 Sep-1 Oct 2026) are dropped from BOTH
 development and holdout, and the holdout is the latest 25 % of the remaining sessions with the labelling-horizon gap
 before it (about 618 sessions on today's history). Before, the holdout had to lie strictly after the last calibration

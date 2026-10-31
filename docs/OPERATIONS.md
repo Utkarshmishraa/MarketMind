@@ -114,6 +114,10 @@ describe the retired WSL layout and are kept as history until each section is re
 | Every decision says NO_TRADE | Normal. Read the reasons in the Orchestrator. `DAILY_RISK_STATE_UNAVAILABLE` → the tracker container; `OPTION_*_UNAVAILABLE` → Kite login / before 09:15 |
 | DAILY_BUDGET_USED "Realised net loss today ₹… has used your daily budget ₹… (3 R)" | Information only (D-006, T-400): nothing is blocked and no order is placed. The daily budget is `daily_limit_r` x 1R, and 1R is your `risk_pct` x Kite start-of-day cash (GET /api/ideas/risk-day). You decide whether to trade on |
 | AI answers are slow or failing | Ignore during the session (advisory only, on demand: `scripts/mm.ps1 ai status`) |
+| Backtest stale / version mismatch on System > Health, cards say "Backtest not available" | A deploy changed an input of the backtest fingerprint (`gate_config_version`, `core/backtest/core/gate_store.py`; the status names the input). Advisory only since D-011: cards still reach Ready to take. `backtest_stale_rebuild` runs after each close; off-market run `backtest_run` now with the `jobs.cli run --job ... --force-session` pattern of section 7 (about 20 minutes, never in market hours) |
+| The stack is still up late (`rest_held` / `collector_rest_held` in `rest-log.jsonl`) | Read the chain summary (System > Jobs): usually a `critical: true` job failed or waits for a retry. Re-run it off-market with `--force-session`, or rest anyway with `mm rest <session>`; the next morning start catches the session up |
+| Disk or memory high | Disk: the watchdog warns at 20 GB free and fails at 10 GB (System > Storage); free space with `mm cleanup [-DryRun]` and the gate's `--cleanup`, never by deleting a volume. Memory: `docker stats --no-stream`; free the AI's memory with `ollama stop <model>`, not `mm ai off` (COMMANDS known problem 15); leftover test processes: `scripts/agent-scratch-cleanup.sh --processes`. Never `wsl --shutdown` inside the freeze |
+| Collector (live-signals) stream down in session | An alert, not an automatic restart: ticks lost in the gap are lost for good; its card says what a restart costs. Never deploy it in session |
 | Git says `Unable to create '...\.git\index.lock': File exists` | Another Git is running or one crashed. `Get-Process git -ErrorAction SilentlyContinue` must print nothing (wait, or restart the PC); then `Remove-Item .git\index.lock` in the MarketMind folder and repeat the command |
 
 ## 4. A deploy broke something — roll back
@@ -174,7 +178,10 @@ volume `marketmind-prod-safety` (newest 3); after the close (16:10, once a day) 
 the volumes too, leaving out secrets, the web build cache and refetchable caches (T-1558: the market-data history cache
 `insight-data-state/history_days.sqlite3`, refilled from Kite after a restore; the list is the stores marked `"snapshot": {"excluded": true}` in `core/config/storage_stores.json`).
 `deploy/docker/Copy-BackupToDrive.ps1` copies the newest verified one of those (nightly snapshot with a passed restore
-drill, or after-close copy) to the external disk, never the live files. Disk: the volumes grow inside the Docker Desktop disk (C: unless
+drill, or after-close copy) to the external disk, never the live files (`Backup-MarketMind-Data.cmd [F:\MarketMind-Backups]`,
+default `E:\MarketMind-Backups`; it checks every file's SHA-256 and keeps its newest 2 copies; re-check a copy with
+`-Verify <folder>`; the Kite key, secret and session are never in a copy: enter them again in Settings after a restore).
+The live checkout is `D:\MarketMind`, so the host data root is `D:\MarketMind\local-data` (git-ignored). Disk: the volumes grow inside the Docker Desktop disk (C: unless
 its data root was moved): check with `docker system df -v`. Commands, rollback and restore: `docs/COMMANDS.md`, Data volumes.
 The WSL paths (`/opt/mia/...`, `/var/lib/mia/...`) and the WSL permission tooling (`marketmind perms`, runtime-perms and
 operator-group scripts) are retired (T-1204).
@@ -229,7 +236,44 @@ estimate], `MIA_ARCHIVE_CLOSE_MARGIN_MIN` [10]. One session is about 3-4 MB (2 s
 rows, plus about 1 MB of bars for 235 symbols), about 75 MB until 4 Nov. Copy the archive folder off the machine
 from time to time: `docker cp marketmind-prod-jobs:/var/lib/mia/jobs/archive D:\MarketMind-archive`.
 
-Full Monday procedure: [`MONDAY_RUNBOOK.md`](MONDAY_RUNBOOK.md). Tickets and owners: [`BOARD.md`](BOARD.md).
+Tickets and owners: [`BOARD.md`](BOARD.md).
+
+## 7a. Session day: what the answers mean (folded from the session-day and owner-away runbooks, T-2529)
+
+Before 09:15: `mm start` (section 1), Kite login, go/no-go GO, every service healthy on System > Health, recording on
+(`curl.exe -s http://127.0.0.1:4000/api/market-data/snapshots/status` -> `"recording": true`, `last_minute` moves every
+minute after 09:15). Telegram forwarding stays off. Your positions appear on the Desk and Trades pages by themselves;
+add a note on a trade for anything MIA cannot see.
+
+| Block on a card | Meaning (none of these is an error) |
+|---|---|
+| `OPTION_PREMIUM_UNAVAILABLE`, `OPTION_SPREAD_UNAVAILABLE` | no fresh Kite quote / bid+ask for the contract (before 09:15, or Kite logged out) |
+| `EXCESSIVE_BID_ASK_SPREAD`, `INSUFFICIENT_OPTION_*` | a real quote, too wide or too thin per `config/risk.yaml` |
+| `DAILY_RISK_STATE_UNAVAILABLE` | decisions could not read today's trades from the trades service: fail closed; check its card and `docker logs --tail 50 marketmind-prod-trades` |
+| `PROVIDER_DISAGREEMENT` | fewer than two independent fresh price sources agree; Kite-derived data never counts twice (T-148) |
+| `EXPIRY_DAY_EARLY_BLOCK` / `EXPIRY_DAY_CAUTION` | the contract expires today (Kite's real expiry, T-157) |
+
+AI failures (`/api/ideas/api/ideas/ai-validations` `error_code`; MIA keeps running): `AIAD_UNAVAILABLE` -> `mm ai status`
+and `docker logs --tail 50 marketmind-prod-ai`; `MODEL_UNAVAILABLE` -> Ollama / the model (`ollama list`); `TIMEOUT` /
+`INVALID_RESPONSE` -> model overloaded or answer failed validation; `AUTH_FAILED` -> the AIAD client token (section
+6a); `RESOURCE_EXHAUSTED` -> more than 3 queued.
+
+Where the session's record is: decisions and their immutable evidence, `ai_validations` and `delivery_outbox` in the
+orchestrator database (volume `orchestrator-state`); minute chain snapshots in market-data's `snapshots.db`; risk-day
+state at `/api/trades/api/trades/risk-day`; evidence of one decision at `GET /api/ideas/evidence/{decision_id}/image`.
+
+| What you see | Do this |
+|---|---|
+| Phone / Tailscale link does not open | `tailscale.exe status`; if stopped, tray icon -> Connect; then `tailscale.exe serve status` (section 11) |
+| http://127.0.0.1:4000 does not open, no `marketmind-prod-*` containers | the night rest ran or the PC restarted: `mm start`, then log in to Kite (normal every morning) |
+| `mm start` prints `stack start FAILED` | the line above names the cause; `Run-Docker.ps1 -Action up -Ref (Get-Content local-data\deploy-smoke\last-good.txt) -ReuseImages` shows the full error |
+| A page is broken after a deploy | `mm rollback` (`-DryRun` first; in market hours one service only) |
+| "Kite not connected" | log in at http://127.0.0.1:4000/system#kite; a single 403 on one quote is not a logout (T-2064) |
+| Morning NO-GO | the line after "NO-GO because"; "last night's batch chain" after a release or a skipped night is expected; otherwise run the session on the deployed release and write it on the board, never hot-fix it in session |
+| Slow pages after the close | expected while the after-close chain runs; it ends with "Machine can close at ~HH:MM" |
+
+When Claude is away, the owner or Codex never deploys, changes `deploy/ops.conf` or the gate, deletes volumes or
+backups, stops the stack in the freeze or flips a trading switch; record what happened on the board (`tasks.py add`, P1).
 
 ## 8. New since 5 Oct 2026 (what each piece does and how to check it)
 
@@ -240,7 +284,7 @@ Full Monday procedure: [`MONDAY_RUNBOOK.md`](MONDAY_RUNBOOK.md). Tickets and own
 | Trailing-stop notices | STOP_TRAILED cards give the new stop, current premium and next/final target (`exits.trailing` in `core/config/ideas.yaml`) | Set `mode: "off"` there and deploy to stop them |
 | Kite contract facts (T-189) | `curl.exe -s http://127.0.0.1:4000/api/ideas/api/ideas/contract-facts` (through the web app: no service publishes a port) — NIFTY FRESH after 08:35 IST | CONTRACT_FACTS_MISSING/EARLY blocks NIFTY ideas on purpose: check the market-data service is healthy (System > Health, `docker ps`) |
 | After-close batches (T-024) | `docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli status"`; `docker logs --tail 50 marketmind-prod-jobs` | It retries missed days on the next run; exit 75 (busy) is normal |
-| Historical backtest (T-190) | Approval cards show a Backtest row (REAL_OPTION or MODELLED); `docs/BACKTEST.md` | "UNAVAILABLE" until the nightly fetch/run has data for that symbol; fetches never run 08:45-15:45 IST |
+| Historical backtest (T-190) | Approval cards show a Backtest row (REAL_OPTION or MODELLED); `docs/ARCHITECTURE.md` section 11 | "UNAVAILABLE" until the nightly fetch/run has data for that symbol; fetches never run 08:45-15:45 IST |
 | Manual trade journal (T-166) | MIA Session control → Manual trades; records are evidence only | Never changes MIA's risk or notifications |
 | AIAD model admission (T-117) | AIAD → Overview → Model admission: why a model is allowed or refused (VRAM/RAM after reserves) | A refusal means the model is not loaded at all — see the reason shown |
 
@@ -266,9 +310,19 @@ none of which exist in Docker. A session's record now comes from the Docker jobs
 ## 11. Remote access
 
 The supported remote path for this Windows Docker deployment is Tailscale Serve; access is controlled by the
-Tailscale account and tailnet policy. Use the steps in [DOCKER-LOCAL.md](DOCKER-LOCAL.md). The retired Wi-Fi gateway,
+Tailscale account and tailnet policy. Install and sign in to Tailscale on the PC and each device, then
+`tailscale serve --bg http://127.0.0.1:4000` once (check: `tailscale serve status` shows the HTTPS name ->
+`http://127.0.0.1:4000`; stop remote access only: `tailscale serve off`; stopping Docker does not remove the rule).
+Never Tailscale Funnel or router port forwarding. If the address fails after a PC restart, `Get-Service Tailscale`
+first (it did not start by itself on 24 Oct), or the tray icon -> Connect. The retired Wi-Fi gateway,
 phone passcode, and legacy `/login` routes are removed. The owner's Tailscale logins get the same app as localhost;
 other logins get the tester view (T-1917, "Private access from another device").
+
+**Kite callback and machine role (T-760).** The Kite redirect is per host and kept outside git: this machine's tailnet
+HTTPS name + `/kite-callback`, saved once with `Run-Docker.ps1 -Action up -KiteRedirectUrl https://<tailnet
+name>/kite-callback` and registered exactly so in the Kite developer app (a localhost callback works only for logins on
+the PC itself; none saved = Settings shows NOT CONFIGURED). `-MachineRole live` only on the PC that owns the Kite
+session, `-MachineRole dev` elsewhere; unset, Settings says "Machine role not set" instead of guessing.
 
 ## Keeping logs and the session record (Docker runtime; T-1205)
 
@@ -456,7 +510,7 @@ row count) or the `combined_oi` runs in `docker logs marketmind-prod-jobs`.
 ## Scanner, per-stock indicators and the price-action pre-filter (R-088, T-310..T-312)
 
 Display and observe only: no alert, no approvable item, no order. UNPROVEN, every threshold UNCALIBRATED (`scanner:` block of
-`core/config/signal_engine.yaml`, design `docs/designs/T-310-scanner.md`). The engine (:8005) computes it from the same ticks and
+`core/config/signal_engine.yaml`, design `543472879:docs/designs/T-310-scanner.md`). The engine (:8005) computes it from the same ticks and
 CLOSED bars as the signal rules: previous-day close/high/low (PDC, PDH, PDL), change and gap vs PDC, rising/falling/flat, breakout /
 breakdown (a closed 5m bar beyond PDH/PDL when `confirm_on_close`), opening-range breakout, inside day, time-of-day relative volume.
 - `GET :8005/scanner` and `GET :8005/indicators/{symbol}` (Orchestrator: `/api/ideas/scanner`, `/api/ideas/indicators/{symbol}`,
@@ -473,8 +527,8 @@ breakdown (a closed 5m bar beyond PDH/PDL when `confirm_on_close`), opening-rang
   `scanner.prefilter.enabled: false` (restart the engine). The previous close now follows the design: the tick's value wins, a >0.3%
   difference to the stored close is logged as `pdc_mismatch`.
 - Replay comparison (off / on / on + require_tag on the same cached history, descriptive only, nothing tuned):
-  `cd /mnt/d/MarketMind/core && /opt/marketmind/mia/.venv/bin/python -m collector.replay_report --prefilter-compare --out docs/reviews/2026-10/10-prefilter-replay.md [--sessions N] [--symbols A B]`
-  (about 5 s per symbol; keep the process attached to the WSL session or it is killed). Report: `docs/reviews/2026-10/10-prefilter-replay.md`.
+  `cd /mnt/d/MarketMind/core && /opt/marketmind/mia/.venv/bin/python -m collector.replay_report --prefilter-compare --out local-data/reports/10-prefilter-replay.md [--sessions N] [--symbols A B]`
+  (about 5 s per symbol; keep the process attached to the WSL session or it is killed). Report: the `--out` file (reports go to `local-data/reports/`, never under `docs/`).
 
 ## Insight computed analytics: option confluence, signal radar / trade guide, smart money (R-065)
 
@@ -512,7 +566,7 @@ INSUFFICIENT_DATA is HTTP 200 with null values; nothing is zero-filled. Weights 
 `GET /api/ideas/picks` (Orchestrator :8001): up to `board.max_picks` (5) stocks nearing a breakout / breakdown with entry, stop and
 targets, tracked from WATCHING to their outcome. Decision support only: nothing is approved, alerted or ordered; a triggered pick is not an
 idea (the existing pipeline creates the idea; the board only links its `idea_id`). Settings: `core/config/picks.yaml` (all UNCALIBRATED).
-Design and score rationale: `docs/designs/T-324-picks.md`.
+Design and score rationale: `543472879:docs/designs/T-324-picks.md`.
 - Re-ranks only at `board.rescore_times_ist` (and refills a slot when a pick becomes INVALID / EXPIRED); a triggered pick is locked in its slot.
 - Persistence: tables `picks_rows`, `picks_events`, `picks_sessions` in the orchestrator database (append-only events, one board per session date).
 - Worker `picks_board` (supervised, not required) evaluates every `board.evaluate_seconds`; it follows `IDEAS_WORKER_ENABLED`.
@@ -584,7 +638,7 @@ Design and score rationale: `docs/designs/T-324-picks.md`.
 
 ## T-323 risk budget (display only)
 
-GET /api/ideas/risk-budget shows `one_r`, `daily_budget_rupees`, `equity`, `equity_source`, `live_cash`, `your_setting`, `recommended` and `unavailable` (T-400: there are no rupee ceilings and no `ceilings` / `effective_per_trade` keys). 1R = `risk_pct` x the capital base; the base is Kite start-of-day cash (`opening_balance` at the first successful read at or after the 09:00 pre-open, frozen for the day), read through the server's same-origin GET /broker/kite/margins route. Until the live machine shows whether `opening_balance` includes pledged collateral, base = opening_balance - collateral, labelled "KITE_MARGINS (collateral relation unverified)". The optional `risk_budget.equity.trading_capital_cap_rupees` (was `manual_rupees`) caps it: the lower wins. Margins not read -> 1R and the daily budget are UNAVAILABLE (never a typed fallback). GET /api/ideas/risk-day gives the daily budget block (used = realised net loss after charges + each open leg from its average entry to its current stop, charges included). Nothing is enforced (D-006). See docs/designs/T-323-risk-budget.md.
+GET /api/ideas/risk-budget shows `one_r`, `daily_budget_rupees`, `equity`, `equity_source`, `live_cash`, `your_setting`, `recommended` and `unavailable` (T-400: there are no rupee ceilings and no `ceilings` / `effective_per_trade` keys). 1R = `risk_pct` x the capital base; the base is Kite start-of-day cash (`opening_balance` at the first successful read at or after the 09:00 pre-open, frozen for the day), read through the server's same-origin GET /broker/kite/margins route. Until the live machine shows whether `opening_balance` includes pledged collateral, base = opening_balance - collateral, labelled "KITE_MARGINS (collateral relation unverified)". The optional `risk_budget.equity.trading_capital_cap_rupees` (was `manual_rupees`) caps it: the lower wins. Margins not read -> 1R and the daily budget are UNAVAILABLE (never a typed fallback). GET /api/ideas/risk-day gives the daily budget block (used = realised net loss after charges + each open leg from its average entry to its current stop, charges included). Nothing is enforced (D-006). See 543472879:docs/designs/T-323-risk-budget.md.
 
 ## T-300 signal engine shadow outcomes (observe-only evidence)
 
@@ -687,7 +741,7 @@ theta cost to the planned exit, trading-day count to expiry from `market_calenda
 A debit-spread alternative appears only when `hold_trading_days` > 0. A null or implausible IV shows n/a, never a number.
 There is no rupee ceiling and no fallback: without the daily budget block (Kite margins not read) the budget is UNAVAILABLE and no row can claim FITS.
 `event_calendar.yaml` ships empty: add RBI policy, Budget and result dates only from a primary source (schema in its header).
-Nothing is selected, ranked, alerted or ordered. Design and open data gaps: `docs/designs/T-316-option-guide.md`.
+Nothing is selected, ranked, alerted or ordered. Design and open data gaps: `543472879:docs/designs/T-316-option-guide.md`.
 
 ## Signal engine data back-fill and validation report (T-302 / T-301)
 
@@ -700,7 +754,7 @@ touched (live wins). Back-filled partitions carry the sidecar `_source.json` (`{
 but only for sessions the nightly file lacks and that precede its newest session (the file wins; today and yesterday stay on the
 REST/spool path). `collector.backfill.view_bars` / `view_sessions` are the read-only helpers.
 
-`python -m collector.validation [--out docs/reviews/2026-10/13-engine-validation.md] [--folds 4]` writes the standalone cost-aware
+`python -m collector.validation [--out local-data/reports/13-engine-validation.md] [--folds 4]` writes the standalone cost-aware
 walk-forward report of the signal-engine family (pre-filter off / on / on+tag, 1R and 1.5R, costs from `costs.yaml`, held-out final
 period, Wilson and bootstrap intervals, Holm/Bonferroni, MODELLED option leg). It is not part of `strategies.yaml` or the backtest
 gate and changes no engine or trading value; the family stays UNPROVEN and observe-only.
@@ -762,7 +816,7 @@ how far back `GET /alerts/acks` reads.
 `GET /api/ideas/session/mode` returns `PRE_OPEN | LIVE | CLOSING | CLOSED | HOLIDAY | UNKNOWN` from the exchange
 calendar (`config/market_calendar.json` through `MarketSessionEngine`), never from the browser clock; UNKNOWN when the
 calendar is not verified for today. PRE_OPEN is the schedule's pre-open (`core/shared/session.py`: 09:00-09:15 on a regular day). The
-dashboard shows it as a badge in the top bar (`alert-acks.js`). Hooks wanted in `ideas-view.js`: `docs/designs/T-283-hooks.md`.
+dashboard shows it as a badge in the top bar (`alert-acks.js`). Hooks wanted in `ideas-view.js`: `543472879:docs/designs/T-283-hooks.md`.
 
 ## Early-exit warnings before the stop (T-331, R-096)
 
@@ -775,8 +829,8 @@ registered in the settings registry; `enabled: false` switches it off). Each cau
 `early_exit_warnings`, created idempotently, never deleted) as one quiet ACTION-tier alert `EARLY_EXIT_WARNING`, grouped by the
 alert budget; a near-stop warning after the Tracker's STOP_NEAR is merged, not repeated. Causes without data (no bars, no
 invalidation level) are listed under `early_exit.not_evaluated` in `/api/ideas/monitor`, never shown as "all clear".
-The bar source must be registered once (`early_exit.set_bars_source`, see `docs/designs/T-331-early-exit.md`). Evidence of
-usefulness: `python -m backtest.tools.early_exit_study --sessions ... --out docs/reviews/2026-10/14-early-exit-study.md`
+The bar source must be registered once (`early_exit.set_bars_source`, see `543472879:docs/designs/T-331-early-exit.md`). Evidence of
+usefulness: `python -m backtest.tools.early_exit_study --sessions ... --out local-data/reports/14-early-exit-study.md`
 (read-only; run it on the machine with the replay cache).
 
 ## Engine leftovers, optional filters and scanner universe (T-280, T-281, T-303, T-306; all observe-only, UNPROVEN)
@@ -795,14 +849,14 @@ Every new switch below defaults to the old behaviour. Config: `core/config/signa
 - **Candidate filters (T-303).** `candidate_filters.vwap_side | pdh_pdl | rvol` (all `enabled: false`): each is one more fail-closed trigger
   condition (unknown input = not satisfied; arming unchanged), recorded in the signal's conditions and `data_quality.filters`. Enabling
   one changes the stamped `config_hash` (with all off the hash is unchanged). Compare each off/on on identical data (not run yet):
-  `python -m collector.replay_report --filter-compare --out docs/reviews/2026-10/14-candidate-filters-replay.md [--sessions N]`.
+  `python -m collector.replay_report --filter-compare --out local-data/reports/14-candidate-filters-replay.md [--sessions N]`.
 - **Scanner universe (T-306).** `scanner.universe.mode: fno_all` (default, unchanged) or `liquidity_top_n` (top `top_n` stocks by average
   daily turnover over `lookback_sessions` of the nightly history; `universe.max_symbols` is not applied). Preview first, nothing is applied:
   `python -m collector.universe_rank [--top-n 400] [--json]` prints the ranked list, the exclusions with reasons, the version hash and
   the difference to the current list. The list can only reach 400 if the nightly history job stores more than the F&O stocks. Switching
   the mode changes what the engine subscribes to: restart the engine, check `universe_ranked` in the log.
 - **T-280:** the `INTRADAY_44EMA_PULLBACK` block was not added to `strategies.yaml`: it changes the backtest-gate cache version
-  (`docs/designs/T-280-note.md`).
+  (`543472879:docs/designs/T-280-note.md`).
 
 ## T-335 (6 Oct 2026): idea level coherence
 
@@ -810,7 +864,7 @@ Every new switch below defaults to the old behaviour. Config: `core/config/signa
 stops were all below entry); WATCH_ONLY 0.0/0.0 rows are unpriced watches. `/api/ideas/ideas` now carries
 `levels_valid`, `levels_issue`, `initial_stop`, `stop_trailed`; an entry card with incoherent initial levels is
 `blocked_by INVALID_LEVELS` and cannot be approved (409, no override); `session_outcomes` drops R/rupees for such rows
-(`summary.levels_invalid`). Stored rows are not rewritten. See `docs/designs/T-335-invalid-levels.md`.
+(`summary.levels_invalid`). Stored rows are not rewritten. See `543472879:docs/designs/T-335-invalid-levels.md`.
 
 ## Two different outcome trackers (do not mix them up)
 - The T-300 shadow scoreboard (signal engine, 1R / 1.5R targets walked on the underlying) records outcomes of observed
@@ -836,8 +890,8 @@ Their numbers are separate evidence sets; neither approves a trade.
 ## Private access from another device
 
 Windows Tailscale Serve exposes the local Docker app only to the owner's tailnet. Check the HTTPS name with
-`tailscale serve status`; open it from a device signed into the authorized tailnet. `docs/DOCKER-LOCAL.md` has setup
-and stop commands. The retired Wi-Fi gateway, WSL port proxy, passcode login and automatic reapply task have been removed.
+`tailscale serve status`; open it from a device signed into the authorized tailnet. Setup and stop commands: section
+11. The retired Wi-Fi gateway, WSL port proxy, passcode login and automatic reapply task have been removed.
 
 **Owner vs testers (T-1917).** `MIA_OWNER_TAILSCALE_LOGINS` is a comma list (case-insensitive) of the owner's Tailscale
 logins. It is machine-only (never commit the value): set it once as a Windows user environment variable,
