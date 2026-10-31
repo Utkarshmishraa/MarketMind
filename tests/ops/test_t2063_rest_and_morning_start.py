@@ -35,7 +35,7 @@ def _no_real_deploy_lock(monkeypatch):
     monkeypatch.setattr(rc, "acquire_deploy_lock", lambda *a, **k: rc._NoLock())
 wd = _load("watchdog_t2063", ROOT / "deploy" / "docker" / "watchdog.py")
 SCHEDULE = rc.POLICY.session_reader(rc.POLICY.load_conf())
-IST = rc.POLICY.market_schedule().IST
+IST = rc.POLICY.session_module().IST
 FRI, SAT, MON = date(2026, 10, 16), date(2026, 10, 17), date(2026, 10, 19)
 
 
@@ -146,7 +146,7 @@ def test_the_summary_path_is_the_scheduler_state_folder_of_compose():
     compose = (ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8")
     state = re.search(r"^x-batch-state-file:\s*&batch-state-file\s+(\S+)", compose, re.M).group(1)
     assert rc.summary_path() == state.rsplit("/", 1)[0] + "/chain/latest.json"
-    chain_src = (ROOT / "mia" / "batch_scheduler" / "chain.py").read_text(encoding="utf-8")
+    chain_src = (ROOT / "mia" / "jobs" / "chain.py").read_text(encoding="utf-8")
     assert 'DIR_NAME = "chain"' in chain_src and '"latest.json"' in chain_src
 
 
@@ -262,7 +262,7 @@ def test_the_morning_start_brings_everything_up_and_waits_for_the_kite_login(mor
 
 
 def test_a_login_before_the_instrument_list_exists_waits_for_it_and_says_so(morning):
-    # T-1950: the day's Kite instrument list exists from 08:35 IST (market_schedule.INSTRUMENT_LIST_READY)
+    # T-1950: the day's Kite instrument list exists from 08:35 IST (shared.session.INSTRUMENT_LIST_READY)
     host = Host(at(MON, 7, 50), facts_from=at(MON, 8, 35))
     assert rc.do_start(host, state_dir=morning, poll_seconds=60, facts_wait_minutes=5) == 0
     assert "instrument list exists from 08:35 IST" in host.text() and "contract facts: FRESH" in host.text()
@@ -329,8 +329,8 @@ def test_the_collector_jobs_are_the_ones_batches_yaml_flags_and_the_scheduler_pa
     flagged = tuple(j["name"] for j in raw["jobs"] if j.get("collector") is True)
     assert rc.collector_jobs() == flagged == COLLECTOR_JOBS
     monkeypatch.syspath_prepend(str(ROOT / "mia"))
-    sys.modules.pop("batch_scheduler.jobs", None)
-    from batch_scheduler.jobs import parse_config
+    sys.modules.pop("jobs.jobs", None)
+    from jobs.jobs import parse_config
     assert tuple(j.name for j in parse_config(raw).jobs if j.collector) == COLLECTOR_JOBS
     for job in raw["jobs"]:   # each reads the collector's data of the session: signals + bars, live bars, the tick tape
         if job["name"] in COLLECTOR_JOBS:
@@ -338,10 +338,10 @@ def test_the_collector_jobs_are_the_ones_batches_yaml_flags_and_the_scheduler_pa
 
 
 def test_the_end_of_day_mark_is_the_collectors_own_compaction_marker_on_the_shared_volume():
-    spool = (ROOT / "mia" / "signal_engine" / "spool.py").read_text(encoding="utf-8")
+    spool = (ROOT / "mia" / "collector" / "spool.py").read_text(encoding="utf-8")
     assert f'COMPACTED_MARKER = "{rc.COMPACTED_MARKER}"' in spool
     assert f'return Path(root) / "{rc.SPOOL_DIR}" / day.isoformat()' in spool
-    service = (ROOT / "mia" / "signal_engine" / "service.py").read_text(encoding="utf-8")
+    service = (ROOT / "mia" / "collector" / "service.py").read_text(encoding="utf-8")
     assert "mark_compacted(self.cfg.data_root, day)" in service.split("async def end_session", 1)[1][:600]
     feed = (ROOT / "deploy" / "docker" / "compose.feed.yaml").read_text(encoding="utf-8")
     data_dir = re.search(r"MIA_SIGNAL_DATA_DIR:\s*(\S+)", feed).group(1)   # the collector writes where jobs reads

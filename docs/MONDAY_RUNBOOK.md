@@ -89,7 +89,7 @@ Do not stop the stack in market hours. Outside 08:15-15:45 IST: the stop command
 ## 16-17. After the close
 
 1. The jobs service runs the after-close batches (minute history, archive, scoreboard, alert review):
-   `docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m batch_scheduler.cli status"`.
+   `docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli status"`.
 2. Evidence for any decision: `GET /api/orchestrator/evidence/{decision_id}/image` (through the web app) or the
    `decision_evidence` table.
 3. Backups: `Backup-MarketMind-Data.cmd` and the backup rows in [`COMMANDS.md`](COMMANDS.md).

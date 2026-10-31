@@ -1,4 +1,4 @@
-"""T-2126: the host watchdog turns a service problem into ONE incident in service-alerts.json (decisions reports it to
+"""T-2126: the host watchdog turns a service problem into ONE incident in service-alerts.json (ideas reports it to
 the one alert service as a CRITICAL alert). Old code: no such file; a restart or a failed restart reached only
 incidents.jsonl, which nothing turns into an alert. Fake `docker inspect` / `docker restart`, fixed freeze answer, no
 Docker. Every row here is SIMULATED."""
@@ -69,8 +69,8 @@ def test_unhealthy_trades_restarted_is_one_incident_until_healthy(tmp_path, monk
 
 def test_an_unhealthy_collector_is_never_restarted_by_the_watchdog_and_is_one_incident(tmp_path, monkeypatch):
     # T-2123: the collector is changed only by `mm deploy collector` off-market; an unhealthy one is an alert
-    sick = inspect_row("live-signals", health="unhealthy")
-    runs = iter([stack(live_signals=sick)] * 3)
+    sick = inspect_row("collector", health="unhealthy")
+    runs = iter([stack(collector=sick)] * 3)
     calls = setup(monkeypatch, runs, held=True, restart_ok=False)
     reads = []
     for _ in range(3):
@@ -78,7 +78,7 @@ def test_an_unhealthy_collector_is_never_restarted_by_the_watchdog_and_is_one_in
     out = body(tmp_path)
     (inc,) = out["incidents"]
     assert calls == []                                       # no docker restart of the collector, ever
-    assert inc["service"] == "live-signals" and inc["stage"] == "budget_exhausted" and inc["capture"] is True
+    assert inc["service"] == "collector" and inc["stage"] == "budget_exhausted" and inc["capture"] is True
     assert "never restarts the collector" in inc["reason"] and inc["restart_offer"] is False and out["in_session"] is True
     assert reads == []                                       # an unhealthy collector is not read for its stream
 
@@ -89,7 +89,7 @@ def test_stream_down_in_session_is_its_own_incident_and_ends_when_ticks_return(t
     silent = {"session_open": True, "status": "DEGRADED", "reason": "NO_RECENT_TICKS; DISK", "last_tick_age_s": 95.0}
     wd.run(data_root=tmp_path, stream_reader=lambda name: silent)
     (inc,) = body(tmp_path)["incidents"]
-    assert inc["kind"] == "stream" and inc["service"] == "live-signals" and inc["stage"] == "stream_down"
+    assert inc["kind"] == "stream" and inc["service"] == "collector" and inc["stage"] == "stream_down"
     assert "NO_RECENT_TICKS" in inc["reason"] and "DISK" not in inc["reason"] and inc["restart_offer"] is False
     wd.run(data_root=tmp_path, stream_reader=lambda name: silent)
     assert [i["id"] for i in body(tmp_path)["incidents"]] == [inc["id"]]
@@ -98,7 +98,7 @@ def test_stream_down_in_session_is_its_own_incident_and_ends_when_ticks_return(t
 
 
 def test_stream_actions_only_while_the_engine_says_the_session_is_open():
-    rows = [{"service": "live-signals", "name": "marketmind-prod-live-signals", "status": "running", "health": "healthy"}]
+    rows = [{"service": "collector", "name": "marketmind-prod-collector", "status": "running", "health": "healthy"}]
     closed = {"session_open": False, "reason": "WEBSOCKET_DISCONNECTED"}
     assert wd.stream_actions(rows, lambda n: closed) == []
     assert wd.stream_actions(rows, lambda n: None) == []

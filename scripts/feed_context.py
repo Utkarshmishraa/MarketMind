@@ -2,7 +2,7 @@
 """T-2123: the collector's own Docker build context (deploy/docker/compose.feed.yaml), made from the commit's mia/ tree.
 
 Review 26 Oct #5: every Python image built from all of mia/, so any app change gave the collector a new image. The
-feed context holds only what the collector runs: the import closure of `signal_engine` (every module it imports,
+feed context holds only what the collector runs: the import closure of `collector` (every module it imports,
 directly or through others, with the package __init__ files on the way), the non-Python files beside those modules
 (their data files; never a tests folder), mia/config (the settings it reads) and mia/requirements (the image's
 dependency layer). Standard library only (Run-Docker.ps1 runs it with the host Python; the test imports it).
@@ -19,7 +19,7 @@ import shutil
 import sys
 from pathlib import Path, PurePosixPath
 
-ENTRY = ("signal_engine",)
+ENTRY = ("collector",)
 ALWAYS_DIRS = ("config", "requirements")
 SKIP = {"tests", "__pycache__", "node_modules", "web"}
 
@@ -94,8 +94,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     mia = Path(a.mia)
-    if not (mia / "signal_engine" / "__main__.py").is_file():
-        print(f"feed_context: {mia} has no signal_engine/__main__.py")
+    if not (mia / "collector" / "__main__.py").is_file():
+        print(f"feed_context: {mia} has no collector/__main__.py")
         return 1
     n, m = build(mia, Path(a.out))
     print(f"feed context: {n} files ({m} modules) in {a.out}")

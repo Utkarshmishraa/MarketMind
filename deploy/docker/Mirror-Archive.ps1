@@ -6,7 +6,7 @@ many days are waiting, and the next run copies them.
 
     powershell -ExecutionPolicy Bypass -File deploy\docker\Mirror-Archive.ps1 [-Outbox <path>] [-Target E:\MarketMind-archive]
 
-Kite market data and account data only (replay_lab/tools/kite_archive.py writes the outbox); no news, logs or settings.
+Kite market data and account data only (backtest/tools/kite_archive.py writes the outbox); no news, logs or settings.
 #>
 param(
     [string]$Outbox = '',

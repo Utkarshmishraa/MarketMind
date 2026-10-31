@@ -1,7 +1,7 @@
 """T-1487: one in-session deploy lane.
 
 Root cause (23 Oct, local-data/plugin-reviews/engineering-2026-10-23.md): fee655e6 was REFUSED by `mm hotfix` at 10:56
-and went live at 11:06 through `Run-Docker.ps1 -Service decisions`, which inside market hours only printed a yellow
+and went live at 11:06 through `Run-Docker.ps1 -Service ideas`, which inside market hours only printed a yellow
 notice; the freeze was a written rule the scripts did not enforce. Now Run-Docker, in the change freeze 08:15-15:45 IST,
 starts one service only with the hotfix check's PASSED evidence for that SHA and service (mm hotfix passes it), or as a
 reuse rollback to a smoke-passed commit; -AllowInSession needs -Reason. The behaviour is tested by the PowerShell

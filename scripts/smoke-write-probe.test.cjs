@@ -5,7 +5,7 @@ const {PROBE_PATH, PROBE_BODY, classifyWriteProbe, writeProbe} = require('./smok
 
 const reply = (status, json) => async () => ({status, text: async () => (json === undefined ? '' : JSON.stringify(json))});
 
-test('422 with a validation list is the only pass: decisions got the write with the token and wrote nothing', async () => {
+test('422 with a validation list is the only pass: ideas got the write with the token and wrote nothing', async () => {
   const r = await writeProbe('http://127.0.0.1:3300', reply(422, {detail: [{type: 'model_attributes_type', loc: ['body']}]}));
   assert.equal(r.ok, true);
   assert.equal(r.status, 422);

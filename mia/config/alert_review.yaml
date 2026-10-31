@@ -1,10 +1,10 @@
-# T-1343 nightly alert review (flaw tags v1): the cuts the tagger (orchestrator/alert_review.py) applies to stored
+# T-1343 nightly alert review (flaw tags v1): the cuts the tagger (ideas/alert_review.py) applies to stored
 # evidence of each LIVE entered idea. REVIEW LABELS ONLY: nothing here gates, sizes, routes or silences an alert, and
 # no code path reads these values to change a live rule. Every cut is UNCALIBRATED (no primary source; chosen before
 # any scoring, docs/reviews/2026-10/t1343-flaw-tags-v1-prereg.md). Changing any value changes the tag version
 # (definitions version + a hash of this block), so rows written under the old cuts are never rewritten.
 tags:
-  atr_period: 14                   # 5-minute ATR of the underlying (Wilder, market_contracts.indicators.atr)
+  atr_period: 14                   # 5-minute ATR of the underlying (Wilder, shared.contracts.indicators.atr)
   wick_range_bars: 10              # completed 5m bars before the entry bar that form the range it broke
   wick_reclaim_bars: 2             # 5m bars after the entry bar in which a close back inside the range counts
   levels_scale_ratio_max: 3.0      # stop distance (underlying points) / 5m ATR above this = LEVELS_OUT_OF_SCALE
@@ -14,7 +14,7 @@ tags:
   exit_late_minutes: 10            # exit seen this long after its bar = EXIT_DETECTED_LATE
   exit_spread_pct_max: 5.0         # recorded bid/ask spread (% of mid) at the exit above this = EXIT_ILLIQUID
 
-# T-1588 held-idea paper track (orchestrator/held_track.py): every HELD_BACKTEST idea is scored on paper per family x
+# T-1588 held-idea paper track (ideas/held_track.py): every HELD_BACKTEST idea is scored on paper per family x
 # market type. Promotion is MANUAL: these bars only decide whether a held family of one market type is put to the owner
 # (ticket + gate + deploy); nothing is released automatically and no verdict changes. Proposal of the quant review of
 # 24 Oct 2026 ("Minimum evidence before any held family moves"), accepted as T-1588; process bars, not market rules,
@@ -26,7 +26,7 @@ held_track:
     min_regime_sessions: 30   # forward sessions of that market type in the held track (about 3-4 months of trend days)
     min_session_t: 2.0        # session-clustered t of mean net R per lot: one pre-registered test per family x market type
 
-# T-1346 phase 2 nightly candidate search (orchestrator/alert_candidates.py; REPLAY / SIMULATED). A candidate is the live
+# T-1346 phase 2 nightly candidate search (ideas/alert_candidates.py; REPLAY / SIMULATED). A candidate is the live
 # config/ideas.yaml staged parameters with ONE value below changed, replayed on the recorded sessions. Pre-registered
 # and bounded (written before any result); every attempt counts in the one trial ledger (scope ALERT_REVIEW). Nothing
 # here changes a live rule: a proven candidate goes to the owner, then a normal ticket + gate + deploy. Not part of the
@@ -34,7 +34,7 @@ held_track:
 candidates:
   max_open_per_tag: 3          # at most this many OPEN candidates per flaw tag (the rest DROPPED_CAP)
   holm_alpha: 0.05             # family-wise error across every candidate of one night (Holm 1979)
-  bootstrap_samples: 2000      # session bootstrap of the paired per-session gain (replay_lab.baseline)
+  bootstrap_samples: 2000      # session bootstrap of the paired per-session gain (backtest.baseline)
   grid:                        # TUNABLE tag -> staged parameter (config/ideas.yaml staged.<path>) -> values
     WICK_ACTIVATION:
       activation_filters.close_beyond_range_bars: [1, 2]

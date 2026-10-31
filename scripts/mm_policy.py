@@ -6,7 +6,7 @@ go/no-go (scripts/go_no_go.py) and the host watchdog (deploy/docker/watchdog.py)
 
 T-1521: load_conf is the ONE ops.conf parser in Python (deploy/docker/MarketHoursHold.ps1 Read-MmOpsConf is its
 PowerShell twin, same rules). G9 (time-awareness audit, 24 Oct 2026): day_window is the ONE hold rule. The day comes from
-the session schedule (mia/market_schedule.py: weekends, holidays, special sessions, unknown days); a window is 'HH:MM'
+the session schedule (mia/shared/session.py: weekends, holidays, special sessions, unknown days); a window is 'HH:MM'
 or a schedule anchor resolved for the day (ops.conf FREEZE_START=CM_CAS.open-60m, FREEZE_END=FO.close+5m), widened to a
 special session's whole span. No caller keeps its own weekday, holiday or IST rule.
 """
@@ -59,12 +59,12 @@ def load_conf(path: Path | None = None, root: Path = ROOT) -> dict[str, str]:
     return conf
 
 
-def market_schedule(root: Path = ROOT):
-    """mia/market_schedule.py (T-360 session schedule reader, standard library only) loaded by path: the scripts run
+def session_module(root: Path = ROOT):
+    """mia/shared/session.py (T-360 session schedule reader, standard library only) loaded by path: the scripts run
     outside the mia package path. None when the file is missing (callers fall back to their documented default)."""
     import importlib.util
-    path = root / "mia" / "market_schedule.py"
-    name = "_mm_market_schedule"
+    path = root / "mia" / "shared" / "session.py"
+    name = "_mm_session"
     if name in sys.modules and getattr(sys.modules[name], "__file__", None) == str(path):
         return sys.modules[name]
     if not path.is_file():
@@ -80,7 +80,7 @@ def fo_window(day: date, root: Path = ROOT) -> tuple[time, time] | None:
     """T-906 (SSOT-07): [open, close) of F&O continuous trading on ``day`` from mia/config/session_schedule.yaml
     (09:15-15:40 since 3 Aug 2026, 09:15-15:30 before): the longest market session, the one the ops tools protect and
     report on. None when the schedule cannot say."""
-    mod = market_schedule(root)
+    mod = session_module(root)
     if mod is None:
         return None
     return mod.load(root / "mia" / "config" / "session_schedule.yaml").window(day, "FO")
@@ -94,10 +94,10 @@ def fo_close(day: date, root: Path = ROOT) -> time | None:
 
 
 def session_reader(conf: dict[str, str], root: Path = ROOT):
-    """The one session schedule (mia/market_schedule.py ``load``) over ops.conf CALENDAR_FILE, or None when the reader
+    """The one session schedule (mia/shared/session.py ``load``) over ops.conf CALENDAR_FILE, or None when the reader
     file is missing (a broken checkout). Every ops decision about the day goes through it (owner 24 Oct 2026: every
     process is time-aware): no weekday or holiday rule lives in the scripts."""
-    mod = market_schedule(root)
+    mod = session_module(root)
     if mod is None:
         return None
     calendar = conf.get("CALENDAR_FILE") or DEFAULTS["CALENDAR_FILE"]
@@ -107,24 +107,24 @@ def session_reader(conf: dict[str, str], root: Path = ROOT):
 def day_window(day: date, start, end, schedule, root: Path = ROOT) -> dict:
     """THE hold rule of the ops tools (G9, owner 24 Oct 2026): the change freeze, the nightly-maintenance hold, the
     hourly safety copy and the watchdog's AI warm window all ask it. T-1392: the rule itself is
-    mia/market_schedule.py hold_window (the in-app Test-a-day runner asks the same one); this adds only the case where
+    mia/shared/session.py hold_window (the in-app Test-a-day runner asks the same one); this adds only the case where
     the reader cannot be loaded. ``schedule``: session_reader() (None = unreadable): every weekday is held whole."""
-    mod = market_schedule(root)
+    mod = session_module(root)
     if schedule is None or mod is None:
         return {"state": "NO_READER", "session": day.weekday() < 5, "verified": False, "start": FREEZE_FAIL_SAFE[0],
                 "end": FREEZE_FAIL_SAFE[1],
-                "note": "session schedule unreadable (mia/market_schedule.py): every weekday is held whole"}
+                "note": "session schedule unreadable (mia/shared/session.py): every weekday is held whole"}
     return mod.hold_window(day, start, end, schedule)
 
 
 def hold_at(now: datetime, start, end, conf: dict[str, str], root: Path = ROOT, schedule=READ) -> dict:
-    """day_window at the instant ``now`` (aware), plus held / day / clock / clock_ist (IST from mia/market_schedule.py).
+    """day_window at the instant ``now`` (aware), plus held / day / clock / clock_ist (IST from mia/shared/session.py).
     No reader file at all: held (fail safe; the IST day cannot even be named without it)."""
-    mod = market_schedule(root)
+    mod = session_module(root)
     if mod is None:
         return {"held": True, "state": "NO_READER", "session": True, "verified": False, "day": None, "clock": None,
                 "clock_ist": None, "start": FREEZE_FAIL_SAFE[0], "end": FREEZE_FAIL_SAFE[1],
-                "note": "mia/market_schedule.py missing: everything is held"}
+                "note": "mia/shared/session.py missing: everything is held"}
     sched = session_reader(conf, root) if schedule is READ else schedule
     ist = now.astimezone(mod.IST)
     w = day_window(ist.date(), start, end, sched, root)

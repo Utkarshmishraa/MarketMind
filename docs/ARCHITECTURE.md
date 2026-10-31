@@ -11,17 +11,17 @@ hardened Python app). Generated pictures of the running system (every box read f
 ```mermaid
 flowchart LR
   browser["Browser / phone (Tailscale)"] --> web["web :4000 (only published port)"]
-  web --> server & decisions & trades & mdata["market-data"] & ai
-  ls["live-signals (the one Kite WebSocket)"] --> decisions
-  mdata --> decisions
-  server --> trades
-  jobs["jobs (batches.yaml loop)"] -.reads.-> decisions
+  web --> broker & ideas & trades & mdata["market-data"] & ai
+  ls["collector (the one Kite WebSocket)"] --> ideas
+  mdata --> ideas
+  broker --> trades
+  jobs["jobs (batches.yaml loop)"] -.reads.-> ideas
   ai -.-> ollama["Ollama on Windows (local Qwen)"]
 ```
-- **Containers (prod, `deploy/docker/services.json`):** web, server, decisions, trades, market-data, live-signals,
-  jobs (tier 1) and ai (tier 3; on this PC `ai-mode always`, it is the news writer). `capture: true` = live-signals and
+- **Containers (prod, `deploy/docker/services.json`):** web, broker, ideas, trades, market-data, collector,
+  jobs (tier 1) and ai (tier 3; on this PC `ai-mode always`, it is the news writer). `capture: true` = collector and
   jobs (never rebuilt or restarted in session). One name per service: compose service, image `marketmind/<role>:<tag>`,
-  container `marketmind-prod-<role>` and in-stack address (`http://decisions:8001`, ...) are the same role name.
+  container `marketmind-prod-<role>` and in-stack address (`http://ideas:8001`, ...) are the same role name.
 - **Roles:** AIAD (`ai`) is backend only; every screen is in MIA (`mia/web`). Two environments only
   (`deploy/docker/environments.json`): production `marketmind-prod` (127.0.0.1:4000) and the local copy
   `marketmind-dev` (localhost:3000, replay or mirrored data, Kite login refused). Every browser route is in
@@ -33,14 +33,14 @@ flowchart LR
   market hours only `mm hotfix <sha> <service>` (changed-area checks, one service, auto rollback); capture services are
   refused, except market-data with the owner's typed reason (`-OwnerReason`, `services.json` `emergency_hotfix`, lane
   `emergency`; T-2208). Every deploy, rollback and hotfix is a row in `local-data\deploy-smoke\deploy-log.tsv`.
-- **Collector isolation (T-2123, *merged, not yet live*):** live-signals runs in its own compose project
+- **Collector isolation (T-2123, *merged, not yet live*):** collector runs in its own compose project
   `<stack>-feed` (`deploy/docker/compose.feed.yaml`) with its own image and build context (`scripts/feed_context.py`:
-  the import closure of `signal_engine`, `mia/config`, the requirements), on the app project's `backend` network and
+  the import closure of `collector`, `mia/config`, the requirements), on the app project's `backend` network and
   named volumes (external there; read-only mounts for what it only reads) and a liveness healthcheck (`/health/live`;
   capture-down is the watchdog's stream alert, never a restart). Only `mm deploy collector <sha>` changes it, refused in
   the change freeze with no override; app deploys, rollbacks, `--remove-orphans` and watchdog restarts never touch it.
   The first `deploy collector` (off-market) moves the old container over; until then a full app up is refused. The
-  minute Recorder still runs inside market-data (`insight_data/api.py`, not contained enough to split): market-data is
+  minute Recorder still runs inside market-data (`market_data/api.py`, not contained enough to split): market-data is
   a capture service (T-2105), so it is not rebuilt or restarted in session either.
 - **Day cycle (owner 29 Oct, T-2099):** the host watchdog starts both projects and Ollama by itself on a trading
   morning from `deploy/ops.conf` MORNING_START (a schedule anchor, 08:00 on a regular day) and on its first run after a
@@ -62,12 +62,37 @@ flowchart LR
   reads `MIA_BOARD_FILE`, so a `tasks.py` write shows on the Development page within its 30 s re-read, with no deploy.
 - **One single-flight rule** (T-1967 / T-2396, 30 Oct): `mia/single_flight.py` (shared, owners.yaml) is the one helper for
   "join a fetch already in flight that covers my misses, else start exactly one": market-data's contract-quote fetches
-  (`insight_data/chain.py`) and the decisions liquidity prefetch (`orchestrator/ideas/liquidity.py`) both use it; the
+  (`market_data/chain.py`) and the ideas liquidity prefetch (`ideas/ideas/liquidity.py`) both use it; the
   strike probe no longer waits for a quote (a pending quote is QUOTE_PENDING, still fail closed).
 - **Morning check** (T-1211): `scripts/go_no_go.py`, 08:30 IST on trading days, writes GO / NO-GO to
   `local-data/docker/orchestrator-state/morning-check/`.
 - **Secrets** stay in the machine env files and the service-token file; containers get them by mount, never in images
   or logs.
+
+### Name map (T-2508 R1, owner 31 Oct 2026: one name per job, folder = compose service = docs)
+
+| Was (folder / compose service) | Now |
+|---|---|
+| `mia/server` / `server` | `mia/broker` / `broker` |
+| `mia/insight_data` / `market-data` | `mia/market_data` / `market-data` |
+| `mia/signal_engine` / `live-signals` (project `<stack>-feed`) | `mia/collector` / `collector` (same project) |
+| `mia/orchestrator` / `decisions` | `mia/ideas` / `ideas` |
+| `mia/trade_tracker` / `trades` | `mia/trades` / `trades` |
+| `mia/batch_scheduler` / `jobs` | `mia/jobs` / `jobs` |
+| `mia/replay_lab` (its `backtest/` subpackage) | `mia/backtest` (`backtest/core/`) |
+| `mia/market_contracts`, `mia/market_observability`, `mia/market_schedule.py` | `mia/shared/contracts`, `mia/shared/observability`, `mia/shared/session.py` |
+
+Kept on purpose (no historical data moves, and the web app changes in R2): the Docker volume names
+(`orchestrator-state`, `tracker-state`, `insight-data-state`, `server-state`, `server-candles`, `replay-data`), the data
+folders and mount points (`/opt/mia/server/data`, `/opt/mia/orchestrator/data`, `/opt/mia/replay_lab/data`, and on a
+checkout `mia/server/data`, `mia/orchestrator/data`, `mia/trade_tracker/data`, `mia/replay_lab/data`,
+`mia/insight_data/.cache`; one list: `mia/shared/data_dirs.py`), the SQLite file names (`orchestrator.sqlite3`, ...), the
+secret file path (`SERVER_KITE_ENV_FILE`), every environment variable name (`ORCHESTRATOR_URL`, `SIGNAL_ENGINE_URL`, ...),
+the web routes (`/mia-backend/server|orchestrator|tracker/...`, `/api/orchestrator/...`), and the values stored in logs
+and records: the telemetry `service` field (`ORCHESTRATOR`, `SERVER`, `SIGNAL_ENGINE`, `INSIGHT_DATA`, `TRACKER`,
+`BATCH_SCHEDULER`), logger names, Kite-limiter caller tags (`orchestrator`, `signal-engine`) and the
+`MARKETMIND_NEWS_WRITER=server` value. A stored row that says `orchestrator` / `server` / `signal_engine` means ideas /
+broker / collector.
 
 ## 2. Source of truth: one owner per domain
 Each dataset, decision and setting has exactly one owner. Everything else reads it and is non-authoritative.
@@ -78,41 +103,41 @@ The table is generated from `docs/architecture/owners.yaml` (the one ownership f
 <!-- owners-table: generated from docs/architecture/owners.yaml by scripts/owners_table.py; do not edit -->
 | Domain | Owner (container) | Store | Readers | GAP / ticket |
 |---|---|---|---|---|
-| Kite session, login, account (holdings, positions, orders, fills) | server | server env + Kite | decisions, trades, web | - |
-| Kite live ticks (one WebSocket) | live-signals (`signal_engine/collector.py`) | Parquet bars/ticks, `engine.sqlite3` | server price stream, decisions option quotes | dropped ticks leave no gap: T-1174; a mid-session restart replays the spool on the event loop: T-2067; collector in its own compose project: T-2123 |
-| Kite market REST (quote, instruments, history) | market-data (`insight_data/kite.py`) via the shared limiter (`mia/kite_limiter.py`) | instrument master, snapshots.db | decisions, server charts, live-signals warm-up, jobs | server probe goes direct (P3); one market-data owner stage 3+: T-1520; minute Recorder runs inside market-data: T-2105 / T-2123; direct callers: owners.yaml kite_gateway |
-| Candles | target: live-signals bars + one market-data history endpoint | Parquet `bars_1m`, `minute_history` | all | GAP: 4 builders (decisions ideas/pipeline, server chart cache): T-1176 (owner) |
+| Kite session, login, account (holdings, positions, orders, fills) | broker | server env + Kite | ideas, trades, web | - |
+| Kite live ticks (one WebSocket) | collector (`collector/collector.py`) | Parquet bars/ticks, `engine.sqlite3` | server price stream, ideas option quotes | dropped ticks leave no gap: T-1174; a mid-session restart replays the spool on the event loop: T-2067; collector in its own compose project: T-2123 |
+| Kite market REST (quote, instruments, history) | market-data (`market_data/kite.py`) via the shared limiter (`mia/kite_limiter.py`) | instrument master, snapshots.db | ideas, server charts, collector warm-up, jobs | server probe goes direct (P3); one market-data owner stage 3+: T-1520; minute Recorder runs inside market-data: T-2105 / T-2123; direct callers: owners.yaml kite_gateway |
+| Candles | target: collector bars + one market-data history endpoint | Parquet `bars_1m`, `minute_history` | all | GAP: 4 builders (ideas ideas/pipeline, server chart cache): T-1176 (owner) |
 | Indicators | target: one module per language (T-958) | - | all | remaining copies are the listed exceptions below (T-958 DONE); guard T-1180 stops new ones |
-| Option chain, OI, PCR, walls, max pain | market-data | snapshots.db | decisions, web | - |
-| Signals | live-signals (observe-only) | `engine.sqlite3` | decisions (copy in `engine_signals`) | GAP: stored twice (decisions keeps a copy in `engine_signals`); no fix ticket yet |
-| Decisions, ideas, risk and alert gates, approval inbox | decisions (`orchestrator/`) | orchestrator SQLite | web, Desk, trades | - |
-| Alerts, acks, in-app notifications | decisions (T-911 alert service) | orchestrator SQLite | Desk, web | - |
-| Personal trades (actual fills, P&L) | trades (`trade_tracker/fills_basis.py`) | tracker SQLite | Desk (read-only evidence), web | GAP: link stored 3 ways (T-1044, blocked); notes in server `trade_journal.py` |
+| Option chain, OI, PCR, walls, max pain | market-data | snapshots.db | ideas, web | - |
+| Signals | collector (observe-only) | `engine.sqlite3` | ideas (copy in `engine_signals`) | GAP: stored twice (ideas keeps a copy in `engine_signals`); no fix ticket yet |
+| Decisions, ideas, risk and alert gates, approval inbox | ideas (`ideas/`) | orchestrator SQLite | web, Desk, trades | - |
+| Alerts, acks, in-app notifications | ideas (T-911 alert service) | orchestrator SQLite | Desk, web | - |
+| Personal trades (actual fills, P&L) | trades (`trades/fills_basis.py`) | tracker SQLite | Desk (read-only evidence), web | GAP: link stored 3 ways (T-1044, blocked); notes in server `trade_journal.py` |
 | Desk-to-trade association | target: trades, INFERRED/CONFIRMED | tracker SQLite | Desk | T-1044 |
-| Strategy configs, research, certification | jobs (`replay_lab`, `strategy_lab`) + `mia/config` | trial and certification ledgers | decisions (backtest gate) | no single registry; CERTIFIED cell needs owner approval: T-1152 |
+| Strategy configs, research, certification | jobs (`backtest`, `strategy_lab`) + `mia/config` | trial and certification ledgers | ideas (backtest gate) | no single registry; CERTIFIED cell needs owner approval: T-1152 |
 | Settings and risk policy | `mia/config/*.yaml` + `settings_registry.yaml` | git | all | client parses YAML itself (T-1161); code constants outside the registry: T-1192 |
-| Market calendar and session schedule | `mia/market_schedule.py` + `config/session_schedule.yaml` | git | all | read in 15+ client files (T-904) |
+| Market calendar and session schedule | `mia/shared/session.py` + `config/session_schedule.yaml` | git | all | read in 15+ client files (T-904) |
 | Schedules (batch jobs) | jobs (`batches.yaml`, its `loop:` section is the only schedule, T-1162) | - | - | AIAD news clock runs in ai outside batches.yaml (listed exception; T-1178 superseded) |
-| Logs | `market_observability` (one plain-text format) | central collector | System | - |
+| Logs | `shared.observability` (one plain-text format) | central collector | System | - |
 | News ingestion, dedup and news store (T-1158/T-1159) | ai (AIAD `aiad.news`), the one writer; switch MARKETMIND_NEWS_WRITER (server = rollback) | AIAD `news.sqlite3` (aiad.news.v1, one dedup key) + RAG | server /news read adapter (`news_reader.py`); AIAD off = last stored server headlines, read-only, labelled STALE | stored-news copy check T-1257; market_events from AIAD news T-1259 |
-| AI analysis | ai (AIAD), optional | AIAD stores | server and decisions adapters (degrade when off) | AI-off wording: T-1195 |
+| AI analysis | ai (AIAD), optional | AIAD stores | server and ideas adapters (degrade when off) | AI-off wording: T-1195 |
 | Screens (every page a person opens; owner 22 Oct: one role per component, no page in two places) | web (mia/web) only; AIAD is backend only (models, news ingestion, knowledge/RAG, AI APIs) | - | the owner (browser, phone over Tailscale) | - |
-| Service token on every write route (decisions, trades, server) | shared (`market_observability/service_token.py`); web server side `lib/server/service-token.server.js` | token file (`MARKETMIND_SERVICE_TOKEN_FILE`, data root `secrets/`) | web, server, decisions, trades, market-data, live-signals, jobs (not ai) | - |
+| Service token on every write route (ideas, trades, server) | shared (`shared/observability/service_token.py`); web server side `lib/server/service-token.server.js` | token file (`MARKETMIND_SERVICE_TOKEN_FILE`, data root `secrets/`) | web, server, ideas, trades, market-data, collector, jobs (not ai) | - |
 <!-- /owners-table -->
 
 ## 3. Data flows
 ```mermaid
 flowchart LR
-  ws["Kite WS"] --> ls["live-signals: ticks, bars, signals"]
+  ws["Kite WS"] --> ls["collector: ticks, bars, signals"]
   rest["Kite REST"] --> md["market-data: quotes, chain, history (limiter lanes)"]
   acct["Kite account"] --> srv["server: session, holdings, fills"]
-  ls --> dec["decisions: ideas, gates, desk_action"]
+  ls --> dec["ideas: ideas, gates, desk_action"]
   md --> dec
   srv --> trd["trades: positions, day net"]
   dec --> mon["/monitor + alerts"] --> desk["Desk / web"]
   trd --> desk
 ```
-- **Desk take or watch** (T-2111, T-2112, *merged, not yet live*): decisions stamps every queue row with `desk_action`
+- **Desk take or watch** (T-2111, T-2112, *merged, not yet live*): ideas stamps every queue row with `desk_action`
   `TAKE` only when every check passes (backtest, time window, liquidity, risk gate, entry triggered on the right side),
   else `WATCH` with its one plain reason and a paper line. The worker pass raises one `READY_TO_TAKE` alert per idea and
   session (`ready_since`); the Desk shows the lanes My trades, Ready to take, Watch only, Finished, and chimes only on
@@ -137,9 +162,9 @@ flowchart LR
 - **Kite limiter** (T-1976, T-1973, *merged, not yet live*): priority lanes per caller tag in `kite_limits.yaml` (urgent
   capture repair and open-position quotes before bulk candle refreshes, same budget); every Kite-backed market-data read
   writes one `market_data_upstream` record (caller, key, cache outcome, queue wait, data age).
-- **Data collection** (T-2124, *merged, not yet live*): `GET /api/operations/data-collection` (decisions) gives per
+- **Data collection** (T-2124, *merged, not yet live*): `GET /api/operations/data-collection` (ideas) gives per
   dataset (ticks, 1m/5m/15m bars, daily, option quotes, VIX and more) the sessions held, gaps in the last 20 sessions,
-  today's ticks and reject reasons (from live-signals `/health`) and a plain verdict; shown on System > Services (T-2445; System > Health says it in one plain line).
+  today's ticks and reject reasons (from collector `/health`) and a plain verdict; shown on System > Services (T-2445; System > Health says it in one plain line).
 - **Trading mode and house rules removed** (T-2122, *merged, not yet live*): the SHADOW / PAPER / ALERT mode, the NIFTY
   ALERT release gates, the 15-minute opening block, the stock-options block, the owner's own-rules feature and the
   never-set kill switches are deleted. The rails are: no order code, a read-only Kite allowlist, the alert-quality
@@ -156,12 +181,12 @@ Volumes are listed in `deploy/docker/data-volumes.json`, stores in `mia/config/s
 
 | Volume | Writer | Main stores | Read-only readers |
 |---|---|---|---|
-| `orchestrator-state` | decisions | decisions/ideas/alerts/inbox, evidence, operations log | jobs |
-| `jobs-state` | jobs | paper ledger, job history, market events, archive | decisions, market-data |
+| `orchestrator-state` | ideas | ideas/ideas/alerts/inbox, evidence, operations log | jobs |
+| `jobs-state` | jobs | paper ledger, job history, market events, archive | ideas, market-data |
 | `tracker-state` | trades | your trades (`tracker.sqlite3`) | jobs |
-| `insight-data-state` | market-data (jobs for nightly history) | option-chain snapshots, instruments, history-days cache | live-signals |
-| `replay-data` (shared volume; per-store writer in `owners.yaml`) | live-signals (ticks, bars, spool, signals), market-data and decisions (quote tapes), jobs (history, backtest cache, day checks) | Parquet ticks / bars, `engine.sqlite3`, minute history | server |
-| `server-state`, `server-candles` | server | news (rollback writer), broker fills, chart candle cache; `signal_runtime_*` tables of the retired signal calibration (T-2455, 30 Oct 2026): no writer, kept as history (the scan values are fixed in `mia/server/src/services/signal_params.py`) | - |
+| `insight-data-state` | market-data (jobs for nightly history) | option-chain snapshots, instruments, history-days cache | collector |
+| `replay-data` (shared volume; per-store writer in `owners.yaml`) | collector (ticks, bars, spool, signals), market-data and ideas (quote tapes), jobs (history, backtest cache, day checks) | Parquet ticks / bars, `engine.sqlite3`, minute history | server |
+| `server-state`, `server-candles` | server | news (rollback writer), broker fills, chart candle cache; `signal_runtime_*` tables of the retired signal calibration (T-2455, 30 Oct 2026): no writer, kept as history (the scan values are fixed in `mia/broker/src/services/signal_params.py`) | - |
 | `aiad-state` | ai | news, knowledge (incl. the point-in-time revision index `rag_revision_chunks` / `rag_revision_fts`, T-2493), AI requests, Ask MarketMind history `ask_messages` (T-2450) | - |
 
 - **Indexes** (T-2125, T-2130, *merged, not yet live*): hot queries no longer scan: ideas per session and newest
@@ -182,7 +207,7 @@ Volumes are listed in `deploy/docker/data-volumes.json`, stores in `mia/config/s
 
 ## 6. Remote access and service token
 Tailscale Serve forwards private tailnet HTTPS to `http://127.0.0.1:4000` (no Funnel, no router forwarding;
-`docs/DOCKER-LOCAL.md`). Every write route of decisions, trades and server needs the machine's service token (T-1190):
+`docs/DOCKER-LOCAL.md`). Every write route of ideas, trades and broker needs the machine's service token (T-1190):
 the web server attaches it to proxied browser writes, ai (internet access) does not hold it.
 
 ## 7. Release and quality pipeline
@@ -208,9 +233,9 @@ Budgets in `mia/config/ui/perf-budget.json` are enforced by the gate. Tests chec
 ## 9. Alert quality loop
 - **Backtest gate:** `risk.yaml backtest_gate.mode: enforce_negative`: an entry is held only when its family's
   expectancy after costs is negative; on a version mismatch the last complete negative figure still holds. Held cards
-  are approvable with a written reason (`replay_lab/backtest/gate_store.py`, `gate_rules.py`).
+  are approvable with a written reason (`backtest/core/gate_store.py`, `gate_rules.py`).
 - **Alert review** (T-1343): nightly flaw tags per live alert with paper outcomes; board in Desk Review.
-- **Test a day** (T-1383): a sealed sandbox (`replay_lab/sandbox`: no network, no subprocess, no live DB) runs the live
+- **Test a day** (T-1383): a sealed sandbox (`backtest/sandbox`: no network, no subprocess, no live DB) runs the live
   engines on a recorded day.
 - **Automatic tuning with one-click approval** (T-1346): nightly candidate search, holdout scored once, forward paper
   track; only proven winners reach the owner, whose click is the only switch.
@@ -221,37 +246,37 @@ Closed since 22 Oct: per-row chain freshness (T-1175), the server's second F&O g
 per language (T-958) with the copy guard (T-1180), one alert view-model (T-1181), advice apart from fill facts
 (T-1185), decision and Desk log lines (T-1188), AI egress (T-1258); T-1178 superseded.
 
-Import exceptions added 30 Oct: `mia/replay_lab/tools/strategy_research_study.py` imports the orchestrator's live rules
+Import exceptions added 30 Oct: `mia/backtest/tools/strategy_research_study.py` imports the orchestrator's live rules
 read-only to replay them (research report only, T-2350); listed in `docs/architecture/owners.yaml` like the other
 research tools.
 
 Structure moves of 29 Oct (no behaviour change, `docs/reviews/2026-10-29-service-structure-A.md` section 7):
-- the jobs' market-data HTTP client is `market_contracts/market_data_client.py` (was `insight_data/gateway_client.py`;
-  replay_lab no longer imports the market-data package, 7 import exceptions deleted).
-- market-data (`insight_data/kite.py`, `api.py`) and the collector (`signal_engine/collector.py`) read the server's
-  Kite session file with one reader, `market_contracts/kite_session.read_session_credentials` (two copies deleted).
-- the server's one router aggregator is `mia/server/src/api/routes.py` (was the tail of `controllers/news_controller.py`;
+- the jobs' market-data HTTP client is `shared/contracts/market_data_client.py` (was `insight_data/gateway_client.py`;
+  backtest no longer imports the market-data package, 7 import exceptions deleted).
+- market-data (`market_data/kite.py`, `api.py`) and the collector (`collector/collector.py`) read the server's
+  Kite session file with one reader, `shared/contracts/kite_session.read_session_credentials` (two copies deleted).
+- the server's one router aggregator is `mia/broker/src/api/routes.py` (was the tail of `controllers/news_controller.py`;
   route table and order unchanged).
 - the pure helpers of market-data's chain / quotes service (serve and settle windows, Kite timestamps, engine ticks as
-  quotes, last-session move, chain-derived OI and ATM views) are `insight_data/domain/chain_view.py`; `chain.py` keeps
+  quotes, last-session move, chain-derived OI and ATM views) are `market_data/domain/chain_view.py`; `chain.py` keeps
   the `InsightData` service, `market_session` and the labels that read it (the T-904 calendar copy stays in one file).
-- live-signals logs its structured events through one helper, `signal_engine/telemetry.py` (`emitter(log)`, read by
-  market_observability's handlers); the 7 copies are deleted, every module keeps its logger name.
-- the jobs scheduler's own tests are `mia/batch_scheduler/tests` (12 files moved from `orchestrator/tests`; the release
-  gate runs the folder as its own suite). Tests that mainly check decisions code reading batch results stay there.
+- collector logs its structured events through one helper, `collector/telemetry.py` (`emitter(log)`, read by
+  shared.observability's handlers); the 7 copies are deleted, every module keeps its logger name.
+- the jobs scheduler's own tests are `mia/jobs/tests` (12 files moved from `ideas/tests`; the release
+  gate runs the folder as its own suite). Tests that mainly check ideas code reading batch results stay there.
 
 Structure moves of 29 Oct, half B (no behaviour change, `docs/reviews/2026-10-29-service-structure-B.md`, T-2159):
-- one IST zone: `market_schedule.IST`; `orchestrator.clock.IST` is that object, decisions import `orchestrator.clock.IST`
-  and trades `market_schedule.IST` (28 decisions and 6 trades copies deleted; the T-1530 guard keeps the list empty).
+- one IST zone: `shared.session.IST`; `ideas.clock.IST` is that object, ideas import `ideas.clock.IST`
+  and trades `shared.session.IST` (28 ideas and 6 trades copies deleted; the T-1530 guard keeps the list empty).
 - the pure view shapers of the ideas HTTP surface (list rows, light / compact shapes, desk and alerts views, the monitor
-  body encoding and ETag, the TTL memo) are `orchestrator/ideas/read_views.py`; the routes, the request models and the
+  body encoding and ETag, the TTL memo) are `ideas/ideas/read_views.py`; the routes, the request models and the
   cache windows are the `ideas/router/` package (T-2146, 30 Oct: `build_router` keeps the shared state and registers
   the route groups in their old order: `idea_lists`, `idea_review`, `inbox_reads`, `inbox_decisions`,
   `config_personal`, `monitor_view`, `links`, `process_notes`; the card annotation is `card_annotation`, the windows two
   groups read are `shared`; route table unchanged).
 - the pure personal-trade rule and level functions (lots, verdict and sizing, advisory limits and rules, leg anchor,
   stop in force and its sources, closed-trade R and rule review, give-back, re-entry, entries history, own plan) are
-  `trade_tracker/personal_rules.py`; `personal_trades.py` keeps `PersonalTracker`, its routes, the session calendar
+  `trades/personal_rules.py`; `personal_trades.py` keeps `PersonalTracker`, its routes, the session calendar
   functions (T-904) and the patched `market_open` / `quiet_since`.
 - AIAD's knowledge routes are `aiad/api/knowledge_routes.py`, registered by `create_app` at their old places (route
   table and order unchanged): the service-client set `/v1/knowledge/*` and the UI set `/v1/data/knowledge/*`. The two
@@ -264,6 +289,6 @@ Structure moves of 29 Oct, half B (no behaviour change, `docs/reviews/2026-10-29
 | Dropped ticks (queue overflow) leave no gap event | a hole in the bars nobody refills | T-1174 (in review) |
 | Four candle builders | two answers for one bar | T-1176 (in review, owner) |
 | One market-data owner, stage 3+ | the same data fetched twice | T-1520 |
-| Signals stored twice (decisions `engine_signals`) | two copies can disagree | no ticket yet |
+| Signals stored twice (ideas `engine_signals`) | two copies can disagree | no ticket yet |
 | Desk-to-trade link stored three ways | ambiguous association | T-1044 (blocked) |
 | Server news store still kept | rollback copy only | T-1257, T-1259 |

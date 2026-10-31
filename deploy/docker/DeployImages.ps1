@@ -143,9 +143,9 @@ function Format-MmRestartLine {
 
 function Format-MmBacktestLine {
     # T-1707: the deploy's one summary line on the backtest cache (stale_check's last line and exit code: 3 = the code now
-    # computes another backtest version, so the cache is rebuilt). Covered = the deploy recreated decisions or jobs.
+    # computes another backtest version, so the cache is rebuilt). Covered = the deploy recreated ideas or jobs.
     param([bool]$Covered, [bool]$HasJobs = $true, [string]$CheckLine = '', [int]$CheckExit = 0)
-    if (-not $Covered) { return 'backtest fingerprint changes: no (neither decisions nor jobs was restarted)' }
+    if (-not $Covered) { return 'backtest fingerprint changes: no (neither ideas nor jobs was restarted)' }
     if (-not $HasJobs) { return 'backtest fingerprint changes: unknown (the jobs service is not running)' }
     if ($CheckExit -eq 3) { return "backtest fingerprint changes: yes ($("$CheckLine".Trim()))" }
     if ($CheckExit -eq 0 -and "$CheckLine" -match 'CURRENT') { return "backtest fingerprint changes: no ($("$CheckLine".Trim()))" }
@@ -181,7 +181,7 @@ function Get-MmImageContentId {
 function Get-MmContainerLabel {
     # one label of a container, or ''. T-1707: read as JSON because PowerShell 5.1 drops the inner double quotes of
     # '{{index .Config.Labels "com.docker.compose.image"}}' on the way to docker.exe ("function "com" not defined"), so that
-    # template never worked from these scripts (live check 24 Oct on marketmind-prod-decisions)
+    # template never worked from these scripts (live check 24 Oct on marketmind-prod-ideas)
     param([Parameter(Mandatory)] [string]$Name, [Parameter(Mandatory)] [string]$Label)
     $json = "$(& docker inspect -f '{{json .Config.Labels}}' $Name 2>$null)".Trim()
     if (-not $json -or $json -eq 'null') { return '' }

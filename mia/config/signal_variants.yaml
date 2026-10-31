@@ -1,5 +1,5 @@
 # Offline replay variants of the signal-engine trade (T-316, docs/reviews/2026-10/16-edge-research.md).
-# REPLAY / UNPROVEN / observe-only. Read ONLY by `python -m signal_engine.variants`; nothing live reads this file and
+# REPLAY / UNPROVEN / observe-only. Read ONLY by `python -m collector.variants`; nothing live reads this file and
 # no engine value changes. Every value below was FIXED BEFORE any result was looked at and is a textbook default,
 # not a tuned number (sources and rationale: 16-edge-research.md section 4). Do not edit after a run to chase a result:
 # a changed value is a new, separate experiment and enlarges the multiple-testing family.

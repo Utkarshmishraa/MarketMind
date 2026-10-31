@@ -18,7 +18,7 @@
                      (data-volumes.json backup_key, mounted read-only); verify decrypts and checks each file. No key
                      yet = unencrypted, recorded as encrypted:false plus a warn incident on every run.
 
-  Both run the code of the RUNNING image's commit (MARKETMIND_BUILD_SHA of the decisions container; the safety tool is
+  Both run the code of the RUNNING image's commit (MARKETMIND_BUILD_SHA of the ideas container; the safety tool is
   that commit's deploy/docker/volume_copy.py, git show). One JSON line per run in local-data\volume-backup\copies.jsonl;
   a failure also appends an incident to local-data\docker\watchdog\incidents.jsonl (the watchdog's incident file) and
   exits 1. Secrets are never copied. -Force runs outside the window (a test or a manual copy); -Now tests the clock.
@@ -124,11 +124,11 @@ function Invoke-MmVolumeVerify([string[]]$RunArgs, [string]$Backup, [string[]]$K
 
 try {
     # ── the running image and its commit ──
-    $decisions = "$Prefix-decisions"
-    $image = (& docker inspect --format '{{.Config.Image}}' $decisions 2>$null)
+    $ideas = "$Prefix-ideas"
+    $image = (& docker inspect --format '{{.Config.Image}}' $ideas 2>$null)
     # T-1468: filter the finished output; "| Select-Object -First 1" on a native command leaves $LASTEXITCODE = -1
-    $buildSha = @(@(& docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' $decisions 2>$null) | Where-Object { $_ -like 'MARKETMIND_BUILD_SHA=*' })[0]
-    if (-not $image) { Finish $false "container $decisions is not there: no image to copy with" }
+    $buildSha = @(@(& docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' $ideas 2>$null) | Where-Object { $_ -like 'MARKETMIND_BUILD_SHA=*' })[0]
+    if (-not $image) { Finish $false "container $ideas is not there: no image to copy with" }
     $buildSha = "$buildSha".Replace('MARKETMIND_BUILD_SHA=', '').Trim()
     $volumes = @(Get-MmDataVolumes -Prefix $Prefix | Where-Object { $_.Copy })
     $existing = @(& docker volume ls -q)
@@ -136,7 +136,7 @@ try {
     if ($missing) { Finish $false "volumes missing (has the migration run?): $(@($missing.Name) -join ', ')" }
 
     if ($Mode -eq 'safety') {
-        if ($buildSha -notmatch '^[0-9a-f]{7,40}$') { Finish $false "the running $decisions has no MARKETMIND_BUILD_SHA" }
+        if ($buildSha -notmatch '^[0-9a-f]{7,40}$') { Finish $false "the running $ideas has no MARKETMIND_BUILD_SHA" }
         $tool = ConvertTo-MmDockerPath (Get-MmVolumeTool -RepoRoot $repoRoot -Ref $buildSha)
         $safety = "$Prefix-$($settings.Safety.volume)"
         if ($existing -notcontains $safety) { & docker volume create $safety | Out-Null }

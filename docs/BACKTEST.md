@@ -5,7 +5,7 @@ layer must be backtested on the largest set of data available."*
 
 Status: **SHADOW evidence.** Every option idea on the approval card carries the historical record of its own
 symbol and family, and the risk gate shows an advisory `historical_expectancy` check. Nothing here approves,
-blocks, sizes or routes a trade, and nothing places orders. Code: `mia/replay_lab/backtest/`; config:
+blocks, sizes or routes a trade, and nothing places orders. Code: `mia/backtest/core/`; config:
 `mia/config/backtest.yaml` (every period, interval, threshold and rate limit lives there).
 
 ## What is tested
@@ -14,10 +14,10 @@ The idea families the Orchestrator publishes, replayed with the **same engine fu
 
 | Family | Engine | Entry | Levels |
 |---|---|---|---|
-| `STAGED_BREAKOUT` (CE) / `STAGED_BREAKDOWN` (PE) | `orchestrator.ideas.staged.simulate_staged` | previous-day high/low break held 15 min on the VWAP side → watchlist → premium pullback → entry above the last 5-minute premium high (or the immediate 5-minute volume-surge "at" entry); up to 2 cycles per side | targets/stop = 0.28/0.52/0.76 and 0.44 daily ATR moves priced with the entry IV (`staged_levels`) |
-| `INTRADAY_BREAKOUT` (CE) / `INTRADAY_BREAKDOWN` (PE) | `orchestrator.ideas.options` | first 5-minute close through the opening range and prior-day level beyond VWAP on a volume surge, daily MACD/EMA bias | underlying invalidation mapped to a premium stop; targets in R (`premium_levels`) |
+| `STAGED_BREAKOUT` (CE) / `STAGED_BREAKDOWN` (PE) | `ideas.ideas.staged.simulate_staged` | previous-day high/low break held 15 min on the VWAP side → watchlist → premium pullback → entry above the last 5-minute premium high (or the immediate 5-minute volume-surge "at" entry); up to 2 cycles per side | targets/stop = 0.28/0.52/0.76 and 0.44 daily ATR moves priced with the entry IV (`staged_levels`) |
+| `INTRADAY_BREAKOUT` (CE) / `INTRADAY_BREAKDOWN` (PE) | `ideas.ideas.options` | first 5-minute close through the opening range and prior-day level beyond VWAP on a volume surge, daily MACD/EMA bias | underlying invalidation mapped to a premium stop; targets in R (`premium_levels`) |
 
-Each activated idea becomes one trade, labelled by the shared labeller `replay_lab.outcomes.label_option_trade`
+Each activated idea becomes one trade, labelled by the shared labeller `backtest.outcomes.label_option_trade`
 (the same one the scoreboard and the selection pipeline use):
 
 - outcome: **T1 before the stop** / stop first / neither (time exit at the last close of the horizon);
@@ -56,33 +56,33 @@ and basis they come from.
 Written to `<data root>/backtest/stats.json` (trades behind them: `backtest/trades.jsonl`). For every layer:
 
 - per (symbol, family, side), per (family, side) across the universe, and per (family, side, NIFTY daily trend
-  from `replay_lab.selection.regime`, as of the previous close);
+  from `backtest.selection.regime`, as of the previous close);
 - n, T1-before-stop rate, expectancy and total (₹ per lot after costs), worst trade, worst day, max drawdown,
   average time to T1, period covered, sessions, ambiguous bars.
 
 **Development / holdout:** within each layer, the most recent `split.holdout_fraction` (25 %) of sessions is the
-holdout (`replay_lab.splits`). Both are reported; the card and the risk-gate check use **development** numbers;
+holdout (`backtest.splits`). Both are reported; the card and the risk-gate check use **development** numbers;
 the holdout appears in the tooltip and must never be used to tune rules (T-052, T-187).
 
 ## How to run (WSL, deployed venv)
 
 ```bash
 cd /opt/marketmind/mia           # or /mnt/c/DONOTDELETE/MarketMind/mia (data root then resolves to /opt/...)
-.venv/bin/python -m replay_lab.backtest.cli fetch                  # incremental, resumable, Kite read-only
-.venv/bin/python -m replay_lab.backtest.cli fetch --only day 5minute --symbols RELIANCE NIFTY
-.venv/bin/python -m replay_lab.backtest.cli run                    # all underlyings, both layers (no Kite calls)
-.venv/bin/python -m replay_lab.backtest.cli run --symbols APLAPOLLO --layers REAL_OPTION
-.venv/bin/python -m replay_lab.backtest.cli report [--symbol RELIANCE]
-.venv/bin/python -m replay_lab.backtest.cli lookup RELIANCE STAGED_BREAKOUT CE
+.venv/bin/python -m backtest.core.cli fetch                  # incremental, resumable, Kite read-only
+.venv/bin/python -m backtest.core.cli fetch --only day 5minute --symbols RELIANCE NIFTY
+.venv/bin/python -m backtest.core.cli run                    # all underlyings, both layers (no Kite calls)
+.venv/bin/python -m backtest.core.cli run --symbols APLAPOLLO --layers REAL_OPTION
+.venv/bin/python -m backtest.core.cli report [--symbol RELIANCE]
+.venv/bin/python -m backtest.core.cli lookup RELIANCE STAGED_BREAKOUT CE
 ```
 
 `fetch` needs the Kite session, read the same way as the other replay fetch tools
-(`orchestrator.config.load_settings()`; credentials never printed). The server session file is readable only
+(`ideas.config.load_settings()`; credentials never printed). The server session file is readable only
 by the `mia` service user, so run it as that user, the way the `mia-batches` service does:
 
 ```bash
 wsl -u root -- runuser -u mia -- env PYTHONPATH=/opt/marketmind/mia PYTHONUNBUFFERED=1 \
-    sh -c 'cd /opt/marketmind/mia && .venv/bin/python -m replay_lab.backtest.cli fetch'
+    sh -c 'cd /opt/marketmind/mia && .venv/bin/python -m backtest.core.cli fetch'
 ```
 
 **Kite limits (critical):** the live scanner shares the key. `fetch` refuses to send any request between
@@ -98,7 +98,7 @@ after-close chain, straight after the evening jobs: `backtest_fetch`, then `back
 30 minutes before the open (`hold: night`); a machine that was off after the close catches up at its next start
 before the hold, otherwise in the next chain. When the results are older than the last session's chain by the next
 morning hold, the Desk status strip and the Operations page say "Backtest results are from <date>; the after-close
-run did not finish" (`orchestrator/backtest_freshness.py`).
+run did not finish" (`ideas/backtest_freshness.py`).
 
 **Compute (T-971, 17 Oct 2026).** `run` splits the work into one unit per F&O underlying and one per stock and runs
 them in a process pool (`--workers N`, env `MIA_BACKTEST_WORKERS`, else `parallel.workers` in backtest.yaml, else

@@ -1,5 +1,5 @@
 """T-1630 compose contract: the Operations archive (mia/config/logging.yaml archive.root, the one source) is a writable
-path inside a data volume that decisions owns and mounts read-write. Before, archive.root was /var/lib/mia/archive: not
+path inside a data volume that ideas owns and mounts read-write. Before, archive.root was /var/lib/mia/archive: not
 mounted, on the read-only container file system, so the hourly prune could write no archive and deleted nothing."""
 from __future__ import annotations
 
@@ -20,16 +20,16 @@ ARCHIVE_ROOT = PurePosixPath(LOGGING["archive"]["root"])
 
 
 def _decisions():
-    return COMPOSE["services"]["decisions"]
+    return COMPOSE["services"]["ideas"]
 
 
 def _covering_mount():
-    """The decisions mount that holds archive.root: the deepest mount target at or above it (a mount laid over a
+    """The ideas mount that holds archive.root: the deepest mount target at or above it (a mount laid over a
     sub-folder, like the read-only morning check, wins for paths below it)."""
     mounts = [m for m in _decisions()["volumes"] if isinstance(m, dict)]
     covering = [m for m in mounts if ARCHIVE_ROOT == PurePosixPath(m["target"])
                 or PurePosixPath(m["target"]) in ARCHIVE_ROOT.parents]
-    assert covering, f"no decisions mount holds archive.root {ARCHIVE_ROOT}"
+    assert covering, f"no ideas mount holds archive.root {ARCHIVE_ROOT}"
     return max(covering, key=lambda m: len(PurePosixPath(m["target"]).parts))
 
 
@@ -41,7 +41,7 @@ def test_archive_root_is_on_a_writable_decisions_owned_data_volume():
     mount = _covering_mount()
     assert mount["type"] == "volume" and not mount.get("read_only"), mount
     assert mount["source"] in VOLUMES, "the archive must live in a registered data volume (data-volumes.json)"
-    assert OWNERS["store_mounts"]["owners"][mount["source"]] == "decisions"
+    assert OWNERS["store_mounts"]["owners"][mount["source"]] == "ideas"
     assert ARCHIVE_ROOT != PurePosixPath(mount["target"]), "the archive gets its own folder inside the volume"
 
 
@@ -57,6 +57,6 @@ def test_system_storage_lists_the_archive_at_that_path_with_its_last_prune():
     store = next(s for s in STORES if s["id"] == "operations-archive")
     assert store["volume"] == mount["source"] and store["paths"] == [f"{rel}/**"]
     assert store["retention"]["kept"] == "forever"
-    assert store["cleanup"]["file"] == f"{rel}/prune.json"     # orchestrator.operations.PRUNE_RECORD_NAME
+    assert store["cleanup"]["file"] == f"{rel}/prune.json"     # ideas.operations.PRUNE_RECORD_NAME
     log = next(s for s in STORES if s["id"] == "operations-log")
     assert log["cleanup"]["file"] == store["cleanup"]["file"]

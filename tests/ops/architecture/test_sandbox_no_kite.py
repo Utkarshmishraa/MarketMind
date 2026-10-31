@@ -1,10 +1,10 @@
-"""T-1387: the Test-a-day sandbox (mia/replay_lab/sandbox) never imports a Kite client.
+"""T-1387: the Test-a-day sandbox (mia/backtest/sandbox) never imports a Kite client.
 
 A Kite client module is any module the architecture index records a Kite fact for (kiteconnect import, KiteConnect /
 KiteTicker construction, an api.kite.trade URL), the ``kiteconnect`` package itself, the Insight gateway client, and
-every MIA module whose name says kite (insight_data.kite, kite_limiter, market_contracts.kite_*, replay_lab.kite_session).
+every MIA module whose name says kite (market_data.kite, kite_limiter, shared.contracts.kite_*, backtest.kite_session).
 Checked on the sandbox's own source: ``import x``, ``from x import y`` (x.y counts), and string arguments of
-``importlib.import_module`` / ``__import__``. The runtime guard (replay_lab.sandbox.guard) also refuses ``kiteconnect``."""
+``importlib.import_module`` / ``__import__``. The runtime guard (backtest.sandbox.guard) also refuses ``kiteconnect``."""
 from __future__ import annotations
 
 import ast
@@ -14,8 +14,8 @@ import pytest
 
 from .index import index
 
-SANDBOX = "mia/replay_lab/sandbox"
-EXTRA_CLIENTS = {"kiteconnect", "market_contracts.market_data_client"}
+SANDBOX = "mia/backtest/sandbox"
+EXTRA_CLIENTS = {"kiteconnect", "shared.contracts.market_data_client"}
 
 
 def _module_of(rel: str) -> str | None:
@@ -66,17 +66,17 @@ def test_the_sandbox_package_imports_no_kite_client(kite_clients):
     for path in files:
         if "tests" in path.relative_to(root).parts:
             continue
-        found = kite_imports(path.read_text(encoding="utf-8"), "replay_lab.sandbox", kite_clients)
+        found = kite_imports(path.read_text(encoding="utf-8"), "backtest.sandbox", kite_clients)
         if found:
             bad[path.relative_to(index().root).as_posix()] = found
     assert not bad, f"the Test-a-day sandbox must never load a Kite client: {bad}"
 
 
 def test_the_kite_client_list_is_real_and_the_checker_catches_each_form(kite_clients):
-    assert {"insight_data.kite", "signal_engine.collector", "kiteconnect"} <= kite_clients
-    for source in ("import kiteconnect", "from insight_data import kite", "from insight_data.kite import KiteClient",
-                   "import importlib\nimportlib.import_module('signal_engine.collector')",
+    assert {"market_data.kite", "collector.collector", "kiteconnect"} <= kite_clients
+    for source in ("import kiteconnect", "from market_data import kite", "from market_data.kite import KiteClient",
+                   "import importlib\nimportlib.import_module('collector.collector')",
                    "from ..kite_session import EXIT_KITE_SESSION"):
-        assert kite_imports(source, "replay_lab.sandbox", kite_clients), source
-    assert not kite_imports("import json, sqlite3\nimport market_schedule\nfrom . import guard",
-                            "replay_lab.sandbox", kite_clients)
+        assert kite_imports(source, "backtest.sandbox", kite_clients), source
+    assert not kite_imports("import json, sqlite3\nimport shared.session\nfrom . import guard",
+                            "backtest.sandbox", kite_clients)

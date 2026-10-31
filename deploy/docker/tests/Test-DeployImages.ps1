@@ -90,24 +90,24 @@ $out = (& (Join-Path $dockerDir 'Run-Docker.ps1') -Action up -ReuseImages -DryRu
 Check 'Run-Docker -ReuseImages -DryRun -Service web: REUSE' ($out -match 'REUSE')
 $out = (& (Join-Path $dockerDir 'Run-Docker.ps1') -Action up -DryRun -Service web) | Out-String
 Check 'Run-Docker -DryRun without -ReuseImages: BUILD (a deploy always builds)' ($out -match 'BUILD')
-# T-2123: a web, a decisions and a full app plan never list the collector (its own project is named as untouched);
+# T-2123: a web, a ideas and a full app plan never list the collector (its own project is named as untouched);
 # the collector's plan is its own; naming it in an app up is refused
-foreach ($case in @(@{ n = 'web'; s = @('web') }, @{ n = 'decisions'; s = @('decisions') }, @{ n = 'full app'; s = @() })) {
+foreach ($case in @(@{ n = 'web'; s = @('web') }, @{ n = 'ideas'; s = @('ideas') }, @{ n = 'full app'; s = @() })) {
     $sv = $case.s
     $out = if ($sv.Count) { (& (Join-Path $dockerDir 'Run-Docker.ps1') -Action up -ReuseImages -DryRun -Service $sv) | Out-String }
            else { (& (Join-Path $dockerDir 'Run-Docker.ps1') -Action up -ReuseImages -DryRun) | Out-String }
     $listed = ($out -split 'untouched:')[0]
-    Check "T-2123: the $($case.n) plan never lists live-signals ($($out.Trim()))" ($listed -notmatch 'live-signals' -and $out -match "untouched: live-signals \(project $prodName-feed\)")
+    Check "T-2123: the $($case.n) plan never lists collector ($($out.Trim()))" ($listed -notmatch 'collector' -and $out -match "untouched: collector \(project $prodName-feed\)")
 }
 $out = (& (Join-Path $dockerDir 'Run-Docker.ps1') -Action feed-up -ReuseImages -DryRun) | Out-String
-Check "T-2123: the collector plan is the feed project's own ($($out.Trim()))" ($out -match '^DRY RUN feed-up [0-9a-f]{8} \(live-signals\)' -and $out -match 'untouched: the app project')
-$msg = ''; try { & (Join-Path $dockerDir 'Run-Docker.ps1') -Action up -ReuseImages -DryRun -Service live-signals *> $null } catch { $msg = $_.Exception.Message }
+Check "T-2123: the collector plan is the feed project's own ($($out.Trim()))" ($out -match '^DRY RUN feed-up [0-9a-f]{8} \(collector\)' -and $out -match 'untouched: the app project')
+$msg = ''; try { & (Join-Path $dockerDir 'Run-Docker.ps1') -Action up -ReuseImages -DryRun -Service collector *> $null } catch { $msg = $_.Exception.Message }
 Check "T-2123: an app up naming the collector is refused ($msg)" ($msg -like 'T-2123*deploy collector*')
 # the services a full app deploy covers (Run-Docker and mm.ps1's check read the one rule) never hold the collector
 . (Join-Path $dockerDir 'Services.ps1')
 $appAll = Get-MmServices -Kind app
-Check 'T-2123: the app project has no feed service' (($appAll -notcontains 'live-signals') -and ((Get-MmServices -Kind feed) -join ',') -eq 'live-signals')
-Check 'T-2123: a full deploy covers no collector' (@(Get-MmDeployServices -AllServices $appAll -AiAlways $true) -notcontains 'live-signals')
+Check 'T-2123: the app project has no feed service' (($appAll -notcontains 'collector') -and ((Get-MmServices -Kind feed) -join ',') -eq 'collector')
+Check 'T-2123: a full deploy covers no collector' (@(Get-MmDeployServices -AllServices $appAll -AiAlways $true) -notcontains 'collector')
 
 # 5. T-1550 (23 Oct, four deploys of 7aa6bd1a rolled back): the post-deploy check vs compose's own recreate rule.
 # The containerd store gives every build a new OCI index id (attestation), so an unchanged ai has a new "Id" while its
@@ -185,12 +185,12 @@ try {
     $keep = @(Get-MmKeepShas -SmokeDir $smoke -Count 3)
     Check 'an older good commit drops out of the keep set' ($keep -notcontains 'aaaa1111' -and $keep -contains 'eeee5555')
     $old = '2026-10-01 10:00:00 +0530 IST'
-    $global:Listing = @("marketmind/decisions|cccc3333|id1|$old", "marketmind/decisions|bbbb2222|id2|$old", "marketmind/decisions|eeee5555|id4|$old",
-        "marketmind/decisions|aaaa1111|id3|$old", "marketmind/web|ffff6666|id5|$old")
+    $global:Listing = @("marketmind/ideas|cccc3333|id1|$old", "marketmind/ideas|bbbb2222|id2|$old", "marketmind/ideas|eeee5555|id4|$old",
+        "marketmind/ideas|aaaa1111|id3|$old", "marketmind/web|ffff6666|id5|$old")
     $out = (& (Join-Path $dockerDir 'Daily-Cleanup.ps1') -DryRun -Force -SmokeDir $smoke) | Out-String
-    Check 'cleanup keeps the last good commit images' ($out -notmatch 'image marketmind/decisions:cccc3333')
-    Check 'cleanup keeps the previous good commit images' ($out -notmatch 'image marketmind/decisions:bbbb2222' -and $out -notmatch 'image marketmind/decisions:eeee5555')
-    Check 'cleanup removes an old commit outside the keep set' ($out -match 'image marketmind/decisions:aaaa1111' -and $out -match 'image marketmind/web:ffff6666')
+    Check 'cleanup keeps the last good commit images' ($out -notmatch 'image marketmind/ideas:cccc3333')
+    Check 'cleanup keeps the previous good commit images' ($out -notmatch 'image marketmind/ideas:bbbb2222' -and $out -notmatch 'image marketmind/ideas:eeee5555')
+    Check 'cleanup removes an old commit outside the keep set' ($out -match 'image marketmind/ideas:aaaa1111' -and $out -match 'image marketmind/web:ffff6666')
 } finally { Remove-Item -LiteralPath $smoke -Recurse -Force -ErrorAction SilentlyContinue }
 
 # 7. T-1707: the main merge commit reuses the images of the develop commit with the same tree (fixture repository)
@@ -246,8 +246,8 @@ Check 'restart plan: the deploy''s own build stamp is restored after the hash ru
 # deploy with "(-RestartAll recreates every service)", read as if -RestartAll had been passed
 Check "restart plan: reasons web=new image, trades=compose config changed, jobs=not running" ($plan.Why['web'] -eq 'new image' -and $plan.Why['trades'] -eq 'compose config changed' -and $plan.Why['jobs'] -eq 'not running')
 $line = Format-MmRestartLine -Plan $plan
-Check "restart line names the reasons and the kept services: $line" ($line -like 'T-1707: recreate web (new image), trades (compose config changed), jobs (not running); kept running (same image and config): *decisions*' -and $line -notmatch 'RestartAll' -and $line -notmatch 'Every image is new')
-$allNew = @{ Recreate = @('web', 'server', 'decisions'); Keep = @(); Why = @{ web = 'new image'; server = 'new image'; decisions = 'new image' } }
+Check "restart line names the reasons and the kept services: $line" ($line -like 'T-1707: recreate web (new image), trades (compose config changed), jobs (not running); kept running (same image and config): *ideas*' -and $line -notmatch 'RestartAll' -and $line -notmatch 'Every image is new')
+$allNew = @{ Recreate = @('web', 'broker', 'ideas'); Keep = @(); Why = @{ web = 'new image'; broker = 'new image'; ideas = 'new image' } }
 $line = Format-MmRestartLine -Plan $allNew
 Check "restart line: every image new says why (the mia/ code, web stamp): $line" ($line -match 'kept running \(same image and config\): none\.' -and $line -match 'Every image is new: each Python image holds the mia/ code')
 $runDocker = Get-Content -LiteralPath (Join-Path $dockerDir 'Run-Docker.ps1') -Raw
@@ -255,31 +255,31 @@ Check 'Run-Docker prints the plan through Format-MmRestartLine and -RestartAll o
 $mm = Get-Content -LiteralPath (Join-Path (Split-Path $dockerDir -Parent | Split-Path -Parent) 'scripts\mm.ps1') -Raw
 Check 'mm deploy passes -RestartAll only when the owner typed it' (([regex]::Matches($mm, "'-RestartAll'")).Count -eq 3 -and $mm -match "if \(\`$RestartAll\) \{ \`$a \+= '-RestartAll' \}" -and $mm -match "\`$restartAll = @\(\`$opt\.Rest\) -contains '-RestartAll'")
 $global:Hashes = @{}
-$plan = Get-MmRestartPlan -Services @('decisions') -Prefix $prodName -Tag 'prod' -ComposeArgs @('compose')
-Check 'restart plan: a config hash compose cannot give = recreate (never keep on doubt)' ((@($plan.Recreate) -join ',') -eq 'decisions')
-$global:Hashes = @{ 'decisions@aaaa1111' = 'h-decisions' }
-$global:Ctrs['marketmind-prod-decisions'].Env = @('MIA_LOG_FORMAT=text')   # 24 Oct: the ai container carries no build stamp
+$plan = Get-MmRestartPlan -Services @('ideas') -Prefix $prodName -Tag 'prod' -ComposeArgs @('compose')
+Check 'restart plan: a config hash compose cannot give = recreate (never keep on doubt)' ((@($plan.Recreate) -join ',') -eq 'ideas')
+$global:Hashes = @{ 'ideas@aaaa1111' = 'h-ideas' }
+$global:Ctrs['marketmind-prod-ideas'].Env = @('MIA_LOG_FORMAT=text')   # 24 Oct: the ai container carries no build stamp
 $env:MARKETMIND_BUILD_SHA = 'bbbb2222'
-$plan = Get-MmRestartPlan -Services @('decisions') -Prefix $prodName -Tag 'prod' -ComposeArgs @('compose')
-Check 'restart plan: a container with no build stamp is recreated and the deploy stamp survives (deploy of 14f9eebe stopped here)' ((@($plan.Recreate) -join ',') -eq 'decisions' -and $env:MARKETMIND_BUILD_SHA -eq 'bbbb2222')
+$plan = Get-MmRestartPlan -Services @('ideas') -Prefix $prodName -Tag 'prod' -ComposeArgs @('compose')
+Check 'restart plan: a container with no build stamp is recreated and the deploy stamp survives (deploy of 14f9eebe stopped here)' ((@($plan.Recreate) -join ',') -eq 'ideas' -and $env:MARKETMIND_BUILD_SHA -eq 'bbbb2222')
 Remove-Item Env:\MARKETMIND_BUILD_SHA
 
 # 8b. T-2074: after `mm rest` (Run-Docker -Action down) the containers do not exist. Real docker then writes "Error: No
 # such object" to stderr, which Run-Docker's ErrorAction Stop turned into a terminating error in Windows PowerShell 5.1
 # (mm start stopped on 26 Oct 19:58). The stub does the same; a removed container must read as "not running".
 $global:InspectMissingIsError = $true
-$global:Ctrs.Remove('marketmind-prod-decisions')
+$global:Ctrs.Remove('marketmind-prod-ideas')
 $savedEap = $ErrorActionPreference; $ErrorActionPreference = 'Stop'
 $plan = $null; $planErr = ''
-try { $plan = Get-MmRestartPlan -Services @('decisions') -Prefix $prodName -Tag 'prod' -ComposeArgs @('compose') } catch { $planErr = "$_" }
-Check "removed container after mm rest: restart plan recreates it as 'not running' ($planErr)" (-not $planErr -and (@($plan.Recreate) -join ',') -eq 'decisions' -and $plan.Why['decisions'] -eq 'not running')
+try { $plan = Get-MmRestartPlan -Services @('ideas') -Prefix $prodName -Tag 'prod' -ComposeArgs @('compose') } catch { $planErr = "$_" }
+Check "removed container after mm rest: restart plan recreates it as 'not running' ($planErr)" (-not $planErr -and (@($plan.Recreate) -join ',') -eq 'ideas' -and $plan.Why['ideas'] -eq 'not running')
 $m = @(); $mErr = ''
-try { $m = @(Get-MmShaMismatch -Sha8 'aaaa1111' -Prefix $prodName -Services @('decisions')) } catch { $mErr = "$_" }
+try { $m = @(Get-MmShaMismatch -Sha8 'aaaa1111' -Prefix $prodName -Services @('ideas')) } catch { $mErr = "$_" }
 Check "removed container: the deploy check names it not running ($mErr)" (-not $mErr -and $m.Count -eq 1 -and $m[0] -match 'is not running')
 $ErrorActionPreference = $savedEap; $global:InspectMissingIsError = $false
 
 # 9. T-1707: the one backtest line of the deploy summary
-Check 'backtest line: decisions/jobs not restarted = no' ((Format-MmBacktestLine -Covered $false) -eq 'backtest fingerprint changes: no (neither decisions nor jobs was restarted)')
+Check 'backtest line: ideas/jobs not restarted = no' ((Format-MmBacktestLine -Covered $false) -eq 'backtest fingerprint changes: no (neither ideas nor jobs was restarted)')
 Check 'backtest line: stale check exit 3 = yes, with its reason' ((Format-MmBacktestLine -Covered $true -CheckLine 'backtest cache STALE: latest complete run is for version a, this code computes b' -CheckExit 3) -like 'backtest fingerprint changes: yes (backtest cache STALE: *')
 Check 'backtest line: CURRENT = no' ((Format-MmBacktestLine -Covered $true -CheckLine 'backtest cache CURRENT: built for v1' -CheckExit 0) -like 'backtest fingerprint changes: no (*CURRENT*')
 Check 'backtest line: no jobs service = unknown' ((Format-MmBacktestLine -Covered $true -HasJobs $false) -like '*unknown (the jobs service is not running)')

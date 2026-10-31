@@ -423,9 +423,9 @@ def test_the_line_reaches_system_health():
     assert body["memory"].startswith("Memory: 40% free")
     sys.path.insert(0, str(ROOT / "mia"))
     try:
-        from orchestrator import ops_board, system_status   # noqa: PLC0415
-        from orchestrator.operations import Operations   # noqa: PLC0415
-        from orchestrator.storage import Repository   # noqa: PLC0415
+        from ideas import ops_board, system_status   # noqa: PLC0415
+        from ideas.operations import Operations   # noqa: PLC0415
+        from ideas.storage import Repository   # noqa: PLC0415
     finally:
         sys.path.pop(0)
     import asyncio

@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 import yaml
 
-from signal_engine.state import connect_db
+from collector.state import connect_db
 from strategy_lab.ledger import ResearchLedger
 from strategy_lab.products import product_views
 from strategy_lab.spec import CONFIG_PATH, SpecError, load_specs

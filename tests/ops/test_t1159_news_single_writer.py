@@ -9,7 +9,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 AIAD = ROOT / "aiad" / "src" / "aiad" / "news" / "writer.py"
-SERVER = ROOT / "mia" / "server" / "src" / "services" / "news_writer.py"
+SERVER = ROOT / "mia" / "broker" / "src" / "services" / "news_writer.py"
 
 
 def load(path: Path, name: str):
@@ -31,9 +31,9 @@ def test_exactly_one_news_writer_for_every_configuration(env):
 
 
 def test_each_registration_goes_through_its_switch():
-    factory = (ROOT / "mia" / "server" / "src" / "app_factory.py").read_text(encoding="utf-8")
+    factory = (ROOT / "mia" / "broker" / "src" / "app_factory.py").read_text(encoding="utf-8")
     assert "news_writer.server_writes()" in factory and "news_scheduler_enabled(settings)" in factory
-    feed = (ROOT / "mia" / "server" / "src" / "services" / "market_feed.py").read_text(encoding="utf-8")
+    feed = (ROOT / "mia" / "broker" / "src" / "services" / "market_feed.py").read_text(encoding="utf-8")
     for guarded in ("def start_news_ingestion_scheduler", "def start_news_refresh", "def _run_refresh_cycle"):
         body = feed[feed.index(guarded):]
         assert "_server_writes()" in body[: body.index("\ndef ", 1)], guarded

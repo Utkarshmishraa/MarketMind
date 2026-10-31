@@ -75,7 +75,7 @@ def test_always_overlay_gives_ai_internet_egress_and_small_limits():
     base = yaml.safe_load((DOCKER / "compose.yaml").read_text(encoding="utf-8"))["services"]
     assert base["ai"]["profiles"] == ["ai"] and "ai-egress" not in base["ai"]["networks"]   # on-demand stays as T-1172
     assert base["ai"]["mem_limit"] and float(base["ai"]["cpus"]) <= 1.0   # small: the model runs in Ollama on Windows
-    for svc in ("server", "ai"):   # one writer value for both
+    for svc in ("broker", "ai"):   # one writer value for both
         assert base[svc]["environment"]["MARKETMIND_NEWS_WRITER"] == "${MARKETMIND_NEWS_WRITER:-aiad}", svc
 
 

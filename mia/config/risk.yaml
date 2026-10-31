@@ -63,7 +63,7 @@ idea_gate:
   # I-003: notices that are shown in the queue but are not an entry; they can never be approved (409).
   not_approvable_events: [APPROACHING]
   # Q-012: stock ideas cannot be approved later than this many minutes before the continuous close of the cash
-  # market (mia/market_schedule.py, segment CM_CAS: 15:15 since 3 Aug 2026 -> last approval 15:00).
+  # market (mia/shared/session.py, segment CM_CAS: 15:15 since 3 Aug 2026 -> last approval 15:00).
   # T-874: 0 = the sourced boundary itself (continuous trading in F&O stocks ends 15:15 since 3 Aug 2026, NSE/CMTR/74466);
   # was a 15-minute house margin. T-878: no house margin remains; any value above 0 is a CONVENTION (no primary source,
   # not calibrated) and must be labelled CONVENTION here
@@ -91,13 +91,13 @@ idea_gate:
   min_backtest_expectancy_rupees: 0
   backtest_layer_order: ["REAL_OPTION|minute", "MODELLED|5minute", "MODELLED|minute"]
 
-# T-225 / R-071 backtest gate (docs/designs/T-225-backtest-gate.md section 3; orchestrator/ideas/backtest_gate.py).
+# T-225 / R-071 backtest gate (docs/designs/T-225-backtest-gate.md section 3; ideas/ideas/backtest_gate.py).
 # Every new entry event (idea_gate.entry_events) gets a verdict ELIGIBLE / HOLD with a named reason, computed once
 # when the event is accepted and frozen into the event detail and the inbox payload. Fails closed: no cache, a
 # stale or foreign-config cache, missing NIFTY / India VIX / symbol daily bars, an UNPROVEN family, an ineligible
 # regime, no certification or a missing statistic -> HOLD, never ELIGIBLE.
 # All thresholds are UNCALIBRATED starting values (design D8); change them only through T-187. This block is part
-# of the gate config_version (replay_lab/backtest/gate_store.py), so editing it invalidates the cache until the
+# of the gate config_version (backtest/core/gate_store.py), so editing it invalidates the cache until the
 # nightly `backtest_run` rebuilds it.
 # The statistics settings (bootstrap ci_level / samples, cost_stress_multiplier, peer min_peers / shrinkage_k,
 # fold_unit) live once, in backtest.yaml gate_cache; they are not repeated here.
@@ -117,7 +117,7 @@ backtest_gate:
   #          stale cache), zero and positive cells keep the shadow routing (pending, sound); the index plan and the
   #          release gates are as in shadow and historical_expectancy stays a non-blocking check.
   # advisory: T-2261: the verdict is computed, stored and shown on every card exactly as in shadow; nothing is ever
-  #          HELD_BACKTEST, and the Desk's Ready-to-take rule (orchestrator/ideas/desk_action.py) shows it as an
+  #          HELD_BACKTEST, and the Desk's Ready-to-take rule (ideas/ideas/desk_action.py) shows it as an
   #          advisory line instead of blocking on it. Every other check (risk gate, liquidity, entry triggered, entry
   #          window, loss filters, honest data) still gates Ready.
   # mode, allow_override and index_plan are routing policy: they are not part of the gate config_version, so
@@ -160,7 +160,7 @@ backtest_gate:
   peer_fallback: {enabled: true, order: [sector, bucket], own_veto_min_trades: 10}
   on_missing: HOLD                           # documentation of the rule; the code never passes on missing data
 
-# T-1589 family ladder (orchestrator/family_ladder.py): an ELIGIBLE (certified + owner-approved) family x side whose
+# T-1589 family ladder (ideas/family_ladder.py): an ELIGIBLE (certified + owner-approved) family x side whose
 # forward PAPER results decay is DEMOTED automatically (the gate holds it; the owner's approval row is untouched;
 # re-promotion needs a new certification and a new approval). One-sided CUSUM (Page 1954, "Continuous inspection
 # schemes", Biometrika 41) on per-session mean net R since the approval, against a drift of -drift_r. Outside the

@@ -68,13 +68,13 @@ try {
     $before = Read-MmDesiredStack -LocalData $ld
     Set-MmDesiredStack -LocalData $ld -Services $all -Sha8 'dddd4444' -By 'deploy/gate' -State deploying
     Set-MmDesiredStack -LocalData $ld -Restore -From $before -Why 'test'
-    Check 'restore puts the earlier record back exactly' ((Desired)['web'] -eq 'bbbb2222' -and (Desired)['decisions'] -eq 'aaaa1111')
+    Check 'restore puts the earlier record back exactly' ((Desired)['web'] -eq 'bbbb2222' -and (Desired)['ideas'] -eq 'aaaa1111')
     Set-MmDesiredStack -LocalData $ld -Restore -From $null
     Check 'restore of "no record" removes the file' (-not (Test-Path -LiteralPath (Get-MmDesiredFile -LocalData $ld)))
     Check 'the collector keeps its own record file (T-2123)' ((Get-MmDesiredFile -LocalData $ld -Record collector) -like '*desired-collector.json')
     # the cleanup keeps every commit the records name (after a rest no container runs)
-    Set-MmDesiredStack -LocalData $ld -Services @('decisions') -Sha8 'eeee5555' -By 'rollback'
-    Set-MmDesiredStack -LocalData $ld -Record collector -Services @('live-signals') -Sha8 'ffff6666' -By 'collector/gate'
+    Set-MmDesiredStack -LocalData $ld -Services @('ideas') -Sha8 'eeee5555' -By 'rollback'
+    Set-MmDesiredStack -LocalData $ld -Record collector -Services @('collector') -Sha8 'ffff6666' -By 'collector/gate'
     $keep = @(Get-MmKeepShas -SmokeDir (Join-Path $ld 'deploy-smoke') -Count 3)
     Check "the cleanup keeps the recorded commits ($($keep -join ','))" ($keep -contains 'eeee5555' -and $keep -contains 'ffff6666' -and $keep -contains 'aaaa1111')
     Remove-Item -LiteralPath (Get-MmDesiredFile -LocalData $ld -Record collector)
@@ -98,7 +98,7 @@ try {
     $d = Desired
     $rb = @($global:Deploys | Select-Object -Skip 1)
     Check "failed deploy: rolled back in two groups ($($rb -join ' / '))" ($rc -eq 1 -and $rb.Count -eq 2 -and $rb[0] -like "bbbb2222|$($others -join ',')|reuse=True" -and $rb[1] -eq 'cccc3333|web|reuse=True')
-    Check 'failed deploy: the record names what runs again (web cccc3333, the rest bbbb2222, by auto-rollback)' ($d['web'] -eq 'cccc3333' -and $d['decisions'] -eq 'bbbb2222' -and (Read-MmDesiredStack -LocalData $ld).Services['web'].by -eq 'auto-rollback')
+    Check 'failed deploy: the record names what runs again (web cccc3333, the rest bbbb2222, by auto-rollback)' ($d['web'] -eq 'cccc3333' -and $d['ideas'] -eq 'bbbb2222' -and (Read-MmDesiredStack -LocalData $ld).Services['web'].by -eq 'auto-rollback')
     $lg = (Get-Content -LiteralPath $lastGood -TotalCount 1).Trim()
     Check "two-group rollback: last-good.txt ends on the main group's commit, not the smaller one's ($lg)" ($lg -eq 'bbbb2222')
     Check 'after a rollback the record is settled (running, no prev left)' ((Read-MmDesiredStack -LocalData $ld).State -eq 'running' -and -not (Read-MmDesiredStack -LocalData $ld).Services['web'].prev)
@@ -109,15 +109,15 @@ try {
     try { $null = DeployWithSmoke 'ffff6666' '' -Reuse *> $null } catch { }
     $global:Interrupt = ''
     $rec = Read-MmDesiredStack -LocalData $ld
-    Check "interrupted deploy: the record says deploying ffff6666 with each service's commit before it (state $($rec.State))" ($rec.State -eq 'deploying' -and $rec.Services['decisions'].sha8 -eq 'ffff6666' -and $rec.Services['decisions'].prev -eq 'bbbb2222' -and $rec.Services['web'].prev -eq 'cccc3333')
+    Check "interrupted deploy: the record says deploying ffff6666 with each service's commit before it (state $($rec.State))" ($rec.State -eq 'deploying' -and $rec.Services['ideas'].sha8 -eq 'ffff6666' -and $rec.Services['ideas'].prev -eq 'bbbb2222' -and $rec.Services['web'].prev -eq 'cccc3333')
     $m = Get-MmDesiredMap -LocalData $ld -Services $all
-    Check 'interrupted deploy: every reader answers the commit before it, never the unverified one' ($m['decisions'] -eq 'bbbb2222' -and $m['web'] -eq 'cccc3333')
+    Check 'interrupted deploy: every reader answers the commit before it, never the unverified one' ($m['ideas'] -eq 'bbbb2222' -and $m['web'] -eq 'cccc3333')
     $global:PsCalls.Clear(); Images 'bbbb2222' $others; Images 'cccc3333' @('web')
     $rc = StartDesired
     Check "interrupted deploy: the start runs bbbb2222 + web cccc3333, never ffff6666 ($rc)" ($rc -eq 0 -and @($global:PsCalls | Where-Object { $_ -match 'ffff6666' }).Count -eq 0 -and $global:PsCalls[0] -match '-Ref bbbb2222' -and $global:PsCalls[1] -match '-Ref cccc3333')
     $global:Deploys.Clear(); $global:Checks = @{ '11112222' = 1 }
-    $rc = DeployWithSmoke '11112222' 'decisions' -Reuse
-    Check "the next deploy after an interrupted one rolls back to the commit before it, not ffff6666 ($($global:Deploys -join ' / '))" ($rc -eq 1 -and $global:Deploys[1] -eq 'bbbb2222|decisions|reuse=True' -and (Get-MmDesiredMap -LocalData $ld -Services $all)['decisions'] -eq 'bbbb2222')
+    $rc = DeployWithSmoke '11112222' 'ideas' -Reuse
+    Check "the next deploy after an interrupted one rolls back to the commit before it, not ffff6666 ($($global:Deploys -join ' / '))" ($rc -eq 1 -and $global:Deploys[1] -eq 'bbbb2222|ideas|reuse=True' -and (Get-MmDesiredMap -LocalData $ld -Services $all)['ideas'] -eq 'bbbb2222')
     Check 'that write settles the record (running): every service its effective commit' ((Read-MmDesiredStack -LocalData $ld).State -eq 'running' -and (Desired)['jobs'] -eq 'bbbb2222' -and (Desired)['web'] -eq 'cccc3333')
 
     # 3c. review LOW d: a service the record does not name comes from last-good.txt, never silently skipped
@@ -125,12 +125,12 @@ try {
     Set-MmDesiredStack -LocalData $ld -Services @('web') -Sha8 'bbbb2222' -By 'hotfix'
     Set-Content -LiteralPath $lastGood -Value 'aaaa1111' -Encoding ascii
     $m = Get-MmDesiredMap -LocalData $ld -Services $all
-    Check 'a service missing from the record: last-good.txt for it' ($m['web'] -eq 'bbbb2222' -and $m.Count -eq $all.Count -and $m['decisions'] -eq 'aaaa1111')
+    Check 'a service missing from the record: last-good.txt for it' ($m['web'] -eq 'bbbb2222' -and $m.Count -eq $all.Count -and $m['ideas'] -eq 'aaaa1111')
     Set-MmDesiredStack -LocalData $ld -Services $all -Sha8 'bbbb2222' -By 'deploy/gate'   # back to one commit for the next case
     $global:Deploys.Clear(); $global:Checks = @{ 'eeee5555' = 1 }
     $script:Lane = 'rollback'
-    $rc = DeployWithSmoke 'eeee5555' 'decisions' -Reuse
-    Check "failed one-service rollback: only decisions back to bbbb2222 ($($global:Deploys -join ' / '))" ($rc -eq 1 -and $global:Deploys[1] -eq 'bbbb2222|decisions|reuse=True' -and (Desired)['decisions'] -eq 'bbbb2222')
+    $rc = DeployWithSmoke 'eeee5555' 'ideas' -Reuse
+    Check "failed one-service rollback: only ideas back to bbbb2222 ($($global:Deploys -join ' / '))" ($rc -eq 1 -and $global:Deploys[1] -eq 'bbbb2222|ideas|reuse=True' -and (Desired)['ideas'] -eq 'bbbb2222')
     Reset
     $global:Checks = @{ 'aaaa1111' = 1 }
     $rc = DeployWithSmoke 'aaaa1111' '' -Reuse
@@ -146,10 +146,10 @@ try {
     $calls = @($global:PsCalls)
     Check "start-desired: one Run-Docker up per commit, -NoBuild, never a build ($($calls.Count) calls)" ($rc -eq 0 -and $calls.Count -eq 2 -and @($calls | Where-Object { $_ -match '-Action up' -and $_ -match '-ReuseImages -NoBuild' }).Count -eq 2)
     Check 'start-desired: web from its hotfix commit, the rest from theirs' ($calls[0] -match '-Ref aaaa1111' -and $calls[0] -match "-Service $([regex]::Escape(($want | Where-Object { $_ -ne 'web' }) -join ','))" -and $calls[1] -match '-Ref bbbb2222 .*-Service web')
-    $global:PsCalls.Clear(); $global:Images.Remove('marketmind/decisions:aaaa1111')
+    $global:PsCalls.Clear(); $global:Images.Remove('marketmind/ideas:aaaa1111')
     $rc = StartDesired
     Check 'start-desired with an image missing: refused (3), nothing started' ($rc -eq 3 -and $global:PsCalls.Count -eq 0)
-    $global:PsCalls.Clear(); Images 'aaaa1111' @('decisions', 'web'); Set-MmDesiredStack -LocalData $ld -Services @('web') -Sha8 'aaaa1111' -By 'rollback'
+    $global:PsCalls.Clear(); Images 'aaaa1111' @('ideas', 'web'); Set-MmDesiredStack -LocalData $ld -Services @('web') -Sha8 'aaaa1111' -By 'rollback'
     $rc = StartDesired
     Check 'one commit for every service: one full up (no -Service), as before' ($rc -eq 0 -and $global:PsCalls.Count -eq 1 -and $global:PsCalls[0] -notmatch '-Service')
 
@@ -191,7 +191,7 @@ try {
     # review HIGH 1: mm.ps1 run inside an open console (the same process lives on) releases its lock when the verb ends
     Check 'an in-process start-desired released the lock' ((Get-MmDeployLockHolder -LocalData $ld) -eq '')
     $env:MM_EVIDENCE_ONLY_ROOT = $ld
-    try { $null = (& $mm deploy (((& git -C (Join-Path $dockerDir '..\..') rev-parse HEAD) | Out-String).Trim()) decisions -NoGate 'test: in-process' *>&1 | Out-String); $c4 = $LASTEXITCODE }
+    try { $null = (& $mm deploy (((& git -C (Join-Path $dockerDir '..\..') rev-parse HEAD) | Out-String).Trim()) ideas -NoGate 'test: in-process' *>&1 | Out-String); $c4 = $LASTEXITCODE }
     finally { Remove-Item Env:\MM_EVIDENCE_ONLY_ROOT -ErrorAction SilentlyContinue }
     $free = $false; try { $p = [IO.File]::Open((Get-MmDeployLockFile -LocalData $ld), 'Open', 'ReadWrite', 'Read'); $p.Dispose(); $free = $true } catch { }
     Check "an in-process mm deploy (exit $c4) released the lock: this console can take it again" ($c4 -eq 0 -and $free)
@@ -243,8 +243,8 @@ try {
     $global:Images = @{}
     $dry = "$(& $rd -Action up -Ref HEAD -ReuseImages -NoBuild -Service web -DryRun 6>&1 *>&1)"
     Check "Run-Docker -NoBuild dry run with the image missing: REFUSED with the list ($($dry.Trim()))" ($dry -match 'REFUSED: -NoBuild and missing marketmind/web:[0-9a-f]{8}')
-    $dry = "$(& $rd -Action up -Ref HEAD -Service 'web,decisions' -DryRun 6>&1 *>&1)"
-    Check "Run-Docker takes 'a,b' as two services ($($dry.Trim()))" ($dry -match '\(web, decisions\): BUILD \(missing: marketmind/web:[0-9a-f]{8}, marketmind/decisions:[0-9a-f]{8}\)')
+    $dry = "$(& $rd -Action up -Ref HEAD -Service 'web,ideas' -DryRun 6>&1 *>&1)"
+    Check "Run-Docker takes 'a,b' as two services ($($dry.Trim()))" ($dry -match '\(web, ideas\): BUILD \(missing: marketmind/web:[0-9a-f]{8}, marketmind/ideas:[0-9a-f]{8}\)')
     $src = Get-Content -Raw -LiteralPath $rd
     $up = $src.Substring($src.IndexOf("'up' {"))
     Check 'Run-Docker: the -NoBuild refusal and the image pre-flight come before the compose up' ($up.IndexOf('T-2442: -NoBuild') -gt 0 -and $up.IndexOf('T-2442: image pre-flight') -gt $up.IndexOf('T-2442: -NoBuild') -and $up.IndexOf("@('up', '--detach', '--no-build', '--no-deps')") -gt $up.IndexOf('T-2442: image pre-flight'))

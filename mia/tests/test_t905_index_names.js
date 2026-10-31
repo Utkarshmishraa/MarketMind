@@ -1,4 +1,4 @@
-// T-905 / SSOT-02: the desk's index-name map is a copy of the one home, mia/market_contracts/kite_names.py
+// T-905 / SSOT-02: the desk's index-name map is a copy of the one home, mia/shared/contracts/kite_names.py
 // INDEX_SPOT_NAMES (read here from the Python file), and it knows the Signal Engine's FINNIFTY name "NIFTY FIN SERVICE"
 // (T-896). The old three-entry desk map did not, so a FINNIFTY idea and an opposite "NIFTY FIN SERVICE" engine signal
 // were not seen as one underlying. SIMULATED fixtures, fixed clock.
@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {test} = require('node:test');
 const M = require(path.join(__dirname, '../web/lib/desk-logic/desk-model.js'));
-const PY = fs.readFileSync(path.join(__dirname, '../market_contracts/kite_names.py'), 'utf8');
+const PY = fs.readFileSync(path.join(__dirname, '../shared/contracts/kite_names.py'), 'utf8');
 
 // a Python dict literal of string keys / values: NAME = {"A": "B", ...} (may span lines)
 function pyDict(name) {

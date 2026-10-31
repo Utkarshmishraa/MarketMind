@@ -1,5 +1,5 @@
 """T-1551 tick spool retention, the measuring half: the storage survey reads the spool owner's clean-up record
-(spool/cleanup.json, written by the live-signals engine) read-only into the store row, says 'none' when it is missing,
+(spool/cleanup.json, written by the collector engine) read-only into the store row, says 'none' when it is missing,
 and the real catalogue declares it for the tick spool with the engine's one setting."""
 from __future__ import annotations
 

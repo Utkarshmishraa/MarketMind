@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 554" role="img" aria-label="Market data: Kite REST through market-data&#x27;s one queue, the one WebSocket in live-signals, into decisions, trades and the web." font-family="system-ui, sans-serif" class="mm-diagram">
-<title>Market data: Kite REST through market-data&#x27;s one queue, the one WebSocket in live-signals, into decisions, trades and the web.</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 554" role="img" aria-label="Market data: Kite REST through market-data&#x27;s one queue, the one WebSocket in collector, into ideas, trades and the web." font-family="system-ui, sans-serif" class="mm-diagram">
+<title>Market data: Kite REST through market-data&#x27;s one queue, the one WebSocket in collector, into ideas, trades and the web.</title>
 <defs><marker id="arch-flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
 <rect class="mm-box mm-box-crit" x="10" y="10" width="580" height="88" rx="6" fill="none" stroke="currentColor"/>
 <text class="mm-t mm-title" x="20" y="30" text-anchor="start" font-size="14" font-weight="600" fill="currentColor">Kite (one API key, every service shares it)</text>
@@ -13,14 +13,14 @@
 <text class="mm-t mm-small mm-muted" x="18" y="211" text-anchor="start" font-size="12" fill="currentColor">quotes from the stream</text>
 <text class="mm-t mm-small mm-muted" x="18" y="226" text-anchor="start" font-size="12" fill="currentColor">first</text>
 <rect class="mm-box mm-box-accent" x="207" y="144" width="186" height="112" rx="6" fill="none" stroke="currentColor"/>
-<text class="mm-t mm-strong" x="215" y="162" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">live-signals</text>
+<text class="mm-t mm-strong" x="215" y="162" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">collector</text>
 <text class="mm-t mm-small mm-muted" x="215" y="181" text-anchor="start" font-size="12" fill="currentColor">the one WebSocket: ticks</text>
 <text class="mm-t mm-small mm-muted" x="215" y="196" text-anchor="start" font-size="12" fill="currentColor">-&gt; 1-minute bars; leases</text>
 <text class="mm-t mm-small mm-muted" x="215" y="211" text-anchor="start" font-size="12" fill="currentColor">up to 400 option</text>
 <text class="mm-t mm-small mm-muted" x="215" y="226" text-anchor="start" font-size="12" fill="currentColor">contracts; signals</text>
 <text class="mm-t mm-small mm-muted" x="215" y="241" text-anchor="start" font-size="12" fill="currentColor">observe-only</text>
 <rect class="mm-box" x="404" y="144" width="186" height="112" rx="6" fill="none" stroke="currentColor"/>
-<text class="mm-t mm-strong" x="412" y="162" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">server</text>
+<text class="mm-t mm-strong" x="412" y="162" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">broker</text>
 <text class="mm-t mm-small mm-muted" x="412" y="181" text-anchor="start" font-size="12" fill="currentColor">login + account reads</text>
 <text class="mm-t mm-small mm-muted" x="412" y="196" text-anchor="start" font-size="12" fill="currentColor">(positions, orders, GTTs,</text>
 <text class="mm-t mm-small mm-muted" x="412" y="211" text-anchor="start" font-size="12" fill="currentColor">margins); 10 named direct</text>
@@ -32,7 +32,7 @@
 <line class="mm-edge mm-edge-crit" x1="497" y1="98" x2="497" y2="142" stroke="currentColor" marker-end="url(#arch-flow-arrow)"/>
 <text class="mm-t mm-small mm-muted" x="491" y="125" text-anchor="end" font-size="12" fill="currentColor">account reads</text>
 <rect class="mm-box mm-box-accent" x="10" y="320" width="383" height="92" rx="6" fill="none" stroke="currentColor"/>
-<text class="mm-t mm-strong" x="18" y="338" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">decisions</text>
+<text class="mm-t mm-strong" x="18" y="338" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">ideas</text>
 <rect class="mm-box mm-box-soft" x="18" y="350" width="112" height="26" rx="4" fill="none" stroke="currentColor"/>
 <text class="mm-t mm-small" x="74" y="367" text-anchor="middle" font-size="12" fill="currentColor">ideas</text>
 <rect class="mm-box mm-box-soft" x="142" y="350" width="112" height="26" rx="4" fill="none" stroke="currentColor"/>
@@ -61,7 +61,7 @@
 <text class="mm-t mm-strong" x="18" y="484" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">web (data hub)</text>
 <text class="mm-t mm-small mm-muted" x="18" y="504" text-anchor="start" font-size="12" fill="currentColor">one event stream per browser: /api/orchestrator/events (push first, polls as the safety</text>
 <text class="mm-t mm-small mm-muted" x="18" y="520" text-anchor="start" font-size="12" fill="currentColor">net)</text>
-<text class="mm-t mm-small mm-muted" x="18" y="536" text-anchor="start" font-size="12" fill="currentColor">live prices: /mia-backend/server/zerodha/prices/stream (server, unbuffered)</text>
+<text class="mm-t mm-small mm-muted" x="18" y="536" text-anchor="start" font-size="12" fill="currentColor">live prices: /mia-backend/server/zerodha/prices/stream (broker, unbuffered)</text>
 <line class="mm-edge" x1="200" y1="412" x2="200" y2="464" stroke="currentColor" marker-end="url(#arch-flow-arrow)"/>
 <text class="mm-t mm-small mm-muted" x="206" y="442" text-anchor="start" font-size="12" fill="currentColor">events, cards</text>
 <line class="mm-edge" x1="497" y1="412" x2="497" y2="464" stroke="currentColor" marker-end="url(#arch-flow-arrow)"/>

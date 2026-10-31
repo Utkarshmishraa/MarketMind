@@ -34,10 +34,10 @@
                               T-1707: a passed gate of a commit with the same tree counts (the main merge commit of a
                               gated develop); the deploy reuses existing commit-tagged images (also a same-tree commit's)
                               and recreates only the services whose image or config changed ([-RestartAll]: every one);
-                              it prints "backtest fingerprint changes: yes/no". T-1493: a deploy covering decisions then
+                              it prints "backtest fingerprint changes: yes/no". T-1493: a deploy covering ideas then
                               watches it (ops.conf DEPLOY_WATCH_*, 5 min): errors roll back, slowness never does.
-    deploy collector <sha>    T-2123: THE only way to change the collector (live-signals, its own compose project <prod>-feed and
-                              image): refused 08:15-15:45 IST on trading days (market_schedule), no override; a gated SHA;
+    deploy collector <sha>    T-2123: THE only way to change the collector (its own compose project <prod>-feed and
+                              image): refused 08:15-15:45 IST on trading days (shared.session), no override; a gated SHA;
                               then its post-deploy check, a failure puts last-good-collector.txt back. No other deploy,
                               rollback, rest of the app or watchdog restart touches it.
     rollback [sha] [service]  start the last good SHA (or <sha>) from its commit-tagged images, no build (T-1416); rebuilds
@@ -52,7 +52,7 @@
                               fingerprint file (gate_store.py) is refused; off-market deploy/hotfix note the rebuild.
     hotfix <sha> market-data -OwnerReason '<why>'
                               T-2208: the owner-approved emergency path for wrong trading data in session (market-data
-                              only; never the collector live-signals, never jobs): the same checks for that one service,
+                              only; never the collector, never jobs): the same checks for that one service,
                               lane 'emergency' + the reason + the Windows user in deploy-log.tsv, post-deploy check and
                               automatic rollback as always.
     dev up|down [-Mirror]     the local copy (T-1137, T-1575: its one URL is in deploy/docker/environments.json): own
@@ -226,7 +226,7 @@ function DeployCollector([string]$sha) {
         Set-MmDesiredStack -LocalData $localData -Record collector -Restore -From $beforeC -Why "collector deploy of $sha8 failed before start"
         Say "collector deploy FAILED (Run-Docker exit $rd): the running collector is unchanged"; Record $sha 'collector' "NOT DEPLOYED (Run-Docker exit $rd)"; return 1
     }
-    $code = PostDeployCheck $sha 'live-signals' 'none' $false -Services $FeedServices -GoodFile $lastGoodCollector
+    $code = PostDeployCheck $sha 'collector' 'none' $false -Services $FeedServices -GoodFile $lastGoodCollector
     if ($code -eq 0) {
         Set-MmDesiredStack -LocalData $localData -Record collector -Services $FeedServices -Sha8 $sha8 -By $script:Lane -Why "deploy collector $sha8, check passed"
         Record $sha 'collector' 'DEPLOYED, smoke passed (collector)' (LatestSmoke); Say "DEPLOYED collector $sha, check PASSED"; return 0
@@ -236,7 +236,7 @@ function DeployCollector([string]$sha) {
         Say "collector check FAILED on ${sha}: putting back $prev"
         $a[-2] = $prev
         & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Error|error:|refus|FAIL|T-2123' } | ForEach-Object { Write-Host "  $_" }
-        $rb = PostDeployCheck $prev 'live-signals' 'none' $false -Services $FeedServices -GoodFile $lastGoodCollector
+        $rb = PostDeployCheck $prev 'collector' 'none' $false -Services $FeedServices -GoodFile $lastGoodCollector
         Record $prev 'collector' "ROLLBACK after $sha (smoke exit $rb)" (LatestSmoke) 'auto-rollback' 'good: last-good-collector.txt'
         Set-MmDesiredStack -LocalData $localData -Record collector -Services $FeedServices -Sha8 $prev -By 'auto-rollback' -Why "rolled back after $sha8 failed its check" -State $(if ($rb -eq 0) { 'running' } else { 'rollback-failed' })
     } else { Set-MmDesiredStack -LocalData $localData -Record collector -Restore -From $beforeC -Why "collector check of $sha8 failed, no earlier collector" }
@@ -335,23 +335,23 @@ function WebStamp([string]$sha, [string]$service) {
     return $sha
 }
 function WatchDecisions([string]$service) {
-    # T-1493: after a deploy that covers decisions, watch it (deploy\ops.conf DEPLOY_WATCH_*; defaults 300 s, every 20 s,
+    # T-1493: after a deploy that covers ideas, watch it (deploy\ops.conf DEPLOY_WATCH_*; defaults 300 s, every 20 s,
     # 3 error reads in a row, 2 failed fast passes in a row). Errors roll back; slowness never does. $null = not watched.
-    if ($service -and $service -ne 'decisions') { return $null }
+    if ($service -and $service -ne 'ideas') { return $null }
     . (Join-Path $repo 'deploy\docker\MarketHoursHold.ps1')   # Read-MmOpsConf
     $conf = Read-MmOpsConf -Path (Join-Path $repo 'deploy\ops.conf')
     $num = { param($k, $d) $v = "$($conf[$k])".Trim(); if ($v -match '^\d+$') { [int]$v } else { $d } }
     $seconds = & $num 'DEPLOY_WATCH_SECONDS' 300
-    if ($seconds -le 0) { Say 'decisions watch off (DEPLOY_WATCH_SECONDS=0)'; return $null }
+    if ($seconds -le 0) { Say 'ideas watch off (DEPLOY_WATCH_SECONDS=0)'; return $null }
     # T-2309: the market schedule (the one hold rule, default window: cash open-30m to F&O close+5m) says in or off
     # session; an unanswered rule counts as in session (Held), so the watch waits for fast passes, never less
     $session = if ((Get-MarketHoursHold -CalendarFile (Join-Path $repo 'mia\config\market_calendar.json')).Held) { 'in' } else { 'off' }
-    Say "watching decisions for up to $seconds s, $session session (errors roll back, slowness does not; stops early when clean)"
-    $v = Invoke-MmDecisionsWatch -BaseUrl $ProdEnv.url -Container "$($ProdEnv.name)-decisions" -Seconds $seconds `
+    Say "watching ideas for up to $seconds s, $session session (errors roll back, slowness does not; stops early when clean)"
+    $v = Invoke-MmDecisionsWatch -BaseUrl $ProdEnv.url -Container "$($ProdEnv.name)-ideas" -Seconds $seconds `
         -EverySeconds (& $num 'DEPLOY_WATCH_EVERY_SECONDS' 20) -ErrorReads (& $num 'DEPLOY_WATCH_ERROR_READS' 3) -FastFailures (& $num 'DEPLOY_WATCH_FAST_FAILURES' 2) `
         -Session $session -OffCleanSeconds (& $num 'DEPLOY_WATCH_OFF_CLEAN_SECONDS' 60) -InPasses (& $num 'DEPLOY_WATCH_IN_PASSES' 2)
-    if ($v.Stopped) { Say "decisions watch stopped early: $($v.Stopped)" }
-    foreach ($n in @($v.Notes)) { if ($n) { Say "decisions watch note: $n" } }
+    if ($v.Stopped) { Say "ideas watch stopped early: $($v.Stopped)" }
+    foreach ($n in @($v.Notes)) { if ($n) { Say "ideas watch note: $n" } }
     return $v
 }
 function DeployWithSmoke([string]$sha, [string]$service, [switch]$Reuse, [string]$HotfixEvidence = '', [switch]$RestartAll) {
@@ -385,14 +385,14 @@ function DeployWithSmoke([string]$sha, [string]$service, [switch]$Reuse, [string
         $code = PostDeployCheck $sha $service $stamp $aiWasRunning
         $watch = if ($code -eq 0) { WatchDecisions $service } else { $null }
         if ($watch -and $watch.Rollback) {
-            # T-1493: the smoke passed but decisions errored after it: not a good commit, and the rollback below runs
-            Say "decisions watch FAILED on ${sha}: $($watch.Reason)"
+            # T-1493: the smoke passed but ideas errored after it: not a good commit, and the rollback below runs
+            Say "ideas watch FAILED on ${sha}: $($watch.Reason)"
             if ($full) { Remove-MmGoodSha -LocalData $localData -FullSha $full }
             Record $sha $service "WATCH FAILED after a passed smoke (Run-Docker exit $deployExit): $($watch.Reason)" (LatestSmoke)
             $code = -1
         }
         if ($code -eq 0) {
-            $watched = if ($watch) { ", decisions watch passed ($($watch.Samples.Count) reads)" } else { '' }   # T-1493
+            $watched = if ($watch) { ", ideas watch passed ($($watch.Samples.Count) reads)" } else { '' }   # T-1493
             Set-MmDesiredStack -LocalData $localData -Services $covered -Sha8 $sha8 -By $script:Lane -Why "$($script:Lane) of $sha8, check passed"
             if ($resting) { Set-MmAwakeAfterDeploy -StateDir $prodStateDir -Resting $resting -By "mm $($script:Lane) $sha8" }
             Record $sha $service "DEPLOYED, smoke passed$watched (Run-Docker exit $deployExit)" (LatestSmoke); Say "DEPLOYED $sha and smoke PASSED$watched"
@@ -521,7 +521,7 @@ switch ($Command) {
         }
         if (-not $ev.Allowed) { Say $ev.Message; exit 2 }
         if ($collector) {
-            # T-2123: refused in the change freeze on trading days through the one hold rule (market_schedule), whatever
+            # T-2123: refused in the change freeze on trading days through the one hold rule (shared.session), whatever
             # the evidence; there is no override flag
             if (MarketHours) { Say "refused: the collector is changed only off-market; it waits until $($Freeze.End) IST (no override)"; exit 2 }
             EvidenceOnly $ev

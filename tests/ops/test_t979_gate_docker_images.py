@@ -149,7 +149,7 @@ def test_the_real_compose_file_names_only_sources_the_repository_has(tmp_path):
     (ctx / "mia" / "docs" / "BOARD.md").symlink_to(ROOT / "docs" / "BOARD.md")
     bad, lines = dcc.check(str(ROOT / "deploy" / "docker" / "compose.yaml"), str(ctx))
     assert bad == 0, lines
-    assert len(lines) >= 7, lines   # every service image (web, server, decisions, trades, market-data, live-signals, jobs, ai)
+    assert len(lines) >= 7, lines   # every service image (web, server, ideas, trades, market-data, collector, jobs, ai)
 
 
 @linux

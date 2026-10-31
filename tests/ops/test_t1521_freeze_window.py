@@ -44,7 +44,7 @@ def _env(**extra):
 def _repo(tmp_path: Path, conf: str | None = None) -> Path:
     root = tmp_path / "repo"
     for rel in ("scripts/release-gate.sh", "scripts/market_hours_guard.py", "scripts/mm_policy.py",
-                "mia/market_schedule.py", "mia/config/session_schedule.yaml", "mia/config/market_calendar.json"):
+                "mia/shared/session.py", "mia/config/session_schedule.yaml", "mia/config/market_calendar.json"):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / rel, root / rel)
     (root / "deploy").mkdir()

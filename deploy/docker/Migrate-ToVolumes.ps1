@@ -33,7 +33,7 @@ param(
     [switch]$ForceRecopy,
     [string[]]$Only = @(),
     [string]$Ref = 'HEAD',
-    [string]$Image = 'marketmind/decisions:prod',
+    [string]$Image = 'marketmind/ideas:prod',
     [string]$Project = '',   # T-1575: default = production's name from deploy/docker/environments.json
     [string]$Now = '',
     [string]$CalendarFile = '',

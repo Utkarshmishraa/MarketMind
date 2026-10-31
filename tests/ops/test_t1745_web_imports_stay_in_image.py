@@ -36,5 +36,5 @@ def test_web_source_imports_resolve_inside_the_web_image():
 
 def test_the_desk_logic_lives_in_the_web_app_and_the_old_folder_is_gone():
     assert (WEB / "lib" / "desk-logic" / "desk-model.js").is_file()
-    assert not (ROOT / "mia" / "orchestrator" / "dashboard").exists()
+    assert not (ROOT / "mia" / "ideas" / "dashboard").exists()
     assert "orchestrator/dashboard" not in COMPOSE   # no COPY line for a folder that no longer exists

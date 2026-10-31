@@ -2,10 +2,10 @@
 
 Root cause (batch 2 group 8, 24 Oct): every Python recipe in deploy/docker/compose.yaml did `COPY . /opt/mia`, so the
 web app (its build-info.json carries the commit through export-subst), every tests folder and docs/BOARD.md (changed by
-nearly every commit) went into all API images and live-signals/jobs; each deploy then recreated every service. Now the
+nearly every commit) went into all API images and collector/jobs; each deploy then recreated every service. Now the
 source comes from a `source` stage that drops them, and only the server (the board's one reader,
-server/src/services/development_workspace.py) adds docs/BOARD.md in its own `server` target. Proven once with real
-builds on 24 Oct (decisions and live-signals content ids equal across a web/tests/board-only change, different on a code
+broker/src/services/development_workspace.py) adds docs/BOARD.md in its own `server` target. Proven once with real
+builds on 24 Oct (ideas and collector content ids equal across a web/tests/board-only change, different on a code
 change; entrypoint import smoke in each image). No Docker is called here."""
 import re
 from pathlib import Path
@@ -35,9 +35,9 @@ def test_no_image_carries_the_board():
     # T-2358: the server reads the live board from the read-only docs bind (MIA_BOARD_FILE); no image holds a copy,
     # so a board-only commit changes no image and the page never shows the board as of the last build
     builds = _python_builds()
-    for name in ("server", "decisions", "trades", "market-data"):
+    for name in ("broker", "ideas", "trades", "market-data"):
         assert builds[name].get("target") == "api", name
-    builds["live-signals"] = FEED["services"]["live-signals"]["build"]   # T-2123: its own project and context
+    builds["collector"] = FEED["services"]["collector"]["build"]   # T-2123: its own project and context
     for name, build in builds.items():
         assert "BOARD.md /opt" not in build["dockerfile_inline"] and "AS server" not in build["dockerfile_inline"], name
-    assert builds["server"]["dockerfile_inline"] == COMPOSE["x-python-defaults"]["build"]["dockerfile_inline"]
+    assert builds["broker"]["dockerfile_inline"] == COMPOSE["x-python-defaults"]["build"]["dockerfile_inline"]

@@ -18,17 +18,17 @@ HEADROOM_MIB = 2 * 1024    # kernel, Docker engine, BuildKit and page cache
 # service: (peak MiB, peak CPU % of one core, limit before T-1417 in MiB or None)
 PEAKS = {
     "web": (165, 20.6, None),            # docker stats only (CLIENT runtime is not polled)
-    "server": (476, 7.84, None),         # operational_reports SERVER
-    "decisions": (2708, 192.68, 2700),   # operational_reports ORCHESTRATOR, AT the old cap
+    "broker": (476, 7.84, None),         # operational_reports SERVER
+    "ideas": (2708, 192.68, 2700),   # operational_reports ORCHESTRATOR, AT the old cap
     "trades": (90, 26.3, 192),
     "market-data": (327, 70.59, 640),
-    "live-signals": (272, 16.7, None),   # docker stats only (SIGNAL_ENGINE runtime is not polled)
+    "collector": (272, 16.7, None),   # docker stats only (SIGNAL_ENGINE runtime is not polled)
     "jobs": (739, 108.3, 6144),          # docker stats, after the close
     "ai": (143, 8.6, 1024),              # docker stats; 1g was in compose.ai-always.yaml (T-1258)
 }
-# Not 2x, with the reason (the owner decides a bigger VM or a lower jobs cap): 2x of decisions' 2 708 MiB (5.4 GB) does
+# Not 2x, with the reason (the owner decides a bigger VM or a lower jobs cap): 2x of ideas' 2 708 MiB (5.4 GB) does
 # not fit the 8 GB VM next to jobs.
-VM_CAPPED = {"decisions": 4096}
+VM_CAPPED = {"ideas": 4096}
 
 
 def services() -> dict:

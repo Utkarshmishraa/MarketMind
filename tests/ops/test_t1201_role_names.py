@@ -18,7 +18,8 @@ ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
 MIRROR = ROOT / "deploy" / "docker" / "compose.dev-mirror.yaml"
 ROLES = {s["name"] for s in json.loads((ROOT / "deploy" / "docker" / "services.json").read_text(encoding="utf-8"))["services"]}   # T-1495
-OLD = ("client", "ath" + "ena", "orchestrator", "tracker", "insight-data", "signal-engine", "scheduler", "aiad", "aiad-web")   # the retired service names (the second is spelled in two parts: no tracked file names the retired product)
+OLD = ("client", "ath" + "ena", "orchestrator", "tracker", "insight-data", "signal-engine", "scheduler", "aiad", "aiad-web",
+       "server", "decisions", "live-signals")   # the retired service names (T-2508 R1: the last three) (the second is spelled in two parts: no tracked file names the retired product)
 # hosts a service may call that are not compose services: the Windows host (Ollama), production's market-data
 # container for the dev stack's read-only mirror (T-1137), and loopback inside a container
 NON_SERVICE_HOSTS = {"host.docker.internal", "marketmind-prod-market-data", "127.0.0.1", "localhost"}
@@ -27,9 +28,9 @@ URL = re.compile(r"https?://([A-Za-z0-9.-]+):\d+")
 ADDRESSING = [
     "deploy/docker/compose.yaml", "deploy/docker/compose.dev-mirror.yaml", "deploy/docker/Run-Docker.ps1",
     "deploy/docker/watchdog.py", "scripts/mm.ps1",
-    "mia/batch_scheduler/loop.py", "mia/config/signal_engine.yaml", "mia/orchestrator/loopback_url.py",
-    "mia/orchestrator/risk_budget_router.py", "mia/signal_engine/gateway.py", "mia/trade_tracker/personal_trades.py",
-    "mia/server/src/controllers/system_controller.py",
+    "mia/jobs/loop.py", "mia/config/signal_engine.yaml", "mia/ideas/loopback_url.py",
+    "mia/ideas/risk_budget_router.py", "mia/collector/gateway.py", "mia/trades/personal_trades.py",
+    "mia/broker/src/controllers/system_controller.py",
 ]
 
 
@@ -95,8 +96,8 @@ def test_data_folders_keep_their_names_so_no_data_moves():
                        "orchestrator-state",   # T-946: only its host-written morning-check
                        "archive-outbox",
                        "secrets",   # T-1190: the service token folder
-                       "watchdog",   # T-1276: the host watchdog's status.json, read-only into decisions
-                       "restart-requests"}   # T-1519: decisions' owner restart request file for the host watchdog
+                       "watchdog",   # T-1276: the host watchdog's status.json, read-only into ideas
+                       "restart-requests"}   # T-1519: ideas' owner restart request file for the host watchdog
 
 
 def test_the_deploy_scripts_carry_no_one_time_rename_migration():
@@ -110,7 +111,7 @@ def test_the_deploy_scripts_carry_no_one_time_rename_migration():
 
 
 def test_the_jobs_loop_reads_every_time_from_batches_yaml():
-    loop = (ROOT / "mia" / "batch_scheduler" / "loop.py").read_text(encoding="utf-8")
+    loop = (ROOT / "mia" / "jobs" / "loop.py").read_text(encoding="utf-8")
     assert "load_loop_schedule()" in loop
     assert not re.search(r"\btime\(\s*\d", loop), "clock literals belong in mia/config/batches.yaml loop:"
     raw = yaml.safe_load((ROOT / "mia" / "config" / "batches.yaml").read_text(encoding="utf-8"))

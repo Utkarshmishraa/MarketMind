@@ -83,7 +83,7 @@ def test_the_record_is_read_per_service_and_bad_entries_are_ignored(tmp_path):
     assert rc.desired_stack(smoke) == {}
     record(smoke, {**{s: "aaaa1111" for s in APP}, "web": "bbbb2222", "jobs": "not-a-sha"})
     got = rc.desired_stack(smoke)
-    assert got["web"] == "bbbb2222" and got["decisions"] == "aaaa1111" and "jobs" not in got
+    assert got["web"] == "bbbb2222" and got["ideas"] == "aaaa1111" and "jobs" not in got
     (smoke / "desired.json").write_text("{broken", encoding="utf-8")
     assert rc.desired_stack(smoke) == {}
 
@@ -91,7 +91,7 @@ def test_the_record_is_read_per_service_and_bad_entries_are_ignored(tmp_path):
 def test_the_morning_start_runs_the_record_not_last_good_for_every_service(tmp_path, monkeypatch):
     smoke = tmp_path / "deploy-smoke"
     record(smoke, {**{s: "aaaa1111" for s in APP}, "web": "bbbb2222"})          # a web hotfix on top of aaaa1111
-    record(smoke, {"live-signals": "cccc3333"}, name=rc.DESIRED_COLLECTOR_FILE)
+    record(smoke, {"collector": "cccc3333"}, name=rc.DESIRED_COLLECTOR_FILE)
     monkeypatch.setattr(rc, "last_good", lambda root=rc.ROOT, name="last-good.txt": "bbbb2222")
     monkeypatch.setattr(rc, "ai_always", lambda data_root=None: False)
     host = Host(MON)
@@ -99,9 +99,9 @@ def test_the_morning_start_runs_the_record_not_last_good_for_every_service(tmp_p
     assert rc.START_DESIRED in host.commands and rc.START_DESIRED[-2:] == ["start-desired", "-FromStart"]
     assert not [c for c in host.commands if "-Action" in c and c[c.index("-Action") + 1] == "up"]   # never a direct up
     text = "\n".join(host.lines)
-    assert "web bbbb2222" in text and "decisions aaaa1111" in text and "(no build)" in text
+    assert "web bbbb2222" in text and "ideas aaaa1111" in text and "(no build)" in text
     verify = next(c for c in host.commands if str(c[1]).endswith("settings_overview.py"))
-    assert verify[-1] == "aaaa1111"          # review LOW a: settings_overview compares decisions' /version
+    assert verify[-1] == "aaaa1111"          # review LOW a: settings_overview compares ideas' /version
     feed = next(c for c in host.commands if "feed-up" in c)
     assert feed[feed.index("-Ref") + 1] == "cccc3333"                           # the collector's own record
 
@@ -194,10 +194,10 @@ def test_an_interrupted_deploy_leaves_the_start_on_the_previous_commit(tmp_path)
     record(smoke, {s: "eeee5555" for s in APP}, state="deploying",
            prev={**{s: "aaaa1111" for s in APP}, "web": "bbbb2222"})
     got = rc.desired_stack(smoke)
-    assert got["decisions"] == "aaaa1111" and got["web"] == "bbbb2222"
+    assert got["ideas"] == "aaaa1111" and got["web"] == "bbbb2222"
     record(smoke, {s: "eeee5555" for s in APP}, state="deploying", prev={"web": "bbbb2222"})   # no earlier commit known
     got = rc.desired_stack(smoke, services=APP, fallback="9200c1883")
-    assert got["web"] == "bbbb2222" and got["decisions"] == "9200c188"                         # last-good.txt
+    assert got["web"] == "bbbb2222" and got["ideas"] == "9200c188"                         # last-good.txt
 
 
 def test_services_the_record_does_not_name_come_from_last_good(tmp_path):

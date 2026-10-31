@@ -91,7 +91,7 @@
       "id": "miaTestTarget",
       "type": "promptString",
       "description": "Test path relative to the mia folder (a file or a folder)",
-      "default": "orchestrator/tests/test_t911_alert_service.py"
+      "default": "ideas/tests/test_t911_alert_service.py"
     },
     {
       "id": "opsTestTarget",

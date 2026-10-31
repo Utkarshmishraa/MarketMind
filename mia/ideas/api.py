@@ -1,0 +1,1271 @@
+from __future__ import annotations
+
+import os
+import re
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Annotated, Any
+
+import httpx
+from shared.observability.service_token import service_headers   # T-1190
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, RedirectResponse
+
+from ideas import bar_source
+from ideas.candles import CandleManager
+from ideas.instruments import contract_facts_worker, get_contract_facts, get_registry, insight_contract_fetch
+from ideas.config import Settings, load_settings
+from ideas.kite_messages import KITE_LOGIN_MESSAGE
+from ideas.market_client import AUTH_FAILED, MarketClient, ProviderError, kite_token_state
+from ideas.ideas.risk_gate import DayRiskMeter
+from ideas.storage import Repository, utc_iso
+from ideas.clock import IST
+from ideas.option_charts import TIMEFRAMES, alert_contract, chart_projection, sample_option_chart
+
+_CHART_INTERVALS = {'1m', '3m', '5m', '15m', '60m', 'day', 'minute', '3minute', '5minute', '15minute', '30minute',
+                    '60minute', 'week', 'month'}
+
+
+def web_desk_url(request: Request) -> str:
+    """T-1401: where a top-level visit to the Desk page goes: the web app's Desk page. Behind the web app's proxy (it sets
+    x-forwarded-host) that is the same origin's /orchestrator; a direct visit to this service goes to MARKETMIND_WEB_URL
+    (the web app's origin; default the same host on MARKETMIND_WEB_PORT, which compose sets from the stack's published
+    port in deploy/docker/environments.json, T-1603)."""
+    if request.headers.get("x-forwarded-host"):
+        return "/orchestrator"
+    base = os.environ.get("MARKETMIND_WEB_URL", "").strip().rstrip("/")
+    if not base:
+        host = request.url.hostname or "127.0.0.1"
+        port = os.environ.get("MARKETMIND_WEB_PORT", "").strip() or "4000"
+        base = f"{request.url.scheme}://{'[' + host + ']' if ':' in host else host}:{port}"
+    return f"{base}/orchestrator"
+_INSTRUMENT_PATTERN = re.compile(
+    r"^(NSE|BSE):([A-Z0-9][A-Z0-9&_-]*(?: [A-Z0-9&_-]+)*)$"
+)
+
+
+import logging as _logging
+
+_log = _logging.getLogger(__name__)
+
+
+def _build_daily_summary(decisions: list[dict[str, Any]], iso_date: str) -> dict[str, Any]:
+    counts: dict[str, int] = {}
+    for d in decisions:
+        tok = d.get("decision", "NO_TRADE")
+        counts[tok] = counts.get(tok, 0) + 1
+    alert_tokens = {"ALERT_CE", "ALERT_PE", "ARMED_CE", "ARMED_PE"}
+    actionable = sum(v for k, v in counts.items() if k in alert_tokens)
+    return {
+        "date": iso_date,
+        "instrument": "NIFTY",
+        "total_decisions": len(decisions),
+        "actionable_decisions": actionable,
+        "decision_counts": counts,
+        "generated_at": utc_iso(),
+    }
+
+
+def _config_check(settings: Any) -> tuple[bool, str | None]:
+    """T-261 /health/ready `config` check: the settings the service runs on are loaded and usable (a database path
+    is set). In-memory only, no I/O, never raises."""
+    if settings is None:
+        return False, "settings not loaded"
+    if not str(getattr(settings, "database_path", "") or "").strip():
+        return False, "database_path is not set"
+    return True, None
+
+
+def create_app(
+    settings: Settings | None = None,
+    repository: Repository | None = None,
+    market: MarketClient | None = None,
+) -> FastAPI:
+    config = settings or load_settings()
+    repo = repository or Repository(config.database_path)
+    market = market or MarketClient(config)   # T-2144: every market-data read goes through the one market client
+    candle_manager = CandleManager()   # the NIFTY context's retained 5-minute bars (nifty_context_source)
+    day_risk = DayRiskMeter()   # T-2144: the ADVISORY risk_today meter lives with the idea risk gate
+    from ideas.events import DecisionEvents
+    decision_events = DecisionEvents()
+    from ideas.operations import Operations
+    from shared.observability.client import configure, RequestTelemetry
+    from ideas.operations import probe_targets
+    operations = Operations(repo, probe_targets(config.insight_data_url, config.port, config.trade_tracker_url),
+                            insight_base=config.insight_data_url)
+    # T-1183: no notifier service; the Desk never forwards outside the app. T-1285: Docker-aware probe targets.
+    telemetry = configure('ORCHESTRATOR', operations.accept)
+    decision_events.telemetry = telemetry.emit   # T-586: SSE subscriber / resync counters (throttled, non-blocking)
+    from ideas.operations import KiteTransitions
+    kite_transitions = KiteTransitions()
+    from ideas.config_snapshot import ConfigSnapshot
+    config_snapshot = ConfigSnapshot(repo.connect, telemetry.emit)  # T-289 ADR-11: read-only
+    # T-250 ADR-2: every background worker runs under one supervisor; incidents become Operations events.
+    from shared.observability.supervisor import Supervisor
+    from ideas import clock as engine_clock
+    # T-1002: an event that names its own level (worker_recovered / supervisor_started are INFO) keeps it.
+    # T-2165: the engine clock seam, so a sandbox run's simulated clock drives heartbeats and back-off.
+    supervisor = Supervisor(record=lambda event, data: telemetry.emit(event, **{'level': 'ERROR', **data}),
+                            clock=engine_clock)
+    from ideas.ideas.store import IdeaStore
+    idea_store = IdeaStore(config.database_path, "LIVE")
+    from ideas.events import attach as attach_change_events
+    attach_change_events(idea_store, decision_events)   # T-586: committed idea / inbox writes -> SSE change hints
+
+    def _idea_regime():
+        """T-279: idea evidence carries the live regime in the backtest gate's vocabulary, dated (rename only)."""
+        from ideas import market_status, regime_vocab
+        return regime_vocab.evidence_regime(repo.latest_regime_snapshot("NIFTY"),
+                                            market_status.captured_at(repo, "regime", "NIFTY"))
+    idea_store.regime_source = _idea_regime
+
+    async def deliver_equity_handoffs():
+        """Approved equity idea handoffs go to Trade Tracker for position monitoring."""
+        import asyncio
+        import httpx
+        from ideas.loopback_url import service_client, within
+        async with service_client(3) as client:   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline per post
+            while True:
+                supervisor.beat("deliver_equity_handoffs")   # T-261 heartbeat
+                if config.trade_tracker_url:
+                    for handoff in await asyncio.to_thread(idea_store.pending_equity_handoffs):
+                        try:
+                            response = await within(client.post(
+                                f"{config.trade_tracker_url.rstrip('/')}/api/equity-ideas", json=handoff,
+                                headers=service_headers()), 3)   # T-1190
+                            response.raise_for_status()
+                            if response.json().get("status") == "accepted":
+                                await asyncio.to_thread(idea_store.accept_equity_handoff, handoff["idea_id"])
+                        except (httpx.HTTPError, ValueError, asyncio.TimeoutError):
+                            break
+                await asyncio.sleep(5)
+
+    async def lapse_sweeper():
+        """T-229: pending approval items and approved-waiting links lapse on time even when nobody has the page open
+        (monitoring.sweep_seconds). Status changes with a reason only; nothing is deleted or forwarded."""
+        import asyncio
+        from ideas.ideas import monitor
+        while True:
+            try:
+                seconds = monitor.load_monitoring()["sweep_seconds"]
+            except monitor.MonitoringConfigError as exc:
+                _log.warning("inbox_lapse_sweep_skipped reason=%s", exc)
+                seconds = 60
+            await supervisor.nap("lapse_sweeper", seconds)   # T-261: beats while it waits
+            try:
+                rows = watch_market.snapshot()[0]
+                await asyncio.to_thread(monitor.sweep, idea_store, None, rows)
+                cfg = monitor.load_monitoring()
+                await asyncio.to_thread(monitor.lapse_waiting, idea_store, monitor.clock(), cfg, rows)
+                supervisor.report("lapse_sweeper")   # T-1002
+            except Exception as exc:   # one failed pass never stops the loop
+                _log.warning("inbox_lapse_sweep_failed error=%s", type(exc).__name__,
+                             extra={"error_class": type(exc).__name__})
+                supervisor.report("lapse_sweeper", exc)
+
+    # T-2198: the Desk's reads are built once at start-up (off the request path); /health/ready waits for it, bounded
+    from ideas import startup_warm
+    warm = startup_warm.StartupWarm(getattr(config, "startup_warm_seconds", 20.0), on=startup_warm.enabled())
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        import asyncio
+        import os
+        repo.initialize()
+        idea_store.initialize()
+        for create_tables in getattr(app.state, "startup_schema", ()):   # T-948: bookkeeping tables, never made by a GET
+            create_tables()
+        bind = getattr(app.state, "desk_ai_bind_loop", None)
+        if bind is not None:   # T-1812: Explain pre-generation needs the loop before the first Explain read
+            bind(asyncio.get_running_loop())
+        try:   # T-1358: say at startup when this code's backtest version has no results (entry checks without figures)
+            from ideas import backtest_version_watch
+            await asyncio.to_thread(backtest_version_watch.log_at_startup, idea_store.connect)
+        except Exception:  # noqa: BLE001 - a status line never stops the start
+            import logging
+            logging.getLogger(__name__).warning("backtest_version_watch_failed", exc_info=True)
+        # T-250 ADR-2: supervised workers; a crash is logged with traceback, recorded, restarted with back-off and
+        # shown in /health. Worker coroutines are unchanged.
+        sv = supervisor
+        # T-261: every loop with a heartbeat declares max_silence = one slow pass + margin (passes are 2-5 s apart;
+        # the lapse sweeper beats while it waits, so its configured interval does not matter). A silent loop turns
+        # `stale` -> /health/ready 503. Loops run 24 h a day, so there is no warm-up or off-session exemption.
+        sv.spawn("deliver_equity_handoffs", deliver_equity_handoffs, max_silence=180)
+        sv.spawn("operations_probe", operations.batch, required=False)
+        sv.spawn("lapse_sweeper", lapse_sweeper, max_silence=300)
+        # T-948: the day's first Kite capital read is stored here, not by GET /risk-budget.
+        if os.getenv("CAPITAL_SNAPSHOT_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
+            from ideas import risk_budget_router as _rbr
+            sv.spawn("capital_snapshot", lambda: _rbr.snapshot_worker(sleep=lambda s: sv.nap("capital_snapshot", s)),
+                     required=False, max_silence=900)
+        # T-2144: the NIFTY context on market time (shared.session via MarketSessionEngine); nothing off-market
+        sv.spawn("nifty_context", nifty_source.loop, max_silence=300)
+        # T-530: stall watchdog. A loop lag > 2 s is logged as event_loop_lag (event_loop_lag_ms); the sentinel thread
+        # logs event_loop_blocked with the loop thread's stack while a stall is still going on. Observers only.
+        from ideas import loop_watchdog
+        sentinel = loop_watchdog.StallSentinel()
+        sentinel.start()
+        sv.spawn("loop_watchdog", lambda: loop_watchdog.lag_monitor(sentinel=sentinel), required=False)
+        if os.getenv("IDEAS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
+            # T-261: the fast loop beats per pass and every 30 s while it waits; 900 s covers a stale-day scan (~235
+            # symbols at 2 requests/s) plus one fast pass, so only a hung loop turns stale.
+            sv.spawn("ideas_worker", lambda: ideas_service.worker(beat=lambda: sv.beat("ideas_worker")),
+                     max_silence=900)
+            # P4: a worker that beats while every fast pass fails is alive but DEGRADED (/health/ready degraded)
+            sv.add_degraded_check("ideas_fast_pass", ideas_service.fast_pass_degraded)
+            sv.spawn("picks_board", lambda: app.state.picks_service.worker(sleep=lambda s: sv.nap("picks_board", s)),
+                     required=False, max_silence=600)   # R-093 (same switch as the ideas worker)
+            from ideas.ideas import early_exit as early_exit_module   # M-002: early-exit warnings are evaluated here, not by a browser GET
+            sv.spawn("early_exit_worker", lambda: early_exit_module.worker(idea_store, getattr(config, "trade_tracker_url", None),
+                     sleep=lambda s: sv.nap("early_exit_worker", s)), required=False, max_silence=600)
+            # T-953: observed-signal bar outcomes are stored here after the time exit, not by GET /observed-signals.
+            sv.spawn("observed_outcomes", lambda: app.state.observed_signals.worker(
+                sleep=lambda s: sv.nap("observed_outcomes", s),
+                bars_source=lambda: app.state.observed_bars(app.state.ideas_service)
+                if getattr(app.state, "ideas_service", None) else None), required=False, max_silence=900)
+        # T-968: the shared market-context cache (NIFTY, BANKNIFTY) is refreshed every ~60 s in session hours only, so
+        # the first Desk open after a quiet spell does not wait ~6 s on a cold Insight. No Insight read when closed.
+        from ideas import market_context as _mctx
+        if _mctx.warm_enabled():
+            sv.spawn("market_context_warm", lambda: _mctx.warm_worker(sleep=lambda s: sv.nap("market_context_warm", s)),
+                     required=False, max_silence=300)
+        # T-189: Kite contract facts (lot, strike step, expiries) load now and refresh daily / after 08:35 IST.
+        if os.getenv("CONTRACT_FACTS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
+            sv.spawn("contract_facts", lambda: contract_facts_worker(insight_contract_fetch(market)), required=False)
+        # T-223: SIGTERM must end the decision SSE streams at once; uvicorn waits for open responses before it
+        # runs this shutdown, which held every systemd stop until the 20 s SIGKILL.
+        from shared.observability.supervisor import stop_tasks
+        from ideas.shutdown import on_exit_signal
+        restore_signals = on_exit_signal(decision_events.close)
+        # T-2198: last, so the warm reads find every loop and cache they read already in place
+        warm.start(startup_warm.asgi_getter(app))
+        try:
+            yield
+        finally:
+            warm.stop()
+            restore_signals()
+            sentinel.stop()
+            decision_events.close()
+            from ideas import aiad_validation
+            aiad_validation.shutdown()
+            await supervisor.stop(timeout=2.0)
+            try:
+                await asyncio.wait_for(market.close(), timeout=1.0)
+            except Exception:  # includes TimeoutError; a stuck client must not hold the stop
+                _log.warning("Provider client did not close cleanly during shutdown")
+            await asyncio.to_thread(telemetry.close)
+
+    app = FastAPI(
+        title="Market Orchestrator",
+        version="0.1.0",
+        description="Local-first, read-only market evidence orchestration.",
+        lifespan=lifespan,
+    )
+    app.state.repository = repo
+
+    @app.exception_handler(ProviderError)
+    async def provider_failure(_, exc: ProviderError):
+        return JSONResponse(status_code=503, content={"detail": str(exc), "status": exc.status.value})
+    app.add_middleware(RequestTelemetry, client=telemetry)
+    from shared.observability.web_guard import install_cross_site_guard
+    install_cross_site_guard(app)  # T-089: foreign sites cannot POST to approve, toggle or refresh
+    from shared.observability.service_token import install_service_token_guard
+    install_service_token_guard(app, 'ideas')  # T-1190: every write needs the machine's service token
+    from ideas.security_guards import install_security_headers
+    install_security_headers(app)  # T-290 FT-36: frame-ancestors / X-Frame-Options
+    from shared.observability.version import build_info, install_version_route
+    install_version_route(app, 'orchestrator')
+
+    # T-250 V5: gzip JSON/JS/CSS/HTML (history 530 KB -> ~15 KB). Added last = outermost. The SSE stream and PNG
+    # evidence images bypass it: compression would buffer the event stream.
+    from ideas.http_perf import ChartCache, SelectiveGZip, sqlite_version
+    app.add_middleware(SelectiveGZip, minimum_size=1024)
+    # T-1564: the live store's write version for the list reads' 304 (every announced change + any commit to the file)
+    app.state.read_version = lambda: (decision_events.seq, sqlite_version(config.database_path))
+    app.state.startup_warm = warm
+
+    # T-442: a GET / HEAD never writes. While one is answered the kept contract check (contract_validity memory) is
+    # only read; the background lapse sweep and the write paths keep it current. Pure ASGI, so the flag reaches the
+    # endpoint and the worker threads it starts (asyncio.to_thread / the threadpool copy the context).
+    from ideas import contract_validity
+
+    class ReadOnlyRequests:
+        def __init__(self, app):
+            self.inner = app
+
+        async def __call__(self, scope, receive, send):
+            if scope.get("type") != "http" or scope.get("method") not in ("GET", "HEAD"):
+                return await self.inner(scope, receive, send)
+            flag = contract_validity.read_only_requests()
+            token = flag.set(True)
+            try:
+                await self.inner(scope, receive, send)
+            finally:
+                flag.reset(token)
+    app.add_middleware(ReadOnlyRequests)
+
+    app.include_router(operations.router())
+    app.state.market = market
+    app.state.candle_manager = candle_manager
+    app.state.day_risk = day_risk
+
+    app.state.decision_events = decision_events
+
+    @app.get('/api/orchestrator/events')
+    async def decision_stream(request: Request, last_event_id: str | None = Query(default=None, max_length=64)):
+        """T-586: decisions + small change hints. Resume with the Last-Event-ID header (EventSource sends it on
+        reconnect) or ?last_event_id= (first connect). Contract: docs/ORCHESTRATOR_EVENTS.md."""
+        from fastapi.responses import StreamingResponse
+        resume = (request.headers.get('last-event-id') or last_event_id or '')[:64] or None
+        # T-1651: no-transform, or the web app's Next proxy (compress on) gzips the stream and holds every frame
+        # until the stream ends (measured 24 Oct through /mia-backend/orchestrator and the old /api/orchestrator rewrite)
+        return StreamingResponse(decision_events.stream(resume), media_type='text/event-stream',
+            headers={'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no'})
+
+    @app.get('/api/orchestrator/events/stats')
+    async def decision_stream_stats():
+        """T-586: subscriber, drop and resync counters of the event stream (in memory; no SQLite)."""
+        return decision_events.stats()
+
+    # Small ephemeral candle cache; never a historical warehouse.
+    import asyncio
+    chart_cache = ChartCache(max_entries=50)    # T-250 V6: lifetime follows the bar interval; stale-on-error
+    chart_locks: dict = {}
+    app.state.chart_cache = chart_cache
+    chart_semaphore = asyncio.Semaphore(2)
+
+    async def serve_chart(key, timeframe, build):
+        """Fresh cache hit first (never queued behind Kite fetches); one fetch per key; on any failure serve the last
+        good candles marked `stale` (with reason and age), never fabricated data. No earlier result: the error stands."""
+        hit = chart_cache.fresh(key)
+        if hit is not None:
+            return hit
+        if len(chart_locks) > 200:
+            for stale_key in [k for k, v in chart_locks.items() if not v.locked()]:
+                del chart_locks[stale_key]
+        async with chart_locks.setdefault(key, asyncio.Lock()):
+            hit = chart_cache.fresh(key)
+            if hit is not None:
+                return hit
+            try:
+                async with chart_semaphore:
+                    result = await build()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - Kite/HTTP/provider failures all degrade to stale candles
+                detail = exc.detail if isinstance(exc, HTTPException) else f"{type(exc).__name__}: {exc}"
+                stale = chart_cache.stale(key, str(detail))
+                if stale is None:
+                    raise
+                _log.warning("chart_served_stale key=%s reason=%s", key[0] if isinstance(key, tuple) else key,
+                             type(exc).__name__)
+                return stale
+            chart_cache.put(key, result, timeframe)
+            return result
+    from ideas.watch_market import WatchMarket, UnknownInstrument
+    watch_market = WatchMarket(market)
+    from ideas.tracker_quotes import router as tracker_quote_router
+    app.include_router(tracker_quote_router(market, watch_market))
+    from ideas.universe import IndexUniverse
+    index_universe = IndexUniverse(market.client, repo)
+    from ideas.ban_list import BanListStore
+    ban_list_store = BanListStore(config.database_path)
+    ban_list_store.initialize()
+    from ideas.ideas.service import IdeasService
+    from ideas.ideas.router import build_router as build_ideas_router
+    # T-1429: the day's closed bars persist next to the decisions database, so a restart starts warm
+    from ideas.ideas.service import BAR_CACHE_FILE
+    ideas_service = IdeasService(config, market, watch_market, idea_store, ban_list=ban_list_store,
+                                 bar_cache_path=Path(config.database_path).with_name(BAR_CACHE_FILE))
+    app.state.ideas_service = ideas_service
+    app.state.supervisor = supervisor
+    # T-2144: the one producer of the NIFTY market context (card, desk watch bias, paper replay, live regime snapshot)
+    from ideas.nifty_context_source import NiftyContextSource
+    nifty_source = NiftyContextSource(config, repo, market, candles=candle_manager,
+                                      publish=lambda _ctx: decision_events.change("nifty_context_recorded"),
+                                      beat=lambda: supervisor.beat("nifty_context"),
+                                      report=supervisor.reporter("nifty_context"),
+                                      # T-289 ADR-11: config hash + SQLite write in a thread, never on the event loop
+                                      after_refresh=lambda: asyncio.to_thread(config_snapshot.check))
+    app.state.nifty_context_source = nifty_source
+    app.include_router(build_ideas_router(config, ideas_service, idea_store))
+    from ideas.signal_router import build_router as build_signal_router  # R-084 signal engine gateway
+    app.include_router(signal_gateway := build_signal_router(config, ideas_service, idea_store))
+    from ideas.desk_day import build_router as build_desk_day_router; app.include_router(build_desk_day_router(idea_store))   # 8 Oct user decisions: new-idea sound policy, ranked shortlist, NSE calendar
+    from ideas.nifty_context_router import build_router as build_nifty_context_router; app.include_router(build_nifty_context_router(repo, idea_store, config))   # T-409 U1: NIFTY market-context card, read-only
+    from ideas.desk_watch_router import build_router as build_desk_watch_router; app.include_router(build_desk_watch_router(repo, idea_store, config, ideas_service))   # 9 Oct demo: stable NIFTY bias, rule's contract + checks, morning watchlist, read-only
+    from ideas.personal_closed_router import build_router as build_personal_closed_router; app.include_router(build_personal_closed_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: full closed-leg records for the desk Review card, read-only
+    from ideas.personal_summary_router import build_router as build_personal_summary_router; app.include_router(build_personal_summary_router(getattr(config, "trade_tracker_url", None)))   # review S6 (8 Oct): compact read-only personal-trades summary for AIAD's trade desk
+    from ideas.service_restart import build_router as build_service_restart_router; app.include_router(build_service_restart_router())   # T-1519: System › Health Restart button: records ONE request for the host watchdog (no Docker here)
+    from ideas.personal_day_review import build_router as build_day_review_router; app.include_router(build_day_review_router(getattr(config, "trade_tracker_url", None), idea_store, config.database_path))   # T-1323 evening review: your trades vs MIA's paper ideas, facts only, read-only
+    from ideas.personal_prices_router import build_router as build_personal_prices_router; app.include_router(build_personal_prices_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: live position prices (Kite stream) for the desk, read-only
+    from ideas.desk_ai_router import build_router as build_desk_ai_router; desk_ai = build_desk_ai_router(repo, idea_store, getattr(config, "trade_tracker_url", None)); app.state.desk_ai_bind_loop = desk_ai.bind_loop; app.include_router(desk_ai)   # 9 Oct demo: desk AI assistant (AIAD explain / ask / debrief), advisory, read-only
+    from ideas.ask_evidence_router import build_router as build_ask_router; app.include_router(build_ask_router(idea_store, ban_list_store, repo=repo))   # T-2450 Ask MarketMind: the facts card (no AI, read-only) + the checked AIAD answer
+    from ideas.observed_signals_router import build_router as build_observed_router; app.include_router(observed_router := build_observed_router(idea_store)); app.state.observed_signals, app.state.observed_bars = observed_router.observed_service, observed_router.observed_bars   # T-333 (R-098) observed-signals live board, read-only; T-953 its outcomes are stored by a worker
+    from ideas.family_evidence import build_router as build_family_evidence_router; app.include_router(build_family_evidence_router())   # T-870 / T-872: each idea family's rule basis + latest measured edge, read-only, never a gate
+    from ideas.ideas.picks import PicksService; from ideas.picks_router import build_router as build_picks_router; app.state.picks_service = PicksService(idea_store, ideas_service); app.include_router(build_picks_router(app.state.picks_service))   # R-093 picks board
+    from ideas.premarket_plan_router import build_router as build_premarket_plan_router; app.include_router(build_premarket_plan_router(repo, idea_store, app.state.picks_service, ban_list_store, market, config))   # T-337 game plan, read-only
+    from ideas.session_outcomes_router import build_router as build_session_outcomes_router; app.include_router(build_session_outcomes_router(idea_store, getattr(config, "trade_tracker_url", None)))   # T-236 (R-082) session outcomes
+    from ideas.quote_tape_router import build_router as build_quote_tape_router; app.include_router(build_quote_tape_router())   # T-977 recorded book at a moment (Tracker execution facts), read-only
+    from ideas.paper_ledger_router import build_router as build_paper_ledger_router; app.include_router(build_paper_ledger_router(config.database_path))   # T-829/T-830 paper ledger (PAPER / SIMULATED), read-only
+    from ideas.alert_review_router import build_router as build_alert_review_router; app.include_router(build_alert_review_router(config.database_path))   # T-1343 nightly alert review flaw board (PAPER / SIMULATED), read-only
+    from ideas.outside_calls_router import build_router as build_outside_calls_router; app.include_router(build_outside_calls_router(config.database_path, watch_market=watch_market, tracker_url=getattr(config, "trade_tracker_url", None), regime_source=lambda: idea_store.regime_source() if idea_store.regime_source else None))   # T-2218 outside benchmark + T-2435 your watchlist (search, marks, live cards): OUTSIDE CALL, never an order or approval
+    from ideas.day_review_router import build_router as build_day_review_feedback_router; app.include_router(build_day_review_feedback_router(idea_store, config.database_path, getattr(config, "trade_tracker_url", None)))   # T-1594 Day review: the session's cards after the close + the owner's marks (PAPER / SIMULATED)
+    from ideas.strategy_register import build_router as build_strategy_register_router; app.include_router(build_strategy_register_router(config.database_path, idea_store))   # owner 22 Oct: rules and strategies with their results and changelog, read-only
+    from ideas.backtest_summary import build_router as build_backtest_summary_router; app.include_router(build_backtest_summary_router())   # T-1021 Backtest page: per-family results, read-only
+    from ideas.day_runs_router import build_router as build_day_runs_router; app.include_router(build_day_runs_router())   # T-1392 Test a day: the runner via the jobs spool + the read-only TEST API (SIMULATED)
+    from ideas.user_strategies_router import build_router as build_user_strategies_router; app.include_router(build_user_strategies_router())   # T-1242/T-1245 the user's own strategies: RESEARCH / USER, strategy_lab store only
+    from ideas.why_quiet import build_router as build_why_quiet_router; app.include_router(build_why_quiet_router(idea_store))   # T-1060 why no alert: per family, ideas vs alerts vs held back, read-only
+    from ideas.alert_acks import AlertAcks; from ideas.alert_acks_router import build_router as build_alert_acks_router; app.include_router(build_alert_acks_router(alert_acks := AlertAcks(repo))); alert_acks.change_bus = decision_events   # T-283 ack/snooze + session mode
+    from ideas.alerts.router import build_router as build_alerts_router; app.include_router(build_alerts_router(idea_store, alert_acks))   # T-911 the one alert read API (Desk, app shell, AIAD) + ack by alert id
+    from ideas.alert_history import AlertHistory, default_source; from ideas.alert_history_router import build_router as build_alert_history_router; app.include_router(build_alert_history_router(alert_history := AlertHistory(repo, default_source(idea_store)))); alert_history.change_bus = decision_events   # R-101 alert history + daily alert cap
+    # T-948: the tables these routes keep are created once at startup (lifespan), so a first GET never writes.
+    from ideas import aiad_validation as _aiad_validation, capital_snapshot as _capital_snapshot, observed_signals as _observed
+    app.state.startup_schema = (lambda: _aiad_validation.ensure_schema(repo), alert_acks.ensure, alert_history.ensure,
+                                signal_gateway.ensure_schema, lambda: _observed.initialize(idea_store),
+                                app.state.picks_service.initialize, lambda: _capital_snapshot.initialize(repo))
+
+    @app.get('/api/orchestrator/ban-list')
+    async def get_ban_list():
+        """Return the stored F&O derivatives ban list (most recent 90 day-entries)."""
+        return {"entries": await asyncio.to_thread(ban_list_store.list_all),
+                "loads": await asyncio.to_thread(ban_list_store.list_loads)}  # T-216: incl. "no bans" lists
+
+    @app.post('/api/orchestrator/ban-list')
+    async def set_ban_list(body: dict):
+        """Replace the F&O derivatives ban list for a given date.
+
+        Body: {"symbols": ["AAPL", "RELIANCE", ...], "as_of": "YYYY-MM-DD",
+               "source": "NSE" | "MANUAL"}
+        Symbols not in the list are automatically removed for that date.
+        T-396 optional: "header_trade_date" (the pasted file's own trade date; must equal as_of) and
+        "require_today": true (the Session page's paste fallback: refused unless as_of is today's IST date).
+        """
+        from datetime import date as _date
+        try:
+            from ideas.ban_list import SOURCES as _BAN_SOURCES, ist_today as _ban_today, normalise_symbols
+            symbols = normalise_symbols(body.get('symbols', []))
+            raw_date = body.get('as_of') or datetime.now(IST).date().isoformat()  # IST trading day (F-7)
+            as_of = _date.fromisoformat(str(raw_date))
+            source = str(body.get('source', 'MANUAL')).upper()[:32]
+            if source not in _BAN_SOURCES:
+                raise ValueError(f'source must be one of {", ".join(_BAN_SOURCES)}')
+            header = _date.fromisoformat(str(body['header_trade_date'])) if body.get('header_trade_date') else None
+            if header is not None and header != as_of:
+                raise ValueError(f'the list names trade date {header.isoformat()}, not {as_of.isoformat()}')
+            if body.get('require_today') and as_of != _ban_today():
+                raise ValueError(f'refused: the list is for trade date {as_of.isoformat()}, not today ({_ban_today().isoformat()})')
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(422, f'Invalid ban-list payload: {exc}') from exc
+        await asyncio.to_thread(ban_list_store.set_ban_list, symbols, as_of=as_of, source=source,
+                                file_trade_date=header)   # T-374 (M-003)
+        return {'set': len(symbols), 'as_of': as_of.isoformat(), 'source': source}
+
+    from ideas.ban_list_router import build_router as build_ban_list_router   # T-396 state + Retry NSE fetch
+    app.include_router(build_ban_list_router(ban_list_store))
+
+    # T-216: after-close batch failures, UNAVAILABLE event sources and a missing F&O ban list, read-only.
+    from ideas.batch_health import build_router as build_batch_health_router
+    app.include_router(build_batch_health_router(ban_list_store, operations, idea_store))
+    from ideas.storage_view import build_router as build_storage_router   # T-1516 System > Storage, read-only
+    app.include_router(build_storage_router())
+    from ideas.data_collection import build_router as build_data_collection_router   # T-2124 System data collection, read-only
+    app.include_router(build_data_collection_router())
+    from ideas.reliability_day import ReliabilityView, build_router as build_reliability_router   # T-2443 System › Health daily reliability numbers, read-only
+    app.include_router(build_reliability_router(ReliabilityView(idea_connect=idea_store.connect, ops_connect=operations.store.connect, insight_url=config.insight_data_url)))
+    from ideas.market_context import router as market_context_router   # R-089 / T-314: Insight analytics, information only
+    app.include_router(market_context_router())
+    from ideas.option_guide_router import build_router as option_guide_router; app.include_router(option_guide_router(config.insight_data_url))   # R-092 / T-316: information-only option guide
+    from ideas.settings_overview import router as settings_overview_router; app.include_router(settings_overview_router(config))   # R-091: read-only settings catalogue
+    from ideas.config_context import router as config_context_router; app.include_router(config_context_router())   # T-1208: the web's one config/context read (schedule, calendar, rules, facts, Insight context), read-only
+    from ideas.risk_budget_router import build_router as build_risk_budget_router; app.include_router(build_risk_budget_router(repo, getattr(config, "trade_tracker_url", None)))   # T-323 / T-400: computed sizing display, no enforcement
+
+    @app.get('/api/orchestrator/watch/catalogue')
+    async def watch_catalogue():
+        try:
+            rows = await watch_market.catalogue()
+        except ValueError as exc:
+            raise HTTPException(503, str(exc)) from exc
+        membership = await index_universe.snapshot()
+        configured = {r['symbol'] for r in membership['members']}
+        indices = [r for r in rows if r['segment'] == 'INDICES']
+        stocks = [r for r in rows if r['exchange'] == 'NSE' and r['symbol'] in configured]
+        return {'indices': indices, 'stocks': stocks,
+            'option_underlyings': sorted({r['underlying'] for r in rows if r['exchange'] == 'NFO'}),
+            'stock_scope': 'OFFICIAL_NIFTY50', 'membership': membership,
+            'mode': 'WATCH_ONLY', 'cache_ttl_seconds': 3600}
+
+    @app.get('/api/orchestrator/watch/contracts')
+    async def watch_contracts(underlying: str = Query(min_length=1, max_length=80)):
+        try:
+            rows = await watch_market.catalogue()
+        except ValueError as exc:
+            raise HTTPException(503, str(exc)) from exc
+        return {'items': [r for r in rows if r['exchange'] == 'NFO' and r['underlying'] == underlying],
+            'mode': 'WATCH_ONLY'}
+
+    @app.get('/api/orchestrator/watch/related')
+    async def related_market(instrument_token: int = Query(gt=0)):
+        try:
+            selected = await watch_market.resolve(instrument_token)
+            rows = await watch_market.catalogue()
+        except UnknownInstrument as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(503, str(exc)) from exc
+        from ideas.watch_market import related_instruments
+        return {'items': related_instruments(selected, rows), 'mode': 'WATCH_ONLY',
+                'quote_poll_seconds': 5, 'candle_poll_seconds': 60}
+
+    @app.get('/api/orchestrator/watch/chart')
+    async def watch_chart(instrument_token: int = Query(gt=0), timeframe: str = '5m'):
+        from datetime import timedelta
+        if timeframe not in TIMEFRAMES:
+            raise HTTPException(422, 'Unsupported timeframe')
+        try:
+            instrument = await watch_market.resolve(instrument_token)
+        except UnknownInstrument as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(503, str(exc)) from exc
+        cache_key = ('watch', instrument_token, timeframe)
+
+        async def build():
+            now = datetime.now(timezone.utc)
+            days = {'1m':7, '3m':14, '5m':14, '15m':30, '60m':60, 'day':365}[timeframe]
+            try:
+                candles = await bar_source.insight_history(market.client, strict=False)(
+                    instrument_token, timeframe, now-timedelta(days=days), now)
+            except PermissionError as exc:
+                raise HTTPException(503, str(exc)) from exc
+            candles = [c for c in candles if c.is_closed and c.close_time <= now][-500:]
+            if not candles:
+                raise HTTPException(503, 'No closed candles returned — check Kite token and market hours')
+            result = await asyncio.to_thread(chart_projection, candles, instrument, timeframe)
+            result['mode'] = 'WATCH_ONLY'
+            result['price_axis'] = 'OPTION_PREMIUM' if instrument['exchange'] == 'NFO' else 'UNDERLYING_PRICE'
+            return result
+
+        return await serve_chart(cache_key, timeframe, build)
+
+    def require_sample_session():
+        from ideas.release import sample_availability
+        availability = sample_availability()
+        if not availability['enabled']:
+            raise HTTPException(403, availability['reason'])
+        return availability
+
+    @app.get("/api/orchestrator/demo/option-chart")
+    async def demo_option_chart(option_type: str = "PE", timeframe: str = "5m"):
+        require_sample_session()
+        try:
+            return sample_option_chart(option_type,timeframe)
+        except ValueError as exc:
+            raise HTTPException(422,str(exc)) from exc
+
+    @app.get("/api/orchestrator/alerts/{decision_id}/chart")
+    async def option_alert_chart(decision_id: str, timeframe: str = "5m"):
+        from datetime import timedelta
+        if timeframe not in TIMEFRAMES:
+            raise HTTPException(422,"Supported timeframes: 1m, 3m, 5m, 15m, 60m, day")
+        evidence = await asyncio.to_thread(repo.decision_evidence, decision_id)
+        decision = await asyncio.to_thread(repo.decision, decision_id)
+        if not evidence or not decision:
+            raise HTTPException(404,"Alert evidence not found")
+        if decision["decision"] not in {"ALERT_CE","ALERT_PE"}:
+            raise HTTPException(422,"Option chart requires an entry alert")
+        try:
+            contract = alert_contract(evidence)
+        except ValueError as exc:
+            raise HTTPException(409,str(exc)) from exc
+        if contract["option_type"] != ("CE" if decision["decision"]=="ALERT_CE" else "PE"):
+            raise HTTPException(409,"Alert direction does not match contract")
+        key=(decision_id,timeframe)
+
+        async def build():
+            api_key, access_token = market.zerodha_credentials()
+            if not api_key or not access_token:
+                raise HTTPException(503,"Kite historical data credentials unavailable")
+            now=datetime.now(timezone.utc)
+            days={"1m":7,"3m":14,"5m":14,"15m":30,"60m":60,"day":365}[timeframe]
+            try:
+                candles=await bar_source.insight_history(market.client, strict=False)(
+                    int(contract["instrument_token"]), timeframe, now-timedelta(days=days), now)
+            except PermissionError as exc:
+                raise HTTPException(503,str(exc)) from exc
+            candles=[c for c in candles if c.is_closed and c.close_time<=now][-500:]
+            if not candles:
+                raise HTTPException(503,"No option candles available — check Kite token and market hours")
+            return await asyncio.to_thread(chart_projection,candles,contract,timeframe)
+
+        return await serve_chart(key, timeframe, build)
+
+    @app.get("/", include_in_schema=False)
+    @app.get("/dashboard", include_in_schema=False)
+    async def dashboard(request: Request):
+        # T-1401 / T-1645 (owner 24 Oct: the old framed Desk is deleted): the Desk is the web app's React Desk; any visit
+        # to this service's old Desk page is sent there.
+        return RedirectResponse(web_desk_url(request), status_code=302)
+
+    health_probe_cache: dict[str, Any] = {}   # T-374 (M-008): outbound probe results shared for a few seconds
+
+    @app.get("/health/live")
+    async def health_live() -> dict[str, Any]:
+        """T-261 liveness: the process is up and serving. Always 200 while it answers; no I/O."""
+        return {"status": "live", "service": "orchestrator", "as_of": datetime.now(timezone.utc).isoformat()}
+
+    @app.get("/health/ready")
+    async def health_ready():
+        """T-261 readiness: 200 only when every REQUIRED supervised worker is alive with a fresh heartbeat and the
+        database answers a read; otherwise 503 naming the failing loops. Loops run around the clock (they idle
+        outside the session but keep beating), so there is no warm-up or off-session exemption to apply here."""
+        import asyncio as _asyncio
+        detail = supervisor.readiness()
+        try:
+            db_ok, db_error = await _asyncio.wait_for(_asyncio.to_thread(repo.readable), 2.0)
+        except (TimeoutError, _asyncio.TimeoutError):
+            db_ok, db_error = False, "database read did not answer within 2 s"
+        config_ok, config_error = _config_check(config)
+        # T-2198: not ready until the start-up warm of the Desk's reads answered or its bound passed
+        checks = {"workers": bool(detail["ready"]), "database": db_ok, "config": config_ok, "warm": warm.ready()}
+        ready = all(checks.values())
+        body = {"ready": ready, "service": "orchestrator", "checks": checks,
+                "failed_checks": [name for name, ok in checks.items() if not ok], "config_error": config_error,
+                "failing_workers": [w["name"] for w in detail["failing"]],
+                "failing": detail["failing"], "required_workers": detail["required"],
+                "degraded": detail["degraded"], "degraded_detail": detail["degraded_detail"],   # P4: not a gate
+                "workers_without_heartbeat": detail["without_heartbeat"],
+                "database_readable": db_ok, "database_error": db_error, "startup_warm": warm.snapshot(),
+                "as_of": datetime.now(timezone.utc).isoformat()}
+        return JSONResponse(status_code=200 if ready else 503, content=body)
+
+    # T-585: the same aggregate under the proxied prefix. The desk page is served behind the client (the published web port), which
+    # proxies /api/orchestrator/* but not /health, so the old health bar's /health read was a 404 there (every service red).
+    @app.get("/api/orchestrator/health")
+    @app.get("/health")
+    async def health() -> dict[str, Any]:
+        """Aggregated platform health — checks all configured services.
+
+        T-212: `zerodha` is the Kite session state (connected / expired / unverified / unconfigured), not merely "a
+        token is stored"; T-2144: the market-data service (the only Kite market-data client) judges the token, this
+        service makes no Kite call of its own. An expired session makes the platform degraded, before the open too.
+        `insight` is MIA's Kite-built Insight data service (INSIGHT_DATA_BASE_URL, :8004) and is healthy
+        only while its Kite token is valid (owner 20 Oct: the remote reference feed and its probe are retired)."""
+        import asyncio as _asyncio
+        import time as _time
+        now = datetime.now(timezone.utc)
+        results: dict[str, str] = {"orchestrator": "healthy"}
+        details: dict[str, str] = {}
+
+        async def _bounded(fn, default):
+            # 8 Oct: /health must answer fast even while a writer holds the database (M-008); a slow read reports
+            # unknown instead of waiting behind the lock.
+            try:
+                return await _asyncio.wait_for(_asyncio.to_thread(fn), 1.0)
+            except (TimeoutError, _asyncio.TimeoutError):
+                return default
+
+        async def _probe(url: str, key: str) -> None:
+            try:
+                r = await market.client.get(url, timeout=1.5)
+                results[key] = "healthy" if r.status_code < 400 else "degraded"
+            except Exception:
+                results[key] = "unreachable"
+
+        insight_witness: dict[str, Any] = {}
+
+        async def _probe_insight_data(base: str) -> None:
+            try:
+                r = await market.client.get(f"{base}/health", timeout=1.5)
+                body = r.json() if r.status_code < 400 else {}
+            except Exception:
+                results["insight"], details["insight"] = "unreachable", "Insight data service (Kite) did not answer"
+                return
+            if r.status_code >= 400 or not isinstance(body, dict):
+                results["insight"], details["insight"] = "degraded", f"Insight data service returned HTTP {r.status_code}"
+                return
+            state = body.get("kite_token_state")
+            if state is None:   # older service: only "token stored" is known
+                state = "UNVERIFIED" if body.get("kite_logged_in") and not body.get("last_error") else "UNREACHABLE"
+            insight_witness.update(state=state, detail=body.get("kite_token_detail"))
+            results["insight"] = "healthy" if state == "VALID" else "degraded"
+            details["insight"] = body.get("kite_token_detail") or f"Kite token state: {state}"
+
+        from ideas.loopback_url import require_loopback
+        server_base = require_loopback(
+            getattr(config, "server_api_url", None) or os.getenv("SERVER_INTERNAL_URL"),
+            "http://127.0.0.1:8000", "SERVER_INTERNAL_URL")
+        from ideas.market_client import INSIGHT_DATA_DEFAULT
+        # T-409: the configured data service, else the local one (:8004) - the probe now runs even when the URL is unset
+        insight_data_base = config.insight_data_url or INSIGHT_DATA_DEFAULT
+        tracker_base = require_loopback(
+            getattr(config, "tracker_url", None) or getattr(config, "trade_tracker_url", None),
+            "http://127.0.0.1:8002", "TRADE_TRACKER_URL")
+
+        def _probes():
+            # built only when they will run: creating them on a cache hit left un-awaited coroutines (a RuntimeWarning
+            # on every cached /health call, 8 Oct)
+            out = [_probe(f"{server_base}/health", "server"), _probe(f"{tracker_base}/api/tracker/status", "tracker")]
+            if insight_data_base:
+                out.append(_probe_insight_data(insight_data_base))
+            return out
+        # M-008: /health is polled by the dashboard, the launchers and the watchdog; the outbound probes (short timeouts)
+        # are shared for HEALTH_PROBE_CACHE_SECONDS (default 10) so a poll costs no network work.
+        try:
+            probe_ttl = float(os.getenv("HEALTH_PROBE_CACHE_SECONDS", "") or 10)
+        except ValueError:
+            probe_ttl = 10.0
+        cached_probes = health_probe_cache.get("probes")
+        if cached_probes and _time.monotonic() - cached_probes[0] < probe_ttl:
+            results.update(cached_probes[1]); details.update(cached_probes[2]); insight_witness.update(cached_probes[3])
+        else:
+            await _asyncio.gather(*_probes(), return_exceptions=True)
+            health_probe_cache["probes"] = (_time.monotonic(), dict(results), dict(details), dict(insight_witness))
+
+        try:
+            key, token = market.zerodha_credentials()
+            has_credentials: bool | None = bool(key and token)
+        except (ProviderError, OSError):
+            has_credentials = None
+        if has_credentials is None:
+            kite = {"state": "unavailable", "checked_at": None, "detail": "Kite credential file could not be read"}
+        else:
+            kite = kite_token_state(insight_witness, has_credentials=has_credentials, now=now)
+        zerodha = kite["state"]
+        transition = kite_transitions.observe(zerodha)   # T-446: one event per Kite transition
+        if transition:
+            telemetry.emit("kite_state_changed", level="WARNING", **transition)
+        last_context = await _bounded(repo.latest_nifty_context, None)   # T-2144: the NIFTY context's last record
+        last_update = last_context.get("as_of") if last_context else None
+
+        # Required services decide the platform state; optional ones are reported but do not.
+        # An expired Kite session also degrades it (T-212).
+        required = ["orchestrator", "server", "tracker"]
+        optional = ["insight"] if insight_data_base else []
+        # T-250 ADR-2: real readiness. A required worker that is failed/stale, or a database that cannot take a
+        # write, makes this service (and so the platform) degraded. HTTP status and existing keys are unchanged.
+        workers_ok, bad_workers = supervisor.ready()
+        db_ok, db_error = await _asyncio.to_thread(repo.readable)   # M-008: read probe, never a write lock
+        ready = workers_ok and db_ok
+        results["orchestrator"] = "healthy" if ready else "degraded"
+        overall = ("healthy" if all(results.get(name) == "healthy" for name in required) and zerodha != "expired"
+                   else "degraded")
+
+        def _session_schedule_status() -> dict[str, Any]:
+            from ideas.session import MarketSessionEngine
+            return MarketSessionEngine().schedule_status()
+
+        return {
+            "ready": ready,
+            "ready_detail": {"failed_workers": bad_workers, "database_writable": db_ok, "database_error": db_error,
+                             "degraded": [d["name"] for d in supervisor.degraded()]},   # P4: not a gate
+            "workers": supervisor.states(),
+            "nifty_context": nifty_source.status(),   # T-2144: last run / next run / last error of the NIFTY context
+            # T-360: today's exchange session schedule (UNVERIFIED -> no new alerts; reasons and sources shown).
+            "session_schedule": _session_schedule_status(),
+            "platform": overall,
+            "required": required,
+            "optional": optional,
+            "version": build_info("orchestrator"),
+            "orchestrator": results["orchestrator"],
+            "server": results.get("server", "unreachable"),
+            "insight": results.get("insight", "unreachable" if insight_data_base else "unconfigured"),
+            "insight_detail": details.get("insight"),
+            "tracker": results.get("tracker", "unreachable"),
+            "zerodha": zerodha,
+            "zerodha_detail": kite["detail"],
+            "zerodha_checked_at": kite["checked_at"],
+            "last_market_update": last_update,
+            "as_of": utc_iso(now),
+        }
+
+    async def tracker_day_state() -> dict[str, Any] | None:
+        """The Trade Tracker's account-wide day state for the ADVISORY risk_today meter (T-362 / D-006: never a gate);
+        None when it cannot be read (the meter then reads unavailable). T-2144: read here, not by the retired cycle."""
+        base = config.trade_tracker_url
+        from ideas.loopback_url import service_client, within
+
+        async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+            async with service_client(3.0) as client:
+                response = await client.get(f"{base.rstrip('/')}/api/tracker/risk-day")
+                response.raise_for_status()
+                return response.json()
+        try:
+            return await within(call(), 3.0)
+        except (httpx.HTTPError, ValueError, asyncio.TimeoutError):
+            _log.warning("Trade Tracker day state unavailable; the advisory day meter reads unavailable")
+            return None
+
+    @app.get("/api/orchestrator/status")
+    async def status() -> dict[str, Any]:
+        now = datetime.now(timezone.utc)
+        latest = await asyncio.to_thread(repo.latest_nifty_context)
+        if getattr(config, "trade_tracker_url", None):   # no Tracker configured: the meter stays unavailable
+            day_risk.sync_daily_state(await tracker_day_state())
+        from ideas import loop_watchdog
+        return {
+            "service": "market-orchestrator",
+            "status": "ready",
+            "as_of": utc_iso(now),
+            # T-2144: the NIFTY context's refresh state and its latest record time (the retired cycle's scheduler)
+            "nifty_context": {**nifty_source.status(), "latest_as_of": (latest or {}).get("as_of")},
+            "risk_today": day_risk.risk_today(),     # T-340 polish: top-bar daily loss / trades meter (read-only)
+            "event_loop": loop_watchdog.stats(),        # T-1568: how often the loop woke late since the start
+        }
+
+    @app.get("/api/orchestrator/contract-facts")
+    async def contract_facts() -> dict[str, Any]:
+        """T-189: Kite contract facts per option underlying — source, lot, strike step, expiries, fetch times,
+        state (FRESH / CONTRACT_FACTS_MISSING / _STALE / _EARLY), last error and config drift."""
+        return get_contract_facts().status(get_registry().option_roots())
+
+    @app.get("/api/providers/insight/status")
+    async def insight_status() -> dict[str, Any]:
+        try:
+            return await market.fetch_insight_status()
+        except ProviderError as exc:
+            status_code = (
+                503 if exc.status.value in {"UNCONFIGURED", "DELAYED"} else 502
+            )
+            raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+
+    @app.get("/api/market/indices")
+    async def market_indices() -> dict[str, Any]:
+        """T-213: index levels, India VIX and breadth from MIA's Kite-built Insight data service (:8004), with the
+        Orchestrator's verdict (status, source timestamp, age). The dashboard index strip reads this.
+        An unavailable provider is a state, not a failed request: HTTP 200 with status UNAVAILABLE, no index rows
+        and the reason (e.g. "Kite session expired"); dashboards show '--' (same pattern as the scanner proxy's
+        engine: UNREACHABLE)."""
+        try:
+            return await market.fetch_kite_indices()
+        except ProviderError as exc:
+            return {
+                "status": "UNAVAILABLE",
+                "provider_status": exc.status.value,
+                "detail": str(exc),
+                "source": None,
+                "indices": [],
+                "orchestrator": {"status": "UNAVAILABLE", "observed_at": None, "feed": "INSIGHT_DATA",
+                                 "label": "Kite via MIA Insight data (unavailable)", "note": str(exc)},
+            }
+
+    @app.get("/api/market/quotes")
+    async def market_quotes(
+        symbols: Annotated[list[str], Query()],
+    ) -> dict[str, Any]:
+        if not symbols:
+            raise HTTPException(
+                status_code=422, detail="At least one symbol is required"
+            )
+        if len(symbols) > 50:
+            raise HTTPException(
+                status_code=422,
+                detail="A quote batch may contain at most 50 instruments",
+            )
+
+        instruments: list[str] = []
+        for raw_symbol in symbols:
+            instrument = raw_symbol.strip().upper()
+            if len(instrument) > 60 or not _INSTRUMENT_PATTERN.fullmatch(instrument):
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Invalid NSE/BSE instrument: {raw_symbol}",
+                )
+            if instrument not in instruments:
+                instruments.append(instrument)
+
+        if not instruments:
+            raise HTTPException(
+                status_code=422, detail="No unique symbols were supplied"
+            )
+        try:
+            quotes = await market.fetch_zerodha_quotes(instruments)
+        except ProviderError as exc:
+            status_code = (
+                503 if exc.status.value in {"UNCONFIGURED", "DELAYED"} else 502
+            )
+            # F7-02: a rejected Kite token reads the same everywhere (not the internal "Provider authentication failed").
+            raise HTTPException(status_code=status_code,
+                                detail=KITE_LOGIN_MESSAGE if str(exc) == AUTH_FAILED else str(exc)) from exc
+        quote_statuses = {quote["status"] for quote in quotes}
+        result_status = (
+            "LIVE"
+            if "VALID" in quote_statuses
+            else "STALE"
+            if "STALE" in quote_statuses
+            else "UNAVAILABLE"
+        )
+        return {
+            "source": "ZERODHA",
+            "status": result_status,
+            "as_of": utc_iso(datetime.now(timezone.utc)),
+            "quotes": quotes,
+        }
+
+    @app.get("/api/orchestrator/chart-data")
+    async def chart_data(
+        symbol: str = "NIFTY",
+        interval: str = "5minute",
+        days: int = 2,
+    ) -> dict[str, Any]:
+        """Return Zerodha OHLCV candles for the requested symbol and interval.
+
+        symbol  : instrument id from the registry (NIFTY, BANKNIFTY, ...) or
+                  a Zerodha NSE/BSE symbol like 'NSE:RELIANCE'
+        interval: minute | 3minute | 5minute | 15minute | 30minute | 60minute | day | week | month
+        days    : number of calendar days of history (1–60)
+        """
+        if days < 1 or days > 60:
+            raise HTTPException(status_code=422, detail="days must be between 1 and 60")
+        # FT-34: an unknown interval was forwarded and silently answered with 5-minute candles.
+        if interval not in _CHART_INTERVALS:
+            raise HTTPException(status_code=422, detail="Unsupported interval")
+
+        api_key, access_token = market.zerodha_credentials()
+        if not api_key or not access_token:
+            raise HTTPException(status_code=503, detail=KITE_LOGIN_MESSAGE)
+
+        # Resolve instrument token
+        registry = get_registry()
+        token: int | None = None
+        clean_symbol = symbol.strip().upper()
+
+        inst = registry.get(clean_symbol)
+        if inst and inst.zerodha_token:
+            token = inst.zerodha_token
+        elif clean_symbol == "NIFTY":
+            token = 256265
+        elif clean_symbol == "BANKNIFTY":
+            token = 260105
+        elif clean_symbol == "FINNIFTY":
+            token = 257801
+        else:
+            raise HTTPException(
+                status_code=404,
+                detail=f"No instrument token found for '{symbol}'. "
+                       "Supported: NIFTY, BANKNIFTY, FINNIFTY, and configured instruments. "
+                       "Check config/instruments.yaml to add more."
+            )
+
+        from datetime import timedelta as _td
+        now = datetime.now(timezone.utc)
+        from_dt = now - _td(days=days)
+
+        try:
+            candles = await bar_source.insight_history(market.client, strict=False)(token, interval, from_dt, now)
+        except Exception as exc:
+            text = str(exc)
+            if "403" in text or "TokenException" in text or "access_token" in text.lower():
+                raise HTTPException(status_code=503, detail=KITE_LOGIN_MESSAGE) from exc
+            raise HTTPException(status_code=502, detail=f"Zerodha fetch failed: {exc}") from exc
+
+        # Convert to lightweight-charts compatible format
+        bars = [
+            {
+                "time": int(c.open_time.timestamp()),
+                "open": c.open,
+                "high": c.high,
+                "low": c.low,
+                "close": c.close,
+                "volume": c.volume,
+            }
+            for c in candles
+        ]
+
+        # EMA20 and EMA50 from the one indicator implementation (T-958, shared.contracts.indicators)
+        from shared.contracts.indicators import ema as _shared_ema
+
+        closes = [c.close for c in candles]
+        ema20 = _shared_ema(closes, 20)
+        ema50 = _shared_ema(closes, 50)
+
+        indicators = {
+            "ema20": [
+                {"time": int(c.open_time.timestamp()), "value": v}
+                for c, v in zip(candles, ema20)
+                if v is not None
+            ],
+            "ema50": [
+                {"time": int(c.open_time.timestamp()), "value": v}
+                for c, v in zip(candles, ema50)
+                if v is not None
+            ],
+        }
+
+        return {
+            "symbol": clean_symbol,
+            "interval": interval,
+            "from": from_dt.isoformat(),
+            "to": now.isoformat(),
+            "candles": bars,
+            "indicators": indicators,
+            "count": len(bars),
+        }
+
+    @app.get("/api/orchestrator/demo")
+    async def demo_snapshot() -> dict[str, Any]:
+        """Deterministic SIMULATED snapshot for dashboard evaluation when markets
+        are closed or credentials are not configured. Never treat as live data."""
+        require_sample_session()
+        import random
+        r = random.Random(42)  # deterministic seed so repeated calls produce same shape
+        _t = datetime.now(timezone.utc).isoformat()
+        close = 24_513.50
+        vwap  = 24_488.20
+        ema20 = 24_450.10
+        ema50 = 24_390.80
+        ema200= 23_820.00
+        atr   = 82.40
+        rsi   = 62.5
+        return {
+            "mode": "SIMULATED",
+            "warning": "This is DEMO data. Do NOT act on it.",
+            "as_of": _t,
+            "nifty": {
+                "price": close,
+                "change": +148.30,
+                "change_pct": +0.61,
+                "high": 24_568.90,
+                "low": 24_410.00,
+                "previous_close": 24_365.20,
+                "mode": "SIMULATED",
+            },
+            "regime": {
+                "regime": "TRENDING_BULLISH",
+                "confidence": "STRONG",
+                "trend_score": 4,
+                "ema_alignment": "BULLISH",
+                "supertrend_signal": "BULLISH",
+                "price_vs_vwap": "ABOVE",
+                "rsi_zone": "BULLISH",
+                "breadth_signal": "NEUTRAL",
+                "reasons": ["EMA 20 > EMA 50 > EMA 200 — full bullish stack",
+                            "Price above VWAP — intraday bias bullish",
+                            "Supertrend bullish"],
+                "conflicts": [],
+                "mode": "SIMULATED",
+            },
+            "direction": {
+                "bias": "CE_BIAS",
+                "strength": "STRONG",
+                "data_confidence": "HIGH",
+                "contributing_factors": ["Price above VWAP", "EMA alignment bullish",
+                                          "Supertrend bullish", "RSI in bullish zone"],
+                "opposing_factors": [],
+                "block_reasons": [],
+                "mode": "SIMULATED",
+            },
+            "technical": {
+                "close": close,
+                "vwap": vwap,
+                "ema_20": ema20,
+                "ema_50": ema50,
+                "ema_200": ema200,
+                "atr": atr,
+                "atr_pct": round(atr / close * 100, 3),
+                "rsi": rsi,
+                "supertrend_direction": 1,
+                "supertrend_value": 24_320.00,
+                "bollinger_middle": 24_450.00,
+                "bollinger_upper": 24_632.00,
+                "bollinger_lower": 24_268.00,
+                "bollinger_percent_b": 0.74,
+                "candle_count": 78,
+                "sufficient_data": True,
+                "mode": "SIMULATED",
+            },
+            "breadth": {
+                "advance": 32,
+                "decline": 18,
+                "adr": 1.78,
+                "pct_above_vwap": 68.0,
+                "signal": "NEUTRAL",
+                "data_coverage": 1.0,
+                "mode": "SIMULATED",
+            },
+            "setup": {
+                "state": "WATCH_CE",
+                "direction": "CE",
+                "watch_level": 24_570.00,
+                "entry_trigger": 24_619.14,
+                "invalidation": vwap,
+                "quality": "GOOD",
+                "warnings": [],
+                "mode": "SIMULATED",
+            },
+            "risk": {
+                "decision": "ALLOWED",
+                "blocks": [],
+                "warnings": ["Breadth OI data unavailable — weight redistributed"],
+                "mode": "SIMULATED",
+            },
+        }
+
+    @app.get("/api/orchestrator/market/regime")
+    async def market_regime() -> dict[str, Any]:
+        stored = await asyncio.to_thread(repo.latest_regime_snapshot, "NIFTY")
+        if stored is None:
+            return {
+                "instrument": "NIFTY",
+                "status": "UNAVAILABLE",
+                "reason": "No regime data yet — trigger a refresh to compute it.",
+            }
+        from ideas import market_status, regime_vocab   # T-282 / T-279
+        captured = await asyncio.to_thread(market_status.captured_at, repo, "regime", "NIFTY")
+        return {
+            "instrument": "NIFTY",
+            **stored,
+            **market_status.data_status(captured),
+            "canonical_regime": regime_vocab.evidence_regime(stored, captured),
+        }
+
+    @app.get("/api/orchestrator/ai-validations")
+    async def ai_validations(limit: int = 50, decision_id: str | None = None) -> dict[str, Any]:
+        """AIAD's advisory analysis of signals (read-only; never affects decisions)."""
+        from ideas import aiad_validation
+        limit = max(1, min(limit, 500))
+        return {**aiad_validation.summary(repo),
+                "validations": aiad_validation.list_validations(repo, limit, decision_id)}
+
+    @app.get("/api/orchestrator/options")
+    async def options(
+        symbol: str = Query(default="NIFTY", min_length=1, max_length=30,
+                            pattern=r"^[A-Z0-9][A-Z0-9&_-]{0,29}$"),
+    ) -> dict[str, Any]:
+        """T-292 FT-39: pass through Kite's option chain from the loopback Insight data service."""
+        try:
+            payload = await market.fetch_insight_options(symbol=symbol)
+        except ProviderError as exc:
+            return {
+                "instrument": symbol,
+                "status": "UNAVAILABLE",
+                "provider": "KITE",
+                "provider_label": "Kite via MIA Insight data (unavailable)",
+                "strikes": [],
+                "reason": str(exc),
+            }
+        provider = str(payload.get("provider") or "KITE")
+        return {
+            **payload,
+            "instrument": payload.get("symbol") or symbol,
+            "provider": provider,
+            "provider_label": f"{provider} via MIA Insight data",
+        }
+
+    @app.get("/api/orchestrator/history")
+    async def history(
+        limit: int = Query(default=50, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+        view: str | None = Query(default=None, pattern="^full$"),
+    ) -> dict[str, Any]:
+        # T-566: list rows carry the NIFTY context card compacted (2.6 KB -> under 1 KB per row; 523 KB of a 200-row
+        # read on 9 Oct). view=full returns the stored decisions unchanged.
+        def read() -> list[dict[str, Any]]:
+            rows = repo.decision_history(limit, offset)
+            return rows if view == "full" else [_list_decision(d) for d in rows]
+        return {
+            "items": await asyncio.to_thread(read),
+            "limit": limit,
+            "offset": offset,
+            "view": view or "list",
+        }
+
+    def _list_decision(decision: Any) -> Any:
+        """T-566: a decision row for a list read. Its nifty_context keeps the card's summary, levels, notes, time and
+        kind, the integrity status and the source state (every field a list reader uses: AIAD trade desk
+        compact_nifty_context, option alerts, dashboard audit); the per-check integrity detail is left out."""
+        ctx = decision.get("nifty_context") if isinstance(decision, dict) else None
+        if not isinstance(ctx, dict):
+            return decision
+        integrity = ctx.get("integrity") if isinstance(ctx.get("integrity"), dict) else {}
+        source = ctx.get("source") if isinstance(ctx.get("source"), dict) else {}
+        compact = {k: ctx[k] for k in ("as_of", "kind", "information_only", "entry_alerts", "notes", "summary", "levels")
+                   if k in ctx}
+        compact["integrity"] = {k: integrity[k] for k in ("status", "evidence_usable", "phase") if k in integrity}
+        compact["source"] = {k: source[k] for k in ("state", "keys") if k in source}
+        compact["view"] = "compact"
+        return {**decision, "nifty_context": compact}
+
+    @app.get("/api/orchestrator/history/latest")
+    async def history_latest(after: str | None = Query(default=None, max_length=80),
+                             limit: int = Query(default=20, ge=1, le=50)) -> dict[str, Any]:
+        """T-250 V1: the alarm's cheap poll. Entry-alert decisions newer than `after` (a decision id) only; an
+        unchanged state is a ~100-byte response. `poll_seconds` is the interval the client should use."""
+        latest_id, items = await asyncio.to_thread(repo.decisions_after, after, limit)
+        try:
+            poll = max(10.0, float(os.getenv("ALARM_POLL_SECONDS", "") or 30))
+        except ValueError:
+            poll = 30.0
+        return {"latest_id": latest_id, "items": items, "poll_seconds": poll}
+
+    @app.get('/api/orchestrator/evidence/{decision_id}/image')
+    async def frozen_evidence_image(decision_id:str):
+        from fastapi.responses import Response
+        from ideas.evidence_image import render
+        import asyncio
+        evidence=await asyncio.to_thread(repo.decision_evidence,decision_id)
+        if not evidence:
+            raise HTTPException(404,'Frozen evidence unavailable')
+        try:
+            png=await asyncio.to_thread(render,evidence)
+        except (ValueError,KeyError,TypeError) as error:
+            raise HTTPException(409,f'Cannot render frozen evidence ({type(error).__name__})') from error
+        return Response(png,media_type='image/png',headers={'Cache-Control':'private, max-age=86400'})
+
+    @app.get("/api/orchestrator/paper-trades")
+    async def paper_trades(
+        limit: int = Query(default=50, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+    ) -> dict[str, Any]:
+        tracker_url = config.trade_tracker_url
+        if tracker_url:
+            from ideas.loopback_url import service_client, within
+
+            async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+                async with service_client(5.0) as _c:
+                    resp = await _c.get(
+                        f"{tracker_url}/api/tracker/trades",
+                        params={"limit": limit, "offset": offset},
+                    )
+                    resp.raise_for_status()
+                    return resp.json()
+
+            try:
+                return await within(call(), 5.0)
+            except Exception as exc:
+                _log.warning("Trade Tracker proxy failed: %s", exc)
+        return {"items": [], "limit": limit, "offset": offset, "status": "TRADE_TRACKER_UNAVAILABLE"}
+
+    @app.get("/api/orchestrator/evidence/{decision_id}")
+    async def evidence(decision_id: str) -> dict[str, Any]:
+        found = await asyncio.to_thread(repo.decision_evidence, decision_id)
+        if found is None:
+            raise HTTPException(status_code=404, detail="Decision evidence not found")
+        return found
+
+    @app.post("/api/orchestrator/batch/daily")
+    async def daily_batch(
+        date: str | None = Query(default=None, description="ISO date YYYY-MM-DD, defaults to today"),
+    ) -> dict[str, Any]:
+        """Run post-market daily summary batch for the given date."""
+        from datetime import date as _date
+        from shared.contracts.session_date import ist_today
+        iso_date = date or ist_today().isoformat()   # T-443: the IST session date, not the host's
+        try:                       # FT-34: a malformed date used to return an empty "ok" summary
+            _date.fromisoformat(iso_date)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="date must be a valid YYYY-MM-DD") from exc
+        decisions = repo.decisions_for_date(iso_date)
+        summary = _build_daily_summary(decisions, iso_date)
+        repo.save_daily_summary(summary)
+        return {"status": "ok", "summary": summary}
+
+    @app.get("/api/orchestrator/batch/daily")
+    async def daily_batch_history(
+        limit: int = Query(default=30, ge=1, le=90),
+    ) -> dict[str, Any]:
+        summaries = repo.list_daily_summaries(limit)
+        return {"items": summaries, "count": len(summaries)}
+
+    return app
