@@ -414,7 +414,7 @@ export function tradeCards(row, ctx) {
       </>,
       full: verdict ? <p className={styles.note} title={`Tracker rule state ${verdict.reason || verdict.action}: from the MIA rule stop, trail and targets only (R-083)`}>MIA rule levels state: {verdict.headline} <span className={styles.dim}>(why: {String(verdict.reason || verdict.action).replace(/_/g, ' ').toLowerCase()}; decision support, not advice)</span></p> : null}] : []),
     {id: 'trade', title: 'Fills and orders',
-      body: <p className={styles.lead} data-testid="trade-lead">{open ? `Open lots (FIFO from your fills): ${p.side || DASH} ${qtyAbs != null ? fmtInt(qtyAbs) : DASH}${qtyAbs != null && lot ? ` (${fmtInt(qtyAbs / lot)} × ${fmtInt(lot)})` : ''} at an average ₹${fixed(p.avg_price)}${openedWords(p, ctx.now) ? `, ${openedWords(p, ctx.now)}` : ''}.${kiteLine ? ` ${kiteLine}` : ''}`
+      body: <p className={styles.lead} data-testid="trade-lead">{open ? `Open lots (from your fills, oldest lots sold first): ${p.side || DASH} ${qtyAbs != null ? fmtInt(qtyAbs) : DASH}${qtyAbs != null && lot ? ` (${fmtInt(qtyAbs / lot)} × ${fmtInt(lot)})` : ''} at an average ₹${fixed(p.avg_price)}${openedWords(p, ctx.now) ? `, ${openedWords(p, ctx.now)}` : ''}.${kiteLine ? ` ${kiteLine}` : ''}`
         : `In at ${istHM(p.entry_at) || DASH}, out at ${istHM(p.exit_at) || DASH}${isNum(p.hold_minutes) ? ` (held ${fmtHold(p.hold_minutes)})` : ''}${exitSourceOf(p) ? ` · ${exitSourceOf(p).text}` : ''}.`}</p>,
       full: <>{open ? <OpenTrade p={p} ctx={ctx} /> : <ClosedTrade p={p} />}{learn.trade ? <p className={styles.learnLine}>{learn.trade}</p> : null}</>},
     {id: 'events', title: 'Events', body: <div data-testid="trade-events"><EventsList p={p} now={ctx.now} /></div>},
