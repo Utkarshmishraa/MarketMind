@@ -57,7 +57,7 @@ def render_css(tokens: dict, layout: dict) -> str:
     base += [(f"font-{k}", v) for k, v in tokens["font"].items()]
     base += [("space", _px(tokens["space"]["step"]))]
     base += [(f"r-{k}", _px(v)) for k, v in tokens["radius"].items()]
-    base += [("top-h", _px(layout["topH"])), ("header-gap", _px(layout["header"]["gap"])),("strip-h", _px(layout["stripH"])), ("ticker-gap", _px(layout["ticker"]["gap"])),
+    base += [("top-h", _px(layout["topH"])), ("header-gap", _px(layout["header"]["gap"])),("strip-h", _px(layout["stripH"])), ("ticker-gap", _px(layout["ticker"]["gap"])), ("ticker-index-gap", _px(layout["ticker"]["indexGap"])),
              ("ticker-phone-min-w", _px(layout["ticker"]["phoneMinW"])),
              *((f"ticker-{k}-w", f"{v}ch") for k, v in layout["ticker"]["cellCh"].items()), ("kpi-h", _px(layout["kpiH"])),
              ("gap", _fluid(layout["bp"]["phone"]["gap"], layout["gap"], fluid)), ("pad", _fluid(layout["bp"]["phone"]["pad"], layout["pad"], fluid)), ("radius", _px(layout["radius"])),
