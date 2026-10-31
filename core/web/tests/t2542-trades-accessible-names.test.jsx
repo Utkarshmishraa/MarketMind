@@ -9,7 +9,7 @@ const check=html=>{
 };
 describe('Trades controls have meaningful names',()=>{
   it('distinguishes the two chart controls when both charts are closed',()=>{
-    const html=render(<Performance data={{overview:{},equity:[],calendar:[],period:{from:'2026-10-01',to:'2026-10-31'}} period="month" initialCharts={{equity:false,buckets:false}} />);
+    const html=render(<Performance data={{overview:{},equity:[],calendar:[],period:{from:'2026-10-01',to:'2026-10-31'}}} period="month" initialCharts={{equity:false,buckets:false}} />);
     check(html);
     expect(html).toContain('aria-label="Open equity and drawdown chart"');
     expect(html).toContain('aria-label="Open trade result buckets chart"');
