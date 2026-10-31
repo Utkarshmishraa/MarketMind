@@ -7173,7 +7173,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/ideas/ideas/staged.py, class: PROTOCOL, names: ["LEVEL_INPUTS_VERSION"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
-  - {file: mia/ideas/ideas/stream_leases.py, class: OPERATIONS, names: ["LEASE_TTL_S", "MAX_PER_CALL", "TIMEOUT_S"],
+  - {file: mia/ideas/ideas/stream_leases.py, class: OPERATIONS, names: ["LEASE_TTL_S", "MAX_PER_CALL", "PICK_LEASE_TTL_S", "PICK_RENEW_S", "TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/ideas/ideas/ws_quotes.py, class: OPERATIONS, names: ["MAX_TOKENS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
