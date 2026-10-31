@@ -21,7 +21,8 @@ describe('Portfolio page hook rendering', () => {
     const html = renderToStaticMarkup(<QueryClientProvider client={client}><PortfolioPage /></QueryClientProvider>);
     // T-1402: Trades › Holdings on the template: the KPIs say "…" until their reads answer (the cards draw after mount)
     expect(html).toContain('data-testid="portfolio-page"');
-    expect(html).toContain('data-kpi="imported"');
+    expect(html).toContain('data-kpi="needs"');   // T-2507 C: Holdings value, Today, Total P&L, Needs a look
+    expect(html).not.toMatch(/data-kpi="(cash|imported)"/);
     expect(html).not.toContain('data-kpi-ready');
     expect(html).toContain('Holdings');
     client.clear();

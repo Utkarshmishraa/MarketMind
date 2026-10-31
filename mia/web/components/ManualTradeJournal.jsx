@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { backendFetch } from '@/lib/api-client';
 import { trackerBaseUrl } from '@/lib/backend-transport';
-import { LEVELS_LABEL, PERSONAL_LABEL, fmtInt, fmtPrice, fmtRupees, fmtTime, syncPersonal, toneOf } from '@/lib/personal-trades';
+import {LEVELS_LABEL, PERSONAL_LABEL, fmtInt, syncPersonal, toneOf} from '@/lib/personal-trades';
 import { KITE_EMPTY, headerCounts, kiteProblem, kiteTodayRead, syncResult } from '@/lib/journal-view';
 import { useOrchestratorIdeas } from './dashboard/useDashboardData';
 import CopyKiteSymbol from './personal/CopyKiteSymbol';
@@ -13,6 +13,7 @@ import WarningTooltip from './ui/WarningTooltip';
 import {istClock} from '@/lib/ist-format';
 import {inTradingWindow, tradingWindow} from '@/lib/trading-window';
 import {useLiveQuery} from '@/lib/use-live-query';
+import {NO_VALUE, exactMoney, fixed} from '@/lib/ui-core/money.js';
 
 // T-166 manual trade journal. Records what the user traded by hand, as evidence for the post-market review.
 // It never places, sizes, approves or rejects anything; MIA stays in SHADOW. Records carry source "MANUAL".
@@ -22,7 +23,6 @@ import {useLiveQuery} from '@/lib/use-live-query';
 const TRACKER_URL = trackerBaseUrl();
 
 const istTime = value => istClock(value);
-const rupees = value => (value == null ? '–' : `${value > 0 ? '+' : value < 0 ? '−' : ''}₹${Math.abs(value).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 const price = value => (value == null ? '–' : Number(value).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
 function todayIst() {
@@ -64,14 +64,14 @@ export function KiteTodayBody({ view }) {
         {list.map(r => <tr key={r.key}>
           <td className={styles.contract}>
             <span className={styles.name}>{r.name}</span>
-            <span className={r.state === 'OPEN' ? styles.stateOpen : styles.stateClosed}>{r.state === 'OPEN' ? 'open' : `closed ${fmtTime(r.at)}`}</span>
+            <span className={r.state === 'OPEN' ? styles.stateOpen : styles.stateClosed}>{r.state === 'OPEN' ? 'open' : `closed ${(istClock(r.at) || NO_VALUE)}`}</span>
             <CopyKiteSymbol symbol={r.symbol} exchange={r.exchange} />
             {r.levels && <small title={`${r.levels} · ${r.levelsLabel}`}>{r.levels}</small>}
           </td>
           <td className={styles.num}>{fmtInt(r.quantity)}</td>
-          <td className={styles.num}>{fmtPrice(r.entry)}</td>
-          <td className={styles.num} title={r.markLabel}>{fmtPrice(r.mark)}<small className={styles.markLabel}>{r.markLabel}</small></td>
-          <td className={styles.num} data-tone={toneOf(r.pnl)} title={r.pnlBasis}>{fmtRupees(r.pnl)}</td>
+          <td className={styles.num}>{fixed(r.entry)}</td>
+          <td className={styles.num} title={r.markLabel}>{fixed(r.mark)}<small className={styles.markLabel}>{r.markLabel}</small></td>
+          <td className={styles.num} data-tone={toneOf(r.pnl)} title={r.pnlBasis}>{exactMoney(r.pnl, {sign: true})}</td>
         </tr>)}
       </tbody>
     </table>
@@ -110,7 +110,7 @@ function KiteToday({ onView }) {
   return <section aria-labelledby="kite-today-title" className={styles.kite}>
     <div className={styles.subhead}>
       <h3 id="kite-today-title" className={styles.subtitle}>From your Kite account (automatic)</h3>
-      <span className={styles.meta}>{view?.asOf ? `as of ${fmtTime(view.asOf)} IST · ` : ''}refreshes every 30 s</span>
+      <span className={styles.meta}>{view?.asOf ? `as of ${(istClock(view.asOf) || NO_VALUE)} IST · ` : ''}refreshes every 30 s</span>
       <button type="button" className={styles.small} onClick={sync} disabled={syncing}
         title="Ask the Trade Tracker to read Kite positions now (read-only; places nothing)">{syncing ? 'Syncing…' : 'Sync from Kite'}</button>
     </div>
@@ -241,7 +241,7 @@ export default function ManualTradeJournal({ session: sessionProp, kite: showKit
                 <td className={styles.num}>{t.lots}×{t.lot_size}</td>
                 <td className={styles.num}>{price(t.entry_price)}</td>
                 <td className={styles.num}>{price(t.exit_price)}</td>
-                <td className={styles.num} data-tone={tone(t.pnl_rupees)}>{rupees(t.pnl_rupees)}</td>
+                <td className={styles.num} data-tone={tone(t.pnl_rupees)}>{exactMoney(t.pnl_rupees, {sign: true})}</td>
                 <td className={styles.actions}>
                   <button type="button" className={styles.small} onClick={() => (exitFor === t.id ? setExitFor(null) : openExit(t))}
                     aria-expanded={exitFor === t.id} aria-controls={`exit-${t.id}`}>
@@ -270,7 +270,7 @@ export default function ManualTradeJournal({ session: sessionProp, kite: showKit
       <h2 id="manual-journal-title" className={styles.title}>{title || 'Today’s trades'} <span className={styles.session}>{session}</span></h2>
       <span className={styles.totals}>
         {counts.manual && <span className={styles.total} title={`Recorded by hand, separate from the Kite figures${showKite ? ' above' : ''}. ${summary.pnl_basis || ''}`}>
-          {counts.manual} · <b data-tone={tone(counts.manualPnl)}>{rupees(counts.manualPnl)}</b> gross</span>}
+          {counts.manual} · <b data-tone={tone(counts.manualPnl)}>{exactMoney(counts.manualPnl, {sign: true})}</b> gross</span>}
       </span>
     </header>
 

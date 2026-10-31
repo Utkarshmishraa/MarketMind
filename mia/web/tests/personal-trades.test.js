@@ -2,8 +2,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   DASH, aggregatePnlContract, defaultRange, displayNameOf, fmtHold, fmtPrice, fmtRupees,
   formatStrike, getPersonalPositions, getPersonalTrades, importTradebook, kiteDisplayName, kiteExpiryLabel, ladder,
-  ordinal, parseTradingsymbol, sortedEvents, syncPersonal, verdictOf, entriesLine, dayLine, eventLabel, riskNowLine,
+  ordinal, parseTradingsymbol, sortedEvents, syncPersonal, verdictOf, entriesLine, dayLine, eventLabel,
 } from '../lib/personal-trades';
+import { tradeRisk } from '../lib/open-risk.js';
 
 const json = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
 
@@ -219,19 +220,15 @@ const DAY_93 = { entries_today: 3, minutes_since_last_loss: 12.4, last_loss_clos
   budget: { daily_budget: null, realised_net: -2399.65, open_risk: 1653.89, used: 4053.54, remaining: null, used_pct: null,
     one_r: null, one_r_available: null, unavailable: { daily_budget: 'removed (T-882): no personal rule' } } };
 
-describe('T-400 risk now (design 9.2, T-885 facts only)', () => {
-  it('shows risk at the current stop in rupees only, incl. charges and slippage (no 1R unit, T-885)', () => {
-    const r = riskNowLine(OPEN_93);
-    expect(r.text).toBe('Risk at stop 96.00: ₹1,653.89 (incl. charges and slippage)');
+describe('T-400 risk now (design 9.2, T-885 facts only; T-2507: lib/open-risk.js tradeRisk)', () => {
+  it('shows the money to the current stop in rupees only, incl. charges and slippage (no 1R unit, T-885)', () => {
+    const r = tradeRisk(OPEN_93);
+    expect(r).toMatchObject({ state: 'ok', value: 1653.89, text: '₹1,654 to stop', stop: 96, exitSlippage: 32.5 });
     expect(`${r.text} ${r.title}`).not.toMatch(/1R|0\.55 R/);
-    expect(r.unknown).toBe(false);
-    expect(r.title).toContain('exit slippage ₹32.50');
   });
-  it('says UNKNOWN when there is no stop, never ₹0', () => {
+  it('says no stop when there is none, never ₹0', () => {
     const none = { ltp: 121.5, risk_now: { stop: null, risk_at_stop: null, risk_at_stop_r: null, r_multiple_now: null, reason: 'no stop', text: 'UNKNOWN: no stop set' } };
-    expect(riskNowLine(none)).toMatchObject({ text: 'UNKNOWN: no stop set', unknown: true });   // the Tracker's text; the trade file says it in words (T-1506)
-    expect(riskNowLine({})).toMatchObject({ text: 'Not known: no stop set', unknown: true });
-    const noR = riskNowLine({ risk_now: { ...OPEN_93.risk_now, risk_at_stop_r: null } });
-    expect(noR.text).toBe('Risk at stop 96.00: ₹1,653.89 (incl. charges and slippage)');
+    expect(tradeRisk(none)).toMatchObject({ state: 'nostop', value: null, text: 'No stop' });
+    expect(tradeRisk({ risk_now: { ...OPEN_93.risk_now, risk_at_stop_r: null } }).value).toBe(1653.89);
   });
 });

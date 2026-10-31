@@ -92,7 +92,7 @@ describe('T-1720 the position price word is the Tracker word', () => {
       .toEqual({text: 'STALE · 3 min old', delayed: true, stale: true});
     // the positions read's own price block is read when the 1 s feed has not merged yet
     expect(positionPriceStatus({price: {source: 'KITE_WS_TICK', state: 'live', price_at: ago(90), stale: true, label: 'live · Kite stream'}}, connected, now).text)
-      .toBe('STALE · 90 s old');
+      .toBe('STALE · 1 min old');   // T-2507 C: the shared age format floors (lib/ui-core/age.js durationText)
   });
   it('after the close the word is market closed with the last price time', async () => {
     const {positionPriceStatus} = await import('../components/personal/live-prices.js');

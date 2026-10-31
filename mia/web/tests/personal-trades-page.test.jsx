@@ -5,9 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { configContext } from './support/config-context.js';
 import {
-  BACKEND_TICKETS, BAND_OPEN_KEY, bandLine, buildLanes, CLOSED_OPEN_KEY, readBandOpen, writeBandOpen, closedSummary, defaultRow, openRowLevels, readClosedOpen, writeClosedOpen, closedReview, entryStopOf, exitSourceOf, fillsTable, fmtTradeR, levelMeasure, partialExit, READ_PATHS,
-  positionSyncNotice, readPlan, rBuckets, ruleAdherence, rowChip, ruleLevels, shortIstDay, squareOffFact, stopReached, stopReachedText, stopRisk, stripFigures, timeState, tradingMonth,
-  cashLine, marketSession,
+  BACKEND_TICKETS, buildLanes, closedSummary, openRowLevels, openRowFacts, closedReview, entryStopOf, exitSourceOf, fillsTable, fmtTradeR, levelMeasure, partialExit, READ_PATHS,
+  positionSyncNotice, readPlan, rBuckets, ruleAdherence, rowChip, ruleLevels, shortIstDay, squareOffFact, stopReached, stopReachedText, stripFigures, timeState, tradingMonth,
+  marketSession,
 } from '../components/personal/model.js';
 import fmtCore from '../lib/desk-logic/fmt-core.js';   // T-2376: the one per-lot money rule lives in fmt-core
 const {moneyFromEntry} = fmtCore;
@@ -24,7 +24,7 @@ import { istEventTime } from '../lib/ist-format.js';
 import { closedSentence, keyCards, openSentence, priceLadder, riskSentence, ruleTally, termsFor, underlyingLine } from '../components/personal/plain.js';
 import Performance, { TradingCalendar } from '../components/personal/Performance.jsx';
 import AfterMount from '../components/ui/AfterMount.jsx';
-import { PersonalTradesView, tickFlash } from '../components/personal/PersonalTrades.jsx';
+import { PersonalTradesView, tickFlash, todaySections } from '../components/personal/PersonalTrades.jsx';
 import { ruleCounts, tradesKpis } from '../components/personal/trades-kpis.jsx';
 import { dashboardKpis } from '../components/dashboard/template.js';
 import DESK_FMT from '../lib/desk-logic/desk-format.js';
@@ -243,22 +243,37 @@ describe('partial exits', () => {
   });
 });
 
-describe('the loss if every stop fills (risk-day, T-400; no daily budget since T-882)', () => {
-  it('a missing stop makes it UNAVAILABLE, names the position, shows the known floor and says no stop alert can fire', () => {
-    const r = stopRisk({ riskDay: RISK_DAY_NO_STOP });
-    expect(r.state).toBe('unavailable');
-    expect(r.value).toBeNull();
-    expect(r.text).toBe('Not available: no stop set on NIFTY 13th w OCT 25100 PE');
-    expect(r.floorText).toBe('at least ₹1,695.00 from entry on the legs with a stop');
-    expect(r.noAlert).toMatch(/no stop alert can fire/);
+// T-2507 C (design 8.2 / 8.4): each open row says its money to the stop (lib/open-risk.js tradeRisk; the header holds the
+// total), the MIS square-off time from the served schedule (squareOffOf) and the days to expiry (expiryWords); the rows
+// that need you lead the list, and ?sort=risk orders by the money at risk.
+describe('T-2507 C open rows: money to the stop, square-off, expiry; Needs you first', () => {
+  const cfgOn = (facts) => ({...config, facts: {...config.facts, ...facts}});
+  it('an open row says "₹x to stop", the MIS square-off time and the days to expiry', () => {
+    const p = {...T2, product: 'MIS', kind: 'OPTION', expiry: D, risk_now: {stop: 100, stop_source: 'MIA_RULE', risk_at_stop: 1695}};
+    const f = openRowFacts(p, {now: NOW, config: cfgOn({misFo: '15:20'})});
+    expect(f.risk).toMatchObject({state: 'ok', text: '₹1,695 to stop'});
+    expect(f.squareOff.text).toBe('Square-off 15:20');
+    expect(f).toMatchObject({expiry: 'Expires today', expiresToday: true});
+    const html = renderToStaticMarkup(<PersonalTradesView lanes={buildLanes({positions: {items: [p]}, trades: {items: []}, now: NOW})} range={{from: D, to: D}} viewed={new Set()} errors={{}}
+      strip={{}} ctx={ctxFor({config: cfgOn({misFo: '15:20'})})} />);
+    expect(text(html)).toMatch(/₹1,695 to stop · Square-off 15:20 · Expires today/);
   });
-  it('known: the open risk from entry in rupees only', () => {
-    expect(stopRisk({ riskDay: RISK_DAY_OK })).toMatchObject({ state: 'ok', value: 1794, text: '₹1,794.00' });
-    expect(stopRisk({ riskDay: { ...RISK_DAY_OK, one_r: 6000 } }).text).toBe('₹1,794.00');   // an older body: still no account R
+  it('a carried stock (CNC) has no square-off and no expiry; a leg without a stop says so, never ₹0', () => {
+    const f = openRowFacts({...T2, product: 'CNC', kind: 'EQUITY', expiry: null, risk_now: {stop: null}}, {now: NOW, config});
+    expect(f).toMatchObject({squareOff: null, expiry: null});
+    expect(f.risk).toMatchObject({state: 'nostop', text: 'No stop'});
   });
-  it('risk-day unreadable is UNAVAILABLE, never 0', () => {
-    expect(stopRisk({ riskDay: null, riskDayError: 'HTTP 502' }).text).toBe('Not available: risk-day HTTP 502');
-    expect(stopRisk({ riskDay: RISK_DAY_OK })).toMatchObject({ state: 'ok', value: expect.any(Number) });
+  it('rows that need you lead (no stop here); ?sort=risk orders the open rows by the money at risk', () => {
+    const small = {...T3, id: 'S', risk_now: {...T3.risk_now, stop: 1, risk_at_stop: 500}};
+    const big = {...T3, id: 'B', risk_now: {...T3.risk_now, stop: 1, risk_at_stop: 4200}};
+    const bare = {...T3, id: 'N', risk_now: {stop: null}};
+    const lanes = buildLanes({positions: {items: [small, big, bare]}, trades: {items: []}, now: NOW});
+    const s1 = todaySections(lanes, ctxFor(), {sortByRisk: true});
+    expect(s1.needs.map(r => r.id)).toEqual(['N']);
+    expect(s1.open.map(r => r.id)).toEqual(['B', 'S']);
+    const html = renderToStaticMarkup(<PersonalTradesView lanes={lanes} sortByRisk range={{from: D, to: D}} viewed={new Set()} errors={{}} strip={{}} ctx={ctxFor()} />);
+    expect(html.indexOf('data-testid="lane-needs"')).toBeLessThan(html.indexOf('data-testid="lane-open"'));
+    expect(text(html)).toMatch(/Needs you[\s\S]*Open · most at risk first/);
   });
 });
 
@@ -421,8 +436,9 @@ describe('charts open on demand only', () => {
   };
   it('no chart path is ever read and analytics loads only on the Performance view', () => {
     expect(Object.values(READ_PATHS).join(' ')).not.toMatch(/chart|candle|history|ohlc/i);
-    expect(readPlan({ view: 'trades' })).toEqual({ positions: true, trades: true, analytics: false, riskDay: true });
-    expect(readPlan({ view: 'performance' }).riskDay).toBe(true);
+    // T-2507 C: Trades reads no risk-day any more (the money at risk is on each position; the header reads the total)
+    expect(readPlan({ view: 'trades' })).toEqual({ positions: true, trades: true, analytics: false });
+    expect(readPlan({ view: 'performance' }).analytics).toBe(true);
   });
   it('the loaders fetch only the Tracker positions and risk-day', async () => {
     const urls = [];
@@ -488,13 +504,13 @@ describe('the page: owner controls, strip, lanes', () => {
     const kpis = tradesKpis({day: DAY, strip, lanes: base.lanes, ctx: ctxFor({strip}), riskDay: RISK_DAY_NO_STOP});
     const html = renderToStaticMarkup(<PersonalTradesView {...base} kpis={kpis} strip={strip} ctx={ctxFor({ strip })} />);
     const t = text(html);
-    // T-1402: "loss if every stop fills" lives once, in the Market panel (risk-day open_risk); the model keeps the reason
+    // T-2507 C: the money at risk is on each open row and its total in the header; cash is the Desk's Size card
     expect(html).not.toMatch(/data-testid="strip-risk"/);
-    expect(strip.risk).toMatchObject({state: 'unavailable', floorText: 'at least ₹1,695.00 from entry on the legs with a stop'});
-    expect(t).not.toMatch(/Daily budget|1R|R \(acct\)|Loss if every stop fills/);
-    expect(kpis.find(k => k.id === 'open')).toMatchObject({value: '2', change: '+₹1,050'});
+    expect(t).not.toMatch(/Daily budget|1R|R \(acct\)|Loss if every stop fills|Kite cash/);
+    expect(kpis.find(k => k.id === 'openpnl')).toMatchObject({label: 'Open P&L', value: '+₹1,050', change: '2 open'});
+    expect(kpis.map(k => k.id)).toEqual(['net', 'openpnl', 'wonlost', 'giveback', 'broken']);
     expect(t).not.toMatch(/advisory limit/);
-    expect(t).toMatch(/Reconcile: not available/);
+    expect(t).toMatch(/Check against Kite: not available/);
     expect(t).toMatch(/Sync now/);
     expect(t).toMatch(/NO STOP/);   // the row chip; Set my stop is on the At the stop card (TradeFile tests)
     expect(t).toMatch(/MIS/);
@@ -544,7 +560,7 @@ describe('the page: owner controls, strip, lanes', () => {
     const html = renderToStaticMarkup(<PersonalTradesView {...base} kpis={kpis} strip={strip} loading now={closed} ctx={ctxFor({strip, now: closed})} />);
     expect(html).not.toMatch(/data-kpi-ready/);   // the KPI strip keeps its size, values say "…" until the read answers
     expect(html).toMatch(/data-testid="personal-list-skeleton"/);
-    expect(text(html)).toMatch(/market closed · fills synced 15:39/);
+    expect(text(html)).toMatch(/Fills synced 15:39 · market closed/);
     expect(text(html)).not.toMatch(/STALE|last 15:30/);
   });
   it('owner 17 Oct: a Saturday is outside the session, so old fills read "market closed", never STALE', () => {
@@ -559,9 +575,8 @@ describe('the page: owner controls, strip, lanes', () => {
     expect(stripFigures({ day: DAY, positions: [T2], sync, now: saturday, staleSeconds: 30 }).stale).toBe(true);
     const lanes = buildLanes({ positions: { items: [T2] }, trades: { items: [] }, now: saturday });
     const t = text(renderToStaticMarkup(<PersonalTradesView {...base} lanes={lanes} strip={strip} now={saturday} ctx={ctxFor({ strip, now: saturday })} />));
-    expect(t).toContain('market closed · fills synced 11:08');
+    expect(t).toContain('Fills synced 11:08 · market closed');
     expect(t).not.toMatch(/STALE/);
-    expect(bandLine(strip).parts.find(p => p.key === 'open').value).not.toMatch(/STALE/);
     // in session the same age is STALE; an unreadable schedule never claims closed (safe side)
     const thursday = Date.parse('2026-10-08T11:12:00+05:30');
     expect(marketSession(config, thursday)).toMatchObject({ state: 'open', closed: false });
@@ -771,12 +786,6 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     expect(text(e1)).toMatch(/BANKNIFTY spot ₹56,712\.40 · 55 s ago/);
     expect(html).toMatch(/aria-label="Status and filters" data-testid="pt-status"/);
   });
-  it('default selection: the newest open trade, never a closed history row', () => {
-    const lanes = buildLanes({ positions: { items: [T2] }, trades: { items: [C1, C2] }, now: NOW });
-    expect(defaultRow(lanes).id).toBe('T2');
-    expect(defaultRow(buildLanes({ positions: { items: [] }, trades: { items: [C1, C2] }, now: NOW }))).toBe(null);
-    expect(defaultRow(buildLanes({}))).toBe(null);
-  });
 });
 
 // T-541 (user 9 Oct: "close trades should be collapsable"): closed trades fold under "Closed (n) · net ₹x".
@@ -806,50 +815,12 @@ describe('T-541 closed trades fold into one group', () => {
     expect(closedSummary(rows)).toMatchObject({ count: 2, net: 1078.91, unknown: 1, text: 'net +₹1,078.91 · 1 net not known' });
     expect(closedSummary([]).text).toBe('none');
   });
-  it('the choice is remembered per browser; blocked storage never throws', () => {
-    const store = new Map();
-    vi.stubGlobal('window', { localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) } });
-    expect(readClosedOpen()).toBe(null);
-    writeClosedOpen(true);
-    expect(store.get(CLOSED_OPEN_KEY)).toBe('true');
-    expect(readClosedOpen()).toBe(true);
-    vi.stubGlobal('window', { get localStorage() { throw new Error('blocked'); } });
-    expect(readClosedOpen()).toBe(null);
-    expect(() => writeClosedOpen(false)).not.toThrow();
-    vi.unstubAllGlobals();
-  });
 });
 
 // T-607 (user 9 Oct: the page is cut at the bottom on the 125%-scaled laptop): the summary band is one compact row that folds
 // to one summary line; the fold is remembered in this browser and never hides a warning word.
 describe('T-607 collapsible summary band', () => {
   const store = () => { const m = new Map(); return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) }; };
-  it('is open by default, remembers a fold, and survives blocked storage', () => {
-    const s = store();
-    expect(readBandOpen(s)).toBe(true);
-    writeBandOpen(false, s);
-    expect(s.getItem(BAND_OPEN_KEY)).toBe('false');
-    expect(readBandOpen(s)).toBe(false);
-    writeBandOpen(true, s);
-    expect(readBandOpen(s)).toBe(true);
-    const blocked = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
-    expect(readBandOpen(blocked)).toBe(true);
-    expect(() => writeBandOpen(false, blocked)).not.toThrow();
-  });
-  it('the folded line keeps the four figures and every warning word', () => {
-    const strip = stripFigures({ day: DAY, positions: [T2, T3, C1], riskDay: RISK_DAY_NO_STOP, sync: { last_sync_at: at('11:40:00') }, phone: false, now: NOW, staleSeconds: 30 });
-    const line = bandLine(strip);
-    expect(line.parts.map(p => p.label)).toEqual(['Realised today', 'Open P&L', 'Loss if every stop fills', 'Trades today']);
-    expect(line.parts.find(p => p.key === 'risk').value).toBe('Not available');
-    expect(line.parts.find(p => p.key === 'open').value).toMatch(/fills STALE$/);
-    expect(line.warn).toBe(true);
-    expect(line.title).toMatch(/^Realised today \+₹1,078\.91 · Open P&L /);
-    // after the close a sync age is not stale; there is never a budget part (T-885)
-    const calm = bandLine(strip, { afterClose: true });
-    expect(calm.parts.find(p => p.key === 'open').value).not.toMatch(/STALE/);
-    expect(calm.parts.some(p => p.key === 'budget')).toBe(false);
-    expect(bandLine(null).parts).toEqual([]);
-  });
   it('T-1402: the template replaces the band: the KPI strip, the list column (status, Sync now, two red chips) and the trade head', () => {
     const positions = { as_of: at('11:44:58'), sync: { last_sync_at: at('11:44:56') }, day: DAY, items: [T2, T3] };
     const lanes = buildLanes({ positions, trades: { items: [C1, C2] }, now: NOW });
@@ -858,11 +829,12 @@ describe('T-607 collapsible summary band', () => {
     const html = renderToStaticMarkup(<PersonalTradesView kpis={kpis} lanes={lanes} range={{ from: '2026-09-08', to: D }} selectedId="T3" viewed={new Set()} errors={{}}
       strip={strip} ctx={ctxFor({ strip })} />);
     expect(html).not.toMatch(/data-testid="band-toggle"/);
-    expect(html).toMatch(/data-kpi="net"[\s\S]*data-kpi="streak"/);
+    expect(html).toMatch(/data-kpi="net"[\s\S]*data-kpi="broken"/);
     const head = html.slice(html.indexOf('data-testid="pt-status"'), html.indexOf('data-testid="lane-open"'));
     expect(head).toContain('Sync now');
     expect(head).toMatch(/data-filter="broken"[\s\S]*data-filter="nostop"/);
-    expect(head).toContain('data-testid="reconcile-state"');
+    expect(head).not.toContain('data-testid="reconcile-state"');   // T-2507 C: the check against Kite is folded in the footer
+    expect(html.indexOf('data-testid="pt-footer"')).toBeLessThan(html.indexOf('data-testid="reconcile-state"'));
     expect(html).toContain('data-testid="trade-head"');
   });
 });
@@ -890,31 +862,15 @@ it('uses current broker GTT risk and targets without inventing an entry stop', (
 
 
 describe('T-798 open-row average bases', () => {
-  it('labels FIFO and adds only the matching Kite position average', async () => {
+  it('labels the basis in words and adds only the matching Kite position average', async () => {
     const {rowView, kiteReconcile} = await import('../components/personal/model.js');
     const p = {id: 'fixture', tradingsymbol: 'NIFTY26O1922900CE', status: 'OPEN', side: 'BUY', quantity: 130, avg_price: 182.025};
     const kite = kiteReconcile({net: [{tradingsymbol: p.tradingsymbol, average_price: 169.4, quantity: 130, buy_quantity: 195, sell_quantity: 65, pnl: -234}]}, {items: [p]});
     const avg = rowView({kind: 'open', p}, {now: NOW, kite}).levels[0];
-    expect(avg).toMatchObject({value: '182.03', title: 'MIA open lots average (FIFO)', secondary: 'Kite 169.40'});
+    expect(avg).toMatchObject({value: '182.03', title: 'Average of the lots still open (oldest lots sold first)', secondary: 'Kite 169.40'});
     expect(avg.secondaryTitle).toContain("all of today's buys; includes 65 sold today");
     expect(rowView({kind: 'open', p}, {now: NOW}).levels[0].secondary).toBeUndefined();
     expect(rowView({kind: 'open', p: {...p, tradingsymbol: 'OTHER'}}, {now: NOW, kite}).levels[0].secondary).toBeUndefined();
-  });
-});
-
-// T-837 (owner 16 Oct): the Trades page showed no account balance; risk-day now carries the Kite cash (read-only margins).
-describe('T-837 Kite cash on Trades', () => {
-  const now = Date.parse('2026-10-16T05:00:00Z');
-  it('shows the cash with its read age and the day-start balance', () => {
-    const line = cashLine({ account: { live_cash: 152340.5, live_cash_as_of: '2026-10-16T04:58:00Z', opening_balance: 150000 } }, null, now);
-    expect(line.value).toBe(152340.5);
-    expect(line.text).toMatch(/^Kite cash ₹1,52,340\.50 · read 2 min/);
-    expect(line.text).toMatch(/day start ₹1,50,000/);
-  });
-  it('is UNAVAILABLE with the reason, never zero', () => {
-    expect(cashLine({ account: { live_cash: null, unavailable: 'Kite margins unavailable' } }, null, now).text).toBe('Kite cash not available: Kite margins unavailable');
-    expect(cashLine(null, 'HTTP 503', now).text).toBe('Kite cash not available: risk-day HTTP 503');
-    expect(cashLine({}, null, now).value).toBe(null);
   });
 });
 

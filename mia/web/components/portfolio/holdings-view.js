@@ -21,6 +21,9 @@ export function knownSector(row) {
  * @param stories mapped news stories ({title, url, symbols, published, outlet})
  * @param closed  true when the market is closed: a fall is then "watch", not "act now" (nothing can change until the open)
  */
+/** T-2507 C (design 8.2): the Needs a look rule in words, written on its card and its KPI (the act tier below, in session). */
+export const NEEDS_A_LOOK_RULE = 'Down today and below your buy price';
+
 export function buildHoldingsView({rows = [], stories = [], closed = false} = {}) {
   const {valued, total} = mapKiteHoldings(rows);
   const held = valued.filter((r) => r.marketValue !== null || (isNum(r.displayQuantity) && r.displayQuantity > 0));
@@ -35,7 +38,7 @@ export function buildHoldingsView({rows = [], stories = [], closed = false} = {}
       .map((story) => ({title: story.title, url: story.url || null, published: story.published || '', outlet: story.outlet || ''}));
     const fellToday = isNum(r.dayChange) && r.dayChange < 0;
     const underwater = isNum(r.pnl) && r.pnl < 0;
-    const tier = fellToday && underwater ? (closed ? 'watch' : 'act') : fellToday || items.length ? 'watch' : 'info';
+    const tier = fellToday && underwater ? (closed ? 'watch' : 'act') : fellToday || items.length ? 'watch' : 'info';   // act = NEEDS_A_LOOK_RULE
     return {symbol, sharesText: r.sharesText, soldText: r.soldText, marketValue: r.marketValue, dayChange: r.dayChange, dayChangeText: r.dayChangeText,
       pnl: r.pnl, pnlPct: cost > 0 ? (100 * r.pnl) / cost : null, pnlDirection: r.pnlDirection,
       weightPct: base > 0 && r.marketValue !== null ? (100 * r.marketValue) / base : null,
