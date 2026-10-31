@@ -10,7 +10,7 @@ from shared.contracts import daily_budget, risk_config
 
 CFG = {"max_capital_per_trade_pct": 100, "risk_pct": 1.0, "daily_limit_r": 3, "confirmed_by_user": False,
        "allowance": {"include_costs": False, "include_slippage": False},
-       "expectancy": {"wilson_z": 1.96, "kelly_fraction": 0.25},
+       "expectancy": {"wilson_z": 1.96},
        "recommended": {"risk_pct": {"range": [0.5, 1.0], "sources": ["L2", "L3"]},
                        "daily_limit_r": {"range": [2, 3], "sources": ["L13"]}}}
 
@@ -100,14 +100,16 @@ def test_costs_and_slippage_are_in_the_all_in_loss_and_buy_charges_in_the_cash_p
     assert r["lots_that_fit"] == r["lots_that_fit_by_cash"] == int(1_000_000 // r["cash_per_lot"])
 
 
-def test_required_rr_only_with_hit_rate_and_negative_edge_kelly_zero():
+def test_required_rr_only_with_hit_rate_and_no_kelly_size_suggestion():
     b = rb.build_budget(CFG, cap(100000.0))
     none = rb.idea_sizing(b, CFG, entry=100, stop=95, lot_size=100, target1=110, daily=day(b))
-    assert none["required_reward_risk"] is None and none["kelly_full"] is None
+    assert none["required_reward_risk"] is None
     neg = rb.idea_sizing(b, CFG, entry=100, stop=95, lot_size=100, target1=105, t1_rate=0.278, n=200, daily=day(b))
-    assert neg["required_reward_risk"] > 1.0 and neg["kelly_full"] == 0.0 and neg["reward_risk_t1"] == 1.0
+    assert neg["required_reward_risk"] > 1.0 and neg["reward_risk_t1"] == 1.0
     pos = rb.idea_sizing(b, CFG, entry=100, stop=95, lot_size=100, target1=115, hit_rate_lb=0.5, daily=day(b))
-    assert pos["required_reward_risk"] == 1.0 and pos["kelly_full"] == pytest.approx(0.3333, abs=1e-3)
+    assert pos["required_reward_risk"] == 1.0
+    for s in (none, neg, pos):   # T-2509: the app never suggests a size (no Kelly fraction, no alternatives)
+        assert not [k for k in s if k.startswith("kelly") or k == "alternatives"]
 
 
 def test_missing_inputs_do_not_compute():

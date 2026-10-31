@@ -13,7 +13,7 @@ from shared.contracts import daily_budget
 COSTS = rb.load_costs()
 CFG = {"risk_pct": 1.0, "daily_limit_r": 3, "max_capital_per_trade_pct": 4, "confirmed_by_user": True,
        "allowance": {"include_costs": True, "include_slippage": True},
-       "expectancy": {"wilson_z": 1.96, "kelly_fraction": 0.25}}
+       "expectancy": {"wilson_z": 1.96}}
 CAPITAL = {"base": 300000.0, "source": "KITE_MARGINS", "live_cash": 286000.0, "unavailable": {}, "notes": []}
 
 
@@ -50,14 +50,13 @@ def test_example_1_one_r_and_lots_that_fit():
     assert s["text"] == "Lots that fit: 36 (by cash 36). Binding: cash."
 
 
-def test_example_2_break_even_after_costs_and_kelly_after_costs():
+def test_example_2_break_even_after_costs():
     s = size(budget(), hit_rate_lb=0.52)
     assert s["win_net_per_lot"] == 1792.81                     # 1,950 - 69.44 - 87.75
     assert s["break_even_hit_rate_after_costs"] == 0.4857      # 1692.89 / 3485.71
     assert s["break_even_hit_rate_before_costs"] == 0.4444     # 1 / (1 + 30/24)
     assert s["break_even_target"].startswith("T1")             # rr_basis t2 falls back to the only target (T-349)
-    assert s["kelly_full"] == pytest.approx(0.06675, abs=1e-4)  # b = 1792.81 / 1692.89 (should-fix 11: after costs)
-    assert s["kelly_basis"].startswith("b = win net / loss all-in")
+    assert "kelly_full" not in s and "kelly_basis" not in s     # T-2509: no size suggestion (the trader picks)
 
 
 def test_example_2_half_percent_risk_does_not_fit_and_the_stop_stays():
@@ -93,7 +92,7 @@ def test_m3_unknown_costs_or_slippage_make_the_all_in_loss_unavailable_never_gro
     assert s["break_even_hit_rate_after_costs"] is None          # never gross + 0
 
 
-def test_m3_futures_and_short_options_need_margin_so_lots_are_unavailable():
+def test_m3_futures_and_short_options_without_the_kite_margin_are_unavailable():
     s = rb.idea_sizing(budget(), CFG, entry=120.0, stop=96.0, lot_size=65, kind="OPTION", side="SELL",
                        daily=clean_day(budget()), costs=COSTS)
     assert s["lots_that_fit_by_margin"] is None and s["fit"] == "UNAVAILABLE" and "margin" in s["unavailable"]

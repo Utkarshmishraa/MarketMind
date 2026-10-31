@@ -102,6 +102,9 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && PATH=/opt/no
 # Playwright runner in an isolated Linux copy, "T-1434" bullet below; the gate's client e2e runs it too)
 # T-1148 quotes from the stream first: market-data /quotes, ideas display reads, the engine view, the one rule
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider market_data/tests/test_t1148_stream_quotes.py ideas/tests/test_t1148_quiet_stream.py collector/tests/test_t1148_stream_quotes.py'
+# T-2509 Desk / header backend: Kite margin calculation (broker), sizing margin, Room today, header readiness / data,
+# next-session events, the Dashboard's desk_action; the guard on the one Kite calculation is tests/ops/test_t2498_no_order_path.py
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider broker/tests/test_t2509_order_margin_route.py ideas/tests/test_t2509_size_margin.py ideas/tests/test_t2509_room_today.py ideas/tests/test_t2509_header_facts.py ideas/tests/test_t2509_events_next.py ideas/tests/test_t2128_dashboard_view.py'
 # T-586 follow-up / T-1565 (one poller per browser, list deltas): the server deltas, the Desk's conditional GET + bridge,
 # the web data hub (Vitest, "One client unit-test file" bullet below: tests/t586-data-hub.test.js) and the mocked browser
 # spec mia/web/tests/e2e/t586-one-poller.spec.ts (targeted Playwright runner, as T-1515's)

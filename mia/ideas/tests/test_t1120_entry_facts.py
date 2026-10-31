@@ -92,5 +92,6 @@ def test_a_stock_card_shows_the_same_facts_per_share():
                            equity_charges=equity_costs)
     bare = rb.item_sizing({"live_cash": 50000.0}, {}, {"kind": "EQUITY", "entry": 1000.0, "stop": 990.0, "side": "BUY"})
     assert "charges per share unknown: equity charges unknown (no cash-equity charges formula given)" in bare["entry_facts"]["text"]
-    assert "covers unknown: a short needs" in short["entry_facts"]["text"]
+    # T-2509: a short's lots come from Kite's margin calculation, read for the selected idea only (never per card)
+    assert "covers unknown: the margin one lot needs comes from Kite's margin calculation" in short["entry_facts"]["text"]
     assert "worst case per share unknown: a short stock has no price ceiling" in short["entry_facts"]["text"]

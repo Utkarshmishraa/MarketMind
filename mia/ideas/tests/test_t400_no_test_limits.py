@@ -98,3 +98,17 @@ def test_no_order_verbs_and_no_raw_margins_body_in_the_new_code():
         text = (REPO / rel).read_text(encoding="utf-8")
         assert not re.search(r"place_order|modify_order|cancel_order", text), rel
         assert not re.search(r"log\.\w+\([^)]*(response\.text|\.json\(\)|body)", text), rel
+
+
+def test_the_owner_daily_loss_limit_only_warns_and_no_gate_reads_it():
+    """T-2509 (owner 31 Oct 2026: "ADD a warning-only personal daily-loss limit"): the one personal rupee limit is an
+    advisory warning (D-006). The risk gate has no check for it, the removed rupee test keys stay removed, and over the
+    limit the served block still says ADVISORY / not blocking."""
+    from ideas import room_today
+    gate = importlib.import_module("ideas.ideas.risk_gate")
+    assert not [name for name in gate.CHECKS if "loss" in name or "room" in name]
+    gate_source = (REPO / "mia/ideas/ideas/risk_gate.py").read_text(encoding="utf-8")
+    assert "room_today" not in gate_source and "day_loss" not in gate_source
+    over = room_today.room({"value": 1000.0}, {"used": 5000.0}, None)
+    assert over["state"] == "OVER" and over["blocking"] is False and over["enforcement"] == "ADVISORY"
+    assert "day_loss_rupees" in guardrails.load() and not KEY_NAMES.search("day_loss_rupees: 5000")

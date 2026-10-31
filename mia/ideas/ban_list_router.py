@@ -68,6 +68,8 @@ def build_router(store: ban_mod.BanListStore, *, events_config: Callable[[], dic
                                  retry_gap_seconds=float(ban_cfg.get("retry_min_gap_seconds", 60)), now=now(),
                                  calendar=calendar)
 
+    router.ban_state = state   # T-2509: the operations board header reads the same state (one rule)
+
     @router.get("/api/orchestrator/ban-list/state")
     async def ban_list_state():
         return await asyncio.to_thread(state)

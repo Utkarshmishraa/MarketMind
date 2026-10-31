@@ -19,6 +19,26 @@ TOKEN_EXPIRED = "TOKEN_EXPIRED"
 LOGIN_BACKOFF_DEFAULT_S = 60.0
 LOGIN_BACKOFF_MAX_S = 300.0
 
+# T-2509: when a Kite access token stops working. Kite Connect v3 "User" (https://kite.trade/docs/connect/v3/user/,
+# retrieved 2026-10-31): the access_token "will expire at 6 AM on the next day (regulatory requirement)"; the exchange
+# day is IST. The one value for market-data's token day and the header's "Kite OK until".
+TOKEN_RESET_HOUR_IST = 6
+
+
+def token_day(now: Any) -> str:
+    """The Kite token day of an IST-aware instant: a token checked before 06:00 IST belongs to the previous day."""
+    from datetime import timedelta
+    return (now - timedelta(hours=TOKEN_RESET_HOUR_IST)).date().isoformat()
+
+
+def token_valid_until(now: Any) -> Any:
+    """The next 06:00 IST at or after ``now`` (an aware datetime): when a token that works now stops working."""
+    from datetime import datetime, timedelta
+    from shared.session import IST as ist   # the one IST zone
+    local = now.astimezone(ist)
+    reset = datetime(local.year, local.month, local.day, TOKEN_RESET_HOUR_IST, tzinfo=ist)
+    return reset if local < reset else reset + timedelta(days=1)
+
 
 def session_file() -> Path:
     """The server's Kite session file (``SERVER_KITE_ENV_FILE``; default ``mia/server/.env.local``)."""

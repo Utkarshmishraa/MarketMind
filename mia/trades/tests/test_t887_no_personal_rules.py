@@ -89,3 +89,14 @@ def test_realised_loss_past_an_old_daily_budget_raises_no_daily_budget_alert(set
                 "daily_budget_pct_of_base", "given_back_from_peak_r", "give_back_one_r"):
         assert key not in day["budget"] and key not in day, key
     assert not PERSONAL.search(json.dumps(day))
+
+
+def test_the_tracker_never_reads_the_warning_only_daily_loss_limit():
+    """T-2509 (owner 31 Oct 2026): the daily-loss limit only colours the Desk's Room today (D-006). The Tracker raises
+    no alert from it and never reads it: no Tracker source names the limit, its route or the risk-day room block."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    hits = [p.name for p in root.glob("*.py")
+            if re.search(r"room_today|ui-prefs/day-loss|day_loss_rupees", p.read_text(encoding="utf-8"))]
+    assert hits == []
+    assert not [e for e in EVENT_TYPES if "LOSS_LIMIT" in e or "ROOM" in e]

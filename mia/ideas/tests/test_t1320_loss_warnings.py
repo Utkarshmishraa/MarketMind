@@ -180,11 +180,13 @@ def test_day_pattern_off_when_disabled():
     assert out["status"] == "OFF" and out["checks"] == [] and out["blocking"] is False
 
 
-def test_day_loss_row_only_when_the_owner_sets_one():
+def test_the_day_loss_setting_is_room_today_only_not_a_second_guardrail_row():
+    """T-2509: one rule for one setting: day_loss_rupees is the Desk's Room today (ideas/room_today.py, realised plus
+    open loss); the realised-only guardrail row of T-1320 is gone from the card block and the day pattern."""
     pos = body(leg(-9000.0, "10:00"), day={"closed_net": -9100.0})
-    assert "day_loss" not in rows(guardrails.day_pattern(CFG, pos, NOW))
-    hit = rows(guardrails.day_pattern({**CFG, "day_loss_rupees": 5000}, pos, NOW))["day_loss"]
-    assert hit["status"] == "WARN" and hit["text"] == "Realised net today -Rs 9,100; your day-loss preference is Rs 5,000."
+    assert "day_loss" not in rows(guardrails.day_pattern({**CFG, "day_loss_rupees": 5000}, pos, NOW))
+    assert "day_loss" not in rows(guardrails.evaluate({**CFG, "day_loss_rupees": 5000}, pos, NOW))
+    assert not hasattr(guardrails, "_day_loss_row")
 
 
 def test_rupees_use_indian_grouping():

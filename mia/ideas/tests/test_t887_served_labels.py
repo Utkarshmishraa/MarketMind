@@ -48,6 +48,11 @@ def test_served_risk_budget_size_and_risk_day_have_no_removed_vocabulary(monkeyp
     assert budget["label"] == rb.LABEL and day["label"] == daily_budget.LABEL
     for body in (budget, size, day):
         assert _offending(body) == []
+    # T-2509 (owner 31 Oct 2026): the one personal figure is the warning-only daily-loss limit; it is served as a
+    # warning (advisory, never blocking) and the removed 1R / daily-budget vocabulary stays gone
+    room = day["room_today"]
+    assert room["enforcement"] == "ADVISORY" and room["blocking"] is False and room["state"] == "NO_LIMIT"
+    assert "warning only" in room["source"]
 
 
 def test_dead_your_setting_helper_is_gone():

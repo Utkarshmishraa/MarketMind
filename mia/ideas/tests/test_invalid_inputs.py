@@ -393,7 +393,7 @@ def test_real_quote_path_with_a_good_chain_is_ok_and_stub_free():
 
 RB_CFG = {"max_capital_per_trade_pct": 100, "risk_pct": 1.0, "daily_limit_r": 3, "confirmed_by_user": False,
           "allowance": {"include_costs": False, "include_slippage": False},
-          "expectancy": {"wilson_z": 1.96, "kelly_fraction": 0.25}}
+          "expectancy": {"wilson_z": 1.96}}
 
 
 def _capital(base, live=100_000.0):
@@ -458,13 +458,13 @@ def test_risk_budget_item_sizing_never_raises_and_never_fits_on_malformed_card(v
 
 
 @bad
-def test_risk_budget_bad_hit_rate_gives_no_kelly(value):
+def test_risk_budget_bad_hit_rate_gives_no_required_reward_risk(value):
     budget = rb.build_budget(RB_CFG, _capital(100_000.0))
     out = rb.idea_sizing(budget, RB_CFG, entry=100.0, stop=90.0, lot_size=1, kind="EQUITY", target1=130.0, hit_rate_lb=value)
     if isinstance(value, (int, float)) and not isinstance(value, bool) and finite(value) and 0 < value <= 1:
         return
-    kelly = out["kelly_full"]
-    assert kelly is None or (finite(kelly) and kelly >= 0)
+    rr = out["required_reward_risk"]
+    assert rr is None or (finite(rr) and rr >= 0)
 
 
 # ═════════════════════════════════════════════════ option_guide ══════════════════════════════════════════════════════

@@ -619,7 +619,10 @@ class Operations:
         def board(request: Request):
             state = request.app.state
             if getattr(state, 'ops_board', None) is None:
-                state.ops_board = ops_board.wire(status_model=status_model(request), operations=self)
+                view = getattr(state, 'data_collection_view', None)   # T-2509: header.readiness / header.data inputs
+                state.ops_board = ops_board.wire(status_model=status_model(request), operations=self,
+                                                 collection=view.get if view is not None else None,
+                                                 ban=getattr(state, 'ban_state', None))
             return state.ops_board
         outer.include_router(ops_board.build_router(board))
         return outer

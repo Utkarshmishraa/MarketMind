@@ -165,17 +165,17 @@ settings:
     file: mia/config/guardrails.yaml
     path: day_loss_rupees
   default: null
-  label: 'Day realised loss warning: not set'
-  meaning: 'Not set by the owner (null): no day-loss warning. The realised net today is always shown as a fact. If set, a plain warning shows once the realised net reaches this loss. Never blocks.'
+  label: 'Daily loss limit (your own, warning only)'
+  meaning: 'Your own daily-loss limit in rupees, for the Desk "Room today": today''s loss (realised after charges plus each open trade''s loss at its current stop) against this limit, with your losses in a row. Amber once three quarters of it is used, red at or past it. Null = no limit (the loss is still shown as a fact). Never blocks: no alert, approval, gate or size reads it (D-006).'
   unit: rupees
-  range: '> 0 or null (not set)'
+  range: '> 0 and at most 1,00,00,000, or null (no limit)'
   risk_class: DISPLAY
   status: UNVALIDATED
   enforcement: ADVISORY
-  enforcement_evidence: 'ideas/guardrails.py evaluate (entry cards) and day_pattern (risk-day pattern): read only to WARN; blocking is always False and no gate, approval or size reads it (D-006).'
+  enforcement_evidence: 'ideas/room_today.py (GET /api/orchestrator/risk-day room_today): read only to colour the Desk Room today; blocking is always False; no gate, alert or approval module imports it (ideas/tests/test_t2509_room_today.py, D-006).'
   decided_by: USER
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Owner preference (22 Oct 2026, T-1320 / T-1321, docs/DECISIONS.md), advisory only: not a market rule; no exchange, SEBI or broker rule sets it.'
+  how_to_change: 'Your saved value (POST /api/orchestrator/ui-prefs/day-loss, the same store as the alerts-per-day cap) wins over this file default; the System > Every setting control for it is the web follow-up of T-2509.'
+  note: 'Owner preference (22 Oct 2026, T-1320 / T-1321, docs/DECISIONS.md), advisory only: not a market rule; no exchange, SEBI or broker rule sets it. Source: owner setting 31 Oct 2026 (T-2509: "ADD a warning-only personal daily-loss limit").'
 - id: ops.family_ladder
   group: ops
   source:
@@ -5855,7 +5855,6 @@ settings:
       include_slippage: true
     expectancy:
       wilson_z: 1.96
-      kelly_fraction: 0.25
     stop_check:
       atr_multiple: 1.0
       daily_atr_multiple: 1.0
@@ -5867,9 +5866,9 @@ settings:
     exposure:
       correlation_sessions: 60
   label: Sizing facts (T-400, facts only since T-882)
-  meaning: 'Computed, displayed sizing FACTS only (T-323, T-400, T-882): the loss per lot at the technical stop all-in (charges and slippage, allowance), the cash one lot costs and the lots the Kite cash covers; UNAVAILABLE when an input is unknown (review M3). The personal per-trade percent, daily figure and per-trade cap are removed (T-882). expectancy: display-only Wilson and fractional Kelly. stop_check: the 1 x ATR convention and the setup timeframe per card family (review M2). exposure: the correlation window.'
+  meaning: 'Computed, displayed sizing FACTS only (T-323, T-400, T-882): the loss per lot at the technical stop all-in (charges and slippage, allowance), the cash one lot costs and the lots the Kite cash covers; UNAVAILABLE when an input is unknown (review M3). The personal per-trade percent, daily figure and per-trade cap are removed (T-882). expectancy: the display-only Wilson lower bound of the hit rate (the Kelly fractions are gone, T-2509: the app never suggests a size). stop_check: the 1 x ATR convention and the setup timeframe per card family (review M2). exposure: the correlation window.'
   unit: block
-  range: 'allowance true | false; wilson_z > 0; 0 <= kelly_fraction <= 1; atr_multiple > 0; correlation_sessions >= 20'
+  range: 'allowance true | false; wilson_z > 0; atr_multiple > 0; correlation_sessions >= 20'
   risk_class: DISPLAY
   status: DECISION_PENDING
   enforcement: ADVISORY
@@ -7081,6 +7080,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/ideas/reliability_day.py, class: DISPLAY, names: ["WITHDRAWN_WITHIN_S", "AFTER_RESTART_S", "MIN_READS"],
      reason: "T-2443: the windows the System > Health daily reliability numbers count in (reliability review 30 Oct: alerts withdrawn within 60 s, first reads in the 5 minutes after a restart, at least 5 reads before a restart is judged); information only, no trading value, no gate reads them"}
+  - {file: mia/ideas/room_today.py, class: DISPLAY, names: ["NEAR_SHARE", "MAX_RUPEES"],
+     reason: "T-2509: the Desk Room today turns amber once the room left is at or under a quarter of your own daily-loss limit (the same share as the web reader lib/room-today.js), and an input bound on the limit you type (a typo guard); warning colour only, no gate, alert or approval reads them (D-006)"}
   - {file: mia/ideas/data_collection.py, class: DISPLAY, names: ["WINDOW_SESSIONS"],
      reason: "T-2124: how many recent trading sessions System > Data collection checks for gaps (owner 28 Oct: the last 20); no trading value"}
   - {file: mia/ideas/backtest_summary.py, class: DISPLAY, names: ["WINDOWS"],
