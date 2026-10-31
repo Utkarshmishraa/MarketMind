@@ -57,19 +57,18 @@ describe('T-2163 System Health places its cards once every read that ranks or si
   const done = {isFetched: true, status: 'success'};
   const failed = {isFetched: true, status: 'error'};
   const waiting = {isFetched: false, status: 'pending'};
-  const reads = {board: done, kite: done, batch: done, collection: done};
+  const reads = {board: done, batch: done, collection: done};
   it('waits for the nightly jobs and the data collection (old: placed on the board and Kite alone, then the cards re-ranked)', () => {
     expect(healthPlaced({...reads, batch: waiting})).toBe(false);
     expect(healthPlaced({...reads, collection: waiting})).toBe(false);
     expect(healthPlaced({...reads, board: waiting})).toBe(false);
-    expect(healthPlaced({...reads, kite: waiting})).toBe(false);
     expect(healthPlaced(reads)).toBe(true);
   });
   it('a failed read counts as answered, and a retried failed read never unplaces the grid', () => {
     expect(healthPlaced({...reads, batch: failed, collection: failed})).toBe(true);
     expect(healthPlaced({...reads, batch: {isFetched: true, status: 'pending'}})).toBe(true);
   });
-  it('the development PC never waits for Kite (it never reads it)', () => {
-    expect(healthPlaced({...reads, kite: waiting, dev: true})).toBe(true);
+  it('Kite is not a read Health waits for (T-2514: the Kite item comes in the board)', () => {
+    expect(healthPlaced({...reads, kite: waiting})).toBe(true);
   });
 });

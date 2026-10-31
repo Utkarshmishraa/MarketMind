@@ -98,7 +98,7 @@ export function serviceCards(board) {
 // failed. isFetched stays true once a read has answered or failed (a failed read that a card retries never unplaces the
 // grid). The restart rules are not waited for: they only fill a drawer (T-1519).
 const settledRead = q => Boolean(q && (q.isFetched || q.status !== 'pending'));
-export function healthPlaced({board, kite, batch, collection, dev = false}) {
-  // no kite / no collection: a page that does not read it (Services and jobs reads no Kite; Health no data collection)
-  return settledRead(board) && (dev || !kite || settledRead(kite)) && settledRead(batch) && (!collection || settledRead(collection));
+export function healthPlaced({board, batch, collection}) {
+  // no collection: a page that does not read it (Health reads no data collection)
+  return settledRead(board) && settledRead(batch) && (!collection || settledRead(collection));
 }
