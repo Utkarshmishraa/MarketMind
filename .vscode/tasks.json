@@ -10,6 +10,14 @@
       "problemMatcher": []
     },
     {
+      "label": "MM: local copy UP with Python debug ports (then Run and Debug > Attach to ...)",
+      "type": "process",
+      "command": "powershell.exe",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\scripts\\mm.ps1", "dev", "up", "-Debug"],
+      "presentation": { "reveal": "always", "panel": "dedicated" },
+      "problemMatcher": []
+    },
+    {
       "label": "MM: local copy DOWN",
       "type": "process",
       "command": "powershell.exe",

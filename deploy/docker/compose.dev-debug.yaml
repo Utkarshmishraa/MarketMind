@@ -1,0 +1,51 @@
+# T-2440 (owner hand-over: "debug a Python service from VS Code"): the DEV stack's debug add-on, on top of compose.yaml.
+# Used only by `scripts/mm.ps1 dev up -Debug` (Run-Docker.ps1 -Stack dev -DebugPython); production never loads it, and
+# tests/ops/test_t2440_dev_debug.py fails when debugpy or a debug port reaches a production compose file.
+# Each Python API service starts under debugpy (the same uvicorn command as compose.yaml, run through
+# `python -m debugpy --listen 0.0.0.0:5678`) and publishes its debug port on this PC's loopback only. VS Code attaches
+# with the "Attach to <service> (local copy)" entries of .vscode/launch.json (host port = the left number below).
+# debugpy is not in any image: mm.ps1 installs it once into the dev-only volume marketmind-dev-debugpy
+# (pip --target, python:3.11-slim, the services' own base), mounted read-only at /opt/debugpy.
+# host-ingress: compose.yaml's backend network is internal (no published ports); host-ingress is the bridge the web
+# port already uses (no masquerade, so no new egress).
+x-debug-env: &debug-env
+  PYTHONPATH: /opt/mia:/opt/mia/broker:/opt/debugpy
+
+x-debug-volume: &debug-volume
+  type: volume
+  source: debugpy
+  target: /opt/debugpy
+  read_only: true
+  volume:
+    nocopy: true
+
+services:
+  broker:
+    command: [python, -m, debugpy, --listen, "0.0.0.0:5678", -m, uvicorn, src.app_factory:create_app, --factory, --host, 0.0.0.0, --port, "8000"]
+    environment: *debug-env
+    volumes: [*debug-volume]
+    ports: ["127.0.0.1:5679:5678"]
+    networks: [host-ingress]
+  ideas:
+    command: [python, -m, debugpy, --listen, "0.0.0.0:5678", -m, uvicorn, ideas.main:app, --host, 0.0.0.0, --port, "8001", --timeout-graceful-shutdown, "3"]
+    environment: *debug-env
+    volumes: [*debug-volume]
+    ports: ["127.0.0.1:5678:5678"]
+    networks: [host-ingress]
+  trades:
+    command: [python, -m, debugpy, --listen, "0.0.0.0:5678", -m, uvicorn, trades.api:create_app, --factory, --host, 0.0.0.0, --port, "8002"]
+    environment: *debug-env
+    volumes: [*debug-volume]
+    ports: ["127.0.0.1:5680:5678"]
+    networks: [host-ingress]
+  market-data:
+    command: [python, -m, debugpy, --listen, "0.0.0.0:5678", -m, uvicorn, market_data.api:create_app, --factory, --host, 0.0.0.0, --port, "8004"]
+    environment: *debug-env
+    volumes: [*debug-volume]
+    ports: ["127.0.0.1:5681:5678"]
+    networks: [host-ingress]
+
+volumes:
+  debugpy:
+    external: true
+    name: marketmind-dev-debugpy

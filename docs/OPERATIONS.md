@@ -418,6 +418,21 @@ limits, watchdog thresholds and back-off, drill budgets). The holiday calendar i
 (`deploy/docker/MarketHoursHold.ps1`, holiday-aware); the hotfix lane (`scripts/mm.ps1 hotfix <service> <sha>`) is the
 only change allowed inside it, never for the capture services.
 
+**The local copy in the change freeze (T-2440, checked 31 Oct 2026 in `scripts/mm.ps1` and `Run-Docker.ps1`).**
+`mm dev up` / `mm dev down` are not refused 08:15-15:45 IST: the freeze hold is computed only for the production stack
+(`$Stack -eq 'prod'`). They never change the live stack: their own compose projects (`marketmind-dev`,
+`marketmind-dev-feed`), containers, volumes, images (`marketmind/<service>:dev`), port 3000 and data folder
+(`local-data\docker-dev`, its own watchdog maintenance flag), all from `deploy/docker/environments.json`; Kite login is
+refused (`MARKETMIND_ROLE=dev`); `down` removes only the `:dev` images and the `-Debug` volume. What they share with the
+live stack, and why a dev **build** waits for 15:45 on a trading day all the same:
+- the machine-wide Run-Docker lock (`Global\MarketMind-RunDocker`): a dev up holds it while it builds, so an in-session
+  `mm hotfix` waits up to 30 min behind it (the T-2442 deploy lock `deploy.lock` is not taken by `dev`);
+- the CPU, memory and BuildKit cache of the one WSL VM (the "nothing heavy in session" rule: a first build or one after
+  a code change is heavy; a `dev up` of unchanged images is not);
+- reads only: the first start (or `-ReseedReplay`) copies production's replay volume mounted read-only; `-Mirror` reads
+  production's market data through its GET-only relay on the market-mirror network.
+`-Debug` (debug ports on 127.0.0.1:5678-5681, `compose.dev-debug.yaml`) changes only the dev containers.
+
 **Morning check.** `scripts/go_no_go.py` (GO / NO-GO with reasons, read-only, thresholds in `deploy/ops.conf`) is the
 only morning go/no-go. T-1211: it reads Docker (`docker inspect`, the watchdog's reader) and the services through the
 published web origin only, fails closed, and is scheduled Mon-Fri 08:30 IST by `deploy/docker/Install-MorningCheck.ps1`.
