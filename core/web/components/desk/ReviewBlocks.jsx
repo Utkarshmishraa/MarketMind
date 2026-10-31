@@ -24,9 +24,9 @@ function Cell({c, ctx, inSummary}) {
     return <span title={w.title}>{w.text}</span>;
   }
   if (c.tag !== undefined) return <span className="ui-chip" data-tone={c.tone || 'mute'}>{c.tag}</span>;
-  if (c.href) return <a className={styles.link} href={c.href} onClick={e => e.stopPropagation()}>{c.text}</a>;
-  if (c.select !== undefined) return <button type="button" className={styles.link} data-key={c.select} title="Open its case file on the Desk" onClick={() => ctx.select?.(c.select)}>{c.text}</button>;
-  if (c.open !== undefined) return <button type="button" className={styles.link} data-open={c.open} onClick={() => ctx.open?.(c.open)}>{c.text}</button>;
+  if (c.href) return <a className={styles.link} href={c.href} onClick={e => e.stopPropagation()}>{c.text || 'Open details'}</a>;
+  if (c.select !== undefined) return <button type="button" className={styles.link} data-key={c.select} title="Open its case file on the Desk" onClick={() => ctx.select?.(c.select)}>{c.text || 'Open details'}</button>;
+  if (c.open !== undefined) return <button type="button" className={styles.link} data-open={c.open} onClick={() => ctx.open?.(c.open)}>{c.text || 'Open details'}</button>;
   if (c.action) return ctx.action ? ctx.action(c) : null;
   return c.strong ? <strong>{c.text}</strong> : <span className={c.num ? styles.num : undefined}>{c.text}</span>;
 }

@@ -19,11 +19,11 @@ export default function StepActions({step, row, actions, monitor, onOpenIdea}) {
     switch (act.id) {
       case 'approve': return <button type="button" className={`ui-btn ${styles.pri}`} title={act.title} onClick={() => actions.decide(act.item, 'approve')}>{act.label || 'Monitor this idea'}</button>;
       case 'reject': return <button type="button" className={`ui-btn ${styles.neg}`} onClick={() => actions.decide(act.item, 'reject')}>Reject</button>;
-      case 'ack': return <button type="button" className="ui-btn" onClick={() => actions.ack(group(act.group), row)}>{act.label}</button>;
-      case 'snooze': return <button type="button" className="ui-btn" onClick={() => actions.snooze(group(act.group), act.minutes, row)}>{act.label}</button>;
-      case 'open-idea': return <button type="button" className="ui-btn" title="Select the original idea" onClick={() => onOpenIdea?.(act.ideaId)}>{act.label}</button>;
-      case 'took': return <button type="button" className={`ui-btn ${styles.pri}`} title="Link this approved idea to the position you bought in Kite (bookkeeping; nothing is ordered)" onClick={() => setChooser(open[0]?.position_id ?? '')}>{act.label}</button>;
-      case 'skip': return <button type="button" className="ui-btn" onClick={() => { if (window.confirm(`Skip ${row.name}? It leaves the waiting list (kept in history).`)) actions.link(act.link, 'skip', {note: ''}); }}>{act.label}</button>;
+      case 'ack': return <button type="button" className="ui-btn" onClick={() => actions.ack(group(act.group), row)}>{act.label || 'Acknowledge alert'}</button>;
+      case 'snooze': return <button type="button" className="ui-btn" onClick={() => actions.snooze(group(act.group), act.minutes, row)}>{act.label || 'Remind me later'}</button>;
+      case 'open-idea': return <button type="button" className="ui-btn" title="Select the original idea" onClick={() => onOpenIdea?.(act.ideaId)}>{act.label || 'Open original idea'}</button>;
+      case 'took': return <button type="button" className={`ui-btn ${styles.pri}`} title="Link this approved idea to the position you bought in Kite (bookkeeping; nothing is ordered)" onClick={() => setChooser(open[0]?.position_id ?? '')}>{act.label || 'I took this trade'}</button>;
+      case 'skip': return <button type="button" className="ui-btn" onClick={() => { if (window.confirm(`Skip ${row.name}? It leaves the waiting list (kept in history).`)) actions.link(act.link, 'skip', {note: ''}); }}>{act.label || 'Skip this idea'}</button>;
       default: return null;
     }
   };

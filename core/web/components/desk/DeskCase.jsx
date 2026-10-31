@@ -33,7 +33,7 @@ export default function DeskCase({row, head, steps, readOnly, actions, test = fa
         {head.kind ? <span className={styles.state} data-field="kind">{head.kind}</span> : null}
         {head.naChip ? <Chip text={head.naChip.text} tone="mute" title={head.naChip.tip} testid="na-chip" /> : null}
         {head.warnings.map(w => <Chip key={w.text} text={w.text} tone={w.tone} title={w.tip} testid={w.testid} data-field="warning" />)}
-        {head.more.length ? <button type="button" className="ui-chip" data-tone="mute" data-testid="more-warnings" aria-expanded={moreOpen}
+        {head.more.length ? <button type="button" className="ui-chip" data-tone="mute" data-testid="more-warnings" aria-expanded={moreOpen} aria-label={`${moreOpen ? 'Hide' : 'Show'} ${head.more.length} more warnings`}
           title={head.more.map(n => (n.tip ? `${n.text}: ${n.tip}` : n.text)).join(' · ')} onClick={() => setMoreOpen(o => !o)}>+{head.more.length}</button> : null}
         {moreOpen ? head.more.map(w => <Chip key={w.text} text={w.text} tone={w.tone} title={w.tip} testid={w.testid} />) : null}
         {head.test ? <Chip text="TEST" tone="test" /> : null}
@@ -48,8 +48,8 @@ export default function DeskCase({row, head, steps, readOnly, actions, test = fa
         ))}
       </ul>
       {head.paperNote ? <p className={styles.note} role="status" data-testid="paper-only-note">{head.paperNote}</p> : null}
-      {head.guardNote ? <p className={styles.note} role="status" data-testid="guard-note"><strong>⚠ </strong>{head.guardNote} · <span className={styles.advisory}>{head.advisory}</span></p> : null}
-      {head.chaseNote ? <p className={styles.note} role="status" data-testid="chase-note" data-tone={head.chaseNote.tone}>{head.chaseNote.tone === 'act' ? <strong>⚠ </strong> : null}{head.chaseNote.text} · <span className={styles.advisory}>{head.advisory}</span></p> : null}
+      {head.guardNote ? <p className={styles.note} role="status" data-testid="guard-note"><strong aria-hidden="true">⚠ </strong>{head.guardNote} · <span className={styles.advisory}>{head.advisory}</span></p> : null}
+      {head.chaseNote ? <p className={styles.note} role="status" data-testid="chase-note" data-tone={head.chaseNote.tone}>{head.chaseNote.tone === 'act' ? <strong aria-hidden="true">⚠ </strong> : null}{head.chaseNote.text} · <span className={styles.advisory}>{head.advisory}</span></p> : null}
       <div className={styles.l2} data-testid="case-line2">
         {head.age.text ? <span className={styles.state} data-field="age" data-state={head.age.state} title={head.age.title || undefined}>{head.age.text}</span> : null}
         {readOnly ? <Chip text="READ-ONLY" tone="mute" title="This screen is read-only (phone or LAN): no acknowledge, snooze, approve or reject here; act on the desk PC." /> : null}
