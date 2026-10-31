@@ -408,27 +408,31 @@ describe('one canonical dashboard', () => {
   });
 });
 
-// T-1765 (owner 24 Oct: the heatmap "too low and feels like hiding below... keep in center"): on a 3- or 4-column grid the
-// heatmap is the second card (the first-fit packing then puts it at the top of the middle columns), at least two
-// columns wide and three rows tall, every other card one column wide, To approve (act-now) first. Narrower grids keep
-// the old reading order (heatmap last). The browser layout is t1765-dashboard-heatmap-centre.spec.ts.
-describe('T-1765 heatmap in the middle of the card grid', () => {
-  it('is the second card, wide (its height is its content, T-2115), beside one-column cards, on three and four columns', () => {
+// T-2507 (design 8.2, owner 31 Oct; old code: the heatmap was the second card on a 3- or 4-column grid, before NIFTY 50
+// today): the cards read in urgency order on every grid and in every phase: act now (Ideas on the Desk), then watch
+// (NIFTY plan, NIFTY 50 today, NIFTY BANK today, Events), then info (Sectors, Biggest moves, Heatmap, the phase card).
+// T-1765 keeps the heatmap wide beside one-column cards on the grids layout.json lists.
+describe('T-2507 Dashboard cards in urgency order (act now, watch, info)', () => {
+  const ACT = ['desk'], WATCH = ['niftyplan', 'n50', 'bank', 'events'], INFO = ['sectors', 'moves', 'heat', 'phase'];
+  const level = id => (ACT.includes(id) ? 0 : WATCH.includes(id) ? 1 : INFO.includes(id) ? 2 : 3);
+  it('puts every watch card before every info card, the heatmap after NIFTY 50 today, on every grid and phase', () => {
     const view = buildView(inputs(ist(D, '11:00:00')));
     expect(view.desk.count, 'the fixture has ideas waiting on the Desk').toBeGreaterThan(0);
-    for (const cols of [3, 4]) {
-      const cards = dashboardCards({view, ui, set, universe, cols});
-      expect(cards.map(c => c.id).indexOf('heat'), `cols ${cols}`).toBe(1);
-      expect(cards[1].w).toBeGreaterThanOrEqual(2);
-      expect(cards.filter(c => c.id !== 'heat').every(c => (c.w || 1) === 1), 'side cards are one column').toBe(true);
-      expect(cards[0].id, 'the act-now card leads').toBe('desk');
+    for (const cols of [null, 1, 2, 3, 4]) for (const pagePhase of ['preopen', 'session', 'closed']) {
+      const ids = dashboardCards({view, ui, set, universe, cols, pagePhase}).map(c => c.id);
+      const at = `cols ${cols}, ${pagePhase}`;
+      expect(ids.every(id => level(id) < 3), `${at}: ${ids}`).toBe(true);
+      expect(ids.map(level), `${at}: ${ids}`).toEqual([...ids.map(level)].sort((a, b) => a - b));
+      expect(ids[0], at).toBe('desk');
+      for (const id of ['n50', 'bank', 'events', 'sectors', 'moves']) expect(ids.indexOf(id), `${at}: ${id} before the heatmap`).toBeLessThan(ids.indexOf('heat'));
     }
   });
-  it('keeps the heatmap last on a grid it cannot be centred in (two columns, or before the grid has measured)', () => {
+  it('keeps the heatmap wide beside one-column cards on three and four columns (T-1765)', () => {
     const view = buildView(inputs(ist(D, '11:00:00')));
-    for (const cols of [2, null]) {
-      const ids = dashboardCards({view, ui, set, universe, cols}).map(c => c.id);
-      expect(ids.indexOf('heat'), `cols ${cols}`).toBeGreaterThan(1);
+    for (const cols of [3, 4]) {
+      const cards = dashboardCards({view, ui, set, universe, cols});
+      expect(cards.find(c => c.id === 'heat').w, `cols ${cols}`).toBeGreaterThanOrEqual(2);
+      expect(cards.filter(c => c.id !== 'heat').every(c => (c.w || 1) === 1), 'other cards are one column').toBe(true);
     }
     expect(LAYOUT.dashboardHeat.byCols['2']).toBeUndefined();
   });

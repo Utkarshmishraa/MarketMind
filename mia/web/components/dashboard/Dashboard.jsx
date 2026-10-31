@@ -141,16 +141,14 @@ function GlossaryLink() {
 }
 
 /**
- * T-1765 (owner 24 Oct: the heatmap "too low and feels like hiding below... keep in center"): where the heatmap goes
- * for a grid of `cols` drawn columns (layout.json dashboardHeat). The template packs cards in reading order, first fit,
- * so the heatmap right after the first card lands at the top of the middle columns; `centred` makes every other card
- * one column wide, since a two-column card cannot sit beside it.
+ * T-1765: the heatmap's size for a grid of `cols` drawn columns (layout.json dashboardHeat). On a listed column count it
+ * is wide and every other card one column wide (`narrowSides`). T-2507 (design 8.2): its place is its urgency's, an Info
+ * card after the Watch cards (order.json), no longer the second card.
  */
 export function heatPlacement(cols) {
   const conf = LAYOUT.dashboardHeat;
   const at = cols ? conf.byCols[String(cols)] : null;
-  return at ? {slot: at.slot, w: at.w, colMin: at.colMin, centred: true}
-    : {slot: null, w: conf.default.w, colMin: conf.default.colMin, centred: false};
+  return at ? {w: at.w, colMin: at.colMin, narrowSides: true} : {w: conf.default.w, colMin: conf.default.colMin, narrowSides: false};
 }
 
 /** The grid's drawn column count (CardGrid publishes it as data-grid-cols once it has fitted its width); null before. */
@@ -169,8 +167,9 @@ function useDrawnGridCols(ref) {
 }
 
 /**
- * The cards of this page in reading order (the template places them, each as tall as its content).
- * With the heatmap centred (heatPlacement(cols)) the side cards follow CENTRED_ORDER and the heatmap is the second card.
+ * The cards of this page in reading order (the template places them, each as tall as its content): design 8.2 urgency,
+ * act now (Ideas on the Desk), then watch (NIFTY plan, NIFTY 50 today, NIFTY BANK today, Events), then info (Sectors,
+ * Biggest moves, the heatmap, the phase card), each level in order.json's phase order.
  */
 export function dashboardCards({view, ui, set, universe, sparks = {}, cols = null, pagePhase = 'session', now = Date.now()}) {
   const {phase} = view;
@@ -223,11 +222,9 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
       // T-1076: last-close values carry their session date ("last close · Fri 16 Oct"), not just "close"
       footer: <><span className={styles.footText} title="Price moves only, not a recommendation · never an order"><span data-testid="heat-age" title={view.heatFresh?.title || undefined}>{view.heatFresh?.closed && /^last close/.test(view.heatFresh.text || '')
         ? view.heatFresh.text : heatAge.asOf ? <CardAge {...heatAge} /> : null}</span>{view.heatFresh?.closed || heatAge.asOf ? ' · ' : null}Price moves only, not a recommendation · never an order</span><GlossaryLink /></>};
-  const order = pageOrder('dashboard', pagePhase);
-  if (where.slot === null) return orderedSections('dashboard', pagePhase, [...cards, heat], card => card.urgency, order);
-  // T-1765: beside the centred heatmap the side cards follow order.json, one column wide (each as tall as its content, T-2115)
-  const side = orderedSections('dashboard', pagePhase, cards, card => card.urgency, order).map(c => ({...c, w: 1}));
-  return [...side.slice(0, where.slot), heat, ...side.slice(where.slot)];
+  const ordered = orderedSections('dashboard', pagePhase, [...cards, heat], card => card.urgency, pageOrder('dashboard', pagePhase));
+  // T-1765: beside the wide heatmap every other card is one column wide (each as tall as its content, T-2115)
+  return where.narrowSides ? ordered.map(c => (c.id === 'heat' ? c : {...c, w: 1})) : ordered;
 }
 
 export function DashboardView({view, ui, set, universe, now, sparks = {}}) {
