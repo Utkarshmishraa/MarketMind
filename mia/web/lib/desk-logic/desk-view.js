@@ -6,8 +6,9 @@
   const facts=require('../ui-core/fact-format.js');
   const backtest=require('../ui-core/backtest-status.js');
   const levels=require('../position-levels.js');   // T-2507 audit M7: the one levels reader
-  module.exports=factory(require('./desk-model.js'),require('./desk-format.js'),()=>facts,backtest,levels);
-})(function(M,F,FX,BT,PL){
+  const money=require('../ui-core/money.js');   // T-2507: the shared money and percent formats
+  module.exports=factory(require('./desk-model.js'),require('./desk-format.js'),()=>facts,backtest,levels,money);
+})(function(M,F,FX,BT,PL,MO){
   const numeric=v=>typeof v==='number'&&Number.isFinite(v);
   const UNKNOWN='UNKNOWN';
   const forbidden=/\b1R\b|1 R =|daily budget|risk percent/i;
@@ -15,26 +16,15 @@
   // a cut value keeps an ellipsis (the full text is always the tooltip): never a silently shortened figure
   const short=(v,max=12)=>{const w=String(v??'').trim().split(/\s+/).filter(Boolean);return w.length>max?`${w.slice(0,max-1).join(' ')} …`:w.join(' ')};
   const safeTip=v=>forbidden.test(String(v||''))?'':String(v||'');
-  function fmtAge(seconds){
-    return numeric(seconds) ? F.ageLabel(seconds) : UNKNOWN;
-  }
-  const NF_R0=new Intl.NumberFormat('en-IN',{minimumFractionDigits:0,maximumFractionDigits:0}),NF_R2=new Intl.NumberFormat('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
-  function fmtRupees(value,signed=false){
-    if(!numeric(value))return UNKNOWN;
-    const digits=Math.abs(value)>=100?0:2;
-    const sign=value<0?'−':signed&&value>0?'+':'';
-    return `${sign}₹${(digits?NF_R2:NF_R0).format(Math.abs(value))}`;   // T-1607: kept formatters (same output as toLocaleString)
-  }
-  function fmtPct(value,signed=false,digits=1){
-    if(!numeric(value))return UNKNOWN;
-    return `${value<0?'−':signed&&value>0?'+':''}${Math.abs(value).toFixed(digits)}%`;
-  }
+  // T-2507: rupees and percents in the shared formats (lib/ui-core/money.js): whole rupees from ₹100, paise below
+  const rupeeAmount=(value,sign=false)=>(!numeric(value)?UNKNOWN:Math.abs(value)>=100?MO.sentenceMoney(value,{sign}):MO.exactMoney(value,{sign}));
+  const percentAmount=(value,sign=false)=>(!numeric(value)?UNKNOWN:sign?MO.signedNumber(value,1,'%'):`${MO.fixed(value,1)}%`);
   const price=v=>numeric(v)?F.price(v):UNKNOWN;
   function compact(raw){
     const text=String(raw??'—');
     if(forbidden.test(text))return /loading/i.test(text)?'loading…':'UNAVAILABLE';
-    return text.replace(/([+−-]?)₹([\d,]+(?:\.\d+)?)/g,(_,sign,v)=>fmtRupees(Number(v.replace(/,/g,''))*(sign==='−'||sign==='-'?-1:1),sign==='+'))
-      .replace(/([+−-]?\d+(?:\.\d+)?)\s*%/g,(_,v)=>fmtPct(Number(v.replace('−','-')),v.startsWith('+')));
+    return text.replace(/([+−-]?)₹([\d,]+(?:\.\d+)?)/g,(_,sign,v)=>rupeeAmount(Number(v.replace(/,/g,''))*(sign==='−'||sign==='-'?-1:1),sign==='+'))
+      .replace(/([+−-]?\d+(?:\.\d+)?)\s*%/g,(_,v)=>percentAmount(Number(v.replace('−','-')),v.startsWith('+')));
   }
   const labels={'1 lot':'Loss at stop','Quality checks':'Checks','Volume / OI':'Vol / OI','Capital':'Cash per lot','At current stop':'If stop fills','Entry condition':'Entry','Records':'Record','India VIX':'VIX'};
   // T-891 (c): a fact line (label + value) is at most 12 words. Known long model lines get a short value below; any other
@@ -140,7 +130,7 @@
     if(key==='Spread'){
       const spread=/·\s*(\d+(?:\.\d+)?)%\s*\(limit\s*≤\s*(\d+(?:\.\d+)?)%\)/.exec(raw);
       const perLot=/=\s*(₹[\d,.]+)\/lot/.exec(raw);
-      if(spread)value=`${fmtPct(Number(spread[1]))} (≤ ${compact(spread[2]+'%')})${perLot?' · '+compact(perLot[1])+'/lot':''}`;
+      if(spread)value=`${percentAmount(Number(spread[1]))} (≤ ${compact(spread[2]+'%')})${perLot?' · '+compact(perLot[1])+'/lot':''}`;
     }
     if(key==='Worst case')value=value.replace(/ per lot if the premium goes to zero/,' / lot');
     if(key==='Records')value='Manual decision';
@@ -223,20 +213,24 @@
   // header: the stop, the loss at the stop (per lot) and how far the price is from what happens next (an idea: its entry,
   // or the trigger of an approaching one; an open trade: its stop). Each says plainly when it is not known. Words only from
   // figures the ticket already has; null for the other kinds (picks, watch rows, ended rows).
+  // T-2507: how far the price is above (a short: below) the stop, the case header's "to stop" for every card with a stop
+  function toStopText(stop,current,side){
+    if(!numeric(stop))return 'no stop set';
+    if(!numeric(current)||current<=0)return 'distance to stop unknown (no price)';
+    const gap=(side==='SELL'?stop-current:current-stop)/current*100;
+    return gap<=0?'at or past the stop':`${MO.percentOf(gap/100,gap<1?2:1)} ${side==='SELL'?'below':'above'} the stop`;
+  }
   function actNow({kind,isPosition,appr,stop,current,side,premium,perLot,lv}){
     if(!isPosition&&kind!=='idea'&&kind!=='waiting')return null;
-    const pct=v=>`${v.toFixed(v<1?2:1)}%`;
     const stopFact={label:isPosition?'Current stop':'Stop',text:numeric(stop)?price(stop):appr?'not set yet':'none set'};
     const lossText=appr&&!numeric(stop)?'set with the entry':!numeric(stop)?'no stop, loss not limited':perLot('SL')||'loss per lot unknown (lot size missing)';
     let dist;
     if(appr){
       const spot=lv&&numeric(lv.spot)?lv.spot:null;
-      dist=numeric(appr.trigger)&&numeric(spot)&&spot>0?`${pct(Math.abs(spot-appr.trigger)/spot*100)} to trigger (event spot)`:'distance to trigger unknown';
-    }else if(isPosition){
-      if(!numeric(stop))dist='no stop set';
-      else if(!numeric(current)||current<=0)dist='distance to stop unknown (no price)';
-      else{const gap=(side==='SELL'?stop-current:current-stop)/current*100;dist=gap<=0?'at or past the stop':`${pct(gap)} above the stop`.replace('above',side==='SELL'?'below':'above');}
-    }else dist=premium?.closed?premium.text:numeric(premium?.vsEntry)?M.toEntryText(premium.vsEntry):'distance to entry unknown (no live price)';
+      const gap=numeric(appr.trigger)&&numeric(spot)&&spot>0?Math.abs(spot-appr.trigger)/spot*100:null;
+      dist=gap!==null?`${MO.percentOf(gap/100,gap<1?2:1)} to trigger (event spot)`:'distance to trigger unknown';
+    }else if(isPosition)dist=toStopText(stop,current,side);
+    else dist=premium?.closed?premium.text:numeric(premium?.vsEntry)?M.toEntryText(premium.vsEntry):'distance to entry unknown (no live price)';
     return {stop:stopFact,loss:{label:'Loss at the stop',text:lossText},dist:{label:appr?'To trigger':isPosition?'To stop':'To entry',text:dist}};
   }
   function ticketOf(row,steps,src,now){
@@ -280,7 +274,7 @@
       side=s.side||'UNKNOWN';sideLabel=side;unit=s.option_type||s.contract?'premium':'price';
     }
     const facts=M.levelFacts({entry,stop,targets:(targets||[]).filter(numeric),lotSize:lot,side,all:true});
-    const perLot=label=>{const value=facts.find(f=>f.label===label)?.perLot;return numeric(value)?fmtRupees(value,true)+'/lot':''};
+    const perLot=label=>{const value=facts.find(f=>f.label===label)?.perLot;return numeric(value)?rupeeAmount(value,true)+'/lot':''};
     const seconds=isPosition?s.quote_age_seconds:isIdea||premium?premium?.ageS:levels?indexQ?.ageS:s.price?.age_seconds??s.quote_age_seconds??s.age_seconds;
     /* T-1327: a position priced from the stream's last trade (no trade since) is not ageing by its trade time; code review
        23 Oct #1: it is STALE exactly when the Tracker says so (quote_stale from its own stale answer), never by its source */
@@ -319,13 +313,11 @@
       act,
       targets:(targets||[]).filter(numeric).slice(0,3).map((v,i)=>({label:`T${i+1}`,value:price(v),sub:perLot(`T${i+1}`)})),
       now:{label:'NOW',value:levels&&!numeric(current)?'not available':price(current),sub:isIdea&&act&&!appr?nowSub:short(compact(nowSub))},
-      /* T-1480: where the NOW sub keeps another job (an open trade's price word, an approaching idea's display quote) the
-         distance has a header cell of its own */
-      distCell:Boolean(act&&(isPosition||appr)),basis:{text:short(safeTip(basis)||'Information only',8),tip:safeTip(reason)},
+      basis:{text:short(safeTip(basis)||'Information only',8),tip:safeTip(reason)},
       /* owner 23 Oct: the Levels card is the FULL ladder (every target, not the header's T1-T3) */
       allTargets:(targets||[]).filter(numeric).map((v,i)=>({label:`T${i+1}`,value:price(v),sub:perLot(`T${i+1}`)})),   // T-1529: levelFacts' money, no second copy
       yours,
-      ladder:{entry,stop,targets:(targets||[]).filter(numeric).slice(0,3),unit,ltp:current,ltpLabel:'now'}};
+      ladder:{entry,stop,targets:(targets||[]).filter(numeric).slice(0,3),unit,ltp:current,ltpLabel:'now',side}};
   }
   // T-888: an alert text over `max` words is cut at its last phrase boundary inside the limit (': ', ' · ', '; ', ', ', ' ('),
   // never mid-phrase ("Stop level reached: your plan" lost "says exit"); with no boundary, the first words and an ellipsis
@@ -341,7 +333,7 @@
   // warnings ranked (past SL, weak entry, hard to exit, held, conflict, chase, the rest) and a "+n" holding the others;
   // the act-now facts ride on the level cells; the guard / chase sentences under it; line 2: age, symbol, Kite, quick view,
   // why?, the measured edge and the decision. Words and figures only from the model and the ticket (T); nothing new.
-  const WARN_RANK=t=>(/PAST SL/.test(t)?0:/weak|R:R/i.test(t)?1:/HARD TO EXIT/.test(t)?2:/HELD/.test(t)?3:/CONFLICT/.test(t)?4:/CHASE/.test(t)?5:6);
+  const WARN_RANK=t=>(/PAST SL/.test(t)?0:/weak|R:R/i.test(t)?1:/HARD TO EXIT/.test(t)?2:/HELD/.test(t)?3:/CONFLICT/.test(t)?4:/Price ran/.test(t)?5:6);
   const KIND_LABEL={ended:'Ended today · read-only',waiting:'Approved idea · waiting for your entry',idea:'Idea to approve',pick:"Today's pick",observed:'Observed signal',watch:'Index watch',approaching:'Paper idea (approaching)',closed:'Closed today',decided:'Decided today'};
   const kindLabel=row=>row.kindLabel||(row.kind==='position'?(row.src&&row.src.link?'Active · from an MIA idea':'Active · personal position'):KIND_LABEL[row.kind]||String(row.kind||'').replaceAll('_',' '));
   function caseHead(row,steps,T,src,ctx){
@@ -352,7 +344,7 @@
     const chase=ideaLike?M.chaseOf(s):null;
     const c=isIdea?M.levelsOfItem(s,row.idea).c:row.kind==='waiting'?s.idea&&s.idea.contract:null;
     const sd=isIdea||row.kind==='waiting'?M.ideaSideOf(s,isIdea?{...(row.idea||{}),contract:c}:s.idea):null;
-    const exp=row.expiry||(c&&c.expiry?M.expiryFacts(c.expiry,phase,now):null);
+    const exp=row.expiry||(c&&c.expiry?M.expiryFacts(c.expiry,phase,now,src&&src.sessionDays):null);
     // the chips in the order the old header drew them; then ranked
     const chips=[];
     if(weak)chips.push({text:weak.text,tone:'crit',tip:weak.tip,testid:'weak-entry',rank:1});
@@ -375,16 +367,22 @@
     const horizon=T.horizon?{text:exp?exp.text:T.horizon,tone:exp&&exp.today?'act':'',tip:T.horizonTip||T.horizon}:null;
     const why=M.whyLine(row);
     const basisTip=`${['idea','waiting','ended','decided'].includes(row.kind)?'Rule':'Basis'}: ${T.basis.tip||T.basis.text}`;
+    // T-2507 (design 8.1): the Past results chip (net per lot after costs, trades, the date the results run to; "not
+    // current" when the night's backtest did not finish) replaces the Measured chip and the Desk's backtest banner
     const fe=row.familyEvidence;
-    const measured=fe?{text:fe.text,tone:fe.tone||'mute',verdict:fe.verdict||fe.state,tip:`${fe.tip||fe.text} · ${basisTip}`,label:`${fe.text}. ${basisTip}.`}
-      :isIdea?{text:'UNPROVEN',tone:'act',tip:basisTip,label:`UNPROVEN. ${basisTip}.`}:null;
+    const bt=src&&src.dayPolicy&&src.dayPolicy.backtest_results?BT.backtestStatus(src.dayPolicy.backtest_results,{now:now||Date.now()}):null;
+    const pr=isIdea||row.kind==='waiting'?M.pastResults(s,bt):null;
+    const past=pr?{text:pr.text,tone:pr.tone,stale:pr.stale,tip:[pr.tip,fe&&fe.tip,basisTip].filter(Boolean).join('\n'),label:`${pr.text}. ${basisTip}.`}:null;
     const na=(steps||[]).filter(x=>x.na);
-    const naChip=na.length&&['pick','observed','watch','approaching'].includes(row.kind)?{text:'Watch only',tip:F.naLine(na,row.kind)}:null;
-    const cells=[{field:'entry',kind:'entry',...T.entry},{field:'stop',kind:'stop',...T.stop,act:T.act?{value:'stop',sub:'loss'}:null}];
-    if(T.distCell)cells.push({field:'dist',kind:'dist',label:T.act.dist.label,value:T.act.dist.text,sub:'',act:{value:'dist'}});
-    T.targets.forEach(x=>cells.push({field:'target',kind:'target',...x}));
-    cells.push({field:'now',kind:'now',...T.now,state:T.ageState,act:T.act&&!T.distCell?{sub:'dist'}:null});
-    cells.forEach(x=>{x.keepSub=x.kind==='stop'||x.kind==='now'||(x.kind==='target'&&x.label==='T1');x.title=`${x.label} ${x.value}${x.sub?` ${x.sub}`:''}${x.kind==='stop'&&T.stop.note?` · ${T.stop.note}`:''}`;});
+    const naChip=na.length&&['pick','observed','watch','approaching'].includes(row.kind)?{text:'Not takeable now',tip:F.naLine(na,row.kind)}:null;
+    // T-2507 (design 8.1): the header keeps the stop and how far the price is from it; entry, targets and the price now
+    // are the Trade levels card's. An approaching idea (no stop yet) says how far its trigger is; an index watch shows
+    // its two levels.
+    const lad=T.ladder||{};
+    const cells=T.entry.label==='TRIGGERS'?[{field:'entry',kind:'entry',...T.entry}]:[{field:'stop',kind:'stop',...T.stop,act:T.act?{value:'stop',sub:'loss'}:null},
+      T.entry.label==='TRIGGER'&&T.act?{field:'dist',kind:'dist',label:T.act.dist.label,value:T.act.dist.text,sub:'',act:{value:'dist'}}
+        :{field:'dist',kind:'dist',label:'To stop',value:toStopText(lad.stop,lad.ltp,lad.side),sub:'',act:{value:'dist'},state:T.ageState}];
+    cells.forEach(x=>{x.keepSub=x.kind==='stop';x.title=`${x.label} ${x.value}${x.sub?` ${x.sub}`:''}${x.kind==='stop'&&T.stop.note?` · ${T.stop.note}`:''}`;});
     return {name:row.name,side:sd?{side:sd.side,label:sd.label,glyph:T.glyph||'▲'}:null,direction:T.direction,
       kind:sd?null:kindLabel(row),status:{text:T.status,tone:(row.chip&&row.chip.tone)||'info'},horizon,
       warnings:warns.slice(0,2),more:warns.slice(2),cells,act:T.act,
@@ -394,24 +392,29 @@
       why:why.text?{label:`Why am I seeing this: ${row.chip?row.chip.text:String(row.kind||'').replaceAll('_',' ')}`,text:`${why.text}${why.source?` Source: ${why.source}.`:''}`,term:why.term||null}:null,
       // T-2018: a paper-only option idea says why in one plain line (the server refuses its approval)
       paperNote:row.paperOnly?row.paperOnly.reason:'',
-      measured,naChip,test:Boolean(T.test),gone:Boolean(T.gone||row.gone)};
+      past,naChip,test:Boolean(T.test),gone:Boolean(T.gone||row.gone)};
   }
-  // Owner 23 Oct: the Levels card (first, top-left of the case grid): the entry (or average), the stop (current / trailed)
-  // and EVERY target T1..Tn with its rupees per lot; null when the ticket has no level (an approaching idea's trigger).
-  // T-1512: the price and its rupees per lot are two parts of one value; `sub` is said in words by the caller's factValue.
+  // Owner 23 Oct: the Trade levels card: the entry (or average, or an approaching idea's trigger), the stop (current /
+  // trailed), EVERY target T1..Tn with its rupees per lot and (T-2507) the price now with its distance; null when the
+  // ticket has no level at all. T-1512: the price and its rupees per lot are two parts of one value; `sub` is said in
+  // words by the caller's factValue.
   function levelsCardOf(T){
     const lad=T&&T.ladder||{};
-    if(!T||T.entry.label==='TRIGGER'||!(numeric(lad.entry)||numeric(lad.stop)||(T.allTargets||[]).length))return null;
-    const rows=[{key:'entry',label:T.entry.label,value:T.entry.value,sub:'',tone:''},
+    if(!T||!(numeric(lad.entry)||numeric(lad.stop)||(T.allTargets||[]).length||T.entry.label==='TRIGGER'))return null;
+    const rows=[{key:'entry',label:T.entry.label,value:T.entry.value,sub:T.entry.label==='TRIGGER'?T.entry.sub:'',tone:''},
       {key:'stop',label:T.stop.label,value:T.stop.value,sub:[T.stop.sub==='current stop'?'':T.stop.sub,T.stop.note].filter(Boolean).join(' · ').replace(/\s*·\s*/g,', '),tone:'act'},
       ...(T.allTargets||[]).map(t=>({key:t.label,label:t.label,value:t.value,sub:String(t.sub||'').replace(/\s*·\s*/g,', '),tone:''}))];
     if(T.yours&&T.yours.text)rows.push({key:'yours',label:T.yours.label||'Your GTT',value:T.yours.text,sub:'yours, for reference',tone:'mute'});   // T-1311: never SL / T1
+    rows.push({key:'now',label:T.now.label,value:T.now.value,sub:String(T.now.sub||'').replace(/\s*·\s*/g,', '),tone:T.ageState==='stale'?'act':''});
     return {rows,label:`${lad.unit==='premium'?'option premium':'price'} in ₹, per lot where known`};
   }
   // owner 23 Oct: the case cards in the order a trader reads them (the Levels card first, then what to do now, risk at the
   // stop and money, evidence and the four questions, the idea's details, outcome, market context, this row's events)
-  const CARD_ORDER=Object.freeze(['levels','decision','alert','trade','risk','money','evidence','plain','ai','idea','outcome','context','events','score']);
-  const CARD_NAMES=Object.freeze({ai:'AI note',events:"This row's events",context:'Market context',score:'How it was ranked'});
+  // T-2507 (design 8.2 Desk): act now (Decision, Size), watch (Trade levels, Against the plan, Past results), information
+  // (Option strike context, This idea's alerts, AI note); then the step cards of trades and ended ideas.
+  const CARD_ORDER=Object.freeze(['decision','size','levels','plan','past','strike','events','ai','alert','trade','evidence','idea','outcome','exit-liquidity','process']);
+  const CARD_NAMES=Object.freeze({decision:'Decision',size:'Money needed per lot',levels:'Trade levels',plan:'Against the plan',past:'Past results',
+    strike:'Option strike context',events:"This idea's alerts",ai:'AI note',score:'How it was ranked'});
   // ── T-1601 (part B): the rules both Desks draw for the chart, TEST data, the alert cap / flood line and the phone ──
   // The chart of a row (desk-v2 openChart, React DeskChart): a live watch row by its Kite token, otherwise the idea's own
   // stored candles. null = no chart for this row; a TEST row has none (T-1851: its run's sandbox has no chart read).
@@ -454,7 +457,7 @@
   }
   // the chart's one status line: reference only, closed candles, the last candle's time, and TEST DATA on a replayed row
   function chartStatus(row,tf,lastSec,note){
-    return `Reference only · ${tf} closed candles${numeric(lastSec)?` · last ${F.hhmm(new Date(lastSec*1000).toISOString())} IST`:' · none yet'}${row&&row.stale?' · LTP stale':''}${row&&row.test?' · TEST DATA':''}${note||''}`;
+    return `Reference only · ${tf} closed candles${numeric(lastSec)?` · last ${F.istClock(new Date(lastSec*1000).toISOString())} IST`:' · none yet'}${row&&row.stale?' · LTP stale':''}${row&&row.test?' · TEST DATA':''}${note||''}`;
   }
   // TEST data: the one state line while the Desk shows replayed rows (testMode = GET /test-mode)
   function testBanner(testMode){
@@ -464,7 +467,7 @@
   // T-1607: the Orchestrator-down line over the case (both Desks): the rows stay the last known, never blanked or inferred
   function monitorDownLine(monitor,error){
     if(!error)return null;
-    const at=monitor&&monitor.as_of?F.hhmm(monitor.as_of):'';
+    const at=monitor&&monitor.as_of?F.istClock(monitor.as_of):'';
     return {text:`Orchestrator DOWN · rows as of ${at||'UNKNOWN'} · retrying`,
       title:`Orchestrator not answering (${error}); retrying. Rows are the last known${at?` (${at})`:''}; nothing is inferred.`};
   }
@@ -478,7 +481,7 @@
   // T-1270: an alert on no row. A service kind gets its own label, its plain line and the colour of its severity.
   function looseTagOf(g){
     const a=(g&&g.latest)||{},kind=M.alertKindOf(a),def=M.SERVICE_ALERT_KINDS[kind],line=M.serviceAlertText(a);
-    const tail=`${F.hhmm(a.event_at)}${g.count>1?` ×${g.count}`:''}`;
+    const tail=`${F.istClock(a.event_at)}${g.count>1?` ×${g.count}`:''}`;
     if(!def||!line)return {kind:null,label:'',text:`${F.words(a.event_type).toLowerCase()} ${tail}`,tone:g.tier==='critical'?'crit':'act',css:`t-${g.tier==='critical'?'crit':'act'}`};
     return {kind,label:def.label,text:` ${line} ${tail}`,tone:g.tier==='critical'?'crit':g.tier==='action'?'act':'info',css:`${M.severityTone(g.tier)} ${def.css}`};
   }
@@ -523,7 +526,7 @@
   const STEP_IDS=Object.freeze(['alert','idea','evidence','risk','decision','trade','outcome']);
   const KEY_HELP=Object.freeze([['j / ↓, k / ↑','next / previous row'],['Enter','into the case file'],['1 … 7',"bring that step's card into view (flash)"],['Esc','clear the flash · back to the list · close the chart or a popover'],
     ['a','acknowledge the selected row\'s alert'],['Shift+A','acknowledge all ACTION alerts (never CRITICAL)'],['s','snooze the selected ACTION alert 15 min (never CRITICAL)'],
-    ['c','copy the Kite symbol'],['f','open the chart (reference only)'],['g then 1-4','jump to a section: 1 My trades, 2 Ready to take, 3 Watch only, 4 Finished'],['?','this sheet']]);
+    ['c','copy the Kite symbol'],['f','open the chart (reference only)'],['g then 1-4','jump to a section: 1 My trades, 2 Ready, 3 Not takeable now, 4 Done today'],['?','this sheet']]);
   const SNOOZE_KEY_MIN=15;
   const typingIn=t=>Boolean(t&&(/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName||'')||t.isContentEditable));
   function deskKeyOf(k,gPending){
@@ -564,6 +567,13 @@
   // Desks); '' when nothing waits below. BELOW_LANES = the sections that carry it.
   const BELOW_LANES=Object.freeze(['decide','watch','done']);
   const belowText=(shown,total,below)=>(below>0?`Showing ${shown} of ${total} · ${below} more below ↓`:'');
+  // T-2507 (design 8.4.6): what changed since you last looked: a lane's rows that arrived after your last visit
+  // (`since` = epoch ms, a per-viewer convenience); '' when none or no earlier visit is known
+  function newSinceText(rows,since){
+    if(!numeric(since))return '';
+    const n=(rows||[]).filter(r=>numeric(r&&r.sortAt)&&r.sortAt>since).length;
+    return n?`${n} new since ${F.istClock(new Date(since).toISOString())}`:'';
+  }
   // T-1607: the Decide KPI drawer's pointer to the rows that left the Desk (both Desks)
   const DECIDE_NOTE="Picks and observed signals: open Watching on the Desk. Earlier days: Review › Today.";
   // T-1607: the Desk's own state lines over the case, urgent first, one line each with the full sentence as the title
@@ -574,12 +584,12 @@
     const c=ctx||{},d=c.desk||{},mon=c.monitor||null,out=[];
     const down=monitorDownLine(mon,c.monitorError);
     if(down)out.push({key:'mon',tone:'bad',text:down.text,title:down.title});
-    else if(d.trackerDown){const t=`Positions UNKNOWN since ${F.hhmm(mon&&mon.as_of)}: Trade Tracker unavailable (${(mon&&mon.active_reason)||'no reason given'}).`;out.push({key:'tracker',tone:'warn',text:t,title:t});}
+    else if(d.trackerDown){const t=`Positions UNKNOWN since ${F.istClock(mon&&mon.as_of)}: Trade Tracker unavailable (${(mon&&mon.active_reason)||'no reason given'}).`;out.push({key:'tracker',tone:'warn',text:t,title:t});}
     const qf=mon&&mon.quote_feed;
     if(!c.monitorError&&qf&&qf.state==='UNAVAILABLE'){const t=`Option quotes unavailable: ${qf.detail}. Option ideas cannot pass the liquidity checks (shown NO QUOTE) until Kite answers again; nothing is approved or ordered.`;out.push({key:'quotes',tone:'bad',text:t,title:t});}
     const phase=(d.phase&&d.phase.id)||'unknown';
     const sf=c.src?M.stripFacts(c.src,c.now):null;
-    const ageTxt=v=>(typeof v==='number'&&Number.isFinite(v)?fmtAge(v):'?');
+    const ageTxt=v=>(numeric(v)?F.ageLabel(v):'?');
     if(sf&&sf.anyStale&&['live','last','opening'].includes(phase))out.push({key:'stale',tone:'warn',text:`⏸ Prices STALE ${ageTxt(sf.kiteAge)} (limit ${ageTxt(sf.staleLimit)}) · stop/target alerts paused`,
       title:`Prices ${Math.round(sf.kiteAge)} s old (limit ${sf.staleLimit ?? '?'} s): stops and targets are not watched; stop/target alerts are paused until quotes are fresh.`});
     if(phase==='opening'){const t=`${d.phase.label}: new ideas are collected silently; CRITICAL on your trades still interrupts.`;out.push({key:'quiet',tone:'info',text:t,title:t});}
@@ -602,16 +612,14 @@
     if(!e||!e.reached)return null;
     return {key:'entries',tone:'warn',text:e.text,title:e.title};
   }
-  // T-2079: the words are the Backtest page's (lib/ui-core/backtest-status.js): current says nothing; rules changed (with
-  // the rebuild's finish time), partial (which series) or not current say exactly that.
-  function backtestLine(dayPolicy,now){
-    const bt=dayPolicy&&dayPolicy.backtest_results;
-    if(!bt)return null;
-    const st=BT.backtestStatus(bt,{now:now||Date.now()});
-    if(st.kind==='current')return null;
-    return {key:'backtest',tone:'warn',text:`⚠ ${st.text}`,title:bt.message||st.text};
+  // T-2507: the losing-streak warning over the case (desk-day lossPatternBanner), advisory; it replaces the Losses in a row
+  // KPI (a Trades fact). null when there is no warning.
+  function lossLine(banner){
+    if(!banner)return null;
+    const text=`⚠ ${banner.head||'Loss check unknown'}: ${banner.text} · ${banner.advisory}`;
+    return {key:'loss',tone:banner.state==='WARN'?'warn':'info',text,title:banner.tip};
   }
-  return Object.freeze({fmtAge,fmtRupees,fmtPct,ticketOf,factCards,wordCount,phraseCut,caseHead,kindLabel,WARN_RANK,levelsCardOf,CARD_ORDER,CARD_NAMES,
+  return Object.freeze({ticketOf,factCards,wordCount,phraseCut,caseHead,kindLabel,WARN_RANK,levelsCardOf,CARD_ORDER,CARD_NAMES,
     chartSourceOf,chartLevelsOf,chartLevelList,chartStatus,CHART_TFS,chartDefaultTf,chartRequest,testBanner,monitorDownLine,capLineOf,looseTagOf,looseAckRow,alertLineOf,displayMarks,PHONE_TABS,phoneTabOf,phoneTabCounts,
-    STEP_IDS,KEY_HELP,SNOOZE_KEY_MIN,typingIn,deskKeyOf,ackTargetOf,snoozeTargetOf,ackAllTargets,laneOfKey,BOOT_HOLD_MAX_MS,bootPhase,BELOW_LANES,belowText,DECIDE_NOTE,stateLines,backtestLine,alertLoadLine,entriesLine});
+    STEP_IDS,KEY_HELP,SNOOZE_KEY_MIN,typingIn,deskKeyOf,ackTargetOf,snoozeTargetOf,ackAllTargets,laneOfKey,BOOT_HOLD_MAX_MS,bootPhase,BELOW_LANES,belowText,newSinceText,DECIDE_NOTE,stateLines,lossLine,alertLoadLine,entriesLine});
 });

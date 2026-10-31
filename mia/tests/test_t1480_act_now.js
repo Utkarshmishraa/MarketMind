@@ -39,8 +39,9 @@ test('an approaching idea: no stop yet, the distance from the event spot to the 
   const t = V.ticketOf(a, [], src, NOW);
   assert.equal(t.act.stop.text, 'not set yet'); assert.equal(t.act.loss.text, 'set with the entry'); assert.equal(t.stop.sub, 'set with the entry');
   assert.equal(t.act.dist.text, '0.57% to trigger (event spot)'); assert.equal(t.act.dist.label, 'To trigger');
-  assert.equal(t.distCell, true, 'its own header cell: the NOW sub keeps the display quote');
-  assert.equal(V.ticketOf(idea(99.2), [], src, NOW).distCell, false, 'an entry card says it on NOW');
+  // T-2507: the case header keeps the stop and the distance (here: to the trigger, as no stop is set yet)
+  const head = V.caseHead(a, [], t, src, {now: NOW});
+  assert.deepEqual(head.cells.map(c => [c.field, c.label, c.value]), [['stop', 'STOP', 'not set yet'], ['dist', 'To trigger', '0.57% to trigger (event spot)']]);
 });
 
 test('no act-now facts on information rows', () => {

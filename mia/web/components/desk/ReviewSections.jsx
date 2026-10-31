@@ -1,13 +1,13 @@
 'use client';
 // T-1923: the Desk Review keeps Today, Why no alert and Alert history. Watching remains a separate Desk drawer.
+// T-2507: Today = the ideas' outcomes by day (desk-review.js outcomesView), with links to Paper results and Trades.
 import {refetchOnReturn, sessionPeriod} from '@/lib/poll-cadence';
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
 import {ALERT_CAP_PATH} from '@/lib/session-controls';
 import {useDrawer} from '@/components/ui/Drawer';
-import alertFx from '@/components/alerts-global/fx';
-import {F, M, REVIEW, deskApi, deskUrl} from './desk-core';
+import {F, REVIEW, deskApi, deskUrl} from './desk-core';
 import {DESK_KEY} from './useDeskReads';
 import {useDeskLive} from './DeskLive';
 import ReviewBlocks from './ReviewBlocks';
@@ -22,27 +22,21 @@ function DateTools({value, onChange, onRefresh, children}) {
     <button type="button" className="ui-btn" onClick={onRefresh}>Refresh</button>{children}</div>;
 }
 
-function Summary() {
-  const live = useDeskLive();
-  const outcomes = useQuery(poll('outcomes', `${deskApi()}/session-outcomes`, 60000));
-  const closed = useQuery(poll('closed', `${deskApi()}/personal/closed`, 30000));
-  const r = live.reads;
-  const src = {monitor: r.monitor, outcomes: outcomes.data ?? null, closed: closed.data && closed.data.available !== false ? closed.data : null, budget: r.budget, limits: r.limits || {}, riskDay: r.riskDay};
-  const summary = M.dailySummary(src, r.dayPolicy, live.now, alertFx.rankOf);
-  const model = REVIEW.summaryView(summary, F.todayIst());
-  return <><Status text={model.status} /><ReviewBlocks blocks={model.blocks} /></>;
-}
-
 function Outcomes() {
   const [day, setDay] = useState(F.todayIst());
   const q = useQuery(poll('outcomes-day', `${deskApi()}/session-outcomes?date=${encodeURIComponent(day || F.todayIst())}`, 30000));
   const view = q.data ? REVIEW.outcomesView(q.data, day) : null;
-  return <><DateTools value={day} onChange={setDay} onRefresh={() => q.refetch()}><a className={styles.link} href="/paper-ledger">Paper ledger ↗</a></DateTools>
+  return <><DateTools value={day} onChange={setDay} onRefresh={() => q.refetch()} />
     <Status text={q.error ? REVIEW.outcomesFail(q.error) : view ? view.status : ''} />{view ? <ReviewBlocks blocks={view.blocks} /> : null}</>;
 }
 
+// T-2507 (design 8.6): Today is the ideas' own outcomes only. Paper results live on Backtest > Paper and your own trades
+// on Trades; this section links to both and copies neither.
 function Today() {
-  return <div data-testid="desk-review-today"><Summary /><h3>Results by day</h3><Outcomes /></div>;
+  return <div data-testid="desk-review-today">
+    <p className={styles.tools}><a className="ui-btn" href="/paper-ledger" data-testid="review-paper-link">Paper results ›</a>
+      <a className="ui-btn" href="/personal-trades" data-testid="review-trades-link">Your trades ›</a></p>
+    <Outcomes /></div>;
 }
 
 function Quiet() {

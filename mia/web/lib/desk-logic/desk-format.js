@@ -4,15 +4,16 @@
 // Pure functions only (one exception: copyPlainText, with an injectable window/document): no fetch, no storage. Loaded before ideas-view.js (window.MIA_FMT); node tests require()
 // it directly. Decision support only: nothing here sizes, approves or orders anything.
 (function () {
-  // T-1724: num, dateOf, price, hhmm and the test-mode gate live in fmt-core.js (the alert rules and the test-mode hook load
+  // T-1724: num, dateOf, price and the test-mode gate live in fmt-core.js (the alert rules and the test-mode hook load
   // only that file); read here, never copied, and re-exported below.
   const {TEST_TITLE, TEST_LABEL, testGate, moneyFromEntry} = require('./fmt-core.js');
   // T-2288: the helpers the Desk list's row model (desk-rows.js) needs live in desk-format-core.js (the Charts list loads
   // only that file); read here, never copied, and re-exported below.
-  const {num, dateOf, price, hhmm, money, wholeText, signedMoney, words, istDay, todayIst, stampAt, tsOf, kiteName, kiteExpiry,
+  const {num, dateOf, price, istClock, wholeText, words, istDay, todayIst, stampAt, tsOf, kiteName, kiteExpiry,
     LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, gateVerdict, gateValue, approveBlockReason, ageLabel, coarseDuration, staleAge,
     leftText, tradeSide, sideLabel, reviewLines} = require('./desk-format-core.js');
-  const {stopInForce} = require('../stop-in-force.js');   // T-2050: the one stop of an open leg
+  const {stopInForce} = require('../stop-in-force.js');
+  const {sentenceMoney} = require('../ui-core/money.js');   // T-2507: the shared rupee format (whole rupees, true minus)   // T-2050: the one stop of an open leg
   const {rText} = require('../r-format.js');   // T-2155: the one R text
   // T-389 performance: the formatters are built once (Intl objects are costly to create). Same locales and options as
   // the toLocale*String calls they replace, so the output is identical (ECMA-402: toLocaleString = Intl.*Format.format).
@@ -125,11 +126,9 @@
   // 20 Oct gate (T-1119 cards): a stats block without t1_rate printed 'T1 NaN%', and a loss read '₹-128'; the T1 part is
   // shown only when the rate is a number, and a loss per lot reads −₹128 (a gain stays ₹420)
   const btT1 = s => (Number.isFinite(Number(s.t1_rate)) && s.t1_rate !== null ? ` · T1 ${Math.round(s.t1_rate * 100)}%` : '');
-  const btMoney = v => (num(v) && v < 0 ? `−${money(Math.abs(v))}` : money(v));
   const btStats = s => !(s && s.n) ? 'n 0'
-    : btTooFew(s) ? `too few trades to judge (n=${s.n}) · ${btMoney(s.expectancy_rupees)}/lot`
-    : `n ${s.n}${btT1(s)} · ${btMoney(s.expectancy_rupees)}/lot`;
-  const pctText = v => (num(v) ? `${v.toFixed(2)}%` : '—');
+    : btTooFew(s) ? `too few trades to judge (n=${s.n}) · ${sentenceMoney(s.expectancy_rupees)}/lot`
+    : `n ${s.n}${btT1(s)} · ${sentenceMoney(s.expectancy_rupees)}/lot`;
   const lotsText = v => (num(v) ? v.toLocaleString('en-IN', {maximumFractionDigits: 1}) : '—');
   // T-1724: the test-mode gate (TEST_TITLE, TEST_LABEL, testGate) is fmt-core.js's, re-exported below.
 
@@ -147,7 +146,7 @@
     if (l != null && q != null) return `${l} lot${l === 1 ? '' : 's'} (${wholeText(q)} qty)`;
     return q != null ? `${wholeText(q)} qty` : '';
   };
-  const pnlWords = (v, basis) => (!num(v) ? `profit or loss ${UNK}` : v === 0 ? `no profit or loss ${basis}` : `${v > 0 ? 'profit' : 'loss'} ${money(Math.abs(v))} ${basis}`);
+  const pnlWords = (v, basis) => (!num(v) ? `profit or loss ${UNK}` : v === 0 ? `no profit or loss ${basis}` : `${v > 0 ? 'profit' : 'loss'} ${sentenceMoney(Math.abs(v))} ${basis}`);
   const toneOf = v => (!num(v) || v === 0 ? '' : v > 0 ? 'up' : 'down');
   const keyCard = (label, value, sub, tone) => ({label, value, sub: sub || '', tone: tone || ''});
   /** Price ladder, highest first; each rung says what it means for the whole position in ₹ from the entry (gross). */
@@ -160,7 +159,7 @@
     return rungs.map(p => {
       const rupees = p.kind !== 'entry' && num(entry) && q != null ? sign * (p.price - entry) * q : null;
       const fine = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}₹${price(Math.abs(v))}`;   // per-share rungs keep the paise
-      return {...p, value: price(p.price), rupees: rupees == null ? '' : paise ? fine(rupees) : signedMoney(rupees), tone: toneOf(rupees)};
+      return {...p, value: price(p.price), rupees: rupees == null ? '' : paise ? fine(rupees) : sentenceMoney(rupees, {sign: true}), tone: toneOf(rupees)};
     });
   }
   /** An open position of yours (the desk row's /monitor record). leg = the risk-day leg (charges included) when present. */
@@ -195,8 +194,8 @@
       const gross = num(o.avg_price) && num(o.quantity) ? sign * (stop - o.avg_price) * Math.abs(o.quantity) : null;
       const v = withCharges ? leg.pnl_at_stop : gross;
       risk = !num(v) ? {text: `If the price ${move} to the stop ${rs(stop)}, the loss is ${UNK}.`, unknown: true}
-        : v >= 0 ? {text: `If the price ${move} to the stop ${rs(stop)}, you keep about ${money(v)} ${withCharges ? 'after charges' : 'before charges'}: the stop is past your entry.`, unknown: false}
-          : {text: `If the price ${move} to the stop ${rs(stop)}, you lose about ${money(Math.abs(v))} ${withCharges ? 'including charges' : 'before charges'}.`, unknown: false};
+        : v >= 0 ? {text: `If the price ${move} to the stop ${rs(stop)}, you keep about ${sentenceMoney(v)} ${withCharges ? 'after charges' : 'before charges'}: the stop is past your entry.`, unknown: false}
+          : {text: `If the price ${move} to the stop ${rs(stop)}, you lose about ${sentenceMoney(Math.abs(v))} ${withCharges ? 'including charges' : 'before charges'}.`, unknown: false};
     }
     const cards = [
       keyCard('Entry ₹', num(o.avg_price) ? price(o.avg_price) : UNK, 'your average price'),
@@ -204,7 +203,7 @@
       keyCard('Stop ₹', num(stop) ? price(stop) : UNK, num(stop) ? [ruleStop ? (o.stop_trailed && num(o.initial_stop) ? `trailed · at entry ${price(o.initial_stop)}` : 'current stop') : `in force · ${force.word}`,
         force && force.trail ? `${force.trail.word} ${price(force.trail.stop)}` : ''].filter(Boolean).join(' · ') : 'no stop set', num(stop) ? '' : 'act'),
       keyCard('Target ₹', t.length ? price(t[0]) : '—', t.length ? `T1${t[1] != null ? ` · T2 ${price(t[1])}` : ''}` : 'no target'),
-      ...(noPnl ? [] : [keyCard('P&L now', num(o.pnl) ? signedMoney(o.pnl) : UNK, 'before charges', stale ? 'stale' : toneOf(o.pnl))]),
+      ...(noPnl ? [] : [keyCard('P&L now', num(o.pnl) ? sentenceMoney(o.pnl, {sign: true}) : UNK, 'before charges', stale ? 'stale' : toneOf(o.pnl))]),
       keyCard('Trade R now', num(tradeR) ? signR(tradeR) : UNK, num(tradeR) ? 'from the stop at entry' : 'Tracker: no stop at entry', num(tradeR) ? '' : 'act'),
     ];
     const pts = [
@@ -227,13 +226,13 @@
     const perLot = v => moneyFromEntry(v, entry, lot, sell ? -1 : 1);   // T-2376: the one rule (fmt-core.js)
     const loss = perLot(stop);
     const sentence = num(entry)
-      ? `The idea: enter only if the ${what} trades ${sell ? 'below' : 'above'} ${rs(entry)}. Stop ${rs(stop)}${t.length ? `, first target ${rs(t[0])}` : ''}.${num(loss) ? ` If the stop is hit, 1 lot loses about ${money(Math.abs(loss))} before charges.` : ''}`
+      ? `The idea: enter only if the ${what} trades ${sell ? 'below' : 'above'} ${rs(entry)}. Stop ${rs(stop)}${t.length ? `, first target ${rs(t[0])}` : ''}.${num(loss) ? ` If the stop is hit, 1 lot loses about ${sentenceMoney(Math.abs(loss))} before charges.` : ''}`
       : `The idea's entry price is ${UNK}.`;
     const cards = [
       keyCard('Entry ₹', num(entry) ? price(entry) : UNK, `only ${sell ? 'below' : 'above'} this`),
-      keyCard('Stop ₹', num(stop) ? price(stop) : UNK, num(loss) ? `${signedMoney(loss)} per lot` : 'per-lot loss unknown', num(stop) ? '' : 'act'),
-      keyCard('Target 1 ₹', t[0] != null ? price(t[0]) : '—', num(perLot(t[0])) ? `${signedMoney(perLot(t[0]))} per lot` : ''),
-      ...(t[1] != null ? [keyCard('Target 2 ₹', price(t[1]), num(perLot(t[1])) ? `${signedMoney(perLot(t[1]))} per lot` : '')] : []),
+      keyCard('Stop ₹', num(stop) ? price(stop) : UNK, num(loss) ? `${sentenceMoney(loss, {sign: true})} per lot` : 'per-lot loss unknown', num(stop) ? '' : 'act'),
+      keyCard('Target 1 ₹', t[0] != null ? price(t[0]) : '—', num(perLot(t[0])) ? `${sentenceMoney(perLot(t[0]), {sign: true})} per lot` : ''),
+      ...(t[1] != null ? [keyCard('Target 2 ₹', price(t[1]), num(perLot(t[1])) ? `${sentenceMoney(perLot(t[1]), {sign: true})} per lot` : '')] : []),
     ];
     const pts = [...t.slice(0, 2).map((v, i) => ({key: `t${i + 1}`, label: `Target ${i + 1}`, price: v, kind: 'target', note: 'if reached'})),
       {key: 'entry', label: 'Entry', price: entry, kind: 'entry', note: 'trigger'}, {key: 'stop', label: 'Stop', price: stop, kind: 'stop', note: 'exit if reached'}];
@@ -244,14 +243,14 @@
     const z = s && typeof s === 'object' ? s : {};
     const allIn = num(z.loss_per_lot_all_in) ? z.loss_per_lot_all_in : null;
     const sentence = num(allIn)
-      ? `With 1 lot, if the stop is hit you lose about ${money(allIn)} including charges and slippage.`
-      : num(z.loss_per_lot_at_stop) ? `With 1 lot, the loss to the stop is ${money(z.loss_per_lot_at_stop)} before charges; the all-in loss is ${UNK}.`
+      ? `With 1 lot, if the stop is hit you lose about ${sentenceMoney(allIn)} including charges and slippage.`
+      : num(z.loss_per_lot_at_stop) ? `With 1 lot, the loss to the stop is ${sentenceMoney(z.loss_per_lot_at_stop)} before charges; the all-in loss is ${UNK}.`
         : `The loss for 1 lot is ${UNK} (details below).`;
     const cards = [
-      keyCard('Cash per lot', num(z.cash_per_lot) ? money(z.cash_per_lot) : UNK, 'premium + buy charges', num(z.cash_per_lot) ? '' : 'act'),   // T-882: no 1R
-      keyCard('Loss at stop', num(allIn) ? money(allIn) : UNK, '1 lot, all-in', num(allIn) ? '' : 'act'),
+      keyCard('Cash per lot', num(z.cash_per_lot) ? sentenceMoney(z.cash_per_lot) : UNK, 'premium + buy charges', num(z.cash_per_lot) ? '' : 'act'),   // T-882: no 1R
+      keyCard('Loss at stop', num(allIn) ? sentenceMoney(allIn) : UNK, '1 lot, all-in', num(allIn) ? '' : 'act'),
       keyCard('Lots that fit', num(z.lots_that_fit) ? String(z.lots_that_fit) : UNK, 'advisory only', num(z.lots_that_fit) ? '' : 'act'),
-      keyCard('Worst case', num(z.worst_case_per_lot) ? money(z.worst_case_per_lot) : UNK, 'per lot, premium to zero', num(z.worst_case_per_lot) ? '' : 'act'),
+      keyCard('Worst case', num(z.worst_case_per_lot) ? sentenceMoney(z.worst_case_per_lot) : UNK, 'per lot, premium to zero', num(z.worst_case_per_lot) ? '' : 'act'),
     ];
     return {sentence, cards};
   }
@@ -279,7 +278,7 @@
     const unit = o.unitWord || (o.option ? 'unit' : 'share');
     const status = String(o.status || '').toUpperCase();
     const triggered = status === 'TRIGGERED';
-    const lead = o.lead || (triggered ? 'Triggered' : 'Watch only');
+    const lead = o.lead || (triggered ? 'Triggered' : 'Not takeable now');
     const levels = `${num(o.stop) ? `a stop at ${rs(o.stop)}${num(risk) ? ` (${rs(risk)} ${stopSide}, risk per ${unit})` : ''}` : `a stop ${UNK}`}${t.length ? ` and a first target at ${rs(t[0])}` : ''}`;
     const tail = o.tail || (triggered ? 'Tracked on paper; nothing to approve.' : 'Nothing to approve now.');
     const sentence = !num(trig) ? `${lead}: the trigger price of ${name} is ${UNK}. ${tail}`
@@ -350,24 +349,6 @@
     const first = list[0].n, last = list[list.length - 1].n;
     return `${num(first) ? `Step${first === last ? '' : 's'} ${first === last ? first : `${first}–${last}`} · ` : ''}${joined.charAt(0).toUpperCase()}${joined.slice(1)} ${w.length === 1 ? "doesn't" : "don't"} apply to ${KIND_WORDS[kind] || 'this row'}.`;
   }
-  // T-1559: why /market-context had no context (orchestrator/market_context.py reasons; context-panel.js waitState adds
-  // NO_ANSWER / NETWORK / HTTP_<status>), in words; an unknown code is shown in words as it came
-  const CONTEXT_REASON_WORDS = Object.freeze({NO_OPTION_DATA: 'it has no option data for this symbol',
-    // T-2231: a stock's options trade, but market-data builds the option chain for index underlyings only
-    CHAIN_NOT_SERVED: 'the option chain is not built for this stock (market-data builds index chains only)',
-    KITE_SESSION_EXPIRED: 'the Kite session has expired; log in to Kite again', INSIGHT_UNREACHABLE: 'the Insight data service is not answering',
-    INVALID_SYMBOL: 'the symbol is not valid', NOT_READ_YET: 'the first read is still running; the card reads again every 30 s',
-    NO_ANSWER: 'no answer within 6 s; the card reads again every 30 s', NETWORK: 'the request did not reach the Orchestrator'});
-  const contextReason = code => CONTEXT_REASON_WORDS[code] || (/^HTTP_\d+$/.test(code) ? `the request failed (${code.replace('_', ' ')})` : words(code));
-  /** The side card's market-context line: never an empty header. state = loading | none | nopanel | nosymbol; reason = the
-   * answer's code when there was one (T-1559). */
-  function contextText(state, symbol, reason) {
-    if (state === 'nosymbol' || !symbol) return 'Market context unavailable: this row has no underlying symbol to look up.';
-    if (state === 'nopanel') return 'Market context unavailable: the Insight context reader is not loaded on this page.';
-    if (state === 'loading') return `Reading the market context for ${symbol} from Insight…`;
-    if (reason) return `Market context unavailable: Insight returned no context for ${symbol}: ${contextReason(String(reason))}. Nothing is inferred.`;
-    return `Market context unavailable: Insight returned no context for ${symbol} (the Insight service is not answering, or it has no data for this symbol yet). Nothing is inferred.`;
-  }
 
   /** One line per word, beginner wording (shown under the key figures). */
   const PLAIN_TERMS = Object.freeze({
@@ -400,8 +381,8 @@
   // T-1473: the ONE plain-words map shared with the web (mia/web/lib/ui-core/plain-words.js, an ES module the page hands
   // over as globalThis.MIA_PLAIN). Read when text is rendered; without it (a page that does not load it) text passes unchanged.
   const plainText = s => { const P = globalThis.MIA_PLAIN; return P && typeof s === 'string' ? P.plainText(s) : s; };
-  const MIA_FMT = Object.freeze({plainText, tradeSide, sideLabel, plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, contextText, plainPosition, plainIdea, plainIdeaRisk, priceLadder, PLAIN_TERMS, testGate, TEST_LABEL, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, eventWords, istDay, sessionDay, todayIst, stamp, stampAt, tsOf, kiteName, kiteExpiry,
+  const MIA_FMT = Object.freeze({plainText, tradeSide, sideLabel, plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, plainPosition, plainIdea, plainIdeaRisk, priceLadder, PLAIN_TERMS, testGate, TEST_LABEL, TEST_TITLE, num, price, ist, istClock, words, eventWords, istDay, sessionDay, todayIst, stamp, stampAt, tsOf, kiteName, kiteExpiry,
     LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, initialStopText, paperStop, newestEntryFirst, levelsIssueText, gateVerdict, gateValue, BT_LAYER, btMonth, btStats,
-    approveBlockReason, pctText, lotsText, ageLabel, coarseDuration, staleAge, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip, testQueueRows, reviewLines});
+    approveBlockReason, lotsText, ageLabel, coarseDuration, staleAge, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip, testQueueRows, reviewLines});
   module.exports = MIA_FMT;
 })();

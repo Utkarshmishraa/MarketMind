@@ -1,7 +1,7 @@
 // T-2435 (owner 30 Oct 2026): the Desk's "Your watchlist (outside calls)" card in plain words. Pure: every number and
 // word comes from GET outside-calls/watchlist (deskApi) (orchestrator/outside_watchlist.py); no maths here except
 // formatting. OUTSIDE CALL: never a MarketMind idea, never Ready to take, never an order.
-import {fmtPrice, fmtRupees} from '../../lib/personal-trades.js';
+import {exactMoney, fixed, signedNumber} from '../../lib/ui-core/money.js';   // T-2507: the shared number formats
 import {istStamp} from '../../lib/ist-format.js';
 import {verdictView} from '../paper-ledger/outside-calls.js';
 
@@ -13,16 +13,16 @@ const levelWord = key => LEVEL_WORDS[key] || (/^T(\d)$/.test(key) ? `target ${ke
 /** "219 (2.0 away, +0.9%)" — how far a level is from the price now; "219" when there is no price. */
 export function distanceText(d) {
   if (!d) return '';
-  if (d.points === null || d.points === undefined) return fmtPrice(d.level);
-  if (d.points === 0) return `${fmtPrice(d.level)} (at the price)`;
-  const pct = d.pct === null || d.pct === undefined ? '' : `, ${d.pct > 0 ? '+' : ''}${d.pct}%`;
-  return `${fmtPrice(d.level)} (${fmtPrice(Math.abs(d.points))} ${d.points > 0 ? 'above' : 'below'} the price${pct})`;
+  if (d.points === null || d.points === undefined) return fixed(d.level);
+  if (d.points === 0) return `${fixed(d.level)} (at the price)`;
+  const pct = d.pct === null || d.pct === undefined ? '' : `, ${signedNumber(d.pct, 1, '%')}`;
+  return `${fixed(d.level)} (${fixed(Math.abs(d.points))} ${d.points > 0 ? 'above' : 'below'} the price${pct})`;
 }
 
 /** One watchlist card: {id, title, state, source, price, lines: [[label, text]], verdict, alerted, label, actions}. */
 export function watchCardView(card) {
   const lines = [];
-  const price = card.price === null || card.price === undefined ? null : fmtPrice(card.price);
+  const price = card.price === null || card.price === undefined ? null : fixed(card.price);
   const priceText = price === null ? `No price: ${card.price_note || card.not_watched || 'not read yet'}`
     : `${price} at ${istStamp(card.price_at) || 'time unknown'}${card.fresh ? '' : ` (${card.price_note || 'not a fresh live price'})`}`;
   lines.push(['Price', priceText]);
@@ -33,7 +33,7 @@ export function watchCardView(card) {
   if (card.alerted?.length) lines.push(['Alerted', card.alerted.map(levelWord).join(', ') + ' reached']);
   if (card.state === 'BOUGHT') {
     const p = card.position;
-    lines.push(['Your Kite position', p ? `${p.status === 'OPEN' ? 'open' : String(p.status || '').toLowerCase()} ${p.quantity ?? ''} at ${fmtPrice(p.avg_price)}, P&L ${fmtRupees(p.pnl)}`.replace('  ', ' ')
+    lines.push(['Your Kite position', p ? `${p.status === 'OPEN' ? 'open' : String(p.status || '').toLowerCase()} ${p.quantity ?? ''} at ${fixed(p.avg_price)}, P&L ${exactMoney(p.pnl, {sign: true})}`.replace('  ', ' ')
       : (card.position_note || 'not found')]);
   }
   if (card.not_watched && price !== null) lines.push(['Live price', card.not_watched]);

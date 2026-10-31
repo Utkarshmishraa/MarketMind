@@ -64,8 +64,8 @@ describe('your watchlist: the rule checks and the card in plain words', () => {
   it('a watching card says the price with its time, the distance to every level, what alerted and offers Bought / Remove', () => {
     const v = watchCardView(card());
     const lines = Object.fromEntries(v.lines);
-    expect(lines['Entry above']).toBe('219.00 (2.00 below the price, -0.9%)');
-    expect(lines.Stop).toBe('180.00 (41.00 below the price, -18.6%)');
+    expect(lines['Entry above']).toBe('219.00 (2.00 below the price, −0.9%)');
+    expect(lines.Stop).toBe('180.00 (41.00 below the price, −18.6%)');
     expect(lines['Target 1']).toBe('250.00 (29.00 above the price, +13.1%)');
     expect(lines.Alerted).toBe('entry reached');
     expect(lines.Price).toMatch(/^221.00 at /);

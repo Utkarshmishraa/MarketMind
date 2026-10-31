@@ -29,9 +29,9 @@ const src = {session: {mode: 'LIVE', calendar_verified: true}, limits: {},
 const desk = M.buildDesk(src, {now: NOW});
 const lane = id => desk.lanes.find(l => l.id === id);
 
-describe('T-2111 the lanes: My trades, Ready to take, Watch only, Finished', () => {
+describe('T-2111 / T-2507 the lanes: My trades, Ready, Not takeable now, Done today', () => {
   it('has exactly these four lanes; Take with care and Waiting for entry price are gone', () => {
-    expect(desk.lanes.map(l => [l.id, l.title.split(' · ')[0]])).toEqual([['active', 'My trades'], ['decide', 'Ready to take'], ['watch', 'Watch only'], ['done', 'Finished']]);
+    expect(desk.lanes.map(l => [l.id, l.title.split(' · ')[0]])).toEqual([['active', 'My trades'], ['decide', 'Ready'], ['watch', 'Not takeable now'], ['done', 'Done today']]);
   });
   it('Ready to take holds only the server TAKE card; a new WATCH card and the held card are Watch only, newest first', () => {
     expect(lane('decide').rows.map(r => r.ideaId)).toEqual(['T1']);
@@ -53,11 +53,11 @@ describe('T-2111 the wording on each card', () => {
     expect(row.approval.mode).toBe('approve');
     expect(row.chip.text).toBe('READY TO TAKE');
   });
-  it('a WATCH card: "Watch only — do not trade" and its one reason, no buy word, no Approve', () => {
+  it('a WATCH card: "Not takeable now" and its one reason, no buy word, no Approve', () => {
     for (const key of ['q:E-W1', 'q:E-H1']) {
       const row = desk.byKey.get(key);
       const v = M.rowView(row, null, false);
-      expect(v.watch).toMatch(/^Watch only — do not trade · /);
+      expect(v.watch).toMatch(/^Not takeable now · /);
       expect(v.take).toBeNull();
       expect(row.approvable).toBe(false);
       expect(row.approval.mode).toBe('none');
@@ -66,8 +66,8 @@ describe('T-2111 the wording on each card', () => {
       expect((decision.actions || []).map(a => a.id)).not.toEqual(expect.arrayContaining(['approve']));
       expect((decision.actions || []).map(a => a.id)).not.toEqual(expect.arrayContaining(['override']));
     }
-    expect(M.rowView(desk.byKey.get('q:E-W1'), null, false).watch).toBe('Watch only — do not trade · Entry not triggered: wait for 121.68');
-    expect(M.rowView(desk.byKey.get('q:E-H1'), null, false).watch).toBe('Watch only — do not trade · Backtest loses: −₹380/lot after costs');
+    expect(M.rowView(desk.byKey.get('q:E-W1'), null, false).watch).toBe('Not takeable now · Entry not triggered: wait for 121.68');
+    expect(M.rowView(desk.byKey.get('q:E-H1'), null, false).watch).toBe('Not takeable now · Backtest loses: −₹380/lot after costs');
     expect(desk.byKey.get('q:E-W1').side).toBe('CE · bullish');
   });
   it('T-2112: a watched card shows its paper line, labelled paper; a TAKE card shows none', () => {

@@ -10,8 +10,9 @@ const REVIEW = require('../lib/desk-logic/desk-review.js');
 const RETIRED = ['paperView', 'paperIdeasUrl', 'paperIdeaTime', 'paperLedgerHref', 'scannerView', 'scannerFail', 'SCAN_FILTERS',
   'SCAN_NOTE', 'indicatorsView', 'engineView', 'ENGINE_DOWN', 'OBSERVED_FAIL', 'observedHitRateLines', 'releaseView',
   'serviceHealthView', 'batchHealthView', 'servicePerfView', 'OPS_BATCH', 'auditView', 'decisionWord', 'isEntryAlert',
-  'entryAlertsView', 'flawOutcome', 'FLAW_TITLES', 'FLAW_KIND', 'shownAs', 'closedTrackerReview', 'contractName'];
-const DRAWN = ['SECTIONS', 'summaryView', 'outcomesView', 'outcomesFail', 'quietView', 'quietFail', 'flawsView', 'candidatesView',
+  'entryAlertsView', 'flawOutcome', 'FLAW_TITLES', 'FLAW_KIND', 'shownAs', 'closedTrackerReview', 'contractName',
+  'summaryView'];   // T-2507: Review > Today is the ideas' outcomes only (design 8.6)
+const DRAWN = ['SECTIONS', 'sectionFromSearch', 'outcomesView', 'outcomesFail', 'quietView', 'quietFail', 'flawsView', 'candidatesView',
   'CANDIDATE_TEXT', 'alertsView', 'alertsCsvHref', 'watchingView', 'testDayView', 'testDaySteps', 'testDayLatest', 'testDayNoRun',
   'testDayBanner', 'TEST_DAY_TEXT', 'REPLAY_TFS', 'REPLAY_TEXT', 'replayDefaultDate', 'replayBars', 'replayDetail', 'replaySummary'];
 

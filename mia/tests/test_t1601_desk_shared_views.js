@@ -1,63 +1,13 @@
-// T-1601 (part A): the pure pieces both Desks now share for the NIFTY drawer's plan (desk-watch.js sessionPlanView), the
-// case file's Market context card (context-panel.js rowSpec, urlFor, chipTexts, hintView, metaText, staleText) and the
-// Review sections (desk-review.js summaryView ... watchingView: one view, drawn by the old Desk's renderBlocks and the React
-// Desk's ReviewBlocks). SIMULATED inputs only; fixed clock.
+// T-1601 (part A): the pure pieces of the Review sections (desk-review.js outcomesView ... watchingView: one view, drawn
+// by the React Desk's ReviewBlocks). T-2507: the NIFTY plan view moved to the Dashboard (the Desk links to it) and the
+// Market context card is deleted (the Option strike context line replaces it), so their tests are gone with them.
+// SIMULATED inputs only; fixed clock.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {test} = require('node:test');
 const dash = path.join(__dirname, '../web/lib/desk-logic');
-const W = require(path.join(dash, 'desk-watch.js'));
-const C = require(path.join(dash, 'context-panel.js'));
 const R = require(path.join(dash, 'desk-review.js'));
-const M = require(path.join(dash, 'desk-model.js'));
-
-const T0 = Date.parse('2026-10-16T11:30:00+05:30');
-const plan = status => ({bias: {value: 'TREND_UP', as_of: '2026-10-16T13:50:00+05:30', stale: status === 'LAPSED'},
-  today: {status, set_at_ist: '09:30', window_closes_ist: '15:40', levels: {bullish_above: 25210.5, bearish_below: 25080, upside: [25260, 25300], downside: [25030]},
-    contracts: {CE: {label: 'SIMULATED NIFTY 25200 CE', lot_size: 65}}, contract_reasons: {PE: 'no PE contract (SIMULATED)'}},
-  history: [{session: '2026-10-01', set_at_ist: '09:30', status: 'LAPSED', window_closes_ist: '15:40', levels: {bullish_above: 25120, bearish_below: 24990}}]});
-
-test('sessionPlanView: set time, window, levels, contracts and history; a stale bias says its age in minute steps', () => {
-  const v = W.sessionPlanView(plan('PENDING'), T0);
-  const row = k => v.rows.find(r => r[0] === k);
-  assert.equal(row('Set')[1], '09:30 IST');
-  assert.equal(row('Status')[1], 'window open until 15:40');
-  assert.equal(row('Bullish above')[1], '25,210.5 → 25,260 → 25,300');
-  assert.equal(row('CE to watch')[1], 'SIMULATED NIFTY 25200 CE (lot 65)');
-  assert.deepEqual(row('PE to watch'), ['PE to watch', 'no PE contract (SIMULATED)', 'mute']);
-  assert.deepEqual(v.history, ['2026-10-01 · set 09:30 · above 25,120 · below 24,990 · closed 15:40']);
-  const late = W.sessionPlanView(plan('LAPSED'), Date.parse('2026-10-16T15:50:00+05:30'));
-  assert.equal(late.rows.find(r => r[0] === 'Status')[1], 'window closed 15:40');
-  assert.equal(late.rows[0][1], 'TREND_UP · as of 13:50 · STALE · 2 h');
-  const none = W.sessionPlanView({reason: 'no NIFTY plan recorded today yet (SIMULATED)'}, T0);
-  assert.equal(none.status, 'UNAVAILABLE');
-  assert.equal(none.rows.at(-1)[1], 'Not available: no NIFTY plan recorded today yet (SIMULATED)');   // T-1865 plain words
-  assert.equal(W.errorView('HTTP 503').bias.text, 'NIFTY bias unavailable (HTTP 503)');
-});
-
-test('Market context: what a row asks for, the chips with their basis, the hint, the source line and STALE with why', () => {
-  const spec = C.rowSpec({kind: 'position', src: {underlying: 'NIFTY'}}, M);
-  assert.equal(spec.symbol, 'NIFTY');
-  assert.equal(C.rowSpec({kind: 'watch', src: {}}, M).symbol, 'NIFTY');
-  assert.equal(C.rowSpec({kind: 'pick', src: {}, symbol: 'SIMSTK1'}, M).symbol, 'SIMSTK1');
-  assert.equal(C.rowSpec({kind: 'position', src: {}}, M), null);
-  assert.equal(C.urlFor({symbol: 'NIFTY', side: 'CE', strike: 25150, action: 'BUY'}), '/api/orchestrator/market-context?symbol=NIFTY&side=CE&action=BUY&strike=25150');
-  assert.equal(C.urlFor({symbol: 'NIFTY', strike: NaN, action: 'BUY'}), '/api/orchestrator/market-context?symbol=NIFTY');
-  const d = {available: true, symbol: 'NIFTY', spot: 25184.3, spot_change_pct: 0.42, pcr: {value: 0.92, band: 'NEUTRAL', bias: 'NEUTRAL', bullish_above: 1.2, bearish_below: 0.8},
-    source: 'Insight (SIMULATED)', as_of: new Date(Date.now() - 60000).toISOString(), age_seconds: 60, expiry: '2026-10-13', stale: true, stale_reason: 'not live (SIMULATED)',
-    position_hint: {status: 'ALIGNED', action: 'BUY', side: 'CE', strike: 25150, direction: 'BULLISH', reasons: ['SIMULATED reason'], note: 'n'}};
-  const chips = C.chipTexts(d);
-  assert.equal(chips.spot[0], 'NIFTY 25,184.3 +0.42%');
-  assert.equal(chips.spot[1], 'up');
-  assert.equal(chips.pcr[0], 'PCR 0.92 neutral');
-  assert.deepEqual(C.CHIP_ORDER.filter(k => chips[k]), ['spot', 'pcr']);
-  assert.equal(C.hintView(d.position_hint).text, 'long CE 25,150 (bullish) — SIMULATED reason');
-  assert.equal(C.hintView({}), null);
-  assert.match(C.metaText(d), /^Insight \(SIMULATED\) · \d\d:\d\d today · 1 min ago · exp Tue 13 Oct · information only, not yet calibrated$/);
-  assert.equal(C.staleText(d), 'STALE · not live (SIMULATED)');
-  assert.equal(C.usable({available: false}), false);
-});
 
 test('Review views: results by day, why no alert, flaws, alert history, and watching as blocks (T-1923: the Where things moved map is deleted; T-1935: the views no screen drew are deleted)', () => {
   const out = R.outcomesView({session: 'SIMULATED', as_of: '2026-10-16T11:30:00+05:30', note: 'SIMULATED',
@@ -92,12 +42,12 @@ test('Review views: results by day, why no alert, flaws, alert history, and watc
   assert.equal(R.watchingView([]).blocks[0].t, 'empty');
   assert.equal(R.mapView, undefined);
   assert.equal(R.MAP, undefined);
-  assert.equal(R.summaryView({available: false, text: 'available from 15:45 IST'}, '2026-10-16').status, 'available from 15:45 IST');
+  assert.equal(R.summaryView, undefined, 'T-2507: Review > Today shows idea outcomes only (no day summary)');
 });
 
 test('the old Desk draws every ported section from these views (no inline copy)', () => {
   const src = fs.readFileSync(path.join(dash, 'desk-review.js'), 'utf8');
-  for (const v of ['summaryView', 'outcomesView', 'quietView', 'flawsView', 'alertsView', 'watchingView']) {
+  for (const v of ['outcomesView', 'quietView', 'flawsView', 'alertsView', 'watchingView']) {
     assert.match(src, new RegExp(`renderBlocks\\(\\s*(?:\\w+\\(|v\\.|${v})|${v}\\(`), v);
   }
   assert.equal((src.match(/const FLAW_TITLES = /g) || []).length, 1);

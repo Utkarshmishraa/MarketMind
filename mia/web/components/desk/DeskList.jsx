@@ -111,6 +111,7 @@ export function DeskRow({row, asset = null, selected, flash = false, glossary, o
           {v.dots.map(d => <i key={d.id} className={styles.dot} data-tone={d.tone} data-q={d.id} />)}</span> : null}
         {asset ? <Chip text={asset} tone="mute" testid="row-asset" /> : null}
         {v.side ? <span className={styles.side} data-field="side">{v.side}</span> : null}
+        {v.dte ? <Chip text={v.dte.text} tone={v.dte.today ? 'act' : 'mute'} testid="row-expiry" /> : null}
         {v.evidence ? <Chip text={`Evidence · ${v.evidence.word}`} tone="info" title={v.evidence.title} testid="trade-evidence" /> : null}
         {v.status ? <Chip text={v.status.word} tone={v.status.tone} title={v.status.title} testid="idea-status" /> : null}
         {v.weak ? <Chip text={v.weak.short} tone="crit" title={v.weak.tip} testid="weak-entry" /> : null}
@@ -170,7 +171,7 @@ function useBelowCounts(ref, sig) {
 
 const CHART_DRAWERS = `${QUICK_VIEW_DRAWER_ID} ${DESK_CHART_DRAWER}`;
 
-export default function DeskList({desk, selected, flash = null, glossary, onSelect, bp, phone, isAcked, folds, setFold, laneFoot = null}) {
+export default function DeskList({desk, selected, flash = null, glossary, onSelect, bp, phone, isAcked, folds, setFold, laneFoot = null, since = null}) {
   // T-1607 (desk-ctx-close, T-1280): a click on a row closes an open KPI drawer (the NIFTY context, a KPI's basis), as the
   // old Desk's panel did; the chart drawer stays (it follows the selection; data-drawer-keep exempts it from T-1942's
   // click-outside close)
@@ -194,6 +195,7 @@ export default function DeskList({desk, selected, flash = null, glossary, onSele
     const title = folded ? M.FOOTER_SHORT[lane.id] || lane.title : lane.title;
     const count = `${lane.total}${lane.historyCapped ? ' · newest 200 shown' : ''}${foldedAlerts ? ` · ${foldedAlerts} alert${foldedAlerts === 1 ? '' : 's'}` : ''}`;
     const nBelow = below[`${sec.id}:${lane.id}`];
+    const fresh = lane.id === 'active' ? '' : V.newSinceText(lane.rows, since);   // T-2507: new since your last look
     return (
       // T-1645 (axe aria-required-children): one listbox per lane holding only its row options; heads and notes sit outside it
       <section key={lane.id} className={styles.lane} data-lane={lane.id} data-urgency={topUrgency(lane.rows.map(rowUrgency))} data-folded={folded || undefined} aria-label={`${sec.title} · ${lane.title}`}>
@@ -201,6 +203,7 @@ export default function DeskList({desk, selected, flash = null, glossary, onSele
         <FoldHead open={!folded} onToggle={() => setFold(fkey, folded)} className={styles.lanehead}
           newest={folded ? newestTime(lane.rows.map(r => r.sortAt)) : null} testid="desk-lane-head">
           <span title={lane.title}>{title}</span> <span className={styles.count} data-field="count">{count}</span>
+          {fresh ? <span className={styles.count} data-testid="lane-new-since">{` · ${fresh}`}</span> : null}
         </FoldHead>
         {lane.note ? <p className={styles.lanesum} data-testid="lane-note">{lane.note}</p> : null}
         {folded ? null : <>

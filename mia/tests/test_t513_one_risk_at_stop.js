@@ -27,16 +27,7 @@ test('T-513: the Tracker item and the /monitor row give the same risk at the sto
 
 test('T-513: the 1-lot entry-size figure is labelled as the entry stop, before charges (T-887: rupees, no 1R)', () => {
   const t = M.heldSizing(monitorRow, {one_r: 1628.69});
-  assert.match(t, /1 lot ₹7,507\.50?, held quantity ₹45,045(\.00)? to the entry stop, before charges/);
+  assert.match(t, /1 lot ₹7,508, held quantity ₹45,045 to the entry stop, before charges/);
   assert.doesNotMatch(t, /\bR\b|1R|fit/);
 });
 
-test('T-887: no "above 1R" count exists any more (the personal 1R is removed, T-882), even with an old 1R served', () => {
-  const src = {monitor: {active: [{...monitorRow, sizing: null}], closed_today: {day: {trades: 0, entries_today: 1}}},
-    closed: {items: []}, budget: {one_r: 1628.69}, limits: {last_entry_time: '14:45'}, riskDay};
-  const policy = {new_idea_sound: {summary_from_ist: '15:45', valid: true}, ranking: {available: false, reason: 'test'}};
-  const s = M.dailySummary(src, policy, Date.parse('2026-10-09T16:00:00+05:30'), null);
-  assert.equal(s.rules.above1R.n, null);   // old code: 1 (8,563.48 > the old 1R 1,628.69)
-  assert.match(s.rules.above1R.text, /removed, T-882/);
-  assert.doesNotMatch(s.rules.above1R.text, /\b1R\b/);
-});

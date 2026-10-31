@@ -251,5 +251,12 @@
     } finally { if (t) clearTimeout(t); }
   }
 
-  return {REFRESH_MS, createCore, subjectOf, rowExplain, isAlertRow, guardHit, answerFailedCheck, aiFetchJson, librarySources, withSources, API, WITHHELD_VALIDATION};
+  // T-2507 (design 8.2 Desk): the AI note's card face is its first sentence (markdown marks dropped); the drawer shows all
+  function briefText(text) {
+    const plain = String(text || '').replace(/^\s*(?:[-*]|\d+\.|#+)\s+/gm, '').replace(/[*_`>]/g, '').replace(/\s+/g, ' ').trim();
+    const m = /^(.+?[.!?])(?:\s|$)/.exec(plain);
+    return m ? m[1] : plain;
+  }
+
+  return {REFRESH_MS, createCore, subjectOf, rowExplain, isAlertRow, guardHit, answerFailedCheck, aiFetchJson, librarySources, withSources, briefText, API, WITHHELD_VALIDATION};
 });
