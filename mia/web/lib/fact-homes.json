@@ -63,11 +63,11 @@
       "planned": "lib/data-freshness.js", "allowed_links": ["/system?view=services"]},
     {"id": "open-risk", "kind": "fact", "name": "Open trades count and money at risk at stops (total)",
       "home": {"page": "header", "card": "Open risk"},
-      "module": "components/shell/market-panel.js", "function": "openRiskView",
-      "planned": "lib/open-risk.js", "allowed_links": ["/personal-trades"]},
+      "module": "lib/open-risk.js", "function": "openRiskTotal",
+      "allowed_links": ["/personal-trades"]},
     {"id": "trade-risk", "kind": "fact", "name": "Risk per open trade (rupees to stop)",
       "home": {"page": "/personal-trades", "card": "Open rows"},
-      "module": null, "function": null, "planned": "lib/open-risk.js",
+      "module": "lib/open-risk.js", "function": "tradeRisk", "also": ["byRiskAtStop"],
       "derived_from": ["open-risk"], "allowed_links": ["header"]},
     {"id": "net-today", "kind": "fact", "name": "Net today, won / lost, losses in a row, rules broken",
       "home": {"page": "/personal-trades", "card": "KPI strip"},
@@ -199,6 +199,6 @@
       "module": null, "function": null, "component": "components/chart/ContractQuickView.jsx", "allowed_links": []},
     {"id": "evening-notes", "kind": "action", "name": "Add evening notes",
       "home": {"page": "/personal-trades", "card": "Journal and evening notes"},
-      "module": null, "function": null, "allowed_links": []}
+      "module": null, "function": null, "component": "components/personal/EveningNotes.jsx", "allowed_links": ["/dashboard"]}
   ]
 }
