@@ -81,6 +81,67 @@ def test_known_copies_only_shrink(concept):
     assert not gone, f"{concept}: these copies are gone; delete them from CONCEPTS so they cannot come back: {gone}"
 
 
+# ── T-1653: one rule for "this event ends the idea" (shared.contracts.event_kinds.closes_idea) ────────────────────
+CLOSES_HOME = "core/shared/contracts/event_kinds.py"
+
+
+def _spelled_closing_rule(tree: ast.AST) -> list[int]:
+    """`<kind> in <set> or (<kind>.startswith("TARGET_") and ... "final" ...)` written out: the closing rule again."""
+    out = []
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or)):
+            continue
+        for part in node.values:
+            inner = list(ast.walk(part))
+            starts = any(isinstance(n, ast.Call) and getattr(n.func, "attr", None) == "startswith" and n.args
+                         and isinstance(n.args[0], ast.Constant) and n.args[0].value == "TARGET_" for n in inner)
+            final = any(isinstance(n, ast.Constant) and n.value == "final" for n in inner)
+            if starts and final:
+                out.append(node.lineno)
+                break
+    return out
+
+
+def test_one_closing_event_rule():
+    found = {rel: lines for rel, tree in _trees().items() if (lines := _spelled_closing_rule(tree))}
+    others = {rel: lines for rel, lines in found.items() if rel != CLOSES_HOME}
+    assert not others, f"the closing-event rule spelled again; call shared.contracts.event_kinds.closes_idea: {others}"
+
+
+def test_ai_intake_closing_kinds_match_the_terminal_set():
+    """ai/ cannot import core (a separate project), so its intake keeps a literal copy; it may never drift."""
+    terminal = CONCEPTS["terminal event kinds"]["members"]   # the home defines exactly these (test_one_definition_...)
+    tree = ast.parse((ROOT / "ai/src/aiad/knowledge/intake.py").read_text(encoding="utf-8"))
+    closing = [n.value for n in ast.walk(tree) if isinstance(n, ast.Assign)
+               and any(isinstance(t, ast.Name) and t.id == "CLOSING" for t in n.targets)]
+    assert len(closing) == 1, "ai intake CLOSING moved; point this guard at its new home"
+    assert _literal_members(closing[0]) == terminal
+
+
+# ── T-2167: one real clock (shared.session.SYSTEM_CLOCK); ideas.clock is the engine's seam over it ────────────────
+REAL_CLOCK_HOME = "core/shared/session.py"
+_WALL_READS = {("now", "datetime"), ("monotonic", "time"), ("monotonic", "_time")}
+
+
+def _real_clock_classes(tree: ast.AST) -> list[str]:
+    """Classes with a now() / monotonic() method that reads the wall clock (datetime.now / time.monotonic)."""
+    out = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef) and any(
+                isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and f.name in ("now", "monotonic")
+                and any(isinstance(n, ast.Attribute) and (n.attr, getattr(n.value, "id", "")) in _WALL_READS
+                        for n in ast.walk(f)) for f in node.body):
+            out.append(node.name)
+    return out
+
+
+def test_one_real_clock():
+    found = {rel: names for rel, tree in _trees().items() if (names := _real_clock_classes(tree))}
+    assert found.get(REAL_CLOCK_HOME) == ["SystemClock"], f"the real clock left {REAL_CLOCK_HOME}: {found}"
+    others = {rel: names for rel, names in found.items() if rel != REAL_CLOCK_HOME}
+    assert not others, f"a second real clock; use shared.session.SYSTEM_CLOCK (ideas.clock in the engine): {others}"
+
+
 # ── percentile: one nearest-rank helper (shared.observability.percentile.nearest_rank) ───────────────────────────────
 PERCENTILE_HOME = "core/shared/observability/percentile.py"
 # Functions named like a percentile that are NOT the nearest-rank latency percentile. Each gives a different answer for

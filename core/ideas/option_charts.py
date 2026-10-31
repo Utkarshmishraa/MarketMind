@@ -1,4 +1,4 @@
-"""Read-only option-chart projections tied to immutable alert evidence."""
+"""Read-only option-chart projections (the watch chart and the labelled SIMULATED sample)."""
 import math
 from datetime import datetime, timezone
 from ideas.clock import IST
@@ -6,19 +6,6 @@ from shared.contracts import indicators as _mi   # T-958: the one indicator impl
 
 TIMEFRAMES = ("1m", "3m", "5m", "15m", "60m", "day")
 EMA_PERIODS = (7, 9, 20, 50, 100)
-
-
-def alert_contract(evidence):
-    analysis = evidence.get("analysis") or {}
-    contract = analysis.get("trade_setup") or {}
-    if contract.get("underlying") != "NIFTY" or contract.get("option_type") not in {"CE", "PE"}:
-        raise ValueError("Alert has no validated NIFTY option contract")
-    if not contract.get("provider_symbol") or not contract.get("expiry") or not contract.get("strike"):
-        raise ValueError("Alert contract identity is incomplete")
-    token = contract.get("instrument_token")
-    if isinstance(token, bool) or not str(token).isdigit() or int(token) <= 0:
-        raise ValueError("Alert has no valid option instrument token")
-    return contract
 
 
 def chart_projection(candles, contract, timeframe):

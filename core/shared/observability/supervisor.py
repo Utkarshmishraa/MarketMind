@@ -16,7 +16,8 @@ the batch scheduler, trades) uses the same class: `Supervisor(record=callable_or
 T-1619 / T-2165: every time read (heartbeats, back-off waits, streak timers, incident stamps) goes through the `clock`
 the CALLER passes (anything with `now()` aware, `monotonic()` and `async sleep(s)`). Decisions and its jobs pass the
 engine clock seam `ideas.clock`, so a sandbox or a test that installs a ManualClock keeps simulated time;
-a service off the engine path (trades) passes `SYSTEM_CLOCK`. There is no default: a caller always names its clock.
+a service off the engine path (trades) passes the one real clock, `shared.session.SYSTEM_CLOCK` (T-2167). There is
+no default: a caller always names its clock.
 
 Environment (all optional, documented defaults):
   WORKER_BACKOFF_INITIAL_SECONDS (1), WORKER_BACKOFF_MAX_SECONDS (60),
@@ -49,8 +50,7 @@ import logging
 import os
 import traceback
 from dataclasses import dataclass, field
-import time
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any, Awaitable, Callable, Protocol
 
 _log = logging.getLogger(__name__)
@@ -61,22 +61,6 @@ class SupervisorClock(Protocol):
     def monotonic(self) -> float: ...
 
     async def sleep(self, seconds: float) -> None: ...
-
-
-class SystemClock:
-    """The real clock, for a service off the decisions engine path (trades)."""
-
-    def now(self) -> datetime:
-        return datetime.now(timezone.utc)
-
-    def monotonic(self) -> float:
-        return time.monotonic()
-
-    async def sleep(self, seconds: float) -> None:
-        await asyncio.sleep(seconds)
-
-
-SYSTEM_CLOCK = SystemClock()
 
 
 async def stop_tasks(tasks, timeout: float = 2.0) -> set:

@@ -18,7 +18,7 @@ import json
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
-from shared.contracts.event_kinds import TERMINAL_EVENT_KINDS
+from shared.contracts.event_kinds import closes_idea
 from shared.data_dirs import BACKTEST_DATA_DIR, under   # T-2519: the one list of the data folders
 from ideas.ideas.params import load_params
 from ideas.ideas.series import IST
@@ -80,8 +80,7 @@ def trade_rows(ideas, options) -> list[dict]:
         if not any(e.type == "ACTIVATED" for e in idea.events):
             continue
         lot = idea.contract["lot_size"]
-        closing = next((e for e in idea.events if e.type in TERMINAL_EVENT_KINDS
-                        or (e.type.startswith("TARGET_") and e.detail.get("final"))), None)
+        closing = next((e for e in idea.events if closes_idea(e.type, e.detail.get("final"))), None)
         if closing is not None:
             exit_price, outcome = closing.price, closing.detail.get("reason") or closing.type
         else:

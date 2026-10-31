@@ -142,9 +142,10 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     # T-261 (ADR-2): the Tracker's loops run under the same supervisor as the Orchestrator's: a crash is logged with its
     # traceback, recorded as an Operations incident (worker_failed) and restarted with back-off; heartbeats feed
     # /health/ready. T-2165: the Supervisor is shared plumbing (shared.observability); trades is off the decisions
-    # engine path, so it runs on the system clock.
+    # engine path, so it runs on the one real clock.
     from shared.observability.client import configure
-    from shared.observability.supervisor import SYSTEM_CLOCK, Supervisor
+    from shared.observability.supervisor import Supervisor
+    from shared.session import SYSTEM_CLOCK   # T-2167: the one real clock
     telemetry = configure('TRACKER')
     # T-1002: an event that names its own level (worker_recovered / supervisor_started are INFO) keeps it.
     supervisor = Supervisor(record=lambda event, data: telemetry.emit(event, **{'level': 'ERROR', **data}),

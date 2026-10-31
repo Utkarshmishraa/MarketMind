@@ -2,10 +2,11 @@
 
 Every wall-clock read of the engine path (ideas service passes, liquidity, the idea store, the monitor / stop watch,
 the alert service, the inbox and the helpers they call) goes through this module instead of ``datetime.now`` /
-``time.time`` / ``time.monotonic`` / ``asyncio.sleep``. Live, the installed clock is ``RealClock``: the same calls
-those modules made before, so live behaviour is unchanged. A Test-a-day sandbox run (backtest.sandbox, T-1390)
-installs a simulated clock for its own process, so the engine decides at the recorded instant and cannot read the
-time it is replayed at. The guard ``tests/ops/architecture/test_engine_clock_seam.py`` fails on a new direct read.
+``time.time`` / ``time.monotonic`` / ``asyncio.sleep``. Live, the installed clock is ``shared.session.SYSTEM_CLOCK``
+(T-2167: the one real clock of every service), so live behaviour is unchanged. A Test-a-day sandbox run
+(backtest.sandbox, T-1390) installs a simulated clock for its own process, so the engine decides at the recorded
+instant and cannot read the time it is replayed at. The guard ``tests/ops/architecture/test_engine_clock_seam.py``
+fails on a new direct read.
 
     from ideas import clock as clk
     clk.now()             aware UTC datetime (clk.now(IST) = the same instant in another zone)
@@ -22,7 +23,6 @@ Decision support only: nothing here decides, approves or places anything.
 from __future__ import annotations
 
 import asyncio
-import time
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from typing import Iterator, Protocol
@@ -42,23 +42,6 @@ class Clock(Protocol):
     def epoch(self) -> float: ...
 
     async def sleep(self, seconds: float) -> None: ...
-
-
-class RealClock:
-    """The live clock: exactly the reads the engine made before the seam."""
-    label = "LIVE"
-
-    def now(self) -> datetime:
-        return datetime.now(timezone.utc)
-
-    def monotonic(self) -> float:
-        return time.monotonic()
-
-    def epoch(self) -> float:
-        return time.time()
-
-    async def sleep(self, seconds: float) -> None:
-        await asyncio.sleep(seconds)
 
 
 class ManualClock:
@@ -99,8 +82,7 @@ class ManualClock:
         return self.advance((at - self._at).total_seconds())
 
 
-REAL = RealClock()
-_current: Clock = REAL
+_current: Clock = shared.session.SYSTEM_CLOCK
 
 
 def current() -> Clock:

@@ -29,7 +29,7 @@ from collections import OrderedDict
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
-from shared.contracts.event_kinds import STOP_HIT_KINDS
+from shared.contracts.event_kinds import STOP_HIT_KINDS, closes_idea
 from ideas import regime_vocab, rule_version
 from ideas.ideas import journal as idea_journal
 from ideas.ideas import personal_match
@@ -137,9 +137,8 @@ def _exit_event(events: list[dict], first_outcome: str, entry_at) -> dict | None
 
 def _closing_event(events: list[dict], entry_at) -> dict | None:
     """The event that closed the position (stop, trailing stop, time / expiry exit, final target)."""
-    return next((e for e in events if e["at"] >= entry_at and (
-        e["type"] in STOP_HIT_KINDS | OTHER_EXIT_TYPES | {"TARGET_HIT"}
-        or (e["type"].startswith("TARGET_") and (e.get("detail") or {}).get("final")))), None)
+    return next((e for e in events if e["at"] >= entry_at
+                 and closes_idea(e["type"], (e.get("detail") or {}).get("final"))), None)
 
 
 def _fail_reason(label: str, exit_event: dict | None, events: list[dict], outcome: dict) -> tuple[str | None, str | None]:

@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 31 Oct 2026 14:54 IST (after `aaee31eea`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 31 Oct 2026 14:58 IST (after `5d65c5f84`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 2 | 366 | 9 | 99 | 935 |
+| Claude | 2 | 366 | 9 | 100 | 935 |
 | Codex |  | 126 |  |  | 244 |
 | User |  | 1 | 1 | 1 | 8 |
-| **All (1802)** | **2** | **493** | **10** | **100** | **1187** |
+| **All (1803)** | **2** | **493** | **10** | **101** | **1187** |
 
 **In Progress:** T-2307 (Claude), T-2315 (Claude)
 
@@ -1134,6 +1134,7 @@ history. MIA's **Development** page reads this file.
 | T-2527 | P3 S3 · Option bars: live MATCH/DIFFERENT verdict in /ideas/status needs option_bar_shadow thresholds readable from ideas; quiet contracts keep the engine watermark behind | Claude | TODO | T-2430 agent 31 Oct follow-ups 2 and 3. Test: `ideas bar_source tests`. |
 | T-2528 | P2 S2 · Collector GET price-watch subscribes up to 200 tokens and relies on loopback-only instead of the service token | Claude | TODO | T-2502 agent 31 Oct: same exposure class as /leases (fixed with the service token). Require the token on any route that changes the collector's subscriptions, or prove the route unreachable from the ai container; ships via mm deploy collector off-market. Test: `collector service-token tests + tests/ops docker compose contract`. |
 | T-2529 | P2 S3 · Docs consolidation: 888 md files (374 in docs/) into a few home docs that hold the project's real information (owner 31 Oct) | Claude | TODO | Owner 31 Oct: 'md files should be limited but must contain information about the project'; never create multiple md files. Plan: inventory every md (docs/, reviews, designs, audit, transformation, handoffs, folder READMEs/AGENTS), map each to one home (README, CLAUDE.md, core/AGENTS.md, ai/AGENTS.md, docs/ARCHITECTURE.md, COMMANDS.md, OPERATIONS.md, DECISIONS.md, PROCESS.md, CURRENT_STATE.md, one design doc per area, CODEX_PROMPT.md, BOARD.md), move still-true information into its home, delete the rest (history stays in git); update every link and guard that names a deleted file; a guard caps new md files outside the home list. Test: `link check + tests/ops docs guards + cleanup-check`. |
+| T-2530 | P3 S3 · alert_review.exit_event treats only terminal kinds as an exit; an idea that ended on a final staged target shows no exit in alert review | Claude | TODO | T-1653 agent 31 Oct: use event_kinds.closes_idea(kind, final) there too; changes review behaviour, so test with a staged-target fixture and check the review counts. Test: `pytest ideas alert_review tests`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
 | T-2481 | P2 · [perf] read status over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
@@ -3070,6 +3071,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-2527 | 2026-10-31 |  |  |  |
 | T-2528 | 2026-10-31 |  |  |  |
 | T-2529 | 2026-10-31 |  |  |  |
+| T-2530 | 2026-10-31 |  |  |  |
 | T-2479 | 2026-10-30 |  |  |  |
 | T-2480 | 2026-10-30 |  |  |  |
 | T-2481 | 2026-10-30 |  |  |  |

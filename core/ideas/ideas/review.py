@@ -9,14 +9,14 @@ from datetime import datetime
 from math import isfinite
 
 import shared.session
-from shared.contracts.event_kinds import STOP_HIT_KINDS, TERMINAL_EVENT_KINDS
+from shared.contracts.event_kinds import STOP_HIT_KINDS, closes_idea
 from ideas.ideas.series import IST, Bar
 
 
 
 def _closing_event(idea: dict) -> dict | None:
     for event in idea["events"]:
-        if event["type"] in TERMINAL_EVENT_KINDS or (event["type"].startswith("TARGET_") and event["detail"].get("final")):
+        if closes_idea(event["type"], event["detail"].get("final")):
             return event
     return None
 

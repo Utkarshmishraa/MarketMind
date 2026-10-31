@@ -33,15 +33,39 @@ Behaviour:
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
+import time as _time
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
 IST = timezone(timedelta(hours=5, minutes=30), "IST")
+
+
+class SystemClock:
+    """T-2167: the one real clock of every service (it was two: ideas.clock.RealClock and the supervisor's
+    SystemClock). The ideas engine reads it through its seam (``ideas.clock``, where a sandbox or a test installs a
+    ManualClock instead); a service off the engine path (trades' supervisor) passes ``SYSTEM_CLOCK`` itself."""
+    label = "LIVE"
+
+    def now(self) -> datetime:
+        return datetime.now(timezone.utc)
+
+    def monotonic(self) -> float:
+        return _time.monotonic()
+
+    def epoch(self) -> float:
+        return _time.time()
+
+    async def sleep(self, seconds: float) -> None:
+        await asyncio.sleep(seconds)
+
+
+SYSTEM_CLOCK = SystemClock()
 SEGMENTS = ("CM_CAS", "CM_NONCAS", "FO", "INDEX")
 SCHEDULE_ENV = "MIA_SESSION_SCHEDULE_FILE"
 DEFAULT_PATH = Path(__file__).resolve().parents[1] / "config" / "session_schedule.yaml"
@@ -645,7 +669,7 @@ class Schedule:
                 "days": days, "special": special}
 
     def health(self, now: datetime | None = None) -> dict:
-        now_ist = (now or datetime.now(timezone.utc)).astimezone(IST)
+        now_ist = (now or SYSTEM_CLOCK.now()).astimezone(IST)
         st = self.status(now_ist.date())
         era = self.era_of(now_ist.date())          # the era's facts, shown with the day's state (not a session claim)
         out = st.as_dict()

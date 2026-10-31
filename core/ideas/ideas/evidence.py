@@ -17,7 +17,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Iterable
 
-from shared.contracts.event_kinds import STOP_HIT_KINDS
+from shared.contracts.event_kinds import STOP_HIT_KINDS, closes_idea
 from ideas import reward_risk
 
 ENTRY_EVENT_TYPES = ("ACTIVATED", "NEW_IDEA")   # the event at which the position would be open
@@ -113,8 +113,7 @@ def compute_outcome(idea: dict, events: list[dict], bars: Iterable = (), bar_min
             first_outcome, outcome_event = "EXIT_OTHER", event
         if outcome_event:
             break
-    closing = next((e for e in after if e["type"] in STOP_HIT_KINDS | OTHER_EXIT_TYPES | {"TARGET_HIT"}
-                    or (e["type"].startswith("TARGET_") and (e.get("detail") or {}).get("final"))), None)
+    closing = next((e for e in after if closes_idea(e["type"], (e.get("detail") or {}).get("final"))), None)
     end = _parse(closing["at"]) if closing else None
     risk = (entry_price - stop) if entry_price is not None and stop is not None else None
     mfe = mae = None

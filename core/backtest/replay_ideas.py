@@ -17,7 +17,7 @@ from pathlib import Path
 from shared.data_dirs import BACKTEST_DATA_DIR   # T-2508: the data keeps its folder (core/replay_lab/data)
 
 import shared.session
-from shared.contracts.event_kinds import TERMINAL_EVENT_KINDS
+from shared.contracts.event_kinds import closes_idea
 from ideas.ideas.equity import daily_contexts, find_setups
 from ideas.ideas.params import load_params
 from ideas.ideas.policy import apply_notification_budget
@@ -102,7 +102,7 @@ def validate(ideas, notes: list[Note], intraday: dict[str, dict[date, list[Bar]]
         times = [e.at for e in idea.events]
         if times != sorted(times):
             problems.append(f"{idea.idea_id}: events out of order")
-        closing = [n for n, e in enumerate(idea.events) if e.type in TERMINAL_EVENT_KINDS or e.detail.get("final")]
+        closing = [n for n, e in enumerate(idea.events) if closes_idea(e.type, e.detail.get("final"))]
         if closing and closing[0] != len(idea.events) - 1:
             problems.append(f"{idea.idea_id}: events after a closing event")
         if idea.kind == "EQUITY":

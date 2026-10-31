@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
-from shared.contracts.event_kinds import TERMINAL_EVENT_KINDS
+from shared.contracts.event_kinds import closes_idea
 from shared.observability.step_timing import SERVER_TIMING, StepTimer
 
 from ideas import clock as clk
@@ -80,8 +80,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         last = events[-1] if events else {}
         closed_day = None
         for event in events:
-            if event.get("type") in TERMINAL_EVENT_KINDS or (str(event.get("type", "")).startswith("TARGET_")
-                                                            and (event.get("detail") or {}).get("final")):
+            if closes_idea(str(event.get("type", "")), (event.get("detail") or {}).get("final")):
                 try:
                     closed_day = datetime.fromisoformat(event["at"]).astimezone(IST).date()
                 except (KeyError, TypeError, ValueError):
