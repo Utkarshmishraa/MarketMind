@@ -35,7 +35,9 @@ export const LAYOUT = deepFreeze({
       "learn",
       "density",
       "version"
-    ]
+    ],
+    "_tabChars": "T-2574: the most characters of page-tab labels the header draws in its row (Backtest's five tabs, 45 characters, fit at 1366 x 768; System's six, 71, made the header 1,503 px wide). A page whose tabs need more keeps the open tab and, in order, every tab that still fits; the rest are links in a More menu at the end of the row. Rule: components/shell/nav.js foldTabs.",
+    "tabChars": 48
   },
   "marketPanel": {
     "_about": "T-2116: the market strip under the header (no longer in the right rail): session + time left, mode, Kite, data age, open risk, indices; no second clock (it is in the header)",
@@ -56,7 +58,9 @@ export const LAYOUT = deepFreeze({
       "last": 9,
       "change": 8,
       "age": 5
-    }
+    },
+    "_phoneMinW": "T-2576: on a phone the index row keeps at least this many px of the strip (one index name and price); the session and Kite words shorten with an ellipsis (their full words are the title and the strip's ?), so the row moves inside the strip and the strip never runs off the screen (it measured 0 px at 384 px)",
+    "phoneMinW": 120
   },
   "alertsRail": {
     "_about": "T-2116 (owner 29 Oct): the right alerts rail is CLOSED on every page and width when a page loads (nothing remembers it open). It opens only from the alert icon in the header (the count of open alerts, critical highlighted); the icon again, Esc, a click outside or a page change close it. Open, it lies over the page at the breakpoint's box width (bp.*.box; the full width on a phone). Rule: lib/ui-core/rail.js.",

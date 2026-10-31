@@ -109,7 +109,9 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 .dayLine { font-weight: 400; }
 /* the Ready chip opens System › Health; the Alerts chip opens the rail */
 .ready { box-sizing: border-box; width: 132px; overflow: hidden; text-overflow: ellipsis; text-decoration: none; }
-.alertsChip { box-sizing: border-box; max-width: 220px; min-height: 20px; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--r-control);
+/* T-2577: a fixed slot like its neighbours: sized to its words, "Alerts …" -> "3 need you" moved the "?" and the index
+   row sideways on every page load (Options CLS 0.0002) */
+.alertsChip { box-sizing: border-box; width: 220px; min-height: 20px; text-align: left; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--r-control);
   background: none; color: var(--text); font: inherit; line-height: 18px; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .alertsChip[data-tone='act'] { border-color: var(--actL); }
 .alertsChip[data-tone='crit'] { border-color: var(--critL); color: var(--crit); }
@@ -211,7 +213,12 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
   .rail { left: 0; width: auto; border-left: 0; }
   /* T-2117 / T-2507: the strip keeps the session, Kite and Ready; data, risk and alerts are in its "?" and the header icon */
   .slotData, .mktRisk, .alertsChip, .mktWarn, .dayLine { display: none; }
-  .mktFixed > [data-chip='phase'] { min-width: 0; }
+  /* T-2576: the fixed part shares the strip with the index row (layout.json ticker.phoneMinW): the session and Kite words
+     shorten with an ellipsis (full words in their title and the strip's ?), so the row has room to move in */
+  .mktFixed { flex: 0 1 auto; overflow: hidden; }
+  .mktFixed > [data-chip='phase'], .slotKite { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .slotKite, .ready { width: auto; }
+  .ticker { flex: 1 0 var(--ticker-phone-min-w); }
   .help { right: 8px; }
   /* T-1951: the header clips (overflow hidden), so the ? menu opens fixed under the header like the page menu */
   .menu { position: fixed; top: 50px; right: 8px; max-height: calc(100dvh - 64px); overflow-y: auto; }

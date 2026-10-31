@@ -40,6 +40,7 @@
   --header-gap: 8px;
   --strip-h: 28px;
   --ticker-gap: 32px;
+  --ticker-phone-min-w: 120px;
   --ticker-last-w: 9ch;
   --ticker-change-w: 8ch;
   --ticker-age-w: 5ch;

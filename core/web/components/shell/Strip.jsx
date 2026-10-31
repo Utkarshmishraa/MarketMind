@@ -15,6 +15,7 @@ import Icon from '../ui/Icon';
 import {useDismiss} from '../ui/Popover';
 import {alertButtonView} from '@/lib/ui-core/rail.js';
 import {alertsHref} from '../alerts-global/alert-count';
+import {foldTabs} from './nav';
 import styles from './Shell.module.css';
 
 // T-2524: the ? menu's items (with the plain-words map for the version) load when the menu first opens
@@ -100,7 +101,9 @@ export default function Strip({pages, tabs, control = null, now, refreshedAt, st
   // It draws the header's links and tabs with tighter padding instead (Shell.module.css, 1366 breakpoint only): every tab
   // stays visible on one line. Decided from the tab count, so the server-rendered header is already tight and nothing
   // shifts at hydration (not a layout.json value: that file is frozen until the owner approves a change, T-1395).
-  const tight = (tabs || []).length >= TIGHT_HEADER_TABS || (tabs || []).reduce((n, t) => n + String(t.label || '').length, 0) >= TIGHT_HEADER_CHARS;
+  // T-2574: the tabs that do not fit the row (layout.json header.tabChars) are in its More menu
+  const {shown, more} = foldTabs(tabs);
+  const tight = shown.length + (more.length ? 1 : 0) >= TIGHT_HEADER_TABS || shown.reduce((n, t) => n + String(t.label || '').length, 0) >= TIGHT_HEADER_CHARS;
   return (
     <header className={styles.bar} data-testid="shell-header" data-fit={tight ? 'tight' : undefined} data-tabs={(tabs || []).length > 1 ? 'true' : 'false'}>
       <b className={styles.brand} data-testid="shell-brand">MarketMind</b>
@@ -112,7 +115,7 @@ export default function Strip({pages, tabs, control = null, now, refreshedAt, st
               {p.icon ? <Icon name={p.icon} size={14} /> : null}<span>{p.label}</span></Link>
         ))}
       </nav>
-      <PageBar tabs={tabs} control={control} label="This page's tabs" />
+      <PageBar tabs={shown} more={more} control={control} label="This page's tabs" />
       <span className={styles.end} data-testid="shell-header-end" data-order={LAYOUT.header.end.join(' ')}>
         {/* a fixed-width placeholder until the clock starts, so the header never shifts on load */}
         <time className={styles.clock} data-chip="clock" data-stale={clock.stale ? 'true' : undefined}

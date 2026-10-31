@@ -102,7 +102,8 @@ export default function MarketPanel({status, now, risk, learn = false, alerts = 
         {warn ? <span className={styles.mktWarn} role="status" data-testid="market-warn" title={v.indices.warnTitle}>{warn}</span> : null}
         {v.kite.loggedOut ? <span className={styles.mktWarn} data-tone="crit" role="status" data-testid="kite-warn"
           title="Kite logged out: prices stop updating. Log in on System › Kite and accounts (the live PC only).">
-          Log in to Kite: <Link href="/system?view=kite" prefetch={false}>System › Kite and accounts</Link></span> : null}
+          {/* T-2575: the short line fits its slot (the full line was cut off); the place is the link's name and the title */}
+          <Link href="/system?view=kite" prefetch={false} aria-label="Log in to Kite: System › Kite and accounts">Log in to Kite ›</Link></span> : null}
         {/* T-2169: the button is a plain (unpainted) touch target; the small themed "?" circle is its inner ui-q mark */}
         <button type="button" ref={whyButton} className={`ui-plain ${styles.why}`} data-control="status-why" aria-expanded={details} aria-controls="market-why"
           aria-label="What these mean (session, Kite, data, ready, open risk)" onClick={() => setOpen((x) => !x)}><span className="ui-q" aria-hidden="true">?</span></button>
