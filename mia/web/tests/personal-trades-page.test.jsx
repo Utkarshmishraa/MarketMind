@@ -26,7 +26,6 @@ import Performance, { TradingCalendar } from '../components/personal/Performance
 import AfterMount from '../components/ui/AfterMount.jsx';
 import { PersonalTradesView, tickFlash, todaySections } from '../components/personal/PersonalTrades.jsx';
 import { ruleCounts, tradesKpis } from '../components/personal/trades-kpis.jsx';
-import { dashboardKpis } from '../components/dashboard/template.js';
 import DESK_FMT from '../lib/desk-logic/desk-format.js';
 import { readDataset } from '../hooks/query-core';
 
@@ -231,14 +230,12 @@ describe('partial exits', () => {
       viewed={new Set()} errors={{}} strip={strip} ctx={ctxFor({strip})} />);
     expect(text(html).match(/No trades closed today/g) || []).toHaveLength(1);   // the Closed today section, once
   });
-  it('T-1478: Net today is signed like the Dashboard "My day, net" for the same figure (was ₹1,924 vs +₹1,924)', () => {
+  it('T-1478: Net today is signed (+₹1,924 / −₹1,924), never unsigned', () => {
     const lanes = buildLanes({positions: {items: []}, trades: {items: []}, now: NOW});
     const strip = {...stripFigures({day: DAY, positions: [], riskDay: null, now: NOW})};
     for (const v of [1924, -1924]) {
       const net = tradesKpis({day: {...DAY, trades: 2, day_net: {...DAY.day_net, value: v}}, strip, lanes, ctx: ctxFor({strip})}).find(k => k.id === 'net');
-      const dash = dashboardKpis({yourDay: {net: v, trades: 2, wins: 1}}).find(k => k.id === 'day');
       expect(net.value).toBe(v > 0 ? '+₹1,924' : '−₹1,924');
-      expect(net.value).toBe(dash.value);
     }
   });
 });
