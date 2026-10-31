@@ -6,7 +6,7 @@ const fixture = vi.hoisted(() => ({
   status: {
     operationsErrorInfo: {status: 503, message: 'The ideas service is not answering (it may be restarting). Retrying in 5 s.'},
     operationsPending: false, operations: null, session: null, sessionAt: null, pollMs: 1000,
-    kite: null, stream: null, today: null, at: null, stamps: {}, indices: null, indicesAt: null,
+    kite: null, today: null, at: null, stamps: {}, indices: null, indicesAt: null,
     indicesError: '', indicesErrorAt: null, context: null, machine: null, busy: false, reload: () => {},
   },
 }));

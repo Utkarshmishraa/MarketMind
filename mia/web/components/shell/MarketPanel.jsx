@@ -14,6 +14,8 @@ import Link from 'next/link';
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {useDismiss} from '../ui/Popover';
 import {marketPanelView} from './market-panel';
+import {wsView} from './ws-view';
+import {useDataset} from '@/hooks/query-core';
 import {OPEN_RISK_HREF} from '@/lib/open-risk';
 import {alertsChipView} from '../alerts-global/alert-count';
 import LiveValue from '../dashboard/LiveValue';
@@ -69,6 +71,15 @@ function useTicker(view, track, key) {
   return t;
 }
 
+/** The details' Data line with the Kite stream (WS) in words. T-1928: the WS state is read only while this line is
+ *  shown (the shellStream dataset, polled while mounted), never on a page load: the read waited 3 s on every page
+ *  whenever the collector rests. The last answer stays through a failed read. */
+function DataWhy({title, learn}) {
+  const q = useDataset('shellStream');
+  const ws = wsView(q.data ?? (q.isError ? null : undefined));
+  return <p data-chip="ws"><b>Data.</b> {title}. {ws.title}.{learn ? ` ${WHY.data}` : ''}</p>;
+}
+
 export default function MarketPanel({status, now, risk, learn = false, alerts = null, seenAt = null, onAlerts = () => {}}) {
   const v = marketPanelView(status, now, risk);
   const al = alertsChipView(alerts, seenAt);
@@ -117,7 +128,7 @@ export default function MarketPanel({status, now, risk, learn = false, alerts = 
         <div id="market-why" ref={whyPanel} className={styles.mktWhy} role="note" data-testid="market-why">
           <p><b>Session.</b> {v.session.title || v.session.text}{learn && v.session.phase ? ` ${phaseWhy(v.session.phase, ctx)}` : ''}</p>
           <p><b>Kite.</b> {v.kite.full}.{learn ? ` ${WHY.kite} ${quoteWhy(ctx?.staleSeconds ?? null)}` : ''}</p>
-          <p data-chip="ws"><b>Data.</b> {v.data.title}. {v.ws.title}.{learn ? ` ${WHY.data}` : ''}</p>
+          <DataWhy title={v.data.title} learn={learn} />
           <p data-testid="market-why-ready"><b>Ready.</b> <Link href="/system" prefetch={false}>{v.ready.title}</Link></p>
           <p><b>Open risk.</b> <Link href={OPEN_RISK_HREF} prefetch={false}>{v.risk.title || v.risk.text}</Link></p>
           {v.indices.warnTitle ? <p><b>Prices.</b> {v.indices.warnTitle}</p> : null}

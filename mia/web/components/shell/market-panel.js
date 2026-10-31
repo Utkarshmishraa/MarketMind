@@ -16,7 +16,6 @@ import {KITE_TOKEN, kiteValidUntil} from '../../lib/kite-state.js';
 import {dayLabel, hmText, specialSession} from '../../lib/market-calendar.js';
 import {dataFreshness} from '../../lib/data-freshness.js';
 import {headerReadiness, kiteItem} from '../../lib/readiness.js';
-import {wsView} from './ws-view';
 import {LAST_SESSION_SOURCE, lastSessionLabel} from '../../lib/last-session';
 
 // The indices the endpoint serves (read 22 Oct), in panel order, with their plain names. SENSEX is not served (owner:
@@ -153,8 +152,7 @@ export function indicesView(status, now, phase) {
 export function marketPanelView(status, now, risk) {
   const session = sessionView(status, now);
   const phase = session.phase || null;
-  const ws = wsView(status?.stream);
-  return {session, kite: kiteChip(status, now, phase), ws,
+  return {session, kite: kiteChip(status, now, phase),
     data: dataFreshness({lean: status?.operations || null, pending: Boolean(status?.operationsPending), failed: Boolean(status?.operationsError), at: status?.at, now}),
     ready: headerReadiness(status?.operations || null, {pending: Boolean(status?.operationsPending), failed: Boolean(status?.operationsError)}),
     risk: openRiskTotal(risk?.data ?? null, risk || {}), indices: indicesView(status, now, phase)};
