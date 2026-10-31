@@ -1,11 +1,11 @@
 {
   "_doc": "T-1575 (owner 24 Oct: remove proxies that are not needed, one route table): the ONE list of every way a browser request reaches a MarketMind service. The web app is the single front door: the services sit on Docker's internal network (no published port), and the service token that writes need is attached by the web server, never by the browser. Readers: lib/front-door.cjs (next.config.js rewrites and redirects, middleware.js, lib/service-write-routes.js, the route handlers' service origins), and the guards mia/web/tests/t1575-front-door.test.js and tests/ops/test_t1575_routes_and_environments.py (no route outside this list; a removed route stays removed). Doc: docs/architecture/routes-and-environments.md.",
   "services": {
-    "server": {"compose": "server", "port": 8000, "port_env": "AI_PORT", "url_env": ["SERVER_INTERNAL_URL"]},
-    "orchestrator": {"compose": "decisions", "port": 8001, "port_env": "ORCHESTRATOR_PORT", "url_env": ["ORCHESTRATOR_INTERNAL_URL"]},
+    "server": {"compose": "broker", "port": 8000, "port_env": "AI_PORT", "url_env": ["SERVER_INTERNAL_URL"]},
+    "orchestrator": {"compose": "ideas", "port": 8001, "port_env": "ORCHESTRATOR_PORT", "url_env": ["ORCHESTRATOR_INTERNAL_URL"]},
     "tracker": {"compose": "trades", "port": 8002, "port_env": "TRACKER_PORT", "url_env": ["TRACKER_INTERNAL_URL"]},
     "insightData": {"compose": "market-data", "port": 8004, "port_env": "INSIGHT_DATA_PORT", "url_env": ["INSIGHT_DATA_INTERNAL_URL"]},
-    "collector": {"compose": "live-signals", "port": 8005, "port_env": "COLLECTOR_PORT", "url_env": ["COLLECTOR_INTERNAL_URL"]}
+    "collector": {"compose": "collector", "port": 8005, "port_env": "COLLECTOR_PORT", "url_env": ["COLLECTOR_INTERNAL_URL"]}
   },
   "proxies": [
     {"prefix": "/mia-backend/server", "service": "server", "why": "every page's server reads; writes go to the write proxy"},
@@ -28,7 +28,7 @@
     {"path": "/api/private-read/[...path]", "services": ["orchestrator"], "why": "T-1981: a mixed decisions read (monitor, inbox, alerts, outcomes, day review) for anyone who is not the owner, with the owner's positions, personal alerts and P&L stripped (lib/owner-private.mjs; middleware.js sends it here)"},
     {"path": "/api/shell/machine", "services": [], "why": "the status bar's machine role (live / dev) and read-only flag, from this web server's environment (not mia/config)"},
     {"path": "/api/shell/health", "services": ["orchestrator"], "why": "T-1697: the System pill's lean view of decisions' operations board (overall, incidents today, computed at) on every page"},
-    {"path": "/api/shell/stream", "services": ["collector"], "why": "the status bar's WS state from live-signals' /health; live-signals has no proxy prefix"}
+    {"path": "/api/shell/stream", "services": ["collector"], "why": "the status bar's WS state from the collector's /health; the collector has no proxy prefix"}
   ],
   "redirects": [
     {"sources": ["/fno", "/fno/:path*", "/signals", "/analysis"], "destination": "/dashboard", "why": "user 8 Oct: these never had a page; old bookmarks land on the Dashboard"},

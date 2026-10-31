@@ -5,7 +5,6 @@
 // block's previous-close realised / unrealised / total: the Trades day line and realised / gross tiles, the Desk strip
 // facts, the Kite reconcile (carried positions were "not comparable") and the manual journal day summary.
 import { describe, expect, it } from 'vitest';
-import { dayLine } from '../lib/personal-trades.js';
 import M from '../lib/desk-logic/desk-model.js';
 import { stripFigures } from '../components/personal/model.js';
 import { dayFigures } from '../lib/day-summary.js';
@@ -22,8 +21,7 @@ const DAY = { date: '2026-10-29', trades: 2, open_legs: 1, realised: 8284.25, un
 const monitor = { as_of: '2026-10-29T09:30:05+00:00', closed_today: { day: DAY, items: [] } };
 
 describe('T-2260 day net on the broker basis, every reader', () => {
-  it('the Trades day line and the Desk strip read the day net, the previous-close move only as a labelled extra', () => {
-    expect(dayLine(DAY)).toBe("2 closed · 1 open · realised +₹9,574.50 · open −₹7,150.00 · day +₹2,424.50 · today's move from the previous close +₹10,884.25");
+  it('the Desk strip reads the day net', () => {
     const sf = M.stripFacts({ monitor }, Date.parse('2026-10-29T09:31:00+00:00'), 'live');
     expect([sf.realised, sf.unrealised]).toEqual([9574.5, -7150]);
   });

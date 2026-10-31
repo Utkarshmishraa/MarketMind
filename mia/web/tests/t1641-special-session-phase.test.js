@@ -8,8 +8,8 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
-import {dayStatus, eraFor, nearestSession} from '../lib/market-calendar.js';
-import {phaseAt, phaseLabel} from '../lib/session-phase.js';
+import {dayLabel, dayStatus, eraFor, hmText, nearestSession} from '../lib/market-calendar.js';
+import {phaseAt} from '../lib/session-phase.js';
 import {configContext} from './support/config-context.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -22,16 +22,17 @@ describe('T-1641 Muhurat Sun 8 Nov 2026 on a fixed clock', () => {
     const sat = at('2026-11-07', '10:00:00');
     expect(sat.id).toBe('WEEKEND');
     expect(sat.next).toBe('2026-11-08');
-    expect(phaseLabel(sat)).toBe('WEEKEND · next session Sun 8 Nov');
+    expect(dayLabel(sat.next)).toBe('Sun 8 Nov');
   });
 
   it('Sun 8 Nov 14:30: in session with the Muhurat times', () => {
     expect(at('2026-11-08', '13:00:00').id).toBe('EARLY');
-    expect(phaseLabel(at('2026-11-08', '13:00:00'))).toBe('EARLY · pre-open from 14:05 · opens 14:20');
+    const early = at('2026-11-08', '13:00:00').times;
+    expect([hmText(early.preopen[0]), hmText(early.open)]).toEqual(['14:05', '14:20']);
     const live = at('2026-11-08', '14:30:00');
     expect(live.id).toBe('SESSION');
     expect(live.era).toBe('NSE-MUHURAT-2026');
-    expect(phaseLabel(live)).toBe('IN SESSION · entries to 15:15 · F&O to 15:40');
+    expect([hmText(live.times.lastEntry), hmText(live.times.foCont[1])]).toEqual(['15:15', '15:40']);
     expect(at('2026-11-08', '15:20:00').id).toBe('AUCTION');
   });
 
@@ -39,7 +40,7 @@ describe('T-1641 Muhurat Sun 8 Nov 2026 on a fixed clock', () => {
     const closed = at('2026-11-08', '16:00:00');
     expect(closed.id).toBe('CLOSED');
     expect(closed.closeOf).toBe('2026-11-08');
-    expect(phaseLabel(closed)).toBe('CLOSED · session of Sun 8 Nov · index close 15:35 · F&O 15:40');
+    expect([dayLabel(closed.date), hmText(closed.times.indexCloseKnown), hmText(closed.times.foCloseKnown)]).toEqual(['Sun 8 Nov', '15:35', '15:40']);
   });
 
   it('Mon 9 Nov: a regular session whose previous session is Muhurat', () => {
@@ -47,7 +48,8 @@ describe('T-1641 Muhurat Sun 8 Nov 2026 on a fixed clock', () => {
     expect(early.id).toBe('EARLY');
     expect(early.closeOf).toBe('2026-11-08');
     expect(at('2026-11-09', '10:00:00').id).toBe('SESSION');
-    expect(phaseLabel(at('2026-11-09', '10:00:00'))).toBe('IN SESSION · entries to 15:15 · F&O to 15:40');
+    const monday = at('2026-11-09', '10:00:00').times;
+    expect([hmText(monday.lastEntry), hmText(monday.foCont[1])]).toEqual(['15:15', '15:40']);
     expect(nearestSession(schedule, '2026-11-09', 1)).toBe('2026-11-11');      // Tue 10 Nov holiday
     expect(dayStatus(schedule, '2026-11-10').state).toBe('HOLIDAY');
     expect(eraFor(schedule, '2026-11-09').id).not.toBe('NSE-MUHURAT-2026');

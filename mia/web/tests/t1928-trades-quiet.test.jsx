@@ -21,7 +21,7 @@ const {PersonalTradesView, riskFirst} = await import('../components/personal/Per
 const {tradesKpis} = await import('../components/personal/trades-kpis.jsx');
 const {formatDate, formatNumber} = await import('../lib/ui-core/intl-cache.js');
 const {istClock, istDate, istDateKey, istDateTimeLong, istDateWeekday} = await import('../lib/ist-format.js');
-const {fmtInt, fmtRupees} = await import('../lib/personal-trades.js');
+const {fmtInt} = await import('../lib/personal-trades.js');
 const {istHMS} = await import('../components/personal/execution.js');
 
 const config = configContext();
@@ -97,7 +97,6 @@ describe('T-1928: the kept formatters write exactly what toLocaleString wrote', 
       }
     }
     expect(fmtInt(1234567)).toBe((1234567).toLocaleString('en-IN'));
-    expect(fmtRupees(-1234.5)).toBe(`−₹${(1234.5).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`);
   });
   it('IST times and dates', () => {
     const opts = {timeZone: 'Asia/Kolkata', hourCycle: 'h23'};

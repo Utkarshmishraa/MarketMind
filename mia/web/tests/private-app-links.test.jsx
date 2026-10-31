@@ -1,7 +1,6 @@
 // Private app links: loopback is local to this PC. T-1225: the separate AIAD web app is retired, so every AI and
 // knowledge link is a same-origin page of this app (T-1403: /system?tab=ai, /news?tab=knowledge).
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -49,21 +48,6 @@ describe('knowledge links in browser components (T-1225)', () => {
       expect(html).not.toContain(':3100');
       expect(html).toContain('href="/system?tab=ai"');   // T-2448: AI library figures are on System › AI
     }
-  });
-});
-
-describe('Orchestrator dashboard context panel (mia/web/lib/desk-logic/context-panel.js)', () => {
-  const { insightLink } = createRequire(import.meta.url)(path.resolve(CLIENT, 'lib/desk-logic/context-panel.js'));
-
-  it('opens the same-origin Market insights page on this PC too (T-1144: the :4173 UI is retired)', () => {
-    expect(insightLink(loc('http://127.0.0.1:8001/')).href).toBe('/market-insight');
-    expect(insightLink(loc('http://localhost:3000/orchestrator-ui')).href).toBe('/market-insight');
-  });
-
-  it('over Tailscale links to the same-origin Market insights page, never :4173', () => {
-    const link = insightLink(loc('https://laptop.ts.net/orchestrator-ui'));
-    expect(link.href).toBe('/market-insight');
-    expect(link.href).not.toContain('4173');
   });
 });
 

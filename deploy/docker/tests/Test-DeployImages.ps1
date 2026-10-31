@@ -284,6 +284,23 @@ Check 'backtest line: stale check exit 3 = yes, with its reason' ((Format-MmBack
 Check 'backtest line: CURRENT = no' ((Format-MmBacktestLine -Covered $true -CheckLine 'backtest cache CURRENT: built for v1' -CheckExit 0) -like 'backtest fingerprint changes: no (*CURRENT*')
 Check 'backtest line: no jobs service = unknown' ((Format-MmBacktestLine -Covered $true -HasJobs $false) -like '*unknown (the jobs service is not running)')
 
+# 10. T-2508: an up of the project's whole set removes its orphans; a named-service up never does. Fails on the old code:
+# the local copy's up named its whole dev set and ran 'up --no-deps <services>' with no --remove-orphans, so the
+# pre-rename marketmind-dev-decisions and -server kept running beside ideas and broker.
+$devSet = @(Get-MmServices -Kind dev)
+Check 'whole dev set: --remove-orphans, its services named' ((Get-MmUpArgs -Service $devSet -WholeSet) -join ' ' -eq "up --detach --no-build --no-deps --remove-orphans $($devSet -join ' ')")
+Check 'full prod up (-RestartAll): --remove-orphans, no service named' ((Get-MmUpArgs -WholeSet) -join ' ' -eq 'up --detach --no-build --remove-orphans')
+Check 'restart plan of a full deploy: --remove-orphans with the changed services' ((Get-MmUpArgs -Service @('ideas') -WholeSet) -join ' ' -eq 'up --detach --no-build --no-deps --remove-orphans ideas')
+Check 'named services (hotfix, -Service): never --remove-orphans' (-not ((Get-MmUpArgs -Service @('web')) -contains '--remove-orphans') -and (Get-MmUpArgs -Service @('web')) -join ' ' -eq 'up --detach --no-build --no-deps web')
+# the wiring: the whole-set flag is taken before the dev stack names its set, and every app up goes through the one rule
+# (the collector's own project keeps its own 'feed-up' words and is never part of an app up)
+$rdText = Get-Content -LiteralPath (Join-Path $dockerDir 'Run-Docker.ps1') -Raw
+$flagAt = $rdText.IndexOf('$WholeSetUp = $Service.Count -eq 0'); $devAt = $rdText.IndexOf('$Service = $DevServices')
+Check 'Run-Docker: the whole-set flag is read before the dev default names the dev set' ($flagAt -ge 0 -and $devAt -gt $flagAt)
+$upBlock = $rdText.Substring($rdText.IndexOf("        'up' {"), $rdText.IndexOf("        'down' {") - $rdText.IndexOf("        'up' {"))
+Check 'Run-Docker: every app up takes its words from Get-MmUpArgs (no hand-written up)' (([regex]::Matches($upBlock, 'Get-MmUpArgs')).Count -eq 3 -and $upBlock -notmatch "@\('up', '--detach'")
+Check 'Run-Docker: the dev whole-set up passes -WholeSet' ($upBlock -match 'Get-MmUpArgs -Service \$Service -WholeSet\b')
+
 if ($bad) { Write-Output "FAILED: $bad check(s)"; exit 1 }
 Write-Output 'PASSED'
 exit 0

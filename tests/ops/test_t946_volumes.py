@@ -123,7 +123,7 @@ def test_windows_runner_creates_exactly_the_bind_folders_and_prepares_the_volume
     assert ". (Join-Path $PSScriptRoot 'DataVolumes.ps1')" in PS_RUNNER
     up = PS_RUNNER[PS_RUNNER.index("'up' {"):PS_RUNNER.index("'down' {")]
     assert "Initialize-MmDataVolumes -Prefix $env:MARKETMIND_NAME_PREFIX" in up
-    assert up.index("Initialize-MmDataVolumes") < up.index("$dockerArgs += @('up', '--detach', '--no-build', '--remove-orphans')")
+    assert up.index("Initialize-MmDataVolumes") < up.index("$dockerArgs += Get-MmUpArgs -Service $Service -WholeSet")   # T-2508
 
 
 def test_initialize_refuses_to_start_an_unmigrated_machine_and_sets_owners():

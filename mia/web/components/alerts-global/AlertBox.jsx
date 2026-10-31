@@ -80,7 +80,8 @@ function ItemView({item, now, readOnly, onSeen, onSnooze, onDismiss, choices = [
       {item.service ? <ServiceRestartControl service={item.service} readOnly={readOnly} /> : null}
       {item.snoozedUntil ? <div className={styles.line} data-testid="alert-snoozed-until">Snoozed until {hm(item.snoozedUntil)} IST</div> : null}
       <div className={styles.actions}>
-        {item.desk ? <Link href={alertsHref(item.focus || item.id)} prefetch={false} onClick={focus} className={styles.btn}>Open on Desk</Link> : <span />}
+        {item.trade ? <Link href={item.trade} prefetch={false} className={styles.btn} data-testid="alert-open-trade">Open in Trades</Link>
+          : item.desk ? <Link href={alertsHref(item.focus || item.id)} prefetch={false} onClick={focus} className={styles.btn}>Open on Desk</Link> : <span />}
         {onSeen && canAcknowledge(readOnly) && item.source !== 'data' ? (
           <button type="button" className={`${styles.btn} ui-plain`} data-control="seen" onClick={() => onSeen(item)}
             title="Seen: stops this alert's flash and sound (it stays in Seen today)">Seen</button>
@@ -114,6 +115,7 @@ export function ClearAll({items, readOnly, onDismiss, section}) {
 }
 
 function SoundLink({sound, children}) {
+  if (sound.trade) return <Link href={sound.trade} prefetch={false} className={styles.btn}>{children}</Link>;   // T-2507: your trade, on Trades
   const focus = () => { try { window.dispatchEvent(new CustomEvent(ALERT_FOCUS_EVENT, {detail: {id: sound.focus || sound.id}})); } catch { /* the link still opens the Desk */ } };
   return <Link href={alertsHref(sound.focus || sound.id)} prefetch={false} onClick={focus} className={styles.btn}>{children}</Link>;
 }

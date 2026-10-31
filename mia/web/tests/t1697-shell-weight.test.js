@@ -139,7 +139,7 @@ describe('T-1697 the shell loads only what every page needs', () => {
     res = await GET();
     expect(res.status).toBe(503);
     expect(res.headers.get('retry-after')).toBe('5');
-    expect((await res.json()).detail).toMatch(/^The decisions service is not answering/);
+    expect((await res.json()).detail).toMatch(/^The ideas service is not answering/);
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({schema: 'x'}), {status: 200})));
     expect((await GET()).status).toBe(502);
   });

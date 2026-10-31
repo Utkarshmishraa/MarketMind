@@ -1,26 +1,18 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
-  DASH, aggregatePnlContract, defaultRange, displayNameOf, fmtHold, fmtPrice, fmtRupees,
-  formatStrike, getPersonalPositions, getPersonalTrades, importTradebook, kiteDisplayName, kiteExpiryLabel, ladder,
-  ordinal, parseTradingsymbol, sortedEvents, syncPersonal, verdictOf, entriesLine, dayLine, eventLabel,
+  DASH, aggregatePnlContract, defaultRange, displayNameOf, fmtHold,
+  formatStrike, getPersonalPositions, getPersonalTrades, importTradebook, kiteDisplayName, kiteExpiryLabel,
+  ordinal, parseTradingsymbol, sortedEvents, syncPersonal, verdictOf, entriesLine, eventLabel,
 } from '../lib/personal-trades';
 import { tradeRisk } from '../lib/open-risk.js';
 
 const json = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
 
 describe('formatters', () => {
-  it('shows unknown values as a dash, never 0', () => {
-    expect(fmtPrice(null)).toBe(DASH);
-    expect(fmtPrice(undefined)).toBe(DASH);
-    expect(fmtPrice('')).toBe(DASH);
-    expect(fmtRupees(null)).toBe(DASH);
+  it('shows an unknown hold time as a dash, never 0', () => {
     expect(fmtHold(undefined)).toBe(DASH);
-    expect(fmtRupees(0)).toBe('₹0.00');
   });
-  it('signs rupees and formats hold time', () => {
-    expect(fmtRupees(1234.5)).toBe('+₹1,234.50');
-    expect(fmtRupees(-50)).toBe('−₹50.00');
-    expect(fmtRupees(1500, { signed: false })).toBe('₹1,500.00');
+  it('formats hold time', () => {
     expect(fmtHold(45)).toBe('45m');
     expect(fmtHold(125)).toBe('2h 05m');
     expect(fmtHold(1500)).toBe('1d 1h');
@@ -28,26 +20,6 @@ describe('formatters', () => {
   it('defaults to the last 30 IST days', () => {
     const r = defaultRange(Date.parse('2026-10-05T04:00:00Z'));
     expect(r).toEqual({ from: '2026-09-05', to: '2026-10-05' });
-  });
-});
-
-describe('levels and ladder', () => {
-  const p = { avg_price: 100, ltp: 110, levels: { stop: 80, targets: [120, 140], trailing_stop: 95 } };
-  it('places stop at 0%, last target at 100% and LTP between', () => {
-    const bar = ladder(p);
-    expect(bar.marks[0]).toMatchObject({ key: 'stop', pct: 0 });
-    expect(bar.marks.at(-1).pct).toBe(100);
-    expect(bar.ltpPct).toBeCloseTo(50);
-  });
-  it('runs stop → targets for a short too', () => {
-    const bar = ladder({ avg_price: 100, ltp: 90, levels: { stop: 120, targets: [80] } });
-    expect(bar.inverted).toBe(true);
-    expect(bar.marks[0].pct).toBe(0);
-    expect(bar.marks.at(-1).pct).toBe(100);
-  });
-  it('returns null without stop or entry', () => {
-    expect(ladder({ avg_price: 100 })).toBeNull();
-    expect(ladder({ levels: { stop: 80 } })).toBeNull();
   });
 });
 
@@ -194,9 +166,6 @@ describe('server verdict, sizing and day summary (no client-side advice)', () =>
   it('shows entries today as a count, with no personal limit (T-882)', () => {
     expect(entriesLine({ entries_today: 7, entries_limit: 2 })).toBe('7 entries today');
     expect(entriesLine(null)).toBe(DASH);
-  });
-  it('keeps unknown day figures as dashes', () => {
-    expect(dayLine({ trades: 3, open_legs: 1, day_net: { closed_gross: null, open_gross: 12, gross: null } })).toBe('3 closed · 1 open · realised — · open +₹12.00 · day —');
   });
   it('labels retired rule events', () => {
     // T-913: the Tracker's flag (config/alerts.yaml retired.events) is the one source

@@ -6,7 +6,7 @@
 // information). Interim until T-2509: the board's header.data ({prices, capture, tone, title}) is used when served. The
 // status read age is the tooltip, never the chip. Details: System › Services and jobs (Data collection). Pure.
 import {durationText} from './ui-core/age.js';
-import {ageSeconds} from './ist-format.js';
+import {ageSeconds, timestampAge} from './ist-format.js';
 import {serviceLabel} from './service-labels.js';
 
 const UP = v => String(v || '').toUpperCase();
@@ -28,8 +28,9 @@ export function pricesPart({stamps, now, staleSeconds = null, closed = false, ws
   if (age === null) return indicesError ? {word: 'Prices not read', tone: 'act', title: `Index prices not readable: ${indicesError}`}
     : {word: 'Prices …', tone: 'info', title: 'Reading the index prices'};
   const stale = Number.isFinite(staleSeconds) && staleSeconds > 0 && age > staleSeconds;
+  const skew = timestampAge(at, now).title;   // T-806: a quote stamped ahead of this PC reads 0 s and says why
   return {word: `Prices ${durationText(age)}`, tone: stale ? 'act' : 'ok',
-    title: `Oldest index quote ${durationText(age)} old${stale ? ` (old after ${staleSeconds} s)` : ''}`};
+    title: `Oldest index quote ${durationText(age)} old${stale ? ` (old after ${staleSeconds} s)` : ''}${skew ? ` (${skew})` : ''}`};
 }
 
 /** {word, tone, title} of the capture part from the lean view's collector and market data cards. */

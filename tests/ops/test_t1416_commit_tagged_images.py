@@ -32,7 +32,7 @@ def test_a_reused_rollback_skips_every_build_and_a_build_tags_the_commit():
     build = rest.split("Initialize-MmDataVolumes", 1)[0]
     assert "& docker @dockerArgs @buildProfile build @Service" in build              # builds only when not reused
     assert "Save-MmShaTags -Services $imageServices -Sha8 $sha8" in build             # and then tags :<sha8>
-    assert "'up', '--detach', '--no-build'" in up                                     # start never builds
+    assert "Get-MmUpArgs" in up and "@('up', '--detach', '--no-build')" in HELPER       # start never builds (T-2508)
 
 
 def test_retag_is_all_or_nothing_and_the_dry_run_changes_nothing():

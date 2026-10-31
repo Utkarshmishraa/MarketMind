@@ -31,10 +31,9 @@ export function pageOrder(page, phase) {
 
 // T-2196 (owner 29 Oct 09:35: "My trades comes at the bottom — it should be on top of the list on all pages, specially
 // on the Charts page"): the trader's own open trades lead every page's list, in every phase and ahead of any other
-// section's urgency (an act idea lane on the Desk, Closed today after the close on Trades). The one rule: per page, the
-// section ids that hold the trader's own open trades.
+// section's urgency (Closed today after the close on Trades). The one rule: per page, the section ids that hold the
+// trader's own open trades. T-2507 B2: the Desk has none (your trades are on Trades).
 export const OWN_TRADES_FIRST = Object.freeze({
-  desk: Object.freeze(['active']),            // the Desk's My trades lane (desk-rows LANES)
   trades: Object.freeze(['open', 'carried']), // Trades: Open now, Open · carried
   chart: Object.freeze(['desk-active']),      // the Charts rail's copy of the Desk's My trades lane (desk-list.js)
 });

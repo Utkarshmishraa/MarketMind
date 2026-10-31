@@ -4,8 +4,8 @@ import { breadthView, fromOpen, gapFor } from '../lib/market-day.js';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { phaseAt, phaseLabel } from '../lib/session-phase.js';
-import { dayStatus } from '../lib/market-calendar.js';
+import { phaseAt } from '../lib/session-phase.js';
+import { dayLabel, dayStatus, hmText } from '../lib/market-calendar.js';
 // T-1402: open risk (openRiskView), India VIX (vixView), readiness (readinessLine) and the Needs-you counts
 // (criticalAlerts / deskSummary) left the Dashboard: the Market & status panel and the Alert box show them once
 // (tests/shell.test.jsx, t1394-shell.spec.ts, t1360-alert-box.spec.ts). Their tests here are replaced, not weakened.
@@ -112,18 +112,23 @@ describe('phase states', () => {
     expect(at('15:37:00').id).toBe('POSTAUCTION');
     expect(at('16:00:00').id).toBe('CLOSED');
   });
-  it('labels every boundary from the schedule and risk.yaml', () => {
-    expect(phaseLabel(at('08:55:00'))).toBe('EARLY · pre-open from 09:00 · opens 09:15');
-    expect(phaseLabel(at('09:05:00'))).toContain('pre-open prices from about 09:10');
-    expect(phaseLabel(at('09:16:00'))).toBe('IN SESSION · entries to 15:15 · F&O to 15:40');   // T-874
-    expect(phaseLabel(at('13:00:00'))).toBe('IN SESSION · entries to 15:15 · F&O to 15:40');
-    expect(phaseLabel(at('15:20:00'))).toBe('CLOSING AUCTION 15:15–15:35 · options trade to 15:40 · spot frozen');
-    expect(phaseLabel(at('16:00:00'))).toBe('CLOSED · session of Thu 8 Oct · index close 15:35 · F&O 15:40');
+  it('takes every boundary from the schedule and risk.yaml', () => {
+    const early = at('08:55:00').times;
+    expect([hmText(early.preopen[0]), hmText(early.open)]).toEqual(['09:00', '09:15']);
+    expect(hmText(at('09:05:00').times.foPreopen[1])).toBe('09:10');
+    for (const hms of ['09:16:00', '13:00:00']) {   // T-874
+      const t = at(hms).times;
+      expect([hmText(t.lastEntry), hmText(t.foCont[1])]).toEqual(['15:15', '15:40']);
+    }
+    const auction = at('15:20:00').times;
+    expect([hmText(auction.auction[0]), hmText(auction.auction[1]), hmText(auction.foCont[1])]).toEqual(['15:15', '15:35', '15:40']);
+    const closed = at('16:00:00');
+    expect([dayLabel(closed.date), hmText(closed.times.indexCloseKnown), hmText(closed.times.foCloseKnown)]).toEqual(['Thu 8 Oct', '15:35', '15:40']);
   });
   it('holiday and weekend name the next session from market_calendar.json (20 Oct holiday -> Wed 21 Oct)', () => {
     const hol = phaseAt(config, ist('2026-10-20', '10:00:00'));
     expect(hol.id).toBe('HOLIDAY');
-    expect(phaseLabel(hol)).toBe('HOLIDAY · next session Wed 21 Oct');
+    expect(dayLabel(hol.next)).toBe('Wed 21 Oct');
     const sat = phaseAt(config, ist('2026-10-17', '10:00:00'));
     expect(sat.id).toBe('WEEKEND');
     expect(sat.next).toBe('2026-10-19');
@@ -132,13 +137,13 @@ describe('phase states', () => {
     expect(phaseAt(config, ist('2027-01-05', '10:00:00')).id).toBe('UNVERIFIED');
     const none = phaseAt({ ...config, schedule: null }, ist(D, '10:00:00'));
     expect(none.id).toBe('UNVERIFIED');
-    expect(phaseLabel(none)).toContain('session schedule unreadable');
+    expect(none.reason).toContain('session schedule unreadable');
     // T-1641: the day answer is the server reader's (session_days); without it every day is UNVERIFIED
     expect(dayStatus(schedule, '2026-11-08').state).toBe('OPEN');               // Sunday Muhurat session, served
     expect(dayStatus({ ...schedule, session_days: null }, D).state).toBe('UNVERIFIED');
     const noRule = phaseAt({ ...config, rules: { lastEntry: null } }, ist(D, '09:16:00'));
     expect(noRule.id).toBe('SESSION');
-    expect(phaseLabel(noRule)).toContain('entry cut-off not known');
+    expect(noRule.times.lastEntry).toBeNull();   // the entry cut-off is not known, never assumed
   });
   it('the pre-CAS era has no auction phase', () => {
     expect(phaseAt(config, ist('2026-07-15', '15:20:00')).id).toBe('SESSION');
@@ -321,8 +326,8 @@ describe('UNAVAILABLE paths', () => {
     expect(html).not.toContain('Kite indices');
     expect(Object.keys(POLL_PATHS)).not.toContain('sessionToday');
     expect(breadthView({ data: {} }).main).toBe('Not available');
-    expect(eventsView(null, 'timed out').text).toBe('Events unavailable');
-    expect(eventsView({ calendar: { events_today: [] } }).text).toBe('No market events listed for today');
+    expect(eventsView(null, 'timed out')).toEqual({detail: 'timed out', groups: []});
+    expect(eventsView({ calendar: { events_today: [] } }).groups).toEqual([{when: 'Today', items: [], empty: 'No market events listed for today'}]);
     expect(eventsView({ calendar: { events_today: [] } }).detail).toContain('not a safety signal');
   });
   it('the page renders the reasons when the desk and the index feed are down', () => {
@@ -403,27 +408,31 @@ describe('one canonical dashboard', () => {
   });
 });
 
-// T-1765 (owner 24 Oct: the heatmap "too low and feels like hiding below... keep in center"): on a 3- or 4-column grid the
-// heatmap is the second card (the first-fit packing then puts it at the top of the middle columns), at least two
-// columns wide and three rows tall, every other card one column wide, To approve (act-now) first. Narrower grids keep
-// the old reading order (heatmap last). The browser layout is t1765-dashboard-heatmap-centre.spec.ts.
-describe('T-1765 heatmap in the middle of the card grid', () => {
-  it('is the second card, wide (its height is its content, T-2115), beside one-column cards, on three and four columns', () => {
+// T-2507 (design 8.2, owner 31 Oct; old code: the heatmap was the second card on a 3- or 4-column grid, before NIFTY 50
+// today): the cards read in urgency order on every grid and in every phase: act now (Ideas on the Desk), then watch
+// (NIFTY plan, NIFTY 50 today, NIFTY BANK today, Events), then info (Sectors, Biggest moves, Heatmap, the phase card).
+// T-1765 keeps the heatmap wide beside one-column cards on the grids layout.json lists.
+describe('T-2507 Dashboard cards in urgency order (act now, watch, info)', () => {
+  const ACT = ['desk'], WATCH = ['niftyplan', 'n50', 'bank', 'events'], INFO = ['sectors', 'moves', 'heat', 'phase'];
+  const level = id => (ACT.includes(id) ? 0 : WATCH.includes(id) ? 1 : INFO.includes(id) ? 2 : 3);
+  it('puts every watch card before every info card, the heatmap after NIFTY 50 today, on every grid and phase', () => {
     const view = buildView(inputs(ist(D, '11:00:00')));
     expect(view.desk.count, 'the fixture has ideas waiting on the Desk').toBeGreaterThan(0);
-    for (const cols of [3, 4]) {
-      const cards = dashboardCards({view, ui, set, universe, cols});
-      expect(cards.map(c => c.id).indexOf('heat'), `cols ${cols}`).toBe(1);
-      expect(cards[1].w).toBeGreaterThanOrEqual(2);
-      expect(cards.filter(c => c.id !== 'heat').every(c => (c.w || 1) === 1), 'side cards are one column').toBe(true);
-      expect(cards[0].id, 'the act-now card leads').toBe('desk');
+    for (const cols of [null, 1, 2, 3, 4]) for (const pagePhase of ['preopen', 'session', 'closed']) {
+      const ids = dashboardCards({view, ui, set, universe, cols, pagePhase}).map(c => c.id);
+      const at = `cols ${cols}, ${pagePhase}`;
+      expect(ids.every(id => level(id) < 3), `${at}: ${ids}`).toBe(true);
+      expect(ids.map(level), `${at}: ${ids}`).toEqual([...ids.map(level)].sort((a, b) => a - b));
+      expect(ids[0], at).toBe('desk');
+      for (const id of ['n50', 'bank', 'events', 'sectors', 'moves']) expect(ids.indexOf(id), `${at}: ${id} before the heatmap`).toBeLessThan(ids.indexOf('heat'));
     }
   });
-  it('keeps the heatmap last on a grid it cannot be centred in (two columns, or before the grid has measured)', () => {
+  it('keeps the heatmap wide beside one-column cards on three and four columns (T-1765)', () => {
     const view = buildView(inputs(ist(D, '11:00:00')));
-    for (const cols of [2, null]) {
-      const ids = dashboardCards({view, ui, set, universe, cols}).map(c => c.id);
-      expect(ids.indexOf('heat'), `cols ${cols}`).toBeGreaterThan(1);
+    for (const cols of [3, 4]) {
+      const cards = dashboardCards({view, ui, set, universe, cols});
+      expect(cards.find(c => c.id === 'heat').w, `cols ${cols}`).toBeGreaterThanOrEqual(2);
+      expect(cards.filter(c => c.id !== 'heat').every(c => (c.w || 1) === 1), 'other cards are one column').toBe(true);
     }
     expect(LAYOUT.dashboardHeat.byCols['2']).toBeUndefined();
   });

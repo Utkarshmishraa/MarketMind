@@ -7,6 +7,7 @@
 import {evaluate} from './model';
 import itemLevels from '../../lib/position-levels.js';
 import fmtCore from '../../lib/desk-logic/fmt-core.js';
+import {tradeLinkOf} from './alert-count';
 
 const WORD = {
   STOP_HIT: 'YOUR STOP', PLAN_EXIT_REACHED: 'EXIT TIME', TIME_EXIT: 'EXIT TIME', EXPIRY_EXIT: 'EXIT TIME',
@@ -64,10 +65,11 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
           what: str(e.service.what), service: e.service, at: Number.isFinite(e.at) ? e.at : null, desk: false});
         continue;
       }
+      const trade = tradeLinkOf(e);   // T-2507: your trade's alert opens it on Trades; any other opens on the Desk
       put({id: e.id, tier: TIER[e.severity] || 'info', word: WORD[e.event] || str(e.label).toUpperCase().slice(0, 14),
         event: e.event, severity: e.severity, source: e.source, symbol: e.symbol, contract: str(e.tradingsymbol || e.symbol),
         quick: {symbol: str(e.tradingsymbol || e.symbol), positionId: e.positionId ?? null},   // T-1475: the contract's quick view
-        line: str(e.parts?.message || e.label) + str(e.parts?.late), at: Number.isFinite(e.at) ? e.at : null, desk: true});
+        line: str(e.parts?.message || e.label) + str(e.parts?.late), at: Number.isFinite(e.at) ? e.at : null, trade, desk: !trade});
     }
     for (const i of Array.isArray(monitor.queue?.items) ? monitor.queue.items : []) {
       if (!i || !i.event_id || i.test) continue;

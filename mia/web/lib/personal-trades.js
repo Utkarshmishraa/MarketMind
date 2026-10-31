@@ -17,13 +17,6 @@ const num = v => (isNum(v) ? Number(v) : null);
 export const IN = (v, digits = 2) => formatNumber(v, 'en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const sign = v => (v > 0 ? '+' : v < 0 ? '−' : '');
 
-export function fmtPrice(v) { return isNum(v) ? IN(v) : DASH; }
-export function fmtRupees(v, { signed = true } = {}) {
-  if (!isNum(v)) return DASH;
-  const n = Number(v);
-  return `${signed ? sign(n) : n < 0 ? '−' : ''}₹${IN(Math.abs(n))}`;
-}
-export function fmtPct(v) { return isNum(v) ? `${sign(Number(v))}${IN(Math.abs(Number(v)))}%` : DASH; }
 // T-885 (T-882 client half): there is no personal account unit. "R" is only ever a trade's OWN risk at its entry stop;
 // a multiple of it is an "R-multiple", written as a bare signed number ("+0.06") beside that label.
 export function fmtRMultiple(v) { return isNum(v) ? `${sign(Number(v))}${IN(Math.abs(Number(v)))}` : DASH; }
@@ -163,22 +156,6 @@ export function displayNameOf(p = {}) {
   const kind = String(p.kind || '').toUpperCase();
   const optionType = p.option_type || (kind === 'FUTURE' ? 'FUT' : null);
   return kiteDisplayName({ ...p, option_type: optionType }) || p.tradingsymbol || DASH;
-}
-
-// Progress bar stop → entry → targets with LTP's position. Returns null when stop or entry is unknown.
-export function ladder(p = {}) {
-  const stop = num(p.levels?.stop), entry = num(p.avg_price), ltp = num(p.ltp);
-  if (stop == null || entry == null) return null;
-  const targets = (Array.isArray(p.levels?.targets) ? p.levels.targets : []).map(num).filter(v => v != null);
-  const marks = [{ key: 'stop', label: 'SL', value: stop }, { key: 'entry', label: 'Entry', value: entry },
-    ...targets.map((v, i) => ({ key: `t${i + 1}`, label: `T${i + 1}`, value: v }))];
-  const values = marks.map(m => m.value).concat(ltp == null ? [] : [ltp]);
-  let lo = Math.min(...values), hi = Math.max(...values);
-  if (hi === lo) { lo -= 1; hi += 1; }
-  // A short (stop above entry) reads right-to-left so the bar always runs stop → targets.
-  const inverted = stop > entry;
-  const place = v => { const x = ((v - lo) / (hi - lo)) * 100; return inverted ? 100 - x : x; };
-  return { marks: marks.map(m => ({ ...m, pct: place(m.value) })), ltpPct: ltp == null ? null : place(ltp), inverted };
 }
 
 export function sortedEvents(events) {
@@ -379,18 +356,6 @@ export function sizingOf(p = {}) {
 export function entriesLine(day) {
   if (!day || !isNum(day.entries_today)) return DASH;
   return `${day.entries_today} entries today`;
-}
-
-// The Tracker's single day summary: trades = completed legs. Unknown figures stay "—". T-2260: the money is the day
-// net's (dayNetView: closed / open / day gross, each leg from its own average price); the move from the previous close
-// only as the labelled extra at the end, never in place of it.
-export function dayLine(day) {
-  if (!day) return DASH;
-  const dn = dayNetView(day);
-  const parts = [`${fmtInt(day.trades)} closed`, `${fmtInt(day.open_legs)} open`];
-  parts.push(`realised ${fmtRupees(dn.closedGross)}`, `open ${fmtRupees(dn.openGross)}`, `day ${fmtRupees(dn.gross)}`);
-  if (dn.m2m && dn.m2m.gross != null) parts.push(`${dn.m2m.label} ${fmtRupees(dn.m2m.gross)}`);
-  return parts.join(' · ');
 }
 
 // Events stored before R-083 keep their type; they are shown as "retired rule", never as live advice. T-913: which

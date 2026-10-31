@@ -98,22 +98,6 @@ export function phaseOf(config, now) {
   try { return phaseAt({schedule: config.schedule, rules: config.rules || {}}, now); } catch { return null; }
 }
 
-/** One line for the phase pill: every time is printed from the schedule / risk.yaml. */
-export function phaseLabel(phase) {
-  const t = phase.times || {};
-  switch (phase.id) {
-    case 'EARLY': return `EARLY · pre-open from ${hmText(t.preopen?.[0])} · opens ${hmText(t.open)}`;
-    case 'PREOPEN': return `PRE-OPEN · opens ${hmText(t.open)}${t.foPreopen ? ` · pre-open prices from about ${hmText(t.foPreopen[1])}` : ''}`;
-    case 'SESSION': return `IN SESSION${t.lastEntry !== null ? ` · entries to ${hmText(t.lastEntry)}` : ' · entry cut-off not known'} · F&O to ${hmText(t.foCont?.[1])}`;
-    case 'AUCTION': return `CLOSING AUCTION ${hmText(t.auction?.[0])}–${hmText(t.auction?.[1])} · options trade to ${hmText(t.foCont?.[1])} · spot frozen`;
-    case 'POSTAUCTION': return `CLOSING · index close known ${hmText(t.indexCloseKnown)} · options trade to ${hmText(t.foCont?.[1])}`;
-    case 'CLOSED': return `CLOSED · session of ${dayLabel(phase.date)} · index close ${hmText(t.indexCloseKnown)} · F&O ${hmText(t.foCloseKnown)}`;
-    case 'HOLIDAY': return `HOLIDAY · next session ${phase.next ? dayLabel(phase.next) : 'not known (calendar unread)'}`;
-    case 'WEEKEND': return `WEEKEND · next session ${phase.next ? dayLabel(phase.next) : 'not known (calendar unread)'}`;
-    case 'UNVERIFIED': return `NO CALENDAR · ${phase.reason}`;   // T-1728: plain words; the id stays
-    default: return `NO SESSION TIMES · ${phase.reason || 'the session schedule could not be read'}`;
-  }
-}
 
 export const isBeforeOpen = id => id === 'EARLY' || id === 'PREOPEN';
 export const isAfterClose = id => id === 'CLOSED' || id === 'HOLIDAY' || id === 'WEEKEND';

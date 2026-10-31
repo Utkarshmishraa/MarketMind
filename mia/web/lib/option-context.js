@@ -22,7 +22,6 @@
 // Pure: no DOM, no fetch.
 import {ageOf, durationText, ist} from './ui-core/age.js';
 import {numberText} from './ui-core/fact-format.js';
-import {isIndexSymbol} from '../components/chart/quick-contract.js';
 
 // T-2323 (30 Oct study, docs/reviews/2026-10-30-oi-wall-study.md): on our first 10 recorded sessions a wall held no more
 // often than an ordinary strike at the same distance (42% vs 46%), so no page calls a wall support or resistance
@@ -157,32 +156,3 @@ export function wallPlacement(value, facts) {
   return r ? {where: 'under', wall: 'call', text: `under ${callWall(r)}`} : {where: 'above', wall: 'put', text: `above ${putWall(s)}`};
 }
 
-const readState = (ctx) => (ctx.closed ? 'closed' : ctx.stale ? 'stale' : 'ready');
-
-/**
- * The Desk's one line for an option card: where the contract's strike (and the idea's underlying stop, when it has one)
- * sits against today's walls of its underlying's chain. `subject`: {underlying, strike, optionType, stop} (stop = the
- * underlying invalidation level, in index points; the card's premium stop and targets are option prices and cannot be
- * placed against strikes). Context only: it never changes a lane, a step or an approval.
- * -> {state: 'unavailable' | 'loading' | 'error' | 'missing' | 'ready' | 'stale' | 'closed', text, asOf} or null (no option).
- */
-export function optionCardLine(subject, body, {nowMs = Date.now(), staleAfterS = null, loading = false, error = ''} = {}) {
-  const strike = num(subject?.strike);
-  const type = String(subject?.optionType || '').toUpperCase();
-  if (strike === null || !['CE', 'PE'].includes(type)) return null;
-  const sym = String(subject?.underlying || '').trim().toUpperCase();
-  if (!isIndexSymbol(sym)) return {state: 'unavailable', asOf: null, text: `Option-chain walls: ${OI_NO_CHAIN}.`};
-  const ctx = chainContext(body, {nowMs, staleAfterS});
-  if (!ctx) {
-    return error ? {state: 'error', asOf: null, text: `Option chain of ${sym} unavailable (${error}); no wall placement.`}
-      : {state: loading ? 'loading' : 'unavailable', asOf: null, text: `Reading the ${sym} option chain…`};
-  }
-  const head = `${sym} option chain`;
-  const at = wallPlacement(strike, ctx.facts);
-  if (!at) return {state: 'missing', asOf: ctx.asOf, text: `${head}: no put or call wall in this answer · ${ctx.when} · ${CONTEXT_NOTE}`};
-  const parts = [`${head}: your ${level(strike)} ${type} strike is ${at.text}`];
-  const stop = wallPlacement(subject?.stop, ctx.facts);
-  if (stop) parts.push(`underlying stop ${sym} ${level(num(subject.stop))} sits ${stop.text}`);
-  parts.push(ctx.when, CONTEXT_NOTE);
-  return {state: readState(ctx), asOf: ctx.asOf, text: parts.join(' · ')};
-}

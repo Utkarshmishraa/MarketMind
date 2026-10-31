@@ -158,9 +158,9 @@ describe('T-2490 cards', () => {
     expect(plan.some((p) => /India effect/.test(p.title))).toBe(false);
     expect(plan.length).toBeLessThanOrEqual(10);
   });
-  it('nothing of yours: one "Your stocks" line instead of two empty cards; unread sources are named', () => {
+  it('nothing of yours: one "Your trades and holdings" line (the same name as its KPI) instead of two empty cards; unread sources are named', () => {
     const plan = newsCardPlan(groupBySymbol(stories, {}), {...ok, unread: ['positions (Kite)']});
-    expect(plan[0]).toMatchObject({id: 'yours', line: 'No story shown names a stock you hold, trade, watch or have an idea on.', footer: 'Not read: positions (Kite)'});
+    expect(plan[0]).toMatchObject({id: 'yours', title: 'Your trades and holdings', line: 'No story shown names a stock you hold, trade, watch or have an idea on.', footer: 'Not read: positions (Kite)'});
     expect(newsCardPlan(groupBySymbol(stories, {}), {...ok, mineState: 'none', unread: ['a', 'b']})[0]).toMatchObject({
       line: 'Your positions, holdings, watchlist and ideas could not be read, so no story is matched to them.', footer: undefined});
     expect(newsCardPlan(groupBySymbol(stories, {}), {...ok, mineState: 'loading'})[0].line).toBe('Reading your positions, holdings, watchlist and ideas…');

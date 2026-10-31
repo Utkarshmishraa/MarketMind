@@ -8,9 +8,7 @@
 //   4. No page-local price / rupee / signed / percent / time / age formatter outside the shared modules.
 //   5. No KPI strip with more than 6 tiles; no banned word (PCR, OI, ATM, FIFO, p95, CHASE, DECIDE, SHADOW, family, gate) on
 //      a KPI label, a card title or (T-2507 L) a card face's inner labels.
-// Wave 2 moves the pages. Until then the known placements and words are listed in PENDING_WAVE2 / PENDING_*: each is an
-// `it.fails` case, so the suite turns red the day a page is fixed and its line here is not deleted. Wave-2 agents empty
-// these lists; nothing may be added to them without a ticket.
+// Wave 2 moved the pages and emptied its work list (tests/fact-homes-pending, deleted with it): every check is strict.
 import {describe, expect, it} from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,28 +23,6 @@ type Fact = {id: string; kind: 'fact' | 'action'; name: string; home: {page: str
   function: string | null; also?: string[]; component?: string; derived_from?: string[]; allowed_links: string[]; planned?: string};
 const FACTS: Fact[] = REG.facts;
 const PAGES: Record<string, string> = REG.pages;
-
-// ── wave-2 work list (design section 8.2): one file per wave-2 agent in tests/fact-homes-pending/ (a: Dashboard and
-// Backtest, b: Desk, c: Trades, d: Options/Charts/News, e: System and header), so no two agents edit one file. Each file
-// holds `wave2` (fact -> page -> what wave 2 does there), `words` (page -> card/KPI texts with a banned word),
-// `kpi_count` (page -> tile count over 6) and `formatters` (file -> local formatter names). Every entry is an `it.fails`
-// case: the suite turns red the day a page is fixed and its line is not deleted. Nothing may be added without a ticket;
-// when every file is empty the folder is deleted.
-type Pending = {wave2: Record<string, Record<string, string>>; words: Record<string, string[]>;
-  kpi_count: Record<string, number>; formatters: Record<string, string[]>};
-const PENDING_DIR = path.join(ROOT, 'tests/fact-homes-pending');
-const PENDING: Pending[] = fs.existsSync(PENDING_DIR)
-  ? fs.readdirSync(PENDING_DIR).filter(f => f.endsWith('.json')).sort()
-    .map(f => JSON.parse(fs.readFileSync(path.join(PENDING_DIR, f), 'utf8')) as Pending)
-  : [];
-const merge = <T>(pick: (p: Pending) => Record<string, T>, join: (a: T, b: T) => T) => PENDING.reduce((out, p) => {
-  for (const [k, v] of Object.entries(pick(p) || {})) out[k] = k in out ? join(out[k], v) : v;
-  return out;
-}, {} as Record<string, T>);
-export const PENDING_WAVE2 = merge(p => p.wave2, (a, b) => ({...a, ...b}));
-export const PENDING_WORDS = merge(p => p.words, (a, b) => [...a, ...b]);
-export const PENDING_KPI_COUNT = merge(p => p.kpi_count, (_a, b) => b);
-export const PENDING_FORMATTERS = merge(p => p.formatters, (a, b) => [...a, ...b]);
 
 // ── import graph ─────────────────────────────────────────────────────────────────────────────────────────────────────
 const EXTS = ['', '.js', '.jsx', '.ts', '.tsx', '.cjs', '.mjs', '.json', '/index.js', '/index.ts', '/index.tsx', '/index.jsx'];
@@ -311,22 +287,12 @@ describe('fact registry (lib/fact-homes.json)', () => {
 // ── 2. placement ─────────────────────────────────────────────────────────────────────────────────────────────────────
 describe('one home per fact: pages other than the home only link', () => {
   for (const f of FACTS.filter(x => x.kind === 'fact' && x.module)) {
-    const pending = PENDING_WAVE2[f.id] || {};
     it(`${f.id} is computed only on ${f.home.page}${(f.derived_from || []).length ? ' and its derived homes' : ''}`, () => {
       const legal = legalPages(f);
-      const offenders = pagesUsing(f).filter(p => !legal.has(p) && !(p in pending));
+      const offenders = pagesUsing(f).filter(p => !legal.has(p));
       expect(offenders, `${f.name}: home ${f.home.page} > ${f.home.card}`).toEqual([]);
     });
-    for (const [page, why] of Object.entries(pending)) {
-      it.fails(`wave 2: ${f.id} still on ${page} (${why})`, () => {
-        expect(pagesUsing(f)).not.toContain(page);
-      });
-    }
   }
-  it('lists pending placements only for guarded facts', () => {
-    const guarded = new Set(FACTS.filter(x => x.kind === 'fact' && x.module).map(x => x.id));
-    for (const id of Object.keys(PENDING_WAVE2)) expect(guarded.has(id), id).toBe(true);
-  });
 });
 
 // ── 3. one computation: the replaced copies stay deleted ────────────────────────────────────────────────────────────
@@ -427,14 +393,7 @@ export function localFormatters(): Record<string, string[]> {
 
 describe('shared formatters only (lib/ui-core/money.js, lib/ist-format.js, lib/ui-core/age.js)', () => {
   it('finds no page-local price, rupee, signed, percent, time or age formatter', () => {
-    const found = localFormatters();
-    const left = Object.fromEntries(Object.entries(found)
-      .map(([f, names]) => [f, names.filter(n => !(PENDING_FORMATTERS[f] || []).includes(n))] as const).filter(([, n]) => n.length));
-    expect(left).toEqual({});
-  });
-  it('keeps the pending formatter list honest (each still exists)', () => {
-    const found = localFormatters();
-    for (const [f, names] of Object.entries(PENDING_FORMATTERS)) for (const n of names) expect(found[f] || [], `${f} ${n}`).toContain(n);
+    expect(localFormatters()).toEqual({});
   });
 });
 
@@ -550,7 +509,7 @@ export async function optionsFaceLabels(): Promise<string[]> {
 describe('clear at a glance: KPI strips and card faces', () => {
   it('has no KPI strip with more than 6 tiles', async () => {
     const strips = await kpiStrips();
-    const over = Object.fromEntries(Object.entries(strips).filter(([p, k]) => k.length > 6 && PENDING_KPI_COUNT[p] !== k.length).map(([p, k]) => [p, k.length]));
+    const over = Object.fromEntries(Object.entries(strips).filter(([, k]) => k.length > 6).map(([p, k]) => [p, k.length]));
     expect(over).toEqual({});
   });
   it('has no banned word on a KPI label or a card title', async () => {
@@ -558,7 +517,7 @@ describe('clear at a glance: KPI strips and card faces', () => {
     const bad: Record<string, string[]> = {};
     for (const page of Object.keys(PAGES)) {
       const texts = [...(strips[page] || []).map(k => k.label), ...cardTitles(page)];
-      const hits = texts.filter(t => BANNED_CASED(String(t)) && !(PENDING_WORDS[page] || []).includes(String(t)));
+      const hits = texts.filter(t => BANNED_CASED(String(t)));
       if (hits.length) bad[page] = hits;
     }
     expect(bad).toEqual({});
@@ -568,7 +527,7 @@ describe('clear at a glance: KPI strips and card faces', () => {
     // the reader finds the labels it guards (a pattern change cannot empty this check)
     expect(Object.keys(PAGES).reduce((n, page) => n + faceLabels(page).length, 0)).toBeGreaterThan(20);
     for (const page of Object.keys(PAGES)) {
-      const hits = faceLabels(page).filter(l => BANNED_CASED(l.text) && !(PENDING_WORDS[page] || []).includes(l.text));
+      const hits = faceLabels(page).filter(l => BANNED_CASED(l.text));
       if (hits.length) bad[page] = [...new Set(hits.map(l => `${l.text} (${l.at})`))];
     }
     expect(bad).toEqual({});
@@ -577,13 +536,5 @@ describe('clear at a glance: KPI strips and card faces', () => {
     const labels = await optionsFaceLabels();
     expect(labels.length).toBeGreaterThan(5);   // the faces were drawn (a fixture change cannot empty this check)
     expect(labels.filter(t => BANNED_CASED(t))).toEqual([]);
-  });
-  it('keeps the pending word and KPI lists honest', async () => {
-    const strips = await kpiStrips();
-    for (const [page, words] of Object.entries(PENDING_WORDS)) {
-      const texts = [...(strips[page] || []).map(k => k.label), ...cardTitles(page), ...faceLabels(page).map(l => l.text)];
-      for (const w of words) expect(texts, `${page}: ${w}`).toContain(w);
-    }
-    for (const [page, n] of Object.entries(PENDING_KPI_COUNT)) expect(strips[page]?.length, page).toBe(n);
   });
 });

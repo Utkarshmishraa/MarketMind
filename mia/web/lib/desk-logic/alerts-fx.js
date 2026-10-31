@@ -210,7 +210,7 @@
       // T-911: the effect id is the alert's id from the one alert service (alert_key, "#n" after a re-fire): the desk
       // groups, the server acknowledgement and the app shell use the same id. A row stored before T-911 keeps its event id.
       out.push({id: alertId(a), event: ev, source: 'alert', symbol: str((row && row.name) || a.name || a.tradingsymbol || a.symbol || a.title),
-        positionId, tradingsymbol: str(a.tradingsymbol || (row && row.tradingsymbol)), ageS, level,
+        positionId, category: str(a.category), tradingsymbol: str(a.tradingsymbol || (row && row.tradingsymbol)), ageS, level,   // category: lib/trade-focus.js
         type, at: Number.isFinite(at) ? at : null, ideaId: str(a.idea_id || (row && row.link && row.link.idea_id)),   // T-888: event identity for the one-line merge
         dedupe: `${positionId || a.tradingsymbol || a.symbol}|${ev}`,
         detail: trail ? `${trailLabel} · ${trail}` : ev === 'ENTRY_AGAINST_EVIDENCE' || ev === 'OUTSIDE_CALL_LEVEL' ? str(a.title) : ev === 'TARGET_HIT' && level ? `T${level} reached: time for the exit you planned (take profit or trail)` : '',
@@ -276,7 +276,7 @@
       const critical = def.severity === 'critical', isNew = !ctx.fired.has(e.id);
       // a CRITICAL server event on a held position is never silenced for being late (Q-009): it alerts and says LATE
       const fresh = e.ageS <= cfg.fresh_seconds || (critical && e.source === 'alert' && Number.isFinite(e.ageS));
-      const eff = {id: e.id, event: e.event, severity: def.severity, symbol: e.symbol, positionId: e.positionId, tradingsymbol: e.tradingsymbol, source: e.source,
+      const eff = {id: e.id, event: e.event, severity: def.severity, symbol: e.symbol, positionId: e.positionId, category: e.category || '', tradingsymbol: e.tradingsymbol, source: e.source,
         level: e.level || null, label: e.label || def.label, text: `${e.symbol ? e.symbol + ': ' : ''}${e.detail || e.label || def.label}${e.late ? ` · ${e.lateText}` : ''}`, banner: false, hold: Boolean(def.hold),
         // T-888: the banner line in parts (instrument, message, lateness), each a short run; the event identity for the merge
         parts: {subject: e.symbol ? `${e.symbol}:` : '', message: e.detail || e.label || def.label, late: e.late ? ` · ${e.lateText}` : ''},

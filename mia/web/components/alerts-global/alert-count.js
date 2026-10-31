@@ -1,5 +1,6 @@
 'use client';
 import {istClock} from '../../lib/ist-format';
+import tradeFocus from '../../lib/trade-focus.js';
 // T-1261 (owner 22 Oct: "when i click alerts i goto desk but nothing shows -- card should flash which has alert"): an
 // alert's "Open on Desk" opens the Desk on the alerted card. Pure helpers (tested in tests/alert-focus.test.jsx).
 // T-2116: the header's alert icon opens and closes the alerts rail. T-1261 owner decision 30 Oct: action-tier alerts (a
@@ -9,6 +10,15 @@ import {istClock} from '../../lib/ist-format';
 /** /orchestrator?focus=<id>; 'latest' (the Desk's newest unacknowledged alert) when there is none. */
 export function alertsHref(id) {
   return `/orchestrator?focus=${encodeURIComponent(id || 'latest')}`;
+}
+/**
+ * T-2507: an alert on the trader's own trade opens that trade on Trades (/personal-trades?trade=<position id>), or Trades
+ * sorted by risk when it names no position; the Desk (B2) has no trades lane. The same rule as the Desk's
+ * (lib/trade-focus.js). `alert` = an alert effect ({positionId, category}); null = not your trade (it opens on the Desk).
+ */
+export function tradeLinkOf(alert) {
+  const own = tradeFocus.alertOnOwnTrade({position_id: alert?.positionId, category: alert?.category});
+  return own ? tradeFocus.tradeHref(alert.positionId) : null;
 }
 /** The focus request in a page's query string (null when there is none). */
 export function focusFromSearch(search) {
