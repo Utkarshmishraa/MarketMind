@@ -545,7 +545,7 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         # for the owner: the web write proxy marks the owner's writes (from_this_pc), nobody else can set the marker.
         personal = await personal_safe() if from_this_pc(request.headers) else OWNER_ONLY_PERSONAL
         evidence = with_day_ideas({
-            "note": "Orchestrator evidence (MarketMind never places orders: its ideas are not traded by the system). "
+            "note": "ideas service evidence (MarketMind never places orders: its ideas are not traded by the system). "
                     "The system's ideas are not the user's trades; the user's own trades are in 'personal_trades'.",
             "focus_note": "'focus' is the row the user has open on the desk (none when that row has no idea or "
                           "decision). Answer in plain words, never field names.",
@@ -617,7 +617,7 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         except Exception as exc:   # noqa: BLE001 - the debrief still runs; the gap is stated in the evidence
             personal = {"available": False, "date": day, "reason": f"Trade Tracker read failed ({type(exc).__name__})"}
         evidence = with_day_ideas({
-            "note": "One session of the Orchestrator (MarketMind never places orders: its ideas are not traded by the system) "
+            "note": "One session of the ideas service (MarketMind never places orders: its ideas are not traded by the system) "
                     "plus the user's own trades "
                     "from the Trade Tracker (advisory, read-only).",
             "ideas_note": IDEAS_NOTE, "data_mode": LIVE_LABEL, "session": day, "is_today": day == _today_ist(),

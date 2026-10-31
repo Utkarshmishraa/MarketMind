@@ -1026,10 +1026,10 @@ class PicksService:
                 # gate for using a price (refresh_row fails closed when age is missing or too old).
                 await self._lookups(cfg, state, sources, symbols, live, refresh=engine == "STALE")
             if engine == "STALE":
-                notes.append("Signal engine scanner is stale; current candidate prices are checked per symbol. "
+                notes.append("data collector scanner is stale; current candidate prices are checked per symbol. "
                              "Missing or aged quotes remain unavailable and cannot trigger a pick.")
             elif engine == "UNREACHABLE":
-                notes.append("Signal engine is unreachable: live price, relative volume, tags and tick age are unavailable; "
+                notes.append("data collector is unreachable: live price, relative volume, tags and tick age are unavailable; "
                              "picks use the daily-scan fields only and no state changes from live prices.")
                 live = {}
             index = index_context(scanner, cfg) if engine == "OK" else None

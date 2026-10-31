@@ -31,7 +31,7 @@ PHRASES = {
     'snapshot_failed_recovered': 'Option chain snapshots of {symbol} recorded again ({failures} failures over {over_s} s)',
     'personal_sync_requested': 'Your trades: sync from Kite requested',
     'kite_session_invalid': 'Kite session is not valid: log in from System > Open Kite login',
-    'engine_started': 'Signal engine started',
+    'engine_started': 'data collector started',
     'gap_detected': 'Market data gap found: {symbols} symbols, {minutes} minutes (refilling)',
     'ws_reconnected': 'Kite live feed reconnected after {gap_seconds} s',
     # T-1188 (spec 16): decision outcome, Desk actions, feed state and research runs (one line per event)

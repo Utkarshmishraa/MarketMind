@@ -22,7 +22,7 @@ def run_daily(conn: sqlite3.Connection, session: date, connector: MiaConnector |
         return {"status": "NO_REFERENCE", "report": report, "cumulative": compare.cumulative(conn)}
     if connector is None:
         report = {"session": session.isoformat(), "rows": [], "summary": None,
-                  "notes": ["Orchestrator address is not usable."]}
+                  "notes": ["ideas service address is not usable."]}
         compare.store_report(conn, report, "MIA_UNAVAILABLE")
         return {"status": "MIA_UNAVAILABLE", "report": report, "cumulative": compare.cumulative(conn)}
     try:
@@ -32,7 +32,7 @@ def run_daily(conn: sqlite3.Connection, session: date, connector: MiaConnector |
         ideas = list(merged.values())
     except ConnectorError as exc:
         report = {"session": session.isoformat(), "rows": [], "summary": None,
-                  "notes": [f"The Orchestrator could not provide ideas: {exc}"]}
+                  "notes": [f"The ideas service could not provide ideas: {exc}"]}
         compare.store_report(conn, report, "MIA_UNAVAILABLE")
         return {"status": "MIA_UNAVAILABLE", "report": report, "cumulative": compare.cumulative(conn)}
     report = compare.compare_session(session, reference, ideas)

@@ -496,7 +496,7 @@ def execution(leg: dict, orders: dict[str, dict], limit: float | None) -> dict:
     return {"status": "AVAILABLE", "reason": None, "entries": entries, "exits": exits,
             "lesson": exits[-1]["lesson"] if exits else None,
             "entry_lesson": entries[0]["lesson"] if entries else None,
-            "basis": "Kite order history (read-only) + the Orchestrator's recorded quote tape at placement; no depth "
+            "basis": "Kite order history (read-only) + the ideas service's recorded quote tape at placement; no depth "
                      "is recorded, so the size at the best bid / ask is unknown. Facts about execution, not advice."}
 
 

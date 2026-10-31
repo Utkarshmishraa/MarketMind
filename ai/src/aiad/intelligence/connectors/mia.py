@@ -69,9 +69,9 @@ _SERVICE_NAME = re.compile(r"[a-z][a-z0-9-]{0,62}")   # a Docker Compose service
 def validate_base_url(url: str) -> str:
     parts = urlsplit(url)
     if parts.scheme not in {"http", "https"} or not parts.hostname:
-        raise ConnectorError("Orchestrator URL must be http(s) with a host")
+        raise ConnectorError("ideas service URL must be http(s) with a host")
     if parts.username or parts.password or parts.query or parts.fragment or parts.path.strip("/"):
-        raise ConnectorError("Orchestrator URL must be just scheme://host:port, with no credentials or path")
+        raise ConnectorError("ideas service URL must be just scheme://host:port, with no credentials or path")
     host = parts.hostname
     # T-1881: in the Docker stack MIA is the `decisions` service on the private backend network (compose sets
     # AIAD_MIA_URL=http://ideas:8001). A single-label name is a service on that network, never an internet host;
@@ -80,9 +80,9 @@ def validate_base_url(url: str) -> str:
         try:
             ip = ipaddress.ip_address(host)
         except ValueError as exc:
-            raise ConnectorError("Orchestrator URL host must be localhost or a private IP address") from exc
+            raise ConnectorError("ideas service URL host must be localhost or a private IP address") from exc
         if not (ip.is_loopback or ip.is_private):
-            raise ConnectorError("Orchestrator URL must point at this machine or a private network, not the internet")
+            raise ConnectorError("ideas service URL must point at this machine or a private network, not the internet")
     return f"{parts.scheme}://{parts.netloc}"
 
 
@@ -102,27 +102,27 @@ class MiaConnector:
 
     def _get(self, path: str, params: dict[str, Any] | None = None) -> Any:
         if path not in ALLOWED_GET and not _REVIEW_PATH.match(path):
-            raise ConnectorError("that Orchestrator endpoint is not allowed")
+            raise ConnectorError("that ideas service endpoint is not allowed")
         try:
             with httpx.Client(
                 base_url=self.base_url, timeout=self._timeout, transport=self._transport,
                 follow_redirects=False,
             ) as client, client.stream("GET", path, params=params) as resp:
                 if resp.status_code != 200:
-                    raise ConnectorError(f"The Orchestrator returned HTTP {resp.status_code}")
+                    raise ConnectorError(f"The ideas service returned HTTP {resp.status_code}")
                 body = bytearray()
                 for chunk in resp.iter_bytes():
                     body.extend(chunk)
                     if len(body) > MAX_RESPONSE_BYTES:
-                        raise ConnectorError("Orchestrator response is larger than the allowed size")
+                        raise ConnectorError("ideas service response is larger than the allowed size")
         except httpx.TimeoutException as exc:
-            raise ConnectorError("The Orchestrator did not answer in time") from exc
+            raise ConnectorError("The ideas service did not answer in time") from exc
         except httpx.HTTPError as exc:
-            raise ConnectorError("The Orchestrator is not reachable") from exc
+            raise ConnectorError("The ideas service is not reachable") from exc
         try:
             return json.loads(bytes(body))
         except ValueError as exc:
-            raise ConnectorError("The Orchestrator returned something that is not JSON") from exc
+            raise ConnectorError("The ideas service returned something that is not JSON") from exc
 
     # -- validated reads --------------------------------------------------------------------
 
@@ -138,34 +138,34 @@ class MiaConnector:
     @staticmethod
     def _decision(raw: Any) -> dict[str, Any]:
         if not isinstance(raw, dict):
-            raise ConnectorError("Orchestrator decision is not an object")
+            raise ConnectorError("ideas service decision is not an object")
         try:
             check_context(raw)  # credentials or oversized data from MIA are refused, not forwarded
             DecisionContext.model_validate(raw)
         except ContextRejected as exc:
-            raise ConnectorError("Orchestrator data was refused: " + str(exc)) from exc
+            raise ConnectorError("ideas service data was refused: " + str(exc)) from exc
         except ValueError as exc:
-            raise ConnectorError("Orchestrator data is not a valid decision") from exc
+            raise ConnectorError("ideas service data is not a valid decision") from exc
         return raw
 
     def latest_nifty_context(self) -> dict[str, Any]:
         raw = self._get("/api/ideas/nifty-context")
         if not isinstance(raw, dict):
-            raise ConnectorError("Orchestrator NIFTY context is not an object")
+            raise ConnectorError("ideas service NIFTY context is not an object")
         try:
             check_context(raw)  # credentials or oversized data from MIA are refused, not forwarded
             NiftyContext.model_validate(raw)
         except ContextRejected as exc:
-            raise ConnectorError("Orchestrator data was refused: " + str(exc)) from exc
+            raise ConnectorError("ideas service data was refused: " + str(exc)) from exc
         except ValueError as exc:
-            raise ConnectorError("Orchestrator data is not a valid NIFTY context") from exc
+            raise ConnectorError("ideas service data is not a valid NIFTY context") from exc
         return raw
 
     def decision_history(self, limit: int = 50, offset: int = 0) -> list[dict[str, Any]]:
         data = self._get("/api/ideas/history", {"limit": max(1, min(limit, PAGE)), "offset": max(0, offset)})
         items = data.get("items") if isinstance(data, dict) else None
         if not isinstance(items, list):
-            raise ConnectorError("Orchestrator history has an unexpected shape")
+            raise ConnectorError("ideas service history has an unexpected shape")
         out = []
         for item in items:
             try:
@@ -183,7 +183,7 @@ class MiaConnector:
             data = self._get("/api/ideas/history", {"limit": PAGE, "offset": page * PAGE})
             items = data.get("items") if isinstance(data, dict) else None
             if not isinstance(items, list):
-                raise ConnectorError("Orchestrator history has an unexpected shape")
+                raise ConnectorError("ideas service history has an unexpected shape")
             older = False
             for item in items:
                 when = ist_day(item.get("created_at") if isinstance(item, dict) else None)
@@ -219,7 +219,7 @@ class MiaConnector:
         data = self._get("/api/ideas/ideas", params)
         items = data.get("items") if isinstance(data, dict) else None
         if not isinstance(items, list):
-            raise ConnectorError("Orchestrator ideas have an unexpected shape")
+            raise ConnectorError("ideas service ideas have an unexpected shape")
         out = []
         for item in items:
             if not isinstance(item, dict):
@@ -246,19 +246,19 @@ class MiaConnector:
         are kept here as well; a body with credential-like content is refused, never forwarded."""
         data = self._get("/api/ideas/personal/summary")
         if not isinstance(data, dict):
-            raise ConnectorError("Orchestrator personal summary has an unexpected shape")
+            raise ConnectorError("ideas service personal summary has an unexpected shape")
         keep = {k: data.get(k) for k in PERSONAL_KEEP if k in data}
         try:
             check_context(keep)
         except ContextRejected as exc:
-            raise ConnectorError("Orchestrator personal summary was refused: " + str(exc)) from exc
+            raise ConnectorError("ideas service personal summary was refused: " + str(exc)) from exc
         return keep
 
     def idea_review(self, idea_id: str) -> dict[str, Any]:
         """Deterministic review of a closed idea (no narrative). Read-only."""
         data = self._get(f"/api/ideas/ideas/{idea_id}/review", {"mode": "live", "narrative": "false"})
         if not isinstance(data, dict):
-            raise ConnectorError("Orchestrator review has an unexpected shape")
+            raise ConnectorError("ideas service review has an unexpected shape")
         return data
 
     def paper_trades(self, max_records: int = 1000) -> tuple[list[TradeRecord], int]:
@@ -269,10 +269,10 @@ class MiaConnector:
             try:
                 data = self._get("/api/ideas/paper-trades", {"limit": PAGE, "offset": page * PAGE})
             except ConnectorError as exc:
-                raise ConnectorError(f"The Orchestrator could not provide paper trades: {exc}") from exc
+                raise ConnectorError(f"The ideas service could not provide paper trades: {exc}") from exc
             items = data.get("items") if isinstance(data, dict) else None
             if not isinstance(items, list):
-                raise ConnectorError("Orchestrator trades have an unexpected shape")
+                raise ConnectorError("ideas service trades have an unexpected shape")
             for i, raw in enumerate(items):
                 trade = normalize_trade(raw, page * PAGE + i)
                 if trade is None:

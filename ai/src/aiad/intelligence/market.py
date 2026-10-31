@@ -115,13 +115,13 @@ def nifty_context_input(raw: dict[str, Any]) -> dict[str, Any]:
     keys = [str(k) for k in (ctx.source or {}).get("keys", []) if isinstance(k, str)]
     when = ctx.as_of.isoformat() if ctx.as_of else None
     if not ctx.available or when is None:
-        return {"kind": NIFTY_KIND, "instrument": "NIFTY", "reasons": [f"The Orchestrator has no NIFTY context: {ctx.reason or 'not available'}"]}
+        return {"kind": NIFTY_KIND, "instrument": "NIFTY", "reasons": [f"The ideas service has no NIFTY context: {ctx.reason or 'not available'}"]}
     bars = "LAST_SESSION" if ctx.market_closed else "LIVE"
     close = summary.get("close")
     return {
         "kind": NIFTY_KIND, "instrument": "NIFTY", "mode": bars, "created_at": when, "independent_live_sources": keys,
         "provider_results": [{"source": k, "status": "STALE" if ctx.stale else "VALID"} for k in keys],
-        "observations": [{"source": (ctx.source or {}).get("label") or "Orchestrator NIFTY context", "instrument": "NIFTY",
+        "observations": [{"source": (ctx.source or {}).get("label") or "ideas service NIFTY context", "instrument": "NIFTY",
                           "observed_at": when, "price": close, "mode": bars, "status": "VALID"}]
         if isinstance(close, (int, float)) and not isinstance(close, bool) else [],
         "reasons": [t for t in (summary.get("text"), ctx.closed_label, *ctx.notes[:6]) if isinstance(t, str) and t],

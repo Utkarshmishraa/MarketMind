@@ -161,7 +161,7 @@ def get_sentiment(limit: int = Query(default=20, ge=1, le=100)):
 # ─── Phase 5 – Market Regime ─────────────────────────────────────────────────
 
 @router.get("/regime/current", response_model=RegimeDTO,
-            summary="Current market regime, read from the Orchestrator (its one owner); UNAVAILABLE with a reason")
+            summary="Current market regime, read from the ideas service (its one owner); UNAVAILABLE with a reason")
 def current_regime():
     # T-957: The server never computes a regime (the old yfinance /regime/classify path is removed).
     from src.services.market_regime import get_current_regime

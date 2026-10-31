@@ -124,7 +124,7 @@ def summarise(body: Any, risk: dict | None, risk_reason: str | None = None) -> d
         budget["note"] = "Facts only (T-882): realised net and open risk at the stops; no personal limit applies"
         budget["used_basis"] = USED_BASIS
         budget["source"] = ("Trade Tracker day budget (today's basis)" if tracker_budget is not None
-                            else "Orchestrator risk-day (Tracker day budget missing)")
+                            else "ideas service risk-day (Tracker day budget missing)")
         out["risk_today"] = budget
     else:
         out["risk_today"] = {"available": False, "reason": risk_reason or "risk budget unavailable",
@@ -201,6 +201,6 @@ def build_router(tracker_url: str | None = None,
             return {"available": False, "reason": reason, "label": LABEL, "mode": "READ_ONLY"}
         block, risk_reason = (None, None) if tracker_has_budget(body) else await risk(body)
         return {**summarise(body, block, risk_reason), "mode": "READ_ONLY",
-                "source": "Trade Tracker personal positions + Orchestrator risk-day (read-only)"}
+                "source": "Trade Tracker personal positions + ideas service risk-day (read-only)"}
 
     return router

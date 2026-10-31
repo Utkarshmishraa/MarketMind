@@ -742,7 +742,7 @@ def build_overview(registry: dict | None = None, files: Files | None = None, env
                          "note": "Compared with the previous different snapshot; none yet means nothing has changed since tracking began."},
             "groups": groups, "glance": glance(rows), "changed_since_last_release": changed,
             "changed_since_start": pending, "count": len(shown), "settings": shown,
-            "environment_note": "Environment values are those of the Orchestrator process; variables of other services "
+            "environment_note": "Environment values are those of the ideas service process; variables of other services "
                                 "show as 'not visible here' with their documented default. Secrets show set / not set only."}
 
 

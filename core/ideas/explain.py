@@ -206,5 +206,5 @@ def dashboard_evidence(parts: dict[str, Any]) -> dict[str, Any]:
     parts = dict(parts)
     if isinstance(parts.get("latest_decision"), dict):
         parts["latest_decision"] = compact_decision(parts["latest_decision"])
-    return fit({"note": "What the Orchestrator dashboard shows right now. MarketMind never places orders: its "
+    return fit({"note": "What the ideas service dashboard shows right now. MarketMind never places orders: its "
                 "ideas and decisions are not traded by the system; the user's own trades are in the Trade Tracker.", **parts})

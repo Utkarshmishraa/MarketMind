@@ -467,7 +467,7 @@ def closed_rule_review(pos: dict, *, event_types, idea_linked: bool, limits: dic
     chase = limits.get("chase_pct")
     label = f"Fill within the chase limit {chase:g}%" if chase is not None else "Fill within the chase limit"
     checks.append({"id": "chase", "label": label, "status": "UNAVAILABLE" if idea_linked else "N/A",
-                   "detail": "the linked idea's entry is not stored with the leg (the Orchestrator's chase check on the "
+                   "detail": "the linked idea's entry is not stored with the leg (the ideas service's chase check on the "
                              "open row is the measured one)" if idea_linked else "personal trade, no alert linked"})
     # 4 exit at or before the stop
     if stop is None:

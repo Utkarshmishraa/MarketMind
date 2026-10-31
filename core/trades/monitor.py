@@ -112,7 +112,7 @@ async def poll_equity_once(repo, client, base, now=None, cache=None, quiet=None)
     now = now or datetime.now(timezone.utc)
     parsed = urlparse(base)
     if not trusted_orchestrator(base):
-        raise ValueError('Tracker uses a configured local Orchestrator only')
+        raise ValueError('Tracker uses a configured local ideas service only')
     terminal = {'TARGET_HIT', 'STOP_HIT', 'CLOSED', 'EXPIRED'}
     for row in await asyncio.to_thread(repo.tracked_equity_setups):   # T-374 (M-003): SQLite off the loop
         if row['state'] in terminal:
@@ -152,7 +152,7 @@ async def poll_once(repo,client,base,now=None,cache=None,quiet=None):
     now=now or datetime.now(timezone.utc)
     parsed=urlparse(base)
     if not trusted_orchestrator(base):
-        raise ValueError('Tracker uses a configured local Orchestrator only')
+        raise ValueError('Tracker uses a configured local ideas service only')
     terminal={'TARGET_2_HIT','STOP_HIT','INVALIDATED','EXPIRED'}
     for row in await asyncio.to_thread(repo.tracked_trades):
         if row['state'] in terminal:

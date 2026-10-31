@@ -306,7 +306,7 @@ def projects() -> None:
 
 @app.command("market-explain")
 def market_explain(
-    decision_file: str = typer.Argument(..., help="JSON file holding an Orchestrator decision payload"),
+    decision_file: str = typer.Argument(..., help="JSON file holding an ideas service decision payload"),
     as_of: str = typer.Option(None, help="Judge freshness as of this ISO time (default: now)"),
     freshness: float = typer.Option(120.0, help="Seconds before an observation counts as stale"),
     as_json: bool = typer.Option(False, "--json", help="Print the full result as JSON"),
@@ -352,7 +352,7 @@ def market_explain(
     raise typer.Exit(0 if result.status == "ok" else 1)
 
 
-client_app = typer.Typer(help="Service clients (for example the Orchestrator) that call the intelligence API")
+client_app = typer.Typer(help="Service clients (for example the ideas service) that call the intelligence API")
 app.add_typer(client_app, name="client")
 
 
@@ -487,7 +487,7 @@ def reference_inbox(folder: Path, session: str = typer.Option("", help="Trading 
 @reference_app.command("daily")
 def reference_daily(
     session: str = typer.Option("", help="Trading date YYYY-MM-DD (default: today, IST)"),
-    mia_url: str = typer.Option("", help="Orchestrator address (default: AIAD_MIA_URL or http://127.0.0.1:8001)"),
+    mia_url: str = typer.Option("", help="ideas service address (default: AIAD_MIA_URL or http://127.0.0.1:8001)"),
 ) -> None:
     """Compare the day's reference alerts with MIA's ideas and record the report."""
     import json
@@ -772,7 +772,7 @@ def knowledge_evaluate(
 
 
 @knowledge_app.command("intake")
-def knowledge_intake(mia_url: str = typer.Option("", help="Orchestrator (default: AIAD_MIA_URL)")) -> None:
+def knowledge_intake(mia_url: str = typer.Option("", help="ideas service (default: AIAD_MIA_URL)")) -> None:
     """Pull recent Orchestrator evidence from MIA into the knowledge store (run by a timer)."""
     import json
 

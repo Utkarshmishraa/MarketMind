@@ -19,7 +19,7 @@ import httpx
 
 REGIME_PATH = "/api/ideas/market/regime"
 SOURCE = "ORCHESTRATOR"
-SOURCE_DETAIL = "Orchestrator live regime (Kite NIFTY 5m, snapshots from ideas/nifty_context_source.py)"
+SOURCE_DETAIL = "ideas service live regime (Kite NIFTY 5m, snapshots from ideas/nifty_context_source.py)"
 UNAVAILABLE = "UNAVAILABLE"
 # Kept for the RegimeDTO response shape only; nothing varies by regime (D-005).
 DEFAULT_DECAY_RATE = 0.01
@@ -46,18 +46,18 @@ def get_current_regime() -> dict[str, Any]:
     try:
         response = httpx.get(url, timeout=_TIMEOUT_SECONDS)
     except httpx.HTTPError as exc:
-        return _unavailable(f"Orchestrator not reachable ({type(exc).__name__})")
+        return _unavailable(f"ideas service not reachable ({type(exc).__name__})")
     if response.status_code != 200:
-        return _unavailable(f"Orchestrator answered HTTP {response.status_code}")
+        return _unavailable(f"ideas service answered HTTP {response.status_code}")
     try:
         body = response.json()
     except ValueError:
-        return _unavailable("Orchestrator answer was not JSON")
+        return _unavailable("ideas service answer was not JSON")
     if not isinstance(body, dict):
-        return _unavailable("Orchestrator answer had an unexpected shape")
+        return _unavailable("ideas service answer had an unexpected shape")
     label = body.get("regime")
     if not label:
-        return _unavailable(str(body.get("reason") or "Orchestrator has no regime snapshot yet"))
+        return _unavailable(str(body.get("reason") or "ideas service has no regime snapshot yet"))
     as_of = body.get("as_of")
     return {
         "regime": str(label),

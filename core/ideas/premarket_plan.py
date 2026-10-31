@@ -151,12 +151,12 @@ def backdrop_index(symbol: str, ctx: Any, scan_ctx: dict | None, prev: dict | No
 
 def regime_block(snapshot: dict | None, captured_at: str | None) -> dict:
     if not snapshot:
-        return {"canonical": None, "native": None, "confidence": None, "as_of": None, "source": "Orchestrator regime snapshot", "stale": None,
+        return {"canonical": None, "native": None, "confidence": None, "as_of": None, "source": "ideas service regime snapshot", "stale": None,
                 "reasons": {"canonical": "no regime snapshot stored yet (it is computed during the session)"}}
     c = to_canonical(snapshot.get("regime"), "ORCHESTRATOR_LIVE", captured_at)
     reason = no_trend_reason(c)
     return {"canonical": c["canonical"], "native": c["native"], "confidence": snapshot.get("confidence"), "as_of": captured_at,
-            "source": "Orchestrator regime snapshot", "stale": bool(snapshot.get("stale")),
+            "source": "ideas service regime snapshot", "stale": bool(snapshot.get("stale")),
             "vocabulary": c["vocabulary"], "qualifier": c.get("qualifier"),
             "reasons": {"canonical": reason} if reason else {}}
 
@@ -401,7 +401,7 @@ def nifty_ladder(daily_bars: Any, today: date, plan_row: dict | None, staged: di
     p = (plan_row or {}).get("payload") or {}
     if plan_row and _num(p.get("bullish_above")) is not None and _num(p.get("bearish_below")) is not None:
         set_at = plan_row.get("event_at")
-        source = f"NIFTY plan set {_ist_hhmm(set_at) or '?'} IST (Orchestrator inbox)"
+        source = f"NIFTY plan set {_ist_hhmm(set_at) or '?'} IST (ideas service inbox)"
         return {"above": {"trigger": _source_level("bullish above (today's plan)", p["bullish_above"], source, set_at),
                           "steps": steps([v for v in p.get("upside") or [] if _num(v) is not None], "plan level", p.get("atr"), source, set_at, "+")},
                 "below": {"trigger": _source_level("bearish below (today's plan)", p["bearish_below"], source, set_at),
@@ -434,7 +434,7 @@ def morning_brief_block(backdrop: dict, calendar: dict, yesterday: dict, now: da
     # (HIGH_VOLATILITY, UNCERTAIN, ...) stays UNAVAILABLE with regime_vocab's plain reason naming the label.
     reason = regime.get("reasons", {}).get("canonical") or no_trend_reason(regime)
     bias = {"value": "UNAVAILABLE" if reason else regime.get("canonical"), "native": regime.get("native"),
-            "source": regime.get("source") or "Orchestrator regime snapshot",
+            "source": regime.get("source") or "ideas service regime snapshot",
             "as_of": regime.get("as_of"), "stale": bool(regime.get("stale")), "reason": reason}
 
     idx = backdrop["indices"].get("NIFTY") or {}
@@ -482,7 +482,7 @@ def morning_brief_block(backdrop: dict, calendar: dict, yesterday: dict, now: da
     ycounts = yesterday.get("counts") or {}
     wins, losses = ycounts.get("t1_before_stop"), ycounts.get("stop_first")
     yesterday_copy = {**yesterday, "wins": wins, "losses": losses,
-                      "source": "Orchestrator session outcomes", "as_of": yesterday.get("as_of"),
+                      "source": "ideas service session outcomes", "as_of": yesterday.get("as_of"),
                       "reason": yesterday.get("reasons", {}).get("total_r")}
     return {"bias": bias, "levels": {"above": side("above"), "below": side("below"),
                                      "option_interest": [v for v in option_levels if v["value"] is not None]},
@@ -589,12 +589,12 @@ def session_plan_block(bias: dict, plans: dict | None, now: datetime, reason: st
                                  else "regime snapshot marked stale" if bias.get("stale") else None)}
     if plans is None:
         return {"bias": bias_out, "today": None, "history": [], "status": "UNAVAILABLE",
-                "reason": reason or "the inbox could not be read", "source": "Orchestrator inbox (INDEX_PLAN by event id)",
+                "reason": reason or "the inbox could not be read", "source": "ideas service inbox (INDEX_PLAN by event id)",
                 "as_of": now.isoformat()}
     row = plans.get("today")
     out = {"bias": bias_out, "today": _plan_entry(row, now) if row else None,
            "history": [_plan_entry(r, now) for r in plans.get("history") or [] if r],
-           "source": "Orchestrator inbox (INDEX_PLAN by event id)", "as_of": now.isoformat()}
+           "source": "ideas service inbox (INDEX_PLAN by event id)", "as_of": now.isoformat()}
     if row is None:
         out.update(status="UNAVAILABLE", reason=reason or no_plan_reason(today))
     else:
@@ -628,7 +628,7 @@ def evening_recap_block(outcomes: dict | None, session: date | None, now: dateti
     if not isinstance(outcomes, dict) or not isinstance(outcomes.get("summary"), dict):
         return {"visible": recap_visible(now), "session": session.isoformat() if session else None,
                 "ideas": None, "hits": None, "stops": None, "total_r": None, "biggest_mover": None,
-                "source": "Orchestrator session outcomes", "as_of": None,
+                "source": "ideas service session outcomes", "as_of": None,
                 "reasons": {"summary": reason}}
     counts = outcomes["summary"].get("counts") or {}
     live = [r for r in outcomes.get("items") or [] if r.get("provenance") == "LIVE"]
@@ -642,9 +642,9 @@ def evening_recap_block(outcomes: dict | None, session: date | None, now: dateti
             "ideas": counts.get("triggered"), "hits": counts.get("t1_before_stop"), "stops": counts.get("stop_first"),
             "total_r": total,
             "biggest_mover": ({"symbol": biggest.get("symbol"), "r": _num(biggest.get("r_multiple")),
-                               "source": "Orchestrator session outcomes", "as_of": outcomes.get("as_of")}
+                               "source": "ideas service session outcomes", "as_of": outcomes.get("as_of")}
                               if biggest else None),
-            "source": "Orchestrator session outcomes", "as_of": outcomes.get("as_of"),
+            "source": "ideas service session outcomes", "as_of": outcomes.get("as_of"),
             "reasons": {} if total is not None else {"total_r": "no settled live idea has a computable R"}}
 
 
@@ -744,7 +744,7 @@ def build_plan(inp: dict, now: datetime | None = None) -> dict:
         "yesterday": yesterday,
         "checklist": checklist_block(inp.get("kite_state"), inp.get("go_no_go"), scanner, inp.get("mode"), quiet_window(risk, inp.get("alerts"), today),
                                      inp.get("calendar")),
-        "notes": ["Built only from data the Orchestrator already holds; nothing here calls Kite, approves a trade or places an order.",
+        "notes": ["Built only from data the ideas service already holds; nothing here calls Kite, approves a trade or places an order.",
                   "Trigger lines restate existing levels (entry, stop, targets, PDH, PDL, PDC); they are not new rules or signals."],
     }
     plans = inp.get("index_plans") if isinstance(inp.get("index_plans"), dict) else None
@@ -752,7 +752,7 @@ def build_plan(inp: dict, now: datetime | None = None) -> dict:
     plan["morning_brief"] = morning_brief_block(plan["backdrop"], plan["calendar"], yesterday, now, ladder)
     plan["evening_recap"] = evening_recap_block(inp.get("today_outcomes"), inp.get("today_outcomes_date"), now)
     plan["session_plan"] = session_plan_block(plan["morning_brief"]["bias"], plans, now,
-                                              None if plans is not None else "the Orchestrator inbox could not be read")
+                                              None if plans is not None else "the ideas service inbox could not be read")
     return plan
 
 

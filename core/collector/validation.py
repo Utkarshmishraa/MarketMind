@@ -433,7 +433,7 @@ def build_report(*, cells: dict, dev: list[str], hold: list[str], folds: list[li
     w = out.append
     names = [v[0] for v in variants]
     eq = costs_cfg["equity_intraday"]
-    w("# Signal engine: cost-aware walk-forward validation (T-301) - REPLAY, UNPROVEN, observe-only\n")
+    w("# data collector: cost-aware walk-forward validation (T-301) - REPLAY, UNPROVEN, observe-only\n")
     w("> **Status: REPLAY data on a few weeks of one market regime. Not live recommendations. The family stays UNPROVEN and "
       "observe-only (not in `strategies.yaml`, backtest gate unchanged). Every rule and cost value was fixed before the numbers "
       "were read; nothing was tuned. The option leg is MODELLED, never real premiums.**\n")

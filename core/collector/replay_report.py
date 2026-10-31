@@ -479,7 +479,7 @@ def build_report(*, results: list[SymbolResult], cfg, args_line: str, data_dirs:
     ema_max = max(cfg.rules.indicators.ema)
     out: list[str] = []
     w = out.append
-    w("# Signal engine replay over cached 1-minute history (R-084 / T-246) - REPLAY, descriptive only\n")
+    w("# data collector replay over cached 1-minute history (R-084 / T-246) - REPLAY, descriptive only\n")
     w("> **Status: REPLAY data. Not live recommendations. No option P&L, no costs, no slippage. A few weeks of one market "
       "regime is a tiny, autocorrelated sample: nothing here claims an edge, and no parameter was tuned on it.**\n")
     w("## 1. Method\n")

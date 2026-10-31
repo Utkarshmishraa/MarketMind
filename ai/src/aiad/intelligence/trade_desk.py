@@ -304,7 +304,7 @@ def _sample_ideas(ideas: list[dict[str, Any]], focus_id: Any) -> list[dict[str, 
     return [{"sampled_as": tag, **compact_idea(idea)} for tag, idea in order]
 
 
-HOW_TO_READ = ("session_totals counts EVERY idea and decision the Orchestrator returned for this session (the *_complete flags "
+HOW_TO_READ = ("session_totals counts EVERY idea and decision the ideas service returned for this session (the *_complete flags "
                "say whether the read reached the start of the session). Lists named *_sample hold only a few items: "
                "sampled_as says why each was chosen (latest, morning, focus). Never count a sample as the day's "
                "total. personal_trades is the user's own trades: read-only and advisory.")

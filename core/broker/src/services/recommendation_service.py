@@ -24,7 +24,7 @@ from src.services.wealth_db import connect_db, ensure_wealth_schema
 # ATR multiples of the reference stop / target (1:2 reward-to-risk reference levels, not a sizing input).
 _STOP_ATR = 2.0
 _TARGET_ATR = 4.0
-SIZING_SOURCE = "Sizing comes from the Desk (Orchestrator), the only risk and sizing authority"
+SIZING_SOURCE = "Sizing comes from the Desk (ideas service), the only risk and sizing authority"
 EVIDENCE_STATUS_NO_DATA = "NO_DATA"
 EVIDENCE_STATUS_MEASURED = "IN_SAMPLE_BACKTEST_UNVALIDATED"
 
