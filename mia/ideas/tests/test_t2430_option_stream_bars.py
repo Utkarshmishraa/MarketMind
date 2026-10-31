@@ -3,11 +3,12 @@ the live measure on the same minutes (served shares + hourly log line) and the f
 bars are read. Fixed clock, fake engine answers and fake history only (no Kite, no network)."""
 import asyncio
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from ideas import bar_source
 from ideas.candles import Candle
 from ideas.ideas import ports
+from ideas.ideas.params import load_params
 from ideas.ideas.service import IdeasService
 from ideas.ideas import stream_leases
 from ideas.ideas.stream_leases import StreamLeases
@@ -171,37 +172,100 @@ class Client:
 def test_picks_are_leased_in_tier_c_and_not_posted_again_within_the_pass():
     clock = [1000.0]
     leases, client = StreamLeases(base="http://e", clock=lambda: clock[0]), Client()
-    run(leases.lease_picks(client, {11: "NIFTY25NOV24500CE", 12: "NIFTY25NOV24500PE"}))
+    run(leases.lease_picks(client, {11: "NIFTY25NOV24500CE", 12: "NIFTY25NOV24500PE"}, 10))
     assert client.posts == [{"contracts": [{"token": 11, "symbol": "NIFTY25NOV24500CE"},
                                            {"token": 12, "symbol": "NIFTY25NOV24500PE"}],
                              "tier": "C", "ttl_s": stream_leases.PICK_LEASE_TTL_S}]
     clock[0] += 5                                               # the next chunk of the same pass picks 11 again
-    run(leases.lease_picks(client, {11: "NIFTY25NOV24500CE", 13: "NIFTY25NOV24600CE"}))
+    run(leases.lease_picks(client, {11: "NIFTY25NOV24500CE", 13: "NIFTY25NOV24600CE"}, 10))
     assert client.posts[-1]["contracts"] == [{"token": 13, "symbol": "NIFTY25NOV24600CE"}]
     clock[0] += 60                                              # the next pass renews it
-    run(leases.lease_picks(client, {11: "NIFTY25NOV24500CE"}))
+    run(leases.lease_picks(client, {11: "NIFTY25NOV24500CE"}, 10))
     assert client.posts[-1]["contracts"] == [{"token": 11, "symbol": "NIFTY25NOV24500CE"}]
     assert leases.counters["pick_leased"] == 4
 
 
-def test_the_fast_pass_leases_its_picks_only_with_measure_or_stream(monkeypatch):
+def test_pick_leases_never_exceed_the_max_held_picks_are_renewed_and_room_returns_when_a_lease_runs_out():
+    clock = [1000.0]
+    leases, client = StreamLeases(base="http://e", clock=lambda: clock[0]), Client()
+    run(leases.lease_picks(client, {t: f"NIFTY25NOV{t}CE" for t in (21, 22, 23, 24)}, 3))
+    assert [r["token"] for r in client.posts[-1]["contracts"]] == [21, 22, 23]      # 3 of 4: the max
+    assert leases.counters["pick_over_max"] == 1
+    clock[0] += 60
+    run(leases.lease_picks(client, {t: f"NIFTY25NOV{t}CE" for t in (21, 25)}, 3))   # cap reached: no new pick
+    assert [r["token"] for r in client.posts[-1]["contracts"]] == [21] and leases.counters["pick_over_max"] == 2
+    clock[0] += 100
+    run(leases.lease_picks(client, {25: "NIFTY25NOV25CE"}, 3))   # 22 and 23 ran out (150 s): room for 25
+    assert [r["token"] for r in client.posts[-1]["contracts"]] == [25]
+    assert sum(len(p["contracts"]) for p in client.posts) == 5
+
+
+def service_with(client):
     service = IdeasService.__new__(IdeasService)
     service.engine_bars = bar_source.EngineBars(base="http://e")
     service.stream_leases = StreamLeases(base="http://e")
-    service.manager = type("M", (), {"client": Client()})()
-    picks, params = {11: "NIFTY25NOV24500CE"}, {"option_bars_lease": True}
-    service.option_bars = bar_source.KITE_HISTORY               # the switch off: exactly as before, nothing leased
-    run(service._lease_picks(picks, params))
+    service.manager = type("M", (), {"client": client})()
+    return service
+
+
+ON = {"option_bars_lease": True, "option_bars_lease_picks": True, "option_bars_pick_lease_max": 120}
+
+
+def test_the_fast_pass_leases_its_picks_only_with_the_pick_switch_on_and_measure_or_stream(monkeypatch):
+    service = service_with(Client())
+    picks = {11: "NIFTY25NOV24500CE"}
+    service.option_bars = bar_source.MEASURE
+    for off in ({"option_bars_lease": True, "option_bars_pick_lease_max": 120},              # the switch unset
+                {**ON, "option_bars_lease_picks": False},                                     # the switch off
+                {**ON, "option_bars_pick_lease_max": None},                                   # no max: no code default
+                {**ON, "option_bars_pick_lease_max": "120"}, {**ON, "option_bars_pick_lease_max": 0},
+                {**ON, "option_bars_lease": False}):
+        run(service._lease_picks(picks, off))
+    assert service.manager.client.posts == []
+    service.option_bars = bar_source.KITE_HISTORY               # the bar switch off: nothing leased
+    run(service._lease_picks(picks, ON))
     assert service.manager.client.posts == []
     service.option_bars = bar_source.MEASURE
-    run(service._lease_picks(picks, {"option_bars_lease": False}))
-    assert service.manager.client.posts == []
-    run(service._lease_picks(picks, params))
+    run(service._lease_picks(picks, ON))
     assert [p["tier"] for p in service.manager.client.posts] == ["C"]
     service.option_bars, service.stream_leases = bar_source.STREAM, StreamLeases(base="http://e")
     monkeypatch.setattr(ports, "bars", lambda: object())       # a Test-a-day sandbox run: never
-    run(service._lease_picks(picks, params))
+    run(service._lease_picks(picks, ON))
     assert len(service.manager.client.posts) == 1
     monkeypatch.setattr(ports, "bars", lambda: None)
-    run(service._lease_picks(picks, params))
+    run(service._lease_picks(picks, ON))
     assert len(service.manager.client.posts) == 2
+
+
+def test_the_committed_config_keeps_pick_leases_off_with_a_max():
+    params = load_params()
+    assert params["option_bars_lease_picks"] is False and stream_leases.pick_lease_max(params) == 0
+    assert params["option_bars_pick_lease_max"] == 120
+    assert stream_leases.pick_lease_max({**params, "option_bars_lease_picks": True}) == 120
+
+
+class Store:
+    def ideas(self, status, *a):
+        if status == "ACTIVE":
+            return [{"kind": "OPTION", "status": "ACTIVE", "contract": {"instrument_token": 1,
+                     "tradingsymbol": "NIFTY25NOV24500CE", "exchange": "NFO"}}]
+        if status is None:
+            return [{"kind": "OPTION", "status": "PENDING", "contract": {"instrument_token": 2,
+                     "tradingsymbol": "NIFTY25NOV24600CE", "exchange": "NFO"}}]
+        return []
+
+    def links(self, states):
+        return [{"state": "ENTERED", "instrument_token": 3, "tradingsymbol": "BANKNIFTY25NOV52000CE", "exchange": "NFO"}]
+
+
+def test_at_the_pick_max_no_pick_is_sent_but_position_and_idea_leases_are_still_renewed(monkeypatch):
+    service = service_with(Client())
+    service.store, service.option_bars = Store(), bar_source.STREAM
+    service.store.inbox = type("I", (), {"select": lambda self, **kw: []})()
+    limit = {**ON, "option_bars_pick_lease_max": 2}
+    run(service._lease_picks({31: "NIFTY25NOV31CE", 32: "NIFTY25NOV32CE"}, limit))
+    run(service._lease_picks({33: "NIFTY25NOV33CE"}, limit))               # the max is held: nothing sent
+    assert len(service.manager.client.posts) == 1 and service.stream_leases.counters["pick_over_max"] == 1
+    run(service._renew_stream_leases(date(2026, 11, 2), limit))           # the next pass's D and C renewal
+    assert [(p["tier"], [r["token"] for r in p["contracts"]]) for p in service.manager.client.posts[1:]] == [
+        ("D", [1, 3]), ("C", [2])]

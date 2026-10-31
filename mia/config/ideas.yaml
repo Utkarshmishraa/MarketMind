@@ -377,10 +377,17 @@ approval_quote:
 # kite_history (default, the behaviour before stage 3) = the market-data history endpoint only; stream = the signal
 # engine's 1m bars of the LEASED contract, T-2430: Kite history only for the minutes the engine cannot prove, each bar
 # labelled stream / history_fallback; measure (T-2028) = kite_history plus the leased engine bars compared bar by bar
-# (timeliness.bar_source.option_measure; log bar_source_compare). measure and stream also lease the fast pass's picks.
+# (timeliness.bar_source.option_measure; log bar_source_compare).
 # Switch to stream ONLY after a replay of a recorded day with option tick tapes gives identical ideas / entries / exits
 # (backtest/tools/stage3_compare.py; owner rule). UNCALIBRATED: no recorded option tape exists before 26 Oct 2026.
 option_bars_source: measure   # T-2028 (30 Oct): collect the proof live from 2 Nov; Kite history still serves every bar, no idea changes
 # lease the option contracts of open positions and active / waiting option ideas into the engine's stream (their tick
 # tape is recorded for the replay proof and their 1m bars built); changes no idea while option_bars_source is kite_history
 option_bars_lease: true
+# T-2430: with measure or stream, ALSO lease the contracts the fast pass picks for its hot symbols (tier C, 150 s) before
+# reading their bars. Default off (a live load change: more subscriptions, one back-fill read per new lease); at most
+# option_bars_pick_lease_max picks are held at once, so picks never fill the engine's 400-contract lease cap
+# (signal_engine.yaml leases.max_contracts) and a position's tier-D lease is never refused for room (arithmetic in the
+# settings registry, data.option_bars_pick_lease_max).
+option_bars_lease_picks: false
+option_bars_pick_lease_max: 120

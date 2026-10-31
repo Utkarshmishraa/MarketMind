@@ -9,10 +9,12 @@ the contracts it will read next (the engine's lease lasts ``leases.ttl_s``, 5 mi
 * tier C: today's option ideas still waiting for their entry (the service's ENTRY_PENDING_STATUSES; T-1148: WATCH_ONLY
   was missing). These are the Desk's cards and what its quick view opens, so every contract a reader quotes is held.
 
-T-2430: with ``ideas.option_bars_source`` measure or stream, the fast pass also leases (tier C, ``PICK_LEASE_TTL_S``)
-the contracts it is about to read for its hot symbols (the staged picks: one option-series read per pick per minute,
-30 Oct 4,966 rate-limited history requests), right before reading them (``lease_picks``), so their bars come from the
-stream and the live measure compares them.
+T-2430: with ``ideas.option_bars_lease_picks`` on (default off) and ``ideas.option_bars_source`` measure or stream, the
+fast pass also leases (tier C, ``PICK_LEASE_TTL_S``) the contracts it is about to read for its hot symbols (the staged
+picks: one option-series read per pick per minute, 30 Oct 4,966 rate-limited history requests), right before reading
+them (``lease_picks``), so their bars come from the stream and the live measure compares them. At most
+``ideas.option_bars_pick_lease_max`` picks are held at once (no code default: unset or invalid = no pick lease), so
+picks can never fill the engine's lease cap (leases.max_contracts) and crowd out a position's tier-D lease.
 
 The engine then subscribes them on its one Kite WebSocket, records their tick tape (so a replay can prove stage 3)
 and builds their 1-minute bars. Reading those bars is a separate switch (``ideas.option_bars_source``, default
@@ -82,9 +84,23 @@ def lease_targets(active_ideas: list[dict], today_ideas: list[dict], entered_lin
     return {"D": held, "C": waiting}
 
 
-def enabled(params: dict | None) -> bool:
-    value = (params or {}).get("option_bars_lease", True)
+def _on(value) -> bool:
     return value is True or str(value).strip().lower() in ("true", "1", "yes", "on")
+
+
+def enabled(params: dict | None) -> bool:
+    return _on((params or {}).get("option_bars_lease", True))
+
+
+def pick_lease_max(params: dict | None) -> int:
+    """T-2430: how many fast-pass picks may hold a lease at once. 0 (no pick lease) unless
+    ``ideas.option_bars_lease_picks`` is on and ``ideas.option_bars_pick_lease_max`` is a whole number >= 0 (no code
+    default: a missing or invalid value fails closed)."""
+    params = params or {}
+    value = params.get("option_bars_pick_lease_max")
+    if not _on(params.get("option_bars_lease_picks", False)) or isinstance(value, bool) or not isinstance(value, int):
+        return 0
+    return max(0, value)
 
 
 class StreamLeases:
@@ -94,7 +110,7 @@ class StreamLeases:
         self._base, self._clock = base, clock
         self._logged_at = -1e18
         self.counters = {"renewals": 0, "leased": 0, "refused": 0, "failed": 0, "last_tokens": 0,
-                         "pick_leased": 0, "pick_refused": 0}
+                         "pick_leased": 0, "pick_refused": 0, "pick_over_max": 0}
         self.last_refused: dict[str, str] = {}
         self._picked: dict[int, float] = {}          # T-2430: pick token -> when its lease was last posted
 
@@ -147,19 +163,30 @@ class StreamLeases:
                        ",".join(sorted(set(out["refused"].values()))))
         return out
 
-    async def lease_picks(self, client, picks: dict[int, str]) -> dict:
+    async def lease_picks(self, client, picks: dict[int, str], max_leases: int) -> dict:
         """T-2430: lease the fast pass's picked contracts (tier C, PICK_LEASE_TTL_S) before the pass reads their bars;
-        a pick posted within PICK_RENEW_S is skipped. Never raises; a refusal (CAP, WATCH_CAP) only means that pick's
-        bars keep coming from history (labelled history_fallback in stream mode)."""
+        a pick posted within PICK_RENEW_S is skipped. At most ``max_leases`` picks are held at once (a pick counts until
+        its lease can have run out): a held pick is renewed, a new one only while there is room; the rest are not sent
+        (``pick_over_max``). Never raises; a pick not leased, or refused (CAP, WATCH_CAP), only means its bars keep
+        coming from history (labelled history_fallback in stream mode)."""
         out = {"leased": 0, "refused": {}, "failed": 0}
         now = self._clock()
-        due = {t: s for t, s in picks.items() if now - self._picked.get(t, -1e18) >= PICK_RENEW_S}
+        self._picked = {t: at for t, at in self._picked.items() if now - at < PICK_LEASE_TTL_S}
+        room = max(0, int(max_leases) - len(self._picked))
+        due: dict[int, str] = {}
+        for token, symbol in sorted(picks.items()):
+            if token in self._picked:
+                if now - self._picked[token] >= PICK_RENEW_S:
+                    due[token] = symbol
+            elif room > 0:
+                due[token], room = symbol, room - 1
+            else:
+                self.counters["pick_over_max"] += 1
         if client is None or not due:
             return out
         await self._post(client, "C", due, PICK_LEASE_TTL_S, out)
         if not out["failed"]:
             self._picked.update(dict.fromkeys(due, now))
-        self._picked = {t: at for t, at in self._picked.items() if now - at < PICK_LEASE_TTL_S}
         self.counters["pick_leased"] += out["leased"]
         self.counters["pick_refused"] += len(out["refused"])
         if out["refused"]:
