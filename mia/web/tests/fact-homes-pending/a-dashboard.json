@@ -1,15 +1,5 @@
 {
-  "wave2": {
-    "net-today": {
-      "/dashboard": "delete the \"My day, net\" KPI and its MyDayDetail drawer; at most a link \"Trades ›\" (8.2 Dashboard)"
-    },
-    "option-walls": {
-      "/dashboard": "delete the \"Option chain · all indices\" card (section 3)"
-    },
-    "news-stories": {
-      "/dashboard": "delete the \"Market news\" card; the KPI links to News (section 3)"
-    }
-  },
+  "wave2": {},
   "words": {
     "/backtesting": [
       "Idea families",

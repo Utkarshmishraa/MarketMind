@@ -30,6 +30,10 @@ RETIRED = {
     ),
     "desk/DeskTools.module.css": ("back",),
     "desk/Desk.module.css": ("more",),
+    # T-2507: the Dashboard's option-chain, market-news and to-approve cards and the (i) notes left; the plan card is 3 lines
+    "dashboard/Dashboard.module.css": ("caption", "chain", "chainHead", "chains", "news", "table", "tag", "why", "whyText",
+                                       "whyWrap", "wrapCell"),
+    "dashboard/NiftyPlanCard.module.css": ("card", "meta", "status", "text", "path", "stale", "note"),
 }
 
 
