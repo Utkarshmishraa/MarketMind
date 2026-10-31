@@ -62,6 +62,9 @@ def test_only_the_dev_subcommand_loads_the_add_on_and_only_with_debug():
     assert "$a += '-DebugPython'" in dev and "$PSBoundParameters.ContainsKey('Debug')" in dev
     assert dev.index("$debug = $act -eq 'up' -and") < dev.index("$a += '-DebugPython'")
     assert mm.count("-DebugPython") == 1 and mm.count("marketmind-dev-debugpy") == 2   # up installs, down removes
+    # Run-Docker loads the add-on for the dev stack only and refuses it for production
+    run = (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8-sig")
+    assert "if ($DebugPython) {" in run and "$Stack -ne 'dev'" in run and "'--file', 'compose.dev-debug.yaml'" in run
     # no production path names the add-on
     for rel in ("scripts/run-gate.sh", "scripts/impact-gate.sh", "scripts/release-gate.sh", "deploy/docker/watchdog.py",
                 "deploy/docker/rest_cycle.py", "deploy/docker/DeployImages.ps1", "deploy/docker/DesiredStack.ps1"):
