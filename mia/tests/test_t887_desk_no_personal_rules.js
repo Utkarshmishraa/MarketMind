@@ -77,12 +77,29 @@ test('T-887: the held-size note and the level facts carry rupees only, never R a
   assert.equal(M.dayStripFacts(DAY).giveBack.r, null);
 });
 
-test('T-887 / T-2507: Room today states the loss and the streak with no limit, even when an old body still carries a daily budget', () => {
-  // the interim until T-2509 serves an advisory room_today: no personal daily-loss limit exists, so nothing is "left"
+test('T-887 / T-2507: Room today never takes a limit from an old daily budget', () => {
   const {roomToday} = require(path.join(__dirname, '../web/lib/room-today.js'));
   const room = roomToday({...OLD_RISK_DAY, pattern: {facts: {losses_in_a_row: 2}}});
   assert.equal(room.limit, null); assert.equal(room.left, null);
   assert.equal(room.value, '₹1,411 lost today');
   assert.equal(room.change, '2 losses in a row · no limit set');
   assert.equal(hit(texts(room)), null);
+});
+
+test('T-2509: the warning-only daily-loss limit (owner 31 Oct 2026) only colours Room today; the Desk is unchanged', () => {
+  // the server's room_today (ideas/room_today.py): near the owner's own limit it turns amber, past it red, and nothing
+  // else on the Desk moves: the same lanes, rows, actions and steps as with no limit (D-006: advisory, never a gate)
+  const {roomToday} = require(path.join(__dirname, '../web/lib/room-today.js'));
+  const near = {limit: 5000, used: 4000, left: 1000, losses_in_a_row: 2, warn_at: 3750, state: 'NEAR', blocking: false};
+  const over = {...near, used: 6000, left: -1000, state: 'OVER'};
+  assert.equal(roomToday({...OLD_RISK_DAY, room_today: near}).state, 'act');
+  assert.equal(roomToday({...OLD_RISK_DAY, room_today: over}).state, 'crit');
+  const shape = s => M.buildDesk(s, {now: NOW}).lanes.map(l => [l.id, l.rows.map(r => [r.key, r.kind, r.action, r.state])]);
+  const plain = src();
+  const limited = src(); limited.riskDay = {...OLD_RISK_DAY, room_today: over};
+  assert.deepEqual(shape(limited), shape(plain));
+  for (const row of M.buildDesk(limited, {now: NOW}).lanes.flatMap(l => l.rows)) {
+    assert.deepEqual(M.caseSteps(row, limited, {now: NOW}).map(st => [st.id, st.state]),
+      M.caseSteps(row, plain, {now: NOW}).map(st => [st.id, st.state]), row.key);
+  }
 });

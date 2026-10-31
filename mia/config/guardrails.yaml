@@ -22,4 +22,6 @@ cooldown_after_loss_minutes: 30    # owner preference (22 Oct 2026; the owner's 
 losses_in_a_row: 3                 # owner preference (22 Oct 2026): warn at 3 consecutive losing closes today
 flip_window_minutes: 30            # owner preference (22 Oct 2026): warn on the opposite side (CE<->PE, long<->short) of
                                    # the same underlying within 30 min of a losing close
-day_loss_rupees: null              # not set by the owner; the realised net today is always shown as a fact
+day_loss_rupees: null              # owner setting 31 Oct 2026 (T-2509): your own daily-loss limit, WARNING ONLY (the Desk
+                                   # Room today, ideas/room_today.py); null = no limit. Your saved value (System, POST
+                                   # /api/orchestrator/ui-prefs/day-loss) wins over this default. Never blocks (D-006)

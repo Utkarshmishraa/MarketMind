@@ -9,6 +9,8 @@ When `config/guardrails.yaml` has `enabled: true`, each entry card carries this 
 risk-day read carries the day pattern (`day_pattern`): plain facts computed from the user's OWN tracked trades (Trade
 Tracker personal positions, fills basis, today in IST). Nothing here blocks, approves, sizes or places anything;
 `blocking` is always False. An unreadable source is UNKNOWN, never a clean day.
+T-2509 (owner 31 Oct 2026): the day-loss preference is the Desk's Room today (ideas/room_today.py,
+realised plus open loss against your own limit); its realised-only row here is gone (one rule for one setting).
 """
 from __future__ import annotations
 
@@ -222,19 +224,6 @@ def _weak_entry_row(card: dict) -> dict | None:
                 f"unknown: {check.get('reason') or 'reward:risk could not be measured on this card'}")
 
 
-def _day_loss_row(cfg: dict, d: dict, facts: dict) -> dict | None:
-    limit = _limit(cfg, "day_loss_rupees")
-    if limit is None:
-        return None
-    label = "Realised net today"
-    if "reason" in d or facts["realised_net"] is None:
-        return _row("day_loss", label, UNKNOWN, None, limit, f"unknown: {d.get('reason') or 'charges not read'}")
-    net = facts["realised_net"]
-    status = WARN if net <= -limit else OK
-    return _row("day_loss", label, status, net, limit,
-                f"Realised net today {_rs(net)}; your day-loss preference is {_rs(limit)}.")
-
-
 def _trades_row(cfg: dict, d: dict) -> dict | None:
     limit = _limit(cfg, "trades_per_day")
     if limit is None:
@@ -266,8 +255,7 @@ def evaluate(cfg: dict, positions: dict | None, now: datetime, source_reason: st
         return {**base, "note": cfg.get("error") or "personal guardrails are off (config/guardrails.yaml)"}
     d = _day(positions, now, source_reason)
     facts = _facts(d, now)
-    rows = [_trades_row(cfg, d), _streak_row(cfg, d, facts), _cooldown_row(cfg, d, now),
-            _day_loss_row(cfg, d, facts)]
+    rows = [_trades_row(cfg, d), _streak_row(cfg, d, facts), _cooldown_row(cfg, d, now)]
     if isinstance(card, dict):
         rows += [_flip_row(cfg, d, card, now, "card"), _weak_entry_row(card)]
     checks = [r for r in rows if r is not None]
@@ -304,7 +292,7 @@ def day_pattern(cfg: dict, positions: dict | None, now: datetime, source_reason:
         opened = [(o, at) for o, at in opened if at is not None]
         latest = max(opened, key=lambda p: p[1]) if opened else None
     flip = _flip_row(cfg, d, latest[0] if latest else None, latest[1] if latest else now, "open personal position")
-    rows = [_streak_row(cfg, d, facts), _cooldown_row(cfg, d, now), flip, _day_loss_row(cfg, d, facts)]
+    rows = [_streak_row(cfg, d, facts), _cooldown_row(cfg, d, now), flip]
     checks = [r for r in rows if r is not None]
     status = UNKNOWN if "reason" in d else _status(checks)
     return {**base, "status": status, "checks": checks,

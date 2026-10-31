@@ -4,7 +4,13 @@ CLAUDE.md "No order execution": place_order, modify_order and cancel_order are n
 to a read-only allow-list. The MCP refusal and the GET-only order book have their own tests (tests/impact-always.txt
 "safety"); this guard covers EVERY service and the web app, including code added later (outside calls, watchlist, Ask
 MarketMind, AIAD /v1/ask): no source names an order mutation (Kite's pykiteconnect methods), and no file that talks to
-Kite sends a POST / PUT / PATCH / DELETE to an order, GTT, position-conversion or alert path."""
+Kite sends a POST / PUT / PATCH / DELETE to an order, GTT, position-conversion or alert path.
+
+T-2509 (owner decision 31 Oct 2026: "ALLOW Kite's margin calculation in the read-only allowlist"): the ONE Kite call with
+a write method is the margin CALCULATION ``POST /margins/orders`` (Kite Connect v3 "Margin calculation",
+https://kite.trade/docs/connect/v3/margins/, retrieved 2026-10-31: it calculates, it places nothing). It lives in
+CALCULATION_FILE only; no other source names a Kite margins calculation path, and that file's only write call is
+to that one path (test_the_one_kite_calculation_is_the_margin_calculation)."""
 from __future__ import annotations
 
 import re
@@ -20,6 +26,8 @@ MUTATION_NAMES = re.compile(r"\b(?:place|modify|cancel|exit)_(?:order|gtt|mf_ord
 _WRITE = r"""(?:\.(?:post|put|patch|delete)\s*\(|method\s*[:=]\s*['"](?:POST|PUT|PATCH|DELETE)['"])"""
 _PATH = r"""['"`][^'"`]*/(?:orders|gtt|portfolio/positions|alerts)\b"""
 KITE_WRITE = re.compile(f"{_WRITE}.*{_PATH}|{_PATH}.*{_WRITE}", re.IGNORECASE)
+CALCULATION_FILE = "mia/broker/src/services/order_margin_service.py"
+CALCULATION_PATHS = re.compile(r"/margins/(?:orders|basket)\b")
 KITE_HOST = re.compile(r"api\.kite\.trade|KITE_(?:API_)?BASE|kite_base|ZERODHA_API_BASE", re.IGNORECASE)
 
 
@@ -57,7 +65,7 @@ def test_the_guard_sees_every_service_and_the_new_ask_code():
     scanned = {rel.as_posix() for rel, _ in _sources()}
     for must in ("mia/broker/src/services/trade_journal.py", "mia/market_data/kite.py", "mia/collector/collector.py",
                  "mia/ideas/ask_evidence_router.py", "mia/ideas/desk_ai_router.py",
-                 "aiad/src/aiad/api/app.py", "aiad/src/aiad/intelligence/ask.py", "mia/web/middleware.js"):
+                 "aiad/src/aiad/api/app.py", CALCULATION_FILE, "aiad/src/aiad/intelligence/ask.py", "mia/web/middleware.js"):
         assert must in scanned, must
 
 
@@ -67,3 +75,16 @@ def test_the_patterns_catch_an_order_call_and_pass_a_read():
     assert KITE_WRITE.search("client.post(f'{KITE_BASE}/orders/regular', data=body)")
     assert KITE_WRITE.search("fetch(`${base}/gtt/triggers/1`, {method: 'DELETE'})")
     assert not KITE_WRITE.search("client.get('https://api.kite.trade/orders', headers=headers)")
+
+
+def test_the_one_kite_calculation_is_the_margin_calculation():
+    """T-2509: the approved calculation is named in one file, with its source, and that file writes nowhere else."""
+    elsewhere = [o for o in _offenders(CALCULATION_PATHS) if not o.startswith(CALCULATION_FILE + ":")]
+    assert not elsewhere, "a Kite margin calculation outside the one approved file:\n" + "\n".join(elsewhere)
+    text = (ROOT / CALCULATION_FILE).read_text(encoding="utf-8")
+    assert re.search(r'"method": "POST", "path": "/margins/orders"', text)
+    assert "https://kite.trade/docs/connect/v3/margins/" in text and '"retrieved": "2026-10-31"' in text
+    writes = [line.strip() for line in text.splitlines() if re.search(_WRITE, line)]
+    assert writes == ['response = client.post(f"{bp._base()}{path}", json=[order], headers=headers)'], writes
+    assert re.search(r'path = KITE_CALCULATION\["path"\]', text)
+    assert not MUTATION_NAMES.search(text) and "/orders/" not in text.replace("/margins/orders", "")

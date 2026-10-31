@@ -12,6 +12,11 @@ T-400 (design docs/designs/T-400-risk-and-sizing.md, review docs/reviews/2026-10
   known part is shown only as "at most N by ...", never as "fits N". Unknown costs or slippage make the all-in loss
   UNAVAILABLE, never gross + 0.
 * "R" is the trade's own risk at its stop (no personal budget unit exists, T-882).
+* T-2509 (owner 31 Oct 2026): option selling, futures and shorts get the margin one lot needs from Kite's order-margin
+  calculation (the broker's ``GET /broker/kite/order-margin``, the one approved calculation), read for ONE selected idea
+  by ``POST /risk-budget/size`` and passed in as ``margin``; the lots the Kite cash covers at that margin are
+  ``lots_that_fit_by_margin``. The app never suggests a size: the Kelly fractions and the "less than one lot fits"
+  alternatives are gone (nothing read them; the trader picks the size).
 """
 from __future__ import annotations
 
@@ -31,6 +36,9 @@ INSTRUMENTS_PATH = Path(__file__).resolve().parents[1] / "config" / "instruments
 # T-882 / T-887: no personal settings exist, so the served label states facts only (guard: test_t887_served_labels.py)
 LABEL = "SIZING FACTS - account facts from your Kite margins and the contract; information only, not an approved limit"
 DECIDES = "nothing: personal limits are advisory (D-006); this block is information only"
+# T-2509: Kite's order-margin calculation is read for ONE selected idea (POST /risk-budget/size), never per list card
+MARGIN_NOT_READ = ("the margin one lot needs comes from Kite's margin calculation for the selected idea (the Desk Size "
+                   "card); it is not read for every card")
 
 
 def _num(v: Any) -> float | None:
@@ -186,55 +194,6 @@ def required_reward_risk(p_lb: float | None) -> float | None:
     return round(1 / p_lb - 1, 4) if p_lb and p_lb > 0 else None
 
 
-def kelly(p_lb: float | None, reward_risk: float | None, fraction: float = 1.0) -> float | None:
-    """f* = p - (1-p)/b, floored at 0 (a non-positive edge means size zero). None when an input is missing."""
-    if p_lb is None or not reward_risk or reward_risk <= 0:
-        return None
-    return round(max(0.0, p_lb - (1 - p_lb) / reward_risk) * fraction, 4)
-
-
-ALTERNATIVES_SOURCE = ("docs/reviews/2026-10/12-option-selection-research.md sections 2.5, 2.7, 3.1 step 5 and 3.5 "
-                       "(decision order when one lot exceeds the budget); R-083")
-NEVER_TIGHTEN = "never: the stop is the technical (rule) stop and is not moved closer to make a lot fit (R-083)"
-
-
-def does_not_fit_alternatives(*, kind: str, side: str, stop: float | None,
-                              hold_sessions: int | None = None) -> dict:
-    """T-501: the ORDERED alternatives recorded when less than one lot fits. Information only (D-006): nothing here is
-    priced, chosen or approved, and the stop is never tightened (R-083). Each option alternative names the checks it
-    must pass on its own numbers (the option selection guide prices them); skip is always the last, valid outcome.
-    Long options get: lower delta (same expiry) -> farther expiry -> debit spread -> skip. Any other kind: skip only
-    (the alternatives in the research are for option buying)."""
-    items: list[dict] = []
-    if kind == "OPTION" and side == "BUY":
-        items.append({"id": "LOWER_DELTA_SAME_EXPIRY", "what": "a lower-delta contract in the same expiry",
-                      "why": "it risks less per lot at the same technical stop",
-                      "must_pass": ["its own spread %", "its own volume and OI", "theta share per hour",
-                                    "costs as a share of 1R", "lots that fit at the same stop"],
-                      "caveat": "a delta of about 0.2 or less is mostly time value (a lottery-ticket payoff); it "
-                                "needs a large, fast move", "status": "CHECK_IN_OPTION_GUIDE"})
-        items.append({"id": "FARTHER_EXPIRY", "what": "a farther expiry at a similar delta",
-                      "why": "lower gamma: a smaller premium move per point of the underlying, less hourly decay",
-                      "must_pass": ["its own spread % and OI", "lots that fit at the same stop"],
-                      "caveat": "the premium per lot is larger, so the cash per lot rises",
-                      "status": "CHECK_IN_OPTION_GUIDE"})
-        spread = {"id": "DEBIT_SPREAD", "what": "a vertical debit spread (defined risk)",
-                  "why": "the net debit caps the loss",
-                  "must_pass": ["planned hold of at least one trading session", "loss at the stop AND max loss = "
-                                "debit both inside the budget", "four orders' costs"],
-                  "caveat": "small intraday response (net delta about 0.05-0.3) and capped profit; suits multi-day "
-                            "holds, not intraday", "status": "CHECK_IN_OPTION_GUIDE"}
-        if hold_sessions is not None and hold_sessions < 1:
-            spread["status"], spread["reason"] = "NOT_SUITABLE", "the planned hold is intraday (less than one session)"
-        items.append(spread)
-    items.append({"id": "SKIP", "what": "skip the trade", "why": "less than one lot fits at the technical stop",
-                  "must_pass": [], "caveat": "skipping is a valid outcome", "status": "ALWAYS_AVAILABLE"})
-    for rank, item in enumerate(items, start=1):
-        item["rank"] = rank
-    return {"ordered": items, "stop_used": stop, "stop_tightening": NEVER_TIGHTEN, "information_only": True,
-            "decides": DECIDES, "source": ALTERNATIVES_SOURCE}
-
-
 def _fits_text(fit: int | None, parts: dict, binding: list[str]) -> str:
     shown = " · ".join(f"by {k} {v}" for k, v in parts.items() if v is not None)
     return f"Lots that fit: {fit} ({shown}). Binding: {' and '.join(binding)}."
@@ -246,9 +205,11 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
                 hit_rate_lb: float | None = None, costs: dict | None = None, daily: dict | None = None,
                 spread: float | None = None, rr_basis: str = "t1",
                 modelled_risk_per_lot: float | None = None, exchange: str | None = None,
-                symbol: str | None = None, hold_sessions: int | None = None, tick: float | None = None) -> dict:
+                symbol: str | None = None, tick: float | None = None, margin: dict | None = None) -> dict:
     """Sizing FACTS for one idea (design 5.1-5.5, review M3): the loss per lot at the TECHNICAL stop with charges and
-    slippage, the lots the Kite cash covers (option buying), worst case, break-even after costs, Kelly (display only).
+    slippage, the lots the Kite cash covers (option buying) or the margin one lot needs and the lots the Kite cash
+    covers at it (option selling, futures, shorts; ``margin`` = {per_lot, as_of, source} or {per_lot: None, reason}
+    from Kite's order-margin calculation, T-2509), worst case, break-even after costs.
     Never moves the stop. T-882 / T-950: no personal 1R, daily budget or capital cap exists, so no 1R field is served
     (unit_r, one_r, one_r_available, budget, loss_per_lot_all_in_r, worst_case_r, lots_that_fit_by_risk,
     lots_that_fit_by_capital and capital_cap_rupees are gone). ``daily`` is accepted for old callers and ignored."""
@@ -260,13 +221,13 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
                            "modelled_risk_per_lot": _num(modelled_risk_per_lot),
                            "planned_risk_per_lot": None, "sized_on": None,
                            "lots_that_fit": None, "lots_that_fit_by_cash": None,
-                           "lots_that_fit_by_margin": None, "binding": None,
+                           "lots_that_fit_by_margin": None, "margin_per_lot": None, "margin_as_of": None,
+                           "margin_source": None, "binding": None,
                            "at_most": None, "one_lot_notional": None, "cash_per_lot": None,
                            "worst_case_per_lot": None, "break_even_premium": None, "fit": None,
                            "break_even_hit_rate_after_costs": None, "break_even_hit_rate_before_costs": None,
                            "break_even_target": None, "win_net_per_lot": None, "required_reward_risk": None,
-                           "reward_risk": None, "rr_used": None, "reward_risk_t1": None, "hit_rate_lb": None, "kelly_full": None, "kelly_fractional": None,
-                           "kelly_basis": "b = win net / loss all-in (after costs)", "alternatives": None,
+                           "reward_risk": None, "rr_used": None, "reward_risk_t1": None, "hit_rate_lb": None,
                            "unavailable": unavailable,
                            "text": None, "notes": notes}
     targets = [t for t in (targets if targets is not None else ([target1] if target1 is not None else []))
@@ -332,9 +293,19 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
         be = option_facts.premium_for_net(entry, lot, 0.0, costs, symbol=symbol, exchange=exchange)
         out["break_even_premium"] = math.ceil(round(be * 100, 6)) / 100 if be is not None else None   # never understated
     else:
-        unavailable["margin"] = ("futures and short options need SPAN + exposure margin; Kite's order-margin "
-                                 "calculation is outside the read-only allowlist (design open question 5)")
-        parts["margin"] = None
+        # T-2509: option selling, futures and shorts: the margin one lot needs, from Kite's order-margin calculation
+        m = margin if isinstance(margin, dict) else {}
+        per_lot, live = _num(m.get("per_lot")), _num(budget.get("live_cash"))
+        out["margin_per_lot"] = per_lot if per_lot is not None and per_lot > 0 else None
+        out["margin_as_of"], out["margin_source"] = m.get("as_of"), m.get("source")
+        if out["margin_per_lot"] is None:
+            unavailable["margin"] = m.get("reason") or MARGIN_NOT_READ
+            parts["margin"] = None
+        elif live is None:
+            unavailable["margin"] = (budget.get("unavailable") or {}).get("live_cash") or "Kite live cash unknown"
+            parts["margin"] = None
+        else:
+            parts["margin"] = int(live // out["margin_per_lot"])
     # T-882: no personal capital-per-trade cap constraint either
     out["lots_that_fit_by_cash"] = parts.get("cash")
     out["lots_that_fit_by_margin"] = parts.get("margin")
@@ -347,8 +318,6 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
         out["lots_that_fit"], out["fit"] = 0, "DOES_NOT_FIT"
         notes.append("Less than one lot fits by " + " and ".join(out["binding"])
                      + ": skip it, or pick a contract whose technical stop fits. The stop is never tightened.")
-        out["alternatives"] = does_not_fit_alternatives(kind=kind, side=side, stop=stop,
-                                                        hold_sessions=hold_sessions)   # T-501, R-083
     elif missing:
         out["fit"] = "UNAVAILABLE"
         for k in missing:
@@ -395,21 +364,13 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
     p_lb = _num(hit_rate_lb)
     if p_lb is None and _num(t1_rate) is not None and n:
         p_lb = wilson_lower(float(t1_rate), int(n), _num((cfg.get("expectancy") or {}).get("wilson_z")) or 1.96)
-    # T1 by definition: paired with the T1 hit rate below (required reward:risk, Kelly); the one helper, basis "t1"
+    # T1 by definition: paired with the T1 hit rate below (required reward:risk); the one helper, basis "t1"
     out["reward_risk_t1"] = reward_risk.value(entry, stop, targets, "t1")
     if p_lb is None:
-        notes.append("No validated hit rate: required reward:risk and Kelly are not computed (no fixed number invented).")
+        notes.append("No validated hit rate: required reward:risk is not computed (no fixed number invented).")
     else:
         out["hit_rate_lb"] = round(p_lb, 4)
         out["required_reward_risk"] = required_reward_risk(p_lb)
-        b = (out["win_net_per_lot"] / all_in) if out["win_net_per_lot"] is not None and all_in else None
-        frac = _num((cfg.get("expectancy") or {}).get("kelly_fraction"))
-        out["kelly_full"] = kelly(p_lb, b)
-        out["kelly_fractional"] = kelly(p_lb, b, frac) if frac is not None else None
-        if b is None:
-            notes.append("Kelly not computed: the after-costs win or loss per lot is unknown.")
-        elif out["kelly_full"] == 0.0:
-            notes.append("Kelly is 0: the edge is not positive at this hit-rate lower bound and after-costs payoff.")
     return out
 
 
@@ -435,10 +396,6 @@ def _inr(v: float) -> str:
     while len(head) > 2:
         head, parts = head[:-2], [head[-2:], *parts]
     return ("-" if v < 0 else "") + "₹" + ",".join([head, *parts] if head else parts)
-
-
-SHORT_MARGIN_UNKNOWN = ("a short needs SPAN + exposure margin; Kite's order-margin calculation is outside the "
-                        "read-only allowlist")
 
 
 def entry_facts(out: dict, budget: dict, *, kind: str, side: str, entry: float | None, stop: float | None,
@@ -503,7 +460,7 @@ def entry_facts(out: dict, budget: dict, *, kind: str, side: str, entry: float |
             elif facts["worst_case_per_lot"] is None:
                 unknown.setdefault("worst_case_per_lot", "buy charges unknown (config/costs.yaml)")
         if not buy:
-            unknown["lots_cash_covers"] = SHORT_MARGIN_UNKNOWN
+            unknown["lots_cash_covers"] = (out.get("unavailable") or {}).get("margin") or MARGIN_NOT_READ
         elif cash is None:
             unknown["lots_cash_covers"] = unknown["kite_cash"]
         elif facts["worst_case_per_lot"] is None:
@@ -555,8 +512,6 @@ def item_sizing(budget: dict, cfg: dict, subject: dict, backtest: Any = None, da
                           exchange=contract.get("exchange") if kind == "OPTION" else None,
                           symbol=(contract.get("tradingsymbol") or contract.get("underlying")) if kind == "OPTION"
                           else None,
-                          hold_sessions=hold if isinstance(hold := subject.get("hold_sessions"), int)
-                          and not isinstance(hold, bool) else None,
                           # T-1614: the slippage floor is one tick of THIS contract (0.01 for stock options under Rs 250)
                           tick=_num(contract.get("tick_size")) if kind == "OPTION" else None)
     except Exception as exc:   # noqa: BLE001 - a display block must never break the inbox

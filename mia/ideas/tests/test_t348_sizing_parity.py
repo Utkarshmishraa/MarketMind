@@ -19,7 +19,7 @@ def test_no_cost_whole_lot_sizing_parity(one_r: float, expected_lots: int) -> No
         "max_capital_per_trade_pct": 100,
         "confirmed_by_user": True,
         "allowance": {"include_costs": False, "include_slippage": False},
-        "expectancy": {"wilson_z": 1.96, "kelly_fraction": 0.25},
+        "expectancy": {"wilson_z": 1.96},
     }
     budget = risk_budget.build_budget(
         cfg,

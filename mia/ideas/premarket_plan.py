@@ -225,10 +225,24 @@ def risk_block(risk: dict | None, budget: dict | None, guard: dict | None = None
 
 
 # -- (c) calendar flags ----------------------------------------------------------------------------------------------------
+def next_session_after_close(now: datetime, holidays: set[str] | None, schedule: Any = None) -> date | None:
+    """T-2509 F6: the session whose events the plan shows once the market is quiet (after the F&O close, a weekend or a
+    holiday, and the morning before the pre-open): the first session after the one that closed (shared.session
+    quiet_since; Friday evening and all weekend: Monday). None while prices can move or the calendar cannot say."""
+    close = closed_session(now, schedule)
+    if close is None or holidays is None:
+        return None
+    return shared.session.next_session(date.fromisoformat(close), holidays, schedule)
+
+
+def _event_rows(events: list[dict], day: date) -> list[dict]:
+    return [{"kind": e["kind"], "label": e["label"], "symbols": e["symbols"], "source": e.get("source", "config/event_calendar.yaml")}
+            for e in events if e.get("date") == day]
+
+
 def calendar_block(today: date, events: list[dict], banned: list[str] | None, ban_note: str | None,
-                   holidays: set[str] | None, ban_label: str | None = None) -> dict:
-    todays = [{"kind": e["kind"], "label": e["label"], "symbols": e["symbols"], "source": e.get("source", "config/event_calendar.yaml")}
-              for e in events if e.get("date") == today]
+                   holidays: set[str] | None, ban_label: str | None = None, next_session: date | None = None) -> dict:
+    todays = _event_rows(events, today)
     adjacent = None
     reason = None
     if holidays is None:
@@ -256,7 +270,10 @@ def calendar_block(today: date, events: list[dict], banned: list[str] | None, ba
     out = {"events_today": todays, "events_reason": "no entries for today in config/event_calendar.yaml (the file ships empty; nothing is invented)" if not todays else None,
            "fno_ban": banned, "holiday_adjacent": adjacent,
            # user 9 Oct 2026: set when today's list is missing and the previous trading day's list is used
-           "fno_ban_label": ban_label if banned is not None else None}
+           "fno_ban_label": ban_label if banned is not None else None,
+           # T-2509 F6: after the close, at weekends and on holidays the next session's events (null in session)
+           "events_next": {"session": next_session.isoformat(), "items": _event_rows(events, next_session)}
+           if next_session is not None else None}
     out["reasons"] = {k: v for k, v in {"fno_ban": (ban_note or "F&O ban list not available") if banned is None else None, "holiday_adjacent": reason}.items() if v}
     return out
 
@@ -722,7 +739,7 @@ def build_plan(inp: dict, now: datetime | None = None) -> dict:
         "backdrop": {"indices": backdrop, "regime": regime_block(inp.get("regime"), inp.get("regime_at")), "india_vix": vix_block(inp.get("indices"))},
         "risk": risk_block(risk, inp.get("budget")),
         "calendar": calendar_block(today, inp.get("events") or [], banned, inp.get("ban_note"), inp.get("holidays"),
-                                   inp.get("ban_label")),
+                                   inp.get("ban_label"), next_session_after_close(now, inp.get("holidays"))),
         "watch": watch_block(inp.get("picks"), scanner, banned),
         "yesterday": yesterday,
         "checklist": checklist_block(inp.get("kite_state"), inp.get("go_no_go"), scanner, inp.get("mode"), quiet_window(risk, inp.get("alerts"), today),

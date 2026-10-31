@@ -14,9 +14,9 @@ import os
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Body, Query
+from fastapi import APIRouter, Body, HTTPException, Query
 
-from ideas import capital_snapshot, clock as clk, risk_budget as rb
+from ideas import capital_snapshot, clock as clk, risk_budget as rb, room_today
 from shared.contracts import risk_config
 from shared.contracts import daily_budget
 from ideas.loopback_url import is_internal_service_url as _loopback, service_client, within
@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 _SERVER_REASONS = {"SESSION_INVALID": "Kite session not valid on this machine today",
                    "KITE_NOT_CONFIGURED": "Kite is not configured on this machine",
                    "KITE_MARGINS_UNAVAILABLE": "Kite did not return margins"}
-_state: dict[str, Any] = {"tracker_url": None}
+_state: dict[str, Any] = {"tracker_url": None, "repository": None}
 
 
 async def fetch_margins(cfg: dict) -> tuple[dict | None, str | None]:
@@ -54,6 +54,63 @@ async def fetch_margins(cfg: dict) -> tuple[dict | None, str | None]:
     except Exception as exc:  # noqa: BLE001 - unknown capital is a valid answer, never a number
         log.warning("risk_budget_margins_unavailable error=%s", type(exc).__name__)
         return None, f"Kite margins unavailable: MarketMind server unreachable ({type(exc).__name__})"
+
+
+_ORDER_MARGIN_REASONS = {"SESSION_INVALID": "Kite session not valid on this machine today",
+                         "KITE_NOT_CONFIGURED": "Kite is not configured on this machine (a development PC never logs in)",
+                         "KITE_ORDER_MARGIN_UNAVAILABLE": "Kite did not return the margin (busy, rate-limited or an error)"}
+ORDER_MARGIN_PATH = "/broker/kite/order-margin"
+DERIVATIVE_EXCHANGES = frozenset({"NFO", "BFO", "MCX", "CDS", "BCD"})
+
+
+def order_product(exchange: str, kind: str, side: str) -> str:
+    """The Kite product a margin is calculated for (segment-generic): derivatives NRML (carry margin, the larger of the
+    two, so the figure is never understated); cash equity CNC to buy, MIS to sell (a cash short is intraday only)."""
+    if exchange in DERIVATIVE_EXCHANGES or kind in ("OPTION", "FUTURE"):
+        return "NRML"
+    return "CNC" if side == "BUY" else "MIS"
+
+
+async def fetch_order_margin(cfg: dict, *, exchange: str | None, tradingsymbol: str | None, side: str, quantity: int,
+                             kind: str, price: float | None) -> dict:
+    """T-2509: {per_lot, as_of, source} from the server's Kite margin calculation for ``quantity`` (one lot), or
+    {per_lot: None, reason}. Same server and loopback rule as fetch_margins; nothing is invented when Kite cannot answer
+    (logged out, a development PC, rate limit)."""
+    if not exchange or not tradingsymbol:
+        return {"per_lot": None, "reason": "the contract's exchange and trading symbol are not given, so Kite's margin "
+                                           "calculation cannot be asked"}
+    url = (cfg.get("equity") or {}).get("source_url")
+    if not _loopback(url):
+        return {"per_lot": None, "reason": "risk_budget.equity.source_url is not a loopback URL"}
+    from urllib.parse import urlsplit
+    parts = urlsplit(url)
+    base = "http://broker:8000" if os.getenv("MARKETMIND_DOCKER_NETWORK") == "1" else f"{parts.scheme}://{parts.netloc}"
+    params = {"exchange": exchange.upper(), "tradingsymbol": tradingsymbol, "side": side, "quantity": quantity,
+              "product": order_product(exchange.upper(), kind, side)}
+    if price is not None:
+        params["price"] = price
+
+    async def call(timeout: float):
+        async with service_client(timeout) as client:
+            return await client.get(f"{base}{ORDER_MARGIN_PATH}", params=params)
+    try:
+        timeout = rb._num((cfg.get("equity") or {}).get("timeout_seconds")) or 3.0
+        response = await within(call(timeout), timeout)
+        if response.status_code != 200:
+            try:
+                code = str(response.json().get("detail") or "")
+            except ValueError:
+                code = ""
+            return {"per_lot": None, "reason": _ORDER_MARGIN_REASONS.get(code, f"MarketMind server HTTP {response.status_code}")}
+        body = response.json()
+    except Exception as exc:  # noqa: BLE001 - an unknown margin is a valid answer, never a number
+        log.warning("risk_budget_order_margin_unavailable error=%s", type(exc).__name__)
+        return {"per_lot": None, "reason": f"MarketMind server unreachable ({type(exc).__name__})"}
+    total = rb._num(body.get("total")) if isinstance(body, dict) else None
+    if total is None or total <= 0:
+        return {"per_lot": None, "reason": "Kite's margin calculation returned no total"}
+    return {"per_lot": round(total, 2), "as_of": body.get("fetched_at"), "source": body.get("source"),
+            "product": params["product"]}
 
 
 # Perf sweep 30 Oct (T-2213 risk-budget, T-2316 / T-2022 risk-day: 0.5-1.1 s in the session, 30-40 ms alone; the same
@@ -277,6 +334,7 @@ def build_router(repository=None, tracker_url: str | None = None) -> APIRouter:
     if repository is not None:
         capital_snapshot.bind(repository)
     _state["tracker_url"] = tracker_url
+    _state["repository"] = repository
     router = APIRouter()
 
     @router.get("/api/orchestrator/risk-budget")
@@ -286,8 +344,27 @@ def build_router(repository=None, tracker_url: str | None = None) -> APIRouter:
     @router.get("/api/orchestrator/risk-day")
     async def risk_day():
         _, budget, legs, reason = await budget_and_legs(_state["tracker_url"])
-        return {**day_block(budget, legs, reason), "account": account_view(budget),
-                "pattern": await loss_pattern(_state["tracker_url"])}
+        day, pattern = day_block(budget, legs, reason), await loss_pattern(_state["tracker_url"])
+        # T-2509: today's loss against your own daily-loss limit; advisory only (D-006), it never blocks anything
+        limit = await asyncio.to_thread(room_today.read_limit, _state["repository"])
+        return {**day, "account": account_view(budget), "pattern": pattern,
+                "room_today": room_today.room(limit, day, pattern)}
+
+    @router.get("/api/orchestrator/ui-prefs/day-loss")
+    async def day_loss_limit():
+        """T-2509: your own daily-loss limit (rupees; null = no limit), warning only (D-006)."""
+        return await asyncio.to_thread(room_today.read_limit, _state["repository"])
+
+    @router.post("/api/orchestrator/ui-prefs/day-loss")
+    async def set_day_loss_limit(body: dict = Body(...)):
+        """T-2509: set (or clear with null) your own daily-loss limit. Changes the Desk's Room today colour only."""
+        if _state["repository"] is None:
+            raise HTTPException(503, "the settings store is not available")
+        try:
+            return await asyncio.to_thread(room_today.set_limit, _state["repository"], body.get("value"),
+                                           str(body.get("source") or "System"))
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     @router.get("/api/orchestrator/personal/closed-trades")
     async def closed_trade_nets(date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$")):
@@ -301,16 +378,23 @@ def build_router(repository=None, tracker_url: str | None = None) -> APIRouter:
 
     @router.post("/api/orchestrator/risk-budget/size")
     async def size(body: dict = Body(...)):
-        cfg, budget, legs, reason = await budget_and_legs(_state["tracker_url"])
-        daily = day_block(budget, legs, reason)
+        cfg, budget = await current_budget()   # idea_sizing reads no day figure (T-882), so no Tracker read here
         g = lambda k: body.get(k)  # noqa: E731
         targets = g("targets") if isinstance(g("targets"), list) else ([g("target1")] if rb._num(g("target1")) else [])
-        return rb.idea_sizing(budget, cfg, entry=rb._num(g("entry")), stop=rb._num(g("stop")),
-                              lot_size=int(g("lot_size")) if rb._num(g("lot_size")) else None,
+        kind, side = str(g("kind") or "OPTION").upper(), str(g("side") or "BUY").upper()
+        lot_size = int(g("lot_size")) if rb._num(g("lot_size")) else None
+        margin = None
+        if not (kind == "OPTION" and side == "BUY") and lot_size and lot_size > 0:
+            # T-2509: option selling, futures and shorts: the margin one lot needs (Kite's calculation, one idea)
+            exchange, symbol = g("exchange"), g("tradingsymbol")
+            margin = await fetch_order_margin(cfg, exchange=exchange if isinstance(exchange, str) else None,
+                                              tradingsymbol=symbol if isinstance(symbol, str) else None, side=side,
+                                              quantity=lot_size, kind=kind, price=rb._num(g("entry")))
+        return rb.idea_sizing(budget, cfg, entry=rb._num(g("entry")), stop=rb._num(g("stop")), lot_size=lot_size,
                               lots=rb._num(g("lots")), targets=[t for t in targets if rb._num(t) is not None],
-                              kind=str(g("kind") or "OPTION").upper(), side=str(g("side") or "BUY").upper(),
+                              kind=kind, side=side,
                               t1_rate=rb._num(g("t1_rate")), n=int(g("n")) if rb._num(g("n")) else None,
-                              hit_rate_lb=rb._num(g("hit_rate_lb")), daily=daily,
-                              spread=rb._num(g("spread")), rr_basis=str(g("rr_basis") or "t1").lower())
+                              hit_rate_lb=rb._num(g("hit_rate_lb")),
+                              spread=rb._num(g("spread")), rr_basis=str(g("rr_basis") or "t1").lower(), margin=margin)
 
     return router

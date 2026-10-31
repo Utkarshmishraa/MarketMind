@@ -574,33 +574,30 @@ def alerts_view(result: dict) -> dict:
 
 
 # T-2128 contract: view=dashboard carries, under the FULL body's own key names, only what the Dashboard reads
-# (mia/web/components/dashboard: model.js yourDayView / toApprove / premiumFacts / itemName, template.js mySymbols /
-# newsView, Dashboard.jsx buildView): the Tracker's day summary whole (closed_today), the open positions' underlyings,
-# every queue.items row's name / entry / live quote / premium_chase check, counts and the reasons. The default body
-# (~600-700 KB with the held lane's evidence) stays for its other readers (probe, smoke); the lanes are not changed.
-DASHBOARD_VIEW_TOP_KEYS = ("mode", "as_of", "counts", "active_reason", "closed_today")
+# (mia/web/components/dashboard: model.js deskWaiting, template.js newsView through lib/story-match.js monitorSymbols):
+# the open positions' underlyings, every queue.items row's name and contract, counts and the reasons.
+# T-2509 F7 (design 8.2 Dashboard "Ideas on the Desk: 2 ready"): each queue row carries the Desk's one take-or-watch
+# verdict (ideas/ideas/desk_action.py, stamped on the build) as desk_action READY | NOT_TAKEABLE with its one reason, so
+# the Dashboard counts the ready ideas without a rule of its own. The fields no Dashboard reader uses any more are gone
+# (closed_today, the queue rows' liquidity quote, risk_gate premium_chase and payload.price). The default body stays
+# for its other readers (probe, smoke); the lanes are not changed.
+DASHBOARD_VIEW_TOP_KEYS = ("mode", "as_of", "counts", "active_reason")
 DASHBOARD_VIEW_ACTIVE_KEYS = ("position_id", "key", "underlying", "symbol", "tradingsymbol", "quote_age_seconds",
                               "quote_state")   # quote age / state: the snapshot ages every view's active rows
 DASHBOARD_VIEW_QUEUE_KEYS = ("event_id", "symbol", "title", "segment")
 DASHBOARD_VIEW_CONTRACT_KEYS = ("display_name", "tradingsymbol", "underlying")
-DASHBOARD_VIEW_QUOTE_KEYS = ("ask", "ltp", "bid", "as_of")
-DASHBOARD_VIEW_CHECK_KEYS = ("name", "status", "limit")
-DASHBOARD_VIEW_CHECKS = ("premium_chase",)
+DASHBOARD_ACTION = {"TAKE": "READY", "WATCH": "NOT_TAKEABLE"}
 
 
 def _dashboard_queue_row(item: dict) -> dict:
     out = _pick(item, DASHBOARD_VIEW_QUEUE_KEYS)
     pay = item.get("payload")
-    if isinstance(pay, dict):
-        out["payload"] = _pick(pay, ("price",))
-        if isinstance(pay.get("contract"), dict):
-            out["payload"]["contract"] = _pick(pay["contract"], DASHBOARD_VIEW_CONTRACT_KEYS)
-    if isinstance(item.get("liquidity"), dict):
-        out["liquidity"] = _pick(item["liquidity"], DASHBOARD_VIEW_QUOTE_KEYS)
-    gate = item.get("risk_gate")
-    if isinstance(gate, dict):
-        out["risk_gate"] = {"checks": [_pick(c, DASHBOARD_VIEW_CHECK_KEYS) for c in gate.get("checks") or []
-                                       if isinstance(c, dict) and c.get("name") in DASHBOARD_VIEW_CHECKS]}
+    if isinstance(pay, dict) and isinstance(pay.get("contract"), dict):
+        out["payload"] = {"contract": _pick(pay["contract"], DASHBOARD_VIEW_CONTRACT_KEYS)}
+    action = DASHBOARD_ACTION.get(str(item.get("desk_action") or ""))
+    if action is not None:
+        out["desk_action"] = action
+        out["desk_reason"] = item.get("why_take") if action == "READY" else item.get("watch_reason")
     return out
 
 

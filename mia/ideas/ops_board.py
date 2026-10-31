@@ -605,11 +605,18 @@ class OpsBoard:
                  ttl: float | None = None, monotonic: Callable[[], float] = time.monotonic,
                  now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
                  jobs: Callable[[datetime], dict] = jobs_state, slow: Callable[[], dict] | None = None,
-                 rest: Callable[[datetime], dict] = night_rest):
+                 rest: Callable[[datetime], dict] = night_rest,
+                 collection: Callable[[], Awaitable[dict]] | None = None, ban: Callable[[], dict] | None = None,
+                 schedule: Callable[[], Any] | None = None, quote_stale: Callable[[], float | None] | None = None):
         self.status_get, self.summary, self.store = status_get, summary, store
         self.slow = slow        # T-1661: the dev perf capture (Operations.slow); None = not wired
         self.jobs = jobs
         self.rest = rest        # T-2474: the rest cycle's state (collector / night rest) at the board's time
+        # T-2509: header.readiness / header.data inputs: the data-collection view, today's ban-list state, the one
+        # session schedule and the one quote stale limit (None = not wired: said as not read, never as fine)
+        self.collection, self.ban = collection, ban
+        self.schedule = schedule or _schedule
+        self.quote_stale = quote_stale or quote_stale_seconds
         self.aiad_cfg, self.http_get = aiad_cfg, http_get
         self.ttl = ttl if ttl is not None else CACHE_SECONDS
         self._monotonic, self._now = monotonic, now
@@ -681,6 +688,36 @@ class OpsBoard:
             _log.warning("ops_board_rest_failed error=%s", type(exc).__name__)
             return {"collector": False, "stack": False, "session": None, "should_run": None, "error": type(exc).__name__}
 
+    async def _read_collection(self) -> tuple[dict | None, str | None]:
+        if self.collection is None:
+            return None, "not wired"
+        try:
+            return await self.collection(), None
+        except Exception as exc:  # noqa: BLE001 - an unread view is a capture GAP with its reason, never "OK"
+            _log.warning("ops_board_collection_failed error=%s", type(exc).__name__)
+            return None, type(exc).__name__
+
+    def _read_ban(self) -> tuple[dict | None, str | None]:
+        if self.ban is None:
+            return None, "not wired"
+        try:
+            return self.ban(), None
+        except Exception as exc:  # noqa: BLE001 - an unread ban list is a watch item with its reason
+            _log.warning("ops_board_ban_failed error=%s", type(exc).__name__)
+            return None, type(exc).__name__
+
+    def _header_facts(self, status: dict, cards: list[dict], rest: dict, collection: tuple, ban: tuple,
+                      now: datetime) -> dict[str, Any]:
+        from ideas import header_facts
+        try:
+            schedule = self.schedule()
+        except Exception as exc:  # noqa: BLE001 - an unreadable schedule: the calendar item fails closed (act now)
+            _log.warning("ops_board_schedule_failed error=%s", type(exc).__name__)
+            schedule = None
+        return header_facts.build(status=status, cards=cards, rest=rest, collection=collection[0],
+                                  collection_error=collection[1], ban=ban[0], ban_error=ban[1], schedule=schedule,
+                                  now=now, budget_seconds=self.quote_stale())
+
     async def _compute(self) -> dict[str, Any]:
         self.computations += 1
         now = self._now()
@@ -691,6 +728,7 @@ class OpsBoard:
             asyncio.to_thread(self._read_history, now), self.ai.get(), asyncio.to_thread(self.jobs, now))
         slow = await asyncio.to_thread(self._read_slow)
         rest = await asyncio.to_thread(self._read_rest, now)
+        collection, ban = await asyncio.gather(self._read_collection(), asyncio.to_thread(self._read_ban))
         cards = [build_card(card, label, service, probe_name, status=status, summary=summary, probe=probe, hist=hist,
                             jobs=jobs) for card, label, service, probe_name in CARDS]
         apply_rest(cards, rest)
@@ -703,6 +741,7 @@ class OpsBoard:
         causes = overall_causes(status, cards) + slow_causes(slow)
         if slow and slow.get("incidents") and overall == OK:
             overall = WARN
+        facts = await asyncio.to_thread(self._header_facts, status, cards, rest, collection, ban, now)
         ai_section = {k: v for k, v in ai.items() if k != "summary"}
         if ai.get("state") == OK:
             ai_section.update({k: ai["summary"].get(k) for k in ("runtime", "queue", "requests", "latency", "errors",
@@ -715,6 +754,8 @@ class OpsBoard:
                 "causes": causes,
                 "market_session": status.get("market_session"), "market_open": status.get("market_open"),
                 "night_rest": rest,   # T-2474: collector / whole-stack rest by the rest cycle (shared.session time)
+                # T-2509: the header's "Ready" and "Data" chips, computed once here (ideas/header_facts.py)
+                "readiness": facts["readiness"], "data": facts["data"],
                 "kite_usage": summary.get("market_data_requests"),
                 "watchdog": {k: watchdog.get(k) for k in ("status", "observed_at", "age_seconds", "reason", "memory")},
                 "incidents_today": {"status": incidents.get("status"), "count": incidents.get("count_today"),
@@ -734,10 +775,28 @@ class OpsBoard:
         }
 
 
-def wire(*, status_model: Any, operations: Any) -> OpsBoard:
+def _schedule() -> Any:
+    import shared.session
+    return shared.session.load()
+
+
+def quote_stale_seconds() -> float | None:
+    """The one quote stale limit (ideas.yaml monitoring.quote_stale_seconds, the shell's and the Desk's); None when
+    unreadable (prices are then not judged stale, and the age is still served)."""
+    from config_cache import load_yaml
+    try:
+        value = ((load_yaml(Path(__file__).resolve().parents[1] / "config" / "ideas.yaml") or {})
+                 .get("monitoring") or {}).get("quote_stale_seconds")
+    except Exception:  # noqa: BLE001 - unreadable config: prices are not judged stale (the age is still served)
+        return None
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else None
+
+
+def wire(*, status_model: Any, operations: Any, collection: Callable[[], Awaitable[dict]] | None = None,
+         ban: Callable[[], dict] | None = None) -> OpsBoard:
     from ideas import aiad_text
     return OpsBoard(status_get=status_model.get, summary=operations.summary, store=operations.store,
-                    aiad_cfg=aiad_text._cfg, slow=getattr(operations, "slow", None))
+                    aiad_cfg=aiad_text._cfg, slow=getattr(operations, "slow", None), collection=collection, ban=ban)
 
 
 def build_router(get_board: Callable[[Any], OpsBoard]) -> APIRouter:

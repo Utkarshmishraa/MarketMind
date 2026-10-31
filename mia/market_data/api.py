@@ -434,10 +434,11 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
 
 
 def kite_reset_day(now=None) -> str:
-    """The Kite token day: access tokens are reset at 06:00 IST, so a check before that says nothing after it."""
-    from datetime import datetime, timedelta
-    now = now or datetime.now(IST)
-    return (now - timedelta(hours=6)).date().isoformat()
+    """The Kite token day: access tokens are reset at 06:00 IST, so a check before that says nothing after it (the one
+    rule: shared.contracts.kite_session.token_day, T-2509)."""
+    from datetime import datetime
+    from shared.contracts.kite_session import token_day
+    return token_day(now or datetime.now(IST))
 
 
 FLUSH_SAFE_AFTER_IST = (7, 35)   # T-826: Kite's morning token flush ends ~07:30 IST (Kite Connect forum staff:
