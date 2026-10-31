@@ -183,7 +183,8 @@ test('System › AI: the GPU name is readable (vendor words dropped, wraps inste
     await page.goto('/system?tab=ai');
     const card = page.locator('[data-card="model"]');
     await expect(card).toBeVisible({timeout: 40_000});
-    expect(await cutTexts(card.locator('dl')), `GPU rows at ${w}`).toEqual([]);
+    expect(await card.locator('[data-glance]').count(), `GPU rows at ${w}`).toBeGreaterThan(0);   // T-2532: glance rows
+    expect(await cutTexts(card.locator('[data-glance]')), `GPU rows at ${w}`).toEqual([]);
   }
 });
 
