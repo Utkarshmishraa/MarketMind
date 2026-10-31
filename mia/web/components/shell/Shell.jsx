@@ -19,7 +19,7 @@ import {requestRefresh, MIA_REFRESHED_EVENT} from '@/lib/mia-refresh';
 import {useShellStatus} from '@/lib/use-shell-status';
 import {useDataset} from '@/hooks/query-core';
 import GlobalAlerts from '../alerts-global/GlobalAlerts';
-import {ALERT_FOCUS_EVENT, alertsClick} from '../alerts-global/alert-count';
+import {ALERT_FOCUS_EVENT, ALERTS_SEEN_KEY, alertsClick} from '../alerts-global/alert-count';
 import CardGuide, {PageAbout} from '../CardGuide';
 import styles from './Shell.module.css';
 import Strip from './Strip';
@@ -115,9 +115,21 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const [refreshedAt, setRefreshedAt] = useState(null);
   // T-2116: the alerts rail (closed on every load) and what the Alert box reports while it is closed
   const [rail, railDo] = useReducer(railReducer, LAYOUT.alertsRail.openOnLoad, railInitial);
-  const [alerts, setAlerts] = useState({open: 0, critical: 0, state: 'loading', announce: '', focus: null, top: null});
+  const [alerts, setAlerts] = useState({open: 0, critical: 0, state: 'loading', announce: '', focus: null, top: null, times: []});
   const onAlertSummary = useCallback((next) => setAlerts((old) => (old.open === next.open && old.critical === next.critical && old.state === next.state
-    && old.announce === next.announce && old.focus === next.focus && old.top?.id === next.top?.id && old.top?.line === next.top?.line ? old : next)), []);
+    && old.announce === next.announce && old.focus === next.focus && old.top?.id === next.top?.id && old.top?.line === next.top?.line
+    && String(old.times) === String(next.times) ? old : next)), []);
+  // T-2507 (design 8.4.6): when this viewer last opened the rail, for the strip's "new since HH:MM" (this browser only)
+  const [seenAt, setSeenAt] = useState(null);
+  useEffect(() => {
+    try { const v = Number(window.localStorage.getItem(ALERTS_SEEN_KEY)); if (Number.isFinite(v) && v > 0) setSeenAt(v); } catch { /* storage blocked */ }
+  }, []);
+  useEffect(() => {
+    if (!rail.open) return;
+    const at = Date.now();
+    setSeenAt(at);
+    try { window.localStorage.setItem(ALERTS_SEEN_KEY, String(at)); } catch { /* not remembered */ }
+  }, [rail.open]);
   // T-1261 (owner 30 Oct): the icon toggles the rail; opening it with an alert on a Desk card also takes the Desk there
   const onAlerts = () => {
     const click = alertsClick(alerts, rail.open, pathname);
@@ -248,7 +260,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
           onAbout={() => setAbout((open) => !open)} onHelp={() => setHelp((open) => !open)} onTour={() => setTour((open) => !open)} version={status?.machine?.build || 'not read yet'}
           alerts={alerts} railOpen={rail.open} onAlerts={onAlerts} />
         <div className={styles.mktSlot}>
-          <MarketPanel status={status} now={now} risk={risk} learn={learn} />
+          <MarketPanel status={status} now={now} risk={risk} learn={learn} alerts={alerts} seenAt={seenAt} onAlerts={() => railDo('open')} />
           {/* a waiting CRITICAL is never hidden by the closed rail (owner 29 Oct): one line, it opens the rail. T-2160: it
               lies over the Market & status strip (same height), never over the page: over the page top it covered drawer
               heads and card titles (t1666: Back and card clicks blocked). Its arrival still never moves the page. */}

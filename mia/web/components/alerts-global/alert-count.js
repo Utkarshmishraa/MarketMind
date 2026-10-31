@@ -1,4 +1,5 @@
 'use client';
+import {istClock} from '../../lib/ist-format';
 // T-1261 (owner 22 Oct: "when i click alerts i goto desk but nothing shows -- card should flash which has alert"): an
 // alert's "Open on Desk" opens the Desk on the alerted card. Pure helpers (tested in tests/alert-focus.test.jsx).
 // T-2116: the header's alert icon opens and closes the alerts rail. T-1261 owner decision 30 Oct: action-tier alerts (a
@@ -17,6 +18,27 @@ export const ALERT_FOCUS_EVENT = 'mm-alert-focus';
 export const DESK_PATH = '/orchestrator';
 /** The rail's words when no alert waits (owner 30 Oct). */
 export const NO_ACTIVE_ALERTS = 'No active alerts';
+
+/** T-2507 (design 8.4.7): the rail's "see all" opens the one alert history (Desk › Review › Alert history). */
+export const ALERT_HISTORY_HREF = '/orchestrator?review=alerts';
+/** T-2507 (design 8.4.6): when this viewer last opened the alerts rail (a per-browser convenience, never shared). */
+export const ALERTS_SEEN_KEY = 'mm.alerts.seenAt';
+
+/**
+ * The header strip's Alerts chip: "2 need you", "· 1 new since 10:42" (alerts that arrived after this viewer last opened
+ * the rail). `summary` = the Alert box summary ({open, state, times: arrival times of the open alerts}); `seenAt` = ms
+ * or null (never opened: nothing is called new).
+ */
+export function alertsChipView(summary, seenAt = null) {
+  const open = Math.max(0, Number(summary?.open) || 0);
+  const state = summary?.state || 'loading';
+  const times = Array.isArray(summary?.times) ? summary.times.filter(Number.isFinite) : [];
+  const fresh = Number.isFinite(seenAt) ? times.filter(t => t > seenAt).length : 0;
+  const since = Number.isFinite(seenAt) ? istClock(seenAt) : '';
+  const text = state === 'loading' ? 'Alerts …' : state === 'unreadable' && !open ? 'Alerts not read' : open ? `${open} need${open === 1 ? 's' : ''} you` : 'No alerts';
+  return {text, open, tone: Number(summary?.critical) ? 'crit' : open ? 'act' : 'info', fresh: fresh ? `${fresh} new since ${since}` : '',
+    title: `${open ? `${open} alert${open === 1 ? '' : 's'} need${open === 1 ? 's' : ''} you` : 'No alert needs you'}${fresh ? `; ${fresh} arrived since you last looked (${since})` : ''}. Click to open the alerts.`};
+}
 
 /** The Desk focus id of an Alert box list (critical first, then newest): the first item that has a Desk card, or null. */
 export function deskFocusOf(items) {

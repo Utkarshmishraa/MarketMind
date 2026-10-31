@@ -53,6 +53,7 @@
 .menu > button[aria-checked='true'], .menuRow > button[aria-pressed='true'] { color: var(--ok); background: var(--okBg); }
 .menuRow { display: flex; align-items: center; gap: 4px; padding: 2px 8px; font-size: var(--f12); color: var(--muted); }
 .menuRow > span { margin-right: auto; }
+.menuNote { padding: 6px 8px 2px; font-size: var(--f12); color: var(--muted); white-space: normal; max-width: 260px; border-top: 1px solid var(--line); }
 .menuVersion { padding: 6px 8px 2px; font-family: var(--font-mono); font-size: var(--f12); color: var(--faint); border-top: 1px solid var(--line); }
 
 /* ---- the critical notice: a waiting CRITICAL is never hidden by the closed rail (one line; it opens the rail). T-2160:
@@ -100,21 +101,26 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
   font-size: var(--f12); line-height: 18px; color: var(--muted); white-space: nowrap; }
 .mktFixed { flex: none; display: flex; align-items: center; gap: 5px; min-width: 0; }
 .mktFixed > * { flex: none; }
-.sys { flex: none; box-sizing: border-box; width: 32px; padding: 0; text-align: center; text-decoration: none; } /* one width: systemPillText */
-/* fixed slots: a word that changes (SHADOW; Kite …, Kite OK, Kite logged out; Data 2 s, Data 12 s) never moves its neighbours */
-.slotMode { width: 66px; }
-/* T-1643: the Kite slot is wide only for a long word (market-panel.js KITE_SHORT_MAX picks the word class) */
-.slotKite { width: 72px; overflow: hidden; text-overflow: ellipsis; }
-.slotKite[data-long='true'] { width: 104px; }
-.slotData { width: 76px; overflow: hidden; text-overflow: ellipsis; }
-.slotMode::after, .slotKite::after { content: ' ·'; color: var(--faint); }
+/* T-2507: fixed slots, so a word that changes (Kite …, Kite OK until 06:00, Kite logged out; Prices 2 s · capture OK)
+   never moves its neighbours; the full words are each slot's title */
+.slotKite { width: 128px; overflow: hidden; text-overflow: ellipsis; }
+.slotData { width: 172px; overflow: hidden; text-overflow: ellipsis; }
+.slotKite::after { content: ' ·'; color: var(--faint); }
+.dayLine { font-weight: 400; }
+/* the Ready chip opens System › Health; the Alerts chip opens the rail */
+.ready { box-sizing: border-box; width: 132px; overflow: hidden; text-overflow: ellipsis; text-decoration: none; }
+.alertsChip { box-sizing: border-box; max-width: 220px; min-height: 20px; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--r-control);
+  background: none; color: var(--text); font: inherit; line-height: 18px; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.alertsChip[data-tone='act'] { border-color: var(--actL); }
+.alertsChip[data-tone='crit'] { border-color: var(--critL); color: var(--crit); }
+.fresh { color: var(--muted); }
 .why { min-width: 24px; min-height: 24px; display: inline-grid; place-items: center; padding: 0; border: 0; background: none; color: inherit;
   font: inherit; cursor: help; }   /* the 14 px themed "?" (its inner .ui-q) with a 24 px target; the button itself is never painted */
 .why > :global(.ui-q) { margin-left: 0; }
 /* fixed widths in the strip: the session words, the risk line and a warning that change as reads arrive never move the
    index row (no layout shift); the full words are each item's title */
 .mktFixed > [data-chip='phase'] { box-sizing: border-box; min-width: 204px; }
-.mktRisk { display: inline-block; box-sizing: border-box; width: 226px; height: 20px; line-height: 18px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--r-control);
+.mktRisk { display: inline-block; box-sizing: border-box; width: 200px; height: 20px; line-height: 18px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--r-control);
   color: var(--text); text-decoration: none; overflow: hidden; text-overflow: ellipsis; }
 .mktRisk[data-tone='crit'] { border-color: var(--critL); }
 .mktRisk:hover { border-color: var(--lineStrong); }
@@ -203,8 +209,8 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
   .iconBtn { width: 40px; height: 40px; }
   .alertsBtn { width: auto; padding: 0 8px; }
   .rail { left: 0; width: auto; border-left: 0; }
-  /* T-2117: the strip keeps the session, the system pill and Kite; mode, data and risk are in its "?" (the content comes first) */
-  .slotMode, .slotData, .mktRisk, .mktWarn { display: none; }
+  /* T-2117 / T-2507: the strip keeps the session, Kite and Ready; data, risk and alerts are in its "?" and the header icon */
+  .slotData, .mktRisk, .alertsChip, .mktWarn, .dayLine { display: none; }
   .mktFixed > [data-chip='phase'] { min-width: 0; }
   .help { right: 8px; }
   /* T-1951: the header clips (overflow hidden), so the ? menu opens fixed under the header like the page menu */

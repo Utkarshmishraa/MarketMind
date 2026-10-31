@@ -1,13 +1,21 @@
-// T-1399 (T-1394 section 2.1): the Market & status panel model. Pure: everything comes from the shell's one status hook
-// (lib/use-shell-status.js: session mode, Kite booleans, WS stream, mode, the ONE /api/market/indices poll)
-// and the shared risk-day read (/api/orchestrator/risk-day open_risk + its open legs; no maths here). Unit-tested in
-// tests/t1399-market-panel.test.js. Open risk only, never a P&L figure (owner 22 Oct).
-import {ageOf, durationText, quoteStaleLimit} from '../../lib/ui-core/age.js';
+// T-1399 (T-1394 section 2.1); T-2507 (design 8.1 / 8.2): the header strip model. Pure: everything comes from the
+// shell's one status hook (lib/use-shell-status.js: session mode, Kite booleans, WS stream, the lean board view, the ONE
+// /api/market/indices poll) and the shared risk-day read (/api/orchestrator/risk-day open_risk + its open legs; no maths
+// here). The strip, in this order: Session "In session · 3 h 19 m left" (+ the holiday or special-session line) · Kite
+// "Kite OK until 06:00" · Data "Prices 2 s · capture OK" (lib/data-freshness.js; the status read age is its tooltip) ·
+// Ready (lib/readiness.js headerReadiness) · Open risk "3 open · ₹16,394 at stops" · Alerts (alerts-global/alert-count.js)
+// · the index rows. Unit-tested in tests/t1399-market-panel.test.js and tests/t2507-header-strip.test.js. Open risk only,
+// never a P&L figure (owner 22 Oct).
+import {ageOf, quoteStaleLimit} from '../../lib/ui-core/age.js';
 import {ageText, istClock, timestampAge} from '../../lib/ist-format';
 import {kpiMoney} from '../../lib/ui-core/money.js';
 import {changeTone} from '../../lib/ui-core/kpi-state.js';
-import {NO_ORDERS_CHIP, countdown, kiteView, phaseShort} from './model';
+import {countdown, phaseShort} from './model';
 import {shellPhase} from '../../lib/session-phase.js';
+import {KITE_TOKEN, kiteState} from '../../lib/kite-state.js';
+import {dayLabel, hmText, specialSession} from '../../lib/market-calendar.js';
+import {dataFreshness} from '../../lib/data-freshness.js';
+import {headerReadiness} from '../../lib/readiness.js';
 import {wsView} from './ws-view';
 import {LAST_SESSION_SOURCE, lastSessionLabel} from '../../lib/last-session';
 
@@ -30,45 +38,46 @@ export function sessionView(status, now) {
   const head = phaseShort(phase);
   const tail = !cd ? '' : cd.kind === 'opens' ? ` · opens in ${ageText(cd.seconds)}` : ` · ${ageText(cd.seconds)} left`;
   const tone = {ok: 'ok', action: 'act', decide: 'dec', critical: 'crit'}[phase.tone] || 'info';
-  return {text: `${head}${tail}`, tone, id: phase.id, title: `${phase.label}${cd ? ` · ${cd.text}` : ''}`, phase};
+  const line = dayLine(phase, ctx);
+  return {text: `${head}${tail}`, tone, id: phase.id, title: `${phase.label}${cd ? ` · ${cd.text}` : ''}${line ? ` · ${line}` : ''}`, phase, line};
 }
 
-/** The longest Kite word the narrow Kite slot holds ("Kite STALE"); longer words widen it (T-1643). */
-export const KITE_SHORT_MAX = 10;
-
-/** "No orders · Kite OK · Data 2 s" with the full words of each part (the "?" details) */
-export function statusView(status, now, phase) {
-  const ctx = status?.context || null;
-  const kite = kiteView({kite: status?.kite, machine: status?.machine?.role ?? null, phase, stamps: status?.stamps, staleSeconds: quoteStaleLimit(ctx), now});
-  const ws = wsView(status?.stream);
-  const kiteWord = kite.kind === 'dev' ? 'dev PC: no Kite' : kite.kind === 'checking' ? 'Kite …' : kite.kind === 'unknown' ? 'Kite —'
-    : status?.kite?.connected ? (kite.kind === 'stale' ? 'Kite STALE' : 'Kite OK')
-      : kite.kind === 'expired' || kite.kind === 'none' ? 'Kite logged out' : 'Kite unverified';
-  const kiteTone = status?.kite?.connected && kite.kind !== 'stale' ? 'ok' : kite.kind === 'dev' || kite.kind === 'checking' ? 'info'
-    : kite.kind === 'expired' || kite.kind === 'none' ? 'crit' : 'act';
-  // "Data 2 s": the age of the shell's last good status read; WS folds into it (its detail is behind "?")
-  const dataAge = Number.isFinite(status?.at) && Number.isFinite(now) ? Math.max(0, Math.round((now - status.at) / 1000)) : null;
-  const wsDown = ws.tone === 'critical';
-  // T-1624 (live: "Data: st…"): the data slot is about 60 px at 1366 (the rail's fixed slots), so its word fits it whole:
-  // a stopped Kite stream "No feed"; the full words are the tooltip and "?"
-  // T-1643 ("Data 12 min" cut): the Kite slot is wide only while its word is long (logged out, unverified, dev PC), so
-  // the data slot has room for "Data 59 min"; the age is coarse ("Data 2 h", never "Data 2 h 15 min"). While the Kite
-  // word is long the data slot is the narrow one again and an age of a minute or more reads "Data old" (the age is its
-  // tooltip). Widths: Shell.module.css slotKite; check: tests/e2e/t1643-narrow-squeeze.spec.ts
-  const kiteLong = kiteWord.length > KITE_SHORT_MAX;
-  const dataWord = wsDown ? 'No feed' : dataAge === null ? 'Data …'
-    : kiteLong && dataAge >= 60 ? 'Data old' : `Data ${durationText(dataAge)}`;
-  const dataTone = wsDown || (kiteLong && dataAge >= 60) ? 'act' : 'info';
-  const dataAgeWords = dataAge === null ? null : `last status read ${durationText(dataAge)} ago`;
-  return {
-    mode: NO_ORDERS_CHIP,   // T-2122: a fixed fact, no trading mode exists
-    kite: {text: kiteWord, full: kite.title || kite.text, tone: kiteTone, loggedOut: kite.kind === 'expired' || kite.kind === 'none', long: kiteLong},
-    data: {text: dataWord, full: [ws.title, dataWord === 'Data old' ? dataAgeWords : null].filter(Boolean).join(' · '), tone: dataTone},
-    ws,
-  };
+/**
+ * T-2507 (design 8.4.5): the holiday or special-session line of the Session chip, from the served schedule
+ * ("Muhurat session 18:15-19:15", "Exchange holiday · opens Mon 3 Nov"); '' on a regular day.
+ */
+export function dayLine(phase, ctx) {
+  if (!phase) return '';
+  const next = phase.next ? dayLabel(phase.next) : '';
+  if (phase.id === 'HOLIDAY') return `Exchange holiday${next ? ` · opens ${next}` : ''}`;
+  if (phase.weekend) return next ? `Weekend · opens ${next}` : 'Weekend';
+  const special = phase.date ? specialSession(ctx?.schedule, phase.date) : null;
+  if (!special) return '';
+  const t = phase.times || {};
+  const span = Number.isFinite(t.open) && Array.isArray(t.foCont) ? ` ${hmText(t.open)}-${hmText(t.foCont[1])}` : '';
+  return `${special.name || special.label || 'Special session'}${span}`;
 }
 
-/** "Open 3 · risk ₹16,394 at stops" from /risk-day (never a P&L figure). */
+/**
+ * The Kite chip: "Kite OK until 06:00" (a Kite login ends at 06:00 IST the next day, lib/kite-state.js), "Kite logged
+ * out", "Kite not verified", "dev PC: no Kite". The quote age is the Data chip's, not this one's.
+ */
+export function kiteChip(status, now, phase) {
+  const k = kiteState({kite: status?.kite, machine: status?.machine?.role ?? null, now});
+  const since = k.since ? istClock(k.since) : '';
+  if (k.state === 'dev') return {text: 'dev PC: no Kite', full: 'Development PC: Kite is never logged in here (one login per key would log the live PC out)', tone: 'info'};
+  if (k.state === 'checking') return {text: 'Kite …', full: 'Reading the Kite status', tone: 'info'};
+  if (k.state === 'unreadable') return {text: 'Kite not known', full: 'The Kite status could not be read', tone: 'act'};
+  if (k.state === 'connected') {
+    return {text: `Kite OK until ${KITE_TOKEN.expiresAt}`, full: `Logged in${since ? ` at ${since}` : ''}; good until ${k.validUntil} (Kite ends every login then)`, tone: 'ok'};
+  }
+  if (k.state === 'unverified') return {text: 'Kite not verified', full: 'Kite could not be reached to check the login; this is not the same as logged out', tone: 'act'};
+  const live = phase && !['CLOSED', 'HOLIDAY', 'UNVERIFIED'].includes(phase.id);
+  return {text: 'Kite logged out', full: k.state === 'expired' ? `The Kite login ended (${KITE_TOKEN.expiresAt}) or was ended: log in on the live PC` : 'Not logged in to Kite: log in on the live PC',
+    tone: live ? 'crit' : 'act', loggedOut: true};
+}
+
+/** "3 open · ₹16,394 at stops" from /risk-day (never a P&L figure); a click opens Trades sorted by risk (design 8.1). */
 export function openRiskView(riskDay, {loading = false, error = ''} = {}) {
   if (loading && !riskDay) return {text: 'Open risk …', tone: 'info', state: 'loading'};
   // T-1981: the front door refused the owner's risk read (not the owner): private, not a fault
@@ -80,15 +89,15 @@ export function openRiskView(riskDay, {loading = false, error = ''} = {}) {
   // a leg without a stop has no loss-at-stop: the total is not known, whatever the server summed (Dashboard T-885 rule)
   const noStop = (riskDay.legs || []).find((l) => l && 'current_stop' in l && !Number.isFinite(num(l.current_stop)));
   if (noStop) {
-    return {text: `Open ${legs} · risk not known`, title: `${noStop.name || 'a leg'} has no stop, so the loss if every stop fills is not known`,
+    return {text: `${legs} open · risk not known`, title: `${noStop.name || 'a leg'} has no stop, so the loss if every stop fills is not known`,
       tone: 'act', state: 'unavailable', open: legs};
   }
   if (!Number.isFinite(risk)) {
     const why = riskDay.unavailable?.open_risk || riskDay.unavailable?.used || 'the server could not compute it';
-    return {text: `Open ${legs ?? '?'} · risk not known`, title: why, tone: 'act', state: 'unavailable', open: legs};
+    return {text: `${legs ?? '?'} open · risk not known`, title: why, tone: 'act', state: 'unavailable', open: legs};
   }
-  return {text: `Open ${legs ?? '?'} · risk ${kpiMoney(risk)} at stops`, open: legs, risk, tone: risk > 0 ? 'crit' : 'info', state: 'ok',
-    title: 'If every open stop fills, from your entry, charges and slippage included. Open risk only, never P&L. Click: Trades'};
+  return {text: `${legs ?? '?'} open · ${kpiMoney(risk)} at stops`, open: legs, risk, tone: risk > 0 ? 'crit' : 'info', state: 'ok',
+    title: 'If every open stop fills, from your entry, charges and slippage included. Open risk only, never P&L. Click: Trades, riskiest first'};
 }
 
 /** One row per index (last, change %, direction cue, age) and the panel's honest state. */
@@ -159,9 +168,17 @@ export function indicesView(status, now, phase) {
 }
 
 
-/** The whole panel in one pure call. */
+/** Where the Open risk chip goes: Trades with the riskiest open trade first (URL contract of design 8.1). */
+export const OPEN_RISK_HREF = '/personal-trades?sort=risk';
+
+/** The whole strip in one pure call. */
 export function marketPanelView(status, now, risk) {
   const session = sessionView(status, now);
-  const st = statusView(status, now, session.phase || null);
-  return {session, status: st, risk: openRiskView(risk?.data ?? null, risk || {}), indices: indicesView(status, now, session.phase || null)};
+  const phase = session.phase || null;
+  const ws = wsView(status?.stream);
+  const closed = Boolean(phase && CLOSED_PHASES.has(phase.id));
+  return {session, kite: kiteChip(status, now, phase), ws,
+    data: dataFreshness({status, now, closed, wsDown: ws.tone === 'critical', staleSeconds: quoteStaleLimit(status?.context)}),
+    ready: headerReadiness(status?.operations || null, {pending: Boolean(status?.operationsPending), failed: Boolean(status?.operationsError)}),
+    risk: openRiskView(risk?.data ?? null, risk || {}), indices: indicesView(status, now, phase)};
 }
