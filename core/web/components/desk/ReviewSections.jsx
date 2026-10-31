@@ -8,7 +8,7 @@ import {getJson} from '@/lib/get-json';
 import {ALERT_CAP_PATH} from '@/lib/session-controls';
 import {useDrawer} from '@/components/ui/Drawer';
 import {F, REVIEW, deskApi, deskUrl} from './desk-core';
-import {DESK_KEY} from './useDeskReads';
+import {DESK_KEY} from './desk-reads';
 import {useDeskLive} from './DeskLive';
 import ReviewBlocks from './ReviewBlocks';
 import styles from './Review.module.css';

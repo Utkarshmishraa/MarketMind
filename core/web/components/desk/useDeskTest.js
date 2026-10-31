@@ -13,12 +13,12 @@ import {useCallback, useEffect, useState} from 'react';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
 import {refreshTestMode, useTestMode} from '@/hooks/useTestMode';
-import {M, F, REVIEW, deskApi, deskSource} from './desk-core';
-import {DESK_KEY} from './useDeskReads';
+import {M, F, REVIEW, deskApi} from './desk-core';
+import {DESK_KEY, DESK_SOURCES, deskSource} from './desk-reads';
 
 const read = (name, enabled = true) => ({queryKey: [DESK_KEY, name], queryFn: () => getJson(deskSource(name)), enabled,
-  refetchInterval: M.SOURCES[name].ms, refetchIntervalInBackground: false, refetchOnWindowFocus: false, retry: false,
-  staleTime: Math.min(M.SOURCES[name].ms, 15_000)});
+  refetchInterval: DESK_SOURCES[name].ms, refetchIntervalInBackground: false, refetchOnWindowFocus: false, retry: false,
+  staleTime: Math.min(DESK_SOURCES[name].ms, 15_000)});
 
 /** {on, set(on), gate, mode, queue, loading, error, cap, capOpen, toggleCap, opts, run, at, steps, pick(run), setAt(ms)}:
  *  `opts` goes into desk-model buildDesk. */

@@ -14,7 +14,7 @@ import {useDataset} from '@/hooks/query-core';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {useShellSession} from '@/lib/shell-session';
 import {URGENCY_WORDS} from '@/lib/urgency';
-import {openAsk} from '@/lib/ask-marketmind';
+import {openAsk} from '@/lib/ask-open';
 import {searchContracts} from '@/components/paper-ledger/outside-calls';
 import {parseDeepLink} from './model';
 import {OPTIONS_INDICES_ONLY, chartHref, contractChartHref, looksLikeContract, newsHref, researchFromParams, researchHref, researchPageModel, researchSymbol, symbolPicks} from './research-model';

@@ -6,7 +6,7 @@ import {afterEach, describe, expect, it} from 'vitest';
 import {REBUILD_RETRY_MS, rebuildRetry} from '../lib/poll-cadence';
 import {publishShellSession} from '../lib/shell-session';
 import {datasetQuery} from '../hooks/query-core';
-import {deskReadMaxAge, deskReadPeriod} from '../components/desk/useDeskReads';
+import {deskReadMaxAge, deskReadPeriod} from '../components/desk/desk-reads';
 
 const LIVE = {mode: 'LIVE', label: 'In session', session: 'ACTIVE', trading_day: true};
 const stale = (asOf) => ({rebuilding: true, as_of: asOf, session_plan: null});

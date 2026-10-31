@@ -19,7 +19,7 @@ import {useEffect, useRef, useState} from 'react';
 import {PageLayout, Chip, useDrawer} from '@/components/ui';
 import {useBacktestFamilies} from '@/hooks/useBacktest';
 import {istStamp} from '@/lib/ist-format';
-import {readLearn} from '@/components/shell/teaching';
+import {readLearn} from '@/components/shell/learn';
 import {familyCards, familyKpis, howToRead} from './backtest-screens';
 import {attention, barPos, certChecklist, familyRows, rangeScale, statusLine} from './families-board';
 import own from './BacktestScreens.module.css';

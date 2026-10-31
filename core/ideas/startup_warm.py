@@ -7,7 +7,7 @@ memory, the instrument catalogue, and the list caches themselves were empty. T-1
 between identical concurrent reads, but that first build still ran while a browser waited.
 
 Now the service, once its loops are spawned, sends itself ONE GET of each read a Desk / Dashboard page load makes
-(DESK_READS: the Desk's own source list, core/web/lib/desk-logic/desk-model.js SOURCES; a test keeps the two agreed)
+(DESK_READS: the Desk's own source list, core/web/lib/desk-logic/desk-sources.js SOURCES; a test keeps the two agreed)
 and of the slow first read of another page (PAGE_READS, T-2361: the Backtesting page's families),
 in process through its own ASGI app (no network, no port, the same handlers, caches and ReadFlights as a browser read).
 A browser read that arrives meanwhile joins the build in flight (ReadFlights); one that arrives after it is served

@@ -1040,34 +1040,6 @@
       outcomes: r.outcomes || null, riskDay: r.riskDay || null, seen: r.seen || new Map(), alertHistory: r.alertHistory || null,
       dayPolicy: r.dayPolicy || null, sessionDays: r.sessionDays || null, familyEvidence: r.familyEvidence || null, indices: r.indices || null, soundNote: typeof r.soundNote === 'function' ? r.soundNote : () => ''};
   }
-  // The Desk's same-origin reads and their poll periods (ms), one list for both Desks.
-  const API_BASE = '/api/ideas';
-  const SOURCES = Object.freeze({
-    // T-602: view=desk leaves each entry card's evidence out (CASE_DETAIL_KEYS); the case file reads it from
-    // GET /inbox/{event_id} when the card opens. alerts-fx.js polls this SAME url.
-    monitor: {url: `${API_BASE}/monitor?mode=live&view=desk`, ms: 15000},
-    picks: {url: `${API_BASE}/picks`, ms: 10000}, observed: {url: `${API_BASE}/observed-signals`, ms: 10000},
-    // the Against the plan line (against-plan.js, T-2507) is the Desk's only use of this read: no plan row or strip (T-2486)
-    plan: {url: `${API_BASE}/premarket-plan`, ms: 60000}, session: {url: `${API_BASE}/session/mode`, ms: 30000},
-    budget: {url: `${API_BASE}/risk-budget`, ms: 60000}, riskDay: {url: `${API_BASE}/risk-day`, ms: 30000},
-    ideas: {url: `${API_BASE}/ideas?mode=live&limit=400&notified_only=true&session=latest&carry=true`, ms: 60000}, config: {url: `${API_BASE}/ideas/config`, ms: 300000},
-    history: {url: `${API_BASE}/inbox?mode=live&limit=200&view=history`, ms: 60000}, testMode: {url: `${API_BASE}/test-mode`, ms: 60000},
-    outcomes: {url: `${API_BASE}/session-outcomes`, ms: 60000},
-    // the SAME source key alert-acks.js polls (60 s); its loader adds today's IST date (?date=)
-    alertHistory: {url: `${API_BASE}/alerts/history`, ms: 60000},
-    // 8 Oct 2026: the SAME source key alerts-fx.js polls (new-idea sound policy, ranked shortlist, NSE calendar for carried ideas)
-    dayPolicy: {url: `${API_BASE}/desk/day-policy`, ms: 300000},
-    // T-409 / U1: the NIFTY market-context card (read-only)
-    niftyCtx: {url: `${API_BASE}/nifty-context`, ms: 30000},
-    // T-870 / T-872: each idea family's rule basis and latest measured edge (read-only; changes nightly at most)
-    familyEvidence: {url: `${API_BASE}/family-evidence`, ms: 600000},
-    // T-1401: the NIFTY side KPI (the SAME source key desk-watch.js polls: no extra request)
-    watch: {url: `${API_BASE}/desk/watch`, ms: 15000},
-    // alert-acks.js's source: which alert groups are acknowledged / snoozed
-    acks: {url: `${API_BASE}/alerts/acks`, ms: 60000},
-    // R-101 (T-1601: the React Desk reads it too): the daily new-idea alert cap (alert-acks.js polls the same url)
-    alertCap: {url: `${API_BASE}/ui-prefs/alert-cap`, ms: 60000},
-  });
   const CASE_DETAIL_KEYS = Object.freeze(['sizing', 'risk_day', 'time_facts', 'stop_check', 'exposure', 'guardrails', 'message', 'history', 'backtest', 'idea_status']);   // idea_status: the list row has its word only (T-1586)
   // T-373 / T-2243 (live 29 Oct): a view=desk entry row carries idea_status in its list form (word and reason, no
   // `lines`), so since 25 Oct no case file of an entry card read its detail (no sizing, charges or break-even shown).
@@ -1151,6 +1123,6 @@
     carryFacts, GAP_TEXT,
     niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, familyEvidence, VERDICT_WORDS,
     ADVISORY_TEXT, lossPatternBanner, weakEntryOf, guardWarnings, dayReviewView, chaseOf, joinBacktestFamilies, joinSharedFacts,
-    focusTarget, tradeFocusHref, srcBundle, caseEvents, indexQuoteOf, rowView, watchLaneView, FOOTER_SHORT, API_BASE, SOURCES, CASE_DETAIL_KEYS, caseDetailNeeded, withCaseDetail, deskKpiFacts});
+    focusTarget, tradeFocusHref, srcBundle, caseEvents, indexQuoteOf, rowView, watchLaneView, FOOTER_SHORT, CASE_DETAIL_KEYS, caseDetailNeeded, withCaseDetail, deskKpiFacts});
   module.exports = api;
 })();

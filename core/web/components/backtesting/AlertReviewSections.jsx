@@ -5,7 +5,7 @@ import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
 import {plainText} from '@/lib/ui-core/plain-words.js';
 import {REVIEW, deskApi} from '@/components/desk/desk-core';
-import {DESK_KEY} from '@/components/desk/useDeskReads';
+import {DESK_KEY} from '@/components/desk/desk-reads';
 import {useDeskLive} from '@/components/desk/DeskLive';
 import ReviewBlocks from '@/components/desk/ReviewBlocks';
 import styles from '@/components/desk/Review.module.css';

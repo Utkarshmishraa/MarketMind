@@ -1,5 +1,5 @@
 // T-2341 (KT-5 learning track): the Learn notes of Backtest › Idea families, shown only while the shell's Learn mode is
-// on (header ? menu; components/shell/teaching readLearn). Education about reading a backtest, never advice: the owner
+// on (header ? menu; components/shell/learn.js readLearn). Education about reading a backtest, never advice: the owner
 // decides every trade. Sources: config/backtest.yaml gate_cache.development_only, validation.yaml split.holdout_fraction
 // (D 5 Oct: the most recent 25% of sessions is the holdout), risk.yaml backtest_gate min_trades / min_sessions,
 // T-1006 loss filters, D-011 (the backtest gate is advisory).

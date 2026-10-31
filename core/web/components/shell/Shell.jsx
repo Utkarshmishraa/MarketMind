@@ -12,7 +12,7 @@
 // rule, keyboard (skip link, `g` shortcuts, ? help), the UI preferences (density, trusted location).
 import Link from 'next/link';
 import {usePathname, useRouter, useSearchParams} from 'next/navigation';
-import {Suspense, useCallback, useEffect, useReducer, useRef, useState} from 'react';
+import {Suspense, lazy, useCallback, useEffect, useReducer, useRef, useState} from 'react';
 import {LAYOUT} from '@/lib/ui-layout';
 import {isTrustedAppLocation} from '@/lib/app-access';
 import {requestRefresh, MIA_REFRESHED_EVENT} from '@/lib/mia-refresh';
@@ -30,14 +30,17 @@ import {criticalNotice, railInitial, railReducer} from '@/lib/ui-core/rail.js';
 import {quoteStaleLimit} from '@/lib/ui-core/age.js';
 import {breakpointFor} from '@/lib/ui-core/breakpoint.js';
 import {ContractQuickViewDrawer, ContractQuickViewProvider} from '../chart/quick-view-context';
-import AskMarketMind from '../ask/AskMarketMind';
+import AskLauncher from '../ask/AskLauncher';   // T-2524: the Ask panel and its model load on first use
 import {DrawerProvider} from '../ui/Drawer';
 import {EmptySessionContext} from '../ui/EmptyState';
 import {useDismiss} from '../ui/Popover';
 import {tabTitle} from './model';
 import {setBaseTitle} from '@/components/alerts-global/tab-title';
 import {SHORTCUTS, TESTER_AI, documentTitleFor, isTypingTarget, pageFor, pageTabs, pagesFor, testerPageAllowed} from './nav';
-import {TOUR, readLearn, writeLearn} from './teaching';
+import {readLearn, writeLearn} from './learn';
+
+// T-2524: the tour's steps (the teaching texts) load when the tour opens
+const ShellTour = lazy(() => import('./ShellTour'));
 
 const DENSITY_KEY = 'mia.density';   // UI preference only (comfort | compact); nothing sensitive. The Desk reads the same key.
 
@@ -297,7 +300,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
       </div>
       {/* T-2450 (owner D1, 30 Oct): Ask MarketMind, one floating button at the bottom right of every page; it carries the
           page's subject (?symbol=) */}
-      <AskMarketMind search={search} />
+      <AskLauncher search={search} />
       {about ? (
         <div ref={aboutBox} className={styles.help} role="dialog" aria-label="About this page" data-testid="page-about">
           <PageAbout pathname={pathname} />
@@ -315,7 +318,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
       {tour ? (
         <div ref={tourBox} className={styles.help} role="dialog" aria-label="Tour of the screen">
           <strong>Tour of the screen</strong>
-          <ol className={styles.tour}>{TOUR.map(([h, text]) => <li key={h}><b>{h}.</b> {text}</li>)}</ol>
+          <Suspense fallback={<p className={styles.dim} role="status">Loading the tour…</p>}><ShellTour /></Suspense>
           <button type="button" className={styles.btn} onClick={() => setTour(false)}>Close</button>
         </div>
       ) : null}

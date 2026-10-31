@@ -143,3 +143,41 @@ describe('T-1697 the shell loads only what every page needs', () => {
     expect((await GET()).status).toBe(502);
   });
 });
+
+// T-2524 (next build 31 Oct: the shell every page loads first was 186.5 KB gzip, budget 230; the Desk's code one ~216 KB
+// chunk). Old code fails each check: the shell's static imports reached the Ask panel and its model (with the fact
+// formats and the plain-words map), the Market panel's details (teaching texts, WS words), the ? menu's plain-words
+// version line and the tour; the Desk page reached no read table, so its reads waited for the Desk's whole chunk.
+describe('T-2524 what the shell and the Desk page load first', () => {
+  it('the shell entry reaches none of the parts that load on first use', () => {
+    const closure = staticClosure('app/layout.jsx');
+    for (const light of ['components/ask/AskLauncher.jsx', 'components/shell/MarketPanel.jsx', 'components/shell/learn.js',
+      'components/alerts-global/GlobalAlerts.jsx']) expect(closure, light).toContain(light);
+    for (const heavy of ['components/ask/AskMarketMind.jsx', 'lib/ask-marketmind.js', 'lib/ui-core/fact-format.js',
+      'lib/ui-core/plain-words.js', 'components/shell/MarketWhy.jsx', 'components/shell/ws-view.js', 'components/shell/teaching.js',
+      'components/shell/HelpMenuBody.jsx', 'components/shell/ShellTour.jsx',
+      // the alerts rail: its box, hook and rules load after the first paint (T-1655)
+      'components/alerts-global/LiveAlerts.jsx', 'components/alerts-global/AlertBox.jsx', 'components/alerts-global/useGlobalAlerts.js',
+    ]) expect(closure, heavy).not.toContain(heavy);
+  });
+
+  it('each lazy part is loaded by import() from the shell part that shows it', () => {
+    const src = f => fs.readFileSync(path.join(WEB, f), 'utf8');
+    expect(src('components/ask/AskLauncher.jsx')).toMatch(/import\('\.\/AskMarketMind'\)/);
+    expect(src('components/shell/MarketPanel.jsx')).toMatch(/lazy\(\(\) => import\('\.\/MarketWhy'\)\)/);
+    expect(src('components/shell/Strip.jsx')).toMatch(/lazy\(\(\) => import\('\.\/HelpMenuBody'\)\)/);
+    expect(src('components/shell/Shell.jsx')).toMatch(/lazy\(\(\) => import\('\.\/ShellTour'\)\)/);
+  });
+
+  it("the Desk page reaches the Desk's read table, not the Desk's code", async () => {
+    const closure = staticClosure('app/orchestrator/page.jsx');
+    expect(closure).toContain('components/desk/desk-reads.js');
+    expect(closure).toContain('lib/desk-logic/desk-sources.js');
+    for (const heavy of ['components/desk/DeskApp.jsx', 'components/desk/desk-core.js', 'lib/desk-logic/desk-model.js',
+      'lib/desk-logic/desk-format.js']) expect(closure, heavy).not.toContain(heavy);
+    // one table: the Desk's model no longer carries its own copy
+    const M = (await import('../lib/desk-logic/desk-model.js')).default;
+    expect(M.SOURCES).toBeUndefined();
+    expect(M.API_BASE).toBeUndefined();
+  });
+});

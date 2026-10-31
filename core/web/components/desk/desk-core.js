@@ -16,7 +16,7 @@ import deskWatch from '../../lib/desk-logic/desk-watch.js';
 import deskTour from '../../lib/desk-logic/desk-tour.js';
 import sizeView from '../../lib/desk-logic/size-view.js';
 import againstPlan from '../../lib/desk-logic/against-plan.js';
-import {isTrustedAppHostname, orchestratorBaseUrl} from '@/lib/backend-transport';
+import {isTrustedAppHostname} from '@/lib/backend-transport';
 
 export const M = deskModel;
 export const V = deskView;
@@ -29,16 +29,12 @@ export const TOUR = deskTour;   // T-1607: the first-run tour's steps and its of
 export const SIZE = sizeView;   // T-2507: the Size card (money needed per lot; limits only, never a suggested size)
 export const PLAN = againstPlan;   // T-2507: the idea against the day's NIFTY plan (one line)
 
-// T-1645: the React Desk's ONE URL rule. The shared desk modules name Orchestrator service paths (M.API_BASE, SOURCES,
-// the market-context and AI paths); the React Desk reaches them only through the app's orchestrator proxy
-// (lib/backend-transport orchestratorBaseUrl, the prefix every other page reads and writes through; writes there go to
-// the service-write proxy), never through the framed old Desk's same-origin paths, which retire with it
-// (front-door-routes.json desk_frame). Resolved at call time (the browser's prefix, never the server's).
-export const deskUrl = path => `${orchestratorBaseUrl()}${path}`;
-/** An Orchestrator API path under M.API_BASE through the proxy: deskApi('/picks'); deskApi() is the base itself. */
-export const deskApi = (path = '') => deskUrl(`${M.API_BASE}${path}`);
-/** A desk-model.js SOURCES read through the proxy. */
-export const deskSource = name => deskUrl(M.SOURCES[name].url);
+// T-1645: the React Desk's ONE URL rule (deskUrl, deskApi, deskSource): the shared desk modules name Orchestrator
+// service paths (the read table lib/desk-logic/desk-sources.js, the market-context and AI paths); the React Desk reaches
+// them only through the app's orchestrator proxy, never through the framed old Desk's same-origin paths, which retire
+// with it (front-door-routes.json desk_frame). T-2524: defined in ./desk-reads.js (the reads the Desk page starts before
+// this code loads), offered here with the rest of the Desk's logic.
+export {deskUrl, deskApi, deskSource} from './desk-reads';
 
 /** The acknowledged / snoozed alert groups from GET /alerts/acks (the answer alert-acks.js reads). */
 export function ackState(body, now) {

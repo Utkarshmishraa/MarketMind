@@ -25,7 +25,7 @@ from ideas.tests import test_t927_ideas_desk_list as t927
 from ideas.tests.test_runtime import make_settings
 from ideas.tests.test_t566_inbox_diet import seed
 
-DESK_MODEL = Path(__file__).resolve().parents[2] / "web" / "lib" / "desk-logic" / "desk-model.js"
+DESK_SOURCES = Path(__file__).resolve().parents[2] / "web" / "lib" / "desk-logic" / "desk-sources.js"   # T-2524: the read table
 HISTORY = dict(startup_warm.WARM_READS)["history"]
 IDEAS = dict(startup_warm.WARM_READS)["ideas"]
 
@@ -73,7 +73,7 @@ def test_t2198_switched_off_is_ready_at_once():
 
 def test_t2198_the_warm_reads_are_the_desks_own_reads():
     """The warm asks for exactly what a Desk page load asks for (same query: same cache key)."""
-    text = DESK_MODEL.read_text(encoding="utf-8")
+    text = DESK_SOURCES.read_text(encoding="utf-8")
     desk = set(re.findall(r"url: `\$\{API_BASE\}(/[^`]+)`", text))
     assert desk, "the Desk's SOURCES list was not found"
     for name, path in startup_warm.DESK_READS:
@@ -83,7 +83,7 @@ def test_t2198_the_warm_reads_are_the_desks_own_reads():
 def test_t2361_the_backtesting_families_read_is_warmed_at_start_up_as_its_page_asks():
     """T-2361: the night rest stops the stack, so the first /backtesting read after every start built the families
     answer cold (3.5-8.3 s). The start-up warm asks for it, with the same path as the web client (same kept answer)."""
-    client = (DESK_MODEL.parents[1] / "api-client.js").read_text(encoding="utf-8")
+    client = (DESK_SOURCES.parents[1] / "api-client.js").read_text(encoding="utf-8")
     assert ("families", "/api/ideas/backtest/families") in startup_warm.WARM_READS
     for name, path in startup_warm.PAGE_READS:
         assert f"${{base}}{path}`" in client, f"{name}: {path} is not the web client's read"
