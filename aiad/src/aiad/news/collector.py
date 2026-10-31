@@ -73,8 +73,10 @@ def _infer_market_cap_bucket(region: str, tickers: list[str], body: str) -> str:
 # T-1882 (live 29 Oct: "Broker's Call: Lumax Auto Tech" with the summary "SBI Securities" tagged SBIN): a short company
 # name followed by one of these words names a different company (a broker, insurer, fund house or group company), so
 # it tags nothing. A full name that already took those words ("adani power") is matched first and is not affected.
+# T-2493 (Desk 29 Oct: ITC got "ITC Hotels" stories): "ITC Hotels" is the demerged hotel company, not ITC.
 _OTHER_ENTITY = re.compile(r"\s+(securities|life|cards?|mutual funds?|mf|amc|general insurance|capital|power|"
-                           r"infrastructure|infra|home finance|asset management|caps|foundation|funds?)(?![a-z0-9])")
+                           r"infrastructure|infra|home finance|asset management|caps|foundation|funds?|hotels?)"
+                           r"(?![a-z0-9])")
 
 
 def _matches(body: str, keyword_map: list[tuple[str, str]]) -> list[tuple[int, str, str]]:
@@ -100,7 +102,14 @@ def _infer_tickers(body: str, keyword_map: list[tuple[str, str]]) -> list[str]:
     "Tech Mahindra" also tagged M&M, "Bank Nifty" also NIFTY50): the longest name wins its words, so a shorter keyword
     inside an already matched name ("mahindra" in "tech mahindra") tags nothing more. T-1882: "SBI Securities" is a
     broker, not State Bank of India (_OTHER_ENTITY)."""
-    return list(dict.fromkeys(t for _, t, _ in _matches(body, keyword_map)))[:8]
+    return symbols_named(body, keyword_map)[:8]
+
+
+def symbols_named(text: str, keyword_map: list[tuple[str, str]]) -> list[str]:
+    """Every NSE symbol whose company or asset name `text` names, in reading order: the one name-matching rule (whole
+    words, longest name first, another company's name excluded). The news tagger and the knowledge library's
+    "is this story about the company" check (T-2493) both use it."""
+    return list(dict.fromkeys(t for _, t, _ in _matches(text, keyword_map)))
 
 
 def is_google_item(source_id: str, url: str = "") -> bool:

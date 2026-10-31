@@ -25,6 +25,12 @@
                               T-1488: refused without local-data\gate-logs\<sha8> RELEASE GATE PASSED (one service: or a passed
                               hotfix check); [-NoGate '<reason>'] deploys anyway and records why. Every deploy, rollback and
                               hotfix adds a local-data\deploy-smoke\deploy-log.tsv row with its lane and evidence.
+                              T-2442: deploy, rollback, hotfix and deploy collector each take the one deploy lock
+                              (local-data\deploy-smoke\deploy.lock: a second one is refused, naming the first) and write
+                              the desired-stack record (desired.json) that the morning start reads; Run-Docker refuses
+                              before recreating anything when an image of the commit is missing (image pre-flight).
+                              A deploy while the stack rests for the night says so, starts the app stack (the rest of
+                              it from the record first, for one service) and clears the resting mark.
                               T-1707: a passed gate of a commit with the same tree counts (the main merge commit of a
                               gated develop); the deploy reuses existing commit-tagged images (also a same-tree commit's)
                               and recreates only the services whose image or config changed ([-RestartAll]: every one);
@@ -62,6 +68,10 @@
                               checks (settings_overview --verify-live, the morning go/no-go), says what to do next (log in
                               to Kite) and waits for that login; then the instrument list / warm-up, the go/no-go again
                               and the backtest state follow by themselves. [-NoWait] stops after the readiness checks.
+    start-desired             T-2442: start the app stack exactly as the desired-stack record says (local-data\deploy-smoke\
+                              desired.json: per service the commit that should run; written only by deploy, rollback and
+                              hotfix), from the commit-tagged images, never a build: a missing image refuses with the
+                              list before anything starts. `start` runs it; under the one deploy lock.
     rest [session]            T-2063: stop the production stack and the local AI for the night (the watchdog runs it by
                               itself once the after-close chain's summary is done; refused inside the change freeze).
     rest-collector [session]  T-2344: stop only the collector (its own project) once its after-close work is done (tick
@@ -130,6 +140,40 @@ function Record([string]$sha, [string]$service, [string]$outcome, [string]$folde
     Add-MmDeployRecord -LocalData $localData -Sha $sha -Services $service -Outcome $outcome -Folder $folder -Lane $lane -Evidence $evidence -Repo $repo
 }
 . (Join-Path $repo 'deploy\docker\DeployImages.ps1')   # T-1416: commit-tagged images and the good-commit history
+. (Join-Path $repo 'deploy\docker\DesiredStack.ps1')   # T-2442: the desired-stack record, the deploy lock, the pre-flight
+# T-2442: the night rest's markers (deploy/docker/rest_cycle.py, the watchdog's state folder of the production data root)
+$prodStateDir = Join-Path (Join-Path $repo ($ProdEnv.data_dir -replace '/', '\')) 'watchdog'
+$script:DeployLock = $null
+function TakeDeployLock([string]$action, [string]$sha) {
+    # T-2442: one deploy, rollback, hotfix, collector deploy or start at a time; a second one is refused (exit 2)
+    try { $script:DeployLock = Enter-MmDeployLock -LocalData $localData -Action $action -Sha $sha } catch { Say $_.Exception.Message; exit 2 }
+}
+function StartDesired([string[]]$Except = @(), [string]$Why = 'mm start-desired: the stopped stack from the desired-stack record (same images)') {
+    # T-2442: start the app stack as the desired-stack record says (per service its commit; last-good.txt for every service
+    # while no record exists yet), from the commit-tagged images, never a build. Pre-flight first: every image of every
+    # group exists, otherwise refused (3) with the list and nothing started. One Run-Docker up per commit (one group = the
+    # whole stack as before; a hotfixed stack = two groups, each -Service). Returns 0 / 1 (a start failed) / 2 / 3.
+    $map = Get-MmDesiredMap -LocalData $localData -Services $KnownServices
+    if (-not $map.Count) { Say 'no desired-stack record and no last good release (local-data\deploy-smoke): run a deploy first'; return 2 }
+    $aiHost = AiHostMode
+    $want = @(Get-MmDeployServices -AllServices $KnownServices -AiAlways ($aiHost -and $aiHost.Mode -eq 'always') -AiRunning (Test-MmAiRunning -Project $ProdEnv.name) |
+        Where-Object { $_ -notin $Except -and $map.ContainsKey($_) })
+    if (-not $want) { Say 'start-desired: nothing to start'; return 0 }
+    $sub = @{}; foreach ($s in $want) { $sub[$s] = $map[$s] }
+    $groups = @(Get-MmDesiredGroups -Map $sub -Order $KnownServices)
+    $missing = @(Get-MmMissingImages -Groups $groups)
+    if ($missing) { Say "refused (T-2442 image pre-flight): missing $($missing -join ', '); nothing was started or stopped. Deploy a gated commit: deploy <sha>"; return 3 }
+    Say "starting from the desired-stack record: $(Format-MmDesiredLine -Groups $groups) (no build)"
+    foreach ($g in $groups) {
+        $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repo 'deploy\docker\Run-Docker.ps1'), '-Action', 'up', '-Ref', $g.Sha8,
+            '-ReuseImages', '-NoBuild', '-AllowInSession', '-Reason', $Why)
+        if ($groups.Count -gt 1 -or $Except) { $a += @('-Service', ($g.Services -join ',')) }
+        $env:MM_SMOKE_BY_CALLER = '1'   # the caller checks health (mm start waits for every service; a deploy runs its own check)
+        & powershell.exe @a 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|Exception|T-1416|T-1707|T-2442' } | ForEach-Object { Write-Host "  $_" }
+        if ($LASTEXITCODE -ne 0) { Say "start of $($g.Sha8) ($($g.Services -join ', ')) FAILED (Run-Docker exit $LASTEXITCODE)"; return 1 }
+    }
+    return 0
+}
 function BrowserSmoke([string]$sha) {
     # T-1133 / T-2123: the Playwright smoke of the live pages, ON DEMAND only (`mm smoke`); never part of a deploy
     return (InWsl 'scripts/post-deploy-smoke.sh' @($sha, $ProdEnv.url, $sha))
@@ -167,14 +211,26 @@ function DeployCollector([string]$sha) {
     # T-2123: the collector's own project (Run-Docker.ps1 -Action feed-up: its own image and context), then the
     # post-deploy check of the collector; a failed check puts the last good collector commit back
     $prev = if (Test-Path -LiteralPath $lastGoodCollector) { (Get-Content -LiteralPath $lastGoodCollector -TotalCount 1).Trim() } else { '' }
+    # T-2442: the collector's own desired record (desired-collector.json), the same writer as the app's
+    $fullC = Resolve-MmFullSha -Repo $repo -Ref $sha
+    $sha8 = Get-MmSha8 $(if ($fullC) { $fullC } else { $sha })
+    $beforeC = Read-MmDesiredStack -LocalData $localData -Record collector
+    $baseC = Get-MmDesiredMap -LocalData $localData -Services $FeedServices -Record collector
+    Set-MmDesiredStack -LocalData $localData -Record collector -Services $FeedServices -Sha8 $sha8 -By $script:Lane -Why "deploy collector $sha8" -State deploying -Base $baseC
     $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repo 'deploy\docker\Run-Docker.ps1'), '-Action', 'feed-up', '-Ref', $sha, '-ReuseImages')
     $env:MM_SMOKE_BY_CALLER = '1'
     Say "deploy collector $sha (project $($ProdEnv.name)-feed)"
     & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|T-2123|Exception' } | ForEach-Object { Write-Host "  $_" }
     $rd = $LASTEXITCODE
-    if ($rd -ne 0) { Say "collector deploy FAILED (Run-Docker exit $rd): the running collector is unchanged"; Record $sha 'collector' "NOT DEPLOYED (Run-Docker exit $rd)"; return 1 }
+    if ($rd -ne 0) {
+        Set-MmDesiredStack -LocalData $localData -Record collector -Restore -From $beforeC -Why "collector deploy of $sha8 failed before start"
+        Say "collector deploy FAILED (Run-Docker exit $rd): the running collector is unchanged"; Record $sha 'collector' "NOT DEPLOYED (Run-Docker exit $rd)"; return 1
+    }
     $code = PostDeployCheck $sha 'live-signals' 'none' $false -Services $FeedServices -GoodFile $lastGoodCollector
-    if ($code -eq 0) { Record $sha 'collector' 'DEPLOYED, smoke passed (collector)' (LatestSmoke); Say "DEPLOYED collector $sha, check PASSED"; return 0 }
+    if ($code -eq 0) {
+        Set-MmDesiredStack -LocalData $localData -Record collector -Services $FeedServices -Sha8 $sha8 -By $script:Lane -Why "deploy collector $sha8, check passed"
+        Record $sha 'collector' 'DEPLOYED, smoke passed (collector)' (LatestSmoke); Say "DEPLOYED collector $sha, check PASSED"; return 0
+    }
     Record $sha 'collector' "SMOKE FAILED (smoke exit $code)" (LatestSmoke)
     if ($prev -and $prev -ne $sha) {
         Say "collector check FAILED on ${sha}: putting back $prev"
@@ -182,7 +238,8 @@ function DeployCollector([string]$sha) {
         & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Error|error:|refus|FAIL|T-2123' } | ForEach-Object { Write-Host "  $_" }
         $rb = PostDeployCheck $prev 'live-signals' 'none' $false -Services $FeedServices -GoodFile $lastGoodCollector
         Record $prev 'collector' "ROLLBACK after $sha (smoke exit $rb)" (LatestSmoke) 'auto-rollback' 'good: last-good-collector.txt'
-    }
+        Set-MmDesiredStack -LocalData $localData -Record collector -Services $FeedServices -Sha8 $prev -By 'auto-rollback' -Why "rolled back after $sha8 failed its check" -State $(if ($rb -eq 0) { 'running' } else { 'rollback-failed' })
+    } else { Set-MmDesiredStack -LocalData $localData -Record collector -Restore -From $beforeC -Why "collector check of $sha8 failed, no earlier collector" }
     return 1
 }
 function Deploy([string]$sha, [string]$service, [switch]$Reuse, [string]$HotfixEvidence = '', [switch]$RestartAll) {
@@ -298,8 +355,27 @@ function WatchDecisions([string]$service) {
     return $v
 }
 function DeployWithSmoke([string]$sha, [string]$service, [switch]$Reuse, [string]$HotfixEvidence = '', [switch]$RestartAll) {
-    $prev = if (Test-Path -LiteralPath $lastGood) { (Get-Content -LiteralPath $lastGood -TotalCount 1).Trim() } else { '' }
     $aiWasRunning = Test-MmAiRunning -Project $ProdEnv.name   # T-1550: read before the up, as Run-Docker reads it
+    # T-2442: the desired-stack record. Before anything starts it names this commit for the services the deploy covers
+    # (state 'deploying'); a passed check makes it 'running'; a failure puts back what was desired before, per service
+    # (after a one-service hotfix that is two commits), never last-good.txt for every service.
+    $full = Resolve-MmFullSha -Repo $repo -Ref $sha
+    $sha8 = Get-MmSha8 $(if ($full) { $full } else { $sha })
+    $covered = if ($service) { @($service) } else { @($KnownServices) }
+    $before = Read-MmDesiredStack -LocalData $localData
+    $known = Get-MmDesiredMap -LocalData $localData -Services $KnownServices
+    $prevMap = @{}; foreach ($s in $covered) { if ($known.ContainsKey($s)) { $prevMap[$s] = $known[$s] } }
+    $resting = Get-MmRestingMark -StateDir $prodStateDir
+    if ($resting) { Say "the stack is RESTING for the night (mm rest, session $($resting.session)): this $($script:Lane) starts the app stack on $sha8 and clears the resting mark; the collector stays at rest until the morning start" }
+    Set-MmDesiredStack -LocalData $localData -Services $covered -Sha8 $sha8 -By $script:Lane -Why "$($script:Lane) of $sha8" -State deploying -Base $known
+    if ($resting -and $service) {
+        # one service of a resting stack: the rest of it first, from the record (its images, no build)
+        $st = StartDesired -Except @($service) -Why "T-2442: $($script:Lane) of $service while the stack rested: the rest of the stack from the desired record"
+        if ($st -ne 0) {
+            Set-MmDesiredStack -LocalData $localData -Restore -From $before -Why "the resting stack could not be started for $sha8"
+            Record $sha $service "NOT DEPLOYED: the resting stack could not be started first (start-desired exit $st)"; return 1
+        }
+    }
     Deploy $sha $service -Reuse:$Reuse -HotfixEvidence $HotfixEvidence -RestartAll:$RestartAll
     $stamp = WebStamp $sha $service
     $mismatch = @(RunningShaMismatch $sha $service $aiWasRunning)
@@ -311,13 +387,14 @@ function DeployWithSmoke([string]$sha, [string]$service, [switch]$Reuse, [string
         if ($watch -and $watch.Rollback) {
             # T-1493: the smoke passed but decisions errored after it: not a good commit, and the rollback below runs
             Say "decisions watch FAILED on ${sha}: $($watch.Reason)"
-            $full = Resolve-MmFullSha -Repo $repo -Ref $sha
             if ($full) { Remove-MmGoodSha -LocalData $localData -FullSha $full }
             Record $sha $service "WATCH FAILED after a passed smoke (Run-Docker exit $deployExit): $($watch.Reason)" (LatestSmoke)
             $code = -1
         }
         if ($code -eq 0) {
             $watched = if ($watch) { ", decisions watch passed ($($watch.Samples.Count) reads)" } else { '' }   # T-1493
+            Set-MmDesiredStack -LocalData $localData -Services $covered -Sha8 $sha8 -By $script:Lane -Why "$($script:Lane) of $sha8, check passed"
+            if ($resting) { Set-MmAwakeAfterDeploy -StateDir $prodStateDir -Resting $resting -By "mm $($script:Lane) $sha8" }
             Record $sha $service "DEPLOYED, smoke passed$watched (Run-Docker exit $deployExit)" (LatestSmoke); Say "DEPLOYED $sha and smoke PASSED$watched"
             # T-1569 (owner 24 Oct: "docker images keep getting accumulated, do cleanup on every deploy"): the daily cleanup
             # right after every good deploy. It keeps the running images and the rollback images of last-good and the newest
@@ -330,13 +407,34 @@ function DeployWithSmoke([string]$sha, [string]$service, [switch]$Reuse, [string
         }
         if ($code -ne -1) { Record $sha $service "SMOKE FAILED (smoke exit $code, Run-Docker exit $deployExit)" (LatestSmoke) }
     }
-    if ($prev -and $prev -ne $sha) {
-        Say "deploy or smoke FAILED on ${sha}: rolling back to last good $prev"; Deploy $prev $service -Reuse
-        $rb = PostDeployCheck $prev $service (WebStamp $prev $service) $aiWasRunning; Record $prev $service "ROLLBACK after $sha (smoke exit $rb, Run-Docker exit $($script:RunDockerExit))" (LatestSmoke) 'auto-rollback' 'good: last-good.txt'; return 1
+    if (@($prevMap.Keys | Where-Object { $prevMap[$_] -ne $sha8 }).Count) {
+        # T-2442: back to what the record wanted before this deploy, one Run-Docker up per commit (the whole stack in one
+        # group as before; after a one-service hotfix two groups), each from its commit-tagged images
+        $groups = @(Get-MmDesiredGroups -Map $prevMap -Order $KnownServices)
+        Say "deploy or smoke FAILED on ${sha}: rolling back to the desired stack before it: $(Format-MmDesiredLine -Groups $groups)"
+        $failed = 0
+        foreach ($g in $groups) {
+            $svcArg = if ($groups.Count -eq 1) { $service } else { $g.Services -join ',' }
+            Deploy $g.Sha8 $svcArg -Reuse
+            $rbStamp = if (-not $svcArg -or $g.Services -contains 'web') { WebStamp $g.Sha8 '' } else { 'none' }
+            $rb = PostDeployCheck $g.Sha8 $svcArg $rbStamp $aiWasRunning -Services $(if ($groups.Count -eq 1) { @() } else { $g.Services })
+            if ($rb -ne 0) { $failed = $rb }
+            Record $g.Sha8 $svcArg "ROLLBACK after $sha (smoke exit $rb, Run-Docker exit $($script:RunDockerExit))" (LatestSmoke) 'auto-rollback' 'good: the desired-stack record before it'
+            Set-MmDesiredStack -LocalData $localData -Services $g.Services -Sha8 $g.Sha8 -By 'auto-rollback' -Why "rolled back after $sha8 failed" -State $(if ($failed) { 'rollback-failed' } else { 'running' })
+        }
+        # review 30 Oct (LOW b): each group's passed check wrote last-good.txt; it ends on the main group's commit (the one
+        # most services run), the commit a bare `rollback` and the change-impact gate compare with
+        if (-not $failed -and $groups.Count -gt 1) { Set-Content -LiteralPath $lastGood -Value $groups[0].Sha8 -Encoding ascii }
+        if ($resting) { Set-MmAwakeAfterDeploy -StateDir $prodStateDir -Resting $resting -By "mm auto-rollback after $sha8" }
+        return 1
     }
+    Set-MmDesiredStack -LocalData $localData -Restore -From $before -Why "$sha8 failed and no earlier commit is recorded"
     Say "smoke FAILED on $sha and no earlier good SHA is recorded: check $(LatestSmoke) and local-data\deploy-smoke\deploy-log.tsv"; return 1
 }
 
+# T-2442 review (HIGH 1): the deploy lock taken by a verb (TakeDeployLock) is released when the verb ends, also when this
+# script runs inside an open console (VS Code terminal) where the process outlives it; `exit` runs this finally too
+try {
 switch ($Command) {
     'gate' {
         # T-2123 (owner 28-29 Oct 2026: "only mandatory tests ... gates and release under minutes"): THE release gate is
@@ -413,6 +511,7 @@ switch ($Command) {
         if ($svc -and $svc -in $FeedServices) { Say "refused: $svc is the collector (its own project): scripts\mm.ps1 deploy collector <sha>, off-market"; exit 2 }
         if ($svc -and $svc -notin $KnownServices) { Say "refused: '$svc' is not a service ($($KnownServices -join ', ')); deploy has no -DryRun (use rollback -DryRun)"; exit 2 }
         if ($opt.Found -and -not $opt.Value) { Say "refused: -NoGate needs a reason, e.g. -NoGate 'weekend: targeted tests passed'"; exit 2 }
+        TakeDeployLock $(if ($collector) { 'deploy collector' } else { 'deploy' }) $pos[0]   # T-2442: one deploy at a time
         $full = Resolve-MmFullSha -Repo $repo -Ref $pos[0]
         # T-1707: a gate log of a commit with the same tree counts (the main merge commit of a gated develop)
         $ev = Get-MmDeployEvidence -LocalData $localData -FullSha $full -Service $svc -Ref $pos[0] -Repo $repo
@@ -450,6 +549,7 @@ switch ($Command) {
             if ($service) { $a += @('-Service', $service) }
             & powershell.exe @a 2>&1 | ForEach-Object { Say "$_" }; exit $LASTEXITCODE
         }
+        TakeDeployLock 'rollback' $sha   # T-2442: one deploy at a time
         # T-1488: a rollback goes only to a commit whose live smoke passed (last-good.txt or good-history.txt); any other
         # commit is a deploy and needs its gate (mm deploy)
         $full = Resolve-MmFullSha -Repo $repo -Ref $sha
@@ -473,6 +573,7 @@ switch ($Command) {
         if ($pos[0] -in $KnownServices) { $service, $sha = $pos[0], $pos[1] } else { $sha, $service = $pos[0], $pos[1] }
         $em = Get-MmEmergencyHotfix -Service $service -Found:$own.Found -Reason $own.Value
         if (-not $em.Allowed) { Say $em.Message; exit 2 }
+        TakeDeployLock 'hotfix' "$sha $service"   # T-2442: one deploy at a time (also over the hotfix check's evidence folder)
         $checkArgs = @($sha, $service)
         if ($em.Lane) { $checkArgs += '--owner-approved'; Say "owner-approved emergency hotfix of $service ($($em.Evidence)); the collector is not touched" }
         $code = InWsl 'scripts/hotfix-check.sh' $checkArgs
@@ -533,6 +634,16 @@ switch ($Command) {
         }
         exit (AiStatus)
     }
+    'start-desired' {
+        # T-2442: the app stack as the desired-stack record says (mm start / the watchdog's morning start run it with
+        # -FromStart). Review 30 Oct (LOW c): by hand inside the change freeze while the app stack runs it would recreate
+        # changed services in session: refused; a stopped stack (or the morning start) starts any time.
+        if (-not ($Rest -contains '-FromStart') -and (MarketHours) -and @(Get-MmServices -Kind tier1 | Where-Object { $_ -in $KnownServices -and (& docker ps -q --filter "name=^$($ProdEnv.name)-$_`$" 2>$null) }).Count) {
+            Say "refused: the app stack is running and the change freeze holds until $(FreezeEnd): start-desired would recreate services in session (one service: hotfix <sha> <service>)"; exit 2
+        }
+        TakeDeployLock 'start' ''
+        exit (StartDesired)
+    }
     { $_ -in @('start', 'morning', 'rest', 'rest-collector') } {
         # T-2063: the night rest and the morning start (deploy/docker/rest_cycle.py: the steps and their checks); Windows
         # Python, the same interpreter the watchdog and the morning go/no-go use
@@ -545,4 +656,7 @@ switch ($Command) {
         exit $LASTEXITCODE
     }
     default { Get-Help $PSCommandPath -Detailed | Out-String | Write-Output }
+}
+} finally {
+    if ($script:DeployLock) { $script:DeployLock.Dispose(); $script:DeployLock = $null }
 }

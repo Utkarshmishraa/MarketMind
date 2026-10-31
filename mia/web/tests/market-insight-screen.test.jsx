@@ -81,9 +81,17 @@ describe('single Market insight page', () => {
     expect(text(v2)).not.toContain('Live ATM ± 2 signals & matrix');
     expect(readFileSync(path.resolve(HERE, '../components/market-insight/InsightScreen.module.css'), 'utf8'))
       .toMatch(/@media \(min-width: 1200px\) and \(max-width: 1440px\)[\s\S]*?\.strip\s*\{\s*flex-wrap:\s*nowrap;\s*\}[\s\S]*?\.controlLearn, \.controlTour\s*\{\s*display:\s*none;/);
+    // owner 30 Oct 23:40: "i want the old tool as before": an index always shows the Options tool first, with no chart on
+    // the page (a button opens Charts); a stock shows the research cards only
     const plain = renderToStaticMarkup(withClient(<MarketInsightSwitch searchParams={{}} />));
     expect(plain).toContain('data-testid="research-page"');
-    expect(plain).not.toContain('data-testid="research-options-detail"');
+    expect(plain).toContain('data-testid="research-options-detail"');
+    // T-2428: the research details below are drawn once the options tool is on screen (t2428-research-first-paint), so
+    // the first paint holds them back (no layout shift when the tool's code arrives)
+    expect(plain).not.toContain('More about NIFTY 50');
+    expect(plain).not.toContain('data-testid="quick-view"');
+    const stock = renderToStaticMarkup(withClient(<MarketInsightSwitch searchParams={{ symbol: 'RELIANCE' }} />));
+    expect(stock).not.toContain('data-testid="research-options-detail"');
   });
 
   it('parses the desk deep link and adds a strike outside ATM ±2 to the Q3 picker', () => {

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import time
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -70,3 +71,41 @@ def plan_exit_spec(path: Path | None = None) -> str:
     (no code default: the plan exit has one owner)."""
     from config_cache import load_yaml
     return str((load_yaml(path or EARLY_EXIT_PATH) or {})["time_stop"]["last_exit_ist"])
+
+STAGED_TIME_KEYS = ("earliest", "latest_watch", "idea_expiry")
+
+
+def staged_time(staged: dict, key: str, day) -> time:
+    """T-2500: a staged option time (``earliest`` / ``latest_watch`` / ``idea_expiry``) for session ``day``. The value is
+    a market_schedule anchor (e.g. 'CM_CAS.open+30m', 'CM_CAS.close-15m') resolved in that day's era, so a special or
+    shortened session moves the window with it; a plain 'HH:MM' stays a labelled policy literal. No value or no
+    schedule row for the day raises ValueError (callers fail closed; no code default)."""
+    import market_schedule
+    value = (staged or {}).get(key)
+    if value is None:
+        raise ValueError(f"config/ideas.yaml staged.{key} is not set")
+    resolved = market_schedule.resolve_time(value, day)
+    if resolved is None:
+        raise ValueError(f"the session schedule has no time for staged.{key} {value!r} on {day}")
+    return resolved
+
+
+class QuoteAgeNotConfigured(ValueError):
+    """ideas.yaml approval_quote.max_quote_age_seconds is missing or not a positive number: callers fail CLOSED."""
+
+
+def quote_max_age_seconds(block: dict | None = None) -> float:
+    """T-2500: THE live-quote age limit (seconds) of the option gate, the approval quote check, the stop watch and the
+    reliability numbers: ideas.yaml ``approval_quote.max_quote_age_seconds`` and nothing else (the
+    IDEAS_QUOTE_MAX_AGE_SECONDS variable is retired). ``block`` = an already loaded ``approval_quote`` mapping (the
+    risk gate's context); otherwise the file, re-read when it changes. A missing, non-numeric or non-positive value
+    raises QuoteAgeNotConfigured: no code default, so a bad config can never silently relax or hide the rule."""
+    if block is None:
+        from config_cache import load_yaml, memo_by_stat
+        block = memo_by_stat(("ideas.approval_quote",), [DEFAULT_PATH],
+                             lambda: dict((load_yaml(DEFAULT_PATH) or {}).get("approval_quote") or {}))
+    value = block.get("max_quote_age_seconds") if isinstance(block, dict) else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value < float("inf"):
+        raise QuoteAgeNotConfigured("config/ideas.yaml approval_quote.max_quote_age_seconds is missing or not a "
+                                    "positive number")
+    return float(value)

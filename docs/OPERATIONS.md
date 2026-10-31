@@ -70,6 +70,27 @@ describe the retired WSL layout and are kept as history until each section is re
   rests after the chain. Never in the change freeze (no override), never during a deploy, never after `mm start`;
   until then one `collector_rest_held` reason per change in the rest log, then one `collector_rest` row. The morning
   start brings both projects up, and the watchdog never morning-starts the stack again for a collector resting today.
+- **Which version starts in the morning (T-2442).** One file says what should run:
+  `local-data\deploy-smoke\desired.json`, per service the commit, who set it, when and why. Only `mm deploy`,
+  `mm rollback` and `mm hotfix` write it (the collector has its own, `desired-collector.json`, written by
+  `mm deploy collector`). `mm start` and the watchdog's morning start start exactly that, from the images already on the
+  machine; they never build. If an image is missing they stop before starting anything and name it
+  (`refused (T-2442 image pre-flight): missing marketmind/<service>:<sha8>`): deploy a gated commit. After a web
+  hotfix the file names two commits (web and the rest) and the morning start keeps both, so a hotfix is never undone by
+  the next start. `last-good.txt` is still the record of the last deploy that passed its check. A deploy that is cut
+  off (Ctrl+C, a closed window, a reboot) leaves the file saying `deploying`; the morning start then starts what ran
+  before it, never the unchecked version.
+- **One deploy at a time (T-2442).** A deploy, rollback, hotfix, collector deploy or start holds
+  `local-data\deploy-smoke\deploy.lock` while it runs. A second one stops at once and names the first
+  (`T-2442: another deploy is running ...`); run it again when the first has finished. The watchdog neither starts nor
+  rests the stack while the lock is held; the night rest takes the same lock. If a deploy crashes, its lock goes with
+  it: nothing to delete by hand. A lock held longer than `DEPLOY_LOCK_MAX_MINUTES` (deploy/ops.conf, 120), or whose
+  process is gone, is called stale: the watchdog stops waiting for it and writes one `deploy-lock` incident; look at
+  that process (a deploy window left open on a prompt) and close it.
+- **A deploy during the night rest (T-2442)** says `the stack is RESTING`, starts the app stack on the new version
+  (for a one-service deploy the other services from `desired.json` first), then removes the resting mark and records
+  that session as awake (one `deploy_woke` row in the rest log), as `mm start` would. The collector stays at rest until
+  the morning start. The stack then stays up for the night; the morning start finds it up and does nothing.
 - **Not done in the evening any more** (the stack is down): the 17:30 / 19:00 / 21:30 ban-list slots; the morning
   slots (07:30-08:55) take the list once `mm start` ran. A failed job's 15 / 60-minute back-off retry runs only while
   the stack is up; the next start's recovery pass catches the session up.
@@ -97,8 +118,10 @@ describe the retired WSL layout and are kept as history until each section is re
 
 ## 4. A deploy broke something — roll back
 
-A deploy through `scripts/mm.ps1` runs the post-deploy smoke and redeploys the last good SHA by itself when it fails
-(`local-data/deploy-smoke/last-good.txt`). If the new version deploys but behaves badly, redeploy the last good SHA
+A deploy through `scripts/mm.ps1` runs the post-deploy smoke and, when it fails, puts back by itself what
+`local-data/deploy-smoke/desired.json` wanted before it (T-2442: per service; after a web hotfix that is two commits;
+before the first deploy with the record, `last-good.txt`), from the images already on the machine, and the record then
+names what runs again. If the new version deploys but behaves badly, redeploy the last good SHA
 after 15:45 (inside the freeze: the hotfix lane). Do not deploy during market hours unless something is already broken.
 
 After a rollback the scheduled data copies run with the rolled-back image's own tools. The host script
@@ -713,7 +736,7 @@ on the decisions container (owner decision, once a family proves itself).
 
 An option idea in the live inbox carries a `liquidity` block (spread %, bid/ask, volume and open interest in units and in
 lots, lot size, source, as_of, limits, verdict, reasons). Verdict `OK` / `THIN` (a limit fails) / `NO_QUOTE` (no usable
-quote: Insight unreachable, not a live feed, chain older than `IDEAS_QUOTE_MAX_AGE_SECONDS`, contract or lot size not
+quote: Insight unreachable, not a live feed, chain older than the quote age limit (`ideas.yaml approval_quote.max_quote_age_seconds`, 60 s), contract or lot size not
 found, one-sided book, volume or OI missing). THIN and NO_QUOTE add `blocked_by: ["LIQUIDITY_THIN" | "LIQUIDITY_NO_QUOTE"]`
 to the item and APPROVE answers 409 with the reason; there is no override (a missing quote is not an overridable risk).
 
@@ -724,7 +747,7 @@ to the item and APPROVE answers 409 with the reason; there is no override (a mis
 - Limits are the existing UNVALIDATED `max_bid_ask_spread_percent`, `min_option_volume`, `min_option_oi`; none were changed.
 - Live mode and pending entry cards only; replay/demo never fetch a live quote. The Insight chain covers a window around
   the money, so a far strike reads NO_QUOTE (fail closed).
-- Settings: `IDEAS_QUOTE_TTL_SECONDS`, `IDEAS_QUOTE_TIMEOUT_SECONDS` (3), `IDEAS_QUOTE_MAX_AGE_SECONDS` (60), all UNCALIBRATED in the registry.
+- Settings: `IDEAS_QUOTE_TTL_SECONDS`, `IDEAS_QUOTE_TIMEOUT_SECONDS` (3), all UNCALIBRATED in the registry. The quote age limit is `ideas.yaml approval_quote.max_quote_age_seconds` (60) read by `params.quote_max_age_seconds` only (T-2500; the old variable is retired; a missing value fails closed).
 
 ## Alert acknowledge / snooze and session mode (T-283, D-25)
 

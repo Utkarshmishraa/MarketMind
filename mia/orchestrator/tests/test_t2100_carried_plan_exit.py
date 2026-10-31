@@ -38,6 +38,17 @@ def test_plan_exit_rule(product, expiry, horizon, applies):
     assert option_facts.plan_exit_rule(product=product, expiry=expiry, today=DAY, horizon=horizon)["applies"] is applies
 
 
+def test_t2500_carry_names_the_plan_exit_time_from_config_not_a_literal(monkeypatch):
+    """The carried plan's words quote the plan exit time (time_stop.last_exit_ist) of that day's era, so after the 7 Dec
+    close move it is not the old 15:15."""
+    real = market_schedule.resolve_time
+    monkeypatch.setattr(market_schedule, "resolve_time",
+                        lambda value, day, schedule=None: time(15, 30) if value == "CM_CAS.close" else real(value, day, schedule))
+    cfg = {**option_facts.load_config(), "time_stop": {"last_exit_ist": "CM_CAS.close"}}
+    assert _facts(cfg=cfg)["carry"]["plan_exit_hhmm"] == "15:30"
+    assert _facts(cfg=cfg)["plan_exit_at"] is None   # still no plan exit for a carried plan
+
+
 def test_expiry_kind_from_the_contract_symbol():
     assert option_facts.expiry_kind(MONTHLY, "NIFTY") == "MONTHLY"
     assert option_facts.expiry_kind(WEEKLY, "NIFTY") == "WEEKLY"

@@ -62,7 +62,8 @@ export function rsi(close, n = 14) {
   const g = [], s = [];
   for (let i = 1; i < close.length; i += 1) { const d = close[i] - close[i - 1]; g.push(d > 0 ? d : 0); s.push(d < 0 ? -d : 0); }
   let ag = g.slice(0, n).reduce((a, b) => a + b, 0) / n, al = s.slice(0, n).reduce((a, b) => a + b, 0) / n;
-  const val = () => (al === 0 ? (ag === 0 ? null : 100) : 100 - 100 / (1 + ag / al));
+  // T-2495: average loss 0 -> 100, a flat window included (the server's one flat-price rule, T-958; was null here)
+  const val = () => (al === 0 ? 100 : 100 - 100 / (1 + ag / al));
   out[n] = val();
   for (let i = n + 1; i < close.length; i += 1) {
     ag = (ag * (n - 1) + g[i - 1]) / n; al = (al * (n - 1) + s[i - 1]) / n;
@@ -88,7 +89,7 @@ export function atr(h, l, c, n = 14) {
 export function adx(h, l, c, n = 14) {
   const len = c.length;
   const out = c.map(() => null);
-  if (len < 2 * n + 1) return out;
+  if (len < 2 * n) return out;   // T-2495: first ADX at index 2n-1 (TA-Lib lookback), as the server
   const tr = [], pdm = [], mdm = [];
   for (let i = 1; i < len; i += 1) {
     const up = h[i] - h[i - 1], dn = l[i - 1] - l[i];

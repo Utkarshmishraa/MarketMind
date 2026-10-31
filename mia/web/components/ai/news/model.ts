@@ -4,7 +4,8 @@
 import {
   feedResponseText, indiaImpactLabel, mergeStories, newsAttribution, newsOutlet, reportedOutletsText, sortStoriesByPublication, storyKey,
 } from '@/lib/market-display';
-import {istDateTime, timestampAge} from '@/lib/ist-format';
+import {istClock, istDate, istDateKey, istDateTime, timestampAge} from '@/lib/ist-format';
+import {safeHttpUrl} from '@/lib/safe-url';
 import type {NewsPageBody, NewsStory} from '@/hooks/useNews';
 
 export const NEWS_PAGE_SIZE = 60;   // the server's largest page (lib/api-client getMarketNews clamps to 60)
@@ -22,14 +23,6 @@ export function formatPublishedAt(value: unknown, now = Date.now()): string {
     : `${timestampAge(value, now).title ? '0 s ago · ' : ''}${istDateTime(value)} IST`;
 }
 
-export function safeExternalUrl(value: unknown): string | null {
-  try {
-    const url = new URL(String(value));
-    return ['http:', 'https:'].includes(url.protocol) ? url.href : null;
-  } catch {
-    return null;
-  }
-}
 
 export interface StoryView {
   key: string;
@@ -48,17 +41,36 @@ export interface StoryView {
   summary: string;
   context: Array<{key: string; label: string; text: string}>;
   india: boolean;
+  /** T-2151 / T-2490: the story's AI summary with the provider and model that wrote it (always labelled), or null when
+   *  AIAD has not summarised it; a withheld one says so */
+  ai: StoryAi | null;
 }
 
+export interface StoryAi {text: string; provider: string | null; model: string | null; withheld: boolean}
+
 type Item = NewsStory & {region?: string; publishedAt?: string; description?: string; tickers?: unknown[];
-  indiaImpact?: Array<{channel?: string; interpretation?: string}>};
+  indiaImpact?: Array<{channel?: string; interpretation?: string}>;
+  aiPreview?: {status?: string; summary?: string | null; provider?: string | null; model?: string | null}};
+
+/** The server's aiPreview (news_reader.ai_preview): shown only when SUMMARISED or WITHHELD, never a placeholder. */
+export function storyAi(preview: Item['aiPreview']): StoryAi | null {
+  const text = String(preview?.summary || '').trim();
+  if (!text || (preview?.status !== 'SUMMARISED' && preview?.status !== 'WITHHELD')) return null;
+  return {text, provider: preview.provider || null, model: preview.model || null, withheld: preview.status === 'WITHHELD'};
+}
+
+/** A story row's time (IST): "14:05 IST" today, "29 Oct" before, "time n/a" when the source gave none. */
+export function rowTime(value: string | null | undefined, now = Date.now()): string {
+  if (!value || !Number.isFinite(Date.parse(value))) return 'time n/a';
+  return istDateKey(value) === istDateKey(now) ? `${istClock(value)} IST` : istDate(value);
+}
 
 export function mapStory(raw: NewsStory, now = Date.now()): StoryView {
   const item = raw as Item;
   return {
     key: storyKey(item),
     title: item.title || 'Untitled story',
-    url: safeExternalUrl(item.url),
+    url: safeHttpUrl(item.url),   // T-2498: the one outside-link rule
     attribution: newsAttribution(item),
     outlet: newsOutlet(item),
     region: item.region || 'Global',
@@ -72,13 +84,12 @@ export function mapStory(raw: NewsStory, now = Date.now()): StoryView {
     summary: item.description || 'No summary was provided by the source.',
     context: (item.indiaImpact || []).map((c, i) => ({key: `${c.channel}-${i}`, label: indiaImpactLabel(c), text: c.interpretation || ''})),
     india: Boolean(item.indiaImpact?.length),
+    ai: storyAi(item.aiPreview),
   };
 }
 
 export interface FeedView {
-  stories: StoryView[];      // feed (pinned removed), newest first, undated last
-  pinned: StoryView[];
-  regions: string[];
+  stories: StoryView[];      // newest first, undated last
   loaded: number;
   matching: number;
   total: number;
@@ -114,7 +125,7 @@ export function failedSources(ingestion: {errors?: unknown[]} | null | undefined
   });
 }
 
-/** Merge the loaded pages (offset order), then filter by region and search words, pin the two newest India stories. */
+/** Merge the loaded pages (offset order), then filter by region, NSE link and search words. */
 export function mapFeed(pages: ReadonlyArray<NewsPageBody | undefined>, {region = 'All', linkedOnly = false, search = ''} = {}, now = Date.now()): FeedView {
   const bodies = pages.filter(Boolean) as Body[];
   const items = bodies.reduce<NewsStory[]>((all, body) => mergeStories(all, Array.isArray(body.items) ? body.items : []), []);
@@ -127,19 +138,12 @@ export function mapFeed(pages: ReadonlyArray<NewsPageBody | undefined>, {region 
       && (!linkedOnly || (Array.isArray(item.tickers) && item.tickers.length > 0))
       && `${item.title || ''} ${item.description || ''}`.toLowerCase().includes(words);
   });
-  const pinnedRaw = [...filtered]
-    .sort((a, b) => Number(Boolean((b as Item).indiaImpact?.length)) - Number(Boolean((a as Item).indiaImpact?.length))
-      || (Date.parse(String((b as Item).publishedAt)) || 0) - (Date.parse(String((a as Item).publishedAt)) || 0))
-    .slice(0, 2);
-  const pinnedKeys = new Set(pinnedRaw.map(storyKey));
   const first = bodies[0];
   const last = bodies[bodies.length - 1];
   const ingestion = first?.ingestion || null;
   const refreshing = Boolean(ingestion?.refreshing);
   return {
-    stories: sortStoriesByPublication(filtered.filter((it) => !pinnedKeys.has(storyKey(it)))).map((s: NewsStory) => mapStory(s, now)),
-    pinned: pinnedRaw.map((s) => mapStory(s, now)),
-    regions: ['All', ...new Set(items.map((it) => (it as Item).region || 'Global'))],
+    stories: sortStoriesByPublication(filtered).map((s: NewsStory) => mapStory(s, now)),
     loaded: items.length,
     matching: filtered.length,
     total: Number(first?.total || 0),

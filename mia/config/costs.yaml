@@ -29,8 +29,7 @@ segment: NSE_FO_OPTIONS
 # top-level rates below are `current`; `history` holds earlier schedules as overrides of the rates that changed
 # (until = the next schedule's effective_from, exclusive). A trade before the earliest documented date is priced
 # with the current rates and labelled SCENARIO_CURRENT_FEES (never shown as historical net P&L).
-# Not added (could not be re-checked from the primary circular on 25 Oct 2026, so left out): the NSE transaction
-# charge / IPFT split before 1 Mar 2026 (NSE/FA/73061 and the 1 Oct 2024 revision) and every rate before that.
+# T-2496 (31 Oct 2026) added the schedules from 1 Jun 2016 to 28 Feb 2026 below (sources per window).
 schedules:
   current: {id: fees-2026-04-01, effective_from: "2026-04-01"}
   history:
@@ -49,6 +48,119 @@ schedules:
         - {url: "https://nsearchives.nseindia.com/content/circulars/FA73061.pdf",
            title: "NSE/FA/73061 (27 Feb 2026), revision in transaction charges, effective 1 Mar 2026",
            retrieved: "2026-10-09"}
+    # T-2496 (31 Oct 2026): the schedules back to 1 Jun 2016, each read in the NSE circular PDF at
+    # archives.nseindia.com on 30 Oct 2026. NSE option transaction charge: the slab for the smallest monthly premium
+    # turnover (a one-lot trader). `unvalidated` names the rates of a window NOT re-read from a primary source; they
+    # keep the current value (brokerage Rs 20 per order, stamp 0.003 %, GST 18 %, SEBI Rs 10/crore outside the
+    # verified 50 % cut). Before 1 Jun 2016 (STT 0.017 %) no schedule: SCENARIO_CURRENT_FEES.
+    - id: fees-2024-10-01
+      effective_from: "2024-10-01"
+      until: "2026-03-01"
+      # STT option sale 0.0625 -> 0.10 %, futures 0.0125 -> 0.02 % (Finance (No. 2) Act 2024). NSE options Rs 3,503
+      # per crore + IPFT Rs 50 per crore = Rs 3,553 (NSE/FA/64323, 27 Sep 2024: its PDF returned 404; the rates are
+      # restated in NSE/FA/73061). nse_txn below is the transaction charge alone; ipft carries the Rs 50.
+      overrides:
+        stt: {sell_side_pct_of_premium: 0.10, exercised_pct_of_intrinsic: 0.125}
+        futures: {stt_sell_pct: 0.02}
+        exchange: {nse_txn_pct_of_premium: 0.03503, ipft_rupees_per_crore: 50}
+      unvalidated: [brokerage, stamp_duty, gst, sebi]
+      sources:
+        - {url: "https://archives.nseindia.com/content/circulars/FATAX63809.pdf",
+           title: "NSE/FATAX/63809 (9 Sep 2024): STT under the Finance (No. 2) Act 2024 from 1 Oct 2024: option sale 0.10 % (was 0.0625 %), futures sale 0.02 % (was 0.0125 %)",
+           retrieved: "2026-10-30"}
+        - {url: "https://archives.nseindia.com/content/circulars/FA73061.pdf",
+           title: "NSE/FA/73061 (27 Feb 2026): restates the option transaction charge from 1 Oct 2024 (Rs 3,503 + IPFT Rs 50 per crore)",
+           retrieved: "2026-10-30"}
+    - id: fees-2023-04-01
+      effective_from: "2023-04-01"
+      until: "2024-10-01"
+      overrides:
+        stt: {sell_side_pct_of_premium: 0.0625, exercised_pct_of_intrinsic: 0.125}
+        futures: {stt_sell_pct: 0.0125}
+        exchange: {nse_txn_pct_of_premium: 0.05, ipft_rupees_per_crore: 50}
+      unvalidated: [brokerage, stamp_duty, gst, sebi, stt.exercised_pct_of_intrinsic]
+      sources:
+        - {url: "https://archives.nseindia.com/content/circulars/FATAX56235.pdf",
+           title: "NSE/FATAX/56235 (1 Apr 2023): STT under the Finance Act 2023 from 1 Apr 2023: option sale 0.0625 % (was 0.05 %), futures sale 0.0125 % (was 0.01 %)",
+           retrieved: "2026-10-30"}
+        - {url: "https://archives.nseindia.com/content/circulars/FA56129.pdf",
+           title: "NSE/FA/56129 (24 Mar 2023): equity options Rs 50 per lakh of premium (first slab) plus IPFT Rs 50 per crore, from 1 Apr 2023",
+           retrieved: "2026-10-30"}
+    - id: fees-2021-04-01
+      effective_from: "2021-04-01"
+      until: "2023-04-01"
+      overrides:
+        stt: {sell_side_pct_of_premium: 0.05, exercised_pct_of_intrinsic: 0.125}
+        futures: {stt_sell_pct: 0.01}
+        exchange: {nse_txn_pct_of_premium: 0.053}
+      unvalidated: [brokerage, stamp_duty, gst, sebi, exchange.ipft_rupees_per_crore, stt.exercised_pct_of_intrinsic]
+      sources:
+        - {url: "https://archives.nseindia.com/content/circulars/FATAX32385.pdf",
+           title: "NSE/FATAX/32385 (16 May 2016): STT on option sale 0.017 % -> 0.05 % from 1 Jun 2016 (Finance Act 2016)",
+           retrieved: "2026-10-30"}
+        - {url: "https://archives.nseindia.com/content/circulars/FATAX56235.pdf",
+           title: "NSE/FATAX/56235 (1 Apr 2023): option sale 0.05 % and futures sale 0.01 % up to 31 Mar 2023",
+           retrieved: "2026-10-30"}
+        - {url: "https://archives.nseindia.com/content/circulars/FA46730.pdf",
+           title: "NSE/FA/46730 (18 Dec 2020): equity options Rs 53.00 per lakh of premium (first slab) from 1 Jan 2021; Rs 50.00 up to 31 Dec 2020",
+           retrieved: "2026-10-30"}
+    - id: fees-2021-01-01
+      effective_from: "2021-01-01"
+      until: "2021-04-01"
+      overrides:
+        stt: {sell_side_pct_of_premium: 0.05, exercised_pct_of_intrinsic: 0.125}
+        futures: {stt_sell_pct: 0.01}
+        exchange: {nse_txn_pct_of_premium: 0.053}
+        sebi: {turnover_fee_rupees_per_crore: 5}
+      unvalidated: [brokerage, stamp_duty, gst, exchange.ipft_rupees_per_crore, stt.exercised_pct_of_intrinsic]
+      sources:
+        - {url: "https://archives.nseindia.com/content/circulars/FA44514.pdf",
+           title: "NSE/FA/44514 (29 May 2020): SEBI (Payment of Fees) (Amendment) Regulations 2020: turnover fee halved from 1 Jun 2020 to 31 Mar 2021",
+           retrieved: "2026-10-30"}
+        - {url: "https://archives.nseindia.com/content/circulars/FA46730.pdf",
+           title: "NSE/FA/46730 (18 Dec 2020): equity options Rs 53.00 per lakh of premium (first slab) from 1 Jan 2021",
+           retrieved: "2026-10-30"}
+        - {url: "https://archives.nseindia.com/content/circulars/FATAX56235.pdf",
+           title: "NSE/FATAX/56235 (1 Apr 2023): option sale 0.05 % and futures sale 0.01 % up to 31 Mar 2023",
+           retrieved: "2026-10-30"}
+    - id: fees-2020-06-01
+      effective_from: "2020-06-01"
+      until: "2021-01-01"
+      overrides:
+        stt: {sell_side_pct_of_premium: 0.05, exercised_pct_of_intrinsic: 0.125}
+        futures: {stt_sell_pct: 0.01}
+        exchange: {nse_txn_pct_of_premium: 0.05}
+        sebi: {turnover_fee_rupees_per_crore: 5}
+      unvalidated: [brokerage, stamp_duty, gst, exchange.ipft_rupees_per_crore, stt.exercised_pct_of_intrinsic]
+      sources:
+        - {url: "https://archives.nseindia.com/content/circulars/FA44514.pdf",
+           title: "NSE/FA/44514 (29 May 2020): SEBI (Payment of Fees) (Amendment) Regulations 2020: turnover fee halved from 1 Jun 2020 to 31 Mar 2021",
+           retrieved: "2026-10-30"}
+        - {url: "https://archives.nseindia.com/content/circulars/FA46730.pdf",
+           title: "NSE/FA/46730 (18 Dec 2020): equity options Rs 50.00 per lakh of premium (first slab) up to 31 Dec 2020",
+           retrieved: "2026-10-30"}
+        - {url: "https://archives.nseindia.com/content/circulars/FATAX56235.pdf",
+           title: "NSE/FATAX/56235 (1 Apr 2023): option sale 0.05 % and futures sale 0.01 % up to 31 Mar 2023",
+           retrieved: "2026-10-30"}
+    - id: fees-2016-06-01
+      effective_from: "2016-06-01"
+      until: "2020-06-01"
+      # stamp duty before 1 Jul 2020 was state-wise and GST replaced 15 % service tax on 1 Jul 2017: both UNVALIDATED
+      overrides:
+        stt: {sell_side_pct_of_premium: 0.05, exercised_pct_of_intrinsic: 0.125}
+        futures: {stt_sell_pct: 0.01}
+        exchange: {nse_txn_pct_of_premium: 0.05}
+      unvalidated: [brokerage, stamp_duty, gst, sebi, exchange.ipft_rupees_per_crore, stt.exercised_pct_of_intrinsic]
+      sources:
+        - {url: "https://archives.nseindia.com/content/circulars/FATAX32385.pdf",
+           title: "NSE/FATAX/32385 (16 May 2016): STT on option sale 0.017 % -> 0.05 % from 1 Jun 2016 (Finance Act 2016)",
+           retrieved: "2026-10-30"}
+        - {url: "https://archives.nseindia.com/content/circulars/FATAX56235.pdf",
+           title: "NSE/FATAX/56235 (1 Apr 2023): option sale 0.05 % and futures sale 0.01 % up to 31 Mar 2023",
+           retrieved: "2026-10-30"}
+        - {url: "https://archives.nseindia.com/content/circulars/FA46730.pdf",
+           title: "NSE/FA/46730 (18 Dec 2020): equity options Rs 50.00 per lakh of premium (first slab) up to 31 Dec 2020",
+           retrieved: "2026-10-30"}
 
 # All percentages are in percent (0.15 means 0.15 %). Turnover = premium x quantity.
 brokerage:

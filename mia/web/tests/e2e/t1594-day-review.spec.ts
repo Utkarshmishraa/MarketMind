@@ -87,12 +87,14 @@ test('T-1594 after the close: every card of the session with its outcome after c
   await expect(page.locator('[data-review-card="LAPSE"]')).toContainText('Expired before you decided');
   await expect(page.locator('[data-review-card="WATCH"]')).toContainText('Watch only');
   await expect(page.locator('[data-review-card="WATCH"]')).toContainText('Entry price never reached · no trade to price');
-  await expect(page.getByTestId('day-review-families')).toContainText('Intraday breakdown · 2 cards');
+  // T-2491: the marks by family are a small table (family | cards | worked | did not | right to skip)
+  await expect(page.getByTestId('day-review-families').locator('tr', {hasText: 'Intraday breakdown'}).locator('td').first()).toHaveText('2');
   await expect(page.locator('[data-review-card="HELD"]')).toContainText('−₹840 per lot after costs');
   await expect(page.locator('[data-review-card="WIN"]')).toContainText('+₹1,210 per lot after costs');
   await expect(page.locator('[data-kpi="review"]')).toContainText('5');
   await expect(page.locator('[data-kpi="net"]')).toContainText('−₹135');
-  await expect(page.locator('[data-group="stop"]')).toContainText('Stopped out');
+  // the group's section (T-2491: the result bar and the day's story carry data-group too)
+  await expect(page.locator('section[data-group="stop"]')).toContainText('Stopped out');
   // Stopped out: HELD (11:05) then THIN (13:20); marking HELD moves it after THIN (the ones you have not marked first)
   expect((await order(page)).filter(id => id === 'HELD' || id === 'THIN')).toEqual(['HELD', 'THIN']);
   const held = page.locator('[data-review-card="HELD"]');

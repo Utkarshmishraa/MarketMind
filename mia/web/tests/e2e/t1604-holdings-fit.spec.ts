@@ -38,17 +38,15 @@ for (const [w, h] of [[1366, 768], [1673, 908], [1920, 1080]] as const) {
   test(`T-1604 Holdings at ${w}x${h}: "1 share", the Kite holdings card fits, no large empty band`, async ({page}) => {
     await openHoldings(page, TWO, w, h);
     const table = page.locator('[data-card="kite"]').getByTestId('kite-holdings-table');
-    // FUNCTIONAL: one share is "1 share" in the table and on its card; more than one stays plural
+    // FUNCTIONAL: one share is "1 share" in the table; more than one stays plural (T-2446 removed the per-holding cards)
     await expect(table.locator('tbody tr').filter({hasText: 'RELIANCE'}).locator('td').nth(1), 'the QTY cell').toHaveText('1 share');
     await expect(table.locator('tbody tr').filter({hasText: 'SHIPWAVES'}).locator('td').nth(1)).toHaveText('20000 shares');
-    await expect(page.locator('[data-card^="h-RELIANCE"]')).toContainText('1 share at');
-    await expect(page.locator('[data-card^="h-SHIPWAVES"]')).toContainText('20000 shares at');
     // UX: the card is whole (T-2115 (owner 28-29 Oct): cards are as tall as their content and the page scrolls in its main container, so the old fill-the-screen bounds are retired)
     await expectKiteCardFits(page);
   });
 }
 
-test('T-1604 Holdings at 1920x1080 with three holdings: the Kite card keeps three rows under the holding cards and fits', async ({page}) => {
+test('T-1604 Holdings at 1920x1080 with three holdings: the Kite card keeps three rows and fits', async ({page}) => {
   await openHoldings(page, THREE, 1920, 1080);
   const kite = page.locator('[data-card="kite"]');
   await expect(kite.locator('tbody tr')).toHaveCount(3);

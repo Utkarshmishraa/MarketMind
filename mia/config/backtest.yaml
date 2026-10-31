@@ -117,27 +117,109 @@ engine:
     iv_floor: 0.10
     iv_cap: 1.20
     sessions_per_year: 252
-    # Modelled contract calendar. NSE expiries moved from Thursday to Tuesday on 1 Sep 2025 (weekday 0 = Monday).
+    # Modelled contract calendar (weekday 0 = Monday). The default rule for every underlying without its own
+    # expiry_calendar row (NIFTY and every stock): Thursday, Tuesday for contracts expiring on or after 1 Sep 2025
+    # (NSE/FAOP/68747, 25 Jun 2025, read in the NSE PDF 30 Oct 2026, T-2496). The rule is chosen by the contract's
+    # scheduled expiry date (weekly) or the first day of its month (monthly).
     # Holiday shift (T-377): an expiry that falls on an exchange holiday moves to the previous trading day (NSE
-    # contract specifications 'Expiry Day' row + NSE/FAOP/68747 of 25 Jun 2025, verified 7 Oct 2026). Holidays come from config/market_calendar.json, so only
-    # years with a verified holiday list (2026) are shifted; earlier history keeps the plain weekday rule (approximation).
+    # contract specifications 'Expiry Day' row + NSE/FAOP/68747 of 25 Jun 2025, verified 7 Oct 2026). Holidays come
+    # from config/market_calendar.json through market_schedule (T-2496: NSE lists 2017-2026 verified; 2016 is not,
+    # so 2016 expiries are only moved off weekends).
     expiry_weekday: [{from: "2000-01-01", weekday: 3}, {from: "2025-09-01", weekday: 1}]
     # Weekly expiries only inside these dated ranges (T-225); outside them, and for every other underlying, the
-    # last such weekday of the month. NIFTY weeklies started Feb 2019; SEBI's Oct 2024 framework left one weekly
-    # index expiry per exchange (NSE: NIFTY) from 20 Nov 2024. Per-index weekdays before Sep 2025 (e.g. BANKNIFTY
-    # Wednesday, FINNIFTY Tuesday, MIDCPNIFTY Monday) are not modelled: expiry_weekday applies to all.
-    # Dates from NSE circulars as recalled on 5 Oct 2026, not re-fetched: verify before a certification report.
+    # monthly expiry only. Last weeklies (T-2496): BANKNIFTY 13 Nov, MIDCPNIFTY 18 Nov, FINNIFTY 19 Nov 2024
+    # (NSE/FAOP/64506, 10 Oct 2024, https://archives.nseindia.com/content/circulars/FAOP64506.pdf, retrieved
+    # 2026-10-30). NIFTY weeklies: NSE/FAOP/39675 (18 Dec 2018) introduced them; the 11 Feb 2019 start and the other
+    # launch dates (BANKNIFTY 2016, FINNIFTY 2021, MIDCPNIFTY 2023) are UNVALIDATED (launch circulars not read).
     weekly_expiries:
       NIFTY: [{from: "2019-02-11", to: null}]
-      BANKNIFTY: [{from: "2016-05-27", to: "2024-11-19"}]
+      BANKNIFTY: [{from: "2016-05-27", to: "2024-11-13"}]
       FINNIFTY: [{from: "2021-01-11", to: "2024-11-19"}]
-      MIDCPNIFTY: [{from: "2023-04-24", to: "2024-11-19"}]
-    # Synthetic MODELLED strike grid: percentage of the previous close, scaled to the session open.
-    # It is a proxy, not a claim about the historical listed strike grid or contract selection.
+      MIDCPNIFTY: [{from: "2023-04-24", to: "2024-11-18"}]
+    # Synthetic MODELLED strike grid for an underlying without strike_steps: percentage of the previous close, scaled
+    # to the session open. A proxy, not a claim about the historical listed strike grid.
     fallback_strike_step_pct: 1.0
     strikes_each_side: 15
-    # MODELLED premiums use today's lot from the current Kite catalogue only for rupee scaling; historical lots differed.
-    # Every trade carries lot_size_basis: CURRENT_CATALOGUE (modelled) or CONTRACT (real option).
+  # T-2496: dated NSE contract history of the MODELLED layer (merged into the modelled settings by
+  # replay_lab.backtest.engine.modelled_settings). Every row cites its NSE circular inline or is UNVALIDATED.
+  contract_history:
+    # T-2496: per-index weekday history (replaces the one rule for every index). `weekly` rows by the contract's expiry
+    # date, `monthly` rows by the first day of the expiry month. Each row cites its NSE circular (read in the NSE PDF
+    # at archives.nseindia.com/content/circulars/<id>.pdf on 30 Oct 2026) or is UNVALIDATED with the reason.
+    # A weekly date in the same Mon-Sun week as that index's monthly expiry is not listed (NSE/FAOP/57540: "4 weekly
+    # expiration contracts (excluding monthly contracts)"; the week rule itself is an inference: UNVALIDATED).
+    expiry_calendar:
+      BANKNIFTY:
+        weekly:
+          - {from: "2000-01-01", weekday: 3, status: UNVALIDATED, reason: "Thursday before Sep 2023 is implied by NSE/FAOP/57540 ('from existing THURSDAY'); the 2016 launch circular was not found"}
+          - {from: "2023-09-04", weekday: 2, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP57540.pdf", title: "NSE/FAOP/57540 (12 Jul 2023): BANKNIFTY weekly options expiry Thursday -> Wednesday from trade date 4 Sep 2023, first Wednesday expiry 6 Sep 2023", retrieved: "2026-10-30"}}
+          - {from: "2025-09-01", weekday: 1, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP68747.pdf", title: "NSE/FAOP/68747 (25 Jun 2025): NSE expiries on Tuesday for contracts expiring on or after 1 Sep 2025", retrieved: "2026-10-30"}}
+        monthly:
+          - {from: "2000-01-01", weekday: 3, status: UNVALIDATED, reason: "last Thursday before Mar 2024 is implied by NSE/FAOP/60011 ('Thursday to Wednesday'); no earlier circular read"}
+          - {from: "2024-03-01", weekday: 2, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP60011.pdf", title: "NSE/FAOP/60011 (28 Dec 2023): BANKNIFTY monthly and quarterly expiry Thursday -> Wednesday from trade date 1 Mar 2024, first Wednesday monthly 27 Mar 2024", retrieved: "2026-10-30"}}
+          - {from: "2025-01-01", weekday: 3, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP65336.pdf", title: "NSE/FAOP/65336 (29 Nov 2024): BANKNIFTY / FINNIFTY / MIDCPNIFTY monthly expiry back to the last Thursday from 1 Jan 2025 EOD", retrieved: "2026-10-30"}}
+          - {from: "2025-09-01", weekday: 1, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP68747.pdf", title: "NSE/FAOP/68747 (25 Jun 2025): NSE expiries on Tuesday for contracts expiring on or after 1 Sep 2025", retrieved: "2026-10-30"}}
+      FINNIFTY:
+        weekly:
+          - {from: "2000-01-01", weekday: 3, status: UNVALIDATED, reason: "Thursday at the Jan 2021 launch: launch circular not read"}
+          - {from: "2021-10-15", weekday: 1, status: UNVALIDATED, reason: "NSE/FAOP/49595 (15 Sep 2021) moved FINNIFTY to Tuesday; its PDF is a scanned image, so the effective date (after the 14 Oct 2021 expiry) is from a secondary source"}
+        monthly:
+          - {from: "2000-01-01", weekday: 3, status: UNVALIDATED, reason: "as the weekly row"}
+          - {from: "2021-11-01", weekday: 1, status: UNVALIDATED, reason: "NSE/FAOP/49595 body unreadable (scanned); first Tuesday monthly assumed Nov 2021"}
+          - {from: "2025-01-01", weekday: 3, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP65336.pdf", title: "NSE/FAOP/65336 (29 Nov 2024): monthly expiry back to the last Thursday from 1 Jan 2025 EOD", retrieved: "2026-10-30"}}
+          - {from: "2025-09-01", weekday: 1, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP68747.pdf", title: "NSE/FAOP/68747 (25 Jun 2025): Tuesday expiries from 1 Sep 2025", retrieved: "2026-10-30"}}
+      MIDCPNIFTY:
+        weekly:
+          - {from: "2000-01-01", weekday: 2, status: UNVALIDATED, reason: "Wednesday is VERIFIED only for Aug 2023 (NSE/FAOP/57538 example 23 Aug 2023 Wednesday); the 2022 launch weekday was not read"}
+          - {from: "2023-08-17", weekday: 0, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP57538.pdf", title: "NSE/FAOP/57538 (12 Jul 2023): MIDCPNIFTY futures and options expiry Wednesday -> Monday at 16 Aug 2023 EOD, first Monday expiry 21 Aug 2023", retrieved: "2026-10-30"}}
+        monthly:
+          - {from: "2000-01-01", weekday: 2, status: UNVALIDATED, reason: "as the weekly row"}
+          - {from: "2023-08-01", weekday: 0, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP57538.pdf", title: "NSE/FAOP/57538 (12 Jul 2023): all MIDCPNIFTY contracts revised to Monday at 16 Aug 2023 EOD (Aug 2023 monthly included)", retrieved: "2026-10-30"}}
+          - {from: "2025-01-01", weekday: 3, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP65336.pdf", title: "NSE/FAOP/65336 (29 Nov 2024): monthly expiry back to the last Thursday from 1 Jan 2025 EOD", retrieved: "2026-10-30"}}
+          - {from: "2025-09-01", weekday: 1, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP68747.pdf", title: "NSE/FAOP/68747 (25 Jun 2025): Tuesday expiries from 1 Sep 2025", retrieved: "2026-10-30"}}
+    # T-2496: NSE strike interval per index, by session date (the near-month / weekly interval the strike rules use).
+    # An underlying without a row (every stock, NIFTYNXT50) keeps the percent-of-spot proxy below, labelled
+    # CONFIGURED_FALLBACK_PERCENT_OF_SPOT on the trade (stock strike intervals depend on the stock's price band: not
+    # modelled). Trades say strike_basis NSE_STRIKE_INTERVAL (VALIDATED row) or NSE_STRIKE_INTERVAL_UNVALIDATED.
+    strike_steps:
+      NIFTY:
+        - {from: "2000-01-01", step: 50, status: UNVALIDATED, reason: "50-point near-strike interval before 2026 is from secondary sources (since 2013); no historical NSE strike-scheme circular read"}
+        - {from: "2026-04-28", step: 50, status: VALIDATED, source: {url: "https://nsearchives.nseindia.com/content/circulars/FAOP73928.zip", title: "NSE/FAOP/73928 consolidated F&O circular (28 Apr 2026), 1.11 Strike Price: NIFTY 50", retrieved: "2026-10-24"}}
+      BANKNIFTY:
+        - {from: "2000-01-01", step: 100, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP42646.pdf", title: "NSE/FAOP/42646 (14 Nov 2019): BANKNIFTY options strike interval 100 before and after 15 Nov 2019 (only the strike counts changed)", retrieved: "2026-10-30"}}
+      FINNIFTY:
+        - {from: "2000-01-01", step: 100, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP53728.pdf", title: "NSE/FAOP/53728 (16 Sep 2022): FINNIFTY strike interval 100 before 19 Oct 2022", retrieved: "2026-10-30"}}
+        - {from: "2022-10-19", step: 50, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP53728.pdf", title: "NSE/FAOP/53728 (16 Sep 2022): FINNIFTY weekly and near-month strike interval 50 from 19 Oct 2022", retrieved: "2026-10-30"}}
+      MIDCPNIFTY:
+        - {from: "2000-01-01", step: 50, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP57319.pdf", title: "NSE/FAOP/57319 (27 Jun 2023): MIDCPNIFTY strike interval 50 before 26 Jul 2023", retrieved: "2026-10-30"}}
+        - {from: "2023-07-26", step: 25, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP57319.pdf", title: "NSE/FAOP/57319 (27 Jun 2023): MIDCPNIFTY strike interval 25 from 26 Jul 2023", retrieved: "2026-10-30"}}
+    # T-2496: the index lot size of a contract, by its expiry date (`from_expiry`: contracts expiring on or after it).
+    # Trades say lot_size_basis DATED_LOT (VALIDATED row) / DATED_LOT_UNVALIDATED; an underlying or date without a row
+    # (every stock, history before the first row) uses today's lot from the Kite catalogue: CURRENT_CATALOGUE.
+    lot_sizes:
+      NIFTY:
+        - {from_expiry: "2000-01-01", lot: 75, status: UNVALIDATED, reason: "75 before Jul 2021 is implied by NSE/FAOP/47854 ('75 to 50'); the start of the 75 lot (2015) was not read"}
+        - {from_expiry: "2021-07-29", lot: 50, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP47854.pdf", title: "NSE/FAOP/47854 (31 Mar 2021): NIFTY lot 75 -> 50 from the Jul 2021 monthly and Aug 2021 weeklies", retrieved: "2026-10-30"}}
+        - {from_expiry: "2024-05-02", lot: 25, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP61415.pdf", title: "NSE/FAOP/61415 (2 Apr 2024): NIFTY lot 50 -> 25, first weekly 2 May 2024", retrieved: "2026-10-30"}}
+        - {from_expiry: "2024-12-27", lot: 75, status: UNVALIDATED, reason: "NSE/FAOP/64625 (18 Oct 2024): 75 for contracts created from 20 Nov 2024, existing NIFTY contracts converted 26 Dec 2024 EOD; the first 75-lot weekly expiry is inferred as the first after 26 Dec 2024"}
+        - {from_expiry: "2025-12-31", lot: 65, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP70616.pdf", title: "NSE/FAOP/70616 (3 Oct 2025): NIFTY lot 75 -> 65, old lot until the 30 Dec 2025 expiry, first new weekly 6 Jan 2026", retrieved: "2026-10-30"}}
+      BANKNIFTY:
+        - {from_expiry: "2000-01-01", lot: 25, status: UNVALIDATED, reason: "25 before Jul 2023 is implied by NSE/FAOP/56233 ('25 to 15'); earlier lots (40, 20, 25 from 30 Jul 2020) were not read in an NSE circular"}
+        - {from_expiry: "2023-07-27", lot: 15, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP56233.pdf", title: "NSE/FAOP/56233 (31 Mar 2023): BANKNIFTY lot 25 -> 15 from the Jul 2023 monthly and Aug 2023 weeklies", retrieved: "2026-10-30"}}
+        - {from_expiry: "2024-12-25", lot: 30, status: UNVALIDATED, reason: "NSE/FAOP/64625 (18 Oct 2024): 30 for contracts created from 20 Nov 2024, existing BANKNIFTY contracts converted 24 Dec 2024 EOD; first 30-lot expiry inferred"}
+        - {from_expiry: "2025-07-31", lot: 35, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP67372.pdf", title: "NSE/FAOP/67372 (28 Mar 2025): BANKNIFTY lot 30 -> 35 from the Jul 2025 monthly", retrieved: "2026-10-30"}}
+        - {from_expiry: "2025-12-31", lot: 30, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP70616.pdf", title: "NSE/FAOP/70616 (3 Oct 2025): BANKNIFTY lot 35 -> 30 after the 30 Dec 2025 expiry", retrieved: "2026-10-30"}}
+      FINNIFTY:
+        - {from_expiry: "2000-01-01", lot: 40, status: UNVALIDATED, reason: "40 is VERIFIED for 2021-2024 (NSE/FAOP/47854, 56233, 61415 'unchanged'); the launch lot was not read"}
+        - {from_expiry: "2024-07-30", lot: 25, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP61415.pdf", title: "NSE/FAOP/61415 (2 Apr 2024): FINNIFTY lot 40 -> 25 from the 30 Jul 2024 monthly", retrieved: "2026-10-30"}}
+        - {from_expiry: "2024-12-27", lot: 65, status: UNVALIDATED, reason: "NSE/FAOP/64625 (18 Oct 2024): 65 for contracts created from 20 Nov 2024; first 65-lot expiry inferred"}
+        - {from_expiry: "2025-12-31", lot: 60, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP70616.pdf", title: "NSE/FAOP/70616 (3 Oct 2025): FINNIFTY lot 65 -> 60 after the 30 Dec 2025 expiry", retrieved: "2026-10-30"}}
+      MIDCPNIFTY:
+        - {from_expiry: "2000-01-01", lot: 75, status: UNVALIDATED, reason: "75 is VERIFIED for 2023-2024 (NSE/FAOP/56233 'unchanged'); the launch lot was not read"}
+        - {from_expiry: "2024-07-29", lot: 50, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP61415.pdf", title: "NSE/FAOP/61415 (2 Apr 2024): MIDCPNIFTY lot 75 -> 50 from the 29 Jul 2024 monthly", retrieved: "2026-10-30"}}
+        - {from_expiry: "2024-12-27", lot: 120, status: UNVALIDATED, reason: "NSE/FAOP/64625 (18 Oct 2024): 120 for contracts created from 20 Nov 2024; first 120-lot expiry inferred"}
+        - {from_expiry: "2025-07-31", lot: 140, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP67372.pdf", title: "NSE/FAOP/67372 (28 Mar 2025): MIDCPNIFTY lot 120 -> 140 from the Jul 2025 monthly", retrieved: "2026-10-30"}}
+        - {from_expiry: "2025-12-31", lot: 120, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP70616.pdf", title: "NSE/FAOP/70616 (3 Oct 2025): MIDCPNIFTY lot 140 -> 120 after the 30 Dec 2025 expiry", retrieved: "2026-10-30"}}
   # EQUITY layer (T-225): the live equity engine (orchestrator.ideas.simulate.simulate_equity) on 5-minute bars
   # resampled to the live interval; cash P&L, no option model; costs from costs.yaml equity_intraday/equity_delivery.
   equity:

@@ -10,7 +10,10 @@ require('./lib/server/backend-unavailable.cjs').installProxyUnavailable();
 const nextConfig = {
   // T-1810: no build stamp is inlined (the web image stays identical across commits that do not change it); the
   // version is the container's MARKETMIND_BUILD_SHA, read at run time by /api/shell/machine (lib/version-source.cjs)
-  images: { remotePatterns: [] },   // the image optimizer never fetches remote URLs (T-231 review)
+  // T-231 review: never a remote image. T-2498: the optimizer endpoint (/_next/image) is off altogether: no page uses
+  // next/image, and Next 14's optimizer carries the unauthenticated RCE / DoS advisories of npm audit 31 Oct
+  // (unoptimized: Next answers /_next/image with 404).
+  images: { remotePatterns: [], unoptimized: true },
   productionBrowserSourceMaps: false,
   reactStrictMode: true,
   distDir: process.env.NEXT_DIST_DIR || '.next',
@@ -19,10 +22,15 @@ const nextConfig = {
     proxyTimeout: Number(process.env.MIA_PROXY_TIMEOUT_MS || 120000),
   },
   // T-290 / FT-36: no other site may frame MIA (the MIA embed of the dashboard is same-origin).
+  // T-2498: no plugins, no <base> or form posts to another origin, no MIME sniffing, the tailnet address never leaves in
+  // a Referer to a news site, and no camera / microphone / location (nothing uses them; the clipboard stays allowed).
   async headers() {
     return [{ source: '/:path*', headers: [
       { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
-      { key: 'Content-Security-Policy', value: "frame-ancestors 'self'" },
+      { key: 'Content-Security-Policy', value: "frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" },
+      { key: 'X-Content-Type-Options', value: 'nosniff' },
+      { key: 'Referrer-Policy', value: 'same-origin' },
+      { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=(), usb=()' },
     ] }];
   },
   // Old bookmarks land on their current page (lib/front-door-routes.json redirects).

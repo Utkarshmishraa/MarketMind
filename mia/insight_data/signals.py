@@ -51,6 +51,7 @@ from pathlib import Path
 import yaml
 
 import market_schedule
+from market_contracts import indicators as MI
 from insight_data.options import (DEFAULT_WALL_WEAK_MARGIN_PCT, IST, MAX_PAIN_CAVEAT, MAX_PAIN_DEFINITION, RISK_FREE_RATE, _norm_cdf,
                                   bs_price, buildup, wall_summary, years_to_expiry)
 
@@ -156,36 +157,10 @@ def atr_series(bars, n: int) -> list:
     return [None if i < n - 1 else sum(tr[i - n + 1:i + 1]) / n for i in range(len(tr))]
 
 
-def rsi_series(closes, n: int) -> list:
-    """Wilder RSI (Pine ta.rsi): RMA of gains/losses; 100 when there are no losses, 0 when no gains."""
-    out = [None] * len(closes)
-    if len(closes) <= n:
-        return out
-    gains = [max(closes[i] - closes[i - 1], 0.0) for i in range(1, len(closes))]
-    losses = [max(closes[i - 1] - closes[i], 0.0) for i in range(1, len(closes))]
-    ag, al = sum(gains[:n]) / n, sum(losses[:n]) / n
-    for i in range(n, len(closes)):
-        if i > n:
-            ag, al = (ag * (n - 1) + gains[i - 1]) / n, (al * (n - 1) + losses[i - 1]) / n
-        out[i] = 100.0 if al == 0 else 0.0 if ag == 0 else 100.0 - 100.0 / (1.0 + ag / al)
-    return out
-
-
-def ema_series(values, n: int) -> list:
-    out = [None] * len(values)
-    if len(values) < n:
-        return out
-    prev = sum(values[:n]) / n
-    out[n - 1] = prev
-    k = 2.0 / (n + 1)
-    for i in range(n, len(values)):
-        prev = values[i] * k + prev * (1 - k)
-        out[i] = prev
-    return out
-
-
 def alphatrend_line(bars, period: int = 14, mult: float = 1.0) -> list:
-    atr, rsi = atr_series(bars, period), rsi_series([b[3] for b in bars], period)
+    # T-2494 / T-2495: Wilder RSI from the one shared module (the local rsi_series / ema_series copies are deleted);
+    # the ATR stays the SMA of true range above, which is AlphaTrend's own definition
+    atr, rsi = atr_series(bars, period), MI.rsi([b[3] for b in bars], period)
     line, prev = [None] * len(bars), None
     for i, (_, h, l, _c) in enumerate(bars):
         if atr[i] is None or rsi[i] is None:
@@ -258,38 +233,11 @@ def ott_state(values, period: int = 2, percent: float = 1.4, min_bars: int = 12)
             "distance": round(m - line, 2), "mavg": m, "ott": line, "bars": len(values)}
 
 
-def adx_value(bars, n: int = 14):
-    """Wilder ADX of the last bar; None until 2n bars exist."""
-    if len(bars) < 2 * n + 1:
-        return None
-    tr, pdm, mdm = [], [], []
-    for i in range(1, len(bars)):
-        _, h, l, _c = bars[i]
-        ph, pl, pc = bars[i - 1][1], bars[i - 1][2], bars[i - 1][3]
-        up, down = h - ph, pl - l
-        tr.append(max(h - l, abs(h - pc), abs(l - pc)))
-        pdm.append(up if up > down and up > 0 else 0.0)
-        mdm.append(down if down > up and down > 0 else 0.0)
-    st, sp, sm = sum(tr[:n]), sum(pdm[:n]), sum(mdm[:n])
-    dxs = []
-    for i in range(n, len(tr) + 1):
-        if i > n:
-            st, sp, sm = st - st / n + tr[i - 1], sp - sp / n + pdm[i - 1], sm - sm / n + mdm[i - 1]
-        pdi, mdi = (100 * sp / st, 100 * sm / st) if st else (0.0, 0.0)
-        dxs.append(100 * abs(pdi - mdi) / (pdi + mdi) if pdi + mdi else 0.0)
-    if len(dxs) < n:
-        return None
-    adx = sum(dxs[:n]) / n
-    for dx in dxs[n:]:
-        adx = (adx * (n - 1) + dx) / n
-    return round(adx, 2)
-
-
 def trend_strength(bars, ema_n: int = 21, atr_n: int = 14) -> dict:
     need = max(ema_n, atr_n)
     if len(bars) < need:
         return {"strength": None, "bars": len(bars), "needed": need}
-    ema, atr = ema_series([b[3] for b in bars], ema_n)[-1], atr_series(bars, atr_n)[-1]
+    ema, atr = MI.ema([b[3] for b in bars], ema_n)[-1], atr_series(bars, atr_n)[-1]
     dist = bars[-1][3] - ema
     if not atr:
         return {"strength": 0.0 if dist == 0 else None, "bars": len(bars), "needed": need}

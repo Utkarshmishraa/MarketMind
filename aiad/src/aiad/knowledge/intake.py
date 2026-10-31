@@ -1,9 +1,13 @@
 """Evidence intake from MIA's Orchestrator into the knowledge store (moved from MIA's knowledge_bridge, T-104).
 
-AIAD pulls MIA's public, read-only Orchestrator endpoints (recent decisions, daily reports, reviews of
-closed live ideas), keeps an explicit field projection (credentials and account bodies never enter the
-store), skips SIMULATED/DEMO/MOCK/REPLAY/TEST records, and indexes each record once under an immutable identity.
-Run by the `aiad-knowledge-intake` timer (`ai-router knowledge intake`).
+AIAD pulls MIA's public, read-only Orchestrator reviews of closed live ideas, keeps an explicit field projection
+(credentials and account bodies never enter the store), skips SIMULATED/DEMO/MOCK/REPLAY/TEST records, and indexes each
+record once under an immutable identity. Run by MIA's jobs loop through POST /v1/knowledge/intake.
+
+T-2493 (T-2144): the intake no longer pulls /api/orchestrator/history and /batch/daily. Those were the retired NIFTY
+decision engine's "CONTEXT" cycles (3,145 of 27,779 library documents on 30 Oct, every one NIFTY) and the daily reports
+built from them; the engine is deleted, so they were dead records that crowded the NIFTY searches. The stored ones stay
+(revisions are immutable) and searches leave them out (store.RETIRED_SOURCE_TYPES).
 """
 from __future__ import annotations
 
@@ -15,10 +19,6 @@ from typing import Any
 from aiad.intelligence.connectors.mia import ConnectorError, MiaConnector
 from aiad.knowledge import store
 
-DECISION_FIELDS = ("decision_id", "created_at", "instrument", "decision", "mode", "reasons", "risk", "regime",
-                   "direction", "configuration_version")
-REPORT_FIELDS = ("date", "created_at", "generated_at", "as_of", "instrument", "mode", "total_decisions",
-                 "actionable_decisions", "decision_counts", "data_quality", "notes")
 REVIEW_FIELDS = ("idea_id", "instrument", "outcome", "result_pct", "entry", "initial_stop", "targets",
                  "initial_risk_pct", "max_favourable_excursion_pct", "max_adverse_excursion_pct", "minutes_in_trade",
                  "converted", "realised_legs", "bars_examined", "flags", "method", "mode")
@@ -56,21 +56,6 @@ def run_once(connector: MiaConnector) -> dict[str, Any]:
     received = datetime.now(UTC).isoformat()
     observed = indexed = 0
     failures: list[dict[str, str]] = []
-    for path, kind, fields, params in (
-        ("/api/orchestrator/history", "orchestrator_decision", DECISION_FIELDS, {"limit": 200}),
-        ("/api/orchestrator/batch/daily", "orchestrator_daily_report", REPORT_FIELDS, {"limit": 30}),
-    ):
-        try:
-            for item in connector.raw_items(path, params):
-                if str(item.get("mode", "")).upper() in NOT_LIVE:
-                    continue
-                key = str(item.get("decision_id") or item.get("date") or "")
-                if not key:
-                    continue
-                observed += 1
-                indexed += _index(kind, key, {f: item[f] for f in fields if f in item}, received)
-        except ConnectorError as exc:
-            failures.append({"source": kind, "error": str(exc)})
     try:
         reviewed = 0
         for idea in connector.ideas("live", 100):
@@ -90,7 +75,8 @@ def run_once(connector: MiaConnector) -> dict[str, Any]:
             evidence.update(created_at=closings[-1].get("at"), costs_verified=False,
                             result_kind="STRATEGY_IDEA_REVIEW_NOT_BROKER_EXECUTION")
             observed += 1
-            indexed += _index("orchestrator_review", key, evidence, received)
+            if str(body.get("mode", "")).upper() not in NOT_LIVE:   # T-473: replay and test reviews are not live
+                indexed += _index("orchestrator_review", key, evidence, received)
             with store._connect_db() as conn:
                 conn.execute("INSERT INTO intake_review_checkpoints VALUES(?,?) ON CONFLICT(external_id) "
                              "DO UPDATE SET event_hash=excluded.event_hash", (key, digest))
@@ -99,7 +85,7 @@ def run_once(connector: MiaConnector) -> dict[str, Any]:
     except ConnectorError as exc:
         failures.append({"source": "reviews", "error": str(exc)})
     result = {"status": "DEGRADED" if failures else "OK", "observed": observed, "indexed": indexed, "errors": failures,
-              "coverage": "Latest 200 decisions / 30 reports / 5 new reviews per run; older backfill is not claimed."}
+              "coverage": "5 new reviews of closed live ideas per run; older backfill is not claimed."}
     with store._connect_db() as conn:
         conn.execute("INSERT OR REPLACE INTO intake_runs VALUES(?,?)", (received, json.dumps(result)))
         conn.execute("DELETE FROM intake_runs WHERE created_at NOT IN "

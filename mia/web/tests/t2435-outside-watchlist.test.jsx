@@ -47,7 +47,7 @@ describe('your watchlist: requests', () => {
       levels: {entry_kind: 'ABOVE', entry: '219', stop: '180', targets: ['250', '270', '300']}});
     expect(levelsBody({entryKind: 'RANGE', entryLow: '210', entryHigh: '219', entry: '1'})).toEqual({entry_kind: 'RANGE', entry_low: '210', entry_high: '219'});
     expect(levelsBody({})).toEqual({entry_kind: 'ABOVE'});   // watch only: no level
-    expect(callBody({text: 'x', source: '', state: 'WATCHING'})).toEqual({text: 'x', source: '', state: 'WATCHING'});
+    expect(callBody({text: 'x', source: '', state: 'WATCHING'})).toEqual({text: 'x', source: 'Liquide', state: 'WATCHING'});
   });
 });
 

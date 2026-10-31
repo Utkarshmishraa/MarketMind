@@ -17,6 +17,8 @@ export const PRIVATE_READS = [
   /^\/mia-backend\/tracker\/api\/tracker\/(?:personal|analytics|manual-trades|risk-day)(?:\/|$)/,
   // decisions service: the personal reads, the account's day risk (alert bar "Open 2 · risk ₹… at stops") and budget
   /^\/mia-backend\/orchestrator\/api\/orchestrator\/(?:personal|risk-day|risk-budget)(?:\/|$)/,
+  // T-2498: the desk AI's session debrief is written from the owner's own trades (Trade Tracker summary)
+  /^\/mia-backend\/orchestrator\/api\/orchestrator\/desk\/ai\/debrief(?:\/|$)/,
   // server: holdings, orders and the broker account reads (both the /api/<domain> and the proxy spelling)
   /^(?:\/mia-backend\/server|\/api)\/(?:portfolio|orders)(?:\/|$)/,
   /^(?:\/mia-backend\/server|\/api)\/zerodha\/(?:positions|holdings|orders|trades|margins|funds|profile)(?:\/|$)/,
@@ -29,11 +31,30 @@ const STRIPPED = new RegExp(`^${ORCH.replace(/[/.-]/g, '\\$&')}/((?:${STRIPPED_R
 /** The role that may see personal data; anything else (tester, viewer, unknown) may not. */
 export const seesOwnerTrades = (role) => role === 'owner';
 
-export const privateReadRefused = (pathname) => PRIVATE_READS.some((re) => re.test(String(pathname || '')));
+/** T-2498 (live 31 Oct: `/…/orchestrator/%70ersonal/summary` and `/…/%6Donitor` were served whole to a viewer): the path
+ *  the backend will route, not the spelling the browser sent. The proxy passes the raw path and the service decodes
+ *  it, so the rule is checked on the percent-decoded path (decoded until it no longer changes), with repeated and
+ *  trailing slashes removed. null = a malformed encoding (the caller fails closed). */
+export function canonicalPath(pathname) {
+  let path = String(pathname || '');
+  for (let i = 0; i < 5; i += 1) {
+    let next;
+    try { next = decodeURIComponent(path); } catch { return null; }
+    if (next === path) break;
+    path = next;
+  }
+  return path.replace(/\/{2,}/g, '/').replace(/(.)\/+$/, '$1');
+}
+
+/** A personal read as a whole (any spelling of it); a path that cannot be decoded is refused too (fail closed). */
+export function privateReadRefused(pathname) {
+  const path = canonicalPath(pathname);
+  return path === null || PRIVATE_READS.some((re) => re.test(path));
+}
 
 /** The strip handler path for a mixed read ('/api/private-read/monitor'), else null. */
 export function privateStripPath(pathname) {
-  const m = STRIPPED.exec(String(pathname || ''));
+  const m = STRIPPED.exec(canonicalPath(pathname) ?? '');
   return m ? `/api/private-read/${m[1]}` : null;
 }
 

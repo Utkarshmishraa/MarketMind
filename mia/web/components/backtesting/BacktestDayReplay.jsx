@@ -49,7 +49,7 @@ export default function BacktestDayReplay() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], {type: 'application/json'}));
     const a = document.createElement('a'); a.href = url; a.download = `nifty-replay-${report.session_date}.json`; a.click(); URL.revokeObjectURL(url);
   };
-  return <section aria-label="Day replay" data-testid="backtest-day-replay"><h2>Day replay</h2>
+  return <section aria-label="Day replay" data-testid="backtest-day-replay"><h2 className="ui-sr">Day replay</h2>
     <p className={styles.note}>NIFTY day replay: closed 5-minute candles against the recorded decisions. Underlying diagnostics only; option trade eligibility requires historical evidence.</p>
     <div className={styles.tools}>
       <label>Session date <input type="date" aria-label="Session date" value={day} onChange={e => setDay(e.target.value)} /></label>

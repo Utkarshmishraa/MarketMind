@@ -69,7 +69,9 @@ test('every step of every row kind: at most 4 headline facts, each a {k, v} pair
       if (st.na) { assert.equal(st.chipOnly, true); assert.equal(st.headline.length, 0); assert.match(st.chipText, new RegExp(`^${st.title} · `)); }
     }
   }
-  for (const k of ['position', 'waiting', 'idea', 'watch', 'pick', 'observed', 'plan', 'approaching']) assert.ok(kinds.has(k), `fixture covers ${k}`);
+  // T-2486: Today's plan left the Desk, so the fixture's plan read builds no row
+  for (const k of ['position', 'waiting', 'idea', 'watch', 'pick', 'observed', 'approaching']) assert.ok(kinds.has(k), `fixture covers ${k}`);
+  assert.ok(!kinds.has('plan'), 'no plan row on the Desk (T-2486)');
 });
 
 test('idea to approve: Checks PASS, Backtest n= with UNPROVEN, 1 lot loses ... R all-in; premium unit kept; My trade and Outcome are chips', () => {
@@ -126,7 +128,7 @@ test('open positions: the stop alert, risk at the current stop, fills / LTP age 
 });
 
 test('watch kinds: the Idea box holds the watch lines; every other step is a chip (no empty boxes)', () => {
-  for (const key of ['pick:1', 'plan:today', 'watch:W1', 'appr:i-ap']) {
+  for (const key of ['pick:1', 'watch:W1', 'appr:i-ap']) {
     const st = steps(key);
     assert.ok(by(st, 'idea').headline.length >= 1 && by(st, 'idea').headline.length <= 4, `${key}: idea facts`);
     assert.equal(by(st, 'decision').chipOnly, true, `${key}: decision is a chip`);

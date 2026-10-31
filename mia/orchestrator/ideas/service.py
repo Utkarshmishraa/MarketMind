@@ -34,14 +34,14 @@ from orchestrator.ideas.index_targets import NIFTY as NIFTY_TARGET, index_target
 from orchestrator.ideas.lifecycle import STAGED_FAMILIES, TRACKING_ENDED, Idea, IdeaEvent
 from orchestrator.ideas.options import Contract, option_bias
 from orchestrator.ideas.messages import render_index_levels
-from orchestrator.ideas.params import load_params
+from orchestrator.ideas.params import QuoteAgeNotConfigured, load_params, quote_max_age_seconds, staged_time
 from orchestrator.ideas.picks import OPEN_STATUSES
 from orchestrator.ideas.stream_leases import StreamLeases, lease_targets
 from orchestrator.ideas.stream_leases import enabled as stream_leases_enabled
 from orchestrator.ideas.policy import apply_notification_budget, apply_staged_budget, silence_duplicate_options
 from orchestrator.ideas.scan import rank_universe
 from orchestrator.ideas.pacing import LimiterDeadline, RateLimiter, next_bar_close, seconds_to_next_pass, PassTuning
-from orchestrator.ideas.stop_watch import STOP_CROSSED, STOP_CLEAR, STOP_STALE, STOP_UNAVAILABLE, quote_max_age_s, stop_quote_state
+from orchestrator.ideas.stop_watch import STOP_CROSSED, STOP_CLEAR, STOP_STALE, STOP_UNAVAILABLE, stop_quote_state
 from orchestrator.ideas.entries import IDEA_ENTRY_EVENTS, label_late_entries, log_late_entries, max_entry_age_s
 from orchestrator.ideas.ranking import bias_level_distance, equity_shortfall
 from orchestrator.ideas.staged import (choose_staged_contract, find_breakout_at, find_watch, first_stage,  # noqa: F401
@@ -1620,7 +1620,11 @@ class IdeasService:
         self.state.setdefault("timeliness", {})["stop_watch"] = view
         if not active or not self.tuning.stop_watch:
             return frozenset()
-        max_age = quote_max_age_s()
+        try:
+            max_age = quote_max_age_seconds()
+        except QuoteAgeNotConfigured:   # T-2500: no limit configured = no stop-watch read (fails closed)
+            _log.warning("idea_stop_watch_quote_age_not_configured")
+            return frozenset()
         view["max_age_s"] = max_age
         contracts = [i["contract"] for i in active if isinstance(i.get("contract"), dict)
                      and i["contract"].get("tradingsymbol")]
@@ -1797,7 +1801,7 @@ class IdeasService:
             self._stop_watch(ideas_today, clock()))
         screened = any(d is not None for d in distance.values())
         try:   # a WATCH_ONLY idea can post its IDEA only until staged.idea_expiry (config, read here, never changed)
-            cutoff = datetime.combine(today, datetime.strptime(params["staged"]["idea_expiry"], "%H:%M").time(), IST)
+            cutoff = datetime.combine(today, staged_time(params["staged"], "idea_expiry", today), IST)
         except (KeyError, TypeError, ValueError):
             cutoff = None
         lane_armed, lane_screen = self._fast_lanes(targets, ideas_today, distance, screened,

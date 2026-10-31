@@ -39,7 +39,8 @@
 .ui-kpi:focus-visible, .ui-card-title:focus-visible, .ui-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 /* T-1484 (WCAG 2.4.7): the KPI strip, the list column and the cards clip their content, which hid a ring drawn outside the
    focused control; inside them the ring is drawn inside the control's own box, so it is always seen */
-.ui-kpis :focus-visible, .ui-list :focus-visible, .ui-card :focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.ui-kpis :focus-visible, .ui-list :focus-visible, .ui-card :focus-visible,
+.ui-content[data-list] > .ui-main :focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }   /* T-2428: the main column beside a list scrolls (T-2419), so it clips too */
 .ui-kpi-l1, .ui-kpi-l2 { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; white-space: nowrap; min-width: 0; }
 /* T-1667 (851 px: "50 % won" squeezed to 0 px): the change words never shrink; when they do not fit beside the number
    they wrap to a second line that is clipped, so they show in full or not at all (the card's title keeps them) */
@@ -91,7 +92,10 @@
 .ui-card-head { display: flex; gap: 6px; align-items: center; padding: 6px 10px 2px; white-space: nowrap; min-width: 0; flex: none; }
 .ui-card-title { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: var(--f14); font-weight: 700;
   overflow: hidden; text-overflow: ellipsis; min-width: 0; text-align: left; cursor: pointer; }
-.ui-card-title:hover { text-decoration: underline; }
+.ui-card-title:not([data-plain]):hover { text-decoration: underline; }
+/* owner 30 Oct: a title that opens more detail shows a chevron; a plain heading has none (and a normal cursor) */
+.ui-card-title:not([data-plain])::after { content: " ›"; color: var(--muted); font-weight: 400; }
+.ui-card-title[data-plain] { cursor: default; }
 .ui-card-right { margin-left: auto; display: flex; gap: 4px; align-items: center; flex: none; }
 /* T-1562 root cause: the right-hand chips were `flex: none` while the title could shrink to 0, so a long chip (System AI
    "AI · <model> · local · not advice") squeezed the title "Local model" to zero width. The title never gives way to chips:
@@ -136,6 +140,22 @@
 .ui-btn { border: 1px solid var(--line); background: var(--panel2); color: var(--muted); border-radius: var(--r-control); font: inherit; font-size: var(--f12);
   line-height: 18px; padding: 0 6px; cursor: pointer; white-space: nowrap; }
 .ui-btn:hover { color: var(--text); border-color: var(--lineStrong); }
+/* owner 30 Oct: "few buttons have white background not matching with ui at all" - a <button> without a class (e.g. the
+   F&O ban list's Load) fell back to the browser's white face. Every button gets the .ui-btn look at zero specificity
+   (:where), so any styled button (class or module rule) still wins; none can be drawn by the browser default again. */
+:where(button, input[type='button'], input[type='submit'], input[type='reset']) { border: 1px solid var(--line);
+  background: var(--panel2); color: var(--muted); border-radius: var(--r-control); font: inherit; font-size: var(--f12);
+  line-height: 18px; padding: 0 6px; cursor: pointer; }
+:where(button, input[type='button'], input[type='submit'], input[type='reset']):where(:hover) { color: var(--text); border-color: var(--lineStrong); }
+:where(button, input[type='button'], input[type='submit'], input[type='reset']):where(:disabled) { opacity: .55; cursor: default; }
+/* T-2492 (live check 30 Oct night: the ban list's text box and date, Test a day's date and timeframe were drawn white by
+   the browser): every text box, date, number, select and textarea takes the same face as the buttons, at zero
+   specificity, so a page's own styled control still wins; check boxes and radios take the focus colour. */
+:where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='hidden'], [type='file'], [type='color'], [type='button'], [type='submit'], [type='reset']), select, textarea) {
+  border: 1px solid var(--line); background: var(--panel2); color: var(--text); border-radius: var(--r-control); font: inherit; font-size: var(--f12);
+  line-height: 18px; padding: 1px 6px; max-width: 100%; }
+:where(select option) { background: var(--panel); color: var(--text); }
+:where(input[type='checkbox'], input[type='radio']) { accent-color: var(--focus); }
 
 /* ---- chips, ages and the one-line states ---- */
 .ui-chip { display: inline-block; border: 1px solid var(--line); border-radius: var(--r-label); padding: 0 5px; font-size: var(--f12); font-weight: 600;

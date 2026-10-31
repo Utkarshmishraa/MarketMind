@@ -30,17 +30,6 @@ def test_atr_is_the_sma_of_true_range():
     assert sg.atr_series(bars, 2) == [None, 3.0, 3.5]
 
 
-def test_rsi_uses_wilder_smoothing_and_pine_edges():
-    out = sg.rsi_series([10, 11, 10, 12], 2)
-    assert out[:2] == [None, None] and out[2] == pytest.approx(50.0) and out[3] == pytest.approx(100 - 100 / 6)
-    assert sg.rsi_series([1, 2, 3, 4], 2)[-1] == 100.0 and sg.rsi_series([4, 3, 2, 1], 2)[-1] == 0.0
-    assert sg.rsi_series([1, 2], 2) == [None, None]
-
-
-def test_ema_seeds_with_the_sma():
-    assert sg.ema_series([1, 2, 3, 4], 2) == [None, 1.5, pytest.approx(2.5), pytest.approx(3.5)]
-
-
 def test_trend_strength_is_tanh_of_atr_normalised_distance():
     bars = [[1, 2, 0, 1], [2, 3, 1, 2], [3, 4, 2, 3]]               # EMA2 = 2.5, ATR2 = 2, dist 0.5
     assert sg.trend_strength(bars, 2, 2)["strength"] == round(math.tanh(0.25), 3)

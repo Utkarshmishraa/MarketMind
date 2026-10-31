@@ -364,7 +364,30 @@ Disposition: 6 kept, 35 removed. Together the five batches retain 42 of the orig
 | `t2086-page-scroll.spec.ts` | Checks real document scrolling and pinned-shell behavior across page content. |
 | `t2116-alerts-rail-strip.spec.ts` | Measures the market strip and alerts rail geometry at viewport sizes. |
 | `t2118-chart-space-and-scroll.spec.ts` | Measures the chart, axes, and scroll area in the browser. |
-| `t895-insight-redesign.spec.ts` | Observes whether Market Insight shifts layout while live data polls. |
+| `t895-insight-redesign.spec.ts` | Checks Market Insight’s layout remains stable while live data polls; this is the kept browser behavior after the old t1394 Options navigation spec was removed in Round 7 batch 2. |
 | `t985-system-page.spec.ts` | Measures the System page fit across phone, tablet, and desktop viewport sizes. |
 
 Removed copy, values, and ordering remain covered by existing fast tests such as `dashboard.test.jsx`, `t2113-day-net.test.jsx`, `t2116-rail.test.jsx`, `personal-trades-page.test.jsx`, `portfolio-model.test.js`, `t976-t977-trade-facts.test.jsx`, `t1524-one-age-rule.test.js`, `market-insight-screen.test.jsx`, `t608-market-insight-layout.test.js`, and `t1403-ai-screens.test.ts`. Related browser behaviors in kept specs are explicitly named in their reasons above.
+
+## T-2428 triage of the kept set (31 Oct 2026, develop 478a763b8)
+
+First run: 208 passed, 34 failed in 17 specs. No spec deleted; each keeps its browser reason. Product fixes (with Vitest
+regressions `t2428-research-first-paint`, `t2428-one-idle-drawer`, `t2116-rail`, `alert-focus`):
+
+| Kept spec | Cause | Change |
+|---|---|---|
+| `t895-insight-redesign.spec.ts` | real: CLS 0.31 (research details pushed off screen when the options tool's code arrived) and two small shifts in the tool (ladder chip, IV value) | product: details drawn once the tool is on screen, placeholder on the page template, chip after the title, IV slot reserved; assertion unchanged (0) |
+| `live-23oct-clipped-text.spec.ts` | real: News symbol row pushed its time out of the row at 851 px | product: the row's first line wraps |
+| `t1481-phone-no-sideways.spec.ts` | real: Holdings "kept apart" link cut by the one-line ellipsis | product: the link has its own line |
+| `t1484-keyboard-focus.spec.ts` | real: focus rings clipped by the scrolling main column (T-2419) and the research picker flush with the scroller edge | product: inset ring in that column; picker takes the template inset |
+| `t1666-one-drawer.spec.ts` | real: two closed drawers on Market insight (two templates); stale: `mockOptions` removed | product: one page drawer scope; spec mocks the Insight reads itself |
+| `t2116-alerts-rail-strip.spec.ts` | real: the alert icon's own jump to the Desk card (T-1261) closed the rail it opened | product: the rail stays open through that page change |
+| `live-23oct-page-shift.spec.ts` | stale: Backtest My strategies has no drawer (T-2483) | the Idea family rows' drawers (T-2491) |
+| `t1095-portfolio-card-columns.spec.ts`, `t1604-holdings-fit.spec.ts` | stale: allocation donut and per-holding cards removed (T-2446) | table-fit checks only |
+| `t1334-hard-to-exit-sound.spec.ts` | stale: chime needs the server's Ready to take (T-2111) and a known session day | fixture `desk_action TAKE` + session mode |
+| `t1394-charts.spec.ts` | stale: the stop is the Tracker's stop in force only (T-2376) | fixture `level_sources.in_force` |
+| `t1594-day-review.spec.ts` | stale: three `data-group="stop"` nodes (T-2491) | the group's section |
+| `t1919-chart-stock-search.spec.ts` | spec bug: `toContainElement` is not a Playwright matcher | searchbox inside the pick bar |
+| `t1942-outside-close.spec.ts` | stale: the Events fixture card no longer opens a drawer (T-2483) | the Money card / Decide now KPI |
+| `t1951-touch-targets.spec.ts` | stale: chips keep the 24 px WCAG 2.5.8 floor (T-2157) | 24 px floor for chips |
+| `t2086-page-scroll.spec.ts` | stale: phone tab renamed (T-2129), Watch folded on the phone, pinned case column (T-2419), research page draws after mount | `data-tab`, unfold, long content in the list / last template |

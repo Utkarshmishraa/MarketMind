@@ -42,6 +42,8 @@ test('a hard-to-exit card never chimes; a blocked card never chimes; an ordinary
   await page.route('**/api/orchestrator/monitor**', (route) => { polls += 1; return route.fulfill(json((route.request().url().includes('view=alerts') ? {...monitor, view: 'alerts'} : monitor))); });   // T-1269: view=alerts
   await page.route('**/api/orchestrator/alerts/acks**', (route) => route.fulfill(json({ acks: [] })));
   await page.route('**/api/orchestrator/desk/day-policy', (route) => route.fulfill(json({})));
+  // the session schedule: an unverified day fails closed (NO CALENDAR: no new alert sounds), so the fixture is in session
+  await page.route('**/api/orchestrator/session/mode', (route) => route.fulfill(json({ mode: 'LIVE', session: 'ACTIVE', trading_day: true, closes_in_seconds: 16200, label: 'In session' })));
   await mockConfigContext(page, {body: {}});   // T-1208: no config (the old shell context body carried none)
   await page.route('**/api/news**', (route) => route.fulfill(json({ items: [], total: 0, page: { nextOffset: 0, hasMore: false } })));
   await page.clock.install({ time: new Date(NOW) });
@@ -59,6 +61,8 @@ test('a hard-to-exit card never chimes; a blocked card never chimes; an ordinary
   expect(await page.evaluate(() => (window as any).__osc), 'a blocked card without entry_alert must not chime').toBe(0);
   await nextPoll({ alerts: [], active: [], queue: { items: [refused, thin], hard_to_exit: [thin] } });
   expect(await page.evaluate(() => (window as any).__osc), 'the hard-to-exit card is skipped: no chime').toBe(0);
-  await nextPoll({ alerts: [], active: [], queue: { items: [refused, thin, card('OK1334')], hard_to_exit: [thin] } });
+  // T-2111: an idea chimes only once the server moves it to Ready to take (desk_action TAKE with its READY_TO_TAKE alert key)
+  const ready = card('OK1334', { desk_action: 'TAKE', ready_alert_key: 'READY_TO_TAKE:OK1334' });
+  await nextPoll({ alerts: [], active: [], queue: { items: [refused, thin, ready], hard_to_exit: [thin] } });
   await expect.poll(async () => { await page.clock.runFor(100); return page.evaluate(() => (window as any).__osc); }, { timeout: 5000 }).toBe(2);   // the new idea: one chime = two notes
 });

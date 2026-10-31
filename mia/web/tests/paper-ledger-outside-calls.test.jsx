@@ -6,7 +6,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {OUTCOME_WORDS, OUTSIDE_LABEL, callBody, callCard, checkCall, checkView, compareView, fetchOutsideCalls,
   saveCall, sideView} from '../components/paper-ledger/outside-calls.js';
-import OutsideCalls from '../components/paper-ledger/OutsideCalls.jsx';
+import {useOutsideCallCards} from '../components/paper-ledger/OutsideCalls.jsx';
 
 const BASE = '/mia-backend/orchestrator/api/orchestrator/outside-calls';
 const TEXT = 'NIFTY 3 NOV 22750 CE above 219, T 250/270/300, SL 180, lot 65';
@@ -47,7 +47,8 @@ describe('outside calls: requests', () => {
   });
 
   it('a blank call time is left to the server (now)', () => {
-    expect(callBody({text: 'x', source: '', time: '  '})).toEqual({text: 'x', source: ''});
+    expect(callBody({text: 'x', source: '', time: '  '})).toEqual({text: 'x', source: 'Liquide'});
+    expect(callBody({text: 'x', source: ' Telegram '})).toEqual({text: 'x', source: 'Telegram'});
   });
 });
 
@@ -95,8 +96,10 @@ describe('outside calls: words', () => {
     expect(compareView({status: 'UNAVAILABLE'})).toBeNull();
   });
 
-  it('the section is labelled OUTSIDE CALL and Save waits for a check', () => {
-    const html = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><OutsideCalls /></QueryClientProvider>);
+  it('the cards are labelled OUTSIDE CALL and Save waits for a check', () => {
+    // T-2491: the outside calls are three grid cards of the Paper page (useOutsideCallCards); their bodies render here
+    const Cards = () => <>{useOutsideCallCards().map(c => <section key={c.id}>{c.chip}{c.body}</section>)}</>;
+    const html = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><Cards /></QueryClientProvider>);
     expect(html).toContain(OUTSIDE_LABEL);
     expect(html).toContain('never counted in MarketMind');
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*data-testid="outside-call-save"/);

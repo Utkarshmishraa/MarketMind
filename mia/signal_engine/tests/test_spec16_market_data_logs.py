@@ -52,3 +52,24 @@ def test_a_spool_write_error_is_logged_once_then_raised(tmp_path, caplog, monkey
         c._drain_once(lambda _t: None)
     (line,) = _events(caplog, "tick_persist_failed")
     assert line.levelno == logging.WARNING and line.log_fields == {"error": "OSError", "ticks": 1}
+
+
+def test_ticks_a_spool_write_error_lost_become_a_refilled_gap(tmp_path, monkeypatch):
+    """T-2494: the drained batch reached neither disk nor the bars; it used to vanish with no gap and no count."""
+    from signal_engine.tests.fake_ticker import ist, kite_tick
+    events, clock = [], [ist(2026, 10, 6, 10, 0, 40).timestamp()]
+    c, _port, spool = make(tmp_path, on_gap=events.append, clock=lambda: clock[0])
+
+    def broken(_ticks):
+        raise OSError("SIMULATED disk full")
+    real = spool.append_many
+    monkeypatch.setattr(spool, "append_many", broken)
+    c._on_tick([kite_tick(11, ist(2026, 10, 6, 10, 0, 30), 101.0)])
+    with pytest.raises(OSError):
+        c._drain_once(lambda _t: None)
+    monkeypatch.setattr(spool, "append_many", real)
+    assert c.dropped == 1
+    clock[0] = ist(2026, 10, 6, 10, 1, 1).timestamp()                     # the 10:00 minute has closed
+    (ev,) = c._flush_overflow()
+    assert ev.cause == "queue_overflow" and ev.symbols == ("AAA",) and ev.minutes == (ist(2026, 10, 6, 10, 0),)
+    assert events == [ev]

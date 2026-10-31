@@ -24,6 +24,8 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import ENGINE_VERSION, capabilities, scanner as scanner_mod
+from market_contracts.kite_history import HISTORY_COMPLETE_GRACE_SECONDS
+
 from .config import MIA_ROOT, Config, ConfigError, load_config
 from .guard import apply_cpu_guard, gpu_evidence
 from .health import build_health, capture_state, count_signals, disabled_config_health, disk_free_mb
@@ -39,6 +41,9 @@ INDEX_JOIN_WAIT_S = 5.0                      # an index minute waits this long f
 TICK_LOOP_S = 1.0
 SKEW_SAMPLES = 500
 SESSIONS_MARGIN = 2
+# T-2494: a failed gap refill is asked again after these waits (then every last one) until it succeeds or the day ends.
+# Technical bound, no trading value: each try is one or two history reads through market-data's shared Kite limiter.
+REFILL_RETRY_S = (30.0, 60.0, 120.0, 300.0)
 log = logging.getLogger("signal_engine.service")
 # T-850: index runtimes are keyed by their Kite spot name ("NIFTY 50", "NIFTY BANK"): single inner spaces are valid
 _SYMBOL_RE = re.compile(r"(?=.{1,40}$)[A-Z0-9&-]+(?: [A-Z0-9&-]+)*")
@@ -208,6 +213,12 @@ class Engine:
         self.contracts: dict = {}
         self.contract_symbols: dict = {}
         self.lease_counts = {"started": 0, "ended": 0, "backfills": 0, "backfill_failed": 0, "backfill_bars": 0}
+        # T-2494: gap refills in flight (held), waiting (retry / last minute settling), one at a time per symbol
+        self.refill_tasks: set = set()
+        self._refill_due: dict[str, dict] = {}
+        self._refill_locks: dict[str, asyncio.Lock] = {}
+        self._gap_seq: dict[str, int] = {}
+        self.refill_counts = {"deferred": 0, "due": 0, "retried": 0}
 
     # -- lifecycle ------------------------------------------------------------------------------------------------
     async def start(self) -> None:
@@ -318,7 +329,7 @@ class Engine:
             task.cancel()
         if self.tasks:
             await asyncio.wait(self.tasks, timeout=max(0.1, deadline - time.monotonic()))
-        for task in list(self.delivery_tasks):
+        for task in [*self.delivery_tasks, *self.refill_tasks]:
             task.cancel()
         try:
             if self.spool is not None:
@@ -366,6 +377,8 @@ class Engine:
             await self.clean_spool(today)
         if getattr(self, "_warm_cred_missing", False):
             await self._maybe_rewarm(today, minute, past_idle)
+        if getattr(self, "_refill_due", None) and self.auto_backfill and self.warmup["state"] == "done":
+            self._run_due_refills(now)          # T-2494: retries and settled gap ends (never during the start-up replay)
         if self.session_day == today and time.monotonic() - self.last_flush >= self.cfg.data.bars_flush_minutes * 60:
             self.last_flush = time.monotonic()
             await self.flush_bars(today)
@@ -650,11 +663,56 @@ class Engine:
         async with httpx.AsyncClient(timeout=15.0) as client:
             return await self._mods["warmup"].fetch_today_minutes(client, base, "", token, symbol, start, end, None)
 
+    # -- T-2494: refills are held, serialised per symbol, retried, and wait for the gap's last minute to settle --------
+    def _spawn_refill(self, coro) -> None:
+        """Run a refill in the background, holding its task: the event loop keeps only a weak reference to a task
+        (https://docs.python.org/3/library/asyncio-task.html#asyncio.create_task), so a bare create_task could be
+        collected mid-refill and the symbols would stay gap-open with nothing left to fill them."""
+        try:
+            task = asyncio.get_running_loop().create_task(coro)
+        except RuntimeError:
+            coro.close()
+            return
+        self.refill_tasks.add(task)
+        task.add_done_callback(self.refill_tasks.discard)
+
+    def _want_refill(self, symbols, day: date, start: datetime, end: datetime, attempts: int, at: datetime) -> None:
+        """Ask for a later gap refill of [start, end] for ``symbols``; a symbol already waiting keeps one entry covering
+        both ranges (the earlier time: a refill whose end has not settled yet is simply deferred again)."""
+        for sym in symbols:
+            cur = self._refill_due.get(sym)
+            entry = {"day": day, "start": start, "end": end, "attempts": attempts, "at": at}
+            if cur is not None and cur["day"] == day:
+                entry.update(start=min(start, cur["start"]), end=max(end, cur["end"]),
+                             attempts=min(attempts, cur["attempts"]), at=min(at, cur["at"]))
+            self._refill_due[sym] = entry
+
+    def _run_due_refills(self, now: datetime) -> int:
+        """Session loop: start the refills whose time has come (a failed refill's retry, a gap whose last minute has
+        settled); entries of an earlier day are dropped. Returns the refills started."""
+        today, groups = now.date(), {}
+        for sym, entry in list(self._refill_due.items()):
+            if entry["day"] != today:
+                del self._refill_due[sym]
+                continue
+            if entry["at"] > now:
+                continue
+            del self._refill_due[sym]
+            groups.setdefault((entry["start"], entry["end"], entry["attempts"]), []).append(sym)
+        for (start, end, attempts), syms in groups.items():
+            self.refill_counts["retried" if attempts else "due"] += 1
+            self._spawn_refill(self._backfill(syms, today, gap_start=start, gap_end=end, attempt=attempts))
+        return len(groups)
+
     async def _backfill(self, symbols: list[str], day: date, full_day: bool = False,
-                        gap_start: datetime | None = None, gap_end: datetime | None = None) -> None:
+                        gap_start: datetime | None = None, gap_end: datetime | None = None, attempt: int = 0) -> None:
         """Merge Kite 1m candles of ``day`` into each symbol's series. A symbol stays gap_open (no signals) until its
         own fill succeeds. Gap recovery requests only its affected closed-minute range; startup/rewarm still requests
-        the full session. Rate limited by warmup.RateLimiter; never logs in."""
+        the full session. Rate limited by warmup.RateLimiter; never logs in.
+        T-2494: a gap refill waits until the gap's last minute has settled at Kite (its end + HISTORY_COMPLETE_GRACE):
+        it used to fetch at once, leaving the reconnect minute's partial live bar unrepaired (or storing Kite's
+        unsettled one), and a gap wholly in forming minutes was never refilled. A symbol that fails (or is not reached
+        after a refused Kite session) is asked again after REFILL_RETRY_S; it used to stay gap-open all day."""
         now = self.now().astimezone(IST)
         open_at = _session_open_at(day)       # schedule open (Muhurat 14:20); None: no era
         end = now.replace(second=0, microsecond=0) - timedelta(minutes=1)
@@ -662,27 +720,58 @@ class Engine:
             return                                               # before the open there is nothing to fill
         start = open_at if full_day or gap_start is None else gap_start.astimezone(IST).replace(second=0, microsecond=0)
         if not full_day and gap_end is not None:
-            end = min(end, gap_end.astimezone(IST).replace(second=0, microsecond=0))
+            wanted = gap_end.astimezone(IST).replace(second=0, microsecond=0)
+            settled = (now - timedelta(minutes=1, seconds=HISTORY_COMPLETE_GRACE_SECONDS)).replace(second=0, microsecond=0)
+            if wanted > settled:
+                self._want_refill(symbols, day, start, wanted, attempt,
+                                  wanted + timedelta(minutes=1, seconds=HISTORY_COMPLETE_GRACE_SECONDS))
+                self.refill_counts["deferred"] += 1
+                return                                           # asked again by the session loop once settled
+            end = min(end, wanted)
         if start > end:
-            return                                               # the affected minute is still forming
+            return
         m = self._mods
         limiter = m["warmup"].RateLimiter(self.cfg.warmup.rest_calls_per_second)
         sessions = self._sessions_needed()
+        seqs = {sym: self._gap_seq.get(sym, 0) for sym in symbols}
         refilled = failed = 0
+        pending = list(symbols)
         try:
             for sym in symbols:
-                ok = await self._backfill_one(sym, day, start, end, limiter, sessions)
+                pending.remove(sym)
+                ok = await self._backfill_one(sym, day, start, end, limiter, sessions, seqs[sym])
                 if ok is None:
                     continue
                 refilled, failed = refilled + bool(ok), failed + (not ok)
+                if not ok:
+                    pending.append(sym)
                 if ok is False and self._session_invalid:
                     break
         finally:   # spec 16: one line per refill (never per symbol)
             emit("gap_refilled", symbols=len(symbols), refilled=refilled, failed=failed, full_day=full_day,
                  start=start.isoformat(), end=end.isoformat())
+            if pending and not full_day:        # the start-up fill's late-login retry is R-095's (_maybe_rewarm)
+                wait = REFILL_RETRY_S[min(attempt, len(REFILL_RETRY_S) - 1)]
+                self._want_refill(pending, day, start,
+                                  gap_end.astimezone(IST).replace(second=0, microsecond=0) if gap_end is not None else end,
+                                  attempt + 1, now + timedelta(seconds=wait))
 
-    async def _backfill_one(self, sym: str, day: date, start: datetime, end: datetime, limiter, sessions) -> bool | None:
-        """One symbol of a refill: True merged, False failed (stays gap_open), None not a runtime."""
+    async def _backfill_one(self, sym: str, day: date, start: datetime, end: datetime, limiter, sessions,
+                            seq: int | None = None) -> bool | None:
+        """One symbol of a refill: True merged, False failed (stays gap_open), None not a runtime. T-2494: one refill of
+        a symbol at a time. Two refills of one symbol used to overlap (a second gap, a retry, the startup fill): each
+        built its series from the same earlier ``rt.today``, so the later install dropped the minutes the other had
+        just filled, and the next flush wrote the day without them. ``seq``: the symbol's gap count when this refill
+        was asked; a refill of an older gap does not reopen the gate a newer gap closed."""
+        lock = self._refill_locks.get(sym)
+        if lock is None:
+            lock = self._refill_locks[sym] = asyncio.Lock()
+        async with lock:
+            return await self._backfill_one_locked(sym, day, start, end, limiter, sessions,
+                                                   self._gap_seq.get(sym, 0) if seq is None else seq)
+
+    async def _backfill_one_locked(self, sym: str, day: date, start: datetime, end: datetime, limiter, sessions,
+                                   seq: int) -> bool | None:
         m = self._mods
         self._session_invalid = False
         rt = self.runtimes.get(sym)
@@ -712,9 +801,10 @@ class Engine:
             if not rec.replace:          # T-1176: the in-memory minutes of this range now agree with Kite
                 from . import bars_read
                 bars_read.heal_holes(rt, start, end + timedelta(minutes=1))
-            rt.gap_pending = False
-            if self.collector is not None:
-                self.collector.clear_gap([sym])
+            if self._gap_seq.get(sym, 0) == seq and sym not in self._refill_due:   # T-2494: no newer gap waiting
+                rt.gap_pending = False
+                if self.collector is not None:
+                    self.collector.clear_gap([sym])
             self.backfills += 1
             return True
         except Exception as exc:                              # stays gap_open
@@ -743,6 +833,7 @@ class Engine:
                 if rt is not None:
                     bars_read.mark_hole(rt, first, last)
         for sym in event.symbols:
+            self._gap_seq[sym] = self._gap_seq.get(sym, 0) + 1     # T-2494: an older refill no longer clears this one
             rt = self.runtimes.get(sym)
             if rt is not None:
                 rt.gap_pending = True
@@ -764,13 +855,9 @@ class Engine:
                  resume_after=(gap_bar5_open + timedelta(minutes=5)).isoformat())
             return
         if self.auto_backfill:
-            try:
-                gap_start = min(event.minutes) if event.minutes else None
-                gap_end = max(event.minutes) if event.minutes else None
-                asyncio.get_running_loop().create_task(self._backfill(list(event.symbols), self._today(),
-                                                                      gap_start=gap_start, gap_end=gap_end))
-            except RuntimeError:
-                pass
+            gap_start = min(event.minutes) if event.minutes else None
+            gap_end = max(event.minutes) if event.minutes else None
+            self._spawn_refill(self._backfill(list(event.symbols), self._today(), gap_start=gap_start, gap_end=gap_end))
 
     # -- leased option contracts (T-1552 / T-1553 stage 3) -----------------------------------------------------------
     def lease_contracts(self, contracts: dict, ttl_s: float | None = None, tier: str = "C") -> dict:

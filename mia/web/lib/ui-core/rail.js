@@ -8,11 +8,15 @@
  * core file stays pure (it imports nothing outside ui-core). */
 export const railInitial = (openOnLoad = false) => ({open: openOnLoad === true});
 
-/** toggle (the header icon) | open | close | escape | outside (a pointer press outside the rail and the icon) | route. */
+/** toggle (the header icon) | open | go (the icon opens it AND takes you to the alerted Desk card, T-1261: the page
+ *  change that follows keeps it open) | close | escape | outside (a pointer press outside the rail and the icon) | route. */
 export function railReducer(state, action) {
   const type = typeof action === 'string' ? action : action?.type;
   if (type === 'toggle') return {open: !state.open};
-  if (type === 'open') return state.open ? state : {open: true};
+  if (type === 'open') return state.open && !state.going ? state : {open: true};
+  if (type === 'go') return {open: true, going: true};
+  // T-2428: the page change the icon itself asked for (go) is not a reason to close the rail it just opened
+  if (type === 'route' && state.going) return {open: true};
   if (type === 'close' || type === 'escape' || type === 'outside' || type === 'route') return state.open ? {open: false} : state;
   return state;
 }

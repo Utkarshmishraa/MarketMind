@@ -1,4 +1,4 @@
-import {BacktestPaper} from '@/components/backtesting/BacktestScreens';
+import BacktestPaper from '@/components/paper-ledger/PaperBoard';
 import DayReview from '@/components/backtesting/DayReview';
 import {routeMetadata} from '@/components/shell/nav';
 

@@ -20,10 +20,11 @@ host does it:
 * ``rest`` writes the resting marker (the watchdog then stays quiet instead of reporting a stack it knows is down),
   stops the production stack (Run-Docker.ps1 -Action down: containers stop, volumes and images stay) and the local AI
   (Ollama on Windows; the AIAD container goes with the stack);
-* ``start`` (``scripts\\mm.ps1 start`` / ``morning``, the one command of the morning) starts Ollama and the stack from
-  the last good release, waits until every service is healthy, runs the readiness checks (settings_overview
-  --verify-live, the morning go/no-go), says what to do next (log in to Kite) and then WAITS for the login: once Kite is
-  connected it waits for the contract facts (instrument list and warm-up, loaded by the services themselves), runs the
+* ``start`` (``scripts\\mm.ps1 start`` / ``morning``, the one command of the morning) starts Ollama and the stack as
+  the desired-stack record says (T-2442: ``scripts\\mm.ps1 start-desired``, per service the commit deploy / rollback /
+  hotfix last set, never a build; last-good.txt only while no record exists), waits until every service is healthy,
+  runs the readiness checks (settings_overview --verify-live, the morning go/no-go), says what to do next (log in to
+  Kite) and then WAITS for the login: once Kite is connected it waits for the contract facts (instrument list and warm-up, loaded by the services themselves), runs the
   go/no-go again and prints the backtest state. Jobs that need the login (LOGIN_NEEDED) run again on their own when the
   login changes (batch_scheduler.loop).
 
@@ -72,6 +73,13 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 FEED_PROJECT = f"{PROJECT}-feed"   # T-2123: the collector's own compose project (compose.feed.yaml)
 START_GRACE_S = 20 * 60                 # T-2099: an attempt that has not brought every tier-1 service up by then failed
 START_BACKOFF_S = (0, START_GRACE_S, 30 * 60, 60 * 60)   # the next try: after the grace, then 30 min, then hourly
+# T-2442: the desired-stack record and the one deploy lock (deploy/docker/DesiredStack.ps1 writes both; read here)
+SMOKE_DIR = ROOT / "local-data" / "deploy-smoke"
+DESIRED_FILE, DESIRED_COLLECTOR_FILE, DEPLOY_LOCK = "desired.json", "desired-collector.json", "deploy.lock"
+START_DESIRED = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "scripts" / "mm.ps1"),
+                 "start-desired", "-FromStart"]
+DEPLOY_LOCK_MAX_MINUTES = 120   # deploy/ops.conf DEPLOY_LOCK_MAX_MINUTES when unset: a lock held longer reads as stale
+APP_SERVICES = tuple(s["name"] for s in SERVICES if s.get("project") != "feed")
 START_ARGV = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "scripts" / "mm.ps1"),
               "start", "-NoWait"]
 NIGHTLY = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "scripts" / "mm.ps1"), "nightly"]
@@ -374,7 +382,7 @@ def collector_rest_step(state: dict, new_state: dict, conf: dict, now: float, *,
 
 
 def start_decision(now: datetime, *, window: dict | None, rested: str | None, stack_up: bool, maintenance: bool,
-                   attempts: list[float]) -> dict:
+                   attempts: list[float], deploying: str = "") -> dict:
     """Pure (T-2099, owner 29 Oct 2026: "start AUTOMATICALLY in the morning; the owner's only step is the Kite login"):
     may the watchdog start the stack now? ``window``: the day's answer of the one hold rule over ops.conf
     MORNING_START (day_window: session, verified, start). From that time on a session day, until the night rest of the
@@ -397,6 +405,8 @@ def start_decision(now: datetime, *, window: dict | None, rested: str | None, st
         return no(f"rested after the after-close chain of {day}: it starts again on the next session morning")
     if maintenance:
         return no("a deploy is running (maintenance flag)")
+    if deploying:   # T-2442: a deploy / rollback / hotfix holds the deploy lock, also after its compose up ended
+        return no(f"a deploy holds the deploy lock ({deploying})")
     if stack_up:
         return no("the stack is up")
     ts = now.timestamp()
@@ -412,7 +422,7 @@ def start_decision(now: datetime, *, window: dict | None, rested: str | None, st
 
 def start_step(state: dict, new_state: dict, now: float, *, window: dict | None, rested: str | None,
                rows: list[dict], maintenance: bool, dry_run: bool, launch, state_dir: Path = STATE_DIR,
-               collector_rested: str | None = None) -> dict:
+               collector_rested: str | None = None, deploying: str = "") -> dict:
     """The watchdog's part of the morning start (every run, also while resting). Idempotent: one start per attempt
     slot, recorded in the watchdog state before the launch; one rest-log line per start and per failed attempt.
     Returns the decision plus ``actions``: a failed attempt reports each missing tier-1 service as a container incident
@@ -432,7 +442,7 @@ def start_step(state: dict, new_state: dict, now: float, *, window: dict | None,
     attempts = [float(t) for t in mine.get("attempts") or []]
     when = datetime.fromtimestamp(now, timezone.utc)
     decision = start_decision(when, window=window, rested=rested, stack_up=not missing, maintenance=maintenance,
-                              attempts=attempts)
+                              attempts=attempts, deploying=deploying)
     decision["actions"] = []
     if attempts and missing and now - attempts[-1] >= START_GRACE_S and mine.get("failed_logged") != len(attempts):
         mine["failed_logged"] = len(attempts)
@@ -555,20 +565,198 @@ def ai_always(data_root: Path = DATA_ROOT) -> bool:
         return False
 
 
-def last_good(root: Path = ROOT) -> str:
+def last_good(root: Path = ROOT, name: str = "last-good.txt") -> str:
     try:
-        return (root / "local-data" / "deploy-smoke" / "last-good.txt").read_text(encoding="utf-8").split()[0].strip()
+        return (root / "local-data" / "deploy-smoke" / name).read_text(encoding="utf-8").split()[0].strip()
     except (OSError, IndexError):
         return ""
 
 
+def desired_stack(smoke_dir: Path = SMOKE_DIR, name: str = DESIRED_FILE, *, services=(), fallback: str = "") -> dict[str, str]:
+    """T-2442: service -> sha8 that should run (desired.json, written only by scripts\\mm.ps1 deploy / rollback / hotfix;
+    desired-collector.json by deploy collector); the same rule as DesiredStack.ps1 Get-MmDesiredMap. While the record
+    says 'deploying' (a deploy not checked yet, or one that was interrupted) each service's previous commit (prev) is the
+    answer, never the unverified one. Each of ``services`` the record does not name gets ``fallback`` (last-good.txt).
+    {} when nothing is known."""
+    out: dict[str, str] = {}
+    try:
+        body = json.loads((smoke_dir / name).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        body = None
+    if isinstance(body, dict) and isinstance(body.get("services"), dict):
+        deploying = body.get("state") == "deploying"
+        for k, v in body["services"].items():
+            if not isinstance(v, dict):
+                continue
+            sha = str(v.get("prev" if deploying else "sha8") or "").lower()
+            if re.fullmatch(r"[0-9a-f]{7,40}", sha):
+                out[k] = sha
+    fb = str(fallback or "").strip().lower()[:8]
+    if re.fullmatch(r"[0-9a-f]{7,8}", fb):
+        for k in services:
+            out.setdefault(k, fb)
+    return out
+
+
+class DeployLockBusy(Exception):
+    """T-2442: the one deploy lock is held by another deploy / rollback / hotfix / start / rest (the message names it)."""
+
+
+def _lock_held(path: Path) -> bool:
+    """Windows: the holder keeps the file open for writing with read sharing only, so a second writer is refused; a
+    crashed holder's handle closed with its process (the file stays, the lock does not). Elsewhere: never held (the
+    deploy scripts are Windows only). The probe holds a write handle for a moment only: Enter-MmDeployLock retries for
+    a few seconds, so it is never refused by this probe."""
+    if os.name != "nt":
+        return False
+    try:
+        with path.open("r+b"):
+            return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def _pid_alive(pid: int) -> bool:
+    """Is process ``pid`` running? Windows: OpenProcess + GetExitCodeProcess (never os.kill: on Windows it terminates)."""
+    if pid <= 0:
+        return False
+    if os.name == "nt":   # pragma: no cover - Windows only
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        handle = k32.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ctypes.get_last_error() == 5           # access denied: it exists
+        code = wintypes.DWORD()
+        try:
+            ok = k32.GetExitCodeProcess(handle, ctypes.byref(code))
+        finally:
+            k32.CloseHandle(handle)
+        return bool(ok) and code.value == 259             # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def lock_max_minutes(conf: dict | None = None) -> float:
+    """deploy/ops.conf DEPLOY_LOCK_MAX_MINUTES (a deploy holding the lock longer than this reads as stale)."""
+    try:
+        conf = POLICY.load_conf() if conf is None else conf
+        return float(str(conf.get("DEPLOY_LOCK_MAX_MINUTES") or DEPLOY_LOCK_MAX_MINUTES))
+    except Exception:   # noqa: BLE001 - an unreadable conf keeps the documented default
+        return float(DEPLOY_LOCK_MAX_MINUTES)
+
+
+def deploy_lock_state(smoke_dir: Path = SMOKE_DIR, probe=_lock_held, *, max_minutes: float | None = None,
+                      now: datetime | None = None, alive=_pid_alive) -> dict:
+    """T-2442: the one deploy lock as {held, stale, holder, reason}. held = a process holds it now. stale (review 30 Oct):
+    held, but its process is gone or it has been held for more than DEPLOY_LOCK_MAX_MINUTES (deploy/ops.conf): readers
+    then stop waiting for it and the watchdog raises one incident. A body that is not a JSON object is 'unreadable', never
+    an error."""
+    out = {"held": False, "stale": False, "holder": "", "reason": ""}
+    path = smoke_dir / DEPLOY_LOCK
+    if not path.exists() or not probe(path):
+        return out
+    out["held"] = True
+    try:
+        body = json.loads(path.read_text(encoding="utf-8-sig") or "{}")
+    except (OSError, ValueError):
+        body = None
+    if not isinstance(body, dict):
+        out["holder"] = "another deploy (holder unreadable)"
+        return out
+    pid = body.get("pid")
+    out["holder"] = (f"{body.get('action', '?')} {body.get('sha', '')}".strip()
+                     + (f" (process {pid})" if pid else "") + f" since {body.get('since', '?')}")
+    limit = lock_max_minutes() if max_minutes is None else float(max_minutes)
+    if isinstance(pid, int) and not isinstance(pid, bool) and not alive(pid):
+        out.update(stale=True, reason=f"its process {pid} is gone")
+        return out
+    try:
+        since = datetime.fromisoformat(str(body.get("since")))
+        if since.tzinfo is None:
+            since = since.replace(tzinfo=timezone.utc)
+        age = ((now or datetime.now(timezone.utc)) - since).total_seconds() / 60
+    except (TypeError, ValueError):
+        age = None
+    if age is not None and age > limit:
+        out.update(stale=True, reason=f"held for more than {limit:g} min (deploy/ops.conf DEPLOY_LOCK_MAX_MINUTES)")
+    return out
+
+
+def deploy_lock(smoke_dir: Path = SMOKE_DIR, probe=_lock_held, *, max_minutes: float | None = None) -> str:
+    """T-2442: '' when no deploy / rollback / hotfix / collector deploy / start / rest holds the one deploy lock (or the
+    lock is stale), else the holder in one line."""
+    state = deploy_lock_state(smoke_dir, probe, max_minutes=max_minutes)
+    return state["holder"] if state["held"] and not state["stale"] else ""
+
+
+class _NoLock:
+    def close(self) -> None:
+        pass
+
+
+def acquire_deploy_lock(smoke_dir: Path, action: str, sha: str = "", *, wait_s: float = 5.0, sleep=time.sleep):
+    """T-2442 review (MEDIUM a): take the same lock DesiredStack.ps1 Enter-MmDeployLock takes (Windows: the file open for
+    reading and writing, shared for reading only; the body names the holder). Returns an object to close(); raises
+    DeployLockBusy naming the holder after ``wait_s`` (a reader's probe holds the file for a moment only). Elsewhere a
+    no-op (the deploy scripts are Windows only)."""
+    if os.name != "nt":
+        return _NoLock()
+    import ctypes   # pragma: no cover - Windows only below
+    import msvcrt
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateFileW.restype = wintypes.HANDLE
+    k32.CreateFileW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
+                                wintypes.DWORD, wintypes.HANDLE)
+    invalid = wintypes.HANDLE(-1).value
+    smoke_dir.mkdir(parents=True, exist_ok=True)
+    path = smoke_dir / DEPLOY_LOCK
+    deadline = time.monotonic() + wait_s
+    while True:
+        handle = k32.CreateFileW(str(path), 0x80000000 | 0x40000000, 0x1, None, 4, 0x80, None)   # RW, share read, OPEN_ALWAYS
+        if handle and handle != invalid:
+            fh = os.fdopen(msvcrt.open_osfhandle(handle, os.O_RDWR), "r+b", buffering=0)
+            body = {"action": action, "sha": sha, "pid": os.getpid(), "by": os.environ.get("USERNAME", ""),
+                    "since": datetime.now(timezone.utc).astimezone().isoformat()}
+            fh.truncate(0)
+            fh.write(json.dumps(body).encode("utf-8"))
+            return fh
+        if ctypes.get_last_error() != 32 or time.monotonic() >= deadline:   # 32: sharing violation (held)
+            holder = deploy_lock_state(smoke_dir).get("holder") or "holder unknown"
+            raise DeployLockBusy(holder)
+        sleep(0.2)
+
+
 def do_rest(host, session: str, *, state_dir: Path = STATE_DIR, freeze_held: bool, conf: dict | None = None,
-            schedule=POLICY.READ) -> int:
+            schedule=POLICY.READ, smoke_dir: Path = SMOKE_DIR, locker=None) -> int:
     """Stop the production stack and the local AI for the night (the watchdog starts it; the owner may run it too).
     The nightly full suite starts only when ``nightly_decision`` says the night has room for it (T-2387)."""
+    locker = locker or acquire_deploy_lock
     if freeze_held:
         host.say("refused: the stack is never stopped inside the change freeze (market hours)")
         return 2
+    try:   # T-2442: the rest holds the one deploy lock, so a deploy and the rest never run at once
+        lock = locker(smoke_dir, "rest", session)
+    except DeployLockBusy as busy:
+        host.say(f"refused: a deploy is running ({busy}); the rest waits for it")
+        return 2
+    try:
+        return _rest(host, session, state_dir=state_dir, conf=conf, schedule=schedule)
+    finally:
+        lock.close()
+
+
+def _rest(host, session: str, *, state_dir: Path, conf: dict | None, schedule) -> int:
     write_marker(state_dir, RESTING_FILE, {"session": session, "since": host.now().isoformat(), "by": "mm rest"})
     host.say(f"resting after the after-close chain of {session}: stopping the production stack (volumes and images stay)")
     code, out = host.run(run_docker("down"))
@@ -600,12 +788,26 @@ def do_rest(host, session: str, *, state_dir: Path = STATE_DIR, freeze_held: boo
     return 0
 
 
-def do_collector_rest(host, session: str, *, state_dir: Path = STATE_DIR, freeze_held: bool) -> int:
+def do_collector_rest(host, session: str, *, state_dir: Path = STATE_DIR, freeze_held: bool,
+                      smoke_dir: Path = SMOKE_DIR, locker=None) -> int:
     """T-2344: stop only the collector's project once its after-close work is done (the app stack keeps running and
-    rests after the whole chain; the morning start brings both up). Run-Docker refuses it in the freeze as well."""
+    rests after the whole chain; the morning start brings both up). Run-Docker refuses it in the freeze as well.
+    T-2442: under the one deploy lock, like the full rest."""
     if freeze_held:
         host.say("refused: the collector is never stopped inside the change freeze (market hours)")
         return 2
+    try:
+        lock = (locker or acquire_deploy_lock)(smoke_dir, "rest-collector", session)
+    except DeployLockBusy as busy:
+        host.say(f"refused: a deploy is running ({busy}); the collector rest waits for it")
+        return 2
+    try:
+        return _collector_rest(host, session, state_dir=state_dir)
+    finally:
+        lock.close()
+
+
+def _collector_rest(host, session: str, *, state_dir: Path) -> int:
     host.say(f"the collector's after-close work of {session} is done: stopping its project {FEED_PROJECT} "
              "(the app stack keeps running until the chain ends)")
     code, out = host.run(run_docker("feed-down"))
@@ -644,8 +846,12 @@ def ollama_app() -> Path | None:
 
 def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, login_wait_minutes: float = 180,
              healthy_wait_minutes: float = 15, facts_wait_minutes: float = 10, session: str | None = None,
-             poll_seconds: float = 15) -> int:
+             poll_seconds: float = 15, smoke_dir: Path = SMOKE_DIR) -> int:
     """The morning: everything up, ready, then the Kite login (the owner's only step) and what follows it."""
+    held = deploy_lock(smoke_dir)
+    if held:   # T-2442: the deploy decides what runs; start again once it has finished
+        host.say(f"a deploy is running ({held}): the start waits for it; run scripts\\mm.ps1 start again afterwards")
+        return 3
     clear_marker(state_dir, RESTING_FILE)
     if session:   # the newest closed session: no automatic rest for its (catch-up) chain, the owner started the machine
         write_marker(state_dir, AWAKE_FILE, {"session": session, "since": host.now().isoformat(), "by": "mm start"})
@@ -659,20 +865,30 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
                 host.start([str(app)])
             except OSError as exc:
                 host.say(f"local AI (Ollama) did not start ({type(exc).__name__}): starting the stack without it")
-    sha = last_good()
+    # T-2442 (30 Oct: the morning start undid a web hotfix): what runs is the desired-stack record, per service, never
+    # last-good.txt for every service (that is only the fallback while no record exists)
+    good = last_good()
+    recorded = desired_stack(smoke_dir)
+    desired = desired_stack(smoke_dir, services=APP_SERVICES, fallback=good)
+    # review 30 Oct (LOW a): settings_overview --expect-sha compares decisions' /version, so decisions' recorded commit
+    sha = desired.get("decisions") or good
     if not sha:
-        host.say("no last good release recorded (local-data\\deploy-smoke\\last-good.txt): run a deploy first")
+        host.say("no desired-stack record and no last good release (local-data\\deploy-smoke): run a deploy first")
         return 2
-    host.say(f"starting the production stack from the last good release {sha[:8]} (no build)")
-    code, out = host.run(run_docker("up", "-Ref", sha, "-ReuseImages", "-AllowInSession",
-                                    "-Reason", "mm start: the morning start of the stopped stack (same images)"))
+    shown = (", ".join(f"{s} {h[:8]}" for s, h in sorted(desired.items())) if recorded
+             else f"every service {sha[:8]} (last-good.txt)")
+    host.say(f"starting the production stack from the desired-stack record: {shown} (no build)")
+    code, out = host.run(START_DESIRED)
     if code != 0:
         host.say(f"stack start FAILED (Run-Docker exit {code}): {out.strip().splitlines()[-1][:200] if out.strip() else ''}")
         return 1
     # T-2123: the collector's own project, started from its existing image (-StartOnly: never a build, never a
     # recreate of a running collector, so allowed at any time); it joins the app network started just above
     host.say("starting the collector (its own project, existing image)")
-    code, out = host.run(run_docker("feed-up", "-Ref", sha, "-StartOnly"))
+    feed_sha = (next(iter(desired_stack(smoke_dir, DESIRED_COLLECTOR_FILE, services=tuple(FEED),
+                                        fallback=last_good(name="last-good-collector.txt")).values()), "")
+                or sha)   # T-2442: the collector's own record
+    code, out = host.run(run_docker("feed-up", "-Ref", feed_sha, "-StartOnly"))
     if code != 0:
         host.say(f"collector start FAILED (Run-Docker exit {code}): {out.strip().splitlines()[-1][:200] if out.strip() else ''}")
         return 1

@@ -125,17 +125,20 @@ test('T-1081 phone width: table boxes, Insight popups, Backtest purpose and Char
   await page.keyboard.press('Escape');
   await expectNoDocumentOverflow(page, 'Insight');
 
-  await page.goto('/backtesting?details=1');
+  await page.goto('/backtesting');
   await expect(page.getByTestId('backtest-families')).toBeVisible();
-  // T-1394 port: the purpose line is the "How to read this" card, and the results table became one card per family (its
-  // long figures wrap inside the card; there is no table scroll box any more): both stay inside the phone width
-  const how = page.locator('[data-card="how"]');
-  await how.scrollIntoViewIfNeeded();
-  await expectInViewport(page, '[data-card="how"]', 'Backtest purpose card');
-  const family = page.getByTestId('backtest-family').first();
+  // T-2491: one ranked row per family (on a phone it reflows into short lines); its full card is the row's drawer, and
+  // "How to read this" is a drawer from the status bar: all stay inside the phone width
+  const family = page.getByTestId('backtest-family-row').first();
   await family.scrollIntoViewIfNeeded();
-  await expectInViewport(page, '[data-testid="backtest-family"]', 'Backtest family card with long figures');
-  expect(await family.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'family figures fit their card').toBe(true);
+  await expectInViewport(page, '[data-testid="backtest-family-row"]', 'Backtest family row with long figures');
+  expect(await family.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'family figures fit their row').toBe(true);
+  await family.click();
+  await expectInViewport(page, '.ui-drawer[data-open="true"]', 'Backtest family drawer');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('backtest-help').click();
+  await expectInViewport(page, '.ui-drawer[data-open="true"]', 'Backtest how-to drawer');
+  await page.keyboard.press('Escape');
   await expectNoDocumentOverflow(page, 'Backtest');
 
   await page.goto('/chart');

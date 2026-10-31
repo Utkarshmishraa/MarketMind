@@ -14,12 +14,6 @@ WEB = ROOT / "mia" / "web" / "components"
 RETIRED = {
     "DevelopmentBoard.module.css": ("header",),
     "backtesting/MyStrategies.module.css": ("tabs", "tab"),
-    "WorkspaceOperations.module.css": ("backdrop", "board", "boardScroll", "column", "dialog", "jobList",
-                                       "jobsLayout", "tag", "ticket", "ticketMeta"),
-    "system/SystemWorkspace.module.css": ("page", "header", "readOnly", "sections", "tabs", "viewPage", "viewBody",
-                                          "column", "card", "summaryTitle", "freshness", "info", "body", "jobList",
-                                          "warning", "quiet", "readiness", "searchLabel", "settingsGroup",
-                                          "valueLines", "fold", "kiteUse"),
     "chart/LiveChart.module.css": ("keys",),
     "market-insight/InsightScreen.module.css": ("bandCard", "bandHead", "bandValue", "bandSkeleton",
                                                 "bandSkeletonSub", "bandSkeletonAge"),

@@ -11,11 +11,6 @@ STOP_CROSSED, STOP_CLEAR, STOP_STALE, STOP_UNAVAILABLE = "CROSSED", "CLEAR", "ST
 _LIVE_QUOTE_SOURCES = liquidity._LIVE   # the option gate's own live-feed list (one source)
 
 
-def quote_max_age_s() -> float:
-    """The live-quote freshness limit the option gate already uses (IDEAS_QUOTE_MAX_AGE_SECONDS, default 60 s)."""
-    return liquidity._env_float("IDEAS_QUOTE_MAX_AGE_SECONDS", 60.0)
-
-
 def stop_quote_state(stop: float | None, answer, now: datetime, max_age_s: float) -> dict:
     """T-939 (pure): the stop-watch verdict of one ACTIVE long-premium idea from its live quote ``answer`` (the
     (quote, reason) pair of liquidity.prefetch_contract_quotes, or None when no answer came back).

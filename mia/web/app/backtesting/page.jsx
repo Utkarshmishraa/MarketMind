@@ -10,5 +10,7 @@ export default async function BacktestingPage({searchParams}) {
   if (params.tab === 'alert-review') return <BacktestAlertReview />;
   if (params.tab === 'my-strategies') return <MyStrategiesTab />;
   if (params.tab === 'test-day') return <BacktestTestDayRuns />;
-  return <BacktestFamilies details={params.details === '1'} />;   // T-2447: ?details=1 opens every family's card
+  // T-2491: ?family=<FAMILY-SIDE> opens that family's full card (the drawer) on load
+  const family = /^[A-Z_]+-[A-Z]+$/.test(String(params.family || '')) ? params.family : null;
+  return <BacktestFamilies family={family} />;
 }

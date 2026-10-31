@@ -316,7 +316,7 @@
       stop: s.levels?.stop, targets: s.levels?.targets || [], ltp: s.ltp, distancePct: s.distance_pct, score: num(s.score) ? s.score : null,
       scorePartial: Boolean(s.score_is_partial), status: s.status, triggeredPrice: s.triggered_price});
   }
-  /** A desk watch row (pick / observed / approaching / plan / index watch) in plain words; null when nothing to say. */
+  /** A desk watch row (pick / observed / approaching / index watch) in plain words; null when nothing to say. */
   function plainWatchRow(row) {
     const r = row || {}, s = r.src || {};
     if (r.kind === 'pick') return plainPick(s);
@@ -328,14 +328,6 @@
       const c = s.contract || null;
       return plainWatchLevels({name: r.name || s.symbol, side: s.side === 'SELL' ? 'SELL' : 'BUY', trigger: s.entry, stop: s.stop, targets: s.targets || [], ltp: s.ltp,
         option: Boolean(c), lead: 'Paper idea, not triggered yet', tail: 'Not your trade; nothing to approve now.'});
-    }
-    if (r.kind === 'plan') {
-      const b = s.backdrop || {}, n = b.indices?.NIFTY || {}, vix = b.india_vix?.value;
-      const regime = words(b.regime?.canonical || '').toLowerCase();
-      const sentence = `Today's plan (information only): NIFTY ${num(n.spot) ? `is at ${rs(n.spot)}` : `price ${UNK}`}${num(n.pdh) && num(n.pdl) ? `, between yesterday's low ${rs(n.pdl)} and high ${rs(n.pdh)}` : ''}; market regime ${regime || UNK}; India VIX ${num(vix) ? price(vix) : UNK}. Nothing to approve now.`;
-      return {sentence, cards: [keyCard('NIFTY ₹', num(n.spot) ? price(n.spot) : UNK, num(n.gap_pct) ? `gap ${n.gap_pct.toFixed(2)}% at the open` : 'spot'),
-        keyCard("Yesterday's high ₹", num(n.pdh) ? price(n.pdh) : UNK, 'PDH'), keyCard("Yesterday's low ₹", num(n.pdl) ? price(n.pdl) : UNK, 'PDL'),
-        keyCard('India VIX', num(vix) ? price(vix) : UNK, 'expected volatility', num(vix) ? '' : 'act')]};
     }
     if (r.kind === 'watch') {
       const p = s.payload || {}, sym = p.symbol || s.symbol || 'NIFTY';
@@ -349,7 +341,7 @@
   }
   // Steps that do not apply to a watch-only row collapse into ONE muted line instead of several N/A cards.
   const STEP_WORDS = Object.freeze({alert: 'alert', idea: 'idea', evidence: 'evidence', risk: 'risk', decision: 'decision', trade: 'your trade', outcome: 'outcome'});
-  const KIND_WORDS = Object.freeze({pick: 'a watch-only pick', observed: 'a watch-only signal', approaching: 'a paper idea that has not triggered', plan: "today's plan", watch: 'an index watch'});
+  const KIND_WORDS = Object.freeze({pick: 'a watch-only pick', observed: 'a watch-only signal', approaching: 'a paper idea that has not triggered', watch: 'an index watch'});
   function naLine(steps, kind) {
     const list = (steps || []).filter(Boolean);
     if (!list.length) return '';

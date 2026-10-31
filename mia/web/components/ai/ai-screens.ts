@@ -226,10 +226,11 @@ export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelChe
 /** Plain words for AIAD's knowledge source types. AIAD sends `sourceTypes: [{sourceType, count}]`
  * (aiad/knowledge/store.py); the card read `type` / `name`, so live it showed 14,343 and 4,521 with no label (23 Oct). */
 const SOURCE_TYPE_WORDS: Record<string, string> = {
-  news: 'News stories', market_event: 'Market events', orchestrator_evidence: 'Desk evidence', evidence: 'Desk evidence',
+  news: 'News', market_event: 'Market events', orchestrator_evidence: 'Desk evidence', evidence: 'Desk evidence',
   research: 'Research notes', report: 'Reports', daily_report: 'Daily reports', document: 'Documents', note: 'Notes',
-  // T-2143: what the live library holds (29 Oct: market_news, news, orchestrator_decision, orchestrator_review)
-  market_news: 'News stories (older server copy)', orchestrator_decision: 'Desk decisions', orchestrator_review: 'Idea reviews',
+  // T-2143: what the live library holds (29 Oct: market_news, news, orchestrator_decision, orchestrator_review).
+  // T-2493: AIAD now writes and reads one 'news' name; documents stored earlier as market_news are the same news: one label
+  market_news: 'News', orchestrator_decision: 'Desk decisions', orchestrator_review: 'Idea reviews',
   orchestrator_daily_report: 'Session reports',
 };
 export function sourceTypeLabel(value: unknown): string {
@@ -250,9 +251,14 @@ export function gpuName(name: unknown): string {
 export function readCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   const k = rec(ai?.knowledge);
   if (!Object.keys(k).length) return {id: 'read', title: 'What it has read', state: 'na', reason: 'AIAD sent no knowledge summary'};
-  return {id: 'read', title: 'What it has read', rows: list(k.source_types).map((t) => {
+  // T-2493: source types with one label (news + market_news) are one row, their counts added
+  const merged = new Map<string, {n: number | null; any: boolean}>();
+  for (const t of list(k.source_types)) {
     const r = rec(t);
-    return typeof t === 'string' ? {label: sourceTypeLabel(t), value: ''}
-      : {label: sourceTypeLabel(r.sourceType ?? r.source_type ?? r.type ?? r.name), value: fmtCount(r.documents ?? r.count) ?? ''};
-  }), footer: [fmtCount(k.chunks) ? `${fmtCount(k.chunks)} chunks` : null, str(k.reason)].filter(Boolean).join(' · ') || undefined};
+    const label = sourceTypeLabel(typeof t === 'string' ? t : r.sourceType ?? r.source_type ?? r.type ?? r.name);
+    const n = typeof t === 'string' ? null : num(r.documents ?? r.count);
+    const prev = merged.get(label) || {n: null, any: false};
+    merged.set(label, {n: n === null ? prev.n : (prev.n ?? 0) + n, any: prev.any || n !== null});
+  }
+  return {id: 'read', title: 'What it has read', rows: [...merged].map(([label, m]) => ({label, value: m.any ? fmtCount(m.n) ?? '' : ''})), footer: [fmtCount(k.chunks) ? `${fmtCount(k.chunks)} chunks` : null, str(k.reason)].filter(Boolean).join(' · ') || undefined};
 }

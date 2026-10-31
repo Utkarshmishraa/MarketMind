@@ -626,9 +626,9 @@ settings:
     path: staged
   default:
     watch_hold_minutes: 15
-    earliest: 09:45
-    latest_watch: '14:30'
-    idea_expiry: '15:00'
+    earliest: CM_CAS.open+30m
+    latest_watch: CM_CAS.close-45m
+    idea_expiry: CM_CAS.close-15m
     require_vwap_side: true
     entry_rule: last_5m_high
     pullback_pct: 6.0
@@ -3061,6 +3061,23 @@ settings:
   enforcement_evidence: deploy/docker/rest_cycle.py rest_decision / rest_step (run by deploy/docker/watchdog.py); tests/ops/test_t2063_rest_and_morning_start.py
   decided_by: USER
   how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
+- id: ops.deploy_lock_max_minutes
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: DEPLOY_LOCK_MAX_MINUTES
+  default: 120
+  label: Longest a deploy may hold the deploy lock
+  meaning: T-2442. One deploy, rollback, hotfix, collector deploy, start or night rest at a time holds local-data/deploy-smoke/deploy.lock. A lock held longer than this many minutes (or whose process is gone) is called stale; the host watchdog stops waiting for it (morning start, night rest) and writes one deploy-lock incident.
+  unit: minutes
+  range: 30-480
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/rest_cycle.py deploy_lock_state (read by deploy/docker/watchdog.py); tests/ops/test_t2442_desired_stack.py
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
 - id: ops.morning_start
   group: ops
   source:
@@ -4542,17 +4559,26 @@ settings:
         to: null
       BANKNIFTY:
       - from: '2016-05-27'
-        to: '2024-11-19'
+        to: '2024-11-13'
       FINNIFTY:
       - from: '2021-01-11'
         to: '2024-11-19'
       MIDCPNIFTY:
       - from: '2023-04-24'
-        to: '2024-11-19'
+        to: '2024-11-18'
     fallback_strike_step_pct: 1.0
     strikes_each_side: 15
   label: Backtest modelled options
-  meaning: Volatility and strike assumptions for modelled option premiums.
+  meaning: 'Volatility and strike assumptions for modelled option premiums. T-2496: the dated NSE per-index expiry
+    weekdays, strike intervals and lot sizes are in backtest.yaml engine.contract_history, each row with its NSE circular
+    (URL, title, retrieved date) or UNVALIDATED with the reason; the last weeklies are from NSE/FAOP/64506.'
+  evidence:
+  - url: https://archives.nseindia.com/content/circulars/FAOP64506.pdf
+    title: 'NSE/FAOP/64506, 10 Oct 2024: weekly index options other than NIFTY discontinued; last weeklies BANKNIFTY 13 Nov, MIDCPNIFTY 18 Nov, FINNIFTY 19 Nov 2024'
+    retrieved: '2026-10-30'
+  - url: https://archives.nseindia.com/content/circulars/FAOP68747.pdf
+    title: 'NSE/FAOP/68747, 25 Jun 2025: NSE equity derivatives expire on Tuesday from 1 Sep 2025'
+    retrieved: '2026-10-30'
   unit: block
   range: see keys
   risk_class: TRADING_RULE
@@ -5575,7 +5601,7 @@ settings:
     max_entry_drift_percent: 10.0
     max_quote_age_seconds: 60
   label: Live price vs card at approval
-  meaning: 'At approval the live option quote is compared with the card: refused when the price is already at or below the stop, at or beyond T2, or further than max_entry_drift_percent from the entry; a quote older than max_quote_age_seconds or stamped in the future counts as unavailable (T-362, Q-002).'
+  meaning: 'At approval the live option quote is compared with the card: refused when the price is already at or below the stop, at or beyond T2, or further than max_entry_drift_percent from the entry; a quote older than max_quote_age_seconds or stamped in the future counts as unavailable (T-362, Q-002). T-2500: this one value is also the age limit of the option liquidity check, the stop watch and the reliability numbers (the IDEAS_QUOTE_MAX_AGE_SECONDS variable is retired); a missing or non-positive value makes the quote unavailable.'
   unit: block
   range: percent / seconds
   risk_class: SAFETY_LIMIT
@@ -6102,23 +6128,6 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
   note: 'T-1023 (18 Oct 2026): design or operations value, a request timeout, operations; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
-- id: rules.idea_quote_max_age
-  group: rules
-  source:
-    kind: env
-    name: IDEAS_QUOTE_MAX_AGE_SECONDS
-    service: orchestrator
-  default: 60
-  label: Live-quote maximum age
-  meaning: An Insight option chain older than this is treated as NO_QUOTE for the approval liquidity check.
-  unit: seconds
-  range: 10-300
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
-  note: 'T-1023 (18 Oct 2026): design or operations value, a freshness limit on the quote read at approval (fails closed), an operations rule; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: alerts.early_exit.enabled
   group: alerts
   source:
@@ -6686,7 +6695,7 @@ ignored:
   reason: History download plumbing (chunking, retries, symbol maps, size estimates); the blackout window and rate are registered.
 - file: mia/config/backtest.yaml
   pattern: engine.*
-  reason: Backtest engine internals (families, intervals, expiry calendar); the modelled options and equity blocks are registered.
+  reason: 'Backtest engine internals (families, intervals, expiry calendar); the modelled options and equity blocks are registered. T-2496: engine.contract_history is the dated NSE history (expiry weekdays, strike intervals, lot sizes) the backtest replays; every row carries its primary source (URL, title, retrieved date) or UNVALIDATED with the reason inline, as costs.yaml schedules; no live decision reads it.'
 - file: mia/config/backtest.yaml
   pattern: stats.*
   reason: Regime benchmark symbol for backtest statistics.
@@ -7246,7 +7255,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/signal_engine/reconcile_sample.py, class: OPERATIONS, names: ["TOP_EXAMPLES"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: mia/signal_engine/service.py, class: OPERATIONS, names: ["IDLE_RETRY_DEFAULT_S", "INDEX_JOIN_WAIT_S", "RETRY_WINDOW", "SESSIONS_MARGIN", "SKEW_SAMPLES", "TICK_LOOP_S"],
+  - {file: mia/signal_engine/service.py, class: OPERATIONS, names: ["IDLE_RETRY_DEFAULT_S", "INDEX_JOIN_WAIT_S", "REFILL_RETRY_S", "RETRY_WINDOW", "SESSIONS_MARGIN", "SKEW_SAMPLES", "TICK_LOOP_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/signal_engine/validation.py, class: MATH, names: ["_PER_UNIT_SCALE"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}

@@ -36,6 +36,14 @@ describe('T-2116 the alerts rail rule (lib/ui-core/rail.js)', () => {
     expect(railReducer(closed, 'outside')).toBe(closed);
     expect(railReducer(opened, {type: 'poll'})).toBe(opened);
   });
+  it('T-2428: the icon that opens the rail and takes you to the Desk card keeps it open through that page change', () => {
+    const going = railReducer(railInitial(), 'go');
+    expect(going.open).toBe(true);
+    const arrived = railReducer(going, 'route');
+    expect(arrived.open, 'the page change the icon asked for').toBe(true);
+    expect(railReducer(arrived, 'route').open, 'any later page change closes it').toBe(false);
+    expect(railReducer(going, 'escape').open).toBe(false);
+  });
   it('the icon shows the open count, highlights a critical one and says it in words', () => {
     expect(alertButtonView({open: 0, critical: 0, state: 'ok'})).toMatchObject({tone: 'info', count: '', critText: '', label: 'Open alerts (no open alert)'});
     expect(alertButtonView({open: 3, critical: 0, state: 'ok'})).toMatchObject({tone: 'watch', count: '3', label: 'Open alerts (3 open alerts)'});

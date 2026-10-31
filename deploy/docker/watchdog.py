@@ -1391,6 +1391,16 @@ def _perf():
     return _PERF[0]
 
 
+def stale_lock_actions(lock: dict) -> list[dict]:
+    """T-2442 review: a stale deploy lock is one incident row (the same reason every run, so incidents.jsonl keeps one
+    row with a count), never a silent wait."""
+    if not lock.get("stale"):
+        return []
+    return [{"service": "deploy-lock", "action": "report",
+             "reason": f"the deploy lock looks stale ({lock.get('reason')}): {lock.get('holder')}; the watchdog no longer "
+                       "waits for it. Check that process; its lock goes when it ends (local-data\deploy-smoke\deploy.lock)"}]
+
+
 def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, stream_reader=None) -> dict:
     conf = POLICY.load_conf()   # T-1532: the one ops.conf parser (scripts/mm_policy.py)
     now = time.time()
@@ -1404,6 +1414,15 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
     except (OSError, ValueError):
         state = {}
     paused = maintenance_active(state_dir / "maintenance", now)
+    # T-2442: a deploy / rollback / hotfix holds the one deploy lock for its whole run (also after its compose up, while
+    # its post-deploy check runs): no morning start and no rest decides against it. Review 30 Oct: a lock whose process
+    # is gone or that is older than DEPLOY_LOCK_MAX_MINUTES (deploy/ops.conf) is stale: not waited for, one incident row
+    try:
+        lock = REST.deploy_lock_state(data_root.parent / "deploy-smoke",
+                                      max_minutes=_int(conf, "DEPLOY_LOCK_MAX_MINUTES", REST.DEPLOY_LOCK_MAX_MINUTES))
+    except Exception as exc:   # noqa: BLE001 - never breaks a watchdog run
+        lock = {"held": False, "stale": False, "holder": "", "reason": f"unreadable ({type(exc).__name__})"}
+    deploying = lock["holder"] if lock["held"] and not lock["stale"] else ""
     raw = inspect_project()
     rows = containers(raw)
     ai_host = ai_host_mode(data_root)
@@ -1439,6 +1458,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         # a container a deploy has removed but not yet replaced keeps its last identity, so its recreation is still seen
         known = {s["name"] for s in SERVICES}
         new_state["containers"] = {k: v for k, v in {**prev_ids, **ids}.items() if k in known}
+    actions += stale_lock_actions(lock)
     # T-2099 / T-2123 (owner 29 Oct 2026): the automatic morning start of both projects and the local AI, from the day's
     # MORNING_START (deploy/ops.conf, a schedule anchor) on a session day until the night rest; also the first run
     # after a PC restart. Never a decision of its own on the clock: the one hold rule answers the window.
@@ -1449,7 +1469,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                                      rested=(state.get("rest") or {}).get("rested_session"), rows=rows,
                                      maintenance=bool(paused), dry_run=dry_run or data_root != DATA_ROOT,
                                      launch=REST.launch_hidden, state_dir=state_dir,
-                                     collector_rested=(state.get("rest") or {}).get("collector_rested_session"))
+                                     collector_rested=(state.get("rest") or {}).get("collector_rested_session"),
+                                     deploying=deploying)
         actions += start_note.get("actions") or []
     except Exception as exc:   # noqa: BLE001 - never breaks a watchdog run
         start_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
@@ -1523,19 +1544,19 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                      else "not the production data root"}
     else:
         try:   # T-2063: never breaks a watchdog run
-            rest_note = REST.rest_step(state, new_state, conf, now, dry_run=dry_run, maintenance=bool(paused),
+            rest_note = REST.rest_step(state, new_state, conf, now, dry_run=dry_run, maintenance=bool(paused or deploying),
                                        freeze_held=freeze_held,
                                        schedule=_load_schedule(), docker=_docker, launch=REST.launch_hidden,
                                        state_dir=state_dir)
             # T-2344: the collector rests on its own once its after-close work is done (not when the whole stack does)
             if rest_note.get("result") != "rest started":
                 rest_note["collector"] = REST.collector_rest_step(
-                    state, new_state, conf, now, dry_run=dry_run, maintenance=bool(paused), freeze_held=freeze_held,
+                    state, new_state, conf, now, dry_run=dry_run, maintenance=bool(paused or deploying), freeze_held=freeze_held,
                     schedule=_load_schedule(), docker=_docker, launch=REST.launch_hidden, state_dir=state_dir)
         except Exception as exc:   # noqa: BLE001
             rest_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     report = {"at": stamp, "dry_run": dry_run, "perf": perf_note, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
-              "resting": bool(resting), "rest": rest_note, "start": start_note,
+              "resting": bool(resting), "rest": rest_note, "start": start_note, "deploying": deploying,
               "ai_mode": ai_host["mode"], "news_writer": ai_host["news_writer"], "ai_mode_error": ai_host["error"],
               "ai_warm": model_load, "actions": actions,
               "disk": disk, "storage": storage, "kernel": kernel, "storage_survey": storage_note,

@@ -341,7 +341,7 @@
   // the act-now facts ride on the level cells; the guard / chase sentences under it; line 2: age, symbol, Kite, quick view,
   // why?, the measured edge and the decision. Words and figures only from the model and the ticket (T); nothing new.
   const WARN_RANK=t=>(/PAST SL/.test(t)?0:/weak|R:R/i.test(t)?1:/HARD TO EXIT/.test(t)?2:/HELD/.test(t)?3:/CONFLICT/.test(t)?4:/CHASE/.test(t)?5:6);
-  const KIND_LABEL={ended:'Ended today · read-only',waiting:'Approved idea · waiting for your entry',idea:'Idea to approve',pick:"Today's pick",observed:'Observed signal',plan:"Today's plan",watch:'Index watch',approaching:'Paper idea (approaching)',closed:'Closed today',decided:'Decided today'};
+  const KIND_LABEL={ended:'Ended today · read-only',waiting:'Approved idea · waiting for your entry',idea:'Idea to approve',pick:"Today's pick",observed:'Observed signal',watch:'Index watch',approaching:'Paper idea (approaching)',closed:'Closed today',decided:'Decided today'};
   const kindLabel=row=>row.kindLabel||(row.kind==='position'?(row.src&&row.src.link?'Active · from an MIA idea':'Active · personal position'):KIND_LABEL[row.kind]||String(row.kind||'').replaceAll('_',' '));
   function caseHead(row,steps,T,src,ctx){
     const c0=ctx||{},now=c0.now,phase=c0.phase||M.phaseOf(src&&src.session,src&&src.dayPolicy,now);
@@ -378,7 +378,7 @@
     const measured=fe?{text:fe.text,tone:fe.tone||'mute',verdict:fe.verdict||fe.state,tip:`${fe.tip||fe.text} · ${basisTip}`,label:`${fe.text}. ${basisTip}.`}
       :isIdea?{text:'UNPROVEN',tone:'act',tip:basisTip,label:`UNPROVEN. ${basisTip}.`}:null;
     const na=(steps||[]).filter(x=>x.na);
-    const naChip=na.length&&['pick','observed','plan','watch','approaching'].includes(row.kind)?{text:'Watch only',tip:F.naLine(na,row.kind)}:null;
+    const naChip=na.length&&['pick','observed','watch','approaching'].includes(row.kind)?{text:'Watch only',tip:F.naLine(na,row.kind)}:null;
     const cells=[{field:'entry',kind:'entry',...T.entry},{field:'stop',kind:'stop',...T.stop,act:T.act?{value:'stop',sub:'loss'}:null}];
     if(T.distCell)cells.push({field:'dist',kind:'dist',label:T.act.dist.label,value:T.act.dist.text,sub:'',act:{value:'dist'}});
     T.targets.forEach(x=>cells.push({field:'target',kind:'target',...x}));
@@ -564,7 +564,7 @@
   const BELOW_LANES=Object.freeze(['decide','watch','done']);
   const belowText=(shown,total,below)=>(below>0?`Showing ${shown} of ${total} · ${below} more below ↓`:'');
   // T-1607: the Decide KPI drawer's pointer to the rows that left the Desk (both Desks)
-  const DECIDE_NOTE="Today's plan, picks and observed signals: open Watching on the Desk. Earlier days: Review › Today.";
+  const DECIDE_NOTE="Picks and observed signals: open Watching on the Desk. Earlier days: Review › Today.";
   // T-1607: the Desk's own state lines over the case, urgent first, one line each with the full sentence as the title
   // (both Desks): Orchestrator down (rows stay the last known), positions unknown, option quotes unavailable, prices
   // stale, the quiet opening window. TEST data is testBanner; CRITICAL / URGENT are the web shell's Alert box.

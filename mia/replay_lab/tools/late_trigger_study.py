@@ -61,9 +61,8 @@ def score(cands, params: dict, costs_cfg: dict, plan_exit) -> dict:
                  "skipped": got[name]["skipped"]}
         spec = tes.VARIANTS[name]
         if spec.get("cutoff"):
-            cutoff = spec["cutoff"]   # the same test as target_exit_study.variant_levels: activated after HH:MM
-            dropped = [r for r in base
-                       if datetime.fromisoformat(r["activated_at"]).astimezone(IST).strftime("%H:%M:%S") > cutoff + ":00"]
+            cutoff = spec["cutoff"]   # the same test as target_exit_study.variant_levels (T-2496: per-day cut-off)
+            dropped = [r for r in base if tes.after_cutoff(cutoff, datetime.fromisoformat(r["activated_at"]))]
             entry["dropped_b0"] = {"ALL": _summary(dropped),
                                    **{s: _summary([r for r in dropped if r["session"] == s]) for s in sessions}}
         out["variants"][name] = entry

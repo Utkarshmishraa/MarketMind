@@ -1,6 +1,9 @@
 /* T-2449: the research page's own pieces; the cards and their columns are the shared template (ui/PageLayout, CardGrid). */
 .page { display: flex; flex-direction: column; gap: var(--gap); }
 .picker { display: flex; flex-wrap: wrap; gap: var(--gap); align-items: flex-start; margin-bottom: var(--gap); }
+/* T-2428: an index's picker sits above the options tool, outside the page template, so it takes the template's own inset
+   (it was flush with the scroller's edge, which also cut the focus ring of its buttons) */
+.page > .picker { padding: var(--pad) var(--pad) 0; }
 .indexRow { display: flex; flex-wrap: wrap; gap: 6px; }
 .search { position: relative; flex: 1 1 220px; min-width: 0; max-width: 420px; }
 .search input { width: 100%; font-size: var(--f14); }

@@ -65,6 +65,7 @@ import yaml
 
 from orchestrator.ideas.options import bs_price
 from orchestrator.ideas.series import IST, Bar
+from market_contracts import indicators as mi
 from market_contracts.indicators import ema
 
 MIA = Path(__file__).resolve().parents[2]
@@ -122,29 +123,23 @@ def _seeded(values: list, n: int, alpha: float) -> list:
 
 
 def rma(values: list, n: int) -> list:
+    """RMA over a series with leading None values (the DMI below); a series without them is ``mi.rma``."""
     return _seeded(values, n, 1.0 / n)
 
 
+# T-2496: true range, ATR and RSI are the ONE implementation (market_contracts.indicators; same values as the copies
+# that were here: SMA-seeded Wilder, first TR = high - low). ADX and Supertrend stay here: their TradingView
+# definitions differ from the shared TA-Lib ones in the warm-up (DMI seeded with bar 0's range; Supertrend starts DOWN
+# with nz() bands), so replacing them would change this pre-declared study's results.
 def true_range(bars: list[Bar]) -> list[float]:
-    out, prev = [], None
-    for b in bars:
-        out.append(b.high - b.low if prev is None else max(b.high - b.low, abs(b.high - prev), abs(b.low - prev)))
-        prev = b.close
-    return out
+    return mi.true_range([b.high for b in bars], [b.low for b in bars], [b.close for b in bars])
 
 
 def atr(bars: list[Bar], n: int) -> list:
-    return rma(true_range(bars), n)
+    return mi.atr([b.high for b in bars], [b.low for b in bars], [b.close for b in bars], n)
 
 
-def rsi(closes: list[float], n: int) -> list:
-    up = [None] + [max(c - p, 0.0) for p, c in zip(closes, closes[1:])]
-    dn = [None] + [max(p - c, 0.0) for p, c in zip(closes, closes[1:])]
-    au, ad = rma(up, n), rma(dn, n)
-    out: list = []
-    for u, d in zip(au, ad):
-        out.append(None if u is None or d is None else 100.0 if d == 0 else 0.0 if u == 0 else 100 - 100 / (1 + u / d))
-    return out
+rsi = mi.rsi
 
 
 def adx(bars: list[Bar], n: int) -> list:

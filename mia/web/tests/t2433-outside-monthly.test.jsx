@@ -3,7 +3,10 @@ import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {compareView, fetchOutsideCalls} from '../components/paper-ledger/outside-calls.js';
-import OutsideCalls from '../components/paper-ledger/OutsideCalls.jsx';
+import {useOutsideCallCards} from '../components/paper-ledger/OutsideCalls.jsx';
+
+// T-2491: the outside calls are grid cards of the Paper page; their bodies render here
+const OutsideCalls = () => <>{useOutsideCallCards().map(c => <section key={c.id}>{c.chip}{c.body}</section>)}</>;
 
 const BASE = '/mia-backend/orchestrator/api/orchestrator/outside-calls';
 const ok = body => ({ok: true, json: async () => body});

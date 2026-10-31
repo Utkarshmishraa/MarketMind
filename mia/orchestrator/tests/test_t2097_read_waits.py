@@ -13,12 +13,12 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from orchestrator import desk_watch_router
-from orchestrator.ideas.series import IST, Bar
+from orchestrator.ideas.series import Bar
 from orchestrator.tests.test_picks import SCAN, SCANNER, at, make_service, scan_row
-from orchestrator.tests.test_t2247_slow_reads import closed_idea
+from orchestrator.tests.test_t2247_slow_reads import CLOSED, OPENED, closed_idea
 from orchestrator.tests.test_t566_inbox_diet import client  # noqa: F401  (fixture)
 
 
@@ -138,8 +138,10 @@ def test_two_identical_review_reads_at_once_make_one_history_read(client):  # no
     import httpx
 
     c, store = client
-    today = datetime.now(IST).date()
-    closed_idea(store, today - timedelta(days=3), today)
+    # Built from the real date, the idea opened after its fixture contract expired (from 28 Oct 2026), no history read
+    # was made and the wait below spun forever, hanging the release gate (31 Oct). Fixed sessions keep it the same on any
+    # day; the bounded wait turns a changed read path into a failure, never a hang.
+    closed_idea(store, OPENED, CLOSED)
     asked: list[int] = []
     gate: dict = {}
 
@@ -153,8 +155,14 @@ def test_two_identical_review_reads_at_once_make_one_history_read(client):  # no
         gate["open"] = asyncio.Event()
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=c.app), base_url="http://test") as ac:
             reads = [asyncio.ensure_future(ac.get("/api/orchestrator/ideas/REV/review")) for _ in range(2)]
-            while not asked:
-                await asyncio.sleep(0)
+            async def first_history_read():
+                while not asked:
+                    await asyncio.sleep(0.01)
+            try:
+                await asyncio.wait_for(first_history_read(), timeout=10)
+            except asyncio.TimeoutError:
+                gate["open"].set()
+                raise AssertionError("the review never asked for history (the read path changed)") from None
             for _ in range(20):
                 await asyncio.sleep(0)
             gate["open"].set()

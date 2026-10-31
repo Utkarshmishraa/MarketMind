@@ -1,23 +1,23 @@
 'use client';
 // T-1923 slice 2: the Desk's replay-only alert analysis and recorded tuning candidates live with Backtest research.
 // Keep the existing read/model/render components and load them only when this tab is selected.
+// T-2491: on the one layout (two cards, the REPLAY label on each) instead of a page of its own headings.
+import {PageLayout, Chip} from '@/components/ui';
 import {DeskLiveProvider} from '@/components/desk/DeskLive';
 import {AlertCandidates, AlertFlaws} from './AlertReviewSections';
 import styles from './BacktestScreens.module.css';
 
 export default function BacktestAlertReview() {
+  const replay = <Chip tone="info">REPLAY</Chip>;
+  const cards = [
+    {id: 'flaws', title: 'Alert flaws & tuning', urgency: 'info', chip: replay, w: 2, body: <section aria-label="Alert flaws & tuning"><AlertFlaws /></section>,
+      footer: 'Recorded sessions only; nothing here changes a live rule'},
+    {id: 'candidates', title: 'Tuning candidates', urgency: 'info', chip: replay, body: <section aria-label="Tuning candidates"><AlertCandidates /></section>},
+  ];
   return <DeskLiveProvider value={{readOnly: false}}>
     <main className={styles.screen} data-page="backtest-alert-review" data-testid="backtest-alert-review">
-      <h1>Alert tuning</h1>
-      <p className={styles.line}>Past alerts and tuning candidates from replay data. These results describe recorded sessions; they do not change live rules.</p>
-      <section aria-labelledby="backtest-alert-flaws">
-        <h2 id="backtest-alert-flaws">Alert flaws &amp; tuning</h2>
-        <AlertFlaws />
-      </section>
-      <section aria-labelledby="backtest-tuning-candidates">
-        <h2 id="backtest-tuning-candidates">Tuning candidates</h2>
-        <AlertCandidates />
-      </section>
+      <h1 className="ui-sr">Backtest · Alert tuning</h1>
+      <PageLayout label="Backtest · Tuning" cards={cards} />
     </main>
   </DeskLiveProvider>;
 }

@@ -23,14 +23,15 @@ def basis_of(entry_cfg) -> str:
     return str((entry_cfg or {}).get("rr_basis") or "t1").lower()
 
 
-def _sign(side) -> int | None:
+def side_sign(side) -> int | None:
+    """+1 for a BUY (long) card, -1 for a SELL (short) one, None when the side is unknown."""
     return None if side is None else (-1 if str(side).upper() == "SELL" else 1)
 
 
 def per_target(entry, stop, targets, side: str | None = None) -> list[float | None]:
     """R (rounded to 2 decimals) to each planned target by position; None where unknown. [] when the stop equals the
     entry or (with `side`) sits on the wrong side of it."""
-    entry, stop, sign = _num(entry), _num(stop), _sign(side)
+    entry, stop, sign = _num(entry), _num(stop), side_sign(side)
     if entry is None or stop is None or entry == stop:
         return []
     risk = abs(entry - stop) if sign is None else sign * (entry - stop)

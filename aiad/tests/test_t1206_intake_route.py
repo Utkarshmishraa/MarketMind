@@ -12,15 +12,15 @@ from aiad.knowledge import intake
 from aiad.security.clients import create_client
 from aiad.storage.db import connect, migrate
 
-DECISION = {"decision_id": "d1", "created_at": "2026-10-05T04:00:00+00:00", "instrument": "NIFTY", "mode": "SHADOW",
-            "decision": "WATCH_CE", "reasons": ["SIMULATED reason"]}
+IDEA = {"idea_id": "i1", "events": [{"type": "OPENED", "at": "2026-10-05T04:00:00+00:00"},
+                                    {"type": "STOP_HIT", "at": "2026-10-05T05:00:00+00:00"}]}
 
 
 def _mia(request: httpx.Request) -> httpx.Response:
-    if request.url.path == "/api/orchestrator/history":
-        return httpx.Response(200, json={"items": [DECISION]})
-    if request.url.path in ("/api/orchestrator/batch/daily", "/api/orchestrator/ideas"):
-        return httpx.Response(200, json={"items": []})
+    if request.url.path == "/api/orchestrator/ideas":
+        return httpx.Response(200, json={"items": [IDEA]})
+    if request.url.path == "/api/orchestrator/ideas/i1/review":
+        return httpx.Response(200, json={"idea_id": "i1", "instrument": "SIMULATED", "outcome": "STOP"})
     return httpx.Response(404)
 
 

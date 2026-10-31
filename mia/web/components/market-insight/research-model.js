@@ -51,22 +51,20 @@ export function researchSymbol(raw) {
   return {symbol, kind: isIndexSymbol(symbol) ? 'index' : 'stock', label: index?.label || symbol, exchange: 'NSE'};
 }
 
-/** The page URL of a symbol. An index also carries ?index= (the full options detail and old links follow it). */
-export function researchHref(symbol, {detail = false} = {}) {
+/** The page URL of a symbol. An index also carries ?index= (the Options tool and old links follow it). */
+export function researchHref(symbol) {
   const subject = researchSymbol(symbol) || researchSymbol(DEFAULT_SYMBOL);
   const q = new URLSearchParams({symbol: subject.symbol});
   if (subject.kind === 'index') q.set('index', subject.symbol);
-  if (detail && subject.kind === 'index') q.set('detail', 'options');
   return `/market-insight?${q.toString()}`;
 }
 
-/** The symbol and detail state of a URL: ?symbol=, else the old ?index=; old option deep links (?q=, ?strike=,
- *  ?view=pvo) open the full options detail at once so alert links keep landing where they did. */
+/** The symbol of a URL: ?symbol=, else the old ?index= (old option deep links ?q=, ?strike=, ?view=pvo still reach the
+ *  Options tool, which reads them itself). */
 export function researchFromParams(params = {}) {
   const get = k => (params && typeof params.get === 'function' ? params.get(k) : params?.[k]) || '';
   const subject = researchSymbol(get('symbol') || get('index') || DEFAULT_SYMBOL) || researchSymbol(DEFAULT_SYMBOL);
-  const deep = Boolean(get('q') || get('strike') || String(get('view')).toLowerCase() === 'pvo');
-  return {symbol: subject.symbol, detail: subject.kind === 'index' && (get('detail') === 'options' || deep)};
+  return {symbol: subject.symbol};
 }
 
 /** The picker: the option indices as buttons, and stocks of the loaded ticker universe matching the typed text. */
@@ -167,8 +165,8 @@ export function levelsSection({subject, todayIdeas = null, oi = null, nearWallPc
 
 /** OI, PCR, max pain and walls with the snapshot timeline and its labelled gaps; stocks say plainly there is none. */
 export function optionsSection({subject, oi = null}) {
-  const base = {id: 'options', title: SECTION_TITLES.options, urgency: 'info', detailHref: researchHref(subject.symbol, {detail: true})};
-  if (subject.kind !== 'index') return {...base, state: 'unavailable', reason: OPTIONS_INDICES_ONLY, detailHref: null};
+  const base = {id: 'options', title: SECTION_TITLES.options, urgency: 'info'};
+  if (subject.kind !== 'index') return {...base, state: 'unavailable', reason: OPTIONS_INDICES_ONLY};
   if (oi?.loading && !oi?.data) return {...base, ...loading('the option chain')};
   const d = oi?.data || null;
   if (!d) return {...base, ...unavailable(oi?.error ? `Option data unavailable: ${oi.error}` : 'Option data unavailable.')};
@@ -228,3 +226,11 @@ export function researchPageModel({symbol, reads = {}, stories = [], phase = 'se
   ];
   return {subject, sections: orderedSections(RESEARCH_PAGE, phase, sections, s => s.urgency)};
 }
+
+/** Owner 30 Oct 23:30: typed text that names an option contract (a strike and CE / PE / CALL / PUT) is searched as a
+ *  contract too (the in-memory contract search of the outside-call watchlist, T-2435). */
+export const looksLikeContract = text => /\d{3,6}/.test(String(text || '')) && /\b(CE|PE|CALL|PUT)\b/i.test(String(text || ''));
+/** A contract opens on Charts (parseChartLink: /chart?symbol=<Kite symbol>&exchange=NFO|BFO). */
+export const contractChartHref = c => `/chart?${new URLSearchParams({symbol: c.tradingsymbol, exchange: c.exchange || 'NFO'}).toString()}`;
+/** The symbol on the Charts page (an index by its name, a stock by its symbol: parseChartLink). */
+export const chartHref = symbol => `/chart?${new URLSearchParams({symbol: String(symbol || '')}).toString()}`;

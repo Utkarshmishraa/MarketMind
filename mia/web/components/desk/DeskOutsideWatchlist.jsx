@@ -8,12 +8,13 @@ import {useEffect, useRef, useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {QUERY_KEYS} from '@/hooks/query-core';
 import {sessionPeriod} from '@/lib/poll-cadence';
-import {checkCall, checkView, fetchWatchlist, markCall, saveCall, searchContracts} from '../paper-ledger/outside-calls';
+import {checkCall, checkView, DEFAULT_OUTSIDE_SOURCE, fetchWatchlist, markCall, saveCall, searchContracts} from '../paper-ledger/outside-calls';
+import OutsideSourceField from '../paper-ledger/OutsideSourceField';
 import {WATCHLIST_LABEL, contractOptions, watchlistView} from './outside-watchlist-model';
 import s from './DeskOutsideWatchlist.module.css';
 
 const EMPTY = {q: '', contract: null, entryKind: 'ABOVE', entry: '', entryLow: '', entryHigh: '', stop: '', targets: '', lot: '',
-  source: 'Liquide', state: 'WATCHING', text: '', paste: false};
+  source: DEFAULT_OUTSIDE_SOURCE, state: 'WATCHING', text: '', paste: false};
 
 function Verdict({view}) {
   if (!view) return null;
@@ -107,7 +108,7 @@ export function AddCallForm({fetcher = fetch, onSaved}) {
       </div>
     </>}
     <div className={s.row}>
-      <label className={s.field}>From<input value={form.source} onChange={edit('source')} maxLength={80} data-testid="outside-source" /></label>
+      <OutsideSourceField className={s.field} value={form.source} onChange={edit('source')} testId="outside-source" />
       <label className={s.field}>Add as
         <select value={form.state} onChange={edit('state')} data-testid="outside-state">
           <option value="WATCHING">Watching</option><option value="BOUGHT">Bought</option>

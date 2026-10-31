@@ -264,6 +264,8 @@
 /* model IV by strike */
 .smile { display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; min-height: 0; }
 .smileHead { display: flex; align-items: baseline; gap: 8px; font-size: var(--fs-meta); }
+/* T-2428: the ATM IV slot keeps its width from the placeholder dash to the value, so the note beside it never moves (CLS 0) */
+.smileHead > .factValue { min-width: 6ch; }
 .smileFrame { display: grid; grid-template-columns: 4ch minmax(0, 1fr); grid-template-rows: minmax(56px, 1fr) 16px; column-gap: 4px; flex: 1 1 88px; min-height: 72px; }
 .smileY { position: relative; font: 400 var(--fs-meta)/1 var(--mono); color: var(--dim); }
 .smileY > span { position: absolute; right: 0; transform: translateY(50%); white-space: nowrap; }
@@ -455,7 +457,7 @@ span.indexSpark[data-state="none"] { border-bottom: 1px dashed var(--line); }
 .cardRows { margin: 0; display: grid; gap: 2px 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
 /* CLS 0: label and value are two fixed columns, both left-aligned, so a value that changes width never moves its start */
 .cardRows > div { display: grid; grid-template-columns: max-content minmax(10ch, max-content) minmax(0, 1fr); gap: 8px 12px; }
-.ladderHead .fresh { min-width: 12ch; justify-content: flex-end; font-variant-numeric: tabular-nums; }
+.ladderHead .fresh { font-variant-numeric: tabular-nums; }
 .cardRows dt { color: var(--mu); font-size: 12px; }
 /* one line per row (full text in the row's title): a value or note that arrives later never changes a card's height (CLS 0) */
 .cardRows dd { margin: 0; font-variant-numeric: tabular-nums; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

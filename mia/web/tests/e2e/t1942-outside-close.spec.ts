@@ -9,6 +9,7 @@ import {mockShell} from './support/shell-fixtures';
 // Fails on the old code: the drawer and the help / tour panels ignored a click outside (only Esc or Close shut them).
 const AT = Date.parse('2026-10-26T11:00:00+05:30');
 const OPEN = '.ui-drawer[data-open="true"]';
+// the card opener: Money (it has more to show; T-2483: a card title opens a drawer only then, so Events no longer does)
 
 async function open(page: Page) {
   await page.setViewportSize({width: 1366, height: 768});
@@ -26,18 +27,18 @@ for (const [width, height] of [[384, 800], [1197, 900], [1366, 768], [1920, 1080
       await mockShell(page);
       await page.clock.setFixedTime(new Date(AT));
       await page.goto('/ui-fixture');
-      const opener = page.locator('[data-card="events"] .ui-card-title');
+      const opener = page.locator('[data-card="money"] .ui-card-title');
       await expect(opener).toBeVisible();
       const retained = await opener.elementHandle();
       await opener.click();
-      await expect(page.locator(OPEN)).toHaveAttribute('data-drawer', 'card:events');
+      await expect(page.locator(OPEN)).toHaveAttribute('data-drawer', 'card:money');
       // The phone's drawer covers its opener. Dispatch only the deliberate toggle
       // click through the same native DOM event path; reopening uses a real click.
       await opener.dispatchEvent('click');
       await expect(page.locator(OPEN)).toHaveCount(0);
       expect(await opener.evaluate((node, saved) => node === saved, retained)).toBe(true);
       await opener.click();
-      await expect(page.locator(OPEN)).toHaveAttribute('data-drawer', 'card:events');
+      await expect(page.locator(OPEN)).toHaveAttribute('data-drawer', 'card:money');
       await page.keyboard.press('Escape');
       await expect(page.locator(OPEN)).toHaveCount(0);
     });
@@ -46,7 +47,7 @@ for (const [width, height] of [[384, 800], [1197, 900], [1366, 768], [1920, 1080
 
 test('T-1942 drawers: outside click and Esc close; inside clicks keep it; a click on another opener switches', async ({page}) => {
   await open(page);
-  for (const opener of ['[data-kpi="open"]', '[data-card="events"] .ui-card-title']) {
+  for (const opener of ['[data-kpi="open"]', '[data-card="money"] .ui-card-title']) {
     await page.locator(opener).click();
     const drawer = page.locator(OPEN);
     await expect(drawer).toBeVisible();
@@ -64,10 +65,11 @@ test('T-1942 drawers: outside click and Esc close; inside clicks keep it; a clic
   await page.locator('[data-kpi="open"]').click();
   await expect(page.locator(OPEN)).toHaveAttribute('data-drawer', /.+/);
   const first = await page.locator(OPEN).getAttribute('data-drawer');
-  await page.locator('[data-card="events"] .ui-card-title').click();
+  // the other opener sits beside the open drawer (the Money card lies under it at 1366)
+  await page.locator('[data-kpi="decide"]').click();
   await expect(page.locator(OPEN)).not.toHaveAttribute('data-drawer', first!);
   await expect(page.locator(OPEN)).toBeVisible();
-  await page.locator('[data-card="events"] .ui-card-title').click();
+  await page.locator('[data-kpi="decide"]').click();
   await expect(page.locator(OPEN)).toHaveCount(0);
 });
 

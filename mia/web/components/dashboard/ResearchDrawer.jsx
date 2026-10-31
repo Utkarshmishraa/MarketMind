@@ -7,13 +7,13 @@ import {useEffect, useState} from 'react';
 import {DrawerEntry} from '@/components/ui/Drawer';
 import {askResearch} from '@/lib/api-client';
 import AiLabel from '@/components/ui/AiLabel';
+import {safeHttpUrl} from '@/lib/safe-url';
 import styles from './Dashboard.module.css';
 import {istClockSeconds, isNum, price, signedPct} from './model';
 import {factValue} from '@/lib/ui-core/fact-format.js';
 
 export const liveChartHref = symbol => `/chart?symbol=${encodeURIComponent(symbol)}`;
 const quoteStatusText = status => status === 'LAST_CLOSE' ? 'last close' : factValue(status);
-const safeUrl = value => { try { const u = new URL(value); return ['http:', 'https:'].includes(u.protocol) ? u.href : null; } catch { return null; } };
 
 export const RULE_TEXT_LABEL = 'MarketMind rule text';
 
@@ -48,7 +48,7 @@ export function DrawerBody({symbol, item, indexName, now, research, error}) {
           {!sources.length && <li>No supporting documents returned for this lookup.</li>}
           {sources.map((s, i) => (
             <li key={s.documentId || i}><b>{s.title || s.symbol || 'Source'}</b> <small>{s.sourceName || 'Indexed source'}{s.publishedAt ? ` · published ${s.publishedAt}` : ' · publication time unavailable'}</small>
-              {(s.citations || []).slice(0, 1).map((c, j) => safeUrl(c.url) && <a key={j} href={safeUrl(c.url)} target="_blank" rel="noopener noreferrer"> original ↗</a>)}</li>
+              {(s.citations || []).slice(0, 1).map((c, j) => safeHttpUrl(c.url) && <a key={j} href={safeHttpUrl(c.url)} target="_blank" rel="noopener noreferrer"> original ↗</a>)}</li>
           ))}
         </ul>
       )}

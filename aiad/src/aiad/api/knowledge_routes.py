@@ -11,15 +11,35 @@ from __future__ import annotations
 
 import threading
 import time
+from datetime import UTC, datetime
 from typing import Callable
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 
 from aiad.intelligence import request_log
+from aiad.intelligence.library import find_documents, library_item
 from aiad.intelligence.safety import ContextRejected, check_context
 from aiad.knowledge import store as knowledge
 from aiad.knowledge.contracts import KnowledgeBatch, KnowledgePurge
 from aiad.security.redact import redact
+
+
+def _now() -> datetime:
+    """The route's clock (tests pin it)."""
+    return datetime.now(UTC)
+
+
+def _library_now(as_of: str | None) -> datetime:
+    """The moment the library rule judges against: the search's as_of when given (future and age), else now."""
+    if as_of:
+        try:
+            moment = datetime.fromisoformat(as_of.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="as_of must be an ISO date-time") from exc
+        if moment.tzinfo is None:
+            raise HTTPException(status_code=422, detail="as_of requires an explicit timezone")
+        return moment.astimezone(UTC)
+    return _now()
 
 
 def knowledge_search(q: str, symbol: str | None, source_type: str | None, limit: int, as_of: str | None) -> dict:
@@ -71,10 +91,23 @@ def register_service_routes(app: FastAPI, *, client_guard: Callable, require_cap
 
     @app.get("/v1/knowledge/search")
     def knowledge_search_client(q: str = "", symbol: str | None = None, source_type: str | None = None,
-                                limit: int = 5, as_of: str | None = None, client: str = Depends(client_guard)) -> dict:
+                                limit: int = 5, as_of: str | None = None, news_only: bool = False,
+                                history: bool = False, client: str = Depends(client_guard)) -> dict:
         require_capability(client, "knowledge/search")
         started = time.monotonic()
-        out = knowledge_search(q, symbol, source_type, limit, as_of)
+        if news_only:   # the desk's library rule (T-2478): over-fetch, drop MIA's own records, future and old stories
+            now = _library_now(as_of)
+            cap = max(1, min(25, limit))
+            if symbol and symbol.strip():   # the same tagged-then-mentioned rule the desk uses (T-2485, T-2493)
+                kept = find_documents(lambda text, limit, **kw: knowledge_search(text, kw.get("symbol"), source_type, limit, as_of),
+                                      symbol.strip().upper(), now, cap, per=25, history=history)[:cap]
+                out = {"query": q, "limit": cap, "results": kept, "count": len(kept)}
+            else:
+                out = knowledge_search(q, symbol, source_type, 25, as_of)
+                kept = [r for r in out.get("results") or [] if library_item(r, now, history=history)][:cap]
+                out = {**out, "results": kept, "count": len(kept)}
+        else:
+            out = knowledge_search(q, symbol, source_type, limit, as_of)
         log_call(client, "knowledge/search", {"q": redact(q[:300]), "symbol": symbol, "source_type": source_type,
                                               "limit": limit, "as_of": as_of},
                  {"status": "ok", "count": out.get("count"), "cache_hit": (out.get("cache") or {}).get("hit"),

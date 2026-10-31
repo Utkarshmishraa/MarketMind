@@ -22,6 +22,8 @@ param(
     # services.json below (a param block cannot read a file)
     [string[]]$Service = @(),
     # T-814: -Action snapshot without rebuilding the Orchestrator image (the nightly task snapshots with the running image)
+    # T-2442: -Action up -ReuseImages -NoBuild (the morning start, scripts\mm.ps1 start-desired) never builds: when an image
+    # of this commit is missing it refuses with the list before any container is touched
     [switch]$NoBuild,
     # R-106 (owner 17 Oct): build and deploy exactly this commit (the one the full release gate passed), not whatever
     # HEAD is now. Default: HEAD.
@@ -73,6 +75,8 @@ param(
     [double]$LockWaitMinutes = 0
 )
 . (Join-Path $PSScriptRoot 'Services.ps1')   # T-1495: the one service list, services.json
+# T-2442: 'a,b' (one argument through powershell.exe -File, scripts\mm.ps1 start-desired / rollback groups) is two services
+$Service = @($Service | ForEach-Object { "$_" -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 # T-2123: the app project's services; the collector (services.json project feed) is its own project, never in this list
 $AllServices = Get-MmServices -Kind app
 $FeedServices = @(Get-MmServices -Kind feed)   # always an array: one service would splat letter by letter (29 Oct "no such service: n")
@@ -92,6 +96,7 @@ $ErrorActionPreference = 'Stop'
 # T-1416: commit-tagged images (marketmind/<service>:<sha8>) for a rollback without a build
 . (Join-Path $PSScriptRoot 'DeployImages.ps1')
 . (Join-Path $PSScriptRoot 'DeployEvidence.ps1')   # T-1487/T-1488: the in-session lane rule and the deploy record
+. (Join-Path $PSScriptRoot 'DesiredStack.ps1')     # T-2442: Get-MmMissingImages, the one image pre-flight
 $LocalData = Join-Path $PSScriptRoot '..\..\local-data'
 $DeployLane = 'run-docker'; $DeployEvidence = ''
 if ($DryRun) {
@@ -103,7 +108,10 @@ if ($DryRun) {
     # T-2123: an app up lists app services only; the collector's project is named as untouched (the plan proves it)
     $dryServices = if ($Action -eq 'feed-up') { $FeedServices } elseif ($Service.Count -gt 0) { $Service } else { $AllServices }
     $untouched = if ($Action -eq 'feed-up') { 'the app project' } else { "$($FeedServices -join ', ') (project $($StackEnv.name)-feed)" }
-    $plan = 'BUILD'
+    # T-2442: a BUILD plan names the missing commit-tagged images (the pre-flight list)
+    $dryMissing = @(Get-MmMissingImages -Groups @(@{ Sha8 = $drySha8; Services = @($dryServices) }))
+    $plan = "BUILD (missing: $($dryMissing -join ', '))"
+    if ($NoBuild) { $plan = "REFUSED: -NoBuild and missing $($dryMissing -join ', ')" }
     if ($ReuseImages -and (Test-MmShaImages -Services $dryServices -Sha8 $drySha8)) { $plan = 'REUSE (retag :prod, up --no-build, no build)' }
     elseif ($ReuseImages) {
         $twin = Find-MmSameTreeSha8 -Services $dryServices -Repo $dryRepo -FullSha $dryFull
@@ -494,6 +502,8 @@ try {
             $buildProfile = if ($Stack -eq 'prod' -and ($Service.Count -eq 0 -or $aiNamed)) { $aiProfile } else { @() }
             # T-1416: the images this deploy needs, tagged :<sha8> as well as :prod (DeployImages.ps1)
             $imageServices = if ($Service.Count -gt 0) { $Service } else { $AllServices }
+            # T-2442: a start that never builds needs only the images of the services it starts (ai only when it runs)
+            if ($NoBuild -and $Service.Count -eq 0) { $imageServices = Get-MmDeployServices -AllServices $AllServices -AiAlways $aiAlways -AiRunning $aiRunning -AiServices $AiServices }
             $reused = $false
             if ($Stack -eq 'prod' -and $ReuseImages) {
                 $reused = Restore-MmShaImages -Services $imageServices -Sha8 $sha8 -Tag $env:MARKETMIND_IMAGE_TAG
@@ -505,6 +515,12 @@ try {
                     if ($reused) { Write-Host "T-1707: ${sha8} has the same tree as $twin; its images reused (no build): $($imageServices -join ', ')." -ForegroundColor Cyan }
                     else { Write-Host "T-1416: not every marketmind/<service>:${sha8} image is present (nor for a commit with the same tree); rebuilding $sha8." -ForegroundColor Yellow }
                 }
+            }
+            if (-not $reused -and $NoBuild) {
+                # T-2442: the morning start (start-desired) makes no image: refused with the list, no container touched
+                Remove-Item -LiteralPath $maintenance -ErrorAction SilentlyContinue
+                $missing = @(Get-MmMissingImages -Groups @(@{ Sha8 = $sha8; Services = @($imageServices) }))
+                throw "T-2442: -NoBuild: not every image of $sha8 exists (missing: $($missing -join ', ')); nothing was started or stopped. Deploy a gated commit: scripts\mm.ps1 deploy <sha>"
             }
             if (-not $reused) {
                 # T-1201: several role images share one recipe (decisions/server/trades/market-data; live-signals/jobs). Build
@@ -542,6 +558,16 @@ try {
             $upServices = Get-MmDeployServices -AllServices $AllServices -Service $Service -AiAlways $aiAlways -AiRunning $aiRunning -AiServices $AiServices
             if (@($upServices | Where-Object { $_ -in $AiServices }).Count -gt 0) { $dockerArgs += $aiProfile }
             elseif ($Stack -eq 'prod' -and $Service.Count -eq 0) { Write-Host 'AI is off (on demand): its images were rebuilt from this commit; start it with scripts\mm.ps1 ai on.' -ForegroundColor Cyan }
+            # T-2442 pre-flight (review 30 Oct: 10 NOT DEPLOYED / 9 ROLLBACK rows, mostly "image missing" found by the
+            # post-up check after the containers were recreated): every service this up starts has its
+            # marketmind/<service>:<sha8> image now (built or reused), or nothing is recreated
+            if ($Stack -eq 'prod') {
+                $missing = @(Get-MmMissingImages -Groups @(@{ Sha8 = $sha8; Services = @($(if ($Service.Count -gt 0) { $Service } else { $upServices })) }))
+                if ($missing) {
+                    Remove-Item -LiteralPath $maintenance -ErrorAction SilentlyContinue
+                    throw "T-2442: image pre-flight: missing $($missing -join ', ') after the build; no container was recreated or stopped"
+                }
+            }
             if ($Service.Count -gt 0) {
                 $dockerArgs += @('up', '--detach', '--no-build', '--no-deps') + $Service
                 Write-Host "Recreating only: $($Service -join ', '); the other services keep their running version." -ForegroundColor Yellow

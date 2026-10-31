@@ -1273,6 +1273,13 @@ class Collector:
             except Exception as exc:                             # spec 16: logged once, then the run stops as before
                 log.warning("tick_persist_failed", extra={"log_event": "tick_persist_failed",
                                                           "log_fields": {"error": type(exc).__name__, "ticks": len(tape)}})
+                # T-2494: these packets left the queue and reached neither disk nor the bar path. They used to vanish
+                # with no gap (the run restarts and the next drain carries on); now they are counted and their minutes
+                # become a queue_overflow gap, so the REST refill repairs the bars like a spill that failed.
+                self.dropped += len(tape)
+                with self._lock:
+                    for batch in batches:
+                        self._note_dropped(*batch)
                 raise
         if watched:
             self.watch_seq += 1

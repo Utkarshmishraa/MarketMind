@@ -15,12 +15,18 @@ def evidence_of(prompt: str):
 
 
 def big_evidence():
-    return {"note": "MIA evidence (SIMULATED)", "data_mode": "LIVE", "session": "2026-10-15",
+    return {"note": "MIA evidence (SIMULATED)", "data_mode": "SIMULATED", "session": "2026-10-15",
             "focus": {"idea_id": "i-1", "entry": 100, "stop": 80},
-            "decisions_today": [{"time": f"10:{i:02d}", "decision": "NO_TRADE", "blocks": ["WEAK_DIRECTION_SIGNAL"] * 3}
-                                for i in range(60)],
-            "ideas_today": [{"idea_id": f"i-{i}", "symbol": f"SIM{i}", "status": "LAPSED", "events": [{"type": "IDEA"}] * 5,
-                             "reason": "x" * 150} for i in range(120)],
+            "session_totals": {"ideas_total": 120, "ideas_complete": True, "ideas_by_status": {"LAPSED": 120},
+                               "decisions_total": 60, "decisions_complete": True,
+                               "decisions_by_decision": {"NO_TRADE": 60}},
+            "entry_decisions_sample": [{"decision_id": f"d{i}", "time": f"10:{i:02d}", "decision": "NO_TRADE",
+                                         "blocks": ["WEAK_DIRECTION_SIGNAL"] * 3} for i in range(60)],
+            "ideas_sample": [{"sampled_as": "latest", "idea_id": f"i-{i}", "symbol": f"SIM{i}", "kind": "OPTION",
+                              "family": "SIM_BREAKOUT", "side": "BUY", "status": "LAPSED", "outcome": "not entered",
+                              "reasons": ["x" * 150] * 3} for i in range(120)],
+            "no_trade_summary": {"count": 60, "latest": [{"decision_id": f"d{i}", "decision": "NO_TRADE"}
+                                                            for i in range(2)]},
             "personal_trades": {"available": True, "open": [{"symbol": "NIFTY26OCT25100CE", "qty": 65, "avg": 101.5}],
                                 "realised_net": 13747.4}}
 
@@ -31,7 +37,7 @@ def test_a_large_evidence_fits_keeps_the_users_trades_and_stays_valid_json():
     assert len(prompt) <= td.PROMPT_CHARS
     got = evidence_of(prompt)                                                      # parses: never cut mid-object
     assert got["personal_trades"] == ev["personal_trades"] and got["focus"] == ev["focus"]
-    assert "EVIDENCE NOTE" in prompt and ("ideas_today" in prompt.rsplit("EVIDENCE JSON:\n", 1)[0])
+    assert "EVIDENCE NOTE" in prompt and ("ideas_sample" in prompt.rsplit("EVIDENCE JSON:\n", 1)[0])
 
 
 def test_the_old_character_cut_broke_the_json_and_lost_the_trades():

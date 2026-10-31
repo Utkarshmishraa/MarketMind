@@ -44,7 +44,8 @@ def test_retag_is_all_or_nothing_and_the_dry_run_changes_nothing():
 
 
 def test_mm_rollback_and_the_smoke_rollback_reuse_the_images():
-    assert "Deploy $prev $service -Reuse" in MM                                        # failed smoke -> last good, no build
+    # T-2442: failed smoke -> the desired stack before it (per commit), from the commit-tagged images, no build
+    assert "Deploy $g.Sha8 $svcArg -Reuse" in MM
     assert "if ($Reuse) { $a += '-ReuseImages' }" in MM
     assert "'rollback' {" in MM and "DeployWithSmoke $sha $service -Reuse" in MM
     # T-2123: one writer of the rollback history: the post-deploy check (the browser smoke is on demand only)

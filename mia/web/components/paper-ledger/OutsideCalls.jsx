@@ -1,19 +1,63 @@
 'use client';
-// T-2218 outside benchmark (Backtest › Paper): paste a third-party option call, check what it parses to, save it as an
-// OUTSIDE CALL, and see it next to MarketMind's own paper ideas. Followed on paper after each close; never an order.
+// T-2218 / T-2433 / T-2491 outside benchmark (Backtest › Paper) on the one layout: three cards in the Paper page's grid.
+//   MarketMind vs outside calls  one tile per side (net after costs first, signed and coloured; calls and decided; the
+//                                server's hit-rate words), for 1 / 4 / 12 weeks or this month / the last 3 months
+//                                (per month, with which side made more per call); a tile opens its full words.
+//   Add an outside call          paste one call, Check (the server's strict parser), Save exactly what was checked.
+//   Outside calls                one row per pasted call (what happened on paper, net after costs); a row opens it.
+// OUTSIDE CALL everywhere: followed on paper with MarketMind's fill and cost rules; never a MarketMind idea, never a
+// recommendation, never counted in MarketMind's scores; no order is ever placed.
 import {useState} from 'react';
+import {Chip, useDrawer} from '@/components/ui';
 import {useOutsideCalls} from '@/hooks/useOutsideCalls';
-import {OUTSIDE_LABEL, checkCall, checkView, compareView, saveCall} from './outside-calls';
-import s from './PaperLedger.module.css';
+import {DEFAULT_OUTSIDE_SOURCE, OUTSIDE_LABEL, checkCall, checkView, compareView, saveCall} from './outside-calls';
+import {bestPerCall, sideTile} from './paper-board';
+import OutsideSourceField from './OutsideSourceField';
+import own from '@/components/backtesting/BacktestScreens.module.css';
 
-export default function OutsideCalls() {
-  const [weeks, setWeeks] = useState(4);
-  const [months, setMonths] = useState(0);        // T-2433: 0 = the weeks view, else calendar months compared per month
-  const [form, setForm] = useState({text: '', source: '', time: ''});
+const toneOfCall = t => (t === 'good' ? 'gain' : t === 'bad' ? 'loss' : 'none');
+const SPANS = [{id: 'w1', weeks: 1, months: 0, label: '1 week'}, {id: 'w4', weeks: 4, months: 0, label: '4 weeks'}, {id: 'w12', weeks: 12, months: 0, label: '12 weeks'},
+  {id: 'm1', weeks: 4, months: 1, label: 'This month'}, {id: 'm3', weeks: 4, months: 3, label: 'Last 3 months'}];
+
+/** One side as a tile: net first, then calls and decided, then the server's words; it opens the full words. */
+function Tile({tile, lines, title}) {
+  const drawer = useDrawer();
+  return <button type="button" className={own.tile} data-testid="outside-tile" data-side={tile.name}
+    onClick={() => drawer.open({id: `outside:${title}:${tile.name}`, title: `${tile.name} · ${title}`, state: <Chip tone="dec">{OUTSIDE_LABEL}</Chip>,
+      body: <ul className={own.list}>{lines.map(l => <li key={l} className={own.line}>{l}</li>)}</ul>})}>
+    <span className={own.tileName}>{tile.name}</span>
+    <span className={`${own.fig} ${own.big}`} data-tone={tile.tone}>{tile.netText}</span>
+    <span className={own.dim}>{tile.sub}{tile.perCall ? ` · ${tile.perCall}` : ''}</span>
+    {tile.words ? <span className={own.dim}>{tile.words}</span> : null}
+  </button>;
+}
+
+function CallRows({cards}) {
+  const drawer = useDrawer();
+  return <ul className={own.rows} data-testid="outside-call-list">{cards.map(card => {
+    const facts = Object.fromEntries(card.lines);
+    return <li key={card.id}><button type="button" className={`${own.row} ${own.srow}`} data-testid="outside-call" data-result={card.tone}
+      onClick={() => drawer.open({id: `outside-call:${card.id}`, title: card.title, state: <Chip tone="dec">Outside call</Chip>,
+        body: <dl className="ui-facts">{card.lines.map(([k, v]) => <div key={k} className="ui-fact"><dt>{k}</dt><dd>{v}</dd></div>)}</dl>})}>
+      <span className={own.name}>{card.title}</span>
+      <span className={own.fig} data-tone={toneOfCall(card.tone)}>{(facts['After costs, 1 lot'] || '—').split(' (')[0]}</span>
+      <span className={own.dim}>{facts.Result} · {facts.Source}</span>
+    </button></li>;
+  })}</ul>;
+}
+
+/**
+ * The three outside-call cards (grid cards for the Paper page). The span and the form are kept here; the read is the
+ * one useOutsideCalls key per span (shared with the Paper KPIs at 4 weeks).
+ */
+export function useOutsideCallCards() {
+  const [span, setSpan] = useState('w4');
+  const pick = SPANS.find(s => s.id === span) || SPANS[1];
+  const [form, setForm] = useState({text: '', source: DEFAULT_OUTSIDE_SOURCE, time: ''});
   const [checked, setChecked] = useState(null);     // {key, view} of the last check
   const [said, setSaid] = useState('');
   const [busy, setBusy] = useState(false);
-  const q = useOutsideCalls(weeks, months);
+  const q = useOutsideCalls(pick.weeks, pick.months);
   const view = compareView(q.data);
   const key = JSON.stringify(form);
   const check = checked && checked.key === key ? checked.view : null;
@@ -25,7 +69,6 @@ export default function OutsideCalls() {
     catch (error) { setChecked({key, view: {ok: false, lines: [`Could not check: ${error.message}`]}}); }
     finally { setBusy(false); }
   }
-
   async function onSave() {
     setBusy(true);
     try {
@@ -37,60 +80,50 @@ export default function OutsideCalls() {
     finally { setBusy(false); }
   }
 
-  return <section className={s.session} aria-labelledby="outside-calls-heading" data-testid="outside-calls">
-    <h2 id="outside-calls-heading">Outside calls</h2>
-    <p className={s.banner}><strong>{OUTSIDE_LABEL}</strong>
-      <span>Calls you paste from a channel, followed on paper with MarketMind's fill and cost rules. Not a MarketMind idea and not a recommendation; never counted in MarketMind's scores. No order is ever placed.</span></p>
-    <div className={s.toolbar}>
-      <label className={`${s.sessionPicker} ${s.paste}`}>Paste one call
-        <textarea className={s.select} rows={3} value={form.text} onChange={edit('text')} data-testid="outside-call-text"
+  const label = <Chip tone="dec">{OUTSIDE_LABEL}</Chip>;
+  const spanBar = <div className={own.seg} role="group" aria-label="Comparison span">
+    {SPANS.map(s => <button key={s.id} type="button" className="ui-btn" aria-pressed={span === s.id} onClick={() => setSpan(s.id)}>{s.label}</button>)}
+  </div>;
+  const compare = {id: 'outside-compare', title: 'MarketMind vs outside calls', w: 2, urgency: 'info', chip: label, body: <section data-testid="outside-calls">
+    {spanBar}
+    {q.error ? <p className={own.said} data-ok="no" role="alert">Outside calls unavailable: {q.error.message}</p> : null}
+    {q.isPending ? <p className={own.said} role="status">Loading outside calls…</p> : null}
+    {view && !view.months ? <div className={own.tiles} data-testid="outside-compare">
+      {view.sides.map(s => <Tile key={s.name} tile={sideTile(s.name, s.raw)} lines={s.lines} title={`last ${pick.weeks} ${pick.weeks === 1 ? 'week' : 'weeks'}`} />)}
+    </div> : null}
+    {view?.months ? <div data-testid="outside-monthly">
+      {view.monthNote ? <p className={own.line}>{view.monthNote}</p> : null}
+      {view.months.length ? view.months.map(m => <section key={m.key} aria-label={m.title} data-testid="outside-month">
+        <h3 className={own.sub}>{m.title}</h3>
+        <div className={own.tiles}>{m.sides.map(s => <Tile key={s.name} tile={sideTile(s.name, s.raw, {month: true})} lines={s.lines} title={m.title} />)}</div>
+        <p className={own.line} data-testid="outside-best">{bestPerCall(m.raw)}</p>
+      </section>) : <p className={own.line}>No outside call in these months.</p>}
+    </div> : null}
+  </section>, footer: 'After costs, 1 lot each, on paper · a tile opens its full figures'};
+  const add = {id: 'outside-add', title: 'Add an outside call', urgency: 'info', chip: label, body: <>
+    <p className={own.line}>A call you paste from a channel, followed on paper with MarketMind&apos;s fill and cost rules. Not a MarketMind idea; never counted in MarketMind&apos;s scores. No order is ever placed.</p>
+    <div className={own.form}>
+      <label className={own.wide}>Paste one call
+        <textarea rows={2} value={form.text} onChange={edit('text')} data-testid="outside-call-text"
           placeholder="NIFTY 3 NOV 22750 CE above 219, target 250/270/300, SL 180, lot 65" />
       </label>
-      <label className={s.sessionPicker}>From
-        <input className={s.select} type="text" value={form.source} onChange={edit('source')} placeholder="Liquide (default), Telegram…" maxLength={80} />
+      <OutsideSourceField value={form.source} onChange={edit('source')} testId="outside-call-source" />
+      <label>Called at (IST)
+        <input type="text" inputMode="numeric" value={form.time} onChange={edit('time')} placeholder="now, or 10:40" maxLength={5} size={8} />
       </label>
-      <label className={s.sessionPicker}>Called at (IST)
-        <input className={s.select} type="text" inputMode="numeric" value={form.time} onChange={edit('time')} placeholder="now, or 10:40" maxLength={5} />
-      </label>
-      <button className={s.button} type="button" onClick={onCheck} disabled={busy || !form.text.trim()} data-testid="outside-call-check">Check</button>
-      <button className={s.button} type="button" onClick={onSave} disabled={busy || !check?.ok} data-testid="outside-call-save"
+      <button className="ui-btn" type="button" onClick={onCheck} disabled={busy || !form.text.trim()} data-testid="outside-call-check">Check</button>
+      <button className="ui-btn" type="button" onClick={onSave} disabled={busy || !check?.ok} data-testid="outside-call-save"
         title={check?.ok ? 'Save exactly what is shown' : 'Check the call first'}>Save as outside call</button>
     </div>
-    {check ? <div className={`${s.state}${check.ok ? '' : ` ${s.error}`}`} role="status" data-testid="outside-call-checked" data-ok={check.ok ? 'yes' : 'no'}>
-      {check.lines.map(line => <p key={line}>{line}</p>)}
+    {check ? <div className={own.said} data-ok={check.ok ? 'yes' : 'no'} role="status" data-testid="outside-call-checked">
+      {check.lines.map(line => <p key={line} className={own.line}>{line}</p>)}
     </div> : null}
-    {said ? <p className={s.state} role="status">{said}</p> : null}
-
-    <div className={s.mode} role="group" aria-label="Comparison span">
-      {[1, 4, 12].map(w => <button key={w} className={s.button} type="button" aria-pressed={!months && weeks === w} onClick={() => { setMonths(0); setWeeks(w); }}>{w === 1 ? '1 week' : `${w} weeks`}</button>)}
-      {[1, 3].map(m => <button key={`m${m}`} className={s.button} type="button" aria-pressed={months === m} onClick={() => setMonths(m)}>{m === 1 ? 'This month' : `Last ${m} months`}</button>)}
-    </div>
-    {q.error ? <p className={`${s.state} ${s.error}`} role="alert">Outside calls unavailable: {q.error.message}</p> : null}
-    {q.isPending ? <p className={s.state} role="status">Loading outside calls…</p> : null}
-    {view ? <>
-      <div className={s.grid} data-testid="outside-compare">
-        {view.sides.map(side => <article className={s.card} key={side.name}>
-          <header className={s.cardHeader}><h3>{side.name}</h3></header>
-          {side.lines.map(line => <p className={s.sample} key={line}>{line}</p>)}
-        </article>)}
-      </div>
-      {view.months ? <div data-testid="outside-monthly">
-        {view.monthNote ? <p className={s.state}>{view.monthNote}</p> : null}
-        {view.months.length ? view.months.map(month => <section key={month.key} aria-label={month.title} data-testid="outside-month">
-          <h3>{month.title}</h3>
-          <div className={s.grid}>{month.sides.map(side => <article className={s.card} key={side.name}>
-            <header className={s.cardHeader}><h3>{side.name}</h3></header>
-            {side.lines.map(line => <p className={s.sample} key={line}>{line}</p>)}
-          </article>)}</div>
-        </section>) : <p className={s.state}>No outside call in these months.</p>}
-      </div> : null}
-      {view.cards.length ? <div className={s.sessionGrid} data-testid="outside-call-list">
-        {view.cards.map(card => <article className={s.sessionCard} key={card.id} data-result={card.tone} data-testid="outside-call">
-          <strong>{card.title}</strong>
-          <div className={s.chips}><span className={s.chip}>Outside call</span></div>
-          <div className={s.sessionValues}>{card.lines.map(([k, v]) => <span key={k}>{k}: {v}</span>)}</div>
-        </article>)}
-      </div> : <p className={s.state}>No outside call pasted in this span.</p>}
-    </> : null}
-  </section>;
+    {said ? <p className={own.said} role="status">{said}</p> : null}
+  </>};
+  const calls = view?.cards || [];
+  const listCard = {id: 'outside-list', title: 'Outside calls', urgency: 'info', count: view ? calls.length : null, chip: <Chip tone="dec">OUTSIDE CALL</Chip>,
+    body: !view ? <p className={own.line}>{q.error ? 'Not available: the outside calls did not answer.' : 'Reading the outside calls…'}</p>
+      : calls.length ? <CallRows cards={calls} /> : <p className={own.line}>No outside call pasted in this span.</p>};
+  return [compare, add, listCard];
 }
+

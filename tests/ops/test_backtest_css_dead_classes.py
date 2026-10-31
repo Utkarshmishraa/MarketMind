@@ -1,21 +1,30 @@
-"""T-1787: every class in the Backtest CSS module is used by a page that imports it, either as styles.<name> or as a
-tone name that backtesting/model.js hands to a styles[...] lookup ('gain' / 'loss'). Old file: .stamp and .paperRows
-were left from removed views (an earlier attempt wrongly deleted .gain, which the tone lookups still use)."""
+"""T-1787 / T-2491: every class in the Backtest screens' CSS module is used by a component that imports it (as
+<alias>.<name>). T-2491 retired Backtest.module.css and PaperLedger.module.css: Idea families, Paper, Outside calls, Day
+review, Test a day and Tuning share BacktestScreens.module.css (one visual language), so a class a redesign leaves
+behind fails here. Old file: .stamp and .paperRows were left from removed views."""
 import re
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parents[2] / "mia" / "web"
-FOLDER = WEB / "components" / "backtesting"
-MODULE = FOLDER / "Backtest.module.css"
+MODULE = WEB / "components" / "backtesting" / "BacktestScreens.module.css"
+IMPORT = re.compile(r"import\s+(\w+)\s+from\s+'[^']*BacktestScreens\.module\.css'")
 
 
 def test_every_backtest_module_class_is_used():
-    classes = set(re.findall(r"(?m)^\s*\.([A-Za-z][\w-]*)", MODULE.read_text(encoding="utf-8")))
-    sources = [p.read_text(encoding="utf-8") for p in FOLDER.glob("*.jsx")]   # its importers live in this folder
-    sources = [s for s in sources if "Backtest.module.css" in s]
-    assert sources, "no component imports Backtest.module.css"
-    static = {m for s in sources for m in re.findall(r"styles\.(\w+)", s)}
-    model = (FOLDER / "model.js").read_text(encoding="utf-8")
-    tones = set(re.findall(r"'(gain|loss)'", model)) if any("styles[" in s for s in sources) else set()
-    assert {"gain", "loss"} <= classes & tones, "the tone classes styles[...Tone] resolves to must stay"
-    assert sorted(classes - static - tones) == []
+    css = re.sub(r"/\*.*?\*/", "", MODULE.read_text(encoding="utf-8"), flags=re.S)
+    classes = set(re.findall(r"(?m)^\s*\.([A-Za-z][\w-]*)", css))
+    used: set[str] = set()
+    importers = 0
+    paths = [p for folder in ("backtesting", "paper-ledger") for p in (WEB / "components" / folder).glob("*.jsx")]   # its importers
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        for alias in IMPORT.findall(text):
+            importers += 1
+            used |= set(re.findall(rf"\b{alias}\.(\w+)", text))
+    assert importers, "no component imports BacktestScreens.module.css"
+    assert sorted(classes - used) == []
+
+
+def test_the_retired_backtest_modules_stay_deleted():
+    for name in ("backtesting/Backtest.module.css", "paper-ledger/PaperLedger.module.css", "backtesting/backtest-summary.js"):
+        assert not (WEB / "components" / name).exists(), name

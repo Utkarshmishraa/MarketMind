@@ -449,7 +449,7 @@ def test_stock_quote_passes_quote_vs_levels_inside_the_card_levels():
     from orchestrator.ideas import risk_gate
     fresh = datetime.now(timezone.utc)
     q = quoted(STOCK, routed([], stock_quote(fresh.isoformat())))
-    context = {"quote_required": True, "now": fresh, "approval_quote": {"max_entry_drift_percent": 10},
+    context = {"quote_required": True, "now": fresh, "approval_quote": {"max_entry_drift_percent": 10, "max_quote_age_seconds": 60},
                "quote": {"bid": q["bid"], "ask": q["ask"], "ltp": q["ltp"], "volume": q["volume_lots"],
                          "oi": q["oi_lots"], "as_of": q["as_of"]}}
     subject = {"event_type": "IDEA", "entry": 21.0, "stop": 17.0, "targets": [24.0, 27.0]}

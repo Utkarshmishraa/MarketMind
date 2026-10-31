@@ -312,7 +312,6 @@
       }
       case 'idea': case 'decided': return itemInstrument(s);
       case 'watch': return s.payload?.contract ? {kind: 'OPTION', short: false} : {kind: 'INDEX', short: false};   // a contract watch, or index levels
-      case 'plan': return {kind: 'INDEX', short: false};
       case 'pick': return {kind: String(s.kind || '').toUpperCase() === 'OPTION' ? 'OPTION' : 'EQUITY', short: false};
       case 'observed': return s.option_type || s.contract || /^(CE|PE)$/.test(String(s.side || '')) ? {kind: 'OPTION', short: false} : {kind: 'EQUITY', short: false};
       case 'approaching': {
@@ -325,11 +324,11 @@
   // T-603: the unit of a row's figures, named on its levels line (title): premium for options, price for stocks
   const UNIT_WORDS = {OPTION: 'option premium ₹', EQUITY: 'stock price ₹', INDEX: 'index points', FUTURE: 'futures price ₹'};
   const unitOf = row => UNIT_WORDS[instrumentOf(row).kind] || 'unit unknown';
-  // On load: first unacknowledged CRITICAL row, else the first open trade, else (pre-open) Today's plan, else the first row.
+  // On load: first unacknowledged CRITICAL row, else the first open trade, else the first row.
   function defaultSelection(desk) {
     const flat = viewRows(desk);
     const shown = new Set(flat.map(r => r.key));   // T-603: a CRITICAL row on another tab is not selected here (its banner shows on every tab)
-    return (desk.criticalRows.find(r => shown.has(r.key)) || flat.find(r => r.lane === 'active') || (desk.phase.id === 'pre' && flat.find(r => r.kind === 'plan')) || flat[0] || null)?.key || null;
+    return (desk.criticalRows.find(r => shown.has(r.key)) || flat.find(r => r.lane === 'active') || flat[0] || null)?.key || null;
   }
   // j / k across lanes in display order; never wraps. `order` (T-606) is the lane-id display order (laneOrder()); without
   // it the model's LANES order is used.
@@ -511,9 +510,9 @@
     else if (row.lane === 'ended' && row.stage) steps.push({n: 1, id: 'alert', title: 'Ended', state: 'done', chip: {text: row.stage.label, tone: row.chip.tone}, lines: [kv('Ended', `${row.stage.label}${row.stage.at ? ` ${hhmm(row.stage.at)}` : ''}`), ...(row.stage.reason ? [kv('Reason', row.stage.reason)] : []), ...(row.stage.paperText ? [kv('Paper', row.stage.paperText)] : [])],
       notes: ['Ended today: read-only. It stays listed in the time order it first fired (D-05).', row.stage.paper ? 'Paper: the engine kept tracking an idea you did not approve; its result is information only and never sounds.' : ''].filter(Boolean), actions: [],
       headline: [kv('Ended', `${row.stage.label}${row.stage.at ? ` ${hhmm(row.stage.at)}` : ''}`, row.chip.tone === 'crit' ? 'crit' : ''), ...(row.stage.reason ? [kv('Reason', row.stage.reason)] : []), ...(row.stage.paperText ? [kv('Paper', row.stage.paperText)] : []), kv('First fired', row.sortAt > 0 ? hhmm(new Date(row.sortAt).toISOString()) : 'UNKNOWN')]});
-    else steps.push({n: 1, id: 'alert', title: 'Alert', state: 'done', chip: {text: 'NONE', tone: 'mute'}, lines: [], notes: [kind === 'pick' || kind === 'observed' || kind === 'watch' || kind === 'plan' || kind === 'approaching' ? 'Information only; no acknowledgement needed.' : 'No alert on this row.'], actions: [],
+    else steps.push({n: 1, id: 'alert', title: 'Alert', state: 'done', chip: {text: 'NONE', tone: 'mute'}, lines: [], notes: [kind === 'pick' || kind === 'observed' || kind === 'watch' || kind === 'approaching' ? 'Information only; no acknowledgement needed.' : 'No alert on this row.'], actions: [],
       headline: [], chipText: 'Alert · none'});
-    const watchKind = ['watch', 'pick', 'observed', 'plan', 'approaching'].includes(kind);
+    const watchKind = ['watch', 'pick', 'observed', 'approaching'].includes(kind);
     // 2 Idea
     if (kind === 'idea' || kind === 'waiting' || (kind === 'position' && row.src.idea) || kind === 'decided' || kind === 'ended') {
       const it = kind === 'idea' || kind === 'decided' || kind === 'ended' ? levelsOfItem(row.src, row.idea) : null;
@@ -889,15 +888,6 @@
   }
   function watchLines(row) {
     const s = row.src;
-    if (row.kind === 'plan') {
-      const n = s.backdrop?.indices?.NIFTY || {};
-      return [kv('NIFTY', `${price(n.spot)}${num(n.gap_pct) ? ` · gap ${n.gap_pct.toFixed(2)}%` : ''} · PDH ${price(n.pdh)} · PDL ${price(n.pdl)}`),
-        kv('Regime', `${words(s.backdrop?.regime?.canonical || 'unknown')} (${words(s.backdrop?.regime?.confidence || '?').toLowerCase()})`),
-        kv('India VIX', num(s.backdrop?.india_vix?.value) ? price(s.backdrop.india_vix.value) : `UNAVAILABLE${s.backdrop?.india_vix?.reasons?.value ? `: ${s.backdrop.india_vix.reasons.value}` : ''}`),
-        kv('F&O ban', s.calendar?.fno_ban == null ? `UNKNOWN: ${s.calendar?.reasons?.fno_ban || 'not loaded'}` : `${String((s.calendar.fno_ban || []).length ?? s.calendar.fno_ban)}${s.calendar?.fno_ban_label ? ` · ${s.calendar.fno_ban_label}` : ''}`, s.calendar?.fno_ban_label ? 'act' : ''),
-        kv('Risk budget', s.risk?.words || '—'),
-        ...(s.checklist || []).map(c => kv(c.label, `${c.state}${c.detail ? ` · ${c.detail}` : ''}`, c.state === 'BLOCK' ? 'act' : ''))];
-    }
     if (row.kind === 'pick') {
       const score = F.plainPick(s).cards.find(c => c.label === 'Score');
       return [kv('Trigger', `${words(s.trigger?.kind || '')} ${price(s.trigger?.level)}`), kv('Levels', `E ${price(s.levels?.entry)} · SL ${price(s.levels?.stop)} · T1 ${price((s.levels?.targets || [])[0])}`),
@@ -978,7 +968,6 @@
     if (row.kind === 'waiting') return {text: s.entry_condition || 'You approved this idea; it waits for your entry in Kite.', term: 'Stop-limit entry', source: 'ideas.yaml monitoring.approval_lapse'};
     if (row.kind === 'pick') return {text: (s.why || [])[0] || 'Daily-scan pick.', term: 'Rule match (unproven)', source: 'picks rules'};
     if (row.kind === 'observed') return {text: 'Seen by the signal engine; watch only, not proven yet, not trackable.', term: 'Rule match (unproven)', source: 'signal engine'};
-    if (row.kind === 'plan') return {text: (s.notes || [])[0] || "Today's plan from the pre-market data.", term: 'Lots that fit', source: 'premarket plan'};
     // T-525 (user 9 Oct: "clicking a card should load Why am I seeing this"): index watch and paper-idea rows say why too
     if (row.kind === 'watch' && s.payload?.contract) return {text: `${(s.payload.detail?.reasons || [])[0] || 'Watching the level'}. The entry alert follows only if the rule confirms; information only, nothing to approve yet.`, term: 'Rule match (unproven)', source: 'ideas.yaml staged (watchlist)'};
     if (row.kind === 'watch') { const p = s.payload || {}; return {text: `${p.symbol || s.symbol || 'NIFTY'} index levels from today's staged plan${num(p.bullish_above) ? `: above ${price(p.bullish_above)} the call (CE) levels apply` : ''}${num(p.bearish_below) ? `; below ${price(p.bearish_below)} the put (PE) levels apply` : ''}. Information only; nothing to approve.`, term: null, source: 'ideas.yaml staged (index plan)'}; }
@@ -1202,7 +1191,7 @@
   // The read bundle buildDesk / caseSteps / ticketOf take, from the Desk's reads (one shape for both Desks)
   function srcBundle(d) {
     const r = d || {};
-    return {monitor: r.monitor || null, testQueue: r.testQueue || null, picks: r.picks || null, observed: r.observed || null, plan: r.plan || null,
+    return {monitor: r.monitor || null, testQueue: r.testQueue || null, picks: r.picks || null, observed: r.observed || null,
       ideas: r.ideas || null, history: r.history || null, budget: r.budget || null, session: r.session || null, limits: r.limits || {},
       outcomes: r.outcomes || null, riskDay: r.riskDay || null, seen: r.seen || new Map(), alertHistory: r.alertHistory || null,
       dayPolicy: r.dayPolicy || null, sessionDays: r.sessionDays || null, familyEvidence: r.familyEvidence || null, indices: r.indices || null, soundNote: typeof r.soundNote === 'function' ? r.soundNote : () => ''};
@@ -1214,6 +1203,7 @@
     // GET /inbox/{event_id} when the card opens. alerts-fx.js polls this SAME url.
     monitor: {url: `${API_BASE}/monitor?mode=live&view=desk`, ms: 15000},
     picks: {url: `${API_BASE}/picks`, ms: 10000}, observed: {url: `${API_BASE}/observed-signals`, ms: 10000},
+    // the NIFTY drawer's session plan (NiftyDrawer.jsx) is the Desk's only use of this read: no plan row or strip (T-2486)
     plan: {url: `${API_BASE}/premarket-plan`, ms: 60000}, session: {url: `${API_BASE}/session/mode`, ms: 30000},
     budget: {url: `${API_BASE}/risk-budget`, ms: 60000}, riskDay: {url: `${API_BASE}/risk-day`, ms: 30000},
     ideas: {url: `${API_BASE}/ideas?mode=live&limit=400&notified_only=true&session=latest&carry=true`, ms: 60000}, config: {url: `${API_BASE}/ideas/config`, ms: 300000},

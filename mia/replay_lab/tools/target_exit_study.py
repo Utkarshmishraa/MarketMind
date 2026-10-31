@@ -63,8 +63,26 @@ def fo_session(day: date) -> tuple[time, time, int]:
     return o, c, int((datetime.combine(day, c) - datetime.combine(day, o)).total_seconds() // 60)
 VARSITY_RRR = 1.3                    # https://zerodha.com/varsity/chapter/dow-theory-part-2/ (RRR >= 1.3, checklist)
 DECAY_SHARE = 0.5                    # to calibrate: targets priced at activation + this share of the time left to exit
-CUTOFF_RISK = "14:45"                # config/risk.yaml last_new_entry_time_ist (repo value)
-CUTOFF_LATE = "12:30"                # to calibrate (9 Oct review: none of 11 ideas after 12:30 reached T2)
+# T-2496 (time-aware rule): the pre-registered E1 cut-off was a stale "14:45" copy of risk.yaml's then value, i.e.
+# 30 minutes before the 15:15 cash close of the session it was designed on (9 Oct 2026). It is now that anchor,
+# resolved per session by market_schedule, so it moves with the close (15:30 from 7 Dec 2026). risk.yaml itself now
+# says INDEX.close; the variant keeps its pre-registered meaning and label.
+CUTOFF_RISK = "CM_CAS.close-30m"
+CUTOFF_LATE = "12:30"                # a policy literal, to calibrate (9 Oct review: none of 11 ideas after 12:30 reached T2)
+
+
+def cutoff_at(value: str, day: date) -> time | None:
+    """The activation cut-off of a variant on ``day`` ('HH:MM' or a schedule anchor) through
+    market_schedule.resolve_time (None: no era covers the day, no cut-off known)."""
+    import market_schedule
+    return market_schedule.resolve_time(value, day)
+
+
+def after_cutoff(value: str, activated_at: datetime) -> bool:
+    """Whether an activation is after the variant's cut-off on its IST day (an unknown cut-off: after, fails closed)."""
+    local = activated_at.astimezone(IST)
+    cut = cutoff_at(value, local.date())
+    return cut is None or local.time() > cut
 BOOTSTRAP, SEED = 2000, 557
 # Sessions the variants were designed from (the 9 Oct post-session review measured F4-F7 on it): never held out.
 LOOKED_AT = ("2026-10-09",)
@@ -327,7 +345,7 @@ def raise_to_rr(entry: float, stop: float, targets: list[float], rr: float, tick
 
 def variant_levels(c: Candidate, spec: dict, params: dict) -> tuple[float, list[float]] | str:
     """(stop, targets) for one candidate under one variant, or the reason it is not traded."""
-    if spec.get("cutoff") and c.activated_at.astimezone(IST).time() > time.fromisoformat(spec["cutoff"]):
+    if spec.get("cutoff") and after_cutoff(spec["cutoff"], c.activated_at):
         return "after cut-off"
     pricing = spec.get("pricing", "idea")
     if pricing == "idea":            # the engine's IDEA-time ladder (sqrt scaling is defined at activation only)
@@ -438,7 +456,7 @@ def underlying_levels(c: Candidate, spec: dict, params: dict) -> tuple[float, fl
     the IDEA spot is recovered from the stored invalidation); activation pricing = the same multiples from the
     activation spot (theta does not exist on the underlying, so A1 = A2 here); sqrt / rr / cutoff as for the premium.
     Entry = the spot at activation."""
-    if spec.get("cutoff") and c.activated_at.astimezone(IST).time() > time.fromisoformat(spec["cutoff"]):
+    if spec.get("cutoff") and after_cutoff(spec["cutoff"], c.activated_at):
         return "after cut-off"
     sign = 1 if c.contract.option_type == "CE" else -1
     atr, entry = c.atr, c.spot_activation

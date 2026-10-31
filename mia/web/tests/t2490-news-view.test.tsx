@@ -1,0 +1,225 @@
+// @vitest-environment node
+// T-2490 (owner 30 Oct 2026: "look at the screen and understand what has to be done"): the News page model. Stories
+// grouped BY SYMBOL and ranked positions > holdings > watchlist > ideas > other stocks > stories naming no stock; the KPI
+// strip answers "what touches me, how big is the move, how new" in numbers; one-line empty / loading / error states;
+// nothing shown twice. Fixture stories, positions, holdings, watchlist and ideas (SIMULATED); fixed clock.
+import {afterEach, describe, expect, it, vi} from 'vitest';
+import {renderToStaticMarkup, renderToString} from 'react-dom/server';
+import {DrawerProvider} from '../components/ui/Drawer';
+import {mapStory, rowTime, storyAi} from '../components/ai/news/model';
+import {symbolKind, biggestMove, groupBySymbol, holdingSymbols, ideaSymbols, movesBySymbol, moveText, positionSymbols, symbolsNeedingPrice,
+  underlyingOf, watchlistSymbols, MOVE_UNAVAILABLE} from '../components/ai/news/priority';
+import {newsCardPlan, newsKpis, NEWS_STALE_AFTER_S} from '../components/ai/news/news-screens';
+import {Move, NewsToolbar, StoryFull, StoryRows, SymbolRows} from '../components/ai/news/NewsBoard';
+
+const NOW = Date.parse('2026-10-30T06:00:00Z');   // 11:30 IST
+const story = (id: string, title: string, tickers: string[], publishedAt: string, extra = {}) =>
+  mapStory({id, title, url: `https://x.test/${id}`, publishedAt, tickers, region: 'IN', ...extra} as any, NOW);
+
+const stories = [
+  story('a', 'Index rally', ['NIFTY'], '2026-10-30T05:00:00Z'),
+  story('b', 'Infosys results', ['INFY'], '2026-10-30T03:00:00Z'),
+  story('c', 'Reliance new unit', ['RELIANCE'], '2026-10-30T04:00:00Z'),
+  story('d', 'Tata Motors recall', ['TATAMOTORS'], '2026-10-30T02:00:00Z'),
+  story('e', 'HDFC Bank note', ['HDFCBANK'], '2026-10-30T01:00:00Z'),
+  story('f', 'Reliance and Infosys, older', ['RELIANCE', 'INFY'], '2026-10-29T05:00:00Z'),
+  story('g', 'Undated oil story', [], ''),
+  story('h', 'Rupee falls', [], '2026-10-30T05:30:00Z', {indiaImpact: [{channel: 'currency', interpretation: 'x'}]}),
+  story('i', 'SBI holds rates', ['SBIN'], '2026-10-30T05:50:00Z', {indiaImpact: [{channel: 'rates', interpretation: 'y'}]}),
+];
+const kite = {net: [{tradingsymbol: 'RELIANCE26NOVFUT', quantity: 250}, {tradingsymbol: 'NIFTY2511324500CE', quantity: 0}]};
+const holdings = [{symbol: 'INFY', quantity: 10, dayChangePct: -1.2}, {symbol: 'SBIN', quantity: 0}];
+const watchlist = {cards: [{tradingsymbol: 'TATAMOTORS26NOV900CE'}]};
+const ideas = {ideas: [{payload: {contract: {underlying: 'HDFCBANK'}}}]};
+const mine = {positions: positionSymbols(kite), holdings: holdingSymbols(holdings), watchlist: watchlistSymbols(watchlist), ideas: ideaSymbols(ideas)};
+const moves = movesBySymbol(holdings, {prices: [{symbol: 'RELIANCE', ltp: 1030, close: 1000}, {symbol: 'TATAMOTORS', ltp: 0, close: 0}]});
+const view = groupBySymbol(stories, {...mine, moves});
+const page = {fetchedAt: '2026-10-30T05:59:00Z', total: 120, ingestion: {sourceCount: 18, errors: [{source: 'Reuters RSS', error: 'timeout'}]}, items: []} as any;
+const byId = <T extends {id: string}>(list: T[]) => Object.fromEntries(list.map((k) => [k.id, k])) as Record<string, T>;
+
+describe('T-2490 your own symbols', () => {
+  it('reads the underlying of a contract and ignores closed positions and sold shares', () => {
+    expect(underlyingOf('RELIANCE26NOVFUT')).toBe('RELIANCE');
+    expect(underlyingOf('M&M26NOV3000CE')).toBe('M&M');
+    expect(mine).toEqual({positions: ['RELIANCE'], holdings: ['INFY'], watchlist: ['TATAMOTORS'], ideas: ['HDFCBANK']});
+  });
+});
+
+describe('T-2490 grouping by symbol and ranking', () => {
+  it('one row per symbol, ranked position > holding > watchlist > idea > other; stories naming no stock apart', () => {
+    expect(view.mine.map((r) => [r.symbol, r.tie])).toEqual([['RELIANCE', 'position'], ['INFY', 'holding']]);
+    expect(view.watch.map((r) => [r.symbol, r.tie])).toEqual([['TATAMOTORS', 'watchlist'], ['HDFCBANK', 'idea']]);
+    expect(view.other.map((r) => r.symbol)).toEqual(['SBIN']);   // NIFTY is an index: market-wide, not a stock
+    expect(view.india.map((s) => s.title)).toEqual(['Rupee falls']);
+    expect(view.market.map((s) => s.title)).toEqual(['Index rally', 'Undated oil story']);
+  });
+  it('a row holds every story naming its symbol, newest first; the count is distinct stories touching you', () => {
+    const rel = view.mine[0];
+    expect(rel.stories.map((s) => s.title)).toEqual(['Reliance new unit', 'Reliance and Infosys, older']);
+    expect(rel.newestAt).toBe('2026-10-30T04:00:00Z');
+    expect(view.mine[1].stories.map((s) => s.title)).toEqual(['Infosys results', 'Reliance and Infosys, older']);
+    expect(view.touching).toBe(5);   // b c d e f: f names two of your stocks and counts once
+  });
+  it('says why in plain words and marks an India-effect symbol', () => {
+    expect(view.mine.map((r) => r.why)).toEqual(['You have an open position in RELIANCE', 'You hold INFY']);
+    expect(view.watch.map((r) => r.why)).toEqual(['TATAMOTORS is on your outside-call watchlist', 'HDFCBANK is in a live MarketMind idea today']);
+    expect(groupBySymbol(stories, {positions: ['INFY'], holdings: ['INFY']}).mine[0].why).toBe('You hold INFY and have an open position in it');
+    expect(view.other[0].india).toBe(true);
+  });
+  it('moves come from Kite holdings or the batched price read, else "not available"; never invented', () => {
+    expect(view.mine.map((r) => r.move.text)).toEqual(['+3.00% today', '−1.20% today']);
+    expect(view.watch[0].move).toEqual({pct: null, text: MOVE_UNAVAILABLE});
+    expect(moveText(undefined)).toBe(MOVE_UNAVAILABLE);
+    expect(biggestMove(view)?.symbol).toBe('RELIANCE');
+    expect(biggestMove(groupBySymbol(stories, mine))).toBeNull();
+  });
+  it('asks prices only for your stocks in the news that Kite holdings did not price, capped', () => {
+    expect(symbolsNeedingPrice(view, movesBySymbol(holdings, null))).toEqual(['RELIANCE', 'TATAMOTORS', 'HDFCBANK']);
+    expect(symbolsNeedingPrice(view, new Map(), 2)).toHaveLength(2);
+  });
+  it('with nothing of yours, every stock is "other"', () => {
+    const v = groupBySymbol(stories, {});
+    expect([v.mine.length, v.watch.length, v.touching]).toEqual([0, 0, 0]);
+    expect(v.other.map((r) => r.symbol).sort()).toEqual(['HDFCBANK', 'INFY', 'RELIANCE', 'SBIN', 'TATAMOTORS']);
+  });
+  it('nothing twice: a story sits in at most one card section unless it names several stocks (then once per stock row)', () => {
+    const symbolless = new Set([...view.india, ...view.market].map((s) => s.key));
+    const inRows = [...view.mine, ...view.watch, ...view.other].flatMap((r) => r.stories.map((s) => s.key));
+    expect(inRows.some((k) => symbolless.has(k))).toBe(false);
+    for (const r of [...view.mine, ...view.watch, ...view.other]) expect(new Set(r.stories.map((s) => s.key)).size).toBe(r.stories.length);
+  });
+});
+
+describe('T-2490 refinements: what a symbol is, and card widths', () => {
+  it('one rule: indices, commodities and currency pairs are not stocks', () => {
+    for (const s of ['NIFTY', 'NIFTY50', 'NIFTYBANK', 'BANKNIFTY', 'FINNIFTY', 'SENSEX']) expect(symbolKind(s)).toBe('index');
+    for (const s of ['XAUUSD', 'XAGUSD', 'CRUDEOIL']) expect(symbolKind(s)).toBe('commodity');
+    expect(['USDINR', 'EURUSD'].map(symbolKind)).toEqual(['currency', 'currency']);
+    for (const s of ['INFY', 'RELIANCE', 'NIFTYBEES', 'GOLDBEES', 'M&M']) expect(symbolKind(s)).toBe('stock');   // ETFs trade like stocks
+  });
+  it('their stories go market-wide, not under "Other stocks"; an index you hold still gets its row; a mixed story keeps its stock', () => {
+    const list = [story('x', 'Gold jumps', ['XAUUSD', 'XAGUSD'], '2026-10-30T05:00:00Z'), story('y', 'Sensex ends up', ['SENSEX'], '2026-10-30T04:00:00Z'),
+      story('z', 'Infosys and Nifty', ['INFY', 'NIFTY50'], '2026-10-30T03:00:00Z')];
+    const v = groupBySymbol(list, {});
+    expect(v.other.map((r) => r.symbol)).toEqual(['INFY']);
+    expect(v.market.map((s) => s.title)).toEqual(['Gold jumps', 'Sensex ends up']);
+    expect(groupBySymbol(list, {positions: ['SENSEX']}).mine.map((r) => r.symbol)).toEqual(['SENSEX']);
+  });
+});
+
+describe('T-2490 KPI strip', () => {
+  it('answers what touches you, the biggest move, how new, feed health; no vanity counts, no index prices', () => {
+    const k = newsKpis([page], {stories, view, now: NOW});
+    expect(k.map((x) => x.label)).toEqual(['Your stocks', 'Biggest move', 'Newest on yours', 'Feed', 'India effect', 'Newest story']);
+    const v = byId(k);
+    expect(v.yours).toMatchObject({value: '4', unit: 'stocks', change: '5 stories', state: 'act'});
+    expect(v.mover).toMatchObject({value: 'RELIANCE', change: '+3.00%', changeValue: 3, changeKind: 'price', state: 'act'});
+    expect(v.fresh).toMatchObject({value: '2', unit: 'h ago'});   // c at 04:00Z, two hours before NOW
+    expect(v.feed).toMatchObject({value: 'Partial', change: '1 failed', state: 'act', outlets: 18});
+    expect(v.feed.failures).toEqual([{source: 'Reuters RSS', error: 'timeout', at: '2026-10-30T05:59:00Z'}]);
+    expect(v.india).toMatchObject({value: '2', unit: 'stories'});
+    expect(v.newest).toMatchObject({value: '10', unit: 'min ago'});
+    for (const x of k) {
+      expect(String(x.value ?? '').length, `${x.id} value`).toBeLessThanOrEqual(10);
+      expect(String(x.change ?? '').length, `${x.id} change`).toBeLessThanOrEqual(12);
+      expect(x).toMatchObject({staleAfterS: NEWS_STALE_AFTER_S});
+    }
+    expect(k.some((x) => /NIFTY|outlets|library/i.test(String(x.label)))).toBe(false);   // index prices: market strip; library: System › AI
+  });
+  it('honest unknowns: no story of yours, moves unknown, your reads not answered, still loading', () => {
+    const none = byId(newsKpis([page], {stories, view: groupBySymbol(stories, {}), now: NOW}));
+    expect(none.yours).toMatchObject({value: '0', state: 'info'});
+    expect(none.mover).toMatchObject({value: null, reason: 'no story names your stocks'});
+    expect(byId(newsKpis([page], {stories, view: groupBySymbol(stories, mine), now: NOW})).mover.reason).toBe('move today not available for your stocks in the news');
+    const unread = byId(newsKpis([page], {stories, view: groupBySymbol(stories, {}), mineState: 'none', now: NOW}));
+    expect(unread.yours).toMatchObject({value: null, reason: 'your positions, holdings, watchlist and ideas could not be read'});
+    const loading = newsKpis([page], {stories, view, mineState: 'loading', now: NOW});
+    expect(loading.slice(0, 3).every((x) => x.loading)).toBe(true);
+    expect(loading[3].value).toBe('Partial');
+  });
+  it('feed: loading, failed, AI off, AI busy (info, never "off"), closed market', () => {
+    expect(newsKpis([undefined], {stories: [], view}).every((k) => k.loading)).toBe(true);
+    expect(newsKpis([undefined], {stories: [], view, failed: true}).every((k) => k.reason === 'the news feed did not answer')).toBe(true);
+    const ok = {...page, ingestion: {sourceCount: 4, errors: []}};
+    expect(byId(newsKpis([ok], {stories, view, aiOff: true, now: NOW})).feed).toMatchObject({value: 'Stored', change: 'AI is off', state: 'act'});
+    expect(byId(newsKpis([ok], {stories, view, aiBusy: 'AI busy · status 40 s old', now: NOW})).feed).toMatchObject({value: 'OK', change: 'AI busy · status 40 s old', state: 'info'});
+    expect(byId(newsKpis([ok], {stories, view, now: NOW})).feed).toMatchObject({value: 'OK', change: '4 outlets', state: 'ok', failures: []});
+    expect(newsKpis([ok], {stories, view, now: NOW, closed: true}).every((k) => k.closed === true)).toBe(true);
+  });
+});
+
+describe('T-2490 cards', () => {
+  const ok = {status: 'ok' as const, loaded: 9, matching: 9};
+  it('reading order: yours (act), watchlist and ideas (watch), other stocks, India effect, market-wide', () => {
+    const plan = newsCardPlan(view, ok);
+    expect(plan.map((p) => [p.id, p.urgency, p.count])).toEqual([['mine', 'act', 2], ['watch', 'watch', 2], ['other', 'info', 1],
+      ['india', 'info', 1], ['market', 'info', 2]]);
+    expect(plan[0].title).toBe('Your positions and holdings · 2');
+    expect(plan.length).toBeLessThanOrEqual(10);
+  });
+  it('nothing of yours: one "Your stocks" line instead of two empty cards; unread sources are named', () => {
+    const plan = newsCardPlan(groupBySymbol(stories, {}), {...ok, unread: ['positions (Kite)']});
+    expect(plan[0]).toMatchObject({id: 'yours', line: 'No story shown names a stock you hold, trade, watch or have an idea on.', footer: 'Not read: positions (Kite)'});
+    expect(newsCardPlan(groupBySymbol(stories, {}), {...ok, mineState: 'none', unread: ['a', 'b']})[0]).toMatchObject({
+      line: 'Your positions, holdings, watchlist and ideas could not be read, so no story is matched to them.', footer: undefined});
+    expect(newsCardPlan(groupBySymbol(stories, {}), {...ok, mineState: 'loading'})[0].line).toBe('Reading your positions, holdings, watchlist and ideas…');
+    expect(newsCardPlan(view, {...ok, unread: ['ideas']})[0].footer).toBe('Not read: ideas');
+  });
+  it('loading, error, empty feed, refreshing and no match are each one line', () => {
+    expect(newsCardPlan(view, {status: 'loading', loaded: 0, matching: 0})).toEqual([]);
+    expect(newsCardPlan(view, {status: 'error', error: 'HTTP 502', loaded: 0, matching: 0})).toEqual([{id: 'none', title: 'Market news', urgency: 'info', state: 'na', line: 'HTTP 502'}]);
+    expect(newsCardPlan(view, {status: 'ok', loaded: 0, matching: 0, noSources: 'No configured news sources responded.'})[0]).toMatchObject({title: 'No stories', line: 'No configured news sources responded.'});
+    expect(newsCardPlan(view, {status: 'ok', loaded: 0, matching: 0, refreshing: true})[0].title).toBe('Checking the news feed');
+    expect(newsCardPlan(view, {status: 'ok', loaded: 9, matching: 0})).toEqual([{id: 'none', title: 'No stories match', urgency: 'info',
+      line: 'No stories match these filters. Widen the window or clear the search.'}]);
+  });
+});
+
+describe('T-2490 rows, drawer content and toolbar (server render)', () => {
+  afterEach(() => vi.restoreAllMocks());
+  it('a symbol row: symbol, coloured signed move, tie chip, count, IST time, newest headline', () => {
+    const html = renderToStaticMarkup(<DrawerProvider><SymbolRows rows={view.mine} now={NOW} /></DrawerProvider>);
+    expect(html).toContain('data-symbol="RELIANCE"');
+    expect(html).toMatch(/data-tone="up"[^>]*>\+3\.00%</);
+    expect(html).toMatch(/data-tone="down"[^>]*>−1\.20%</);
+    expect(html).toContain('>Position<');
+    expect(html).toContain('2 stories');
+    expect(html).toContain('09:30 IST');   // 04:00Z
+    expect(html).toContain('Reliance new unit');
+    const na = renderToStaticMarkup(<Move pct={null} />);
+    expect(na).toContain(`title="${MOVE_UNAVAILABLE}"`);
+  });
+  it('story rows and the story drawer: source, AI summary labelled with its provider, original link', () => {
+    const withAi = mapStory({id: 'z', title: 'Rupee note', url: 'https://x.test/z', publishedAt: '2026-10-30T05:30:00Z', region: 'IN', description: 'Source text',
+      aiPreview: {status: 'SUMMARISED', summary: 'Short summary', provider: 'ollama', model: 'qwen3:8b'}} as any, NOW);
+    expect(renderToStaticMarkup(<DrawerProvider><StoryRows stories={[withAi]} now={NOW} /></DrawerProvider>)).toContain('AI summary');
+    const full = renderToStaticMarkup(<StoryFull story={withAi} />);
+    expect(full).toContain('AI · qwen3:8b · ollama · not advice');
+    expect(full).toContain('Short summary');
+    expect(full).toContain('From the source:');
+    expect(full).toContain('Read the original');
+    expect(storyAi({status: 'NOT_SUMMARISED_YET', summary: null})).toBeNull();
+    expect(storyAi({status: 'WITHHELD', summary: 'Summary withheld: it used trade words.', provider: 'p', model: 'm'})?.withheld).toBe(true);
+    expect(renderToStaticMarkup(<StoryFull story={stories[0]} />)).not.toContain('AI ·');
+  });
+  it('times are IST: today as a clock, older days as a date, missing said so', () => {
+    expect(rowTime('2026-10-30T05:50:00Z', NOW)).toBe('11:20 IST');
+    expect(rowTime('2026-10-29T05:00:00Z', NOW)).toBe('29 Oct');
+    expect(rowTime('', NOW)).toBe('time n/a');
+  });
+  it('the toolbar is one slim row of compact .ui-btn buttons; no library or index figures', () => {
+    const html = renderToStaticMarkup(<NewsToolbar windowHours={72} onWindow={() => {}} search="" onSearch={() => {}} linkedOnly onLinked={() => {}}
+      count="9 shown · 9 of 120 loaded" onRefresh={() => {}} refreshing={false} refreshDisabled={false} onMore={() => {}} moreLabel="Load more" moreDisabled={false} error="" />);
+    expect(html.match(/class="ui-btn"/g)).toHaveLength(2);
+    expect(html).toContain('aria-label="Publication window"');
+    expect(html).toContain('aria-label="Search headlines"');
+    expect(html).toContain('NSE-linked only');
+    expect(html).toContain('9 shown · 9 of 120 loaded');
+    expect(html).not.toMatch(/System › AI|library/i);
+  });
+  it('server rendering emits no layout-effect warnings', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderToString(<DrawerProvider><SymbolRows rows={view.other} now={NOW} /><StoryRows stories={view.india} now={NOW} /></DrawerProvider>);
+    expect(error.mock.calls.flat().join(' ')).not.toContain('useLayoutEffect does nothing on the server');
+  });
+});

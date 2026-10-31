@@ -42,14 +42,17 @@ describe('T-2357 card grids follow the card, not the screen', () => {
       for (const [sel, body] of rules(rel)) if (sels.includes(sel)) expect(body, `${rel} ${sel}`).not.toMatch(FIXED);
     }
   });
+  it('retires the unused legacy global card grids after caller search', () => {
+    const css = noComments(read('app/globals.css'));
+    for (const selector of ['.fno-analytics-grid', '.opportunity-board', '.opportunity-levels',
+      '.opportunity-card .opportunity-levels']) {
+      expect(css, selector).not.toContain(selector);
+    }
+  });
   it('the Market overview columns, the recap metrics and the facts lists use the shared rule', () => {
     expect(read('components/dashboard/MorningBrief.jsx')).toMatch(/styles\.columns\} fit-grid/);
     expect(read('components/dashboard/EveningRecap.jsx')).toMatch(/styles\.recapMetrics\} fit-grid/);
-    expect(read('components/desk/TodayPlanStrip.jsx')).toMatch(/styles\.recapMetrics\} fit-grid/);
     expect(read('components/market-insight/parts.jsx')).toMatch(/s\.facts\} fit-grid/);
-    expect(read('components/BatchWorkspace.jsx')).toMatch(/styles\.stats\} fit-grid/);
-    expect(read('components/WorkspaceOperations.module.css')).toMatch(/\.stats\s*\{[^}]*--card-min:\s*130px/);
-    expect(read('components/WorkspaceOperations.module.css')).not.toMatch(/\.stats\s*\{[^}]*grid-template-columns/);
     expect(read('components/chart/LiveChartView.jsx')).not.toMatch(/className=\{styles\.kv\}/);
   });
   it('a name / value row lets the value drop under the name instead of shrinking it below a word', () => {
