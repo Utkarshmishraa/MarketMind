@@ -84,9 +84,16 @@ and hand back the `GUARDS PASSED <sha>` line for each.
 3. **T-2535:** the service tables in `core/AGENTS.md` and `ai/AGENTS.md` still use old names. Change them to broker,
    ideas, trades, market-data and collector. Docs only; every rule stays word for word.
 
-`python scripts/tasks.py show T-xxxx` has each ticket's files, acceptance line and test command.
+4. **T-2537:** server-sent text that the web shows still says "Orchestrator" or "Signal engine". Use plain words.
+   Never change stored values, field names, env names or log event names. Leave `core/ideas/header_facts.py` alone.
+   Extend `tests/ops/architecture/test_t2508_no_codenames.py` to cover both words. Extending a guard is allowed;
+   weakening one is not.
 
-**Then, the board triage below, batch 2 onward.**
+`python scripts/tasks.py show T-xxxx` has each ticket's files, acceptance line and test command. T-2533 is done and
+merged.
+
+**Then, the board triage below, batch 2 onward, until every IN REVIEW ticket has a round-10 note.** Work in batches of 50.
+Hand back after each batch. For UNCLEAR, say in one line what would settle it: a file, a page or a session check.
 
 ### Board triage
 
