@@ -6,7 +6,7 @@ import { test } from 'vitest';   // vitest collects this folder (node:test found
 
 const here = dirname(fileURLToPath(import.meta.url));
 const client = readFileSync(resolve(here, '../lib/desk-logic/desk-ai.js'), 'utf8');
-const server = readFileSync(resolve(here, '../../orchestrator/aiad_text.py'), 'utf8');
+const server = readFileSync(resolve(here, '../../ideas/aiad_text.py'), 'utf8');
 
 test('T-577: browser waits longer than the server AIAD request budget', () => {
   const clientMs = Number(client.match(/const TIMEOUT_MS = (\d+);/)?.[1]);
