@@ -237,6 +237,7 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .performanceCard .cal { width: 100%; table-layout: fixed; }
 .performanceCard .cal td { min-width: 0; height: 24px; padding: 2px; overflow-wrap: break-word; }
 .performanceCard .calendars { gap: 6px; }
+.performanceCard .checklist { margin: 2px 0 6px; padding-left: 18px; font-size: 13px; display: grid; gap: 3px; }
 @media (min-width: 600px) {
   .performance > .panelHead, .performance > p { flex: none; }
   .performanceColumns { flex: 0 0 auto; min-height: auto; }

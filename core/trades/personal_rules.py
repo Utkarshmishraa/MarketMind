@@ -197,7 +197,9 @@ def advisory_limits(config_dir: Path | None = None) -> dict:
             "guardrails_enabled": guard.get("enabled") is True,
             # T-993: the after-exit card's window and the re-entry record's lookback (display values, UNCALIBRATED)
             "after_exit_minutes": _positive(guard.get("after_exit_card_minutes")),
-            "reentry_lookback_days": _positive(guard.get("reentry_lookback_days"))}
+            "reentry_lookback_days": _positive(guard.get("reentry_lookback_days")),
+            # T-993 part 3: the trade-type checklist's lookback on Performance (display value, UNCALIBRATED)
+            "losing_types_lookback_days": _positive(guard.get("losing_types_lookback_days"))}
 
 
 def _positive(value) -> float | None:

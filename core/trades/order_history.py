@@ -500,6 +500,20 @@ def execution(leg: dict, orders: dict[str, dict], limit: float | None) -> dict:
                      "is recorded, so the size at the best bid / ask is unknown. Facts about execution, not advice."}
 
 
+def leg_band(execution: dict | None) -> str:
+    """T-993 part 3: a leg's liquidity band (THIN | LIQUID | UNKNOWN), the band its entry order's contract had (the
+    first entry fact with a known band; a leg with no entry fact, its exit's). UNKNOWN when no order record has one."""
+    ex = execution or {}
+    if ex.get("status") != "AVAILABLE":
+        return "UNKNOWN"
+    for facts in (ex.get("entries") or [], ex.get("exits") or []):
+        for fact in facts:
+            band = (fact.get("liquidity") or {}).get("band")
+            if band in ("THIN", "LIQUID"):
+                return band
+    return "UNKNOWN"
+
+
 def summary(items: list[dict]) -> dict:
     """Pattern over the period: how often exits waited more than WAIT_CUT_S, by the contract's liquidity band."""
     bands: dict[str, list[float]] = {}
