@@ -64,6 +64,30 @@ export function mergeCandles(older, current) {
   return [...byTime.values()].sort((a, b) => a.time - b.time);
 }
 
+/**
+ * T-2103 / T-1986: the chart's first candle read is drawn on its own. `read(first)` answers the selected range;
+ * `show(body)` draws it at once; then, when `olderFor(body)` names an older page (T-1106: EMA 20 ready right after the
+ * open), that page is read and `show` gets the merged candles. Before, the chart drew nothing until both reads had
+ * answered. An older page that fails or is empty keeps what is drawn; `aborted()` true stops both steps. Returns the
+ * last answer shown (null when aborted before the first).
+ */
+export async function readFirstThenOlder({ first, olderFor, read, show, aborted = () => false }) {
+  const body = await read(first);
+  if (aborted()) return null;
+  show(body, { first: true });
+  const older = olderFor(body);
+  if (!older) return body;
+  try {
+    const page = await read(older);
+    if (aborted() || !page?.candles?.length) return body;
+    const merged = { ...body, candles: mergeCandles(page.candles, body.candles) };
+    show(merged, { first: false });
+    return merged;
+  } catch {
+    return body;   // the first answer stays drawn; the older page is only history for the indicators
+  }
+}
+
 // Scroll-back trigger: ask for older candles when fewer than `threshold` bars remain to the left of the view.
 export function needsOlder(logicalRange, { threshold = 20, loading = false, exhausted = false } = {}) {
   return !!logicalRange && !loading && !exhausted && logicalRange.from < threshold;

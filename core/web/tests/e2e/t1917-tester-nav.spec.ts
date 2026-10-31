@@ -1,5 +1,6 @@
 import {test, expect, type Page} from './support/test';
-import {SHELL_NOW, mockShell} from './support/shell-fixtures';
+import {ALERTS_VIEW, SHELL_NOW, mockShell} from './support/shell-fixtures';
+import {stripPrivate} from '../../lib/owner-private.mjs';
 import {mockTrades} from './support/trades-fixtures';
 
 // T-1917 (owner 25 Oct): a tester (a Tailscale login not in MIA_OWNER_TAILSCALE_LOGINS; the server says so in
@@ -83,7 +84,9 @@ test.describe('T-1981 owner trades are private', () => {
 
   test('a tester Trades page shows one plain line and no owner trade row', async ({page}) => {
     await page.clock.setFixedTime(SHELL_NOW);
-    await mockTrades(page);
+    // the shell's alerts read is a stripped read too (middleware -> /api/private-read): the server's own stripPrivate.
+    // T-1999: it is read when the page starts, so the old unstripped fixture showed the owner's alerts before this check
+    await mockTrades(page, {alerts: stripPrivate(ALERTS_VIEW)});
     await refusePersonal(page);
     await asTester(page);
     await page.goto('/personal-trades');
