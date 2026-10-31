@@ -332,7 +332,9 @@ describe('UNAVAILABLE paths', () => {
     const t = text(html);
     const kpis = dashboardKpis(view);
     expect(kpis.find(k => k.id === 'stocks').reason).toContain('Kite session expired');
-    expect(html).not.toContain('data-card="desk"');   // the monitor did not answer: no ideas line, never a 0
+    expect(html).toContain('data-card="desk"'); // failed read has its own retry, never an invented zero
+    expect(t).toContain('Could not read waiting ideas');
+    expect(html).not.toContain('data-testid="desk-waiting"');
     expect(t).toContain('Kite session expired');
     expect(html).not.toContain('data-testid="daily-budget"');
   });
