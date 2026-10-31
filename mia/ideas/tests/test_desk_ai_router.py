@@ -316,17 +316,47 @@ def test_no_pre_generation_while_the_ai_is_down_or_out_of_session(monkeypatch):
     assert _pregen_case(monkeypatch, ai_fails=True)[1] == ["i-1"]   # a stopped AI is never asked by the hint
     assert _pregen_case(monkeypatch, session=False)[1] == ["i-1"]
 
-def test_ask_and_explain_carry_the_users_own_trades_from_the_tracker_summary():
+def test_ask_carries_the_users_own_trades_from_the_tracker_summary():
     """Rehearsal 9 Oct: the ask answer said "no user trades" while one was open: the evidence had only MIA's
-    decisions. Now both routes carry the Trade Tracker summary (personal_summary_router) as personal_trades."""
+    decisions. The owner's question carries the Trade Tracker summary (personal_summary_router) as personal_trades."""
     summary = {"available": True, "day_totals": {"open_legs": 1}, "open_legs": [{"name": "NIFTY 22200 CE (SIMULATED)",
                                                                               "r_multiple_now": -0.15}]}
     c, calls = client(answer_text="One trade of yours is open.", personal=summary)
     assert c.post("/api/orchestrator/desk/ai/ask", json={"question": "What should I check?"}, headers=OWNER).json()["available"]
     assert calls[-1][2]["personal_trades"] == summary
     assert "not the user's trades" in calls[-1][2]["note"]
-    c.get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"})
-    assert calls[-1][0] == "desk_explain" and calls[-1][2]["personal_trades"] == summary
+
+
+OWNER_TRADE_FIELDS = ("personal_trades", "your_trades", "open_legs", "day_totals", "closed_legs_latest")
+
+
+def test_t2502_explain_evidence_has_no_owner_trades_and_one_cached_answer_serves_owner_and_viewer():
+    """T-2502: an explanation is cached per idea and shown to every viewer, so its evidence is the idea alone: the
+    Trade Tracker is never read for it and no owner-trade field reaches the AI. Owner and viewer get the same answer."""
+    summary = {"available": True, "day_totals": {"open_legs": 1}, "open_legs": [{"name": "NIFTY 22200 CE", "pnl": 715}]}
+    reads = []
+    calls = []
+
+    async def answer_fn(question, evidence, purpose):
+        calls.append((purpose, evidence))
+        return {"answer": "Why it fired: SIMULATED breakout at 100.", "provider": {"label": "qwen via AIAD (local model)"}}
+
+    async def personal_fn(day=None):
+        reads.append(day)
+        return summary
+
+    app = FastAPI()
+    app.include_router(desk_ai_router.build_router(Repo(), Store(), None, answer_fn=answer_fn, personal_fn=personal_fn,
+                                                   inline_wait_s=2.0))
+    c = TestClient(app)
+    owner = c.get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"}, headers=OWNER).json()
+    viewer = c.get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"},
+                   headers={"X-MarketMind-Loopback-Write": ""}).json()
+    assert owner["available"] and viewer.pop("cached") is True and owner.pop("cached", False) is False
+    assert viewer == owner                                              # one answer, whoever asked first
+    assert [p for p, _ in calls] == ["desk_explain"] and reads == []    # generated once; the Tracker never read
+    text = json.dumps(calls[0][1])
+    assert not [f for f in OWNER_TRADE_FIELDS if f in text] and "715" not in text and "NIFTY 22200 CE" not in text
 
 
 def test_t2498_a_view_only_question_never_carries_the_owners_trades():
@@ -467,7 +497,7 @@ def test_debrief_budget_is_the_trackers_day_budget():
     assert "today's basis" in risk["source"] and "profit is not a loss" in risk["used_basis"]
 
 
-# --- 24 Oct perf (Decisions: Explain p95 17 s): one AI generation per idea status, and the two evidence reads side by side
+# --- 24 Oct perf (Decisions: Explain p95 17 s): one AI generation per idea status
 def test_idea_explain_cache_survives_a_new_event_but_not_a_status_change(monkeypatch):
     c, calls = client()
     current = {**IDEA, "events": list(IDEA["events"])}
@@ -481,23 +511,16 @@ def test_idea_explain_cache_survives_a_new_event_but_not_a_status_change(monkeyp
     assert len(calls) == 2
 
 
-def test_idea_explain_reads_personal_trades_and_the_quote_side_by_side(monkeypatch):
+def test_idea_explain_reads_the_option_quote_and_not_the_owners_trades(monkeypatch):
     from ideas.ideas import liquidity
-    started: dict[str, asyncio.Event] = {}
-
-    def flag(name):
-        return started.setdefault(name, asyncio.Event())
+    quoted = []
 
     async def prefetch(contracts, wait=False):
-        flag("quote").set()
-        await asyncio.wait_for(flag("personal").wait(), 2)   # only finishes when the personal read runs at the same time
-        flag("quote_done").set()
+        quoted.append(contracts)
         return {}
 
     async def personal_fn(day=None):
-        flag("personal").set()
-        await asyncio.wait_for(flag("quote").wait(), 2)
-        return {"available": True, "closed_count": 0}
+        raise AssertionError("T-2502: an explanation never reads the owner's trades")
 
     monkeypatch.setattr(liquidity, "prefetch_contract_quotes", prefetch)
     option = {**IDEA, "contract": {"tradingsymbol": "NIFTY26OCT24500CE"}}
@@ -512,6 +535,5 @@ def test_idea_explain_reads_personal_trades_and_the_quote_side_by_side(monkeypat
     app.include_router(desk_ai_router.build_router(Repo(), Store(), None, answer_fn=answer_fn, personal_fn=personal_fn, inline_wait_s=2.0))
     body = TestClient(app).get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"}).json()
     assert body["available"], body
-    # run one after the other, the first read times out waiting for the second and is reported as failed
-    assert seen[0]["personal_trades"] == {"available": True, "closed_count": 0}
-    assert started["quote_done"].is_set() and "quote read failed" not in seen[0]["idea"]["card_state"]["quote_words"]
+    assert quoted and "personal_trades" not in seen[0]
+    assert "quote read failed" not in seen[0]["idea"]["card_state"]["quote_words"]

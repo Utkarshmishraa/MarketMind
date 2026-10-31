@@ -194,7 +194,8 @@ def test_state_uses_project_local_windows_bind_mounts_and_api_urls_use_service_d
 DEAD_FLAG = "MARKETMIND_API_TOKEN_REQUIRED"
 TOKEN_ENV = "MARKETMIND_SERVICE_TOKEN_FILE"
 TOKEN_HOLDERS = {s["name"] for s in SERVICES if s["tier"] == 1}   # every always-on service; never on-demand ai
-GUARDED_APPS = {"ideas": "mia/ideas/api.py", "trades": "mia/trades/api.py", "broker": "mia/broker/src/app_factory.py"}
+GUARDED_APPS = {"ideas": "mia/ideas/api.py", "trades": "mia/trades/api.py", "broker": "mia/broker/src/app_factory.py",
+                "collector": "mia/collector/service.py"}   # T-2502: POST /leases
 CODE_SUFFIXES = {".py", ".js", ".jsx", ".mjs", ".ts", ".tsx", ".sh", ".ps1", ".yaml", ".yml"}
 CODE_SKIP = {"node_modules", ".venv", "venv", "__pycache__", ".next", "local-data"}
 
@@ -225,7 +226,7 @@ def test_service_token_is_mounted_read_only_into_exactly_the_writers():
     assert services["web"]["group_add"] == ["10001"]   # the client (uid 1000) reads the 0640 file on Linux hosts
 
 
-def test_the_three_write_services_install_the_guard():
+def test_the_write_services_install_the_guard():
     for service, path in GUARDED_APPS.items():
         text = (ROOT / path).read_text(encoding="utf-8")
         assert f"install_service_token_guard(app, '{service}')" in text, path

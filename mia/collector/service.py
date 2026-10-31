@@ -1408,6 +1408,8 @@ class Engine:
 def create_app(engine: "Engine | None", config_error: str | None = None):
     from fastapi import Body, FastAPI, Query
     app = FastAPI(title="Market Minds signal engine", docs_url=None, redoc_url=None, openapi_url=None)
+    from shared.observability.service_token import install_service_token_guard
+    install_service_token_guard(app, 'collector')  # T-2502: POST /leases subscribes contracts; writes need the token
 
     @app.get("/health/live")
     async def health_live():
@@ -1503,7 +1505,8 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
     def _unavailable(reason: str) -> dict:
         return {"ws": {"state": "unavailable", "connected": False, "reason": reason}, "ticks": {}}
 
-    # -- T-1552 / T-1553 stage 3: bar leases. Loopback / private network only; market data only, no account data.
+    # -- T-1552 / T-1553 stage 3: bar leases. Private network, and the POST needs the machine's service token (T-2502:
+    # the ai container is on the same network and has no token); market data only, no account data.
     @app.post("/leases")
     async def leases_post(body: dict = Body(...)):
         """``{"contracts": [{"token": int, "symbol": "NIFTY26OCT24500CE"}, ...], "tier": "C"|"D", "ttl_s": 300}``:
