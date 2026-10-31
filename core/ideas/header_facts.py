@@ -47,8 +47,12 @@ _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
 HOLIDAY_LOOKAHEAD_DAYS = 14
 
 
-def _item(item_id: str, level: str, words: str, lines: list[str] | None = None) -> dict[str, Any]:
-    out = {"id": item_id, "title": TITLES[item_id], "level": level, "words": words, "fix_href": FIX_HREF[item_id]}
+def _item(item_id: str, level: str, words: str, lines: list[str] | None = None, *, glance: str) -> dict[str, Any]:
+    """One readiness item. ``words`` = the full sentence (the Health drawer); ``glance`` = its short state for the card
+    face (T-2532, owner 31 Oct "rows of sentences": a short answer per item, the sentence one click away): a few plain
+    words, at most the web's layout glanceWords."""
+    out = {"id": item_id, "title": TITLES[item_id], "level": level, "words": words, "glance": glance,
+           "fix_href": FIX_HREF[item_id]}
     return {**out, "lines": lines} if lines else out
 
 
@@ -95,6 +99,12 @@ def _duration(seconds: float) -> str:
     return f"{s // 3600} h {s % 3600 // 60} min" if s % 3600 // 60 else f"{s // 3600} h"
 
 
+def _short_age(seconds: float) -> str:
+    """The coarse age of a glance: "40 s", "12 min", "23 h"."""
+    s = max(0, int(round(seconds)))
+    return f"{s} s" if s < 60 else f"{s // 60} min" if s < 3600 else f"{s // 3600} h"
+
+
 def _plural(n: int, word: str) -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
 
@@ -112,20 +122,21 @@ def kite_item(kite: dict | None, now: datetime, machine: str | None = None) -> d
     would log the live machine out), so there it is information, never a fix (the old web's "Dev PC: no login")."""
     from shared.contracts.kite_session import token_valid_until
     if machine == DEV:
-        return {**_item("kite", INFO, "Dev PC: no Kite login, by design"), "state": "dev", "machine": DEV}
+        return {**_item("kite", INFO, "Dev PC: no Kite login, by design", glance="Dev PC"), "state": "dev", "machine": DEV}
     state = (kite or {}).get("state")
     extra = {"machine": machine}
     if state == "connected":
         until = token_valid_until(now)
-        return {**_item("kite", INFO, f"Kite OK until {until:%H:%M}"), "state": state, "valid_until": until.isoformat(),
+        return {**_item("kite", INFO, f"Kite OK until {until:%H:%M}", glance=f"OK until {until:%H:%M}"), "state": state, "valid_until": until.isoformat(),
                 **extra}
     if state == "expired":
-        return {**_item("kite", ACT, "Kite login needed: the token has expired"), "state": state, **extra}
+        return {**_item("kite", ACT, "Kite login needed: the token has expired", glance="Log in"), "state": state, **extra}
     if state == "unconfigured":
-        return {**_item("kite", ACT, "Kite not set up on this machine"), "state": state, **extra}
+        return {**_item("kite", ACT, "Kite not set up on this machine", glance="Not set up"), "state": state, **extra}
     if state == "unverified":
-        return {**_item("kite", WATCH, "Kite login not checked yet today"), "state": state, **extra}
-    return {**_item("kite", WATCH, f"Kite state not known ({(kite or {}).get('reason') or 'no answer'})"),
+        return {**_item("kite", WATCH, "Kite login not checked yet today", glance="Not checked"), "state": state, **extra}
+    return {**_item("kite", WATCH, f"Kite state not known ({(kite or {}).get('reason') or 'no answer'})",
+                         glance="Not known"),
             "state": "unknown", **extra}
 
 
@@ -164,11 +175,12 @@ def ban_item(ban: dict | None, error: str | None = None, *, now: datetime | None
     check = (ban or {}).get("check")
     if check == "PASS":
         names = ((ban or {}).get("list") or {}).get("count")
-        return _item("ban", INFO, "Ban list loaded" + (f" ({names} names)" if isinstance(names, int) else ""))
+        return _item("ban", INFO, "Ban list loaded" + (f" ({names} names)" if isinstance(names, int) else ""),
+                     glance=_plural(names, "name") if isinstance(names, int) else "Loaded")
     if check == "N/A":
-        return _item("ban", INFO, "Ban list not needed today")
+        return _item("ban", INFO, "Ban list not needed today", glance="Not needed")
     if check not in ("WARN", "FAIL"):
-        return _item("ban", WATCH, f"Ban list not read ({error or 'no answer'})")
+        return _item("ban", WATCH, f"Ban list not read ({error or 'no answer'})", glance="Not read")
     attempts = [a for a in (ban or {}).get("attempts") or [] if isinstance(a, dict)]
     lines = [attempt_line(a) for a in attempts] or ["no fetch attempt recorded since the previous evening"]
     wait = _num(((ban or {}).get("retry") or {}).get("wait_seconds")) or 0
@@ -178,8 +190,8 @@ def ban_item(ban: dict | None, error: str | None = None, *, now: datetime | None
     after = next_try(now, slots, cutoff)
     if check == "WARN":
         return _item("ban", WATCH, ((ban or {}).get("reason") or "Using the previous trading day's ban list") + after,
-                     lines)
-    return _item("ban", ACT, "Ban list missing: stock-option ideas are held" + after, lines)
+                     lines, glance="Yesterday's list")
+    return _item("ban", ACT, "Ban list missing: stock-option ideas are held" + after, lines, glance="Missing")
 
 
 def expiry_kind(expiries: list, iso: str) -> str:
@@ -271,33 +283,38 @@ def calendar_item(day_state: str | None, coverage: dict | None, *, detail: dict 
     """The session calendar for today (shared.session day_state; coverage = Schedule.coverage, T-766); ``detail`` =
     calendar_detail of a verified trading day (lines; an expiry today is named in the words)."""
     if day_state in (None, "UNKNOWN", "SPECIAL_PENDING", "UNVERIFIED"):
-        return _item("cal", ACT, "Session calendar not verified for today: no new alerts")
+        return _item("cal", ACT, "Session calendar not verified for today: no new alerts", glance="Not verified")
     cov = coverage or {}
     if cov.get("state") == "BLOCK":
-        return _item("cal", ACT, cov.get("detail") or "Holiday calendar not verified")
+        return _item("cal", ACT, cov.get("detail") or "Holiday calendar not verified", glance="Not verified")
     lines = (detail or {}).get("lines") or None
     if cov.get("state") == "WARN":
-        return _item("cal", WATCH, cov.get("detail") or "Holiday calendar ends soon", lines)
+        return _item("cal", WATCH, cov.get("detail") or "Holiday calendar ends soon", lines, glance="Ends soon")
     words = {"OPEN": "Calendar verified: a trading day", "WEEKEND": "Calendar verified: weekend",
              "HOLIDAY": "Calendar verified: exchange holiday"}.get(day_state, "Calendar verified")
+    glance = {"OPEN": "Trading day", "WEEKEND": "Weekend", "HOLIDAY": "Holiday"}.get(day_state, "Verified")
     if day_state in ("WEEKEND", "HOLIDAY") and next_session is not None:
         words += f" · next session {_day(next_session)}"
+        glance = f"Opens {_day(next_session)}"
     expiring = (detail or {}).get("expiring") or []
     if expiring:
         words += f" · {', '.join(expiring)} expires today"
-    return _item("cal", INFO, words, lines)
+        glance = "Expiry today"
+    return _item("cal", INFO, words, lines, glance=glance)
 
 
 def data_item(data: dict) -> dict[str, Any]:
     """Today's data: the capture state (header.data). The data service and its age are the market item's."""
     capture, market_open = data.get("capture"), bool(data.get("market_open"))
     if capture == DOWN:
-        return _item("data", ACT if market_open else WATCH, f"Capture down: {data.get('capture_reason')}")
+        return _item("data", ACT if market_open else WATCH, f"Capture down: {data.get('capture_reason')}",
+                     glance="Capture down")
     if capture == GAP:
-        return _item("data", WATCH, f"Capture gap: {data.get('capture_reason')}")
+        return _item("data", WATCH, f"Capture gap: {data.get('capture_reason')}", glance="Capture gap")
     if capture == RESTING:
-        return _item("data", INFO, "Capture resting until the morning start")
-    return _item("data", INFO, "Data fresh" if market_open else "Market closed: the last session's data")
+        return _item("data", INFO, "Capture resting until the morning start", glance="Resting")
+    return _item("data", INFO, "Data fresh" if market_open else "Market closed: the last session's data",
+                 glance="Fresh" if market_open else "Last session's")
 
 
 def market_item(card: dict | None, source: dict | None, collection: dict | None, market_open: bool) -> dict[str, Any]:
@@ -305,27 +322,30 @@ def market_item(card: dict | None, source: dict | None, collection: dict | None,
     ``data``: the newest NIFTY context, from Kite bars through market-data). While the market trades, older than its
     limit or not reported = late (act now); a data-collection gap (the view's level ``act``) makes it watch."""
     if not card:
-        return _item("market", WATCH, "Not on the board: the market data service is not on the operations board")
+        return _item("market", WATCH, "Not on the board: the market data service is not on the operations board",
+                     glance="Not on board")
     src = source or {}
     age, budget = _num(src.get("nifty_context_age_seconds")), _num(src.get("budget_seconds"))
     age_text = "the last update time is not reported" if age is None else f"last update {_duration(age)} ago"
+    age_glance = "age unknown" if age is None else _short_age(age)
     view = collection or {}
     gap = f" · data collection: {view.get('headline') or 'a dataset needs a look'}" \
         if view.get("level") in ("act", "check") else ""
     if card.get("resting"):
-        return _item("market", INFO, "Resting overnight: it starts with the morning start")
+        return _item("market", INFO, "Resting overnight: it starts with the morning start", glance="Resting")
     if card.get("starting"):   # T-2521: not answering inside the board's start window after a restart
-        return _item("market", WATCH, f"Starting after a restart ({age_text}){gap}")
+        return _item("market", WATCH, f"Starting after a restart ({age_text}){gap}", glance="Starting")
     if card.get("health") in ("FAULT", "UNAVAILABLE"):
-        return _item("market", ACT, f"Not answering ({age_text}){gap}")
+        return _item("market", ACT, f"Not answering ({age_text}){gap}", glance="Not answering")
     trading = src.get("market_trading") if isinstance(src.get("market_trading"), bool) else market_open
     level = WATCH if view.get("level") == "act" else INFO
     if trading:
         if age is None or (budget is not None and age > budget):
             within = f", it should be within {_duration(budget)}" if budget is not None else ""
-            return _item("market", ACT, f"Late: {age_text}{within}{gap}")
-        return _item("market", level, f"Live: {age_text}{gap}")
-    return _item("market", level, f"Market closed: {age_text}; nothing new until the next session{gap}")
+            return _item("market", ACT, f"Late: {age_text}{within}{gap}", glance=f"Late · {age_glance}")
+        return _item("market", level, f"Live: {age_text}{gap}", glance="Collection gap" if gap else f"Live · {age_glance}")
+    return _item("market", level, f"Market closed: {age_text}; nothing new until the next session{gap}",
+                 glance="Collection gap" if gap else f"Closed · {age_glance}")
 
 
 def cash_item(cash: dict | None, now: datetime, *, machine: str | None = None,
@@ -335,20 +355,22 @@ def cash_item(cash: dict | None, now: datetime, *, machine: str | None = None,
     read: the figure is the Desk Size card's (design 8.1). An unverified day has no pre-open: fails closed."""
     import shared.session
     if machine == DEV:
-        return _item("cash", INFO, "Dev PC: no Kite login, so no start-of-day cash read, by design")
+        return _item("cash", INFO, "Dev PC: no Kite login, so no start-of-day cash read, by design", glance="Dev PC")
     if cash is None:
-        return _item("cash", WATCH, f"Cash read not checked ({error or 'no answer'})")
+        return _item("cash", WATCH, f"Cash read not checked ({error or 'no answer'})", glance="Not checked")
     today = now.astimezone(shared.session.IST).date().isoformat()
     if cash.get("read_at"):
         on = "" if cash.get("day") in (None, today) else f" on {_day(cash['day'])} (the last session)"
-        return _item("cash", INFO, f"First margins read {_clock(cash['read_at'])}{on}")
+        weekday = "" if cash.get("day") in (None, today) else f" {_day(cash['day']).split(' ')[0]}"
+        return _item("cash", INFO, f"First margins read {_clock(cash['read_at'])}{on}",
+                     glance=f"Read {_clock(cash['read_at'])}{weekday}")
     if cash.get("trading_day") is False:
-        return _item("cash", INFO, "No session today: no cash read is due (no earlier read stored)")
+        return _item("cash", INFO, "No session today: no cash read is due (no earlier read stored)", glance="Not due")
     preopen = cash.get("preopen")
     local = now.astimezone(shared.session.IST)
     if cash.get("trading_day") is True and preopen and local.hour * 60 + local.minute < (_minutes(preopen) or 0):
-        return _item("cash", INFO, f"Waits for the first margins read at or after {preopen}")
-    return _item("cash", ACT, "Not read yet today: Kite cash and lots not available on idea cards")
+        return _item("cash", INFO, f"Waits for the first margins read at or after {preopen}", glance=f"Due {preopen}")
+    return _item("cash", ACT, "Not read yet today: Kite cash and lots not available on idea cards", glance="Not read")
 
 
 def services_item(cards: list[dict]) -> dict[str, Any]:
@@ -360,24 +382,30 @@ def services_item(cards: list[dict]) -> dict[str, Any]:
     warn = [c.get("label") or c.get("id") for c in judged if c.get("health") == "WARN"]
     if down:
         return _item("services", ACT, "Down: " + ", ".join(down) + (f"; starting: {', '.join(starting)}"
-                                                                     if starting else ""))
+                                                                     if starting else ""), glance=f"{len(down)} down")
     if starting:
-        return _item("services", WATCH, "Starting after a restart: " + ", ".join(starting))
+        return _item("services", WATCH, "Starting after a restart: " + ", ".join(starting),
+                     glance=f"{len(starting)} starting")
     if warn:
-        return _item("services", WATCH, "Needs a look: " + ", ".join(warn))
-    return _item("services", INFO, "All services answering")
+        return _item("services", WATCH, "Needs a look: " + ", ".join(warn), glance=f"{len(warn)} to check")
+    return _item("services", INFO, "All services answering", glance="All up")
 
 
 def jobs_item(cards: list[dict]) -> dict[str, Any]:
     card = next((c for c in cards if c.get("id") == "jobs"), None) or {}
     if card.get("health") == "WARN":
-        return _item("jobs", WATCH, card.get("message") or "A nightly job failed")
+        return _item("jobs", WATCH, card.get("message") or "A nightly job failed", glance="A job failed")
     if card.get("health") in (None, "UNAVAILABLE"):
-        return _item("jobs", WATCH, card.get("message") or "Nightly job state not known")
-    return _item("jobs", INFO, "Nightly jobs fine")
+        return _item("jobs", WATCH, card.get("message") or "Nightly job state not known", glance="Not known")
+    return _item("jobs", INFO, "Nightly jobs fine", glance="Fine")
 
 
 _LAST_WRITE = re.compile(r"Last write (\d+) s ago")
+# the short state of each broker recorder answer (broker session_controller._recorder_check), by its opening words
+_REC_GLANCE = (("No session today", "Not expected"), ("Trading day not verified", "Not judged"),
+               ("No session schedule", "Not judged"), ("No recording for today", "Not started"),
+               ("Stopped as scheduled", "Stopped on time"), ("Last poll", "Recording"), ("Last write", "Recording"),
+               ("No new event", "Quiet"))
 
 
 def recorder_item(today: dict | None, now: datetime, error: str | None = None) -> dict[str, Any]:
@@ -385,19 +413,20 @@ def recorder_item(today: dict | None, now: datetime, error: str | None = None) -
     session_controller._recorder_check, timed by shared.session: PASS / FAIL / UNKNOWN). FAIL = act now (no timing
     evidence for the evening review); PASS and UNKNOWN (before its start, a quiet log) are information."""
     if today is None:
-        return _item("rec", WATCH, f"Session recorder not checked ({error or 'no answer'})")
+        return _item("rec", WATCH, f"Session recorder not checked ({error or 'no answer'})", glance="Not checked")
     check = next((c for c in today.get("checks") or [] if isinstance(c, dict) and c.get("name") == "Session recorder"),
                  None)
     if check is None:
-        return _item("rec", INFO, "Session recorder not reported")
+        return _item("rec", INFO, "Session recorder not reported", glance="Not reported")
     detail = str(check.get("detail") or "not reported")
     ago = _LAST_WRITE.search(detail)
     if ago:
         detail = detail.replace(ago.group(0), f"Last write at {_clock(now - timedelta(seconds=int(ago.group(1))), True)}")
     if check.get("status") == "FAIL":
         return _item("rec", ACT, f"Stopped: {detail} · no timing evidence for the evening review; nothing else is "
-                                 "affected")
-    return _item("rec", INFO, detail)
+                                 "affected", glance="Stopped")
+    glance = next((short for head, short in _REC_GLANCE if detail.startswith(head)), "Reported")
+    return _item("rec", INFO, detail, glance=glance)
 
 
 def readiness(items: list[dict]) -> dict[str, Any]:
