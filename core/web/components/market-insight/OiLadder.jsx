@@ -1,4 +1,5 @@
 'use client';
+import EmptyState from '@/components/ui/EmptyState';
 import { useRef } from 'react';
 import { chainWalls } from '@/lib/option-context';
 import s from './InsightScreen.module.css';
@@ -86,9 +87,9 @@ export default function OiLadder({ ctx }) {
         {head}
         <div className={s.ladderEmpty} role="status">
           {st.kind === 'LOADING' ? <span>Loading open interest…</span>
-            : <p className={s.ladderGone}>{st.kind === 'UNAVAILABLE'
-              ? `Could not load open interest: ${st.detail || 'the latest read failed'}`
-              : 'No strike data in this open-interest snapshot.'}</p>}
+            : <EmptyState state={st.kind === 'UNAVAILABLE' ? 'unavailable' : 'none'}
+              title={st.kind === 'UNAVAILABLE' ? 'Could not load open interest' : 'No strike data in this open-interest snapshot.'}
+              reason="Strike rows appear when the selected index has a recorded option snapshot." today />}
         </div>
       </section>
     );
