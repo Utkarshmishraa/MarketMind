@@ -14,7 +14,7 @@ const worst = (...tones) => tones.reduce((a, b) => ((RANK[b] ?? 0) > (RANK[a] ??
 /** The oldest of a list of ISO stamps, or null. */
 const oldest = stamps => {
   let best = null, bestT = Infinity;
-  for (const s of stamps || []) { const t = Date.parse(s); if (Number.isFinite(t) && t < bestT) { best = s; bestT = t; } }
+  for (const s of Array.isArray(stamps) ? stamps : []) { const t = Date.parse(s); if (Number.isFinite(t) && t < bestT) { best = s; bestT = t; } }
   return best;
 };
 

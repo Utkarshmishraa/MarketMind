@@ -4,11 +4,11 @@
 // here). The strip, in this order: Session "In session · 3 h 19 m left" (+ the holiday or special-session line) · Kite
 // "Kite OK until 06:00" · Data "Prices 2 s · capture OK" (lib/data-freshness.js; the status read age is its tooltip) ·
 // Ready (lib/readiness.js headerReadiness) · Open risk "3 open · ₹16,394 at stops" · Alerts (alerts-global/alert-count.js)
-// · the index rows. Unit-tested in tests/t1399-market-panel.test.js and tests/t2507-header-strip.test.js. Open risk only,
-// never a P&L figure (owner 22 Oct).
+// · the index rows. Open risk is lib/open-risk.js openRiskTotal (the one reader; never a P&L figure). Unit-tested in
+// tests/shell.test.jsx and tests/t2507-header-strip.test.js.
 import {ageOf, quoteStaleLimit} from '../../lib/ui-core/age.js';
 import {ageText, istClock, timestampAge} from '../../lib/ist-format';
-import {kpiMoney} from '../../lib/ui-core/money.js';
+import {openRiskTotal} from '../../lib/open-risk.js';
 import {changeTone} from '../../lib/ui-core/kpi-state.js';
 import {countdown, phaseShort} from './model';
 import {shellPhase} from '../../lib/session-phase.js';
@@ -75,29 +75,6 @@ export function kiteChip(status, now, phase) {
   const live = phase && !['CLOSED', 'HOLIDAY', 'UNVERIFIED'].includes(phase.id);
   return {text: 'Kite logged out', full: k.state === 'expired' ? `The Kite login ended (${KITE_TOKEN.expiresAt}) or was ended: log in on the live PC` : 'Not logged in to Kite: log in on the live PC',
     tone: live ? 'crit' : 'act', loggedOut: true};
-}
-
-/** "3 open · ₹16,394 at stops" from /risk-day (never a P&L figure); a click opens Trades sorted by risk (design 8.1). */
-export function openRiskView(riskDay, {loading = false, error = ''} = {}) {
-  if (loading && !riskDay) return {text: 'Open risk …', tone: 'info', state: 'loading'};
-  // T-1981: the front door refused the owner's risk read (not the owner): private, not a fault
-  if (!riskDay && /private to the account owner/i.test(String(error?.message ?? error ?? ''))) return {text: 'Trades private', title: String(error?.message ?? error), tone: 'info', state: 'private'};
-  if (!riskDay || typeof riskDay !== 'object') return {text: 'Open risk not known', title: error || 'risk-day unreadable', tone: 'act', state: 'unavailable'};
-  const legs = Array.isArray(riskDay.legs) ? riskDay.legs.length : null;
-  const risk = num(riskDay.open_risk);
-  if (legs === 0) return {text: 'No open trades', tone: 'info', state: 'none', open: 0};
-  // a leg without a stop has no loss-at-stop: the total is not known, whatever the server summed (Dashboard T-885 rule)
-  const noStop = (riskDay.legs || []).find((l) => l && 'current_stop' in l && !Number.isFinite(num(l.current_stop)));
-  if (noStop) {
-    return {text: `${legs} open · risk not known`, title: `${noStop.name || 'a leg'} has no stop, so the loss if every stop fills is not known`,
-      tone: 'act', state: 'unavailable', open: legs};
-  }
-  if (!Number.isFinite(risk)) {
-    const why = riskDay.unavailable?.open_risk || riskDay.unavailable?.used || 'the server could not compute it';
-    return {text: `${legs ?? '?'} open · risk not known`, title: why, tone: 'act', state: 'unavailable', open: legs};
-  }
-  return {text: `${legs ?? '?'} open · ${kpiMoney(risk)} at stops`, open: legs, risk, tone: risk > 0 ? 'crit' : 'info', state: 'ok',
-    title: 'If every open stop fills, from your entry, charges and slippage included. Open risk only, never P&L. Click: Trades, riskiest first'};
 }
 
 /** One row per index (last, change %, direction cue, age) and the panel's honest state. */
@@ -168,9 +145,6 @@ export function indicesView(status, now, phase) {
 }
 
 
-/** Where the Open risk chip goes: Trades with the riskiest open trade first (URL contract of design 8.1). */
-export const OPEN_RISK_HREF = '/personal-trades?sort=risk';
-
 /** The whole strip in one pure call. */
 export function marketPanelView(status, now, risk) {
   const session = sessionView(status, now);
@@ -180,5 +154,5 @@ export function marketPanelView(status, now, risk) {
   return {session, kite: kiteChip(status, now, phase), ws,
     data: dataFreshness({status, now, closed, wsDown: ws.tone === 'critical', staleSeconds: quoteStaleLimit(status?.context)}),
     ready: headerReadiness(status?.operations || null, {pending: Boolean(status?.operationsPending), failed: Boolean(status?.operationsError)}),
-    risk: openRiskView(risk?.data ?? null, risk || {}), indices: indicesView(status, now, phase)};
+    risk: openRiskTotal(risk?.data ?? null, risk || {}), indices: indicesView(status, now, phase)};
 }

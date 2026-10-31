@@ -9,7 +9,7 @@ const byId = (list: {id: string}[]) => Object.fromEntries(list.map((k) => [k.id,
 describe('System › AI', () => {
   it('six KPIs in the spec order with values, units, ages and colour rules from real fields', () => {
     const k = systemAiKpis(on);
-    expect(k.map((x) => x.label)).toEqual(['AI', 'Answer time', 'Slowest answers', 'Errors, 24 h', 'Answers that pass', 'GPU memory free']);
+    expect(k.map((x) => x.label)).toEqual(['AI', 'Answer time', 'Slowest answers', 'Errors, 24 h', 'Answers with sources', 'GPU memory free']);
     const v = byId(k);
     expect(v.ai).toMatchObject({value: 'Ready', change: 'qwen2.5 7b', state: 'ok', asOf: on.fetched_at});
     expect(v.p50).toMatchObject({value: '2.1', unit: 's'});

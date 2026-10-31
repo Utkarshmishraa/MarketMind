@@ -13,7 +13,8 @@
 import Link from 'next/link';
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {useDismiss} from '../ui/Popover';
-import {OPEN_RISK_HREF, marketPanelView} from './market-panel';
+import {marketPanelView} from './market-panel';
+import {OPEN_RISK_HREF} from '@/lib/open-risk';
 import {alertsChipView} from '../alerts-global/alert-count';
 import LiveValue from '../dashboard/LiveValue';
 import {WHY, phaseWhy, quoteWhy} from './teaching';
