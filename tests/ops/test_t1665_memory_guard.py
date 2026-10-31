@@ -465,6 +465,7 @@ def test_the_line_reaches_system_health():
         from ideas import ops_board, system_status   # noqa: PLC0415
         from ideas.operations import Operations   # noqa: PLC0415
         from ideas.storage import Repository   # noqa: PLC0415
+        from shared.observability import sqlite_pool   # noqa: PLC0415
     finally:
         sys.path.pop(0)
     import asyncio
@@ -489,6 +490,7 @@ def test_the_line_reaches_system_health():
                                    aiad_cfg=lambda: ("http://ai.invalid", "t"), http_get=no_http,
                                    now=lambda: now, jobs=lambda at: {})
         header = asyncio.run(board.get())["header"]
+        sqlite_pool.close_all()   # the pool keeps this thread's connections open; Windows cannot delete an open file
     assert header["watchdog"]["memory"] == body["memory"]
 
 

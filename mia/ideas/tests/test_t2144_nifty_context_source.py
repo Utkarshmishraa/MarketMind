@@ -246,6 +246,8 @@ def test_the_context_source_has_no_alert_path():
 
 def test_retired_engine_modules_are_gone():
     import importlib.util
+    if importlib.util.find_spec("orchestrator") is None:   # T-2508: the service folder is ideas; no parent, no module
+        return
     for name in ("engine", "pipeline", "direction", "forecast", "replay", "decision_scheduler", "providers", "risk",
                  "levels", "breadth", "adapters"):
         spec = importlib.util.find_spec(f"orchestrator.{name}")

@@ -70,4 +70,6 @@ def test_status_risk_today_reads_the_day_meter(tmp_path):
 def test_regime_classifier_lives_in_ideas():
     import importlib.util
     from ideas.ideas.regime import RegimeEvidence, classify_regime   # noqa: F401
-    assert importlib.util.find_spec("orchestrator.regime") is None
+    # T-2508 renamed the service folder to ideas: no `orchestrator` package at all, or (a leftover data folder making it a
+    # namespace package on a machine) none with a regime module. find_spec of a dotted name raises when the parent is gone.
+    assert importlib.util.find_spec("orchestrator") is None or importlib.util.find_spec("orchestrator.regime") is None

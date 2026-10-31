@@ -30,6 +30,7 @@ import httpx
 from fastapi import APIRouter, Request   # module level: with postponed annotations FastAPI resolves 'Request' from these globals
 
 import ai_state
+from config_cache import load_yaml   # module level like ai_state: a read never depends on sys.path at call time
 from shared.observability.ops_minutes import counts_as_server_error, minute_stats, request_weight
 from shared.observability.percentile import nearest_rank
 from shared.observability.redact import redact_text
@@ -816,7 +817,6 @@ def _schedule() -> Any:
 def quote_stale_seconds() -> float | None:
     """The one quote stale limit (ideas.yaml monitoring.quote_stale_seconds, the shell's and the Desk's); None when
     unreadable (prices are then not judged stale, and the age is still served)."""
-    from config_cache import load_yaml
     try:
         value = ((load_yaml(Path(__file__).resolve().parents[1] / "config" / "ideas.yaml") or {})
                  .get("monitoring") or {}).get("quote_stale_seconds")
