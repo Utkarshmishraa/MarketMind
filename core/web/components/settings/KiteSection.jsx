@@ -11,6 +11,7 @@ import {copyPlainText} from '@/lib/clipboard';
 import {PROBE_LABEL, keyHintText, probeCause} from './model';
 import {KITE_TOKEN} from '@/lib/kite-state';
 import {Banner, Tag, Why} from './parts';
+import GlanceRows from '@/components/ui/GlanceRows';
 import styles from './Settings.module.css';
 
 export const KITE_TEXT = {
@@ -20,11 +21,17 @@ export const KITE_TEXT = {
   noToken: 'The request token is never shown, kept in the address bar or pasted (it lives only a few minutes).',
 };
 
+/** The redirect URL sentences (the Kite help drawer; T-2532: the step shows the URL and Copy only). */
+export const redirectText = redirect => [
+  `Redirect URL from this machine's configuration (${redirect?.source || 'not set'}); it must match your Kite app's redirect URL exactly.`,
+  ...(redirect?.url ? [] : [`Set the Kite redirect address on this PC (setting ${redirect?.key || 'MIA_KITE_REDIRECT_URL'}, client environment or /etc/mia/mia.conf) to the redirect URL registered on your Kite app${redirect?.problem ? ` (${redirect.problem})` : ''}. A mismatch makes Kite refuse the login.`]),
+];
+
 export function RedirectUrl({redirect, onCopied}) {
   const url = redirect?.url || null;
   return (
     <div className={styles.field}>
-      <span>Redirect URL (from this machine&apos;s configuration: {redirect?.source || 'not set'}); it must match your Kite app&apos;s redirect URL exactly</span>
+      <span title={redirectText(redirect)[0]}>Redirect URL</span>
       {url ? (
         <span className={styles.row}>
           <code className={styles.code}>{url}</code>
@@ -36,10 +43,7 @@ export function RedirectUrl({redirect, onCopied}) {
       ) : (
         <span className={styles.row}>
           <Tag tone="act">NOT CONFIGURED</Tag>
-          <span className={styles.mu} title={`Setting: ${redirect?.key || 'MIA_KITE_REDIRECT_URL'} (client environment or /etc/mia/mia.conf)`}>
-            Set the Kite redirect address on this PC (the setting name is in the tooltip) to the redirect URL registered on
-            your Kite app{redirect?.problem ? ` (${redirect.problem})` : ''}. A mismatch makes Kite refuse the login.
-          </span>
+          <span className={styles.mu} title={redirectText(redirect)[1]}>Not set on this PC</span>
         </span>
       )}
     </div>
@@ -115,19 +119,13 @@ export function KiteConnection({state, status, redirect, onChanged, initialDiag 
           MarketMind reads only (a read-only tool allowlist; order tools are excluded). Static-IP registration under SEBI&apos;s
           retail-API framework concerns order APIs: not needed here (no order tools), UNVERIFIED against the circular.</Why>
       </h2>
-      {state.banner ? <Banner tone={state.tone === 'crit' ? 'crit' : 'warn'} word={state.tag}>{state.banner}</Banner> : null}
-      <dl className={styles.kv}>
-        <div><dt>Session</dt><dd>{state.line}</dd></div>
-        <div><dt>API key</dt><dd>{keyHintText(status?.apiKeyHint)}</dd></div>
-        <div><dt>User</dt><dd>not reported by the MarketMind server&apos;s status (masked user ID not available)</dd></div>
-      </dl>
+      <GlanceRows scope="kite" label="Kite session" rows={kiteRows(state, status)} />
 
       <ol className={styles.steps}>
         <li className={`${styles.stp} ${status?.hasApiKey ? styles.done : ''}`}>
           <span className={styles.n}>1</span>
           <form onSubmit={save} className={styles.stack} autoComplete="off">
             <h3 className={styles.h3t}>API key and secret {status?.hasApiKey ? <Tag tone="ok">SAVED</Tag> : null}</h3>
-            <p className={styles.note}>From developers.kite.trade. Saved on this machine only; the secret is never shown again. {KITE_TEXT.newKeyWarning}</p>
             <div className={styles.fields}>
               <label className={styles.field}><span>API key</span>
                 <input name="kite-api-key" value={form.apiKey} onChange={e => setForm(f => ({...f, apiKey: e.target.value}))} autoComplete="off" spellCheck={false} /></label>
@@ -144,11 +142,10 @@ export function KiteConnection({state, status, redirect, onChanged, initialDiag 
             <h3 className={styles.h3t}>Log in on Kite</h3>
             {state.step2 ? (
               <>
-                <p className={styles.note}>Opens the Kite login; Kite returns to this PC and the connection completes. {KITE_TEXT.noToken}</p>
                 <div><a className={state.primary ? `${styles.btn} ${styles.pri}` : styles.btn} data-emphasis={state.primary ? 'primary' : 'secondary'} href={KITE_LOGIN_PATH} aria-disabled={!status?.hasApiKey}>{state.login}</a></div>
               </>
             ) : (
-              <Banner tone="warn" word="DEVELOPMENT PC">Never log in here: step 2 is hidden. A login here logs the live machine out.</Banner>
+              <Banner tone="warn" word="DEVELOPMENT PC">Never log in here</Banner>
             )}
           </div>
         </li>
@@ -156,7 +153,6 @@ export function KiteConnection({state, status, redirect, onChanged, initialDiag 
           <span className={styles.n}>3</span>
           <div className={styles.stack}>
             <h3 className={styles.h3t}>Check the permissions</h3>
-            <p className={styles.note}>Profile, margins, quote, LTP and historical candles are probed read-only.</p>
             <div><button type="button" className={styles.btn} onClick={runChecks} disabled={busy === 'diag'}>{busy === 'diag' ? 'Checking…' : 'Run checks'}</button></div>
             <DiagnosticsTable result={diag} status={status} />
           </div>
@@ -164,10 +160,36 @@ export function KiteConnection({state, status, redirect, onChanged, initialDiag 
       </ol>
       <div className={styles.row}>
         <button type="button" className={`${styles.btn} ${styles.neg}`} onClick={disconnect} disabled={busy === 'disc' || !status?.hasAccessToken}>Disconnect</button>
-        <span className={styles.note}>{KITE_TEXT.disconnect} Asks to confirm.</span>
+        <span className={styles.note} title={KITE_TEXT.disconnect}>Asks to confirm</span>
       </div>
-      <p className={styles.note}>Session expiry: {KITE_TOKEN.expiresAt} IST the next day (<a href={KITE_TOKEN.url} target="_blank" rel="noopener noreferrer">{KITE_TOKEN.source}</a>, read {KITE_TOKEN.read}).</p>
       {msg ? <p className={styles.msg} role="status">{msg}</p> : null}
     </section>
   );
+}
+
+const LEVEL = {ok: 'info', info: 'info', act: 'watch', crit: 'act'};
+
+/** T-2532: the session facts as glance rows (session, API key, user, when a login ends); each opens its sentence. */
+export function kiteRows(state, status) {
+  const hint = String(status?.apiKeyHint || '').replace(/[…·.]+$/u, '');
+  return [
+    {key: 'session', label: 'Session', value: state.short || state.tag, level: LEVEL[state.tone] || 'watch', testId: 'kite-session',
+      sentence: [state.line, state.banner].filter(Boolean).join(' ')},
+    {key: 'key', label: 'API key', value: hint ? `${hint.slice(0, 4)}····` : 'None saved', sentence: `API key: ${keyHintText(status?.apiKeyHint)}.`},
+    {key: 'user', label: 'User', value: 'Not reported', sentence: 'The user is not reported by the MarketMind server’s status (masked user ID not available).'},
+    {key: 'ends', label: 'A login ends', value: `${KITE_TOKEN.expiresAt} next day`, title: 'When a Kite session ends',
+      detail: <p className={styles.note}>Session expiry: {KITE_TOKEN.expiresAt} IST the next day (<a href={KITE_TOKEN.url} target="_blank" rel="noopener noreferrer">{KITE_TOKEN.source}</a>, read {KITE_TOKEN.read}).</p>},
+  ];
+}
+
+/** T-2532: the Kite card's drawer (its title): every sentence the steps no longer carry on their face. */
+export function KiteHelp({redirect}) {
+  return <div className={styles.stack} data-testid="kite-help">
+    <p className={styles.note}>Step 1, API key and secret: from developers.kite.trade. Saved on this machine only; the secret is never shown again. {KITE_TEXT.newKeyWarning}</p>
+    {redirectText(redirect).map(line => <p key={line} className={styles.note}>{line}</p>)}
+    <p className={styles.note}>Step 2, log in on Kite: opens the Kite login; Kite returns to this PC and the connection completes. {KITE_TEXT.noToken}</p>
+    <p className={styles.note}>On a development PC never log in: step 2 is hidden there. A login there logs the live machine out.</p>
+    <p className={styles.note}>Step 3, the permission checks: profile, margins, quote, LTP and historical candles are probed read-only.</p>
+    <p className={styles.note}>Disconnect: {KITE_TEXT.disconnect} Asks to confirm.</p>
+  </div>;
 }
