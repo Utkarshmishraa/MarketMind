@@ -72,21 +72,21 @@ Owner request (26 Oct, in session): test NIFTY-only option ideas with MEASURED c
   development expectancy with >= 30 trades. Nothing qualifies with fewer.
 - **Holdout (once):** the selected variant only, both layers' held-out sessions. **It qualifies for code** only when
   its holdout expectancy 95 % lower bound is > 0 on the primary layer (REAL_OPTION when its holdout has >= 100 trades,
-  else MODELLED). If it qualifies: implement it in `mia/orchestrator/ideas` behind a flag default OFF (paper only; the
+  else MODELLED). If it qualifies: implement it in `core/orchestrator/ideas` behind a flag default OFF (paper only; the
   owner approves going live), with tests. Otherwise nothing is implemented.
-- Trials: every variant x layer is a STUDY_VARIANT row in `mia/replay_lab/research_trials.jsonl`, ticket R-112.
+- Trials: every variant x layer is a STUDY_VARIANT row in `core/replay_lab/research_trials.jsonl`, ticket R-112.
 
 ## 2. Results (run 26 Oct 2026 after the pre-registration commit 93a7ef0c; tool commit e84962a9)
 
 Run offline in throwaway `--network none` containers from the decisions image (nice 19, 1-2 CPUs, at most 4 GB), the
-replay data volume and this branch's `mia/` mounted read-only; Kite never contacted. Candidates
+replay data volume and this branch's `core/` mounted read-only; Kite never contacted. Candidates
 (`target_exit_study extract`, config 99b4472f5cb5): NIFTY REAL_OPTION **3** activated ideas over 3 sessions (the
 staged engine activated a NIFTY idea on only 3 of the cached real-premium sessions, 21-23 Oct); NIFTY MODELLED **121** over 119 sessions (from 1 Jan 2026);
 secondary BANKNIFTY + FINNIFTY REAL 2 (1 session), MODELLED 213 (133 sessions). Costs `config/costs.yaml`
 (aedff726567a) plus the measured index half-spread (14 recorded index contracts: 0.119 % per side for 100-250 Rs,
 0.241 % for >= 250 Rs; a cheaper premium uses the nearest measured bucket). Mean cost per NIFTY trade: about 160 Rs per
-lot (stock options in R-111: 450-530 Rs). Scoring: `mia/replay_lab/tools/nifty_option_study.py`; the 18 trials
-(N1-N9 x 2 layers) are in `mia/replay_lab/research_trials.jsonl`, ticket R-112.
+lot (stock options in R-111: 450-530 Rs). Scoring: `core/replay_lab/tools/nifty_option_study.py`; the 18 trials
+(N1-N9 x 2 layers) are in `core/replay_lab/research_trials.jsonl`, ticket R-112.
 
 Correction to section 1: `split_for` splits the sessions that HAVE a candidate, so the NIFTY held-out sessions are the
 latest 25 % of NIFTY idea sessions (MODELLED 2026-07-31..2026-10-23, 27 sessions; REAL 2026-10-23), not exactly R-111's
@@ -192,7 +192,7 @@ holdout of the same rule loses clearly (-1,135, interval -1,829 to -470).
 
 ## 3. Verdict
 
-**No NIFTY rule set has a holdout lower bound above 0. Nothing was implemented** in `mia/orchestrator/ideas`.
+**No NIFTY rule set has a holdout lower bound above 0. Nothing was implemented** in `core/orchestrator/ideas`.
 
 In plain words:
 

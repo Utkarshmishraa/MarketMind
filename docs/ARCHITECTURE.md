@@ -22,10 +22,10 @@ flowchart LR
   jobs (tier 1) and ai (tier 3; on this PC `ai-mode always`, it is the news writer). `capture: true` = collector and
   jobs (never rebuilt or restarted in session). One name per service: compose service, image `marketmind/<role>:<tag>`,
   container `marketmind-prod-<role>` and in-stack address (`http://ideas:8001`, ...) are the same role name.
-- **Roles:** AIAD (`ai`) is backend only; every screen is in MIA (`mia/web`). Two environments only
+- **Roles:** AIAD (`ai`) is backend only; every screen is in MIA (`core/web`). Two environments only
   (`deploy/docker/environments.json`): production `marketmind-prod` (127.0.0.1:4000) and the local copy
   `marketmind-dev` (localhost:3000, replay or mirrored data, Kite login refused). Every browser route is in
-  `mia/web/lib/front-door-routes.json` ([routes and environments](architecture/routes-and-environments.md)).
+  `core/web/lib/front-door-routes.json` ([routes and environments](architecture/routes-and-environments.md)).
 - **Deploy model (today):** `scripts/mm.ps1 deploy <sha>` after the change-impact release gate on that commit
   (T-2123); it reuses commit-tagged images, recreates only changed services, runs the post-deploy check (each covered
   container healthy + its `services.json` `health_reads` over HTTP, `scripts/post_deploy_check.py`; no browser) and
@@ -35,7 +35,7 @@ flowchart LR
   `emergency`; T-2208). Every deploy, rollback and hotfix is a row in `local-data\deploy-smoke\deploy-log.tsv`.
 - **Collector isolation (T-2123, *merged, not yet live*):** collector runs in its own compose project
   `<stack>-feed` (`deploy/docker/compose.feed.yaml`) with its own image and build context (`scripts/feed_context.py`:
-  the import closure of `collector`, `mia/config`, the requirements), on the app project's `backend` network and
+  the import closure of `collector`, `core/config`, the requirements), on the app project's `backend` network and
   named volumes (external there; read-only mounts for what it only reads) and a liveness healthcheck (`/health/live`;
   capture-down is the watchdog's stream alert, never a restart). Only `mm deploy collector <sha>` changes it, refused in
   the change freeze with no override; app deploys, rollbacks, `--remove-orphans` and watchdog restarts never touch it.
@@ -60,7 +60,7 @@ flowchart LR
 - **Live board** (T-2358, 30 Oct): no image carries `docs/BOARD.md`. The server mounts the checkout's `docs/` folder
   read-only at `/opt/mia/board` (`MARKETMIND_BOARD_DIR`, set by Run-Docker; store `board-docs` in owners.yaml) and
   reads `MIA_BOARD_FILE`, so a `tasks.py` write shows on the Development page within its 30 s re-read, with no deploy.
-- **One single-flight rule** (T-1967 / T-2396, 30 Oct): `mia/single_flight.py` (shared, owners.yaml) is the one helper for
+- **One single-flight rule** (T-1967 / T-2396, 30 Oct): `core/single_flight.py` (shared, owners.yaml) is the one helper for
   "join a fetch already in flight that covers my misses, else start exactly one": market-data's contract-quote fetches
   (`market_data/chain.py`) and the ideas liquidity prefetch (`ideas/ideas/liquidity.py`) both use it; the
   strike probe no longer waits for a quote (a pending quote is QUOTE_PENDING, still fail closed).
@@ -73,22 +73,22 @@ flowchart LR
 
 | Was (folder / compose service) | Now |
 |---|---|
-| `mia/server` / `server` | `mia/broker` / `broker` |
-| `mia/insight_data` / `market-data` | `mia/market_data` / `market-data` |
-| `mia/signal_engine` / `live-signals` (project `<stack>-feed`) | `mia/collector` / `collector` (same project) |
-| `mia/orchestrator` / `decisions` | `mia/ideas` / `ideas` |
-| `mia/trade_tracker` / `trades` | `mia/trades` / `trades` |
-| `mia/batch_scheduler` / `jobs` | `mia/jobs` / `jobs` |
-| `mia/replay_lab` (its `backtest/` subpackage) | `mia/backtest` (`backtest/core/`) |
-| `mia/market_contracts`, `mia/market_observability`, `mia/market_schedule.py` | `mia/shared/contracts`, `mia/shared/observability`, `mia/shared/session.py` |
+| `core/server` / `server` | `core/broker` / `broker` |
+| `core/insight_data` / `market-data` | `core/market_data` / `market-data` |
+| `core/signal_engine` / `live-signals` (project `<stack>-feed`) | `core/collector` / `collector` (same project) |
+| `core/orchestrator` / `decisions` | `core/ideas` / `ideas` |
+| `core/trade_tracker` / `trades` | `core/trades` / `trades` |
+| `core/batch_scheduler` / `jobs` | `core/jobs` / `jobs` |
+| `core/replay_lab` (its `backtest/` subpackage) | `core/backtest` (`backtest/core/`) |
+| `core/market_contracts`, `core/market_observability`, `core/market_schedule.py` | `core/shared/contracts`, `core/shared/observability`, `core/shared/session.py` |
 
 Kept on purpose (no historical data moves, and the web app changes in R2): the Docker volume names
 (`orchestrator-state`, `tracker-state`, `insight-data-state`, `server-state`, `server-candles`, `replay-data`), the data
 folders and mount points (`/opt/mia/server/data`, `/opt/mia/orchestrator/data`, `/opt/mia/replay_lab/data`, and on a
-checkout `mia/server/data`, `mia/orchestrator/data`, `mia/trade_tracker/data`, `mia/replay_lab/data`,
-`mia/insight_data/.cache`; one list: `mia/shared/data_dirs.py`), the SQLite file names (`orchestrator.sqlite3`, ...), the
+checkout `core/server/data`, `core/orchestrator/data`, `core/trade_tracker/data`, `core/replay_lab/data`,
+`core/insight_data/.cache`; one list: `core/shared/data_dirs.py`), the SQLite file names (`orchestrator.sqlite3`, ...), the
 secret file path (`SERVER_KITE_ENV_FILE`), every environment variable name (`ORCHESTRATOR_URL`, `SIGNAL_ENGINE_URL`, ...),
-the web routes (`/mia-backend/server|orchestrator|tracker/...`, `/api/orchestrator/...`), and the values stored in logs
+the web routes (`/api/broker|orchestrator|tracker/...`, `/api/ideas/...`), and the values stored in logs
 and records: the telemetry `service` field (`ORCHESTRATOR`, `SERVER`, `SIGNAL_ENGINE`, `INSIGHT_DATA`, `TRACKER`,
 `BATCH_SCHEDULER`), logger names, Kite-limiter caller tags (`orchestrator`, `signal-engine`) and the
 `MARKETMIND_NEWS_WRITER=server` value. A stored row that says `orchestrator` / `server` / `signal_engine` means ideas /
@@ -105,7 +105,7 @@ The table is generated from `docs/architecture/owners.yaml` (the one ownership f
 |---|---|---|---|---|
 | Kite session, login, account (holdings, positions, orders, fills) | broker | server env + Kite | ideas, trades, web | - |
 | Kite live ticks (one WebSocket) | collector (`collector/collector.py`) | Parquet bars/ticks, `engine.sqlite3` | server price stream, ideas option quotes | dropped ticks leave no gap: T-1174; a mid-session restart replays the spool on the event loop: T-2067; collector in its own compose project: T-2123 |
-| Kite market REST (quote, instruments, history) | market-data (`market_data/kite.py`) via the shared limiter (`mia/kite_limiter.py`) | instrument master, snapshots.db | ideas, server charts, collector warm-up, jobs | server probe goes direct (P3); one market-data owner stage 3+: T-1520; minute Recorder runs inside market-data: T-2105 / T-2123; direct callers: owners.yaml kite_gateway |
+| Kite market REST (quote, instruments, history) | market-data (`market_data/kite.py`) via the shared limiter (`core/kite_limiter.py`) | instrument master, snapshots.db | ideas, server charts, collector warm-up, jobs | server probe goes direct (P3); one market-data owner stage 3+: T-1520; minute Recorder runs inside market-data: T-2105 / T-2123; direct callers: owners.yaml kite_gateway |
 | Candles | target: collector bars + one market-data history endpoint | Parquet `bars_1m`, `minute_history` | all | GAP: 4 builders (ideas ideas/pipeline, server chart cache): T-1176 (owner) |
 | Indicators | target: one module per language (T-958) | - | all | remaining copies are the listed exceptions below (T-958 DONE); guard T-1180 stops new ones |
 | Option chain, OI, PCR, walls, max pain | market-data | snapshots.db | ideas, web | - |
@@ -114,14 +114,14 @@ The table is generated from `docs/architecture/owners.yaml` (the one ownership f
 | Alerts, acks, in-app notifications | ideas (T-911 alert service) | orchestrator SQLite | Desk, web | - |
 | Personal trades (actual fills, P&L) | trades (`trades/fills_basis.py`) | tracker SQLite | Desk (read-only evidence), web | GAP: link stored 3 ways (T-1044, blocked); notes in server `trade_journal.py` |
 | Desk-to-trade association | target: trades, INFERRED/CONFIRMED | tracker SQLite | Desk | T-1044 |
-| Strategy configs, research, certification | jobs (`backtest`, `strategy_lab`) + `mia/config` | trial and certification ledgers | ideas (backtest gate) | no single registry; CERTIFIED cell needs owner approval: T-1152 |
-| Settings and risk policy | `mia/config/*.yaml` + `settings_registry.yaml` | git | all | client parses YAML itself (T-1161); code constants outside the registry: T-1192 |
-| Market calendar and session schedule | `mia/shared/session.py` + `config/session_schedule.yaml` | git | all | read in 15+ client files (T-904) |
+| Strategy configs, research, certification | jobs (`backtest`, `strategy_lab`) + `core/config` | trial and certification ledgers | ideas (backtest gate) | no single registry; CERTIFIED cell needs owner approval: T-1152 |
+| Settings and risk policy | `core/config/*.yaml` + `settings_registry.yaml` | git | all | client parses YAML itself (T-1161); code constants outside the registry: T-1192 |
+| Market calendar and session schedule | `core/shared/session.py` + `config/session_schedule.yaml` | git | all | read in 15+ client files (T-904) |
 | Schedules (batch jobs) | jobs (`batches.yaml`, its `loop:` section is the only schedule, T-1162) | - | - | AIAD news clock runs in ai outside batches.yaml (listed exception; T-1178 superseded) |
 | Logs | `shared.observability` (one plain-text format) | central collector | System | - |
 | News ingestion, dedup and news store (T-1158/T-1159) | ai (AIAD `aiad.news`), the one writer; switch MARKETMIND_NEWS_WRITER (server = rollback) | AIAD `news.sqlite3` (aiad.news.v1, one dedup key) + RAG | server /news read adapter (`news_reader.py`); AIAD off = last stored server headlines, read-only, labelled STALE | stored-news copy check T-1257; market_events from AIAD news T-1259 |
 | AI analysis | ai (AIAD), optional | AIAD stores | server and ideas adapters (degrade when off) | AI-off wording: T-1195 |
-| Screens (every page a person opens; owner 22 Oct: one role per component, no page in two places) | web (mia/web) only; AIAD is backend only (models, news ingestion, knowledge/RAG, AI APIs) | - | the owner (browser, phone over Tailscale) | - |
+| Screens (every page a person opens; owner 22 Oct: one role per component, no page in two places) | web (core/web) only; AIAD is backend only (models, news ingestion, knowledge/RAG, AI APIs) | - | the owner (browser, phone over Tailscale) | - |
 | Service token on every write route (ideas, trades, server) | shared (`shared/observability/service_token.py`); web server side `lib/server/service-token.server.js` | token file (`MARKETMIND_SERVICE_TOKEN_FILE`, data root `secrets/`) | web, server, ideas, trades, market-data, collector, jobs (not ai) | - |
 <!-- /owners-table -->
 
@@ -177,7 +177,7 @@ flowchart LR
 
 ## 4. Stores and writers
 One writer per store; only the owner mounts its volume read-write (`tests/ops/architecture/test_store_mounts.py`).
-Volumes are listed in `deploy/docker/data-volumes.json`, stores in `mia/config/storage_stores.json`.
+Volumes are listed in `deploy/docker/data-volumes.json`, stores in `core/config/storage_stores.json`.
 
 | Volume | Writer | Main stores | Read-only readers |
 |---|---|---|---|
@@ -186,7 +186,7 @@ Volumes are listed in `deploy/docker/data-volumes.json`, stores in `mia/config/s
 | `tracker-state` | trades | your trades (`tracker.sqlite3`) | jobs |
 | `insight-data-state` | market-data (jobs for nightly history) | option-chain snapshots, instruments, history-days cache | collector |
 | `replay-data` (shared volume; per-store writer in `owners.yaml`) | collector (ticks, bars, spool, signals), market-data and ideas (quote tapes), jobs (history, backtest cache, day checks) | Parquet ticks / bars, `engine.sqlite3`, minute history | server |
-| `server-state`, `server-candles` | server | news (rollback writer), broker fills, chart candle cache; `signal_runtime_*` tables of the retired signal calibration (T-2455, 30 Oct 2026): no writer, kept as history (the scan values are fixed in `mia/broker/src/services/signal_params.py`) | - |
+| `server-state`, `server-candles` | server | news (rollback writer), broker fills, chart candle cache; `signal_runtime_*` tables of the retired signal calibration (T-2455, 30 Oct 2026): no writer, kept as history (the scan values are fixed in `core/broker/src/services/signal_params.py`) | - |
 | `aiad-state` | ai | news, knowledge (incl. the point-in-time revision index `rag_revision_chunks` / `rag_revision_fts`, T-2493), AI requests, Ask MarketMind history `ask_messages` (T-2450) | - |
 
 - **Indexes** (T-2125, T-2130, *merged, not yet live*): hot queries no longer scan: ideas per session and newest
@@ -223,12 +223,12 @@ the web server attaches it to proxied browser writes, ai (internet access) does 
   (`scripts/nightly_report.py`), never a release blocker.
 
 ## 8. UI: one layout for the whole app (T-1394)
-Spec `docs/designs/T-1394-layout-system.md`. Every screen (the React Desk in `mia/web/components/desk` on
-`mia/web/lib/desk-logic`, and every web page including the AI tab) uses the same zones: header with the page tabs, a
+Spec `docs/designs/T-1394-layout-system.md`. Every screen (the React Desk in `core/web/components/desk` on
+`core/web/lib/desk-logic`, and every web page including the AI tab) uses the same zones: header with the page tabs, a
 KPI strip, an equal-height card grid with a detail drawer, and the right rail (Market & status panel, Alert box:
 CRITICAL pinned, newest first). The shell reads `GET /api/market/indices` once per poll for the whole app. Visual
-values come from `mia/config/ui/` (generated `ui-tokens.css`, `ui-layout.js`); shared logic in `mia/web/lib/ui-core/`.
-Budgets in `mia/config/ui/perf-budget.json` are enforced by the gate. Tests check behaviour, never pixels.
+values come from `core/config/ui/` (generated `ui-tokens.css`, `ui-layout.js`); shared logic in `core/web/lib/ui-core/`.
+Budgets in `core/config/ui/perf-budget.json` are enforced by the gate. Tests check behaviour, never pixels.
 
 ## 9. Alert quality loop
 - **Backtest gate:** `risk.yaml backtest_gate.mode: enforce_negative`: an entry is held only when its family's
@@ -246,7 +246,7 @@ Closed since 22 Oct: per-row chain freshness (T-1175), the server's second F&O g
 per language (T-958) with the copy guard (T-1180), one alert view-model (T-1181), advice apart from fill facts
 (T-1185), decision and Desk log lines (T-1188), AI egress (T-1258); T-1178 superseded.
 
-Import exceptions added 30 Oct: `mia/backtest/tools/strategy_research_study.py` imports the orchestrator's live rules
+Import exceptions added 30 Oct: `core/backtest/tools/strategy_research_study.py` imports the orchestrator's live rules
 read-only to replay them (research report only, T-2350); listed in `docs/architecture/owners.yaml` like the other
 research tools.
 
@@ -255,14 +255,14 @@ Structure moves of 29 Oct (no behaviour change, `docs/reviews/2026-10-29-service
   backtest no longer imports the market-data package, 7 import exceptions deleted).
 - market-data (`market_data/kite.py`, `api.py`) and the collector (`collector/collector.py`) read the server's
   Kite session file with one reader, `shared/contracts/kite_session.read_session_credentials` (two copies deleted).
-- the server's one router aggregator is `mia/broker/src/api/routes.py` (was the tail of `controllers/news_controller.py`;
+- the server's one router aggregator is `core/broker/src/api/routes.py` (was the tail of `controllers/news_controller.py`;
   route table and order unchanged).
 - the pure helpers of market-data's chain / quotes service (serve and settle windows, Kite timestamps, engine ticks as
   quotes, last-session move, chain-derived OI and ATM views) are `market_data/domain/chain_view.py`; `chain.py` keeps
   the `InsightData` service, `market_session` and the labels that read it (the T-904 calendar copy stays in one file).
 - collector logs its structured events through one helper, `collector/telemetry.py` (`emitter(log)`, read by
   shared.observability's handlers); the 7 copies are deleted, every module keeps its logger name.
-- the jobs scheduler's own tests are `mia/jobs/tests` (12 files moved from `ideas/tests`; the release
+- the jobs scheduler's own tests are `core/jobs/tests` (12 files moved from `ideas/tests`; the release
   gate runs the folder as its own suite). Tests that mainly check ideas code reading batch results stay there.
 
 Structure moves of 29 Oct, half B (no behaviour change, `docs/reviews/2026-10-29-service-structure-B.md`, T-2159):
@@ -278,7 +278,7 @@ Structure moves of 29 Oct, half B (no behaviour change, `docs/reviews/2026-10-29
   stop in force and its sources, closed-trade R and rule review, give-back, re-entry, entries history, own plan) are
   `trades/personal_rules.py`; `personal_trades.py` keeps `PersonalTracker`, its routes, the session calendar
   functions (T-904) and the patched `market_open` / `quiet_since`.
-- AIAD's knowledge routes are `aiad/api/knowledge_routes.py`, registered by `create_app` at their old places (route
+- AIAD's knowledge routes are `ai/api/knowledge_routes.py`, registered by `create_app` at their old places (route
   table and order unchanged): the service-client set `/v1/knowledge/*` and the UI set `/v1/data/knowledge/*`. The two
   sets differ in guard and default limits, so both stay until a client-contract change merges them (review A4).
 

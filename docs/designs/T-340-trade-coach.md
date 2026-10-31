@@ -44,7 +44,7 @@ Every field has: label, why it matters, what good looks like, when to be careful
 
 ## Tests
 
-`mia/tests/test_coach.js` (checklist: all good, each single failure, unknown is not PASS; content ids all referenced and all references
-exist; no promise words; coach.js safety), `mia/orchestrator/tests/test_t340_coach.py` (wiring), `tests/e2e/coach-ui.cjs` (headless
+`core/tests/test_coach.js` (checklist: all good, each single failure, unknown is not PASS; content ids all referenced and all references
+exist; no promise words; coach.js safety), `core/orchestrator/tests/test_t340_coach.py` (wiring), `tests/e2e/coach-ui.cjs` (headless
 Chromium 1366x768 and 390x844: hover, tap, keyboard, Esc, Learn persistence, no layout shift, checklist, tracking guide, picks).
 Screenshots: `evidence/private/ui-review/coach/`.

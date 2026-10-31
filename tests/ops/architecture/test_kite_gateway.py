@@ -59,8 +59,8 @@ def test_every_exception_still_calls_kite_and_says_why_and_what_replaces_it(gate
 
 def test_the_gateway_owner_is_the_market_data_service(gateway):
     spec, callers = gateway
-    assert spec["owner"] == ["mia/market_data/", "mia/kite_limiter.py"]
-    assert "mia/market_data/kite.py" in callers                # the one Kite REST client lives in the gateway
+    assert spec["owner"] == ["core/market_data/", "core/kite_limiter.py"]
+    assert "core/market_data/kite.py" in callers                # the one Kite REST client lives in the gateway
 
 
 def test_no_ticketless_growth(gateway):

@@ -2,10 +2,10 @@
 # run-docker.sh context (the release gate's context check) both read this file from the commit being built, so a path is added
 # or removed here once. Plain lines are paths for `git archive`; `re:` lines are regular expressions matched against the
 # committed files under docs/ (the runtime docs the UI reads). Nothing else from the repository enters an image.
-mia
-aiad/src
-aiad/pyproject.toml
-aiad/requirements
+core
+ai/src
+ai/pyproject.toml
+ai/requirements
 re:^docs/designs/ux-register\.json$
 re:^docs/designs/[^/]+\.md$
 re:^docs/designs/design-system/tokens\.json$

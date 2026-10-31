@@ -11,10 +11,10 @@
 tests/ops/architecture
 
 # settings registry and test-limit keys (T-1241 lane, T-400)
-mia/ideas/tests/test_settings_registry.py
-mia/ideas/tests/test_settings_enforcement.py
-mia/ideas/tests/test_t400_no_test_limits.py
-mia/ideas/tests/test_t2245_desk_active_list.py   # no mia/web script reads a cut position field (walks mia/web)
+core/ideas/tests/test_settings_registry.py
+core/ideas/tests/test_settings_enforcement.py
+core/ideas/tests/test_t400_no_test_limits.py
+core/ideas/tests/test_t2245_desk_active_list.py   # no core/web script reads a cut position field (walks core/web)
 
 # the manifest, the timing marker check and the gate cache inputs check (T-1704, T-1709, T-1708)
 tests/ops/test_t1704_guard_manifest.py
@@ -22,30 +22,30 @@ tests/ops/test_t1709_timing_marker.py
 tests/ops/test_t1708_gate_cache.py
 
 # repo-walking guards in the orchestrator and server suites
-mia/ideas/tests/test_no_date_today.py
-mia/ideas/tests/test_t1152_t1155_certification.py
-mia/ideas/tests/test_t1200_retired_name_gone.py
-mia/ideas/tests/test_t1263_approval_manifest.py
-mia/ideas/tests/test_t1343_alert_review.py
-mia/ideas/tests/test_t1381_shared_tls_clients.py
-mia/ideas/tests/test_t1522_one_reward_risk.py
-mia/ideas/tests/test_t1964_web_inbox_reads.py
-mia/ideas/tests/test_t360_session_schedule.py
-mia/ideas/tests/test_t492_session_time_literals.py
-mia/ideas/tests/test_t905_index_names.py
-mia/ideas/tests/test_t911_alert_service.py
-mia/ideas/tests/test_t955_option_charges.py
-mia/ideas/tests/test_t956_trading_day.py
-mia/ideas/tests/test_t967_atm_callers.py
-mia/broker/tests/test_t957_regime_from_orchestrator.py
-mia/broker/tests/test_t963_instrument_list_policy.py
-mia/broker/tests/test_t965_index_data_owner.py
-mia/broker/tests/test_t1811_one_settled_answer.py
+core/ideas/tests/test_no_date_today.py
+core/ideas/tests/test_t1152_t1155_certification.py
+core/ideas/tests/test_t1200_retired_name_gone.py
+core/ideas/tests/test_t1263_approval_manifest.py
+core/ideas/tests/test_t1343_alert_review.py
+core/ideas/tests/test_t1381_shared_tls_clients.py
+core/ideas/tests/test_t1522_one_reward_risk.py
+core/ideas/tests/test_t1964_web_inbox_reads.py
+core/ideas/tests/test_t360_session_schedule.py
+core/ideas/tests/test_t492_session_time_literals.py
+core/ideas/tests/test_t905_index_names.py
+core/ideas/tests/test_t911_alert_service.py
+core/ideas/tests/test_t955_option_charges.py
+core/ideas/tests/test_t956_trading_day.py
+core/ideas/tests/test_t967_atm_callers.py
+core/broker/tests/test_t957_regime_from_orchestrator.py
+core/broker/tests/test_t963_instrument_list_policy.py
+core/broker/tests/test_t965_index_data_owner.py
+core/broker/tests/test_t1811_one_settled_answer.py
 
 # repo-walking guards in tests/ops
 tests/ops/test_app_mvc_migration_inventory.py
 tests/ops/test_t1745_web_imports_stay_in_image.py
-tests/ops/test_t2311_web_build_inputs.py   # no web source reads a docs/ file (walks mia/web)
+tests/ops/test_t2311_web_build_inputs.py   # no web source reads a docs/ file (walks core/web)
 tests/ops/test_compose_env_contract.py
 tests/ops/test_docker_compose_contract.py
 tests/ops/test_release_suite_collection.py
@@ -66,9 +66,9 @@ tests/ops/test_t1599_no_cors_middleware.py
 tests/ops/test_t1607_strict_exports.py
 tests/ops/test_user_strategies_no_live_path.py
 tests/ops/test_t2290_nm_for_everywhere.py   # no script, test or skill names the shared /opt web node_modules
-mia/ideas/tests/test_t2509_room_today.py   # T-2509: only the risk-day route reads the warning-only daily-loss limit (walks mia/)
-tests/ops/test_t2498_no_order_path.py   # no source in mia/ or aiad/ names an order mutation or writes a Kite order path
+core/ideas/tests/test_t2509_room_today.py   # T-2509: only the risk-day route reads the warning-only daily-loss limit (walks core/)
+tests/ops/test_t2498_no_order_path.py   # no source in core/ or ai/ names an order mutation or writes a Kite order path
 
 # listed by hand (they scan a folder of every agent's files; the walk detector counts only recursive / computed walks)
-tests/ops/test_t367_aiad_mia_capabilities.py   # every MIA -> AIAD call (walks mia/)
+tests/ops/test_t367_aiad_mia_capabilities.py   # every MIA -> AIAD call (walks core/)
 tests/ops/test_t1628_git_env_isolation.py   # every tests/ops git writer uses the git_sandbox fixture

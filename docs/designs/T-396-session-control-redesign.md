@@ -59,8 +59,8 @@ Phone: the checklist states and details, read-only. Loading the ban list, notes 
 
 ## 3. Data and polling
 
-Checks come from the shell status (`/api/orchestrator/session/mode`, health, Kite status), `/api/orchestrator/settings-overview`,
-`/api/orchestrator/batch-health`, the ban-list state, and the T-400 margins read (`GET /broker/kite/margins`, new).
+Checks come from the shell status (`/api/ideas/session/mode`, health, Kite status), `/api/ideas/settings-overview`,
+`/api/ideas/batch-health`, the ban-list state, and the T-400 margins read (`GET /broker/kite/margins`, new).
 Polling every 60 s is kept but **paused while hidden**, and the shell status is shared rather than re-polled. Writes:
 POST alert-cap (display only), POST ban list, Athena POST confirm / notes / screenshots. All of them are refused over
 the LAN, and no write control is rendered there.

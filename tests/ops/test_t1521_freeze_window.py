@@ -28,7 +28,7 @@ guard = importlib.util.module_from_spec(gspec)
 gspec.loader.exec_module(guard)
 BASH = shutil.which("bash")
 needs_bash = pytest.mark.skipif(BASH is None, reason="bash is not installed")
-CALENDAR = ROOT / "mia" / "config" / "market_calendar.json"
+CALENDAR = ROOT / "core" / "config" / "market_calendar.json"
 EARLY = "2026-10-23T08:20:00+05:30"      # Friday 23 Oct 2026, a trading day, 5 minutes into the freeze
 NOON = "2026-10-23T12:00:00+05:30"
 EVENING = "2026-10-23T16:00:00+05:30"
@@ -44,7 +44,7 @@ def _env(**extra):
 def _repo(tmp_path: Path, conf: str | None = None) -> Path:
     root = tmp_path / "repo"
     for rel in ("scripts/release-gate.sh", "scripts/market_hours_guard.py", "scripts/mm_policy.py",
-                "mia/shared/session.py", "mia/config/session_schedule.yaml", "mia/config/market_calendar.json"):
+                "core/shared/session.py", "core/config/session_schedule.yaml", "core/config/market_calendar.json"):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / rel, root / rel)
     (root / "deploy").mkdir()
@@ -83,7 +83,7 @@ def test_freeze_window_from_ops_conf_or_the_whole_trading_day(tmp_path, text, wi
 
 
 def test_freeze_window_editing_ops_conf_moves_the_guard(tmp_path):
-    root = _repo(tmp_path, "FREEZE_START=13:00\nFREEZE_END=14:00\nCALENDAR_FILE=mia/config/market_calendar.json\n")
+    root = _repo(tmp_path, "FREEZE_START=13:00\nFREEZE_END=14:00\nCALENDAR_FILE=core/config/market_calendar.json\n")
     args = ["python3", str(root / "scripts" / "market_hours_guard.py"), "release gate"]
     assert subprocess.run(args, env=_env(MM_NOW=NOON), capture_output=True, text=True).returncode == 0
     held = subprocess.run(args, env=_env(MM_NOW="2026-10-23T13:30:00+05:30"), capture_output=True, text=True)

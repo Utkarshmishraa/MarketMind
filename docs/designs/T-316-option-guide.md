@@ -1,7 +1,7 @@
 # T-316 / T-319 / T-320: option selection guide (information only)
 
-Spec: `docs/reviews/2026-10/12-option-selection-research.md` section 5.3. Code: `mia/orchestrator/option_guide.py`
-(pure functions) and `option_guide_router.py` (HTTP, one include line in `api.py`). Config: `mia/config/option_guide.yaml`,
+Spec: `docs/reviews/2026-10/12-option-selection-research.md` section 5.3. Code: `core/orchestrator/option_guide.py`
+(pure functions) and `option_guide_router.py` (HTTP, one include line in `api.py`). Config: `core/config/option_guide.yaml`,
 `event_calendar.yaml` (ships empty), registry entries in `settings_registry.yaml`. Tests: `orchestrator/tests/test_option_guide.py`.
 
 ## Decisions

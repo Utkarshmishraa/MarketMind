@@ -1,7 +1,8 @@
 # MarketMind — instructions for all coding agents
 
-MarketMind is two projects in one repository. **MIA** (Market Inteli Assist) handles market data, Orchestrator decisions
-and risk, trade tracking and the dashboards. **AIAD** is the local AI app. Both run as one Docker stack on the owner's
+MarketMind is one repository with two top folders. **core** (`core/`, once MIA, Market Inteli Assist) handles market
+data, ideas decisions and risk, trade tracking and the dashboards. **ai** (`ai/`, once AIAD) is the local AI backend.
+Both run as one Docker stack on the owner's
 Windows machine: the live app on http://127.0.0.1:4000, the local copy on http://localhost:3000.
 MarketMind is decision support only: **the system never places, modifies or cancels a broker order.**
 
@@ -15,7 +16,7 @@ problems) → `docs/CURRENT_STATE.md` → `docs/BOARD.md` (status block + your t
   merges finished work, and moves tickets to DONE only after a live check.
 - **Codex does minor fixes only**, so nothing major breaks: small tickets with named files, a clear acceptance line and
   a test command (copy, labels, small UI or test fixes, one-file bugs). Codex never changes the gate, deploy scripts,
-  shared config generators, `docs/architecture/owners.yaml`, `mia/config/settings_registry.yaml` or more than a few
+  shared config generators, `docs/architecture/owners.yaml`, `core/config/settings_registry.yaml` or more than a few
   files in one ticket; if a fix needs that, it hands the ticket back to Claude. The Codex brief is
   `docs/CODEX_PROMPT.md`.
 - **The owner** decides WHAT is built, merges the develop -> main pull request and approves anything listed as an owner
@@ -44,7 +45,7 @@ problems) → `docs/CURRENT_STATE.md` → `docs/BOARD.md` (status block + your t
 - **Honest data.** Demo, replay and simulated data are always labelled.
 - **AI.** AI never approves, sizes or executes trades. Local Qwen is first-class. Claude and Codex CLIs are allowed
   only on machines that opt in via `AIAD_ANALYSIS_PROVIDERS`; they receive evidence only, never credentials, and every
-  answer is labelled with its provider. New AI features go to AIAD, not MIA (`docs/AI_MIGRATION_PLAN.md`).
+  answer is labelled with its provider. New AI features go to ai/, not core/ (`docs/AI_MIGRATION_PLAN.md`).
 - **Market rules from primary sources.** Market rules and trading logic are verified from primary sources (NSE,
   SEBI, exchange or broker docs) with URL and date, never from the user's statements (D-004).
 - **One owner, enforced (owner, 22 Oct 2026).** Ownership is `docs/architecture/owners.yaml`: one owner per domain,
@@ -58,7 +59,7 @@ problems) → `docs/CURRENT_STATE.md` → `docs/BOARD.md` (status block + your t
 - **No Kite on the dev machine.** A dev machine never logs in to Kite: Kite allows one session per API key, so a login
   there would log the live machine out.
 - **Every process is time-aware (owner, 24 Oct 2026).** Any decision that depends on the time of day reads the one
-  session owner `mia/shared/session.py` (session state, pre-open, close and bar finality, holidays, special sessions;
+  session owner `core/shared/session.py` (session state, pre-open, close and bar finality, holidays, special sessions;
   IST via `ideas.clock`), never its own clock rule or a hard-coded time. Off-market a service serves its last
   good data labelled and never blocks a read on a source that cannot change; in session freshness rules apply; an
   unverified day fails closed.
@@ -107,5 +108,5 @@ permission allowlist; it does not change Codex application permissions.
    push `develop` and raise (or update) the develop -> main pull request for the owner to merge. Release after every
    major feature and whenever develop is 10 commits ahead of main.
 
-Folder notes: `mia/AGENTS.md` (service boundaries) and `aiad/AGENTS.md` add detail for their folders; where any older
+Folder notes: `core/AGENTS.md` (service boundaries) and `ai/AGENTS.md` add detail for their folders; where any older
 document disagrees with this file, this file wins.

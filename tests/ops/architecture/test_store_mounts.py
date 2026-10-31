@@ -119,9 +119,9 @@ def test_the_server_only_reads_the_replay_volume():
     server = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]["broker"]
     mount = next(m for m in server["volumes"] if m.get("source") == "replay-data")
     assert mount["read_only"] is True
-    text = (ROOT / "mia" / "broker" / "src" / "controllers" / "session_controller.py").read_text(encoding="utf-8")
+    text = (ROOT / "core" / "broker" / "src" / "controllers" / "session_controller.py").read_text(encoding="utf-8")
     assert 'BACKTEST_DATA_DIR / "live_sessions"' in text   # T-2519: replay_lab/data through shared.data_dirs
-    writes = [p for p in (ROOT / "mia" / "broker" / "src").rglob("*.py")
+    writes = [p for p in (ROOT / "core" / "broker" / "src").rglob("*.py")
               if re.search(r"(replay_lab|BACKTEST_DATA_DIR).{0,80}(write_|mkdir|open\([^)]*[\"'][aw])",
                            p.read_text(encoding="utf-8", errors="ignore"))]
     assert not writes, writes

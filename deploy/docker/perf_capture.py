@@ -11,7 +11,7 @@ Each watchdog run (watchdog.run -> perf_step), standard library only:
    is light (one browser, pages in turn, read-only), so it runs in session and off-market alike.
 2. Read a NEW latest.json once: a page, page read or key API read (perf-budget.json apiReads, timed directly) over
    budget in 2 probes in a row -> one board ticket.
-3. GET /mia-backend/orchestrator/api/operations/slow (part A, when it exists: a 404 is "not built yet"): a page, read
+3. GET /api/ideas/api/operations/slow (part A, when it exists: a 404 is "not built yet"): a page, read
    or server-side API row (kind api: service + route) over budget for 15 minutes -> the same ticket.
 4. Tickets: one per stable key ("[perf] /market-insight settled", "[perf] read atm-signals",
    "[perf] api market-data /api/market/option-chain/{symbol}"), found by title on the
@@ -39,7 +39,7 @@ SLOW_ROUTE_OVER_S = 15 * 60       # part A's route: over budget for 15 minutes
 SLOW_ROUTE_EVERY_S = 300          # read part A's route at most every 5 minutes
 NOTE_EVERY_S = 2 * 3600           # newer numbers go on the ticket at most every 2 hours per key
 RECOVERED_AFTER_S = 24 * 3600     # within budget for 24 h -> one "recovered" note
-SLOW_PATH = "/mia-backend/orchestrator/api/operations/slow"
+SLOW_PATH = "/api/ideas/api/operations/slow"
 
 
 def enabled(conf: dict) -> bool:

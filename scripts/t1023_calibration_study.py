@@ -226,7 +226,7 @@ def run_bias(closes, atrs, sides, confirm: int, band: float):
 
 def equivalence_check(series: dict, n_days: int = 6) -> int:
     """Compare run_bias with the production stable_bias on real days; returns the number of bars compared."""
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mia"))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "core"))
     from ideas.desk_watch import Reading, stable_bias, CALLS, PUTS, NONE  # noqa: WPS433
     names = {1: CALLS, -1: PUTS, 0: NONE}
     compared = 0

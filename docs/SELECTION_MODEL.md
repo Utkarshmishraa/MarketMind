@@ -16,7 +16,7 @@ and never calls Kite or a remote model. Design context: `docs/LIQUIDE_PLAN.md`.
      kept with every label.
    - Ideas that never activated, or that have no premium bars, keep their features but get no label
      (`label_status`). They are never used for training.
-   - Output goes to `mia/replay_lab/reports/selection/`, which git ignores: `selection_dataset.jsonl` (the
+   - Output goes to `core/replay_lab/reports/selection/`, which git ignores: `selection_dataset.jsonl` (the
      canonical copy), `.csv` and `.meta.json` (config version, data root, label source, news coverage, counts).
      Parquet is skipped because `pyarrow` is not installed.
 2. **Model** (`model.py`). L2 logistic regression on standardised features, written in numpy because sklearn is
@@ -47,7 +47,7 @@ and never calls Kite or a remote model. Design context: `docs/LIQUIDE_PLAN.md`.
 `features.model_inputs` in `config/selection.yaml` chooses the model inputs. Every threshold and window is
 set there too.
 
-## Leakage rules (enforced by tests in `mia/ideas/tests/test_selection_pipeline.py`)
+## Leakage rules (enforced by tests in `core/ideas/tests/test_selection_pipeline.py`)
 
 - An intraday bar opening at `ts` counts only once it is complete (`ts + bar_minutes ≤ signal`). This applies
   to the underlying, the option premium, the NIFTY benchmark, universe breadth and sector peers. Features use
@@ -83,7 +83,7 @@ set there too.
 ## How to run (WSL, deployed venv; no Kite calls)
 
 ```bash
-cd /mnt/c/DONOTDELETE/MarketMind/mia
+cd /mnt/c/DONOTDELETE/MarketMind/core
 /opt/marketmind/mia/.venv/bin/python -m backtest.selection.cli build --ideas-db <run>/sandbox/orchestrator.sqlite3   # a Test-a-day run's ideas
 /opt/marketmind/mia/.venv/bin/python -m backtest.selection.cli build --sessions 2026-09-30 2026-10-01
 /opt/marketmind/mia/.venv/bin/python -m backtest.selection.cli train                 # validated settings
@@ -91,7 +91,7 @@ cd /mnt/c/DONOTDELETE/MarketMind/mia
 /opt/marketmind/mia/.venv/bin/python -m backtest.selection.cli report
 ```
 
-The data root is the first existing entry in `data.roots`: `mia/replay_lab/data`, then
+The data root is the first existing entry in `data.roots`: `core/replay_lab/data`, then
 `/opt/marketmind/mia/replay_lab/data`. The news store is opened read-only. If this user cannot create the
 store's `-shm` file, the store is read as an immutable snapshot, and `meta.news.detail` records that.
 

@@ -1,6 +1,6 @@
 #!/bin/sh
 # T-1705: generated files are never edited by hand. When a commit stages a generator's source (e.g.
-# mia/config/ui/tokens.json) or one of its outputs (e.g. a hand-edited ui-tokens.css), scripts/regen.py --staged
+# core/config/ui/tokens.json) or one of its outputs (e.g. a hand-edited ui-tokens.css), scripts/regen.py --staged
 # regenerates the outputs, stages them and prints what it did. A failing generator stops the commit. Installed with the
 # other hooks (git config core.hooksPath .githooks); never bypass with --no-verify.
 root=$(git rev-parse --show-toplevel) || exit 1

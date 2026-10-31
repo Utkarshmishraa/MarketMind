@@ -29,7 +29,7 @@ session_date, source, fills, orders, completed_at, status)` row makes gaps visib
 `MISSING` (shown as a hatched calendar cell), never zero.
 
 **2.2 Console import (Tracker endpoint, file parsed server-side, never sent anywhere):** `POST
-/api/tracker/personal/import` multipart CSV/XLSX. Header detection (UNVERIFIED column sets, must be confirmed on a real
+/api/trades/personal/import` multipart CSV/XLSX. Header detection (UNVERIFIED column sets, must be confirmed on a real
 export and fixture-tested): current `symbol, isin, trade_date, exchange, segment, series, trade_type, auction, quantity,
 price, trade_id, order_id, order_execution_time` (+`expiry_date` in F&O); legacy `trade_date, tradingsymbol, exchange,
 segment, trade_type, quantity, price, order_id, trade_id, order_execution_time`. Unknown header → 422 listing the
@@ -110,10 +110,10 @@ read-only fills/orders/positions over HTTP (`_local()` guard) and never calls Ki
 and capture. Orchestrator is not involved (no decision). The browser calls only Tracker (existing
 `trackerBaseUrl()` pattern in `lib/personal-trades.js`).
 
-New Tracker module `mia/trade_tracker/personal_analytics.py` (pure functions over normalised trades) + routes:
+New Tracker module `core/trade_tracker/personal_analytics.py` (pure functions over normalised trades) + routes:
 
 ```
-GET  /api/tracker/personal/analytics?period=today|week|month|all|custom&from=&to=&basis=net|gross
+GET  /api/trades/personal/analytics?period=today|week|month|all|custom&from=&to=&basis=net|gross
 200 {
  "as_of": "...Z", "period": {"from":"2026-09-01","to":"2026-10-06"}, "methodology_version": "pa-v1",
  "costs_config_version": "...", "coverage": {"sessions": 24, "missing_sessions": ["2026-09-12"],
@@ -132,9 +132,9 @@ GET  /api/tracker/personal/analytics?period=today|week|month|all|custom&from=&to
    "config_version": "...", "n_flagged": 7, "n_base": 14, "effect": {"expectancy_flagged": -610, "expectancy_rest": -40},
    "impact_inr": -3990, "trade_ids": ["..."], "caption": "A pattern in your records, not a diagnosis..."}],
  "limitations": ["..."] }
-GET  /api/tracker/personal/analytics/trades?period=...&sort=&filter=   -> trade rows (timeline) with plan vs outcome, R, MAE/MFE, events, source
-GET  /api/tracker/personal/analytics/export.csv?period=...             -> trades + metric definitions header
-POST /api/tracker/personal/import   (multipart; cross-site guard; size cap 5 MB) -> {"batch_id","rows","inserted","duplicates","rejected":[{"row","reason"}],"header_variant"}
+GET  /api/trades/personal/analytics/trades?period=...&sort=&filter=   -> trade rows (timeline) with plan vs outcome, R, MAE/MFE, events, source
+GET  /api/trades/personal/analytics/export.csv?period=...             -> trades + metric definitions header
+POST /api/trades/personal/import   (multipart; cross-site guard; size cap 5 MB) -> {"batch_id","rows","inserted","duplicates","rejected":[{"row","reason"}],"header_variant"}
 ```
 Null means unknown; every metric object has `n`; a metric below its minimum returns `{"value": null, "n": k,
 "reason": "LOW_SAMPLE", "min_n": 20}`.
@@ -190,7 +190,7 @@ coverage; low-sample: tile value replaced by "needs n ≥ 20 (have k)".
 |---|---|---|---|
 | T-353a | MCP read-only tool allowlist + stop sending REST token + delete local CLI fallback (F-W5-1..4) | `mcp_sse_client.py`, `holdings_sync_service.py`, `candle_sync.py`, `requirements.txt` (Claude) | refuse 7 write/login names + unknown with 0 requests; allow 15 read names; drift test; existing R-004 tests green |
 | T-353b | Capture orders + EOD positions + capture_runs; fills range/orders/eod endpoints | `trade_journal.py`, `broker_positions.py`, `broker_controller.py` (Claude) | MockTransport Kite; idempotent re-run; missing-day row |
-| T-353c | Synthetic fixtures generator: seeded trades (options CE/PE, scale-in/out, partial fills, flips, overnight carry, expiry worthless/exercised, rejections, revenge/oversize/opening-minute patterns with known answers) + golden metric JSON | `mia/trade_tracker/tests/fixtures/personal_synth.py` (Claude) | determinism (seed → same sha256) |
+| T-353c | Synthetic fixtures generator: seeded trades (options CE/PE, scale-in/out, partial fills, flips, overnight carry, expiry worthless/exercised, rejections, revenge/oversize/opening-minute patterns with known answers) + golden metric JSON | `core/trade_tracker/tests/fixtures/personal_synth.py` (Claude) | determinism (seed → same sha256) |
 | T-353d | Reconciliation + FIFO round trips + charges (reuse `fills_basis`, `costs_for`; extend costs.yaml to all segments with source date) | `personal_analytics.py` (recon part), `config/costs.yaml` (Claude) | golden cases incl. UNRECONCILED, BASIS_UNKNOWN, expiry |
 | T-353e | Metrics + behaviour checks + config yaml | `personal_analytics.py`, `config/personal_analytics.yaml` (Claude) | each metric vs hand-computed fixture; min-n → null+LOW_SAMPLE; Wilson/bootstrap fixed seed |
 | T-353f | Tracker routes + Console import parser | `personal_trades.py` router, `personal_import.py` (Claude) | header variants, unknown header 422, duplicate/conflict rows, size cap, cross-site guard |

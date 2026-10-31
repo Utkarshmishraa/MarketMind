@@ -16,8 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 LIVE_DOCS = ["README.md", "AGENTS.md", "CLAUDE.md", "docs/OWNER-GUIDE.md", "docs/COMMANDS.md", "docs/ARCHITECTURE.md",
              "docs/OPERATIONS.md", "docs/DOCKER-LOCAL.md", "docs/PROJECT_CONTEXT.md", "docs/MONDAY_RUNBOOK.md",
              "docs/PERSONAL_TRADES.md", "docs/CODEX-ONBOARDING.md", "docs/BATCHES_AND_CALENDAR.md",
-             "docs/MIGRATION_CHECKLIST.md", "docs/architecture/routes-and-environments.md", "mia/README.md",
-             "mia/AGENTS.md", ".claude/skills/mm-deploy/SKILL.md", ".claude/skills/mm-live-check/SKILL.md"]
+             "docs/MIGRATION_CHECKLIST.md", "docs/architecture/routes-and-environments.md", "core/README.md",
+             "core/AGENTS.md", ".claude/skills/mm-deploy/SKILL.md", ".claude/skills/mm-live-check/SKILL.md"]
 UNPUBLISHED = r"(?:800\d|8766)\b"
 HOST_CURL = re.compile(r"curl(?:\.exe)?\s[^`\n]*?(?:localhost|127\.0\.0\.1|\[::1\])?:" + UNPUBLISHED)
 HOST_URL = re.compile(r"https?://(?:localhost|127\.0\.0\.1|\[::1\]):" + UNPUBLISHED + r"/")
@@ -39,10 +39,10 @@ def test_no_live_doc_points_the_reader_at_an_unpublished_service_port():
     assert offenders(HOST_CURL, LIVE_DOCS, inside_ok=True) == []
     assert offenders(HOST_URL, LIVE_DOCS, inside_ok=True) == []
     # the guard itself catches the old forms
-    assert HOST_CURL.search("`curl -s localhost:8001/api/orchestrator/contract-facts`")
+    assert HOST_CURL.search("`curl -s localhost:8001/api/ideas/contract-facts`")
     assert HOST_CURL.search("curl -s localhost:8005/health | jq .scanner")
     assert HOST_URL.search("3. http://127.0.0.1:8004/api/snapshots/status")
-    assert not HOST_CURL.search("curl.exe -s http://127.0.0.1:4000/mia-backend/orchestrator/api/orchestrator/inbox")
+    assert not HOST_CURL.search("curl.exe -s http://127.0.0.1:4000/api/ideas/api/ideas/inbox")
 
 
 def test_no_doc_holds_a_control_character():
@@ -63,7 +63,7 @@ def test_the_batch_job_table_is_generated_from_batches_yaml():
     spec = importlib.util.spec_from_file_location("batches_table", ROOT / "scripts" / "batches_table.py")
     table = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(table)
-    cfg = yaml.safe_load(read("mia/config/batches.yaml"))
+    cfg = yaml.safe_load(read("core/config/batches.yaml"))
     doc = read("docs/BATCHES_AND_CALENDAR.md")
     assert table.current(doc) == table.block(cfg), "run python scripts/batches_table.py --write"
     for job in cfg["jobs"]:

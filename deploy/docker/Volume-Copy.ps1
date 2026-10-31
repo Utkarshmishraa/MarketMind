@@ -35,7 +35,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-if (-not $CalendarFile) { $CalendarFile = Join-Path $repoRoot 'mia\config\market_calendar.json' }
+if (-not $CalendarFile) { $CalendarFile = Join-Path $repoRoot 'core\config\market_calendar.json' }
 . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
 . (Join-Path $PSScriptRoot 'DataVolumes.ps1')
 . (Join-Path $PSScriptRoot 'Environments.ps1')

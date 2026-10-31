@@ -6,11 +6,11 @@ Agent: Claude (tests only, no production code changed). 7 Oct 2026. Source: docs
 
 | File | Covers (missing-tests list) | Result on the working tree |
 |---|---|---|
-| `mia/orchestrator/tests/test_temporal_invariance.py` | item 2: prefix invariance of the equity pass, intraday-option pass, staged pass (replay and live walk) and the picks board; seeded random walks, no Hypothesis. Real recorded session check runs read-only when `replay_lab.backtest.data_root` is readable, else SKIPPED with the reason | 6 passed, 1 skipped (replay cache not readable here: `/opt/marketmind/.../replay_lab/data` is permission denied for this user) |
-| `mia/orchestrator/tests/test_invalid_inputs.py` | item 7: None / NaN / +-inf / negative / zero / string / bool / list / dict for risk_gate, risk, picks, early_exit, liquidity (incl. the REAL `option_quote` path, bypassing the conftest stub through a function captured at import), risk_budget, option_guide, alert_budget | 641 passed, 25 skipped (documented), 34 xfailed (findings below) |
-| `mia/signal_engine/tests/test_invalid_inputs.py` | item 7 for `rules.evaluate` and `outcomes.evaluate` | 154 passed, 8 skipped, 10 xfailed |
-| `mia/orchestrator/tests/test_semantic_rules.py` | item 4: one rule-removal test per semantic survivor (R16 R08 G09 G10 G21 L07 A05 B02 OG03 OG08 OG12 P06 E08 I01 I03 I04 I06 I07 K01 K03), expected values worked by hand | 27 passed |
-| `scripts/mutation_floor.py` | item 12 / N-009: runs the tools/N mutant catalogue on a private copy of `mia/` against the current tests and fails under `--floor` | smoke runs below |
+| `core/orchestrator/tests/test_temporal_invariance.py` | item 2: prefix invariance of the equity pass, intraday-option pass, staged pass (replay and live walk) and the picks board; seeded random walks, no Hypothesis. Real recorded session check runs read-only when `replay_lab.backtest.data_root` is readable, else SKIPPED with the reason | 6 passed, 1 skipped (replay cache not readable here: `/opt/marketmind/.../replay_lab/data` is permission denied for this user) |
+| `core/orchestrator/tests/test_invalid_inputs.py` | item 7: None / NaN / +-inf / negative / zero / string / bool / list / dict for risk_gate, risk, picks, early_exit, liquidity (incl. the REAL `option_quote` path, bypassing the conftest stub through a function captured at import), risk_budget, option_guide, alert_budget | 641 passed, 25 skipped (documented), 34 xfailed (findings below) |
+| `core/signal_engine/tests/test_invalid_inputs.py` | item 7 for `rules.evaluate` and `outcomes.evaluate` | 154 passed, 8 skipped, 10 xfailed |
+| `core/orchestrator/tests/test_semantic_rules.py` | item 4: one rule-removal test per semantic survivor (R16 R08 G09 G10 G21 L07 A05 B02 OG03 OG08 OG12 P06 E08 I01 I03 I04 I06 I07 K01 K03), expected values worked by hand | 27 passed |
+| `scripts/mutation_floor.py` | item 12 / N-009: runs the tools/N mutant catalogue on a private copy of `core/` against the current tests and fails under `--floor` | smoke runs below |
 | `scripts/release-gate.sh` (one line) | non-blocking `[INFO]` stage that prints the score of the 27 semantic canaries; never touches `failed`; `MUTATION_FLOOR_SKIP=1` skips it | `bash -n` ok |
 
 The conftest perfect-quote stub was NOT removed (the gates agent decides when). `test_invalid_inputs.py` and `test_liquidity_quote.py` exercise the real path.
@@ -40,7 +40,7 @@ Mutant A05 (CRITICAL may be grouped) is EQUIVALENT: `open_groups` is only writte
 
 ## 3. Mutation floor
 
-`python scripts/mutation_floor.py --set semantic --floor 0.5` (the gate line) or `--set all` (whole 148-mutant catalogue, about 20 min serial; `--workers 4`). It reuses `docs/audit/2026-10/tools/N/mutants.py` (module -> tests map `OWNER`) and extends each module's net with the T-375 tests through `-k` selectors. Each mutant is applied and restored in a private copy of `mia/` (the checkout is never written). A module whose unmutated net is red is reported `BASELINE_RED` and left out of the score: on 7 Oct (working tree with other agents' uncommitted changes) picks, early_exit, option_guide and the pipeline nets were red (`test_early_exit::test_close_back_through_vwap_and_ema...`, four `test_option_guide` Greeks tests), so those 9 canaries were not scored.
+`python scripts/mutation_floor.py --set semantic --floor 0.5` (the gate line) or `--set all` (whole 148-mutant catalogue, about 20 min serial; `--workers 4`). It reuses `docs/audit/2026-10/tools/N/mutants.py` (module -> tests map `OWNER`) and extends each module's net with the T-375 tests through `-k` selectors. Each mutant is applied and restored in a private copy of `core/` (the checkout is never written). A module whose unmutated net is red is reported `BASELINE_RED` and left out of the score: on 7 Oct (working tree with other agents' uncommitted changes) picks, early_exit, option_guide and the pipeline nets were red (`test_early_exit::test_close_back_through_vwap_and_ema...`, four `test_option_guide` Greeks tests), so those 9 canaries were not scored.
 
 Measured on the working tree, semantic set: 13 of 18 scored killed (72 percent); survivors IS1..IS4 (Insight signals, no test written: a different lane/file) and A05 (equivalent). Before T-375 the same set was 0 of 27.
 
@@ -50,7 +50,7 @@ Not covered yet: IS1..IS5 (Insight confluence value oracle, item 1), PL1..PL3 (s
 
 `scripts/release-gate.sh` runs the client vitest suite but none of these. List for the gates agent / the machine with a browser:
 
-Playwright (`cd mia/athena/app/client && npm run test:e2e`; needs `npm run dev` on :3000, the config starts it, plus Chromium; several tests hit live Athena/Orchestrator and are only meaningful on the live machine; the "isolated fixture" tests stub the API):
+Playwright (`cd core/athena/app/client && npm run test:e2e`; needs `npm run dev` on :3000, the config starts it, plus Chromium; several tests hit live Athena/Orchestrator and are only meaningful on the live machine; the "isolated fixture" tests stub the API):
 - `tests/e2e/all-pages-verification.spec.ts` (7 tests: every page content/viewport/requests, backtesting/development/batches workspaces, isolated backtest + chat fixture, settings and portfolio tabs, Orchestrator priority controls, isolated chart, live Kite replay chart)
 - `tests/e2e/dashboard-index-selection.spec.ts` (1)
 - `tests/e2e/dashboard-redesign.spec.ts` (2 listed by static count; includes trades review, stale-response ordering, Kite-down dashboard)

@@ -473,18 +473,18 @@ Each batch: run safe-edit-preflight, claim files on BOARD T-225, grep for `place
 ### Batch 1 — data, regime, library, gate cache (no behaviour change)
 
 - **Files:**
-  - `mia/config/strategies.yaml` (new)
-  - `mia/config/backtest.yaml` (history depth, VIX, dated weekly expiries, gzip)
-  - `mia/replay_lab/backtest/data.py` (VIX + day for all members, gzip read/write, resumable 10-year chunks)
-  - `mia/replay_lab/backtest/engine.py` (full regime key; EQUITY layer via `simulate_equity` on resampled bars;
+  - `core/config/strategies.yaml` (new)
+  - `core/config/backtest.yaml` (history depth, VIX, dated weekly expiries, gzip)
+  - `core/replay_lab/backtest/data.py` (VIX + day for all members, gzip read/write, resumable 10-year chunks)
+  - `core/replay_lab/backtest/engine.py` (full regime key; EQUITY layer via `simulate_equity` on resampled bars;
     dated expiry calendar)
-  - `mia/replay_lab/backtest/stats.py` (regime cells, month folds, bootstrap CI, stressed cost, shrinkage/peer)
-  - `mia/replay_lab/backtest/gate_store.py` (new SQLite store, WAL + busy_timeout)
-  - `mia/replay_lab/backtest/cli.py` (`run --gate`)
-  - `mia/replay_lab/selection/regime.py` (ATR percentile helper only)
-  - `mia/config/costs.yaml` (equity cost block)
+  - `core/replay_lab/backtest/stats.py` (regime cells, month folds, bootstrap CI, stressed cost, shrinkage/peer)
+  - `core/replay_lab/backtest/gate_store.py` (new SQLite store, WAL + busy_timeout)
+  - `core/replay_lab/backtest/cli.py` (`run --gate`)
+  - `core/replay_lab/selection/regime.py` (ATR percentile helper only)
+  - `core/config/costs.yaml` (equity cost block)
 - **Tests:**
-  - `mia/replay_lab/tests` or `orchestrator/tests/test_backtest_gate_cache.py`: as-of statistics (a future trade
+  - `core/replay_lab/tests` or `orchestrator/tests/test_backtest_gate_cache.py`: as-of statistics (a future trade
     never counts); regime-label leakage (rewrite the session's own bar → label unchanged); dated expiry calendar
     (NIFTY 2018 → monthly only); bootstrap determinism with a seed; GateStore pragmas; gzip round-trip.
   - Existing backtest tests stay green.
@@ -494,15 +494,15 @@ Each batch: run safe-edit-preflight, claim files on BOARD T-225, grep for `place
 ### Batch 2 — gate evaluation in shadow, certification ledger
 
 - **Files:**
-  - `mia/orchestrator/ideas/backtest_gate.py` (new; pure `evaluate(idea, event, regime_today, cache_row, config) → verdict`)
-  - `mia/replay_lab/backtest/certify.py` (new; one-time holdout per family × regime × config version; ledger refuses
+  - `core/orchestrator/ideas/backtest_gate.py` (new; pure `evaluate(idea, event, regime_today, cache_row, config) → verdict`)
+  - `core/replay_lab/backtest/certify.py` (new; one-time holdout per family × regime × config version; ledger refuses
     repeats)
-  - `mia/orchestrator/ideas/store.py` (store the verdict in the event detail and inbox payload; routing unchanged)
-  - `mia/orchestrator/ideas/router.py` (card shows the stored verdict; `/api/orchestrator/ideas/config` exposes
+  - `core/orchestrator/ideas/store.py` (store the verdict in the event detail and inbox payload; routing unchanged)
+  - `core/orchestrator/ideas/router.py` (card shows the stored verdict; `/api/ideas/ideas/config` exposes
     `backtest_gate`)
-  - `mia/config/risk.yaml` and `mia/config/validation.yaml` (new blocks, `mode: shadow`)
-  - `mia/config/batches.yaml` (`backtest_certify`)
-  - `mia/replay_lab/tools/promote.py` (holdout ledger reuse, closing the T-187 note)
+  - `core/config/risk.yaml` and `core/config/validation.yaml` (new blocks, `mode: shadow`)
+  - `core/config/batches.yaml` (`backtest_certify`)
+  - `core/replay_lab/tools/promote.py` (holdout ledger reuse, closing the T-187 note)
   - Dashboard chip in `orchestrator/dashboard/ideas-view.js`
 - **Tests:**
   - Fail-closed matrix: no cache, stale, config mismatch, VIX missing, exception → HOLD with a code.
@@ -523,14 +523,14 @@ Each batch: run safe-edit-preflight, claim files on BOARD T-225, grep for `place
 ### Batch 3 — enforce path (switched on only after T-187 + user approval)
 
 - **Files:**
-  - `mia/orchestrator/inbox.py` (status `HELD_BACKTEST`; not counted as pending; not decidable)
-  - `mia/orchestrator/ideas/store.py` (accept as HELD when `mode: enforce`; hold later events of a held idea)
-  - `mia/orchestrator/ideas/service.py` (gate before `apply_notification_budget` / `apply_staged_budget`; INDEX_PLAN
+  - `core/orchestrator/inbox.py` (status `HELD_BACKTEST`; not counted as pending; not decidable)
+  - `core/orchestrator/ideas/store.py` (accept as HELD when `mode: enforce`; hold later events of a held idea)
+  - `core/orchestrator/ideas/service.py` (gate before `apply_notification_budget` / `apply_staged_budget`; INDEX_PLAN
     through the gate)
-  - `mia/orchestrator/ideas/router.py` (Held list endpoint; `approve` returns 409 for HELD)
-  - `mia/orchestrator/release.py` (`BACKTEST_GATE` gate for pipeline ALERT decisions)
-  - `mia/orchestrator/dashboard/ideas-view.js` (Held tab)
-  - `mia/config/risk.yaml` (`non_blocking_checks` cleanup)
+  - `core/orchestrator/ideas/router.py` (Held list endpoint; `approve` returns 409 for HELD)
+  - `core/orchestrator/release.py` (`BACKTEST_GATE` gate for pipeline ALERT decisions)
+  - `core/orchestrator/dashboard/ideas-view.js` (Held tab)
+  - `core/config/risk.yaml` (`non_blocking_checks` cleanup)
 - **Tests:**
   - A held idea never appears in `PENDING_APPROVAL`, `counts` or `pending_by_segment`.
   - `approve` on HELD → 409.

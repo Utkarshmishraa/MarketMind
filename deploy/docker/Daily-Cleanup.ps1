@@ -35,9 +35,9 @@ param(
 $ErrorActionPreference = 'Continue'
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $ist = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'India Standard Time')
-# the one holiday-aware market-hours rule (trading day per mia\config\market_calendar.json, 08:45-15:45 IST)
+# the one holiday-aware market-hours rule (trading day per core\config\market_calendar.json, 08:45-15:45 IST)
 . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
-$inSession = (Get-MarketHoursHold -CalendarFile (Join-Path $repo 'mia\config\market_calendar.json')).Held
+$inSession = (Get-MarketHoursHold -CalendarFile (Join-Path $repo 'core\config\market_calendar.json')).Held
 if ($inSession -and -not $Force) { Write-Output "SKIP: market hours ($($ist.ToString('HH:mm')) IST); cleanup runs after the close"; exit 0 }
 # a running release gate holds the VM's CPUs and memory: the cleanup's docker prune waits for the next run
 $gateRunning = @(& wsl.exe -d Ubuntu-22.04 -u root -- pgrep -f 'release-gate.sh' 2>$null).Count -gt 0

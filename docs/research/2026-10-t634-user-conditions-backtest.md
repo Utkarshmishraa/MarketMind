@@ -40,7 +40,7 @@ Both are bullish, so both are tested as **long / CE** only. The mirror (bearish,
 
 **Both conditions:**
 - Indicators run on the continuous series across sessions, as a chart does.
-- Session window per date from `mia/market_schedule.py`, INDEX segment: 09:15-15:30 before the closing-auction era,
+- Session window per date from `core/market_schedule.py`, INDEX segment: 09:15-15:30 before the closing-auction era,
   and 09:15-15:15 since 3 Aug 2026 (`config/session_schedule.yaml`). Bars outside it are dropped, and in the CAS era
   the index is frozen after 15:15.
 - No entry in the first `risk.yaml opening_session_no_trade_minutes` = 15 minutes.
@@ -79,7 +79,7 @@ Supertrend rules:
 - Line = lower band in an up-trend, upper band in a down-trend.
 
 The code uses +1 for green / up (TradingView reports -1 for up). The test
-`mia/orchestrator/tests/test_user_conditions_study.py` checks EMA, RSI, ATR and Supertrend against hand-worked
+`core/orchestrator/tests/test_user_conditions_study.py` checks EMA, RSI, ATR and Supertrend against hand-worked
 examples, and checks that rewriting every bar after a cut-off never changes a signal at or before it (no look-ahead).
 
 ### 1.4 Outcomes
@@ -453,8 +453,8 @@ nice -n 10 /opt/mia/.venv/bin/python -m replay_lab.tools.user_conditions_study r
 ```
 
 Files:
-- Tool: `mia/replay_lab/tools/user_conditions_study.py`.
-- Tests: `mia/orchestrator/tests/test_user_conditions_study.py`. They hand-check EMA, RSI, ATR and Supertrend, check
+- Tool: `core/replay_lab/tools/user_conditions_study.py`.
+- Tests: `core/orchestrator/tests/test_user_conditions_study.py`. They hand-check EMA, RSI, ATR and Supertrend, check
   stop_first and gap fills, check that the 15-minute state comes only from closed bars, check that entries are the
   next open inside the repo window, and check that rewriting future bars never changes a past signal.
 - Reused code: `market_schedule` (windows, expiry instant, sessions to expiry), `replay_lab.splits`,

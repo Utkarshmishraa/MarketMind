@@ -20,50 +20,50 @@ MM = (ROOT / "scripts/mm.ps1").read_text(encoding="utf-8")
 
 # ---------------------------------------------------------------- refusal rules
 def test_one_service_change_with_docs_and_its_tests_is_allowed():
-    changed = ["mia/trades/api.py", "mia/trades/tests/test_api.py", "docs/BOARD.md", "docs/board.json"]
+    changed = ["core/trades/api.py", "core/trades/tests/test_api.py", "docs/BOARD.md", "docs/board.json"]
     assert hp.refusals("trades", changed) == []
 
 
 def test_more_than_one_service_is_refused():
-    r = hp.refusals("trades", ["mia/trades/api.py", "mia/market_data/api.py"])
+    r = hp.refusals("trades", ["core/trades/api.py", "core/market_data/api.py"])
     assert any("touches 2 services" in x for x in r)
 
 
 def test_a_change_in_another_service_than_named_is_refused():
-    assert any("not trades" in x for x in hp.refusals("trades", ["mia/broker/src/app.py"]))
+    assert any("not trades" in x for x in hp.refusals("trades", ["core/broker/src/app.py"]))
 
 
 def test_the_desk_logic_is_a_web_file():
-    # T-1745: the Desk's shared modules moved from the ideas folder into mia/web; a change there is a web hotfix
-    assert hp.services_of("mia/web/lib/desk-logic/alerts-fx.js") == {"web"}
-    assert any("not ideas" in x for x in hp.refusals("ideas", ["mia/web/lib/desk-logic/alerts-fx.js"]))
+    # T-1745: the Desk's shared modules moved from the ideas folder into core/web; a change there is a web hotfix
+    assert hp.services_of("core/web/lib/desk-logic/alerts-fx.js") == {"web"}
+    assert any("not ideas" in x for x in hp.refusals("ideas", ["core/web/lib/desk-logic/alerts-fx.js"]))
 
 
 def test_compose_deploy_and_dependency_files_are_refused():
-    for f, why in [("deploy/docker/compose.yaml", "deploy"), ("mia/web/package-lock.json", "dependency lock"),
-                   ("mia/requirements/runtime.lock.txt", "dependency"), ("mia/deploy/systemd/x.service", "deploy")]:
+    for f, why in [("deploy/docker/compose.yaml", "deploy"), ("core/web/package-lock.json", "dependency lock"),
+                   ("core/requirements/runtime.lock.txt", "dependency"), ("core/deploy/systemd/x.service", "deploy")]:
         assert any(why in x for x in hp.refusals("web" if "web" in f else "ideas", [f])), f
 
 
 def test_schema_migrations_are_refused_by_file_and_by_diff():
-    assert any("schema migration" in x for x in hp.refusals("trades", ["mia/trades/personal_migrations.py"]))
-    assert any("schema migration" in x for x in hp.refusals("broker", ["mia/broker/migrations/003_x.sql"]))
-    diff = "+++ b/mia/trades/store.py\n+    conn.execute('ALTER TABLE trades ADD COLUMN x')\n"
-    assert any("schema change" in x for x in hp.refusals("trades", ["mia/trades/store.py"], diff))
+    assert any("schema migration" in x for x in hp.refusals("trades", ["core/trades/personal_migrations.py"]))
+    assert any("schema migration" in x for x in hp.refusals("broker", ["core/broker/migrations/003_x.sql"]))
+    diff = "+++ b/core/trades/store.py\n+    conn.execute('ALTER TABLE trades ADD COLUMN x')\n"
+    assert any("schema change" in x for x in hp.refusals("trades", ["core/trades/store.py"], diff))
     # a test that creates a table in a temp database is not a schema change of the service
-    assert hp.refusals("trades", ["mia/trades/tests/test_migrations_x.py"], "") == []
+    assert hp.refusals("trades", ["core/trades/tests/test_migrations_x.py"], "") == []
 
 
 def test_risk_and_shared_config_and_shared_code_are_refused():
-    assert any("risk limits" in x for x in hp.refusals("ideas", ["mia/config/risk.yaml"]))
-    assert any("shared MIA code" in x for x in hp.refusals("ideas", ["mia/kite_limiter.py"]))
-    assert any("shared MIA code" in x for x in hp.refusals("ideas", ["mia/shared/observability/log.py"]))
+    assert any("risk limits" in x for x in hp.refusals("ideas", ["core/config/risk.yaml"]))
+    assert any("shared MIA code" in x for x in hp.refusals("ideas", ["core/kite_limiter.py"]))
+    assert any("shared MIA code" in x for x in hp.refusals("ideas", ["core/shared/observability/log.py"]))
 
 
 def test_capture_and_unknown_services_are_refused():
-    assert any("captures market data" in x for x in hp.refusals("collector", ["mia/collector/x.py"]))
-    assert any("captures market data" in x for x in hp.refusals("jobs", ["mia/jobs/loop.py"]))
-    assert any("not a hotfix service" in x for x in hp.refusals("ai", ["aiad/src/aiad/x.py"]))
+    assert any("captures market data" in x for x in hp.refusals("collector", ["core/collector/x.py"]))
+    assert any("captures market data" in x for x in hp.refusals("jobs", ["core/jobs/loop.py"]))
+    assert any("not a hotfix service" in x for x in hp.refusals("ai", ["ai/src/aiad/x.py"]))
     assert any("no changed files" in x for x in hp.refusals("web", []))
 
 
@@ -71,35 +71,35 @@ CAPTURE_LINE = "market-data captures market data; it is not rebuilt in market ho
 
 
 def test_t2208_market_data_without_the_owner_reason_keeps_the_refusal_plus_one_line_naming_the_flag():
-    r = hp.refusals("market-data", ["mia/market_data/chain.py"])
+    r = hp.refusals("market-data", ["core/market_data/chain.py"])
     assert r[0] == CAPTURE_LINE   # word for word
     assert len(r) == 2 and "-OwnerReason" in r[1] and "market-data" in r[1]
 
 
 def test_t2208_market_data_with_the_owner_reason_is_planned_with_its_own_tests():
     assert hp.EMERGENCY == ("market-data",)
-    changed = ["mia/market_data/chain.py", "mia/market_data/tests/test_chain.py", "docs/BOARD.md"]
+    changed = ["core/market_data/chain.py", "core/market_data/tests/test_chain.py", "docs/BOARD.md"]
     assert hp.refusals("market-data", changed, owner_approved=True) == []
-    files = {"mia/market_data/tests/test_chain.py": "from market_data.chain import x\n",
-             "mia/market_data/tests/test_other.py": "import json\n", "tests/ops/test_t1253_hotfix_lane.py": ""}
+    files = {"core/market_data/tests/test_chain.py": "from market_data.chain import x\n",
+             "core/market_data/tests/test_other.py": "import json\n", "tests/ops/test_t1253_hotfix_lane.py": ""}
     read = lambda p: files.get(p, "")   # noqa: E731
     ls = lambda pre, suf: sorted(f for f in files if f.startswith(pre) and f.endswith(suf))   # noqa: E731
     assert "refused" in hp.plan("market-data", changed, read, ls, "")   # without the reason: refused as before
     res = hp.plan("market-data", changed, read, ls, "", owner_approved=True)
-    assert "refused" not in res and res["run_dir"] == "mia" and res["pytest"] == ["market_data/tests/test_chain.py"]
+    assert "refused" not in res and res["run_dir"] == "core" and res["pytest"] == ["market_data/tests/test_chain.py"]
 
 
 def test_t2208_the_owner_reason_lifts_no_other_rule():
-    for changed, why in ((["mia/market_data/x.py", "mia/config/risk.yaml"], "shared config"),
-                         (["mia/market_data/x.py", "mia/ideas/y.py"], "touches 2 services"),
-                         (["mia/market_data/x.py", "deploy/docker/compose.yaml"], "deploy")):
+    for changed, why in ((["core/market_data/x.py", "core/config/risk.yaml"], "shared config"),
+                         (["core/market_data/x.py", "core/ideas/y.py"], "touches 2 services"),
+                         (["core/market_data/x.py", "deploy/docker/compose.yaml"], "deploy")):
         assert any(why in x for x in hp.refusals("market-data", changed, owner_approved=True)), changed
     # a change outside market-data's own files is refused even with the reason
-    assert any("not market-data" in x for x in hp.refusals("market-data", ["mia/broker/src/app.py"], owner_approved=True))
+    assert any("not market-data" in x for x in hp.refusals("market-data", ["core/broker/src/app.py"], owner_approved=True))
 
 
 def test_t2208_jobs_and_the_collector_stay_refused_with_the_owner_reason():
-    for svc, f in (("jobs", "mia/jobs/loop.py"), ("collector", "mia/collector/x.py")):
+    for svc, f in (("jobs", "core/jobs/loop.py"), ("collector", "core/collector/x.py")):
         r = hp.refusals(svc, [f], owner_approved=True)
         assert r[0] == f"{svc} captures market data; it is not rebuilt in market hours (T-1130)"
         assert any("market-data only" in x for x in r)
@@ -107,9 +107,9 @@ def test_t2208_jobs_and_the_collector_stay_refused_with_the_owner_reason():
 
 
 def test_t2208_the_cli_and_the_runner_pass_the_owner_approval(tmp_path):
-    (tmp_path / "mia/market_data/tests").mkdir(parents=True)
-    (tmp_path / "mia/market_data/tests/test_chain.py").write_text("from market_data.chain import x\n", encoding="utf-8")
-    (tmp_path / "changed.txt").write_text("mia/market_data/chain.py\n", encoding="utf-8")
+    (tmp_path / "core/market_data/tests").mkdir(parents=True)
+    (tmp_path / "core/market_data/tests/test_chain.py").write_text("from market_data.chain import x\n", encoding="utf-8")
+    (tmp_path / "changed.txt").write_text("core/market_data/chain.py\n", encoding="utf-8")
     args = ["plan", "--root", str(tmp_path), "--service", "market-data", "--changed", str(tmp_path / "changed.txt"),
             "--off-market"]
     assert hp.main(args) == 3
@@ -139,17 +139,17 @@ TESTS = {
 def test_an_off_market_hotfix_of_a_backtest_input_plans_with_a_rebuild_note():
     """T-1358 / T-2269: off-market, a hotfix that changes a backtest fingerprint file is planned as usual and carries
     one note (the refusal inside the change freeze: tests/ops/test_t2269_backtest_freeze.py)."""
-    files = {f"mia/{k}": v for k, v in TESTS.items()}
+    files = {f"core/{k}": v for k, v in TESTS.items()}
     files[hp.GATE_STORE] = (ROOT / hp.GATE_STORE).read_text(encoding="utf-8")
-    files["mia/ideas/tests/test_lifecycle.py"] = "from ideas.ideas import lifecycle\n"
+    files["core/ideas/tests/test_lifecycle.py"] = "from ideas.ideas import lifecycle\n"
     read = lambda p: files.get(p, "")   # noqa: E731
     ls = lambda pre, suf: sorted(f for f in files if f.startswith(pre) and f.endswith(suf))   # noqa: E731
     inputs = hp.backtest_inputs(read)
-    assert "mia/ideas/ideas/lifecycle.py" in inputs and "mia/ideas/ideas/policy.py" not in inputs
-    res = hp.plan("ideas", ["mia/ideas/ideas/lifecycle.py"], read, ls, "", held=False)
+    assert "core/ideas/ideas/lifecycle.py" in inputs and "core/ideas/ideas/policy.py" not in inputs
+    res = hp.plan("ideas", ["core/ideas/ideas/lifecycle.py"], read, ls, "", held=False)
     assert "refused" not in res
-    assert len(res["warn"]) == 1 and "mia/ideas/ideas/lifecycle.py" in res["warn"][0]
-    assert hp.plan("ideas", ["mia/ideas/risk_gate.py"], read, ls, "")["warn"] == []
+    assert len(res["warn"]) == 1 and "core/ideas/ideas/lifecycle.py" in res["warn"][0]
+    assert hp.plan("ideas", ["core/ideas/risk_gate.py"], read, ls, "")["warn"] == []
 
 
 def test_the_hotfix_check_prints_the_backtest_warning_and_never_stops_on_it():
@@ -158,7 +158,7 @@ def test_the_hotfix_check_prints_the_backtest_warning_and_never_stops_on_it():
 
 
 def test_python_selects_importing_tests_changed_tests_and_contract_tests():
-    chosen, unc = hp.select_python("ideas", ["mia/ideas/risk_gate.py", "mia/ideas/picks.py"], TESTS)
+    chosen, unc = hp.select_python("ideas", ["core/ideas/risk_gate.py", "core/ideas/picks.py"], TESTS)
     assert unc == []
     assert chosen == ["ideas/tests/test_contract_validity.py", "ideas/tests/test_mod_import.py",
                       "ideas/tests/test_risk_gate.py", "ideas/tests/test_t262_monitor_load.py"]
@@ -166,21 +166,21 @@ def test_python_selects_importing_tests_changed_tests_and_contract_tests():
 
 
 def test_python_source_without_a_test_is_uncovered_and_refused_by_plan():
-    _, unc = hp.select_python("ideas", ["mia/ideas/lonely.py"], TESTS)
-    assert unc == ["mia/ideas/lonely.py"]
-    files = {f"mia/{k}": v for k, v in TESTS.items()}
-    res = hp.plan("ideas", ["mia/ideas/lonely.py"], lambda p: files.get(p, ""),
+    _, unc = hp.select_python("ideas", ["core/ideas/lonely.py"], TESTS)
+    assert unc == ["core/ideas/lonely.py"]
+    files = {f"core/{k}": v for k, v in TESTS.items()}
+    res = hp.plan("ideas", ["core/ideas/lonely.py"], lambda p: files.get(p, ""),
                   lambda pre, suf: sorted(f for f in files if f.startswith(pre)))
     assert "refused" in res and "no test reaches" in res["refused"][0]
 
 
 def test_plan_runs_timing_files_separately_and_always_adds_the_ops_guards():
-    files = {f"mia/{k}": v for k, v in TESTS.items()}
+    files = {f"core/{k}": v for k, v in TESTS.items()}
     files.update({"tests/ops/test_t929_gate_selection_guard.py": "", "tests/ops/test_t1253_hotfix_lane.py": "",
                   "tests/ops/test_unrelated.py": ""})
-    res = hp.plan("ideas", ["mia/ideas/risk_gate.py"], lambda p: files.get(p, ""),
+    res = hp.plan("ideas", ["core/ideas/risk_gate.py"], lambda p: files.get(p, ""),
                   lambda pre, suf: sorted(f for f in files if f.startswith(pre) and f.endswith(suf)), "")
-    assert res["run_dir"] == "mia"
+    assert res["run_dir"] == "core"
     assert "ideas/tests/test_t262_monitor_load.py" in res["pytest_timing"]
     assert "ideas/tests/test_t262_monitor_load.py" not in res["pytest"]
     assert res["ops"] == ["tests/ops/test_t1253_hotfix_lane.py", "tests/ops/test_t929_gate_selection_guard.py"]
@@ -189,10 +189,10 @@ def test_plan_runs_timing_files_separately_and_always_adds_the_ops_guards():
 
 def test_the_plan_reads_the_timing_marker_of_the_real_files():
     # T-1709: the serial-phase files are the ones marked `pytest.mark.timing` (no hand-kept TIMING list in the gate)
-    real = {f: (ROOT / f).read_text(encoding="utf-8") for f in ("mia/ideas/tests/test_t530_loop_stall.py",
-                                                                "mia/ideas/tests/test_t413_kite_limiter_shared.py")}
+    real = {f: (ROOT / f).read_text(encoding="utf-8") for f in ("core/ideas/tests/test_t530_loop_stall.py",
+                                                                "core/ideas/tests/test_t413_kite_limiter_shared.py")}
     # T-1541: the limiter test moved to an injected clock and left the timing phase
-    assert hp.timing_files(real) == {"mia/ideas/tests/test_t530_loop_stall.py"}
+    assert hp.timing_files(real) == {"core/ideas/tests/test_t530_loop_stall.py"}
     assert "TIMING=(" not in GATE
 
 
@@ -211,16 +211,16 @@ WEB = {
 
 
 def test_web_unit_tests_are_reached_through_imports_and_no_playwright_spec_is_selected():
-    vit, unc = hp.select_web(["mia/web/lib/format.js"], WEB)
+    vit, unc = hp.select_web(["core/web/lib/format.js"], WEB)
     assert unc == [] and vit == ["tests/format.test.js"]
-    assert hp.select_web(["mia/web/tests/e2e/news.spec.ts"], WEB) == ([], [])   # T-2123: specs run nightly only
+    assert hp.select_web(["core/web/tests/e2e/news.spec.ts"], WEB) == ([], [])   # T-2123: specs run nightly only
 
 
 def test_web_file_no_unit_test_reaches_runs_every_vitest_file_instead_of_a_refusal():
-    _, unc = hp.select_web(["mia/web/components/Orphan.jsx"], WEB)
-    assert unc == ["mia/web/components/Orphan.jsx"]
-    files = {f"mia/web/{k}": v for k, v in WEB.items()}
-    res = hp.plan("web", ["mia/web/components/Orphan.jsx"], lambda p: files.get(p, ""),
+    _, unc = hp.select_web(["core/web/components/Orphan.jsx"], WEB)
+    assert unc == ["core/web/components/Orphan.jsx"]
+    files = {f"core/web/{k}": v for k, v in WEB.items()}
+    res = hp.plan("web", ["core/web/components/Orphan.jsx"], lambda p: files.get(p, ""),
                   lambda pre, suf: sorted(f for f in files if f.startswith(pre) and f.endswith(suf)))
     assert "refused" not in res and res["vitest_all"] is True
 
@@ -291,10 +291,10 @@ def test_t1253_hotfix_parts_are_balanced_and_keep_every_file(tmp_path):
 
 
 def test_a_node_test_the_change_deleted_is_not_selected():
-    # 29 Oct night gate: T-1935 deleted mia/tests/test_desk_review_closed_tracker.js and the gate tried to run it
-    present = {"mia/tests/test_t389_review.js": "require('../web/lib/desk-logic/desk-review.js')"}
-    chosen, _ = hp.select_node(["mia/tests/test_desk_review_closed_tracker.js", "mia/tests/test_t389_review.js"], present)
-    assert chosen == ["mia/tests/test_t389_review.js"]
+    # 29 Oct night gate: T-1935 deleted core/tests/test_desk_review_closed_tracker.js and the gate tried to run it
+    present = {"core/tests/test_t389_review.js": "require('../web/lib/desk-logic/desk-review.js')"}
+    chosen, _ = hp.select_node(["core/tests/test_desk_review_closed_tracker.js", "core/tests/test_t389_review.js"], present)
+    assert chosen == ["core/tests/test_t389_review.js"]
 
 
 def test_ops_guards_are_picked_by_what_they_test_not_by_their_name():
@@ -310,16 +310,16 @@ def test_ops_guards_are_picked_by_what_they_test_not_by_their_name():
     files = sorted(ops)
     always = ["tests/ops/test_t1253_hotfix_lane.py", "tests/ops/test_t1704_guard_manifest.py",
               "tests/ops/test_t929_gate_selection_guard.py"]
-    assert hp.ops_guards(["mia/web/components/Shell.jsx"], files, ops.get) == always
-    assert hp.ops_guards(["mia/broker/src/routes.py"], files, ops.get) == always
+    assert hp.ops_guards(["core/web/components/Shell.jsx"], files, ops.get) == always
+    assert hp.ops_guards(["core/broker/src/routes.py"], files, ops.get) == always
     assert hp.ops_guards(["scripts/heavy-run.sh"], files, ops.get) == sorted(always + ["tests/ops/test_t1665_memory_guard.py"])
     assert hp.ops_guards(["scripts/go_no_go.py"], files, ops.get) == sorted(always + ["tests/ops/test_ai_resource_guard.py"])
-    for change in ("mia/collector/capabilities.py", "mia/collector/tests/conftest.py"):
+    for change in ("core/collector/capabilities.py", "core/collector/tests/conftest.py"):
         assert "tests/ops/test_t867_signal_engine_stack_guard.py" in hp.ops_guards([change], files, ops.get), change
     # a changed ops test always runs; an unreadable candidate runs (fail safe), and so does every candidate without a reader
     assert "tests/ops/test_unrelated.py" in hp.ops_guards(["tests/ops/test_unrelated.py"], files, ops.get)
-    assert "tests/ops/test_t1665_memory_guard.py" in hp.ops_guards(["mia/web/x.js"], files, lambda f: None)
-    assert set(hp.ops_guards(["mia/web/x.js"], files)) == set(files) - {"tests/ops/test_unrelated.py"}
+    assert "tests/ops/test_t1665_memory_guard.py" in hp.ops_guards(["core/web/x.js"], files, lambda f: None)
+    assert set(hp.ops_guards(["core/web/x.js"], files)) == set(files) - {"tests/ops/test_unrelated.py"}
     assert set(hp.OPS_ALWAYS) == set(always)
     real = {f: (ROOT / f).read_text(encoding="utf-8") for f in (*always, "tests/ops/test_t1665_memory_guard.py")}
-    assert hp.ops_guards(["mia/web/app/page.jsx"], sorted(real), real.get) == always   # the real memory guard too
+    assert hp.ops_guards(["core/web/app/page.jsx"], sorted(real), real.get) == always   # the real memory guard too

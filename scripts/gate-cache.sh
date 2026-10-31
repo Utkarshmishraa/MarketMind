@@ -4,7 +4,7 @@
 # "[PASS] <suite> — cached: ...". The key is a sha256 of:
 #   * the suite's inputs: the git tree ids (git ls-tree) of the directories it can read in the gated commit. Python
 #     suites, ops, smoke, the Docker context and the Windows script tests read across the whole repository (their tests
-#     open docs/, deploy/, mia/web/, aiad/ ...), so their input is the commit's root tree: any change re-runs them. The
+#     open docs/, deploy/, core/web/, ai/ ...), so their input is the commit's root tree: any change re-runs them. The
 #     browser / JavaScript jobs read FRONT_INPUTS only (tests/ops/test_t1708_gate_cache.py fails when a JavaScript file
 #     there names a path outside it), so a Python-only change skips them;
 #   * the interpreters and installed packages (MIA_PY / AIAD_PY distributions, node, the client node_modules, the
@@ -13,13 +13,13 @@
 # when no full uncached gate passed in the last GATE_CACHE_MAX_AGE_DAYS (7) days, or when the commit changes a compose
 # file, a Dockerfile or a dependency manifest since that run. The guards (step 0) never come from the cache.
 
-FRONT_INPUTS=(mia/web mia/ideas/aiad_text.py mia/ideas/regime_vocab.py mia/config mia/tests tests/e2e docs/designs
+FRONT_INPUTS=(core/web core/ideas/aiad_text.py core/ideas/regime_vocab.py core/config core/tests tests/e2e docs/designs
               docs/architecture deploy scripts)   # T-2522: fact-homes reads the regime codes the server sends
 # job ids whose inputs are FRONT_INPUTS (the rest: the whole tree)
 gate_cache_front() { case "$1" in clientbuild|cliente2e|vitest|djs|e2enode|ui-*) return 0 ;; esac; return 1; }
 # files whose change turns the cache off until the next full uncached pass (git pathspecs)
 CACHE_OFF_PATHS=(':(glob)**/compose*.yaml' ':(glob)**/Dockerfile*' ':(glob)**/package.json' ':(glob)**/package-lock.json'
-                 ':(glob)**/requirements*.txt' ':(glob)**/pyproject.toml' 'mia/requirements')
+                 ':(glob)**/requirements*.txt' ':(glob)**/pyproject.toml' 'core/requirements')
 
 _gc_git() { git -c safe.directory='*' -C "$REPO" "$@"; }
 _gc_sha() { sha256sum | cut -c1-64; }

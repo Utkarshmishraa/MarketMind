@@ -43,14 +43,14 @@ def test_commands_never_tell_an_agent_to_link_or_export_the_shared_folder():
 @pytest.mark.parametrize("script", ["scripts/post-deploy-smoke.sh", "scripts/perf-probe.sh"])
 def test_smoke_and_probe_source_the_one_helper(script):
     text = (ROOT / script).read_text(encoding="utf-8")
-    assert '. "$REPO/scripts/nm-cache.sh"' in text and 'nm_for "$REPO/mia/web"' in text
+    assert '. "$REPO/scripts/nm-cache.sh"' in text and 'nm_for "$REPO/core/web"' in text
 
 
 @posix
 def test_nm_for_without_a_candidate_gives_the_cached_install_of_the_lock(tmp_path):
     repo = fake_repo(tmp_path, real=NM_SCRIPTS)
     nm = nm_cached_install(repo, tmp_path / "cache")
-    out = subprocess.run(["bash", "-c", '. "$0/scripts/nm-cache.sh"; nm_for "$0/mia/web"', str(repo)],
+    out = subprocess.run(["bash", "-c", '. "$0/scripts/nm-cache.sh"; nm_for "$0/core/web"', str(repo)],
                          env={**os.environ, "NM_CACHE_ROOT": str(tmp_path / "cache")},
                          capture_output=True, text=True, check=True)
     assert out.stdout.strip() == str(nm) and out.stderr == ""

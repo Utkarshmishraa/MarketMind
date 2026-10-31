@@ -28,7 +28,7 @@ Labels: **[V]** verified in code or primary source; **[I]** inference not yet te
 ## 2. Current implementation (factual assessment)
 
 ### 2.1 Topology [V]
-Two products in one repo. **MIA** (`mia/`) is the trading platform; **AIAD** (`aiad/`) is the local LLM assistant.
+Two products in one repo. **MIA** (`core/`) is the trading platform; **AIAD** (`ai/`) is the local LLM assistant.
 Two deployments coexist:
 - **WSL + systemd** (historical live): 7 MIA services + AIAD + timers (batches, ban list, recorder, watchdog, disk guard,
   pre-open check, session bundle).
@@ -49,7 +49,7 @@ Batches    ─► replay_lab/tools/fetch_* (minute history JSON, universe, VIX, 
 |---|---|---|
 | Kite login + token publish | `server/src/services/kite_auth_service.py`, `controllers/broker_controller.py`, client `app/kite-callback/` | **REFACTOR**: one credentials reader, one token-state model (06:00 IST rule), per-host redirect URL |
 | REST gateway | `insight_data/kite.py`, `api.py` | **REFACTOR** into the Data Foundation Kite client: typed session errors, 429/5xx backoff, per-family locks |
-| Rate limiter | `mia/kite_limiter.py` (flock, cross-process) | **REUSE** |
+| Rate limiter | `core/kite_limiter.py` (flock, cross-process) | **REUSE** |
 | Instrument master | `insight_data/kite.py:119-146` (keeps 1 day, deletes older dumps), `replay_lab/tools/catalogue.py` (NFO snapshots) | **REFACTOR**: append-only effective-dated instrument table for all exchanges |
 | Historical fetchers | `replay_lab/tools/fetch_minute_history.py`, `fetch_universe.py`, `fetch_history.py`, `vix_history.py` | **REPLACE** with one checkpointed backfill job modelled on `replay_lab/backtest/data.py` (partitions + `meta.json` coverage) |
 | Server candle caches | `data_fetcher.py`, `candle_sync.py`, `chart_history_service.py` (mix Yahoo/Stooq/NSE/BSE into untagged `data/zerodha/*.json`) | **RELOCATE/REMOVE**: Kite candles from the canonical store; other vendors in a separately labelled store |
@@ -58,14 +58,14 @@ Batches    ─► replay_lab/tools/fetch_* (minute history JSON, universe, VIX, 
 | Candle builder | `signal_engine/bars.py` | **REUSE**: add explicit volume-source field, handle tickless minutes |
 | Canonical bar/tick store | Parquet + DuckDB (`signal_engine/store.py`) | **REUSE** |
 | Validation | scattered (`collector` bad ticks, `orchestrator/data_integrity.py`) | **REFACTOR**: one validator + persisted quality state |
-| Calendar | `mia/market_schedule.py` + `config/session_schedule.yaml` (good); `config/market_calendar.json` (**2026 only**, read directly by ~12 Python modules and ~11 client files) | **REUSE schedule; REFACTOR calendar readers** |
+| Calendar | `core/market_schedule.py` + `config/session_schedule.yaml` (good); `config/market_calendar.json` (**2026 only**, read directly by ~12 Python modules and ~11 client files) | **REUSE schedule; REFACTOR calendar readers** |
 | Archive | `insight_data/archive.py` (sha256 manifest, verify, restore), `scripts/session_transfer.py`, `session_bundle.py` | **REUSE pattern; REFACTOR** for Docker paths and Parquet data |
 
 ### 2.3 Verified defects that threaten Data Foundation v1
 1. **Kite session expiry is invisible to most callers [V].** `insight_data/api.py:27` maps `TOKEN_EXPIRED` to HTTP 503,
    while `replay_lab/kite_session.py:34`, `orchestrator/candles.py`, `signal_engine/service.py` and
    `chart_history_service.py` test for 401/403. Batches log per-symbol failures instead of stopping with exit 77.
-2. **Holiday calendar covers 2026 only [V]** (`mia/config/market_calendar.json`: 18 dates, all 2026). From 1 Jan 2027
+2. **Holiday calendar covers 2026 only [V]** (`core/config/market_calendar.json`: 18 dates, all 2026). From 1 Jan 2027
    every day becomes UNVERIFIED and the platform stops producing sessions. Needs the NSE 2027 circular.
 3. **Minute-history retry loop is a no-op [V]** (`replay_lab/tools/fetch_minute_history.py:36-44`); the `day/` file write
    is non-atomic.
@@ -101,7 +101,7 @@ trade P&L audit (T-376), option exit mechanics (T-373). **No family has a positi
 this transformation activates alerts; the signal engine stays observe-only and trading mode SHADOW.
 
 ### 2.6 Size and duplication [V]
-~95k Python production LOC in `mia/`, ~46k client LOC, ~12k AIAD; ~5,300 tests. Duplication hot spots: 4 Black-Scholes
+~95k Python production LOC in `core/`, ~46k client LOC, ~12k AIAD; ~5,300 tests. Duplication hot spots: 4 Black-Scholes
 copies, ~10 indicator implementations, ~8 candle resamplers, ~7 backtest/replay engines, 3 regime modules, 12+ calendar
 readers, two Insight UIs (`Project insight` live on systemd only, `insight-reference` retired), legacy orchestrator
 HTML desk alongside the Next.js client. Likely dead (verify before archiving per D-007): `telegram_bot` (no unit),

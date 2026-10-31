@@ -23,23 +23,23 @@ ENTRY_POINTS = ("ideas.ideas.service", "ideas.ideas.monitor", "ideas.alerts.serv
                 "ideas.ideas.staged", "ideas.ideas.risk_gate", "ideas.ideas.liquidity",
                 "ideas.ideas.store", "ideas.paper_ledger", "ideas.alert_review",
                 "ideas.session_outcomes")
-CLOCK_MODULE = "mia/ideas/clock.py"
+CLOCK_MODULE = "core/ideas/clock.py"
 
 # loaded by the engine but not part of what it decides (the sandbox never runs them: routes are HTTP, network clients
 # are fenced off by backtest.sandbox.guard and replaced by the T-1389 data ports)
 NOT_ENGINE = {
-    "mia/ideas/*router*.py": "HTTP route modules (browser API, loopback calls to the tracker); the sandbox drives "
+    "core/ideas/*router*.py": "HTTP route modules (browser API, loopback calls to the tracker); the sandbox drives "
                                     "the services, never a route",
-    "mia/ideas/ideas/desk_snapshot.py": "the Desk's HTTP view cache: build ages and viewer leases are serving time",
-    "mia/ideas/aiad_validation.py": "the AIAD side check over the network (deadline, latency); never in the sandbox",
-    "mia/ideas/aiad_text.py": "AIAD text client over the network",
-    "mia/ideas/side_stores.py": "side-store maintenance (migration chunk pacing and duration)",
-    "mia/ideas/stage_timing.py": "per-request stage timers: measurement only, nothing is decided from them",
+    "core/ideas/ideas/desk_snapshot.py": "the Desk's HTTP view cache: build ages and viewer leases are serving time",
+    "core/ideas/aiad_validation.py": "the AIAD side check over the network (deadline, latency); never in the sandbox",
+    "core/ideas/aiad_text.py": "AIAD text client over the network",
+    "core/ideas/side_stores.py": "side-store maintenance (migration chunk pacing and duration)",
+    "core/ideas/stage_timing.py": "per-request stage timers: measurement only, nothing is decided from them",
 }
 
 # (file, enclosing function, read) -> reason. Real time on purpose; nothing is decided from these.
 ALLOWED = {
-    ("mia/ideas/events.py", "_emit", "time.monotonic"):
+    ("core/ideas/events.py", "_emit", "time.monotonic"):
         "telemetry throttle of the change bus (how often a shared.observability event is emitted)",
 }
 
@@ -50,7 +50,7 @@ def _excluded(rel: str) -> bool:
 
 def engine_files() -> list[str]:
     idx = index()
-    by_module = {module_name(rel): rel for rel in idx.py if rel.startswith("mia/ideas/")}
+    by_module = {module_name(rel): rel for rel in idx.py if rel.startswith("core/ideas/")}
     stack, seen = list(ENTRY_POINTS), set()
     while stack:
         rel = by_module.get(stack.pop())
@@ -74,10 +74,10 @@ def test_clock_seam_engine_path_reads_time_only_through_the_clock_module():
 
 def test_clock_seam_engine_path_is_the_real_one():
     files = engine_files()
-    for rel in ("mia/ideas/ideas/service.py", "mia/ideas/ideas/liquidity.py",
-                "mia/ideas/ideas/store.py", "mia/ideas/ideas/monitor.py",
-                "mia/ideas/alerts/service.py", "mia/ideas/inbox.py", "mia/ideas/ideas/staged.py",
-                "mia/ideas/session.py", "mia/ideas/candles.py", "mia/ideas/storage.py"):
+    for rel in ("core/ideas/ideas/service.py", "core/ideas/ideas/liquidity.py",
+                "core/ideas/ideas/store.py", "core/ideas/ideas/monitor.py",
+                "core/ideas/alerts/service.py", "core/ideas/inbox.py", "core/ideas/ideas/staged.py",
+                "core/ideas/session.py", "core/ideas/candles.py", "core/ideas/storage.py"):
         assert rel in files, rel
     assert not [f for f in files if "router" in f.rsplit("/", 1)[-1]]
     for pattern in NOT_ENGINE:   # every exclusion still names a file (no dead reasons)

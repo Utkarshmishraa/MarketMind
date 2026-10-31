@@ -60,7 +60,7 @@ Phone: the connection state and the registry, read-only.
 ## 3. Data and writes
 
 - **Reads:** `/api/broker/accounts`, `/api/settings`, `/api/broker/kite/status`, `/api/broker/kite/diagnostics`,
-  `/api/orchestrator/settings-overview` (now also refreshed by the header refresh), `/api/data-sources`, and the
+  `/api/ideas/settings-overview` (now also refreshed by the header refresh), `/api/data-sources`, and the
   new T-400 margins read.
 - **Writes, all confirmed and all local only:** Kite credentials (POST, the secret is never echoed back), complete
   and connect, disconnect, MCP broker accounts, holdings import.

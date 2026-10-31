@@ -6,7 +6,7 @@ for the 6 Oct release (install on the RTX 5070 Ti before 09:15 IST). Everything 
 
 Headline: **nothing in the repository subscribes to a Kite WebSocket, stores ticks, or computes the 44/200 EMA
 pullback logic.** The pieces that exist (1-minute history, indicator maths, idea pipeline, approval inbox, systemd
-conventions, credential access) are reused. The new work is one new package `mia/signal_engine/`, one new service
+conventions, credential access) are reused. The new work is one new package `core/signal_engine/`, one new service
 `mia-collector` (:8005), one new Orchestrator router, one new YAML. No existing file's behaviour changes.
 
 ## 1. Audit (evidence)
@@ -15,17 +15,17 @@ conventions, credential access) are reused. The new work is one new package `mia
 | Spec piece | Exists? | Evidence | Verdict |
 |---|---|---|---|
 | Kite WebSocket / `KiteTicker` | **No.** No `KiteTicker`, no Kite websocket client anywhere. Every `websocket` hit is a *server* route (Athena `/ws/scan-status`, `/ws/portfolio`: `athena/app/ai/src/controllers/news_controller.py:259,303`; Insight `/ws/live`: `insight_data/api.py:188`) or the origin guard (`market_observability/web_guard.py:91-115`). Live prices are REST polling (`insight_data/kite.py:93-99` `/quote`, 400 per call, `MIN_INTERVAL=0.35` at :21). | Build. All 3 allowed Kite connections are unused today. |
-| `kiteconnect` / Twisted | `kiteconnect==5.2.2` in `mia/requirements/runtime.lock.txt:50`; venv has Twisted 26.4.0, autobahn 19.11.2, `websockets` 16.1.1 (`pip list`, `/opt/marketmind/mia/.venv`). `KiteTicker` is importable today. | Reuse `KiteTicker` (threaded). |
+| `kiteconnect` / Twisted | `kiteconnect==5.2.2` in `core/requirements/runtime.lock.txt:50`; venv has Twisted 26.4.0, autobahn 19.11.2, `websockets` 16.1.1 (`pip list`, `/opt/marketmind/mia/.venv`). `KiteTicker` is importable today. | Reuse `KiteTicker` (threaded). |
 | Credentials / one session per key (T-207) | Athena owns the login and writes `athena/app/ai/.env.local`; other services re-read it on every call: `insight_data/kite.py:37-52` `credentials()` (env `ATHENA_KITE_ENV_FILE`), `orchestrator/config.py:21-48`, `orchestrator/providers.py:181` `zerodha_credentials()`. 403 handling: `replay_lab/kite_session.py` (`EXIT_KITE_SESSION=77`). `docs/BOARD.md` T-207 (row ~61). | Collector re-reads the same file (never logs in, never writes it). |
 | Tick/bar storage | No tick storage. Per-symbol 1-minute JSON files from `replay_lab/tools/fetch_minute_history.py:21,87-120` → `replay_lab/data/minute_history/minute/<SYMBOL>.json` (`{symbol, kind, instrument_token, from, to, candles:[[ts,o,h,l,c,v]]}`; F&O underlyings + 22 sector indices incl. NIFTY 50 / NIFTY BANK, `:23-26`); archived daily by `insight_data/archive.py` (gzip JSONL). Insight minute option-chain snapshots in SQLite `snapshots.db` (`insight_data/snapshots.py:165`). Session timing recorder `replay_lab/tools/live_session_recorder.py` records *inbox events only* (not market data) under `replay_lab/data/live_sessions/` (`mia-recorder.service.in`). | New tick spool + Parquet store. Minute history is reused as warm-up. |
 | Data directory convention | Per-machine, git-ignored `replay_lab/data/` (`scripts/machine-data.sh:12,32-37`: `marketmind data export/import` tars it minus `*.sqlite3*`, `*.db`, `.env*`, `*token*`). Runtime DBs under `/var/lib/mia/...` (`mia-insight-data.service.in:19`). No `market_minds_data/` anywhere. | One root (see D5). |
 | Indicators | Python (non-vectorised, `Candle` objects): `orchestrator/indicators.py` — `vwap:12`, `ema:63`, `ema_series:74`, `atr_series:120`, `supertrend_series:145`, `rsi_series:238`. `config/indicators.yaml` already lists EMA_20, **EMA_44, EMA_200**, RSI, ATR, VWAP (5m) as *display* specs. `orchestrator/ideas/series.py:77` `session_vwap`. No Numba/Polars. | New `indicators.py` (the spec wants Numba). Existing Python code is **not** imported (service boundary); it is used as an independent cross-check oracle in tests only if importable from the test path. |
 | Multi-timeframe data | 1m history for ~235 symbols nightly (above); 15m/day universe bars `replay_lab/data/universe/{day,15minute}` (`machine-data.sh:19`); Orchestrator pulls 5m/15m by REST every 5 min (`orchestrator/ideas/service.py:119 _history, :171 intraday_pass, :321 worker`). | 5m/15m/1H are aggregated from 1m by the engine; history provides warm-up. |
-| Idea/signal pipeline | `orchestrator/ideas/*`: `lifecycle.py` (`Idea`, `open_idea`), `options.py` (`find_intraday_signal:83` opening-range signal, `choose_contract:142`, `premium_levels:167` underlying invalidation → premium stop, targets `ideas.yaml options.targets_r [1.0,1.5,2.33]`), `staged.py` (STAGED_BREAKOUT/BREAKDOWN), `policy.py:12` budgets, `risk_gate.py`, `backtest_gate.py` (verdicts; `UNPROVEN_FAMILY` hold, :49,196-197), `store.py` (`save_ideas` routes each event to the inbox), `router.py` (`/api/orchestrator/inbox*`, approve/reject). Inbox: `orchestrator/inbox.py` (statuses `PENDING_APPROVAL…`, `forwarding_enabled()` env `NOTIFICATION_FORWARDING_ENABLED` default false, :40-41). | Signals become ideas of a new family through this path. |
+| Idea/signal pipeline | `orchestrator/ideas/*`: `lifecycle.py` (`Idea`, `open_idea`), `options.py` (`find_intraday_signal:83` opening-range signal, `choose_contract:142`, `premium_levels:167` underlying invalidation → premium stop, targets `ideas.yaml options.targets_r [1.0,1.5,2.33]`), `staged.py` (STAGED_BREAKOUT/BREAKDOWN), `policy.py:12` budgets, `risk_gate.py`, `backtest_gate.py` (verdicts; `UNPROVEN_FAMILY` hold, :49,196-197), `store.py` (`save_ideas` routes each event to the inbox), `router.py` (`/api/ideas/inbox*`, approve/reject). Inbox: `orchestrator/inbox.py` (statuses `PENDING_APPROVAL…`, `forwarding_enabled()` env `NOTIFICATION_FORWARDING_ENABLED` default false, :40-41). | Signals become ideas of a new family through this path. |
 | Approval / notifier | Approve/reject `router.py:417,483`; Telegram forwarding off by default (`inbox.py:40`); notifier `telegram_bot/`. `backtest_gate.mode: shadow` (`config/risk.yaml:107`). | Unchanged. The engine never talks to the notifier. |
-| Config loaders | `mia/config/*.yaml` (`ideas`, `risk`, `strategies`, `costs`, `indicators`, `backtest`…) loaded per module with a `config_version` hash (e.g. `risk_gate.load_config`). `strategies.yaml:147-162` STAGED families as `UNPROVEN`. | New `signal_engine.yaml`; one new key block in `strategies.yaml`. |
+| Config loaders | `core/config/*.yaml` (`ideas`, `risk`, `strategies`, `costs`, `indicators`, `backtest`…) loaded per module with a `config_version` hash (e.g. `risk_gate.load_config`). `strategies.yaml:147-162` STAGED families as `UNPROVEN`. | New `signal_engine.yaml`; one new key block in `strategies.yaml`. |
 | Observability | `market_observability/client.py:37 TelemetryClient`, `configure(service)` :103; Orchestrator `operations.py:17 SERVICES` (allow-list; unknown services are rejected). | Register `SIGNAL_ENGINE`; no new logging backend. |
-| Supervision | systemd units `mia/deploy/systemd/*.service.in` rendered by `mia/scripts/bootstrap-wsl.sh:251-282`; `scripts/watchdog.sh:76-83`, `scripts/verify.py:22-33` health lists; `Start-MarketMind.ps1:56` port list; ports 8000-8004, 8766 used, **8005 free**. | New unit `mia-collector.service`, port 8005. |
+| Supervision | systemd units `core/deploy/systemd/*.service.in` rendered by `core/scripts/bootstrap-wsl.sh:251-282`; `scripts/watchdog.sh:76-83`, `scripts/verify.py:22-33` health lists; `Start-MarketMind.ps1:56` port list; ports 8000-8004, 8766 used, **8005 free**. | New unit `mia-collector.service`, port 8005. |
 
 ### 1.2 Environment (measured on this machine; the live RTX machine must be re-checked at install)
 - Python **3.10.12** in `/opt/marketmind/mia/.venv` (`bootstrap-wsl.sh:18 PY="python3.10"`).
@@ -51,7 +51,7 @@ conventions, credential access) are reused. The new work is one new package `mia
 
 ## 2. Conflicts and decisions (final)
 **D1 (a) Alert gateway → existing pipeline.** A TRIGGERED signal is never a notification. The engine POSTs it
-(`/api/orchestrator/signals/intraday`, loopback) to the Orchestrator, which names the contract, maps levels, runs the
+(`/api/ideas/signals/intraday`, loopback) to the Orchestrator, which names the contract, maps levels, runs the
 existing risk gate and creates an idea of family `INTRADAY_44EMA_PULLBACK` (kind OPTION, side BUY, horizon OPTION,
 `strategies.yaml` status UNPROVEN) through `IdeaStore.save_ideas` → approval inbox `PENDING_APPROVAL`. Nothing is
 forwarded (`NOTIFICATION_FORWARDING_ENABLED` stays false), nothing is ordered. **Tonight's default is
@@ -67,7 +67,7 @@ exposes hot state through `GET :8005/state`. If the user insists later: add a `H
 (already the single call-site in `service.py`), a `redis_sink.py` using `redis-py`, an apt `redis-server`
 bound to 127.0.0.1 with `appendonly no`, and a unit dependency — ~2 hours; nothing else changes.
 
-**D3 (c) New libraries are optional.** They live in `mia/requirements/signal-engine.optional.txt`, **not** in
+**D3 (c) New libraries are optional.** They live in `core/requirements/signal-engine.optional.txt`, **not** in
 `runtime.lock.txt`. `bootstrap-wsl.sh` installs them after the lock step as
 `pip install --quiet -c requirements/runtime.lock.txt -r requirements/signal-engine.optional.txt || warn "…"`
 (never fatal; stamp `.optional-hash` written only on success so every update retries). Constraint file = the lock, so
@@ -108,7 +108,7 @@ dev machine receives them via `marketmind data export` (live) → `import` (dev)
 `minute_history` already flow the same way. No cloud, no second root, no watcher.
 
 **D6 (f) Collector: new supervised service, one connection, no login.** `mia-collector.service`
-(`mia/deploy/systemd/mia-collector.service.in`, :8005 loopback, `PartOf=mia.target`, `Restart=on-failure`, hosts
+(`core/deploy/systemd/mia-collector.service.in`, :8005 loopback, `PartOf=mia.target`, `Restart=on-failure`, hosts
 collector + engine + gateway in one process; threads: Twisted ticker thread, spool writer thread, asyncio main loop with
 uvicorn for health). Credentials: `credentials()` pattern of `insight_data/kite.py:37-52` copied into `collector.py` (the
 engine must not import another service's package): re-read `ATHENA_KITE_ENV_FILE` (default Athena's `.env.local`) on every
@@ -131,7 +131,7 @@ Orchestrator's existing REST path when it names the contract).
 contract is a *consequence*, not an input.
 
 **D8 (g) Unspecified thresholds → config, all UNCALIBRATED.** Section 5.2 defines each precisely. Rules:
-every number is a key in the **new** `mia/config/signal_engine.yaml`; nothing hard-coded; no existing yaml trading
+every number is a key in the **new** `core/config/signal_engine.yaml`; nothing hard-coded; no existing yaml trading
 value is edited (only a new `INTRADAY_44EMA_PULLBACK` block appended to `strategies.yaml`, status UNPROVEN — a new key for a
 new mechanism, allowed by BUILD-RULES 4). Each default is commented `# UNCALIBRATED (T-246)`; `config_hash` (sha256 of the
 normalised `rules`+`gateway` blocks) is stamped on every signal, state row and Engine panel.
@@ -165,12 +165,12 @@ engine never imports `orchestrator`, `athena`, `insight_data` or `replay_lab`: H
 
 ## 3. Target design
 
-### 3.1 Module layout (`mia/signal_engine/`, new)
+### 3.1 Module layout (`core/signal_engine/`, new)
 | File | Owner | Responsibility |
 |---|---|---|
 | `__init__.py`, `__main__.py` | C | `python -m signal_engine` → guard → config → service |
 | `types.py` | C (step 0) | frozen dataclasses (3.3); no logic |
-| `config.py` | C (step 0) | load `mia/config/signal_engine.yaml` (+ env `MIA_SIGNAL_ENGINE_CONFIG`), validate, `config_hash`, `Config.rules/…` |
+| `config.py` | C (step 0) | load `core/config/signal_engine.yaml` (+ env `MIA_SIGNAL_ENGINE_CONFIG`), validate, `config_hash`, `Config.rules/…` |
 | `guard.py` | C | `apply_cpu_guard`, `gpu_evidence` |
 | `capabilities.py` | C | lazy import probes → `{package: version|None}`, status reason |
 | `collector.py`, `spool.py` | A | KiteTicker wrapper, reconnect/backoff, tick → queue → spool; fake ticker for tests |
@@ -182,7 +182,7 @@ engine never imports `orchestrator`, `athena`, `insight_data` or `replay_lab`: H
 | `state.py` | B | state machine `step()` + `StateStore` (SQLite) |
 | `gateway.py` | C | HTTP POST to Orchestrator, retry/idempotency, observe/submit |
 | `service.py`, `health.py` | C | glue loop, FastAPI app on :8005, status/health model |
-| tests under `mia/signal_engine/tests/` | each owner (files named per owner) | |
+| tests under `core/signal_engine/tests/` | each owner (files named per owner) | |
 
 ### 3.2 Data flow
 ```
@@ -197,7 +197,7 @@ Athena .env.local (token, re-read) ──► collector.py ─ KiteTicker(full, 1
         │                                                                 └─► state.step ─► Signal ─► gateway
         ▼ post-session / 5-min flush                                                          │ HTTP POST
    store.py  Parquet (bars_1m every 5 min, ticks at 15:35)  ◄── DuckDB read-only views        ▼
-                                                                       Orchestrator /api/orchestrator/signals/intraday
+                                                                       Orchestrator /api/ideas/signals/intraday
    service.py: /health /state /signals  ─── polled by Orchestrator (Engine strip), never by the browser directly
 ```
 
@@ -283,7 +283,7 @@ class Signal:
 
 ### 3.4 Message contracts
 
-Engine → Orchestrator `POST /api/orchestrator/signals/intraday` (loopback only):
+Engine → Orchestrator `POST /api/ideas/signals/intraday` (loopback only):
 ```json
 { "schema_version": 1, "source": "SIGNAL_ENGINE", "mode": "LIVE",
   "signal_id": "9f3c1a77b2d04e11", "family": "INTRADAY_44EMA_PULLBACK", "family_status": "UNPROVEN", "calibrated": false,
@@ -313,7 +313,7 @@ Engine health `GET :8005/health` (no secrets):
   "config_hash": "c41d…", "calibrated": false, "family_status": "UNPROVEN" }
 ```
 `GET /state` (per-symbol: state, side, last snapshots), `GET /signals?date=` (today's signals with conditions and delivery).
-Orchestrator `GET /api/orchestrator/signal-engine` proxies `/health` + today's signals (2 s timeout; on error returns
+Orchestrator `GET /api/ideas/signal-engine` proxies `/health` + today's signals (2 s timeout; on error returns
 `{"status":"DISABLED","reason":"ENGINE_UNREACHABLE"}`), the only thing the dashboard JS calls.
 
 ### 3.5 Bars and timeframe consistency
@@ -362,7 +362,7 @@ State is a pure function of today's closed bars plus the `signals` table, so rec
 through `step()` with `emit=False` → mark states; a replayed trigger whose `signal_id` already exists is *not* re-emitted; one that
 does not exist and is older than `gateway.max_signal_age_min` (5) is stored as `STALE_ON_RECOVERY` and never sent. Cooldown is
 rebuilt from the `signals` table. At 14:30 ARMED states drop to WATCH; at 15:35 the session-end job flushes Parquet, compacts the spool, resets state, and the
-service idles until 08:45 next trading day (market calendar `mia/config/market_calendar.json`, read directly).
+service idles until 08:45 next trading day (market calendar `core/config/market_calendar.json`, read directly).
 
 ### 3.7 Rule evaluators (pseudocode; every number is a config key, section 5)
 All "ATR" is the 5m ATR14 at the evaluated bar; ε comparisons are strict as written; any `None` input → `Condition.ok=None`.
@@ -433,7 +433,7 @@ Polars: `polars_batch(df)` computes the same columns with `ewm_mean`-compatible 
   appear in the existing Operations tab. Add `mia-collector` to `scripts/watchdog.sh` CHECKS (`http://127.0.0.1:8005/health`),
   `scripts/verify.py` SERVICES (**warn, not fail**, so a missing engine never rolls back a release) and `Start-MarketMind.ps1` port list (shared files: minimal edits, C).
 - `/health` returns 200 always (even DISABLED) so supervision sees "up"; the *reason* is in the body.
-- Orchestrator dashboard (`orchestrator/dashboard/index.html`, one small additive block + JS poll of `/api/orchestrator/signal-engine`
+- Orchestrator dashboard (`orchestrator/dashboard/index.html`, one small additive block + JS poll of `/api/ideas/signal-engine`
   every 30 s with the existing poll loop): **Engine strip** `READY|DEGRADED|DISABLED` badge, reason, last tick age, symbols
   ticking/subscribed, signals today (triggered / submitted / blocked), mode `OBSERVE|SUBMIT`, and the fixed text
   `UNPROVEN · UNCALIBRATED rules — not validated on this system`. A table of today's signals: time, symbol, side, status
@@ -445,7 +445,7 @@ Polars: `polars_batch(df)` computes the same columns with `ewm_mean`-compatible 
 
 ## 4. Orchestrator integration (C; shared files edited minimally)
 New `orchestrator/signals_router.py` (`build_router(config, service, live) -> APIRouter`, included in `api.py` with one line next to
-`build_ideas_router`, ~api.py:340-343). Endpoints: `POST /api/orchestrator/signals/intraday`, `GET /api/orchestrator/signal-engine`.
+`build_ideas_router`, ~api.py:340-343). Endpoints: `POST /api/ideas/signals/intraday`, `GET /api/ideas/signal-engine`.
 POST logic: (1) validate schema (`schema_version==1`, `source=="SIGNAL_ENGINE"`, `mode=="LIVE"`, else `refused`; REPLAY never touches the live store);
 (2) `duplicate` if idea_id (= `stable_id(family, symbol, side, session, trigger_bar.ts_open)`) already stored; (3) fail-closed checks:
 engine `gateway.mode == "observe"` → store signal record only, return `observed`; symbol F&O-banned (`ban_list.banned_symbols`) → `blocked BAN_LIST`;
@@ -459,7 +459,7 @@ existing backtest-gate shadow verdict and inbox routing; the T-198 risk gate run
 documented). `policy.py` budgets are untouched (a separate engine cap applies); `silence_duplicate_options` still dedups one option idea per underlying/side/session by earliest.
 
 ## 5. Configuration
-### 5.1 `mia/config/signal_engine.yaml` (new; C creates in step 0)
+### 5.1 `core/config/signal_engine.yaml` (new; C creates in step 0)
 ```yaml
 schema_version: 1
 enabled: true                 # also env MIA_SIGNAL_ENGINE=off in /etc/mia/orchestrator.env
@@ -474,7 +474,7 @@ reconcile: {every_minutes: 30, sample: 20, tolerance_pct: 0.05, volume_tolerance
 clock: {max_skew_s: 15}
 gateway:
   mode: observe               # observe (record + show only) | submit (create approvable ideas). User decision.
-  url: http://127.0.0.1:8001/api/orchestrator/signals/intraday
+  url: http://127.0.0.1:8001/api/ideas/signals/intraday
   max_ideas_per_session: 3    # UNCALIBRATED
   max_signal_age_min: 5
   retries: 3
@@ -499,12 +499,12 @@ average). Known weakness: a rolling 20-bar MA at 09:30 still contains yesterday'
 report ratio distribution by time of day. ATR floor 0.10 % of price is a placeholder; T-246 prints the per-symbol ATR% distribution so the user can set it.
 
 ## 6. Build plan for tonight
-Rules for all agents: `BUILD-RULES.md`; engine package imports nothing from other MIA services; tests in `mia/signal_engine/tests/`
-(`conftest.py` by C adds `mia/` to path; run: `cd /mnt/d/Projects/MarketMind/mia && /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider signal_engine/tests`).
+Rules for all agents: `BUILD-RULES.md`; engine package imports nothing from other MIA services; tests in `core/signal_engine/tests/`
+(`conftest.py` by C adds `core/` to path; run: `cd /mnt/d/Projects/MarketMind/core && /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider signal_engine/tests`).
 Tests needing polars/pyarrow/duckdb/numba use `pytest.importorskip`, **and** builders install the optional packages in a throwaway venv
 (`python3.10 -m venv /tmp/se-venv --system-site-packages` is not allowed to alter `/opt`) to run them for real. Nobody installs into `/opt/marketmind`.
 ### Step 0 (C, first 20 min — unblocks everyone)
-`mia/config/signal_engine.yaml` (5.1), `signal_engine/__init__.py`, `types.py` (3.3 verbatim), `config.py`
+`core/config/signal_engine.yaml` (5.1), `signal_engine/__init__.py`, `types.py` (3.3 verbatim), `config.py`
 (`load_config(path=None) -> Config`; attribute access `cfg.rules.pullback.touch_tolerance_atr`; `config_hash(cfg) -> str`; env override of root), `tests/conftest.py`.
 ### Agent A — collector, bars, store (T-241)
 Files: `collector.py`, `spool.py`, `bars.py`, `warmup.py`, `store.py`, `tests/fake_ticker.py`, `tests/test_collector.py`, `test_bars.py`, `test_store.py`, `test_warmup.py`.
@@ -584,7 +584,7 @@ Acceptance: (1) Orchestrator tests: valid LIVE payload in `submit` mode → one 
 If a fifth agent is available, split C: C1 = Orchestrator side + dashboard + strategies/operations; C2 = engine glue + packaging + docs.
 
 ### Agent D — replay validation for T-246 (after B's `rules.py`/`state.py` and A's `aggregate()` are importable, ~+90 min)
-Files: `mia/replay_lab/signal_engine_replay.py` (new), `mia/replay_lab/reports/signal_engine_T-246.md/.json` (output). It may import `signal_engine` (replay_lab is a tool, not a service).
+Files: `core/replay_lab/signal_engine_replay.py` (new), `core/replay_lab/reports/signal_engine_T-246.md/.json` (output). It may import `signal_engine` (replay_lab is a tool, not a service).
 Flow: for each symbol in `replay_lab/data/minute_history/minute/*.json` → `aggregate` 5m/15m/60m → `IndicatorSeries` → `step()` day by day with PDC from the prior session (`emit=True`, state reset each day) → list of `Signal`s. Outcomes on the **underlying**: MFE/MAE in ATR and in R (R = |trigger_close − invalidation|), share reaching +1R / +1.5R before −1R within the session, bars to resolution; counts per symbol, side, hour, month, regime-free. Option P&L only via the existing modelled path if reuse of `replay_lab/backtest/engine.py` BS pricing + `config/costs.yaml` takes < 30 min — else the report says "option P&L after costs not computed" (never invented). Also prints: ATR% distribution per symbol (to set `atr.min_pct_of_price`), volume-ratio distribution by time of day, how many signals the risk gate's `min_risk_reward 1.5` would block given `targets_r`.
 Report states: sample sizes, date span, "UNCALIBRATED, no claim of edge; parameters not tuned on this sample (any tuning must use a holdout)"; the family remains UNPROVEN. Acceptance: deterministic (same output twice), a unit test on a synthetic day with one planted setup yields exactly one signal with the expected conditions; the report is generated by a command documented in its header (`python -m replay_lab.signal_engine_replay --from … --to …`). Replay data is labelled `mode: REPLAY` everywhere and never posted to the Orchestrator.
 ### Order and timeline

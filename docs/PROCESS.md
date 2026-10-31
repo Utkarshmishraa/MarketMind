@@ -22,7 +22,7 @@ the freeze. If a rule here and a tool disagree, the tool is a bug: open a findin
 1. Tests added and the targeted tests of the changed area pass (section 5b); the one release gate is green on the
    exact commit before it is deployed.
 2. Reviewed by an agent that did not write the change, in a fresh context, against the safety rules of `CLAUDE.md`
-   and the service boundaries of `mia/AGENTS.md`. The reviewer writes what it ran, not only "APPROVED".
+   and the service boundaries of `core/AGENTS.md`. The reviewer writes what it ran, not only "APPROVED".
 3. Soak: one full replayed session with zero unhandled exceptions and the expected counts.
 4. Deployed to the live machine in the release window (section 3); the post-deploy check (T-2123: every covered
    container healthy and its key HTTP reads answering, `scripts/post_deploy_check.py`, run by `mm deploy`) passes.
@@ -40,7 +40,7 @@ benchmarks, and no GPU-heavy apps (games, video editors, browser hardware accele
 | 15:45 - 08:15 next morning | **Release allowed** (user 8 Oct 2026: no night or early-morning restriction or warning). |
 | Weekends, exchange holidays | Open. |
 
-- The window and the holiday calendar are configured once: `deploy/ops.conf` (`FREEZE_START`, `FREEZE_END`) and `mia/config/market_calendar.json` (the Docker runner reads the calendar through `deploy/docker/MarketHoursHold.ps1`).
+- The window and the holiday calendar are configured once: `deploy/ops.conf` (`FREEZE_START`, `FREEZE_END`) and `core/config/market_calendar.json` (the Docker runner reads the calendar through `deploy/docker/MarketHoursHold.ps1`).
 - **The only exception is a declared incident** (section 6): the hotfix lane, `scripts/mm.ps1 hotfix <sha> <service>`
   (section 5a: changed-area checks at low priority, that one service only, its pages' smoke, automatic rollback; never
   the capture services).
@@ -90,7 +90,7 @@ A hotfix (T-1253, rules in `scripts/hotfix_plan.py`, tests in `tests/ops/test_t1
 1. fixes a defect seen live (wrong data, a broken page, a failed service), nothing else, and ships the test that reaches it;
 2. touches ONE hotfixable service (`web`, `server`, `decisions`, `trades`); docs, board and repo tooling
    may ride along. Refused, so it waits for 15:45 and the full gate: two services, compose / Docker / deploy files,
-   dependency manifests or locks, schema migrations, `mia/config/` (risk limits, calendars, settings), shared MIA code
+   dependency manifests or locks, schema migrations, `core/config/` (risk limits, calendars, settings), shared MIA code
    (it is in every Python image), the capture services `live-signals` / `jobs` / `market-data` (T-2105: it runs the
    minute Recorder), a changed source file no test reaches;
 3. passes the reduced gate on a git archive of the exact commit, at nice 15 / ionice idle (HOTFIX_JOBS Python parts: 4
@@ -192,7 +192,7 @@ docs/audit/2026-10/RULES-VERIFICATION.md.
   ticket, canvas URL, spec path (`docs/designs/<ticket>-*.md`), version and `lead_status` DRAFT | IN_REVIEW |
   BUILDING | BUILT with `lead_status_at`. A changed design gets a new version and IN_REVIEW again.
 - **Review log:** the user's APPROVE, REQUEST_CHANGES, REOPEN and COMMENT entries are appended on the PC to
-  `mia/server/data/ux-reviews.jsonl` (override: `UX_REVIEWS_PATH`). It is runtime data, never committed, and moves with
+  `core/server/data/ux-reviews.jsonl` (override: `UX_REVIEWS_PATH`). It is runtime data, never committed, and moves with
   the Docker data folder (`local-data/`). Reviews use the authenticated private Tailscale app origin or localhost.
 - **Status:** the page shows the later of the lead's status and the user's last decision. REOPEN is offered only for
   APPROVED or BUILT designs. Comments left on the canvas reach Claude only through the canvas's "Send to Claude".

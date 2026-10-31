@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""T-2123: the collector's own Docker build context (deploy/docker/compose.feed.yaml), made from the commit's mia/ tree.
+"""T-2123: the collector's own Docker build context (deploy/docker/compose.feed.yaml), made from the commit's core/ tree.
 
-Review 26 Oct #5: every Python image built from all of mia/, so any app change gave the collector a new image. The
+Review 26 Oct #5: every Python image built from all of core/, so any app change gave the collector a new image. The
 feed context holds only what the collector runs: the import closure of `collector` (every module it imports,
 directly or through others, with the package __init__ files on the way), the non-Python files beside those modules
-(their data files; never a tests folder), mia/config (the settings it reads) and mia/requirements (the image's
+(their data files; never a tests folder), core/config (the settings it reads) and core/requirements (the image's
 dependency layer). Standard library only (Run-Docker.ps1 runs it with the host Python; the test imports it).
 
     python scripts/feed_context.py --mia <mia dir of the build context> --out <feed context dir>
@@ -32,7 +32,7 @@ def _plan():
 
 
 def modules(mia: Path) -> dict[str, str]:
-    """import name -> mia-relative path of every module file outside tests (mia/ is the import root)."""
+    """import name -> mia-relative path of every module file outside tests (core/ is the import root)."""
     out: dict[str, str] = {}
     for p in sorted(mia.rglob("*.py")):
         rel = p.relative_to(mia)
@@ -58,7 +58,7 @@ def closure(mia: Path, entry=ENTRY) -> set[str]:
             continue
         seen.add(rel)
         text = (mia / rel).read_text(encoding="utf-8", errors="replace")
-        for name in hp._imported(text, f"mia/{rel}"):
+        for name in hp._imported(text, f"core/{rel}"):
             parts = name.split(".")
             for i in range(len(parts), 0, -1):
                 hit = mods.get(".".join(parts[:i]))

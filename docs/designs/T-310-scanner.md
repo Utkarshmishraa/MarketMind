@@ -41,7 +41,7 @@ tag}`). The state machine is unchanged apart from receiving the prefilter result
 rules, reporting signal counts, hit rate to 1R and mean R on the underlying with Wilder/Wilson intervals; no tuning.
 
 ## 3. Data contract (engine :8005, proxied by the Orchestrator)
-`GET :8005/scanner` (and `GET /api/orchestrator/scanner`):
+`GET :8005/scanner` (and `GET /api/ideas/scanner`):
 ```json
 {
   "as_of": "2026-10-06T10:15:02+05:30", "session_open": true, "mode": "observe",
@@ -61,7 +61,7 @@ rules, reporting signal counts, hit rate to 1R and mean R on the underlying with
 Unknown numbers are `null` (never 0). When the engine is DISABLED/DEGRADED the endpoint answers 200 with `stale: true`,
 `reason` and empty lists (never an error page); the Orchestrator proxy adds `engine: "UNREACHABLE"` when :8005 is down.
 
-`GET :8005/indicators/{symbol}` (and `GET /api/orchestrator/indicators/{symbol}`; symbol uppercased, A-Z0-9&- only, else 422;
+`GET :8005/indicators/{symbol}` (and `GET /api/ideas/indicators/{symbol}`; symbol uppercased, A-Z0-9&- only, else 422;
 unknown symbol 404):
 ```json
 {

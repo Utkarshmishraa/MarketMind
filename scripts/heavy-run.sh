@@ -21,7 +21,7 @@
 #   bash scripts/heavy-run.sh release           lift the hold
 #   bash scripts/heavy-run.sh status            slots in use and the hold
 # Values: deploy/ops.conf (DEV_MEMORY_GUARD = the one on/off switch, HEAVY_RUN_SLOTS, PW_GB_PER_WORKER, GATE_*); registered in
-# mia/config/settings_registry.yaml. Retirement: docs/OPERATIONS.md "Dev memory guard".
+# core/config/settings_registry.yaml. Retirement: docs/OPERATIONS.md "Dev memory guard".
 # How a slot is held: a small background holder takes flock on <dir>/slot.<n> and lives while the caller's shell does,
 # so no test process inherits the lock and a crashed caller frees its slot within 2 s. A run that already holds slots
 # exports MM_HEAVY_SLOT_HELD, so nested callers (gate -> client-e2e.sh) never wait for themselves.

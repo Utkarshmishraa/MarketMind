@@ -54,7 +54,7 @@ the chart. Phone: symbol tabs, the chart at full width x 240 px, touch rules, la
 | Candles (range x timeframe matrix from `lib/chart-history.js`; 1W built from 1D) | `{athena}/zerodha/candles/history` | 60 s while visible (kept); scroll-back pages by `before` (kept) |
 | Last price + age | the same + quotes | with the candles |
 | My trade lines (entry, stop recorded at entry, targets, fills) | Tracker positions (`/monitor active[]` summary) | with the shell status |
-| Idea levels (trigger, invalidation; option ideas in underlying points) | `/api/orchestrator/ideas?mode=live` | 120 s, **paused while hidden** (new) |
+| Idea levels (trigger, invalidation; option ideas in underlying points) | `/api/ideas/ideas?mode=live` | 120 s, **paused while hidden** (new) |
 | Context card (trade/idea summary; Insight largest OI for indices) | desk and Insight summaries | on symbol change |
 
 Indicators: EMA (the set to confirm, Q1), VWAP (instrument volume only; index UNAVAILABLE), Bollinger 20,2, Volume,
@@ -133,7 +133,7 @@ toggling panes: the chart height is fixed, and panes take space inside it.
 
 The canvas (`_tools/chart_pages.py`) now follows the review and the shipped chart v2 wording (`components/chart-v2`):
 
-- **My trade lines come from fills** (`/api/tracker/personal/positions?status=all`, basis FILLS_FIFO_V1, plus the Kite
+- **My trade lines come from fills** (`/api/trades/personal/positions?status=all`, basis FILLS_FIFO_V1, plus the Kite
   trade journal): MY OPEN AVG with the fill count, MY FIRST ENTRY, a marker per fill (side, quantity, Kite fill time,
   exits too), MY STOP AT ENTRY and MY STOP NOW, "fills as of hh:mm", "carried · price derived". This replaces the §3
   row "Tracker positions (`/monitor active[]` summary)". DEMO: the 25200 CE is now 2 lots from 2 fills (avg 118.20,

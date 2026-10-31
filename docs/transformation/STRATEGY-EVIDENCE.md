@@ -2,7 +2,7 @@
 
 Compiled read-only from the repo's audit, research and config files (sources: `docs/audit/2026-10/*` W1-A, W1-B,
 W2-G, W2-H, W3-J, W6, X-quant; `docs/research/2026-10-t634-user-conditions-backtest.md`; `docs/BACKTEST.md`;
-`docs/LIQUIDE_PLAN.md`; `docs/SELECTION_MODEL.md`; `mia/config/*.yaml`). MOD = modelled (Black-Scholes) option
+`docs/LIQUIDE_PLAN.md`; `docs/SELECTION_MODEL.md`; `core/config/*.yaml`). MOD = modelled (Black-Scholes) option
 premiums, not real fills. **Bottom line: no strategy is verified positive after costs.**
 
 | # | Strategy / family (file) | Product | Instruments | Evidence | Verdict | Runtime (15 Oct) |

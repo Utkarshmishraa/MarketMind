@@ -32,19 +32,19 @@ class Paths:
 
     @property
     def orchestrator_db(self) -> Path:
-        return self.repo / "mia/orchestrator/data/orchestrator.sqlite3"
+        return self.repo / "core/orchestrator/data/orchestrator.sqlite3"
 
     @property
     def tracker_db(self) -> Path:
-        return self.repo / "mia/trade_tracker/data/tracker.sqlite3"
+        return self.repo / "core/trade_tracker/data/tracker.sqlite3"
 
     @property
     def server_data(self) -> Path:
-        return self.repo / "mia/server/data"
+        return self.repo / "core/server/data"
 
     @property
     def kite_source(self) -> Path:
-        return self.repo / "mia/server/.env.local"
+        return self.repo / "core/server/.env.local"
 
     @property
     def runtime_env(self) -> Path:

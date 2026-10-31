@@ -1,6 +1,6 @@
 """T-1176 static guard: market_data is the ONE Kite REST history gateway.
 
-Nothing outside ``mia/market_data`` calls Kite's historical endpoint (``/instruments/historical``), the kiteconnect
+Nothing outside ``core/market_data`` calls Kite's historical endpoint (``/instruments/historical``), the kiteconnect
 ``historical_data`` method or the Kite MCP ``get_historical_data`` tool, except the named, reasoned exceptions.
 Thin wrapper since T-1235 (22 Oct): the exceptions are the `candles` domain (fact kite_history) of
 docs/architecture/owners.yaml and the facts come from the one code index (tests/ops/architecture/index.py).
@@ -16,7 +16,7 @@ from pathlib import Path
 from architecture.index import ROOT, index
 from architecture.rules import result_for
 
-MIA = ROOT / "mia"
+MIA = ROOT / "core"
 
 
 def test_no_kite_historical_call_outside_insight_data():
@@ -28,10 +28,10 @@ def test_no_kite_historical_call_outside_insight_data():
 def test_allowlist_has_no_stale_entries():
     result = result_for(index(), "kite_history")
     assert not result.stale, result.stale
-    assert len([f for f in result.facts if not f.path.startswith("mia/market_data/")]) >= 1
+    assert len([f for f in result.facts if not f.path.startswith("core/market_data/")]) >= 1
 
 
-INSIGHT_CLIENT = ("mia/ideas/bar_source.py", "insight_history")   # the ONE caller (T-1176, owner 24 Oct)
+INSIGHT_CLIENT = ("core/ideas/bar_source.py", "insight_history")   # the ONE caller (T-1176, owner 24 Oct)
 
 
 def _fetch_uses(path: Path) -> list[tuple[str, int, str | None]]:
@@ -59,7 +59,7 @@ def _fetch_uses(path: Path) -> list[tuple[str, int, str | None]]:
 def _production_files():
     for path in sorted(MIA.rglob("*.py")):
         rel = path.relative_to(ROOT).as_posix()
-        if "/tests/" in rel or rel.startswith("mia/web/") or "/node_modules/" in rel:
+        if "/tests/" in rel or rel.startswith("core/web/") or "/node_modules/" in rel:
             continue
         yield rel, path
 

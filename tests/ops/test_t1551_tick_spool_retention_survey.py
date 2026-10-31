@@ -19,8 +19,8 @@ def _load(name: str, path: Path):
     return module
 
 
-ss = _load("t1551_survey", ROOT / "mia" / "data_backup" / "storage_survey.py")
-REAL = json.loads((ROOT / "mia" / "config" / "storage_stores.json").read_text(encoding="utf-8"))
+ss = _load("t1551_survey", ROOT / "core" / "data_backup" / "storage_survey.py")
+REAL = json.loads((ROOT / "core" / "config" / "storage_stores.json").read_text(encoding="utf-8"))
 SPOOL = next(s for s in REAL["stores"] if s["id"] == "tick-spool")
 
 
@@ -44,7 +44,7 @@ def test_tick_spool_retention_survey_reads_the_last_clean_up(tmp_path):
               "removed": ["2026-10-17", "2026-10-18"], "compacted_late": ["2026-10-17"], "kept_uncompacted": [],
               "failed": [], "ok": True}
     root = _volume(tmp_path, record)
-    body = ss.survey(root, {"stores": [SPOOL]}, ROOT / "mia" / "config", now=NOW)
+    body = ss.survey(root, {"stores": [SPOOL]}, ROOT / "core" / "config", now=NOW)
     row = body["stores"][0]
     assert row["state"] == "ok" and row["first_day"] == row["last_day"] == "2026-10-23"   # the record is not a day
     assert row["cleanup"] == {"expected_hours": 36, "by": SPOOL["cleanup"]["by"], "state": "ok",
@@ -54,5 +54,5 @@ def test_tick_spool_retention_survey_reads_the_last_clean_up(tmp_path):
 
 def test_tick_spool_retention_survey_says_none_without_a_record(tmp_path):
     root = _volume(tmp_path, None)
-    row = ss.survey(root, {"stores": [SPOOL]}, ROOT / "mia" / "config", now=NOW)["stores"][0]
+    row = ss.survey(root, {"stores": [SPOOL]}, ROOT / "core" / "config", now=NOW)["stores"][0]
     assert row["cleanup"]["state"] == "none" and row["cleanup"]["at"] is None

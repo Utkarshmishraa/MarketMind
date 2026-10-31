@@ -1,5 +1,5 @@
 """T-2104 (29 Oct 2026): a branch that changes the stack's shape (compose.yaml, services.json, data-volumes.json,
-owners.yaml or a store schema under mia/) without touching docs/ARCHITECTURE.md or a generated architecture doc fails
+owners.yaml or a store schema under core/) without touching docs/ARCHITECTURE.md or a generated architecture doc fails
 the architecture lane with a plain message naming what to update. Diff = merge base with main; the only skip is a
 '[arch-docs: no change] <reason>' line on every commit that touches the file.
 
@@ -30,46 +30,46 @@ def _commit(files, message="change"):
 
 @pytest.mark.parametrize("path", sorted(check.TRIGGERS))
 def test_a_trigger_file_without_the_architecture_doc_fails_naming_what_to_update(path):
-    found = check.problems([path, "mia/web/app/page.jsx"], [], [_commit([path])])
+    found = check.problems([path, "core/web/app/page.jsx"], [], [_commit([path])])
     assert len(found) == 1
     assert path in found[0] and "docs/ARCHITECTURE.md" in found[0] and check.TRIGGERS[path] in found[0]
     assert "[arch-docs: no change] <reason>" in found[0]
 
 
 @pytest.mark.parametrize("doc", ["docs/ARCHITECTURE.md", "docs/architecture/diagrams/services.svg",
-                                 "mia/web/public/architecture/current/architecture.json"])
+                                 "core/web/public/architecture/current/architecture.json"])
 def test_touching_the_architecture_doc_or_a_generated_one_passes(doc):
     assert check.problems([COMPOSE, doc], [], [_commit([COMPOSE]), _commit([doc])]) == []
 
 
 def test_other_changes_pass():
-    assert check.problems(["mia/ideas/api.py", "docs/PROCESS.md"], [], [_commit(["mia/ideas/api.py"])]) == []
+    assert check.problems(["core/ideas/api.py", "docs/PROCESS.md"], [], [_commit(["core/ideas/api.py"])]) == []
 
 
 def test_store_schema_lines_are_found_in_store_code_only():
     diff = "\n".join([
-        "diff --git a/mia/trades/migrations.py b/mia/trades/migrations.py",
-        "--- a/mia/trades/migrations.py", "+++ b/mia/trades/migrations.py", "@@ -10,0 +11 @@",
+        "diff --git a/core/trades/migrations.py b/core/trades/migrations.py",
+        "--- a/core/trades/migrations.py", "+++ b/core/trades/migrations.py", "@@ -10,0 +11 @@",
         '+    "CREATE INDEX IF NOT EXISTS idx_legs_first_seen ON legs(first_seen)",',
-        "diff --git a/mia/ideas/old_store.py b/mia/ideas/old_store.py",
-        "--- a/mia/ideas/old_store.py", "+++ /dev/null", "@@ -1,2 +0,0 @@",
+        "diff --git a/core/ideas/old_store.py b/core/ideas/old_store.py",
+        "--- a/core/ideas/old_store.py", "+++ /dev/null", "@@ -1,2 +0,0 @@",
         "-SQL = 'create table if not exists old (id integer)'",
-        "diff --git a/mia/ideas/tests/test_store.py b/mia/ideas/tests/test_store.py",
-        "--- a/mia/ideas/tests/test_store.py", "+++ b/mia/ideas/tests/test_store.py", "@@ -1 +1 @@",
+        "diff --git a/core/ideas/tests/test_store.py b/core/ideas/tests/test_store.py",
+        "--- a/core/ideas/tests/test_store.py", "+++ b/core/ideas/tests/test_store.py", "@@ -1 +1 @@",
         "+    db.execute('CREATE TABLE t (x)')",
-        "diff --git a/mia/web/lib/util.test.js b/mia/web/lib/util.test.js",
-        "--- a/mia/web/lib/util.test.js", "+++ b/mia/web/lib/util.test.js", "@@ -1 +1 @@", "+// CREATE TABLE in a test",
-        "diff --git a/mia/ideas/query.py b/mia/ideas/query.py",
-        "--- a/mia/ideas/query.py", "+++ b/mia/ideas/query.py", "@@ -3 +3 @@",
+        "diff --git a/core/web/lib/util.test.js b/core/web/lib/util.test.js",
+        "--- a/core/web/lib/util.test.js", "+++ b/core/web/lib/util.test.js", "@@ -1 +1 @@", "+// CREATE TABLE in a test",
+        "diff --git a/core/ideas/query.py b/core/ideas/query.py",
+        "--- a/core/ideas/query.py", "+++ b/core/ideas/query.py", "@@ -3 +3 @@",
         "--- SELECT * FROM t   (a removed SQL comment line, not a file header)",
         "+SELECT x FROM t",
     ])
-    assert check.schema_files(diff) == ["mia/ideas/old_store.py", "mia/trades/migrations.py"]
+    assert check.schema_files(diff) == ["core/ideas/old_store.py", "core/trades/migrations.py"]
 
 
 def test_a_schema_change_without_the_doc_fails():
-    found = check.problems(["mia/trades/migrations.py"], ["mia/trades/migrations.py"],
-                           [_commit(["mia/trades/migrations.py"])])
+    found = check.problems(["core/trades/migrations.py"], ["core/trades/migrations.py"],
+                           [_commit(["core/trades/migrations.py"])])
     assert len(found) == 1 and "store schema" in found[0] and check.SCHEMA_HINT in found[0]
 
 
@@ -110,13 +110,13 @@ def test_record_reads_the_branch_since_the_merge_base_with_main(tmp_path):
     git("commit", "-q", "-m", "base")
     git("checkout", "-q", "-b", "develop")
     write(COMPOSE, "services: {web: {}}\n")
-    write("mia/ideas/store.py", "SQL = 'CREATE INDEX i ON t(x)'\n")
+    write("core/ideas/store.py", "SQL = 'CREATE INDEX i ON t(x)'\n")
     git("add", "-A")
     git("commit", "-q", "-m", "add web and an index")
     rec = check.record(repo)
-    assert rec["main"] == "main" and rec["changed"] == [COMPOSE, "mia/ideas/store.py"]
-    assert rec["schema_files"] == ["mia/ideas/store.py"]
-    assert [c["files"] for c in rec["commits"]] == [[COMPOSE, "mia/ideas/store.py"]]
+    assert rec["main"] == "main" and rec["changed"] == ["core/ideas/store.py", COMPOSE]
+    assert rec["schema_files"] == ["core/ideas/store.py"]
+    assert [c["files"] for c in rec["commits"]] == [["core/ideas/store.py", COMPOSE]]
     assert len(check.check_record(rec)) == 2
     write("docs/ARCHITECTURE.md", "# A\n\nweb added\n")
     git("commit", "-q", "-am", "docs: web")

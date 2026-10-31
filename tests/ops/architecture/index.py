@@ -1,6 +1,6 @@
 """The one code index the architecture guards read (owner 22 Oct 2026: "one engine one rule", "architecture must be
-followed"). ONE pass per test run, cached: an AST walk over the Python of mia/ (not mia/web), aiad/src and scripts,
-and a regex pass over the browser code (mia/web, the Desk's shared logic included: mia/web/lib/desk-logic). Every guard in this folder
+followed"). ONE pass per test run, cached: an AST walk over the Python of core/ (not core/web), ai/src and scripts,
+and a regex pass over the browser code (core/web, the Desk's shared logic included: core/web/lib/desk-logic). Every guard in this folder
 (and the thin T-1176 / T-1180 / T-1182 wrappers in tests/ops) asks this index instead of walking the tree itself, so a
 new kind of fact is collected in one place and a guard can never quietly scan a smaller tree than the others.
 
@@ -33,9 +33,9 @@ from .source_scan import strip_comments
 ROOT = Path(__file__).resolve().parents[3]
 SPAWN = multiprocessing.get_context("spawn")   # the index pool's start method (T-2292, build())
 OWNERS = Path("docs/architecture/owners.yaml")
-PY_ROOTS = ("mia", "aiad/src", "scripts")
-PY_EXCLUDED = ("mia/web",)
-JS_ROOTS = ("mia/web",)
+PY_ROOTS = ("core", "ai/src", "scripts")
+PY_EXCLUDED = ("core/web",)
+JS_ROOTS = ("core/web",)
 JS_SUFFIXES = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"}
 SKIP_DIRS = {"node_modules", ".venv", "venv", "__pycache__", ".next", "tests", "test", "e2e", "build", "dist",
              "local-data", "out", "coverage", ".docker-context", "site-packages", "public"}
@@ -52,12 +52,12 @@ TELEGRAM_URL = re.compile(r"/api/telegram|api\.telegram\.org")
 TELEGRAM_PACKAGES = {"telegram", "telegram_bot", "telebot"}
 JS_FUNC = re.compile(r"(?:function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\(|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*"
                      r"(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>))")
-# a string literal that IS the /monitor URL: '/monitor?..', `${API}/monitor?..` or '/api/orchestrator/monitor..'
-JS_MONITOR = re.compile(r"[\"'`](?:\$\{[^}]*\}|/api/orchestrator)?/monitor(?:\?|[\"'`])")
-CONFIG_DIR = "mia/config"
+# a string literal that IS the /monitor URL: '/monitor?..', `${API}/monitor?..` or '/api/ideas/monitor..'
+JS_MONITOR = re.compile(r"[\"'`](?:\$\{[^}]*\}|/api/ideas)?/monitor(?:\?|[\"'`])")
+CONFIG_DIR = "core/config"
 CONFIG_NOT_SCANNED = {"settings_registry.yaml"}   # documents the other files' defaults; not a schedule of its own
 CONFIG_SCHEDULE_KEY = re.compile(r"^(loop|cron|crontab|at_ist)$|_slots_ist$")
-# T-2519: the old service folder names that still hold the data (mia/shared/data_dirs.py is the one list) and what a
+# T-2519: the old service folder names that still hold the data (core/shared/data_dirs.py is the one list) and what a
 # data path joins them with: the data folders, a database file or the Kite env file
 OLD_DATA_FOLDERS = {"server", "orchestrator", "trade_tracker", "replay_lab", "insight_data"}
 DATA_PART = re.compile(r"^(data|\.cache|reports|\.env\.local|[\w.-]+\.(sqlite3|sqlite|db))$")
@@ -108,7 +108,7 @@ class Index:
     owners: dict
     py: dict[str, PyFile]
     js: dict[str, JsFile]
-    config_schedules: list[tuple[str, str]] = field(default_factory=list)   # (mia/config file, dotted key)
+    config_schedules: list[tuple[str, str]] = field(default_factory=list)   # (core/config file, dotted key)
 
     def service_of(self, rel: str) -> str | None:
         return service_of(self.owners, rel)
@@ -141,7 +141,7 @@ def service_of(owners: dict, rel: str) -> str | None:
 
 
 def _walk(root: Path, base: str, suffixes: set[str]):
-    """os.walk with the skipped folders pruned before descent (node_modules alone is most of mia/web), sorted."""
+    """os.walk with the skipped folders pruned before descent (node_modules alone is most of core/web), sorted."""
     top = root / base
     if not top.is_dir():
         return
@@ -189,8 +189,8 @@ def _mentions_notifier(node: ast.AST) -> bool:
 
 
 def module_name(rel: str) -> str | None:
-    """mia/ideas/ideas/service.py -> ideas.ideas.service (a package's __init__ -> the package)."""
-    for prefix in ("mia/", "aiad/src/", ""):
+    """core/ideas/ideas/service.py -> ideas.ideas.service (a package's __init__ -> the package)."""
+    for prefix in ("core/", "ai/src/", ""):
         if rel.startswith(prefix) and rel.endswith(".py"):
             mod = rel[len(prefix):-3].replace("/", ".")
             return mod[:-len(".__init__")] if mod.endswith(".__init__") else mod

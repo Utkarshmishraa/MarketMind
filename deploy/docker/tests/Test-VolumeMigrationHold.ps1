@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $migrate = Join-Path $root 'deploy\docker\Migrate-ToVolumes.ps1'
 $copy = Join-Path $root 'deploy\docker\Volume-Copy.ps1'
-$calendar = Join-Path $root 'mia\config\market_calendar.json'
+$calendar = Join-Path $root 'core\config\market_calendar.json'
 $base = Join-Path ([System.IO.Path]::GetTempPath()) ("mm-t946-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $base -Force | Out-Null
 $failures = @()

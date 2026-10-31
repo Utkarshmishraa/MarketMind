@@ -5,7 +5,7 @@ behind fails here. Old file: .stamp and .paperRows were left from removed views.
 import re
 from pathlib import Path
 
-WEB = Path(__file__).resolve().parents[2] / "mia" / "web"
+WEB = Path(__file__).resolve().parents[2] / "core" / "web"
 MODULE = WEB / "components" / "backtesting" / "BacktestScreens.module.css"
 IMPORT = re.compile(r"import\s+(\w+)\s+from\s+'[^']*BacktestScreens\.module\.css'")
 

@@ -38,5 +38,5 @@ by the inbound firewall, so (e) is checked separately and the verdict names Wi-F
 ## Tests
 `scripts/tests/Test-PhoneAccess.ps1` (candidate selection, device merge, fallback decision, bind rule, verdict),
 `tests/ops/test_lan_access.py` (web-access.sh enable/disable/--bind/add/remove in temp dirs via
-`MIA_WEB_ACCESS_TEST=1`, static rules, menu, launchers), `mia/athena/app/client/tests/lan-gateway.test.js`
+`MIA_WEB_ACCESS_TEST=1`, static rules, menu, launchers), `core/athena/app/client/tests/lan-gateway.test.js`
 (fake-clock counters, threshold, session cap, bind addresses, header).

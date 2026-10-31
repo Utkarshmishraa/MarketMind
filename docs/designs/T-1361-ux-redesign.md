@@ -163,17 +163,17 @@ there is one design and one rule set.
 
 | Today | File | After |
 |---|---|---|
-| Shell CRITICAL banner | `mia/web/components/alerts-global/CriticalBanner.jsx`, `CriticalBanner.module.css`, mount in `GlobalAlerts.jsx` / `shell/Shell.jsx:144` | deleted; `AlertBox.jsx` mounted in Shell |
-| Top-bar Alerts chip + count | `mia/web/components/shell/Strip.jsx` `AlertsButton` (l.104-117), `alerts-global/alert-count.js` count export | deleted (focus helpers move to the box) |
+| Shell CRITICAL banner | `core/web/components/alerts-global/CriticalBanner.jsx`, `CriticalBanner.module.css`, mount in `GlobalAlerts.jsx` / `shell/Shell.jsx:144` | deleted; `AlertBox.jsx` mounted in Shell |
+| Top-bar Alerts chip + count | `core/web/components/shell/Strip.jsx` `AlertsButton` (l.104-117), `alerts-global/alert-count.js` count export | deleted (focus helpers move to the box) |
 | Top-bar speaker button | `Strip.jsx` sound pill, `alerts-global/sound-toggle.js` UI | moved into the box header (same toggle logic) |
-| Desk URGENT banner `aside#fx-banner` (+ Acknowledge all, More) | `mia/orchestrator/dashboard/alerts-fx.js` l.849-900 (`renderBanner`, `bannerTone` UI part) | renders box items instead |
-| Desk entry-alarm banner `aside.trade-alarm` | `mia/orchestrator/dashboard/trade-alarm.js` l.6 | entry alarms become NEW IDEA items |
+| Desk URGENT banner `aside#fx-banner` (+ Acknowledge all, More) | `core/orchestrator/dashboard/alerts-fx.js` l.849-900 (`renderBanner`, `bannerTone` UI part) | renders box items instead |
+| Desk entry-alarm banner `aside.trade-alarm` | `core/orchestrator/dashboard/trade-alarm.js` l.6 | entry alarms become NEW IDEA items |
 | Moving banners into Desk v2 | `desk-model.js` `adoptAlertControls` (l.2048-2057) | deleted |
 | Desk banner slot + alert bar | `desk-v2.js` `dv-fxbanners`, `dv-banners`, `dv-alertbar` (l.277-290, 406-436), `renderBanners` (l.755-823): CRITICAL lines, "+N more", Orchestrator DOWN, Positions UNKNOWN, Option quotes unavailable, Prices STALE | CRITICAL and data-health lines become box items; TEST DATA stays as a page label (honest data rule), opening quiet window becomes a header chip |
 | "N alerts not on a row" chip + popover, flood-mode chip | `desk-v2.js` l.993-1002 | box (flood grouping = xN folding) |
 | "12 info alerts today (no sound, no banner...)" line | `desk-model.js` l.1973, desk header | box footer "Information today (n)" |
 | Losing-streak amber banner | already a header chip (T-1348, `lossPatternBanner`) | stays a header chip (it is a day fact, not an event) |
-| Dashboard "Needs you" block (0 critical / 20 to decide / 3 active / 0 waiting) | `mia/web/components/dashboard/*` "From the Desk" card | deleted; the box shows it |
+| Dashboard "Needs you" block (0 critical / 20 to decide / 3 active / 0 waiting) | `core/web/components/dashboard/*` "From the Desk" card | deleted; the box shows it |
 | Page data banners (Options: STALE LIMIT NOT LOADED / CONFIG / SPOT FROZEN / EXPIRY DAY / DATED; Charts: frozen zone, closed note, missing contract; Trades: positions sync warning) | `market-insight/InsightScreen.jsx` l.135-148, `chart/LiveChartView.jsx` l.360-383, `personal/PersonalTrades.jsx` l.251-257 | not alerts: become a state chip in the affected card's header (R7). Kite session ended (`settings/model.js` l.132) becomes a DATA item in the box + the System Kite card |
 | Insight tour banner | `market-insight/parts.jsx` TourBanner | moves to the "?" help, not a banner |
 
@@ -440,7 +440,7 @@ Idea families tab, 1366: 3 cols x 2 rows — one card per family (4 today) + "He
 
 ### 3.1 Components
 
-| Component | Web (`mia/web/components/ui/`) | Desk (`mia/orchestrator/dashboard/`) | Spec |
+| Component | Web (`core/web/components/ui/`) | Desk (`core/orchestrator/dashboard/`) | Spec |
 |---|---|---|---|
 | `Card` | `Card.tsx` (extend) | `desk-v2.css .dv-card` | equal height via grid row, header 14 px bold + state chip right, body 14 px scrolls inside (`overflow:auto`), footer 12 px age line; padding 12; radius 8; border 1 px `--line` |
 | `CardGrid` | new `CardGrid.tsx` | `.dv-grid` | `grid-template-columns: repeat(auto-fill, minmax(300px,1fr))`, `grid-auto-rows: calc((100dvh - var(--chrome)) / 2 - gap)`, max 10 children then `MoreCard`; `span` 2/3 for wide; phone 1 col, auto height |
@@ -448,7 +448,7 @@ Idea families tab, 1366: 3 cols x 2 rows — one card per family (4 today) + "He
 | `Light` (traffic light answer) | new | T-1359 | dot + one line + "?" basis |
 | `Money` | new `Money.tsx` | `desk-format.js` | "Rs 5,938" / "-Rs 5,938" / "+Rs 4,061", per-lot and total |
 | `Age` | `StatusChip` variant | `.dv-age` | "8 s" grey, amber > stale limit, red > 3x limit |
-| `Glossary` "?" | new `Glossary.tsx` reading one shared JSON | `desk-model.js` glossary | one file `mia/config/glossary.yaml` (T-1359 server half): premium, SL, T1/T2/T3, OI, spread, R:R, expiry, PCR, max pain, expectancy |
+| `Glossary` "?" | new `Glossary.tsx` reading one shared JSON | `desk-model.js` glossary | one file `core/config/glossary.yaml` (T-1359 server half): premium, SL, T1/T2/T3, OI, spread, R:R, expiry, PCR, max pain, expectancy |
 | `ShowDetails` | new | `.dv-more` | inside the card body, never grows the card |
 | `AlertBox` | new `alerts-global/AlertBox.jsx` | `alerts-fx.js` render target | section 1.3 |
 | `EmptyState` / `ErrorState` | existing | `.dv-empty` | "Not available: <reason> · last good hh:mm" |
@@ -477,15 +477,15 @@ FUNCTIONAL + UX acceptance; `scripts/precheck.sh client` (web) or `ops` + `pytho
 
 | # | Owner | Ticket | Files | Acceptance FUNCTIONAL / UX | Test to add |
 |---|---|---|---|---|---|
-| B0 | Claude | Shared tokens + glossary + card grid CSS contract | `mia/web/app/globals.css`, `mia/orchestrator/dashboard/desk-v2.css`, `mia/config/glossary.yaml` (with T-1359) | same token names/values in both; glossary served once / a guard test fails on a token drift | `tests/ops/test_shared_tokens.py` |
+| B0 | Claude | Shared tokens + glossary + card grid CSS contract | `core/web/app/globals.css`, `core/orchestrator/dashboard/desk-v2.css`, `core/config/glossary.yaml` (with T-1359) | same token names/values in both; glossary served once / a guard test fails on a token drift | `tests/ops/test_shared_tokens.py` |
 | D1 | Claude | Alert box model + Desk render (T-1360 Desk half) | `alerts-fx.js` (box render target replaces `fx-banner`), `trade-alarm.js` (items not aside), `desk-v2.js` (delete banner slot, alert bar, not-on-a-row chip), `desk-model.js` (delete `adoptAlertControls`, info line) | every CRITICAL/ACTION/NEW IDEA/DATA event in the box, newest first with CRITICAL pinned, Seen acks via `/alerts/ack`, sound unchanged / no `.fx-banner`, `.trade-alarm`, `.dv-banner` node exists; new CRITICAL flashes <= 5 s then static; box visible at 1366 and 1920 without covering content | `tests/e2e/desk-alert-box-ui.cjs` |
-| W1 | Codex | Alert box in the web shell (T-1360 web half) | new `alerts-global/AlertBox.jsx` + `.module.css`, `GlobalAlerts.jsx`, `shell/Shell.jsx`, `shell/Strip.jsx` (delete AlertsButton, move sound toggle), delete `CriticalBanner.*`, `alert-count.js` count, dead `watch_only` arg in `useGlobalAlerts.js` | same items as D1 on every page, one box on `/orchestrator` (frame hides its own), phone bottom bar + sheet / no CriticalBanner, no Alerts chip; 280 px at 1366 | `mia/web/tests/e2e/t1360-alert-box.spec.ts` (+ update `global-alert-sound.spec.ts`) |
-| W2 | Codex | Shell: top bar with Open risk pill + one status group, 8-page nav, redirects, bottom bar removed | `shell/nav.js`, `shell/Strip.jsx`, `shell/Shell.jsx`, `app/portfolio`, `app/paper-ledger`, `app/ai`, `app/development` redirects | old URLs land on the right tab, shortcuts work, Open risk pill shows open count / rupees at the stops from the Trades payload, never a P&L figure (assert absent) / top bar one line at 1366, no bottom bar, 3-second test passes on every page | `mia/web/tests/e2e/t1361-shell-nav.spec.ts` |
-| W3 | Codex | `CardGrid` + `Card` + `MoreCard` + `Money` + `Glossary` + `ShowDetails` | `mia/web/components/ui/*` | max 10 cards, equal heights, content scrolls inside / no page scroll at 1366x768 on a fixture page | `mia/web/tests/e2e/t1361-card-grid.spec.ts` (+ baseline) |
-| W4 | Codex | Dashboard as grid; remove Needs-you block | `mia/web/components/dashboard/*` | cards per 2.2, My day in rupees / first 3 facts above the fold at 1366 | `t1361-dashboard.spec.ts` (+ baseline) |
-| W5 | Codex | Trades: header line, filters, Holdings tab | `mia/web/components/personal/*`, `holdings/*`, `app/personal-trades` | 4-number header, 2 red filter chips, Holdings tab = portfolio data / no developer text (assert absent strings) | `t1361-trades.spec.ts` (+ baseline) |
-| W6 | Codex | Options page grid + plain wording + chips not banners | `mia/web/components/market-insight/*` | one support/resistance card, banners -> chips / PCR sentence in words | `t1361-options.spec.ts` |
-| W7 | Codex | Charts: one chart + levels in rupees + fix 0x0 "?" | `mia/web/components/chart/*` | levels card in rupees; "?" visible size > 0 / one chart visible fully at 1366 | `t1361-charts.spec.ts` |
+| W1 | Codex | Alert box in the web shell (T-1360 web half) | new `alerts-global/AlertBox.jsx` + `.module.css`, `GlobalAlerts.jsx`, `shell/Shell.jsx`, `shell/Strip.jsx` (delete AlertsButton, move sound toggle), delete `CriticalBanner.*`, `alert-count.js` count, dead `watch_only` arg in `useGlobalAlerts.js` | same items as D1 on every page, one box on `/orchestrator` (frame hides its own), phone bottom bar + sheet / no CriticalBanner, no Alerts chip; 280 px at 1366 | `core/web/tests/e2e/t1360-alert-box.spec.ts` (+ update `global-alert-sound.spec.ts`) |
+| W2 | Codex | Shell: top bar with Open risk pill + one status group, 8-page nav, redirects, bottom bar removed | `shell/nav.js`, `shell/Strip.jsx`, `shell/Shell.jsx`, `app/portfolio`, `app/paper-ledger`, `app/ai`, `app/development` redirects | old URLs land on the right tab, shortcuts work, Open risk pill shows open count / rupees at the stops from the Trades payload, never a P&L figure (assert absent) / top bar one line at 1366, no bottom bar, 3-second test passes on every page | `core/web/tests/e2e/t1361-shell-nav.spec.ts` |
+| W3 | Codex | `CardGrid` + `Card` + `MoreCard` + `Money` + `Glossary` + `ShowDetails` | `core/web/components/ui/*` | max 10 cards, equal heights, content scrolls inside / no page scroll at 1366x768 on a fixture page | `core/web/tests/e2e/t1361-card-grid.spec.ts` (+ baseline) |
+| W4 | Codex | Dashboard as grid; remove Needs-you block | `core/web/components/dashboard/*` | cards per 2.2, My day in rupees / first 3 facts above the fold at 1366 | `t1361-dashboard.spec.ts` (+ baseline) |
+| W5 | Codex | Trades: header line, filters, Holdings tab | `core/web/components/personal/*`, `holdings/*`, `app/personal-trades` | 4-number header, 2 red filter chips, Holdings tab = portfolio data / no developer text (assert absent strings) | `t1361-trades.spec.ts` (+ baseline) |
+| W6 | Codex | Options page grid + plain wording + chips not banners | `core/web/components/market-insight/*` | one support/resistance card, banners -> chips / PCR sentence in words | `t1361-options.spec.ts` |
+| W7 | Codex | Charts: one chart + levels in rupees + fix 0x0 "?" | `core/web/components/chart/*` | levels card in rupees; "?" visible size > 0 / one chart visible fully at 1366 | `t1361-charts.spec.ts` |
 | W8 | Codex | News, Backtest (+ Paper results tab), System (+ AI, Dev board tabs) | `ai/*`, `backtesting/*`, `paper-ledger/*`, `system/*`, `DevelopmentBoard.jsx` | per 2.6-2.8; no `GET /api/...` text; skeletons resolve or say "not readable" in 10 s | `t1361-secondary-pages.spec.ts` |
 | D2 | Claude | Desk case file as card grid (on T-1348 + T-1359) | `desk-v2.js`, `desk-v2.css`, `desk-model.js`, `desk-view.js` | 8 cards per 2.1, 2x2 at 1366, 3x2 at 1920, More view / four questions + Money visible without scroll | `tests/e2e/desk-case-cards-ui.cjs` (+ reramp re-baseline with reason) |
 | D3 | Claude | Desk wording pass + remove header counts/long chips | `desk-model.js`, `desk-v2.js` | strings per 2.1; counts appear once / no "UNKNOWN", "PENDING_APPROVAL", "MODELLED" in first lines | extend `desk-left-column-ui.cjs` |

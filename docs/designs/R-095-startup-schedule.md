@@ -7,8 +7,8 @@ Status: AUDIT ONLY (read of committed state, branch `product-review-2026-10`). N
 no Kite call, no `.env` read. Verification below is by reading code, not by running it; items marked (verify) need a
 live or replayed run before anyone trusts them.
 
-Calendar helper that exists and should be the single source: `mia/orchestrator/session.py::MarketSessionEngine`
-(`current_session`, `is_market_open_today`, reads `mia/config/market_calendar.json`; year not verified = fail
+Calendar helper that exists and should be the single source: `core/orchestrator/session.py::MarketSessionEngine`
+(`current_session`, `is_market_open_today`, reads `core/config/market_calendar.json`; year not verified = fail
 closed). Independent copies of the same rule exist in `signal_engine/service.py::is_trading_day`,
 `trade_tracker/personal_trades.py::market_open`, `batch_scheduler` `ExchangeCalendar`, `insight_data/chain.py::market_session`
 (holiday list), and `scripts/mm_policy.py` / `MarketMind-Policy.ps1` (freeze window, uses `deploy/ops.conf`).
@@ -17,7 +17,7 @@ Systemd `OnCalendar=Mon..Fri` is NOT holiday-aware; only code is.
 How launch works today: `Start-MarketMind.ps1` runs `systemctl start marketmind.target mia-athena mia-orchestrator
 mia-tracker mia-client aiad-api aiad-web marketmind-watchdog.timer`, then waits for :8001/:3000/:3100 and opens the
 browser. Every enabled unit is `WantedBy=mia.target`, so insight-data, insight, collector and the
-timers start with the target (they are enabled by `mia/scripts/bootstrap-wsl.sh`). The launcher itself runs NO
+timers start with the target (they are enabled by `core/scripts/bootstrap-wsl.sh`). The launcher itself runs NO
 health check beyond a 150 s wait, no go/no-go, no scan trigger.
 
 ## Matrix
@@ -85,16 +85,16 @@ Legend: Auto = starts at launch without a click. Sess = session/holiday aware.
 P0 (violates "starts at launch" tonight)
 1. Launch-time pre-open check. `scripts/Start-MarketMind.ps1`: after the readiness loop, call
    `wsl ... marketmind go-no-go` (read-only) and print the verdict; new `mia-preopen-check.service/.timer`
-   (08:35 Mon..Fri, Persistent) in `mia/deploy/systemd` + one line in `mia/scripts/bootstrap-wsl.sh` / `scripts/post-update.sh` timer list.
-2. Recorder after a late launch. `mia/deploy/systemd/mia-recorder.timer`: `Persistent=true`; launcher starts
+   (08:35 Mon..Fri, Persistent) in `core/deploy/systemd` + one line in `core/scripts/bootstrap-wsl.sh` / `scripts/post-update.sh` timer list.
+2. Recorder after a late launch. `core/deploy/systemd/mia-recorder.timer`: `Persistent=true`; launcher starts
    `mia-recorder.service --no-block` when IST is 08:50-15:35 on a trading day (use `scripts/mm_policy.py` freeze state).
-3. Ban list after a late launch. `mia/deploy/systemd/mia-ban-list.timer`: `Persistent=true`; launcher starts
+3. Ban list after a late launch. `core/deploy/systemd/mia-ban-list.timer`: `Persistent=true`; launcher starts
    `mia-ban-list.service --no-block` on a trading day before 15:30.
 
 P1
-4. `mia/orchestrator/ideas/picks.py` (~line 805): holiday-aware via MarketSessionEngine instead of `weekday`.
-5. `mia/batch_scheduler/runner.py`: no Kite-REST job inside the freeze window on boot catch-up (DEFERRED). **CLOSED 6 Oct** (`kite_heavy` jobs, live window 09:15-15:30, tests `test_batch_live_window_r095.py`).
-6. `mia/signal_engine/service.py`: one re-warm when warm-up had failures and the token becomes valid. **CLOSED 6 Oct** (`_maybe_rewarm`, `tests/test_rewarm_r095.py`).
+4. `core/orchestrator/ideas/picks.py` (~line 805): holiday-aware via MarketSessionEngine instead of `weekday`.
+5. `core/batch_scheduler/runner.py`: no Kite-REST job inside the freeze window on boot catch-up (DEFERRED). **CLOSED 6 Oct** (`kite_heavy` jobs, live window 09:15-15:30, tests `test_batch_live_window_r095.py`).
+6. `core/signal_engine/service.py`: one re-warm when warm-up had failures and the token becomes valid. **CLOSED 6 Oct** (`_maybe_rewarm`, `tests/test_rewarm_r095.py`).
 7. Athena ticker scanner (`ticker_intelligence_service._scanner_loop`): slow poll off-session.
 
 P2: ideas credential retry 300 s -> 60 s (**CLOSED 6 Oct**, `IDEAS_CREDENTIAL_RETRY_SECONDS`); collector connect window (**CLOSED 6 Oct** as a slower retry: 900 s outside 08:30-15:45 on trading days, the socket attempt itself is unchanged); compare timer and aiad warm/cool on holidays (OPEN).

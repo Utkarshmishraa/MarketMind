@@ -1,7 +1,7 @@
-# Costs of NSE option buying at Zerodha (for `mia/config/costs.yaml`)
+# Costs of NSE option buying at Zerodha (for `core/config/costs.yaml`)
 
 Date read: **5 Oct 2026** (the `as_of` in costs.yaml). Scope: buying NSE stock/index options and selling them
-back before expiry (long premium, intraday or a few sessions). Used by `mia/replay_lab/outcomes.py`.
+back before expiry (long premium, intraday or a few sessions). Used by `core/replay_lab/outcomes.py`.
 
 ## Charges
 

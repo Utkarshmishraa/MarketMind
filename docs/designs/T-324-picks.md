@@ -2,7 +2,7 @@
 
 User requirement (5 Oct 2026 night): "not 10 trades a day but at max 5 till we test our system... the 5 best of all the results... track the
 stocks nearing breakout/breakdown with proper entry, exit and SL values like Liquide does." Industry-adopted methods only, nothing forced,
-thresholds in `mia/config/picks.yaml` (UNCALIBRATED defaults), decision support only (no order, no Telegram, nothing auto-approved).
+thresholds in `core/config/picks.yaml` (UNCALIBRATED defaults), decision support only (no order, no Telegram, nothing auto-approved).
 R-094: every pick carries backtest evidence and its approval state.
 
 ## 1. Sources (no new level rules)
@@ -58,7 +58,7 @@ created with CREATE IF NOT EXISTS through the idea store's connect() (WAL, busy_
 - `ack`: {state NONE|ACKNOWLEDGED|APPROVED|REJECTED, at, by}, read-only from the linked idea's inbox rows (latest decided row). The inbox has no
   separate acknowledgement record, so ACKNOWLEDGED is not produced yet. Approval stays with the Orchestrator.
 
-## 6. Contract: `GET /api/orchestrator/picks`
+## 6. Contract: `GET /api/ideas/picks`
 `{as_of, session_open, mode: "LIVE", rules{max_picks, max_triggered_per_day, rescore_times_ist, near_atr, min_rr, confirm_on_close},
 counts{watching, near, triggered_today, cap, candidates}, engine: OK|UNREACHABLE|STALE, picks[], more[], events[<=50 newest first], notes[]}`.
 Pick: `rank, slot, symbol, name, side, instrument_token, status, locked, score, score_parts{momentum, proximity, rvol, market, rr, liquidity,

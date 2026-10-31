@@ -8,11 +8,11 @@ right now". Every box, port, store, retention value, job time and limit below is
 hand-written text is the plain-words role of each service and job (ROLES / JOB_WORDS), and the generator refuses to run
 when a service or job exists without one (or one is left over), so a new part cannot be drawn silently.
 
-Sources: deploy/docker/compose.yaml, services.json, environments.json, data-volumes.json; mia/config/storage_stores.json,
+Sources: deploy/docker/compose.yaml, services.json, environments.json, data-volumes.json; core/config/storage_stores.json,
 batches.yaml, kite_limits.yaml, signal_engine.yaml, ideas.yaml, tracker.yaml, session_schedule.yaml, backtest.yaml (+
-the retention settings storage_stores.json names); mia/web/lib/front-door-routes.json; docs/architecture/owners.yaml
-(kite_gateway); mia/web/lib/desk-logic/desk-poll.js (the event-stream path).
-Outputs (identical copies): mia/web/public/architecture/current/ (served to the board's architecture view) and
+the retention settings storage_stores.json names); core/web/lib/front-door-routes.json; docs/architecture/owners.yaml
+(kite_gateway); core/web/lib/desk-logic/desk-poll.js (the event-stream path).
+Outputs (identical copies): core/web/public/architecture/current/ (served to the board's architecture view) and
 docs/architecture/diagrams/. The SVGs use CSS classes (mm-*) plus currentColor fallbacks, so the web page's light and
 dark tokens apply and a file opened on its own still reads. Guard: tests/ops/test_t1611_architecture_diagrams.py.
 Runs with Windows `python` and the WSL venv (PyYAML only).
@@ -31,8 +31,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-import mm_policy  # noqa: E402  (scripts/mm_policy.py loads the one session owner, mia/shared/session.py)
-OUT_DIRS = (ROOT / "mia" / "web" / "public" / "architecture" / "current", ROOT / "docs" / "architecture" / "diagrams")
+import mm_policy  # noqa: E402  (scripts/mm_policy.py loads the one session owner, core/shared/session.py)
+OUT_DIRS = (ROOT / "core" / "web" / "public" / "architecture" / "current", ROOT / "docs" / "architecture" / "diagrams")
 SCHEMA = "mm.architecture_current.v1"
 
 SOURCES = {
@@ -41,18 +41,18 @@ SOURCES = {
     "services":"deploy/docker/services.json",
     "environments": "deploy/docker/environments.json",
     "volumes": "deploy/docker/data-volumes.json",
-    "stores": "mia/config/storage_stores.json",
-    "batches": "mia/config/batches.yaml",
-    "kite_limits": "mia/config/kite_limits.yaml",
-    "signal_engine": "mia/config/signal_engine.yaml",
-    "ideas": "mia/config/ideas.yaml",
-    "tracker": "mia/config/tracker.yaml",
-    "session_schedule": "mia/config/session_schedule.yaml",
-    "backtest": "mia/config/backtest.yaml",
-    "routes": "mia/web/lib/front-door-routes.json",
+    "stores": "core/config/storage_stores.json",
+    "batches": "core/config/batches.yaml",
+    "kite_limits": "core/config/kite_limits.yaml",
+    "signal_engine": "core/config/signal_engine.yaml",
+    "ideas": "core/config/ideas.yaml",
+    "tracker": "core/config/tracker.yaml",
+    "session_schedule": "core/config/session_schedule.yaml",
+    "backtest": "core/config/backtest.yaml",
+    "routes": "core/web/lib/front-door-routes.json",
     "owners": "docs/architecture/owners.yaml",
-    "desk_poll": "mia/web/lib/desk-logic/desk-poll.js",
-    "api_client": "mia/web/lib/api-client.js",
+    "desk_poll": "core/web/lib/desk-logic/desk-poll.js",
+    "api_client": "core/web/lib/api-client.js",
 }
 
 # Plain words per compose service (the only hand-written description; checked against services.json both ways).
@@ -186,7 +186,7 @@ def model() -> dict:
 
     # stores, grouped by volume, with the retention value read from its setting
     stores_doc, volumes_doc = _read("stores"), _read("volumes")
-    config_dir = ROOT / "mia" / "config"
+    config_dir = ROOT / "core" / "config"
     volumes = []
     for vol in volumes_doc["volumes"]:
         key = vol["key"]
@@ -269,7 +269,7 @@ def model() -> dict:
         "direct_callers": [{"path": e["path"], "reason": e["reason"], "ticket": e["ticket"]} for e in exceptions],
         "event_stream": events.group(1),
         # T-1209: the one live-price path, the EventSource URL on the server proxy prefix (no Next handler)
-        "price_stream": next(p["prefix"] for p in routes["proxies"] if p["service"] == "server") + re.search(
+        "price_stream": next(p["prefix"] for p in routes["proxies"] if p["service"] == "broker") + re.search(
             r"new EventSource\(`\$\{serverBaseUrl\(\)\}(/[^$`?]+)", _read("api_client")).group(1),
         "proxies": [p["prefix"] for p in routes["proxies"]],
     }
@@ -279,7 +279,7 @@ def model() -> dict:
 
 
 def _owner_schedule():
-    """The one session owner (mia/shared/session.py, loaded by scripts/mm_policy.py) over session_schedule.yaml."""
+    """The one session owner (core/shared/session.py, loaded by scripts/mm_policy.py) over session_schedule.yaml."""
     sched = mm_policy.session_module(ROOT).load(ROOT / SOURCES["session_schedule"])
     if sched.errors or not sched.eras:
         raise SystemExit(f"session_schedule.yaml unreadable: {'; '.join(sched.errors) or 'no eras'}")

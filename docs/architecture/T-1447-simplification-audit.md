@@ -5,33 +5,33 @@ not be checked on this run are listed as NOT CHECKED, never guessed. Nothing her
 
 ## Verified gaps
 1. **Fixed-offset IST constants outside the decisions engine (rule: one IST via ideas.clock / shared.session).**
-   22 modules outside `mia/ideas` build their own `timezone(timedelta(hours=5, minutes=30))`. The t1530 guard
-   (`tests/ops/test_t1530_one_set_per_concept.py:181`) scans only `mia/ideas/` (since T-1852 also
-   `mia/backtest/sandbox/`). Examples: `mia/shared/session.py:44` (the session owner itself),
-   `mia/shared/contracts/session_date.py:8`, `mia/market_data/kite.py:27`, `mia/market_data/options.py:16`,
-   `mia/market_data/history_days.py:52`, `mia/broker/src/services/market_state_service.py:24`,
-   `mia/broker/src/controllers/session_controller.py:26`, `mia/collector/service.py:32`, `mia/collector/bars.py:31`,
-   `mia/collector/rules.py:22`, `mia/trades/analytics.py:24`, `mia/trades/manual_trades.py:22`,
-   `mia/stream_quote.py:29`, `mia/backtest/alert_check.py:51`, `mia/data_backup/storage_survey.py:39`. Inside
+   22 modules outside `core/ideas` build their own `timezone(timedelta(hours=5, minutes=30))`. The t1530 guard
+   (`tests/ops/test_t1530_one_set_per_concept.py:181`) scans only `core/ideas/` (since T-1852 also
+   `core/backtest/sandbox/`). Examples: `core/shared/session.py:44` (the session owner itself),
+   `core/shared/contracts/session_date.py:8`, `core/market_data/kite.py:27`, `core/market_data/options.py:16`,
+   `core/market_data/history_days.py:52`, `core/broker/src/services/market_state_service.py:24`,
+   `core/broker/src/controllers/session_controller.py:26`, `core/collector/service.py:32`, `core/collector/bars.py:31`,
+   `core/collector/rules.py:22`, `core/trades/analytics.py:24`, `core/trades/manual_trades.py:22`,
+   `core/stream_quote.py:29`, `core/backtest/alert_check.py:51`, `core/data_backup/storage_survey.py:39`. Inside
    orchestrator there are 23 more on the shrink-only list (`IST_CONSTANT_KNOWN`, t1530:132).
-   Proposed ticket: widen the guard to all of `mia/` with a shrink-only known list, then move each module with its own
+   Proposed ticket: widen the guard to all of `core/` with a shrink-only known list, then move each module with its own
    output check (fixed offset vs ZoneInfo differ in tzname).
 2. **Raw `sqlite3.connect` outside connect_db / Repository.connect (rule: WAL + busy_timeout).** 46 calls in non-test
-   code, e.g. `mia/broker/src/services/wealth_db.py` (3), `mia/data_backup/snapshot.py:221,234`,
-   `mia/jobs/store_move.py:126`, `mia/ideas/option_guide.py:304`, `mia/market_data/settle_reconcile.py:41`,
-   `mia/ideas/storage.py` (2). Most of them open read-only (`mode=ro`) on purpose. The architecture rules check store
+   code, e.g. `core/broker/src/services/wealth_db.py` (3), `core/data_backup/snapshot.py:221,234`,
+   `core/jobs/store_move.py:126`, `core/ideas/option_guide.py:304`, `core/market_data/settle_reconcile.py:41`,
+   `core/ideas/storage.py` (2). Most of them open read-only (`mode=ro`) on purpose. The architecture rules check store
    ownership (`tests/ops/architecture/rules.py:73` kind `sqlite_store`), not which opener is used, so a new raw writer
    would pass. Proposed ticket: one read-only opener in the shared plumbing, plus a guard on the opener.
-3. **Readers of the retired TEST store remain in config (follow-up of T-1851).** `mia/config/backtest.yaml:43`
-   (`idea_databases: [replay.sqlite3, ...]`) and `mia/config/selection.yaml:13` (`idea_database: replay.sqlite3`) still
+3. **Readers of the retired TEST store remain in config (follow-up of T-1851).** `core/config/backtest.yaml:43`
+   (`idea_databases: [replay.sqlite3, ...]`) and `core/config/selection.yaml:13` (`idea_database: replay.sqlite3`) still
    read the old replay database. No code writes it any more. The volume descriptions still name it:
-   `deploy/docker/data-volumes.json:12`, `mia/config/storage_stores.json:113`, `docs/architecture/owners.yaml:253`.
+   `deploy/docker/data-volumes.json:12`, `core/config/storage_stores.json:113`, `docs/architecture/owners.yaml:253`.
    Proposed ticket: point the backtest and selection readers at Test-a-day run stores or the live store, then delete
    the names.
 4. **Runtime loop inventory has no single list.** 66 `while True` loops in non-test service code (orchestrator 10 files,
-   e.g. `mia/ideas/api.py:160,190,210,233`, `mia/orchestrator/decision_scheduler.py:164`,
-   `mia/ideas/ideas/service.py:1729,1787`, `mia/ideas/ideas/early_exit.py:653`,
-   `mia/ideas/ideas/picks.py:1087`; trades 4, aiad api 4, market_data 3, collector 2, server 4).
+   e.g. `core/ideas/api.py:160,190,210,233`, `core/orchestrator/decision_scheduler.py:164`,
+   `core/ideas/ideas/service.py:1729,1787`, `core/ideas/ideas/early_exit.py:653`,
+   `core/ideas/ideas/picks.py:1087`; trades 4, aiad api 4, market_data 3, collector 2, server 4).
    `tests/ops/architecture/index.py` records schedulers as facts, but no document lists each loop with its owner,
    cadence and off-market behaviour (the time-aware rule). Proposed ticket: generate the loop list from the index.
 

@@ -14,8 +14,8 @@ $param = $ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPa
 $default = if ($param) { $param.DefaultValue.Extent.Text.Trim("'`"") } else { $null }
 Check ($default -eq '04:30') "Install-NightlySnapshot.ps1 -At default is '$default', expected '04:30'"
 
-# 2. the backtest jobs of mia/config/batches.yaml run in the after-close chain (hold: night), none at a fixed night time
-$batches = Get-Content -LiteralPath (Join-Path $root 'mia\config\batches.yaml') -Raw
+# 2. the backtest jobs of core/config/batches.yaml run in the after-close chain (hold: night), none at a fixed night time
+$batches = Get-Content -LiteralPath (Join-Path $root 'core\config\batches.yaml') -Raw
 $heavy = @([regex]::Matches($batches, 'schedule:\s*\{after_close_minutes:\s*\d+,\s*hold:\s*night\}'))
 Check ($heavy.Count -ge 3) "expected the backtest jobs in the after-close chain (hold: night), found $($heavy.Count)"
 Check (-not ($batches -match 'schedule:\s*\{at_ist'))'a batch job has a fixed night time again (at_ist): the snapshot may run before it' 

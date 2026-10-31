@@ -12,27 +12,27 @@ const http = require('node:http');
 const {execFile} = require('node:child_process');
 const ROOT = path.join(__dirname, '..', '..');
 const SMOKE = path.join(ROOT, 'scripts', 'post-deploy-smoke.cjs');
-// T-2290: Playwright from the install matching mia/web/package-lock.json (scripts/nm-cache.sh nm_for), never a shared folder
+// T-2290: Playwright from the install matching core/web/package-lock.json (scripts/nm-cache.sh nm_for), never a shared folder
 const NODE_MODULES = process.env.NODE_PATH || require('node:child_process').execFileSync('bash',
-  ['-c', '. "$0/scripts/nm-cache.sh" && nm_for "$0/mia/web"', ROOT], {encoding: 'utf8'}).trim();
+  ['-c', '. "$0/scripts/nm-cache.sh" && nm_for "$0/core/web"', ROOT], {encoding: 'utf8'}).trim();
 const smoke = require(SMOKE);
 
 // --- the page check without a browser --------------------------------------------------------------------------
-test('only same-origin /api and /mia-backend reads are API reads', () => {
+test('only same-origin /api reads are API reads', () => {
   const base = 'http://127.0.0.1:4000';
-  assert.equal(smoke.isApiRead('http://127.0.0.1:4000/mia-backend/orchestrator/monitor?view=alerts', base), true);
+  assert.equal(smoke.isApiRead('http://127.0.0.1:4000/api/ideas/monitor?view=alerts', base), true);
   assert.equal(smoke.isApiRead('http://127.0.0.1:4000/api/market/indices', base), true);
   assert.equal(smoke.isApiRead('http://127.0.0.1:4000/_next/static/chunk.js', base), false);
   assert.equal(smoke.isApiRead('http://example.com/api/x', base), false);
 });
 
 const watchOf = rows => { const w = smoke.apiWatch(); for (const [url, status, detail] of rows) w.record(url, status, detail); return w; };
-const MON = 'http://127.0.0.1:4000/mia-backend/orchestrator/monitor?view=alerts';
+const MON = 'http://127.0.0.1:4000/api/ideas/monitor?view=alerts';
 
 test('a 5xx read that answers 5xx again on its one retry fails; a 503 then 200 passes', async () => {
   const twice = await smoke.apiVerdicts(watchOf([[MON, 503, 'Service Unavailable']]), async () => ({status: 503, detail: 'Service Unavailable'}));
   assert.equal(twice.fails.length, 1);
-  assert.match(twice.fails[0], /\/mia-backend\/orchestrator\/monitor\?view=alerts still answers 503 after one retry/);
+  assert.match(twice.fails[0], /\/api\/ideas\/monitor\?view=alerts still answers 503 after one retry/);
   assert.deepEqual(twice.api, [{url: MON, answers: [503], retry: 503}]);
 
   const blip = await smoke.apiVerdicts(watchOf([[MON, 503, '']]), async () => ({status: 200, detail: ''}));
@@ -101,21 +101,21 @@ test('failed requests are counted per error and compared with the last good run'
 const PAGE = `<!doctype html><html><body><main><div data-card data-state="ok"><h2>Alerts</h2><p id="alerts">loading</p></div>
 <p>${'Fixture page for the post-deploy smoke test. '.repeat(8)}</p></main>
 <script>
-fetch('/mia-backend/orchestrator/monitor?view=alerts').then(r => r.text()).then(t => { document.getElementById('alerts').textContent = 'alerts answered: ' + t + ' fixture text long enough'; });
+fetch('/api/ideas/monitor?view=alerts').then(r => r.text()).then(t => { document.getElementById('alerts').textContent = 'alerts answered: ' + t + ' fixture text long enough'; });
 fetch('/api/broken').catch(() => {});
 </script></body></html>`;
 
-/** A fake app: /dashboard, /mia-backend/orchestrator/monitor?view=alerts answering `monitor` in turn (last one repeats),
+/** A fake app: /dashboard, /api/ideas/monitor?view=alerts answering `monitor` in turn (last one repeats),
  * /api/broken dropping the connection, and the write probe's 422. */
 function fakeApp(monitor) {
   let n = 0;
   const server = http.createServer((req, res) => {
-    if (req.method === 'POST' && req.url === '/mia-backend/orchestrator/api/orchestrator/alerts/ack') {
+    if (req.method === 'POST' && req.url === '/api/ideas/api/ideas/alerts/ack') {
       res.writeHead(422, {'Content-Type': 'application/json'}); res.end('{"detail":[]}'); return;
     }
     if (req.url === '/dashboard') { res.writeHead(200, {'Content-Type': 'text/html'}); res.end(PAGE); return; }
     if (req.url === '/system') { res.writeHead(200, {'Content-Type': 'text/html'}); res.end(PAGE.replace('<main>', `<main>${'<span></span>'.repeat(2000)}`)); return; }
-    if (req.url === '/mia-backend/orchestrator/monitor?view=alerts') {
+    if (req.url === '/api/ideas/monitor?view=alerts') {
       const [status, body] = monitor[Math.min(n, monitor.length - 1)];
       n += 1;
       res.writeHead(status, {'Content-Type': 'application/json'}); res.end(body); return;
@@ -192,7 +192,7 @@ test('smoke: the dev stack (no Kite login) passes on the index-catalogue 503; pr
 
 // --- T-1404: the per-page performance probe against the budget config -------------------------------------------
 // Old smoke: only first content was compared, with the DEFAULT budget for every page; nothing else was measured.
-const BUDGET = JSON.parse(fs.readFileSync(path.join(ROOT, 'mia', 'config', 'ui', 'perf-budget.json'), 'utf8'));
+const BUDGET = JSON.parse(fs.readFileSync(path.join(ROOT, 'core', 'config', 'ui', 'perf-budget.json'), 'utf8'));
 
 test('each page is held to its own budget from the one config (defaults overridden; null = not budgeted)', () => {
   const desk = smoke.pageBudget('/orchestrator');

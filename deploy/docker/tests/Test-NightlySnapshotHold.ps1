@@ -1,12 +1,12 @@
 # T-989: a nightly snapshot started inside 08:45-15:45 IST on a trading day (Windows runs a missed 04:30 task on wake)
 # takes no snapshot, logs a "skipped" line to nightly.jsonl and exits 0; outside that window, on weekends and on NSE
-# holidays (mia\config\market_calendar.json) it runs. Fixed clock (-Now), a fresh temp folder and a stub in place of
+# holidays (core\config\market_calendar.json) it runs. Fixed clock (-Now), a fresh temp folder and a stub in place of
 # Run-Docker.ps1: it never touches local-data\snapshots or Docker, and existing snapshot folders stay as they were.
 # Run: powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-NightlySnapshotHold.ps1
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $script = Join-Path $root 'deploy\docker\Nightly-Snapshot.ps1'
-$calendar = Join-Path $root 'mia\config\market_calendar.json'
+$calendar = Join-Path $root 'core\config\market_calendar.json'
 $base = Join-Path ([System.IO.Path]::GetTempPath()) ("mm-t989-" + [guid]::NewGuid().ToString('N'))
 $failures = @()
 function Check([bool]$Condition, [string]$Message) { if (-not $Condition) { $script:failures += $Message } }

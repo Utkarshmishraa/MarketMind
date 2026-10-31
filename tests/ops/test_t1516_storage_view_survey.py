@@ -1,4 +1,4 @@
-"""T-1516 System > Storage, the measuring half: mia/data_backup/storage_survey.py (fixture volume folders and a fixture
+"""T-1516 System > Storage, the measuring half: core/data_backup/storage_survey.py (fixture volume folders and a fixture
 SQLite: days covered, retention values, a missing store, a failed store, secrets skipped) and the watchdog's storage_step
 (backup results incl. a failed copy, daily growth history, read-only mounts, no survey inside the freeze)."""
 from __future__ import annotations
@@ -20,7 +20,7 @@ def _load(name: str, path: Path):
     return module
 
 
-ss = _load("t1516_survey", ROOT / "mia" / "data_backup" / "storage_survey.py")
+ss = _load("t1516_survey", ROOT / "core" / "data_backup" / "storage_survey.py")
 wd = _load("t1516_watchdog", ROOT / "deploy" / "docker" / "watchdog.py")
 NOW = datetime(2026, 10, 23, 17, 0, tzinfo=timezone.utc)   # 22:30 IST, Friday 23 Oct 2026
 
@@ -133,7 +133,7 @@ def test_storage_view_cli_prints_one_json(tmp_path, capsys):
 
 
 def test_storage_view_real_catalogue_names_known_volumes():
-    cat = json.loads((ROOT / "mia" / "config" / "storage_stores.json").read_text(encoding="utf-8"))
+    cat = json.loads((ROOT / "core" / "config" / "storage_stores.json").read_text(encoding="utf-8"))
     keys = {v["key"] for v in json.loads((ROOT / "deploy" / "docker" / "data-volumes.json").read_text(encoding="utf-8"))["volumes"]}
     ids = [s["id"] for s in cat["stores"]]
     assert len(ids) == len(set(ids))
@@ -143,8 +143,8 @@ def test_storage_view_real_catalogue_names_known_volumes():
         assert store["dates"]["kind"] in ss.DATES_FROM and store.get("holds") and store.get("retention")
         ret = store["retention"]
         assert ret.get("kept") == "forever" and ret.get("why") or ret.get("config") and ret.get("key") or ret.get("env")
-        if ret.get("config"):   # the named setting exists in mia/config
-            text = (ROOT / "mia" / "config" / ret["config"]).read_text(encoding="utf-8")
+        if ret.get("config"):   # the named setting exists in core/config
+            text = (ROOT / "core" / "config" / ret["config"]).read_text(encoding="utf-8")
             assert ret["key"].split(".")[-1] + ":" in text, store["id"]
 
 

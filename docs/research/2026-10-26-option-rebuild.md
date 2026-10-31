@@ -80,11 +80,11 @@ T-1590 / T-1224 / T-1228. Every threshold below is **UNCALIBRATED ("to calibrate
 ## 2. Results (run 26 Oct 2026 after the pre-registration commit 8db9bbb5)
 
 Run offline in throwaway `--network none` containers from the decisions image (nice 19, 1-2 CPUs, under 1 GB each),
-the replay data volume mounted read-only and this branch's `mia/` mounted read-only; Kite never contacted. Candidates:
+the replay data volume mounted read-only and this branch's `core/` mounted read-only; Kite never contacted. Candidates:
 `target_exit_study extract` (config 0e14fcb20360): REAL_OPTION 404 activated ideas over 29 sessions; MODELLED 19,302
 over 200 sessions (from 1 Jan 2026), the same counts as T-1224. Costs `config/costs.yaml` (aedff726567a) plus the
-measured slippage. Scoring: `mia/replay_lab/tools/option_rebuild_study.py`. The 22 trials (11 variants x 2 layers) are
-in `mia/replay_lab/research_trials.jsonl`.
+measured slippage. Scoring: `core/replay_lab/tools/option_rebuild_study.py`. The 22 trials (11 variants x 2 layers) are
+in `core/replay_lab/research_trials.jsonl`.
 
 ### 2a. Measured slippage (6 recorded sessions, 16-26 Oct, 595 contracts, bid / ask from Kite)
 
@@ -152,7 +152,7 @@ expectancy -127 Rs per lot (95 % interval -434 to +166); on REAL -102 (-761 to +
 ## 3. Verdict
 
 **No rebuilt rule set has a positive expectancy after realistic costs on data it was not tuned on. Nothing was
-implemented** in `mia/orchestrator/ideas`: the pre-registered rule allowed code only for a qualifying variant.
+implemented** in `core/orchestrator/ideas`: the pre-registered rule allowed code only for a qualifying variant.
 
 In plain words:
 

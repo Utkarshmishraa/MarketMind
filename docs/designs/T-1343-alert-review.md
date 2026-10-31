@@ -16,7 +16,7 @@ candidates; I approve each change before it goes live."
 - Candidate cards.
 
 ## Placement (decisions domain, no second engine)
-- `mia/orchestrator/alert_review.py`: the tagger, its storage, the board view and the CLI.
+- `core/orchestrator/alert_review.py`: the tagger, its storage, the board view and the CLI.
   - Inputs: paper-ledger LIVE rows, idea_events / idea_notify_log / idea_alert_snapshots, the successor chain
     (`store.successor_id`), and the archived 1-minute bars (`series.bars_from_kite` -> `bar_source.resample`, ATR from
     `market_contracts.indicators.atr`).
@@ -28,7 +28,7 @@ candidates; I approve each change before it goes live."
 - Job: `config/batches.yaml` `alert_review`, listed after `paper_ledger` (16:45 IST, catch_up each, require_output,
   not kite_heavy, timeout 300). It reports through `paper_ledger.report_job`, the one existing batch_scheduler import
   of that file, so the import boundaries gain no new exception.
-- `GET /api/orchestrator/alert-review/board?weeks=1` (`alert_review_router.py`; one api.py line) returns, per tag:
+- `GET /api/ideas/alert-review/board?weeks=1` (`alert_review_router.py`; one api.py line) returns, per tag:
   - chains tagged / clear / unavailable, plus the unavailable reasons;
   - the paper outcome of tagged vs clear chains (`paper_scores.score_cell`, counts only below min_n 30);
   - labels PAPER / SIMULATED and the "m tags, intervals not adjusted, association not cause" note.
@@ -37,7 +37,7 @@ candidates; I approve each change before it goes live."
 
 ## Rules
 - The tags are review labels. No gate, policy or risk module imports the tagger (guard test), and nothing writes
-  `mia/config` from it.
+  `core/config` from it.
 - Definitions and cuts are pre-registered in `docs/reviews/2026-10/t1343-flaw-tags-v1-prereg.md`.
   - Every cut is UNCALIBRATED (settings registry `alerts.alert_review_cuts`).
   - A changed cut is a new tag version.

@@ -46,11 +46,11 @@ Needs Docker Desktop running and WSL (Ubuntu-22.04) set up as on this PC (see
    `local app: http://localhost:3000` when it is ready. It exits with an error line if it did not come up.
 4. **Open the page.** Run Task > **MM: open the local copy**, or press F5 and pick *Browser: open the local copy and
    debug the web app* (Chrome with the debugger attached to the web code).
-5. **Make a change.** For example, change a label in `mia/web/components/...`. The local copy runs built images, so a
+5. **Make a change.** For example, change a label in `core/web/components/...`. The local copy runs built images, so a
    change shows after you run **MM: local copy UP** again (it rebuilds from your folder).
 6. **Run its tests.** Pick the task for the kind of file you changed:
    - web test: **MM: test - one web test file** (asks for a file such as `tests/t586-data-hub.test.js`);
-   - Python under `mia/`: **MM: test - Python file or folder under mia/** (asks for a path such as
+   - Python under `core/`: **MM: test - Python file or folder under core/** (asks for a path such as
      `ideas/tests/test_t911_alert_service.py`);
    - repository checks: **MM: test - repository checks** (default `tests/ops/architecture`);
    - Desk and dashboard node tests: **MM: test - Desk and dashboard node tests**;

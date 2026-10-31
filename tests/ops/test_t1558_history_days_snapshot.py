@@ -1,6 +1,6 @@
 """T-1558 (lead decision 25 Oct 2026): history_days.sqlite3 is a refetchable cache left out of the nightly snapshot.
-The one list is the storage registry (mia/config/storage_stores.json, stores marked ``"snapshot": {"excluded": true}``);
-mia/data_backup/snapshot.py reads it. Old: the snapshot copied the cache every night (up to 256 MB)."""
+The one list is the storage registry (core/config/storage_stores.json, stores marked ``"snapshot": {"excluded": true}``);
+core/data_backup/snapshot.py reads it. Old: the snapshot copied the cache every night (up to 256 MB)."""
 from __future__ import annotations
 
 import importlib.util
@@ -17,14 +17,14 @@ def _load(name: str, path: Path):
     return module
 
 
-sn = _load("t1558_snapshot", ROOT / "mia" / "data_backup" / "snapshot.py")
-STORES = json.loads((ROOT / "mia" / "config" / "storage_stores.json").read_text(encoding="utf-8"))["stores"]
+sn = _load("t1558_snapshot", ROOT / "core" / "data_backup" / "snapshot.py")
+STORES = json.loads((ROOT / "core" / "config" / "storage_stores.json").read_text(encoding="utf-8"))["stores"]
 VOLUMES = {v["key"]: v for v in json.loads((ROOT / "deploy" / "docker" / "data-volumes.json").read_text(encoding="utf-8"))["volumes"]}
 
 
 def test_history_days_cache_is_out_of_the_snapshot():
     assert "insight-data-state/history_days.sqlite3" in sn.SKIPPED_FILES
-    assert sn.SKIPPED_FILES == sn.cache_exclusions(ROOT / "mia" / "config" / "storage_stores.json")
+    assert sn.SKIPPED_FILES == sn.cache_exclusions(ROOT / "core" / "config" / "storage_stores.json")
 
 
 def test_excluded_stores_name_exact_files_on_volumes_mounted_by_their_key():
@@ -123,7 +123,7 @@ def test_the_hourly_safety_copy_leaves_the_cache_out(tmp_path):
 
 
 def test_the_safety_cli_reads_the_one_list(monkeypatch):
-    monkeypatch.syspath_prepend(str(ROOT / "mia"))
+    monkeypatch.syspath_prepend(str(ROOT / "core"))
     monkeypatch.delitem(sys.modules, "data_backup.snapshot", raising=False)
     assert VC.cache_skips() == frozenset(sn.SKIPPED_FILES)
     assert "skip_files=cache_skips()" in (ROOT / "deploy" / "docker" / "volume_copy.py").read_text(encoding="utf-8")

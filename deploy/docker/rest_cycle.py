@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The machine's night rest and morning start (T-2063, owner 26 Oct 2026). Runs on the Windows HOST, standard library only.
 
-After the close the jobs container runs ONE after-close chain (mia/config/batches.yaml); its last job writes a summary
+After the close the jobs container runs ONE after-close chain (core/config/batches.yaml); its last job writes a summary
 (``chain/latest.json`` next to the scheduler state, in the jobs-state volume). A container cannot stop Docker, so the
 host does it:
 
@@ -29,7 +29,7 @@ host does it:
   login changes (jobs.loop).
 
 Never logs in to Kite, never reads or prints a secret, never places, modifies or cancels an order. Times come from the
-one session schedule (mia/shared/session.py through scripts/mm_policy.py): a non-trading day has no chain, so nothing
+one session schedule (core/shared/session.py through scripts/mm_policy.py): a non-trading day has no chain, so nothing
 rests by itself on it.
 
     python deploy/docker/rest_cycle.py rest [--session YYYY-MM-DD]
@@ -62,10 +62,10 @@ JOBS_CONTAINER = f"{PROJECT}-jobs"
 SERVICES = json.loads((ROOT / "deploy" / "docker" / "services.json").read_text(encoding="utf-8"))["services"]
 TIER1 = tuple(s["name"] for s in SERVICES if s["tier"] == 1)
 FEED = frozenset(s["name"] for s in SERVICES if s.get("project") == "feed")   # T-2123: the collector's own project
-BATCHES = ROOT / "mia" / "config" / "batches.yaml"
+BATCHES = ROOT / "core" / "config" / "batches.yaml"
 COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
 SPOOL_DIR, COMPACTED_MARKER = "spool", ".compacted"   # collector.spool day_dir / COMPACTED_MARKER (test-checked)
-ORCH = f"{WEB}/mia-backend/orchestrator"
+ORCH = f"{WEB}/api/ideas"
 KITE_LOGIN_PAGE = f"{WEB}/system#kite"
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_PROCESSES = ("ollama app.exe", "ollama.exe")   # the tray app and its server (Ollama for Windows)
@@ -170,7 +170,7 @@ def log_row(state_dir: Path, row: dict) -> None:
         fh.write(json.dumps(row) + "\n")
 
 
-# ── the session rule (mia/shared/session.py through scripts/mm_policy.py) ──────────────────────────────────────────
+# ── the session rule (core/shared/session.py through scripts/mm_policy.py) ──────────────────────────────────────────
 def newest_closed_session(now: datetime, schedule, ms=None) -> date | None:
     """The newest session whose F&O close has passed at ``now``: today after its close, else the session before.
     A verified holiday or weekend is never one; None when the schedule cannot be read (nothing rests on a guess)."""
@@ -487,7 +487,7 @@ def nightly_decision(now: datetime, conf: dict, schedule=POLICY.READ) -> dict:
     sched = POLICY.session_reader(conf) if schedule is POLICY.READ else schedule
     today = POLICY.hold_at(now, start_at, end_at, conf, schedule=sched)
     if today.get("day") is None:
-        return {"action": "skip", "reason": "nightly suite skipped: the session schedule (mia/shared/session.py) is missing"}
+        return {"action": "skip", "reason": "nightly suite skipped: the session schedule (core/shared/session.py) is missing"}
     if today["held"]:
         return {"action": "skip", "reason": f"nightly suite skipped: inside the trading day {today['start']}-{today['end']} IST "
                                             f"(MORNING_START to FREEZE_END)"}
@@ -920,7 +920,7 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
     host.say(f"waiting for the Kite login (up to {login_wait_minutes:g} min)... jobs that need Kite wait for it too")
     deadline = host.now() + timedelta(minutes=login_wait_minutes)
     while True:
-        code, health = host.http(f"{ORCH}/api/orchestrator/health", 10)
+        code, health = host.http(f"{ORCH}/api/ideas/health", 10)
         if code == 200 and isinstance(health, dict) and health.get("zerodha") == "connected":
             break
         if host.now() >= deadline:
@@ -936,7 +936,7 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
         host.say(f"the day's Kite instrument list exists from {ready:%H:%M} IST: the warm-up waits for it")
         deadline = ready + timedelta(minutes=facts_wait_minutes)
     while True:
-        code, facts = host.http(f"{ORCH}/api/orchestrator/contract-facts", 10)
+        code, facts = host.http(f"{ORCH}/api/ideas/contract-facts", 10)
         state = (((facts or {}).get("symbols") or {}).get("NIFTY") or {}).get("state") if isinstance(facts, dict) else None
         if state == "FRESH" or host.now() >= deadline:
             host.say(f"contract facts: {state or 'not answering'}")
@@ -945,7 +945,7 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
     c, out = host.run([python, str(ROOT / "scripts" / "go_no_go.py")], timeout=300)
     for line in out.strip().splitlines()[:40]:
         host.say(f"  {line}")
-    code, bh = host.http(f"{ORCH}/api/orchestrator/batch-health", 20)
+    code, bh = host.http(f"{ORCH}/api/ideas/batch-health", 20)
     if code == 200 and isinstance(bh, dict):
         results, version = bh.get("backtest_results") or {}, bh.get("backtest_version") or {}
         host.say(f"backtest results: {results.get('message') or results.get('state') or 'unknown'}")

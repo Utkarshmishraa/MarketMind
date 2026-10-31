@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-MIA = ROOT / "mia"
+MIA = ROOT / "core"
 USER_MODULES = ("strategy_lab.user_spec", "strategy_lab.user_store", "strategy_lab.user_replay",
                 "ideas.user_strategies_router")
 MOUNT = "ideas.api"
@@ -55,7 +55,7 @@ def _imports(name: str, path: Path) -> set[str]:
 
 
 def _local(name: str) -> str | None:
-    """The longest prefix of ``name`` that is a module file under mia/ (None for the standard library / packages)."""
+    """The longest prefix of ``name`` that is a module file under core/ (None for the standard library / packages)."""
     parts = name.split(".")
     for n in range(len(parts), 0, -1):
         cand = ".".join(parts[:n])

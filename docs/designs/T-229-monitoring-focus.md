@@ -11,8 +11,8 @@ order. Approval stays with the Orchestrator, Telegram forwarding stays OFF, and 
 > 82 CE", is shown as an active trade although the user never bought it ("track only if bought").
 
 Grounding: the `develop` working tree and the live services on the RTX 2060 machine, read with HTTP GETs only
-(15:29 IST: `/api/orchestrator/inbox?mode=live&limit=500`, `/api/orchestrator/ideas?mode=live&limit=500`,
-`/api/orchestrator/personal/positions`, `/api/tracker/personal/positions`). No Kite call was made; contract-listing
+(15:29 IST: `/api/ideas/inbox?mode=live&limit=500`, `/api/ideas/ideas?mode=live&limit=500`,
+`/api/ideas/personal/positions`, `/api/trades/personal/positions`). No Kite call was made; contract-listing
 facts below come from code and stored payloads.
 
 ---
@@ -23,7 +23,7 @@ facts below come from code and stored payloads.
 
 | # | Symptom | Root cause | Evidence |
 |---|---------|------------|----------|
-| RC1 | Personal events in the approval queue | Tracker POSTs every PERSONAL_TRADE event to `/api/orchestrator/inbox/personal-events`. That route files it as `PENDING_APPROVAL`, the same status as a trade idea (`ideas/router.py` `accept_personal_event`). | Today: **98 of 138** inbox items are PERSONAL_TRADE, all PENDING. Types: 31 LIMIT_STOP_ADVISED, 20 OPENED, 18 CLOSED, 10 TRAIL_MOVED, 9 LIMIT_LOSS_EXIT, 6 STOP_NEAR, 4 TARGET_1_HIT, 1 STOP_HIT. Between 1 and 22 arrive per hour. |
+| RC1 | Personal events in the approval queue | Tracker POSTs every PERSONAL_TRADE event to `/api/ideas/inbox/personal-events`. That route files it as `PENDING_APPROVAL`, the same status as a trade idea (`ideas/router.py` `accept_personal_event`). | Today: **98 of 138** inbox items are PERSONAL_TRADE, all PENDING. Types: 31 LIMIT_STOP_ADVISED, 20 OPENED, 18 CLOSED, 10 TRAIL_MOVED, 9 LIMIT_LOSS_EXIT, 6 STOP_NEAR, 4 TARGET_1_HIT, 1 STOP_HIT. Between 1 and 22 arrive per hour. |
 | RC2 | Queue never empties | Pending items never lapse. `Inbox` has no expiry, and the UI caps the list at 150 rows, newest first. | **386 PENDING_APPROVAL**, dating back to 15 Sep (FNO 157, STOCK 229). The only APPROVED item in the database is a personal OPENED event. |
 | RC3 | Approved item "lost" | Approving an OPTION_IDEA only sets `notification_inbox.status=APPROVED` (`Inbox.decide`). Nothing links it to the idea card or to a position, and nothing tracks it. Only STOCK_IDEA queues a Tracker hand-off (`_queue_equity_handoff`). The approved row keeps its place in the "newest" list and the next refresh rebuilds it there. | `router.py approve()`; `inbox.py decide()`; `ideas-view.js decide()` only greys the buttons. |
 | RC4 | "Active trades" shows trades never bought | The ideas view groups MIA *paper* ideas by `idea.status === 'ACTIVE'` under the heading **"Active trades"** (`ideas-view.js renderColumns`). Those are recorded ideas, not the user's positions. | 28 option ideas from today are ACTIVE (30 in total), and none of them was bought except as noted below. |
@@ -45,7 +45,7 @@ ambiguity.
    - Personal events become `ALERT_ONLY`, never pending.
    - Pending items lapse.
    - Add a contract-validity check.
-   - Add an `idea_position_links` table with an auto/manual link, and one read endpoint, `/api/orchestrator/monitor`.
+   - Add an `idea_position_links` table with an auto/manual link, and one read endpoint, `/api/ideas/monitor`.
    - The Tracker gains an open-only filter and a server-side verdict.
 2. **Batch 2, Orchestrator page:**
    - An **Active trades** table at the top.
@@ -63,7 +63,7 @@ ambiguity.
 
 ## 1. Current state, panel by panel
 
-### 1.1 Orchestrator page (`mia/orchestrator/dashboard/`), Triggered tab (default)
+### 1.1 Orchestrator page (`core/orchestrator/dashboard/`), Triggered tab (default)
 
 | Panel (file) | Lists | Sort | Refresh | Why it shifts |
 |---|---|---|---|---|
@@ -75,12 +75,12 @@ ambiguity.
 | Trade alarm (`trade-alarm.js`) | ALERT_CE/PE decisions in PAPER/ALERT only | — | SSE + 2 s poll | Inactive in SHADOW, so it is not a cause today. |
 
 Markets tab (`option-alerts.js`): manual watches; one `<details>` with four charts per open personal position, synced
-every 60 s from `/api/orchestrator/personal/positions`. A panel is added when a position opens and removed when it
+every 60 s from `/api/ideas/personal/positions`. A panel is added when a position opens and removed when it
 closes. Today that meant 20 cycles. The first panel ever added is opened automatically.
 
 Evidence / Replay / Operations tabs (`dashboard.js`, 30 s): no trade rows, so they are out of scope.
 
-### 1.2 Athena client (`mia/athena/app/client/`)
+### 1.2 Athena client (`core/athena/app/client/`)
 
 | Place | Lists | Refresh | Issue |
 |---|---|---|---|
@@ -91,7 +91,7 @@ Evidence / Replay / Operations tabs (`dashboard.js`, 30 s): no trade rows, so th
 
 ### 1.3 What "approve" does today
 
-The approve handler is `POST /api/orchestrator/inbox/{event_id}/approve` (`ideas/router.py`):
+The approve handler is `POST /api/ideas/inbox/{event_id}/approve` (`ideas/router.py`):
 
 1. It runs the risk-gate and backtest-gate override checks.
 2. It calls `Inbox.decide` → `status=APPROVED`, `forward_status` NULL.
@@ -184,7 +184,7 @@ idea's reasons and invalidation when linked, and a "Charts" button that focuses 
 
 ### 2.4 Closed trades
 
-- Tracker `GET /api/tracker/personal/positions` gains `status=open|closed|all`, with **default `all`** for backward
+- Tracker `GET /api/trades/personal/positions` gains `status=open|closed|all`, with **default `all`** for backward
   compatibility. Every live view calls `status=open`.
 - A position that closes while on screen is greyed with "Closed · net ₹…" for `monitoring.closed_linger_seconds`
   (default 60) and is then removed. A "N closed today → history" link leads to Personal trades → Closed.
@@ -195,7 +195,7 @@ idea's reasons and invalidation when linked, and a "Charts" button that focuses 
 
 ### 2.5 Contract validity
 
-The check lives in a new module, `mia/orchestrator/contract_validity.py`, owned by the Orchestrator:
+The check lives in a new module, `core/orchestrator/contract_validity.py`, owned by the Orchestrator:
 
 ```
 contract_state(contract, catalogue_rows | None, today) -> VALID | EXPIRED | INVALID_CONTRACT | UNVERIFIED
@@ -213,7 +213,7 @@ The check is applied at four points:
 
 1. **Idea save:** `IdeaStore.save_ideas`, or the staged pass before it, refuses to create an idea on an EXPIRED or
    INVALID_CONTRACT contract and logs `idea_contract_invalid` through `market_observability`.
-2. **Read models:** `/api/orchestrator/monitor` and `/api/orchestrator/ideas` add `contract_state`. An idea whose
+2. **Read models:** `/api/ideas/monitor` and `/api/ideas/ideas` add `contract_state`. An idea whose
    contract is not VALID or UNVERIFIED is reported with the status `EXPIRED` or `INVALID_CONTRACT` instead of ACTIVE.
    This is a display state; the stored status is not rewritten.
 3. **Pending and waiting:** a pending inbox row or a WAITING_ENTRY link whose contract is not VALID lapses with that
@@ -223,7 +223,7 @@ The check is applied at four points:
 
 ### 2.6 Lapse rules (all from config)
 
-`mia/config/ideas.yaml` gets a new block (values are proposals and need user confirmation):
+`core/config/ideas.yaml` gets a new block (values are proposals and need user confirmation):
 
 ```yaml
 monitoring:
@@ -264,7 +264,7 @@ monitoring:
 
 ### 2.8 Stability rules (both UIs)
 
-1. **One poll.** `GET /api/orchestrator/monitor` runs every `monitoring.poll_seconds`. The response carries a
+1. **One poll.** `GET /api/ideas/monitor` runs every `monitoring.poll_seconds`. The response carries a
    `version` hash of its rows. If the version is unchanged, the UI does no DOM work at all.
 2. **Keyed patching.**
    - Rows are kept in a `Map<key, element>`. The key is the `position_id`, the link id or the inbox `event_id`.
@@ -291,14 +291,14 @@ monitoring:
 
 | Endpoint | Change |
 |---|---|
-| `GET /api/orchestrator/monitor?mode=live` (**new**) | Returns `{as_of, version, active[], waiting[], queue{items[], blocked[], held[], counts}, alerts[], closed_today{count, net_pnl}, catalogue{status, loaded_at}, config{poll_seconds, closed_linger_seconds, quote_stale_seconds}}`. It reads Tracker `/api/tracker/personal/positions?status=open` over HTTP (as `personal_positions` already does), the inbox, the ideas store and the link table, and runs the lapse sweep and the auto-link pass. Read-only towards the broker. If the Tracker is down, it returns `active: null` with a reason. It never returns an empty list as if no position were open. |
-| `POST /api/orchestrator/links/{link_id}/enter` (**new**) | Body `{position_id}`: the user's "I took this". Validates that the position is OPEN and is not linked elsewhere. |
-| `POST /api/orchestrator/links/{link_id}/skip` (**new**) | WAITING_ENTRY → SKIPPED with an optional note. |
-| `POST /api/orchestrator/links/{link_id}/unlink` (**new**) | ENTERED → WAITING_ENTRY, to undo a wrong auto-link. Audited. |
-| `POST /api/orchestrator/inbox/{id}/approve` | For OPTION_IDEA, STOCK_IDEA and INDEX_PLAN, also creates the WAITING_ENTRY link with its `lapse_at`. The existing STOCK hand-off is unchanged. |
-| `POST /api/orchestrator/inbox/personal-events` | Files rows with initial status `ALERT_ONLY`. The Tracker needs no change. |
-| `GET /api/orchestrator/inbox` | Adds `view=queue` (actionable pending only, used by the UI). The existing parameters still serve history. `pending_by_segment` excludes `ALERT_ONLY` and `LAPSED`. |
-| `GET /api/orchestrator/ideas` | Adds `contract_state` and a display `status` (§2.5), plus `approval` (`{inbox_status, link_state}`) on each idea. |
+| `GET /api/ideas/monitor?mode=live` (**new**) | Returns `{as_of, version, active[], waiting[], queue{items[], blocked[], held[], counts}, alerts[], closed_today{count, net_pnl}, catalogue{status, loaded_at}, config{poll_seconds, closed_linger_seconds, quote_stale_seconds}}`. It reads Tracker `/api/trades/personal/positions?status=open` over HTTP (as `personal_positions` already does), the inbox, the ideas store and the link table, and runs the lapse sweep and the auto-link pass. Read-only towards the broker. If the Tracker is down, it returns `active: null` with a reason. It never returns an empty list as if no position were open. |
+| `POST /api/ideas/links/{link_id}/enter` (**new**) | Body `{position_id}`: the user's "I took this". Validates that the position is OPEN and is not linked elsewhere. |
+| `POST /api/ideas/links/{link_id}/skip` (**new**) | WAITING_ENTRY → SKIPPED with an optional note. |
+| `POST /api/ideas/links/{link_id}/unlink` (**new**) | ENTERED → WAITING_ENTRY, to undo a wrong auto-link. Audited. |
+| `POST /api/ideas/inbox/{id}/approve` | For OPTION_IDEA, STOCK_IDEA and INDEX_PLAN, also creates the WAITING_ENTRY link with its `lapse_at`. The existing STOCK hand-off is unchanged. |
+| `POST /api/ideas/inbox/personal-events` | Files rows with initial status `ALERT_ONLY`. The Tracker needs no change. |
+| `GET /api/ideas/inbox` | Adds `view=queue` (actionable pending only, used by the UI). The existing parameters still serve history. `pending_by_segment` excludes `ALERT_ONLY` and `LAPSED`. |
+| `GET /api/ideas/ideas` | Adds `contract_state` and a display `status` (§2.5), plus `approval` (`{inbox_status, link_state}`) on each idea. |
 
 All new POSTs are user bookkeeping. They touch no broker, are rejected in replay mode for live links, and are logged
 through `market_observability`.
@@ -307,7 +307,7 @@ through `market_observability`.
 
 | Endpoint | Change |
 |---|---|
-| `GET /api/tracker/personal/positions` | `status=open|closed|all` (default `all`), plus `verdict` on each item (§2.7). |
+| `GET /api/trades/personal/positions` | `status=open|closed|all` (default `all`), plus `verdict` on each item (§2.7). |
 
 The Tracker makes no trading decision. The verdict is the same advisory label already shown in Athena.
 
@@ -409,22 +409,22 @@ All three batches are Claude-owned (T-229). Before editing, each batch must:
 
 **Files:**
 
-- `mia/orchestrator/inbox.py`: statuses `ALERT_ONLY` and `LAPSED`, the migrations, `lapse()`, and
+- `core/orchestrator/inbox.py`: statuses `ALERT_ONLY` and `LAPSED`, the migrations, `lapse()`, and
   `pending_by_segment` exclusions.
-- `mia/orchestrator/ideas/router.py`:
+- `core/orchestrator/ideas/router.py`:
   - `accept_personal_event` → ALERT_ONLY;
   - approve → create the link;
   - `/monitor`, `/links/*`;
   - `inbox?view=queue`;
   - ideas `contract_state`/`approval`.
-- `mia/orchestrator/ideas/store.py`: the link table, `void_reason`, the voided-event filter in `ideas()`, and the
+- `core/orchestrator/ideas/store.py`: the link table, `void_reason`, the voided-event filter in `ideas()`, and the
   auto-link pass.
-- `mia/orchestrator/ideas/staged.py`: the expiry fix (RC5).
-- `mia/orchestrator/contract_validity.py` (**new**).
-- `mia/orchestrator/ideas/monitor.py` (**new**): assembles `/monitor` and runs the lapse sweep and auto-link.
-- `mia/config/ideas.yaml`: the `monitoring:` block.
-- `mia/trade_tracker/personal_trades.py`: `status` filter and `verdict_for`.
-- `mia/docs` / `docs/PERSONAL_TRADES.md`: endpoint notes.
+- `core/orchestrator/ideas/staged.py`: the expiry fix (RC5).
+- `core/orchestrator/contract_validity.py` (**new**).
+- `core/orchestrator/ideas/monitor.py` (**new**): assembles `/monitor` and runs the lapse sweep and auto-link.
+- `core/config/ideas.yaml`: the `monitoring:` block.
+- `core/trade_tracker/personal_trades.py`: `status` filter and `verdict_for`.
+- `core/docs` / `docs/PERSONAL_TRADES.md`: endpoint notes.
 
 **Tests:**
 
@@ -458,7 +458,7 @@ All three batches are Claude-owned (T-229). Before editing, each batch must:
 
 **Files:**
 
-- `mia/orchestrator/dashboard/active-trades.js` (**new**): keyed table, queue, waiting list, alerts feed, one poll.
+- `core/orchestrator/dashboard/active-trades.js` (**new**): keyed table, queue, waiting list, alerts feed, one poll.
 - `index.html`: the section host at the top of the Triggered view, plus the script tag.
 - `workspace.js`: Triggered = [active-trades, triggered-ideas].
 - `ideas-view.js`:

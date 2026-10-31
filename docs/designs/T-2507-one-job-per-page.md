@@ -13,7 +13,7 @@ cards, drawer); this document replaces its section 6 page contents and adds the 
 
 1. **One job per page.** Each page answers one question (section 2). A card that answers another page's question is
    deleted or becomes a one-line link "see <Page> ›".
-2. **One home per fact.** Every fact is listed once in `mia/web/lib/fact-homes.json` with its home (page > card) and the
+2. **One home per fact.** Every fact is listed once in `core/web/lib/fact-homes.json` with its home (page > card) and the
    one function that computes it. A guard test fails when a page other than the home renders that fact's component or
    calls its function (section 6).
 3. **One computation per fact.** A figure is computed in one module; pages format it with the shared formatters
@@ -99,8 +99,8 @@ cards, drawer); this document replaces its section 6 page contents and adds the 
 
 ## 6. Enforcement (so it stays fixed)
 
-- `mia/web/lib/fact-homes.json`: fact id, home page and card, computing module and function, allowed links.
-- `mia/web/tests/fact-homes.test.ts`: for each fact, follows each page's imports and fails when a page other than the
+- `core/web/lib/fact-homes.json`: fact id, home page and card, computing module and function, allowed links.
+- `core/web/tests/fact-homes.test.ts`: for each fact, follows each page's imports and fails when a page other than the
   home imports the fact's computing function or card component; fails when a label from section 5 appears with another
   name for the same fact. It must fail on the code of 31 Oct (recorded in the ticket).
 - Shared formatters only: a guard fails on a new local price/rupee/percent/time/age formatter outside `lib/ui-core`

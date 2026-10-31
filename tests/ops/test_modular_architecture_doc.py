@@ -20,15 +20,15 @@ def test_modular_architecture_documents_layers_and_existing_boundaries():
         assert section in document
 
     representative_paths = (
-        "mia/web/app/system/page.jsx",
-        "mia/web/app/api/broker/kite/credentials/route.js",
-        "mia/web/lib/api-client.js",
-        "mia/broker/src/controllers/",
-        "mia/broker/src/dto/",
-        "mia/broker/src/services/",
-        "mia/ideas/ideas/",
-        "mia/trades/",
-        "mia/collector/",
+        "core/web/app/system/page.jsx",
+        "core/web/app/api/kite/credentials/route.js",
+        "core/web/lib/api-client.js",
+        "core/broker/src/controllers/",
+        "core/broker/src/dto/",
+        "core/broker/src/services/",
+        "core/ideas/ideas/",
+        "core/trades/",
+        "core/collector/",
     )
     for path in representative_paths:
         assert f"`{path}`" in document

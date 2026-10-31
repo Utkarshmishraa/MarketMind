@@ -9,7 +9,7 @@ How to read the commands:
   `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/mm.ps1 <command> [args]`).
 - `<sha>` is a full or short develop commit. `<YYYY-MM-DD>` is a session date.
 - Times are IST on a regular trading day. Special sessions (Muhurat Sun 8 Nov 2026: freeze 13:20-15:50) move every
-  time with them, because all of them are schedule anchors resolved by `mia/shared/session.py`.
+  time with them, because all of them are schedule anchors resolved by `core/shared/session.py`.
 - MarketMind never places an order, so nothing here can trade.
 - Trying a change on your own machine first: [local development from VS Code](local-development.md).
 
@@ -41,7 +41,7 @@ The chain, collector-rest and night-rest bars are typical, not fixed times: each
 | 08:55-15:45 | The watchdog keeps the AI model loaded (its warm window) unless `mm ai off` ran today. | watchdog |
 | 09:15-15:30 | Market. Watch the Desk; System > Health if anything looks off. | owner |
 | **15:45** | Freeze ends (`FREEZE_END=FO.close+5m`). Releases are allowed from here, night included. | rule |
-| **16:00** | The after-close chain starts in `jobs` (`mia/config/batches.yaml`, close + 30 min): every job in order, one at a time; a failed job is recorded and the chain goes on; `chain_summary` closes it. | jobs |
+| **16:00** | The after-close chain starts in `jobs` (`core/config/batches.yaml`, close + 30 min): every job in order, one at a time; a failed job is recorded and the chain goes on; `chain_summary` closes it. | jobs |
 | after its own jobs | **The collector rests**: once the day's tick tape is compacted and every `collector: true` job (signal_outcomes, live_reconcile, kite_archive) succeeded, the watchdog runs `mm rest-collector <session>`. | watchdog |
 | ~18:30-19:00 | **Night rest**: once the chain summary is done and every `critical: true` job (insight_archive, kite_archive, backtest_fetch, backtest_run) succeeded, the watchdog runs `mm rest <session>`: both projects stop (containers only; volumes and images stay) and Ollama stops. The PC is never shut down. Then the nightly full suite runs as a report. | watchdog |
 | 04:30 | The nightly snapshot runs (Docker engine only). | scheduled task |
@@ -90,7 +90,7 @@ Open http://127.0.0.1:4000/system (tab **Health**).
 - **Nightly jobs** with the stale-backtest warning; **Data collection** (ticks, bars, gaps per dataset).
 - **Slow pages and APIs** card (the slow list): worst first, in plain words ("Options takes 6.5 s to finish (budget
   2.0 s)"). Same answer as `GET /api/operations/slow`. Each entry has a `[perf]` ticket on the board. Budgets are in
-  `mia/config/ui/perf-budget.json`. Act on them in the next development session; they are not incidents.
+  `core/config/ui/perf-budget.json`. Act on them in the next development session; they are not incidents.
 - Other tabs: **Jobs** (every job, its result and history; the chain summary), **Storage** (each store, size, growth, disk left).
 
 ---
@@ -139,7 +139,7 @@ Rules (`scripts/hotfix_plan.py`, enforced, not advice):
 1. Only for a defect seen live (wrong data, broken page, failed service), with the test that reaches it.
 2. **One** service, one of `web`, `server`, `decisions`, `trades`. Docs, board and repo tooling may ride along.
 3. **Refused** (wait for 15:45 and the full gate): two services; `deploy/`, compose or Dockerfile; `package*.json`,
-   `mia/requirements/`, `pyproject.toml`; schema migrations; `mia/config/` (risk limits, calendars, settings); shared MIA
+   `core/requirements/`, `pyproject.toml`; schema migrations; `core/config/` (risk limits, calendars, settings); shared MIA
    code; the capture services `live-signals`, `jobs`, `market-data`; a changed source file no test reaches.
 4. It runs the reduced gate (`scripts/hotfix-check.sh`, target under 90 s, low priority), deploys only that service,
    runs its post-deploy check and rolls back by itself on failure.
@@ -154,7 +154,7 @@ OI, analytics) and the owner says so:
 ```powershell
 .\scripts\mm.ps1 hotfix <sha> market-data -OwnerReason '<the owner reason, e.g. chain OI frozen since 10:05>'
 ```
-- The same checks run for market-data alone; the change must touch only market-data's own files (`mia/market_data/`).
+- The same checks run for market-data alone; the change must touch only market-data's own files (`core/market_data/`).
 - The reason is required (empty = refused) and recorded with who ran it (the Windows user) in
   `local-data\deploy-smoke\deploy-log.tsv`, lane `emergency`.
 - Only market-data restarts: its minute Recorder misses those minutes. The collector (`live-signals`, its own project)
@@ -240,7 +240,7 @@ data shown as live, or a safety rule at risk. You declare it; the first action i
 - Symptom: System > Health nightly jobs warn "stale backtest" / version mismatch; cards say "Backtest not available".
   Since D-011 the backtest is advisory, so cards still reach Ready to take; only the advisory line is missing.
 - Cause: a deploy changed an input of the fingerprint (`gate_config_version` in
-  `mia/backtest/core/gate_store.py`); the status names which input changed.
+  `core/backtest/core/gate_store.py`); the status names which input changed.
 - The deploy starts the stale check by itself, and `backtest_stale_rebuild` runs after each close. Off-market you can
   run the backtest now (about 20 minutes; never in market hours):
 ```powershell

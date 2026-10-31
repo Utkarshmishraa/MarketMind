@@ -20,10 +20,10 @@ import re
 from .index import ROOT, index, module_name
 from .source_scan import code_lines
 
-DECISION_SCOPE = ("mia/ideas/ideas/*", "mia/ideas/alerts/*", "mia/ideas/alert_*.py",
-                  "mia/ideas/*risk*.py", "mia/ideas/*gate*.py", "mia/ideas/guardrails.py",
-                  "mia/ideas/exposure.py", "mia/ideas/inbox.py", "mia/ideas/paper_ledger.py",
-                  "mia/trades/*", "mia/collector/*", "mia/backtest/*", "mia/strategy_lab/*")
+DECISION_SCOPE = ("core/ideas/ideas/*", "core/ideas/alerts/*", "core/ideas/alert_*.py",
+                  "core/ideas/*risk*.py", "core/ideas/*gate*.py", "core/ideas/guardrails.py",
+                  "core/ideas/exposure.py", "core/ideas/inbox.py", "core/ideas/paper_ledger.py",
+                  "core/trades/*", "core/collector/*", "core/backtest/*", "core/strategy_lab/*")
 # route modules among them are explanation endpoints only if listed below; everything else in scope decides or feeds
 LIBRARY_TEXT = re.compile(r"/v1/knowledge|/v1/ask\b|[\"']answer_question[\"']|\bknowledge_client\b|"
                           r"\bsearch_knowledge\s*\(|\bfind_documents\s*\(")
@@ -32,20 +32,20 @@ LIBRARY_MODULES = ("aiad.knowledge", "aiad.intelligence.library", "aiad.intellig
                    "ideas.ask_evidence_router")
 
 EXPLANATION = {
-    "mia/ideas/ideas/router/idea_review.py":
+    "core/ideas/ideas/router/idea_review.py":
         "GET /ideas/{id}/review?narrative=true: AIAD's grounded Q&A explains a closed idea's computed review to the "
         "trader (answer_question); the text is returned on the review screen and stored nowhere the engine reads",
 }
 NOT_REACHING = {
-    "mia/ideas/aiad_validation.py":
+    "core/ideas/aiad_validation.py":
         "the advisory idea check calls market/explain_decision (AIAD runner._run_text; only answer_question reads the "
         "library) and imports aiad_text only for the client token; its verdict never changes the idea or its alert "
         "(ideas/store.py)",
 }
 # the explanation routes outside the decision scope that DO call the library (named so a rename is noticed)
 EXPLANATION_ROUTES = {
-    "mia/ideas/desk_ai_router.py": "Desk explain / ask / debrief (answer_question): text on the Desk only",
-    "mia/ideas/ask_evidence_router.py": "Ask MarketMind: the facts card's news (/v1/knowledge/search) and the "
+    "core/ideas/desk_ai_router.py": "Desk explain / ask / debrief (answer_question): text on the Desk only",
+    "core/ideas/ask_evidence_router.py": "Ask MarketMind: the facts card's news (/v1/knowledge/search) and the "
                                                "checked answer (/v1/ask); read-only, on the Ask page only",
 }
 
@@ -65,7 +65,7 @@ def _library_loads(rel: str, f) -> list[str]:
 def reaching() -> dict[str, list[str]]:
     """Decision-scope files (and the MIA modules they load) that reach the library, with the evidence."""
     idx = index()
-    by_module = {module_name(rel): rel for rel in idx.py if rel.startswith("mia/")}
+    by_module = {module_name(rel): rel for rel in idx.py if rel.startswith("core/")}
     stack = [rel for rel in idx.py if _in(rel, DECISION_SCOPE)]
     seen: set[str] = set()
     found: dict[str, list[str]] = {}
@@ -104,8 +104,8 @@ def test_the_allow_lists_still_apply_and_only_shrink():
 
 def test_the_scope_is_the_real_decision_path_and_the_checker_sees_each_form():
     idx = index()
-    for rel in ("mia/ideas/ideas/service.py", "mia/ideas/ideas/risk_gate.py",
-                "mia/ideas/ideas/store.py", "mia/ideas/alerts/service.py", "mia/ideas/alert_budget.py"):
+    for rel in ("core/ideas/ideas/service.py", "core/ideas/ideas/risk_gate.py",
+                "core/ideas/ideas/store.py", "core/ideas/alerts/service.py", "core/ideas/alert_budget.py"):
         assert rel in idx.py and _in(rel, DECISION_SCOPE), rel
     for line in ('await client.get(f"{base}/v1/knowledge/search")', 'body = {"task": "answer_question"}',
                  "from src.services import knowledge_client", "out = search_knowledge(q)", "find_documents(s, sym)",

@@ -1,4 +1,4 @@
-# T-404: AIAD web app redesign (aiad/apps/web, :3100)
+# T-404: AIAD web app redesign (ai/apps/web, :3100)
 
 Date: 8 Oct 2026. Author: Claude design agent. Status: **PROPOSAL**. Docs only.
 Canvas: `docs/designs/canvases/aiad/` (`Main`, `Phone`, `States`, `Teaching`). Uses the T-393 design system (dark by
@@ -32,7 +32,7 @@ default, light complete). DEMO data.
 | P1 | Provider label missing or wrong outside Requests; "local AI" wording even when the cloud CLI answers | inventory 8 Oct (`runner.py:332-340`, Market tab copy) |
 | P2 | Certainty-sounding badges: "validated", "checked", "TRUSTED FOR CATEGORY", "LIVE FRESH" | inventory |
 | P3 | Win rate and profit factor tiles in Market analytics | inventory; R-087 |
-| P4 | A separate visual system (light default, its own tokens) | `aiad/apps/web/app/globals.css` |
+| P4 | A separate visual system (light default, its own tokens) | `ai/apps/web/app/globals.css` |
 | P5 | Status and trust polled every 10 s, also while hidden | inventory |
 | P6 | Not reachable from a phone; MIA's `/chat` dead-ends there | `17-ui-audit-athena.md:18` |
 | P7 | README says "Three tabs" and port 3000 (stale) | inventory |
@@ -113,10 +113,10 @@ and MIA works without it.
 
 | Ticket | Scope | Files | Acceptance | Test |
 |---|---|---|---|---|
-| T-404.1 | Provider label on every answer + attempt path | `aiad/apps/web/app/*` market and chat components | the label matches `runner.py` location | vitest/tsc |
+| T-404.1 | Provider label on every answer + attempt path | `ai/apps/web/app/*` market and chat components | the label matches `runner.py` location | vitest/tsc |
 | T-404.2 | Honest badges (format checks, evidence level) | web components | grep finds no "validated"/"TRUSTED" badge text | tsc + grep |
 | T-404.3 | Grouped navigation with URL state | `app/page.tsx` | deep links per section | tsc |
 | T-404.4 | Design-system tokens, dark default | `app/globals.css` | contrast 4.5:1 in both themes | axe |
 | T-404.5 | Hidden-tab pause on all polls *Codex* | web hooks | zero polls while hidden | vitest |
 | T-404.6 | Analytics wording per R-087 | market analytics component | no win rate without n and break-even | tsc + grep |
-| T-404.7 | README update *Codex* | `aiad/apps/web/README.md` | sections and port 3100 | review |
+| T-404.7 | README update *Codex* | `ai/apps/web/README.md` | sections and port 3100 | review |

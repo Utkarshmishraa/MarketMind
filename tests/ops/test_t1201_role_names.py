@@ -28,9 +28,9 @@ URL = re.compile(r"https?://([A-Za-z0-9.-]+):\d+")
 ADDRESSING = [
     "deploy/docker/compose.yaml", "deploy/docker/compose.dev-mirror.yaml", "deploy/docker/Run-Docker.ps1",
     "deploy/docker/watchdog.py", "scripts/mm.ps1",
-    "mia/jobs/loop.py", "mia/config/signal_engine.yaml", "mia/ideas/loopback_url.py",
-    "mia/ideas/risk_budget_router.py", "mia/collector/gateway.py", "mia/trades/personal_trades.py",
-    "mia/broker/src/controllers/system_controller.py",
+    "core/jobs/loop.py", "core/config/signal_engine.yaml", "core/ideas/loopback_url.py",
+    "core/ideas/risk_budget_router.py", "core/collector/gateway.py", "core/trades/personal_trades.py",
+    "core/broker/src/controllers/system_controller.py",
 ]
 
 
@@ -111,9 +111,9 @@ def test_the_deploy_scripts_carry_no_one_time_rename_migration():
 
 
 def test_the_jobs_loop_reads_every_time_from_batches_yaml():
-    loop = (ROOT / "mia" / "jobs" / "loop.py").read_text(encoding="utf-8")
+    loop = (ROOT / "core" / "jobs" / "loop.py").read_text(encoding="utf-8")
     assert "load_loop_schedule()" in loop
-    assert not re.search(r"\btime\(\s*\d", loop), "clock literals belong in mia/config/batches.yaml loop:"
-    raw = yaml.safe_load((ROOT / "mia" / "config" / "batches.yaml").read_text(encoding="utf-8"))
+    assert not re.search(r"\btime\(\s*\d", loop), "clock literals belong in core/config/batches.yaml loop:"
+    raw = yaml.safe_load((ROOT / "core" / "config" / "batches.yaml").read_text(encoding="utf-8"))
     assert set(raw["loop"]) == {"batch_slots_ist", "day_hold_start_ist", "retry_hold_start_ist", "start_delay_minutes",
                                 "ban_list_slots_ist", "recorder", "aiad_intake", "combined_oi_slots_ist"}  # T-1206 intake slots

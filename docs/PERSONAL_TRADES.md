@@ -11,8 +11,8 @@ MIA stays in SHADOW mode: events wait in the Orchestrator approval inbox and not
 ```
 Kite ──GET /portfolio/positions, /instruments, /user/profile──► Server :8000
 The server  ◄──GET /broker/kite/positions── Trade Tracker :8002 (poller, market hours only)
-Tracker ──POST /api/orchestrator/levels──► Orchestrator :8001 (MIA rule levels, existing engines/config)
-Tracker ──POST /api/orchestrator/inbox/personal-events──► Orchestrator approval inbox (category PERSONAL_TRADE)
+Tracker ──POST /api/ideas/levels──► Orchestrator :8001 (MIA rule levels, existing engines/config)
+Tracker ──POST /api/ideas/inbox/personal-events──► Orchestrator approval inbox (category PERSONAL_TRADE)
 ```
 
 ## Safety notes
@@ -27,7 +27,7 @@ Tracker ──POST /api/orchestrator/inbox/personal-events──► Orchestrator
   levels are UNAVAILABLE, no level events are raised. The Tracker asks for levels again after
   `PERSONAL_LEVELS_RETRY_SECONDS`.
 - **Not part of MIA's risk-day state.** Personal positions are stored in their own Tracker tables
-  (`personal_positions`, `personal_events`). `GET /api/tracker/risk-day` reads only `tracked_setups`, so personal
+  (`personal_positions`, `personal_events`). `GET /api/trades/risk-day` reads only `tracked_setups`, so personal
   trades never count towards MIA's trade count, consecutive losses or daily loss. Nothing in MIA's risk engine
   reads broker positions. The `daily_loss_remaining` check in the levels response is therefore always UNAVAILABLE.
 - Every levels response carries `"label": "MIA rule levels — decision support, not advice"`. Every event message
@@ -165,7 +165,7 @@ Errors:
 
 ## Orchestrator (:8001)
 
-### `POST /api/orchestrator/levels`
+### `POST /api/ideas/levels`
 
 Request:
 
@@ -227,7 +227,7 @@ When an input is missing, the response has `status: UNAVAILABLE`, `stop: null`, 
 covers bad or missing fields, a short option, no ATR, no spot, an implied volatility that can't be solved,
 unordered levels, and Kite being down.
 
-### `POST /api/orchestrator/inbox/personal-events`
+### `POST /api/ideas/inbox/personal-events`
 
 This endpoint is for Tracker use only.
 
@@ -240,27 +240,27 @@ This endpoint is for Tracker use only.
 
 ### T-229 monitoring endpoints (Orchestrator)
 
-Design: `docs/designs/T-229-monitoring-focus.md`. Timings come from `mia/config/ideas.yaml` `monitoring:`. They are
+Design: `docs/designs/T-229-monitoring-focus.md`. Timings come from `core/config/ideas.yaml` `monitoring:`. They are
 bookkeeping and touch no broker.
 
-- `GET /api/orchestrator/monitor?mode=live[&segment=FNO|STOCK]` returns `{as_of, version, active, active_reason,
+- `GET /api/ideas/monitor?mode=live[&segment=FNO|STOCK]` returns `{as_of, version, active, active_reason,
   waiting, queue{items, blocked, held, counts}, alerts, closed_today, catalogue, counts, config}`.
   - `active` lists the OPEN Tracker positions, ordered by entry time (carried positions first). Each row carries
     `verdict`, `contract_state` and its link to an approved idea. An unapproved idea on the same contract appears
     only as a `hint`.
   - When the Tracker is down, `active` is `null` with `active_reason`. It is never an empty list.
   - `version` changes only when the drawn data changes.
-- `GET /api/orchestrator/inbox?view=queue` returns the actionable pending ideas, oldest first.
+- `GET /api/ideas/inbox?view=queue` returns the actionable pending ideas, oldest first.
 - Pending ideas lapse automatically (`LAPSED`, `decision_note 'lapsed: <reason>'`). Approving an item that has passed
   its window returns 409 and lapses it.
 - Approving an F&O entry idea creates a `WAITING_ENTRY` link. An OPEN BUY position on the exact Kite tradingsymbol,
   in the same session and opened no earlier than `approval − link.window_before_approval_minutes`, auto-links when
   the match is unique (`ENTERED`, basis `AUTO_SYMBOL`). It moves to `CLOSED` when the position closes.
-- `POST /api/orchestrator/links/{link_id}/enter` with `{position_id}` records "I took this". `.../skip` and
+- `POST /api/ideas/links/{link_id}/enter` with `{position_id}` records "I took this". `.../skip` and
   `.../unlink` are the other actions. An unlinked position never auto-links to that idea again. These endpoints are
   covered by the cross-site guard.
 
-The existing `/api/orchestrator/inbox/events` is not used: it hardcodes category `TRADE` and the Telegram
+The existing `/api/ideas/inbox/events` is not used: it hardcodes category `TRADE` and the Telegram
 message formatter.
 
 ## Trade Tracker (:8002)
@@ -321,7 +321,7 @@ Event payload (posted to the inbox):
  "message": "Your position (personal trade) — MIA rule levels, decision support only, no orders placed. APLAPOLLO26OCT2140PE: APLAPOLLO 2,165.00 is 14.7 pts (0.8 ATR 15m) from the invalidation 2,179.70: one average bar from the stop in force, the MIA rule stop."}
 ```
 
-### `GET /api/tracker/personal/positions`
+### `GET /api/trades/personal/positions`
 
 Returns open positions plus those closed today (IST):
 
@@ -350,7 +350,7 @@ T-229 additions:
 - The response carries `day`, the ONE day summary every UI shows (Orchestrator Active trades, Server Personal trades,
   the monitor's `closed_today`): `{trades, open_legs, entries_today, entries_limit, entries_label, wins, losses,
   realised, unrealised, total, costs}`. "N entries today (limit 2)" is information only; nothing is blocked. Any figure
-  that needs an unknown leg figure is `null`. `GET /api/tracker/personal/day` returns the same block alone.
+  that needs an unknown leg figure is `null`. `GET /api/trades/personal/day` returns the same block alone.
 - Each item carries `name` (Zerodha display name; `tradingsymbol` stays the raw symbol for copying), `leg_no`,
   `avg_price` / `avg_basis`, `anchor_entry`, `pnl` (open P&L = (LTP - average) x quantity), `realised`, `unrealised`,
   `leg_pnl`, `pnl_basis`, `verdict` and `sizing`.
@@ -363,12 +363,12 @@ T-229 additions:
   (the client `positionAdvice` was removed).
 - **`sizing`** (R-083), information only, never a stop or an exit instruction: `{budget, budget_label, risk_at_stop,
   one_lot_risk, lots_that_fit, flag, text, reason}`. `budget` is 1R (T-400: your `risk_pct` x Kite start-of-day cash,
-  from GET /api/orchestrator/risk-budget; null with `reason` "1R unavailable" until Kite margins are read, never a typed
+  from GET /api/ideas/risk-budget; null with `reason` "1R unavailable" until Kite margins are read, never a typed
   amount). `risk_at_stop` is the held quantity x |average - rule stop|; `lots_that_fit` = floor(1R / one-lot risk);
   `flag` is `OVER_BUDGET` ("over 1R: N lots fit") or `SKIP_SIZE` ("skip: one lot is above 1R"). The Orchestrator levels `risk` block carries the same `budget`, `lots_that_fit`, `size_flag`
   and `max_trades_per_day`.
 
-### `GET /api/tracker/personal/trades?from=YYYY-MM-DD&to=YYYY-MM-DD`
+### `GET /api/trades/personal/trades?from=YYYY-MM-DD&to=YYYY-MM-DD`
 
 Returns closed personal trades whose IST close date is in the range:
 
@@ -393,7 +393,7 @@ Returns closed personal trades whose IST close date is in the range:
 
 ### P&L contract (T-620): one builder for every per-leg figure
 
-Every item of `GET /api/tracker/personal/positions` (open and closed) and of `GET /api/tracker/personal/trades`
+Every item of `GET /api/trades/personal/positions` (open and closed) and of `GET /api/trades/personal/trades`
 carries the same contract, built once by `trades/fills_basis.py` `pnl_contract` (`pnl_contract:
 "TRACKER_PNL_CONTRACT_V1"`). Every other service and UI reads these fields; nobody recomputes them.
 
@@ -415,7 +415,7 @@ trades `gross_pnl` = `gross_since_entry`, `net_pnl` / `net_pnl_reason` = `net_si
 `charges_today` / `net_today`. The Orchestrator passes the same keys through on `/monitor` `closed_today.items`,
 `/personal/closed` items and `/personal/summary` closed legs (`ideas/pnl_contract.py`).
 
-### `POST /api/tracker/personal/sync`
+### `POST /api/trades/personal/sync`
 
 Forces one read now, even outside market hours, and returns the `sync` state. The cross-site guard applies, and
 calls closer together than `PERSONAL_SYNC_MIN_SECONDS` get 429.
@@ -430,7 +430,7 @@ the quote age limit, or the stream is switched off, the REST snapshot stays the 
 | Variable | Default | Unit | What it does | Set by |
 |---|---|---|---|---|
 | `PERSONAL_TICK_EVAL_MIN_SECONDS` | `0.25` | seconds | A position is re-checked at most this often from ticks; coalesced, the newest tick is always the one checked (a load control, not a market number) | not set in any unit file (code default) |
-| `ws.watch_max` in `mia/config/signal_engine.yaml` (T-1314; the old `SIGNAL_ENGINE_WATCH_MAX` variable is retired) | `1000` | tokens | Most leased instruments (positions, Desk contracts, chart prices) on the engine's Kite connection on top of the always-subscribed universe; more are refused (counted in `/health` `collector.watch.refused`); clamped to Kite's 3000 per connection minus the universe | config file |
+| `ws.watch_max` in `core/config/signal_engine.yaml` (T-1314; the old `SIGNAL_ENGINE_WATCH_MAX` variable is retired) | `1000` | tokens | Most leased instruments (positions, Desk contracts, chart prices) on the engine's Kite connection on top of the always-subscribed universe; more are refused (counted in `/health` `collector.watch.refused`); clamped to Kite's 3000 per connection minus the universe | config file |
 
 ## Configuration (environment; defaults in brackets)
 
@@ -439,7 +439,7 @@ the quote age limit, or the stream is switched off, the REST snapshot stays the 
 | `PERSONAL_TRADES_POLL_SECONDS` [3] | Tracker | Poll interval |
 | `SERVER_API_BASE_URL` [code default http://127.0.0.1:8000; Docker `http://broker:8000`] | Tracker | Server base URL (service name inside the stack) |
 | `ORCHESTRATOR_API_BASE_URL` [code default http://127.0.0.1:8001; Docker `http://ideas:8001`] | Tracker | Orchestrator base URL (service name inside the stack) |
-| `PERSONAL_TRADES_INBOX_PATH` [/api/orchestrator/inbox/personal-events] | Tracker | Inbox path; empty means no delivery |
+| `PERSONAL_TRADES_INBOX_PATH` [/api/ideas/inbox/personal-events] | Tracker | Inbox path; empty means no delivery |
 | `SIGNAL_ENGINE_URL` [code default http://127.0.0.1:8005; Docker `http://collector:8005`] | Tracker | Underlying LTP and ATR for STOP_NEAR (T-400). `PERSONAL_STOP_NEAR_PCT_OF_RISK` is removed; an old value left in `/etc/mia/*.env` is ignored |
 | `PERSONAL_BUDGET_REFRESH_SECONDS` [60] | Tracker | How often 1R and the daily budget setting are re-read from the Orchestrator risk budget |
 | `PERSONAL_QUOTE_MAX_AGE_SECONDS` [180] | Tracker | No price alert from a quote older than this (or off-session) |
@@ -451,7 +451,7 @@ the quote age limit, or the stream is switched off, the REST snapshot stays the 
 | `PERSONAL_TRADES_HTTP_TIMEOUT_SECONDS` [10] | Tracker | Upstream HTTP timeout |
 | `PERSONAL_SESSION_OPEN_IST` [09:15] | Tracker | Session window start |
 | `PERSONAL_SESSION_CLOSE_IST` [15:30] | Tracker | Session window end |
-| `MARKET_CALENDAR_PATH` [mia/config/market_calendar.json] | Tracker | Market calendar file |
+| `MARKET_CALENDAR_PATH` [core/config/market_calendar.json] | Tracker | Market calendar file |
 | `KITE_API_BASE_URL` [https://api.kite.trade] | Server | Kite base URL |
 | `BROKER_POSITIONS_TIMEOUT_SECONDS` [8] | Server | Kite request timeout |
 | `PERSONAL_HISTORY_MAX_DAYS` [400] | Server | Longest history range |

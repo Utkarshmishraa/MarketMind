@@ -26,7 +26,7 @@ def _python_builds() -> dict[str, dict]:
 def test_no_python_image_copies_the_whole_tree():
     for name, build in _python_builds().items():
         df = build["dockerfile_inline"]
-        assert "COPY . /opt/mia" not in df, name                    # old recipe: the whole mia/ tree
+        assert "COPY . /opt/mia" not in df, name                    # old recipe: the whole core/ tree
         assert "COPY --from=source /src /opt/mia" in df, name
         assert PRUNE.search(df), name
 

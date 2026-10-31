@@ -167,7 +167,7 @@ read-only. See `States.dc.html`.
 - **One builder, two screens.** The context summary per underlying (corridor PCR with its window, all-quoted PCR,
   walls and distances, near-wall flag, build-up at ATM ±2 and at the idea's strike, agreement index, source and age)
   is built once on the server from Insight data and `market_context.yaml`. Today's `GET
-  /api/orchestrator/market-context` is the natural home (it already caches per symbol for 15 s). The Market insight
+  /api/ideas/market-context` is the natural home (it already caches per symbol for 15 s). The Market insight
   band and the Orchestrator case-file "Market context" card read the same object, so the two screens can never disagree.
 - **Subset on the desk:** corridor PCR (window named), the wall in the trade's way with its distance, build-up at the
   idea's strike, agreement index, Insight age. Label: "context, not confirmation".
@@ -257,7 +257,7 @@ Answered by the trader review: the seller view goes to Reference, collapsed (Q2)
 
 | Ticket | Scope | Files | Acceptance | Test |
 |---|---|---|---|---|
-| T-392.1 | Shared context summary builder (server) used by both screens | `mia/orchestrator/market_context*.py`, `config/market_context.yaml` | one object; the desk card and the band match field by field | pytest |
+| T-392.1 | Shared context summary builder (server) used by both screens | `core/orchestrator/market_context*.py`, `config/market_context.yaml` | one object; the desk card and the band match field by field | pytest |
 | T-392.2 | Context band | new `components/market-insight/ContextBand.jsx` | six cards, each with window, age and "why?" | vitest |
 | T-392.3 | Question shell and answer cards | `MarketInsight.jsx`, new `Questions.jsx`, `AnswerCard.jsx` | the old tab state maps to a question; deep link `?q=&strike=` | vitest |
 | T-392.4 | Q1-Q5 panels from the existing tab components (no data change) | the existing tab components split into panels | the field checklist passes with locations | `market-insight-fields.test.jsx` |

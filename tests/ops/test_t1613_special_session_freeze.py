@@ -29,7 +29,7 @@ def _load(name: str, path: Path):
 
 policy = _load("mm_policy_t1613", ROOT / "scripts" / "mm_policy.py")
 guard = _load("mh_guard_t1613", ROOT / "scripts" / "market_hours_guard.py")
-CALENDAR = ROOT / "mia" / "config" / "market_calendar.json"
+CALENDAR = ROOT / "core" / "config" / "market_calendar.json"
 
 
 def ist(text: str) -> datetime:

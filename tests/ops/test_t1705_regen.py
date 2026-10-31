@@ -2,7 +2,7 @@
 (scripts/regen.py --all | --check | --staged) and a pre-commit hook that regenerates the outputs of staged generator
 sources (or of a staged hand-edited output), stages them and says so.
 
-Old behaviour: nothing ran at commit time, so a hand edit of mia/orchestrator/dashboard/ui-tokens.css was committed as
+Old behaviour: nothing ran at commit time, so a hand edit of core/orchestrator/dashboard/ui-tokens.css was committed as
 it was and only the release gate (test_ui_tokens.py) found it. The hook cases below commit in a throwaway repository
 (sandboxed git environment, scripts/git_env.py) and fail without .githooks/pre-commit."""
 from __future__ import annotations
@@ -28,7 +28,7 @@ regen = importlib.util.module_from_spec(_spec)
 sys.modules["regen"] = regen   # its dataclass looks the module up by name
 _spec.loader.exec_module(regen)
 
-WEB_CSS = "mia/web/app/ui-tokens.css"
+WEB_CSS = "core/web/app/ui-tokens.css"
 
 
 def _names(hits):
@@ -39,21 +39,21 @@ def test_every_generator_is_known_with_sources_and_outputs():
     gens = {g.name: g for g in regen.generators(ROOT)}
     assert set(gens) == {"ui_tokens", "owners_table", "batches_table", "architecture", "board"}
     assert gens["batches_table"].outputs == ["docs/BATCHES_AND_CALENDAR.md"]   # T-1538
-    assert {WEB_CSS, "mia/web/lib/ui-layout.js"} <= set(gens["ui_tokens"].outputs)
-    assert "mia/config/ui/" in gens["ui_tokens"].sources
+    assert {WEB_CSS, "core/web/lib/ui-layout.js"} <= set(gens["ui_tokens"].outputs)
+    assert "core/config/ui/" in gens["ui_tokens"].sources
     assert gens["owners_table"].outputs == ["docs/ARCHITECTURE.md"]
     assert "docs/BOARD.md" in gens["board"].outputs
 
 
 def test_staged_paths_pick_their_generators():
     gens = regen.generators(ROOT)
-    assert _names(regen.triggered(["mia/config/ui/tokens.json"], gens)) == ["ui_tokens"]
+    assert _names(regen.triggered(["core/config/ui/tokens.json"], gens)) == ["ui_tokens"]
     assert _names(regen.triggered([WEB_CSS], gens)) == ["ui_tokens"]          # a hand edit of an output
     assert _names(regen.triggered(["docs/architecture/owners.yaml"], gens)) == ["architecture", "owners_table"]
     assert _names(regen.triggered(["docs/architecture/diagrams/services.svg"], gens)) == ["architecture"]
     assert _names(regen.triggered(["docs/board.json", "docs/BOARD.md"], gens)) == ["board"]
-    assert "batches_table" in _names(regen.triggered(["mia/config/batches.yaml"], gens))
-    assert regen.triggered(["mia/ideas/api.py", "README.md"], gens) == []
+    assert "batches_table" in _names(regen.triggered(["core/config/batches.yaml"], gens))
+    assert regen.triggered(["core/ideas/api.py", "README.md"], gens) == []
 
 
 def test_check_passes_on_the_committed_tree():
@@ -65,8 +65,8 @@ def test_check_passes_on_the_committed_tree():
 
 # --- the pre-commit hook in a throwaway repository ------------------------------------------------------------------
 FILES = ["scripts/regen.py", "scripts/git_env.py", "scripts/ui_tokens.py", ".githooks/pre-commit",
-         "mia/config/ui/tokens.json", "mia/config/ui/layout.json", "mia/config/ui/perf-budget.json",
-         WEB_CSS, "mia/web/lib/ui-layout.js"]
+         "core/config/ui/tokens.json", "core/config/ui/layout.json", "core/config/ui/perf-budget.json",
+         WEB_CSS, "core/web/lib/ui-layout.js"]
 
 
 def _repo(tmp_path):
@@ -103,15 +103,15 @@ def test_hook_replaces_a_hand_edited_output_and_says_so(tmp_path):
 
 def test_hook_regenerates_outputs_of_a_staged_source(tmp_path):
     repo, git = _repo(tmp_path)
-    layout_path = repo / "mia/config/ui/layout.json"
+    layout_path = repo / "core/config/ui/layout.json"
     layout = json.loads(layout_path.read_text(encoding="utf-8"))
     layout["gap"] = int(layout["gap"]) + 3
     layout_path.write_text(json.dumps(layout, indent=2) + "\n", encoding="utf-8")
-    git("add", "mia/config/ui/layout.json")
+    git("add", "core/config/ui/layout.json")
     r = git("commit", "-m", "wider gap")
-    assert "regen: ui_tokens: mia/config/ui/layout.json staged -> regenerated and staged" in r.stdout + r.stderr, r.stdout + r.stderr
+    assert "regen: ui_tokens: core/config/ui/layout.json staged -> regenerated and staged" in r.stdout + r.stderr, r.stdout + r.stderr
     changed = set(git("show", "--name-only", "--format=", "HEAD").stdout.split())
-    assert {"mia/config/ui/layout.json", WEB_CSS, "mia/web/lib/ui-layout.js"} <= changed
+    assert {"core/config/ui/layout.json", WEB_CSS, "core/web/lib/ui-layout.js"} <= changed
     assert _has_gap(git("show", f"HEAD:{WEB_CSS}").stdout, layout["gap"])
 
 
@@ -131,7 +131,7 @@ def _has_gap(css, gap):
 
 
 def _gap_edit(repo, delta):
-    path = repo / "mia/config/ui/layout.json"
+    path = repo / "core/config/ui/layout.json"
     layout = json.loads(path.read_text(encoding="utf-8"))
     layout["gap"] = int(layout["gap"]) + delta
     path.write_text(json.dumps(layout, indent=2) + "\n", encoding="utf-8")
@@ -144,16 +144,16 @@ def test_hook_renders_the_staged_source_not_an_unstaged_edit_of_it(tmp_path):
     repo, git = _repo(tmp_path)
     tree_css = (repo / WEB_CSS).read_text(encoding="utf-8")
     staged_gap = _gap_edit(repo, 3)
-    git("add", "mia/config/ui/layout.json")
+    git("add", "core/config/ui/layout.json")
     unstaged_gap = _gap_edit(repo, 7)            # a further edit, not staged
     r = git("commit", "-m", "wider gap")
     out = r.stdout + r.stderr
-    assert "regen: ui_tokens: mia/config/ui/layout.json staged -> regenerated and staged" in out, out
+    assert "regen: ui_tokens: core/config/ui/layout.json staged -> regenerated and staged" in out, out
     assert "unstaged edits to its sources or outputs stay in the working tree" in out, out
     committed_css = git("show", f"HEAD:{WEB_CSS}").stdout
     assert _has_gap(committed_css, staged_gap) and not _has_gap(committed_css, unstaged_gap)
-    assert json.loads(git("show", "HEAD:mia/config/ui/layout.json").stdout)["gap"] == staged_gap
-    assert json.loads((repo / "mia/config/ui/layout.json").read_text(encoding="utf-8"))["gap"] == unstaged_gap
+    assert json.loads(git("show", "HEAD:core/config/ui/layout.json").stdout)["gap"] == staged_gap
+    assert json.loads((repo / "core/config/ui/layout.json").read_text(encoding="utf-8"))["gap"] == unstaged_gap
     assert (repo / WEB_CSS).read_text(encoding="utf-8") == tree_css   # the user's working tree is left alone
     assert git("diff", "--cached", "--name-only").stdout == ""        # nothing left half-staged
 
@@ -161,7 +161,7 @@ def test_hook_renders_the_staged_source_not_an_unstaged_edit_of_it(tmp_path):
 def test_hook_with_a_clean_tree_leaves_the_working_copy_equal_to_the_commit(tmp_path):
     repo, git = _repo(tmp_path)
     _gap_edit(repo, 3)
-    git("add", "mia/config/ui/layout.json")
+    git("add", "core/config/ui/layout.json")
     git("commit", "-m", "wider gap")
     assert git("status", "--porcelain", "--untracked-files=no").stdout == ""
 

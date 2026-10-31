@@ -33,7 +33,7 @@ class _RecordingPool:
 def test_the_index_pool_spawns_its_workers_and_never_forks_the_test_process(tmp_path, monkeypatch):
     (tmp_path / OWNERS).parent.mkdir(parents=True)
     shutil.copy(ROOT / OWNERS, tmp_path / OWNERS)
-    pkg = tmp_path / "mia" / "pkg"
+    pkg = tmp_path / "core" / "pkg"
     pkg.mkdir(parents=True)
     for i in range(60):   # over the 50-file threshold, so build() uses its pool
         (pkg / f"m{i}.py").write_text(f"VALUE_{i} = {i}\n", encoding="utf-8")

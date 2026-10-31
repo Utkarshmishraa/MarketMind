@@ -8,7 +8,7 @@
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $script = Join-Path $root 'deploy\docker\Nightly-Snapshot.ps1'
-$calendar = Join-Path $root 'mia\config\market_calendar.json'
+$calendar = Join-Path $root 'core\config\market_calendar.json'
 $base = Join-Path ([System.IO.Path]::GetTempPath()) ("mm-t2147-" + [guid]::NewGuid().ToString('N'))
 $failures = @()
 function Check([bool]$Condition, [string]$Message) { if (-not $Condition) { $script:failures += $Message } }

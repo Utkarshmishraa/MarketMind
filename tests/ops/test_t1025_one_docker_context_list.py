@@ -1,5 +1,5 @@
 """T-1025: Run-Docker.ps1 (the deploy) and run-docker.sh context (the release gate) each assembled the
-Docker build context with their own path list, so adding aiad/apps/web (T-1015) needed two edits. Both now read
+Docker build context with their own path list, so adding ai/apps/web (T-1015) needed two edits. Both now read
 deploy/docker/context-paths.txt from the commit being built; their fallback (for commits from before that file) must
 say exactly the same thing, so the copies cannot drift."""
 from __future__ import annotations

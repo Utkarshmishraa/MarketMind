@@ -64,7 +64,7 @@ M4. Data quality of the first candles (stock 1-minute bars): per bucket, (a) the
 ## 2. Results (run 2026-10-24 14:05 IST; commit of the pre-registration: 0be119f9)
 
 Tool: `python -m replay_lab.studies.opening_window_study --db <copy> --data-dir <copy> --out opening.json` (new,
-`mia/replay_lab/studies/opening_window_study.py`; 23 s, 0.36 GB peak). It read copies in `/var/tmp` only; Kite was
+`core/replay_lab/studies/opening_window_study.py`; 23 s, 0.36 GB peak). It read copies in `/var/tmp` only; Kite was
 never contacted; nothing was written to any live store.
 
 ### M1: live setups by entry time (15-23 Oct, 6 sessions, 463 entries, all lanes)
@@ -138,7 +138,7 @@ setups themselves are not shown to be worse in the window (no live setups there;
 ## 3. Recommendation for the owner
 
 1. Keep the 15-minute block as it is, labelled a house CONVENTION (done: `limits.opening_phase` in
-   `mia/config/settings_registry.yaml` records your 24 Oct decision and this study). What supports it is that the first
+   `core/config/settings_registry.yaml` records your 24 Oct decision and this study). What supports it is that the first
    15 minutes are about 2.4 times as jumpy per minute as the rest of the day, and option spreads look wider then (thin
    evidence). What does not support it: there is no evidence that trades started in those minutes lose more, and the
    17 Oct 10-year NIFTY replay found the same (opening longs worse, opening shorts better, no overall edge either way).

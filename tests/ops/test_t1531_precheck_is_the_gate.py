@@ -178,8 +178,8 @@ def test_the_full_gate_has_no_area_from_the_environment():
 
 # ---- every test file is run by a gate suite -----------------------------------------------------------------------
 # Not tests, despite the name: modules of the product (the TEST/REPLAY mode switch and AIAD's test-mode gate) and the
-# runner `mm test-js` uses for mia/tests/*.js (the gate's nodetest job runs those files itself).
-NOT_TESTS = {"mia/ideas/test_mode.py", "aiad/src/aiad/api/test_gate.py", "scripts/test-js.sh"}
+# runner `mm test-js` uses for core/tests/*.js (the gate's nodetest job runs those files itself).
+NOT_TESTS = {"core/ideas/test_mode.py", "ai/src/aiad/api/test_gate.py", "scripts/test-js.sh"}
 # docs/ holds audit and review records (one-off scripts kept as evidence; their checks are suite tests now:
 # market_data/tests/test_t372_definitions.py, trades/tests/test_t405_carried_legs.py). Nothing collects docs/.
 RECORDS = ("docs/",)
@@ -194,7 +194,7 @@ def _pytest_roots(tmp_path: Path) -> list[str]:
 @linux
 def test_every_python_test_file_is_under_a_gate_pytest_suite(tmp_path):
     roots = _pytest_roots(tmp_path)
-    assert "mia/backtest/tests" in roots and "mia/ideas/tests" in roots and "tests/ops" in roots, roots
+    assert "core/backtest/tests" in roots and "core/ideas/tests" in roots and "tests/ops" in roots, roots
     tests = [f for f in _git_files() if re.search(r"(^|/)(test_[^/]*|[^/]*_test)\.py$", f)]
     outside = [f for f in tests if f not in NOT_TESTS and not f.startswith(RECORDS)
                and not any(f == r or f.startswith(r + "/") for r in roots)]
@@ -220,12 +220,12 @@ def test_every_node_test_file_is_run_by_the_gate(tmp_path):
     files = _git_files()
     ops = "\n".join((ROOT / f).read_text(encoding="utf-8", errors="replace") for f in files
                     if f.startswith("tests/ops/") and f.endswith(".py"))
-    # tests/e2e/*.test.cjs: the gate's "e2e node tests" job; other *.test.cjs outside mia/web (Vitest owns
-    # mia/web/tests): each is run by a tests/ops file with node --test
+    # tests/e2e/*.test.cjs: the gate's "e2e node tests" job; other *.test.cjs outside core/web (Vitest owns
+    # core/web/tests): each is run by a tests/ops file with node --test
     e2e = job_table(tmp_path).jobs["e2enode"].command
     want = sorted(f"$WORK/{f}" for f in files if re.fullmatch(r"tests/e2e/[^/]+\.test\.cjs", f))
     assert e2e[e2e.index("--test") - 1] == "node" and sorted(e2e[e2e.index("--test") + 1:]) == want, e2e
-    for f in [f for f in files if f.endswith(".test.cjs") and not f.startswith(("mia/web/", "tests/e2e/"))]:
+    for f in [f for f in files if f.endswith(".test.cjs") and not f.startswith(("core/web/", "tests/e2e/"))]:
         assert f'"node", "--test", "{f}"' in ops, f"{f}: no gate suite runs it"
     assert [f for f in files if f.endswith(".test.cjs") and f.startswith("tests/e2e/") and f.count("/") != 2] == []
     # tests/e2e/*.cjs: every file is a helper some file requires or imports (T-1645: the old Desk's *-ui.cjs browser panels
@@ -237,6 +237,6 @@ def test_every_node_test_file_is_run_by_the_gate(tmp_path):
         name = f.rsplit("/", 1)[1]
         assert re.search(rf"require\('\./{re.escape(name)}'\)|/tests/e2e/{re.escape(name)}'|tests/e2e/{re.escape(name)}\b"
                          rf"|\$HERE/{re.escape(name)}", every), f"{f}: neither a gate suite nor used by one"
-    # mia/web: Vitest collects tests/**/*.test.*, Playwright tests/e2e (both gate jobs of the client area)
-    web = [f for f in files if f.startswith("mia/web/") and re.search(r"\.(test|spec)\.(c?js|jsx|mjs|ts|tsx)$", f)]
-    assert [f for f in web if not f.startswith("mia/web/tests/")] == []
+    # core/web: Vitest collects tests/**/*.test.*, Playwright tests/e2e (both gate jobs of the client area)
+    web = [f for f in files if f.startswith("core/web/") and re.search(r"\.(test|spec)\.(c?js|jsx|mjs|ts|tsx)$", f)]
+    assert [f for f in web if not f.startswith("core/web/tests/")] == []

@@ -33,9 +33,21 @@ ROOT = Path(__file__).resolve().parents[1]
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
-def services_rows(root: Path = ROOT) -> dict[str, dict]:
-    rows = json.loads((root / "deploy" / "docker" / "services.json").read_text(encoding="utf-8"))["services"]
-    return {r["name"]: r for r in rows}
+def services_rows(root: Path = ROOT, sha: str = "", show=None) -> dict[str, dict]:
+    """The services list of the deployed commit (T-2508 R2: a rollback to a commit from before the web address rename
+    checks that commit's own key reads), else this checkout's."""
+    text = None
+    if sha:
+        show = show or (lambda ref: subprocess.run(["git", "-C", str(root), "show", ref], capture_output=True, text=True,
+                                                   encoding="utf-8", timeout=30, creationflags=NO_WINDOW))
+        try:
+            out = show(f"{sha}:deploy/docker/services.json")
+            text = out.stdout if out.returncode == 0 else None
+        except (OSError, subprocess.SubprocessError):
+            text = None
+    if text is None:
+        text = (root / "deploy" / "docker" / "services.json").read_text(encoding="utf-8")
+    return {r["name"]: r for r in json.loads(text)["services"]}
 
 
 def http_get(url: str, timeout: float = 5) -> tuple[int | None, object]:
@@ -140,7 +152,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     root = Path(a.root)
     services = [s for s in a.services.split(",") if s]
-    rows = services_rows(root)
+    rows = services_rows(root, a.sha)
     unknown = [s for s in services if s not in rows]
     if unknown:
         print(f"[FAIL] post-deploy check — not a service: {', '.join(unknown)}")

@@ -9,7 +9,7 @@ import re
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-WEB = ROOT / "mia" / "web" / "components"
+WEB = ROOT / "core" / "web" / "components"
 
 RETIRED = {
     "DevelopmentBoard.module.css": ("header",),

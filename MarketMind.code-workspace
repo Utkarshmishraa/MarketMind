@@ -3,13 +3,13 @@
   // the WSL watch/health/restart tasks were retired with the systemd tier (T-1204), and the :3017 'preview UI changes'
   // task with T-1575 (one local copy: scripts/mm.ps1 dev up, docs/OWNER-GUIDE.md).
   "folders": [
-    { "path": "mia", "name": "MIA" },
-    { "path": "aiad", "name": "AIAD" },
+    { "path": "core", "name": "core" },
+    { "path": "ai", "name": "ai" },
     { "path": ".", "name": "MarketMind (suite)" }
   ],
   "settings": {
     "terminal.integrated.defaultProfile.linux": "bash",
-    "files.exclude": { "mia": true, "aiad": true },
+    "files.exclude": { "core": true, "ai": true },
     "git.detectSubmodules": true
   }
 }

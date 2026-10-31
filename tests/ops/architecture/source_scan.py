@@ -38,7 +38,7 @@ TICKET_ID = re.compile(r"\bT-\d+\b")
 HASH_SUFFIXES = {".sh", ".bash", ".ps1", ".psm1", ".psd1", ".yaml", ".yml", ".toml", ".conf", ".cfg", ".ini", ".env",
                  ".txt"}
 SLASH_SUFFIXES = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".css", ".scss"}
-TEST_ROOTS = ("mia", "aiad", "tests")
+TEST_ROOTS = ("core", "ai", "tests")
 SKIP_PARTS = {"node_modules", ".venv", "venv", "__pycache__", ".next", "site-packages", ".git"}
 
 
@@ -349,7 +349,7 @@ def repo_wide(text: str) -> bool:
 
 
 def list_test_files(root: Path) -> list[str]:
-    """Every pytest file (test_*.py) under mia/, aiad/ and tests/, repo-relative and sorted."""
+    """Every pytest file (test_*.py) under core/, ai/ and tests/, repo-relative and sorted."""
     out = []
     for base in TEST_ROOTS:
         for p in (root / base).rglob("test_*.py"):

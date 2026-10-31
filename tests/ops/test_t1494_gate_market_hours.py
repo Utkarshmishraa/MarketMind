@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("mh_guard_t1494", ROOT / "scripts" / "market_hours_guard.py")
 guard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guard)
-CALENDAR = ROOT / "mia" / "config" / "market_calendar.json"
+CALENDAR = ROOT / "core" / "config" / "market_calendar.json"
 
 TRADING_NOON = "2026-10-23T12:00:00+05:30"     # Friday, not a listed holiday
 
@@ -25,14 +25,14 @@ TRADING_NOON = "2026-10-23T12:00:00+05:30"     # Friday, not a listed holiday
 def _repo(tmp_path: Path) -> Path:
     root = tmp_path / "repo"
     (root / "scripts").mkdir(parents=True)
-    (root / "mia" / "config").mkdir(parents=True)
+    (root / "core" / "config").mkdir(parents=True)
     for name in ("run-gate.sh", "precheck.sh", "market_hours_guard.py", "mm_policy.py"):
         if (ROOT / "scripts" / name).exists():
             shutil.copy(ROOT / "scripts" / name, root / "scripts" / name)
-    shutil.copy(CALENDAR, root / "mia" / "config" / "market_calendar.json")
-    (root / "mia" / "shared").mkdir()
-    shutil.copy(ROOT / "mia" / "shared" / "session.py", root / "mia" / "shared" / "session.py")          # G9: the one reader
-    shutil.copy(ROOT / "mia" / "config" / "session_schedule.yaml", root / "mia" / "config" / "session_schedule.yaml")
+    shutil.copy(CALENDAR, root / "core" / "config" / "market_calendar.json")
+    (root / "core" / "shared").mkdir()
+    shutil.copy(ROOT / "core" / "shared" / "session.py", root / "core" / "shared" / "session.py")          # G9: the one reader
+    shutil.copy(ROOT / "core" / "config" / "session_schedule.yaml", root / "core" / "config" / "session_schedule.yaml")
     (root / "deploy").mkdir()
     shutil.copy(ROOT / "deploy" / "ops.conf", root / "deploy" / "ops.conf")   # T-1521: the window's one source
     (root / "scripts" / "release-gate.sh").write_text("#!/bin/bash\necho STUB-GATE-RAN\ntouch \"$(dirname \"$0\")/../ran\"\n"

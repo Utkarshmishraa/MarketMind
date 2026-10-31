@@ -7,7 +7,7 @@
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $script = Join-Path $root 'deploy\docker\Nightly-Snapshot.ps1'
-$calendar = Join-Path $root 'mia\config\market_calendar.json'
+$calendar = Join-Path $root 'core\config\market_calendar.json'
 $base = Join-Path ([System.IO.Path]::GetTempPath()) ("mm-t1073-" + [guid]::NewGuid().ToString('N'))
 $snap = Join-Path $base 'snapshots'
 New-Item -ItemType Directory -Path $snap -Force | Out-Null

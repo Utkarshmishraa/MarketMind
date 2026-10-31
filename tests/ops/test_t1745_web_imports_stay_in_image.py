@@ -1,17 +1,17 @@
 """T-1745: every file the web app imports is inside the web image's build context.
 
 17 Oct (T-960), 24 Oct (T-1574, T-1608): the web image failed to build four times because the web app imported the
-Desk's shared modules from mia/orchestrator/dashboard and compose.yaml had to COPY that folder in by hand. T-1745 moved
-those modules into the web app (mia/web/lib/desk-logic) and deleted the folder and its COPY lines. This walks every
-relative import / require in the web app's source and checks each one resolves inside mia/web or mia/config (the only
+Desk's shared modules from core/orchestrator/dashboard and compose.yaml had to COPY that folder in by hand. T-1745 moved
+those modules into the web app (core/web/lib/desk-logic) and deleted the folder and its COPY lines. This walks every
+relative import / require in the web app's source and checks each one resolves inside core/web or core/config (the only
 other folder the web image copies), so a new import from another service's folder fails here, not in the Docker build.
 """
 import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-WEB = ROOT / "mia" / "web"
-CONFIG = ROOT / "mia" / "config"
+WEB = ROOT / "core" / "web"
+CONFIG = ROOT / "core" / "config"
 COMPOSE = (ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8")
 SKIP = {"node_modules", ".next", "tests", "test-results", "public"}
 EXT = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"}
@@ -36,5 +36,5 @@ def test_web_source_imports_resolve_inside_the_web_image():
 
 def test_the_desk_logic_lives_in_the_web_app_and_the_old_folder_is_gone():
     assert (WEB / "lib" / "desk-logic" / "desk-model.js").is_file()
-    assert not (ROOT / "mia" / "ideas" / "dashboard").exists()
+    assert not (ROOT / "core" / "ideas" / "dashboard").exists()
     assert "orchestrator/dashboard" not in COMPOSE   # no COPY line for a folder that no longer exists

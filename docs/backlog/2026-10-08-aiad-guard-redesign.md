@@ -1,6 +1,6 @@
 # AIAD advice guard: redesign (backlog, needs its own reviewed change)
 
-**Date:** 8 Oct 2026. **Status:** backlog, not started. **Area:** `aiad/src/aiad/intelligence/safety.py` (`forbidden_content`).
+**Date:** 8 Oct 2026. **Status:** backlog, not started. **Area:** `ai/src/aiad/intelligence/safety.py` (`forbidden_content`).
 **Source:** the independent review and re-review in `docs/reviews/2026-10/aiad-advice-guard-review.md`, and the lead decision of 8 Oct 2026.
 
 ## Why this exists
@@ -13,7 +13,7 @@ Two attempts to narrow the rule with instruction-shape patterns were rejected:
 
 The lead decision is that the guard must not become less strict anywhere. HEAD's rules are restored unchanged. Only additions that can add hits are in place: normalised variants, verb-free instruction rules, and stay/go short|long.
 
-The descriptive phrases HEAD blocks are recorded in `aiad/tests/data/advice_corpus.json` with the note `known false positive, redesign pending`. They stay blocked until this redesign lands. Until then, the prompt tells the model not to use the words at all ("a long-side idea", "a bearish idea", "buyers", "sellers").
+The descriptive phrases HEAD blocks are recorded in `ai/tests/data/advice_corpus.json` with the note `known false positive, redesign pending`. They stay blocked until this redesign lands. Until then, the prompt tells the model not to use the words at all ("a long-side idea", "a bearish idea", "buyers", "sellers").
 
 ## Recommended design (from the re-review)
 

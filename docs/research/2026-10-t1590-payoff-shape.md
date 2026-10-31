@@ -18,7 +18,7 @@ data volume mounted read-only, the worktree code of 2cd34e37 mounted read-only);
 come from `replay_lab/tools/target_exit_study.py extract` (the live staged engine and `config/ideas.yaml` as committed,
 config 0e14fcb20360). Scoring is `replay_lab/tools/payoff_shape_study.py` with `replay_lab/tools/study_common.py`.
 Costs are `config/costs.yaml` (fb23242e94e0), 1 lot, and every figure is net of costs in rupees per lot. The 14 trials
-(7 variants x 2 layers) are in the trial register (`mia/replay_lab/research_trials.jsonl`, T-1585).
+(7 variants x 2 layers) are in the trial register (`core/replay_lab/research_trials.jsonl`, T-1585).
 
 ## Variants (fixed before the run; every multiple is "to calibrate")
 
