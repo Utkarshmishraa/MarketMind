@@ -28,7 +28,9 @@ def test_every_user_facing_surface_shares_the_message():
     root = Path(__file__).resolve().parents[1]
     api = (root / "api.py").read_text(encoding="utf-8")
     providers = (root / "market_client.py").read_text(encoding="utf-8")
-    assert api.count("KITE_LOGIN_MESSAGE") >= 4 and providers.count("KITE_LOGIN_MESSAGE") >= 3
+    # T-2525: chart-data's two uses went with the deleted route; the import and the Zerodha quotes error remain
+    assert api.count("KITE_LOGIN_MESSAGE") >= 2 and "detail=KITE_LOGIN_MESSAGE" in api
+    assert providers.count("KITE_LOGIN_MESSAGE") >= 3
     for old in ("Refresh the token via the server auth page", "each machine logs in daily"):
         assert old not in api and old not in (root / "candles.py").read_text(encoding="utf-8")
 
