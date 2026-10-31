@@ -1,85 +1,54 @@
 'use client';
-// T-1403 P5 (T-1394 section 6.8): System › Services (T-2445: was System › Health; the plain-word health screen is now
-// SystemStatus.jsx and this page is its technical tab one level down) on the one-layout template.
-// Container only: the operations board (useOpsBoard, the one key System › AI and the shell share) and the nightly jobs
-// (useBatchHealth) -> ./system-screens (KPIs and card views) -> PageLayout: one card per service, the nightly jobs with
-// the stale-backtest warning and the research scans, data collection, Kite API use per family, and every setting with
-// its search (read only when opened: the 56 KB settings read no longer runs on load). T-2492 (one place per fact): the
-// Kite login card and its KPI are gone from here (the state and Log in are on Health, the details on the Kite tab; the
-// F&O ban-list load is on Health and Jobs). Session, SHADOW, Kite OK and open risk live in the market strip.
-// Read-only except (T-1519) asking the host watchdog to restart a failing service. Places, modifies or cancels no order.
-import {useDeferredValue, useMemo, useState} from 'react';
+// T-1403 P5 / T-2507 (design 4 and 8.2): System › Services and jobs on the one-layout template (the Jobs tab joined it).
+//   KPI strip   Overall (the worst service card; its drawer: the parts, the watchdog) · Tonight's jobs · Failed · Warnings ·
+//               Next run · Chain ended (jobs-model.js jobsKpis)
+//   cards       ranked act now first: Needs a look (jobs that failed or warn) · one card per service (Running / Check,
+//               "Slow replies", data age; Restart… on a failing one) · Data collection · After-close jobs · Through the
+//               day (the Research scans open from its foot) · F&O ban list (the loader) · Slow pages · Daily reliability
+// One place per fact: Kite API use is on Kite and accounts, incidents and the readiness checks on Health, every setting on
+// Storage and settings. Container only: the operations board (useOpsBoard, shared with the shell and System › AI), the
+// nightly jobs (batch-health), AIAD's job overview, the served session calendar, data collection and reliability ->
+// system-screens.js / jobs-model.js / data-collection.js / reliability-model.js -> PageLayout.
+// Read-only except (T-1519) asking the host watchdog to restart a failing service and the ban-list load. Places no order.
 import dynamic from 'next/dynamic';
-import {PageLayout, Chip, Sparkline, useDrawer} from '@/components/ui';
+import {PageLayout, Chip, Sparkline, StatTile, useDrawer} from '@/components/ui';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
 import {mapBoard} from '@/components/ai/model';
-import {useBatchHealth, useDataCollection, useSettingsOverview} from '@/hooks/useSystem';
+import {useBatchHealth, useBatchOverview, useDataCollection, useReliability} from '@/hooks/useSystem';
+import {useServedSchedule} from '@/hooks/query-core';
+import BanListPanel from '@/components/BanListPanel';
 import {dataCollectionCard} from './data-collection';
 import DataCollectionBody from './DataCollection';
-import {settingsGroups} from './model';
-import {SourceLinks} from '@/components/ui/SourceLinks';
 import {plainCode} from '@/lib/plain-words';
-
-// T-1801: the board's watchdog verdict (components/ai/model healthChip) in words; data-state keeps the code
-const WATCHDOG_WORDS = {OK: 'checking every service', WARN: 'running, but reports a problem', FAULT: 'not checking services',
-  UNAVAILABLE: 'not reporting to the board'};
 import {useRestartState} from '@/hooks/useServiceRestart';
 import {RestartOpener} from './ServiceRestart';
 import {restartPanel} from './restart-model';
-import {servicesKpis, healthPlaced, healthTone, healthWord, jobsCard, kiteUseRows, overallParts, serviceCards} from './system-screens';
-import {kiteUsageSummary} from './kite-usage';
+import {healthPlaced, healthTone, healthWord, overallKpi, overallParts, serviceCards} from './system-screens';
+import {jobRows, jobsCardPlan, jobsKpis, nextChainRun} from './jobs-model';
+import {jobRowsBody} from './JobRows';
+import {reliabilityCard} from './reliability-model';
 import {slowCard} from './SlowPages';
+import Dot from './Dot';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {orderedSections, urgencyOf} from '@/lib/urgency';
 import {useShellSession} from '@/lib/shell-session';
 import styles from './SystemScreens.module.css';
+
+// T-1801: the board's watchdog verdict (components/ai/model healthChip) in words; data-state keeps the code
+const WATCHDOG_WORDS = {OK: 'checking every service', WARN: 'running, but reports a problem', FAULT: 'not checking services',
+  UNAVAILABLE: 'not reporting to the board'};
+const JOBS_POLL_MS = 30_000;
 
 // The scans live inside a user-opened drawer; keep their polling, table and status code out of System's first load.
 const ResearchOperations = dynamic(() => import('@/components/session/ResearchOperations'), {
   loading: () => <p role="status" className="ui-state">Loading research scans…</p>,
 });
 
-
-function Rows({rows}) {
-  return <dl className={styles.rows}>{rows.map(r => <div key={r.key || r.id || r.name} className={styles.row} data-row={r.id || r.key} data-family={r.id || undefined} title={r.title || r.ranTitle || undefined}>
-    <dt title={r.title || r.ranTitle || r.name}>{r.name}</dt><dd data-tone={r.tone} title={r.title || r.ranTitle || undefined}>{r.text ?? r.status}{r.ran ? ` · ${r.ran.replace('Last run ', '')}` : ''}</dd>
-  </div>)}</dl>;
-}
-
-/** Every setting, searchable (the read starts when this opens). Secret values arrive as set / not set. */
-export function SettingsSearch() {
-  const settings = useSettingsOverview();
-  const [query, setQuery] = useState('');
-  const rows = Array.isArray(settings.data?.settings) ? settings.data.settings : [];
-  // T-1405 (e): typing stays instant; the filtered list follows at lower priority (React useDeferredValue)
-  const shown = useDeferredValue(query);
-  const groups = useMemo(() => settingsGroups(rows, shown), [rows, shown]);
-  return <div data-testid="system-settings">
-    <label className="ui-sr" htmlFor="system-settings-search">Search settings</label>
-    <input id="system-settings-search" className={styles.search} type="search" aria-label="Search settings" placeholder="Name, group, or value"
-      onChange={e => setQuery(e.target.value)} />
-    {settings.isError ? <p role="alert" className="ui-state">Settings overview is unavailable.</p> : null}
-    {settings.isPending ? <p role="status" className="ui-state">Loading settings…</p>
-      : groups.length ? groups.map(({group, title, rows: list}) => <details className={styles.group} key={group} aria-label={title} open={Boolean(shown.trim())}>
-        <summary><span>{title}</span><span>{list.length}</span></summary>
-        <dl>{list.map(row => <div key={row.key}><dt title={row.meaning}>{row.label}</dt>
-          <dd title={row.hover}>{row.lines ? <ul className={styles.valueLines}>{row.lines.map(([k, v]) => <li key={k}><span>{k}</span><b>{v}</b></li>)}</ul> : row.text}<SourceLinks evidence={row.evidence} /></dd></div>)}</dl>
-      </details>)
-      : <p role="status" className="ui-state">{rows.length ? 'No settings match this search.' : 'No settings were returned.'}</p>}
-  </div>;
-}
-
 /** Opens the research scans in the drawer (they read the ideas and scan status only then). */
 function OpenScans() {
   const drawer = useDrawer();
   return <button type="button" className="ui-btn" onClick={() => drawer.open({id: 'card:scans', title: 'Research scans',
     body: <div data-testid="system-research-scans"><ResearchOperations now={Date.now()} /></div>})}>Research scans</button>;
-}
-
-/** Opens every setting in the drawer (the list is read and drawn only then). */
-function OpenSettings() {
-  const drawer = useDrawer();
-  return <button type="button" className="ui-btn" onClick={() => drawer.open({id: 'card:settings', title: 'Every setting', body: <SettingsSearch />})}>Search every setting</button>;
 }
 
 function ServiceBody({svc}) {
@@ -101,86 +70,102 @@ const serviceFull = svc => <>
   <Sparkline points={svc.sparkline} label={svc.sparklineLabel} width={160} height={28} />
 </>;
 
+function ReliabilityTiles({card}) {
+  return <div data-testid="reliability-slot" data-level={card.level}>
+    {card.tiles.length ? <div className={styles.tiles}>{card.tiles.map(t => <div key={t.id} className={styles.tile} data-testid={`reliability-${t.id}`} data-level={t.level} title={t.title}>
+      <StatTile label={t.label} value={t.value} state={t.level === 'watch' ? <Dot level="watch" /> : null} />
+    </div>)}</div> : <p className="ui-state">{card.headline}</p>}
+  </div>;
+}
+
+function ReliabilityDetail({card}) {
+  return <div data-testid="reliability-detail" className={styles.detail}>
+    <p className={styles.line}>{card.headline}</p>
+    {card.lines.map(l => <section key={l.id} data-level={l.level}>
+      <h3 className={styles.sub}><Dot level={l.level} />{l.title}</h3>
+      <p className={styles.line}>{l.text}</p>
+      {l.todo ? <p className={styles.warn}>What to do: {l.todo}</p> : null}
+      {l.notes.map(n => <p key={n} className={styles.line}>{n}</p>)}
+    </section>)}
+  </div>;
+}
+
+/** The Overall tile's drawer: the parts that are not fine and the watchdog. */
+function OverallDetail({board}) {
+  const head = mapBoard(board).header;
+  const parts = overallParts(board);
+  return <div data-testid="board-overall">
+    <p className={styles.line}>{parts.names.length ? `${parts.heading}: ${parts.names.join(', ')}` : `${parts.none.charAt(0).toUpperCase()}${parts.none.slice(1)}.`}{head.computedAt ? ` · as of ${head.computedAt}` : ''}</p>
+    {parts.reasons.map(r => <p key={r} className={styles.line} data-testid="board-overall-reason">{r}</p>)}
+    <p className={styles.line} data-testid="board-watchdog" data-state={head.watchdog.state} title={head.watchdog.title || undefined}>
+      Watchdog: {WATCHDOG_WORDS[head.watchdog.state] || plainCode(head.watchdog.state)}{head.watchdog.detail ? ` · ${head.watchdog.detail}` : ''}{head.watchdog.title ? ` · ${head.watchdog.title}` : ''}</p>
+    {head.watchdog.memory ? <p className={styles.line} data-testid="board-memory">{head.watchdog.memory}</p> : null}
+  </div>;
+}
+
 export default function SystemHealth() {
   const board = useOpsBoard();
-  const batch = useBatchHealth();
-  const settled = q => (q.isError ? null : q.data);
-  const kpis = servicesKpis({board: settled(board), batch: settled(batch), errors: {board: board.isError, batch: batch.isError}});
-  const boardAt = board.data?.computed_at || null;
-  const jobs = jobsCard(batch.data, board.data);
-  const usage = board.data?.header?.kite_usage || null;
-  const services = serviceCards(board.data);
+  const batch = useBatchHealth({pollMs: JOBS_POLL_MS});
+  const overview = useBatchOverview({pollMs: JOBS_POLL_MS});
+  const schedule = useServedSchedule();
+  const collection = useDataCollection();
+  const reliability = useReliability();
   const restarts = useRestartState();
-  // the watchdog (it checks every service and restarts a stuck one) and the slow parts are the drawer of Overall
-  const overallKpi = kpis.find(k => k.id === 'overall');
-  if (overallKpi && board.data) {
-    const head = mapBoard(board.data).header;
-    const parts = overallParts(board.data);
-    overallKpi.detail = <div data-testid="board-overall">
-      <p className={styles.line}>{parts.names.length ? `${parts.heading}: ${parts.names.join(', ')}` : `${parts.none.charAt(0).toUpperCase()}${parts.none.slice(1)}.`}{head.computedAt ? ` · as of ${head.computedAt}` : ''}</p>
-      {parts.reasons.map(r => <p key={r} className={styles.line} data-testid="board-overall-reason">{r}</p>)}
-      <p className={styles.line} data-testid="board-watchdog" data-state={head.watchdog.state} title={head.watchdog.title || undefined}>
-        Watchdog: {WATCHDOG_WORDS[head.watchdog.state] || plainCode(head.watchdog.state)}{head.watchdog.detail ? ` · ${head.watchdog.detail}` : ''}{head.watchdog.title ? ` · ${head.watchdog.title}` : ''}</p>
-      {head.watchdog.memory ? <p className={styles.line} data-testid="board-memory">{head.watchdog.memory}</p> : null}
-    </div>;
-  }
-  // Kite API use per family (quotes, candle history, other calls) is the drawer of its KPI
-  const summary = kiteUsageSummary(usage, board.isError ? 'Operations summary unavailable' : '');
-  const useKpi = kpis.find(k => k.id === 'kiteuse');
-  if (useKpi) useKpi.detail = <div data-testid="kite-usage" data-status={usage?.status || (board.isError ? 'UNAVAILABLE' : 'LOADING')}>
-    <p className={styles.line} data-tone={summary.tone}>{summary.text}</p><Rows rows={kiteUseRows(board.data)} /></div>;
   const phase = layoutPhase(useShellSession());
+  const settled = q => (q.isError ? null : q.data ?? null);
+
+  // the jobs (was System › Jobs): every word, level and order is jobs-model.js
+  const jobsReady = overview.status !== 'pending' && batch.status !== 'pending';
+  const next = nextChainRun(schedule, Date.now(), settled(batch)?.chain || null);
+  const rows = jobsReady ? jobRows({health: settled(batch), overview: settled(overview), next}) : [];
+  const overall = overallKpi({board: settled(board), failed: board.isError});
+  if (board.data && !board.isError) overall.detail = <OverallDetail board={board.data} />;
+  const kpis = [overall, ...jobsKpis({health: settled(batch), rows, next, ready: jobsReady, failed: {health: batch.isError, overview: overview.isError}})];
+  const jobsAt = settled(batch)?.observed_at || settled(overview)?.observed_at || null;
+  const plans = jobsReady ? jobsCardPlan(rows, {health: settled(batch), overviewFailed: overview.isError, healthFailed: batch.isError}) : [];
+  const jobCards = plans.map(p => (p.id === 'ban'
+    ? {id: 'ban', title: p.title, urgency: p.missing ? 'act' : 'info', chip: p.missing ? <Chip tone="crit">Not loaded</Chip> : null,
+      body: <>
+        <p className="ui-state">{p.missing ? 'Today’s list was not loaded by the nightly job: paste it below.' : 'Load or replace a day’s list by hand when the nightly job could not.'}</p>
+        <BanListPanel missing={p.missing} onLoaded={() => batch.refetch()} />
+      </>}
+    : {id: `jobs-${p.id}`, title: p.title, urgency: p.urgency, count: p.rows.length, state: p.state, reason: p.reason,
+      footer: p.id === 'other' ? <OpenScans /> : p.footer, ...(jobsAt ? {asOf: jobsAt, staleAfterS: 600} : {}), body: jobRowsBody(p)}));
+
+  const boardAt = board.data?.computed_at || null;
+  const services = serviceCards(board.data);
   // T-1661 dev perf capture: something over budget is act-now and leads; all within budget is information and goes last
-  // (no card when the capture is off)
   const slow = slowCard(board.data);
   // T-2124: what each dataset holds, its gaps in the last 20 sessions and today's ticks (content-height card)
-  const collection = useDataCollection();
-  const data = dataCollectionCard(collection.isError ? null : collection.data, {failed: collection.isError, loading: collection.isPending});
+  const data = dataCollectionCard(settled(collection), {failed: collection.isError, loading: collection.isPending});
+  // T-2443 / T-2507 (8.2: moved from Health): the daily reliability numbers (watch only where a configured limit is crossed)
+  const daily = reliabilityCard(settled(reliability), {failed: reliability.isError});
 
   const cards = [
     ...(slow && slow.urgent ? [slow] : []),
-    // T-1623: the same answer as the Nightly jobs tile and the Jobs service card (system-screens jobsHealth)
-    {id: 'jobs', title: 'Nightly jobs', chip: batch.data || board.data ? <Chip tone={healthTone(jobs.health)}>{healthWord(jobs.health)}</Chip> : null, asOf: batch.data?.observed_at || batch.data?.as_of || null, staleAfterS: 600,
-      body: <>
-        {batch.isError ? <p role="alert" className={styles.warn}>Nightly job status is unavailable.</p> : null}
-        {jobs.staleBacktest ? <p className={styles.warn} role="status" title={jobs.staleBacktest.title}>{jobs.staleBacktest.text}</p> : null}
-        {batch.isPending ? <p role="status" className="ui-state">Checking nightly jobs…</p> : batch.isError ? null : <Rows rows={jobs.rows} />}
-        {/* T-2507 audit M11: the after-close chain is the Jobs tab's (jobs-model.js), not repeated here */}
-        <p className={styles.line} data-testid="after-close-chain-link"><a href="/system?view=jobs">After-close chain: see Jobs ›</a></p>
-      </>,
-      // the research scans (run a scan, its progress, service health) need room: they open in the drawer
-      footer: <OpenScans />},
-    {id: 'data', title: 'Data collection', chip: data.word ? <Chip tone={data.tone}>{data.word}</Chip> : null,
-      ...(data.state === 'na' ? {state: 'na', reason: data.lines[0]} : {}), asOf: data.asOf || null, staleAfterS: 300,
-      body: <DataCollectionBody card={data} />},
     ...(board.data ? services.map(svc => ({id: svc.id, title: svc.title, chip: chipOf(svc, restartPanel(svc, restarts.data, {now: Date.now(), stateError: restarts.isError && !restarts.data})),
       // T-1284: a service whose data is over its own budget greys as STALE (the board's freshness state, not a guess)
       ...(String(svc.freshness?.state || '').toUpperCase() === 'STALE' ? {state: 'stale'} : {}),
-      asOf: boardAt, staleAfterS: 120, body: <ServiceBody svc={svc} />, full: serviceFull(svc), footer: svc.footer}))
-      : [{id: 'services', title: 'Services', state: board.isError ? 'na' : 'ok', reason: board.isError ? 'the operations board did not answer' : undefined,
+      asOf: boardAt, staleAfterS: 120, body: <ServiceBody svc={svc} />, full: serviceFull(svc), footer: svc.footer, urgency: urgencyOf(healthTone(svc.health))}))
+      : [{id: 'services', title: 'Services', state: board.isError ? 'na' : 'ok', reason: board.isError ? 'the operations board did not answer' : undefined, urgency: 'info',
         body: <p className="ui-state" role="status">Reading the operations board…</p>}]),
+    {id: 'data', title: 'Data collection', chip: data.word ? <Chip tone={data.tone}>{data.word}</Chip> : null, urgency: urgencyOf(data.tone),
+      ...(data.state === 'na' ? {state: 'na', reason: data.lines[0]} : {}), asOf: data.asOf || null, staleAfterS: 300,
+      body: <DataCollectionBody card={data} />},
+    ...jobCards,
     ...(slow && !slow.urgent ? [slow] : []),
-    {id: 'settings', title: 'Every setting', body: <>
-      <p className={styles.line}>Grouped values from the read-only settings overview, with search. Secret values are never shown.</p>
-      <OpenSettings />
-      <p className={styles.links}><a href="/system?view=settings">Rules and data sources →</a></p>
-    </>, detail: <SettingsSearch />},
-  ].map(card => {
-    const service = services.find(svc => card.id === svc.id);
-    const level = card.id === 'jobs' ? urgencyOf(healthTone(jobs.health))
-        : card.id === 'data' ? urgencyOf(data.tone)
-        : service ? urgencyOf(healthTone(service.health))
-          : card.id === 'slow' && slow?.urgent ? 'act' : 'info';
-    return {...card, urgency: level};
-  });
+    {id: 'reliability', title: 'Daily reliability', urgency: daily.level, chip: daily.day ? <span className="ui-age">{daily.day}</span> : null,
+      body: <ReliabilityTiles card={daily} />, detail: <ReliabilityDetail card={daily} />},
+  ].map(card => ({...card, urgency: card.urgency || (card.id === 'slow' && slow?.urgent ? 'act' : 'info')}));
   const orderedCards = orderedSections('system', phase, cards, card => card.urgency);
-  // CLS 0 (was 0.39 live; T-2163 0.06-0.25): the grid is placed once every read that decides a card's place or height has
-  // answered or failed (system-screens healthPlaced); the cards then never move on load.
-  const placed = healthPlaced({board, batch, collection});
+  // CLS 0 (T-2163): the grid is placed once every read that decides a card's place or height has answered or failed
+  // (system-screens healthPlaced, and the jobs); the cards then never move on load.
+  const placed = healthPlaced({board, batch, collection}) && jobsReady;
   return (
     <main className={styles.screen} data-page="system-services" data-system-page>
-      <h1 className="ui-sr">System · Services</h1>
-      <PageLayout label="System · Services" kpis={kpis} cards={placed ? orderedCards : []} />
+      <h1 className="ui-sr">System · Services and jobs</h1>
+      <PageLayout label="System · Services and jobs" kpis={kpis} cards={placed ? orderedCards : []}
+        top={placed ? null : <p className="ui-state" role="status">Reading the services and jobs…</p>} />
     </main>
   );
 }

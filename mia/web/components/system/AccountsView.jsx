@@ -1,15 +1,12 @@
 'use client';
-// System › Accounts and imports (T-1198, owner 21 Oct "one purpose one component"): the part of the retired v1 Settings
-// page (LegacySettingsPage) that System still needs, moved here unchanged: broker accounts (add, set active, edit the MCP
-// server, sync holdings, remove), the manual holdings import, the mutual-funds note and the System status rows. The rest of
-// the old page lives in one place each: Kite login (settings/KiteSection; its state on System › Health), rules and
-// limits (settings/RulesSection), data sources (Kite is the only provider, T-1166). The header refresh control re-reads
-// this view ('mia-refresh'). Read-only towards brokers: it places, modifies or cancels no order. T-1227: the two reads go
-// through hooks/useSystem (React Query; the header refresh re-reads them through QueryProvider); ./model groups them.
+// System › Kite and accounts, the broker accounts card (T-1198, owner 21 Oct "one purpose one component"; T-2507: the
+// Accounts tab joined the Kite tab and its System status table is deleted, the machine facts live on Health): broker
+// accounts (add, set active, edit the MCP server, sync holdings, remove), the manual holdings import and the mutual-funds
+// note. The header refresh control re-reads this view ('mia-refresh'). Read-only towards brokers: it places, modifies or
+// cancels no order. T-1227: the read goes through hooks/useSystem (React Query); ./model groups it.
 import { useState, useEffect } from 'react';
-import KeyValueRows from '@/components/ui/KeyValueRows';
 import { markRefreshed } from '@/lib/mia-refresh';
-import { useBrokerAccounts, useSettingsView } from '@/hooks/useSystem';
+import { useBrokerAccounts } from '@/hooks/useSystem';
 import { accountsView } from './model';
 import styles from './AccountsView.module.css';
 import {
@@ -490,9 +487,8 @@ the MarketMind server will pull your Groww portfolio.
 
 export default function AccountsView() {
 const accountsQuery = useBrokerAccounts();
-const settingsQuery = useSettingsView();
-const { accounts, sysSettings, brokerGroups } = accountsView(accountsQuery.data, settingsQuery.data);
-const loading = accountsQuery.isFetching || settingsQuery.isFetching;
+const { accounts, brokerGroups } = accountsView(accountsQuery.data);
+const loading = accountsQuery.isFetching;
 
 const [form, setForm] = useState(EMPTY_FORM);
 const [adding, setAdding] = useState(false);
@@ -509,11 +505,11 @@ const [importBroker, setImportBroker] = useState('zerodha');
 const [importing, setImporting] = useState(false);
 const [importResult, setImportResult] = useState(null);
 
-// A failed read shows as no accounts / no status rows (as before); the header learns when fresh data arrived.
-const refresh = () => Promise.all([accountsQuery.refetch(), settingsQuery.refetch()]);
+// A failed read shows as no accounts (as before); the header learns when fresh data arrived.
+const refresh = () => accountsQuery.refetch();
 useEffect(() => {
-if (accountsQuery.dataUpdatedAt || settingsQuery.dataUpdatedAt) markRefreshed();
-}, [accountsQuery.dataUpdatedAt, settingsQuery.dataUpdatedAt]);
+if (accountsQuery.dataUpdatedAt) markRefreshed();
+}, [accountsQuery.dataUpdatedAt]);
 
 
 const handleActivate = async (id) => {
@@ -1535,23 +1531,6 @@ required
     </div>
   </section>
 
-  {/* System Status */}
-  {sysSettings.length >
-    0 && (
-    <section className={`table-panel ${styles.section}`}>
-      <div
-        className="panel-title"
-        style={{
-          marginBottom: 8,
-        }}
-      >
-        System Status
-      </div>
-
-      {/* T-385: label / value rows that wrap (was a 2-column table whose long values ran off a phone screen). */}
-      <KeyValueRows label="System status" rows={sysSettings.map((row) => ({ key: row.key, label: row.key, value: String(row.value ?? '') || '—', mono: true }))} />
-    </section>
-  )}
 </div>
 );
 }

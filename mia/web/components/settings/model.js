@@ -1,10 +1,9 @@
 // T-397 Settings: pure functions (no I/O; unit-tested). Every value comes from the settings registry
-// (/api/orchestrator/settings-overview), the risk budget (/api/orchestrator/risk-budget, T-400), the server's Kite status
-// or the session schedule. A missing input is UNAVAILABLE with its reason, never a default figure.
+// (/api/orchestrator/settings-overview), the server's Kite status or the session schedule. A missing input is UNAVAILABLE
+// with its reason, never a default figure. T-2507: used by System › Kite and accounts (the Kite connection) and System ›
+// Storage and settings (every setting with its enforcement chip); the Kite tab's cash lines and key-rule table are gone.
 import {hmText, istNow} from '@/lib/market-calendar';
 import {KITE_TOKEN, kiteState} from '@/lib/kite-state';
-import {accountCash} from '@/lib/account-cash';
-import {sentenceMoney} from '@/lib/ui-core/money.js';
 import {plainText, statusWord} from '@/lib/plain-words';
 import {istStamp} from '@/lib/ist-format';
 
@@ -84,7 +83,7 @@ const IN_MARKET = new Set(['SESSION', 'AUCTION', 'POSTAUCTION']);
  *     page never invites a login that could log the live machine out)
  *   code: LOADING | UNREADABLE | DEV_PC | NOT_CONFIGURED | CONNECTED | UNVERIFIED | ENDED_IN_SESSION | BEFORE_OPEN | EXPIRED
  */
-export function kiteTabView({status, statusError = '', phase = null, machineRole = null, now = Date.now(), frozenAt = null, loading = false}) {
+export function kiteTabView({status, statusError = '', phase = null, machineRole = null, now = Date.now(), loading = false}) {
   const docs = `Kite Connect docs, read ${KITE_TOKEN.read}`;
   const end = KITE_TOKEN.expiresAt;
   const preopen = phase?.times?.preopen ? hmText(phase.times.preopen[0]) : null;
@@ -111,7 +110,7 @@ export function kiteTabView({status, statusError = '', phase = null, machineRole
   if (k.state === 'connected') {
     // T-2142 (owner 29 Oct: the Kite tab held old data): the server reports the login time (connectedSince, T-839)
     const since = k.since ? istStamp(k.since) : '';
-    return {...base, code: 'CONNECTED', tag: 'CONNECTED', tone: 'ok', attention: false, login: 'Log in again', primary: false,
+    return {...base, code: 'CONNECTED', tag: 'CONNECTED', tone: 'ok', attention: false, login: 'Log in again', primary: false, validUntil: k.validUntil,
       line: `Connected (checked ${noticed} by a live call) · valid until ${k.validUntil} (${docs}) · ${since ? `logged in ${since}` : 'login time not recorded by the MarketMind server'}`,
       banner: null};
   }
@@ -121,10 +120,9 @@ export function kiteTabView({status, statusError = '', phase = null, machineRole
   }
   // A key is saved but no valid session: why depends on the time of day.
   if (phase && IN_MARKET.has(phase.id)) {
-    const frozen = frozenAt ? `from ${frozenAt}` : '(no start-of-day cash was read today)';
     return {...base, code: 'ENDED_IN_SESSION', tag: 'ENDED', tone: 'crit', attention: true, login: 'Log in again now',
       line: `Session ended (noticed ${noticed}) · invalidated during the session`,
-      banner: `Kite session ended (noticed ${noticed}) · quotes, fills and positions stopped · today's capital base stays as read ${frozen} · log in again now (step 2, live PC).`};
+      banner: `Kite session ended (noticed ${noticed}) · quotes, fills and positions stopped · log in again now (step 2, live PC).`};
   }
   if (phase && (phase.id === 'EARLY' || phase.id === 'PREOPEN')) {
     return {...base, code: 'BEFORE_OPEN', tag: 'LOG IN', tone: 'act', attention: true,
@@ -230,173 +228,3 @@ export function enforcementChip(row, gate, check = CHECK_FOR[row?.id]) {
   if (enf === 'NOT_ENFORCED') return make('NOT_ENFORCED', 'NOT ENFORCED', 'act');
   return make('UNKNOWN', 'enforcement unknown', 'act');
 }
-
-// ── the key rows (review must-fix 6 and 7: the missing gate rows, on the corrected T-400 basis) ─────────────────────
-const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-const shown = (row) => {
-  if (!row) return null;
-  if (row.display !== undefined && row.display !== null && row.display !== '') return String(row.display);
-  return row.value === null || row.value === undefined ? null : String(row.value);
-};
-
-/**
- * The rules the trader needs when a gate blocks at 10:58, in five groups, each with value, recommendation, meaning,
- * chip and source key. `rows` = overview.settings; `schedule` = phaseAt(...).times (may be null).
- */
-export function keyRows(rows, {times = null, eraId = null} = {}) {
-  const byId = Object.fromEntries((rows || []).filter(r => r && r.id).map(r => [r.id, r]));
-  const gate = gateBlock(rows);
-  const out = [];
-  const add = (spec) => {
-    const row = spec.id ? byId[spec.id] : null;
-    const missing = spec.id && !row;
-    const value = missing ? `${UNAVAILABLE} (registry row ${spec.id} missing)` : (spec.value ? spec.value(row) : shown(row));
-    const chipRow = spec.chipRow ? spec.chipRow(row) : row;
-    out.push({
-      key: spec.key || spec.id, label: spec.label, group: spec.group,
-      value: value ?? `${UNAVAILABLE} (not in the registry answer)`,
-      rec: spec.rec ? spec.rec(row) : '', meaning: spec.meaning, source: spec.source, evidence: row?.evidence || [],
-      ...(spec.title && row ? {title: spec.title(row)} : {}), ...(spec.refs ? {refs: spec.refs} : {}),
-      chip: missing && !spec.chipRow ? enforcementChip(null, gate) : enforcementChip(chipRow || {}, gate, spec.check ?? CHECK_FOR[spec.id]),
-    });
-  };
-  const gateValue = (fn) => (gate ? fn(gate) : `${UNAVAILABLE} (the risk settings could not be read)`);
-
-  // Sizing (T-882 / T-885, owner 16 Oct: "a market standard application"): facts only, no personal rule rows
-  add({key: 'sizing_facts', label: 'Sizing', group: 'Risk and sizing', chipRow: () => ({enforcement: 'ADVISORY'}),
-    value: () => 'facts only', rec: () => 'owner decision 16 Oct', refs: ['T-882'],
-    meaning: 'Cards show the risk per lot at the stop (all-in), the premium per lot and the lots the Kite cash allows, with the cash read time. MarketMind sets no personal sizing rule.',
-    source: 'Kite margins (read-only); contract lot size'});
-
-  // Idea gate
-  add({id: 'rules.risk_gate_mode', label: 'Idea gate mode', group: 'Idea gate', rec: () => 'fail closed',
-    meaning: 'enforce: a failed or unavailable check blocks approval; a never-overridable FAIL cannot be approved at all.',
-    source: 'risk.yaml idea_gate.mode'});
-  add({id: 'rules.risk_gate_details', key: 'fo_ban', label: 'F&O ban', group: 'Idea gate', check: 'fo_ban',
-    value: () => gateValue(g => `NSE ban list · exempt: ${(list(g.ban_exempt_underlyings) || []).join(', ') || 'none listed'}`),
-    meaning: 'A banned underlying fails; an unloaded list counts as not available (fails closed).', source: 'risk.yaml idea_gate (fo_ban, non_overridable_checks)'});
-  add({id: 'rules.min_days_to_expiry_option', label: 'Calendar days to expiry (minimum)', group: 'Idea gate',   // T-1450: it counts calendar days
-    value: r => (num(r.value) !== null ? `${r.value} day${r.value === 1 ? '' : 's'} minimum` : shown(r)), rec: () => 'calendar days',
-    meaning: 'No fresh entry on the expiring contract; an expired contract always fails.', source: 'risk.yaml option_quality.min_days_to_expiry'});
-  add({id: 'rules.risk_gate_details', key: 'market_session', label: 'Market session', group: 'Idea gate', check: 'market_session',
-    value: () => (times?.foCont ? `F&O ${hmText(times.foCont[0])}-${hmText(times.foCont[1])}` : `${UNAVAILABLE} (session schedule unreadable)`),
-    rec: () => (eraId ? `schedule era ${eraId}` : ''), meaning: 'No approval outside the exchange session.',
-    source: 'risk.yaml idea_gate (market_session); session_schedule.yaml'});
-  add({id: 'rules.approval_quote', label: 'Quote vs levels', group: 'Idea gate',
-    value: r => (r.value && typeof r.value === 'object'
-      ? `live quote ≤ ${r.value.max_quote_age_seconds} s old · ≤ ${r.value.max_entry_drift_percent} % from entry` : shown(r)),
-    meaning: 'A card whose stop or T2 is already crossed by the live price, or whose quote is missing, is never approvable.',
-    source: 'ideas.yaml approval_quote; risk.yaml quote_vs_levels'});
-  add({id: 'rules.max_premium_chase_pct', label: 'Max premium chase', group: 'Idea gate',
-    value: r => (num(r.value) !== null ? `${r.value} %` : shown(r)), rec: r => String(r?.status || '').toLowerCase(),
-    meaning: 'An ask above the card entry by more than this blocks approval.', source: 'risk.yaml entry.max_premium_chase_percent'});
-  add({id: 'limits.last_entry_time', label: 'Last new entry', group: 'Idea gate',
-    value: r => anchoredTime(r).text, rec: r => anchoredTime(r).when, title: r => anchoredTime(r).title,
-    meaning: 'No new option entries once the index spot freezes for the closing auction (NSE/CMTR/73362).', source: 'risk.yaml entry.last_new_entry_time_ist'});
-  add({id: 'rules.risk_gate_details', key: 'equity_cutoff', label: 'Equity entry cut-off', group: 'Idea gate', check: 'last_entry_time',
-    value: () => gateValue(g => {
-      const n = num(g.equity_entry_cutoff_minutes_before_close);
-      if (n === null) return `${UNAVAILABLE} (equity_entry_cutoff_minutes_before_close missing)`;
-      // times.cmClose is the END OF CONTINUOUS TRADING of CM_CAS (session_schedule.yaml), the boundary risk_gate.py uses
-      // (minutes_before_close(CM_CAS)); in the CAS era the cash market then runs its closing auction, so it is not "the close".
-      if (times?.cmClose == null) return `${n} min before continuous cash trading ends (time not available: session schedule unreadable)`;
-      const end = hmText(times.cmClose);
-      const auction = times.auction ? `; closing auction ${hmText(times.auction[0])}-${hmText(times.auction[1])}` : '';
-      return `${hmText(times.cmClose - n)} (${n ? `${n} min before continuous cash trading ends at ${end}` : `continuous cash trading ends at ${end}`}${auction})`;
-    }),
-    meaning: 'No stock idea is approvable after this time.', source: 'risk.yaml idea_gate.equity_entry_cutoff_minutes_before_close'});
-  add({id: 'rules.max_spread_pct', label: 'Bid-ask spread', group: 'Idea gate',
-    value: r => (num(r.value) !== null ? `${r.value} % of premium` : shown(r)), rec: r => String(r?.status || '').toLowerCase(),
-    meaning: 'A wider spread is too costly to trade.', source: 'risk.yaml option_quality.max_bid_ask_spread_percent'});
-  add({id: 'rules.min_option_volume', label: 'Option volume', group: 'Idea gate',
-    value: r => (num(r.value) !== null ? `${r.value} contracts` : shown(r)), meaning: 'Minimum contracts traded today.',
-    source: 'risk.yaml option_quality.min_option_volume'});
-  add({id: 'rules.min_option_oi', label: 'Open interest', group: 'Idea gate',
-    value: r => (num(r.value) !== null ? `${r.value} contracts` : shown(r)), meaning: 'Minimum open contracts.',
-    source: 'risk.yaml option_quality.min_option_oi'});
-  add({id: 'rules.min_risk_reward', label: 'Reward : risk', group: 'Idea gate',
-    value: r => `${shown(r) ?? UNAVAILABLE} to ${String(byId['rules.rr_basis']?.value || '?').toUpperCase()}`,
-    meaning: 'Shown on every card; not blocking.', source: 'risk.yaml entry.min_risk_reward, entry.rr_basis'});
-  add({id: 'rules.backtest_gate_mode', label: 'Backtest gate', group: 'Idea gate', rec: () => 'switching needs backtest evidence and your approval', refs: ['T-187'],
-    meaning: 'Verdict shown; holds nothing in shadow mode.', source: 'risk.yaml backtest_gate.mode'});
-
-  // Alerts
-  add({id: 'alerts.quote_stale', label: 'Quote stale after', group: 'Alerts',
-    value: r => (num(r.value) !== null ? `${r.value} s` : shown(r)),
-    meaning: 'Older prices grey out and stop alerts pause. A pause is itself a risk: the desk shows a stale banner.',
-    source: 'ideas.yaml monitoring.quote_stale_seconds'});
-
-  // Session
-  add({id: 'alerts.early_exit.time_stop', label: 'Plan exit (time stop)', group: 'Session',
-    value: r => (r.value?.last_exit_ist ? `${anchoredTime(r, 'last_exit_ist').text}${r.value.enabled === false ? ' (reminder off)' : ''}` : shown(r)),
-    rec: r => anchoredTime(r, 'last_exit_ist').when, title: r => anchoredTime(r, 'last_exit_ist').title, refs: ['D-001', 'R-083'],
-    meaning: 'Intraday options plan to be flat by then; a reminder, never an order.',
-    source: 'early_exit.yaml time_stop'});
-  add({key: 'fo_session', label: 'F&O session', group: 'Session', chipRow: () => ({source_kind: 'schedule'}),
-    value: () => (times?.foCont
-      ? `${hmText(times.foCont[0])}-${hmText(times.foCont[1])}${times.indexFrozen ? ` · spot frozen ${hmText(times.indexFrozen[0])}-${hmText(times.indexFrozen[1])}` : ''}`
-      : `${UNAVAILABLE} (session schedule unreadable)`),
-    rec: () => (eraId ? `era ${eraId}` : ''), meaning: 'Options trade to the F&O close; index and F&O-stock spot freeze during the closing auction.',
-    source: 'session_schedule.yaml'});
-  add({id: 'limits.broker_rules', key: 'mis_fo', label: 'Zerodha MIS square-off (F&O)', group: 'Session',
-    value: r => (r.value?.mis_square_off_ist?.fo ? `${r.value.mis_square_off_ist.fo}` : shown(r)),
-    rec: r => (r?.value?.verified_on ? `verified ${r.value.verified_on}` : ''),
-    meaning: "The broker's time, not MarketMind's; Zerodha may change it. MIS positions only.", source: 'broker_rules.yaml zerodha.mis_square_off_ist.fo'});
-
-  // Market facts (T-1548): each with the primary source it was read from (title, link, retrieved date) on screen
-  add({id: 'rules.costs_slippage', key: 'option_tick', label: 'Option tick size', group: 'Market facts',
-    value: r => (num(r.value?.min_rupees_per_unit_per_side) !== null
-      ? `each contract's own Kite tick size; ₹${r.value.min_rupees_per_unit_per_side} when it is not known` : shown(r)),
-    meaning: 'Prices and the one-tick slippage floor use the contract\'s tick: ₹0.05 for index options and for stock options on an underlying at ₹250 or above, ₹0.01 below.',
-    source: 'costs.yaml slippage.min_rupees_per_unit_per_side'});
-  add({id: 'data.kite_history_max_days', label: 'Kite history days per request', group: 'Market facts',
-    value: r => (r.value && typeof r.value === 'object' ? `${Object.entries(r.value).map(([k, v]) => `${k} ${v}`).join(' · ')} days` : shown(r)),
-    rec: r => (String(r?.status || '') === 'VALIDATED' ? 'validated' : 'not validated: Kite publishes no limit'),
-    meaning: 'The most calendar days asked of Kite in one history request, by candle size; at or below the limits Kite\'s own error text reports.',
-    source: 'kite_limits.yaml history_max_days'});
-  for (const r of (rows || []).filter(x => x && String(x.id || '').startsWith('schedule.special_session.'))) {
-    add({id: r.id, label: r.label, group: 'Market facts', chipRow: () => ({source_kind: 'schedule'}),
-      rec: x => (String(x?.status || '') === 'VALIDATED' ? 'NSE circular' : 'not served by the schedule'),
-      meaning: r.meaning, source: 'session_schedule.yaml special_sessions'});
-  }
-
-  // Safety
-  add({id: 'engine.mode', label: 'Signal engine mode', group: 'Safety', rec: () => 'watch only',
-    meaning: 'observe records signals and sends nothing.', source: 'signal engine mode'});
-  return out;
-}
-
-export const KEY_GROUPS = ['All', 'Risk and sizing', 'Idea gate', 'Alerts', 'Session', 'Market facts', 'Safety'];
-
-/** The base line (facts only, T-885): "Base ₹x · Kite opening balance ₹y − collateral ₹z (collateral relation …)". */
-export function baseLine(budget) {
-  if (!budget?.capital) return `Base ${UNAVAILABLE}: ${budget?.unavailable?.base || 'risk-budget unreadable'}`;
-  const a = accountCash(budget);   // T-2507 audit M14: the one account reader
-  const m = v => (v === null ? null : sentenceMoney(v));
-  const base = m(a.base), opening = m(a.openingBalance), coll = m(a.collateral);
-  return [
-    `Base ${base || `${UNAVAILABLE} (${a.baseReason})`}`,
-    `Kite opening balance ${opening || UNAVAILABLE}${coll ? ` − collateral ${coll}` : ''} (collateral relation ${statusWord(a.relation || 'UNVERIFIED')})`,
-  ].join(' · ');
-}
-
-/** Kite live cash with its read time (facts only, T-885), or UNAVAILABLE with the reason. */
-export function liveCashLine(budget) {
-  const a = accountCash(budget, {missing: 'risk-budget unreadable'});
-  if (a.cash === null) return `Kite cash ${UNAVAILABLE}: ${a.cashReason}`;
-  const clock = a.cashAsOf ? istNow(a.cashAsOf) : null;
-  return `Kite cash ${sentenceMoney(a.cash)}${clock ? ` · read ${hmText(clock.minutes)}` : ' · read time unknown'}`;
-}
-
-/** When the base was frozen today, as HH:MM IST, or null. */
-export function frozenAt(budget) {
-  const at = accountCash(budget).baseAsOf;
-  const clock = at ? istNow(at) : null;
-  return clock ? hmText(clock.minutes) : null;
-}
-
-/** Which section opens first: Kite when it needs attention, otherwise Rules and limits. */
-export function initialSection(state) {
-  return state?.attention ? 'kite' : 'rules';
-}
-

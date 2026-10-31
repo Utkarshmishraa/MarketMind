@@ -1,7 +1,6 @@
 'use client';
 // T-397: small shared pieces. State is always a WORD (chip text), never colour alone (tokens v1.1).
 import {useState} from 'react';
-import {plainWords, refsTitle} from './model';
 import styles from './Settings.module.css';
 
 export function Tag({tone = 'mute', children, title}) {
@@ -25,37 +24,11 @@ export function Why({label = 'why?', children}) {
   );
 }
 
-/** One explanation line per section; the space is reserved so turning Learn on never moves a row. */
-export function LearnLine({on, children}) {
-  return <p className={styles.learnline} hidden={!on} aria-hidden={!on}>{children}</p>;
-}
-
 export function Banner({tone = 'info', word, children}) {
   return (
     <div className={`${styles.banner} ${styles[`b_${tone}`] || ''}`} role={tone === 'crit' ? 'alert' : 'status'}>
       {word ? <strong>{word}</strong> : null}
       <span className={styles.grow}>{children}</span>
     </div>
-  );
-}
-
-export function Glossary({items}) {
-  return (
-    <details className={styles.card}>
-      <summary className={styles.h3}>Glossary for this page</summary>
-      <dl className={styles.gloss}>
-        {items.map(([term, plain, product, source]) => {
-          // owner R-105: no ticket / decision ids in visible text; they stay in the tooltip
-          const p = plainWords(product), s = plainWords(source);
-          const refs = refsTitle([...p.refs, ...s.refs]);
-          return (
-            <div key={term} data-term={term}>
-              <dt>{term}</dt>
-              <dd title={refs || undefined}>{plain} <span className={styles.mu}>In MarketMind: {p.text}</span> <span className={styles.src}>Source: {s.text}</span></dd>
-            </div>
-          );
-        })}
-      </dl>
-    </details>
   );
 }

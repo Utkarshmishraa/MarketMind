@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createFinanceAccount, getConsolidatedNews, getAuditView, getDetail, getFinanceAccounts, getFinanceForecast, getFinanceTransactions, getLedgerMaintenance, getMarketNews, getNews, getOrdersView, getPortfolioView, getPortfolioInsights, getStockDeepDive, getZerodhaHoldings, getZerodhaPortfolioAnalysis, syncTickerUniverse, triggerTickerScan, runSalaryCredit, getSettingsView, subscribeScanStatusSocket, subscribeLivePricesStream, getBatchHealth } from '../lib/api-client.js';
+import { createFinanceAccount, getConsolidatedNews, getAuditView, getDetail, getFinanceAccounts, getFinanceForecast, getFinanceTransactions, getLedgerMaintenance, getMarketNews, getNews, getOrdersView, getPortfolioView, getPortfolioInsights, getStockDeepDive, getZerodhaHoldings, getZerodhaPortfolioAnalysis, syncTickerUniverse, triggerTickerScan, runSalaryCredit, subscribeScanStatusSocket, subscribeLivePricesStream, getBatchHealth } from '../lib/api-client.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -157,14 +157,6 @@ describe('api-client domain fetchers', () => {
     await getAuditView();
 
     expect(fetch).toHaveBeenCalledWith('http://127.0.0.1:8000/audit', expect.any(Object));
-  });
-
-  it('calls settings endpoint', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({}) })));
-
-    await getSettingsView();
-
-    expect(fetch).toHaveBeenCalledWith('http://127.0.0.1:8000/settings', expect.any(Object));
   });
 
   it('calls finance accounts endpoint', async () => {

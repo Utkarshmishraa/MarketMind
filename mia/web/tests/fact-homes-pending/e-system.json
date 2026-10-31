@@ -1,7 +1,6 @@
 {
   "wave2": {
     "cash": {
-      "/system?view=settings": "delete the Kite tab \"Account facts\" cash line; it lives on the Desk Size card (8.1)",
       "/system?view=checks": "Checks retires; its \"Account facts today\" block is deleted (8.1 Readiness)"
     },
     "kite-state": {
@@ -9,9 +8,6 @@
     },
     "events": {
       "/system?view=checks": "Checks retires; the calendar check moves to Health (8.1 Readiness)"
-    },
-    "strategies-register": {
-      "/system?view=settings": "delete the Kite tab \"Strategies with results\" copy (section 3)"
     }
   },
   "words": {},

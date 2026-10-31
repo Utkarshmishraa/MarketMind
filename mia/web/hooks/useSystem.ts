@@ -6,7 +6,7 @@
 // timeouts and error words are unchanged); the hooks only cache, share and poll them. Read-only: no hook here writes.
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {
-  getBatchHealth, getBatchOverview, getBrokerAccounts, getSessionNotes, getSettingsView,
+  getBatchHealth, getBatchOverview, getBrokerAccounts, getSessionNotes,
 } from '@/lib/api-client';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
@@ -26,11 +26,9 @@ export const SYSTEM_KEYS = {
   batchHealth: ['orchestrator', '/api/orchestrator/batch-health'],
   batchOverview: ['ai', '/operations/batches'],
   settingsOverview: QUERY_KEYS.settingsOverview,
-  operationsSummary: ['orchestrator', '/api/operations/summary'],
   riskBudget: ['orchestrator', '/api/orchestrator/risk-budget'],
   strategyRegister: ['orchestrator', REGISTER_PATH],
   brokerAccounts: ['next', '/api/broker/accounts'],
-  settingsView: ['next', '/api/settings'],
   banList: ['orchestrator', '/api/orchestrator/ban-list'],
   banState: ['orchestrator', '/api/orchestrator/ban-list/state'],
   contractFacts: ['orchestrator', '/api/orchestrator/contract-facts'],
@@ -66,20 +64,12 @@ export const useBatchOverview = (o?: ReadOptions) => useQuery<Json>({queryKey: S
 /** Every setting with its meaning and effective value (read-only; secrets arrive as set / not set). */
 export const useSettingsOverview = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.settingsOverview, queryFn: () => loadSettingsOverview(), ...opts(o)});
 
-const kiteUsageOf = (summary: Json) => summary?.market_data_requests || null;
-/** T-1143: Kite REST use per family, the market_data_requests slice of GET /api/operations/summary. */
-export const useKiteUsage = (o?: ReadOptions) => useQuery<Json>({
-  queryKey: SYSTEM_KEYS.operationsSummary, queryFn: () => orch('/api/operations/summary'), select: kiteUsageOf, ...opts(o),
-});
-
 /** Kite session status from the MarketMind server (the shell's kiteStatus dataset). Never read on the dev PC (enabled: false there). */
 // T-1561: a failed read is not re-read by each card that mounts after it (retryOnMount: false); the poll reads it again
 export const useKiteStatus = (o: ReadOptions = {}) => useQuery<Json>({...datasetQuery('kiteStatus', {enabled: o.enabled ?? true}), retryOnMount: false} as any);
-export const useRiskBudget = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.riskBudget, queryFn: () => orch('/api/orchestrator/risk-budget', 10_000), ...opts(o)});
 /** Owner 22 Oct: every rule and strategy with its results (GET /api/orchestrator/strategy-register). */
 export const useStrategyRegister = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.strategyRegister, queryFn: () => orch(REGISTER_PATH, 15_000), ...opts(o)});
 export const useBrokerAccounts = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.brokerAccounts, queryFn: getBrokerAccounts, ...opts(o)});
-export const useSettingsView = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.settingsView, queryFn: getSettingsView, ...opts(o)});
 /** T-1516 System › Storage: every data store's size, days held, growth, retention, the copies and disk headroom
  *  (GET /api/operations/storage; the service caches it for 60 s, the sizes are measured by the host every 6 h). */
 export const useStorage = (o: ReadOptions = {pollMs: 60_000}) => useQuery<Json>({queryKey: SYSTEM_KEYS.storage, queryFn: () => orch('/api/operations/storage', 10_000), ...opts(o)});
@@ -132,5 +122,31 @@ export function useSessionReads({date, kite = true, full = true}: {date: string;
     testMode: useSessionRead(SYSTEM_KEYS.testMode, () => orch('/api/orchestrator/test-mode'), 300_000, full),
     engine: useSessionRead(SYSTEM_KEYS.signalEngine, () => orch('/api/orchestrator/signal-engine'), 300_000, full),
     cap: useSessionRead(SYSTEM_KEYS.alertCap, () => orch(ALERT_CAP_PATH), 300_000, full),
+  };
+}
+
+/** T-2507: the reads of the before-you-trade checks on System › Health (lib/readiness.js; they were System › Checks'). */
+export function useReadinessReads({date, kite = true}: {date: string; kite?: boolean}) {
+  return {
+    kite: useSessionDataset('kiteStatus', kite),
+    health: useSessionRead(SYSTEM_KEYS.batchHealth, getBatchHealth, 60_000),
+    banList: useSessionRead(SYSTEM_KEYS.banList, () => orch('/api/orchestrator/ban-list'), 60_000),
+    banState: useSessionRead(SYSTEM_KEYS.banState, () => orch('/api/orchestrator/ban-list/state'), 60_000),
+    facts: useSessionRead(SYSTEM_KEYS.contractFacts, () => orch('/api/orchestrator/contract-facts'), 300_000),
+    indices: asRead(useMarketIndices(60_000)),
+    chainSnapshots: useSessionRead(SYSTEM_KEYS.chainSnapshots(date), () => getJson(`/api/market-insight/snapshots/status?date=${date}`), 60_000, Boolean(date)),
+    risk: useSessionRead(SYSTEM_KEYS.riskBudget, () => orch('/api/orchestrator/risk-budget', 10_000), 60_000),
+    today: useSessionDataset('sessionToday'),
+  };
+}
+
+/** T-2507: the controls of Every setting (System › Storage and settings; they were System › Checks' Controls). */
+export function useControlReads() {
+  return {
+    today: useSessionDataset('sessionToday'),
+    batch: useSessionRead(SYSTEM_KEYS.batchHealth, getBatchHealth, 60_000),
+    testMode: useSessionRead(SYSTEM_KEYS.testMode, () => orch('/api/orchestrator/test-mode'), 300_000),
+    engine: useSessionRead(SYSTEM_KEYS.signalEngine, () => orch('/api/orchestrator/signal-engine'), 300_000),
+    cap: useSessionRead(SYSTEM_KEYS.alertCap, () => orch(ALERT_CAP_PATH), 300_000),
   };
 }

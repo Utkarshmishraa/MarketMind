@@ -172,12 +172,6 @@ export async function getAuditView() {
   return response.json();
 }
 
-export async function getSettingsView() {
-  const response = await tracedFetch('/api/settings');
-  if (!response.ok) throw new Error('Failed to fetch settings data');
-  return response.json();
-}
-
 export async function getFinanceAccounts() {
   const response = await tracedFetch('/api/finance/accounts');
   if (!response.ok) throw new Error('Failed to fetch finance accounts');
