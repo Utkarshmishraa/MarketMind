@@ -20,6 +20,7 @@ from typing import Any, Awaitable, Callable
 
 from ideas import alert_budget, pnl_contract, stage_timing
 from ideas.ideas import early_exit
+from ideas.ideas.params import quote_stale_seconds
 from ideas.ideas.trade_attribution import evidence_state, execution_comparison, link_association
 from ideas.contract_validity import NOT_LIVE, UNVERIFIED, contract_check
 from ideas.ideas.series import IST
@@ -112,7 +113,7 @@ def load_monitoring(params: dict | None = None) -> dict:
             "close_kind_grace": timedelta(minutes=float(link["close_kind_grace_minutes"])),
             "closed_linger_seconds": float(block["closed_linger_seconds"]),
             "alerts_feed_size": int(block["alerts_feed_size"]),
-            "quote_stale_seconds": float(block["quote_stale_seconds"]),
+            "quote_stale_seconds": float(quote_stale_seconds(params)),   # T-2520: the one reader (ValueError below)
             "poll_seconds": float(block["poll_seconds"]), "sweep_seconds": float(block["sweep_seconds"]),
             "tracker_timeout_seconds": float(block["tracker_timeout_seconds"]),
         }

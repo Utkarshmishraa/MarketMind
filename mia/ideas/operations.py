@@ -528,7 +528,9 @@ class Operations:
         # T-567: the supervised operations worker starts the one-time legacy move at service start (own daemon
         # thread, idempotent; pruning waits until it finished).
         self.start_legacy_migration()
-        await asyncio.to_thread(self.warm_slow)
+        # T-2521: the slow list's first full read (a day of rows) runs beside the probe loop: the first probe of a new
+        # process never waits for it, so the board does not keep judging services by the report taken before the restart
+        self._warm_slow_task = asyncio.create_task(asyncio.to_thread(self.warm_slow))
         while True:
             try:
                 await self.probe()

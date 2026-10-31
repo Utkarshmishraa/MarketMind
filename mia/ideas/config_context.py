@@ -40,6 +40,7 @@ from config_cache import load_yaml, memo_by_stat
 from shared.contracts import broker_mis
 from ideas import market_context
 from ideas.clock import IST
+from ideas.ideas.params import quote_stale_seconds
 
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
 PATH = "/api/orchestrator/config-context"
@@ -78,6 +79,18 @@ def _yaml(path: Path, problems: list[str]) -> dict | None:
         problems.append(f"{path.name} unreadable: {type(exc).__name__}")
         return None
     return doc if isinstance(doc, dict) else None
+
+
+def _stale_seconds(ideas: dict | None, problems: list[str]) -> int | float | None:
+    """T-2520: the quote stale limit through its one reader (ideas.ideas.params); not set = null, named in problems
+    (an unreadable ideas.yaml is already named by _yaml)."""
+    if ideas is None:
+        return None
+    try:
+        return quote_stale_seconds(ideas)
+    except ValueError as exc:
+        problems.append(str(exc))
+        return None
 
 
 def _json(path: Path, problems: list[str]) -> dict | None:
@@ -218,7 +231,7 @@ def build_context(config_dir: Path | None = None, today: date | None = None, loa
         "schedule": schedule,
         "calendar": calendar if isinstance(calendar, dict) and isinstance(calendar.get("holidays"), list) else None,
         "rules": {"lastEntry": last_entry},
-        "staleSeconds": _num(_get(ideas, "monitoring", "quote_stale_seconds")),
+        "staleSeconds": _stale_seconds(ideas, problems),
         "facts": facts,
         "insight": _insight(market, risk, sched.session_days()["days"] or None, _era_times(sched, day), problems),
         "problems": problems,

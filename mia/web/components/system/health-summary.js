@@ -100,13 +100,17 @@ export function readinessItem(x, figure = null) {
   return item(x.id, x.title, x.level, x.words, x.words, {meta: until ? `until ${until}` : '', figure: figure || kite, lines: x.lines || [], ...fix});
 }
 
-/** The Health KPI "Services n of m up" from the board's service cards (the AI has its own item; a resting one is not up). */
+/** The Health KPI "Services n of m up" from the board's service cards (the AI has its own item; a resting or starting
+ *  one is not up, and a starting one is not down: "6 of 7 · 1 starting"). */
 export function servicesFigure(board) {
   const cards = list(board?.cards).filter(c => c?.id !== 'ai');
   if (!cards.length) return null;
   const resting = cards.filter(c => c.resting === true).length;
-  const down = cards.filter(c => c.resting !== true && ['FAULT', 'UNAVAILABLE'].includes(up(c.health))).length;
-  return {value: `${cards.length - resting - down} of ${cards.length}`, change: down ? `${down} down` : resting ? `${resting} resting` : 'all up'};
+  // T-2521: the board marks a service that does not answer yet inside its start window after a restart `starting`
+  const starting = cards.filter(c => c.resting !== true && c.starting === true).length;
+  const down = cards.filter(c => c.resting !== true && c.starting !== true && ['FAULT', 'UNAVAILABLE'].includes(up(c.health))).length;
+  const change = [down && `${down} down`, starting && `${starting} starting`].filter(Boolean).join(' · ');
+  return {value: `${cards.length - resting - starting - down} of ${cards.length}`, change: change || (resting ? `${resting} resting` : 'all up')};
 }
 
 /** The Health KPI "Tonight's jobs n of m" from the after-close chain (batch-health `chain`); null before it ran. */

@@ -4114,6 +4114,23 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-1023 (18 Oct 2026): design or operations value, queue and flush sizes of the logging writer, operations plumbing; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
+- id: ops.startup_grace
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/logging.yaml
+    path: operations.startup_grace_seconds
+  default: 300
+  label: Service start window
+  meaning: 'How long after a restart (the ideas service start, or a deploy) a service that does not answer yet is shown as starting on System, not down; after it, a service still not answering is down (T-2521). Derived from the stack start order in deploy/docker/compose.yaml (see the comment in logging.yaml).'
+  unit: seconds
+  range: 120-900
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  enforcement_evidence: 'ideas/ops_board.py start_window (the operations board cards, header readiness services item).'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.archive_root
   group: ops
   source:

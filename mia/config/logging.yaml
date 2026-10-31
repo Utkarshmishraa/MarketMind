@@ -50,3 +50,13 @@ archive:
   # read-only, so the old /var/lib/mia/archive could not be written and the hourly prune deleted nothing). The one
   # source: compose sets no MIA_ARCHIVE_ROOT; tests/ops/test_t1630_ops_archive_mount.py checks the mount.
   root: /var/lib/mia/orchestrator/archive
+
+operations:
+  # T-2521: how long after a restart signal (the ideas process start, or a deploy's maintenance / last-deploy mark in
+  # the watchdog folder) a service the 60 s probe finds not answering reads as "starting" on the operations board,
+  # not down; still not answering after it = down. A deploy or the morning start brings the stack up in dependency
+  # order (deploy/docker/compose.yaml): trades starts once ideas is healthy and web once trades is, each healthy at its
+  # first check after its start period (ideas 60 + 15 s, trades 60 + 15 s, web 45 + 15 s = 210 s), plus one probe
+  # interval (60 s) to see it answer = 270 s, rounded up to 300 s. Live 31 Oct the stack read FAULT for about 6 min
+  # after the cd68eab9f deploy; the local copy for about 2 min.
+  startup_grace_seconds: 300
