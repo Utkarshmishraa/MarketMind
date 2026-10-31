@@ -32,7 +32,11 @@ export function useDeskReads({outcomes = false} = {}) {
   const by = Object.fromEntries(NAMES.map((n, i) => [n, queries[i]]));
   const monitor = by.monitor.data ?? null;
   useEffect(() => { (monitor?.active || []).forEach(r => { if (r && r.key != null && !r.closing) seen.current.set(String(r.key), r); }); }, [monitor]);
-  const stamp = queries.map(q => `${q.dataUpdatedAt}:${q.errorUpdatedAt}`).join('|') + `|${risk.dataUpdatedAt}|${risk.errorUpdatedAt}|${indices.dataUpdatedAt}|${session ? 1 : 0}|${sessionDays ? 1 : 0}`;
+  // T-2573: the reads object follows each answer itself (data, error and read time), never its time stamps alone. A read
+  // the Desk page started (startDeskReads) that failed, then failed again on the Desk's mount within one clock tick (a
+  // fixed test clock; two answers in one millisecond), kept its errorUpdatedAt, so the Desk never saw the failure: the
+  // Favoured side KPI stayed "Loading" and the strip never became ready.
+  const answers = [...queries.flatMap(q => [q.data, q.error, q.dataUpdatedAt]), risk.data, risk.error, risk.dataUpdatedAt, indices.data, session, sessionDays];
   return useMemo(() => {
     const at = {}, err = {};
     NAMES.forEach(n => { if (by[n].dataUpdatedAt) at[n] = by[n].dataUpdatedAt; if (by[n].error) err[n] = by[n].error.message || 'unavailable'; });
@@ -56,7 +60,7 @@ export function useDeskReads({outcomes = false} = {}) {
       seen: seen.current, at, err,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stamp]);
+  }, answers);
 }
 
 /** Re-read every Desk source now (the header's Refresh, and after a recorded decision). */
