@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 31 Oct 2026 16:25 IST (after `543472879`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 31 Oct 2026 16:33 IST (after `e44799c78`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 2 | 368 | 10 | 96 | 948 |
+| Claude | 2 | 368 | 10 | 97 | 948 |
 | Codex | 3 | 125 |  | 31 | 249 |
 | User |  | 1 | 1 | 1 | 8 |
-| **All (1853)** | **5** | **494** | **11** | **128** | **1205** |
+| **All (1854)** | **5** | **494** | **11** | **129** | **1205** |
 
 **In Progress:** T-2534 (Codex), T-2537 (Codex), T-2556 (Codex), T-2307 (Claude), T-2315 (Claude)
 
@@ -1185,6 +1185,7 @@ history. MIA's **Development** page reads this file.
 | T-2578 | P3 S3 · Desk help still says '1 ... 7' for the case cards; steps 1-3 now live in the Decision drawer | Claude | IN REVIEW; de215ce71 | From the tests infra agent 31 Oct. Update the Desk keyboard help words to the current case cards. Merged de215ce71; vitest 171 pass, targeted Playwright 99/100 (the one failure is the 1920 strip, new ticket); guards passed e190d3ee. Live 31 Oct @ 543472879: deployed; '?' on the Desk did not open the key help in the built-in pane, so help text not seen live yet; vitest covers keys 1-9. |
 | T-2579 | P3 S3 · Guard test_t1628 git-writers-under-a-decoy-GIT_DIR failed once in a parallel guard run (dff9958e) and passed alone and on rerun | Claude | TODO | 31 Oct: guards shard failure, the gate log keeps only the summary line. Find why it can fail under load (the inner pytest of the git-writer tests with a 900 s timeout; a writer that reads the real GIT_DIR under contention?). Make the gate log keep the failing test's assertion text for guard shards too. |
 | T-2580 | P2 S3 · Market strip: index row scrolls at 1920 px (needs 1,152 px, gets 788) | Claude | TODO | t2116 'index row static at 1920' fails on develop too (927 px there; hidden by the phone failure until T-2576). The strip's fixed part is 1,110 px after T-2577's fixed Alerts slot. Decide which strip slots or index cells shrink ~365 px. Files: components/shell/Strip.jsx, Shell.module.css, core/config/ui/layout.json marketPanel. Test: `t2116 spec (Playwright)`. |
+| T-2581 | P3 S3 · System AI: e2e 'the GPU name is readable' fails on develop (live-23oct-clipped-text) | Claude | TODO | Found by the T-2580 agent 31 Oct: fails the same on develop, unrelated to the strip. Read the failure, decide whether the AI card's GPU row clips its name after T-2532 glance rows or the check is stale; fix the cause. Test: `core/web/tests/e2e/live-23oct-clipped-text.spec.ts`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
 | T-2481 | P2 · [perf] read status over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
@@ -3172,6 +3173,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-2578 | 2026-10-31 |  | 2026-10-31 |  |
 | T-2579 | 2026-10-31 |  |  |  |
 | T-2580 | 2026-10-31 |  |  |  |
+| T-2581 | 2026-10-31 |  |  |  |
 | T-2479 | 2026-10-30 |  |  |  |
 | T-2480 | 2026-10-30 |  |  |  |
 | T-2481 | 2026-10-30 |  |  |  |
