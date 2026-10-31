@@ -99,8 +99,8 @@ try {
     Check 'a gate log whose PASSED line names another commit: refused' (-not (Get-MmDeployEvidence -LocalData $ld -FullSha $other).Allowed)
     $tsv = Join-Path $ld 'deploy-smoke\hotfix\log.tsv'
     Set-Content -LiteralPath $tsv -Value @(
-        "2026-10-23T05:26:58Z`tfee655e6`tdecisions`tffae037f`tREFUSED`t2s`t/mnt/x/none",
-        "2026-10-23T05:30:00Z`tfee655e6`tdecisions`tffae037f`tPASSED`t200s`t$pass") -Encoding ascii
+        "2026-10-23T05:26:58Z`tfee655e6`tideas`tffae037f`tREFUSED`t2s`t/mnt/x/none",
+        "2026-10-23T05:30:00Z`tfee655e6`tideas`tffae037f`tPASSED`t200s`t$pass") -Encoding ascii
     $e = Get-MmDeployEvidence -LocalData $ld -FullSha $sha -Service 'ideas'
     Check 'one service with a passed hotfix check: allowed as hotfix-checked' ($e.Allowed -and $e.Lane -eq 'hotfix-checked' -and $e.Evidence -eq $pass)
     Check 'a passed hotfix check of ideas does not allow web' (-not (Get-MmDeployEvidence -LocalData $ld -FullSha $sha -Service 'web').Allowed)
