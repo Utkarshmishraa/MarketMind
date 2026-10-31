@@ -21,7 +21,7 @@ const {PersonalTradesView, riskFirst} = await import('../components/personal/Per
 const {tradesKpis} = await import('../components/personal/trades-kpis.jsx');
 const {formatDate, formatNumber} = await import('../lib/ui-core/intl-cache.js');
 const {istClock, istDate, istDateKey, istDateTimeLong, istDateWeekday} = await import('../lib/ist-format.js');
-const {fmtDateTime, fmtInt, fmtRupees, fmtTime} = await import('../lib/personal-trades.js');
+const {fmtInt, fmtRupees} = await import('../lib/personal-trades.js');
 const {istHMS} = await import('../components/personal/execution.js');
 
 const config = configContext();
@@ -109,8 +109,6 @@ describe('T-1928: the kept formatters write exactly what toLocaleString wrote', 
       expect(istDateWeekday(t)).toBe(d.toLocaleString('en-GB', {...opts, weekday: 'short', day: 'numeric', month: 'short'}).replace(',', '').replace(/\bSept\b/, 'Sep'));
       expect(istDateTimeLong(t)).toBe(d.toLocaleString('en-GB', {...opts, day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'}));
       expect(istDateKey(t)).toBe(d.toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'}));
-      expect(fmtTime(t)).toBe(d.toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false}));
-      expect(fmtDateTime(t)).toBe(`${d.toLocaleDateString('en-IN', {timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short'})} ${fmtTime(t)}`);
       expect(istHMS(new Date(t).toISOString())).toBe(d.toLocaleTimeString('en-GB', {timeZone: 'Asia/Kolkata', hour12: false}));
       expect(formatDate(d, 'en-GB', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short'})).toBe(d.toLocaleDateString('en-GB', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short'}));
     }

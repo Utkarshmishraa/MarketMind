@@ -63,7 +63,7 @@ describe('T-796 Kite reconcile', () => {
   it("shows Kite's own position figures beside the open leg, labelled with their basis", () => {
     const kite = kiteReconcile(KITE, MIA);
     expect(kitePositionLine(kite, {tradingsymbol: 'NIFTY26O1922900CE'}))
-      .toBe("Kite position: average ₹169.40, P&L +₹955.50 at the live price (all of today's buys; includes 65 sold today). MIA shows the lots still open (FIFO).");
+      .toBe("Kite position: average ₹169.40, P&L +₹955.50 at the live price (all of today's buys; includes 65 sold today). MIA shows the lots still open (oldest lots sold first).");
     expect(kitePositionLine(kite, {tradingsymbol: 'NIFTY26O1922650CE'})).toBeNull();
     expect(kitePositionLine(null, {tradingsymbol: 'NIFTY26O1922900CE'})).toBeNull();
   });

@@ -1,9 +1,10 @@
 'use client';
 
-import {fmtRupees, isNum} from '@/lib/personal-trades';
+import {isNum} from '@/lib/personal-trades';
 import {plainText} from './plain-basis';
 import {UNAVAILABLE_VALUE} from '@/lib/missing-words';   // T-1697: not the whole Trades model (the Dashboard shows this card)
 import styles from './TradeParts.module.css';
+import {exactMoney} from '@/lib/ui-core/money.js';
 
 const FIGURES = {
   since_entry: [
@@ -34,7 +35,7 @@ export default function PnlContractFigures({items, scope = 'since_entry', testid
   return <div className={styles.pnlContract} data-testid={testid} aria-label={`Trade Tracker P&L contract ${scope === 'today' ? 'today' : 'since entry'}`}>
     <div className={styles.pnlFigures}>
       {values.map(item => <span key={item.field} data-contract-field={item.field} title={item.value == null ? item.reason : item.basis || undefined}>
-        <b>{item.label}</b> {item.value == null ? `${UNAVAILABLE_VALUE}${item.reason ? ` · ${item.plainReason}` : ''}` : fmtRupees(item.value)}
+        <b>{item.label}</b> {item.value == null ? `${UNAVAILABLE_VALUE}${item.reason ? ` · ${item.plainReason}` : ''}` : exactMoney(item.value, {sign: true})}
       </span>)}
     </div>
     <small title={values.map(item => item.basis || item.reason).filter(Boolean).join(' · ') || undefined}>{values.map(item => `${item.label}: ${item.plainBasis || (item.reason ? `${UNAVAILABLE_VALUE} (${item.plainReason})` : 'basis unavailable')}`).join(' · ')}</small>

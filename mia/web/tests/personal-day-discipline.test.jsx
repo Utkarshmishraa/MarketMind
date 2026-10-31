@@ -51,12 +51,12 @@ describe('dayDiscipline (pure)', () => {
 });
 
 describe('Personal trades v2 strip', () => {
-  it('T-1402: the Given back KPI and the entries count (Net today drawer), with no limit, flag or account R', () => {
+  it('T-1402 / T-2507: the Profit given back KPI and the entries count (Net today drawer), with no limit, flag or account R', () => {
     const now = Date.parse('2026-10-08T11:00:00+05:30');
     const strip = stripFigures({ day: DAY, riskDay: null, phone: true, now });
     const lanes = buildLanes({ positions: { items: [] }, trades: { items: [] }, now });
     const kpis = tradesKpis({ day: DAY, strip, lanes, ctx: { now, day: DAY, strip } });
-    expect(kpis.find(k => k.id === 'giveback')).toMatchObject({ value: '₹4,000', change: 'peak ₹5,000' });
+    expect(kpis.find(k => k.id === 'giveback')).toMatchObject({ label: 'Profit given back', value: '₹4,000', change: "from today's best ₹5,000" });
     expect(strip.discipline.giveBack.sub).toMatch(/^from peak \+₹5,000\.00 at 10:40/);
     const html = renderToStaticMarkup(<PersonalTradesView kpis={kpis} strip={strip} lanes={lanes}
       range={{ from: '2026-10-01', to: '2026-10-08' }} ctx={{ now, day: DAY, strip }} errors={{}} viewed={new Set()} />);

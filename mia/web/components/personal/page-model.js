@@ -20,9 +20,9 @@ export function personalLanes({posData, trades, now}) {
 }
 
 /** Everything else the view reads, for this second (`now` counts the ages up between reads). */
-export function personalScreen({base, positions, live, riskDay, kitePositions, trades, config, now}) {
+export function personalScreen({base, positions, live, kitePositions, trades, config, now}) {
   const {demoView, posData, positionsNotice} = base;
-  const strip = stripFigures({day: posData?.day, positions: posData?.items, riskDay: riskDay?.data, riskDayError: riskDay?.error, sync: posData?.sync,
+  const strip = stripFigures({day: posData?.day, positions: posData?.items, sync: posData?.sync,
     asOf: posData?.as_of, now, staleSeconds: config?.staleSeconds, market: marketSession(config, now)});
   strip.livePrices = demoView.show ? livePriceLine(live?.data || null, now) : null;   // 8 Oct: live vs delayed, age counting up
   const kite = demoView.show && kitePositions?.data
