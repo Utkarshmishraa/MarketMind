@@ -152,10 +152,10 @@ def analyse_sentiment(hours: int = Query(default=24, ge=1, le=168)):
 
 
 @router.get("/sentiment/latest",
-            summary="Most recent sentiment events")
+            summary="Most recent sentiment events, with how current the AI-news events behind them are")
 def get_sentiment(limit: int = Query(default=20, ge=1, le=100)):
     from src.services.sentiment_collector import get_latest_sentiment
-    return {"items": get_latest_sentiment(limit=limit)}
+    return get_latest_sentiment(limit=limit)
 
 
 # ─── Phase 5 – Market Regime ─────────────────────────────────────────────────
