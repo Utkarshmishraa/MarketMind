@@ -14,6 +14,8 @@ import { SmartMoneyBlock } from './SmartMoneyTab';
 import { SignalBlock } from './SignalRadarTab';
 import { visibleStrikes } from './OiAnalyticsTab';
 import { BuildupPill } from './ui';
+import Loading from '@/components/ui/Loading';
+import { ATM_ROWS } from './options-model';
 import { DASH, clamp, isNum, lakhs, price, strike as fmtStrike } from './lib/format';
 import { exactMoney, fixed, signedNumber } from '@/lib/ui-core/money.js';
 import { formatOiLakh } from './oi-format';
@@ -241,6 +243,9 @@ export function Q2View({ ctx }) {
     ctx.compact ? null : { label: 'ATM strike PCR', value: isNum(atmRow?.strike_pcr) ? fixed(atmRow.strike_pcr, 2) : DASH, sub: 'put OI ÷ call OI' },
     { label: ctx.compact ? 'Since' : 'Window', value: since || DASH, sub: windowText },
   ];
+  // T-2582: the card is placed on the OI answer; until the ATM ±2 answer lands its rows are the shared skeleton
+  const mirrorLoading = !entry && data.atm?.loading ? `Loading the ATM ±2 rows for ${ctx.symbol}…` : '';
+  const mirrorEmpty = data.atm?.error && !entry ? `Could not load the ATM ±2 rows for ${ctx.symbol}.` : 'no strikes near the price yet';
   const cell = (leg, sideName, r) => (
     <td data-cell={sideName} data-strike={r.strike}
       title={`${fmtStrike(r.strike)} ${sideName}: OI ${leg?.oi_formatted || lakhs(leg?.oi)} (${lotsText(leg?.oi, lotSize)}), ΔOI ${leg?.oi_chg_formatted || DASH}, LTP ${exactMoney(leg?.ltp, { digits: 1 })}${leg?.reading ? ` · ${leg.reading}` : ''}`}>
@@ -249,7 +254,7 @@ export function Q2View({ ctx }) {
     </td>
   );
   return (
-    <View ctx={ctx} split glance={<MirrorBars compact={Boolean(ctx.compact)} rows={rows.map(r => ({ strike: r.strike, atm: r.strike === entry?.atm_strike, ce: r.call?.oi_chg, pe: r.put?.oi_chg }))} />} answer={<AnswerCard id="q2" ctx={ctx} facts={facts} drawers={['lab', 'smartOi']} query={data.atm} />} side={
+    <View ctx={ctx} split glance={<MirrorBars compact={Boolean(ctx.compact)} loading={mirrorLoading} empty={mirrorEmpty} rows={rows.map(r => ({ strike: r.strike, atm: r.strike === entry?.atm_strike, ce: r.call?.oi_chg, pe: r.put?.oi_chg }))} />} answer={<AnswerCard id="q2" ctx={ctx} facts={facts} drawers={['lab', 'smartOi']} query={data.atm} />} side={
       <MiCard name="share" className={s.grow1} title="Share of open OI" st={cardState(data.oi, ctx)} data={data.oi?.data} staleAfter={ctx.staleAfter}
         info="Share of open OI over the recorded ATM ±20 window; OI does not show who wrote or holds a contract. Strike PCR = put OI ÷ call OI at one strike, on a 0.5 to 1.5 scale; 1.00 = parity, not a signal.">
         <div className={s.share} data-viz="share">
@@ -313,17 +318,17 @@ export function ScaleRows({ title, rows, lo, hi, marks = [], format }) {
 /** T-1534: change in OI per strike as two-way bars. Each side's track has its zero line in the middle: OI added grows
  * away from the strike column, OI cut grows toward it (a lighter, hatched step), and the value carries its sign. */
 const MIRROR_KEY = 'outward = OI added · ▨ toward the strike = OI cut';
-export function MirrorBars({ rows, compact = false }) {
-  if (!rows.length) return <p className={s.dim}>no strikes near the price yet</p>;
+export function MirrorBars({ rows, compact = false, loading = '', empty = 'no strikes near the price yet' }) {
+  // T-2582: in a card the rows sit in a box reserved for the ATM ±2 strikes, so the skeleton (while the read is pending),
+  // the answer and an empty or failed answer are one height (the grid is placed on the OI answer: CLS 0)
+  if (!compact && !rows.length) return <p className={s.dim}>{empty}</p>;
   const max = Math.max(1, ...rows.flatMap(r => [Math.abs(r.ce || 0), Math.abs(r.pe || 0)]));
   const value = v => formatOiLakh(v, { sign: true }).replace(/^-/, '−');
   const track = (v, side) => {
     const b = doiBar(v, max, side);
     return <span className={s.mirrorTrack} data-side={side}>{b ? <i data-bar data-dir={b.dir} style={b.style} /> : null}</span>;
   };
-  return (
-    <div className={s.mirror} data-viz="doi-mirror">
-      {rows.map(r => (
+  const rowsOf = list => list.map(r => (
         <div key={r.strike} className={s.mirrorRow} data-strike={r.strike} data-atm={r.atm || undefined}
           title={`${fmtStrike(r.strike)} · change in OI: calls ${value(r.ce)} L · puts ${value(r.pe)} L`}>
           <span className={s.num}>{value(r.ce)}</span>
@@ -332,7 +337,14 @@ export function MirrorBars({ rows, compact = false }) {
           {track(r.pe, 'PE')}
           <span className={s.num}>{value(r.pe)}</span>
         </div>
-      ))}
+      ));
+  return (
+    <div className={s.mirror} data-viz="doi-mirror">
+      {compact ? (
+        <div className={s.mirrorRows} data-reserved-rows={ATM_ROWS}>
+          {loading ? <Loading label={loading} lines={ATM_ROWS} /> : rows.length ? rowsOf(rows) : <p className={s.dim} data-mirror-empty>{empty}</p>}
+        </div>
+      ) : rowsOf(rows)}
       {/* T-1609: in a card the key is one short line (the whole key is its tooltip and in the drawer), never cut */}
       <div className={s.legend} title={`${MIRROR_KEY} · lakh units`}><span className={s.keyCe}>■ calls</span><span className={s.keyPe}>■ puts</span><span>{compact ? 'outward = added · ▨ inward = cut' : `${MIRROR_KEY} · lakh units`}</span></div>
     </div>

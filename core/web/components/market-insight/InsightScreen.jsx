@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import s from './InsightScreen.module.css';
 import { plainText } from '@/lib/plain-words';
 import { OiTable, QUESTION_VIEWS } from './Questions';
-import { crowdingWords, nearPriceSignals, optionsKpis } from './options-model';
+import { SIGNAL_LINES, crowdingWords, nearPriceSignals, optionsKpis } from './options-model';
 import { DASH, isNum, lakhs, strike as fmtStrike } from './lib/format';
 import { fixed, signedNumber } from '@/lib/ui-core/money.js';
 import OiLadder from './OiLadder';
@@ -65,10 +65,6 @@ const PCR_WHY = 'Two windows, two numbers; neither is a signal. A high PCR can m
 const WALLS_WHY = 'The largest put and call OI strikes with their runner-up and margin. Not support or resistance: open interest shows where contracts are open, not who holds them.';
 const BUILDUP_WHY = 'Counts per side over the ATM ±2 corridor since the first recorded snapshot of the same day (not vs the previous session), as the service classes them.';
 const MAXPAIN_WHY = 'Max pain (◇ on the ladder): the strike where the summed intrinsic value of all open options at expiry is smallest, over the recorded ATM ±20 window. Descriptive only: no evidence it attracts the index.';
-
-/** T-2577: the first screen's reads (OI and ATM ±2, what the KPIs and every card are drawn from) have answered, data or
- *  error; a read the caller does not pass counts as answered. Until then the grid keeps its area empty (CLS 0). */
-export const firstScreenIn = ({ oi, atm }) => [oi, atm].every(r => !r || Boolean(r.data || r.error));
 
 const LEARN_KEY = 'marketmind.mi.v2.learn';
 const {readLearn, writeLearn} = createLearnPreference(LEARN_KEY, {enabledValue: '1', disabledValue: '0'});
@@ -144,9 +140,10 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   // stays; a later load shows in the cards (the ladder says "loading BANKNIFTY…").
   const placed = useRef(false);
   // T-1439: the grid is placed once the OI answer is in (the KPIs and the ladder are drawn from it); the session card
-  // holds its own box and says "loading" until its read lands. T-2577: and the ATM ±2 answer (read at the same time as
-  // OI): the Change in positions and Near-price signals cards grew when it landed and moved Find a contract 70 px down.
-  if (!placed.current && firstScreenIn({ oi, atm })) placed.current = true;
+  // holds its own box and says "loading" until its read lands. T-2582: the two ATM ±2 cards (Change in positions,
+  // Near-price signals) hold boxes of their answer's size with the shared skeleton until the ATM read lands (3-4 s in a
+  // session; T-2577 had made the whole grid wait for it).
+  if (!placed.current && (oi.data || oi.error)) placed.current = true;
   const optionRequest = useMemo(() => chartRequest
     || (strike ? { symbol, strike: strike.strike, optionType: strike.type, at: 0 } : { symbol, strike: null, optionType: 'CE', at: 0 }),
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -214,13 +211,16 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   // the card shows the answer's facts (compact); the whole view is the card's drawer (click the title)
   const cctx = { ...ctx, compact: true };
   const compactView = id => { const V = QUESTION_VIEWS[id]; return <V ctx={cctx} />; };
-  // CLS 0: the grid area is reserved and filled once the OI and ATM ±2 reads (what every card is drawn from) have answered
-  const pending = !placed && !firstScreenIn(data);
-  const atmPending = data.atm?.loading ? `Loading the ATM ±2 rows for ${symbol}…` : `Not available: no ATM ±2 row for ${symbol} yet.`;
-  const signalsBody = near ? (near.lines.length
-    ? <ul className={s.cardSignals} data-testid="near-price">{near.lines.slice(0, 4).map(l => <li key={l.key} data-leg={l.leg}>{l.text}</li>)}</ul>
+  // CLS 0: the grid area is reserved and filled once the OI read (the KPIs and the ladder) has answered; a read the caller
+  // does not pass counts as answered
+  const pending = !placed && Boolean(data.oi) && !(data.oi.data || data.oi.error);
+  // T-2582: the Near-price signals card's box holds SIGNAL_LINES lines whatever fills it (skeleton, lines or a message)
+  const signalsInner = near ? (near.lines.length
+    ? <ul className={s.cardSignals} data-testid="near-price">{near.lines.slice(0, SIGNAL_LINES).map(l => <li key={l.key} data-leg={l.leg} title={l.text}>{l.text}</li>)}</ul>
     : <p className="ui-state" data-testid="near-price">No new or closing positions near the price yet ({near.strikes} strikes read).</p>)
-    : <p className="ui-state" data-testid="near-price-pending">{atmPending}</p>;
+    : data.atm?.loading ? <Loading label={`Loading the ATM ±2 rows for ${symbol}…`} lines={SIGNAL_LINES} />
+    : <p className="ui-state" data-testid="near-price-pending">{data.atm?.error ? `Could not load the ATM ±2 rows for ${symbol}.` : `Not available: no ATM ±2 row for ${symbol} yet.`}</p>;
+  const signalsBody = <div className={s.signalsBox} data-reserved-lines={SIGNAL_LINES}>{signalsInner}</div>;
   const cards = pending ? [] : !demoView.show ? [
     { id: 'nolive', title: 'No live data', w: 3, body: <div data-testid="no-live-data"><EmptyState state="unavailable" title="No live data" reason={String(demoView.empty || '').replace(/^No live data:\s*/i, '')} /></div> },
   ] : [
