@@ -10,8 +10,11 @@ describe('T-2507 option position words', () => {
     expect(positionWords('PE', 'LONG_BUILDUP')).toBe('Puts being bought');
     expect(positionWords('ce', 'long_buildup')).toBe('Calls being bought');
     expect(positionWords('PE', 'SHORT_BUILDUP')).toBe('Puts being written');
-    expect(positionWords('CE', 'SHORT_COVERING')).toBe('Call writers buying back');
-    expect(positionWords('PE', 'LONG_UNWINDING')).toBe('Put buyers selling out');
+    expect(positionWords('CE', 'SHORT_COVERING')).toBe('Calls being bought back');
+    expect(positionWords('PE', 'LONG_UNWINDING')).toBe('Puts being sold off');
+    // OI never shows who holds a contract (T-898 M6a): no "writer" or "buyer" on a face
+    for (const leg of ['CE', 'PE']) for (const cls of ['LONG_BUILDUP', 'SHORT_BUILDUP', 'SHORT_COVERING', 'LONG_UNWINDING'])
+      expect(positionWords(leg, cls)).not.toMatch(/writer|buyer/i);
   });
   it('never guesses: an unknown leg or class has no words', () => {
     expect(positionWords('FUT', 'LONG_BUILDUP')).toBeNull();

@@ -1,15 +1,6 @@
 {
-  "wave2": {
-    "news-stories": {
-      "/market-insight": "the research \"News\" card becomes a link to News with the symbol filter (section 3)"
-    }
-  },
-  "words": {
-    "/market-insight": [
-      "ATM straddle",
-      "OI share"
-    ]
-  },
+  "wave2": {},
+  "words": {},
   "kpi_count": {},
   "formatters": {
     "components/market-insight/lib/format.js": [

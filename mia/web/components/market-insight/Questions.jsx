@@ -6,13 +6,13 @@ import { DrawerLauncher, Facts, Fresh, Info, Pill, Seg, Tag, Term } from './part
 import { TEACH } from './teach';
 import { ladderRows } from './OiLadder';
 import {
-  BUILDUP_GLYPH, BUILDUP_ORDER, BUILDUP_WORD, QUESTIONS, ageText, buildupCounts, cardState, chainLeg, indicesWithSourceTime, countsWords, liquidity, liquidityChecks, lotsText, pcrWindows,
+  BUILDUP_GLYPH, BUILDUP_ORDER, BUILDUP_WORD, QUESTIONS, ageText, buildupCounts, cardState, chainLeg, countsWords, liquidity, liquidityChecks, lotsText, pcrWindows,
   pickerContracts,
 } from './model';
 import { SOURCE_PANELS } from './source-panels';
 import { SmartMoneyBlock } from './SmartMoneyTab';
 import { SignalBlock } from './SignalRadarTab';
-import { sessionPoints, visibleStrikes } from './OiAnalyticsTab';
+import { visibleStrikes } from './OiAnalyticsTab';
 import { BuildupPill } from './ui';
 import { DASH, clamp, fixed, isNum, lakhs, price, rupees, signed, strike as fmtStrike } from './lib/format';
 import { formatOiLakh } from './oi-format';
@@ -54,7 +54,7 @@ export function MiCard({ name, title, info, infoLabel, st, data, staleAfter, tag
 function AnswerCard({ id, ctx, facts, chips = null, drawers = [], extra = null, query, noDelta = false }) {
   const st = cardState(query, ctx);
   const teach = TEACH[id] || TEACH.ref;
-  const delta = id === 'q5' || noDelta ? null : SAME_DAY.has(id) ? (ctx.windowText || 'since the first snapshot of the session') : ctx.baselineText;
+  const delta = noDelta ? null : SAME_DAY.has(id) ? (ctx.windowText || 'since the first snapshot of the session') : ctx.baselineText;
   // Card fit (23 Oct): inside a grid card the answer is its facts as rows plus the age / window line; the whole view
   // (visuals, tables, drawer buttons) is the card's drawer (click its title). Nothing hides behind a 4,000 px scroll.
   if (ctx.compact) {
@@ -531,91 +531,6 @@ export function LiquidityVisual({ checks, chainSt, oiChange, baselineText, confi
   );
 }
 
-// ── Q5 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
-export function Q5View({ ctx }) {
-  const { data, walls, frozen, symbol } = ctx;
-  // T-1402 (T-1394 2.1): the index price, its change, India VIX and the list of all indices are in the Market & status
-  // panel only; this answer reads the shell's one copy of /api/market/indices for the day's range, open and breadth.
-  const indices = indicesWithSourceTime(data.indices, symbol);   // T-2233: the card states the source time it has
-  const idx = indices?.data || {};
-  const row = (idx.indices || []).find(r => r?.symbol === symbol) || null;
-  // Live 23 Oct: the "BANKNIFTY today" card drew NIFTY 50 breadth. The index feed has ONE breadth, counted over the NIFTY 50
-  // constituents (insight_data/chain.py _build_indices), so it belongs to NIFTY only; another index says it is not served.
-  const b = breadthFor(symbol, idx.breadth);
-  const noBreadth = symbol === BREADTH_INDEX ? 'breadth not reported' : `${symbol} breadth: not in the index feed (its breadth counts NIFTY 50 stocks only)`;
-  const st = cardState(indices, ctx);
-  const gap = row && isNum(row.open) && isNum(row.previous_close) ? row.open - row.previous_close : null;
-  const facts = [
-    { label: 'Day range', value: row && isNum(row.low) && isNum(row.high) ? `${Math.round(row.high - row.low)} pts` : DASH, sub: row ? `${price(row.low)} – ${price(row.high)}` : DASH,
-      title: frozen.frozen ? `index frozen since ${frozen.since || '15:15'}` : 'Low – high today; the price itself is in the Market panel' },
-    { label: 'Gap at the open', value: isNum(gap) ? `${signed(Math.round(gap), 0)} pts` : DASH, sub: row && isNum(row.previous_close) ? `open vs previous close ${price(row.previous_close)}` : DASH },
-    { label: 'Breadth', value: b ? `${b.advances ?? DASH} / ${b.declines ?? DASH}` : DASH, sub: b ? `up / down${isNum(b.constituents_quoted) ? ` of ${b.constituents_quoted}` : ''}` : symbol === BREADTH_INDEX ? DASH : noBreadth, title: b || symbol === BREADTH_INDEX ? 'NIFTY 50 advances / declines' : noBreadth },
-  ];
-  return (
-    <View ctx={ctx} glance={<><RangeBar row={row} frozen={frozen.frozen} /><BreadthBar breadth={b} empty={noBreadth} /></>} answer={<AnswerCard id="q5" ctx={ctx} facts={facts} drawers={['indexChart']} query={indices}
-      extra={<Link className={s.toolBtn} href="/chart">↗ Open in Live chart</Link>} />} side={
-      <MiCard name="range" className={s.grow1} title={`${symbol} today`} st={st} data={idx} staleAfter={ctx.staleAfter}
-        info={<>Open / high / low today: {row ? `${price(row.open)} / ${price(row.high)} / ${price(row.low)}` : DASH}. Previous session high and low are not available; close: {row ? price(row.previous_close) : DASH} (the index feed supplies the close only). Futures prices and basis are not in this feed. An index has no traded volume, so VWAP does not apply; futures VWAP comes later. Today&apos;s events are listed on the Desk.{walls?.put && walls?.call ? ` Largest OI strikes ${fmtStrike(walls.put.strike)} and ${fmtStrike(walls.call.strike)}.` : ''}</>}>
-        <RangeBar row={row} frozen={frozen.frozen} />
-        <BreadthBar breadth={b} empty={noBreadth} />
-      </MiCard>}>
-      <MiCard name="session" title={`${symbol} spot through the day`} st={cardState(data.oi, ctx)} data={data.oi?.data} staleAfter={ctx.staleAfter} className={s.grow1}
-        info="Spot at each recorded OI snapshot of today's session, from the OI payload already loaded. The candle chart opens from the Index chart button.">
-        <SpotTimeline points={sessionPoints(data.oi?.data?.timeline, data.oi?.data?.expiry || null)} />
-      </MiCard>
-    </View>
-  );
-}
-
-/** Spot at each recorded snapshot of the session as one line, with the first / last time and the low / high of the line. */
-export function SpotTimeline({ points }) {
-  const pts = points.filter(p => isNum(p.spot));
-  if (pts.length < 2) return <p className={s.dim}>fewer than two snapshots today</p>;
-  const lo = Math.min(...pts.map(p => p.spot)), hi = Math.max(...pts.map(p => p.spot)), span = hi - lo || 1;
-  const d = pts.map((p, i) => `${i ? 'L' : 'M'} ${((i / (pts.length - 1)) * 100).toFixed(2)} ${(100 - ((p.spot - lo) / span) * 100).toFixed(2)}`).join(' ');
-  return (
-    <div className={s.timeline} data-viz="spot-timeline">
-      <div className={s.doiScale}><span>{price(hi)}</span><span>{price(lo)}</span></div>
-      {/* drawn from the OI payload already loaded: no chart library, no candle request (charts open only in drawers) */}
-      <div className={s.timelinePlot} role="img" aria-label={`Spot from ${price(pts[0].spot)} at ${pts[0].time} to ${price(pts.at(-1).spot)} at ${pts.at(-1).time}`}>
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d={d} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" /></svg>
-      </div>
-      <div className={s.rangeAxis}><span>{pts[0].time}</span><span>{pts.length} snapshots</span><span>{pts.at(-1).time}</span></div>
-    </div>
-  );
-}
-
-/** Day range low → high with spot, open and the previous close marked (clamped to the bar). */
-export function RangeBar({ row, frozen }) {
-  if (!row || !isNum(row.low) || !isNum(row.high) || row.high <= row.low) return <p className={s.dim}>day range not reported</p>;
-  const at = v => clamp(((v - row.low) / (row.high - row.low)) * 100, 0, 100);
-  return (
-    <div className={s.range} data-viz="day-range">
-      <span className={s.rangeTrack} role="img" aria-label={`Spot ${price(row.last)} in the day range ${price(row.low)} to ${price(row.high)}`}>
-        {isNum(row.previous_close) ? <b data-mark="prev" style={{ left: `${at(row.previous_close)}%` }} title={`previous close ${price(row.previous_close)}`} /> : null}
-        {isNum(row.open) ? <b data-mark="open" style={{ left: `${at(row.open)}%` }} title={`open ${price(row.open)}`} /> : null}
-        {isNum(row.last) ? <i data-mark="spot" data-frozen={frozen || undefined} style={{ left: `${at(row.last)}%` }} title={`spot ${price(row.last)}`} /> : null}
-      </span>
-      <div className={s.rangeAxis}><span>L {price(row.low)}</span><span>▼ spot · ┃ open · ┆ prev close</span><span>H {price(row.high)}</span></div>
-    </div>
-  );
-}
-
-/** The index whose constituents the feed's one breadth counts (insight_data/chain.py: NIFTY 50). */
-export const BREADTH_INDEX = 'NIFTY';
-export const breadthFor = (symbol, breadth) => (symbol === BREADTH_INDEX ? breadth || null : null);
-
-export function BreadthBar({ breadth, empty = 'breadth not reported' }) {
-  const a = breadth?.advances, d = breadth?.declines;
-  if (!isNum(a) || !isNum(d) || a + d === 0) return <p className={s.dim} data-viz="breadth-none">{empty}</p>;
-  return (
-    <div className={s.range} data-viz="breadth">
-      <span className={s.shareBar} role="img" aria-label={`${a} up, ${d} down`}><i data-side="PE" style={{ width: `${(a / (a + d)) * 100}%` }} /><i data-side="CE" style={{ width: `${(d / (a + d)) * 100}%` }} /></span>
-      <div className={s.rangeAxis}><span>▲ {a} up</span><span>NIFTY 50 breadth</span><span>{d} down ▼</span></div>
-    </div>
-  );
-}
-
 // T-1432: the band label of one rule row ("NEUTRAL", "HIGH · UNCALIBRATED"); the table keeps it on one line (ellipsis + title).
 const bandText = r => (r.signal?.score_band ? `${r.signal.score_band}${r.signal.score_band === 'NEUTRAL' ? '' : ` · ${UNCALIBRATED}`}` : DASH);
 
@@ -695,7 +610,7 @@ export function RefView({ ctx }) {
   );
 }
 
-export const QUESTION_VIEWS = { q1: Q1View, q2: Q2View, q3: Q3View, q4: RefView, q5: Q5View, ref: RefView };
+export const QUESTION_VIEWS = { q1: Q1View, q2: Q2View, q3: Q3View, q4: RefView, ref: RefView };
 
 /** T-1534: one side's build-up in plain words ("4 adding, 1 cutting"); the classes and strikes are in the title. */
 export function AddCutCounts({ side }) {

@@ -14,7 +14,7 @@ import { LiquidityVisual } from '../components/market-insight/Questions.jsx';
 import OiLadder, { ladderRows, spotPosition } from '../components/market-insight/OiLadder.jsx';
 import {
   CHART_ENDPOINTS, DRAWERS, QUESTIONS, QUESTION_IDS, liquidity, liquidityChecks, parseDeepLink, pickerContracts, requestPlan,
-  toLots, buildupCounts, countsShort, fmtAge, ageText,
+  toLots, fmtAge, ageText,
 } from '../components/market-insight/model.js';
 import { GLOSSARY, TEACH, TOUR } from '../components/market-insight/teach.js';
 import { insightContext } from '../hooks/useMarketInsight';
@@ -159,9 +159,6 @@ describe('charts only on demand: no chart instance or chart request until a draw
     expect(text(view({ q: 'q1', drawer: 'oiTable' }))).toContain('Open interest by strike (table)');
     expect(renderToStaticMarkup(<OiLadder ctx={{ symbol: 'NIFTY', data: SCREEN_DATA, frozen: { frozen: false }, lotSize: 75, baselineText: 'vs previous session', session: F.OPEN, now: F.NOW, staleAfter: 180 }} />))
       .toContain('data-atm="true"');
-    const q5 = view({ q: 'q5' });
-    expect(q5).not.toMatch(/<svg[^>]*role="img"|aria-label="[^"]*candles"/i);
-    expect(text(q5)).toContain('Open in Live chart');
     expect(view({ q: 'q1', drawer: 'oi' })).toMatch(/aria-label="NIFTY intraday OI timeline"/);
     const css = readFileSync(path.resolve(HERE, '../components/market-insight/InsightScreen.module.css'), 'utf8');
     expect(css).toMatch(/\.ladderBody\s*\{\s*flex:\s*1 1 0;\s*\}/);   // the 21 rows share the column height
@@ -171,10 +168,13 @@ describe('charts only on demand: no chart instance or chart request until a draw
     const page = renderToStaticMarkup(<InsightScreenView symbol="NIFTY" symbols={['NIFTY', 'BANKNIFTY']} pair="NIFTY_BANKNIFTY" q="q1" strike={null} drawer={null}
       now={F.NOW} actions={actions} renderers={FIXTURE_RENDERERS} staleAfter={180} ui={UI} data={SCREEN_DATA} />);
     expect(page).toContain('data-ui-page="Options · NIFTY"');
-    expect(page).toMatch(/data-kpi="atm"[\s\S]*data-kpi="share"/);
+    expect(page).toMatch(/data-kpi="atm"[\s\S]*data-kpi="straddle"/);
+    expect(page).not.toContain('data-kpi="share"');   // T-2507: "OI share" repeated puts vs calls
     const html = view();
-    for (const q of ['q1', 'q2', 'q3', 'q5', 'ref']) expect(html).toContain(`data-question="${q}"`);
-    expect(html).toContain('OI ladder · ±10');
+    for (const q of ['q1', 'q2', 'q3']) expect(html).toContain(`data-question="${q}"`);
+    expect(html).not.toContain('data-question="ref"');   // T-2507: Rules and reference open as a drawer, not a card
+    expect(view({ drawer: 'rules' })).toContain('data-question="ref"');
+    expect(html).toContain('±10 strikes around the price');
   });
 
   it('a closed drawer never calls its render function', () => {
@@ -321,17 +321,25 @@ describe('spot frozen from 15:15', () => {
 });
 
 describe('context band and questions', () => {
-  it('six band cards: spot, expiry, PCR per named window, largest OI, max pain, build-up glyphs; each with a freshness chip (T-895)', () => {
+  it('T-2507 (design 8.2): five KPIs and the cards in plain words; the expiry, PCR windows and max pain are in the drawers', () => {
     const html = view({});
     const t = text(html);
-    // T-895: the flow agreement card moved to Reference (UNSOURCED flow index); max pain took its place
-    // T-1402: the band's six cards became the KPIs (+ their drawers) and the Max pain and Near-the-money cards
-    for (const part of ['At the money', 'Expiry Tue 13 Oct', 'Most puts at', 'Most calls at', 'Puts vs calls', 'Max pain', 'Near-the-money signals',
-      '1.13 puts per call over the ATM ±2 strikes corridor; 1.12 over the recorded ATM ±20 window', 'Put 24900', 'Call 25200', 'WEAK', '24950', 'descriptive',
-      'since 09:15 today', 'Kite-derived']) expect(t).toContain(part);
-    expect(html).toMatch(/title="[^"]*: 1 \(25050\)"/);   // the glyph counts name their strikes
+    // T-895 / T-1402: the band became the KPIs (+ their drawers); T-2507: "OI share" and the Max pain card are gone (max
+    // pain is the ladder's ◇ marker, explained in its drawer), the near-the-money counts are plain-word signals
+    for (const part of ['Nearest strike', 'Expiry Tue 13 Oct', 'Most put positions at', 'Most call positions at', 'Puts vs calls · near price',
+      'Expected move by expiry', 'Positions by strike', 'Change today', 'Near-price signals', 'What this means', 'Easy to trade?', 'Find a contract',
+      '1.13 puts per call over the ATM ±2 strikes corridor; 1.12 over the recorded ATM ±20 window', 'Put 24900', 'Call 25200', 'WEAK',
+      'Max pain 24950', 'descriptive', 'since 09:15 today', 'Kite-derived']) expect(t).toContain(part);
+    for (const gone of ['OI share', 'ATM straddle', 'At the money', 'Rules · Reference', 'Liquidity and cost', 'Near-the-money signals'])
+      expect(html).not.toContain(`<h3>${gone}</h3>`);
+    expect(html).not.toMatch(/data-kpi="share"|data-card="pain"|data-card="move"|data-card="ref"|data-card="tools"/);
+    expect(html).toMatch(/title="[^"]*: 1 \(25050\)"/);   // the change card's glyph counts name their strikes
     expect(t).not.toContain('Flow agreement · data');
-    expect(countsShort(buildupCounts(F.ATM.data[0]).ce)).toBe('LB 2 · SB 1');
+    // the near-price signals in lib/option-context's words: calls bought at 24,950 and 25,000, written at 25,050
+    const signals = html.slice(html.indexOf('data-testid="near-price"'), html.indexOf('</ul>', html.indexOf('data-testid="near-price"')));
+    expect(text(signals)).toContain('Calls being written at 25,050');
+    expect(text(signals)).toContain('Calls being bought at 24,950, 25,000');
+    expect(signals).not.toMatch(/build-?up|\bOI\b|\bATM\b/i);
   });
 
   it('closed: the chip names the payload stamp, never a constant close time (T-895, audit P3)', () => {
@@ -385,9 +393,9 @@ describe('context band and questions', () => {
   });
 
   it('Rules · Reference (T-895, was Q4): rule readings unvalidated, rule agreement index under its own name, scores and cut-offs uncalibrated', () => {
-    const html = view({ q: 'ref' });
+    const html = view({ q: 'ref', drawer: 'rules' });   // T-2507: a drawer (Find a contract card), not a card
     const t = text(html);
-    expect(text(view({ q: 'q4' }))).toBe(t);                                      // old deep links land on Reference
+    expect(text(view({ q: 'q4', drawer: 'rules' }))).toBe(t);                     // old deep links land on Reference
     // T-898 (audit M25b): was 'Rule match (unvalidated): BUY CE 25000'
     for (const part of ['What do the rules read? Reference', 'CE long build-up pattern', 'No rule met', 'Agreement 25 / 100 not a probability',
       'Rules met 2 / 3 not yet confirmed from an official source', 'Confluence 62.5 not yet tested on past data', 'score leans bullish · not yet tested on past data', 'Direction ≥ 60 / ≤ 40', 'Window 09:15', 'Radar weights (uncalibrated)',
@@ -398,20 +406,8 @@ describe('context band and questions', () => {
     expect(t).not.toMatch(/\b(BUY|SELL)\b (CE|PE)/);
   });
 
-  it('Q5: numbers answer; futures, VWAP and previous high/low UNAVAILABLE with reasons', () => {
-    const t = T({ q: 'q5' });
-    // T-895: facts, the day-range and breadth bars and every index as a row; what the feed lacks sits behind the card's ⓘ
-    // T-1402 (T-1394 2.1): the index price, its change, India VIX and the other indices live once, in the Market panel
-    const q5 = t.slice(t.indexOf('How is the index moving?'), t.indexOf('Rules · Reference'));
-    expect(q5).not.toMatch(/NIFTY 25,010\.5|India VIX|NIFTY BANK/);
-    for (const part of ['How is the index moving?', 'Day range 100 pts 24,940.0 – 25,040.0', 'Gap at the open',
-      'Breadth 31 / 19 up / down of 50', '24,960.0 / 25,040.0 / 24,940.0', 'Previous session high and low are not available; close: 24,950.25', 'Futures prices and basis are not in this feed',
-      'An index has no traded volume, so VWAP does not apply', 'L 24,940.0', 'H 25,040.0', '▲ 31 up', '19 down ▼', 'Open in Live chart',
-      'Largest OI strikes 24900 and 25200']) expect(t).toContain(part);
-  });
-
   it('Reference: radar breakdown collapsed, no strategy card (T-898), paper bot not applicable', () => {
-    const html = view({ q: 'ref' });
+    const html = view({ q: 'ref', drawer: 'rules' });
     // T-898 (audit M25b): was the "Seller view" with the iron condor, targets, stops and a model POP
     expect(html).toMatch(/<details[^>]*>\s*<summary[^>]*>Radar score breakdown \(reference, not yet tested on past data\)/);
     expect(html).toMatch(/<details[^>]*>\s*<summary[^>]*>OI-change premium flow \(not yet tested on past data\)/);   // T-895: the flow moved here
@@ -468,7 +464,8 @@ describe('teaching layer', () => {
 describe('T-608 question tabs, compact tables and liquidity visuals', () => {
   it('T-1402: every question is a card of the grid, its view once on the page, beside the OI ladder', () => {
     const html = view({ q: 'q3' });
-    for (const x of QUESTIONS) expect([...html.matchAll(new RegExp(`data-question="${x.id}"`, 'g'))]).toHaveLength(1);
+    for (const x of QUESTIONS.filter(q => q.id !== 'ref')) expect([...html.matchAll(new RegExp(`data-question="${x.id}"`, 'g'))]).toHaveLength(1);
+    expect(html).not.toContain('data-question="ref"');   // T-2507: Rules and reference are a drawer
     expect(html).toContain('data-testid="mi-ladder"');
   });
 

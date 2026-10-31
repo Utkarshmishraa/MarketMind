@@ -480,6 +480,9 @@ span.indexSpark[data-state="none"] { border-bottom: 1px dashed var(--line); }
 .cardSplit .mirrorTrack { height: 12px; min-height: 12px; }
 .cardSplit .legend { flex-wrap: nowrap; gap: 0 8px; white-space: nowrap; }
 .cardLaunchers { display: flex; flex-wrap: wrap; gap: 4px; }
+/* T-2507: the near-price signals, one plain line each ("Calls being written at 25,050") */
+.cardSignals { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.cardSignals li { line-height: 20px; }
 
 /* T-1394 port (gate 23 Oct): the question views were drawn for a wide panel; inside a one-column template card
    (spec 3.3) they cut their labels and scrolled sideways. Root cause: fixed one-line rows (16 / 26 / 16 px, nowrap +

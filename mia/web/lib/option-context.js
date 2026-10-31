@@ -51,14 +51,15 @@ export const OI_LEARN = {
 
 // T-2507 (design 8.3): the plain words for what the option positions at a strike are doing, one phrase per build-up class
 // the service gives (insight_data/signals.py). Writing = selling an option to open (short build-up: OI up, price down);
-// buying = long build-up (OI up, price up); covering / unwinding close positions (OI down). The Options page and the Desk's
-// strike line say these words; "build-up", "writers" and the class codes stay in the drawers.
-const SIDE_WORD = {CE: ['Calls', 'Call'], PE: ['Puts', 'Put']};
+// buying = long build-up (OI up, price up); covering / unwinding close positions (OI down). OI never shows who holds a
+// contract (T-898 M6a), so the words name what happens to the contracts, never a "writer". The Options page and the Desk's
+// strike line say these words; "build-up" and the class codes stay in the drawers.
+const SIDE_WORD = {CE: ['Calls'], PE: ['Puts']};
 const POSITION_WORDS = {
   SHORT_BUILDUP: ([many]) => `${many} being written`,
   LONG_BUILDUP: ([many]) => `${many} being bought`,
-  SHORT_COVERING: ([, one]) => `${one} writers buying back`,
-  LONG_UNWINDING: ([, one]) => `${one} buyers selling out`,
+  SHORT_COVERING: ([many]) => `${many} being bought back`,
+  LONG_UNWINDING: ([many]) => `${many} being sold off`,
 };
 /** "Calls being written", "Puts being bought", ... for one leg (CE / PE) and the service's build-up class; null when the
  *  leg or the class is unknown (never guessed from a price change). */

@@ -26,10 +26,9 @@ const atm = F.q(F.ATM);
 const labCols = [{ live: F.q(F.LAB_STRIKES), timeline: F.q(F.LAB_TIMELINE) }, { live: F.q(F.LAB_STRIKES), timeline: F.q(F.LAB_TIMELINE) }];
 
 const SCREENS = {
-  shell: () => ALL_Q.map(q => renderScreen({ q })).join(' '),
+  shell: () => ALL_Q.map(renderQuestion).join(' '),
   // T-1402: the Insight header is retired: the pair is a card control, the source a chip; Refresh is the app header's (t1394-shell)
   header: () => renderScreen({ q: 'q1' }),
-  ticker: () => renderScreen({ q: 'q5' }),   // the standalone ticker bar is retired; its fields live on Q5 (LOCATIONS.ticker)
   atm: () => R(<AtmSignalsTable data={F.ATM} loading={false} {...base} />),
   confluence: () => R(<ConfluenceView symbol="NIFTY" range={2} filter="ALL" data={F.CONFLUENCE} loading={false} setSymbol={noop} setRange={noop} setFilter={noop} {...base} />),
   indexChart: () => R(<IndexChartView symbol="NIFTY" setSymbol={noop} interval={5} setInterval={noop} data={F.SMART_OI} loading={false} {...base} />),
@@ -61,7 +60,7 @@ export const CHECKLIST = {
   header: [['Pair: NIFTY & BANKNIFTY', 'NIFTY & BANKNIFTY'], ['Pair: FINNIFTY & MIDCAP', 'FINNIFTY & MIDCAP'],
     ['Data source', 'KITE LIVE']],   // T-1402: "Manual refresh" is the app header's Refresh (one place; t1394-shell checks it)
   // T-1402 (T-1394 2.1): the index name, last price, change and % badge live once, in the Market & status panel (t1394-shell)
-  ticker: [['Range bar Low / High', 'L 24,940.0']],   // the day range bar of the index card (Q5)
+  // T-2507: the original ticker bar's one field (the index day range) is the Dashboard's (index-day in lib/fact-homes.json)
   atm: [['Title CONTINUOUS LIVE ATM ± 2 SIGNALS & STRIKE MATRIX', 'Live ATM ± 2 signals & strike matrix'], ['LIVE UPDATING (N INDICES)', '2 indices'],
     ['INDEX pills', 'MIDCPNIFTY'], ['STRIKE MATRIX (5)', 'Strike matrix (5)'], ['BUY SIGNALS ONLY', 'Long build-up patterns'], ['SELL SIGNALS ONLY', 'Short build-up patterns'],
     ['AI TOP PICKS (4 INDICES)', 'Top rule matches (4 indices)'], ['SPOT & ATM', 'spot & ATM'], ['ATM ± 2 CORRIDOR TOTAL OI', 'ATM ± 2 corridor total OI'],
@@ -165,18 +164,17 @@ describe('field checklist: every field of the original Insight UI has a place on
 export const LOCATIONS = {
   shell: { q: 'all', where: 'every question: panels and drawers labelled "from <old tab>"' },
   header: { q: 'q1', where: 'strip (on every question)' },
-  ticker: { q: 'q5', where: 'Q5 How is the index moving? · All indices card (T-895: one row per index, the range in its tooltip)' },
   atm: { q: 'ref', drawer: 'matrix', where: 'Rules · Reference (T-895, was Q4) · Full ATM ±2 signals matrix drawer' },
   confluence: { q: 'ref', drawer: 'confluence', where: 'Rules · Reference (T-895, was Q4) · Option confluence drawer (T-608)' },
-  indexChart: { q: 'q5', drawer: 'indexChart', where: 'Q5 How is the index moving? · Index chart drawer' },
+  indexChart: { q: 'q1', drawer: 'indexChart', where: 'Find a contract · Index chart drawer (T-2507: the index day is the Dashboard\'s)' },
   optionChart: { q: 'q3', drawer: 'optionChart', where: 'Q3 Is this option liquid? · 5-minute option chart drawer' },
-  radar: { q: 'ref', where: 'Reference · Radar score breakdown (collapsed)' },
+  radar: { q: 'ref', drawer: 'rules', where: 'Rules and reference drawer · Radar score breakdown (collapsed)' },
   oi: { q: 'q1', drawer: 'oi', where: 'Q1 Where is open interest concentrated? · OI timeline and strike OI drawer' },
   lab: { q: 'q2', drawer: 'lab', where: 'Q2 Who is building positions? · Strike build-up lab drawer' },
   pvo: { q: 'q3', drawer: 'pvo', where: 'Q3 Is this option liquid? · Price vs OI drawer' },
   smartOi: { q: 'q2', drawer: 'smartOi', where: 'Q2 Who is building positions? · Smart OI trends drawer' },
   chain: { q: 'q3', drawer: 'chain', where: 'Q3 Is this option liquid? · Full option chain drawer (T-608)' },
-  smartMoney: { q: 'ref', where: 'Rules · Reference · OI-change premium flow fold (T-895: UNSOURCED flow index, out of the main tabs)' },
+  smartMoney: { q: 'ref', drawer: 'rules', where: 'Rules and reference drawer · OI-change premium flow fold (T-895: UNSOURCED flow index, out of the main tabs)' },
 };
 
 const actions = new Proxy({}, { get: () => noop });
@@ -189,7 +187,9 @@ export function renderScreen({ q, drawer = null, ui = {} }) {
     data={SCREEN_DATA} staleAfter={F.CONTEXT_CONFIG.stale_after_seconds} />);
   return `${text(html)} | ${titles(html)}`;
 }
-const ALL_Q = ['q1', 'q2', 'q3', 'q5', 'ref'];
+const ALL_Q = ['q1', 'q2', 'q3', 'ref'];
+// T-2507: Rules and reference open as a drawer (from the Find a contract card), no longer a card
+const renderQuestion = q => renderScreen({ q, drawer: q === 'ref' ? 'rules' : null });
 
 describe('field checklist, v2 layout: every field is reachable at its new location', () => {
   it('every checklist screen has a location (none dropped) and the count is unchanged', () => {
@@ -202,7 +202,7 @@ describe('field checklist, v2 layout: every field is reachable at its new locati
     const loc = LOCATIONS[screen];
     it(`${screen} -> ${loc.where}: ${rows.length} fields`, () => {
     // T-640 keeps the complete matrix on the standalone chain screen; its v2 drawer uses the selectable compact view.
-    const t = screen === 'chain' ? SCREENS.chain() : loc.q === 'all' ? ALL_Q.map(q => renderScreen({ q })).join(' ') : renderScreen(loc);
+    const t = screen === 'chain' ? SCREENS.chain() : loc.q === 'all' ? ALL_Q.map(renderQuestion).join(' ') : renderScreen(loc);
       const native = screen === 'shell' ? rows.map(([orig, label]) => [orig, `from ${label}`]) : rows;
       const missing = native.filter(([, label]) => !t.includes(label)).map(([orig, label]) => `${orig} -> "${label}"`);
       expect(missing).toEqual([]);
@@ -210,7 +210,7 @@ describe('field checklist, v2 layout: every field is reachable at its new locati
   }
 
   it('the v2 page carries no honesty-breaking wording either', () => {
-    const all = ALL_Q.map(q => renderScreen({ q })).join(' ');
+    const all = ALL_Q.map(renderQuestion).join(' ');
     for (const bad of [/CERTAINTY:/, /\bAI TOP PICK/i, /INSTITUTIONAL CONVICTION/i, /CONVICTION \/ 100/i, /High Conviction/, /Pause Bot/, /Square Off/, /all quoted/i, /lean bullish/i]) {
       expect(all).not.toMatch(bad);
     }

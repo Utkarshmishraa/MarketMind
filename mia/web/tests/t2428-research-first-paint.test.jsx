@@ -19,9 +19,6 @@ vi.mock('../components/market-insight/InsightScreen', () => ({default: () => <ma
 vi.mock('next/navigation', () => ({useSearchParams: () => new URLSearchParams('symbol=NIFTY')}));
 vi.mock('next/link', () => ({default: ({href, children, scroll: _s, ...p}) => <a href={href} {...p}>{children}</a>}));
 vi.mock('../hooks/query-core', () => ({useDataset: () => ({data: undefined, isPending: false, error: null})}));
-vi.mock('../hooks/useMarketIndices', () => ({useMarketIndices: () => ({data: undefined, isPending: false, error: null})}));
-vi.mock('../hooks/useMarketInsight', () => ({INSIGHT_QUERIES: {config: () => ({}), oi: () => ({})}, useInsight: () => ({data: null, loading: false, error: null})}));
-vi.mock('../hooks/useNews', () => ({useNews: () => ({data: {items: []}, isPending: false, error: null})}));
 vi.mock('../lib/shell-session', () => ({useShellSession: () => null}));
 // the page template, reduced to what this test reads (its label, its cards, its children); the mini DOM has no layout
 // the one drawer scope (its own test: t2428-one-idle-drawer) moves DOM nodes the mini DOM does not model
@@ -57,7 +54,7 @@ describe('T-2428 Market insight first paint: nothing on screen moves when the op
     expect(box.textContent).not.toContain('options tool');
     await act(async () => { gate.open(); await gate.ready; await new Promise(r => setTimeout(r, 0)); });
     expect(box.textContent).toContain('options tool');
-    expect(box.querySelectorAll('[data-testid]').map(n => n.getAttribute('data-testid'))).toContain('research-price');
+    expect(box.querySelectorAll('[data-testid]').map(n => n.getAttribute('data-testid'))).toContain('research-ideas');
     act(() => root.unmount());
   });
 });

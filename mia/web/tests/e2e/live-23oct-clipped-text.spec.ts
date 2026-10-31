@@ -7,7 +7,7 @@ import {BOARD_AI_ON} from './support/ops-board-fixture';
 import * as F from '../market-insight-fixtures.js';
 
 // Live finding on production f314c097 (23 Oct 2026): text cut off on six pages: the Trades orders-at-placement table and
-// the "Reconcile: Kite ₹3,990 · N…" pill, the Options Near-the-money drawer line, the Backtest example-trades table, the
+// the "Reconcile: Kite ₹3,990 · N…" pill, the Options Near-price signals drawer line, the Backtest example-trades table, the
 // News pinned-story dates, the AI GPU name and the System KPI values at 851 px ("S.", "0.."). Each now wraps or says less
 // in words; a number is never cut. SIMULATED payloads, fixed clock, the owner's screen sizes (1366 and 851 px wide).
 // FUNCTIONAL: the words and figures are there. UX: nothing in view is clipped (no hidden column, no ellipsis on a figure).
@@ -93,8 +93,8 @@ test('Trades: the reconcile pill never cuts its figure; both totals are in its t
   }
 });
 
-// ── Options: the Near-the-money drawer line ────────────────────────────────────────────────────────────────────────────
-test('Options: the Near-the-money drawer explanation wraps instead of being cut', async ({page}) => {
+// ── Options: the Near-price signals drawer line (T-2507: was Near-the-money) ────────────────────────────────────────────────────────────────────────────
+test('Options: the Near-price signals drawer explanation wraps instead of being cut', async ({page}) => {
   await page.clock.setFixedTime(new Date(F.NOW));
   await mockShell(page);
   await mockInsightContext(page, F.CONTEXT_CONFIG);
@@ -107,7 +107,7 @@ test('Options: the Near-the-money drawer explanation wraps instead of being cut'
   await page.setViewportSize({width: 1366, height: 768});
   await page.goto('/market-insight');
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
-  await page.locator('[data-card="atm"] .ui-card-title').click();
+  await page.locator('[data-card="signals"] .ui-card-title').click();
   const drawer = page.locator('.ui-drawer[data-open="true"]');
   await expect(drawer).toBeVisible();
   expect(await cutTexts(drawer.locator('.ui-drawer-body'))).toEqual([]);

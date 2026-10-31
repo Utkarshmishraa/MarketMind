@@ -90,64 +90,46 @@
   "options": {
     "preopen": [
       "ladder",
-      "pain",
       "change",
+      "signals",
       "means",
-      "atm",
-      "move",
       "liquidity",
-      "ref",
-      "tools",
+      "find",
       "nolive"
     ],
     "session": [
       "ladder",
       "change",
+      "signals",
       "means",
-      "atm",
       "liquidity",
-      "pain",
-      "move",
-      "tools",
-      "ref",
+      "find",
       "nolive"
     ],
     "closed": [
-      "move",
       "ladder",
       "change",
       "means",
-      "pain",
-      "atm",
+      "signals",
       "liquidity",
-      "ref",
-      "tools",
+      "find",
       "nolive"
     ]
   },
   "research": {
     "preopen": [
-      "price",
-      "levels",
-      "options",
-      "news",
+      "find",
       "ideas",
       "ask"
     ],
     "session": [
-      "price",
-      "levels",
-      "options",
+      "find",
       "ideas",
-      "news",
       "ask"
     ],
     "closed": [
-      "price",
+      "find",
       "ideas",
-      "levels",
-      "options",
-      "news",
       "ask"
     ]
   },
