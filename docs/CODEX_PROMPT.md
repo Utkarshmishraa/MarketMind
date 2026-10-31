@@ -71,7 +71,24 @@ and your ticket: `python scripts/tasks.py list --owner Codex`, then `python scri
    report to the owner in two lines: what changed, which test proves it, your branch name. Claude merges it.
 7. `bash scripts/cleanup-check.sh` must pass; delete scratch files.
 
-## Current round: round 10, board triage (31 Oct 2026)
+## Current round: round 10 (31 Oct 2026)
+
+**First, three minor fixes, one at a time, each in its own worktree branch.** Use the normal "How to work" steps above,
+and hand back the `GUARDS PASSED <sha>` line for each.
+1. **T-2533:** web strings that still say "Orchestrator" or "Signal engine" to a user.
+   - Do not touch these folders: `components/system`, `components/backtesting`, `components/paper-ledger`,
+     `components/ai`, `tests/e2e`. Another agent is working in them now.
+   - Extend `core/web/tests/t2508-no-codenames.test.js` so it checks both words.
+2. **T-2534:** the Holdings stock pop-up draws its own candle chart. Replace the chart with "Open <symbol> in Charts ›".
+   Delete the chart files and their CSS/tests if nothing else imports them.
+3. **T-2535:** the service tables in `core/AGENTS.md` and `ai/AGENTS.md` still use old names. Change them to broker,
+   ideas, trades, market-data and collector. Docs only; every rule stays word for word.
+
+`python scripts/tasks.py show T-xxxx` has each ticket's files, acceptance line and test command.
+
+**Then, the board triage below, batch 2 onward.**
+
+### Board triage
 
 This round changes **no code**: it writes ticket notes only, through
 `python scripts/tasks.py update T-xxxx --note "..."`. Never change a ticket's status or owner in this round. The lead
