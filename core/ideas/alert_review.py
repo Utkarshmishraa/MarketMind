@@ -90,7 +90,7 @@ TAGS: dict[str, tuple[str, str, str]] = {
     "REENTRY_AFTER_STOP": ("REPEATS", "SELECTION",
                            "a new entry on a contract whose earlier idea the same day had already hit its stop"),
     "STALE_INPUT": ("DATA", "DEFECT", "an input (regime snapshot, gate data or first-shown quote) was stale"),
-    "CHASED_FILL": ("YOUR_FILL", "SELECTION", "your buy was well past MIA's entry (reward:risk from your price shown)"),
+    "CHASED_FILL": ("YOUR_FILL", "SELECTION", "your buy was well past the idea's entry (reward:risk from your price shown)"),
     "EXIT_DETECTED_LATE": ("HARD_TO_EXIT", "DEFECT", "the stop/target/exit was seen long after its bar"),
     "EXIT_ILLIQUID": ("HARD_TO_EXIT", "TUNABLE", "the recorded bid/ask spread at the exit was wide"),
 }

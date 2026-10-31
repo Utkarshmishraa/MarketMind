@@ -330,9 +330,9 @@ function handle(req, res) {
       : backtestState === 'UNAVAILABLE' ? {state: 'UNAVAILABLE', stale: true, covered_through: null, message: 'Backtest results unavailable: no gate cache at SIMULATED. Backtest evidence on ideas is not current.'}
       : {state: 'CURRENT', stale: false, covered_through: '2026-10-16', expected_session: '2026-10-16', message: 'Backtest results are current (through Fri 16 Oct 2026).'}});
   // 9 Oct 2026: desk AI assistant routes (desk_ai_router.py shapes), SIMULATED text
-  if (p === '/api/ideas/desk/ai/explain') return json(res, {available: true, ai: true, provider: 'SIMULATED model via AIAD (local model)', label: 'AI-written - please verify.',
+  if (p === '/api/ideas/desk/ai/explain') return json(res, {available: true, ai: true, provider: 'SIMULATED model (local model)', label: 'AI-written - please verify.',
     text: 'Why it fired: SIMULATED rule reason. What to check: the stop at 70. Data quality: SIMULATED fixture.'});
-  if (p === '/api/ideas/desk/ai/ask') return json(res, {available: true, ai: true, provider: 'SIMULATED model via AIAD (local model)', text: 'SIMULATED answer from the evidence.'});
+  if (p === '/api/ideas/desk/ai/ask') return json(res, {available: true, ai: true, provider: 'SIMULATED model (local model)', text: 'SIMULATED answer from the evidence.'});
   if (p === '/api/ideas/ui-prefs/alert-cap') return json(res, {value: capValue, choices: [1, 5, 10, 20]});
   if (p === '/api/ideas/alerts/history') return json(res, {count: 2, by_tier: {critical: 1, action: 1, info: 0}, items: [
     {event_id: 'al-crit', event_at: iso(1), tier: 'critical', event_type: 'STOP_HIT', tradingsymbol: 'NIFTY26O1325150CE', shown: true, summary: 'SIMULATED stop'},

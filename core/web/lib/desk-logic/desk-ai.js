@@ -121,7 +121,7 @@
       if (body.available && typeof body.text === 'string' && body.text.trim()) {
         if (guardHit(body.text)) return {status: 'withheld', reason: 'AI text withheld: it mentioned approving, sizing or placing a trade. You decide; the AI only explains.'};
         const sources = librarySources(body.sources);
-        return {status: 'ok', text: withSources(body.text.trim(), sources), sources, provider: body.provider || 'AIAD', dataQuality: body.data_quality || null, cached: Boolean(body.cached), at: now()};
+        return {status: 'ok', text: withSources(body.text.trim(), sources), sources, provider: body.provider || 'local AI', dataQuality: body.data_quality || null, cached: Boolean(body.cached), at: now()};
       }
       if (body.withheld) return {status: 'withheld', reason: body.reason || 'AI text withheld by the wording guard'};
       return {status: 'unavailable', reason: body.reason || body.detail || 'no answer', off: body.ai_off === true};   // T-1195: AI stopped
@@ -247,7 +247,7 @@
       if (!r.ok) return {available: false, reason: (body && (body.reason || body.detail)) || `HTTP ${r.status}`};
       return body;
     } catch (e) {
-      throw new Error(e && e.name === 'AbortError' ? 'AIAD took too long; try again' : 'Orchestrator not reachable');
+      throw new Error(e && e.name === 'AbortError' ? 'The AI took too long; try again' : 'Orchestrator not reachable');
     } finally { if (t) clearTimeout(t); }
   }
 

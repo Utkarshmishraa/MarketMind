@@ -40,7 +40,7 @@ def ensure_rag_schema(timeout: float | None = None) -> bool:
 
 def _empty(query: str, limit: int, reason: str) -> dict:
     return {"query": query, "limit": limit, "count": 0, "results": [], "status": "unavailable",
-            "reason": reason, "retrieval": {"provider": "AIAD"}}
+            "reason": reason, "retrieval": {"provider": "local AI"}}
 
 
 def publish(documents: list[dict]) -> dict:
@@ -48,7 +48,7 @@ def publish(documents: list[dict]) -> dict:
     accepted = rejected = 0
     results: list[dict] = []
     if not ai_gateway.configured():
-        return {"accepted": 0, "rejected": 0, "locked": True, "reason": "AIAD not configured", "results": []}
+        return {"accepted": 0, "rejected": 0, "locked": True, "reason": "AI service not configured", "results": []}
     for start in range(0, len(documents), _BATCH):
         batch = documents[start:start + _BATCH]
         try:
@@ -140,7 +140,7 @@ def search_knowledge(query: str, *, limit: int = 5, symbol: str | None = None, s
             raise ValueError("as_of requires an explicit timezone")
     body = _get("/v1/knowledge/search", {"q": query or "", "limit": max(1, min(25, int(limit or 5))),
                                          "symbol": symbol, "source_type": source_type, "as_of": as_of})
-    return body if body is not None else _empty(query, limit, "AIAD knowledge service unavailable")
+    return body if body is not None else _empty(query, limit, "AI knowledge service unavailable")
 
 
 def list_documents(limit: int = 20, symbol: str | None = None, source_type: str | None = None) -> dict:
@@ -151,8 +151,8 @@ def list_documents(limit: int = 20, symbol: str | None = None, source_type: str 
 def get_metrics() -> dict:
     body = _get("/v1/knowledge/metrics", {}, timeout=5.0)
     if body is not None:
-        return {**body, "provider": "AIAD"}
-    return {"service": "aiad-knowledge", "provider": "AIAD", "status": "unavailable", "offline": True,
+        return {**body, "provider": "local AI"}
+    return {"service": "aiad-knowledge", "provider": "local AI", "status": "unavailable", "offline": True,
             "documents": {"count": 0, "chunks": 0, "queryCacheEntries": 0, "latestIndexedAt": None,
                           "latestIndexedAgeSeconds": None, "sourceTypes": []}}
 
@@ -172,7 +172,7 @@ def aiad_jobs() -> list[dict]:
     """AIAD's scheduled jobs for MIA's Batch page; one UNAVAILABLE row when AIAD cannot be asked."""
     body = _get("/v1/operations/jobs", {}, timeout=5.0)
     if body is None:
-        return [{"id": "aiad-jobs", "name": "AIAD jobs (evidence intake, daily reference)", "owner": "AIAD",
+        return [{"id": "aiad-jobs", "name": "AI jobs (evidence intake, daily reference)", "owner": "MarketMind AI",
                  "status": "UNAVAILABLE", "history": [], "result": {},
-                 "coverage": "AIAD is not configured or not reachable; its jobs cannot be shown."}]
+                 "coverage": "The AI service is not configured or not reachable; its jobs cannot be shown."}]
     return list(body.get("jobs") or [])

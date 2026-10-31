@@ -113,7 +113,7 @@ def test_the_ask_relay_sends_the_facts_and_returns_the_checked_answer():
 def test_without_an_aiad_token_the_answer_says_so(monkeypatch):
     monkeypatch.setattr(router_mod, "_aiad", lambda: ("http://127.0.0.1:1", ""))
     out = asyncio.run(router_mod.aiad_ask({"question": "How?"}))
-    assert out["available"] is False and "AIAD client token" in out["reason"]
+    assert out["available"] is False and "AI client token" in out["reason"]
 
 
 NIFTY_CONTEXT = {"as_of": "2026-10-30T09:50:00+00:00", "summary": {"bias": "BULLISH", "text": "Trend up", "regime": "TREND_UP"}}

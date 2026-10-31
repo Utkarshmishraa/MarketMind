@@ -124,39 +124,39 @@ def _aiad_get(params: dict):
     try:
         return future.result(timeout=_timeout() + 0.5)
     except FutureTimeout as exc:
-        raise TimeoutError("AIAD news read exceeded its deadline") from exc
+        raise TimeoutError("AI news read exceeded its deadline") from exc
 
 
 def _from_aiad(params: dict) -> tuple[dict | None, str]:
     """AIAD's page in the legacy shape, or (None, why it could not be used)."""
     if not ai_gateway.configured():
-        return None, "AIAD is not configured on this machine (no client token)"
+        return None, "The AI service is not configured on this machine (no client token)"
     if _DOWN and time.monotonic() < _DOWN["until"]:
         return None, _DOWN["why"]
     try:
         response = _aiad_get(params)
     except Exception as exc:  # noqa: BLE001 - AIAD off / unreachable / timed out: fall back, never fail the page
-        why = ai_state.unreachable_reason(exc) if ai_state.is_off(exc) else f"AIAD did not answer ({type(exc).__name__})"
+        why = ai_state.unreachable_reason(exc) if ai_state.is_off(exc) else f"AI service did not answer ({type(exc).__name__})"
         _DOWN.update(until=time.monotonic() + AIAD_RETRY_SECONDS, why=why)
         return None, why
     _DOWN.clear()
     if response.status_code != 200:
-        return None, f"AIAD refused the news read (HTTP {response.status_code})"
+        return None, f"AI service refused the news read (HTTP {response.status_code})"
     try:
         body = response.json()
         if body.get("schema_version") != SCHEMA:
-            return None, f"AIAD answered an unknown news schema ({body.get('schema_version')!r})"
+            return None, f"AI service answered an unknown news schema ({body.get('schema_version')!r})"
         if body.get("status") not in {"OK", "STALE"}:
-            return None, str(body.get("reason") or "AIAD news is unavailable")
+            return None, str(body.get("reason") or "AI news is unavailable")
         return to_legacy_page(body), ""
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
-        return None, f"AIAD answered a malformed news page ({type(exc).__name__})"
+        return None, f"AI service answered a malformed news page ({type(exc).__name__})"
 
 
 class _NoPage(SafeReason):
     """AIAD gave no usable page; the reason is the message (never cached)."""
 
-    safe_reason = "AIAD news page unavailable"
+    safe_reason = "AI news page unavailable"
 
 
 def _load_page(key: tuple) -> dict:
@@ -236,7 +236,7 @@ def get_news_item(item_id: str, force: bool) -> dict | None:
                     "keyTakeaways": item["aiPreview"]["keyTakeaways"],
                     "riskFlags": ["Market conditions can change quickly. Re-check before taking action."],
                     "explain": {"inSimpleWords": _WHY, "whyThisSuggestion": _WHY}},
-                    "fullSpec": {"objective": "AIAD news ingestion (aiad.news.v1): fetch, dedupe, attribute, serve.",
+                    "fullSpec": {"objective": "AI news ingestion (aiad.news.v1): fetch, dedupe, attribute, serve.",
                                  "pipeline": ["fetch-rss", "normalize", "dedupe", "source-attribution", "store", "serve"],
                                  "localModel": "NOT_RUN", "sourceConsensus": item["verification"]},
                     "recommendation": {"priority": "INFORMATION", "reason": "News does not generate trade recommendations.",

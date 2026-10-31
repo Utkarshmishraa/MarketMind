@@ -21,13 +21,13 @@ describe('T-2182 MIA_STOP_REACHED is a quiet info notice', () => {
     const [e] = fx.plan(fx.classify({ now: NOW, alerts: [alert], active: [] }), ctx);
     expect(e).toBeTruthy();
     expect([e.severity, e.sound, e.banner, e.visual]).toEqual(['info', null, false, 'static']);
-    expect(fx.CONFIG.events.MIA_STOP_REACHED.label).toMatch(/MIA trail reached \(your stop still holds\)/);
+    expect(fx.CONFIG.events.MIA_STOP_REACHED.label).toMatch(/Rule trail reached \(your stop still holds\)/);
   });
 
   it('the alert box folds it as INFO with its own word, never a badge or a CRITICAL item', () => {
     const box = alertBox({ now: NOW, monitor: { alerts: [alert], active: [], alerts_derived: [], queue: { items: [] } } });
     expect(box.info.map((i) => i.id)).toEqual(['k-msr']);
-    expect(box.info[0].word).toBe('MIA TRAIL');
+    expect(box.info[0].word).toBe('RULE TRAIL');
     expect(box.needYou).toBe(0);
     expect(box.critical).toBe(0);
     expect(box.items).toEqual([]);

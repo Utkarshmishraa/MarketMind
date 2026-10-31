@@ -17,7 +17,7 @@ def gate(body: Any) -> dict:
     """{available, market_live, reason, label} from MIA's /test-mode body (None / junk -> closed)."""
     if not isinstance(body, dict):
         return {"available": False, "market_live": None, "label": LABEL,
-                "reason": "TEST data is off: MIA did not report the market session (live data only)."}
+                "reason": "TEST data is off: the Orchestrator did not report the market session (live data only)."}
     available = body.get("active") is True if "available" not in body else body.get("available") is True
     why = str(body.get("reason") or "UNKNOWN").lower().replace("_", " ")
     return {"available": available, "label": str(body.get("label") or LABEL),

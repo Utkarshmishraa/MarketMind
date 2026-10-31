@@ -114,12 +114,12 @@ export function entryStopOf(p = {}) {
   return first == null ? {stop: null, source: null, at: null} : {stop: first, source: 'USER', at: plan.initial_set_at || plan.set_at || null};
 }
 // T-2050: USER_PLAN is the Tracker's name for your own plan stop (stop_in_force); it read 'no stop' before
-export const stopSourceWord = s => (s === 'MIA_RULE' ? 'MIA rule stop' : s === 'BROKER_GTT' ? 'your broker GTT stop' : s === 'USER_PLAN' || s === 'USER' || s === 'USER_AT_ENTRY' ? 'your stop' : 'no stop');
+export const stopSourceWord = s => (s === 'MIA_RULE' ? 'the rule stop' : s === 'BROKER_GTT' ? 'your broker GTT stop' : s === 'USER_PLAN' || s === 'USER' || s === 'USER_AT_ENTRY' ? 'your stop' : 'no stop');
 
 /** Stop moves as facts: your moves (user_plan.moves, USER_STOP_MOVED) and the MIA trail (TRAIL_MOVED). Never change R. */
 export function stopMoves(p = {}) {
   const mine = (p.user_plan?.moves || (Array.isArray(p.user_stop_moves) ? p.user_stop_moves : [])).map(m => ({who: 'you', from: num(m.from), to: num(m.to), at: m.at}));
-  const trail = eventsOf(p).filter(e => e.type === 'TRAIL_MOVED').map(e => ({who: 'MIA trail', from: null, to: num(e.price), at: e.at, message: e.message}));
+  const trail = eventsOf(p).filter(e => e.type === 'TRAIL_MOVED').map(e => ({who: 'rule trail', from: null, to: num(e.price), at: e.at, message: e.message}));
   return [...mine, ...trail].sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
 }
 
@@ -156,10 +156,10 @@ export function ruleLevels(p = {}) {
   const rows = open
     ? [...(open.stop !== null ? [{key: 'stop', label: `Stop in force (${open.word || 'source unknown'})`, ...levelMeasure(open.stop, p)}] : []),
       ...(open.trail ? [{key: 'trail', label: `${open.trail.word} (not in force)`, ...levelMeasure(open.trail.stop, p)}] : [])]
-    : [{key: 'stop', label: 'Stop (MIA rule)', ...levelMeasure(lv.stop, p)},
-      ...(isNum(lv.trailing_stop) ? [{key: 'trail', label: 'Trail (MIA rule, now)', ...levelMeasure(lv.trailing_stop, p)}] : [])];
+    : [{key: 'stop', label: 'Stop (rule)', ...levelMeasure(lv.stop, p)},
+      ...(isNum(lv.trailing_stop) ? [{key: 'trail', label: 'Trail (rule, now)', ...levelMeasure(lv.trailing_stop, p)}] : [])];
   targets.slice(0, 3).forEach((t, i) => rows.push({key: `t${i + 1}`, label: `T${i + 1}`, ...levelMeasure(t, p)}));
-  const stopText = !open ? `MIA's rule stop ₹${fixed(lv.stop)}`
+  const stopText = !open ? `Rule stop ₹${fixed(lv.stop)}`
     : open.stop === null ? 'No stop in force' : `Stop in force ₹${fixed(open.stop)} (${open.word || 'source unknown'})`;
   return {available: true, rows, stopText, invalidation: num(lv.underlying_invalidation), method: lv.method || null,
     configVersion: lv.config_version || null, underlying: p.underlying || null};
@@ -355,7 +355,7 @@ export function buildLanes({positions, trades, now = Date.now()} = {}) {
   // a leg closed today that the trades read has not returned yet still shows (from the positions read)
   for (const p of items.filter(i => i.status === 'CLOSED' && istDay(i.closed_at) === today)) {
     if (closedRows.some(r => r.id === p.id)) continue;
-    const {stop, source} = entryStopOf(p);   // the open-view rule: MIA rule stop at entry, else your first stop
+    const {stop, source} = entryStopOf(p);   // the open-view rule: rule stop at entry, else your first stop
     closedRows.push({id: p.id, kind: 'closed', p: {...p, exit_at: p.closed_at, entry_at: p.opened_at, entry_price: p.entry_price ?? p.avg_price,
       gross_pnl: p.realised, stop, stop_source: source === 'USER' ? 'USER_AT_ENTRY' : source, net_pnl: null,
       net_pnl_reason: 'the closed-trades read has not returned this leg yet'}});
@@ -462,13 +462,13 @@ export function openRowLevels(p = {}) {
   const broker = p.broker_gtt?.status === 'AVAILABLE' ? (p.broker_gtt.triggers || []).find(t => t.label === 'TARGET_TRIGGER' && t.covers_position) : null;
   const t1 = broker?.trigger ?? rule;
   const stop = num(lv.stop), r = num(p.risk_now?.r_multiple_now);
-  const lvWhy = lv.status && lv.status !== 'AVAILABLE' ? `MIA rule levels ${UNAVAILABLE}` : 'no MIA rule target';
+  const lvWhy = lv.status && lv.status !== 'AVAILABLE' ? `Rule levels ${UNAVAILABLE}` : 'no rule target';
   return [
     {key: 'avg', label: 'Avg', value: isNum(p.avg_price) ? fixed(p.avg_price) : DASH, title: isNum(p.avg_price) ? 'Average of the lots still open (oldest lots sold first)' : `Average of the lots still open ${UNKNOWN}`},
     {key: 'stop', label: 'Stop', value: stop != null ? fixed(stop) : 'none', tone: stop != null ? undefined : 'act', ...(stop != null && lv.word ? {secondary: lv.word} : {}),
       title: stop != null ? `Stop in force · ${stopSourceWord(lv.source)}` : 'No stop set: risk and trade R cannot be measured'},
     ...(lv.trail ? [{key: 'trail', label: lv.trail.word, value: fixed(lv.trail.stop), tone: 'mute', title: `${lv.trail.word}: tighter than the stop in force, for reference only (not the stop)`}] : []),
-    {key: 't1', label: 'T1', value: t1 != null ? fixed(t1) : DASH, title: t1 != null ? `Target 1 (${broker ? 'broker GTT trigger' : 'MIA rule'})` : lvWhy},
+    {key: 't1', label: 'T1', value: t1 != null ? fixed(t1) : DASH, title: t1 != null ? `Target 1 (${broker ? 'broker GTT trigger' : 'rule'})` : lvWhy},
     {key: 'r', label: 'R', value: r != null ? fmtRMultiple(r) : DASH, tone: r == null || r === 0 ? undefined : r > 0 ? 'up' : 'down', title: r != null ? 'trade R now, from the stop recorded at entry' : `trade R ${UNKNOWN}: no stop recorded at entry`},
   ];
 }
@@ -688,7 +688,7 @@ export function kiteReconcile(kiteBody, positionsBody, read = {}) {
     return notNow('Reconcile: Kite not read now', `The latest Kite positions read failed (${read.error})${readAt ? `; the last good read was at ${istHM(readAt)}` : ''}. Nothing is compared until Kite answers again; reconnect Kite in Settings if this continues.`);
   }
   if (readAt && miaDay && istDay(readAt) !== miaDay) {
-    return notNow('Reconcile: not comparable', `Kite's last read is from ${istDay(readAt)} and MIA's day is ${miaDay}: different sessions are never compared.`);
+    return notNow('Reconcile: not comparable', `Kite's last read is from ${istDay(readAt)} and the Tracker's day is ${miaDay}: different sessions are never compared.`);
   }
   const day0 = positionsBody?.day || {};
   if (istHM(now) < '09:00' && rows.length && rows.every(r => !Number(r.quantity)) && !Number(day0.trades) && !Number(day0.open_legs)) {
@@ -726,17 +726,17 @@ export function kiteReconcile(kiteBody, positionsBody, read = {}) {
   // carried position is compared too (before, MIA marked it from the previous close and the pill said "not comparable")
   const dn = positionsBody?.day?.day_net || {};
   const miaTotal = isNum(dn.closed_gross) && miaOpenKnown ? Number(dn.closed_gross) + miaOpen : isNum(dn.gross) ? Number(dn.gross) : null;
-  if (miaTotal == null) return {state: 'unavailable', bySymbol, kiteTotal, text: `Reconcile: ${UNAVAILABLE}`, title: 'MIA day total not read yet.'};
+  if (miaTotal == null) return {state: 'unavailable', bySymbol, kiteTotal, text: `Reconcile: ${UNAVAILABLE}`, title: 'Tracker day total not read yet.'};
   const diff = miaTotal - kiteTotal;
   const tolerance = 1 + rows.length * 0.5;   // rupee rounding only: both sides now use the same prices
   const ok = Math.abs(diff) <= tolerance;
   const r0 = v => formatNumber(Math.round(v), 'en-IN');
   return {state: ok ? 'match' : 'mismatch', bySymbol, kiteTotal, miaTotal, diff,
-    text: `Reconcile: Kite ₹${r0(kiteTotal)} · MIA ₹${r0(miaTotal)} · ${ok ? 'match' : `MISMATCH (Δ ₹${r0(Math.abs(diff))})`}`,
+    text: `Reconcile: Kite ₹${r0(kiteTotal)} · Tracker ₹${r0(miaTotal)} · ${ok ? 'match' : `MISMATCH (Δ ₹${r0(Math.abs(diff))})`}`,
     // the pill's words (live 23 Oct: "Reconcile: Kite ₹3,990 · N…" was cut in its 160 px slot): the verdict and the gap;
     // both totals are in its tooltip and the breakdown it opens
     short: ok ? 'Reconcile: match' : `Reconcile: Δ ₹${r0(Math.abs(diff))}`,
-    title: `Day P&L before charges at the same live prices${repriced ? ` (Kite's ${repriced} open position${repriced > 1 ? 's' : ''} re-priced from its lagging positions price)` : ''}. Kite sums its positions (includes lots sold today); MIA adds closed and open legs. ${ok ? 'They agree.' : 'They differ by more than rounding: the fills or quantities differ; press Sync now and check the fills.'}`};
+    title: `Day P&L before charges at the same live prices${repriced ? ` (Kite's ${repriced} open position${repriced > 1 ? 's' : ''} re-priced from its lagging positions price)` : ''}. Kite sums its positions (includes lots sold today); the Tracker adds closed and open legs. ${ok ? 'They agree.' : 'They differ by more than rounding: the fills or quantities differ; press Sync now and check the fills.'}`};
 }
 
 /** One line for an open leg: Kite's own position figures and why they differ from the leg's FIFO figures (T-796). */
@@ -747,7 +747,7 @@ export function kitePositionLine(kite, p) {
   // T-2228: a carried position's Kite average also counts the lots carried from an earlier session, never "today's buys" only
   const carried = Boolean(p?.carried) || (isNum(k.overnight) && k.overnight !== 0);
   const what = carried ? "the lots carried from an earlier session and today's buys" : "all of today's buys";
-  return `Kite position: average ₹${fixed(k.avg)}${isNum(k.pnl) ? `, P&L ${exactMoney(k.pnl, {sign: true})}${k.repriced ? ' at the live price' : ''}` : ''} (${what}${sold}). MIA shows the lots still open (oldest lots sold first).`;
+  return `Kite position: average ₹${fixed(k.avg)}${isNum(k.pnl) ? `, P&L ${exactMoney(k.pnl, {sign: true})}${k.repriced ? ' at the live price' : ''}` : ''} (${what}${sold}). The Tracker shows the lots still open (oldest lots sold first).`;
 }
 
 
@@ -786,10 +786,10 @@ export function kiteBreakdown(reconcile, positionsBody) {
     const explanation = [row.kite
       ? `Kite averages ${quantityBasis}${sold ? `; includes ${fmtInt(sold)} sold today` : ''}.`
       : 'Kite did not return this contract.',
-      open.length ? `MIA shows ${open.length} open FIFO leg${open.length === 1 ? '' : 's'}${open.map(leg => leg.avg === null ? '' : ` at ${fixed(leg.avg)}`).join('')}, after earlier lots were sold.` : 'MIA shows the closed FIFO legs separately.',
+      open.length ? `The Tracker shows ${open.length} open FIFO leg${open.length === 1 ? '' : 's'}${open.map(leg => leg.avg === null ? '' : ` at ${fixed(leg.avg)}`).join('')}, after earlier lots were sold.` : 'The Tracker shows the closed FIFO legs separately.',
       'Day P&L adds closed legs and open lots at the same live prices, before charges.',
-      row.kite?.repriced ? 'Kite P&L is re-priced from its lagging position quote to MIA’s live price.' : '',
-      !row.legs.length ? 'MIA leg details have not been returned; see the unallocated total below.' : '',
+      row.kite?.repriced ? 'Kite P&L is re-priced from its lagging position quote to the Tracker’s live price.' : '',
+      !row.legs.length ? 'Tracker leg details have not been returned; see the unallocated total below.' : '',
       known.length !== row.legs.length ? 'Some leg inputs are missing; their P&L cannot be assigned.' : ''].filter(Boolean).join(' ');
     return {...row, name: kiteDisplayName({tradingsymbol: row.symbol}), kitePnl, miaPnl, difference: cleanDifference(miaPnl - kitePnl), explanation};
   });

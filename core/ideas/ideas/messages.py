@@ -404,7 +404,7 @@ def render(idea: Idea, event: IdeaEvent, test: bool = False, costs: dict | None 
     elif event.type == "EXPIRY_EXIT":
         lines = [f"⌛ Expiry-week exit — {label}", f"Exit at {money(event.price)} ({pct(d['return_pct'])}). Idea closed."]
     elif event.type == TRACKING_ENDED:   # T-1886: no exit price is known, so no result is stated
-        lines = [f"⏹ Tracking ended — {label}", f"MIA no longer follows this idea: {d['reason']}.",
+        lines = [f"⏹ Tracking ended — {label}", f"The system no longer follows this idea: {d['reason']}.",
                  "Result not known. Any position you took is yours to manage."]
     else:
         lines = [f"⌛ Time exit — {label}", f"Exit at {money(event.price)} ({pct(d['return_pct'])}). Idea closed."]

@@ -108,7 +108,7 @@ def compare_session(session: date, reference: list[dict[str, Any]], mia_ideas: l
     return {"session": session.isoformat(), "rows": rows, "summary": summary,
             "notes": [
                 "A reference alert is another service's output, not ground truth.",
-                "MIA parameters are never changed by this report; differences are for human review.",
+                "Trading parameters are never changed by this report; differences are for human review.",
             ]}
 
 

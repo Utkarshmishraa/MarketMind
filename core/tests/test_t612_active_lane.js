@@ -45,7 +45,7 @@ test('My trades (Charts rail only) = every OPEN position, idea-linked and person
   const r = R.buildDesk(src(), {now: NOW});
   assert.deepEqual(lane(r, 'active').rows.map(x => x.key).sort(), ['pos:25150', 'pos:25500']);
   const p = r.byKey.get('pos:25150'), l = r.byKey.get('pos:25500');
-  assert.match(p.line2, / · personal · 1 lot$/); assert.match(l.line2, / · MIA idea · 1 lot$/);
+  assert.match(p.line2, / · personal · 1 lot$/); assert.match(l.line2, / · idea · 1 lot$/);
   for (const x of [p, l]) assert.doesNotMatch(x.line2, /₹/, 'Q3: no P&L figure');
   assert.deepEqual(p.alerts.map(g => g.latest.event_id), ['stop-personal'], 'the personal position carries its stop alert');
   const d = M.buildDesk(src(), {now: NOW});

@@ -151,7 +151,7 @@ class CachedKite:
         async def fetch(lo, hi):
             self.calls += 1
             if self.expired:
-                raise chain_mod.KiteError("Kite session expired: log in again from MIA Settings", "TOKEN_EXPIRED")
+                raise chain_mod.KiteError("Kite session expired: log in again from Settings", "TOKEN_EXPIRED")
             return [c for c in HELD_TO_FRIDAY if lo <= hd.bar_open(c[0]) <= hi]
         return await self.candle_cache.get(token, interval, start, end, oi, fetch)
 

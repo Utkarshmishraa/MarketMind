@@ -210,4 +210,4 @@ def test_knowledge_intake_does_not_claim_a_fixed_two_minute_schedule(tmp_path):
     conn.close()
     intake = next(job for job in jobs if job["id"] == "aiad-knowledge-intake")
     assert intake["interval_seconds"] is None
-    assert intake["coverage"] == "No fixed interval is published by AIAD."
+    assert intake["coverage"] == "No fixed interval is published by the AI service."

@@ -100,7 +100,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
             raise HTTPException(422, "A stable event_id and message are required")
         if event.get("category") != "PERSONAL_TRADE" or event.get("source") != "PERSONAL":
             raise HTTPException(422, "Only PERSONAL_TRADE events from source PERSONAL are accepted here")
-        prefix = "Your position (personal trade) — MIA rule levels, decision support only, no orders placed"
+        prefix = "Your position (personal trade) — rule levels, decision support only, no orders placed"
         text = message if message.startswith(prefix) else f"{prefix}. {message}"
         title = f"{event.get('event_type') or 'EVENT'} · {event.get('tradingsymbol') or event.get('underlying') or ''} (personal)"
         try:

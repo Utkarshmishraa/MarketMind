@@ -32,11 +32,11 @@ log = logging.getLogger(__name__)
 from ideas.clock import IST
 
 LABEL = "Evening review: facts, not advice"
-MIA_LABEL = "MIA paper ideas (simulated fills, not your trades)"
+MIA_LABEL = "Paper ideas (simulated fills, not your trades)"
 FLIP_WINDOW_DEFAULT = 30          # minutes; owner 22 Oct 2026 (T-1321 / T-1323 brief); guardrails.yaml may override
 FLIP_SOURCE_DEFAULT = "30 min (owner preference 22 Oct 2026, T-1323)"
 NOT_LINKED = "not linked (the Tracker holds no idea link for this trade; linking is known-broken, T-1044)"
-NO_RR_CHECK = "the Tracker did not send MIA's reward:risk check for this trade (levels.risk.checks)"
+NO_RR_CHECK = "the Tracker did not send the reward:risk check for this trade (levels.risk.checks)"
 NET_BASIS = "Trade Tracker P&L contract: net since entry after charges (FIFO fills, config/costs.yaml), never recomputed"
 PAPER_BASIS = ("1 lot per idea at the card's entry, stop and targets under the idea's own exit rules; costs from "
                "config/costs.yaml; your figures are your real quantities, so the rupee totals are not like for like")
@@ -238,7 +238,7 @@ def mia_ideas(rows: list[dict] | None, source: str | None, reason: str | None) -
     if rows is None:
         return ({"ideas_alerted": None, "t1_before_stop": None, "stopped": None, "open": None, "net_after_costs": None,
                  "source": source, "label": MIA_LABEL, "basis": PAPER_BASIS},
-                [], [{"part": "mia", "reason": reason or "MIA's ideas could not be read"}])
+                [], [{"part": "mia", "reason": reason or "The ideas could not be read"}])
     live = [r for r in rows if r.get("provenance") == "LIVE" and r.get("outcome") != "NOT_ENTERED"]
     closed = [r for r in live if r.get("status") == "CLOSED"]
     priced = [r["net_rupees_1_lot"] for r in closed if r.get("net_rupees_1_lot") is not None]
@@ -255,7 +255,7 @@ def mia_ideas(rows: list[dict] | None, source: str | None, reason: str | None) -
              "open": sum(r.get("status") == "OPEN" for r in live),
              "net_after_costs": net, "net_known": len(priced), "net_unknown": len(closed) - len(priced),
              "excluded_non_live": excluded, "source": source, "label": MIA_LABEL, "basis": PAPER_BASIS,
-             "alerted_basis": "ideas MIA alerted with an entry that day (entered ideas, LIVE provenance)"},
+             "alerted_basis": "ideas alerted with an entry that day (entered ideas, LIVE provenance)"},
             live, unavailable)
 
 
@@ -289,7 +289,7 @@ def facts(yours: dict | None, mia: dict, overlap: list[dict]) -> list[str]:
         if yours["open"]:
             out.append(f"{yours['open']} of your trade(s) were still open.")
         if yours["weak_entries"] is not None:
-            out.append(f"{yours['weak_entries']} of {yours['weak_entries_known']} entries with MIA's reward:risk check "
+            out.append(f"{yours['weak_entries']} of {yours['weak_entries_known']} entries with the reward:risk check "
                        "failed that check at entry.")
         if yours["flips"]:
             out.append(f"{yours['flips']} entr{'y was a flip' if yours['flips'] == 1 else 'ies were flips'} (the "
@@ -301,13 +301,13 @@ def facts(yours: dict | None, mia: dict, overlap: list[dict]) -> list[str]:
     if mia["ideas_alerted"] is not None:
         net = (f"; paper net after costs {_rupees(mia['net_after_costs'])} at 1 lot each"
                if mia["net_after_costs"] is not None else "; paper net unknown")
-        out.append(f"MIA alerted {mia['ideas_alerted']} idea(s) (paper, simulated fills): {mia['t1_before_stop']} "
+        out.append(f"Alerted {mia['ideas_alerted']} idea(s) (paper, simulated fills): {mia['t1_before_stop']} "
                    f"reached target 1 before the stop, {mia['stopped']} hit the stop first, {mia['open']} still "
                    f"open{net}.")
     if yours is not None and mia["ideas_alerted"] is not None:
         matched = len({o["your_symbol"] + str(o["your_opened_at"]) for o in overlap})
-        out.append(f"{matched} of your trade(s) were on the same underlying and side as an alerted MIA idea.")
-        out.append("MIA's paper figures are 1 lot per idea; your figures are your real quantities, so the rupee "
+        out.append(f"{matched} of your trade(s) were on the same underlying and side as an alerted idea.")
+        out.append("The paper figures are 1 lot per idea; your figures are your real quantities, so the rupee "
                    "totals are not like for like.")
     return out
 
@@ -367,7 +367,7 @@ def review(day: str, now: datetime, tracker_body: Any, tracker_reason: str | Non
     unavailable += part
     overlap = overlaps(yours["items"], live) if yours is not None and mia_rows is not None else []
     if yours is None or mia_rows is None:
-        unavailable.append({"part": "overlap", "reason": "needs both your trades and MIA's ideas of the day"})
+        unavailable.append({"part": "overlap", "reason": "needs both your trades and the ideas of the day"})
     return {"date": day, "as_of": now.astimezone(IST).isoformat(), "label": LABEL, "mode": "READ_ONLY",
             "advice": "none: facts only; MarketMind never places, changes or cancels an order",
             "yours": yours, "mia": mia, "overlap": overlap, "facts": facts(yours, mia, overlap),

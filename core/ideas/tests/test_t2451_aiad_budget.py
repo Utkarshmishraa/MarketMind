@@ -53,7 +53,7 @@ def test_the_answer_sends_its_budget_and_waits_only_a_network_margin_longer(monk
 def test_an_aiad_timed_out_answer_is_a_plain_unavailable(monkeypatch):
     _wire(monkeypatch, lambda r: httpx.Response(200, json={"job_id": "j1", "status": "timed_out",
                                                             "error": "no answer within the caller's time budget"}))
-    with pytest.raises(aiad_text.AiadUnavailable, match=f"^AIAD timed out: no answer within {aiad_text.ANSWER_BUDGET_S} s"):
+    with pytest.raises(aiad_text.AiadUnavailable, match=f"^AI service timed out: no answer within {aiad_text.ANSWER_BUDGET_S} s"):
         asyncio.run(aiad_text.answer("why?", {"idea": {}}, "desk_explain"))
 
 

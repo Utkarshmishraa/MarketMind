@@ -1,7 +1,7 @@
 // Page explanations remain available through why? and Help. Learn and Tour belong to the shell.
 
 export const WHY = {
-  trend: 'The market trend reading of the morning plan (MIA\'s regime check on NIFTY): trending up, trending down or sideways. Context, not a signal.',
+  trend: 'The market trend reading of the morning plan (the trend check on NIFTY): trending up, trending down or sideways. Context, not a signal.',
   breadth: 'Advancing vs declining NIFTY 50 companies that have a quote, with how many were quoted. One breadth figure for the whole app.',
   sectors: 'Equal-weighted average move of the priced companies in each sector of the selected index.',
   events: 'The next market event in the exchange and RBI calendar the plan reads: today\'s while the market is open, the next session\'s after the close.',

@@ -326,7 +326,7 @@ describe('my trade lines from fills (FILLS_FIFO_V1), read-only', () => {
     expect(markers[0].price).toBeCloseTo((40 * 118.2 + 25 * 118.25) / 65, 6);
     const { lines, notes } = tradeLines(OPT, fills);
     const titles = lines.map(l => l.title);
-    expect(titles).toEqual(['YOUR OPEN AVG 118.60 (3 fills)', 'YOUR FIRST ENTRY 118.20', 'MIA STOP AT ENTRY 108.00', 'MIA STOP NOW 112.00 (trailed)', 'MIA T1 131.60', 'MIA T2 140.00']);   // T-1510: the rule levels are MIA's in every payload
+    expect(titles).toEqual(['YOUR OPEN AVG 118.60 (3 fills)', 'YOUR FIRST ENTRY 118.20', 'RULE STOP AT ENTRY 108.00', 'RULE STOP NOW 112.00 (trailed)', 'RULE T1 131.60', 'RULE T2 140.00']);   // T-1510: the rule levels are MIA's in every payload
     expect(notes).toEqual([]);
     expect(lines.every(l => l.color !== themeTokens('dark').lineStrong)).toBe(true);   // never the market levels' grey (T-1486)
   });
@@ -335,7 +335,7 @@ describe('my trade lines from fills (FILLS_FIFO_V1), read-only', () => {
       yours: { source: 'BROKER_GTT', gtt_stop: 104.5, gtt_target: 150, own_stop: 110 } };
     const { lines } = tradeLines({ ...OPT, level_sources: sources, user_plan: { stop: 99 } }, []);
     const titles = lines.map(l => l.title);
-    expect(titles).toEqual(expect.arrayContaining(['MIA STOP AT ENTRY 108.00', 'MIA STOP NOW 112.00 (trailed)', 'MIA T1 131.60', 'MIA T2 140.00',
+    expect(titles).toEqual(expect.arrayContaining(['RULE STOP AT ENTRY 108.00', 'RULE STOP NOW 112.00 (trailed)', 'RULE T1 131.60', 'RULE T2 140.00',
       'YOUR OWN STOP 110.00 (your plan)', 'YOUR GTT STOP 104.50', 'YOUR GTT TARGET 150.00']));
     expect(titles.some(t => t.startsWith('MY STOP') || /^MY T\d/.test(t))).toBe(false);   // nothing of MIA's is called "MY"
     expect(titles.some(t => t.startsWith('YOUR OPEN AVG'))).toBe(true);   // the fills are yours
@@ -350,7 +350,7 @@ describe('my trade lines from fills (FILLS_FIFO_V1), read-only', () => {
     const carried = tradeLines({ ...OPT, opened_at_basis: 'CARRIED_FROM_EARLIER_SESSION' }, [], { journalOk: false });
     expect(carried.lines[0].title).toBe('YOUR OPEN AVG 118.60 (fill count unavailable) · carried · price derived');
     const und = tradeLines(OPT, [], { basis: 'underlying' });
-    expect(und.lines.map(l => l.title)).toEqual(['MIA INVALIDATION 25,110.00 (underlying points)']);
+    expect(und.lines.map(l => l.title)).toEqual(['RULE INVALIDATION 25,110.00 (underlying points)']);
   });
   it('T-1529: the stop and target lines come only from level_sources; without it they are UNAVAILABLE, never the raw levels', () => {
     // old code: the leg's raw levels (stop 108, current_stop 112, targets) and user_plan drew MIA / YOUR lines anyway
@@ -362,7 +362,7 @@ describe('my trade lines from fills (FILLS_FIFO_V1), read-only', () => {
     // a closed leg carries the block too (no stop in force): MIA's stop at entry and targets, nothing marked IN FORCE
     const closed = { ...OPT, status: 'CLOSED', entry_price: 118.6, exit_price: 125, level_sources: { ...OPT.level_sources, in_force: null } };
     const titles = tradeLines(closed, []).lines.map(l => l.title);
-    expect(titles).toEqual(expect.arrayContaining(['MIA STOP AT ENTRY 108.00', 'MIA T1 131.60', 'MIA T2 140.00']));
+    expect(titles).toEqual(expect.arrayContaining(['RULE STOP AT ENTRY 108.00', 'RULE T1 131.60', 'RULE T2 140.00']));
     expect(titles.some(t => t.includes('IN FORCE'))).toBe(false);
   });
   it('draws them through deriveChart as markers and my lines (the fills list is the Trades page\'s, T-2507)', () => {
@@ -402,7 +402,7 @@ describe('text alternative', () => {
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00'), { levels: { pdh: 1412.5, pdl: 1390 } }), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
     const on = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { show: { ideas: true, mine: true, labels: true, sessions: true }, shownLines: d.lines })} />);
     for (const id of ['labels', 'sessions']) expect(on).toMatch(new RegExp(`data-toggle="show:${id}"[^>]*aria-pressed="true"`));
-    expect(on).toMatch(/data-toggle="show:ideas"[^>]*aria-pressed="true"[^>]*>MIA levels</);
+    expect(on).toMatch(/data-toggle="show:ideas"[^>]*aria-pressed="true"[^>]*>Rule levels</);
     expect(on).toMatch(/data-toggle="show:mine"[^>]*aria-pressed="true"[^>]*>Your levels</);
     expect(on).not.toMatch(/data-toggle="show:(levels|indicators)"/);   // the duplicate master switches are gone
     expect(text(on)).toMatch(/PDH 1,412\.5/);

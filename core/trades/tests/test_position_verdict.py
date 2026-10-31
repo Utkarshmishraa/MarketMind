@@ -65,7 +65,7 @@ def test_t2225_the_verdict_names_the_stop_in_force_and_the_move_to_cost_as_advic
     644.55): the verdict said "keep the rest with stop 548.90" while Trades and the Desk showed 529.80. SIMULATED."""
     p = {"avg_price": 504.95, "anchor_entry": 548.9, "quantity": 130, "lots": 2, "lot_size": 65, "ltp": 644.55,
          "levels": {"stop": 471.9, "trailing_stop": 529.8, "targets": [601.3, 648.25, 697.0]},
-         "level_sources": {"in_force": {"stop": 529.8, "source": "MIA_RULE", "label": "MIA rule stop"}}}
+         "level_sources": {"in_force": {"stop": 529.8, "source": "MIA_RULE", "label": "the rule stop"}}}
     a = verdict_for(p)
     assert a["action"] == "BOOK" and a["stop"] == 529.8 and a["advised_stop"] == 548.9
     assert a["headline"] == "Book part at T1; keep the rest with stop 529.80 · advice: move it to cost 548.90 · next T2 648.25"

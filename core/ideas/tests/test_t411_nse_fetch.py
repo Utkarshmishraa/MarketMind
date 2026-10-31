@@ -16,7 +16,7 @@ from jobs.jobs import load_loop_schedule
 from market_events import sources as src
 
 FETCHED = datetime(2026, 10, 8, 12, 0, tzinfo=timezone.utc)
-IDENTIFYING = "Mozilla/5.0 (X11; Linux x86_64) MarketMind-MIA/1.0 (personal research tool; low-volume scheduled fetch)"
+IDENTIFYING = "Mozilla/5.0 (X11; Linux x86_64) MarketMind/1.0 (personal research tool; low-volume scheduled fetch)"
 EVENT_URL = "https://www.nseindia.com/api/event-calendar?index=equities"
 BOARD_URL = "https://www.nseindia.com/api/corporate-board-meetings?index=equities"
 HOME = "https://www.nseindia.com/"

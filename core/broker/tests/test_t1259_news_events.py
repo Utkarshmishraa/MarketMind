@@ -58,7 +58,7 @@ def env(monkeypatch, tmp_path):
     InlineThread.started = 0
 
     def no_double_index(_snapshot):
-        raise AssertionError("AIAD's own stories must not be published back into AIAD's knowledge store")
+        raise AssertionError("the AI service's own stories must not be published back into the AI service's knowledge store")
 
     monkeypatch.setattr(knowledge_repository, "index_market_snapshot", no_double_index)
     knowledge_repository.ensure_knowledge_schema()   # the server creates its tables at start-up
@@ -126,7 +126,7 @@ def test_stale_aiad_news_is_projected_and_labelled_stale(monkeypatch, env):
     aiad_answers(monkeypatch, FakeResponse(200, aiad_page(status="STALE", age_minutes=90)))
     fresh = news_events.current()
     assert len(events(env)) == 1
-    assert fresh["status"] == "STALE" and "AIAD news is stale" in fresh["reason"]
+    assert fresh["status"] == "STALE" and "AI news is stale" in fresh["reason"]
 
 
 def test_aiad_off_projects_nothing_and_labels_the_events_stale(monkeypatch, env):
@@ -139,12 +139,12 @@ def test_aiad_off_projects_nothing_and_labels_the_events_stale(monkeypatch, env)
 def test_no_aiad_on_the_machine_is_stale_without_starting_anything(monkeypatch, env):
     monkeypatch.setattr(ai_gateway, "configured", lambda: False)
     assert news_events.refresh() is False and InlineThread.started == 0
-    assert news_events.freshness()["reason"] == "AIAD is not configured on this machine (no client token)"
+    assert news_events.freshness()["reason"] == "The AI service is not configured on this machine (no client token)"
 
 
 def test_before_the_first_projection_the_events_are_labelled_stale(env):
     assert news_events.freshness() == {"status": "STALE", "source": "aiad", "asOf": None,
-                                       "reason": "news events not yet refreshed from AIAD since the server started"}
+                                       "reason": "news events not yet refreshed from the AI service since the server started"}
 
 
 def test_an_old_projection_turns_stale(monkeypatch, env):

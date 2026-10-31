@@ -56,7 +56,7 @@ export default function DeskCase({row, head, steps, readOnly, actions, test = fa
         {head.symbol ? <CopyKiteSymbol symbol={head.symbol} exchange={head.exchange} /> : null}
         {head.kite ? <a className="ui-btn" href="https://kite.zerodha.com/" target="_blank" rel="noopener noreferrer" aria-label="Open Kite (you place the order)"
           title="Opens Kite in a new tab, where YOU place the order. Nothing is pre-filled; MarketMind places no orders.">Open Kite</a> : null}
-        {hasChart(row) ? <button type="button" className="ui-btn" data-quick-view="desk" title={qv ? 'Contract quick view in the app: chart, price, MIA and your levels (key F; Esc closes)' : 'Chart (key F), reference only: opens in the drawer; Esc closes it'}
+        {hasChart(row) ? <button type="button" className="ui-btn" data-quick-view="desk" title={qv ? 'Contract quick view in the app: chart, price, rule and your levels (key F; Esc closes)' : 'Chart (key F), reference only: opens in the drawer; Esc closes it'}
           onClick={ev => { ev.stopPropagation(); openChart(row); }}>{qv ? 'Quick view' : 'Chart'}</button> : null}
         {head.why ? <button type="button" className="ui-btn" aria-expanded={whyOpen} title={head.why.label} aria-label={head.why.label} onClick={() => setWhyOpen(o => !o)}>why?</button> : null}
         {head.past ? <Chip text={head.past.text} tone={head.past.tone} title={head.past.tip} aria-label={head.past.label} data-field="past-results" data-stale={head.past.stale || undefined} /> : null}

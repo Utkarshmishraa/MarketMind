@@ -42,7 +42,7 @@ NETWORK_MARGIN_S = 15
 async def _analyze(body: dict[str, Any], budget: int = GENERATE_BUDGET_S) -> dict[str, Any]:
     base, token = _cfg()
     if not token:
-        raise AiadUnavailable("AIAD not configured (AIAD_CLIENT_TOKEN)")
+        raise AiadUnavailable("AI service not configured (AIAD_CLIENT_TOKEN)")
     from ideas.loopback_url import service_client, within
 
     body = {**body, "constraints": {**(body.get("constraints") or {}), "budget_seconds": budget}}
@@ -62,16 +62,16 @@ async def _analyze(body: dict[str, Any], budget: int = GENERATE_BUDGET_S) -> dic
     except (httpx.HTTPError, asyncio.TimeoutError) as exc:
         raise AiadUnavailable(ai_state.unreachable_reason(exc)) from exc   # T-1195: a stopped AI is "off", not an error
     if r.status_code == 202:
-        raise AiadUnavailable(f"AIAD timed out: no answer within {budget} s; the request was stopped")
+        raise AiadUnavailable(f"AI service timed out: no answer within {budget} s; the request was stopped")
     if r.status_code != 200:
-        raise AiadUnavailable(f"AIAD HTTP {r.status_code}")
+        raise AiadUnavailable(f"AI service HTTP {r.status_code}")
     job = r.json()
     if job.get("status") in ("timed_out", "expired", "cancelled", "error"):
-        raise AiadUnavailable(f"AIAD timed out: no answer within {budget} s" if job.get("status") in ("timed_out", "expired")
-                              else f"AIAD {job.get('status')}: {str(job.get('error') or '')[:160]}")
+        raise AiadUnavailable(f"AI service timed out: no answer within {budget} s" if job.get("status") in ("timed_out", "expired")
+                              else f"AI service {job.get('status')}: {str(job.get('error') or '')[:160]}")
     result = job.get("result") or {}
     if result.get("status") != "ok":
-        raise AiadUnavailable("; ".join(result.get("warnings") or [])[:200] or f"AIAD status {result.get('status')}")
+        raise AiadUnavailable("; ".join(result.get("warnings") or [])[:200] or f"AI service status {result.get('status')}")
     return result
 
 
@@ -89,7 +89,7 @@ def provider(result: dict[str, Any]) -> dict[str, Any]:
     model = last.get("model_id")
     where = {"local": "local model", "cloud": "cloud CLI (opted in on this machine)"}.get(location, "location unknown")
     return {"model": model, "location": location,
-            "label": f"{model or 'unknown model'} via AIAD ({where})"}
+            "label": f"{model or 'unknown model'} ({where})"}
 
 
 async def generate(prompt: str, purpose: str, max_tokens: int = 600) -> tuple[str, str | None]:

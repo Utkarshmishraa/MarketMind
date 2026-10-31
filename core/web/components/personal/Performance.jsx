@@ -190,7 +190,7 @@ export default function Performance({data, error, period, onPeriod, trades = [],
       </div>
       <p className={styles.dim}>{(data.limitations || [])[0]}</p>
     </> : null}
-    <AfterMount placeholder={<section className={styles.performanceCard} data-testid="trades-day-review"><h3 className={styles.sub}>Your day vs MIA</h3>
+    <AfterMount placeholder={<section className={styles.performanceCard} data-testid="trades-day-review"><h3 className={styles.sub}>Your day vs the ideas</h3>
       <p className={styles.dim} role="status">Reading today’s review…</p></section>}><DayVsMia /></AfterMount>
   </section>;
 }

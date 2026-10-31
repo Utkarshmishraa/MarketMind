@@ -235,8 +235,8 @@ export default function ManualTradeJournal({ session: sessionProp, kite: showKit
             {list.map(t => <Fragment key={t.id}>
               <tr>
                 <td className={styles.time}>{istTime(t.entry_at)} → {t.exit_at ? istTime(t.exit_at) : <span className={styles.open}>open</span>}</td>
-                <td className={styles.contract} title={[t.reason, t.note, t.idea_id ? `MIA idea ${t.idea_id}` : ''].filter(Boolean).join(' · ')}>
-                  {t.contract}{t.idea_id && <span className={styles.link}>MIA</span>}<small>{t.reason}</small>
+                <td className={styles.contract} title={[t.reason, t.note, t.idea_id ? `Idea ${t.idea_id}` : ''].filter(Boolean).join(' · ')}>
+                  {t.contract}{t.idea_id && <span className={styles.link}>idea</span>}<small>{t.reason}</small>
                 </td>
                 <td className={styles.num}>{t.lots}×{t.lot_size}</td>
                 <td className={styles.num}>{price(t.entry_price)}</td>
@@ -279,15 +279,15 @@ export default function ManualTradeJournal({ session: sessionProp, kite: showKit
     <details className={styles.manual}>
       <summary className={styles.manualSummary}>
         <span>Add a trade not in this Kite account</span>
-        <span className={styles.badge} title="Records what you traded yourself elsewhere. MIA stays in SHADOW; nothing is placed, sized or approved.">MANUAL · evidence only</span>
+        <span className={styles.badge} title="Records what you traded yourself elsewhere. MarketMind stays in SHADOW; nothing is placed, sized or approved.">MANUAL · evidence only</span>
       </summary>
     <form onSubmit={record} className={styles.form} aria-label="Record a manual trade">
       <label className={styles.span3}>Contract
         <input required maxLength={80} value={form.contract} onChange={set('contract')} placeholder="e.g. NIFTY 25000 CE 7 Oct" />
       </label>
-      <label className={styles.span3}>From MIA idea
+      <label className={styles.span3}>From an idea
         <select value={form.ideaId} onChange={pickIdea} disabled={!ideaOptions.length}>
-          <option value="">{ideaOptions.length ? 'None (my own trade)' : (ideas.error ? 'Ideas unavailable' : 'No MIA F&O ideas today')}</option>
+          <option value="">{ideaOptions.length ? 'None (my own trade)' : (ideas.error ? 'Ideas unavailable' : 'No F&O ideas today')}</option>
           {ideaOptions.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
         </select>
       </label>
@@ -301,7 +301,7 @@ export default function ManualTradeJournal({ session: sessionProp, kite: showKit
       <label className={styles.span2}>Reason<input required maxLength={500} value={form.reason} onChange={set('reason')} placeholder="Why you took it" /></label>
       <label className={styles.span2}>Note<input maxLength={1000} placeholder="optional" value={form.note} onChange={set('note')} /></label>
       <div className={styles.submit}>
-        <WarningTooltip className={styles.warned} tooltipClassName={styles.tooltip} warning="Saves a record of a trade you already placed yourself, in the Trade Tracker, as evidence for the after-market review. It places nothing, and MIA stays in SHADOW. Do not enter account numbers or passwords.">
+        <WarningTooltip className={styles.warned} tooltipClassName={styles.tooltip} warning="Saves a record of a trade you already placed yourself, in the Trade Tracker, as evidence for the after-market review. It places nothing, and MarketMind stays in SHADOW. Do not enter account numbers or passwords.">
           <button type="submit" className={styles.primary} disabled={saving}>{saving ? 'Saving…' : 'Record trade'}</button>
         </WarningTooltip>
       </div>
@@ -320,6 +320,6 @@ export default function ManualTradeJournal({ session: sessionProp, kite: showKit
         {manualTable(closedManual)}
       </details>}
     </section>}
-    <p className={styles.foot}>{showKite ? 'Kite rows are read-only from your account. ' : 'Kite positions and closed trades are listed above, read-only from your account. '}Manual P&amp;L is gross (exit − entry) × lots × lot size, before brokerage, taxes and slippage. These records never feed MIA's risk limits or approvals.</p>
+    <p className={styles.foot}>{showKite ? 'Kite rows are read-only from your account. ' : 'Kite positions and closed trades are listed above, read-only from your account. '}Manual P&amp;L is gross (exit − entry) × lots × lot size, before brokerage, taxes and slippage. These records never feed the system's risk limits or approvals.</p>
   </section>;
 }

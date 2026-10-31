@@ -151,7 +151,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
                 review["narrative_provider"] = out["provider"]
                 review["narrative_checks"] = out["checks"]
             except AiadUnavailable as exc:
-                review["narrative_error"] = f"AI explanation unavailable (AIAD): {exc}"
+                review["narrative_error"] = f"AI explanation unavailable (AI service): {exc}"
         return review
 
     @router.get("/api/ideas/ideas/{idea_id}/chart")

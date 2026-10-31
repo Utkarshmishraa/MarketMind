@@ -306,7 +306,7 @@ def projects() -> None:
 
 @app.command("market-explain")
 def market_explain(
-    decision_file: str = typer.Argument(..., help="JSON file holding a MIA decision payload"),
+    decision_file: str = typer.Argument(..., help="JSON file holding an Orchestrator decision payload"),
     as_of: str = typer.Option(None, help="Judge freshness as of this ISO time (default: now)"),
     freshness: float = typer.Option(120.0, help="Seconds before an observation counts as stale"),
     as_json: bool = typer.Option(False, "--json", help="Print the full result as JSON"),
@@ -352,7 +352,7 @@ def market_explain(
     raise typer.Exit(0 if result.status == "ok" else 1)
 
 
-client_app = typer.Typer(help="Service clients (for example MIA) that call the intelligence API")
+client_app = typer.Typer(help="Service clients (for example the Orchestrator) that call the intelligence API")
 app.add_typer(client_app, name="client")
 
 
@@ -417,7 +417,7 @@ def client_revoke(name: str) -> None:
     typer.echo("Revoked." if revoke(_db(), name) else f"No active client named {name!r}.")
 
 
-reference_app = typer.Typer(help="Reference alerts (Liquide) kept as evidence and compared daily with MIA")
+reference_app = typer.Typer(help="Reference alerts (Liquide) kept as evidence and compared daily with MarketMind")
 app.add_typer(reference_app, name="reference")
 
 
@@ -487,7 +487,7 @@ def reference_inbox(folder: Path, session: str = typer.Option("", help="Trading 
 @reference_app.command("daily")
 def reference_daily(
     session: str = typer.Option("", help="Trading date YYYY-MM-DD (default: today, IST)"),
-    mia_url: str = typer.Option("", help="MIA address (default: AIAD_MIA_URL or http://127.0.0.1:8001)"),
+    mia_url: str = typer.Option("", help="Orchestrator address (default: AIAD_MIA_URL or http://127.0.0.1:8001)"),
 ) -> None:
     """Compare the day's reference alerts with MIA's ideas and record the report."""
     import json
@@ -650,7 +650,7 @@ def init() -> None:
 
 @app.command()
 def warm(unload: bool = typer.Option(False, "--unload", help="free the GPU (after the close)"),
-         model: str = typer.Option(None, help="model tag; default: the one AIAD would pick"),
+         model: str = typer.Option(None, help="model tag; default: the one the AI service would pick"),
          until: str = typer.Option(None, "--until", help="end HH:MM IST of today's session window (the host "
                                                           "watchdog passes it; without it: the end already told today, "
                                                           "else the idle keep-alive)"),
@@ -724,7 +724,7 @@ def serve(port: int = 8766) -> None:
 
     # T-1159: AIAD is the news writer unless MARKETMIND_NEWS_WRITER=server (then MIA's server is, never both).
     if news_job.register_writer():
-        typer.echo("News ingestion: AIAD is the news writer (MARKETMIND_NEWS_WRITER).")
+        typer.echo("News ingestion: the AI service is the news writer (MARKETMIND_NEWS_WRITER).")
     config = uvicorn.Config(create_app(token), log_level="warning")
     uvicorn.Server(config).run(sockets=[sock])
 
@@ -734,7 +734,7 @@ app.add_typer(knowledge_app, name="knowledge")
 
 
 @knowledge_app.command("import-sqlite")
-def knowledge_import(path: str, merge: bool = typer.Option(False, "--merge", help="Add only documents AIAD does not have yet")) -> None:
+def knowledge_import(path: str, merge: bool = typer.Option(False, "--merge", help="Add only documents the AI service does not have yet")) -> None:
     """Copy an existing host knowledge database (same schema, read-only) into AIAD (empty store, or --merge)."""
     from aiad.knowledge.store import import_from_sqlite
 
@@ -772,7 +772,7 @@ def knowledge_evaluate(
 
 
 @knowledge_app.command("intake")
-def knowledge_intake(mia_url: str = typer.Option("", help="MIA Orchestrator (default: AIAD_MIA_URL)")) -> None:
+def knowledge_intake(mia_url: str = typer.Option("", help="Orchestrator (default: AIAD_MIA_URL)")) -> None:
     """Pull recent Orchestrator evidence from MIA into the knowledge store (run by a timer)."""
     import json
 
@@ -788,7 +788,7 @@ def knowledge_intake(mia_url: str = typer.Option("", help="MIA Orchestrator (def
     raise typer.Exit(0 if out["status"] == "OK" else 2)
 
 
-news_app = typer.Typer(help="News ingestion (T-1159: AIAD is the single news writer)")
+news_app = typer.Typer(help="News ingestion (T-1159: the AI service is the single news writer)")
 app.add_typer(news_app, name="news")
 
 
@@ -801,7 +801,7 @@ def news_ingest() -> None:
     from aiad.news.writer import aiad_writes
 
     if not aiad_writes():
-        typer.echo(json.dumps({"status": "REFUSED", "reason": "MARKETMIND_NEWS_WRITER=server: MIA's server is the news writer"}))
+        typer.echo(json.dumps({"status": "REFUSED", "reason": "MARKETMIND_NEWS_WRITER=server: the core server is the news writer"}))
         raise typer.Exit(2)
     out = run_once()
     typer.echo(json.dumps(out))

@@ -64,7 +64,7 @@ def _down(*_a, **_k):
 
 
 def _timeout(*_a, **_k):
-    raise httpx.ReadTimeout("SIMULATED: AIAD too slow")
+    raise httpx.ReadTimeout("SIMULATED: AI service too slow")
 
 
 @pytest.mark.parametrize("mode,call,expected", [

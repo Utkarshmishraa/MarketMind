@@ -57,7 +57,7 @@ export function quoteWhy(staleSeconds) {
 export const WHY = {
   kite: `The Kite access token expires at ${KITE_TOKEN.expiresAt} the next day (${KITE_TOKEN.source}, read ${KITE_TOKEN.read}). Kite allows one session per `
     + 'API key, so log in on the live PC only: the dev PC never logs in, because a login there would log the live PC out.',
-  data: 'Market data comes from Kite through the market-data service of MIA (the one source). Prices: the age of the oldest index quote; capture: the collector that records the session; a stopped Kite stream reads "No feed".',
+  data: 'Market data comes from Kite through the market-data service (the one source). Prices: the age of the oldest index quote; capture: the collector that records the session; a stopped Kite stream reads "No feed".',
 };
 
 export const TOUR = [

@@ -30,10 +30,10 @@ export const CODES = {
   // from, in words (the source names the premarket-plan read model and the cards send)
   KITE_CLOSED: 'Kite, last values at the close',
   KITE_LAST_SESSION: 'Kite, last session',
-  'Orchestrator regime snapshot': "MIA's market trend check",
-  'Orchestrator session outcomes': "MIA's idea results",
-  'Orchestrator inbox': "MIA's 09:30 NIFTY plan",
-  'GET /api/ideas/premarket-plan': "MIA's pre-market plan",
+  'Orchestrator regime snapshot': 'the market trend check',
+  'Orchestrator session outcomes': 'idea results',
+  'Orchestrator inbox': 'the 09:30 NIFTY plan',
+  'GET /api/ideas/premarket-plan': 'the pre-market plan',
   'F&O ban list': 'NSE F&O ban list',
   MemoryError: 'ran out of its memory allowance',   // T-2080: a Test-a-day run's failure (status.json error)
   KITE_REST_POSITIONS: 'Kite positions snapshot (delayed)',
@@ -52,7 +52,7 @@ export const CODES = {
   TODAY_CARRY_AT_PREV_CLOSE_FILLS_FIFO_V1: "carried lots valued from yesterday's close, today's fills first in first out",
   TODAY_OPENED_TODAY_FILLS_FIFO_V1: "counted from today's own fills, first in first out",
   FILLS_FIFO_V1: 'counted from your own fills, first in first out',
-  MIA_ESTIMATE_COSTS_YAML: "estimated from MIA's charge rates, not the broker contract note",
+  MIA_ESTIMATE_COSTS_YAML: 'estimated from the configured charge rates, not the broker contract note',
   TRACKER_PNL_CONTRACT_V1: 'version 1',   // shown as "Tracker P&L contract (version 1)"
   EXECUTED_ORDERS: 'per executed order',
   // idea families and strategies (their register ids)

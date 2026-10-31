@@ -59,7 +59,7 @@ def _ai_model_call(method: str, path: str, body: dict | None = None):
 
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     if not ai_gateway.configured():
-        return {"state": "unavailable", "detail": "AIAD is not configured on this server", "checked_at": now}
+        return {"state": "unavailable", "detail": "The AI service is not configured on this server", "checked_at": now}
     try:
         r = ai_gateway.request(method, path, timeout=10.0, **({"json": body} if body is not None else {}))
     except httpx.HTTPError as exc:
@@ -72,8 +72,8 @@ def _ai_model_call(method: str, path: str, body: dict | None = None):
     if r.status_code >= 400:
         detail = body.get("detail") if isinstance(body, dict) else None
         return JSONResponse(status_code=r.status_code if r.status_code in (403, 429) else 502,
-                            content={"detail": str(detail or f"AIAD HTTP {r.status_code}")[:300]})
-    return body if isinstance(body, dict) else {"state": "unavailable", "detail": "AIAD answered no JSON",
+                            content={"detail": str(detail or f"AI service HTTP {r.status_code}")[:300]})
+    return body if isinstance(body, dict) else {"state": "unavailable", "detail": "AI service answered no JSON",
                                                 "checked_at": now}
 
 
@@ -106,18 +106,18 @@ def ai_model_warm():
 # Every part of MarketMind with a link and a live check (board T-135). Checked from the server, so the page
 # works without cross-origin access to each service. 401/403 means "running, needs a token" (AIAD API).
 SYSTEM_LINKS = [
-    ("MIA", "Dashboard", "http://127.0.0.1:3000/dashboard", "http://127.0.0.1:3000/dashboard", "Market overview, heatmap, movers"),
-    ("MIA", "Orchestrator", "http://127.0.0.1:8001/", "http://127.0.0.1:8001/health", "Decisions, ideas, approval inbox, charts, replay"),
-    ("MIA", "Live chart", "http://127.0.0.1:3000/chart", "http://127.0.0.1:3000/chart", "NIFTY / Bank NIFTY / FINNIFTY candles"),
-    ("MIA APIs", "Insight data API (Kite)", "http://127.0.0.1:8004/docs", "http://127.0.0.1:8004/health", "Option chain, OI analytics, indices built from Kite"),
-    ("MIA", "Development board", "http://127.0.0.1:3000/development", "http://127.0.0.1:3000/development", "docs/BOARD.md: tickets and owners"),
-    ("MIA APIs", "MarketMind server API", "http://127.0.0.1:8000/docs", "http://127.0.0.1:8000/health", "Kite session, quotes, news, portfolio (API docs)"),
-    ("MIA APIs", "Orchestrator API", "http://127.0.0.1:8001/docs", "http://127.0.0.1:8001/health", "Decisions, ideas, AI validations (API docs)"),
-    ("MIA APIs", "Trade Tracker API", "http://127.0.0.1:8002/docs", "http://127.0.0.1:8002/api/trades/status", "Trade lifecycle (API docs)"),
+    ("MarketMind", "Dashboard", "http://127.0.0.1:3000/dashboard", "http://127.0.0.1:3000/dashboard", "Market overview, heatmap, movers"),
+    ("MarketMind", "Orchestrator", "http://127.0.0.1:8001/", "http://127.0.0.1:8001/health", "Decisions, ideas, approval inbox, charts, replay"),
+    ("MarketMind", "Live chart", "http://127.0.0.1:3000/chart", "http://127.0.0.1:3000/chart", "NIFTY / Bank NIFTY / FINNIFTY candles"),
+    ("Service APIs", "Insight data API (Kite)", "http://127.0.0.1:8004/docs", "http://127.0.0.1:8004/health", "Option chain, OI analytics, indices built from Kite"),
+    ("MarketMind", "Development board", "http://127.0.0.1:3000/development", "http://127.0.0.1:3000/development", "docs/BOARD.md: tickets and owners"),
+    ("Service APIs", "MarketMind server API", "http://127.0.0.1:8000/docs", "http://127.0.0.1:8000/health", "Kite session, quotes, news, portfolio (API docs)"),
+    ("Service APIs", "Orchestrator API", "http://127.0.0.1:8001/docs", "http://127.0.0.1:8001/health", "Decisions, ideas, AI validations (API docs)"),
+    ("Service APIs", "Trade Tracker API", "http://127.0.0.1:8002/docs", "http://127.0.0.1:8002/api/trades/status", "Trade lifecycle (API docs)"),
     # T-1277: the AIAD web app (:3100) is retired (T-1225); its screens live in this site under /ai.
     ("AI", "AI", "http://127.0.0.1:3000/system?tab=ai", "http://127.0.0.1:3000/system?tab=ai", "System › AI: model state, local model, answer times (T-1403)"),
     ("AI", "News & knowledge", "http://127.0.0.1:3000/news?tab=knowledge", "http://127.0.0.1:3000/news?tab=knowledge", "News › Knowledge: market news and evidence search (T-1403)"),
-    ("AIAD", "AIAD API", "http://127.0.0.1:8766/docs", "http://127.0.0.1:8766/v1/health", "AI gateway (needs a token)"),
+    ("AI", "AI service API", "http://127.0.0.1:8766/docs", "http://127.0.0.1:8766/v1/health", "AI gateway (needs a token)"),
     ("Local AI", "Ollama", "http://127.0.0.1:11434/api/tags", "http://127.0.0.1:11434/api/version", "Installed local models"),
 ]
 

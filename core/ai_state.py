@@ -28,4 +28,4 @@ def is_off(exc: BaseException) -> bool:
 
 def unreachable_reason(exc: BaseException) -> str:
     """The reason a reader is shown for a failed AIAD call."""
-    return AI_OFF_TEXT if is_off(exc) else f"AIAD unreachable: {type(exc).__name__}"
+    return AI_OFF_TEXT if is_off(exc) else f"AI service unreachable: {type(exc).__name__}"

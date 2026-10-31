@@ -67,7 +67,7 @@ export function schedulerJobCards(health) {
     const finished = job.finished_at ? Date.parse(job.finished_at) : NaN;
     const failed = job.status === 'FAILED' || job.status === 'TIMEOUT';
     return {
-      id: `scheduler-${job.job}`, name: `After-close: ${plainCode(job.job)}`, owner: 'MIA batch scheduler',
+      id: `scheduler-${job.job}`, name: `After-close: ${plainCode(job.job)}`, owner: 'After-close batch scheduler',
       status: job.status, last_run_at: job.started_at, interval_seconds: null,
       duration_ms: Number.isFinite(started) && Number.isFinite(finished) ? finished - started : null,
       error: failed ? `${job.status} for session ${job.session} after ${job.attempts} attempt(s): ${job.reason || 'no reason recorded'}` : null,

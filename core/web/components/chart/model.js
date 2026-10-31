@@ -340,7 +340,7 @@ export function tradeLines(trade, fills, { basis = 'premium', journalOk = true }
   const add = (key, title, price, { tone, ...style }) => { const p = num(price); if (p !== null) lines.push({ id: `mine:${key}:${p}`, group: 'mine', owner: /^YOUR\b/.test(title) ? 'yours' : 'mia', title, price: p, color: chartColor(tone), ...style }); };
   if (basis === 'underlying') {
     const inv = num(lv.underlying_invalidation);
-    if (inv !== null) add('inv', `MIA INVALIDATION ${fixed(inv)} (underlying points)`, inv, MINE.inv);
+    if (inv !== null) add('inv', `RULE INVALIDATION ${fixed(inv)} (underlying points)`, inv, MINE.inv);
     else notes.push('No underlying invalidation in the Tracker data for this trade: not drawn.');
     notes.push('Entry, stop and target lines are premium prices: they are drawn on the contract chart.');
     return { lines, notes };
@@ -369,7 +369,7 @@ export function tradeLines(trade, fills, { basis = 'premium', journalOk = true }
     return { lines, notes };
   }
   const mia = src.mia || {}, yours = src.yours || {};
-  const owner = 'MIA';
+  const owner = 'RULE';
   // T-2050: the line of the stop IN FORCE (level_sources.in_force: your plan > your GTT > MIA rule) says so; a MIA trail
   // that is not in force says that too, so no line reads as "the stop" by mistake.
   const force = src.in_force ? stopForce.stopInForce(trade) : null;

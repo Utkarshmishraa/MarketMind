@@ -38,7 +38,7 @@ def test_settings_route_validates_real_payload_without_hardware_fields(client):
     response = client.get("/settings")
     assert response.status_code == 200, response.text[:300]
     body = response.json()
-    assert body["summary"]["gpu"] == "Managed by AIAD" and body["summary"]["npu"] == "Managed by AIAD"
+    assert body["summary"]["gpu"] == "Managed by the AI service" and body["summary"]["npu"] == "Managed by the AI service"
     assert body["supportedModels"] == []
 
 

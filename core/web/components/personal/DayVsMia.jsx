@@ -13,15 +13,15 @@ export default function DayVsMia() {
   const day = F.todayIst();
   const query = useQuery({queryKey: ['trades-day-review', day], queryFn: () => getJson(deskApi(`/personal/day-review?date=${encodeURIComponent(day)}`)),
     refetchInterval: () => sessionPeriod(60000), refetchIntervalInBackground: false, retry: false});
-  if (query.error) return <section className={styles.performanceCard} data-testid="trades-day-review"><h3 className={styles.sub}>Your day vs MIA</h3>
+  if (query.error) return <section className={styles.performanceCard} data-testid="trades-day-review"><h3 className={styles.sub}>Your day vs the ideas</h3>
     <p className={styles.empty}>The day review could not be read: {query.error.message || 'network'}.</p></section>;
-  if (!query.data) return <section className={styles.performanceCard} data-testid="trades-day-review"><h3 className={styles.sub}>Your day vs MIA</h3>
+  if (!query.data) return <section className={styles.performanceCard} data-testid="trades-day-review"><h3 className={styles.sub}>Your day vs the ideas</h3>
     <p className={styles.dim} role="status">Reading today’s review…</p></section>;
   const view = M.dayReviewView(query.data);
-  if (!view.available) return <section className={styles.performanceCard} data-testid="trades-day-review"><h3 className={styles.sub}>Your day vs MIA</h3>
+  if (!view.available) return <section className={styles.performanceCard} data-testid="trades-day-review"><h3 className={styles.sub}>Your day vs the ideas</h3>
     <p className={styles.dim}>{view.text}</p></section>;
   return <section className={styles.performanceCard} data-testid="trades-day-review">
-    <h3 className={styles.sub}>Your day vs MIA</h3>
+    <h3 className={styles.sub}>Your day vs the ideas</h3>
     {[view.yours, view.mia].map((part, index) => <section key={part.title} data-testid={index === 0 ? 'dayreview-yours' : 'dayreview-mia'}>
       <h4 className={styles.sub}>{part.title} <span className="ui-chip" data-tone="mute">{part.tag}</span></h4>
       {part.unavailable ? <p className={styles.empty}>Not available: {part.unavailable}</p> : <FactRows facts={kv(part.rows)} label={part.title} />}

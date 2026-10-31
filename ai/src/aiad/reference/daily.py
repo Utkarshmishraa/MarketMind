@@ -22,7 +22,7 @@ def run_daily(conn: sqlite3.Connection, session: date, connector: MiaConnector |
         return {"status": "NO_REFERENCE", "report": report, "cumulative": compare.cumulative(conn)}
     if connector is None:
         report = {"session": session.isoformat(), "rows": [], "summary": None,
-                  "notes": ["MIA address is not usable."]}
+                  "notes": ["Orchestrator address is not usable."]}
         compare.store_report(conn, report, "MIA_UNAVAILABLE")
         return {"status": "MIA_UNAVAILABLE", "report": report, "cumulative": compare.cumulative(conn)}
     try:
@@ -32,15 +32,15 @@ def run_daily(conn: sqlite3.Connection, session: date, connector: MiaConnector |
         ideas = list(merged.values())
     except ConnectorError as exc:
         report = {"session": session.isoformat(), "rows": [], "summary": None,
-                  "notes": [f"MIA could not provide ideas: {exc}"]}
+                  "notes": [f"The Orchestrator could not provide ideas: {exc}"]}
         compare.store_report(conn, report, "MIA_UNAVAILABLE")
         return {"status": "MIA_UNAVAILABLE", "report": report, "cumulative": compare.cumulative(conn)}
     report = compare.compare_session(session, reference, ideas)
     report["mia_ideas_pulled"] = len(ideas)
     if not ideas:
         report["notes"].append(
-            "MIA's live idea store returned no ideas, so every reference alert shows as reference-only. "
-            "That reflects MIA's stored data, not a measured miss."
+            "The live idea store returned no ideas, so every reference alert shows as reference-only. "
+            "That reflects the stored ideas, not a measured miss."
         )
     compare.store_report(conn, report, "OK")
     return {"status": "OK", "report": report, "cumulative": compare.cumulative(conn)}

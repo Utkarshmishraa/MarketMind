@@ -156,7 +156,7 @@ def run(conn: sqlite3.Connection, lines: Iterable[str], *, verify_only: bool = F
     """Copy (unless verify_only) and verify. Returns the report; report["status"] is PASSED, FAILED or BUSY."""
     now = now or datetime.now(UTC)
     if not verify_only and not store.acquire_lease(conn, holder, now):
-        return {"status": "BUSY", "reason": "another AIAD process holds the news writer lease; run again shortly"}
+        return {"status": "BUSY", "reason": "another AI process holds the news writer lease; run again shortly"}
     digest, rows, per_date, manifest = hashlib.sha256(), 0, {}, None
     copied, rejected, item_ids, samples, bad_lines, pending = 0, [], set(), [], 0, 0
     try:

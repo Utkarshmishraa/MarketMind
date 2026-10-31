@@ -62,10 +62,10 @@ describe('what the quick view shows', () => {
   it('MIA levels vs YOUR GTT, labelled as on the Charts page', () => {
     const {lines} = quickLevels({position: LEG, idea: null, symbol: c.symbol});
     const by = owner => lines.filter(l => l.owner === owner).map(l => l.title);
-    expect(by('mia')).toEqual(['MIA STOP AT ENTRY 4.05', 'MIA T1 8.70', 'MIA T2 10.85']);
+    expect(by('mia')).toEqual(['RULE STOP AT ENTRY 4.05', 'RULE T1 8.70', 'RULE T2 10.85']);
     expect(by('yours')).toEqual(expect.arrayContaining(['YOUR OPEN AVG 6.60 (0 fills)', 'YOUR GTT STOP 5.00', 'YOUR GTT TARGET 12.00']));
     const idea = {idea_id: 'I3', status: 'ACTIVE', kind: 'OPTION', symbol: 'NIFTY', side: 'BUY', entry: 120, stop: 90, targets: [150], contract: {tradingsymbol: 'NIFTY26O2025000CE'}};
-    expect(quickLevels({position: null, idea, symbol: 'NIFTY26O2025000CE'}).lines.map(l => l.title)).toEqual(['MIA IDEA BUY ENTRY 120', 'MIA IDEA STOP 90', 'MIA IDEA T1 150']);
+    expect(quickLevels({position: null, idea, symbol: 'NIFTY26O2025000CE'}).lines.map(l => l.title)).toEqual(['IDEA BUY ENTRY 120', 'IDEA STOP 90', 'IDEA T1 150']);
     expect(quickLevels({position: null, idea: null, symbol: 'X'}).notes[0]).toMatch(/^No levels/);
   });
   it('the last price names its source; T-1445: no age while fresh, STALE · N min only when stale', () => {
@@ -95,7 +95,7 @@ describe('what the quick view shows', () => {
     const v = quickViewModel({contract: c, position: LEG, idea: {idea_id: 'I9', status: 'ACTIVE', symbol: 'KALYANKJIL'}, nowMs: NOW, staleSeconds: 120});
     expect(v.title).toBe('KALYANKJIL OCT 530 PE (SIMULATED)');
     expect(v.ltp).toMatchObject({text: '6.87', chip: ''});
-    expect(v.links.map(l => [l.kind, l.status])).toEqual([['Your trade', 'OPEN'], ['MIA idea', 'ACTIVE']]);
+    expect(v.links.map(l => [l.kind, l.status])).toEqual([['Your trade', 'OPEN'], ['Idea', 'ACTIVE']]);
     expect(v.chartHref).toBe('/chart?trade=O1');
   });
 });

@@ -59,14 +59,14 @@ def request(method: str, path: str, *, timeout: float = 10.0, **kw) -> httpx.Res
 
 
 def _read_status(_key=None) -> dict:
-    data: dict[str, Any] = {"available": False, "configured": configured(), "provider": "AIAD"}
+    data: dict[str, Any] = {"available": False, "configured": configured(), "provider": "local AI"}
     if configured():
         try:
             r = request("GET", "/v1/intelligence/status", timeout=5.0)
             if r.status_code == 200:
-                data = {**r.json(), "available": True, "configured": True, "provider": "AIAD"}
+                data = {**r.json(), "available": True, "configured": True, "provider": "local AI"}
             else:
-                data["error"] = f"AIAD HTTP {r.status_code}"
+                data["error"] = f"AI service HTTP {r.status_code}"
         except httpx.HTTPError as exc:
             data["error"] = ai_state.unreachable_reason(exc)   # T-1195: "AI is off: start it on System" when stopped
             data["off"] = ai_state.is_off(exc)
@@ -94,7 +94,7 @@ def _record(task: str, ok: bool, seconds: float, model: str | None, error: str |
 
 def usage_snapshot() -> dict:
     with _lock:
-        return {"provider": "AIAD", "byTask": json.loads(json.dumps(_usage))}
+        return {"provider": "local AI", "byTask": json.loads(json.dumps(_usage))}
 
 
 def last_telemetry() -> dict:

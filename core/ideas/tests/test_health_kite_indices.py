@@ -119,7 +119,7 @@ def test_market_indices_come_from_the_kite_insight_with_source_time(app_factory)
     assert body["breadth"] == {"advances": 13, "declines": 35, "ratio": 0.37, "constituents_quoted": 50}
     assert body["source"] == "KITE_CLOSED" and verdict["status"] == "DELAYED"
     assert verdict["observed_at"] == "2026-10-01T10:00:00+00:00" and verdict["feed"] == "INSIGHT_DATA"
-    assert verdict["label"].startswith("Kite via MIA Insight data")
+    assert verdict["label"].startswith("Kite via Insight data")
 
 
 def test_market_indices_relay_last_session_unchanged(app_factory):

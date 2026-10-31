@@ -14,14 +14,14 @@ const LEG = {status: 'OPEN', side: 'BUY', quantity: 500, avg_price: 32.15, ltp: 
 describe('T-2228 a stop the price is already past', () => {
   it('a buy below its stop: the stop has been passed, never "if the price falls"', () => {
     const s = riskSentence(LEG);
-    expect(s.text).toBe('The price ₹27.70 is already below MIA rule stop ₹38.15: the stop has been passed.');
+    expect(s.text).toBe('The price ₹27.70 is already below the rule stop ₹38.15: the stop has been passed.');
     expect(s.text).not.toMatch(/If the price falls/);
   });
   it('a short above its stop says above; a price on the right side keeps the "if" sentence', () => {
     const short = {...LEG, side: 'SELL', ltp: 41, risk_now: {stop: 40, stop_source: 'MIA_RULE', risk_at_stop: 300}};
-    expect(riskSentence(short).text).toBe('The price ₹41.00 is already above MIA rule stop ₹40.00: the stop has been passed.');
-    expect(riskSentence({...short, ltp: 39}).text).toMatch(/^If the price rises to MIA rule stop ₹40\.00, you lose about/);
-    expect(riskSentence({...LEG, ltp: 40}).text).toMatch(/^If the price falls to MIA rule stop ₹38\.15, you keep about/);
+    expect(riskSentence(short).text).toBe('The price ₹41.00 is already above the rule stop ₹40.00: the stop has been passed.');
+    expect(riskSentence({...short, ltp: 39}).text).toMatch(/^If the price rises to the rule stop ₹40\.00, you lose about/);
+    expect(riskSentence({...LEG, ltp: 40}).text).toMatch(/^If the price falls to the rule stop ₹38\.15, you keep about/);
   });
 });
 

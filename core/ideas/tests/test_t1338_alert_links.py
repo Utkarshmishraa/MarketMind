@@ -66,7 +66,7 @@ def test_a_buy_on_the_exact_contract_after_the_alert_links_automatically(env):
     assert "linked automatically" in link["state_reason"] and "did not approve" in link["state_reason"]
     assert link["history"][0]["by"] == "auto-link (alert match)"
     row = body["active"][0]
-    assert row["source_label"] == "MIA idea · linked automatically (alerted, not approved)"
+    assert row["source_label"] == "Idea · linked automatically (alerted, not approved)"
     assert row["link"]["basis"] == "AUTO_ALERT" and row["idea"]["idea_id"] == "750ba83d" and row["hint"] is None
     assert row["execution_comparison"] is not None   # the Desk compares the fill with the idea's plan
     # T-1186: the trade's deterministic evidence state against the linked idea (not classified by the user: INFERRED)
@@ -94,7 +94,7 @@ def test_two_alerted_ideas_on_one_contract_stay_unlinked_with_the_reason(env):
     row = build(store, "13:36")["active"][0]
     assert store.links() == [] and row["link"] is None
     assert row["hint"]["idea_ids"] == ["i1", "i2"]
-    assert row["hint"]["note"].startswith("not linked: 2 alerted MIA ideas on this exact contract today")
+    assert row["hint"]["note"].startswith("not linked: 2 alerted ideas on this exact contract today")
 
 
 def test_a_get_shows_the_match_and_writes_nothing(env):
@@ -103,7 +103,7 @@ def test_a_get_shows_the_match_and_writes_nothing(env):
     tracker.items = [position("p1", SYMBOL, "13:35")]
     body = asyncio.run(monitor.build_monitor(store, "http://tracker.test", (None, None), _no_gate, now=at("13:36")))
     assert store.links() == []   # T-442: a GET never writes
-    assert body["active"][0]["hint"]["note"].startswith("matches the MIA idea alerted on this exact contract")
+    assert body["active"][0]["hint"]["note"].startswith("matches the idea alerted on this exact contract")
 
 
 async def _no_gate(items):

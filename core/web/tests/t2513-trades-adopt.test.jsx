@@ -17,7 +17,7 @@ const NOW = Date.parse('2026-10-08T11:45:00+05:30');
 const ctxFor = (extra = {}) => ({ config, now: NOW, phone: false, day: { entries_today: 1 }, learn: false, strip: {}, ...extra });
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
 
-const SOURCES = { in_force: { stop: 96, source: 'MIA_RULE', label: 'MIA rule stop' },
+const SOURCES = { in_force: { stop: 96, source: 'MIA_RULE', label: 'the rule stop' },
   mia: { source: 'MIA_RULE', status: 'AVAILABLE', stop: 96, initial_stop: 96, trailed: false, targets: [125, 140] },
   yours: { source: 'BROKER_GTT', gtt_status: 'NO_GTT', gtt_stop: null, gtt_target: null, own_stop: null } };
 const OPEN = { id: 'P-SIM-7', status: 'OPEN', source: 'PERSONAL', tradingsymbol: 'NIFTY26O1325200CE', display_name: 'NIFTY 13th w OCT 25200 CE',
@@ -94,7 +94,7 @@ describe('T-2513 Track with this plan and the trade evidence on Trades > Selecte
 
 describe('T-2513 Trades reads an open leg\'s levels through lib/position-levels.js positionLevels', () => {
   it('the row, the rule table, the key cards and the ladder take the targets from the one level block, never the raw levels', () => {
-    expect(openRowLevels(OPEN).find(l => l.key === 't1')).toMatchObject({ value: '125.00', title: 'Target 1 (MIA rule)' });
+    expect(openRowLevels(OPEN).find(l => l.key === 't1')).toMatchObject({ value: '125.00', title: 'Target 1 (rule)' });
     expect(ruleLevels(OPEN).rows.filter(r => /^t\d$/.test(r.key)).map(r => r.value)).toEqual([125, 140]);
     expect(keyCards(OPEN, { open: true, now: NOW }).find(c => c.key === 'target')).toMatchObject({ value: '125.00' });
     expect(priceLadder(OPEN, { open: true }).filter(r => r.kind === 'target' && !r.missing).map(r => r.price)).toEqual([140, 125]);
@@ -104,6 +104,6 @@ describe('T-2513 Trades reads an open leg\'s levels through lib/position-levels.
   it('a leg without the level block has no MIA target (T-1529), and the stop is still the stop in force', () => {
     const bare = { ...OPEN, level_sources: undefined };
     expect(openRowLevels(bare).find(l => l.key === 't1')).toMatchObject({ value: '—' });
-    expect(openRowLevels(bare).find(l => l.key === 'stop')).toMatchObject({ value: '96.00', secondary: 'MIA rule' });
+    expect(openRowLevels(bare).find(l => l.key === 'stop')).toMatchObject({ value: '96.00', secondary: 'rule' });
   });
 });

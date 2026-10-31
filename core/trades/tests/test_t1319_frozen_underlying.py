@@ -38,7 +38,7 @@ def test_a_frozen_spot_with_a_fresh_response_time_fires_no_invalidation_stop(env
     up.rows = [row(65, 95.5)]                        # the premium stop still fires
     poll(tracker, up, NOW + timedelta(minutes=2))
     hits = [e for e in up.inbox if e["event_type"] == "STOP_HIT"]
-    assert len(hits) == 1 and "at or through the MIA rule stop 96.0" in hits[0]["message"]
+    assert len(hits) == 1 and "at or through the rule stop 96.0" in hits[0]["message"]
 
 
 def test_a_live_tick_time_still_fires_the_invalidation_stop(env):

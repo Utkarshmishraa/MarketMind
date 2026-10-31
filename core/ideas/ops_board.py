@@ -45,7 +45,7 @@ AI_OFF_MESSAGE = "AI is off (on demand; trading never waits on it)"
 # T-1276: the card says what was actually seen, not "off" for every failure.
 AI_SLOW_MESSAGE = "AI is running but its status read was too slow (trading never waits on it)"
 AI_DOWN_ALWAYS_MESSAGE = "AI should be on (this host runs it always) but did not answer (trading never waits on it)"
-AI_NOT_CONFIGURED_MESSAGE = "AI is not configured for this service (no AIAD client token)"
+AI_NOT_CONFIGURED_MESSAGE = "AI is not configured for this service (no AI client token)"
 AI_ERROR_MESSAGE = "AI answered with an error (trading never waits on it)"
 
 
@@ -583,7 +583,7 @@ def startup_grace_seconds() -> float:
 
 def ai_card(ai: dict[str, Any]) -> dict[str, Any]:
     if ai.get("state") != OK:
-        return {"id": "ai", "label": "AI", "service": "AIAD", "health": UNAVAILABLE, "degrading": False,
+        return {"id": "ai", "label": "AI", "service": "AI service", "health": UNAVAILABLE, "degrading": False,
                 "degrading_reasons": [], "message": ai.get("message") or AI_OFF_MESSAGE, "sparkline": []}
     body = ai.get("summary") or {}
     latency, errors = body.get("latency") or {}, body.get("errors") or {}
@@ -591,9 +591,9 @@ def ai_card(ai: dict[str, Any]) -> dict[str, Any]:
     seconds = lambda v: round(v * 1000, 1) if isinstance(v, (int, float)) else None   # noqa: E731
     # T-2474: an AIAD that answers while its model runtime (Ollama) does not is not ready (NO_RUNTIME)
     health = {"READY": OK, "BLOCKED": WARN, "NO_MODEL": WARN, "NO_RUNTIME": WARN}.get(runtime.get("state"), UNAVAILABLE)
-    return {"id": "ai", "label": "AI", "service": "AIAD", "health": health, "degrading": False,
+    return {"id": "ai", "label": "AI", "service": "AI service", "health": health, "degrading": False,
             "degrading_reasons": [], "baseline_comparable": False,
-            "baseline": {"note": "AIAD keeps no hourly history; no same-hour baseline"},
+            "baseline": {"note": "The AI service keeps no hourly history; no same-hour baseline"},
             "p50_ms": seconds(latency.get("p50_seconds")), "p95_ms": seconds(latency.get("p95_seconds")),
             "error_rate": errors.get("error_rate"), "requests_24h": errors.get("requests"),
             "throughput_per_min": round((errors.get("requests") or 0) / (24 * 60), 3),
@@ -714,8 +714,8 @@ class OpsBoard:
     async def _read_ai(self) -> dict[str, Any]:
         base, token = self.aiad_cfg()
         if not token:
-            return _unavailable("AIAD client token is not configured", AI_NOT_CONFIGURED_MESSAGE)
-        slow = f"AIAD did not answer within {AI_TIMEOUT_SECONDS:g} s"
+            return _unavailable("AI client token is not configured", AI_NOT_CONFIGURED_MESSAGE)
+        slow = f"AI service did not answer within {AI_TIMEOUT_SECONDS:g} s"
         try:
             code, body = await asyncio.wait_for(
                 self.http_get(f"{base}/v1/operations/summary", {"Authorization": f"Bearer {token}"},
@@ -723,13 +723,13 @@ class OpsBoard:
         except (TimeoutError, asyncio.TimeoutError):
             return _unavailable(slow, AI_SLOW_MESSAGE)
         except httpx.ConnectTimeout as exc:   # no connection made: the same as refused
-            return _unavailable(f"AIAD unreachable: {type(exc).__name__}", _down_message())
+            return _unavailable(f"AI service unreachable: {type(exc).__name__}", _down_message())
         except httpx.TimeoutException as exc:  # T-1276: connected, answer too slow (live: ReadTimeout) = running
             return _unavailable(f"{slow} ({type(exc).__name__})", AI_SLOW_MESSAGE)
         except Exception as exc:  # noqa: BLE001 - AI off/unreachable is a state, never an error
-            return _unavailable(f"AIAD unreachable: {type(exc).__name__}", _down_message())
+            return _unavailable(f"AI service unreachable: {type(exc).__name__}", _down_message())
         if code != 200 or not isinstance(body, dict):
-            return _unavailable(f"AIAD HTTP {code}", AI_ERROR_MESSAGE)
+            return _unavailable(f"AI service HTTP {code}", AI_ERROR_MESSAGE)
         return {"state": OK, "summary": body, "fetched_at": _iso(self._now())}
 
 
@@ -884,7 +884,7 @@ class OpsBoard:
                            **({"startup_grace_error": grace_error} if grace_error else {})},
             "sources": {"status": "/api/system/status", "summary": "/api/operations/summary",
                         "history": "operational_events + operational_minutes + operational_reports",
-                        "ai": "AIAD /v1/operations/summary"},
+                        "ai": "AI service /v1/operations/summary"},
         }
 
 

@@ -155,7 +155,7 @@ def create_app(
         migrate(conn)
         return conn
 
-    app = FastAPI(title="AIAD", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="MarketMind AI", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None)
 
     def guard(request: Request, x_aiad_token: str | None = Header(default=None)) -> None:
         # browser-session routes: loopback only (T-1225 retired the ai-web page container that reached them by name)
@@ -518,7 +518,7 @@ def create_app(
             finally:
                 conn.close()
         except sqlite3.Error as exc:
-            return news_contracts.unavailable(f"the AIAD news store could not be read ({type(exc).__name__})", offset, limit)
+            return news_contracts.unavailable(f"the AI news store could not be read ({type(exc).__name__})", offset, limit)
         return news_contracts.NewsPage.model_validate({**body, "writer": news_writer()}).model_dump(mode="json")
 
     @app.get("/v1/news/items/{key}")
@@ -708,9 +708,9 @@ def create_app(
         out = disk.report(database.parent, conn, knowledge_db=Path(knowledge._db_path()),
                           archive_dir=archive_dir(), models_bytes=models_bytes())
         out["retention"] = runtime_settings.request_detail_days(conn)
-        out["mia"] = {"evidence_retention": "managed by MIA",
-                      "detail": "MIA keeps its own decisions, ideas and paper trades; AIAD cannot read or change "
-                                "MIA's retention (no MIA API exposes it)."}
+        out["mia"] = {"evidence_retention": "managed by the Orchestrator",
+                      "detail": "The Orchestrator keeps its own decisions, ideas and paper trades; the AI service cannot read or "
+                                "change their retention (no Orchestrator API exposes it)."}
         return out
 
     @app.get("/v1/data/storage", dependencies=[Depends(guard)])
@@ -1106,7 +1106,7 @@ def create_app(
                 if req.decision_id:
                     found = [d for d in connector.decision_history(100) if d.get("decision_id") == req.decision_id]
                     if not found:
-                        emit({"type": "error", "code": "NOT_FOUND", "message": "that decision was not found in MIA's recent history"})
+                        emit({"type": "error", "code": "NOT_FOUND", "message": "that decision was not found in the Orchestrator's recent history"})
                         return
                     context = found[0]
                 else:

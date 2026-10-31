@@ -975,7 +975,7 @@ export default function PortfolioPage() {
       {/* ── CSV format hint ──────────────────────── */}
       {rows.length === 0 && !showAddForm && holdingsRead.state === 'empty' && <details className={styles.emptyLine} data-testid="portfolio-empty-import">
         <summary>No imported holdings yet. Kite holdings stay separate.</summary>
-        <div><span>Imported holdings are saved by MIA on this machine, not in this browser.</span>
+        <div><span>Imported holdings are saved by MarketMind on this machine, not in this browser.</span>
           <button type="button" onClick={() => fileRef.current?.click()}>Upload CSV / Excel</button></div>
       </details>}
 
@@ -1007,7 +1007,7 @@ export default function PortfolioPage() {
       )}
       {/* ── Footer note ─────────────────────────── */}
       <div className={styles.portfolioFooterNote} style={{ marginTop: 20, fontSize: 12, color: 'var(--muted)', lineHeight: 1.6 }}>
-        Your imported list is saved by MIA on this machine. Use <strong style={{ color: 'var(--buy-text)' }}>↻ Refresh Live Prices</strong> to pull live LTP/day-change from Kite for your tracked symbols.
+        Your imported list is saved by MarketMind on this machine. Use <strong style={{ color: 'var(--buy-text)' }}>↻ Refresh Live Prices</strong> to pull live LTP/day-change from Kite for your tracked symbols.
         If a symbol has no live feed match, the last saved CSV value is retained.
       </div>
 

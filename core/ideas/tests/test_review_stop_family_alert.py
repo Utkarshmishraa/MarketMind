@@ -33,7 +33,7 @@ def _idea_stop(ref="idea-stop"):
 def _trail_stop(ref="pos-trail"):
     return Fact(kind="TRAILING_STOP_HIT", subject="pos:P-SIM-1", severity="critical", producer="TRACKER",
                 producer_ref=ref, at=T0 + timedelta(seconds=2), position_id="P-SIM-1",
-                title="traded 47 - at or through the MIA trailing stop 48", detail={"trail": {"text": "trailed"}})
+                title="traded 47 - at or through the rule trailing stop 48", detail={"trail": {"text": "trailed"}})
 
 
 def _open_criticals(conn):

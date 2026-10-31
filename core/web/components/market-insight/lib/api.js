@@ -23,7 +23,7 @@ export async function insightGet(path, params, { fetchImpl = globalThis.fetch, s
     res = await fetchImpl(`${RELAY}/${path}${qs(params)}`, { cache: 'no-store', signal, headers: { accept: 'application/json' } });
   } catch (error) {
     if (error?.name === 'AbortError') throw error;
-    throw new InsightFetchError('MIA Insight relay unreachable', 0);
+    throw new InsightFetchError('Insight relay unreachable', 0);
   }
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new InsightFetchError(body?.detail || `HTTP ${res.status}`, res.status);

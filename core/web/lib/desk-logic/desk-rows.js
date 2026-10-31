@@ -354,7 +354,7 @@
       ideaId: r.link?.idea_id || null, segment: r.exchange === 'NSE' ? 'STOCK' : 'FNO',
       sortAt: tsOf(r.opened_at || r.first_seen), carried: r.opened_at_basis === 'CARRIED_FROM_EARLIER_SESSION' || !r.opened_at, name: r.name || r.tradingsymbol || '—',
       // T-1348: the price line: LTP, its age (or STALE / market closed), live or delayed; and who it is
-      line2: `LTP ${price(r.ltp)}${r.exit_value && /^BEST_/.test(r.exit_value.basis) ? ` · exit ${r.exit_value.side} ${price(r.exit_value.price)}` : ''}${priceTail} · ${r.link ? 'MIA idea' : 'personal'}${num(r.lots) ? ` · ${r.lots} lot` : ''}`});
+      line2: `LTP ${price(r.ltp)}${r.exit_value && /^BEST_/.test(r.exit_value.basis) ? ` · exit ${r.exit_value.side} ${price(r.exit_value.price)}` : ''}${priceTail} · ${r.link ? 'idea' : 'personal'}${num(r.lots) ? ` · ${r.lots} lot` : ''}`});
   }
   const MONITORING = 'MONITORING';   // T-1184: the chip of an approved idea (spec 7.3)
   function waitingRow(w, ideasById) {
@@ -1235,7 +1235,7 @@
     // alert time vs the fill (linked trades only)
     const idea = seen?.idea || null;
     const ideaId = seen?.link?.idea_id || idea?.idea_id || null;
-    if (!ideaId) lines.push(kv('Alert vs your entry', 'no MIA alert: personal trade'));
+    if (!ideaId) lines.push(kv('Alert vs your entry', 'no alert: personal trade'));
     else {
       const full = (s.ideas || []).find(i => i.idea_id === ideaId);
       const ev = (full?.events || []).find(e => ['ACTIVATED', 'NEW_IDEA'].includes(e.type)) || (full?.events || [])[0] || null;

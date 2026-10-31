@@ -153,7 +153,7 @@ export default function DayReview({session = null}) {
     </table> : <p className={own.line}>No cards on this session.</p>},
   ] : [{id: 'review', title: 'Day review', state: 'na', reason: query.isError ? query.error?.message || 'the day review did not answer' : body?.reason || 'reading the session'}];
   const help = ok ? <div data-testid="day-review-how">
-    <p className={own.line}>Every card MIA showed on this session, kept from the close until the next session&apos;s 09:00 so you can look back at all of them.</p>
+    <p className={own.line}>Every card the Desk showed on this session, kept from the close until the next session&apos;s 09:00 so you can look back at all of them.</p>
     <p className={own.line}>Outcomes are paper trades: 1 lot at the card&apos;s entry, stop and targets, after costs. Your marks never change a trading rule by themselves.</p>
     <p className={own.line}>{body.ledger_built_at ? `Paper figures from the nightly paper ledger, built ${istDateTime(body.ledger_built_at)}.` : body.outcome_basis}</p>
   </div> : null;

@@ -175,7 +175,7 @@ function ListFooter({strip, demo, positionsError, reconcile, breakdown}) {
       <summary data-testid="reconcile-state" data-state={reconcile?.state || 'unavailable'} data-tone={tone}
         title={reconcile?.short ? `${reconcile.text}. ${reconcile.title}` : reconcile?.title || 'Kite positions not read yet.'}>Check against Kite: {reconcile?.short?.replace(/^Reconcile: /, '') || UNAVAILABLE}</summary>
       <p>{breakdown?.note || reconcile?.title || 'Kite positions not read yet.'}</p>
-      <table aria-label="Kite versus MIA by contract"><thead><tr><th>Contract</th><th>Kite</th><th>MIA trade legs (oldest lots sold first)</th><th>Difference</th></tr></thead>
+      <table aria-label="Kite versus the Trade Tracker by contract"><thead><tr><th>Contract</th><th>Kite</th><th>Tracker trade legs (oldest lots sold first)</th><th>Difference</th></tr></thead>
         <tbody>{(breakdown?.rows || []).map(row => <tr key={row.symbol} data-contract={row.symbol}>
           <th scope="row">{row.name || row.symbol}</th>
           <td>{row.kite || row.symbol === 'Unallocated day P&L' ? exactMoney(row.kitePnl, {sign: true}) : 'not returned'}{row.kite ? <small> Qty {row.kite.qty ?? 'unknown'} · Avg {row.kite.avg == null ? 'not reported' : fixed(row.kite.avg)}</small> : null}</td>
@@ -200,7 +200,7 @@ function TradeAlerts({now}) {
             <span className="num">{r.time}</span><strong>{r.name}</strong><span>{r.what}</span></li>)}</ul>}
     {v.more ? <p className={styles.dim}>+{v.more} earlier today</p> : null}
     {v.reason && v.state === 'ok' ? <p className={styles.dim}>{v.reason}</p> : null}
-    <p className={styles.dim}>Acknowledge in the Alert box at the top. Alerts about MIA&apos;s ideas stay on the Desk.</p>
+    <p className={styles.dim}>Acknowledge in the Alert box at the top. Alerts about the ideas stay on the Desk.</p>
   </section>;
 }
 

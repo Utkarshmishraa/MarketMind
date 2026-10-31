@@ -273,7 +273,7 @@ def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = Fal
     info = ingestion(conn)
     last_ok = _ts(info.get("last_ok_at"))
     if last_ok is None and not stories:
-        status, reason = "UNAVAILABLE", "no news has been ingested by AIAD yet"
+        status, reason = "UNAVAILABLE", "no news has been ingested by the AI service yet"
     elif last_ok is None or now.timestamp() - last_ok > STALE_AFTER_SECONDS:
         status, reason = "STALE", "the last successful news run is older than 45 minutes; stored stories are shown"
     else:

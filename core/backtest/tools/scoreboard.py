@@ -384,15 +384,15 @@ def build(sessions: list[str], ideas: list[dict], reference: dict, catalogue: li
     return {"generated_at": datetime.now(IST).isoformat(), "mode": mode.upper(), "sessions": sessions,
             "config_versions": cfg["versions"],
             "definitions": {
-                "notified": "MIA trades whose entry event (ACTIVATED for staged, NEW_IDEA for intraday) was sent inside "
+                "notified": "MarketMind trades whose entry event (ACTIVATED for staged, NEW_IDEA for intraday) was sent inside "
                             "the notification budget; a notified watchlist/idea notice alone counts as coverage only",
-                "no_data": "no MIA ideas, events or live-session recording exist for the session; MIA is not scored "
+                "no_data": "no MarketMind ideas, events or live-session recording exist for the session; MarketMind is not scored "
                            "there and its reference alerts are left out of coverage",
                 "accuracy": "T1 traded before the stop / labelled trades (NEITHER counts against); accuracy_decided "
                             "excludes NEITHER. Always read with net_rupees.",
                 "net_rupees": "1 lot, exit at T1 or stop (gap fills at the open), else last close in the horizon; "
                               "costs from config/costs.yaml incl. slippage",
-                "timing_delta_minutes": "MIA time of the same stage minus reference time (negative = MIA earlier)",
+                "timing_delta_minutes": "MarketMind time of the same stage minus reference time (negative = MarketMind earlier)",
                 "noise": f"entered, not T1-first, and MFE < {cfg['validation'].get('labelling', {}).get('noise_mfe_r')} R",
                 "ambiguous": "a bar touched stop and T1 and finer bars could not order them; counted per "
                              "labelling.ambiguous_bar_rule"},
@@ -409,7 +409,7 @@ def render(report: dict) -> str:
     lines = [f"# Scoreboard — {report['sessions'][0]} to {report['sessions'][-1]} ({report['mode']})", "",
              "Same rules and costs for both systems. Accuracy = T1 before stop; always read it with net rupees "
              "(1 lot, after costs). Small samples are not evidence of edge. Reference alerts are external "
-             "observations, not MIA recommendations.", "",
+             "observations, not MarketMind recommendations.", "",
              f"Config: costs `{report['config_versions']['costs']}` (as of {report['config_versions']['costs_as_of']}), "
              f"validation `{report['config_versions']['validation']}`, ideas `{report['config_versions']['ideas']}`.", "",
              "| Session | System | Ideas | Entered | Labelled | Accuracy | Acc. decided | Net ₹ | Expectancy ₹ | Worst trade ₹ "
@@ -420,26 +420,26 @@ def render(report: dict) -> str:
                 f"{_fmt(s['worst_trade_rupees'])} | {s['max_drawdown_rupees']} | {s['noise']} | {s['ambiguous']} |")
     no_data = "| {} | {} | no data | — | — | — | — | — | — | — | — | — | — |"
     for session, block in list(report["per_session"].items()) + [("**All**", report["overall"])]:
-        for key, title in (("mia_notified", "MIA notified"), ("mia_all", "MIA all"), ("reference", "Reference")):
+        for key, title in (("mia_notified", "MarketMind notified"), ("mia_all", "MarketMind all"), ("reference", "Reference")):
             missing = key != "reference" and not block.get("mia_data", True)
             lines.append(no_data.format(session, title) if missing else row(session, block[key], title))
     lines += ["", "## Reporting baseline (T-293)", "",
               "An accuracy figure is shown only with its n, the no-skill rate for the same stop/target geometry and the "
               "break-even rate after costs; below the minimum n it is withheld.", ""]
-    for key, title in (("mia_notified", "MIA notified"), ("mia_all", "MIA all"), ("reference", "Reference")):
+    for key, title in (("mia_notified", "MarketMind notified"), ("mia_all", "MarketMind all"), ("reference", "Reference")):
         b = (report["overall"].get(key) or {}).get("baseline")
         lines.append(f"- {title}: " + (b["text"] if b else "no labelled trades"))
     cov = report["overall"]["coverage"]
     absent = report["overall"].get("sessions_without_mia_data") or []
     if absent:
-        lines += ["", f"**No MIA data** for {', '.join(absent)} (no ideas, events or live-session recording): MIA is "
+        lines += ["", f"**No MarketMind data** for {', '.join(absent)} (no ideas, events or live-session recording): MarketMind is "
                       f"not scored there, and its {report['overall'].get('reference_alerts_without_mia_data', 0)} "
-                      "reference alert(s) are excluded from coverage. This is missing data, not MIA missing alerts."]
+                      "reference alert(s) are excluded from coverage. This is missing data, not MarketMind missing alerts."]
     lines += ["", "## Coverage and timing", "",
-              f"- Reference alerts: {cov['reference_alerts']} · covered by any MIA idea {cov['covered_any']} "
-              f"({_fmt(cov['coverage_any'])}) · by a notified MIA idea {cov['covered_notified']} ({_fmt(cov['coverage_notified'])})",
+              f"- Reference alerts: {cov['reference_alerts']} · covered by any MarketMind idea {cov['covered_any']} "
+              f"({_fmt(cov['coverage_any'])}) · by a notified MarketMind idea {cov['covered_notified']} ({_fmt(cov['coverage_notified'])})",
               f"- Median timing delta (same stage): {_fmt(cov['median_timing_delta_minutes'], ' min')} over {cov['timed_pairs']} pairs", "",
-              "| Session | Reference | Symbol | Side | Stage | Ref time | MIA same stage | Δ min | First MIA signal | Δ min | Notified |",
+              "| Session | Reference | Symbol | Side | Stage | Ref time | MarketMind same stage | Δ min | First MarketMind signal | Δ min | Notified |",
               "|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in [r for block in report["per_session"].values() if not block.get("mia_data", True)
               for r in block["coverage"]["rows"]]:
@@ -456,7 +456,7 @@ def render(report: dict) -> str:
                      f"| {_fmt((t['entry_at'] or '')[11:16] or None)} | {t['outcome']} | {_fmt(t.get('net_rupees'))} "
                      f"| {_fmt(t.get('ambiguous'))} | {_fmt(t.get('activation_source'))} |")
     notified = [t for t in report["trades"] if t["system"] == "MIA" and t["notified"] and t["entry_at"]]
-    lines += ["", "## MIA notified trades", "", "| Session | Entry | Contract | Family | Entry ₹ | Stop | T1 | Outcome | Net ₹ | MFE R | Ambiguous | Bars |",
+    lines += ["", "## MarketMind notified trades", "", "| Session | Entry | Contract | Family | Entry ₹ | Stop | T1 | Outcome | Net ₹ | MFE R | Ambiguous | Bars |",
               "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for t in sorted(notified, key=lambda t: t["entry_at"]):
         lines.append(f"| {t['session']} | {t['entry_at'][11:16]} | {_fmt(t['tradingsymbol'])} | {t['family']} | {t['entry']} | {t['stop']} "
@@ -529,7 +529,7 @@ def main() -> None:
     # success with an empty file (5 Oct: 0 of 67 labelled while the job read SUCCESS).
     entered = [t for t in report["trades"] if t["system"] == "MIA" and t.get("entry_at")]
     labelled = [t for t in entered if t.get("outcome") in {"T1_BEFORE_STOP", "STOP_FIRST", "NEITHER"}]
-    detail = f"{len(labelled)} of {len(entered)} entered MIA ideas labelled for {', '.join(sessions)}"
+    detail = f"{len(labelled)} of {len(entered)} entered MarketMind ideas labelled for {', '.join(sessions)}"
     from jobs.result import report as job_report
     job_report(len(labelled), len(labelled), len(entered), detail=detail)
     print(detail)

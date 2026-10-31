@@ -36,7 +36,7 @@ export const ARCHITECTURE = [
   ['5 Strategy approval', '05-strategy-research-and-approval.png'],
 ];
 export const ARCHITECTURE_DETAIL = [
-  ['Platform detail', '10-detail-platform-data-research-aiad.png'], ['MIA detail', '11-detail-mia-trading-intelligence.png'],
+  ['Platform detail', '10-detail-platform-data-research-aiad.png'], ['Trading detail', '11-detail-mia-trading-intelligence.png'],
   ['Cache detail', '12-detail-redis-hit-miss-invalidation.png'], ['Desk/Trades detail', '13-detail-desk-vs-trades-workflows.png'],
   ['Deployment detail', '14-detail-deployment-cloud-laptop.png'], ['Research detail', '15-detail-quant-research-pipeline.png'],
 ];

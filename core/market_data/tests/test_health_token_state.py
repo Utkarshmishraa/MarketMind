@@ -23,7 +23,7 @@ class ScriptedKite:
         self.calls += 1
         outcome = self.outcomes.pop(0) if self.outcomes else "ok"
         if outcome == "expired":
-            self.last_error = "Kite session expired: log in again from MIA Settings"
+            self.last_error = "Kite session expired: log in again from Settings"
             raise KiteError(self.last_error, "TOKEN_EXPIRED")
         if outcome == "down":
             self.last_error = "Kite request failed: ConnectError"

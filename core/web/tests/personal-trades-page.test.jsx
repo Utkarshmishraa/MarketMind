@@ -56,9 +56,9 @@ const C1 = {
   levels_at_entry: { stop: 72.00, targets: [98.25, 115.75], method: 'atr', config_version: 'levels-v3' },
   // T-1525: the Tracker's rule review of the leg (trade_tracker/personal_trades.py closed_rule_review), rendered as sent
   review: { verdict: 'PARTLY_CHECKED', broken: [], learn: 'Nothing broken.', checks: [
-    { id: 'stop', label: 'Stop recorded at entry', status: 'KEPT', detail: 'MIA rule stop 72.00' },
+    { id: 'stop', label: 'Stop recorded at entry', status: 'KEPT', detail: 'rule stop 72.00' },
     { id: 'window', label: 'Entry inside 09:15–15:15', status: 'KEPT', detail: 'entry 10:02 (risk.yaml last_new_entry_time_ist: the spot freezes at 15:15)' },
-    { id: 'chase', label: 'Fill within the chase limit 10%', status: 'N/A', detail: 'personal trade, no MIA alert linked' },
+    { id: 'chase', label: 'Fill within the chase limit 10%', status: 'N/A', detail: 'personal trade, no alert linked' },
     { id: 'exitStop', label: 'Exit at or before the stop', status: 'KEPT', detail: 'stop not reached' },
     { id: 'plan', label: 'Exit before the plan time 15:15', status: 'KEPT', detail: 'exit 10:40 (early_exit.yaml)' },
     { id: 'size', label: 'Size within the lots the cash allowed', status: 'UNAVAILABLE', detail: 'sizing at entry is not stored with a closed leg' }] },
@@ -71,9 +71,9 @@ const C2 = {
   exit_slip: { points: 4.80, rupees: 312, stop: 76.60, of_trade_risk: 0.30, r: 0.052, text: 'Exit 71.8 was 4.80 beyond the stop 76.6: ₹312.00 slip (0.30 of the trade\'s risk)' },
   events: ['STOP_HIT'],
   review: { verdict: 'RULES_BROKEN', broken: ['exitStop'], learn: 'Exit past the stop cost ₹312.00 (0.30 trade R): exit with a limit order when the stop is reached.', checks: [
-    { id: 'stop', label: 'Stop recorded at entry', status: 'KEPT', detail: 'MIA rule stop 76.60' },
+    { id: 'stop', label: 'Stop recorded at entry', status: 'KEPT', detail: 'rule stop 76.60' },
     { id: 'window', label: 'Entry inside 09:15–15:15', status: 'KEPT', detail: 'entry 09:44 (risk.yaml last_new_entry_time_ist: the spot freezes at 15:15)' },
-    { id: 'chase', label: 'Fill within the chase limit 10%', status: 'N/A', detail: 'personal trade, no MIA alert linked' },
+    { id: 'chase', label: 'Fill within the chase limit 10%', status: 'N/A', detail: 'personal trade, no alert linked' },
     { id: 'exitStop', label: 'Exit at or before the stop', status: 'BROKEN', detail: 'exit 71.80 was 4.80 pts past the stop 76.60: ₹312.00 = 0.30 trade R' },
     { id: 'plan', label: 'Exit before the plan time 15:15', status: 'KEPT', detail: 'exit 09:52 (early_exit.yaml)' },
     { id: 'size', label: 'Size within the lots the cash allowed', status: 'UNAVAILABLE', detail: 'sizing at entry is not stored with a closed leg' }] },
@@ -305,7 +305,7 @@ describe('stops, time and the closed-trade review', () => {
   // force is NOT reached now (the Desk said HOLD); the old rule counted any past hit forever. SIMULATED, fixed clock.
   it('stop reached is the current state: an old hit the price recovered from is not reached', () => {
     const now = Date.parse('2026-10-29T05:15:00Z');   // 29 Oct 10:45 IST
-    const sources = { in_force: { stop: 400.65, source: 'MIA_RULE', label: 'MIA rule stop' } };
+    const sources = { in_force: { stop: 400.65, source: 'MIA_RULE', label: 'the rule stop' } };
     const p = { ...T2, user_plan: null, ltp: 506.9, avg_price: 472.8, anchor_entry: 472.8, level_sources: sources,
       risk_now: { ...T2.risk_now, stop: 400.65, stop_source: 'MIA_RULE', r_multiple_now: 0.47 },
       events: [{ type: 'PERSONAL_OPENED', at: '2026-10-27T09:24:25Z', price: 472.8 }, { type: 'STOP_HIT', at: '2026-10-28T03:45:00Z', price: 376 }] };
@@ -330,10 +330,10 @@ describe('stops, time and the closed-trade review', () => {
   it('a rule level row names what its points are measured from (the entry)', () => {
     const p = { ...T2, user_plan: null, anchor_entry: 548.9, avg_price: 504.95, quantity: 130, lots: 2, lot_size: 65, ltp: 644.55,
       levels: { status: 'AVAILABLE', stop: 471.9, targets: [601.3, 648.25, 697.0] },
-      level_sources: { in_force: { stop: 529.8, source: 'MIA_RULE', label: 'MIA rule stop' } },
+      level_sources: { in_force: { stop: 529.8, source: 'MIA_RULE', label: 'the rule stop' } },
       risk_now: { ...T2.risk_now, stop: 529.8, stop_source: 'MIA_RULE' } };
     const [label, text] = levelRow(ruleLevels(p).rows.find(r => r.key === 'stop'));
-    expect(label).toBe('Stop in force (MIA rule)');
+    expect(label).toBe('Stop in force (rule)');
     expect(text).toMatch(/^529\.80 · −19\.10 pts from entry 548\.90 · /);
   });
   it('15:15 TIME EXIT is critical; the MIS square-off shows for MIS only; F&O close from the payload', () => {
@@ -729,11 +729,11 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
   it('ladder: T3 and invalidation keep their slots with "—" and the reason when the rule did not set them', () => {
     const lad = priceLadder(E1, { open: true });
     expect(lad.map((r) => r.key)).toEqual(['t3', 't2', 't1', 'entry', 'now', 'stop', 'invalid']);
-    expect(lad.find((r) => r.key === 't3')).toMatchObject({ value: '—', missing: true, note: 'the MIA rule set no T3', rupees: null });
-    expect(lad.find((r) => r.key === 'invalid')).toMatchObject({ value: '—', missing: true, note: 'the MIA rule levels carry no invalidation' });
+    expect(lad.find((r) => r.key === 't3')).toMatchObject({ value: '—', missing: true, note: 'the rule set no T3', rupees: null });
+    expect(lad.find((r) => r.key === 'invalid')).toMatchObject({ value: '—', missing: true, note: 'the rule levels carry no invalidation' });
     // levels UNAVAILABLE: every empty slot names the Tracker's reason
     const t2 = priceLadder(T2, { open: true });
-    expect(t2.filter((r) => r.missing).map((r) => r.note)).toEqual(Array(4).fill('MIA rule levels not available: Orchestrator levels unreachable (ConnectError)'));
+    expect(t2.filter((r) => r.missing).map((r) => r.note)).toEqual(Array(4).fill('Rule levels not available: Orchestrator levels unreachable (ConnectError)'));
   });
   it('ladder: T3 and the underlying invalidation shown when the levels have them; invalidation is spot, never in ₹ of the position', () => {
     const full = served({ ...E1, levels: { ...E1.levels, targets: [238, 252, 266.5], underlying_invalidation: 56900 } });
@@ -771,7 +771,7 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
   it('list: open rows carry Avg / Stop / T1 / R in a levels column; closed rows do not', () => {
     expect(openRowLevels(E1).map((l) => [l.label, l.value])).toEqual([['Avg', '210.00'], ['Stop', '196.00'], ['T1', '238.00'], ['R', '−0.36']]);
     expect(openRowLevels(T3).find((l) => l.key === 'stop')).toMatchObject({ value: 'none', tone: 'act' });
-    expect(openRowLevels(T2).find((l) => l.key === 't1')).toMatchObject({ value: '—', title: 'MIA rule levels not available' });
+    expect(openRowLevels(T2).find((l) => l.key === 't1')).toMatchObject({ value: '—', title: 'Rule levels not available' });
     const streamedT2 = {...T2, price_source: 'KITE_WS_TICK_LAST', price_state: 'last trade', price_at: at('11:44:50')};
     const spotE1 = {...E1, underlying_ltp: 56712.4, underlying_as_of: at('11:44:05'), underlying_source: 'SIGNAL_ENGINE'};
     const lanes = buildLanes({ positions: { items: [streamedT2, spotE1] }, trades: { items: [C1, C2] }, now: NOW });
@@ -846,7 +846,7 @@ it('shows broker GTT triggers separately from MIA rule stop and risk', () => {
   expect(html).toContain('Broker GTT: STOP TRIGGER 7');
   expect(html).toContain('limit 6.9');
   expect(html).toContain('partial quantity');
-  expect(html).toContain('Separate from MIA rule risk');
+  expect(html).toContain('Separate from rule risk');
 });
 
 it('uses current broker GTT risk and targets without inventing an entry stop', () => {
@@ -880,7 +880,7 @@ describe('T-855 trade file layout', () => {
   it('an open personal trade: the steps that do not apply are one line each in the money card, never a box', () => {
     const html = renderToStaticMarkup(<TradeFile row={{ id: 'T3', kind: 'open', p: T3 }} ctx={ctxFor()} />);
     const chips = (html.match(/data-testid="na-steps"[\s\S]*?<\/ul>/) || [''])[0];
-    expect(text(chips)).toMatch(/Alert · none: this is your trade, not a MarketMind alert.*Evidence · not an MIA idea.*Approval · your own trade.*Plan · none set\. Add your stop to start plan alerts\..*Outcome · written when it closes/s);
+    expect(text(chips)).toMatch(/Alert · none: this is your trade, not a MarketMind alert.*Evidence · not an idea.*Approval · your own trade.*Plan · none set\. Add your stop to start plan alerts\..*Outcome · written when it closes/s);
     expect(html).not.toMatch(/data-state="na"/);
     expect(html).toMatch(/data-testid="trade-events"/);
     expect(html).not.toMatch(/<aside/);

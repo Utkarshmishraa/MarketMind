@@ -55,7 +55,7 @@ export const levelRow = r => [r.label, `${fixed(r.value)} · ${isNum(r.pts) ? `$
 
 function RuleLevels({p}) {
   const lv = ruleLevels(p);
-  if (!lv.available) return <p className={styles.note} data-testid="levels-unavailable">MIA rule levels: {unavailableText(lv.reason)}</p>;
+  if (!lv.available) return <p className={styles.note} data-testid="levels-unavailable">Rule levels: {unavailableText(lv.reason)}</p>;
   return <>
     <KV items={[...lv.rows.map(levelRow),
       lv.invalidation != null ? [`${lv.underlying || 'Underlying'} invalidation`, fixed(lv.invalidation)] : null]} />
@@ -152,7 +152,7 @@ function OpenTrade({p, ctx}) {
     ]} />
     {urgentTime ? null : timeLine}
     <CarryFacts ts={ts} />
-    {verdict ? <p className={styles.note} title={`Tracker rule state ${verdict.reason || verdict.action}: from the MIA rule stop, trail and targets only (R-083)`}>MIA rule levels state: {verdict.headline} <span className={styles.dim}>(why: {String(verdict.reason || verdict.action).replace(/_/g, ' ').toLowerCase()}; decision support, not advice)</span></p> : null}
+    {verdict ? <p className={styles.note} title={`Tracker rule state ${verdict.reason || verdict.action}: from the rule stop, trail and targets only (R-083)`}>Rule levels state: {verdict.headline} <span className={styles.dim}>(why: {String(verdict.reason || verdict.action).replace(/_/g, ' ').toLowerCase()}; decision support, not advice)</span></p> : null}
     <Facts p={p} day={ctx.day} />
     <FillsTable p={p} />
     </Details>
@@ -249,14 +249,14 @@ function Risk({p, ctx, open}) {
       open ? ['Risk per lot (entry stop, gross)', sizing && isNum(sizing.oneLotRisk) ? exactMoney(sizing.oneLotRisk) : `${UNKNOWN_VALUE}: no stop recorded at entry`, undefined, sizing?.text || undefined] : null,
       open ? ['Lots held', qty != null && lot ? fmtInt(qty / lot) : DASH] : null,
     ]} />
-    <p className={styles.note}>When both existed at entry, trade R uses the MIA rule stop (as the Tracker does); otherwise your first stop. Risk now uses the farther stop from price, with entry and exit charges and exit slippage.</p>
+    <p className={styles.note}>When both existed at entry, trade R uses the rule stop (as the Tracker does); otherwise your first stop. Risk now uses the farther stop from price, with entry and exit charges and exit slippage.</p>
     </Details>
   </>;
 }
 
 const NA_STEPS = (open, learn, p) => [
   `Alert · none: this is your trade, not a MarketMind alert (${unavailableText('the Tracker sends no alert or idea link for personal legs')}). ${learn.alert || ''}`,
-  `Evidence · not an MIA idea. ${learn.evidence || ''}`,
+  `Evidence · not an idea. ${learn.evidence || ''}`,
   `Approval · your own trade. ${learn.approval || ''}`,
   ...(open && !p.user_plan ? ['Plan · none set. Add your stop to start plan alerts.'] : []),
   ...(open ? [`Outcome · written when it closes. ${learn.outcome || ''}`] : []),
@@ -277,7 +277,7 @@ export function TradeHead({row, ctx}) {
   const evidence = open ? tradeEvidence(feedRowOf(ctx.feed, p)) : null;
   return <div className={styles.head} data-testid="trade-head">
     <h2 className={styles.headName} title={name}><ContractLink contract={{...p, positionId: p.id, label: name}} data-testid="trade-head-quick-view">{name}</ContractLink></h2>
-    <span className={styles.headKind} title={`${where}${product ? ` · ${product}` : ''}${expiry ? ` · expiry ${expiry}` : ''} · not linked to an MIA idea`}>
+    <span className={styles.headKind} title={`${where}${product ? ` · ${product}` : ''}${expiry ? ` · expiry ${expiry}` : ''} · not linked to an idea`}>
       {where}{product ? <> · <Tag tier="info">{product}</Tag></> : ` · product ${UNKNOWN}`}{expiry ? ` · expiry ${expiry}` : ''}</span>
     <Tag tier={chip.tier}>{chip.word}</Tag>
     {evidence ? <span title={evidence.title} aria-label={`Trade evidence: ${evidence.word}. ${evidence.reason}`} data-testid="trade-evidence">
@@ -378,7 +378,7 @@ export function tradeCards(row, ctx) {
   // T-1472 (owner 23 Oct): "Targets & stop" and the result card share the first row (the first two cards; targets
   // declares the two rows its levels need), and the targets card never scrolls: every level is in its body; the rule detail is the drawer
   const targetsBody = <div className={styles.levels}><p className={styles.note} data-testid="levels-lead">{lv.available ? `${lv.stopText}${lvT1 ? `, first target ₹${fixed(lvT1.value)}` : ''} (decision support, not advice).`
-    : `MIA rule levels are ${UNAVAILABLE} for this trade.`}</p><Ladder p={p} open={open} /></div>;
+    : `Rule levels are ${UNAVAILABLE} for this trade.`}</p><Ladder p={p} open={open} /></div>;
   const resultBody = <div data-testid="trade-summary">
     <p className={styles.big} data-tone={stale ? undefined : tone(money)}>{exactMoney(money, {sign: true})}<small> {open ? 'before charges' : isNum(p.net_since_entry) ? 'net after charges' : 'gross'}</small></p>
     {/* in the card the sentence is two lines at most (its whole text is the tooltip and the drawer), so the result card
@@ -411,7 +411,7 @@ export function tradeCards(row, ctx) {
         {open ? <TrackWithPlan key={p.id} offer={adoptOffer(feedRowOf(ctx.feed, p), p)} onAdopt={ctx.onAdoptPlan} /> : null}
         {open && gtt ? <p className={styles.note} data-testid="broker-gtt">Broker GTT: {(gtt.triggers || []).length
           ? gtt.triggers.map(t => `${String(t.label).replaceAll('_', ' ')} ${fixed(t.trigger)} · limit ${fixed(t.price)} · qty ${t.quantity}${t.covers_position ? '' : ' (partial quantity)'}`).join(' / ')
-          : String(gtt.status).replaceAll('_', ' ')}. Separate from MIA rule risk; execution is not guaranteed.</p> : null}
+          : String(gtt.status).replaceAll('_', ' ')}. Separate from rule risk; execution is not guaranteed.</p> : null}
         {ts ? <p className={ts.tier === 'critical' ? styles.crit : ts.tier === 'action' ? styles.warn : styles.note} data-testid="time-state">{ts.word ? <b>{ts.word} · </b> : null}{ts.line}{ts.squareOffCharge ? ` · ${ts.squareOffCharge}` : ''}</p>
           : open ? <p className={styles.note}>Time facts: {UNAVAILABLE} (the Tracker sent no entry or exit times for this trade)</p> : null}
         <CarryFacts ts={ts} />
@@ -420,7 +420,7 @@ export function tradeCards(row, ctx) {
         {p.product_reconciliation ? <p className={styles.note} data-testid="product-reconciliation">Product reconciled: {p.product_reconciliation.from_product} → {p.product_reconciliation.to_product}. Average and P&amp;L use the original executed fills; the execution records are unchanged.</p> : null}
         {!open ? <p className={styles.note}>{entryStop.stop != null ? `Stop at entry ₹${fixed(entryStop.stop)} (${stopSourceWord(entryStop.source)}).` : `No stop was recorded at entry, so trade R is ${UNKNOWN}.`}</p> : null}
       </>,
-      full: verdict ? <p className={styles.note} title={`Tracker rule state ${verdict.reason || verdict.action}: from the MIA rule stop, trail and targets only (R-083)`}>MIA rule levels state: {verdict.headline} <span className={styles.dim}>(why: {String(verdict.reason || verdict.action).replace(/_/g, ' ').toLowerCase()}; decision support, not advice)</span></p> : null}] : []),
+      full: verdict ? <p className={styles.note} title={`Tracker rule state ${verdict.reason || verdict.action}: from the rule stop, trail and targets only (R-083)`}>Rule levels state: {verdict.headline} <span className={styles.dim}>(why: {String(verdict.reason || verdict.action).replace(/_/g, ' ').toLowerCase()}; decision support, not advice)</span></p> : null}] : []),
     {id: 'trade', title: 'Fills and orders',
       body: <p className={styles.lead} data-testid="trade-lead">{open ? `Open lots (from your fills, oldest lots sold first): ${p.side || DASH} ${qtyAbs != null ? fmtInt(qtyAbs) : DASH}${qtyAbs != null && lot ? ` (${fmtInt(qtyAbs / lot)} × ${fmtInt(lot)})` : ''} at an average ₹${fixed(p.avg_price)}${openedWords(p, ctx.now) ? `, ${openedWords(p, ctx.now)}` : ''}.${kiteLine ? ` ${kiteLine}` : ''}`
         : `In at ${istHM(p.entry_at) || DASH}, out at ${istHM(p.exit_at) || DASH}${isNum(p.hold_minutes) ? ` (held ${fmtHold(p.hold_minutes)})` : ''}${exitSourceOf(p) ? ` · ${exitSourceOf(p).text}` : ''}.`}</p>,
@@ -431,11 +431,11 @@ export function tradeCards(row, ctx) {
       // glossary) is the drawer only, so this card never needs a scrollbar (it hid 1,917 px when grown)
       body: <ul className={styles.facts} data-testid="basis-short">
         <li>P&amp;L: your own Kite fills, first in first out</li>
-        <li>Charges: estimated from MIA&apos;s rate table</li>
-        <li>MIA never places, modifies or cancels an order</li>
+        <li>Charges: estimated from the charge rate table</li>
+        <li>MarketMind never places, modifies or cancels an order</li>
       </ul>,
       detail: <>
-        <p className={styles.note}>Profit and loss come from your own Kite fills, first in first out. Charges are estimated from MIA&apos;s rate table. MIA never places, modifies or cancels an order.</p>
+        <p className={styles.note}>Profit and loss come from your own Kite fills, first in first out. Charges are estimated from the charge rate table. MarketMind never places, modifies or cancels an order.</p>
         <p className={styles.note}>Net is gross minus charges. Gross stays before charges until the trade closes.</p>
         <Details label="More">
           <PnlContractFigures items={p} testid="pnl-contract" />

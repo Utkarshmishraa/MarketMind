@@ -263,11 +263,11 @@ def _call(cfg: dict[str, Any], payload: dict[str, Any], client: httpx.Client | N
                     break
             else:
                 client.delete(f"/v1/intelligence/jobs/{job_id}", headers=headers)
-                raise TimeoutError("AIAD job exceeded deadline")
+                raise TimeoutError("AI job exceeded deadline")
         response.raise_for_status()
         body = response.json()
         if "result" not in body:
-            raise RuntimeError(f"AIAD job ended without a result: {body.get('error') or body.get('status')}")
+            raise RuntimeError(f"AI job ended without a result: {body.get('error') or body.get('status')}")
         return body["result"]
     finally:
         if own:

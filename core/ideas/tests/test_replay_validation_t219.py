@@ -46,7 +46,7 @@ def test_scoreboard_marks_sessions_without_mia_data(tmp_path):
     assert report["overall"]["coverage"]["reference_alerts"] == 0              # not counted as "missed"
     assert report["overall"]["reference_alerts_without_mia_data"] == 1
     text = sb.render(report)
-    assert "| 2026-10-01 | MIA notified | no data |" in text and "No MIA data" in text
+    assert "| 2026-10-01 | MarketMind notified | no data |" in text and "No MarketMind data" in text
     assert "| Reference | 1 |" in text                                          # reference still scored
     with_data = sb.build(["2026-10-01"], [], reference, [], sb.PremiumBars(tmp_path), sb.load_configs(), "live",
                          mia_data_sessions={"2026-10-01"})                       # e.g. a recorded session, 0 ideas

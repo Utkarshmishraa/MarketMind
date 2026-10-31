@@ -126,7 +126,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                 if running:
                     running.cancel()
 
-    app = FastAPI(title="MIA Insight data (Kite)", lifespan=lifespan)
+    app = FastAPI(title="Insight data (Kite)", lifespan=lifespan)
     app.state.data, app.state.store, app.state.recorder, app.state.sources = data, store, recorder, sources
 
     from shared.observability.client import configure, RequestTelemetry
@@ -372,7 +372,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                 valid = False if exc.status == "TOKEN_EXPIRED" else None
         return {"provider": "KITE", "is_configured": bool(api_key), "has_token": bool(token),
                 "token_valid": valid, "has_secret": None, "last_error": data.kite.last_error,
-                "note": "Kite is this Insight's data source (T-143); log in from MIA Settings"}
+                "note": "Kite is this Insight's data source (T-143); log in from Settings"}
 
     @app.get("/api/fyers/status")
     async def fyers_status():
@@ -485,10 +485,10 @@ def kite_token_state(kite, has_token: bool) -> tuple[str, str]:
     failed before Kite judged the token), VALID (Kite accepted it since today's 06:00 IST reset) or UNVERIFIED."""
     from datetime import datetime
     if not has_token:
-        return "NOT_LOGGED_IN", "No Kite access token stored: log in from MIA Settings"
+        return "NOT_LOGGED_IN", "No Kite access token stored: log in from Settings"
     error = getattr(kite, "last_error", None) or ""
     if error.startswith("Kite session expired"):
-        return "EXPIRED", "Kite rejected the access token (HTTP 403 TokenException): log in again from MIA Settings"
+        return "EXPIRED", "Kite rejected the access token (HTTP 403 TokenException): log in again from Settings"
     if error:
         return "UNREACHABLE", f"Last Kite call failed before the token could be checked: {error}"
     ok_at = getattr(kite, "last_ok_at", None)

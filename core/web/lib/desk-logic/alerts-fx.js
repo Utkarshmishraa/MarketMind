@@ -75,7 +75,7 @@
       USER_STOP_MOVED:    {severity: 'info',     sound: null,       banner: false, hold: false, label: 'You moved your stop'},
       // T-2182 (T-2139): MIA's trailed / rule stop or invalidation crossed while YOUR plan / GTT stop is the stop in force.
       // INFO (alerts.yaml: no tier): no sound, no banner, no badge; MIA's level is a reference, your stop still holds.
-      MIA_STOP_REACHED:   {severity: 'info',     sound: null,       banner: false, hold: false, label: 'MIA trail reached (your stop still holds)'},
+      MIA_STOP_REACHED:   {severity: 'info',     sound: null,       banner: false, hold: false, label: 'Rule trail reached (your stop still holds)'},
       // 9 Oct 2026 (user): a staged row nearing its trigger (ideas.yaml entry_timing.approaching ON): row flash + one chime
       // (never the siren: the siren is for money at risk on a held / approved trade). Not approvable, no banner.
       APPROACHING:        {severity: 'good',     sound: 'chime',    banner: false, hold: false, label: 'Approaching its level: check this row (not an entry)'},

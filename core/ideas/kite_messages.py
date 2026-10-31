@@ -4,5 +4,5 @@ Every surface that tells a person about it (MIA chart, Orchestrator charts and q
 uses this text so the instruction never differs between screens. It always starts with 'Kite session expired'
 because tests and a few consumers match on that prefix."""
 
-KITE_LOGIN_MESSAGE = ("Kite session expired or not logged in today. Log in from MIA Settings → Connect Zerodha "
+KITE_LOGIN_MESSAGE = ("Kite session expired or not logged in today. Log in from Settings → Connect Zerodha "
                       "(Kite needs a login every morning).")

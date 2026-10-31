@@ -32,8 +32,8 @@ const JOBS = ['backtest_run', 'fetch_history', 'certify', 'ban_list', 'market_ev
 const BATCH = {observed_at: iso(20_000), alerts: [{severity: 'WARNING', kind: 'BACKTEST_RESULTS_STALE', job: 'backtest_run', at: iso(3600_000)}], jobs: JOBS,
   minute_history_data: {session: '2026-10-22', state: 'SYNCED', files_with_session: 235, files_total: 235}, backtest_results: {state: 'CURRENT', stale: false}};
 const OPS_BATCHES = {observed_at: iso(20_000), jobs: [
-  {id: 'decision-report', name: 'Daily decision report', owner: 'MIA batch scheduler', status: 'NO_RECORDED_REPORTS', href: '/system', history: []},
-  {id: 'worker', name: 'Minute recorder', owner: 'MIA batch scheduler', status: 'WORKER_RUNNING', href: '/system', last_run_at: iso(60_000), duration_ms: 1500, interval_seconds: 60, history: []},
+  {id: 'decision-report', name: 'Daily decision report', owner: 'After-close batch scheduler', status: 'NO_RECORDED_REPORTS', href: '/system', history: []},
+  {id: 'worker', name: 'Minute recorder', owner: 'After-close batch scheduler', status: 'WORKER_RUNNING', href: '/system', last_run_at: iso(60_000), duration_ms: 1500, interval_seconds: 60, history: []},
 ]};
 const fam = (family: string, side: string, trades: number, rs: number | null) => ({family, side, trades, expectancy_rs: rs, t1_rate: 0.5,
   from_session: '2016-10-21', to_session: '2026-10-01', certification: 'NOT_CERTIFIED'});

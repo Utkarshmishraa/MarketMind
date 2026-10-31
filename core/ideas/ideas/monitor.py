@@ -597,7 +597,7 @@ def _auto_link(store, positions: list[dict], now: datetime, cfg: dict) -> dict[s
     return ambiguous
 
 
-ALERT_LINK_REASON = ("linked automatically: your buy on the exact contract of the idea MIA alerted at {alert} today "
+ALERT_LINK_REASON = ("linked automatically: your buy on the exact contract of the idea alerted at {alert} today "
                      "(bought {entered}); you did not approve it on the Desk")
 
 
@@ -655,16 +655,16 @@ def alert_matches(store, positions: list[dict], now: datetime, cfg: dict) -> dic
         idea_ids = sorted(idea_ids)
         taken = [i for i in idea_ids if i in linked_ideas]
         if len(idea_ids) > 1:
-            reason = (f"not linked: {len(idea_ids)} alerted MIA ideas on this exact contract today "
+            reason = (f"not linked: {len(idea_ids)} alerted ideas on this exact contract today "
                       f"({', '.join(idea_ids)}); which one you took cannot be told apart, link it on the Desk")
         elif taken:
-            reason = (f"not linked automatically: MIA idea {taken[0]} on this contract already has a "
+            reason = (f"not linked automatically: idea {taken[0]} on this contract already has a "
                       f"{linked_ideas[taken[0]]} link")
         elif len(per_idea[idea_ids[0]]) > 1:
-            reason = (f"not linked: {len(per_idea[idea_ids[0]])} open positions on this contract match MIA idea "
+            reason = (f"not linked: {len(per_idea[idea_ids[0]])} open positions on this contract match idea "
                       f"{idea_ids[0]}; link the one you took on the Desk")
         elif ideas.get(idea_ids[0]) is None:
-            reason = f"not linked: MIA idea {idea_ids[0]} is not in the idea store"
+            reason = f"not linked: idea {idea_ids[0]} is not in the idea store"
         else:
             card = first[idea_ids[0]]
             out[position_id] = {"state": "MATCH", "idea_id": idea_ids[0], "card": card, "idea": ideas[idea_ids[0]],
@@ -946,7 +946,7 @@ def inherited_idea_stop(position: dict, link: dict | None, links: list[dict], id
         stop = idea.get("stop")
         if isinstance(stop, (int, float)) and not isinstance(stop, bool) and stop > 0:
             return {"stop": stop, "idea_id": ln["idea_id"], "label": "idea stop (not yours)",
-                    "basis": "the stop of the MIA idea you approved on this contract; this fill is not linked to it, so "
+                    "basis": "the stop of the idea you approved on this contract; this fill is not linked to it, so "
                              "it is shown for reference only and never used for risk, R or alerts"}
     return None
 
@@ -1723,19 +1723,19 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                     # "not approved"; the note says what happened to the approval instead.
                     ended = [link for link in links if link["idea_id"] in matches
                              and link["state"] in ("LAPSED", "SKIPPED", "CLOSED")]
-                    note = "matches MIA idea (not approved)"
+                    note = "matches an idea (not approved)"
                     if ended:
                         last = max(ended, key=lambda link: link.get("updated_at") or "")
                         what = ("you skipped it" if last["state"] == "SKIPPED" else
                                 "its earlier trade is closed" if last["state"] == "CLOSED" else
                                 f"link {last.get('state_reason') or 'lapsed'} before this buy")
-                        note = f"matches an MIA idea you approved ({what}); not linked"
+                        note = f"matches an idea you approved ({what}); not linked"
                     hint = {"idea_ids": matches, "note": note}
                 found = alerted.get(position["id"])
                 if found is not None:   # T-1338: why an alerted idea's exact contract did (not yet) link
                     hint = {"idea_ids": found.get("idea_ids") or [found["idea_id"]],
                             "note": found["reason"] if found["state"] == "UNLINKED" else
-                            "matches the MIA idea alerted on this exact contract: it links automatically on the next "
+                            "matches the idea alerted on this exact contract: it links automatically on the next "
                             "monitor pass (not approved)"}
             quote_contract = _position_quote_contract(position, rows) if position.get("kind") == "OPTION" else {}
             contract = _position_contract({**position, **quote_contract}, rows, today)
@@ -1744,11 +1744,11 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
             active.append({
                 "key": position["id"], "position_id": position["id"],
                 "source": "MIA_IDEA" if link else "PERSONAL",
-                "source_label": ("MIA idea · adopted after entry" if link and any(
+                "source_label": ("Idea · adopted after entry" if link and any(
                     event.get("to") == "ENTERED" and "adopted after entry" in str(event.get("note") or "").lower()
                     for event in link.get("history") or []) else
-                    "MIA idea · linked automatically (alerted, not approved)" if link["link_basis"] == "AUTO_ALERT" else
-                    f"MIA idea · linked {'auto' if link['link_basis'] == 'AUTO_SYMBOL' else 'manual'}")
+                    "Idea · linked automatically (alerted, not approved)" if link["link_basis"] == "AUTO_ALERT" else
+                    f"Idea · linked {'auto' if link['link_basis'] == 'AUTO_SYMBOL' else 'manual'}")
                 if link else "Personal" if hint else OWN_TRADE_LABEL,
                 # T-1035 slice 1: a position with no idea link has no plan behind it (adding one is the follow-up)
                 "plan_state": "IDEA_PLAN" if link else "NO_PLAN", "plan_words": None if link else NO_PLAN_WORDS,

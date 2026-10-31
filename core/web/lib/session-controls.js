@@ -235,9 +235,9 @@ export function buildControls({overview = null, today = null, testMode = null, e
   });
 
   // AI explanation service (AIAD).
-  const ai = c['AI analysis (AIAD)'];
+  const ai = c['AI analysis (local)'];
   add({
-    id: 'ai', name: 'AI analysis (AIAD)', state: ai?.status === 'PASS' ? 'on' : ai?.status === 'FAIL' ? 'off' : 'unknown',
+    id: 'ai', name: 'AI analysis (local)', state: ai?.status === 'PASS' ? 'on' : ai?.status === 'FAIL' ? 'off' : 'unknown',
     value: ai?.detail || 'not reported',
     affects: 'Explanations only (local model). AI never approves a trade.',
     change: 'AI page in this app (top tab AI); start or stop it with scripts\\mm.ps1 ai on|off.',

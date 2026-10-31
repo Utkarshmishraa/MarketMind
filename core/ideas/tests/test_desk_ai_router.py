@@ -44,14 +44,14 @@ def client(answer_text="Why it fired: SIMULATED breakout at 100.", fail=None, ca
         calls.append((purpose, question, evidence))
         if fail:
             raise AiadUnavailable(fail)
-        return {"answer": answer_text, "provider": {"label": "qwen via AIAD (local model)"}, "checks": [{"name": "grounded", "ok": True}]}
+        return {"answer": answer_text, "provider": {"label": "qwen (local model)"}, "checks": [{"name": "grounded", "ok": True}]}
 
     async def explain_fn(decision):
         calls.append(("explain_decision", decision["decision_id"], None))
         if fail:
             raise AiadUnavailable(fail)
         return {"analysis": {"summary": "SIMULATED: CE setup armed.", "risk_flags": ["spread wide"], "missing_information": []},
-                "provider": {"label": "qwen via AIAD (local model)"}, "data_quality": {"label": "LIVE_FRESH"}}
+                "provider": {"label": "qwen (local model)"}, "data_quality": {"label": "LIVE_FRESH"}}
 
     async def personal_fn(day=None):
         return personal or {"available": True, "closed_count": 2}
@@ -67,7 +67,7 @@ def test_idea_explain_is_labelled_ai_and_cached():
     r = c.get("/api/ideas/desk/ai/explain", params={"idea_id": "i-1"}).json()
     assert r["available"] and r["ai"] and r["text"].startswith("Why it fired")
     assert "please verify" in r["label"] and "never approves, sizes or executes" in r["label"]
-    assert r["provider"] == "qwen via AIAD (local model)"
+    assert r["provider"] == "qwen (local model)"
     assert calls[0][0] == "desk_explain" and "Data quality" in calls[0][1]
     assert calls[0][2]["idea"]["idea_id"] == "i-1"
     again = c.get("/api/ideas/desk/ai/explain", params={"idea_id": "i-1"}).json()
@@ -83,9 +83,9 @@ def test_decision_explain_uses_explain_decision_and_computed_data_quality():
 
 def test_unavailable_returns_the_reason_and_is_not_cached():
     calls = []
-    c, _ = client(fail="AIAD HTTP 401", calls=calls)
+    c, _ = client(fail="AI service HTTP 401", calls=calls)
     r = c.get("/api/ideas/desk/ai/explain", params={"idea_id": "i-1"}).json()
-    assert r == {"available": False, "reason": "AIAD HTTP 401", "label": desk_ai_router.LABEL}
+    assert r == {"available": False, "reason": "AI service HTTP 401", "label": desk_ai_router.LABEL}
     c.get("/api/ideas/desk/ai/explain", params={"idea_id": "i-1"})
     assert len(calls) == 2
 
@@ -201,7 +201,7 @@ def test_a_miss_answers_pending_without_waiting_even_for_a_fast_model():
 
     async def instant(question, evidence, purpose):
         calls.append(purpose)
-        return {"answer": "Why it fired: SIMULATED breakout at 100.", "provider": {"label": "qwen via AIAD (local model)"}}
+        return {"answer": "Why it fired: SIMULATED breakout at 100.", "provider": {"label": "qwen (local model)"}}
 
     async def run():
         explain = _endpoint(desk_ai_router.build_router(Repo(), Store(), answer_fn=instant, clock=lambda: 1000.0), "/explain")
@@ -212,7 +212,7 @@ def test_a_miss_answers_pending_without_waiting_even_for_a_fast_model():
 
     first, at_answer, done = asyncio.run(run())
     assert first["pending"] is True and at_answer == 0       # answered before the model was even asked
-    assert done["available"] is True and done["provider"] == "qwen via AIAD (local model)" and calls == ["desk_explain"]
+    assert done["available"] is True and done["provider"] == "qwen (local model)" and calls == ["desk_explain"]
 
 
 def test_a_changed_card_explains_again_but_a_quote_tick_or_plain_event_does_not():
@@ -288,7 +288,7 @@ def _pregen_case(monkeypatch, *, ai_fails=False, session=True):
         idea_id = evidence["idea"]["idea_id"]
         calls.append(idea_id)
         if ai_fails:
-            raise AiadUnavailable("AIAD unreachable: ConnectError")
+            raise AiadUnavailable("AI service unreachable: ConnectError")
         done.setdefault(idea_id, asyncio.Event()).set()
         return {"answer": "Why it fired: SIMULATED breakout at 100.", "provider": {"label": "x"}}
 
@@ -339,7 +339,7 @@ def test_t2502_explain_evidence_has_no_owner_trades_and_one_cached_answer_serves
 
     async def answer_fn(question, evidence, purpose):
         calls.append((purpose, evidence))
-        return {"answer": "Why it fired: SIMULATED breakout at 100.", "provider": {"label": "qwen via AIAD (local model)"}}
+        return {"answer": "Why it fired: SIMULATED breakout at 100.", "provider": {"label": "qwen (local model)"}}
 
     async def personal_fn(day=None):
         reads.append(day)

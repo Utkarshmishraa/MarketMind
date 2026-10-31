@@ -41,7 +41,7 @@ REJECTED_FILE = "kite_rejected_token.json"   # G3 #6: the rejection survives a r
 # re-tried at most once per this many seconds (a rejected Kite token never becomes valid again; this only bounds a
 # wrong reading).
 REJECTED_TOKEN_RECHECK_S = float(os.getenv("KITE_REJECTED_TOKEN_RECHECK_SECONDS", "") or 300)
-SESSION_EXPIRED = "Kite session expired: log in again from MIA Settings"
+SESSION_EXPIRED = "Kite session expired: log in again from Settings"
 # Live 26 Oct 2026 11:28-15:37 IST: 29 single Kite /quote calls answered HTTP 403 while the session was valid (the calls
 # right before and after each answered 200 with the same token). Each was reported as SESSION_EXPIRED / TOKEN_EXPIRED, so
 # 17 option-quotes and 5 quotes reads answered 503 + Retry-After "log in again" to decisions' liquidity check. Only a
@@ -256,7 +256,7 @@ class KiteClient:
         the token fingerprint. Raises KiteError when not logged in, the token was just rejected, or no answer came."""
         api_key, token = read_session_credentials()
         if not api_key or not token:
-            raise KiteError("Kite is not logged in (log in from MIA Settings)", "UNCONFIGURED")
+            raise KiteError("Kite is not logged in (log in from Settings)", "UNCONFIGURED")
         fingerprint = hashlib.sha256(token.encode()).hexdigest()[:16]   # a one-way prefix, never logged
         self._skip_rejected(fingerprint)
         import kite_limiter     # T-374: shared per-key budget by endpoint family (limits: core/config/kite_limits.yaml)

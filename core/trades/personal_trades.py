@@ -53,7 +53,7 @@ FACT_KEYS = ("quantity", "lots", "avg_price", "avg_basis", "entry_price", "ltp",
              "exit_price_basis", "pnl", "realised", "unrealised", "leg_pnl", "pnl_basis", "pnl_pct", "pnl_since_entry",
              "pnl_today", "realised_today", "unrealised_today", "gross_since_entry", "charges_since_entry",
              "net_since_entry", "net_today", "charges_today")
-PREFIX = "Your position (personal trade) — MIA rule levels, decision support only, no orders placed"
+PREFIX = "Your position (personal trade) — rule levels, decision support only, no orders placed"
 def _signal_engine_symbol(symbol: str) -> str:
     """Translate Kite's option-underlying aliases to the Signal Engine's index names (T-850: one shared map)."""
     return index_spot_name(symbol) or symbol.strip()
@@ -303,7 +303,7 @@ def _local(base: str) -> None:
         and not parsed.fragment
     )
     if not docker_service:
-        raise ValueError("Personal trades use configured local MIA services only")
+        raise ValueError("Personal trades use configured local MarketMind services only")
 
 
 def position_key(row: dict) -> str:
@@ -1562,7 +1562,7 @@ class PersonalTracker(LivePriceMixin):
                 if n > pos.get("targets_hit", 0) and sign * (ltp - target) >= 0 and not stop_hit:
                     pos["targets_hit"] = n
                     if self._emit(conn, pos, f"TARGET_{n}_HIT", str(target), ltp, now,
-                                  f"{name} traded {ltp} — MIA rule target {n} ({target}) reached."):
+                                  f"{name} traded {ltp} — rule target {n} ({target}) reached."):
                         pos["events_seen"].append(f"TARGET_{n}_HIT")
             loss = self._loss_text(pos, stop)
             if not stop_hit and sign * (ltp - stop) <= 0:
@@ -1570,9 +1570,9 @@ class PersonalTracker(LivePriceMixin):
                 if yours:
                     kind, what, key = "STOP_HIT", f"{force['label']} {stop}", f"{force['source']}|{stop}"
                 elif trail:   # T-1115: the stop hit is the trailed one: say so and show where it came from
-                    kind, what, key = "TRAILING_STOP_HIT", f"the MIA trailing stop {stop} ({trail['text']})", ""
+                    kind, what, key = "TRAILING_STOP_HIT", f"the rule trailing stop {stop} ({trail['text']})", ""
                 else:
-                    kind, what, key = "STOP_HIT", f"the MIA rule stop {stop}", ""
+                    kind, what, key = "STOP_HIT", f"the rule stop {stop}", ""
                 extra = {"stop_source": force["source"]}
                 if trail:
                     extra["detail"] = {"trail": trail}
@@ -1583,17 +1583,17 @@ class PersonalTracker(LivePriceMixin):
                 stop_hit = True
             elif not stop_hit and yours and mia_ok and sign * (ltp - mia_stop) <= 0:
                 trail = self._trail_detail(conn, pos, initial, mia_stop)
-                what = f"MIA trail {mia_stop} crossed" if trail else f"MIA rule stop {mia_stop} crossed"
+                what = f"rule trail {mia_stop} crossed" if trail else f"rule stop {mia_stop} crossed"
                 self._emit(conn, pos, MIA_STOP_REACHED, str(mia_stop), ltp, now,
                            f"{name} traded {ltp} — {what}; {force['label']} {stop} is the stop in force and still "
-                           f"holds. Information only: MIA's level is a reference, not your stop.",
+                           f"holds. Information only: the rule level is a reference, not your stop.",
                            {"stop_source": force["source"], "stop_in_force": stop, "mia_stop": mia_stop,
                             "detail": {"trail": trail} if trail else None})
             elif not stop_hit and yours and near and near.get("broken"):
                 self._emit(conn, pos, MIA_STOP_REACHED, f"INVALIDATION|{near['level']}", ltp, now,
                            f"{name}: {near['symbol']} closed a {near['timeframe']} bar at {near['bar_close']:,.2f}, "
-                           f"through MIA's underlying invalidation {near['level']:,.2f}; {force['label']} {stop} is "
-                           f"the stop in force and still holds. Information only: MIA's level is a reference.",
+                           f"through the rule's underlying invalidation {near['level']:,.2f}; {force['label']} {stop} is "
+                           f"the stop in force and still holds. Information only: the rule level is a reference.",
                            {"stop_source": force["source"], "stop_in_force": stop})
             elif not stop_hit and near and near.get("broken"):
                 if self._emit(conn, pos, "STOP_HIT", "INVALIDATION", ltp, now,
@@ -1610,23 +1610,23 @@ class PersonalTracker(LivePriceMixin):
             # stop in force, T-2050).
             elif not stop_hit and yours and near and near.get("touched"):
                 self._emit(conn, pos, MIA_STOP_REACHED, f"INVALIDATION_TOUCH|{near['level']}", ltp, now,
-                           f"{name}: {near['symbol']} {near['spot']:,.2f} touched MIA's underlying invalidation "
+                           f"{name}: {near['symbol']} {near['spot']:,.2f} touched the rule's underlying invalidation "
                            f"{near['level']:,.2f} (no {near['timeframe']} bar has closed through it); "
                            f"{force['label']} {stop} is the stop in force and still holds. Information only: "
-                           f"MIA's level is a reference, not your stop.",
+                           f"the rule level is a reference, not your stop.",
                            {"stop_source": force["source"], "stop_in_force": stop})
             elif not stop_hit and not yours and near and near.get("touched"):
                 self._emit(conn, pos, "STOP_NEAR", f"{near['path']}|{near['level']}", ltp, now,
                            f"{name}: {near['symbol']} {near['spot']:,.2f} touched the invalidation "
                            f"{near['level']:,.2f}; no {near['timeframe']} bar has closed through it and the premium "
-                           f"{ltp} is {'above' if sign > 0 else 'below'} the stop in force, the MIA rule stop "
-                           f"{stop}. Watch it: a close through is the MIA rule stop.{loss}",
+                           f"{ltp} is {'above' if sign > 0 else 'below'} the stop in force, the rule stop "
+                           f"{stop}. Watch it: a close through is the rule stop.{loss}",
                            {"stop_source": force["source"] or "MIA_RULE", "stop_in_force": stop})
             elif not stop_hit and not yours and near and near.get("near"):
                 self._emit(conn, pos, "STOP_NEAR", f"{near['path']}|{near['level']}", ltp, now,
                            f"{name}: {near['symbol']} {near['spot']:,.2f} is {near['distance']:g} pts "
                            f"({near['distance_atr']:.1f} ATR {near['timeframe']}) from the invalidation "
-                           f"{near['level']:,.2f}: one average bar from the stop in force, the MIA rule stop "
+                           f"{near['level']:,.2f}: one average bar from the stop in force, the rule stop "
                            f"{stop}.{loss}",
                            {"stop_source": force["source"] or "MIA_RULE", "stop_in_force": stop})
             self._save(conn, pos, now)
@@ -1652,7 +1652,7 @@ class PersonalTracker(LivePriceMixin):
                 pos["current_stop"], pos["trail_state"] = new_stop, moved.get("state")
                 pos["levels"]["trailing"] = moved
                 self._emit(conn, pos, "TRAIL_MOVED", str(new_stop), ltp, now,
-                           f"{name}: MIA trailing rule moves the stop from {stop} to {new_stop} (peak {peak}).",
+                           f"{name}: the trailing rule moves the stop from {stop} to {new_stop} (peak {peak}).",
                            {"previous_stop": stop, "new_stop": new_stop, "peak": peak})
             self._save(conn, pos, now)
 
@@ -1767,7 +1767,7 @@ class PersonalTracker(LivePriceMixin):
                     "realised_gross": realised, "charges": charges,
                     # additive (8 Oct): where the charges figure comes from, for the Review card's label
                     "charges_basis": c["charges_since_entry_basis"], "charges_reason": charges_reason,
-                    "charges_source": "MIA estimate: config/costs.yaml rates (zerodha.com/charges) on the leg's "
+                    "charges_source": "Estimate: config/costs.yaml rates (zerodha.com/charges) on the leg's "
                                       "order values; not the broker contract note", **extra}
         force = stop_in_force(pos)   # T-2003: the one stop (owner plan > broker GTT > MIA rule)
         stop, source = force["stop"], force["source"]
@@ -1894,7 +1894,7 @@ class PersonalTracker(LivePriceMixin):
                        if _num(charge.get("rupees_per_order")) is not None and _num(charge.get("gst_pct")) is not None
                        else "."))
         elif facts.get("mis_applies") is False:
-            tail = f" {pos.get('product')}: not auto squared off; overnight carry (MIA rules are intraday only by default)."   # D-001
+            tail = f" {pos.get('product')}: not auto squared off; overnight carry (the rules are intraday only by default)."   # D-001
         else:
             tail = " Product unknown: the MIS square-off time applies to MIS positions only."
         with self.repo.connect() as conn:
@@ -2319,7 +2319,7 @@ class PersonalTracker(LivePriceMixin):
         return {"as_of": _iso(now), "source": SOURCE, "items": items, "sync": dict(self.state), "filter": status,
                 "superseded": superseded,
                 "day": day, "quote": self.quote_state(now),
-                "label": "Your positions (personal trades) — MIA rule levels, decision support only, no orders placed"}
+                "label": "Your positions (personal trades) — rule levels, decision support only, no orders placed"}
 
     async def shared_positions(self, status: str = "open") -> bytes:
         """T-2258: ``positions(status)`` as JSON bytes for the other MIA services' reads: built at most once per
@@ -2962,7 +2962,7 @@ class PersonalTracker(LivePriceMixin):
                                 "Net = gross - charges from config/costs.yaml (brokerage per executed order, STT, "
                                 "exchange, SEBI, stamp, GST); no slippage is added to real fills. Options exercise "
                                 "STT at expiry is not modelled.",
-                                "Outcome NO_STOP_RECORDED: no stop was recorded for the leg (the MIA rule levels "
+                                "Outcome NO_STOP_RECORDED: no stop was recorded for the leg (the rule levels "
                                 "were unavailable or the leg opened and closed between two reads), so R is unknown."]}
 
     def _closed_view(self, pos: dict, costs_cfg, costs_for) -> dict:
