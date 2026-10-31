@@ -14,7 +14,7 @@ import { LiquidityVisual } from '../components/market-insight/Questions.jsx';
 import OiLadder, { ladderRows, spotPosition } from '../components/market-insight/OiLadder.jsx';
 import {
   CHART_ENDPOINTS, DRAWERS, QUESTIONS, QUESTION_IDS, liquidity, liquidityChecks, parseDeepLink, pickerContracts, requestPlan,
-  toLots, fmtAge, ageText,
+  toLots, ageText,
 } from '../components/market-insight/model.js';
 import { GLOSSARY, TEACH, TOUR } from '../components/market-insight/teach.js';
 import { insightContext } from '../hooks/useMarketInsight';
@@ -355,7 +355,7 @@ describe('context band and questions', () => {
   it('Q1 (T-895): facts (largest OI per side with distance and WEAK, max pain, range), ΔOI by strike, PCR per window; the strike table in its drawer', () => {
     const html = view({ q: 'q1' });
     const t = text(html);
-    for (const part of ['Where is open interest concentrated?', 'Put OI max 24900 95.00 L · -110 pts', 'Call OI max 25200 WEAK 81.00 L · +190 pts',
+    for (const part of ['Where is open interest concentrated?', 'Put OI max 24900 95.00 L · −110 pts', 'Call OI max 25200 WEAK 81.00 L · +190 pts',
       'Max pain 24950 descriptive only', 'Between them 300 pts', 'ΔOI by strike', 'PCR (OI) by window', '±2', '1.13', '±5', '0.94', '±20', '1.12',
       'band: not yet tested on past data', 'Δ vs previous session (06 Oct)', 'no evidence', 'OI table', 'OI timeline']) expect(t).toContain(part);
     expect(html).toContain('title="Largest call OI 25200: 81.00 L units (1,08,000 lots), runner-up 25100, margin 6.1% (WEAK)"');
@@ -366,7 +366,7 @@ describe('context band and questions', () => {
     for (const part of ['CE OI (L · lots)', '1,05,333 lots', '95.00', 'Lots = units ÷ 75', 'max pain']) expect(table).toContain(part);
     expect(toLots(7900000, 75)).toBe(105333);
     expect(toLots(7900000, null)).toBeNull();
-    expect([fmtAge(42), fmtAge(600), fmtAge(30734)]).toEqual(['42 s', '10 min', '8 h 32 min']);
+    expect([ageText({ age: 42 }), ageText({ age: 600 }), ageText({ age: 30734 })]).toEqual(['42 s', '10 min', '8 h 32 min']);
   });
 
   it('Q2 (T-895): build-up grid with a glyph and a word per cell, counts as glyphs, share of open OI as a bar', () => {

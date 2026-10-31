@@ -3,7 +3,8 @@ import {isIsoDay} from '@/lib/market-calendar';
 // T-392 Market insight ("context first, then questions"): pure functions behind the band, the five questions and
 // the request plan. No React, no fetch. Every number is Kite-derived (Insight data :8004) and never counts as
 // independent confirmation of Kite. Nothing here approves, sizes or places anything.
-import { DASH, isNum, lakhs, price, signed, strike as fmtStrike } from './lib/format';
+import { DASH, isNum, lakhs, price, strike as fmtStrike } from './lib/format';
+import { signedNumber } from '@/lib/ui-core/money.js';
 import { BUILDUP_KEYS, OI_ANALYTICS_PCR_WINDOW, buildupLabel, dataState, pcrWindowLabel } from './lib/labels';
 
 // ── structure ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -107,13 +108,8 @@ export function cardState(q, { session, now, staleAfter }) {
 /** The age beside a state pill: "30 s", or a clear source-time note for an unstamped live payload. */
 export function ageText(st) {
   if (!st) return '';
-  if (isNum(st.age)) return fmtAge(st.age);
+  if (isNum(st.age)) return ageLabel(st.age);   // the one age format (lib/ist-format; T-2507: was fmtAge)
   return st.kind === 'LIVE' ? 'time not reported by source' : '';
-}
-
-/** 42 -> "42 s", 600 -> "10 min", 30734 -> "8 h 32 min". */
-export function fmtAge(sec) {
-  return isNum(sec) ? ageLabel(sec) : DASH;
 }
 
 /** HH:MM IST of an ISO stamp (null when the stamp is missing or unreadable). */
@@ -127,7 +123,7 @@ export function istClock(stamp) {
  * constant close time (audit P3). `ageing` (more than half the stale limit) is presentation only, not a trading rule.
  */
 export function freshChip(st, data, { staleAfter = null } = {}) {
-  const age = st && isNum(st.age) ? fmtAge(st.age) : '';
+  const age = st && isNum(st.age) ? ageLabel(st.age) : '';
   const title = st ? (st.title || [st.label, st.detail].filter(Boolean).join(' · ')) : '';
   const chip = (state, glyph, word, tail = '') => ({ state, title, text: `${glyph} ${word}${tail ? ` ${tail}` : ''}` });
   if (!st || st.kind === 'LOADING') return chip('LOADING', '◌', 'LOADING');
@@ -329,9 +325,9 @@ export function answerQ4(entry, decision) {
 
 export function answerQ5(symbol, row, walls, vix, frozen) {
   if (!row) return `No index level for ${symbol} from the Insight data service.`;
-  const head = frozen ? `${symbol} spot is FROZEN at ${price(row.last)} (closing auction)` : `${symbol} is ${signed(row.change)} (${signed(row.percent_change, 2, '%')}) vs the previous close`;
+  const head = frozen ? `${symbol} spot is FROZEN at ${price(row.last)} (closing auction)` : `${symbol} is ${signedNumber(row.change)} (${signedNumber(row.percent_change, 2, '%')}) vs the previous close`;
   const between = walls?.put && walls?.call ? `, between the largest OI strikes ${fmtStrike(walls.put.strike)} and ${fmtStrike(walls.call.strike)}` : '';
-  const v = isNum(vix?.current) ? `; India VIX ${vix.current.toFixed(2)} (${signed(vix.percent_change, 2, '%')}), context only` : '';
+  const v = isNum(vix?.current) ? `; India VIX ${vix.current.toFixed(2)} (${signedNumber(vix.percent_change, 2, '%')}), context only` : '';
   return `${head}${between}${v}.`;
 }
 

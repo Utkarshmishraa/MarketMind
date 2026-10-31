@@ -4,7 +4,8 @@ import s from './MarketInsight.module.css';
 import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
 import { BtnGroup, BuildupPill, DataStateBar, Panel, Pill } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
-import { DASH, enumLabel, fixed, isNum, price, strike as fmtStrike } from './lib/format';
+import { DASH, enumLabel, isNum, price, strike as fmtStrike } from './lib/format';
+import { fixed } from '@/lib/ui-core/money.js';
 import { SCORE_NOTE, SYMBOLS, modelIvNote } from './lib/labels';
 import { plainCode } from '@/lib/plain-words';
 

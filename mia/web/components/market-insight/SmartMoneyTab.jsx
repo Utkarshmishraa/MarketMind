@@ -1,7 +1,8 @@
 import s from './MarketInsight.module.css';
 import { DataStateBar, Dial, Panel, Pill, Stat } from './ui';
 import { chainWalls } from '@/lib/option-context';
-import { DASH, enumLabel, isNum, price, rupees, strike as fmtStrike } from './lib/format';
+import { DASH, enumLabel, isNum, price, strike as fmtStrike } from './lib/format';
+import { exactMoney } from '@/lib/ui-core/money.js';
 import { AGREEMENT_LABEL, AGREEMENT_NOTE } from './lib/labels';
 
 // Original smart_money.js (SMART MONEY & WALLS), per symbol: header with spot, the "institutional conviction" dial
@@ -44,7 +45,7 @@ export function SmartMoneyBlock({ symbol, sm, oiData, error, loading, session, n
         <div className={s.stats}>
           <Stat label="Largest put OI" value={walls.put ? `${fmtStrike(walls.put.strike)} PE` : DASH} sub={enumLabel(walls.put?.strength)} />
           <Stat label="Largest call OI" value={walls.call ? `${fmtStrike(walls.call.strike)} CE` : DASH} sub={enumLabel(walls.call?.strength)} />
-          <Stat label="ATM straddle" tone="watch" value={straddle ? `${rupees(straddle.combined_premium)} (${isNum(straddle.decay_pct) ? `${straddle.decay_pct}%` : DASH})` : DASH}
+          <Stat label="ATM straddle" tone="watch" value={straddle ? `${exactMoney(straddle.combined_premium)} (${isNum(straddle.decay_pct) ? `${straddle.decay_pct}%` : DASH})` : DASH}
             sub={straddle ? `${enumLabel(straddle.status)}${isNum(straddle.atm_strike) ? ` · ATM ${fmtStrike(straddle.atm_strike)}` : ''}` : undefined} />
         </div>
         {walls.caveat ? <p className={s.caveat}>{walls.caveat}</p> : null}

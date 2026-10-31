@@ -14,7 +14,8 @@ import { SmartMoneyBlock } from './SmartMoneyTab';
 import { SignalBlock } from './SignalRadarTab';
 import { visibleStrikes } from './OiAnalyticsTab';
 import { BuildupPill } from './ui';
-import { DASH, clamp, fixed, isNum, lakhs, price, rupees, signed, strike as fmtStrike } from './lib/format';
+import { DASH, clamp, isNum, lakhs, price, strike as fmtStrike } from './lib/format';
+import { exactMoney, fixed, signedNumber } from '@/lib/ui-core/money.js';
 import { formatOiLakh } from './oi-format';
 import { addCutWords, doiBar, ivSmileModel } from './lib/charts';
 import { axisPct } from '@/lib/chart-scale';
@@ -100,7 +101,7 @@ function View({ ctx, answer, glance = null, side, children, split = false }) {
   return <><div className={s.colA}>{answer}{side}</div><div className={s.detail} data-testid="mi-visual">{children}</div></>;
 }
 
-const pts = v => (isNum(v) ? `${signed(Math.round(v), 0)} pts` : 'n/a');
+const pts = v => (isNum(v) ? `${signedNumber(Math.round(v), 0)} pts` : 'n/a');
 
 // ── Q1 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 export function Q1View({ ctx }) {
@@ -241,7 +242,7 @@ export function Q2View({ ctx }) {
   ];
   const cell = (leg, sideName, r) => (
     <td data-cell={sideName} data-strike={r.strike}
-      title={`${fmtStrike(r.strike)} ${sideName}: OI ${leg?.oi_formatted || lakhs(leg?.oi)} (${lotsText(leg?.oi, lotSize)}), ΔOI ${leg?.oi_chg_formatted || DASH}, LTP ${rupees(leg?.ltp, 1)}${leg?.reading ? ` · ${leg.reading}` : ''}`}>
+      title={`${fmtStrike(r.strike)} ${sideName}: OI ${leg?.oi_formatted || lakhs(leg?.oi)} (${lotsText(leg?.oi, lotSize)}), ΔOI ${leg?.oi_chg_formatted || DASH}, LTP ${exactMoney(leg?.ltp, { digits: 1 })}${leg?.reading ? ` · ${leg.reading}` : ''}`}>
       <span className={s.glyph} aria-hidden="true">{BUILDUP_GLYPH[leg?.buildup] || BUILDUP_GLYPH.UNCLASSIFIED}</span> <BuildupPill value={leg?.buildup} side={sideName} />
       <span className={s.cellSub}>OI {leg?.oi_formatted || lakhs(leg?.oi)} · Δ {leg?.oi_chg_formatted || DASH}</span>
     </td>
@@ -420,21 +421,20 @@ export function IvSmile({ chain, frozen, contract }) {
   );
   const m = ivSmileModel(chain);
   if (m.empty) return <p className={s.dim} data-viz="iv-smile">model IV not in the loaded chain</p>;
-  const pct = v => `${fixed(v, 1)}%`;
   const at = t => `${axisPct(t, m.axis.lo, m.axis.hi)}%`;
   const dot = (p, side) => (p ? <i data-side={side} data-clip={p.clip || undefined} style={{ bottom: `${p.y}%` }}>{p.clip === 'top' ? '▲' : p.clip === 'bottom' ? '▼' : null}</i> : null);
-  const far = m.outsideMax && m.outsideMax.v > m.axis.hi ? ` · ${pct(m.outsideMax.v)} at ${fmtStrike(m.outsideMax.strike)} not drawn` : '';
+  const far = m.outsideMax && m.outsideMax.v > m.axis.hi ? ` · ${`${fixed(m.outsideMax.v, 1)}%`} at ${fmtStrike(m.outsideMax.strike)} not drawn` : '';
   return (
     <div className={s.smile} data-viz="iv-smile" data-clipped={m.clipped || undefined}>
-      <div className={s.smileHead}><span className={s.factValue}>{isNum(m.atmIv) ? pct(m.atmIv) : DASH}</span>
+      <div className={s.smileHead}><span className={s.factValue}>{isNum(m.atmIv) ? `${fixed(m.atmIv, 1)}%` : DASH}</span>
         <span className={s.dim}>at ATM {fmtStrike(chain?.atm_strike)} · ATM ±10 strikes{m.clipped ? ` · ${m.clipped} outlier${m.clipped === 1 ? '' : 's'} on the edge` : ''}{far}</span></div>
       <div className={s.smileFrame}>
         <div className={s.smileY} aria-hidden="true">{m.axis.ticks.map(t => <span key={t} data-tick={t} style={{ bottom: at(t) }}>{fixed(t, m.axis.step < 1 ? 1 : 0)}%</span>)}</div>
-        <div className={s.smilePlot} role="img" aria-label={`Model IV by strike, ATM ±10, from ${pct(m.lo)} to ${pct(m.hi)}`}>
+        <div className={s.smilePlot} role="img" aria-label={`Model IV by strike, ATM ±10, from ${`${fixed(m.lo, 1)}%`} to ${`${fixed(m.hi, 1)}%`}`}>
           {m.axis.ticks.map(t => <b key={t} className={s.smileGrid} style={{ bottom: at(t) }} />)}
           {m.points.map(r => (
             <div key={r.strike} className={s.smileCol} data-strike={r.strike} data-atm={r.atm || undefined} data-picked={contract?.strike === r.strike || undefined}
-              title={`${fmtStrike(r.strike)} · calls ${r.ce ? pct(r.ce.v) : DASH} · puts ${r.pe ? pct(r.pe.v) : DASH} (model)`}>
+              title={`${fmtStrike(r.strike)} · calls ${r.ce ? `${fixed(r.ce.v, 1)}%` : DASH} · puts ${r.pe ? `${fixed(r.pe.v, 1)}%` : DASH} (model)`}>
               {dot(r.ce, 'CE')}{dot(r.pe, 'PE')}
             </div>
           ))}

@@ -5,7 +5,7 @@ import {ageText as personalAge, stripFigures, underlyingLine} from '../component
 import {positionPriceStatus, livePriceLine} from '../components/personal/live-prices';
 import {ageState} from '../components/chart/model';
 import {dataState} from '../components/market-insight/lib/labels';
-import {fmtAge, ageText as insightAge} from '../components/market-insight/model';
+import {ageText as insightAge} from '../components/market-insight/model';
 import {kiteView} from '../components/shell/model';
 import {dataCheck, routineAt} from '../components/session/model';
 import {configContext} from './support/config-context.js';
@@ -27,7 +27,7 @@ describe('T-806 one age clamp, signed skew metadata', () => {
     expect(refreshedAgo(NOW+6000,NOW)).toBe('refreshed 0 s ago');
     expect(refreshedAgo(NOW-15000,NOW)).toBe('refreshed 15 s ago');
   });
-  for (const [name, fn] of [['dashboard',dashboardAge],['personal',personalAge],['insight',fmtAge],['alerts',ageLabel]]) {
+  for (const [name, fn] of [['dashboard',dashboardAge],['personal',personalAge],['insight',s=>insightAge({age:s})],['alerts',ageLabel]]) {
     it(`${name} numeric formatter never renders a signed age`, () => {expect(fn(-6)).toBe('0 s'); expect(fn(6)).toBe('6 s');});
   }
   it('dashboard stamps retain the skew alongside freshness', () => {

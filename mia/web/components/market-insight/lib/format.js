@@ -1,4 +1,4 @@
-// T-387: number formatting for the Market Insight page. A missing value is always a dash, never 0 (the original UI
+// T-387: number formatting for the Market Insight page (T-2507: rupees, signed and fixed numbers are lib/ui-core/money.js). A missing value is always a dash, never 0 (the original UI
 // printed made-up defaults such as PCR 1.0 or conviction 50 when a field was missing; this page does not).
 import {istClock} from '@/lib/ist-format';
 
@@ -11,17 +11,6 @@ export function price(v, digits = 2) {
   if (!isNum(v)) return DASH;
   return v.toLocaleString('en-IN', { minimumFractionDigits: Math.min(1, digits), maximumFractionDigits: digits });
 }
-
-export const rupees = (v, digits = 2) => (isNum(v) ? `₹${price(v, digits)}` : DASH);
-
-export function signed(v, digits = 2, suffix = '') {
-  if (!isNum(v)) return DASH;
-  return `${v > 0 ? '+' : ''}${v.toFixed(digits)}${suffix}`;
-}
-
-export const pct = (v, digits = 2) => signed(v, digits, '%');
-
-export const fixed = (v, digits = 2) => (isNum(v) ? v.toFixed(digits) : DASH);
 
 /** Lakh / crore units like the original (OI is in UNITS: contracts x lot size, D-011). */
 export function lakhs(v, { sign = false } = {}) {
