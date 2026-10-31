@@ -14,7 +14,8 @@ describe('Dashboard control names', () => {
     for (const symbol of ['NIFTY 50', 'NIFTY BANK']) {
       const html = renderToStaticMarkup(<IndexToday row={{symbol, provider: symbol}} phase={{id: 'LIVE'}} spark={[]} can selected={false} onSelect={noop} />);
       names(html);
-      expect(html).toMatch(/aria-label="Show [^"]+ companies in the heatmap"/);
+      // the spoken name holds the visible words (WCAG 2.5.3 label in name) and the index, so the buttons differ
+      expect(html).toContain(`aria-label="${symbol}: show its companies"`);
     }
   });
   it('names heatmap and mover controls on empty fixtures', () => {

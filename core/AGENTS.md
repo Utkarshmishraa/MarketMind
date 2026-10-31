@@ -27,10 +27,10 @@ New AI features go to ai/, not core/ (`docs/AI_MIGRATION_PLAN.md`).
 
 - **No order execution.** Never call `place_order`, `modify_order` or `cancel_order`; demo, replay and manual charts
   never approve a live trade.
-- **ideas approval first.** Only the ideas approves F&O setups; the trades monitors approved trades.
+- **The ideas service approves first.** Only the ideas service approves F&O setups; the trades service monitors approved trades.
   Live alerts stay blocked while required evidence, risk checks or strategy validation is missing (alert-quality gates
   fail closed).
-- **market-data is Kite-derived.** `core/market_data` builds market data from Kite, so it is never independent
+- **Market data is Kite-derived.** `core/market_data` builds market data from Kite, so it is never independent
   confirmation of Kite.
 - **Honest data.** DEMO, MOCK, REPLAY and SIMULATED data is labelled and never looks like a live recommendation.
 - **Shared plumbing.** Operational logging goes only through `shared.observability` (no per-service file loggers);
