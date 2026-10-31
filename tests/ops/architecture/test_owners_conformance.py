@@ -4,7 +4,7 @@ owner or in a listed exception of docs/architecture/owners.yaml, and the excepti
 Facts (collected once by tests/ops/architecture/index.py): Kite calls, the Kite history endpoint, another service's
 SQLite file, another service's route prefix, schedulers, config schedules, notifier sends, the /monitor URL in browser
 code, and indicator / risk / calendar function definitions. Kite is reached only from the server, market-data
-(insight_data/kite.py) and the live-signals collector; no service names another service's SQLite file.
+(market_data/kite.py) and the collector; no service names another service's SQLite file.
 
 When this fails: move the code to the owner (or call the owner's API). Only if that is a separate ticket, add an
 exception {path, reason, ticket} to owners.yaml; the owner reviews it in the PR. Never widen `allowed` or a pattern
@@ -50,13 +50,13 @@ def test_exceptions_only_shrink(idx, group):
 
 
 def test_kite_only_from_server_market_data_and_the_live_signals_collector(idx):
-    allowed = {"server"}
+    allowed = {"broker"}
     for rel, f in idx.py.items():
         if f.kite:
-            assert f.service in allowed or rel in {"mia/insight_data/kite.py", "mia/signal_engine/collector.py"}, rel
+            assert f.service in allowed or rel in {"mia/market_data/kite.py", "mia/collector/collector.py"}, rel
     kite_allowed = [p for d in idx.owners["domains"] for c in d.get("checks") or [] if c["fact"] == "kite"
                     for p in c.get("allowed") or []]
-    assert sorted(kite_allowed) == ["mia/insight_data/kite.py", "mia/server/", "mia/signal_engine/collector.py"]
+    assert sorted(kite_allowed) == ["mia/broker/", "mia/collector/collector.py", "mia/market_data/kite.py"]
     assert not [e for d in idx.owners["domains"] for c in d.get("checks") or [] if c["fact"] == "kite"
                 for e in c.get("exceptions") or []], "Kite exceptions are not allowed"
 

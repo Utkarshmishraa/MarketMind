@@ -15,7 +15,7 @@ const {pollRepeats} = require('../mia/web/lib/poll-repeat.cjs');
 const pathOf = request => { try { return new URL(String(request.url())).pathname; } catch { return String(request.url()); } };
 
 /** A long-lived stream: an EventSource or WebSocket, or one of the app's SSE URLs read with fetch (the price stream,
- * the decisions event stream). /api/shell/stream is NOT one: a plain GET of the WebSocket's health that ends. */
+ * the ideas event stream). /api/shell/stream is NOT one: a plain GET of the WebSocket's health that ends. */
 function isStream(request) {
   let type = '';
   try { type = request.resourceType(); } catch { /* a fake request in tests */ }

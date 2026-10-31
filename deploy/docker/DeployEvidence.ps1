@@ -153,7 +153,7 @@ function Remove-MmGoodSha {
 
 function Get-MmWatchVerdict {
     # T-1493 (engineering review P7; lead 24 Oct: roll back on errors only, never on slowness): the rule over the
-    # post-deploy watch's samples of decisions, oldest first. A sample: @{ Http = status of GET /api/orchestrator/ideas/status
+    # post-deploy watch's samples of ideas, oldest first. A sample: @{ Http = status of GET /api/orchestrator/ideas/status
     # (0 = no answer); TimedOut = the read got no answer within its timeout (slow, not refused); Health = the container's
     # health ('healthy', 'starting', 'unhealthy', '' = missing or stopped); FastFailures = ideas state fast_pass_failures
     # (failed fast passes in a row); Error = state.error; LastPass }.
@@ -166,8 +166,8 @@ function Get-MmWatchVerdict {
     foreach ($s in $Samples) {
         if (-not $s.TimedOut) { $httpRun = if ([int]$s.Http -eq 0 -or [int]$s.Http -ge 500) { $httpRun + 1 } else { 0 } }
         $healthRun = if ("$($s.Health)" -in @('unhealthy', '')) { $healthRun + 1 } else { 0 }
-        if ($httpRun -ge $ErrorReads) { return @{ Rollback = $true; Reason = "decisions' ideas status answered $(if ([int]$s.Http) { $s.Http } else { 'nothing' }) in $httpRun reads in a row"; Notes = @() } }
-        if ($healthRun -ge $ErrorReads) { return @{ Rollback = $true; Reason = "the decisions container was $(if ($s.Health) { $s.Health } else { 'not running' }) in $healthRun checks in a row"; Notes = @() } }
+        if ($httpRun -ge $ErrorReads) { return @{ Rollback = $true; Reason = "ideas' ideas status answered $(if ([int]$s.Http) { $s.Http } else { 'nothing' }) in $httpRun reads in a row"; Notes = @() } }
+        if ($healthRun -ge $ErrorReads) { return @{ Rollback = $true; Reason = "the ideas container was $(if ($s.Health) { $s.Health } else { 'not running' }) in $healthRun checks in a row"; Notes = @() } }
         if ([int]$s.FastFailures -ge $FastFailures) {
             return @{ Rollback = $true; Reason = "$($s.FastFailures) fast passes in a row failed$(if ($s.Error) { " ($("$($s.Error)" -replace '[\t\r\n]+', ' '))" })"; Notes = @() }
         }
@@ -219,8 +219,8 @@ function Test-MmCleanSample($S) {
 }
 
 function Get-MmWatchEarlyStop {
-    # T-2309 (T-2308 review: 15 reads x 20 s on every decisions deploy, never failed): may the watch stop before its window?
-    # -Session 'off' (off-session by the market schedule: decisions runs no fast pass, nothing can change): once the
+    # T-2309 (T-2308 review: 15 reads x 20 s on every ideas deploy, never failed): may the watch stop before its window?
+    # -Session 'off' (off-session by the market schedule: ideas runs no fast pass, nothing can change): once the
     # trailing run of clean samples spans $OffCleanSeconds. -Session 'in': once every sample so far is clean and
     # $InPasses new fast passes (last_intraday_pass values after the first sample's) completed. -Session '' (unknown): never.
     # The rollback rule (Get-MmWatchVerdict) runs first on every sample and is unchanged. Returns the reason or ''.
@@ -243,7 +243,7 @@ function Get-MmWatchEarlyStop {
 }
 
 function Invoke-MmDecisionsWatch {
-    # T-1493: sample decisions every $EverySeconds for $Seconds after a deploy that covers it; stops at the first rollback
+    # T-1493: sample ideas every $EverySeconds for $Seconds after a deploy that covers it; stops at the first rollback
     # verdict. T-2309: also stops early when Get-MmWatchEarlyStop says the watch has seen enough for -Session ('in' / 'off'
     # from the market schedule, '' = the full window). -Sample / -Wait are for the stubbed test (no HTTP, no Docker, no
     # sleeping). Returns the verdict + Samples (+ Stopped: the early-stop reason or '').
@@ -274,7 +274,7 @@ function Get-MmEmergencyHotfix {
     # T-2208 (owner 30 Oct 17:20: "an owner-approved emergency path for a market-data fix in session ... only when trading
     # data is wrong"): `scripts\mm.ps1 hotfix <sha> <service> -OwnerReason '<why>'`. -Found = the flag was given. Without
     # it: the normal lane (Lane ''). With it: the reason must be non-empty and the service one of services.json's
-    # emergency_hotfix capture services (market-data; never the collector live-signals, never jobs). Returns
+    # emergency_hotfix capture services (market-data; never the collector, never jobs). Returns
     # @{ Allowed; Lane ('' or 'emergency'); Reason (one line, safe to pass on); Evidence ('reason: ...; by: ...'); Message }.
     param([string]$Service = '', [switch]$Found, [string]$Reason = '', [string]$By = $env:USERNAME)
     if (-not $Found) { return @{ Allowed = $true; Lane = ''; Reason = ''; Evidence = ''; Message = '' } }

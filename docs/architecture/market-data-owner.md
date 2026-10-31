@@ -21,7 +21,7 @@ On 23 Oct the history class ran at its limiter target (2.5/s) for most of the se
 which ~25,400 were decisions' 1-minute reads. Replaying the day (Test a day, 09:15-10:49) shows what reaches Kite:
 6,904 of 8,826 Kite-reaching reads were **1-minute reads of today's bars of option contracts**, each asking for the one
 bar that just closed. The engine already streams the underlyings (216 symbols with stream-built `bars_1m` and 219 tick
-tapes on 23 Oct) and `orchestrator/bar_source.py` already serves today's underlying bars from it; the engine streams
+tapes on 23 Oct) and `ideas/bar_source.py` already serves today's underlying bars from it; the engine streams
 **no option-contract bars** (0 contracts in the 23 Oct `bars_1m`), so every option read goes to Kite. A history cache
 cannot remove those reads (the newest bar is new every minute); a stream can.
 
@@ -32,7 +32,7 @@ Today the engine's lease (`collector.want(tokens, lease_s, tier)`, tiers D = pos
 
 Proposed (one engine, no second bar builder):
 
-1. **Lease builds bars.** A leased token (tier C or D) gets the engine's normal 1m builder (`signal_engine/bars.py`,
+1. **Lease builds bars.** A leased token (tier C or D) gets the engine's normal 1m builder (`collector/bars.py`,
    the same one the universe uses), with `covers_from` = the first minute after the lease started and the
    subscription's first tick. The engine's existing gap rules apply (a WebSocket drop moves `covers_from` on).
 2. **Back-fill once per lease.** When a lease starts, the gateway fills the lease's missing history once (today from
@@ -59,10 +59,10 @@ Proposed (one engine, no second bar builder):
   instruments per connection, https://kite.trade/docs/connect/v3/websocket/, retrieved 2026-10-22), `ttl_s` 300,
   `max_ttl_s` 900, `backfill`, `backfill_sessions` 1. A bar lease is also a watch lease (one socket, one room); a 30 s
   price read never shortens it; a position (tier D) evicting it ends it (`EVICTED`).
-- **Who leases:** decisions' fast pass (`orchestrator/ideas/stream_leases.py`), every minute: tier D = contracts of
+- **Who leases:** decisions' fast pass (`ideas/ideas/stream_leases.py`), every minute: tier D = contracts of
   ENTERED position links and ACTIVE option ideas, tier C = today's option ideas still PENDING / APPROACHING / WATCH.
   Off with `ideas.option_bars_lease: false` or `ORCHESTRATOR_ENGINE_BARS=false`; never in a sandbox run.
-- **Bars** (`signal_engine/leases.py`): the engine's `BarBuilder` on the FO session (09:15-15:30, also after the cash
+- **Bars** (`collector/leases.py`): the engine's `BarBuilder` on the FO session (09:15-15:30, also after the cash
   close in the closing-auction era). `stream_from` = the minute after the first tick was received (the minute the
   subscription began may be partial and is dropped). One back-fill per lease once that minute closed:
   `[open, stream_from)` from market-data (`/historical/{t}/minute`, segment FO, day cache); failure keeps the hole
@@ -93,7 +93,7 @@ Proposed (one engine, no second bar builder):
 - **market-data `/api/market/option-quotes`** is the decisions gate's input and stays gate-grade: the stream answers a
   LIVE two-sided book only; a QUIET contract still gets a Kite REST read (approving needs a recent full book or a fresh
   REST read, fail closed). Same engine read (`_stream_view`).
-- **decisions** (`orchestrator/ideas/liquidity.py`, the T-1501 quote pick): the DISPLAY read (`prefetch(wait=False)`:
+- **decisions** (`ideas/ideas/liquidity.py`, the T-1501 quote pick): the DISPLAY read (`prefetch(wait=False)`:
   exit values, display quotes) takes QUIET contracts from the stream (`ws_quotes.quiet_quote`, read `STREAM_QUIET`) and
   sends them to no REST batch; `display_quote` says `LAST_TRADE` with the label (as_of = the stream's check, the last
   update / trade times carried). The waiting read (worker pass, approval) and the Desk card build are unchanged: a QUIET
@@ -121,9 +121,9 @@ stream-built option bars (D-004: no assumption about equality).
 
 ## 4. The replay harness (run_day both ways)
 
-`replay_lab/sandbox/run_day` already runs the live IdeasService on a recorded day from either Kite-history JSON
+`backtest/sandbox/run_day` already runs the live IdeasService on a recorded day from either Kite-history JSON
 (`universe/options_minute/`, `minute_history/minute/`) or the engine's `market_minds/bars_1m` parquet
-(`replay_lab/sandbox/ports.py` RecordedBars). The harness runs the SAME day twice and compares:
+(`backtest/sandbox/ports.py` RecordedBars). The harness runs the SAME day twice and compares:
 
 - **A (today's live behaviour):** underlyings from engine bars where the engine held them, option contracts from
   Kite-history 1m (`universe/options_minute`).
@@ -135,9 +135,9 @@ stream-built option bars (D-004: no assumption about equality).
 - **Pass rule (proposal, owner decides):** identical idea / entry / exit sets, or every difference explained by a
   recorded data difference (section 3) and none that turns a missed stop into a held position.
 
-**Built (T-1552):** `python -m replay_lab.tools.stage3_compare --date <day> --out <dir>` (docs/COMMANDS.md "Test a
-day"). Arm B is `run_day --option-bars stream`: `replay_lab.sandbox.ports.TapeOptionBars` rebuilds each taped
-contract's session bars with the engine's own lease code (`signal_engine.leases.ContractRuntime`, the FO-session
+**Built (T-1552):** `python -m backtest.tools.stage3_compare --date <day> --out <dir>` (docs/COMMANDS.md "Test a
+day"). Arm B is `run_day --option-bars stream`: `backtest.sandbox.ports.TapeOptionBars` rebuilds each taped
+contract's session bars with the engine's own lease code (`collector.leases.ContractRuntime`, the FO-session
 builder), Kite history before the tape starts (what the lease back-fill reads), no Kite bar after it. B is strict: a
 minute the stream did not build stays missing, as it would live (live falls through to history only for a window the
 engine cannot prove complete, i.e. a recorded gap). `compare.json` holds the per-contract bar diff (equal / different /
@@ -157,11 +157,11 @@ because they drive the stop alerts.
 
 | # | Caller (exception path) | Move to | Risk | Check before the switch |
 |---|---|---|---|---|
-| 1 | `mia/orchestrator/operations.py` (reads limiter usage, no Kite call) | market-data `/health` (`kite_calls_by_family` + limiter usage) | none | card shows the same numbers |
+| 1 | `mia/ideas/operations.py` (reads limiter usage, no Kite call) | market-data `/health` (`kite_calls_by_family` + limiter usage) | none | card shows the same numbers |
 | 2 | `server/.../candle_sync.py` + `mcp_sse_client.py` + `broker_config_service.py` (Kite MCP fallbacks) | delete: market-data history (day pieces) is the one source | low (fallback only) | holdings candle sync on a day with market-data down shows UNAVAILABLE, not MCP data |
 | 3 | `server/.../broker_controller.py` (user-run diagnostics probe) | market-data diagnostics route through the gateway queues | low | probe result equal on the live machine |
 | 4 | `server/.../holdings_sync_service.py` (holdings) | gateway account snapshot `GET /api/account/holdings` (daily + on demand) | low | Portfolio page equal |
-| 5 | `signal_engine/collector.py` (the WebSocket) | the stream stays in the live-signals process but is driven by the gateway contract: the gateway is the only one that asks Kite for a subscription (engine + leases); consumers read `/ticks`, `/bars` | medium | replay harness (section 4) on a recorded day with contract leases; tick counts per token equal |
+| 5 | `collector/collector.py` (the WebSocket) | the stream stays in the live-signals process but is driven by the gateway contract: the gateway is the only one that asks Kite for a subscription (engine + leases); consumers read `/ticks`, `/bars` | medium | replay harness (section 4) on a recorded day with contract leases; tick counts per token equal |
 | 6 | stage 3 proper: decisions option-contract bars from leases | `bar_source` engine-first for leased contracts | medium | harness pass rule; live: history class < 50 % of target in session |
 | 7 | `server/.../trade_journal.py` (trades, orders, profile) | gateway account snapshot `GET /api/account/trades` with an incremental change feed | medium | fills and order evidence equal for a session (shadow-compare) |
 | 8 | `server/.../margins_service.py` via `broker_positions` (margins) | gateway account snapshot `GET /api/account/margins` (start-of-day frozen value as today) | medium | sizing facts equal |
@@ -172,13 +172,13 @@ because they drive the stop alerts.
 
 ## 6. What stage 2 already provides for this plan
 
-- One Kite REST client per class queue (`insight_data/kite.py`) with the limits in one cited file
+- One Kite REST client per class queue (`market_data/kite.py`) with the limits in one cited file
   (`mia/config/kite_limits.yaml`), single flight on identical / contained misses, day-piece history kept on disk
   (`history_days.sqlite3`, bounded `INSIGHT_HISTORY_DAYS_MAX_MB`, default 256 MB) - the back-fill of a lease (step 2
   above) costs only the days not yet held. It is a cache, so the nightly snapshot leaves it out (T-1558:
   store `history-days-cache` in `mia/config/storage_stores.json`, marked `"snapshot": {"excluded": true}`):
   after a restore the service starts without it and refills it from Kite on the first reads (one Kite call per
-  missing day piece; `mia/insight_data/tests/test_t1558_history_days_restore.py`).
+  missing day piece; `mia/market_data/tests/test_t1558_history_days_restore.py`).
 - Counters to measure each step: market-data `/health` -> `historical_cache` (requests, hits, misses, coalesced,
   upstream_calls, day_piece_hits, per caller) and `kite_calls_by_family`; server `/health/ready` -> `kite_reads`.
 
@@ -222,7 +222,7 @@ Monday 26 Oct (first session with T-1552 / T-1553 live; nothing is switched):
    `bar_lease_refused` CAP / WATCH_CAP in the logs; decisions' `timeliness.stream_leases` renewals growing.
 2. After the close (15:40 compaction): `ticks/symbol=<option>/date=2026-10-26/part.parquet` exist for the leased
    contracts, and the after-close volume backup holds them.
-3. After hours: `python -m replay_lab.tools.stage3_compare --date 2026-10-26 --out /var/tmp/stage3/2026-10-26`.
+3. After hours: `python -m backtest.tools.stage3_compare --date 2026-10-26 --out /var/tmp/stage3/2026-10-26`.
    IDENTICAL -> propose the switch (`ideas.option_bars_source: stream`) to the owner; DIFFERENT -> every difference
    explained by a recorded data difference (section 3) and none turning a missed stop into a held position, else fix
    first. Then a live check: history class below 50 % of its target in session.

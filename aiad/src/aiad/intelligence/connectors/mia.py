@@ -74,7 +74,7 @@ def validate_base_url(url: str) -> str:
         raise ConnectorError("MIA URL must be just scheme://host:port, with no credentials or path")
     host = parts.hostname
     # T-1881: in the Docker stack MIA is the `decisions` service on the private backend network (compose sets
-    # AIAD_MIA_URL=http://decisions:8001). A single-label name is a service on that network, never an internet host;
+    # AIAD_MIA_URL=http://ideas:8001). A single-label name is a service on that network, never an internet host;
     # dotted names stay refused. Before this, 127.0.0.1 (the default) pointed at the ai container itself.
     if host != "localhost" and not _SERVICE_NAME.fullmatch(host):
         try:

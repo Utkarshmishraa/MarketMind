@@ -44,7 +44,7 @@ def test_the_gates_read_the_marker_and_no_hand_kept_list_is_left():
 
 
 def test_the_marker_is_registered_for_mia_and_ops():
-    for conftest in ("mia/conftest.py", "tests/ops/conftest.py", "mia/server/tests/conftest.py"):
+    for conftest in ("mia/conftest.py", "tests/ops/conftest.py", "mia/broker/tests/conftest.py"):
         assert '"markers", "timing:' in (ROOT / conftest).read_text(encoding="utf-8"), conftest
     # T-1733: aiad runs with its own pyproject as the ini file
     import tomllib
@@ -54,8 +54,8 @@ def test_the_marker_is_registered_for_mia_and_ops():
 
 def test_the_files_c5fc7ebb_missed_are_marked():
     marked = timing_files(ROOT)
-    for rel in ("mia/orchestrator/tests/test_t1515_endpoint_budget.py",
-                "mia/insight_data/tests/test_t1086_off_market_last_session.py"):
+    for rel in ("mia/ideas/tests/test_t1515_endpoint_budget.py",
+                "mia/market_data/tests/test_t1086_off_market_last_session.py"):
         assert rel in marked, rel
 
 

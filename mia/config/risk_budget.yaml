@@ -42,7 +42,7 @@ risk_budget:
     setup_timeframe_by_family:
       INTRADAY_BREAKOUT: 5m        # ideas.yaml options.entry_rule last_5m_high; simulate.py reads 5-minute premium bars
       INTRADAY_BREAKDOWN: 5m       # same
-      ENGINE: 5m                   # signal_engine/rules.py C6: the engine triggers and measures on 5m ATR
+      ENGINE: 5m                   # collector/rules.py C6: the engine triggers and measures on 5m ATR
     # Your own positions: the Tracker and the early-exit monitor read 5-minute bars (early_exit.yaml bar_minutes 5).
     personal_setup_timeframe: 5m
   # ── correlated / opposite positions (design 5.9) ──

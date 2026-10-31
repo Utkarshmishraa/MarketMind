@@ -23,7 +23,7 @@ DOMAIN = "market"
 TASK_EXPLAIN = "explain_decision"
 CATEGORY_EXPLAIN = "market-explain-decision"
 DEFAULT_FRESHNESS_SECONDS = 120.0
-NIFTY_KIND = "NIFTY_MARKET_CONTEXT"   # MIA's orchestrator/nifty_context.py KIND
+NIFTY_KIND = "NIFTY_MARKET_CONTEXT"   # MIA's ideas/nifty_context.py KIND
 DECISION_TOKENS = ("ALERT_CE", "ALERT_PE", "ARMED_CE", "ARMED_PE", "WATCH_CE", "WATCH_PE", "NO_TRADE")
 _TOKEN_RE = re.compile(r"\b(" + "|".join(DECISION_TOKENS) + r")\b")
 # Words that honestly describe each data-quality problem. The answer must use one that matches

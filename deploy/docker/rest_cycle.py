@@ -26,10 +26,10 @@ host does it:
   runs the readiness checks (settings_overview --verify-live, the morning go/no-go), says what to do next (log in to
   Kite) and then WAITS for the login: once Kite is connected it waits for the contract facts (instrument list and warm-up, loaded by the services themselves), runs the
   go/no-go again and prints the backtest state. Jobs that need the login (LOGIN_NEEDED) run again on their own when the
-  login changes (batch_scheduler.loop).
+  login changes (jobs.loop).
 
 Never logs in to Kite, never reads or prints a secret, never places, modifies or cancels an order. Times come from the
-one session schedule (mia/market_schedule.py through scripts/mm_policy.py): a non-trading day has no chain, so nothing
+one session schedule (mia/shared/session.py through scripts/mm_policy.py): a non-trading day has no chain, so nothing
 rests by itself on it.
 
     python deploy/docker/rest_cycle.py rest [--session YYYY-MM-DD]
@@ -64,7 +64,7 @@ TIER1 = tuple(s["name"] for s in SERVICES if s["tier"] == 1)
 FEED = frozenset(s["name"] for s in SERVICES if s.get("project") == "feed")   # T-2123: the collector's own project
 BATCHES = ROOT / "mia" / "config" / "batches.yaml"
 COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
-SPOOL_DIR, COMPACTED_MARKER = "spool", ".compacted"   # signal_engine.spool day_dir / COMPACTED_MARKER (test-checked)
+SPOOL_DIR, COMPACTED_MARKER = "spool", ".compacted"   # collector.spool day_dir / COMPACTED_MARKER (test-checked)
 ORCH = f"{WEB}/mia-backend/orchestrator"
 KITE_LOGIN_PAGE = f"{WEB}/system#kite"
 OLLAMA_URL = "http://127.0.0.1:11434"
@@ -97,7 +97,7 @@ POLICY = _load_policy()
 
 def summary_path(compose: Path = ROOT / "deploy" / "docker" / "compose.yaml") -> str:
     """The chain summary inside the jobs container: next to the scheduler state, whose one path is the compose anchor
-    x-batch-state-file (batch_scheduler.chain.chain_dir: <state folder>/chain/latest.json)."""
+    x-batch-state-file (jobs.chain.chain_dir: <state folder>/chain/latest.json)."""
     text = compose.read_text(encoding="utf-8")
     found = re.search(r"^x-batch-state-file:\s*&batch-state-file\s+(\S+)", text, re.M)
     if not found:
@@ -115,7 +115,7 @@ def state_path(compose: Path = COMPOSE) -> str:
 
 def compacted_marker_path(day: str, compose: Path = COMPOSE) -> str:
     """T-2344: the collector's end-of-day mark inside the jobs container: <MIA_SIGNAL_DATA_DIR>/spool/<day>/.compacted
-    (the jobs service mounts the collector's data volume at the same path; signal_engine.service end_session writes it
+    (the jobs service mounts the collector's data volume at the same path; collector.service end_session writes it
     once the day's tick tape is compacted and verified)."""
     found = re.search(r"^\s+MIA_SIGNAL_DATA_DIR:\s*(\S+)", compose.read_text(encoding="utf-8"), re.M)
     if not found:
@@ -125,7 +125,7 @@ def compacted_marker_path(day: str, compose: Path = COMPOSE) -> str:
 
 def collector_jobs(path: Path = BATCHES) -> tuple[str, ...]:
     """T-2344: the jobs flagged ``collector: true`` in config/batches.yaml (standard library only: the host has no
-    YAML parser; tests compare it with batch_scheduler.jobs.parse_config)."""
+    YAML parser; tests compare it with jobs.jobs.parse_config)."""
     names, current = [], None
     for line in path.read_text(encoding="utf-8").splitlines():
         found = re.match(r"^\s*-\s+name:\s*(\S+)", line)
@@ -170,11 +170,11 @@ def log_row(state_dir: Path, row: dict) -> None:
         fh.write(json.dumps(row) + "\n")
 
 
-# ── the session rule (mia/market_schedule.py through scripts/mm_policy.py) ──────────────────────────────────────────
+# ── the session rule (mia/shared/session.py through scripts/mm_policy.py) ──────────────────────────────────────────
 def newest_closed_session(now: datetime, schedule, ms=None) -> date | None:
     """The newest session whose F&O close has passed at ``now``: today after its close, else the session before.
     A verified holiday or weekend is never one; None when the schedule cannot be read (nothing rests on a guess)."""
-    ms = ms or POLICY.market_schedule()
+    ms = ms or POLICY.session_module()
     if schedule is None or ms is None:
         return None
     local = now.astimezone(ms.IST)
@@ -353,7 +353,7 @@ def collector_rest_step(state: dict, new_state: dict, conf: dict, now: float, *,
     rest = dict(new_state.get("rest") or state.get("rest") or {})
     when = datetime.fromtimestamp(now, timezone.utc)
     session = newest_closed_session(when, schedule)
-    ms = POLICY.market_schedule()
+    ms = POLICY.session_module()
     today = when.astimezone(ms.IST).date() if ms is not None else when.date()
     awake = (read_marker(state_dir, AWAKE_FILE) or {}).get("session")
     jobs = collector_jobs() if jobs is None else jobs
@@ -487,11 +487,11 @@ def nightly_decision(now: datetime, conf: dict, schedule=POLICY.READ) -> dict:
     sched = POLICY.session_reader(conf) if schedule is POLICY.READ else schedule
     today = POLICY.hold_at(now, start_at, end_at, conf, schedule=sched)
     if today.get("day") is None:
-        return {"action": "skip", "reason": "nightly suite skipped: the session schedule (mia/market_schedule.py) is missing"}
+        return {"action": "skip", "reason": "nightly suite skipped: the session schedule (mia/shared/session.py) is missing"}
     if today["held"]:
         return {"action": "skip", "reason": f"nightly suite skipped: inside the trading day {today['start']}-{today['end']} IST "
                                             f"(MORNING_START to FREEZE_END)"}
-    ist = POLICY.market_schedule().IST
+    ist = POLICY.session_module().IST
     local = now.astimezone(ist)
     first = local.date()
     for offset in range(NIGHTLY_LOOKAHEAD_DAYS):
@@ -870,8 +870,8 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
     good = last_good()
     recorded = desired_stack(smoke_dir)
     desired = desired_stack(smoke_dir, services=APP_SERVICES, fallback=good)
-    # review 30 Oct (LOW a): settings_overview --expect-sha compares decisions' /version, so decisions' recorded commit
-    sha = desired.get("decisions") or good
+    # review 30 Oct (LOW a): settings_overview --expect-sha compares ideas' /version, so ideas' recorded commit
+    sha = desired.get("ideas") or good
     if not sha:
         host.say("no desired-stack record and no last good release (local-data\\deploy-smoke): run a deploy first")
         return 2
@@ -929,7 +929,7 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
         host.sleep(poll_seconds)
     host.say("Kite connected: waiting for the instrument list and warm-up (contract facts)")
     deadline = host.now() + timedelta(minutes=facts_wait_minutes)
-    ms = POLICY.market_schedule()
+    ms = POLICY.session_module()
     local = host.now().astimezone(ms.IST)
     ready = datetime.combine(local.date(), ms.INSTRUMENT_LIST_READY, ms.IST)   # T-1950: the day's Kite list exists
     if local < ready:

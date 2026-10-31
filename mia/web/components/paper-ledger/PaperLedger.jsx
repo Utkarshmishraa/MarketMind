@@ -50,7 +50,7 @@ function FamilyCells({row, kind}) {
 function ScoreRows({rows, kind}) {
   const drawer = useDrawer();
   return <ul className={own.rows} data-testid="paper-ledger-cells">
-    <li className={`${own.head} ${own.prow}`} aria-hidden="true"><span>Idea family</span><span>Scored</span><span>Judgeable</span><span>After costs (judged)</span></li>
+    <li className={`${own.head} ${own.prow}`} aria-hidden="true"><span>Idea type</span><span>Scored</span><span>Judgeable</span><span>After costs (judged)</span></li>
     {rows.map(r => <li key={r.key}>
       <button type="button" className={`${own.row} ${own.prow}`} data-testid="paper-family-row" data-family={r.key}
         title={`${r.title}: ${r.n} trades scored, ${r.judgedText} · open its scores`}
@@ -71,7 +71,7 @@ function SessionRows({items = [], kind}) {
     className={`${own.row} ${own.srow}`} data-result={resultTone(item.net_r)}>
     <span className={own.name}>{item.tradingsymbol || item.symbol || 'Instrument not recorded'}</span>
     <span className={own.fig} data-tone={signTone(item.net_r)}>{Number.isFinite(item.net_r) ? rFormat.rText(item.net_r) : '—'}</span>
-    <span className={own.dim}>{pretty(item.outcome)} · {item.family || 'family not recorded'} · {item.provenance || kind}{item.entry_at ? ` · ${istStamp(item.entry_at) || 'time unavailable'}` : ''}</span>
+    <span className={own.dim}>{pretty(item.outcome)} · {item.family || 'idea type not recorded'} · {item.provenance || kind}{item.entry_at ? ` · ${istStamp(item.entry_at) || 'time unavailable'}` : ''}</span>
   </li>)}</ul>;
 }
 
@@ -102,13 +102,13 @@ export function usePaperScoreCards(kind) {
 
   const rows = scores.data?.status === 'OK' ? familyScoreRows(scores.data, kind) : [];
   const label = <Chip tone="dec">{simulationLabel(kind)}</Chip>;
-  const scoreCard = scores.error ? {id: 'scores', title: 'Paper scores by idea family', state: 'na', reason: `Scores unavailable: ${scores.error?.message || 'Request failed'}`}
-    : scores.data?.status === 'UNAVAILABLE' ? {id: 'scores', title: 'Paper scores by idea family', state: 'na', reason: scores.data.reason || 'No scores are available yet.'}
-      : {id: 'scores', title: kind === 'REPLAY' ? 'Replay scores by idea family' : 'Paper scores by idea family', w: 2, chip: label, count: rows.length || null, urgency: 'info',
+  const scoreCard = scores.error ? {id: 'scores', title: 'Paper scores by idea type', state: 'na', reason: `Scores unavailable: ${scores.error?.message || 'Request failed'}`}
+    : scores.data?.status === 'UNAVAILABLE' ? {id: 'scores', title: 'Paper scores by idea type', state: 'na', reason: scores.data.reason || 'No scores are available yet.'}
+      : {id: 'scores', title: kind === 'REPLAY' ? 'Replay scores by idea type' : 'Paper scores by idea type', w: 2, chip: label, count: rows.length || null, urgency: 'info',
         body: scores.isPending && !scores.data ? <p className="ui-state" role="status">Loading {kind === 'REPLAY' ? 'replay' : 'paper'} scores…</p>
           : rows.length ? <ScoreRows rows={rows.slice(0, ROWS_IN_CARD)} kind={kind} /> : <p className={own.line}>No scored cells are available for this source.</p>,
         full: rows.length > ROWS_IN_CARD ? <ScoreRows rows={rows.slice(ROWS_IN_CARD)} kind={kind} /> : undefined,
-        footer: 'Mean R after costs of the scores with enough trades; a row opens every score of that family'};
+        footer: 'Mean R after costs of the scores with enough trades; a row opens every score of that idea type'};
   const sessionCard = {id: 'sessions', title: 'Session rows', chip: label, urgency: 'info', body: <section aria-labelledby="paper-ledger-session-heading" data-testid="paper-ledger-session">
     <h3 id="paper-ledger-session-heading" className="ui-sr">Session rows</h3>
     <div className={own.form}>

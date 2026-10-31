@@ -14,11 +14,11 @@ service by hand on another port.
 
 | Service (compose name) | Port inside the stack | Must NOT |
 |---|---|---|
-| Server API (`server`) | 8000 | import Orchestrator packages; expose tokens to the browser |
-| Orchestrator (`decisions`) | 8001 | place orders; read the Server database directly; import Server packages |
+| Server API (`broker`) | 8000 | import Orchestrator packages; expose tokens to the browser |
+| Orchestrator (`ideas`) | 8001 | place orders; read the Server database directly; import Server packages |
 | Trade Tracker (`trades`) | 8002 | make trading decisions; approve signals |
 | Insight data, Kite (`market-data`) | 8004 | place orders; return credentials; count as independent of Kite |
-| Signal engine (`live-signals`) | 8005 | approve or execute trades (observe-only) |
+| Signal engine (`collector`) | 8005 | approve or execute trades (observe-only) |
 | Web app (`web`) | 3000 (published 4000 live / 3000 local) | call broker APIs from the browser; keep sensitive data in localStorage |
 
 New AI features go to AIAD, not MIA (`docs/AI_MIGRATION_PLAN.md`).
@@ -30,10 +30,10 @@ New AI features go to AIAD, not MIA (`docs/AI_MIGRATION_PLAN.md`).
 - **Orchestrator approval first.** Only the Orchestrator approves F&O setups; the Tracker monitors approved trades.
   Live alerts stay blocked while required evidence, risk checks or strategy validation is missing (alert-quality gates
   fail closed).
-- **Insight data is Kite-derived.** `mia/insight_data` builds market data from Kite, so it is never independent
+- **Insight data is Kite-derived.** `mia/market_data` builds market data from Kite, so it is never independent
   confirmation of Kite.
 - **Honest data.** DEMO, MOCK, REPLAY and SIMULATED data is labelled and never looks like a live recommendation.
-- **Shared plumbing.** Operational logging goes only through `market_observability` (no per-service file loggers);
+- **Shared plumbing.** Operational logging goes only through `shared.observability` (no per-service file loggers);
   SQLite connections go only through `connect_db()` or `Repository.connect()` (WAL + busy_timeout).
 - **No secrets anywhere.** Never log or commit credentials, tokens, raw account or portfolio bodies, runtime databases
   or caches. Operational logs are separate from immutable trading evidence (`evidence/`).

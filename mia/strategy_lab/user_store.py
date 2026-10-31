@@ -9,7 +9,7 @@ research ledger lives): the live engine never opens it. Writers, one per table:
 * ``user_strategy_runs``: the jobs container's night pass (``python -m strategy_lab.user_replay``), at most one run
   per strategy per night (UNIQUE), RESEARCH / USER, development split only.
 
-Connections go through ``market_observability.sqlite_pool`` (WAL + busy_timeout, the shared helper).
+Connections go through ``shared.observability.sqlite_pool`` (WAL + busy_timeout, the shared helper).
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from market_observability.sqlite_pool import pooled_connection
+from shared.observability.sqlite_pool import pooled_connection
 
 from strategy_lab.user_spec import LABEL, Bounds, UserSpecError, load_bounds, parse_spec
 

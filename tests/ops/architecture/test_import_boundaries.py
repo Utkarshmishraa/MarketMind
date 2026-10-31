@@ -1,7 +1,7 @@
 """T-1237: each service imports only its own packages and the shared modules (docs/architecture/owners.yaml `services`
 and `shared`); a shared module imports no service package. Every cross-service import that exists today is listed in
 owners.yaml `import_boundaries.exceptions` as an (importing file, package) pair with its reason; the list only shrinks
-(T-1250 moves each one behind an HTTP API or a market_contracts module). Third-party and standard-library imports are
+(T-1250 moves each one behind an HTTP API or a shared.contracts module). Third-party and standard-library imports are
 not judged here."""
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ def _listed(owners) -> set[tuple[str, str]]:
 def test_no_new_cross_service_import(idx):
     listed = _listed(idx.owners)
     new = sorted({(f.path, f.detail) for f in import_crossings(idx)} - listed)
-    assert not new, ("cross-service import(s): call the owner's HTTP API or move the shared part to market_contracts; "
+    assert not new, ("cross-service import(s): call the owner's HTTP API or move the shared part to shared.contracts; "
                      "only with a ticket, list the pair under import_boundaries.exceptions in "
                      "docs/architecture/owners.yaml:\n" + "\n".join(f"{p} imports {m}" for p, m in new))
 

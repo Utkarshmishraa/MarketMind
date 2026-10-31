@@ -27,7 +27,7 @@ and your ticket: `python scripts/tasks.py list --owner Codex`, then `python scri
   `docs/architecture/owners.yaml`, `docs/board.json` / `docs/BOARD.md` except through `scripts/tasks.py`.
 - Trading logic, risk, alert gates, market rules, money maths, the data layer, security, secrets, Kite.
 - The guards in `tests/ops/architecture`, `tests/ops/test_t1530_one_set_per_concept.py`,
-  `mia/orchestrator/tests/test_settings_registry.py`: never weaken them to make a change pass.
+  `mia/ideas/tests/test_settings_registry.py`: never weaken them to make a change pass.
 
 ## Hard rules (from `CLAUDE.md`)
 - Never place, modify or cancel a broker order; never read, print, log or commit secrets; never log in to Kite.
@@ -47,7 +47,7 @@ and your ticket: `python scripts/tasks.py list --owner Codex`, then `python scri
      and run all of them (node, Vitest, pytest) on your archive copy;
    - if you delete or rename a name (function, constant, export), `rg -w <name>` across the repo and fix every caller;
    - shared rules have their own tests that always apply: times and dates only through the shared IST formatter
-     (`mia/tests/test_t960_ist_format.js`), session times only through `mia/market_schedule.py` (`test_t492*`), on-screen
+     (`mia/tests/test_t960_ist_format.js`), session times only through `mia/shared/session.py` (`test_t492*`), on-screen
      words checked by `t1762*` / `t1601*` style tests — if your change alters text a test checks, update that test in the
      same commit and say why in the ticket;
    - a check that removes a "fallback" must prove the fallback is no longer the only source of what it showed.
@@ -55,7 +55,7 @@ and your ticket: `python scripts/tasks.py list --owner Codex`, then `python scri
    In WSL, never run git, precheck or the gate inside a Windows worktree (Known problem 19): test on a copy made with
    `git -c core.eol=lf archive HEAD`. Stop every process you start and delete your copies.
 4. Run the guard set before you hand back:
-   `wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ../tests/ops/architecture orchestrator/tests/test_settings_registry.py orchestrator/tests/test_settings_enforcement.py orchestrator/tests/test_t400_no_test_limits.py ../tests/ops/test_t1530_one_set_per_concept.py'`
+   `wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ../tests/ops/architecture ideas/tests/test_settings_registry.py ideas/tests/test_settings_enforcement.py ideas/tests/test_t400_no_test_limits.py ../tests/ops/test_t1530_one_set_per_concept.py'`
    (on your archive copy, not on a worktree path). It must pass.
 5. Commit by explicit path with a message naming the ticket. Do not push, do not merge, do not open pull requests.
 6. `python scripts/tasks.py update T-xxxx --status "IN REVIEW" --sha <sha> --note "Root cause: ...; test: ..."` and

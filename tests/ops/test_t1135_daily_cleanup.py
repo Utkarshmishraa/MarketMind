@@ -45,7 +45,7 @@ def test_owner_22_oct_limits_and_a_second_nightly_run():
 
 def test_running_image_ids_come_from_inspect_and_prod_tags_always_stay():
     """Live 23 Oct dry run: {{.ImageID}} is not a 'docker ps' field (empty list), so the commit tag of the running
-    decisions image and ai:prod were listed for removal."""
+    ideas image and ai:prod were listed for removal."""
     assert "{{.ImageID}}" not in SCRIPT.replace("'docker ps --format {{.ImageID}}' is not", "")
     assert "docker inspect --format '{{.Image}}' $ids" in SCRIPT
     assert "if ($tag -eq 'prod') { continue }" in SCRIPT
@@ -62,7 +62,7 @@ def test_t1083_the_cleanup_records_dockers_numbers_read_only():
     """T-1083: the daily cleanup (16:30 + 23:30) already trims the build cache, images and leftovers; what was missing
     is the record of Docker's state for the morning: build cache, images, volumes, VM memory and the disk file's gap
     (deploy/docker/tests/Test-DockerFootprint.ps1 tests the numbers)."""
-    assert "$docker = Get-MmDockerFootprint -Image 'marketmind/decisions:prod'" in SCRIPT
+    assert "$docker = Get-MmDockerFootprint -Image 'marketmind/ideas:prod'" in SCRIPT
     assert "docker = $docker;" in SCRIPT and SCRIPT.index("# 7. T-1083") < SCRIPT.index("$after = @{C = FreeGB 'C'")
     helper = (ROOT / "deploy" / "docker" / "DockerFootprint.ps1").read_text(encoding="utf-8-sig")
     code = " ".join(l for l in helper[helper.index("#>"):].splitlines() if not l.lstrip().startswith("#"))

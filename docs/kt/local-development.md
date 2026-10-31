@@ -51,7 +51,7 @@ Needs Docker Desktop running and WSL (Ubuntu-22.04) set up as on this PC (see
 6. **Run its tests.** Pick the task for the kind of file you changed:
    - web test: **MM: test - one web test file** (asks for a file such as `tests/t586-data-hub.test.js`);
    - Python under `mia/`: **MM: test - Python file or folder under mia/** (asks for a path such as
-     `orchestrator/tests/test_t911_alert_service.py`);
+     `ideas/tests/test_t911_alert_service.py`);
    - repository checks: **MM: test - repository checks** (default `tests/ops/architecture`);
    - Desk and dashboard node tests: **MM: test - Desk and dashboard node tests**;
    - before you commit: **MM: guards** must end with `GUARDS PASSED <sha>`.

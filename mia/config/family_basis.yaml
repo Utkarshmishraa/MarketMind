@@ -1,6 +1,6 @@
 # T-870 / T-872 (industry-standard audit 16 Oct 2026, docs/reviews/2026-10/industry-standard-audit-2026-10-16.md):
 # what each idea family's rule is BASED ON and what it has actually MEASURED, shown on every Desk idea card.
-# DISPLAY ONLY: read by orchestrator/family_evidence.py (GET /api/orchestrator/family-evidence). Nothing here is read
+# DISPLAY ONLY: read by ideas/family_evidence.py (GET /api/orchestrator/family-evidence). Nothing here is read
 # by a gate, a rule, the ranking or an approval; a family's verdict never hides, blocks or sizes a card (D-006).
 #
 # families.<F>:
@@ -19,7 +19,7 @@
 # VERDICT_RULE.
 schema_version: 1
 
-# evaluate --json reports of mia/replay_lab/tools/target_exit_study.py (repo-relative globs). A report found here is
+# evaluate --json reports of mia/backtest/tools/target_exit_study.py (repo-relative globs). A report found here is
 # read as well as the records below; per group the newest study wins (as_of), then the one with more held-out sessions.
 study_results:
   - mia/replay_lab/reports/target_exit*.json
@@ -51,7 +51,7 @@ families:
   BREAKOUT:
     label: Stock breakout (cash)
     basis: "20-session high break; values fitted to 3 external alerts"
-    source: "mia/config/ideas.yaml header and equity block (fitted to three externally published alerts); mia/orchestrator/ideas/picks.py trigger_kind; strategies.yaml marks the S3 'variant' mapping UNPROVEN (T-1836)"
+    source: "mia/config/ideas.yaml header and equity block (fitted to three externally published alerts); mia/ideas/ideas/picks.py trigger_kind; strategies.yaml marks the S3 'variant' mapping UNPROVEN (T-1836)"
     status: UNPROVEN
   PULLBACK:
     label: Stock pullback (cash)
@@ -71,7 +71,7 @@ families:
   INTRADAY_44EMA_PULLBACK:
     label: Signal engine 44-EMA pullback
     basis: "signal-engine 44-EMA pullback; thresholds uncalibrated, observe-only"
-    source: "mia/config/signal_engine.yaml header (every threshold UNCALIBRATED, T-246); mia/orchestrator/observed_signals.py LABEL"
+    source: "mia/config/signal_engine.yaml header (every threshold UNCALIBRATED, T-246); mia/ideas/observed_signals.py LABEL"
     status: UNPROVEN
 
 # Study results the repo records only as review tables (no evaluate --json report is committed). Transcribed as

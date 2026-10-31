@@ -1,10 +1,10 @@
 """T-1640 (from T-1567, each service writes only its own store): the jobs-owned volume jobs-state.
 
-The jobs batches wrote into the decisions volume (paper-ledger side file, batch scheduler state, market events, budget
-reports) and the market-data volume (the nightly archive). Now jobs is the only read-write user of jobs-state; decisions
+The jobs batches wrote into the ideas volume (paper-ledger side file, batch scheduler state, market events, budget
+reports) and the market-data volume (the nightly archive). Now jobs is the only read-write user of jobs-state; ideas
 and market-data mount it read-only and find each file by the same variable as the writer (one compose anchor per
-path); jobs mounts the decisions store read-only. The one-time copy of the old files is batch_scheduler/store_move.py
-(its tests: mia/batch_scheduler/tests/test_t1640_store_move.py)."""
+path); jobs mounts the ideas store read-only. The one-time copy of the old files is jobs/store_move.py
+(its tests: mia/jobs/tests/test_t1640_store_move.py)."""
 from __future__ import annotations
 
 import json
@@ -25,7 +25,7 @@ def _mounts(service: str) -> dict:
 
 def test_jobs_is_the_only_read_write_user_of_its_volume():
     users = {name: m for name in SERVICES for m in SERVICES[name].get("volumes") or [] if m.get("source") == "jobs-state"}
-    assert set(users) == {"jobs", "decisions", "market-data"}
+    assert set(users) == {"jobs", "ideas", "market-data"}
     for name, mount in users.items():
         assert mount["target"] == TARGET and mount["volume"] == {"nocopy": True}, name
         assert bool(mount.get("read_only")) is (name != "jobs"), name
@@ -44,8 +44,8 @@ def test_jobs_only_reads_the_decisions_store():
 
 
 def test_every_moved_file_has_one_place_shared_by_its_writer_and_readers():
-    env = {name: SERVICES[name]["environment"] for name in ("jobs", "decisions", "market-data")}
-    readers = {"MIA_PAPER_LEDGER_DB": "decisions", "BATCH_SCHEDULER_STATE": "decisions", "MARKET_EVENTS_DIR": "decisions",
+    env = {name: SERVICES[name]["environment"] for name in ("jobs", "ideas", "market-data")}
+    readers = {"MIA_PAPER_LEDGER_DB": "ideas", "BATCH_SCHEDULER_STATE": "ideas", "MARKET_EVENTS_DIR": "ideas",
                "MIA_ARCHIVE_DIR": "market-data"}
     for variable, reader in readers.items():
         value = env["jobs"][variable]
@@ -54,7 +54,7 @@ def test_every_moved_file_has_one_place_shared_by_its_writer_and_readers():
         assert COMPOSE_TEXT.count(value) == 1, variable   # written once: the anchor both services use
     assert env["jobs"]["MIA_JOBS_STATE_DIR"] == TARGET
     assert env["jobs"]["MIA_BUDGET_REPORT_DIR"].startswith(TARGET + "/")
-    for service in ("decisions", "market-data"):   # nothing a reader writes points into the read-only volume
+    for service in ("ideas", "market-data"):   # nothing a reader writes points into the read-only volume
         assert "MIA_JOBS_STATE_DIR" not in env[service] and "MIA_BUDGET_REPORT_DIR" not in env[service], service
 
 

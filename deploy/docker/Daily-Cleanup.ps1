@@ -151,7 +151,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
 $docker = $null
 if (Get-Command docker -ErrorAction SilentlyContinue) {
     . (Join-Path $PSScriptRoot 'DockerFootprint.ps1')
-    $docker = Get-MmDockerFootprint -Image 'marketmind/decisions:prod'
+    $docker = Get-MmDockerFootprint -Image 'marketmind/ideas:prod'
     Write-Output $docker.line
 }
 

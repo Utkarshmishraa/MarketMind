@@ -3,7 +3,7 @@
 // only shows the server's words and numbers (no maths here). OUTSIDE CALL everywhere: never a MarketMind idea, never a
 // recommendation, never an order.
 import {orchestratorBaseUrl} from '../../lib/backend-transport';
-import {fmtPrice, fmtRupees} from '../../lib/personal-trades.js';
+import {exactMoney, fixed} from '../../lib/ui-core/money.js';
 import rFormat from '../../lib/r-format.js';
 import {istStamp} from '../../lib/ist-format.js';
 import {cellView} from './model.js';
@@ -102,16 +102,16 @@ export function callCard(item) {
     lines.push(['Result', item.waiting || 'Not followed yet']);
   } else {
     lines.push(['Result', OUTCOME_WORDS[r.outcome] || r.outcome]);
-    if (r.entry_fill != null) lines.push(['Bought (paper)', `${fmtPrice(r.entry_fill)} at ${istStamp(r.entry_at) || 'time unknown'} (${FILL_WORDS[r.entry_fill_basis] || r.entry_fill_basis})`]);
-    if (r.exit_fill != null) lines.push(['Sold (paper)', `${fmtPrice(r.exit_fill)} at ${istStamp(r.exit_at) || 'time unknown'} (${FILL_WORDS[r.exit_fill_basis] || r.exit_fill_basis})`]);
-    if (r.net_rupees_1_lot != null) lines.push(['After costs, 1 lot', `${fmtRupees(r.net_rupees_1_lot)} (${rFormat.rText(r.net_r)})`]);
+    if (r.entry_fill != null) lines.push(['Bought (paper)', `${fixed(r.entry_fill)} at ${istStamp(r.entry_at) || 'time unknown'} (${FILL_WORDS[r.entry_fill_basis] || r.entry_fill_basis})`]);
+    if (r.exit_fill != null) lines.push(['Sold (paper)', `${fixed(r.exit_fill)} at ${istStamp(r.exit_at) || 'time unknown'} (${FILL_WORDS[r.exit_fill_basis] || r.exit_fill_basis})`]);
+    if (r.net_rupees_1_lot != null) lines.push(['After costs, 1 lot', `${exactMoney(r.net_rupees_1_lot, {sign: true})} (${rFormat.rText(r.net_r)})`]);
     else if (r.status === 'CLOSED' && r.cost_basis && r.cost_basis !== 'NOT_MODELLED') lines.push(['After costs, 1 lot', `not priced (${r.cost_basis.toLowerCase().replaceAll('_', ' ')})`]);
     if (r.outcome === 'T1_BEFORE_STOP' && r.targets_reached > 1) lines.push(['Later targets', `${r.targets_reached} targets reached before the stop (only target 1 is counted)`]);
     if (r.note) lines.push(['Note', r.note]);
   }
   const ours = item.marketmind_same_contract || [];
   lines.push(['MarketMind on this contract', ours.length
-    ? ours.map(m => `${m.track === 'HELD' ? 'held idea' : 'idea'} ${OUTCOME_WORDS[m.outcome] ? OUTCOME_WORDS[m.outcome].toLowerCase() : m.outcome}${m.net_rupees_1_lot != null ? `, ${fmtRupees(m.net_rupees_1_lot)}` : ''}`).join(' · ')
+    ? ours.map(m => `${m.track === 'HELD' ? 'held idea' : 'idea'} ${OUTCOME_WORDS[m.outcome] ? OUTCOME_WORDS[m.outcome].toLowerCase() : m.outcome}${m.net_rupees_1_lot != null ? `, ${exactMoney(m.net_rupees_1_lot, {sign: true})}` : ''}`).join(' · ')
     : 'no MarketMind paper idea on this contract']);
   const tone = r?.net_rupees_1_lot == null || r.net_rupees_1_lot === 0 ? undefined : r.net_rupees_1_lot > 0 ? 'good' : 'bad';
   return {id: item.call_id, title: item.summary, raw: item.raw_text, lines, tone};
@@ -124,7 +124,7 @@ export function sideView(name, side) {
   const lines = [
     `${side.calls} ${side.calls === 1 ? 'call' : 'calls'}, ${side.entered} entered${side.not_entered ? `, ${side.not_entered} never reached the entry` : ''}${side.open ? `, ${side.open} still open` : ''}`,
     `Target 1 first: ${side.t1_first} · stop first: ${side.stop_first}${side.expired ? ` · open at expiry: ${side.expired}` : ''}`,
-    `After costs, 1 lot each: ${side.net_rupees_1_lot_total == null ? 'nothing priced yet' : fmtRupees(side.net_rupees_1_lot_total)}`,
+    `After costs, 1 lot each: ${side.net_rupees_1_lot_total == null ? 'nothing priced yet' : exactMoney(side.net_rupees_1_lot_total, {sign: true})}`,
   ];
   if (score) lines.push(score.result, ...(score.expectancy ? [`Average ${score.expectancy}`] : []));
   return {name, lines, raw: side};   // T-2491: raw = the server's side, for the tile's figures
@@ -139,7 +139,7 @@ export function monthSideView(name, side, {outside = true} = {}) {
   if (!side) return {name, lines: ['No paper rows yet'], raw: null};
   const lines = [`${side.calls} ${side.calls === 1 ? 'call' : 'calls'} scored, ${side.entered} entered, ${side.t1_first + side.stop_first + side.expired} decided`,
     side.hit_rate_words,
-    `After costs, 1 lot: ${side.net_rupees_1_lot_total == null ? 'nothing priced yet' : `${fmtRupees(side.net_rupees_1_lot_total)} in total, ${fmtRupees(side.net_rupees_1_lot_average)} per call`}`];
+    `After costs, 1 lot: ${side.net_rupees_1_lot_total == null ? 'nothing priced yet' : `${exactMoney(side.net_rupees_1_lot_total, {sign: true})} in total, ${exactMoney(side.net_rupees_1_lot_average, {sign: true})} per call`}`];
   if (outside) {
     if (side.watch_only) lines.push(`${side.watch_only} watch-only ${side.watch_only === 1 ? 'call' : 'calls'}: not scored (no entry, stop and target)`);
     if (side.withdrawn) lines.push(`${side.withdrawn} withdrawn ${side.withdrawn === 1 ? 'call' : 'calls'}: left out`);

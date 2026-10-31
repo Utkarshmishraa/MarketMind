@@ -2,7 +2,7 @@
 of its own (T-1180 family patterns + Wilson / bootstrap / expectancy / Sharpe ... from owners.yaml `families`), and
 GET /monitor is fetched from one poll module per browser app (owners.yaml `monitor_poll`).
 
-The browser copies that exist today are the listed exceptions of the indicators / decisions / market_calendar /
+The browser copies that exist today are the listed exceptions of the indicators / ideas / market_calendar /
 monitor_poll domains of docs/architecture/owners.yaml; new ones fail, and an exception whose copy is gone fails too."""
 from __future__ import annotations
 

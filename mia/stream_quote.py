@@ -24,7 +24,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 LIVE, QUIET = "LIVE", "QUIET"
-LIVE_MAX_AGE_S = 10.0          # existing technical bound (insight_data ENGINE_TICK_MAX_AGE, ws_quotes default)
+LIVE_MAX_AGE_S = 10.0          # existing technical bound (market_data ENGINE_TICK_MAX_AGE, ws_quotes default)
 QUIET_WINDOW_DEFAULT_S = 180.0  # config/signal_engine.yaml ws.symbol_live_after_s when the engine does not send it
 IST = timezone(timedelta(hours=5, minutes=30))
 

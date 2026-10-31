@@ -1,6 +1,6 @@
 """T-1519: the host watchdog runs a restart the owner asked for on System > Health only under its own rules.
 
-Fake docker runner and a fixed clock; no Docker. The request file (restart-requests/pending.json, written by decisions)
+Fake docker runner and a fixed clock; no Docker. The request file (restart-requests/pending.json, written by ideas)
 is untrusted: only an allow-listed name whose container the watchdog sees is restarted, with a fixed argv.
 """
 import importlib.util
@@ -76,9 +76,9 @@ def test_no_request_runs_nothing_and_publishes_the_allow_list(tmp_path):
     assert out["action"] is None and docker.calls == []
     names = [s["name"] for s in out["body"]["services"]]
     assert names == [s["name"] for s in wd.SERVICES]
-    dec = next(s for s in out["body"]["services"] if s["name"] == "decisions")
-    assert dec["command"] == "docker restart marketmind-prod-decisions" and dec["session_guarded"] and "warm caches" in dec["cost"]
-    assert {s["name"] for s in out["body"]["services"] if s["session_guarded"]} == {"live-signals", "jobs", "decisions", "market-data"}
+    dec = next(s for s in out["body"]["services"] if s["name"] == "ideas")
+    assert dec["command"] == "docker restart marketmind-prod-ideas" and dec["session_guarded"] and "warm caches" in dec["cost"]
+    assert {s["name"] for s in out["body"]["services"] if s["session_guarded"]} == {"collector", "jobs", "ideas", "market-data"}
     assert out["body"]["rules"]["budget_per_hour"] == 2 and out["body"]["rules"]["in_session_now"] is False
 
 
@@ -95,14 +95,14 @@ def test_allowed_request_runs_exactly_one_fixed_docker_restart_and_is_consumed(t
 
 
 def test_decisions_restart_saves_a_stack_dump_first(tmp_path):
-    ask(tmp_path, EVENING, service="decisions")
+    ask(tmp_path, EVENING, service="ideas")
     docker = FakeDocker()
     out = step(tmp_path, EVENING, docker=docker)
     assert [c[0] for c in docker.calls] == ["kill", "logs", "restart"]
-    assert out["body"]["results"][0]["diagnostics"].endswith("marketmind-prod-decisions.log")
+    assert out["body"]["results"][0]["diagnostics"].endswith("marketmind-prod-ideas.log")
 
 
-@pytest.mark.parametrize("service", ["live-signals", "jobs", "decisions"])
+@pytest.mark.parametrize("service", ["collector", "jobs", "ideas"])
 def test_in_session_guarded_service_is_refused_without_the_confirmation(tmp_path, service):
     ask(tmp_path, IN_SESSION, service=service)
     docker = FakeDocker()
@@ -114,7 +114,7 @@ def test_in_session_guarded_service_is_refused_without_the_confirmation(tmp_path
 
 
 def test_in_session_guarded_service_runs_with_the_owner_confirmation(tmp_path):
-    # T-2123: the collector (live-signals) is never restarted in session; jobs is still a guarded app service
+    # T-2123: the collector is never restarted in session; jobs is still a guarded app service
     ask(tmp_path, IN_SESSION, service="jobs", confirm_in_session=True)
     docker = FakeDocker()
     out = step(tmp_path, IN_SESSION, docker=docker)
@@ -162,10 +162,10 @@ def test_budget_per_service_per_hour(tmp_path):
 
 def test_budget_is_per_service(tmp_path):
     docker = FakeDocker()
-    for minute, svc in ((0, "trades"), (1, "trades"), (2, "server")):
+    for minute, svc in ((0, "trades"), (1, "trades"), (2, "broker")):
         ask(tmp_path, EVENING + timedelta(minutes=minute), service=svc)
         publish(tmp_path, step(tmp_path, EVENING + timedelta(minutes=minute), docker=docker))
-    assert docker.calls[-1] == ("restart", "marketmind-prod-server")
+    assert docker.calls[-1] == ("restart", "marketmind-prod-broker")
 
 
 def test_a_failed_docker_restart_is_reported_as_failed(tmp_path):
@@ -264,13 +264,13 @@ def test_only_decisions_gets_the_requests_folder_and_it_never_gets_docker(tmp_pa
             assert "docker.sock" not in src, name
             if src.endswith("/restart-requests"):
                 holders[name] = v
-    assert list(holders) == ["decisions"] and not holders["decisions"].get("read_only")
-    watch = [v for v in compose["decisions"]["volumes"] if isinstance(v, dict) and str(v.get("source", "")).endswith("/watchdog")]
-    assert watch and watch[0]["read_only"] is True    # results come from the watchdog; decisions cannot write them
+    assert list(holders) == ["ideas"] and not holders["ideas"].get("read_only")
+    watch = [v for v in compose["ideas"]["volumes"] if isinstance(v, dict) and str(v.get("source", "")).endswith("/watchdog")]
+    assert watch and watch[0]["read_only"] is True    # results come from the watchdog; ideas cannot write them
 
 
 def test_a_linked_request_file_is_refused_unread(tmp_path):
-    # decisions could plant a link in its bind folder; the host watchdog must never follow it to a host file
+    # ideas could plant a link in its bind folder; the host watchdog must never follow it to a host file
     secret = tmp_path / "host-secret.json"
     secret.write_text(json.dumps({"id": "0123456789abcdef", "service": "trades", "reason": "SECRET-VALUE",
                                   "requested_at": EVENING.astimezone(timezone.utc).isoformat()}), encoding="utf-8")

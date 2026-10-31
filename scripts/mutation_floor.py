@@ -43,22 +43,22 @@ SEMANTIC = ("IS1 IS2 IS3 IS4 PL1 PL2 PL3 K01 K03 I01 I03 I04 I06 I07 R16 R08 G09
 
 # Tests added by T-375 that extend each module's own net (selected with -k so a survivor does not run all 600 cases).
 EXTRA = {
-    "risk_gate": [("orchestrator/tests/test_semantic_rules.py", "test_g09 or test_g10 or test_g21"), ("orchestrator/tests/test_invalid_inputs.py", "test_gate_")],
-    "risk": [("orchestrator/tests/test_semantic_rules.py", "test_r16 or test_r08"), ("orchestrator/tests/test_invalid_inputs.py", "test_risk_ and not test_risk_budget_")],
-    "picks": [("orchestrator/tests/test_semantic_rules.py", "test_p06"), ("orchestrator/tests/test_invalid_inputs.py", "test_picks_"),
-              ("orchestrator/tests/test_temporal_invariance.py", "picks")],
-    "early_exit": [("orchestrator/tests/test_semantic_rules.py", "test_e08"), ("orchestrator/tests/test_invalid_inputs.py", "test_early_exit_")],
-    "liquidity": [("orchestrator/tests/test_semantic_rules.py", "test_l07"), ("orchestrator/tests/test_invalid_inputs.py", "test_liquidity_ or test_real_quote")],
-    "risk_budget": [("orchestrator/tests/test_semantic_rules.py", "test_b02"), ("orchestrator/tests/test_invalid_inputs.py", "test_risk_budget_")],
-    "option_guide": [("orchestrator/tests/test_semantic_rules.py", "test_og"), ("orchestrator/tests/test_invalid_inputs.py", "test_option_guide_")],
-    "alert_budget": [("orchestrator/tests/test_semantic_rules.py", "test_a05"), ("orchestrator/tests/test_invalid_inputs.py", "test_alert_budget_")],
-    "indicators": [("orchestrator/tests/test_semantic_rules.py", "test_i0")],
-    "candles": [("orchestrator/tests/test_semantic_rules.py", "test_k0")],
-    "rules": [("signal_engine/tests/test_invalid_inputs.py", "test_rules_")],
-    "outcomes": [("signal_engine/tests/test_invalid_inputs.py", "test_outcomes_")],
+    "risk_gate": [("ideas/tests/test_semantic_rules.py", "test_g09 or test_g10 or test_g21"), ("ideas/tests/test_invalid_inputs.py", "test_gate_")],
+    "risk": [("ideas/tests/test_semantic_rules.py", "test_r16 or test_r08"), ("ideas/tests/test_invalid_inputs.py", "test_risk_ and not test_risk_budget_")],
+    "picks": [("ideas/tests/test_semantic_rules.py", "test_p06"), ("ideas/tests/test_invalid_inputs.py", "test_picks_"),
+              ("ideas/tests/test_temporal_invariance.py", "picks")],
+    "early_exit": [("ideas/tests/test_semantic_rules.py", "test_e08"), ("ideas/tests/test_invalid_inputs.py", "test_early_exit_")],
+    "liquidity": [("ideas/tests/test_semantic_rules.py", "test_l07"), ("ideas/tests/test_invalid_inputs.py", "test_liquidity_ or test_real_quote")],
+    "risk_budget": [("ideas/tests/test_semantic_rules.py", "test_b02"), ("ideas/tests/test_invalid_inputs.py", "test_risk_budget_")],
+    "option_guide": [("ideas/tests/test_semantic_rules.py", "test_og"), ("ideas/tests/test_invalid_inputs.py", "test_option_guide_")],
+    "alert_budget": [("ideas/tests/test_semantic_rules.py", "test_a05"), ("ideas/tests/test_invalid_inputs.py", "test_alert_budget_")],
+    "indicators": [("ideas/tests/test_semantic_rules.py", "test_i0")],
+    "candles": [("ideas/tests/test_semantic_rules.py", "test_k0")],
+    "rules": [("collector/tests/test_invalid_inputs.py", "test_rules_")],
+    "outcomes": [("collector/tests/test_invalid_inputs.py", "test_outcomes_")],
 }
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", "node_modules", ".git", "*.sqlite3", "*.sqlite3-*", ".pytest_cache",
-                                "server", "data", "*.log")
+                                "broker", "data", "*.log")
 
 
 def load_catalogue(path: Path):
@@ -125,7 +125,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.catalogue.is_file():
         print(f"mutation floor: catalogue not found: {args.catalogue}", file=sys.stderr)
         return 2
-    if not (args.mia / "orchestrator").is_dir():
+    if not (args.mia / "ideas").is_dir():
         print(f"mutation floor: {args.mia} is not a mia/ tree", file=sys.stderr)
         return 2
     cat = load_catalogue(args.catalogue)

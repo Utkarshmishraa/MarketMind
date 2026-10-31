@@ -17,7 +17,7 @@ container gets the Docker socket. Each run:
 5. T-1661: the dev perf capture (deploy/docker/perf_capture.py, only while ops.conf PERF_CAPTURE_ENABLED=1): starts the
    read-only live perf probe every 30 minutes and keeps one board ticket per slow page, read or API.
 6. T-1519: runs at most one restart the owner asked for on System > Health (restart-requests/pending.json, written by
-   decisions), under its own rules (allow-list, in-session guard, hourly budget), and publishes the outcome in
+   ideas), under its own rules (allow-list, in-session guard, hourly budget), and publishes the outcome in
    restarts.json plus one incidents.jsonl audit row.
 7. T-1665 (dev tooling, DEV_MEMORY_GUARD): below MEMORY_GUARD_FREE_PCT Windows free memory, drops the WSL page cache and
    holds new heavy test runs until it is above MEMORY_GUARD_RESUME_PCT; every REAPER_EVERY_MINUTES stops leftover test
@@ -56,7 +56,7 @@ PROD = json.loads((ROOT / "deploy" / "docker" / "environments.json").read_text(e
 PROJECT = PROD["name"]
 DATA_ROOT = ROOT / "local-data" / "docker"
 STATE_DIR = DATA_ROOT / "watchdog"
-DIAG_SERVICES = {"decisions"}          # services that get a stack dump + log capture before a restart
+DIAG_SERVICES = {"ideas"}          # services that get a stack dump + log capture before a restart
 # T-1172 (owner 21 Oct, tier 3 on demand): the AI service sits behind the compose profile 'ai' (T-1225: its ai-web page is retired). Absent or stopped is a
 # normal state ("AI off"): never an action, incident or warning. Running and unhealthy is healed like any other service.
 SERVICES = json.loads((ROOT / "deploy" / "docker" / "services.json").read_text(encoding="utf-8"))["services"]   # T-1495
@@ -102,7 +102,7 @@ DEPLOYED_ACTION = "deployed"
 DEPLOY_MARK_SLACK_S = 120   # the Docker VM clock and the Windows file time may differ by this much
 HOUR = 3600.0
 GIB = 1024 ** 3
-REDACT_MODULE = ROOT / "mia" / "market_observability" / "redact.py"
+REDACT_MODULE = ROOT / "mia" / "shared" / "observability" / "redact.py"
 POLICY_MODULE = ROOT / "scripts" / "mm_policy.py"
 
 
@@ -135,11 +135,11 @@ def resting_action(marker: dict) -> dict:
     return {"service": "stack", "action": RESTING_ACTION,
             "reason": f"stopped for the night after the after-close chain of {marker.get('session')} "
                       f"(since {marker.get('since')}); morning: scripts\\mm.ps1 start"}
-WITHHELD = "[log capture withheld: the shared redaction (mia/market_observability/redact.py) could not be loaded]\n"
+WITHHELD = "[log capture withheld: the shared redaction (mia/shared/observability/redact.py) could not be loaded]\n"
 
 
 def _load_redactor(path: Path = REDACT_MODULE):
-    """T-490: the ONE redaction engine (market_observability), loaded by file so this host script stays free of the
+    """T-490: the ONE redaction engine (shared.observability), loaded by file so this host script stays free of the
     mia package; None when it cannot load (the caller then withholds the text instead of writing it raw)."""
     try:
         spec = importlib.util.spec_from_file_location("mm_redact", path)
@@ -169,7 +169,7 @@ def _int(conf: dict, key: str, default: int) -> int:
         return default
 
 
-# ── pure decisions (unit-tested) ─────────────────────────────────────────────────────────────────────────────────────
+# ── pure ideas (unit-tested) ─────────────────────────────────────────────────────────────────────────────────────
 def containers(inspect: list[dict]) -> list[dict]:
     """`docker inspect` rows -> {name, service, status, health}. One-off `docker compose run` containers (the nightly
     snapshot, T-814) are not services: they share a service's label and healthcheck but serve nothing, so they are
@@ -191,13 +191,13 @@ def containers(inspect: list[dict]) -> list[dict]:
 
 
 # 24 Oct live check (23 Oct 19:28Z - 24 Oct 00:26Z: 299 runs of "container exited (Docker restarts it)" for web, trades,
-# live-signals, server, market-data and ai while the owner had stopped them on purpose; Docker restarted none of them).
+# collector, broker, market-data and ai while the owner had stopped them on purpose; Docker restarted none of them).
 # Every service runs with restart: unless-stopped (compose.yaml), so a CRASHED container is restarted by Docker itself
 # (status "restarting", or running again with a higher RestartCount: lifecycle_actions). One that stays "exited" under
 # that policy was stopped (docker stop / compose stop / Docker Desktop): an intended state, not an incident.
 SELF_RESTART_POLICIES = ("unless-stopped", "always")
 STOPPED_ACTION = "stopped"
-# T-2043 (live 26 Oct 12:31-12:44 IST: 14 incident rows "decisions: container exited (exit code 0) ... restart policy
+# T-2043 (live 26 Oct 12:31-12:44 IST: 14 incident rows "ideas: container exited (exit code 0) ... restart policy
 # no"): a throwaway `docker run` of a service image (no --rm, or caught while --rm removes it) inherits the image's
 # compose project / service labels but not the oneoff label, so containers() reads it as that service. It is not the
 # service's own container (compose names that one <project>-<service>, restart unless-stopped) and Docker never restarts
@@ -427,7 +427,7 @@ def ai_state(rows: list[dict]) -> str:
 AI_WARM_START = "CM_CAS.open-20m"    # 08:55 on a regular day: loaded before the 09:00 pre-open
 AI_WARM_END = "FO.close+5m"          # 15:45 on a regular day: the change-freeze end
 AI_WARM_RETRY_S = 600          # a failed load is retried after 10 minutes, not every run
-IST = POLICY.market_schedule().IST   # the reader's zone (no second IST constant)
+IST = POLICY.session_module().IST   # the reader's zone (no second IST constant)
 # T-1271: `mm ai off` (scripts/mm.ps1 -> deploy/docker/AiMode.ps1 Set-AiManualOff) writes this marker with the IST day;
 # while it names today the market-hours load leaves the model unloaded for the rest of the window. `mm ai on` and the board's
 # Start AI (AIAD POST /v1/model/warm; AIAD clears it in its data dir, the same folder) undo it. A marker for another day is
@@ -635,10 +635,10 @@ def port_actions(rows: list[dict], probe=port_open) -> list[dict]:
     return out
 
 
-# P4: the decisions service's own readiness body, read inside its container (no published port): "degraded" names a loop
+# P4: the ideas service's own readiness body, read inside its container (no published port): "degraded" names a loop
 # that is alive but not doing its work (e.g. ideas_fast_pass). Reported as an incident, never a restart.
 # T-1532: its port from the services.json row (compose.yaml's --port is checked against it).
-READY_SERVICE = "decisions"
+READY_SERVICE = "ideas"
 READY_URL = f"http://127.0.0.1:{next(s['port'] for s in SERVICES if s['name'] == READY_SERVICE)}/health/ready"
 # T-1532: a body with no degraded loop is trusted for this long for the same container, so a healthy minute costs no
 # `docker exec` (one every 5 runs); a degraded body is read again every run, so its recovery shows within a minute.
@@ -661,7 +661,7 @@ def degraded_actions(service: str, body: dict | None) -> list[dict]:
 
 
 def read_ready(name: str) -> dict | None:
-    """The decisions /health/ready JSON, read with the container's own python; None when it cannot be read."""
+    """The ideas /health/ready JSON, read with the container's own python; None when it cannot be read."""
     try:
         out = _docker("exec", name, "python", "-c", _READY_READ, READY_URL, timeout=20)
         return json.loads(out.stdout) if out.returncode == 0 and out.stdout.strip() else None
@@ -693,7 +693,7 @@ def cached_ready_reader(state: dict, new_state: dict, ids: dict, now: float, rea
 
 
 def ready_actions(rows: list[dict], reader=read_ready) -> list[dict]:
-    """P4: a running, healthy decisions container whose readiness body says degraded -> one report action."""
+    """P4: a running, healthy ideas container whose readiness body says degraded -> one report action."""
     for row in rows:
         if row.get("service") == READY_SERVICE and row.get("status") == "running" and row.get("health") == "healthy":
             body = reader(row["name"])
@@ -718,11 +718,11 @@ def maintenance_active(flag: Path, now: float) -> bool:
 
 # ── T-1519: restarts the owner asks for on System › Health ─────────────────────────────────────────────────────────
 # Owner 23 Oct: "if any service is failing user should get details on how to restart it or just a button for it". The
-# button never reaches Docker: decisions only validates the request and writes ONE file, <data root>/restart-requests/
+# button never reaches Docker: ideas only validates the request and writes ONE file, <data root>/restart-requests/
 # pending.json (the only folder it may write outside its own stores). This host watchdog, which already runs docker,
 # reads that file as untrusted data each run, re-checks every rule itself and runs only `docker restart
 # marketmind-prod-<service>` for a name in services.json whose container it sees. Nothing from the file reaches argv
-# except that matched name. The outcome is published in <state>/restarts.json (decisions mounts it read-only) with the
+# except that matched name. The outcome is published in <state>/restarts.json (ideas mounts it read-only) with the
 # allow-list, each service's cost (services.json "restart") and the command, and audited as one incidents.jsonl row.
 REQUESTS_DIRNAME = "restart-requests"
 PENDING_FILE = "pending.json"
@@ -732,7 +732,7 @@ REQUEST_MAX_BYTES = 4096
 REQUEST_MAX_AGE_S = 600            # a request the watchdog did not see within 10 minutes is refused, never run late
 OWNER_RESTART_BUDGET = 2           # deploy/ops.conf OWNER_RESTART_BUDGET: per service per rolling hour
 RESULTS_KEPT = 20
-SESSION_GUARDED_EXTRA = {"decisions"}   # besides the capture services: in session its cold caches delay ideas and alerts
+SESSION_GUARDED_EXTRA = {"ideas"}   # besides the capture services: in session its cold caches delay ideas and alerts
 OWNER_RESTART_ACTION = "owner-restart"
 
 
@@ -917,18 +917,18 @@ def owner_restart_step(rows: list[dict], actions: list[dict], conf: dict, now: f
 # ── T-2126: a service problem becomes ONE critical alert (owner 28 Oct) ──────────────────────────────────────────────
 # Each run the watchdog turns its own actions into incidents, one per service problem (a container: unhealthy, down,
 # restarted, restart failed, restart budget used; the collector's price stream: down or silent in session), and publishes
-# them in <state>/service-alerts.json (the read-only folder decisions already mounts for restarts.json). decisions'
-# alert producer (mia/orchestrator/alerts/ops_facts.py) reports each incident to the ONE alert service as a CRITICAL fact
+# them in <state>/service-alerts.json (the read-only folder ideas already mounts for restarts.json). ideas'
+# alert producer (mia/ideas/alerts/ops_facts.py) reports each incident to the ONE alert service as a CRITICAL fact
 # and resolves it once the incident is gone. A file, not an HTTP write: this host process holds no service token (a
-# secret) and decisions has no published port. An incident keeps its id and start time until the service is healthy
+# secret) and ideas has no published port. An incident keeps its id and start time until the service is healthy
 # again, so one problem is one alert however many runs it lasts; a later problem is a new incident.
 SERVICE_ALERTS_FILE = "service-alerts.json"
 SERVICE_ALERTS_SCHEMA = "mm.service_alerts.v1"
 STAGE_RANK = {"unhealthy": 1, "down": 2, "stream_down": 2, "restarted": 3, "restart_failed": 4, "budget_exhausted": 5}
 UNHEALTHY_ALERT_RUNS = 2           # one unhealthy run is often a slow health check: the alert waits for the second
-STREAM_SERVICE = "live-signals"    # the collector: the one Kite tick stream (services.json capture)
+STREAM_SERVICE = "collector"    # the collector: the one Kite tick stream (services.json capture)
 STREAM_HEALTH_URL = "http://127.0.0.1:8005/health"   # its /health (compose.yaml healthcheck), read inside the container
-STREAM_REASONS = ("WEBSOCKET_", "NO_RECENT_TICKS")   # signal_engine/health.py: stream down / no ticks while session_open
+STREAM_REASONS = ("WEBSOCKET_", "NO_RECENT_TICKS")   # collector/health.py: stream down / no ticks while session_open
 
 
 def _stage_of(action: dict) -> tuple[str, str, str] | None:
@@ -1100,11 +1100,11 @@ def warm_step(rows: list[dict], state: dict, new_state: dict, conf: dict, now: f
         return {"action": "none", "reason": "ai container not running"}       # cheap: no calendar, no Ollama
     schedule = schedule_fn()
     if schedule is None:
-        return {"action": "none", "reason": "market calendar could not load (mia/market_schedule.py)"}
+        return {"action": "none", "reason": "market calendar could not load (mia/shared/session.py)"}
     try:   # G9: the one hold rule decides the day and the window
         window = POLICY.day_window(at.astimezone(IST).date(), AI_WARM_START, AI_WARM_END, schedule)
     except Exception:   # noqa: BLE001 - a reader that cannot answer means "no automatic load", never a crash
-        return {"action": "none", "reason": "market calendar could not answer for today (mia/market_schedule.py)"}
+        return {"action": "none", "reason": "market calendar could not answer for today (mia/shared/session.py)"}
     pre = ai_warm_decision(at, rows, [], window=window, manual_off=off, warmed_day=warmed_day)
     if pre["action"] == "none":
         return pre                           # Ollama is not asked outside the window or after the day's load
@@ -1296,7 +1296,7 @@ def memory_step(conf: dict, state: dict, new_state: dict, now: float, *, dry_run
 # ── T-1516: the storage survey behind System > Storage ───────────────────────────────────────────────────────────────
 # Every run refreshes the backup results and the backup drive's free space in <state>/storage.json (cheap: two small
 # result files); every STORAGE_SURVEY_EVERY_S, outside the change freeze (POLICY.freeze_at), a throwaway
-# container of the running decisions image mounts every data volume READ-ONLY and measures the stores
+# container of the running ideas image mounts every data volume READ-ONLY and measures the stores
 # (mia/data_backup/storage_survey.py, at nice 19 / idle I/O, no network). Decisions reads the file read-only.
 SURVEY_MODULE = ROOT / "mia" / "data_backup" / "storage_survey.py"
 VOLUMES_FILE = ROOT / "deploy" / "docker" / "data-volumes.json"
@@ -1374,9 +1374,9 @@ def storage_step(data_root: Path, conf: dict, now: datetime, *, dry_run: bool, a
     except (OSError, ValueError, KeyError) as exc:
         keys, volumes, error = [], {}, f"data-volumes.json unreadable: {type(exc).__name__}"
     if not dry_run and allow_survey and due and keys and not freeze_now(now, conf, schedule_fn)["held"]:
-        image = docker("inspect", "--format", "{{.Config.Image}}", f"{PROJECT}-decisions", timeout=30)
+        image = docker("inspect", "--format", "{{.Config.Image}}", f"{PROJECT}-ideas", timeout=30)
         if image.returncode != 0 or not image.stdout.strip():
-            error = f"the {PROJECT}-decisions container is not there: no image to measure with"
+            error = f"the {PROJECT}-ideas container is not there: no image to measure with"
         else:
             survey_body, error = run_survey(image.stdout.strip(), keys, docker)
     backup_folder = local / "volume-backup"
@@ -1520,7 +1520,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
     owner = owner_restart_step(rows, actions, conf, now, dry_run=dry_run, blocked=blocked, data_root=data_root)
     if owner["action"]:
         actions.append(owner["action"])
-    # T-2126: one incident per service problem for the one alert service (decisions reads service-alerts.json). A run
+    # T-2126: one incident per service problem for the one alert service (ideas reads service-alerts.json). A run
     # that cannot see the stack (Docker not answering, resting, a deploy) keeps the open incidents as they were.
     open_incidents = state.get("service_incidents") if isinstance(state.get("service_incidents"), dict) else {}
     if not (stalled or resting or paused):
@@ -1593,7 +1593,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         tmp.write_text(json.dumps(status_body(report, interval_seconds=interval)), encoding="utf-8")
         os.replace(tmp, state_dir / "status.json")
         _write_atomic(state_dir / RESTARTS_FILE, owner["body"])   # T-1519: allow-list, rules and results for System
-        _write_atomic(state_dir / SERVICE_ALERTS_FILE,                # T-2126: read by decisions' alert producer
+        _write_atomic(state_dir / SERVICE_ALERTS_FILE,                # T-2126: read by ideas' alert producer
                       service_alerts_body(open_incidents, at_iso, in_session=freeze_held))
         if str(model_load.get("result", "")).startswith("load failed") or done or disk["level"] != "ok" or storage.get("state") == "warn" or kernel["level"] == "warn" or any(a["action"] in INCIDENT_ACTIONS + (OWNER_RESTART_ACTION,) for a in actions):
             write_incident(state_dir / "incidents.jsonl", report)   # T-1497: a repeat raises the last row's count
@@ -1604,7 +1604,7 @@ PLATFORM_WORDS = {0: "ok", 1: "warn", 2: "fail"}
 
 
 def status_body(report: dict, *, interval_seconds: int) -> dict:
-    """T-1276: the last run's summary for the decisions service's Watchdog card (orchestrator system_status
+    """T-1276: the last run's summary for the ideas service's Watchdog card (orchestrator system_status
     watchdog_source reads <state>/status.json, mounted read-only). Pure; names services only, no log text."""
     at = datetime.strptime(report["at"], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
     # a service stopped on purpose is still not running: named here (System shows it down), but never an incident row

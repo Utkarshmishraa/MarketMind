@@ -18,7 +18,7 @@ def test_dev_gate_tests_the_exported_commit_and_hands_tested_runs_to_the_one_run
     assert 'archive "$sha"' in DEV
     assert 'bash "$WORK/src/scripts/impact-gate.sh" "$sha"' in DEV
     # T-2123: no second per-area suite table here (the change-impact selection is the one)
-    for gone in ("run_sharded", "orchestrator/tests", "vitest run", "node --test"):
+    for gone in ("run_sharded", "ideas/tests", "vitest run", "node --test"):
         assert gone not in DEV, gone
 
 

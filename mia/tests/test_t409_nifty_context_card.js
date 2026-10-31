@@ -1,6 +1,6 @@
 // T-409 / U1 (user 8 Oct 2026): the desk v2 NIFTY market-context card model (desk-model.js niftyContextCard) and the v1
 // dashboard's CONTEXT decision wording. Fixtures follow the shape of GET /api/orchestrator/nifty-context
-// (mia/orchestrator/nifty_context.py assemble() + data_integrity.run_checks()). SIMULATED values only: never market evidence.
+// (mia/ideas/nifty_context.py assemble() + data_integrity.run_checks()). SIMULATED values only: never market evidence.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');

@@ -6,7 +6,7 @@ branches and the workflow are in the root `CLAUDE.md`.
 The work record is one task database. `docs/BOARD.md` is a generated, read-only view of it; never edit it by hand.
 
 - **The database:** `.collaboration/tasks.sqlite3` (git-ignored; SQLite, WAL + busy_timeout through
-  `market_observability.sqlite_pool`). It holds every ticket (T-), requirement (R-) and decision (D-) row with its
+  `shared.observability.sqlite_pool`). It holds every ticket (T-), requirement (R-) and decision (D-) row with its
   fields (title, owner, reviewer, status, details), the board's headings, prose lines and their order, and the
   status-block stamp. Schema version 1 (`board_meta.schema_version`).
 - **Its committed form:** `docs/board.json`, the canonical, lossless dump of the database, one board element per

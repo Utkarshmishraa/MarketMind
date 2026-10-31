@@ -23,7 +23,7 @@ def _row(rid, item_id, captured_at, payload):
 
 
 def export(rows, *, manifest=True):
-    """The server's export format (mia/server/src/services/news_history_export.py)."""
+    """The server's export format (mia/broker/src/services/news_history_export.py)."""
     lines, digest, per_date = [], hashlib.sha256(), {}
     for row in rows:
         line = json.dumps(row, ensure_ascii=True, sort_keys=True)

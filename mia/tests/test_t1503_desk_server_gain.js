@@ -1,5 +1,5 @@
 // T-1503 (replaces the T-1477 Desk fallback): "Is the possible gain bigger than the possible loss?" is answered once, by the
-// server (orchestrator/ideas/plain_facts.q_gain_vs_loss measures the card's own entry, stop and targets on the configured
+// server (ideas/ideas/plain_facts.q_gain_vs_loss measures the card's own entry, stop and targets on the configured
 // basis when the gate did not). The Desk shows that answer as it comes: no second reward:risk calculation in the browser.
 // Old code (480aa57c): the Desk replaced a grey server answer with its own figure from /ideas/config. SIMULATED data.
 // Run: node --test mia/tests/test_t1503_desk_server_gain.js

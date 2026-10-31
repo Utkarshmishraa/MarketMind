@@ -32,7 +32,7 @@ Tracker ──POST /api/orchestrator/inbox/personal-events──► Orchestrator
   reads broker positions. The `daily_loss_remaining` check in the levels response is therefore always UNAVAILABLE.
 - Every levels response carries `"label": "MIA rule levels — decision support, not advice"`. Every event message
   starts with "Your position (personal trade) — MIA rule levels, decision support only, no orders placed".
-- POST endpoints sit behind the existing cross-site guard (`market_observability.web_guard`). A browser request
+- POST endpoints sit behind the existing cross-site guard (`shared.observability.web_guard`). A browser request
   from a foreign origin, or one marked `Sec-Fetch-Site: cross-site`, gets 403.
 
 ## Limits
@@ -47,7 +47,7 @@ Tracker ──POST /api/orchestrator/inbox/personal-events──► Orchestrator
   reconstructed; they appear as `unmatched_quantity`.
 - **Fills basis (T-253, R-083; replaces the Kite day-average basis).** Every per-leg figure comes from the day's
   executed fills (Server `GET /broker/kite/trade-journal`, read-only), computed once in
-  `trade_tracker/fills_basis.py` (`FILLS_FIFO_V1`). Kite's day-average buy/sell price is never used: on 5 Oct it showed
+  `trades/fills_basis.py` (`FILLS_FIFO_V1`). Kite's day-average buy/sell price is never used: on 5 Oct it showed
   the closed P&L at 3.3x the true figure with the wrong sign on 2 legs.
   - **leg** = one flat-to-flat run in one contract. A re-entry is a new leg with its own entry time and price; a fill
     that flips the sign closes one leg and opens the next.
@@ -62,7 +62,7 @@ Tracker ──POST /api/orchestrator/inbox/personal-events──► Orchestrator
     realised / closed P&L are `null`. A closed leg without fills exits at the last polled LTP (`LAST_POLLED_LTP`) and
     its P&L is unknown.
   - Costs: `config/costs.yaml` per completed leg (bought options only); other kinds report gross only.
-- Net P&L uses `config/costs.yaml` through `replay_lab.outcomes.costs_for`. That file covers **bought options
+- Net P&L uses `config/costs.yaml` through `backtest.outcomes.costs_for`. That file covers **bought options
   only**. Other kinds report gross P&L, `net_pnl: null` and a reason.
 - Short options get no rule levels: MIA's option rules cover bought options only. They are still tracked
   (`PERSONAL_OPENED` / `PERSONAL_CLOSED`).
@@ -359,7 +359,7 @@ T-229 additions:
   is unknown. EXIT = LTP at or through the stop or trailing stop, or every target reached. At T1 with a single lot "book
   part" is not offered: HOLD with "T1 reached: trail stop at <level>" (the lifecycle rule moves the stop to entry at
   T1, or to the trail when it is higher); BOOK is offered only with two or more lots. Levels stay anchored to the first
-  entry. `trade_tracker.personal_trades.verdict_for` is the only implementation; the web client renders it
+  entry. `trades.personal_trades.verdict_for` is the only implementation; the web client renders it
   (the client `positionAdvice` was removed).
 - **`sizing`** (R-083), information only, never a stop or an exit instruction: `{budget, budget_label, risk_at_stop,
   one_lot_risk, lots_that_fit, flag, text, reason}`. `budget` is 1R (T-400: your `risk_pct` x Kite start-of-day cash,
@@ -394,7 +394,7 @@ Returns closed personal trades whose IST close date is in the range:
 ### P&L contract (T-620): one builder for every per-leg figure
 
 Every item of `GET /api/tracker/personal/positions` (open and closed) and of `GET /api/tracker/personal/trades`
-carries the same contract, built once by `trade_tracker/fills_basis.py` `pnl_contract` (`pnl_contract:
+carries the same contract, built once by `trades/fills_basis.py` `pnl_contract` (`pnl_contract:
 "TRACKER_PNL_CONTRACT_V1"`). Every other service and UI reads these fields; nobody recomputes them.
 
 | Field | Meaning | Basis / source field |
@@ -413,7 +413,7 @@ trades `gross_pnl` = `gross_since_entry`, `net_pnl` / `net_pnl_reason` = `net_si
 `pnl_since_entry` = `gross_since_entry`; `risk_inputs.realised_gross` / `charges` (closed leg, day basis) =
 `pnl_today` / `charges_today`; the day block `closed_gross` / `costs` / `closed_net` sum `pnl_today` /
 `charges_today` / `net_today`. The Orchestrator passes the same keys through on `/monitor` `closed_today.items`,
-`/personal/closed` items and `/personal/summary` closed legs (`orchestrator/pnl_contract.py`).
+`/personal/closed` items and `/personal/summary` closed legs (`ideas/pnl_contract.py`).
 
 ### `POST /api/tracker/personal/sync`
 
@@ -437,10 +437,10 @@ the quote age limit, or the stream is switched off, the REST snapshot stays the 
 | Variable | Service | Meaning |
 |---|---|---|
 | `PERSONAL_TRADES_POLL_SECONDS` [3] | Tracker | Poll interval |
-| `SERVER_API_BASE_URL` [code default http://127.0.0.1:8000; Docker `http://server:8000`] | Tracker | Server base URL (service name inside the stack) |
-| `ORCHESTRATOR_API_BASE_URL` [code default http://127.0.0.1:8001; Docker `http://decisions:8001`] | Tracker | Orchestrator base URL (service name inside the stack) |
+| `SERVER_API_BASE_URL` [code default http://127.0.0.1:8000; Docker `http://broker:8000`] | Tracker | Server base URL (service name inside the stack) |
+| `ORCHESTRATOR_API_BASE_URL` [code default http://127.0.0.1:8001; Docker `http://ideas:8001`] | Tracker | Orchestrator base URL (service name inside the stack) |
 | `PERSONAL_TRADES_INBOX_PATH` [/api/orchestrator/inbox/personal-events] | Tracker | Inbox path; empty means no delivery |
-| `SIGNAL_ENGINE_URL` [code default http://127.0.0.1:8005; Docker `http://live-signals:8005`] | Tracker | Underlying LTP and ATR for STOP_NEAR (T-400). `PERSONAL_STOP_NEAR_PCT_OF_RISK` is removed; an old value left in `/etc/mia/*.env` is ignored |
+| `SIGNAL_ENGINE_URL` [code default http://127.0.0.1:8005; Docker `http://collector:8005`] | Tracker | Underlying LTP and ATR for STOP_NEAR (T-400). `PERSONAL_STOP_NEAR_PCT_OF_RISK` is removed; an old value left in `/etc/mia/*.env` is ignored |
 | `PERSONAL_BUDGET_REFRESH_SECONDS` [60] | Tracker | How often 1R and the daily budget setting are re-read from the Orchestrator risk budget |
 | `PERSONAL_QUOTE_MAX_AGE_SECONDS` [180] | Tracker | No price alert from a quote older than this (or off-session) |
 | `PERSONAL_DAILY_LIMIT_ALERT` [true] | Tracker | Raise the DAILY_BUDGET_LOW and DAILY_BUDGET_USED information alerts (name kept) |

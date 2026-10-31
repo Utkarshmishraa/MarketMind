@@ -37,7 +37,7 @@ def history(n_days: int, drift: float = 0.1) -> list[ur.Candle]:
 
 
 def no_calibration_split(sessions):
-    from replay_lab.splits import embargoed_split
+    from backtest.splits import embargoed_split
     return embargoed_split(sessions, holdout_fraction=0.25, calibration=[], embargo=1)
 
 
@@ -112,7 +112,7 @@ def test_night_pass_records_one_run_and_one_trial_per_strategy(tmp_path):
                                   datetime(2026, 11, 8, 14, 30),           # Muhurat Sunday (old rule: by clock only)
                                   datetime(2027, 1, 4, 10, 0)])            # UNKNOWN weekday: fail closed
 def test_never_runs_in_the_market_day_hold(tmp_path, when):
-    """G8 item 7: the one blackout rule (market_schedule's tri-state day answer), not an own 08:15-15:45 clock."""
+    """G8 item 7: the one blackout rule (shared.session's tri-state day answer), not an own 08:15-15:45 clock."""
     store, _ = _store(tmp_path)
     out = ur.run_night("2026-10-23", store, clock=lambda: when.replace(tzinfo=IST),
                        loader=lambda *_: pytest.fail("must not load"), ledger=tmp_path / "t.jsonl")

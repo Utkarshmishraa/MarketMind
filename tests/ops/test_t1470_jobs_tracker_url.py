@@ -35,7 +35,7 @@ def _batch_modules_reading_tracker_url():
 
 def test_alert_review_is_a_batch_that_reads_the_tracker_url():
     # keeps the generic guard below honest: if the scan finds nothing, it guards nothing
-    assert "orchestrator.alert_review" in _batch_modules_reading_tracker_url()
+    assert "ideas.alert_review" in _batch_modules_reading_tracker_url()
 
 
 def test_jobs_service_sets_the_internal_tracker_url():

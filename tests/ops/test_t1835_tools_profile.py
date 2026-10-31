@@ -1,5 +1,5 @@
 """T-1835: the capped TOOLS container for one-off jobs (deploy/docker/compose.tools.yaml) exists beside the stack and the
-TEST container and is unused: only in the `tools` profile, the decisions image, the stack's service user, no network, no
+TEST container and is unused: only in the `tools` profile, the ideas image, the stack's service user, no network, no
 capabilities, a read-only root, capped without swap, and only an EXISTING (external) data volume. Reads files only; no
 Docker is called."""
 from pathlib import Path
@@ -26,7 +26,7 @@ def test_tools_container_is_only_in_the_tools_profile_and_not_in_the_stack_or_th
 def test_tools_runs_the_decisions_image_as_the_stack_user_without_network_or_privileges():
     svc = spec()["services"]["tools"]
     stack = yaml.safe_load((DOCKER / "compose.yaml").read_text(encoding="utf-8"))["services"]
-    decisions_image = next(s["image"] for s in stack.values() if str(s.get("image", "")).startswith("marketmind/decisions:"))
+    decisions_image = next(s["image"] for s in stack.values() if str(s.get("image", "")).startswith("marketmind/ideas:"))
     assert svc["image"].split(":")[0] == decisions_image.split(":")[0] and "MARKETMIND_IMAGE_TAG:?" in svc["image"]
     assert svc["user"] == "10001:10001" and svc["init"] is True
     assert svc["network_mode"] == "none" and svc["cap_drop"] == ["ALL"]

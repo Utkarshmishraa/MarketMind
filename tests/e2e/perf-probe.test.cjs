@@ -249,14 +249,14 @@ test('smoke: a slow closed-market 503 is excepted; settled over budget alone sta
 
 // --- T-1661 (owner 24 Oct: "similar check for our api response time"): key API reads timed directly ---------------
 const SLOW_API = {apiReads: [
-  {service: 'decisions', route: '/api/slow', path: '/api/slow?ms=450'},
+  {service: 'ideas', route: '/api/slow', path: '/api/slow?ms=450'},
   {service: 'market-data', route: '/api/candles', path: '/api/candles?ms=450'},
   {service: 'server', route: '/api/fast', path: '/api/fast', budgetMs: 5000},
-], apiP95Ms: {decisions: 100, 'market-data': 100}};
+], apiP95Ms: {ideas: 100, 'market-data': 100}};
 
 test('API reads: budget = budgetMs, else apiP95Ms[service], else the read budget; the config lists GET paths', () => {
   assert.equal(smoke.apiBudgetMs({service: 'server', route: '/x', path: '/x', budgetMs: 70}, REAL), 70);
-  assert.equal(smoke.apiBudgetMs({service: 'decisions', route: '/x', path: '/x'}, REAL), REAL.apiP95Ms.decisions);
+  assert.equal(smoke.apiBudgetMs({service: 'ideas', route: '/x', path: '/x'}, REAL), REAL.apiP95Ms.ideas);
   assert.equal(smoke.apiBudgetMs({service: 'other', route: '/x', path: '/api/x'}, {defaults: {}}), smoke.READ_FALLBACK_MS);
   const listed = smoke.apiReadList(REAL);
   assert.ok(listed.length >= 3, 'perf-budget.json apiReads lists the key API reads');
@@ -270,11 +270,11 @@ test('probe: the key API reads are timed directly (no browser needed) and named 
     assert.equal(r.code, 0, r.stdout);
     const body = JSON.parse(fs.readFileSync(path.join(out, 'latest.json'), 'utf8'));
     assert.deepEqual(body.apiReads.map(a => [a.key, a.status]), [
-      ['[perf] api decisions /api/slow', 200], ['[perf] api market-data /api/candles', 503], ['[perf] api server /api/fast', 200]]);
+      ['[perf] api ideas /api/slow', 200], ['[perf] api market-data /api/candles', 503], ['[perf] api server /api/fast', 200]]);
     assert.ok(body.apiReads[0].ms >= 440, JSON.stringify(body.apiReads[0]));
     assert.equal(body.apiReads[1].honest, true);
     const keys = body.over.map(o => o.key);
-    assert.ok(keys.includes('[perf] api decisions /api/slow'), keys.join(' '));
+    assert.ok(keys.includes('[perf] api ideas /api/slow'), keys.join(' '));
     assert.ok(!keys.includes('[perf] api market-data /api/candles'), keys.join(' '));   // closed-market 503 excepted
     assert.ok(!keys.includes('[perf] api server /api/fast'), keys.join(' '));
   }, SLOW_API);
@@ -288,7 +288,7 @@ test('smoke: an API read slower than 3x its budget warns and never fails the dep
     const api = JSON.parse(fs.readFileSync(path.join(out, 'result.json'), 'utf8')).results.find(x => x.page === 'API reads');
     assert.deepEqual(api.fails, []);
     assert.deepEqual(api.warnings.filter(f => / over 3x /.test(f)).map(f => f.replace(/\d+ ms,/, 'N ms,')),
-      ['API read decisions /api/slow took N ms, over 3x its budget 100 ms (/api/slow?ms=450)']);
-    assert.match(r.stdout, /slow API reads\s+API read decisions \/api\/slow took/);
+      ['API read ideas /api/slow took N ms, over 3x its budget 100 ms (/api/slow?ms=450)']);
+    assert.match(r.stdout, /slow API reads\s+API read ideas \/api\/slow took/);
   }, SLOW_API);
 });

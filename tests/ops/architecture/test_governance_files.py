@@ -54,8 +54,8 @@ def test_dev_gate_runs_the_architecture_lane_on_every_push_within_budget():
     assert impact.index('bash "$S/scripts/guards.sh" "$S"') < impact.index("hotfix_plan.py\" impact")
     assert 'failed+=("architecture lane")' in DEV_GATE[lane:lane + 400]
     manifest = (ROOT / "tests" / "guards.txt").read_text(encoding="utf-8").split()
-    for part in ("tests/ops/architecture", "mia/orchestrator/tests/test_settings_registry.py",
-                 "mia/orchestrator/tests/test_settings_enforcement.py", "mia/orchestrator/tests/test_t400_no_test_limits.py",
+    for part in ("tests/ops/architecture", "mia/ideas/tests/test_settings_registry.py",
+                 "mia/ideas/tests/test_settings_enforcement.py", "mia/ideas/tests/test_t400_no_test_limits.py",
                  "tests/ops/test_t1530_one_set_per_concept.py"):   # T-1687: repo-wide guards agents' merges missed
         assert part in manifest, part
     budget = int(re.search(r'ARCH_LANE_BUDGET_S="\$\{ARCH_LANE_BUDGET_S:-(\d+)\}"', DEV_GATE).group(1))
