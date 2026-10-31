@@ -21,6 +21,14 @@ body from before a write or a change it could know about):
   configured monitoring.poll_seconds unless overridden), both far under monitoring.quote_stale_seconds;
 * without a bus (tests, replay): younger than MONITOR_REUSE_SECONDS (the T-262 window).
 
+T-2252 (perf probe 29-30 Oct: the global alerts poll ``view=alerts`` 0.6-3.7 s off-market while the snapshot is served
+in 7-18 ms): off-market every first read after the idle window waited for a full build (stores, card annotation, quote
+and Tracker reads) although no price, scan or tick can change. Off-market (shared.session.quiet_since, on the monitor
+clock) a snapshot whose build STARTED inside the current quiet spell and that only aged (same write generation, no
+write in progress, no change hint since) is served at once, with its true ``built_at`` / ``age_seconds``, while one
+background build replaces it (announced as ``monitor_changed`` when its version differs). A write or a change hint still
+makes the read wait; in the session, without a bus, or when the calendar cannot say (None), nothing changes.
+
 Honest data: a served body carries ``snapshot: {built_at, age_seconds, build_seconds, version}`` (also as headers), and
 every quote age is computed at SERVE time: each open position's quote_age_seconds grows by the whole seconds since the
 build, and a FRESH quote that passed monitoring.quote_stale_seconds is served STALE. Decision support only: nothing here
@@ -89,8 +97,10 @@ class MonitorSnapshot:
 
     def __init__(self, build: Callable[[Any], Awaitable[dict]], render: Callable[[dict, str | None], dict],
                  encode: Callable[[dict, str | None], tuple[bytes, str]], writes: dict,
-                 windows: Callable[[], tuple], bus=None, slow_seconds: Callable[[], float] | None = None) -> None:
+                 windows: Callable[[], tuple], bus=None, slow_seconds: Callable[[], float] | None = None,
+                 wall: Callable[[], datetime] | None = None) -> None:
         self.build, self.render, self.encode, self.writes, self.windows = build, render, encode, writes, windows
+        self.wall = wall   # T-2252: the monitor clock (aware datetime) for the off-market rule; None: rule off
         self.slow_seconds = slow_seconds   # the router's MONITOR_SLOW_SECONDS, read per call (tests patch it)
         self.bus = bus if bus is not None and hasattr(bus, "add_listener") else None
         self.entries: dict[Any, dict] = {}
@@ -98,7 +108,8 @@ class MonitorSnapshot:
         self.viewed: dict[Any, float] = {}
         self.changes = 0                     # relevant change hints seen (the bus seq also counts our own pushes)
         self.loop: asyncio.AbstractEventLoop | None = None
-        self.stats = {"builds": 0, "served": 0, "joined": 0, "pushed": 0, "push_builds": 0, "refresh_builds": 0}
+        self.stats = {"builds": 0, "served": 0, "joined": 0, "pushed": 0, "push_builds": 0, "refresh_builds": 0,
+                      "quiet_kept": 0}
         self._lock = threading.Lock()
         self._push_handle = None
         self._timers: dict[Any, Any] = {}
@@ -135,6 +146,17 @@ class MonitorSnapshot:
         window = idle if entry["idle"] else (price if price is not None else entry["poll_seconds"])
         return entry if age < max(window, reuse) else None
 
+    def quiet_kept(self, key) -> dict | None:
+        """T-2252: the kept snapshot an off-market read is served at once (see the module notes), else None."""
+        entry = self.entries.get(key)
+        if (entry is None or self.bus is None or entry.get("started_wall") is None
+                or entry["generation"] != self.writes["generation"] or self.writes["active"]
+                or entry["changes"] != self.changes):
+            return None
+        import shared.session
+        since = shared.session.quiet_since(self.wall())
+        return entry if since is not None and entry["started_wall"] >= since else None
+
     def _leased(self, key) -> bool:
         return monotonic() - self.viewed.get(key, -1e18) < VIEWER_LEASE_SECONDS
 
@@ -164,6 +186,7 @@ class MonitorSnapshot:
         flight.changes, flight.generation = self.changes, self.writes["generation"]
         clean = self.writes["active"] == 0
         started = monotonic()
+        started_wall = self.wall() if self.wall is not None else None
         self.stats["builds"] += 1
         result = await self.build(key)
         done = monotonic()
@@ -171,6 +194,7 @@ class MonitorSnapshot:
         active = result.get("active")
         entry = {"result": result, "built_mono": done, "built_at": datetime.now(timezone.utc).isoformat(),
                  "build_seconds": round(done - started, 3), "changes": flight.changes, "generation": flight.generation,
+                 "started_wall": started_wall,
                  "idle": isinstance(active, list) and not active, "renders": {}, "aged": {},
                  "poll_seconds": float(config.get("poll_seconds") or 15.0),
                  "stale_limit": config.get("quote_stale_seconds"),
@@ -230,12 +254,19 @@ class MonitorSnapshot:
 
     # ---------------------------------------------------------------- serve (event loop)
     async def serve(self, key, view: str | None) -> tuple[bytes, str, str, dict]:
-        """(body, etag, how, meta) for one GET: how is 'unchanged' (the current snapshot) or 'rebuilt'."""
+        """(body, etag, how, meta) for one GET: how is 'unchanged' (the current snapshot), 'kept' (off-market, served
+        while one background build replaces it, T-2252) or 'rebuilt'."""
         self.loop = asyncio.get_running_loop()
         self.viewed[key] = monotonic()
         entry, how = self.current(key), "unchanged"
         if entry is None:
-            entry, how = await asyncio.shield(self._flight(key)), "rebuilt"
+            entry = self.quiet_kept(key)
+            if entry is not None:
+                how = "kept"
+                self.stats["quiet_kept"] += 1
+                self._flight(key)   # the one background build (joins a fresh one in flight)
+            else:
+                entry, how = await asyncio.shield(self._flight(key)), "rebuilt"
         self.stats["served"] += 1
         render = entry["renders"].get(view)
         if render is None:   # once per build and view, in a worker thread (a 250 KB body never encodes on the loop)

@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 from shared.observability.step_timing import SERVER_TIMING, StepTimer
 
+from ideas import stage_timing
 from ideas.http_perf import INBOX_CHANGE_TYPES, READ_REVALIDATE_SECONDS, json_off_loop, read_versions
 from ideas.ideas.read_views import (EVENTS_VIEW, HELD_WINDOW, HISTORY_VIEW, actionable_row, compact_hold,
                                            desk_lists_message, list_row, project)
@@ -23,6 +24,7 @@ from ideas.read_flights import KeptAnswers
 
 
 DETAIL_CACHE_SECONDS = FACTS_CACHE_SECONDS   # T-602: the case-file read reuses the card-facts window (technical)
+DETAIL_TIMING_STAGES = 6   # T-2274: annotation stages named in the case file's Server-Timing (parse_server_timing reads 12)
 
 
 def register(router: APIRouter, ctx: SimpleNamespace) -> None:
@@ -183,26 +185,42 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         T-602: this is the desk case file's evidence read (/monitor?view=desk leaves DESK_DETAIL_KEYS out). A live row's
         body is reused for DETAIL_CACHE_SECONDS and dropped early by a T-586 change hint naming the row or its idea, by
         any position change and by any write through this router; `fresh=true` always recomputes. The body carries
-        `computed_at`; the response has an ETag, so a repeat with If-None-Match is a 304 with no body."""
+        `computed_at`; the response has an ETag, so a repeat with If-None-Match is a 304 with no body.
+
+        T-2274 (in-app timing 29 Oct 18:57 IST: 746 ms, while the same read alone takes 7-300 ms): the read names its
+        steps as Server-Timing (T-1928; the request's http_request event records them as steps_ms): ``cache`` for a
+        kept body, else ``row``, ``lapses``, ``annotate`` (with its slowest annotation stages, DETAIL_TIMING_STAGES,
+        as ``a-<stage>``) and ``encode``, so the next slow case file names the input it waited for."""
+        steps = StepTimer()
         store = store_for(mode)
         cacheable = mode == "live" and bus_seq() is not None
         if cacheable and not fresh:
             with detail_lock:
                 hit = detail_cache.get(event_id)
             if hit is not None and time.monotonic() - hit[0] < DETAIL_CACHE_SECONDS:
-                return Response(content=hit[2], media_type="application/json")
+                steps.lap("cache")
+                return Response(content=hit[2], media_type="application/json",
+                                headers={SERVER_TIMING: steps.header()})
         with detail_lock:
             epoch = detail_state["epoch"]
         item = await asyncio.to_thread(store.inbox.get, event_id)
         if item is None:
             raise HTTPException(404, "Inbox item not found")
+        steps.lap("row")
         items = [dict(item)]
         await asyncio.to_thread(show_lapses, store, items)   # T-442: a due lapse reads LAPSED; nothing is written
+        steps.lap("lapses")
         detail_state["computes"] += 1
+        stages = stage_timing.start()   # this request's own context: the annotation's stages (ideas/stage_timing.py)
         await annotate_gate(store, items, mode, full=lambda _item: True, use_cache=False)
+        steps.lap("annotate")
         result = {"mode": mode.upper(), "item": items[0], "view": "full",
                   "computed_at": datetime.now(timezone.utc).isoformat()}
         body = (await json_off_loop(result)).body
+        steps.lap("encode")
+        slowest = sorted(stages.items(), key=lambda kv: -kv[1])[:DETAIL_TIMING_STAGES]
+        timing = ", ".join([steps.header()] + [f"a-{name.removeprefix('annotate.').replace('.', '-')[:30]};dur="
+                                               f"{seconds * 1000:.1f}" for name, seconds in slowest])
         if cacheable:
             with detail_lock:
                 if detail_state["epoch"] == epoch:   # nothing changed while it was computed
@@ -211,4 +229,4 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
                     if len(detail_cache) > 500:
                         oldest = min(detail_cache, key=lambda k: detail_cache[k][0])
                         detail_cache.pop(oldest, None)
-        return Response(content=body, media_type="application/json")
+        return Response(content=body, media_type="application/json", headers={SERVER_TIMING: timing})
