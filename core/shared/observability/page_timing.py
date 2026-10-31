@@ -29,6 +29,7 @@ rest of the capture (docs/ARCHITECTURE.md section 11, 'Retire the dev perf captu
 """
 from __future__ import annotations
 
+import bisect
 import json
 import os
 import re
@@ -277,12 +278,24 @@ def _samples(rows: list[dict], api_rows: list[tuple], capture: dict | None = Non
 
 
 def slow_model(rows: list[dict[str, Any]], capture: dict, now: datetime,
-               api_rows: list[tuple] | None = None, over_since: dict[str, str] | None = None) -> dict[str, Any]:
+               api_rows: list[tuple] | None = None, over_since: dict[str, str] | None = None,
+               start: dict[str, Any] | None = None) -> dict[str, Any]:
     """GET /api/operations/slow: every page, browser read and service route over budget in either window, INCIDENTs
     first, then by p95 / budget (contract: docs/ARCHITECTURE.md section 11). ``over_since`` (kept by the caller between calls,
     updated here): when each INCIDENT began, the start of the short window in which it was first seen, so ``over_s`` grows
-    while it lasts; an item that is no longer an INCIDENT is dropped from it."""
+    while it lasts; an item that is no longer an INCIDENT is dropped from it.
+
+    ``start`` (the caller's start windows: {windows: [(since, until)] as UTC '%Y-%m-%dT%H:%M:%S', grace_seconds}): a row
+    inside a start window (a service restart or deploy plus config/logging.yaml operations.startup_grace_seconds, the
+    operations board's one start window) is a cold start, not the steady read. Live 31 Oct (eight deploys in a day) the
+    start-up warm's own reads (caller 'service', 5-13 s) and the first browser reads after each start made desk/watch
+    read 9.8 s while its browser p95 was 234 ms. Those rows are never judged against a budget; the answer's ``startup``
+    block shows them apart (how many were left out, and each item over budget inside a start window), never hidden."""
     memory = over_since if over_since is not None else {}
+    start = start or {}
+    starts, ends = merge_windows([tuple(w) for w in start.get("windows") or []])
+    left_out: list[dict[str, Any]] = []
+    left_out_requests = 0.0
     minutes = max(1, int(capture.get("windowMinutes", 15)))
     hours = max(1, min(int(capture.get("windowHours", 24)), MAX_DAYS * 24))
     need = {"page": float(capture.get("minSamples", 3)), "read": float(capture.get("minSamples", 3)),
@@ -297,6 +310,9 @@ def slow_model(rows: list[dict[str, Any]], capture: dict, now: datetime,
     items: list[dict[str, Any]] = []
     for (kind, key), samples in sorted(groups.items()):
         day = [s for s in samples if s[0] >= long_from]
+        cold = [s for s in day if in_start_window(s[0], starts, ends)]
+        if cold:
+            day = [s for s in day if not in_start_window(s[0], starts, ends)]
         recent = [s for s in day if s[0] >= short_from]
         if kind == "api":
             service, route = key.split(" ", 1)
@@ -305,6 +321,11 @@ def slow_model(rows: list[dict[str, Any]], capture: dict, now: datetime,
             budget = settled_budget(key, capture) if kind == "page" else read_budget(key, capture)
         if budget is None:          # pages[name].settledMs null: not budgeted
             continue
+        if cold:
+            left_out_requests += sum(s[2] for s in cold)
+            cold_stats = _stats(cold)
+            if cold_stats["p95_ms"] is not None and cold_stats["p95_ms"] > budget:
+                left_out.append({"kind": kind, "id": key, "budget_ms": budget, **cold_stats})
         short, long = _stats(recent), _stats(day)
         over_short, over_long = judge(short, budget, need[kind]), judge(long, budget, need[kind])
         if not (over_short or over_long):
@@ -323,7 +344,8 @@ def slow_model(rows: list[dict[str, Any]], capture: dict, now: datetime,
                 "ratio": round(worst["p95_ms"] / budget, 2) if budget else None}
         if kind == "page":
             item["label"] = page_label(key, capture)
-            mine = [(p, _stats([s for s in v if s[0] >= (short_from if over_short else long_from)]))
+            mine = [(p, _stats([s for s in v if s[0] >= (short_from if over_short else long_from)
+                                and not in_start_window(s[0], starts, ends)]))
                     for p, v in page_reads.get(key, {}).items()]
             mine = [m for m in mine if m[1]["n"]]
             if mine:
@@ -356,7 +378,36 @@ def slow_model(rows: list[dict[str, Any]], capture: dict, now: datetime,
                         "page_views_day": len(day_views),
                         "api_requests_day": round(sum(s[2] for s in groups_of(groups, "api") if s[0] >= long_from), 1)},
             "incidents": sum(1 for i in items if i["incident"]), "items": items,
-            "streams": stream_health(streams, long_from)}
+            "streams": stream_health(streams, long_from),
+            "startup": {"rule": "rows inside a start window (a service restart or deploy, plus "
+                                "operations.startup_grace_seconds) are cold starts: shown here, never judged",
+                        "grace_seconds": start.get("grace_seconds"),
+                        "windows": [{"since": a, "until": b} for a, b in zip(starts, ends) if b >= long_from],
+                        "requests_left_out": round(left_out_requests, 1),
+                        "over_budget_in_start": sorted(left_out, key=lambda i: -(i["p95_ms"] or 0) / i["budget_ms"]),
+                        **({"error": start["error"]} if start.get("error") else {})}}
+
+
+def merge_windows(windows: list[tuple[str, str]]) -> tuple[list[str], list[str]]:
+    """Start windows (since, until) as sorted, non-overlapping (starts, ends) for in_start_window."""
+    starts: list[str] = []
+    ends: list[str] = []
+    for since, until in sorted(windows):
+        if starts and since <= ends[-1]:
+            ends[-1] = max(ends[-1], until)
+        else:
+            starts.append(since)
+            ends.append(until)
+    return starts, ends
+
+
+def in_start_window(stamp: str, starts: list[str], ends: list[str]) -> bool:
+    """True when the row timestamp ``stamp`` (UTC) falls inside one of the merged start windows."""
+    if not starts:
+        return False
+    at = str(stamp)[:19]
+    i = bisect.bisect_right(starts, at) - 1
+    return i >= 0 and at <= ends[i]
 
 
 def stream_health(streams: dict[str, list[tuple]], since: str) -> list[dict[str, Any]]:
