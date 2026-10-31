@@ -37,15 +37,15 @@ describe('the one route table', () => {
   });
 
   it('builds every rewrite and redirect from the table, and nothing else', async () => {
-    const env = { SERVER_INTERNAL_URL: 'http://server:8000', ORCHESTRATOR_INTERNAL_URL: 'http://decisions:8001', TRACKER_INTERNAL_URL: 'http://trades:8002' };
+    const env = { SERVER_INTERNAL_URL: 'http://broker:8000', ORCHESTRATOR_INTERNAL_URL: 'http://ideas:8001', TRACKER_INTERNAL_URL: 'http://trades:8002' };
     const saved = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
     Object.assign(process.env, env);
     try {
       const rewrites = await nextConfig.rewrites();
       const proxies = rewrites.filter((r) => r.source.startsWith('/mia-backend/'));
       expect(proxies).toEqual([
-        { source: '/mia-backend/server/:path*', destination: 'http://server:8000/:path*' },
-        { source: '/mia-backend/orchestrator/:path*', destination: 'http://decisions:8001/:path*' },
+        { source: '/mia-backend/server/:path*', destination: 'http://broker:8000/:path*' },
+        { source: '/mia-backend/orchestrator/:path*', destination: 'http://ideas:8001/:path*' },
         { source: '/mia-backend/tracker/:path*', destination: 'http://trades:8002/:path*' },
       ]);
       // T-1757: nothing else (the bare same-origin API rewrites to decisions are deleted)
@@ -108,11 +108,11 @@ describe('proxied paths and writes', () => {
 
 describe('service origins for server-side code', () => {
   it('uses the private Compose service names from the URL settings', () => {
-    expect(serverBackend('server', { SERVER_INTERNAL_URL: 'http://server:8000/' })).toBe('http://server:8000');
-    expect(serverBackend('orchestrator', { ORCHESTRATOR_INTERNAL_URL: 'http://decisions:8001' })).toBe('http://decisions:8001');
+    expect(serverBackend('server', { SERVER_INTERNAL_URL: 'http://broker:8000/' })).toBe('http://broker:8000');
+    expect(serverBackend('orchestrator', { ORCHESTRATOR_INTERNAL_URL: 'http://ideas:8001' })).toBe('http://ideas:8001');
     expect(serverBackend('tracker', { TRACKER_INTERNAL_URL: 'http://trades:8002' })).toBe('http://trades:8002');
     expect(serverBackend('insightData', { INSIGHT_DATA_INTERNAL_URL: 'http://market-data:8004' })).toBe('http://market-data:8004');
-    expect(serverBackend('collector', { COLLECTOR_INTERNAL_URL: 'http://live-signals:8005' })).toBe('http://live-signals:8005');
+    expect(serverBackend('collector', { COLLECTOR_INTERNAL_URL: 'http://collector:8005' })).toBe('http://collector:8005');
   });
 
   it('falls back to loopback on the port setting (the e2e builds point it at a dead port)', () => {
@@ -132,7 +132,8 @@ describe('service origins for server-side code', () => {
 
   it('matches the URL settings compose gives the web container', () => {
     const compose = readFileSync(path.join(WEB, '..', '..', 'deploy', 'docker', 'compose.yaml'), 'utf8');
-    const web = compose.slice(compose.indexOf('\n  web:'), compose.indexOf('\n  server:'));
+    const web = compose.slice(compose.indexOf('\n  web:'), compose.indexOf('\n  broker:'));
+    expect(web).not.toContain('\n  ideas:');   // the slice is the web service's block only
     for (const [name, s] of Object.entries(ROUTES.services)) {
       expect(s.url_env, name).toHaveLength(1);
       expect(web, name).toContain(`${s.url_env[0]}: http://${s.compose}:${s.port}`);
