@@ -1,9 +1,10 @@
-"""T-2509 F1: the margin one lot needs (Kite's order-margin calculation, through the server) in the sizing facts, for
+"""T-2509 F1: the margin one lot needs (Kite's order-margin calculation, through market-data) in the sizing facts, for
 option selling, futures and shorts; option buying keeps cash per lot. The app never suggests a size.
 
 Old code: idea_sizing had no ``margin`` input, every non-option-buy card read "margin: outside the read-only
 allowlist", POST /risk-budget/size served no margin_per_lot / margin_as_of / margin_source, and it served kelly_full /
-kelly_fractional / alternatives. Mocked server (httpx.MockTransport), no Kite, no network, no orders."""
+kelly_fractional / alternatives. T-2518: the calculation is asked of market-data (the one Kite caller), no longer of the
+server's /broker/kite/order-margin. Mocked market-data (httpx.MockTransport), no Kite, no network, no orders."""
 from __future__ import annotations
 
 import asyncio
@@ -66,7 +67,9 @@ def test_option_buy_reads_cash_and_serves_no_size_suggestion():
     assert poor["fit"] == "DOES_NOT_FIT" and "alternatives" not in poor and poor["loss_per_lot_at_stop"] == 1560.0
 
 
-# -- the server read --------------------------------------------------------------------------------------------------
+# -- the market-data read (T-2518) -----------------------------------------------------------------------------------
+
+MARKET_DATA = "http://market-data:8004"
 
 def _server(monkeypatch, status=200, body=None, calls=None):
     def respond(request):
@@ -78,6 +81,7 @@ def _server(monkeypatch, status=200, body=None, calls=None):
                                                                       "fetched_at": MARGIN["as_of"],
                                                                       "source": "KITE_ORDER_MARGINS"})
     monkeypatch.setattr(rbr, "service_client", lambda timeout: httpx.AsyncClient(transport=httpx.MockTransport(respond)))
+    monkeypatch.setitem(rbr._state, "market_data_url", MARKET_DATA)
 
 
 def _fetch(**kw):
@@ -86,12 +90,15 @@ def _fetch(**kw):
     return asyncio.run(rbr.fetch_order_margin(CFG, **args))
 
 
-def test_fetch_asks_the_server_for_one_lot_with_the_segment_product(monkeypatch):
+def test_fetch_asks_market_data_for_one_lot_with_the_segment_product(monkeypatch):
     calls = []
     _server(monkeypatch, calls=calls)
     got = _fetch()
     assert got == {"per_lot": 119000.5, "as_of": MARGIN["as_of"], "source": "KITE_ORDER_MARGINS", "product": "NRML"}
-    assert len(calls) == 1 and calls[0].method == "GET" and calls[0].url.path == "/broker/kite/order-margin"
+    # T-2518 (old code: the server's http://127.0.0.1:8000/broker/kite/order-margin): market-data, caller-tagged
+    assert len(calls) == 1 and calls[0].method == "GET"
+    assert str(calls[0].url).startswith(MARKET_DATA + "/api/kite/order-margin?")
+    assert calls[0].headers.get("x-marketmind-caller") == "orchestrator"
     assert dict(calls[0].url.params) == {"exchange": "NFO", "tradingsymbol": "NIFTY26NOV24000PE", "side": "SELL",
                                          "quantity": "75", "product": "NRML", "price": "120.0"}
     assert rbr.order_product("NSE", "EQUITY", "SELL") == "MIS" and rbr.order_product("NSE", "EQUITY", "BUY") == "CNC"
@@ -101,19 +108,30 @@ def test_fetch_asks_the_server_for_one_lot_with_the_segment_product(monkeypatch)
 @pytest.mark.parametrize("code, words", [("SESSION_INVALID", "session not valid"),
                                          ("KITE_NOT_CONFIGURED", "development PC"),
                                          ("KITE_ORDER_MARGIN_UNAVAILABLE", "did not return the margin")])
-def test_fetch_turns_a_server_refusal_into_null_with_the_reason(monkeypatch, code, words):
+def test_fetch_turns_a_market_data_refusal_into_null_with_the_reason(monkeypatch, code, words):
     _server(monkeypatch, status=503, body={"detail": code})
     got = _fetch()
     assert got["per_lot"] is None and words in got["reason"]
 
 
-def test_fetch_without_the_contract_or_with_a_non_loopback_url_never_calls(monkeypatch):
+def test_fetch_without_the_contract_never_calls(monkeypatch):
     calls = []
     _server(monkeypatch, calls=calls)
-    assert _fetch(tradingsymbol=None)["per_lot"] is None
-    far = asyncio.run(rbr.fetch_order_margin({"equity": {"source_url": "https://example.com/x"}}, exchange="NFO",
-                                             tradingsymbol="X", side="SELL", quantity=75, kind="OPTION", price=1.0))
-    assert far["per_lot"] is None and calls == []
+    assert _fetch(tradingsymbol=None)["per_lot"] is None and _fetch(exchange=None)["per_lot"] is None
+    assert calls == []
+
+
+def test_the_router_takes_the_validated_market_data_url(monkeypatch):
+    """T-2518: build_router keeps the decisions service's market-data URL (ideas.config, loopback / compose checked);
+    without one the margin is unavailable with the reason and nothing is called (never the server)."""
+    monkeypatch.setitem(rbr._state, "market_data_url", None)
+    rbr.build_router(market_data_url=MARKET_DATA)
+    assert rbr._state["market_data_url"] == MARKET_DATA
+    calls = []
+    monkeypatch.setattr(rbr, "service_client", lambda timeout: calls.append(timeout))
+    rbr.build_router()
+    got = _fetch()
+    assert got["per_lot"] is None and "market-data URL" in got["reason"] and calls == []
 
 
 def test_size_route_reads_the_margin_only_for_a_non_option_buy(monkeypatch):

@@ -13,8 +13,8 @@ T-400 (design docs/designs/T-400-risk-and-sizing.md, review docs/reviews/2026-10
   UNAVAILABLE, never gross + 0.
 * "R" is the trade's own risk at its stop (no personal budget unit exists, T-882).
 * T-2509 (owner 31 Oct 2026): option selling, futures and shorts get the margin one lot needs from Kite's order-margin
-  calculation (the broker's ``GET /broker/kite/order-margin``, the one approved calculation), read for ONE selected idea
-  by ``POST /risk-budget/size`` and passed in as ``margin``; the lots the Kite cash covers at that margin are
+  calculation (market-data's ``GET /api/kite/order-margin``, T-2518; the one approved calculation), read for ONE
+  selected idea by ``POST /risk-budget/size`` and passed in as ``margin``; the lots the Kite cash covers at that margin are
   ``lots_that_fit_by_margin``. The app never suggests a size: the Kelly fractions and the "less than one lot fits"
   alternatives are gone (nothing read them; the trader picks the size).
 """

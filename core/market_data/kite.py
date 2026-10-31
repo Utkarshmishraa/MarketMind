@@ -251,9 +251,11 @@ class KiteClient:
         except OSError as exc:
             self.last_error = self.last_error or f"Kite rejection not stored: {type(exc).__name__}"
 
-    async def _send(self, path: str, params=None) -> tuple[httpx.Response, str]:
+    async def _send(self, path: str, params=None, *, send=None) -> tuple[httpx.Response, str]:
         """One Kite GET through this process's queue for its endpoint class and the shared limiter; the response and
-        the token fingerprint. Raises KiteError when not logged in, the token was just rejected, or no answer came."""
+        the token fingerprint. Raises KiteError when not logged in, the token was just rejected, or no answer came.
+        T-2518: ``send(client, url, headers)`` replaces the GET for the one approved Kite calculation only
+        (market_data/order_margin.py, the margin calculation; guard tests/ops/test_t2498_no_order_path.py)."""
         api_key, token = read_session_credentials()
         if not api_key or not token:
             raise KiteError("Kite is not logged in (log in from Settings)", "UNCONFIGURED")
@@ -277,9 +279,10 @@ class KiteClient:
         self._count_wait(family, *queued)
         if (record := UPSTREAM.get()) is not None:
             record["queue_wait_ms"] = record.get("queue_wait_ms", 0.0) + queued[1]
+        url, headers = f"{KITE_BASE}{path}", {"X-Kite-Version": "3", "Authorization": f"token {api_key}:{token}"}
         try:
-            r = await self.client.get(f"{KITE_BASE}{path}", params=params,
-                                      headers={"X-Kite-Version": "3", "Authorization": f"token {api_key}:{token}"})
+            r = await (self.client.get(url, params=params, headers=headers) if send is None
+                       else send(self.client, url, headers))
         except httpx.HTTPError as exc:
             self._observe_request(family, 0, (time.perf_counter() - started) * 1000, queued=queued)
             self.last_error = f"Kite request failed: {type(exc).__name__}"
@@ -289,7 +292,10 @@ class KiteClient:
         return r, fingerprint
 
     async def _get(self, path: str, params=None, *, raw: bool = False):
-        r, fingerprint = await self._send(path, params)
+        return self._answer(*await self._send(path, params), raw=raw)
+
+    def _answer(self, r: httpx.Response, fingerprint: str, *, raw: bool = False):
+        """Kite's answer to one call: its ``data``, or KiteError with the status (the session, a refusal, an error)."""
         if r.status_code == 403:
             kind = _error_type(r)
             if kind not in (None, "TokenException"):   # one request's refusal, not the session (see REFUSED)

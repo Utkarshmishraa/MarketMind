@@ -384,6 +384,8 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
 
     from market_data import account_api
     account_api.install(app, data)            # T-1554 / T-1555: account reads + Kite permission probe (gateway)
+    from market_data import order_margin
+    order_margin.install(app, data)           # T-2518: Kite's margin calculation (one lot; calculation only, never an order)
     from market_data import signals_api
     signals_api.install(app, data, store)    # confluence, decision, smart-money, atm-signals, smart-oi, buildup-lab, price-vs-oi
 
