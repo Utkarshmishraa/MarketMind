@@ -295,12 +295,10 @@ domains:
           - {path: mia/signal_engine/collector.py, reason: *T904, ticket: T-904}
           - {path: mia/signal_engine/service.py, reason: *T904, ticket: T-904}
           - {path: mia/trade_tracker/personal_trades.py, reason: *T904, ticket: T-904}
-          - {path: mia/web/components/market-insight/model.js, reason: *T904, ticket: T-904}
           - {path: mia/web/components/portfolio/PortfolioPage.jsx, reason: *T904, ticket: T-904}
-          - {path: mia/web/components/session/model.js, reason: *T904, ticket: T-904}
           - {path: mia/web/lib/trading-window.js, reason: "browser owner of the session window (T-904)", ticket: T-904}
+          - {path: mia/web/lib/market-calendar.js, reason: "the web's one reader of the served session days (T-2507 wave 1 merged the market-insight, Checks and Desk copies into it)", ticket: T-2507}
           - {path: mia/web/lib/desk-logic/alerts-fx.js, reason: *T904, ticket: T-904}
-          - {path: mia/web/lib/desk-logic/desk-day.js, reason: *T904, ticket: T-904}   # T-1833: moved from desk-model.js
 
   - id: schedules
     domain: "Schedules (batch jobs)"
