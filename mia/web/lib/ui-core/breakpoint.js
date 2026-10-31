@@ -24,12 +24,6 @@ export function phoneMediaQuery(layout) {
   return `(max-width: ${p.maxWidth}px), (max-width: ${p.landscapeMaxWidth}px) and (max-height: ${p.landscapeMaxHeight}px) and (orientation: landscape)`;
 }
 
-// KPIs shown at this width (a page defines up to kpiMax in priority order; the phone shows all in a sideways row)
-export function kpiCount(width, layout, height) {
-  const key = breakpointFor(width, layout, height);
-  return key === 'phone' ? layout.kpiMax : layout.bp[key].kpis;
-}
-
 export function gridCols(width, hasList, layout, height) {
   const key = breakpointFor(width, layout, height);
   return key === 'phone' ? layout.bp.phone.cols : layout.bp[key].cols[hasList ? 'list' : 'full'];

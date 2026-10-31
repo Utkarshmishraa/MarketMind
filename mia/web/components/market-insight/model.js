@@ -3,8 +3,7 @@ import {isIsoDay} from '@/lib/market-calendar';
 // T-392 Market insight ("context first, then questions"): pure functions behind the band, the five questions and
 // the request plan. No React, no fetch. Every number is Kite-derived (Insight data :8004) and never counts as
 // independent confirmation of Kite. Nothing here approves, sizes or places anything.
-import { DASH, isNum, lakhs, price, strike as fmtStrike } from './lib/format';
-import { signedNumber } from '@/lib/ui-core/money.js';
+import { DASH, isNum, strike as fmtStrike } from './lib/format';
 import { BUILDUP_KEYS, OI_ANALYTICS_PCR_WINDOW, buildupLabel, dataState, pcrWindowLabel } from './lib/labels';
 
 // ── structure ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -45,10 +44,6 @@ export const DRAWERS = {
 /** T-2507 L: the Find a contract card's tools: three buttons in plain words, the rest behind one "More tools" menu. */
 export const TOOLS = Object.freeze({ main: Object.freeze(['chain', 'oi', 'optionChart']),
   more: Object.freeze(['lab', 'smartOi', 'pvo', 'matrix', 'confluence', 'rules']) });
-
-/** Endpoints that draw a chart (candles or a time series): never requested before their drawer is open. */
-export const CHART_ENDPOINTS = ['smart-oi/trend', 'smart-oi/dates', 'option-chart/candles', 'option-chart/active-strikes',
-  'buildup-lab/strikes', 'buildup-lab/timeline', 'buildup-lab/dates', 'price-vs-oi/data', 'price-vs-oi/dates'];
 
 // T-1394 (spec 6.4): every question is a card on the one screen (Liquidity and cost, Rules · Reference included), so the
 // data those cards draw is read with the band; before, it was read only while its question tab was open and the cards
@@ -280,58 +275,6 @@ export function liquidityChecks(leg, { lotSize, limits } = {}) {
     liq, lotSize: lot, spread, volume, oi, verdict,
     cost: { atLtp, atAsk, askAbove: atLtp !== null && atAsk !== null && atAsk > atLtp ? Math.round((atAsk - atLtp) * 100) / 100 : 0 },
   };
-}
-
-/** The largest same-side OI strike relative to a contract (CE: the largest call OI, PE: the largest put OI) and its distance
- * in points beyond the strike. T-898: a fact about where OI sits, never a barrier "in the way". */
-export function wallInTheWay(walls, contract) {
-  if (!walls || !contract) return null;
-  const w = contract.type === 'CE' ? walls.call : walls.put;
-  if (!w) return null;
-  const pts = contract.type === 'CE' ? w.strike - contract.strike : contract.strike - w.strike;
-  return { ...w, pts, ahead: pts >= 0 };
-}
-
-// ── answers (facts only, one or two sentences) ──────────────────────────────────────────────────────────────────────
-const wallText = w => (w ? `${fmtStrike(w.strike)} (${lakhs(w.oi)}${isNum(w.margin) ? `, margin ${w.margin}% over ${fmtStrike(w.runnerUp)}` : ''}${w.weak ? ': WEAK, it can flip' : ''})` : 'not reported');
-
-export function answerQ1(walls, oi) {
-  if (!walls) return 'The Insight data service sent no OI concentration for this index.';
-  const parts = [`Put OI is largest at ${wallText(walls.put)} and call OI at ${wallText(walls.call)}.`];
-  const rel = (w, name) => (w && w.distance !== null ? `${Math.abs(w.distance)} points ${w.distance >= 0 ? 'under' : 'over'} the ${name} concentration` : null);
-  const r = [rel(walls.call, 'call'), rel(walls.put, 'put')].filter(Boolean);
-  if (r.length) parts.push(`Spot is ${r.join(' and ')}.`);
-  if (isNum(oi?.max_pain)) parts.push(`Max pain ${fmtStrike(oi.max_pain)} (descriptive).`);
-  return parts.join(' ');
-}
-
-/** T-898 (audit M18): `window` names the same-day window ("since 09:15 today"), never "vs previous session". */
-export function answerQ2(counts, window) {
-  if (!counts?.strikes) return 'No ATM ±2 build-up rows yet for this index.';
-  return `Near the money ${window}: calls ${countsWords(counts.ce)}; puts ${countsWords(counts.pe)}. Consistent with, not proof of, who traded.`;
-}
-
-export function answerQ3(symbol, contract, liq) {
-  if (!contract) return 'Pick a contract to read its quote.';
-  const name = `${symbol} ${fmtStrike(contract.strike)} ${contract.type}`;
-  if (!liq) return `${name}: not in the loaded option chain.`;
-  const spread = liq.spread === null ? 'spread UNAVAILABLE (no bid/ask in this snapshot)' : `spread ₹${liq.spread.toFixed(2)} (${liq.spreadPct}% of the bid/ask mid)`;
-  return `${name}: premium ${liq.ltp === null ? DASH : `₹${price(liq.ltp)}`}, ${spread}, 1 lot ${liq.costLot === null ? 'cost n/a' : `₹${price(liq.costLot)}`}.`;
-}
-
-export function answerQ4(entry, decision) {
-  const rows = Array.isArray(entry?.strikes_matrix) ? entry.strikes_matrix : [];
-  const met = rows.filter(r => r?.signal?.action && r.signal.action !== 'NEUTRAL');
-  const ai = isNum(decision?.agreement_index) ? `${Math.round(decision.agreement_index)} / 100` : DASH;
-  return `${met.length} of ${rows.length} ATM ±2 strikes show a rule pattern (unproven rules, cut-offs not yet tested on past data). Rule agreement index ${ai}: not a probability. No rule here has a measured edge.`;
-}
-
-export function answerQ5(symbol, row, walls, vix, frozen) {
-  if (!row) return `No index level for ${symbol} from the Insight data service.`;
-  const head = frozen ? `${symbol} spot is FROZEN at ${price(row.last)} (closing auction)` : `${symbol} is ${signedNumber(row.change)} (${signedNumber(row.percent_change, 2, '%')}) vs the previous close`;
-  const between = walls?.put && walls?.call ? `, between the largest OI strikes ${fmtStrike(walls.put.strike)} and ${fmtStrike(walls.call.strike)}` : '';
-  const v = isNum(vix?.current) ? `; India VIX ${vix.current.toFixed(2)} (${signedNumber(vix.percent_change, 2, '%')}), context only` : '';
-  return `${head}${between}${v}.`;
 }
 
 /**

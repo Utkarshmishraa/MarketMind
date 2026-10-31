@@ -13,8 +13,9 @@ import {
   ageState, chartAriaLabel, defaultSelection, emptyState, fillMarkers, fillsForTrade, historyQuery, historyRequest, inFreeze, indexPicks, isKiteReason, railModel, resolveView, timeframeButtons, tradeLines,
 } from '../components/chart/model.js';
 import { stepCrosshairIndex } from '../lib/chart-interaction.js';
-import { pairForIdea, pairForTrade } from '../components/chart/pairing.js';
-import { INDICATORS_DEFAULT, LEVEL_GROUPS_DEFAULT } from '../lib/chart-history.js';
+import { pairForTrade, resolvePair } from '../components/chart/pairing.js';
+import { LEVEL_GROUPS_DEFAULT } from '../lib/chart-history.js';
+import { CHART_INDICATORS_DEFAULT } from '../components/chart/catalogue.js';
 import { themeTokens } from '../lib/chart-palette.js';
 import { configContext } from './support/config-context.js';
 import { LAYOUT } from '../lib/ui-layout.js';
@@ -129,7 +130,7 @@ describe('Kite WebSocket chart bars', () => {
 function viewProps(d, view, extra = {}) {
   const noop = () => {};
   return { d, view, sections: railModel({}), selectedKey: '', range: '1D', timeframe: '5minute', basis: view.basis === 'underlying' ? 'underlying' : 'premium',
-    indOn: INDICATORS_DEFAULT, groupsOn, loading: false, note: '', readout: '', showTable: false, symbolIdeas: [], stockValue: '',
+    indOn: CHART_INDICATORS_DEFAULT, groupsOn, loading: false, note: '', readout: '', showTable: false, symbolIdeas: [], stockValue: '',
     onSelect: noop, onStockChange: noop, onStockSubmit: noop, onBasis: noop, onRange: noop, onTimeframe: noop, onRefresh: noop, onFocusLevel: noop,
     onToggleTable: noop, onToggle: noop, chartSlot: <div />, ...extra };
 }
@@ -412,7 +413,8 @@ describe('text alternative', () => {
     const view = resolveView({ kind: 'idea', id: 'I-OPT', symbol: 'NIFTY' }, []);
     const idea = { id: 'I-OPT', kind: 'OPTION', symbol: 'NIFTY', underlying: 'NIFTY', option_type: 'CE',
       contract: {display_name: 'NIFTY 13th w OCT 25200 CE', tradingsymbol: 'NIFTY26O1325200CE', exchange: 'NFO'} };
-    const pair = { ...pairForIdea(idea), main: 'underlying', source: 'idea' };
+    const pair = { ...resolvePair({ symbol: 'NIFTY26O1325200CE', exchange: 'NFO', underlying: 'NIFTY', kind: 'OPTION', label: 'NIFTY 13th w OCT 25200 CE' }),
+      main: 'underlying', source: 'idea' };
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
     const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, {
       chartSlot: <div data-testid="primary-candles" />, comparisonIdea: idea, pair,

@@ -20,4 +20,3 @@ export const baseTitle = () => st.base;
 export function setPageTitle(title) { st.page = title ? String(title) : null; write(); }
 /** The "(!)" flash text while a CRITICAL alert waits in a hidden tab (null = stop). */
 export function setTitleFlash(text) { st.flash = text ? String(text) : null; write(); }
-export const titleFlashing = () => st.flash !== null;

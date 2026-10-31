@@ -1,6 +1,6 @@
 // T-1510 (owner 23 Oct 22:05 / 22:10): the pairing model of the ONE paired chart. Every symbol below is SIMULATED.
 import {describe, expect, it} from 'vitest';
-import {alignedTimes, levelKeys, pairForIdea, pairForTrade, paneLevels, parseKiteSymbol, resolvePair, timesSignature, withWhitespace} from '../components/chart/pairing.js';
+import {alignedTimes, levelKeys, pairForTrade, paneLevels, parseKiteSymbol, resolvePair, timesSignature, withWhitespace} from '../components/chart/pairing.js';
 import {closedCandles, closeKnownMinFor, historyRequest} from '../components/chart/model.js';
 import {paneDrawing, panePrice} from '../components/chart/pane-data.js';
 import {createTimeSync, valueAt} from '../components/chart/time-sync.js';
@@ -41,14 +41,10 @@ describe('resolvePair: any symbol -> its pair', () => {
     expect(resolvePair({symbol: 'KALYANKJILOCT530PESIM', kind: 'OPTION', underlying: 'KALYANKJIL'}).mode).toBe('pair');
     expect(resolvePair(null)).toBeNull();
   });
-  it('a Tracker leg and an option idea give the same pair shape', () => {
+  it('a Tracker leg gives its contract and underlying pair; an equity leg is one pane', () => {
     const leg = {tradingsymbol: 'NIFTY26O1325200CE', exchange: 'NFO', underlying: 'NIFTY', kind: 'OPTION', option_type: 'CE', display_name: 'NIFTY 13th w OCT 25200 CE', expiry: '2026-10-13'};
     expect(pairForTrade(leg)).toMatchObject({mode: 'pair', underlying: {symbol: 'NIFTY'}, contract: {symbol: 'NIFTY26O1325200CE', exchange: 'NFO'}});
     expect(pairForTrade({tradingsymbol: 'INFY', kind: 'EQUITY'}).mode).toBe('single');
-    expect(pairForIdea({kind: 'OPTION', underlying: 'NSE:DABUR', contract: {display_name: 'DABUR OCT 375 PE', tradingsymbol: 'DABUR26OCT375PE', exchange: 'NFO'}}))
-      .toMatchObject({underlying: {symbol: 'DABUR'}, contract: {symbol: 'DABUR26OCT375PE', exchange: 'NFO', label: 'DABUR OCT 375 PE'}});
-    expect(pairForIdea({kind: 'OPTION', symbol: 'DABUR', contract: {display_name: 'DABUR OCT 375 PE'}})).toBeNull();   // no contract symbol
-    expect(pairForIdea({kind: 'EQUITY', symbol: 'DABUR'})).toBeNull();
   });
 });
 

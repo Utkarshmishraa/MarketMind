@@ -74,17 +74,6 @@ export function pairForTrade(trade) {
     kind: isOptionTrade(trade) ? 'OPTION' : trade.kind, label: contractLabel(trade)});
 }
 
-/** An option idea's pair (its exact contract; a missing contract symbol stays unavailable, never guessed). */
-export function pairForIdea(idea) {
-  if (String(idea?.kind || '').toUpperCase() !== 'OPTION') return null;
-  const c = idea.contract && typeof idea.contract === 'object' ? idea.contract : {};
-  const symbol = clean(c.tradingsymbol || idea.tradingsymbol);
-  if (!symbol) return null;
-  const pair = resolvePair({symbol, exchange: c.exchange || idea.option_exchange, underlying: idea.underlying || idea.symbol, kind: 'OPTION',
-    label: c.display_name || c.label || symbol});
-  return pair?.mode === 'pair' ? pair : null;
-}
-
 // ── aligned bars ───────────────────────────────────────────────────────────────────────────────────────────────
 
 /** Every candle time of the given candle lists, ascending, once each. */

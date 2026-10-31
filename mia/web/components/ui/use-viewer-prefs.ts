@@ -3,7 +3,6 @@
 // remembers open / folded per viewer, and a grid's saved card order. Before mount (server render) the defaults apply;
 // every write tells the other mounted folds and grids of the same key (PREFS_EVENT), so two views never disagree.
 import {useCallback, useSyncExternalStore} from 'react';
-import {LAYOUT} from '@/lib/ui-layout.js';
 import {PREFS_EVENT, readFold, readOrder, writeFold, writeOrder} from '@/lib/ui-core/viewer-prefs.js';
 
 function storage(): Storage | null {
@@ -16,17 +15,6 @@ function subscribe(fn: () => void) {
   return () => { window.removeEventListener(PREFS_EVENT, fn); window.removeEventListener('storage', onStorage); };
 }
 const changed = () => window.dispatchEvent(new Event(PREFS_EVENT));
-
-/** True on a phone width (layout.json bp.phone.maxWidth); false before mount. */
-const phoneQuery = () => `(max-width: ${(LAYOUT as {bp: {phone: {maxWidth: number}}}).bp.phone.maxWidth}px)`;
-function subscribeWidth(fn: () => void) {
-  const mq = window.matchMedia?.(phoneQuery());
-  mq?.addEventListener?.('change', fn);
-  return () => mq?.removeEventListener?.('change', fn);
-}
-export function useIsPhone(): boolean {
-  return useSyncExternalStore(subscribeWidth, () => Boolean(window.matchMedia?.(phoneQuery()).matches), () => false);
-}
 
 /**
  * [open, toggle, setOpen] for one fold. `scope` names the page or list ("desk", "trades", the grid's label), `id` the lane,

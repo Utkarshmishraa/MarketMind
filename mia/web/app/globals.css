@@ -34,7 +34,7 @@
    dashboard app shell): the document never scrolls (html/body 100dvh, overflow hidden); the header, the index strip and
    the menus stay put, and ONE main content container (.content-wrap, the shell's content box) is the only vertical
    scroll area of every page: down only, its scroll kept inside it (overscroll contain), a thin bar shown while the
-   pointer is over it. Page layout boxes (main, the page frame, the section deck, the template page) never scroll on
+   pointer is over it. Page layout boxes (main, the template page) never scroll on
    their own; only bounded areas do (a chart canvas, a long table's own box, the alerts rail, the drawer). Root cause of
    the stray bars: the legacy rule `.viewport-layout .content-wrap { overflow:hidden }` outranked the shell's scroller,
    so each page's own main / section panel / list became a scroller of its own. Guard: tests/e2e/t2141-one-page-scroll. */
@@ -62,13 +62,6 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .card-guide { display:flex; justify-content:flex-end; margin-top:6px; }
 
 .viewport-layout .content-wrap>main,.viewport-layout .content-wrap>div { position:relative; min-height:100%; overflow:visible; }   /* 8 Oct: pages without their own scroll area (v2 pages) scroll here; pages that fill 100% keep their inner scroll. T-1727 (T-1481): down only, never sideways: a closed drawer waiting off screen to the right (translateX) made this box pan sideways at 390 px on every page */
-.viewport-layout .framed-workspace { display:flex; flex-direction:column; }
-.viewport-layout .framed-workspace>.page-head { flex-shrink:0; margin-bottom:10px; }
-.viewport-layout .framed-workspace>div { flex:1; min-width:0; }
-.section-deck { display:flex; flex-direction:column; flex:1; min-width:0; }
-.section-deck-panel { flex:1; min-width:0; padding:6px 2px; }
-.section-deck-wrapper { display:flex!important; flex-direction:column; }
-.section-deck-panel>[hidden] { display:none!important; }
 .viewport-layout .page-subtitle { display:none; }
 .compact-index-card select,.compact-view-tabs button,.compact-trade-card>button,.workspace-modal button,.workspace-modal input,.workspace-modal select { background:var(--surface-soft); color:var(--text); border:1px solid var(--border-strong); border-radius:7px; padding:7px 10px; font:inherit; font-size:14px; }
 .compact-index-card select { width:70%; }
@@ -2570,21 +2563,11 @@ html[data-density='comfort'] .compact-index-card, html[data-density='comfort'] .
 html[data-density='comfort'] .details-fold > summary { font-size: 14px; padding: 9px 12px; min-height: 36px; }
 @media (max-width: 760px) { html[data-density='comfort'] .viewport-layout .content-wrap { padding: 12px; } }
 
-/* Page tabs (SectionDeck `.section-tabs`, Portfolio). T-1198: the v1 layered header (top bar + status strip) is retired. */
 @keyframes spin { to { transform: rotate(360deg); } }
-
-/* Layer 3: page tabs. One line; extra tabs scroll sideways inside the bar, never the page. */
-.section-tabs-row { display: flex; align-items: center; gap: 8px; flex-shrink: 0; margin: 0 0 6px; border-bottom: 1px solid var(--border); }
-.viewport-layout .section-tabs { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; gap: 4px; margin: 0; padding: 0 0 4px; }
-.viewport-layout .section-tabs button { flex-shrink: 0; white-space: nowrap; }
-.section-tabs-aside { padding-bottom: 4px; flex-shrink: 0; display: inline-flex; align-items: center; }
-html[data-density='comfort'] .section-tabs-row { margin-bottom: 8px; }
-html[data-density='comfort'] .viewport-layout .section-tabs button { padding: 4px 12px; min-height: 30px; }
 
 /* Pages start right under the header: less top padding now that the page title is not repeated. */
 html[data-density='comfort'] .viewport-layout .content-wrap { padding: 10px 20px; }
 @media (max-width: 760px) { html[data-density='comfort'] .viewport-layout .content-wrap { padding: 8px 12px; } }
-.section-tabs-aside details > p.page-purpose { left: auto; right: 0; }
 
 /* T-1070 (owner 19 Oct: one colour code on every page, from the Desk and Dashboard): the Desk / Dashboard status
    colours on every page, not only inside the page roots (a Tag on System read --ok / --crit and got nothing).

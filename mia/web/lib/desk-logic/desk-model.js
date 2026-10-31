@@ -910,15 +910,10 @@
     const more = num(silenced?.total) && silenced.total > items.length ? silenced.total - items.length : 0;
     return {rows, more};
   }
-  // Tab title: alerts-fx owns the flashing "(!)" title while a CRITICAL event flashes in a hidden tab; the desk then only
-  // updates the base title alerts-fx restores afterwards (fx.setBaseTitle), instead of overwriting the flash.
-  // T-1607: `base` = the page's own name (the React Desk: the app's "Desk · MarketMind"; its fx = alerts-global/tab-title.js)
-  function composeTitle(critCount, fx, base = 'Orchestrator desk') {
-    const title = critCount ? `(${critCount}) ${base}` : base;
-    let flashing = false;
-    try { flashing = Boolean(fx && typeof fx.titleFlashing === 'function' && fx.titleFlashing()); } catch { flashing = false; }
-    if (flashing && typeof fx.setBaseTitle === 'function') { fx.setBaseTitle(title); return {title, write: false}; }
-    return {title, write: true};
+  // Tab title: the React Desk's own title, "(N) <page name>" with its CRITICAL count. alerts-global/tab-title.js is the one
+  // title writer; its hidden-tab "(!)" flash wins over this page title while it runs (T-1607).
+  function composeTitle(critCount, base = 'Orchestrator desk') {
+    return critCount ? `(${critCount}) ${base}` : base;
   }
 
   // T-1833: the day, carry and context facts live in desk-day.js (re-exported in the api below)

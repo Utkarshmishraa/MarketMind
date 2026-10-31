@@ -1,7 +1,7 @@
 'use client';
 // T-395 / T-1402 / T-2507 (design 8.2) Dashboard, "how is the market moving today, and what is the plan?", on the
 // one-layout template: a KPI strip (Opening gap, Market trend, Stocks up / down, Sectors up, Next event, News on your
-// trades), cards in urgency order (act: Ideas on the Desk; watch: NIFTY plan, NIFTY 50 today, NIFTY BANK today, Events;
+// trades), cards in urgency order (act: Ideas on the Desk; watch: NIFTY plan, NIFTY 50 today, Bank NIFTY today, Events;
 // info: Sectors, Biggest moves, the index heatmap and the phase card: Morning brief / Yesterday's result / Evening recap)
 // and the one drawer. Index prices, India VIX, session, Kite, open risk and the day net are NOT here: the header strip
 // and Trades show them once; option positions are the Options page's and the stories the News page's.
@@ -168,7 +168,7 @@ function useDrawnGridCols(ref) {
 
 /**
  * The cards of this page in reading order (the template places them, each as tall as its content): design 8.2 urgency,
- * act now (Ideas on the Desk), then watch (NIFTY plan, NIFTY 50 today, NIFTY BANK today, Events), then info (Sectors,
+ * act now (Ideas on the Desk), then watch (NIFTY plan, NIFTY 50 today, Bank NIFTY today, Events), then info (Sectors,
  * Biggest moves, the heatmap, the phase card), each level in order.json's phase order.
  */
 export function dashboardCards({view, ui, set, universe, sparks = {}, cols = null, pagePhase = 'session', now = Date.now()}) {
@@ -204,7 +204,7 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
   }
   cards.push(
     indexCard('n50', view.nifty, 'NIFTY 50 today', 'NIFTY'),
-    indexCard('bank', view.bank, 'NIFTY BANK today', 'BANKNIFTY'),
+    indexCard('bank', view.bank, 'Bank NIFTY today', 'BANKNIFTY'),
     {id: 'events', title: 'Events', urgency: 'watch', ...(view.planAsOf ? {asOf: view.planAsOf, staleAfterS: 24 * 3600} : {}),
       ...(view.plan || !view.planError ? {} : {state: 'na', reason: `pre-market plan: ${view.planError}`}),
       body: <EventsBody events={view.events} />},

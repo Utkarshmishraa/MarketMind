@@ -143,16 +143,6 @@
 .infoPop { position: absolute; top: 100%; left: 0; z-index: var(--z-popover); background: var(--s2); border: 1px solid var(--learnL); border-radius: var(--r-lg);
   padding: 8px 12px; box-shadow: var(--shadow2); font: 400 var(--fs-meta)/16px var(--sans); color: var(--tx); white-space: normal; text-align: left; }
 .provenance { display: inline-flex; align-items: center; font-size: var(--fs-meta); white-space: nowrap; }
-.tickUp, .tickDown, .tickChange { display: inline-block; border-radius: 2px; }
-.tickUp { animation: tick-up 400ms ease-out; }
-.tickDown { animation: tick-down 400ms ease-out; }
-.tickChange { animation: tick-neutral 400ms ease-out; }
-@keyframes tick-up { from { background: color-mix(in srgb, var(--up) 34%, transparent); } to { background: transparent; } }
-@keyframes tick-down { from { background: color-mix(in srgb, var(--down) 34%, transparent); } to { background: transparent; } }
-@keyframes tick-neutral { from { background: color-mix(in srgb, var(--info) 30%, transparent); } to { background: transparent; } }
-@media (prefers-reduced-motion: reduce) {
-  .tickUp, .tickDown, .tickChange { animation: none; box-shadow: inset 0 -1px 0 currentColor; }
-}
 .popover { position: absolute; top: calc(100% + 4px); left: 0; z-index: var(--z-popover); width: min(320px, 90vw); background: var(--s2); border: 1px solid var(--learnL); border-radius: var(--r-lg); padding: 8px 12px; box-shadow: var(--shadow2); font-size: var(--fs-meta); line-height: 16px; color: var(--tx); }
 
 /* main grid */

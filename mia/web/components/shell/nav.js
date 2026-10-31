@@ -121,17 +121,6 @@ export function routeMetadata(pathname, search = '') {
   return {title: name ? `${name} · MarketMind` : 'MarketMind'};
 }
 
-export const isActive = (pathname, href) => {
-  const page = pageFor(pathname);
-  return Boolean(page && page.href === routeOf(href));
-};
-
-/** Every link the shell offers: the eight pages and every tab (for this PC when `local` is true). */
-export function allLinks(local = true) {
-  return [...PAGES.map(({href, label}) => ({href, label})),
-    ...Object.values(PAGE_TABS).flat().filter((t) => !t.localOnly || local === true).map(({href, label}) => ({href, label}))];
-}
-
 /** `g` + key shortcuts: g h Dashboard, g d Desk, g t Trades, g i Options, g c Charts, g n News, g b Backtest, g s System, g a AI. */
 export const SHORTCUTS = Object.freeze(Object.fromEntries([...PAGES.map((p) => [p.key, p.href]), ['a', '/system?tab=ai']]));
 

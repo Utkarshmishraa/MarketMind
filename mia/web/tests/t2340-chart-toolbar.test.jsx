@@ -11,14 +11,14 @@ import {renderWithQuery as render} from './support/render-query';
 import {LiveChartView} from '../components/chart/LiveChartView.jsx';
 import {deriveChart} from '../components/chart/derive.js';
 import {indexPicks, railModel, resolveView} from '../components/chart/model.js';
-import {pairForIdea} from '../components/chart/pairing.js';
+import {resolvePair} from '../components/chart/pairing.js';
 import {CHART_INDICATORS} from '../components/chart/catalogue.js';
 import {LEVEL_GROUPS} from '../lib/chart-history.js';
 import {SHOW_DEFAULT} from '../components/chart/display.js';
 import {
   TOOLBAR_GROUPS, chartToggleDefaults, flipToggle, learnNotes, readChartToggles, toolbarButtons, writeChartToggles,
 } from '../components/chart/toolbar-model.js';
-import {TOGGLE_KEY, readToggles, writeToggles} from '../lib/ui-core/viewer-prefs.js';
+import {TOGGLE_KEY} from '../lib/ui-core/viewer-prefs.js';
 import {whyTexts} from '../components/chart/teaching.js';
 import {configContext} from './support/config-context.js';
 
@@ -94,9 +94,9 @@ describe('T-2340 the toolbar model: one independent switch per line, pane and le
     expect(readChartToggles(blocked)).toEqual(chartToggleDefaults());
     expect(writeChartToggles(blocked, mine)).toBe(false);
     // the store is shared: another scope is left alone
-    writeToggles(storage, 'other', {a: true});
+    storage.store.set(TOGGLE_KEY, JSON.stringify({other: {a: true}}));
     writeChartToggles(storage, mine);
-    expect(readToggles(storage, 'other', {a: false})).toEqual({a: true});
+    expect(JSON.parse(storage.store.get(TOGGLE_KEY)).other).toEqual({a: true});
   });
 
   it('stores only changes from the new defaults and migrates old default-only values once', () => {
@@ -185,7 +185,8 @@ describe('T-2340 a pane title (contract and underlying) is never cut', () => {
     const idea = {id: 'I-OPT', kind: 'OPTION', symbol: 'NIFTY', underlying: 'NIFTY', option_type: 'CE',
       contract: {display_name: 'NIFTY 13th w OCT 25200 CE', tradingsymbol: 'NIFTY26O1325200CE', exchange: 'NFO'}};
     const view = resolveView({kind: 'stock', symbol: 'NIFTY26O1325200CE', exchange: 'NFO', label: 'NIFTY 13th w OCT 25200 CE'}, []);
-    const pair = {...pairForIdea(idea), main: 'contract', source: 'idea'};
+    const pair = {...resolvePair({symbol: idea.contract.tradingsymbol, exchange: 'NFO', underlying: 'NIFTY', kind: 'OPTION', label: idea.contract.display_name}),
+      main: 'contract', source: 'idea'};
     const html = render(<LiveChartView {...viewProps(view, {pair})} />);
     const titles = [...html.matchAll(/<h2[^>]*data-testid="paired-chart-title"[^>]*>([\s\S]*?)<\/h2>/g)].map(m => text(m[1]).trim());
     expect(titles).toHaveLength(2);
