@@ -5,7 +5,7 @@ import {ageLabel, istClock, istDate, istDateKey, istStamp, timestampAge} from '@
 // are the backend's numbers. The few sums and ratios below (points × quantity, a level's distance ÷ the entry risk) are
 // arithmetic on those numbers, each labelled with its basis. A missing input is UNAVAILABLE or UNKNOWN, never 0.
 // Decision support only: nothing here places, modifies or cancels an order.
-import {DASH, IN, aggregatePnlContract, displayNameOf, fmtInt, fmtRMultiple, isNum, kiteDisplayName, kiteSymbol} from '@/lib/personal-trades';
+import {DASH, IN, aggregatePnlContract, displayNameOf, fmtInt, fmtRMultiple, isNum, kiteDisplayName} from '@/lib/personal-trades';
 import {positionPriceStatus} from './live-prices';
 import {plainText} from './plain-basis';
 import {marketSession} from '@/lib/trading-window';
@@ -13,6 +13,7 @@ import {expiryInfo, expiryWords, specialSession, squareOffOf} from '@/lib/market
 import {tradeRisk} from '@/lib/open-risk';
 import carryWordsModule from '@/lib/carry-words.js';
 import stopForce from '@/lib/stop-in-force.js';
+import levelReaders from '@/lib/position-levels.js';   // T-2513: the registry's trade-levels reader (fact-homes trade-levels)
 import fmtCore from '@/lib/desk-logic/fmt-core.js';   // T-2376: the one per-lot money rule
 const {moneyFromEntry} = fmtCore;
 import {formatNumber} from '@/lib/ui-core/intl-cache.js';
@@ -145,20 +146,21 @@ export function ruleLevels(p = {}) {
     const why = (lv?.reasons || []).filter(Boolean).slice(0, 2).join('; ') || (lv ? 'the Orchestrator levels request failed' : 'no levels were requested for this leg');
     return {available: false, reason: why, rows: []};
   }
-  const targets = Array.isArray(lv.targets) ? lv.targets : [];
   // T-2050 (live 29 Oct, RELIANCE NOV 1200 CE: Trades "MIA's rule stop ₹33.90" beside "Stop 38.15 (MIA rule)"): an OPEN
-  // leg's stop here is THE stop in force (lib/stop-in-force.js, the Tracker's level_sources.in_force), the same as the
-  // Desk and the Chart; a tighter MIA trail is its labelled second line. The MIA stop recorded at entry (33.90 there) is
-  // the "Stop at entry" of trade R (entryStopOf), never a second "rule stop". Closed legs keep their levels at entry.
-  const force = p.status === 'OPEN' ? stopForce.stopInForce(p) : null;
-  const rows = force?.known
-    ? [...(force.stop !== null ? [{key: 'stop', label: `Stop in force (${force.word || 'source unknown'})`, ...levelMeasure(force.stop, p)}] : []),
-      ...(force.trail ? [{key: 'trail', label: `${force.trail.word} (not in force)`, ...levelMeasure(force.trail.stop, p)}] : [])]
+  // leg's stop here is THE stop in force, the same as the alerts and the Chart; a tighter MIA trail is its labelled second
+  // line. T-2513: an open leg's stop, trail and targets are the registry's one reading (lib/position-levels.js
+  // positionLevels). The MIA stop recorded at entry (33.90 there) is the "Stop at entry" of trade R (entryStopOf), never
+  // a second "rule stop". Closed legs keep their levels at entry.
+  const open = p.status === 'OPEN' ? levelReaders.positionLevels(p) : null;
+  const targets = open ? open.targets : Array.isArray(lv.targets) ? lv.targets : [];
+  const rows = open
+    ? [...(open.stop !== null ? [{key: 'stop', label: `Stop in force (${open.word || 'source unknown'})`, ...levelMeasure(open.stop, p)}] : []),
+      ...(open.trail ? [{key: 'trail', label: `${open.trail.word} (not in force)`, ...levelMeasure(open.trail.stop, p)}] : [])]
     : [{key: 'stop', label: 'Stop (MIA rule)', ...levelMeasure(lv.stop, p)},
       ...(isNum(lv.trailing_stop) ? [{key: 'trail', label: 'Trail (MIA rule, now)', ...levelMeasure(lv.trailing_stop, p)}] : [])];
   targets.slice(0, 3).forEach((t, i) => rows.push({key: `t${i + 1}`, label: `T${i + 1}`, ...levelMeasure(t, p)}));
-  const stopText = !force?.known ? `MIA's rule stop ₹${fixed(lv.stop)}`
-    : force.stop === null ? 'No stop in force' : `Stop in force ₹${fixed(force.stop)} (${force.word || 'source unknown'})`;
+  const stopText = !open ? `MIA's rule stop ₹${fixed(lv.stop)}`
+    : open.stop === null ? 'No stop in force' : `Stop in force ₹${fixed(open.stop)} (${open.word || 'source unknown'})`;
   return {available: true, rows, stopText, invalidation: num(lv.underlying_invalidation), method: lv.method || null,
     configVersion: lv.config_version || null, underlying: p.underlying || null};
 }
@@ -453,19 +455,19 @@ export function underlyingLine(p = {}, now = Date.now()) {
  * trade R now. A missing value says why in its title, never a zero.
  */
 export function openRowLevels(p = {}) {
-  const rule = Array.isArray(p.levels?.targets) ? p.levels.targets.find(isNum) : null;
+  // T-2050 / T-2513: the stop in force (your plan > your GTT > MIA rule) with its source, a tighter MIA trail as its own
+  // labelled item (never the stop; 26 Oct: GTT 120 vs trail 150.60) and MIA's targets: lib/position-levels.js positionLevels
+  const lv = levelReaders.positionLevels(p);
+  const rule = lv.targets.find(isNum) ?? null;
   const broker = p.broker_gtt?.status === 'AVAILABLE' ? (p.broker_gtt.triggers || []).find(t => t.label === 'TARGET_TRIGGER' && t.covers_position) : null;
   const t1 = broker?.trigger ?? rule;
-  // T-2050: the Stop is the one stop IN FORCE (the Tracker's level_sources.in_force / risk_now: your plan > your GTT > MIA
-  // rule), with its source; a tighter MIA trail is its own labelled item, never the stop (26 Oct: GTT 120 vs trail 150.60)
-  const force = stopForce.stopInForce(p);
-  const stop = num(force.stop), r = num(p.risk_now?.r_multiple_now);
-  const lvWhy = p.levels?.status && p.levels.status !== 'AVAILABLE' ? `MIA rule levels ${UNAVAILABLE}` : 'no MIA rule target';
+  const stop = num(lv.stop), r = num(p.risk_now?.r_multiple_now);
+  const lvWhy = lv.status && lv.status !== 'AVAILABLE' ? `MIA rule levels ${UNAVAILABLE}` : 'no MIA rule target';
   return [
     {key: 'avg', label: 'Avg', value: isNum(p.avg_price) ? fixed(p.avg_price) : DASH, title: isNum(p.avg_price) ? 'Average of the lots still open (oldest lots sold first)' : `Average of the lots still open ${UNKNOWN}`},
-    {key: 'stop', label: 'Stop', value: stop != null ? fixed(stop) : 'none', tone: stop != null ? undefined : 'act', ...(stop != null && force.word ? {secondary: force.word} : {}),
-      title: stop != null ? `Stop in force · ${stopSourceWord(force.source)}` : 'No stop set: risk and trade R cannot be measured'},
-    ...(force.trail ? [{key: 'trail', label: force.trail.word, value: fixed(force.trail.stop), tone: 'mute', title: `${force.trail.word}: tighter than the stop in force, for reference only (not the stop)`}] : []),
+    {key: 'stop', label: 'Stop', value: stop != null ? fixed(stop) : 'none', tone: stop != null ? undefined : 'act', ...(stop != null && lv.word ? {secondary: lv.word} : {}),
+      title: stop != null ? `Stop in force · ${stopSourceWord(lv.source)}` : 'No stop set: risk and trade R cannot be measured'},
+    ...(lv.trail ? [{key: 'trail', label: lv.trail.word, value: fixed(lv.trail.stop), tone: 'mute', title: `${lv.trail.word}: tighter than the stop in force, for reference only (not the stop)`}] : []),
     {key: 't1', label: 'T1', value: t1 != null ? fixed(t1) : DASH, title: t1 != null ? `Target 1 (${broker ? 'broker GTT trigger' : 'MIA rule'})` : lvWhy},
     {key: 'r', label: 'R', value: r != null ? fmtRMultiple(r) : DASH, tone: r == null || r === 0 ? undefined : r > 0 ? 'up' : 'down', title: r != null ? 'trade R now, from the stop recorded at entry' : `trade R ${UNKNOWN}: no stop recorded at entry`},
   ];
@@ -660,17 +662,9 @@ export function monthsBetween(from, to) {
   return out;
 }
 
-// ── Read paths (tests assert no chart path and that analytics loads only on the Performance view) ────────────────
-export const READ_PATHS = Object.freeze({
-  positions: '/api/tracker/personal/positions?status=all',
-  trades: '/api/tracker/personal/trades?from&to',
-  analytics: '/api/tracker/analytics?period (Performance view only)',
-});
 export function readPlan({view}) {
   return {positions: true, trades: true, analytics: view === 'performance'};
 }
-
-export const copySymbol = p => kiteSymbol(p?.tradingsymbol);
 
 /**
  * T-796 (user 15 Oct 12:50 "Trades values are completely mismatching"): Kite's Positions tab shows ONE row per contract,

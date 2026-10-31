@@ -11,6 +11,9 @@ import CopyKiteSymbol from './CopyKiteSymbol';
 import PnlContractFigures from './PnlContractFigures';
 import {plainBasis} from './plain-basis';
 import SetStopForm from './SetStopForm';
+import TrackWithPlan from './TrackWithPlan';
+import {adoptOffer, feedRowOf, tradeEvidence} from './trade-plan-link';
+import levelReaders from '@/lib/position-levels.js';   // T-2513: an open leg's stop, trail and targets (one reader)
 import {
   closedReview, entryStopOf, eventsOf, exitAfterStop, exitSourceOf, fillsTable, fmtTradeR, istDay, istHM, partialExit,
   physicalSettlementNote, rowChip, ruleLevels, shortIstDay, squareOffFact, stopMoves, stopReached, stopReachedText, stopSourceWord,
@@ -121,8 +124,8 @@ function OpenTrade({p, ctx}) {
   const ts = timeState(p, ctx.now, ctx.config);
   const partial = partialExit(p);
   const reached = stopReached(p, ctx.now);
-  const lv = p.levels || {};
-  const t = Array.isArray(lv.targets) ? lv.targets : [];
+  const lv = levelReaders.positionLevels(p);
+  const t = lv.targets;
   const verdict = verdictOf(p);
   const stale = ctx.strip?.stale;
   const priceStatus = positionPriceStatus(p, ctx.priceQuote, ctx.now);
@@ -143,7 +146,7 @@ function OpenTrade({p, ctx}) {
       [isOption(p) ? 'LTP (premium)' : 'LTP', `${fixed(p.ltp)}${stale ? ' (STALE)' : ''} · ${priceStatus.text}`, undefined, priceStatus.title || (ctx.strip?.lastSync ? `Kite read ${istHM(ctx.strip.lastSync)}` : undefined)],
       ['Open P&L (Tracker gross since entry)', `${exactMoney(p.gross_since_entry, {sign: true})} · ${signedNumber(p.pnl_pct, 2, '%')}`, stale ? undefined : tone(p.gross_since_entry), p.gross_since_entry_basis || p.gross_since_entry_reason],
       ['Now', isNum(p.risk_now?.r_multiple_now) ? fmtTradeR(p.risk_now.r_multiple_now) : `trade R ${UNKNOWN} (no stop recorded at entry)`],
-      ['Current stop', isNum(p.risk_now?.stop) ? `${fixed(p.risk_now.stop)} · ${stopSourceWord(p.risk_now.stop_source)}` : `${UNKNOWN_VALUE}: no stop set`],
+      ['Current stop', isNum(lv.stop) ? `${fixed(lv.stop)} · ${stopSourceWord(lv.source)}` : `${UNKNOWN_VALUE}: no stop set`],
       t[0] != null ? ['T1', `${fixed(t[0])}${qty != null && isNum(p.avg_price) ? ` · ${exactMoney((Number(t[0]) - Number(p.avg_price)) * qty * (p.side === 'SELL' ? -1 : 1), {sign: true})}` : ''}`] : null,
       t[1] != null ? ['T2', `${fixed(t[1])}${qty != null && isNum(p.avg_price) ? ` · ${exactMoney((Number(t[1]) - Number(p.avg_price)) * qty * (p.side === 'SELL' ? -1 : 1), {sign: true})}` : ''}`] : null,
     ]} />
@@ -270,11 +273,15 @@ export function TradeHead({row, ctx}) {
   const expiry = kiteExpiryLabel(p.expiry);
   const product = p.product ? String(p.product).toUpperCase() : null;
   const where = open ? (p.carried ? 'Open · carried' : 'Open now') : istDay(p.exit_at) === istDay(ctx.now) ? 'Closed today' : `Closed ${shortIstDay(p.exit_at) || DASH}`;
+  // T-2513 (T-1896, was on the Desk's My trades row): how the open trade lines up with its linked alert, from the shell's feed
+  const evidence = open ? tradeEvidence(feedRowOf(ctx.feed, p)) : null;
   return <div className={styles.head} data-testid="trade-head">
     <h2 className={styles.headName} title={name}><ContractLink contract={{...p, positionId: p.id, label: name}} data-testid="trade-head-quick-view">{name}</ContractLink></h2>
     <span className={styles.headKind} title={`${where}${product ? ` · ${product}` : ''}${expiry ? ` · expiry ${expiry}` : ''} · not linked to an MIA idea`}>
       {where}{product ? <> · <Tag tier="info">{product}</Tag></> : ` · product ${UNKNOWN}`}{expiry ? ` · expiry ${expiry}` : ''}</span>
     <Tag tier={chip.tier}>{chip.word}</Tag>
+    {evidence ? <span title={evidence.title} aria-label={`Trade evidence: ${evidence.word}. ${evidence.reason}`} data-testid="trade-evidence">
+      <Tag tier="info">Evidence · {evidence.word}</Tag></span> : null}
     <Popover wrapClassName={styles.whyWrap} triggerClassName={styles.why} panelClassName={styles.whyText} trigger="Why?" label="Why am I seeing this?" width={520}>{WHY[chip.why] || ''}</Popover>
     <span className={styles.headActs}>
       {p.underlying ? <a className={styles.btn} href={`/chart?symbol=${encodeURIComponent(p.underlying)}`} target="_blank" rel="noreferrer"
@@ -401,6 +408,7 @@ export function tradeCards(row, ctx) {
     // its own (product reconciled), so a closed trade's cards fit the grid without hiding one behind More (T-1472)
     ...(open || p.product_reconciliation ? [{id: 'plan', title: 'Your plan and GTT', chip: open && gtt ? <Tag tier={gttOn ? 'ok' : 'info'}>{gttOn ? 'GTT ON' : 'NO GTT'}</Tag> : null,
       body: <>
+        {open ? <TrackWithPlan key={p.id} offer={adoptOffer(feedRowOf(ctx.feed, p), p)} onAdopt={ctx.onAdoptPlan} /> : null}
         {open && gtt ? <p className={styles.note} data-testid="broker-gtt">Broker GTT: {(gtt.triggers || []).length
           ? gtt.triggers.map(t => `${String(t.label).replaceAll('_', ' ')} ${fixed(t.trigger)} · limit ${fixed(t.price)} · qty ${t.quantity}${t.covers_position ? '' : ' (partial quantity)'}`).join(' / ')
           : String(gtt.status).replaceAll('_', ' ')}. Separate from MIA rule risk; execution is not guaranteed.</p> : null}

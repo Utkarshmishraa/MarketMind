@@ -1,7 +1,7 @@
 // Personal trades (user, 5 Oct 2026): the user's own Kite positions and closed trades, tracked by the Trade Tracker.
 // Read-only towards the broker: the browser only talks to MIA services through the same-origin proxy, never to Kite,
 // and nothing here places, modifies or cancels an order. Unknown values render as "—", never 0.
-import { serverBaseUrl, trackerBaseUrl } from './backend-transport';
+import { orchestratorBaseUrl, serverBaseUrl, trackerBaseUrl } from './backend-transport';
 import { kpiMoney, sentenceMoney } from './ui-core/money.js';
 import { formatNumber } from './ui-core/intl-cache.js';
 import { addDays, dayState } from './market-calendar.js';
@@ -398,6 +398,15 @@ export function metricText(m, fmt = v => String(v)) {
 export async function getPersonalAnalytics(period = 'month', fetcher) {
   const q = new URLSearchParams({ period });
   return call(fetcher, `${trackerBaseUrl()}/api/tracker/analytics?${q}`, undefined, 'Trade Tracker');
+}
+
+// T-2513 (T-1048; was the Desk's My trades lane): "Track with this plan". The Orchestrator records that this open trade
+// follows the one matching idea's plan (bookkeeping only, nothing is ordered); it checks the exact contract and the risk
+// gate, whose refusal asks for an override reason (sent as override_reason, recorded with the link).
+export async function adoptIdeaPlan({positionId, ideaId, reason = ''}, fetcher) {
+  return call(fetcher, `${orchestratorBaseUrl()}/api/orchestrator/links/adopt?mode=live`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idea_id: ideaId, position_id: positionId, ...(reason ? { override_reason: reason } : {}) }) }, 'Orchestrator');
 }
 
 // The user's plan for an OPEN position (used for R and the outcome only; not the MIA rule stop, no alert).

@@ -9,7 +9,7 @@
 //                  T-2507 B2: no Desk reader any more (the trades lane moved to Trades).
 (function () {
   const {num} = require('./desk-logic/fmt-core.js');
-  const {stopInForce} = require('./stop-in-force.js');
+  const {sourceWord, stopInForce} = require('./stop-in-force.js');
   const {fixed} = require('./ui-core/money.js');
 
   function levelsOfItem(item, idea) {
@@ -33,17 +33,21 @@
 
   // T-1311 rule (owner 22 Oct ~14:50: "system should keep its own sl and mine for reference"): SL and targets are MIA's
   // own levels and the stop in force; the owner's GTT triggers and own stop ride along as "your GTT", for reference only.
-  // T-1529: the Tracker always sends level_sources; a row without it has NO known levels (`unavailable`), shown as "levels
-  // UNAVAILABLE", never "NO STOP" and never the broker GTT triggers read as MIA's levels. T-2507 B2: the Desk's trades
-  // lane is gone; this is the registry's reader of an owned trade's levels (lib/fact-homes.json trade-levels, Trades).
+  // T-1529: the Tracker always sends level_sources; a row without it has NO known MIA levels (`unavailable`: no targets),
+  // shown as "levels UNAVAILABLE", never "NO STOP" and never the broker GTT triggers read as MIA's levels. T-2507 B2: the
+  // Desk's trades lane is gone; this is the registry's reader of an owned trade's levels (lib/fact-homes.json
+  // trade-levels): Trades reads every open leg's stop, trail and targets here (T-2513).
+  // The stop is the Tracker's ONE answer (lib/stop-in-force.js: level_sources.in_force, else risk_now / risk_stop, the
+  // same answer); a row with none of them keeps MIA's stop. `word` names its source; `status` is MIA's level status.
   function positionLevels(r) {
     const ls = r && r.level_sources && typeof r.level_sources === 'object' ? r.level_sources : null;
     const mia = ls && ls.mia && typeof ls.mia === 'object' ? ls.mia : null;
     const yours = ls && ls.yours && typeof ls.yours === 'object' ? ls.yours : {};
-    // an older level block without in_force keeps MIA's stop
-    const force = ls && ls.in_force ? stopInForce(r) : null;
+    const answer = stopInForce(r);
+    const force = answer.known ? answer : null;
     const stop = force ? force.stop : mia && num(mia.stop) ? mia.stop : null;
     const source = force ? force.source : stop === null ? null : 'MIA_RULE';
+    const word = force ? force.word : sourceWord(source);
     const targets = ((mia && mia.targets) || []).filter(num);
     const gtt = {stop: num(yours.gtt_stop) ? yours.gtt_stop : null, target: num(yours.gtt_target) ? yours.gtt_target : null, ownStop: num(yours.own_stop) ? yours.own_stop : null};
     // the stop in force is said once (as SL); the reference list leaves it out
@@ -54,7 +58,7 @@
     const sourceText = force && force.word && source !== 'MIA_RULE' ? ` (${force.word})` : '';
     const trail = force ? force.trail : null;
     const trailText = trail ? `${trail.word} ${fixed(trail.stop)}` : '';
-    return {stop, source, sourceText, trail, trailText, targets, yours: gtt, yoursText, unavailable: !mia};
+    return {stop, source, word, sourceText, trail, trailText, targets, yours: gtt, yoursText, unavailable: !mia, status: mia ? mia.status ?? null : null};
   }
 
   module.exports = Object.freeze({levelsOfItem, riskText, positionLevels});

@@ -377,8 +377,9 @@ function OwnerPersonalTrades({config}) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const lanes = useMemo(() => personalLanes({posData: base.posData, trades: trades.data, now}), [base.posData, trades.data, today]);
   const screen = personalScreen({base, positions, live, kitePositions, trades, config, now});
+  const feed = useMonitorFeed();   // T-2513: the shell's alerts feed (the selected trade's evidence and "Track with this plan")
   const ctx = {kiteBreakdown: screen.kiteBreakdown, config, now, day: base.posData?.day, priceQuote: base.posData?.quote, learn, strip: screen.strip, kite: screen.kite,
-    onSetPlan: acts.setPlan};
+    onSetPlan: acts.setPlan, onAdoptPlan: acts.adoptPlan, feed};
   const shellSession = useShellSession();
   const kpis = tab === 'history' ? historyKpis({lanes, ctx, range, loading: trades.loading && !trades.data, error: screen.errors.trades})
     : tradesKpis({day: base.posData?.day, strip: screen.strip, lanes, ctx, loading: positions.loading, error: screen.errors.positions,

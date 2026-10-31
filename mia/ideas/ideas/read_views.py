@@ -495,6 +495,7 @@ ALERTS_VIEW_DERIVED_DETAIL = ("quote_age_seconds", "level")
 # only when alerts_derived is not a list (the alert service unreadable)
 ALERTS_VIEW_ACTIVE_KEYS = ("position_id", "key", "name", "tradingsymbol", "current_stop", "stop", "ltp", "closing",
                            "quote_stale", "quote_age_seconds", "avg_price", "side", "targets")
+ALERTS_VIEW_EVIDENCE_KEYS = ("state", "reason")   # T-2513: the Trades evidence chip
 TRAIL_EVENT_TYPES = ("STOP_TRAILED", "TRAIL_MOVED", "STOP_TO_COST")   # alerts-fx trailHistory (T-1115 banner detail)
 TRAIL_EVENT_KEYS = ("event_type", "type", "kind", "event_at", "at", "created_at")
 TRAIL_STOP_KEYS = ("previous_stop", "old_stop", "from", "new_stop", "current_stop", "stop", "to")
@@ -524,6 +525,15 @@ def _alerts_active_row(row: dict) -> dict:
     out = _pick(row, ALERTS_VIEW_ACTIVE_KEYS)
     link = row.get("link")
     out["link"] = {"idea_id": link.get("idea_id")} if isinstance(link, dict) else None
+    # T-2513: Trades > Selected trade shows the trade-evidence chip (T-1186 / T-1896: its state and reason) and offers
+    # "Track with this plan" when exactly one matching idea is hinted (POST /links/adopt). Both left the Desk with its My
+    # trades lane; Trades already reads this feed, so it needs no second /monitor read.
+    evidence = row.get("evidence")
+    if isinstance(evidence, dict):
+        out["evidence"] = _pick(evidence, ALERTS_VIEW_EVIDENCE_KEYS)
+    hint = row.get("hint")
+    if isinstance(hint, dict) and isinstance(hint.get("idea_ids"), list):
+        out["hint"] = {"idea_ids": [str(i) for i in hint["idea_ids"]]}
     trail = [t for t in (_trail_event(e) for e in row.get("alerts") or [] if isinstance(e, dict)) if t]
     if trail:
         out["alerts"] = trail

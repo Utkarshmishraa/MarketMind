@@ -22,7 +22,7 @@ import {keepPreviousData, useMutation, useQuery, useQueryClient} from '@tanstack
 import {addSessionNote, addSessionScreenshot, backendFetch, getSessionNotes} from '@/lib/api-client';
 import {serverBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
-import {getPersonalAnalytics, getPersonalTrade, getPersonalTrades, importTradebook, setPersonalPlan, syncPersonal, withTradeDetail} from '@/lib/personal-trades';
+import {adoptIdeaPlan, getPersonalAnalytics, getPersonalTrade, getPersonalTrades, importTradebook, setPersonalPlan, syncPersonal, withTradeDetail} from '@/lib/personal-trades';
 import {PERSONAL_TRADES_SESSION_POLL_MS} from '@/lib/personal-poll';
 import {marketPhase, sessionPeriod} from '@/lib/poll-cadence';
 import {useShellSession} from '@/lib/shell-session';
@@ -97,12 +97,16 @@ export function usePersonalActions() {
   const sync = useMutation({mutationFn: () => syncPersonal(backendFetch), onSuccess: refreshRows});
   const plan = useMutation({mutationFn: ({id, value}: {id: string; value: Record<string, unknown>}) => setPersonalPlan(id, value, backendFetch),
     onSuccess: () => client.invalidateQueries({queryKey: datasetKey('personalPositions')})});
+  // T-2513: "Track with this plan" (the shell's alerts feed shows the new link on its next read)
+  const adopt = useMutation({mutationFn: (offer: {positionId: string; ideaId: string; reason?: string}) => adoptIdeaPlan(offer, backendFetch),
+    onSuccess: () => client.invalidateQueries({queryKey: datasetKey('personalPositions')})});
   const tradebook = useMutation({mutationFn: (file: File) => importTradebook(file, backendFetch),
     onSuccess: () => client.invalidateQueries({queryKey: ['tracker-personal-trades']})});
   return {
     sync: () => sync.mutateAsync(),
     syncing: sync.isPending,
     setPlan: (id: string, value: Record<string, unknown>) => plan.mutateAsync({id, value}),
+    adoptPlan: (offer: {positionId: string; ideaId: string; reason?: string}) => adopt.mutateAsync(offer),
     importTradebook: (file: File) => tradebook.mutateAsync(file),
     refreshRows,
   };

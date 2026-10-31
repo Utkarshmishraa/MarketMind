@@ -5,7 +5,7 @@
 import {DASH, displayNameOf, fmtInt, isNum} from '@/lib/personal-trades';
 import {plainText} from './plain-basis';
 import {tradeRisk} from '@/lib/open-risk';
-import stopForce from '@/lib/stop-in-force.js';   // T-2050: the one stop of an open leg
+import levelReaders from '@/lib/position-levels.js';   // T-2050 / T-2513: an open leg's stop, trail and targets (one reader)
 import fmtCore from '@/lib/desk-logic/fmt-core.js';   // T-2376: the one per-lot money rule
 import {entryStopOf, fmtTradeR, isOption, istHM, stopSourceWord, underlyingLine, UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE} from './model';
 const {moneyFromEntry} = fmtCore;
@@ -84,14 +84,14 @@ export function keyCards(p = {}, {open, stale, lastSync, now = Date.now()} = {})
   const entryStop = entryStopOf(open ? p : {...p, exit_at: p.exit_at ?? null});
   const opt = isOption(p);
   if (open) {
-    const ruleTargets = Array.isArray(p.levels?.targets) ? p.levels.targets : [];
+    const force = levelReaders.positionLevels(p);
+    const ruleTargets = force.targets;
     const brokerTargets = (p.broker_gtt?.status === 'AVAILABLE' ? p.broker_gtt.triggers || [] : []).filter(t => t.label === 'TARGET_TRIGGER' && t.covers_position).map(t => t.trigger);
     const brokerStops = (p.broker_gtt?.status === 'AVAILABLE' ? p.broker_gtt.triggers || [] : []).filter(t => t.label === 'STOP_TRIGGER' && t.covers_position);
     const t = brokerTargets.length ? brokerTargets : ruleTargets;
     const pnl = p.gross_since_entry;
     // T-2050: the Stop card is the one stop IN FORCE (your plan > your GTT > MIA rule) with its source; the GTT limit and a
     // tighter MIA trail are facts beside it, never the stop
-    const force = stopForce.stopInForce(p);
     const stop = force.stop;
     const moved = isNum(stop) && entryStop.stop != null && Number(stop) !== entryStop.stop;
     const gttLimit = force.source === 'BROKER_GTT' ? brokerStops.filter(t => Number(t.trigger) === stop).map(t => t.price).find(isNum) : undefined;
@@ -141,7 +141,8 @@ export function priceLadder(p = {}, {open} = {}) {
   const lvOk = Boolean(lv) && (lv.status == null || lv.status === 'AVAILABLE');
   const lvWhy = !lv ? (open ? 'no MIA rule levels for this leg' : 'no MIA rule levels recorded at entry')
     : `MIA rule levels ${UNAVAILABLE}${(lv.reasons || []).filter(Boolean).length ? `: ${lv.reasons.filter(Boolean)[0]}` : ''}`;
-  const ruleTargets = Array.isArray(lv?.targets) ? lv.targets : [];
+  const force = open ? levelReaders.positionLevels(p) : null;   // T-2050: the stop in force; a tighter MIA trail is its own rung
+  const ruleTargets = force ? force.targets : Array.isArray(lv?.targets) ? lv.targets : [];
   const brokerTargets = open && p.broker_gtt?.status === 'AVAILABLE' ? (p.broker_gtt.triggers || []).filter(t => t.label === 'TARGET_TRIGGER' && t.covers_position).map(t => t.trigger) : [];
   const targets = ruleTargets.length ? ruleTargets : brokerTargets;
   const rungs = [];
@@ -149,7 +150,6 @@ export function priceLadder(p = {}, {open} = {}) {
   if (open && isNum(p.ltp)) rungs.push({key: 'now', label: 'Now', price: Number(p.ltp), kind: 'now', note: 'open now'});
   if (!open && isNum(p.exit_price)) rungs.push({key: 'exit', label: 'Exit', price: Number(p.exit_price), kind: 'now', note: 'you exited here'});
   if (entry != null) rungs.push({key: 'entry', label: 'Entry', price: entry, kind: 'entry', note: open ? 'your average price' : 'you entered here'});
-  const force = open ? stopForce.stopInForce(p) : null;   // T-2050: the stop in force; a tighter MIA trail is its own rung
   const cur = force ? n(force.stop) : null;
   if (cur != null) rungs.push({key: 'stop', label: 'Stop', price: cur, kind: 'stop', note: `in force · ${stopSourceWord(force.source)}`});
   if (cur != null && force.trail) rungs.push({key: 'trail', label: force.trail.word, price: force.trail.stop, kind: 'stop', note: 'not the stop in force'});
