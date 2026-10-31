@@ -1137,6 +1137,10 @@ MEMORY_RESUME_GAP = 5.0       # a resume value at or below the trigger is raised
 # deploy/docker/wsl-cache-drop.sh itself does nothing while the cache and the stranded free memory are small.
 CACHE_DROP_EVERY_S = 1800
 CACHE_DROP_SCRIPT = "deploy/docker/wsl-cache-drop.sh"
+# T-2504 (owner 31 Oct: VmmemWSL 11.6 GB, the app ~3 GB): Ubuntu stops itself when no test runs, but Docker's own distro
+# keeps the one WSL VM and its page cache alive, so a drop tied to Ubuntu almost never ran. Both distros share the VM's
+# kernel: the same script run in Docker's distro drops the cache VM-wide (it reads /proc and writes /proc/sys/vm only).
+DOCKER_DISTRO = "docker-desktop"
 
 
 def memory_conf(conf: dict) -> dict:
@@ -1198,13 +1202,27 @@ def wsl_path(path: Path) -> str:
     return f"/mnt/{drive[0].lower()}{path.as_posix()[len(drive):]}"
 
 
-def wsl_running(timeout: float = 15) -> bool:
+def running_distros(timeout: float = 15) -> set[str]:
     try:
         out = hidden_run(["wsl.exe", "-l", "--running", "-q"], capture_output=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError):
-        return False
+        return set()
     text = out.stdout.decode("utf-16-le", errors="ignore").replace("\x00", "")
-    return WSL_DISTRO in {ln.strip() for ln in text.splitlines()}
+    return {ln.strip() for ln in text.splitlines() if ln.strip()}
+
+
+def wsl_running(timeout: float = 15) -> bool:
+    return WSL_DISTRO in running_distros(timeout)
+
+
+def docker_vm_cache_drop(timeout: float = 120) -> subprocess.CompletedProcess | None:
+    """T-2504: the cache drop in Docker's distro, only while it runs (never starts one). The script goes in on stdin with
+    LF line ends: that distro has no repo checkout. None = Docker's distro is not running."""
+    if DOCKER_DISTRO not in running_distros():
+        return None
+    script = (ROOT / CACHE_DROP_SCRIPT).read_bytes().replace(b"\r\n", b"\n")
+    return hidden_run(["wsl.exe", "-d", DOCKER_DISTRO, "-u", "root", "--", "sh", "-s"], input=script,
+                      capture_output=True, timeout=timeout)
 
 
 def wsl_script(script: str, *args: str, keep_cache: bool, timeout: float = 120) -> subprocess.CompletedProcess:
@@ -1217,8 +1235,9 @@ def wsl_script(script: str, *args: str, keep_cache: bool, timeout: float = 120) 
 
 
 def memory_step(conf: dict, state: dict, new_state: dict, now: float, *, dry_run: bool, free_fn=None,
-                runner=None, running_fn=None) -> dict:
-    """The guard and the reaper schedule. ``runner`` None (tests, off Windows) = decide only, nothing runs in WSL."""
+                runner=None, running_fn=None, vm_dropper=None) -> dict:
+    """The guard and the reaper schedule. ``runner`` None (tests, off Windows) = decide only, nothing runs in WSL.
+    ``vm_dropper``: the cache drop in Docker's distro when Ubuntu is stopped (T-2504; None if that distro is down)."""
     cfg = memory_conf(conf)
     mem = dict(state.get("memory") or {})
     free = (free_fn or windows_free_pct)()
@@ -1259,13 +1278,15 @@ def memory_step(conf: dict, state: dict, new_state: dict, now: float, *, dry_run
                 mem["reaped"] = None
     if act and now - float(mem.get("cache_drop_at") or 0) >= CACHE_DROP_EVERY_S:
         mem["cache_drop_at"] = now   # due again in 30 minutes, run or not (never wakes a stopped distro)
-        if distro_up():
-            try:   # no --always: the script's own thresholds decide; keep_cache: wsl-run must not force a second drop
+        try:   # no --always: the script's own thresholds decide; keep_cache: wsl-run must not force a second drop
+            if distro_up():
                 res = runner(CACHE_DROP_SCRIPT, keep_cache=True)
-                mem["cache_drop"] = "done" if res.returncode == 0 else "failed"
-            except (OSError, subprocess.SubprocessError):
-                mem["cache_drop"] = "failed"
-            out["cache_drop"] = mem["cache_drop"]
+            else:   # T-2504: Ubuntu stopped; Docker's distro keeps the VM (and its cache) alive
+                res = vm_dropper() if vm_dropper else None
+            mem["cache_drop"] = "skipped" if res is None else "done" if res.returncode == 0 else "failed"
+        except (OSError, subprocess.SubprocessError):
+            mem["cache_drop"] = "failed"
+        out["cache_drop"] = mem["cache_drop"]
     new_state["memory"] = mem
     out["hold"] = bool(mem.get("hold"))
     out["line"] = memory_line(free, mem, cfg)
@@ -1523,8 +1544,9 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
     model_load = warm_step(rows, state, new_state, conf, now, dry_run=dry_run or paused or bool(resting),
                            data_root=data_root)
     try:   # T-1665: never breaks a watchdog run; WSL is only called by the real run on Windows
-        memory = memory_step(conf, state, new_state, now, dry_run=dry_run,
-                             runner=wsl_script if os.name == "nt" and data_root == DATA_ROOT else None)
+        real = os.name == "nt" and data_root == DATA_ROOT
+        memory = memory_step(conf, state, new_state, now, dry_run=dry_run, runner=wsl_script if real else None,
+                             vm_dropper=docker_vm_cache_drop if real else None)
     except Exception as exc:   # noqa: BLE001
         memory = {"line": "Memory guard could not run this time.", "error": f"{type(exc).__name__}: {exc}"[:200]}
     try:   # T-1516: the storage file never breaks a watchdog run; a deploy (paused) or a Docker stall skips the survey
