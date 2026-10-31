@@ -66,6 +66,10 @@ const WALLS_WHY = 'The largest put and call OI strikes with their runner-up and 
 const BUILDUP_WHY = 'Counts per side over the ATM ±2 corridor since the first recorded snapshot of the same day (not vs the previous session), as the service classes them.';
 const MAXPAIN_WHY = 'Max pain (◇ on the ladder): the strike where the summed intrinsic value of all open options at expiry is smallest, over the recorded ATM ±20 window. Descriptive only: no evidence it attracts the index.';
 
+/** T-2577: the first screen's reads (OI and ATM ±2, what the KPIs and every card are drawn from) have answered, data or
+ *  error; a read the caller does not pass counts as answered. Until then the grid keeps its area empty (CLS 0). */
+export const firstScreenIn = ({ oi, atm }) => [oi, atm].every(r => !r || Boolean(r.data || r.error));
+
 const LEARN_KEY = 'marketmind.mi.v2.learn';
 const {readLearn, writeLearn} = createLearnPreference(LEARN_KEY, {enabledValue: '1', disabledValue: '0'});
 
@@ -139,9 +143,10 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   // re-placed, and the ladder lost the last drawn index it shows, labelled, while the next one loads. Once placed, the grid
   // stays; a later load shows in the cards (the ladder says "loading BANKNIFTY…").
   const placed = useRef(false);
-  // T-1439: the grid is placed once the OI answer is in (the KPIs and the ladder are drawn from it); the ATM ±2 and session
-  // cards hold their own boxes and say "loading" until their reads land.
-  if (!placed.current && (oi.data || oi.error)) placed.current = true;
+  // T-1439: the grid is placed once the OI answer is in (the KPIs and the ladder are drawn from it); the session card
+  // holds its own box and says "loading" until its read lands. T-2577: and the ATM ±2 answer (read at the same time as
+  // OI): the Change in positions and Near-price signals cards grew when it landed and moved Find a contract 70 px down.
+  if (!placed.current && firstScreenIn({ oi, atm })) placed.current = true;
   const optionRequest = useMemo(() => chartRequest
     || (strike ? { symbol, strike: strike.strike, optionType: strike.type, at: 0 } : { symbol, strike: null, optionType: 'CE', at: 0 }),
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -210,7 +215,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   const cctx = { ...ctx, compact: true };
   const compactView = id => { const V = QUESTION_VIEWS[id]; return <V ctx={cctx} />; };
   // CLS 0: the grid area is reserved and filled once the OI and ATM ±2 reads (what every card is drawn from) have answered
-  const pending = !placed && Boolean(data.oi && !data.oi.data && !data.oi.error);
+  const pending = !placed && !firstScreenIn(data);
   const atmPending = data.atm?.loading ? `Loading the ATM ±2 rows for ${symbol}…` : `Not available: no ATM ±2 row for ${symbol} yet.`;
   const signalsBody = near ? (near.lines.length
     ? <ul className={s.cardSignals} data-testid="near-price">{near.lines.slice(0, 4).map(l => <li key={l.key} data-leg={l.leg}>{l.text}</li>)}</ul>

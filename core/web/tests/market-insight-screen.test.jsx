@@ -489,6 +489,17 @@ describe('T-608 question tabs, compact tables and liquidity visuals', () => {
       renderers: FIXTURE_RENDERERS, data: { ...SCREEN_DATA, oi: { data: null, error: '', loading: true } } });
     expect(pending.cards).toEqual([]);
     expect(pending.kpis.every(k => k.loading)).toBe(true);
+    // T-2577 (e2e t895, CLS 0.008): the ATM ±2 read still pending also keeps the grid unplaced; the Change in positions and
+    // Near-price signals cards grew when it landed and moved Find a contract 70 px down. Old code placed them on OI alone.
+    const atmPending = optionsScreen({ symbol: 'NIFTY', symbols: ['NIFTY'], pair: 'NIFTY_BANKNIFTY', q: 'q1', ui: UI, now: F.NOW, actions,
+      renderers: FIXTURE_RENDERERS, data: { ...SCREEN_DATA, atm: { data: null, error: '', loading: true } } });
+    expect(atmPending.cards).toEqual([]);
+    const atmFailed = optionsScreen({ symbol: 'NIFTY', symbols: ['NIFTY'], pair: 'NIFTY_BANKNIFTY', q: 'q1', ui: UI, now: F.NOW, actions,
+      renderers: FIXTURE_RENDERERS, data: { ...SCREEN_DATA, atm: { data: null, error: 'HTTP 503', loading: false } } });
+    expect(atmFailed.cards.map(c => c.id)).toContain('signals');   // an answer, even a failure, places the grid
+    // once placed (an index switch reloads the reads), the grid stays
+    expect(optionsScreen({ symbol: 'NIFTY', symbols: ['NIFTY'], pair: 'NIFTY_BANKNIFTY', q: 'q1', ui: UI, now: F.NOW, actions, placed: true,
+      renderers: FIXTURE_RENDERERS, data: { ...SCREEN_DATA, atm: { data: null, error: '', loading: true } } }).cards.length).toBeGreaterThan(0);
   });
 
   it('Q1 and Q2 tables fit: lots and ΔOI merged into fewer columns, units still named', () => {

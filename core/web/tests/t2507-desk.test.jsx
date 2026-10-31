@@ -231,6 +231,15 @@ describe('B2: no My trades lane on the Desk', () => {
     expect([1, 2, 3].map(n => V.laneOfKey(withTrade, n).id)).toEqual(['decide', 'watch', 'done']);
     expect(V.KEY_HELP.find(([k]) => k.startsWith('g then'))).toEqual(['g then 1-3', 'jump to a section: 1 Ready, 2 Not takeable now, 3 Done today']);
   });
+  // T-2578: an idea's alert, idea and evidence steps are in its Decision card's drawer, so the old "1 … 7 that step's
+  // card" named cards an idea's case does not draw. Old code: {id: 'step'} for 1-7, nothing for 8 and 9, help "1 … 7".
+  it('1-9 flash the case file\'s cards in the order shown; the help says so', () => {
+    expect(V.deskKeyOf('1', false)).toEqual({id: 'card', n: 1});
+    expect(V.deskKeyOf('9', false)).toEqual({id: 'card', n: 9});
+    expect(V.deskKeyOf('0', false)).toBeNull();
+    expect(V.KEY_HELP.find(([k]) => /^1 … \d$/.test(k))).toEqual(['1 … 9', "bring the case file's card in that place into view (flash): 1 is the first card shown"]);
+    expect(V.KEY_HELP.some(([, v]) => /\bstep\b/.test(v))).toBe(false);
+  });
   it('an alert on your trade stays CRITICAL and opens that trade on Trades, never a Desk copy', () => {
     expect(withTrade.critical.map(c => c.group.latest.event_id)).toEqual(['stop-P9']);
     const hit = M.focusTarget(withTrade, 'stop-P9', () => false);
