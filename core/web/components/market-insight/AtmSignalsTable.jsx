@@ -104,8 +104,8 @@ export function MatrixTable({ entry, mode, onOpenChart, compact = false }) {
               <td className="wrap"><SignalCell sig={r.signal} strike={fmtStrike(r.strike)} /></td>
               <td title={r.signal?.score_note || SCORE_NOTE}><div>{fixed(r.signal?.tqs_score, 0)} <span className={s.muted}>/100</span></div>
                 <div className={s.tiny}>band {r.signal?.score_band || r.signal?.conviction || DASH} ({UNCALIBRATED})</div></td>
-              <td><button type="button" className={s.btn} onClick={() => onOpenChart && onOpenChart(entry.symbol, r.strike, 'CE')}>CE 5m</button>{' '}
-                <button type="button" className={s.btn} onClick={() => onOpenChart && onOpenChart(entry.symbol, r.strike, 'PE')}>PE 5m</button></td>
+              <td><button type="button" className={s.btn} aria-label={`Open ${entry.symbol} ${fmtStrike(r.strike)} call chart`} onClick={() => onOpenChart && onOpenChart(entry.symbol, r.strike, 'CE')}>CE 5m</button>{' '}
+                <button type="button" className={s.btn} aria-label={`Open ${entry.symbol} ${fmtStrike(r.strike)} put chart`} onClick={() => onOpenChart && onOpenChart(entry.symbol, r.strike, 'PE')}>PE 5m</button></td>
             </tr>
           )) : <tr><td colSpan={7} className="center">No strikes matched filter mode &quot;{mode}&quot; for {entry?.symbol || 'this index'}.</td></tr>}
         </tbody>
@@ -140,7 +140,7 @@ export function TopPicksTable({ entries, onOpenChart }) {
               <td>{exactMoney(t.ltp)}</td>
               <td>{fixed(t.tqs_score, 0)} <span className={s.muted}>/100</span></td>
               <td className="left"><div className={s.tiny}>{e.bot_status || DASH}</div>
-                <button type="button" className={s.btn} onClick={() => onOpenChart && onOpenChart(e.symbol, t.strike, t.option_type || (role === 'BUYER' ? 'CE' : 'PE'))}>View 5m chart</button></td>
+                <button type="button" className={s.btn} aria-label={`Open ${e.symbol} ${fmtStrike(t.strike)} ${(t.option_type || (role === 'BUYER' ? 'CE' : 'PE')) === 'CE' ? 'call' : 'put'} chart`} onClick={() => onOpenChart && onOpenChart(e.symbol, t.strike, t.option_type || (role === 'BUYER' ? 'CE' : 'PE'))}>View 5m chart</button></td>
             </tr>
           )) : <tr><td colSpan={7} className="center">No index has a long or short build-up pattern right now.</td></tr>}
         </tbody>
