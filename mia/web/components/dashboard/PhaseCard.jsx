@@ -9,13 +9,14 @@
 // the header strip; the plan's levels are the NIFTY plan card's. Pure view + markup; display only, never a signal.
 import {dayLabel} from '@/lib/market-calendar';
 import {yesterdayLine} from './model';
+import {EVENING_NOTES_HREF} from '@/components/personal/evening-notes';
 import styles from './Dashboard.module.css';
 
 export const PHASE_LINKS = Object.freeze({
   ideasToday: {href: '/orchestrator?review=today', text: 'Ideas today ›'},
   lastIdeas: {href: '/orchestrator?review=today', text: 'Last session\'s ideas ›'},
   week: {href: '/personal-trades?tab=history', text: 'This week\'s result ›'},
-  notes: {href: '/personal-trades?tab=history#evening-notes', text: 'Add evening notes ›'},
+  notes: {href: EVENING_NOTES_HREF, text: 'Add evening notes ›'},
 });
 
 /** The phase card for the market phase (lib/session-phase.js ids): {title, lines, links, asOf} or null. */
