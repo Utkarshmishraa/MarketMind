@@ -315,6 +315,45 @@ def test_exit_detected_late_maxhealth_57_minutes(fx):
     assert open_one["status"] == ar.UNAVAILABLE and "open" in open_one["reason"]
 
 
+def test_a_final_staged_target_is_the_exit_and_the_counts_add_up(tmp_path):
+    """T-2530: an idea that ended on its FINAL staged target (TARGET_2_HIT, detail.final) has that exit in the review;
+    a staged target that is not final leaves the idea open. Old code: exit_event read only the terminal kinds, so the
+    closed idea showed "no exit yet (idea open at the review)". SIMULATED ideas."""
+    staged = Fixture(tmp_path / "staged")
+    ev = evidence(50.0, 44.0, [56.0, 62.0], 1.0, as_of="2026-10-22T05:00:00+00:00")
+    staged.idea("5a9ed00000000001", "SBIN", "STAGED_BREAKOUT", "SBIN26NOV800CE", [
+        ("NEW_IDEA", "2026-10-22T10:30:00+05:30", 50.0, {"evidence": ev}, "2026-10-22T05:00:20+00:00"),
+        ("TARGET_1_HIT", "2026-10-22T11:00:00+05:30", 56.0, {"stage": 1, "final": False}, "2026-10-22T05:30:20+00:00"),
+        ("TARGET_2_HIT", "2026-10-22T11:40:00+05:30", 62.0, {"stage": 2, "final": True}, "2026-10-22T06:15:00+00:00")],
+        ledger=ledger_row("5a9ed00000000001", "SBIN", "SBIN26NOV800CE", "STAGED_BREAKOUT", 50.0, 44.0, 56.0,
+                          "2026-10-22T10:30:00+05:30", outcome="T1_BEFORE_STOP", net=1200.0))
+    staged.idea("5a9ed00000000002", "SBIN", "STAGED_BREAKOUT", "SBIN26NOV810CE", [
+        ("NEW_IDEA", "2026-10-22T10:35:00+05:30", 40.0, {"evidence": ev}, "2026-10-22T05:05:20+00:00"),
+        ("TARGET_1_HIT", "2026-10-22T11:05:00+05:30", 46.0, {"stage": 1, "final": False}, "2026-10-22T05:35:20+00:00")],
+        ledger=ledger_row("5a9ed00000000002", "SBIN", "SBIN26NOV810CE", "STAGED_BREAKOUT", 40.0, 34.0, 46.0,
+                          "2026-10-22T10:35:00+05:30", outcome="OPEN", status="OPEN", net=None))
+    write_minutes(staged.minutes, "SBIN", PLAIN_BARS)
+    staged.build_ledger()
+    out = staged.run()
+    late = tags(out, "5a9ed00000000001")["EXIT_DETECTED_LATE"]
+    assert late["status"] != ar.UNAVAILABLE, late                       # old code: UNAVAILABLE, "no exit yet"
+    assert late["value"]["exit"] == "TARGET_2_HIT" and late["value"]["bar_at"] == "11:40"
+    assert late["value"]["minutes_after_bar"] == pytest.approx(5.0, abs=0.1)
+    assert tags(out, "5a9ed00000000001")["EXIT_ILLIQUID"]["reason"] != "no exit yet (idea open at the review)"
+    still_open = tags(out, "5a9ed00000000002")["EXIT_DETECTED_LATE"]
+    assert still_open["status"] == ar.UNAVAILABLE and "open" in still_open["reason"]
+    summary = out["summary"]                                              # the review counts still add up
+    assert summary["ideas"] == 2 and summary["rows"] == 2 * len(ar.TAG_ORDER) == len(out["rows"])
+    clear = sum(r["status"] == ar.CLEAR for r in out["rows"])
+    assert summary["tagged"] + summary["unavailable"] + clear == summary["rows"]
+
+
+def test_alert_review_keeps_no_local_copy_of_the_exit_rule():
+    """T-2530: the one rule shared.contracts.event_kinds.closes_idea, no second spelling of it here."""
+    source = (MIA / "ideas" / "alert_review.py").read_text(encoding="utf-8")
+    assert "closes_idea(" in source and "TERMINAL_EVENT_KINDS" not in source and '"TARGET_' not in source
+
+
 class FakeTape:
     def __init__(self, bid, ask, at):
         self.bid, self.ask, self.at = bid, ask, at
