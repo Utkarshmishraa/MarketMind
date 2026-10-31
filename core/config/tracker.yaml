@@ -21,9 +21,17 @@
 # Every interval below is an ARCHITECT choice, UNCALIBRATED (no primary source; load and staleness trade-off only).
 # positions_reconcile_seconds is capped at two thirds of the personal quote age (30 s -> 20 s) so the positions
 # snapshot never ages into STALE between reads.
+#
+# idea_match_window_minutes (T-2512; registry alerts.personal_idea_match_window): which idea a personal trade came from.
+#   A leg is credited to the Desk idea shown on the SAME contract and side whose first alert (IDEA / NEW_IDEA /
+#   ACTIVATED) came at most this many minutes BEFORE the leg's first fill (the closest earlier one wins); no such idea =
+#   "Own call". ARCHITECT choice, UNCALIBRATED: no measured delay from an idea shown to the owner's fill yet (T-2030 saw
+#   fills seconds to minutes after the alert); one hour keeps a late take inside the idea's own session. It labels a
+#   trade for the History results only; it never approves, sizes or blocks anything.
 schema_version: 1
 tracker:
   personal_quote_max_age_seconds: 30
+  idea_match_window_minutes: 60
   account_reads: poll
   events:
     positions_reconcile_seconds: 20

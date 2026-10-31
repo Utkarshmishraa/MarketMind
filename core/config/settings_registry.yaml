@@ -2302,6 +2302,24 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Service environment of the trades container; a restart outside market hours.'
   note: 'T-2258 (29 Oct 2026, lead): default = one Tracker poll (PERSONAL_TRADES_POLL_SECONDS 3), so a shared answer is never older than one positions read. Not a market value.'
+- id: alerts.personal_idea_match_window
+  group: alerts
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.idea_match_window_minutes
+  default: 60
+  label: Idea match window for your trades
+  meaning: 'A trade of yours counts as taken from an idea when the idea was shown on the same contract and side at most this many minutes before your first fill (the closest earlier idea wins); otherwise it is an "Own call". Used only for "Results by idea type" on Trades > History.'
+  unit: minutes
+  range: 1-375
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'core/trades/idea_match.py load_window / match_leg, called by PersonalTracker.match_ideas every worker pass; read only to label a trade.'
+  decided_by: ARCHITECT
+  note: 'T-2512. No primary source and no measured delay from an idea shown to the fill yet (T-2030 saw fills seconds to minutes after the alert); one hour keeps a late take inside the idea''s session. Calibrate from the recorded matches.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Legs already matched keep their match.'
 - id: alerts.personal_quote_age
   group: alerts
   source:
