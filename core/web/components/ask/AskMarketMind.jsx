@@ -5,10 +5,12 @@
 // facts, no AI), then the AI answer's sentences appended one by one, each already checked by AIAD before it was sent,
 // with sources and the provider label. The panel is a non-modal dialog: Esc closes it and the focus returns to the
 // button; on a phone the button is small and the panel is a bottom sheet. The model is lib/ask-marketmind.js.
+// T-2524: loaded on first use by the shell's launcher (./AskLauncher.jsx), which hands over its first request (openWith).
 import {useCallback, useEffect, useReducer, useRef, useState} from 'react';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
-import {ASK_EVENT, ASK_PATH, EVIDENCE_PATH, askBody, askReducer, factRows, initialAsk, providerLabel, sourceLines,
-  symbolFromSearch} from '@/lib/ask-marketmind';
+import {ASK_PATH, EVIDENCE_PATH, askBody, askReducer, factRows, initialAsk, providerLabel, sourceLines} from '@/lib/ask-marketmind';
+import {ASK_EVENT, symbolFromSearch} from '@/lib/ask-open';
+import AskButton from './AskButton';
 import styles from './AskMarketMind.module.css';
 
 const SENTENCE_GAP_MS = 120;
@@ -66,18 +68,23 @@ function Answer({turn}) {
   );
 }
 
-export default function AskMarketMind({search = ''}) {
+export default function AskMarketMind({search = '', openWith = null}) {
   const [state, dispatch] = useReducer(askReducer, initialAsk);
   const [question, setQuestion] = useState('');
   const latest = useRef(state);
   latest.current = state;
-  const button = useRef(null), input = useRef(null), panel = useRef(null), timers = useRef([]);
+  const button = useRef(null), input = useRef(null), panel = useRef(null), timers = useRef([]), handed = useRef(false);
   const pageSymbol = symbolFromSearch(search);
   const busy = state.turns.some((t) => t.answerState === 'waiting' || t.answerState === 'writing');
 
   const open = useCallback((symbol) => dispatch({type: 'open', symbol: symbol ?? pageSymbol}), [pageSymbol]);
   const close = useCallback(() => { dispatch({type: 'close'}); requestAnimationFrame(() => button.current?.focus()); }, []);
 
+  useEffect(() => {   // the launcher's first request (a press, or a page's "Ask about this" before this code was here)
+    if (!openWith || handed.current) return;
+    handed.current = true;   // once: a later page change (a new `open`) never reopens it
+    open(openWith.symbol);
+  }, [openWith, open]);
   useEffect(() => {   // a page's "Ask about this" opens the panel with its subject
     const onAsk = (e) => open(e?.detail?.symbol ? String(e.detail.symbol).toUpperCase() : undefined);
     window.addEventListener(ASK_EVENT, onAsk);
@@ -117,12 +124,7 @@ export default function AskMarketMind({search = ''}) {
 
   return (
     <>
-      <button ref={button} type="button" className={styles.fab} data-testid="ask-button" aria-haspopup="dialog"
-        aria-expanded={state.open} aria-controls="ask-panel" onClick={() => (state.open ? close() : open())}
-        aria-label="Ask MarketMind"
-        title={pageSymbol ? `Ask MarketMind about ${pageSymbol}` : 'Ask MarketMind'}>
-        <span aria-hidden="true">?</span><span className={styles.fabText} aria-hidden="true">Ask</span>
-      </button>
+      <AskButton ref={button} subject={pageSymbol} expanded={state.open} onClick={() => (state.open ? close() : open())} />
       {state.open ? (
         <div id="ask-panel" ref={panel} className={styles.panel} role="dialog" aria-label="Ask MarketMind" data-testid="ask-panel"
           onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }}>

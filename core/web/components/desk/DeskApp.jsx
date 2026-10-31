@@ -39,7 +39,7 @@ import {useDeskInPage} from '@/components/alerts-global/desk-presence';
 // T-1607 (part C): keys, the help sheet, the first-run tour and the tab title's CRITICAL count
 import {DeskHelp, DeskTour, TourChip, useDeskKeys, useDeskTour} from './DeskKeys';
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
-import {readLearn, writeLearn} from '@/components/shell/teaching';
+import {readLearn, writeLearn} from '@/components/shell/learn';
 import DeskOutsideWatchlist from './DeskOutsideWatchlist';   // T-2435 your watchlist of outside calls
 
 /** T-2507 (design 8.4.6): when this viewer last looked at the Desk (per-viewer convenience, this browser only): read once
@@ -174,7 +174,7 @@ export default function DeskApp() {
   const refresh = useDeskRefresh();
   const aiCore = useAiCore();
   // T-1645: the old Desk's Learn mode (one Learn line per case step), on the app's ONE Learn preference (the header's
-  // Learn mode, components/shell/teaching.js); the Desk's help sheet switches it too
+  // Learn mode, components/shell/learn.js); the Desk's help sheet switches it too
   const [learn, setLearnOn] = useState(() => readLearn());
   const toggleLearn = useCallback(() => setLearnOn(on => { writeLearn(!on); return !on; }), []);
   useMiaRefresh(() => refresh());

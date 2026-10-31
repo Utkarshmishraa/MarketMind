@@ -9,16 +9,17 @@ import {DATASETS} from '../hooks/query-core';
 
 const require = createRequire(import.meta.url);
 const M = require('../lib/desk-logic/desk-model.js');
+const {SOURCES} = require('../lib/desk-logic/desk-sources.js');   // T-2524: the Desk's read table
 
 const query = path => Object.fromEntries(new URL(path, 'http://x').searchParams);
 
 describe('T-1752 Desk list routes', () => {
   it('keep the Desk filters and add the session views (Desk SOURCES and the shared datasets are one URL)', () => {
-    expect(query(M.SOURCES.ideas.url)).toEqual({mode: 'live', limit: '400', notified_only: 'true', session: 'latest', carry: 'true'});
-    expect(query(M.SOURCES.history.url)).toEqual({mode: 'live', limit: '200', view: 'history'});
-    expect(DATASETS.deskIdeas.path).toBe(M.SOURCES.ideas.url);
-    expect(DATASETS.deskInbox.path).toBe(M.SOURCES.history.url);
-    expect(M.SOURCES.testQueue).toBeUndefined();   // T-1851: the old recorded replay queue is retired
+    expect(query(SOURCES.ideas.url)).toEqual({mode: 'live', limit: '400', notified_only: 'true', session: 'latest', carry: 'true'});
+    expect(query(SOURCES.history.url)).toEqual({mode: 'live', limit: '200', view: 'history'});
+    expect(DATASETS.deskIdeas.path).toBe(SOURCES.ideas.url);
+    expect(DATASETS.deskInbox.path).toBe(SOURCES.history.url);
+    expect(SOURCES.testQueue).toBeUndefined();   // T-1851: the old recorded replay queue is retired
   });
 
   it("pre-open with only yesterday's ideas (what session=latest answers then): none is shown as today's", () => {

@@ -11,7 +11,7 @@ import FactRows from '@/components/ui/FactRows';
 import {M, SIZE, deskApi} from './desk-core';
 import styles from './Desk.module.css';
 
-export const SIZE_PATH = '/risk-budget/size';   // under M.API_BASE
+export const SIZE_PATH = '/risk-budget/size';   // under the Desk's API_BASE (lib/desk-logic/desk-sources.js)
 
 /** The idea's segment facts for its margin read (segment-generic: kind and side from the idea, never assumed). */
 export function sizeSubject(row) {

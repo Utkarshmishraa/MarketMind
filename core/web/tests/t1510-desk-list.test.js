@@ -81,10 +81,11 @@ describe('T-1510 the Charts list is the Desk list', () => {
   it("the ideas read is the Desk's (same filters), and today's history uses the Desk's one rule", () => {
     expect(DATASETS.deskIdeas.path).toBe('/api/ideas/ideas?mode=live&limit=400&notified_only=true&session=latest&carry=true');
     expect(DATASETS.deskInbox.path).toBe('/api/ideas/inbox?mode=live&limit=200&view=history');
-    // the Desk's own URLs (desk-model.js SOURCES, T-1574): the Charts list reads exactly what the Desk reads
-    expect(DATASETS.deskIdeas.path).toBe(M.SOURCES.ideas.url);
-    expect(DATASETS.deskInbox.path).toBe(M.SOURCES.history.url);
-    expect(DATASETS.monitorDesk.path).toBe(M.SOURCES.monitor.url);
+    // the Desk's own URLs (desk-sources.js SOURCES, T-1574 / T-2524): the Charts list reads exactly what the Desk reads
+    const {SOURCES} = require('../lib/desk-logic/desk-sources.js');
+    expect(DATASETS.deskIdeas.path).toBe(SOURCES.ideas.url);
+    expect(DATASETS.deskInbox.path).toBe(SOURCES.history.url);
+    expect(DATASETS.monitorDesk.path).toBe(SOURCES.monitor.url);
     const items = [{event_id: 'a', status: 'APPROVED', category: 'IDEA', decided_at: at('10:00'), payload: {event_type: 'ACTIVATED'}},
       {event_id: 'b', status: 'PENDING_APPROVAL', category: 'IDEA', decided_at: at('10:00'), payload: {event_type: 'ACTIVATED'}},
       {event_id: 'c', status: 'APPROVED', category: 'IDEA', decided_at: '2026-10-07T10:00:00+05:30', payload: {event_type: 'ACTIVATED'}}];

@@ -4,7 +4,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
-import {deskApi, deskSource, deskUrl, M} from '@/components/desk/desk-core';
+import {deskApi, deskSource, deskUrl} from '@/components/desk/desk-core';
+import {DESK_SOURCES} from '@/components/desk/desk-reads';
 import {serviceWritePath} from '@/lib/service-write-routes';
 
 const DESK_DIR = path.resolve(__dirname, '../components/desk');
@@ -23,7 +24,7 @@ describe('T-1645 React Desk URL rule', () => {
     it('reads through the orchestrator proxy prefix', () => {
       expect(deskApi('/picks')).toBe('/api/ideas/api/ideas/picks');
       expect(deskApi()).toBe('/api/ideas/api/ideas');
-      expect(deskSource('monitor')).toBe(`/api/ideas${M.SOURCES.monitor.url}`);
+      expect(deskSource('monitor')).toBe(`/api/ideas${DESK_SOURCES.monitor.url}`);
       expect(deskUrl('/api/operations/summary')).toBe('/api/ideas/api/operations/summary');
     });
     it('writes go to the service-write proxy by the proxy prefix, not the framed Desk rule', () => {

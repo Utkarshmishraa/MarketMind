@@ -4,22 +4,15 @@
 // (wording guard + figure check) before it reached the browser, with the sources and the provider label. A missing fact
 // reads "not available" with its reason; nothing is invented. The conversation id is kept in memory only (the history
 // itself is in AIAD's database on the PC, never in browser storage). The AI never approves, sizes or places a trade.
+// T-2524: the event, the page subject and openAsk are in lib/ask-open.js (the shell's launcher reads only that file).
 import {numberText} from './ui-core/fact-format.js';   // T-2507: the one number format (was a local fmt)
+import {SYMBOL} from './ask-open.js';
 
-export const ASK_EVENT = 'mm:ask';          // window.dispatchEvent(new CustomEvent(ASK_EVENT, {detail: {symbol}}))
 export const EVIDENCE_PATH = '/api/ideas/ask/evidence';
 export const ASK_PATH = '/api/ideas/ask';
 export const NOT_AVAILABLE = 'not available';
-const SYMBOL = /^[A-Z0-9&_.-]{1,30}$/;
 const NOT_A_SYMBOL = new Set(['I', 'A', 'AI', 'IS', 'IT', 'OI', 'PCR', 'NSE', 'BSE', 'F&O', 'FNO', 'ATM', 'CE', 'PE',
   'IST', 'TODAY', 'WHAT', 'WHY', 'HOW', 'THE', 'AND', 'NEWS', 'MY', 'SEBI', 'RBI', 'US', 'GDP', 'P&L', 'LTP', 'VIX']);
-
-/** The page's subject: ?symbol= (or ?instrument=), upper-cased, else null. */
-export function symbolFromSearch(search) {
-  const params = new URLSearchParams(String(search || '').replace(/^\?/, ''));
-  const raw = String(params.get('symbol') || params.get('instrument') || '').trim().toUpperCase();
-  return SYMBOL.test(raw) ? raw : null;
-}
 
 /** An all-capitals word in the question that looks like a share or index name ("How is TATAMOTORS?"), else null. */
 export function symbolFromQuestion(question) {
@@ -28,12 +21,6 @@ export function symbolFromQuestion(question) {
     if (w.length >= 3 && w === w.toUpperCase() && /[A-Z]/.test(w) && SYMBOL.test(w) && !NOT_A_SYMBOL.has(w)) return w;
   }
   return null;
-}
-
-/** A page's "Ask about this": opens the one Ask panel (mounted by the shell) with that page's symbol. */
-export function openAsk(symbol) {
-  if (typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent(ASK_EVENT, {detail: {symbol: symbol || null}}));
 }
 
 export const AI_OFF_PLAIN = 'The AI model is off right now (it rests overnight and starts with the morning start). The facts above are complete.';

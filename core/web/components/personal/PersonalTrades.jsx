@@ -23,7 +23,7 @@ import {PageLayout, useGridCols} from '@/components/ui';
 import FoldHead from '@/components/ui/FoldHead';
 import {useFold} from '@/components/ui/use-viewer-prefs';
 import {newestTime} from '@/lib/ui-core/viewer-prefs.js';
-import {readLearn} from '@/components/shell/teaching';
+import {readLearn} from '@/components/shell/learn';
 import {useNow} from '../ui/use-now';
 import {useMonitorFeed} from '../alerts-global/monitor-feed';
 import {tradeAlertsView} from './trade-alerts';

@@ -7,7 +7,7 @@
 // the Market & status strip under the header (T-2507: the ? menu also says No orders, a fixed fact, not a status).
 // Pure props, so it is tested with fixed inputs. Read-only: nothing here changes a mode, an approval, a setting or an order.
 import Link from 'next/link';
-import {useEffect, useRef, useState} from 'react';
+import {Suspense, lazy, useEffect, useRef, useState} from 'react';
 import {istClock, istDateWeekday, refreshedAgo, timestampAge} from '@/lib/ist-format';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import PageBar from '../ui/PageBar';
@@ -15,9 +15,10 @@ import Icon from '../ui/Icon';
 import {useDismiss} from '../ui/Popover';
 import {alertButtonView} from '@/lib/ui-core/rail.js';
 import {alertsHref} from '../alerts-global/alert-count';
-import {NO_ORDERS_LINE} from './model';
 import styles from './Shell.module.css';
-import {plainText} from '@/lib/plain-words';
+
+// T-2524: the ? menu's items (with the plain-words map for the version) load when the menu first opens
+const HelpMenuBody = lazy(() => import('./HelpMenuBody'));
 
 /** From this many page tabs the header draws its links and tabs tight at the 1366 breakpoint (T-1561). */
 export const TIGHT_HEADER_TABS = 7;
@@ -51,19 +52,10 @@ function HelpMenu({learn, onLearn, density, onDensity, onAbout, onHelp, onTour, 
         aria-label="Help menu" title="About this page · Help · Tour · Learn mode · Density · version" onClick={() => setOpen((x) => !x)}>?</button>
       {open ? (
         <div id="shell-help-menu" className={styles.menu} role="menu" aria-label="Help and display">
-          <button type="button" className="ui-plain" role="menuitem" data-control="about" onClick={pick(onAbout)}>About this page</button>
-          <button type="button" className="ui-plain" role="menuitem" data-control="help" onClick={pick(onHelp)}>Help: keyboard shortcuts</button>
-          <button type="button" className="ui-plain" role="menuitem" data-control="tour" onClick={pick(onTour)}>Tour of the screen</button>
-          <button type="button" className="ui-plain" role="menuitemcheckbox" aria-checked={learn} data-control="learn" onClick={onLearn}
-            title="Learn mode: plain-words notes on what the Market panel says">Learn mode {learn ? 'ON' : 'OFF'}</button>
-          <div className={styles.menuRow} role="group" aria-label="Display density" data-control="density">
-            <span>Density</span>
-            <button type="button" className="ui-plain" aria-pressed={density === 'comfort'} onClick={() => onDensity('comfort')} title="Comfort: larger rows">Comfort</button>
-            <button type="button" className="ui-plain" aria-pressed={density === 'compact'} onClick={() => onDensity('compact')} title="Compact: denser rows">Compact</button>
-          </div>
-          {/* T-2507 (design 8.1): the one fixed fact, not a status (it left the strip) */}
-          <span className={styles.menuNote} role="none" data-testid="no-orders-line">{NO_ORDERS_LINE}</span>
-          <span className={styles.menuVersion} role="none" data-testid="marketmind-version" aria-label={`Version ${version}`} title={`Version ${version}`}>Version {plainText(version)}</span>
+          <Suspense fallback={<span className={styles.menuNote} role="status">Loading…</span>}>
+            <HelpMenuBody learn={learn} onLearn={onLearn} density={density} onDensity={onDensity} pick={pick}
+              onAbout={onAbout} onHelp={onHelp} onTour={onTour} version={version} />
+          </Suspense>
         </div>
       ) : null}
     </div>

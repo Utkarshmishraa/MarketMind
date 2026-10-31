@@ -17,7 +17,7 @@ import dynamic from 'next/dynamic';
 import {getJson} from '@/lib/get-json';
 import {chartColor} from '@/lib/chart-palette';
 import {M, V, F, contractOf, deskApi} from './desk-core';
-import {DESK_KEY} from './useDeskReads';
+import {DESK_KEY} from './desk-reads';
 import styles from './DeskTools.module.css';
 
 export const DESK_CHART_DRAWER = 'desk-chart';

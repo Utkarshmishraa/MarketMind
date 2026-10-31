@@ -1,5 +1,3 @@
-import {createLearnPreference} from '../ui/learn-preference';
-
 // T-394 teaching for the shell (review must-fix 8): a "why?" for each strip pill. Every market fact is printed from
 // core/config (session_schedule.yaml with its NSE circulars, market_calendar.json, risk.yaml, ideas.yaml,
 // broker_rules.yaml) or from the source named next to it; nothing here is a new rule.
@@ -70,5 +68,3 @@ export const TOUR = [
   ['Ready', 'Ready to trade, or the one thing to fix first; it opens System › Health, where every check has its fix. MarketMind places no orders (the ? menu).'],
 ];
 
-export const LEARN_KEY = 'mia.shell.learn';
-export const {readLearn, writeLearn} = createLearnPreference(LEARN_KEY);

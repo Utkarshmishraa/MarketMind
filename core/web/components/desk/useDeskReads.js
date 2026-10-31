@@ -3,46 +3,25 @@
 // data hub: one leader tab per browser, ETag 304s, list deltas; push first: a change event of the Orchestrator stream
 // re-reads what it names at once, useDataHubBridge). T-1607: the sources the shell and the Charts list also read are the
 // shared datasets (hooks/query-core DATASETS: monitorDesk, deskIdeas, deskInbox, riskDay; one cache entry for every
-// reader); the Desk's other sources keep their desk-model.js SOURCES periods with the same hub keys. The shell's one
+// reader); the Desk's other sources keep their desk-sources.js SOURCES periods with the same hub keys. The shell's one
 // session/mode answer comes from lib/shell-session, so no URL is read twice. Like the old Desk's data object
 // (desk-v2.js sub), each source keeps its LAST answer through a failed refresh with its read time (`at`) and the failure
 // in words (`err`): /monitor's rows stay with "Orchestrator DOWN · rows as of" (monitorError), the NIFTY watch says
 // "last answer (refresh failed)" (desk-watch.js afterFailure); /risk-day and the family evidence never show a last
 // good figure after a failure (unknown, as the old Desk).
 import {useEffect, useMemo, useRef, useState} from 'react';
+// T-2524: the read table and each read's query options are ./desk-reads.js, which the Desk page starts before this code
+// has downloaded (startDeskReads); the same keys here, so those reads are joined, never repeated.
 import {useQueries, useQuery, useQueryClient} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
-import {canonicalKey, pollPeriod} from '@/lib/data-hub';
-import {rebuildRetry, refetchOnReturn, sessionPeriod} from '@/lib/poll-cadence';
 import {datasetKey, datasetQuery, useServedSchedule} from '@/hooks/query-core';
 import {useShellSession} from '@/lib/shell-session';
 import {useMarketIndices} from '@/hooks/useMarketIndices';
-import {M, F, deskApi, deskSource} from './desk-core';
-
-// the sources this Desk reads (TEST replay and the alert cap: useDeskTest.js; /test-mode: the app's hooks/useTestMode)
-const NAMES = ['monitor', 'picks', 'observed', 'plan', 'budget', 'ideas', 'config', 'history', 'alertHistory', 'dayPolicy', 'niftyCtx', 'familyEvidence', 'watch', 'acks', 'outcomes'];
-// T-1607: the Desk sources that are shared datasets (the same URL as desk-model.js SOURCES; tests/e2e checks it)
-export const DESK_DATASETS = Object.freeze({monitor: 'monitorDesk', ideas: 'deskIdeas', history: 'deskInbox'});
-export const DESK_KEY = 'react-desk';
-const urlOf = name => (name === 'alertHistory' ? `${deskSource('alertHistory')}?date=${encodeURIComponent(F.todayIst())}` : deskSource(name));
-
-// T-1715: the plan's `rebuilding: true` answer is asked again once ~5 s later (lib/poll-cadence, the Dashboard's rule too)
-const RETRY = Object.freeze({plan: rebuildRetry()});
-export const deskReadMaxAge = name => (RETRY[name]?.freshRead() ? 0 : Math.floor(M.SOURCES[name].ms * 0.8));
-export const deskReadPeriod = (name, data) => {
-  const ms = sessionPeriod(pollPeriod(urlOf(name), M.SOURCES[name].ms));
-  return RETRY[name] && ms ? RETRY[name].period(data, ms) : ms;
-};
+import {M, deskApi} from './desk-core';
+import {DESK_DATASETS, DESK_KEY, DESK_READ_NAMES as NAMES, deskReadQuery} from './desk-reads';
 
 export function useDeskReads({outcomes = false} = {}) {
-  const queries = useQueries({queries: NAMES.map(name => (DESK_DATASETS[name] ? datasetQuery(DESK_DATASETS[name]) : {
-    queryKey: [DESK_KEY, name], queryFn: () => getJson(urlOf(name), {maxAgeMs: deskReadMaxAge(name)}),
-    meta: {hub: canonicalKey(urlOf(name))}, enabled: name !== 'outcomes' || outcomes,
-    // time-awareness G10 #10: off-market every Desk source polls at the one slow cadence and re-reads when the tab comes back
-    refetchInterval: query => deskReadPeriod(name, query.state.data), refetchIntervalInBackground: false,
-    refetchOnWindowFocus: refetchOnReturn, retry: false,
-    staleTime: Math.min(M.SOURCES[name].ms, 15_000),
-  }))});
+  const queries = useQueries({queries: NAMES.map(name => deskReadQuery(name, {outcomes}))});
   const risk = useQuery(datasetQuery('riskDay'));
   // T-2394: the index watch row's live index price is the shell's ONE /api/market/indices read (a reader: no timer here)
   const indices = useMarketIndices();

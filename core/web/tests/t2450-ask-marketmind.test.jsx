@@ -3,8 +3,9 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import AskMarketMind from '@/components/ask/AskMarketMind';
-import {AI_FAILED_PLAIN, AI_OFF_PLAIN, ASK_EVENT, NOT_AVAILABLE, askBody, openAsk, plainReason, askReducer, factRows, initialAsk, providerLabel, sourceLines, symbolFromQuestion,
-  symbolFromSearch} from '@/lib/ask-marketmind';
+import {AI_FAILED_PLAIN, AI_OFF_PLAIN, NOT_AVAILABLE, askBody, plainReason, askReducer, factRows, initialAsk, providerLabel, sourceLines, symbolFromQuestion}
+  from '@/lib/ask-marketmind';
+import {ASK_EVENT, openAsk, symbolFromSearch} from '@/lib/ask-open';
 
 const FACTS = {symbol: 'SIMSTOCK', items: {
   price: {available: true, last: 812.5, change_pct: 1.4, source: 'KITE', as_of: '2026-10-30T09:02:00+00:00', stale: false},

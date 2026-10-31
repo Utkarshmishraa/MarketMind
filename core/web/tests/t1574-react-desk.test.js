@@ -2,6 +2,7 @@
 // snoozed alert groups from GET /alerts/acks, and the read-only rule. SIMULATED inputs only.
 import {describe, expect, it} from 'vitest';
 import {ackState, deskReadOnly, M, V} from '@/components/desk/desk-core';
+import {DESK_SOURCES} from '@/components/desk/desk-reads';
 
 describe('T-1574 desk core', () => {
   it('reads acknowledged and snoozed groups; a CRITICAL group is never snoozed', () => {
@@ -25,6 +26,6 @@ describe('T-1574 desk core', () => {
   it('runs the Desk\'s own modules (imported, not copied)', () => {
     expect(typeof M.buildDesk).toBe('function');
     expect(typeof V.caseHead).toBe('function');
-    expect(M.SOURCES.monitor.url).toBe('/api/ideas/monitor?mode=live&view=desk');
+    expect(DESK_SOURCES.monitor.url).toBe('/api/ideas/monitor?mode=live&view=desk');   // T-2524: lib/desk-logic/desk-sources.js
   });
 });
