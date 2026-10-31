@@ -80,7 +80,8 @@
 .ui-tone[data-tone="info"] { color: var(--muted); }
 
 /* ---- card grid (section 3.3, T-2115 owner 28-29 Oct): a masonry of one-pixel rows. CardGrid gives each card the rows of
-   its own measured height plus the gap (grid-row-end: span n), so a card is exactly as tall as its content: no stretch,
+   its own measured height plus the gap, starting where breakpoint.js placeCards puts it (T-2507 L: the column that ends
+   highest, so no column is left with a hole), so a card is exactly as tall as its content: no stretch,
    no equal-height rows, align-self start; the next card in a column sits one gap below it. Columns: --cols (CardGrid).
    T-1643: --card-min-w = the narrowest card the grid draws (CardGrid fits its columns to it: breakpoint.js fitCols);
    its value is mia/config/ui/layout.json cardMinW (generated into ui-tokens.css by scripts/ui_tokens.py). ---- */

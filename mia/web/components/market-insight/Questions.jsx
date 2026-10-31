@@ -73,7 +73,7 @@ function AnswerCard({ id, ctx, facts, chips = null, drawers = [], extra = null, 
         {/* the age chip last: its width changes ("30 s" -> "1 min") and nothing follows it to be moved */}
         <p className={s.delta} data-compact-line>
           <Fresh st={st} data={query?.data} staleAfter={ctx.staleAfter} />
-          {chips || delta ? <span className={s.deltaText} title={delta ? `Δ ${delta}` : 'Readings are context, never a recommendation'}>{chips}{chips && delta ? ' ' : ''}{delta ? `Δ ${delta}` : ''}</span> : null}
+          {chips || delta ? <span className={s.deltaText} title={delta ? `Δ ${delta}` : 'Readings are context, never a recommendation'}>{chips}{chips && delta ? ' ' : ''}{delta ? `Change ${delta}` : ''}</span> : null}
         </p>
         {extra}
       </div>
@@ -118,7 +118,7 @@ export function Q1View({ ctx }) {
     { label: 'Between them', value: isNum(walls?.rangePts) ? `${walls.rangePts} pts` : DASH, sub: 'largest put ↔ call' },
   ];
   return (
-    <View ctx={ctx} answer={<AnswerCard id="q1" ctx={ctx} facts={facts} drawers={['oiTable', 'oi']} query={ctx.data.oi} />} side={
+    <View ctx={ctx} answer={<AnswerCard id="q1" ctx={ctx} facts={facts} drawers={['oi']} query={ctx.data.oi} />} side={
       <MiCard name="pcr" title="PCR (OI) by window" st={cardState(ctx.data.atm, ctx)} data={entry || ctx.data.atm?.data} staleAfter={ctx.staleAfter} className={s.grow1}
         info={`Puts per call over a named strike window; ±20 is the recorded ATM ±20 window. 1.00 = parity, arithmetic, not a signal. The ${fixed(PCR_BAND.bearishBelow, 2)} / ${fixed(PCR_BAND.bullishAbove, 2)} ticks are the page's PCR band: ${UNCALIBRATED}, no primary source; a high PCR can mean put writing or put hedging.`}>
         <PcrGauge entry={entry} oi={oi} />
@@ -237,8 +237,9 @@ export function Q2View({ ctx }) {
     // no sub-line, so the words arriving after the first paint move nothing beside them
     { label: 'Calls', value: counts.strikes ? <span className={s.glyphRow}><AddCutCounts side={counts.ce} /></span> : DASH, title: `Calls, ATM ±2 build-up: ${countsWords(counts.ce)}` },
     { label: 'Puts', value: counts.strikes ? <span className={s.glyphRow}><AddCutCounts side={counts.pe} /></span> : DASH, title: `Puts, ATM ±2 build-up: ${countsWords(counts.pe)}` },
-    { label: 'ATM strike PCR', value: isNum(atmRow?.strike_pcr) ? fixed(atmRow.strike_pcr, 2) : DASH, sub: 'put OI ÷ call OI' },
-    { label: 'Window', value: since || DASH, sub: windowText },
+    // T-2507 L: the one-strike ratio is the drawer's (the KPI strip owns puts vs calls near the price)
+    ctx.compact ? null : { label: 'ATM strike PCR', value: isNum(atmRow?.strike_pcr) ? fixed(atmRow.strike_pcr, 2) : DASH, sub: 'put OI ÷ call OI' },
+    { label: ctx.compact ? 'Since' : 'Window', value: since || DASH, sub: windowText },
   ];
   const cell = (leg, sideName, r) => (
     <td data-cell={sideName} data-strike={r.strike}
@@ -313,7 +314,7 @@ export function ScaleRows({ title, rows, lo, hi, marks = [], format }) {
  * away from the strike column, OI cut grows toward it (a lighter, hatched step), and the value carries its sign. */
 const MIRROR_KEY = 'outward = OI added · ▨ toward the strike = OI cut';
 export function MirrorBars({ rows, compact = false }) {
-  if (!rows.length) return <p className={s.dim}>no ATM ±2 rows</p>;
+  if (!rows.length) return <p className={s.dim}>no strikes near the price yet</p>;
   const max = Math.max(1, ...rows.flatMap(r => [Math.abs(r.ce || 0), Math.abs(r.pe || 0)]));
   const value = v => formatOiLakh(v, { sign: true }).replace(/^-/, '−');
   const track = (v, side) => {
@@ -352,13 +353,13 @@ export function Q3View({ ctx }) {
   const name = contract ? `${fmtStrike(contract.strike)} ${contract.type}` : DASH;
   const loading = chainSt.kind === 'LOADING';
   const facts = [
-    { label: 'Contract', value: name, sub: loading ? 'Loading option chain…' : !contract ? 'pick a contract' : liq ? `${ctx.symbol} · ${contract.atm ? 'ATM' : 'picked'}` : 'not in the loaded chain' },
+    { label: 'Contract', value: name, sub: loading ? 'Loading option chain…' : !contract ? 'pick a contract' : liq ? `${ctx.symbol} · ${contract.atm ? 'nearest strike' : 'picked'}` : 'not in the loaded chain' },
     { label: 'Premium', value: liq?.ltp === null || !liq ? DASH : price(liq.ltp), sub: 'last traded' },
     { label: 'Spread', value: liq?.spreadPct === null || !liq ? DASH : `${liq.spreadPct}%`, sub: liq?.spread === null || !liq ? 'no bid/ask' : `₹${liq.spread.toFixed(2)} · ₹${liq.spreadLot?.toFixed(2) ?? 'n/a'}/lot` },
     { label: '1 lot', value: liq?.costLot === null || !liq ? DASH : `₹${Math.round(liq.costLot).toLocaleString('en-IN')}`, sub: isNum(lotSize) ? `premium × ${lotSize}` : 'lot size n/a' },
   ];
   return (
-    <View ctx={ctx} glance={<IvSmile chain={chain} frozen={frozen.frozen} contract={contract} />} answer={<AnswerCard id="q3" ctx={ctx} facts={facts} drawers={['chain', 'pvo', 'optionChart']} query={data.chain} />} side={
+    <View ctx={ctx} answer={<AnswerCard id="q3" ctx={ctx} facts={facts} drawers={['chain', 'pvo', 'optionChart']} query={data.chain} />} side={
       <MiCard name="iv" className={s.grow1} title={<span title={modelIvNote(chain?.iv_basis)}>{MODEL_IV_LABEL} ⓘ</span>} infoLabel="Model IV" tag={<Tag kind="MODEL" title={modelIvNote(chain?.iv_basis)} />}
         info={`${modelIvNote(chain?.iv_basis)} Per strike, calls and puts, from the loaded chain.`}>
         <IvSmile chain={chain} frozen={frozen.frozen} contract={contract} />

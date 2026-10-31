@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
 import AtmSignalsTable from '../components/market-insight/AtmSignalsTable.jsx';
 import { ConfluenceView } from '../components/market-insight/OptionConfluenceTab.jsx';
-import { IndexChartView } from '../components/market-insight/IndexChartTab.jsx';
 import { OptionChartView } from '../components/market-insight/OptionChartTab.jsx';
 import { SignalBlock } from '../components/market-insight/SignalRadarTab.jsx';
 import { OiSymbolBlock } from '../components/market-insight/OiAnalyticsTab.jsx';
@@ -11,6 +10,7 @@ import { PriceVsOiView } from '../components/market-insight/PriceVsOiTab.jsx';
 import { SmartOiView } from '../components/market-insight/SmartOiTab.jsx';
 import { ChainView } from '../components/market-insight/OptionChainTab.jsx';
 import { SmartMoneyBlock } from '../components/market-insight/SmartMoneyTab.jsx';
+import { symbolPicks } from '../components/market-insight/research-model.js';
 import * as F from './market-insight-fixtures.js';
 import { FIXTURE_RENDERERS, OptionsPrint, SCREEN_DATA } from './market-insight-screen-fixtures.jsx';
 
@@ -28,10 +28,9 @@ const labCols = [{ live: F.q(F.LAB_STRIKES), timeline: F.q(F.LAB_TIMELINE) }, { 
 const SCREENS = {
   shell: () => ALL_Q.map(renderQuestion).join(' '),
   // T-1402: the Insight header is retired: the pair is a card control, the source a chip; Refresh is the app header's (t1394-shell)
-  header: () => renderScreen({ q: 'q1' }),
+  header: () => `${renderScreen({ q: 'q1' })} | ${symbolPicks({}).indices.map(i => i.label).join(' · ')}`,
   atm: () => R(<AtmSignalsTable data={F.ATM} loading={false} {...base} />),
   confluence: () => R(<ConfluenceView symbol="NIFTY" range={2} filter="ALL" data={F.CONFLUENCE} loading={false} setSymbol={noop} setRange={noop} setFilter={noop} {...base} />),
-  indexChart: () => R(<IndexChartView symbol="NIFTY" setSymbol={noop} interval={5} setInterval={noop} data={F.SMART_OI} loading={false} {...base} />),
   optionChart: () => R(<OptionChartView symbol="NIFTY" setSymbol={noop} optionType="CE" setOptionType={noop} strike={25000} setStrike={noop}
     active={F.q(F.ACTIVE)} candles={F.q(F.CANDLES)} atm={atm} {...base} />),
   radar: () => R(<SignalBlock symbol="NIFTY" sig={F.DECISION} spot={25010.5} loading={false} {...base} />),
@@ -49,7 +48,7 @@ const SCREENS = {
 export const CHECKLIST = {
   shell: [
     ['Tab: LIVE ATM ± 2 SIGNALS & MATRIX', 'Live ATM ± 2 signals & matrix'], ['Tab: OPTION CONFLUENCE (ATM ± 2)', 'Option confluence (ATM ± 2)'],
-    ['Tab: INDEX PINESCRIPT CHART', 'Index chart'], ['Tab: OPTION PINESCRIPT CHART', 'Option chart'], ['Tab: SIGNAL RADAR & TRADE GUIDE', 'Signal radar & trade guide'],
+    ['Tab: OPTION PINESCRIPT CHART', 'Option chart'], ['Tab: SIGNAL RADAR & TRADE GUIDE', 'Signal radar & trade guide'],
     // T-895: the original paper bot (SMART TRADE BOT tab) is removed: MarketMind never trades (lead review, R-107)
     ['Tab: CALL vs PUT OI ANALYTICS', 'Call vs put OI analytics'], ['Tab: STRIKE BUILDUP LAB', 'Strike buildup lab'],
     ['Tab: PRICE vs OI MATRIX', 'Price vs OI matrix'], ['Tab: SMART OI TRENDS', 'Smart OI trends'], ['Tab: OPTION CHAIN MATRIX', 'Option chain matrix'],
@@ -57,7 +56,7 @@ export const CHECKLIST = {
   ],
   // T-1141 (owner 20 Oct): the session state, its IST time and the Kite status are shown once, in the app shell's top bar
   // (tests/shell.test.jsx, e2e t1141-shell-header); the Insight header keeps the pair, its data source and refresh
-  header: [['Pair: NIFTY & BANKNIFTY', 'NIFTY & BANKNIFTY'], ['Pair: FINNIFTY & MIDCAP', 'FINNIFTY & MIDCAP'],
+  header: [['Pair: NIFTY & BANKNIFTY', 'NIFTY · BANK NIFTY'], ['Pair: FINNIFTY & MIDCAP', 'FIN NIFTY · MIDCAP'],   // T-2507 L: the one index picker
     ['Data source', 'KITE LIVE']],   // T-1402: "Manual refresh" is the app header's Refresh (one place; t1394-shell checks it)
   // T-1402 (T-1394 2.1): the index name, last price, change and % badge live once, in the Market & status panel (t1394-shell)
   // T-2507: the original ticker bar's one field (the index day range) is the Dashboard's (index-day in lib/fact-homes.json)
@@ -85,7 +84,6 @@ export const CHECKLIST = {
     ['TRENDDIR', 'TrendDir'], ['SHONYA', 'Shonya'], ['PROXIMITY', 'Proximity'], ['SCORE', 'Score'], ['BIAS', 'Bias'], ['ACTIONABLE SIGNAL & INTERPRETATION', 'Signal & interpretation'],
     ['5M CHART', '5m chart'], ['distance | moneyness', '-10.5 pts | CE:ITM PE:OTM'], ['Interpretation text', 'Consistent with call buying (OI +1.50 L, price +4.2%)'],
   ],
-  indexChart: [['Index: selector', 'Index:'], ['Interval 1M/3M/5M/15M', '15M'], ['LIVE CANDLES', 'LIVE CANDLES']],
   optionChart: [['Index:', 'Index:'], ['CALLS (CE) / PUTS (PE)', 'Puts (PE)'], ['5-MIN CANDLES', '5-MIN CANDLES'], ['ATM ± 2 Strikes: pills', 'ATM ± 2 strikes:'],
     ['pill LTP', '₹120.5'], ['pill OTT state', '▲ OTT'], ['Title SYM STRIKE TYPE (5-Min Option Chart)', 'NIFTY 25000 CE (5-min option chart)'],
     ['Trigger badge', 'Option above its OTT (rule reading, unvalidated)'], ['Option Premium (LTP)', 'Option premium (LTP)'], ['PineScript OTT Line', 'OTT line'],
@@ -166,7 +164,6 @@ export const LOCATIONS = {
   header: { q: 'q1', where: 'strip (on every question)' },
   atm: { q: 'ref', drawer: 'matrix', where: 'Rules · Reference (T-895, was Q4) · Full ATM ±2 signals matrix drawer' },
   confluence: { q: 'ref', drawer: 'confluence', where: 'Rules · Reference (T-895, was Q4) · Option confluence drawer (T-608)' },
-  indexChart: { q: 'q1', drawer: 'indexChart', where: 'Find a contract · Index chart drawer (T-2507: the index day is the Dashboard\'s)' },
   optionChart: { q: 'q3', drawer: 'optionChart', where: 'Q3 Is this option liquid? · 5-minute option chart drawer' },
   radar: { q: 'ref', drawer: 'rules', where: 'Rules and reference drawer · Radar score breakdown (collapsed)' },
   oi: { q: 'q1', drawer: 'oi', where: 'Q1 Where is open interest concentrated? · OI timeline and strike OI drawer' },
@@ -195,14 +192,14 @@ describe('field checklist, v2 layout: every field is reachable at its new locati
   it('every checklist screen has a location (none dropped) and the count is unchanged', () => {
     expect(Object.keys(LOCATIONS).sort()).toEqual(Object.keys(CHECKLIST).sort());
     const total = Object.values(CHECKLIST).reduce((n, rows) => n + rows.length, 0);
-    expect(total).toBeGreaterThanOrEqual(270);   // T-895: 20 paper-bot fields removed with the bot
+    expect(total).toBeGreaterThanOrEqual(267);   // T-895: 20 paper-bot fields removed with the bot; T-2507 L: the 4 index-chart fields (Charts owns the index chart)
   });
 
   for (const [screen, rows] of Object.entries(CHECKLIST)) {
     const loc = LOCATIONS[screen];
     it(`${screen} -> ${loc.where}: ${rows.length} fields`, () => {
     // T-640 keeps the complete matrix on the standalone chain screen; its v2 drawer uses the selectable compact view.
-    const t = screen === 'chain' ? SCREENS.chain() : loc.q === 'all' ? ALL_Q.map(renderQuestion).join(' ') : renderScreen(loc);
+    const t = screen === 'chain' || screen === 'header' ? SCREENS[screen]() : loc.q === 'all' ? ALL_Q.map(renderQuestion).join(' ') : renderScreen(loc);
       const native = screen === 'shell' ? rows.map(([orig, label]) => [orig, `from ${label}`]) : rows;
       const missing = native.filter(([, label]) => !t.includes(label)).map(([orig, label]) => `${orig} -> "${label}"`);
       expect(missing).toEqual([]);

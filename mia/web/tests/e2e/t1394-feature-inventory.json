@@ -713,7 +713,7 @@
    "items": [
     {
      "id": "INS-02",
-     "sel": "role=group[name=\"Index pair\"]"
+     "sel": "role=group[name=\"Indices\"]"
     },
     {
      "id": "INS-04",
@@ -721,7 +721,7 @@
     },
     {
      "id": "INS-07",
-     "sel": "role=group[name=\"Context index\"]"
+     "sel": "role=group[name=\"Indices\"]"
     },
     {
      "id": "INS-16",
@@ -733,7 +733,7 @@
     },
     {
      "id": "INS-19",
-     "sel": "[data-drawer-launcher=\"rules\"]"
+     "sel": "[data-tools-more]"
     },
     {
      "id": "INS-20",

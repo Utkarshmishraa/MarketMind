@@ -80,7 +80,7 @@ describe('T-2320 the OI overlay from a chain answer', () => {
       {on: ALL_ON, symbol: 'NIFTY', nowMs: at('2026-10-07', '22:00')});
     expect(fallback.lines).toEqual([]);
     expect(fallback.missing).toEqual(['support', 'resist', 'maxPain', 'pcr']);
-    expect(fallback.note).toContain('not in this chain answer: Put OI wall, Call OI wall, Max pain, PCR');
+    expect(fallback.note).toContain('not in this chain answer: Most put positions, Most call positions, Least paid out at expiry, Puts vs calls');
   });
 
   it('nothing on reads nothing; a stock has no chain; loading and a failed read are said, never drawn', () => {

@@ -53,11 +53,15 @@ export function researchFromParams(params = {}) {
   return {symbol: subject.symbol};
 }
 
+// T-2507 L (owner 31 Oct): the ONE index picker of the Options page, in plain short names (was two pair switches and a
+// context switch); a symbol not named here keeps its Charts label
+export const PICKER_LABELS = Object.freeze({NIFTY: 'NIFTY', BANKNIFTY: 'BANK NIFTY', FINNIFTY: 'FIN NIFTY', MIDCPNIFTY: 'MIDCAP'});
+
 /** The picker: the option indices as buttons, and stocks of the loaded ticker universe matching the typed text. */
 export function symbolPicks({universe = null, query = '', limit = 12} = {}) {
   const typed = String(query || '').trim();
   return {
-    indices: INDICES.map(i => ({symbol: i.symbol, label: i.label})),
+    indices: INDICES.map(i => ({symbol: i.symbol, label: PICKER_LABELS[i.symbol] || i.label})),
     stocks: typed ? stockChoices(universe || {}, typed, limit) : [],
   };
 }
