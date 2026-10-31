@@ -45,7 +45,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from shared.contracts.event_kinds import TERMINAL_EVENT_KINDS
+from shared.contracts.event_kinds import closes_idea
 from shared.data_dirs import BACKTEST_DATA_DIR   # T-2519: the one list of the data folders
 from ideas.paper_ledger import LIVE, PaperLedger, ledger_path
 from ideas import clock as clk, reward_risk
@@ -202,9 +202,13 @@ def entry_event(events: list[dict]) -> dict | None:
 
 
 def exit_event(events: list[dict], entry: dict | None) -> dict | None:
+    """The event that ended the idea at or after its entry. T-2530: the one rule ``closes_idea`` (a terminal kind, or a
+    staged target TARGET_n_HIT the engine marked final), so an idea that ended on its final staged target has an
+    exit."""
     after = _at((entry or {}).get("at"))
     for e in events:
-        if e["type"] in TERMINAL_EVENT_KINDS and (after is None or (_at(e["at"]) or after) >= after):
+        if (closes_idea(e["type"], (e.get("detail") or {}).get("final"))
+                and (after is None or (_at(e["at"]) or after) >= after)):
             return e
     return None
 
