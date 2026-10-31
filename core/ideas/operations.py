@@ -385,7 +385,7 @@ class Operations:
         return result
 
     def slow(self, now=None):
-        """T-1661: pages and data reads over their budget (GET /api/operations/slow; contract docs/SYSTEM_STATUS.md).
+        """T-1661: pages and data reads over their budget (GET /api/operations/slow; contract docs/ARCHITECTURE.md section 11).
         Cached SLOW_CACHE_SECONDS; reads the raw page_timing rows without flushing the writer (at most one flush late).
         An item that becomes an INCIDENT logs one warning; one info line when it is back within budget."""
         now = now or datetime.now(timezone.utc)
@@ -589,7 +589,7 @@ class Operations:
             return {'items': await asyncio.to_thread(self.events, event, limit)}
         @router.get('/slow')
         async def slow():
-            """T-1661: pages and data reads over budget, worst first (contract: docs/SYSTEM_STATUS.md). Read-only."""
+            """T-1661: pages and data reads over budget, worst first (contract: docs/ARCHITECTURE.md section 11). Read-only."""
             return await asyncio.to_thread(self.slow)
         @router.post('/batch')
         async def batch():
@@ -612,7 +612,7 @@ class Operations:
 
         @outer.get('/api/system/status')
         async def system_status(request: Request):
-            """Cached platform health for the shell strip (contract: docs/SYSTEM_STATUS.md)."""
+            """Cached platform health for the shell strip (contract: docs/ARCHITECTURE.md section 11)."""
             return await status_model(request).get()
 
         # T-1216: the AI admin board's one read model (cached, single flight), built on the same status model.

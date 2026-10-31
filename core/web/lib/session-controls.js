@@ -207,7 +207,7 @@ export function buildControls({overview = null, today = null, testMode = null, e
     id: 'recorder', name: 'Session recorder', state: rec?.status === 'PASS' ? 'on' : rec?.status === 'FAIL' ? 'off' : 'unknown',
     value: rec?.detail || (today ? 'not reported' : 'checking…'),
     affects: 'Timing evidence for the after-market review (reads the ideas service inbox only). Starts itself at 08:50.',
-    change: 'Starts automatically; manual start in docs/MONDAY_RUNBOOK.md §12 (Tools).',
+    change: 'Starts automatically; manual start in docs/OPERATIONS.md section 1 (mm start).',
   });
 
   // After-close batch jobs.

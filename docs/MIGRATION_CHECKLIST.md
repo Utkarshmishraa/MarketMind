@@ -4,7 +4,7 @@
 | Topic | File |
 |---|---|
 | Permanent rules, navigation, workflow | `CLAUDE.md` |
-| Product purpose, history, why | `docs/PROJECT_CONTEXT.md` |
+| Product purpose, history, why | `README.md`, `docs/DECISIONS.md` |
 | Services, boundaries, data flows, AI routing, topology, remote access | `docs/ARCHITECTURE.md` |
 | What works, what is open, doc-vs-code discrepancies | `docs/CURRENT_STATE.md` |
 | Decisions, rejected approaches, assumptions to revalidate | `docs/DECISIONS.md` |
@@ -41,11 +41,26 @@ Facts moved from Claude's local auto-memory into these docs:
 
 ## 3. Configuration to set up on the new machine
 
-Target values (WSL, Docker Desktop, containers, scheduled tasks, Tailscale, memory) are in the known-good snapshot `docs/MACHINE_BASELINE.md` (24 Oct 2026).
+Known-good baseline of `utkarsh-1` (owner, 24 Oct 2026: "keep the setting snapshot with us for future ref"; compare
+after a restart, a Windows / WSL / Docker update or a move; no secrets):
+- **Windows:** 31.4 GB RAM, 24 logical CPUs. Fast Startup is on, so a true clean start is **Restart**, not Shut down.
+  Docker Desktop does not start at sign-in (owner 24 Oct): start it before the market opens. Tailscale service
+  Automatic (check `Get-Service Tailscale` when the address fails).
+- **WSL** (`%USERPROFILE%\.wslconfig`): `[wsl2] memory=14GB, processors=22`, `[experimental] autoMemoryReclaim=dropCache`;
+  Ubuntu-22.04 (tests, gates) and docker-desktop share one VM. The gate runs under a 6 GB memory cap.
+- **Docker Desktop:** resource saver off; build cache capped at 4 GB (pruned daily). Container limits are in
+  `deploy/docker/compose.yaml` (decisions 4 GB / 4 CPUs and jobs 6 GB / 4 CPUs are the largest); real use after a
+  restart was about 0.9-1.6 GB for all eight.
+- **Scheduled tasks** (`MarketMind *`): Docker watchdog every minute, hourly safety copy in session, morning check
+  08:30 weekdays, after-close copy 16:10, daily cleanup 16:30 and 23:30, nightly snapshot 04:30, weekly image scan
+  Sunday 10:00.
+- **Memory:** 57-58 % in use right after start, 45-50 % after the first reclaim, ~63 % with the local copy running.
+- Re-read the values: `Get-Content $env:USERPROFILE\.wslconfig`, `wsl.exe --version`, `tailscale serve status`,
+  `Get-ScheduledTask | Where-Object TaskName -like 'MarketMind*'`, `docker system df`, `docker ps`.
 - **Clone:** `git clone https://github.com/Utkarshmishraa/MarketMind.git`, then
   `git checkout develop`, then `git config core.hooksPath .githooks`.
 - **Git identity:** `git config user.name` and `user.email` (the user's own).
-- **Install the runtime:** Docker Desktop (WSL2 backend), then follow `docs/DOCKER-LOCAL.md` and the deploy commands in
+- **Install the runtime:** Docker Desktop (WSL2 backend), then the remote-access and Kite-callback steps in `docs/OPERATIONS.md` section 11 and the deploy commands in
   `docs/COMMANDS.md` (`scripts/mm.ps1 deploy <sha>`). WSL Ubuntu-22.04 is only needed for the release gate
   (`core/scripts/bootstrap-wsl.sh`). Pull the Ollama models the machine can hold.
 - **WSL networking (gate only):** `.wslconfig` mirrored mode is used on the live machine. Choose deliberately on a dev

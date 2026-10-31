@@ -29,11 +29,13 @@ STACK_NAME = re.compile(r"""['"]marketmind-(?:prod|dev|local)['"]""")
 CODE_GLOBS = ["deploy/docker/*.ps1", "deploy/docker/*.sh", "deploy/docker/*.py", "scripts/*.ps1", "scripts/*.sh",
               "scripts/*.py", "scripts/*.cjs"]
 # Live docs a person follows to open or run the app (history, reviews, designs and the board are records, not guides).
-LIVE_DOCS = ["README.md", "AGENTS.md", "CLAUDE.md", "docs/OWNER-GUIDE.md", "docs/COMMANDS.md", "docs/ARCHITECTURE.md",
-             "docs/OPERATIONS.md", "docs/DOCKER-LOCAL.md", "docs/PROJECT_CONTEXT.md", "docs/MONDAY_RUNBOOK.md",
-             "docs/AI_MIGRATION_PLAN.md", "docs/missions/2026-10-ui-quality-mission.md", "core/README.md", "core/AGENTS.md",
-             "core/CLAUDE.md", "core/SERVICE_RESPONSIBILITIES.md", "ai/AGENTS.md", "docs/CURRENT_STATE.md", "docs/PROCESS.md",
-             "docs/architecture/routes-and-environments.md", "docs/transformation/README.md",
+# T-2529: the folded docs' facts now live in README.md, docs/OPERATIONS.md, docs/ARCHITECTURE.md, docs/CODEX_PROMPT.md
+# and docs/MIGRATION_CHECKLIST.md, which this list checks instead.
+LIVE_DOCS = ["README.md", "AGENTS.md", "CLAUDE.md", "docs/COMMANDS.md", "docs/ARCHITECTURE.md",
+             "docs/OPERATIONS.md", "docs/CODEX_PROMPT.md", "docs/MIGRATION_CHECKLIST.md", "docs/DECISIONS.md",
+             "docs/AI_MIGRATION_PLAN.md", "core/AGENTS.md",
+             "core/CLAUDE.md", "ai/AGENTS.md", "docs/CURRENT_STATE.md", "docs/PROCESS.md",
+             "docs/architecture/routes-and-environments.md",
              ".claude/skills/mm-live-check/SKILL.md"]
 # T-1603 (owner 24 Oct 2026): live 127.0.0.1:4000, local copy localhost:3000. The old live/local ports 3300 and 3400
 # (with or without a host) and the long-retired preview ports are gone from every live doc and from the scripts.
@@ -123,7 +125,7 @@ def test_removed_routes_and_launchers_stay_removed():
     assert not (ROOT / "core" / "web" / "lib" / "data-sources.js").exists()
     assert '"/api/sources"' not in (ROOT / "core" / "market_data" / "api.py").read_text(encoding="utf-8")
     assert not (ROOT / "core" / "web" / "scripts" / "ensure-single-dev-server.mjs").exists()
-    assert not (ROOT / "docs" / "RUN-AND-DEBUG.md").exists()   # duplicate of docs/OWNER-GUIDE.md + this page
+    assert not (ROOT / "docs" / "RUN-AND-DEBUG.md").exists()   # duplicate of README.md's owner page + this page
     assert '"tasks"' not in (ROOT / "MarketMind.code-workspace").read_text(encoding="utf-8")   # the :3017 preview task
     assert "marketmind-local" not in (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8-sig")
     assert {r["path"] for r in ROUTES["removed"]} >= {"/documentation/:id", "/api/data-sources", "/api/shell/context",

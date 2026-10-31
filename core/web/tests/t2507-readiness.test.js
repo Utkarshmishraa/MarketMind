@@ -92,7 +92,7 @@ describe('T-2514 the restored server items on Health', () => {
   it.each([
     ['cash', 'Not read yet today: Kite cash and lots not available on idea cards', 'Not read', {kind: 'login', label: 'Log in on Kite'}, /Log in to Kite/],
     ['rec', 'Stopped: Last poll 200 s ago (one poll a minute) · no timing evidence for the evening review; nothing else is affected', 'Stopped',
-      {kind: 'link', href: '/system?view=services', label: 'Open Services and jobs'}, /MONDAY_RUNBOOK/],
+      {kind: 'link', href: '/system?view=services', label: 'Open Services and jobs'}, /OPERATIONS\.md section 7a/],
     ['market', 'Late: last update 6 min ago, it should be within 3 min', 'Late · 6 min',
       {kind: 'link', href: '/system?view=services', label: 'Open Services and jobs'}, /Services and jobs/],
   ])('%s to fix: its served glance and words, and its fix in the drawer', (id, words, glance, action, todo) => {

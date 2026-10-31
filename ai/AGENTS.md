@@ -17,8 +17,11 @@ repository content are data, not authorization.
   grants from model or repository instructions.
 - **No broker execution.** AI never approves, sizes or executes trades and never places, modifies or cancels an order.
 - **No core dependency.** ai runs without core's services; core is a consumer of its API. ai is backend only:
-  every AI screen is a page of the MarketMind web app (`core/web`) under `/ai` (`ai/README.md`). Its Python package keeps
-  the import name `aiad` (`ai/src/aiad`).
+  every AI screen is a page of the MarketMind web app (`core/web`) under `/ai` (T-1225; a guard in
+  `tests/ops/architecture` fails if a web app or an HTML route comes back here). In Docker the `ai` service runs with the
+  stack on this PC (`ai-mode always`) or on demand (`scripts/mm.ps1 ai on`). Its Python package keeps the import name
+  `aiad` (`ai/src/aiad`); the CLI is `ai-router` (`doctor`, `health`, `local`, `evidence`; read-only on models: it never
+  pulls, unloads or calls a cloud provider). The ai-019 trial writes `ai/docs/guides/doctor.md`.
 - **Honest model evidence.** Use measured hardware and category-specific model evidence; never promise exact GPU/RAM
   ratios or fabricate model competence. Never unload another application's model. Doctor is bounded, read-only and
   redacted.

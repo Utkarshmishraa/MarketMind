@@ -63,7 +63,7 @@ debris="$("${G[@]}" ls-files | grep -Ei '\.(png|jpe?g|gif|webp|patch|orig|rej|ba
 # 6. dated one-off notes at the top of docs/ (owner, 21-22 Oct: session notes and hand-offs go into
 #    docs/CURRENT_STATE.md, commands into docs/COMMANDS.md, ticket history into the task database)
 dated="$(ls -1 docs/*.md 2>/dev/null | grep -Ei '/(.*(RUNBOOK|CHECKLIST|HANDOFF|HANDOVER|QUEUE|NOTES?)|RELEASE-.*|.*20[0-9]{2}-[0-9]{2}-[0-9]{2}.*)\.md$' \
-  | grep -vE '^docs/(MONDAY_RUNBOOK|MIGRATION_CHECKLIST)\.md$')"
+  | grep -vE '^docs/MIGRATION_CHECKLIST\.md$')"
 [ -z "$dated" ] || say "one-off notes in docs/ (merge into docs/CURRENT_STATE.md and delete): $(echo $dated)"
 
 if [ "$bad" = 0 ]; then echo "CLEANUP PASSED"; else echo "CLEANUP FAILED: remove the debris above before pushing"; fi

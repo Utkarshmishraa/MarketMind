@@ -6,7 +6,7 @@ Break things if needed. UX should be involved. Information must be clear, crisp 
 mandatory: do not leave dead code."
 
 Inputs: the read-only audit of every page and model (31 Oct, 15 repeated facts, 14 duplicated computations, 16 facts with
-no home), the System merge findings, the live System audit. Builds on `T-1394-layout-system.md` (shell, page template,
+no home), the System merge findings, the live System audit. Builds on `543472879:docs/designs/T-1394-layout-system.md` (shell, page template,
 cards, drawer); this document replaces its section 6 page contents and adds the fact registry that enforces them.
 
 ## 1. Rules (every page, every card)

@@ -85,7 +85,7 @@ const FIXES = Object.freeze({
   kite: {todo: 'Log in now (live PC only).', action: {kind: 'login', label: 'Log in on Kite'}},
   ban: {todo: 'Retry the NSE fetch, or paste NSE’s list for today.', action: {kind: 'ban', label: 'Fix the ban list'}},
   cash: {todo: 'Log in to Kite; the cash is read on the next request.', action: {kind: 'login', label: 'Log in on Kite'}},
-  rec: {todo: 'Start it by hand (docs/MONDAY_RUNBOOK.md section 12).', action: {kind: 'link', href: '/system?view=services', label: 'Open Services and jobs'}},
+  rec: {todo: 'Start it by hand (docs/OPERATIONS.md section 7a).', action: {kind: 'link', href: '/system?view=services', label: 'Open Services and jobs'}},
 });
 const TAB_NAMES = Object.freeze({'/system?view=kite': 'Kite and accounts', '/system?view=services': 'Services and jobs',
   '/system?view=storage': 'Storage and settings', '/system?tab=ai': 'AI'});

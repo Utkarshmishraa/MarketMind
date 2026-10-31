@@ -47,7 +47,7 @@
   const MIN_INTERVAL_MS = 1000, MAX_BACKOFF_MS = 300000;
   // T-586 follow-up: the safety poll of an event-covered source while the stream is open (technical value, no market rule)
   const PUSH_SAFETY_MS = 120000;
-  // T-586 (docs/ORCHESTRATOR_EVENTS.md): which reads a 'change' event makes stale, by URL (the ONE map: the Desk, the web
+  // T-586 (docs/ARCHITECTURE.md section 11): which reads a 'change' event makes stale, by URL (the ONE map: the Desk, the web
   // hub and the Charts list all use it). T-1380: /monitor is re-read on monitor_changed only. T-2144: a recorded
   // NIFTY context re-reads the NIFTY card; position_changed re-reads the personal positions (the monitor follows with
   // its own monitor_changed). Unknown types name nothing.
@@ -270,7 +270,7 @@
       changedUrls: raw => changedUrls(raw, urls()), pushHealthy: () => pushHealthy};
   }
 
-  // ── T-586: the ONE Orchestrator event stream of the page (docs/ORCHESTRATOR_EVENTS.md) ─────────────────────────────
+  // ── T-586: the ONE Orchestrator event stream of the page (docs/ARCHITECTURE.md section 11) ─────────────────────────────
   // An event only says WHAT changed; the data still comes from the polls above (refreshNow), so there is no second fetch
   // engine. deskPoll.events:
   //   on(type, fn) -> off()   listen to 'change', 'resync' (or 'open' / 'error'); the first listener opens the

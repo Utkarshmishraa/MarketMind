@@ -41,7 +41,7 @@ Section 3 is **live** since the 29-30 Oct releases (PRs #105-#108).
   (`deploy/docker/data-volumes.json`); secrets, the Kite env file, morning check and watchdog files under
   `D:\MarketMind\local-data\docker`.
 - **Address:** only the web app is published: `http://127.0.0.1:4000` locally, and the Tailscale HTTPS address for
-  private remote use (`docs/DOCKER-LOCAL.md`). The local copy is `localhost:3000` (`mm dev up`, no Kite login).
+  private remote use (`docs/OPERATIONS.md` section 11). The local copy is `localhost:3000` (`mm dev up`, no Kite login).
 - **Services (8 containers, `deploy/docker/services.json`):**
 
   | Container | Job |
@@ -118,6 +118,33 @@ Section 3 is **live** since the 29-30 Oct releases (PRs #105-#108).
   (`docs/reviews/`, idea blocking funnel).
 - Long-standing items are on the board: `python scripts/tasks.py list`.
 
+**Open work whose report was retired in the docs consolidation (T-2529, 31 Oct).** One line each; the full report is
+in git history (`git show 543472879:<path>`, `docs/PROCESS.md` section 10):
+- 31 Oct full-system audit progress (T-2493..T-2498, T-2442, T-2490..T-2492): `543472879:docs/reviews/2026-10-31-progress.md`.
+- Strategy research, 30 and 31 Oct (managed exit T-2421, holdout T-2349, new strategies):
+  `543472879:docs/reviews/2026-10-30-strategy-research.md`, `543472879:docs/reviews/2026-10-31-strategy-research.md`.
+- AI library (RAG) quality and speed, T-2493 (the guard `tests/ops/architecture/test_t2493_rag_never_decides.py` and
+  the eval `ai/tests/test_t2493_library_eval.py` hold the rules): `543472879:docs/reviews/2026-10-31-rag-research.md`,
+  `543472879:ai/docs/evaluation/T-2493-library-eval.md`.
+- App and AI review, reliability review (30 Oct): `543472879:docs/reviews/2026-10-30-app-and-ai-review.md`,
+  `543472879:docs/reviews/2026-10-30-reliability-review.md`.
+- Idea blocking funnel (28 Oct, every verdict HOLD) and flags trim: `543472879:docs/reviews/2026-10-28-idea-blocking-funnel.md`,
+  `543472879:docs/reviews/2026-10-28-flags-trim-audit.md`; UI rethink behind T-2507: `543472879:docs/reviews/2026-10-28-ui-rethink.md`.
+- 26 Oct architecture review (Option C: protected collector project plus the hardened Python app; T-2123 built it):
+  `543472879:docs/reviews/2026-10-26-architecture-review.md`; the 26 Oct option studies (R-113, T-2038):
+  `docs/research/2026-10-26-*.md`.
+- One market-data owner stage 3 (built behind switches, not switched; `docs/ARCHITECTURE.md` section 11):
+  `543472879:docs/architecture/market-data-owner.md`, `543472879:docs/architecture/market-data-calls.md`.
+- Cloud transformation (Oracle move paused until 15 Nov 2026, owner 17 Oct): `543472879:docs/transformation/README.md` and its
+  ledger, data-rights, storage, security and strategy-lab notes.
+- Owner choices listed as still needed on 5 Oct (status unclear; check the board before asking): T-016 medium-term
+  stock family stop and holding period, T-198 when the risk gate routes only PASS ideas, T-199 activation-card wording,
+  T-118 / T-116 AI knowledge questions and paid-AI escalation: `543472879:docs/LIQUIDE_PLAN.md`.
+- Selection model (T-184): a research pipeline proven on 6 replay sessions, not validated and not in use:
+  `543472879:docs/SELECTION_MODEL.md`.
+- Owner KT handover (KT-1..5, T-2302..T-2306): the tour, local-development and operator runbook were folded into
+  `README.md`, `docs/OPERATIONS.md` (sections 3, 7a, 11) and `docs/PROCESS.md` section 11 (`docs/kt/*.md`).
+
 ---
 
 ## 5. Design: services on demand
@@ -170,11 +197,13 @@ Section 3 is **live** since the 29-30 Oct releases (PRs #105-#108).
 | Every command | `docs/COMMANDS.md` |
 | Tickets | `python scripts/tasks.py`; the Development page; `docs/BOARD.md` (generated) |
 | How the system is built | `docs/ARCHITECTURE.md`; generated diagrams in `docs/architecture/diagrams/` |
-| Target architecture and review | `docs/architecture/target-2026-10/`; `docs/reviews/2026-10-26-architecture-review.md` |
+| Target architecture | `docs/architecture/target-2026-10/` (the owner's specification and diagram index) |
+| Interfaces (events, health, slow list, personal trades, backtest) | `docs/ARCHITECTURE.md` section 11 |
 | Decisions and their reasons | `docs/DECISIONS.md` |
-| Docker runtime | `docs/DOCKER-LOCAL.md` |
+| Docker runtime, remote access, session day | `docs/OPERATIONS.md` (sections 6, 7a, 11) |
 | Day-to-day operations | `docs/OPERATIONS.md` |
-| Moving machines | `docs/MIGRATION_CHECKLIST.md` |
+| Moving machines, machine baseline | `docs/MIGRATION_CHECKLIST.md` |
+| Which md files may exist | `docs/PROCESS.md` section 10 |
 
 Older hand-off blocks (7-24 Oct) are in git history (`git log -p docs/CURRENT_STATE.md`).
 
@@ -184,7 +213,6 @@ Older hand-off blocks (7-24 Oct) are in git history (`git log -p docs/CURRENT_ST
 
 | Doc | Says | Reality |
 |---|---|---|
-| `core/SERVICE_RESPONSIBILITIES.md` (2 Oct) | Insight is Fyers-backed; Tracker not built | Insight is Kite-built (`market_data`), the Fyers provider was removed 21 Oct; Tracker is live; superseded by `docs/ARCHITECTURE.md` section 2 |
 | Old notes, runbooks of 6-9 Oct | WSL/systemd stack, `marketmind update`, `Launch-MarketMind.cmd`, port 3000 (the live app) | Docker Desktop, `scripts/mm.ps1`, live port 4000 (3000 is the local copy since T-1603) |
 | Anything naming the trading mode SHADOW / PAPER / ALERT | a mode switch | deleted 28 Oct (T-2122); decision support only |
 

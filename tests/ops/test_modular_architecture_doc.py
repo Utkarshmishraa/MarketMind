@@ -2,7 +2,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-DOC_PATH = ROOT / "docs/architecture/MODULAR-ARCHITECTURE.md"
+DOC_PATH = ROOT / "docs/ARCHITECTURE.md"   # T-2529: section 12
 
 
 def test_modular_architecture_documents_layers_and_existing_boundaries():

@@ -116,7 +116,7 @@ def _float_env(name: str, default: float) -> float:
 
 @dataclass
 class PersonalConfig:
-    """Every interval, window and threshold comes from the environment (defaults documented in PERSONAL_TRADES.md)."""
+    """Every interval, window and threshold comes from the environment (the defaults below are the documentation)."""
     # T-374 (M-013): stop/target breach latency budget = poll + quote age (the server stamps the fetch, so about 0) +
     # inbox/dashboard poll (15 s). Live 8 Oct 2026 ("UI shows my trades late"): a 10 s poll put a fill on screen 0-10 s
     # late before any UI poll (p50 5.8 s, max 10.7 s for exits). 3 s = one Kite /portfolio/positions read per 3 s, 0.33

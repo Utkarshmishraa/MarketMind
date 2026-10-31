@@ -5,7 +5,7 @@ in a contract. On 5 Oct that showed closed P&L at 3.3x the true figure and the w
 the ONE place those numbers are computed; the Tracker views, the Orchestrator Active-trades panel, the server Personal
 trades and the day summary all read it through the Tracker.
 
-Definitions (documented in docs/PERSONAL_TRADES.md):
+Definitions (documented in docs/ARCHITECTURE.md section 11, Personal trades):
   * leg      one flat-to-flat run in one contract (exchange|tradingsymbol|product). A re-entry after the position
              went flat is a NEW leg with its own entry time and price. A fill that flips the sign closes the leg and
              opens the next with the remainder.
@@ -619,7 +619,7 @@ def square_off_charge(source: dict, charge_cfg: dict | None) -> dict | None:
 # gross / charges / net figure is built HERE, once, and every view (Tracker positions + closed trades + day block +
 # risk inputs, Orchestrator monitor / personal closed / personal summary / day facts, the server Personal trades)
 # reads these fields. Older field names (gross_pnl, net_pnl, costs, pnl_since_entry, risk_inputs.charges) are aliases
-# of these values, never a second calculation. Field list and meaning: docs/PERSONAL_TRADES.md "P&L contract (T-620)".
+# of these values, never a second calculation. Field list and meaning: docs/ARCHITECTURE.md section 11, "Personal trades" (P&L contract T-620).
 PNL_CONTRACT_VERSION = "TRACKER_PNL_CONTRACT_V1"
 PNL_CONTRACT_FIELDS = ("gross_since_entry", "charges_since_entry", "net_since_entry", "pnl_today", "charges_today",
                        "net_today")

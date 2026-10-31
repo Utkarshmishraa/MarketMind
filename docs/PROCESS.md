@@ -2,7 +2,7 @@
 
 Who does what, branches, worktrees and the release flow are in the root `CLAUDE.md`; this file adds the process rules.
 
-Binding for the user and every agent. Source: `docs/reviews/2026-10/07-product-pmo.md` sections 3.3 and 4 and the
+Binding for the user and every agent. Source: `543472879:docs/reviews/2026-10/07-product-pmo.md` sections 3.3 and 4 and the
 user's mandate of 5 Oct 2026 ("stable first; every change has a recorded reason"). Where the PMO report says
 "proposed", this file is the rule once the user has accepted decision D2 (change freeze); the tools already enforce
 the freeze. If a rule here and a tool disagree, the tool is a bug: open a finding.
@@ -182,19 +182,51 @@ The user decides WHAT is built and what it can do. He does not decide what the m
 Every market rule, exchange constant and trading-logic assumption (lot sizes, expiry rules, session timings, charges, margin and product rules,
 indicator definitions, option mechanics, OI interpretation) must be verified from reliable primary sources (NSE, SEBI, exchange and broker
 documentation, original literature), recorded with the source URL and the date checked, and re-verified when it can change. A user statement
-about the market is never evidence. Unverified rules are shown as UNVERIFIED and never silently relied on. The rules matrix lives in
-docs/audit/2026-10/RULES-VERIFICATION.md.
+about the market is never evidence. Unverified rules are shown as UNVERIFIED and never silently relied on. The citations
+live with the values: `core/config/settings_registry.yaml` and `strategies.yaml` (guard `tests/ops/architecture`); the
+6 Oct rules matrix is history (`543472879:docs/audit/2026-10/RULES-VERIFICATION.md`, section 10).
 
 ## Design review (T-390)
-- **Where:** every UI/UX design is approved on the web page **/ux-designs** (More menu, this PC only) before it is
-  built (user, 7 Oct 2026). The first phase covers the main pages only.
-- **Register:** `docs/designs/ux-register.json`, edited by the lead in git. One entry per design: id, page, title,
-  ticket, canvas URL, spec path (`docs/designs/<ticket>-*.md`), version and `lead_status` DRAFT | IN_REVIEW |
-  BUILDING | BUILT with `lead_status_at`. A changed design gets a new version and IN_REVIEW again.
-- **Review log:** the user's APPROVE, REQUEST_CHANGES, REOPEN and COMMENT entries are appended on the PC to
-  `core/server/data/ux-reviews.jsonl` (override: `UX_REVIEWS_PATH`). It is runtime data, never committed, and moves with
-  the Docker data folder (`local-data/`). Reviews use the authenticated private Tailscale app origin or localhost.
-- **Status:** the page shows the later of the lead's status and the user's last decision. REOPEN is offered only for
-  APPROVED or BUILT designs. Comments left on the canvas reach Claude only through the canvas's "Send to Claude".
-- **The lead reads the log before building** and builds only a version the user APPROVED. Change requests and reopens
-  are answered with a revised version (or a reply in the board ticket) before more building.
+- The current UI design is one document, `docs/designs/T-2507-one-job-per-page.md`; a design change edits it (or the
+  ticket), never a new design file. The owner approves a design before it is built; the look is checked live in Chrome
+  (skill `mm-live-check`). `docs/designs/ux-register.json` (the old design register) stays only because the deploy's
+  build context requires it (`deploy/docker/Run-Docker.ps1`).
+
+## 10. Documentation homes (owner, 31 Oct 2026, T-2529: "md files should be limited but must contain information about the project")
+- Markdown lives only in the homes: `README.md`, `CLAUDE.md`, `AGENTS.md`, `core/` and `ai/` `AGENTS.md` / `CLAUDE.md`,
+  and in `docs/`: `ARCHITECTURE.md` (with `architecture/routes-and-environments.md` and the owner's target
+  `architecture/target-2026-10/`), `COMMANDS.md`, `OPERATIONS.md`, `DECISIONS.md`, `PROCESS.md`, `CURRENT_STATE.md`,
+  `CODEX_PROMPT.md`, `MIGRATION_CHECKLIST.md`, `AI_MIGRATION_PLAN.md`, the current design, the generated `BOARD.md` and
+  `BATCHES_AND_CALENDAR.md`, plus the few files a program reads (the board archive, the paper-replay
+  pre-registration, the AI doctor guide, the skills). `tests/ops/test_t2529_md_homes.py` fails on any other `.md` file
+  and on a relative link between md files that does not resolve.
+- New facts go into the home they belong to, in short plain sentences: decisions with reasons into DECISIONS, run steps
+  into OPERATIONS, commands into COMMANDS, the system's shape and contracts into ARCHITECTURE, session notes and open
+  items into CURRENT_STATE. Reviews, studies and reports are not committed as md: their result goes into a home or the
+  ticket, and report tools write to `local-data/reports/`.
+- **History.** The 415 docs retired on 31 Oct 2026 (reviews, audits, research, old designs, handovers, release notes,
+  runbooks, evidence notes) stay in git. A `docs/...md` path cited in code, config or a home that no longer exists
+  names one of them: read it with `git show 543472879:<path>` (or `git log --all -- <path>`). Code and config keep those
+  citations unchanged on purpose: rewriting a file in the backtest fingerprint (`core/backtest/core/gate_store.py`)
+  would make the backtest stale.
+
+## 11. Your first changes: where things live (from the KT tour, T-2303)
+Run the one-file test templates of `docs/COMMANDS.md`, `mm guards <worktree>` before handing back and `mm gate <sha>`
+before a deploy.
+- **A Desk wording:** the server decides it (`core/ideas/ideas/desk_action.py`); the web only draws it
+  (`core/web/lib/desk-logic/desk-rows.js`, `core/web/components/desk/deskCards.jsx`). Plain words, no codes on screen,
+  never a buy word on a WATCH row.
+- **A chart toggle:** `core/web/components/chart/toolbar-model.js` and `catalogue.js`; toggles are viewer choices
+  (`core/web/lib/ui-core/viewer-prefs.js`) and never reach a service. A web-only change can use the hotfix lane.
+- **A settings value:** the file under `core/config/` (or `deploy/ops.conf`) and its row in
+  `core/config/settings_registry.yaml` (its `default` equals the committed value; VALIDATED needs a primary-source
+  citation). Regenerate the client fixture when the web reads that file. `ideas.yaml`, `strategies.yaml`, `costs.yaml`,
+  `validation.yaml`, `risk.yaml` `backtest_gate` and `backtest.yaml` are in the backtest fingerprint (the backtest is
+  stale until the rebuild); `core/config/` is never hotfixable.
+- **A test:** next to the code (`core/<service>/tests/test_t<ticket>_<what>.py`, `core/web/tests/t<ticket>-<what>.test.js`,
+  Desk node tests in `core/tests/`); it fails on the old behaviour, uses mocked data and a fixed clock, never checks
+  layout values or pixels, and is marked `timing` when it asserts on elapsed time.
+- **A backtest report:** copy `core/backtest/core/regime_report.py` (read-only on the gate cache); run it in the jobs
+  container off-market; a report changes no verdict.
+- **Debugging:** the browser and Windows Python scripts can be stepped in VS Code; the Python services in containers
+  cannot today (no debug port is published); step a pytest through VS Code's Remote - WSL.
