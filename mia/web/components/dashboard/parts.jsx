@@ -196,28 +196,29 @@ export function HeatKey() {
   </p>;
 }
 
-/** T-2120: the map's layout values (layout.json dashboardHeat) as CSS variables of the map box. */
-export function heatVars(colMin = LAYOUT.dashboardHeat.default.colMin) {
-  const tile = LAYOUT.dashboardHeat.tile;
-  return {'--heat-col-min': `${colMin}px`, '--heat-tile-phone-h': `${tile.phoneMinH}px`, '--heat-move-min': `${tile.moveMin}px`,
-    '--heat-move-min-phone': `${tile.phoneMoveMin}px`, '--heat-text-min': `${tile.textMin}px`};
+/** T-2120 / T-2507 H: the map's layout values (layout.json dashboardHeat) as CSS variables of the map box: square tiles of
+ * tile.size px, sector columns no narrower than colMin, the map no taller than tile.maxVh. */
+export function heatVars() {
+  const {colMin, tile} = LAYOUT.dashboardHeat;
+  return {'--heat-col-min': `${colMin}px`, '--heat-tile': `${tile.size}px`, '--heat-gap': `${tile.gap}px`,
+    '--heat-sym': `${tile.symPx}px`, '--heat-text-min': `${tile.textMin}px`, '--heat-max-h': `${tile.maxVh}vh`};
 }
 
-export function HeatBody({universe, groups, mode, onOpen, frozen, fresh, colMin = LAYOUT.dashboardHeat.default.colMin}) {
+export function HeatBody({universe, groups, mode, onOpen, frozen, fresh}) {
   const greyAll = Boolean(frozen) || fresh.stale;
   return <>
     {universe.error && <p className={styles.notice} role="status">{universe.error}</p>}
     {universe.items.length > 0 && <HeatKey />}
     {universe.status === 'SWITCHING' && <p className={styles.notice} role="status" data-testid="heat-switching">Loading {universe.switchingTo} companies… the map below is still {universe.name}.</p>}
     {frozen ? <p className={styles.dim} data-stale>{frozen}</p> : null}
-    <div className={`${styles.heat} ${styles.heatScroll}`} data-frozen={Boolean(frozen) || undefined} data-testid="heatmap" data-mode={mode}
-      style={heatVars(colMin)}
+    <div className={styles.heat} data-frozen={Boolean(frozen) || undefined} data-testid="heatmap" data-mode={mode}
+      style={heatVars()}
       aria-busy={universe.status === 'SWITCHING' || undefined} aria-label={`${universe.name || 'Index'} companies, price move only`}>
       {!universe.items.length && (universe.status === 'LOADING' ? <p className="ui-state" role="status" aria-label="Loading companies">Loading companies…</p>
         : universe.status === 'DEGRADED'
           ? <EmptyState state="unavailable" title="Company prices not available" reason="Kite quotes are not available. Reconnect the broker session in System › Kite. No substitute list is shown." />
           : <EmptyState state="unavailable" title="No company list for this index" reason="There is no verified company list for this index. No substitute list is shown." />)}
-      {groups.map(g => (
+      {groups.length > 0 && <div className={styles.heatMap}>{groups.map(g => (
         <div key={g.name || 'all'} className={styles.sector} data-sector={g.name || undefined}>
           {g.name && <div className={styles.sectorHead} title={`${g.name}: ${g.items.length} ${g.items.length === 1 ? 'company' : 'companies'}${isNum(g.avg) ? `, equal-weighted ${moveText(g.avg)}` : ''}`}>
             <span>{sectorLabel(g.name)}</span>{isNum(g.avg) && <em data-dir={dir(g.avg)}>{moveText(g.avg)}</em>}</div>}
@@ -242,7 +243,7 @@ export function HeatBody({universe, groups, mode, onOpen, frozen, fresh, colMin 
             );
           })}
         </div>
-      ))}
+      ))}</div>}
     </div>
   </>;
 }

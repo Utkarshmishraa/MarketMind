@@ -137,31 +137,29 @@ export const LAYOUT = deepFreeze({
     "step": 8
   },
   "dashboardHeat": {
-    "_about": "T-1765 (owner 24 Oct: 'i want the heatmap to be visible in the center currently its too low and feels like hiding below... other cards can be moved around'): the Dashboard heatmap's size by the grid's drawn column count; T-2507 (design 8.2, owner 31 Oct) puts it in its urgency's place, an Info card after the Watch cards (order.json), instead of the second card. w = columns it takes (T-2115: its height is its content's). On a listed column count every other card is one column wide (a two-column card cannot sit beside the wide heatmap). A column count not listed keeps the default size (the 2-column narrow window lists it under More, t1643). colMin = the narrowest sector column of the map in px (the map flows its sector blocks into as many columns as fit): wide enough that a 10-letter symbol is never cut (HEROMOTOCO needs a 105 px tile, a 210 px column; 200 cut it in a 639 px map at 1673x908), T-2152 follow-up (29 Oct, the alerts rail closed by default makes the content full width): at three columns 220, since the 870 px map at 1366x768 gave 200 px four columns of 213 px and cut HEROMOTOCO (103 px tile); 220 gives three columns there and four at 1536. At four columns the card is 2 of 4 wide and takes all 4 rows, so the map must have two columns to fill it: 370 gives two from the 1600 breakpoint (762 px map) to 1920 (922 px map); 260 gave three there and left 17 % (1673x908) and 22 % (1920x1080) of the screen empty under the map (t552 limit 15 %).",
+    "_about": "T-1765 (owner 24 Oct: 'i want the heatmap to be visible in the center currently its too low and feels like hiding below... other cards can be moved around'): the Dashboard heatmap's size by the grid's drawn column count; T-2507 (design 8.2, owner 31 Oct) puts it in its urgency's place, an Info card after the Watch cards (order.json), instead of the second card. w = columns it takes (T-2115: its height is its content's, up to tile.maxVh). On a listed column count every other card is one column wide (a two-column card cannot sit beside the wide heatmap). A column count not listed keeps the default size (the 2-column narrow window lists it under More, t1643). colMin = the narrowest sector column of the map in px (the map flows its sector blocks into as many columns as fit): T-2507 H (owner 31 Oct: square tiles) two square tiles and the block's frame, 2 x tile.size + tile.gap + 2 x (tile.gap + 1 px border) = 168. Two tiles a row suit the NIFTY 50's many one- and two-company sectors (three a row left a third of the small blocks empty and made the map ~25 % taller). It gives five columns in the 870 px map at 1366x768 and the 922 px map at 1920x1080 (5 x 168 + 4 x the 4 px column gap = 856), four in the 762 px map at 1600, one column of four tiles in a 352 px phone card.",
     "byCols": {
       "1": {
-        "w": 1,
-        "colMin": 220
+        "w": 1
       },
       "3": {
-        "w": 2,
-        "colMin": 220
+        "w": 2
       },
       "4": {
-        "w": 2,
-        "colMin": 370
+        "w": 2
       }
     },
     "default": {
-      "w": 2,
-      "colMin": 220
+      "w": 2
     },
-    "_tile": "T-2120 (owner 28 Oct: tiles too small to read, especially on phones): the tile sizes of the map. phoneMinH = a tile's height on a phone (<= bp.phone.maxWidth), the touch floor (touchTarget, WCAG 2.5.5); moveMin / phoneMoveMin = the narrowest tile of the 'By move' grid in px (fewer tiles per row on a phone: 2 in a 352 px card, so a 10-letter symbol and its % change are never cut); textMin = the smallest symbol / % change font in px.",
+    "colMin": 168,
+    "_tile": "T-2120 (owner 28 Oct: tiles too small to read, especially on phones); T-2507 H (owner 31 Oct: 'heatmap cards ... look rectangular ... can be made square'): every tile in both orders is a size x size px square (By sector: as many a row as fit its sector column; By move: as many a row as fit the map). symPx = the symbol's font size, in the monospace font, so a symbol is at most 0.6 em a letter (IBM Plex Mono's advance; Consolas 0.55): the longest NIFTY 50 symbols have 10 letters (BAJAJFINSV, HEROMOTOCO, SHRIRAMFIN), 10 x 0.6 x 12 = 72 px inside the 78 px between the 1 px borders, never cut (t2120 checks every listed symbol). 80 is also the phone touch floor and more (touchTarget 44). gap = between tiles and inside a sector frame; textMin = the % change font in px. maxVh = the map's tallest height: the NIFTY 50 by sector is about 640 px at 870-922 px wide, so it fits at 1920x1080 (756 px) and scrolls inside the card at 1366x768 (538 px) and on a phone, never sideways.",
     "tile": {
-      "phoneMinH": 44,
-      "moveMin": 90,
-      "phoneMoveMin": 150,
-      "textMin": 12
+      "size": 80,
+      "gap": 2,
+      "symPx": 12,
+      "textMin": 12,
+      "maxVh": 70
     }
   }
 });

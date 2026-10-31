@@ -26,8 +26,9 @@ describe('T-533 Dashboard v2 readability at 1366 and 1920', () => {
     expect(dashboard).toMatch(/\.kpi\[data-kpi='(?:sectors|needs)'\] b[^}]*font-family:\s*'IBM Plex Sans'/);
   });
 
-  it('sets heatmap tile symbols to 13 px', () => {
-    expect(dashboard).toMatch(/\.tileSym\s*\{[^}]*font-size:\s*13px/);
+  it('sets heatmap tile symbols from layout.json, never under 12 px (T-2507 H: square tiles, t2120)', () => {
+    expect(dashboard).toMatch(/\.tileSym\s*\{[^}]*font-size:\s*var\(--heat-sym\)/);
+    expect(JSON.parse(read('../../config/ui/layout.json')).dashboardHeat.tile.symPx).toBeGreaterThanOrEqual(12);
   });
 
   it('reserves no bottom band for a floating help control (T-1576: the page help is in the right rail foot)', () => {
