@@ -198,7 +198,7 @@ engine:
     # (every stock, history before the first row) uses today's lot from the Kite catalogue: CURRENT_CATALOGUE.
     lot_sizes:
       NIFTY:
-        - {from_expiry: "2000-01-01", lot: 75, status: UNVALIDATED, reason: "75 before Jul 2021 is implied by NSE/FAOP/47854 ('75 to 50'); the start of the 75 lot (2015) was not read"}
+        - {from_expiry: "2000-01-01", lot: 75, status: UNVALIDATED, reason: "75 is the present (and kept) lot in NSE/FAOP/32134 (31 Mar 2016), NSE/FAOP/39012 (28 Sep 2018) and NSE/FAOP/47854 (31 Mar 2021, '75 to 50'); the 2020 review and the history before Mar 2016 were not read, so it stays UNVALIDATED"}
         - {from_expiry: "2021-07-29", lot: 50, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP47854.pdf", title: "NSE/FAOP/47854 (31 Mar 2021): NIFTY lot 75 -> 50 from the Jul 2021 monthly and Aug 2021 weeklies", retrieved: "2026-10-30"}}
         - {from_expiry: "2024-05-02", lot: 25, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP61415.pdf", title: "NSE/FAOP/61415 (2 Apr 2024): NIFTY lot 50 -> 25, first weekly 2 May 2024", retrieved: "2026-10-30"}}
         # T-1192: NSE/FAOP/64625's annexure: the lot follows the contract's CREATION (20 Nov 2024), so the Jan 2025 monthly
@@ -209,7 +209,12 @@ engine:
         - {from_expiry: "2025-01-31", lot: 75, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP64625.pdf", title: "NSE/FAOP/64625 (18 Oct 2024) annexure: NIFTY 75 after the 30-Jan-2025 monthly, first revised monthly 27-Feb-2025", retrieved: "2026-11-01"}}
         - {from_expiry: "2025-12-31", lot: 65, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP70616.pdf", title: "NSE/FAOP/70616 (3 Oct 2025): NIFTY lot 75 -> 65, old lot until the 30 Dec 2025 expiry, first new weekly 6 Jan 2026", retrieved: "2026-10-30"}}
       BANKNIFTY:
-        - {from_expiry: "2000-01-01", lot: 25, status: UNVALIDATED, reason: "25 before Jul 2023 is implied by NSE/FAOP/56233 ('25 to 15'); earlier lots (40, 20, 25 from 30 Jul 2020) were not read in an NSE circular"}
+        # T-1192: a downward revision (2018) applied to every open contract from its effective date; a dated-by-expiry row
+        # cannot show that a Nov / Dec 2018 contract traded 40 before 26 Oct 2018 (not modelled).
+        - {from_expiry: "2000-01-01", lot: 30, status: UNVALIDATED, reason: "30 is the present lot in NSE/FAOP/32134 (31 Mar 2016); the history before was not read"}
+        - {from_expiry: "2016-07-01", lot: 40, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP32134.pdf", title: "NSE/FAOP/32134 (31 Mar 2016): BANKNIFTY lot 30 -> 40 (upward): only the July 2016 expiry and later contracts; May and June 2016 keep 30", retrieved: "2026-11-01"}}
+        - {from_expiry: "2018-10-26", lot: 20, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP39012.pdf", title: "NSE/FAOP/39012 (28 Sep 2018): BANKNIFTY lot 40 -> 20, revised after the October 2018 expiry, in effect from 26 Oct 2018 (NIFTY 75 unchanged)", retrieved: "2026-11-01"}}
+        - {from_expiry: "2020-07-30", lot: 25, status: UNVALIDATED, reason: "25 is the present lot in NSE/FAOP/47854 (31 Mar 2021); the 2020 circular that set it (and its first expiry) was not found"}
         - {from_expiry: "2023-07-27", lot: 15, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP56233.pdf", title: "NSE/FAOP/56233 (31 Mar 2023): BANKNIFTY lot 25 -> 15 from the Jul 2023 monthly and Aug 2023 weeklies", retrieved: "2026-10-30"}}
         - {from_expiry: "2025-01-30", lot: 30, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP64625.pdf", title: "NSE/FAOP/64625 (18 Oct 2024) annexure: BANKNIFTY 15 -> 30, last monthly with the existing lot 29-Jan-2025, first revised 26-Feb-2025", retrieved: "2026-11-01"}}
         - {from_expiry: "2025-07-31", lot: 35, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP67372.pdf", title: "NSE/FAOP/67372 (28 Mar 2025): BANKNIFTY lot 30 -> 35 from the Jul 2025 monthly", retrieved: "2026-10-30"}}
