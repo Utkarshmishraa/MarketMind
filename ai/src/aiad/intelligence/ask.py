@@ -184,37 +184,50 @@ def evidence_for(question: str, subject: str | None, facts: dict[str, Any], earl
     return evidence
 
 
-def answer(conn: sqlite3.Connection, client: str, question: str, facts: dict[str, Any], *, run: Run,
-           conversation_id: str | None = None, symbol: str | None = None,
-           search: library.Search | None = None, now: datetime | None = None) -> dict[str, Any]:
-    """One Ask turn: evidence in, checked sentences out (with sources and the provider label); the turn is stored."""
+def _prepare(conn: sqlite3.Connection, client: str, question: str, facts: Any, conversation_id: str | None,
+             symbol: str | None, search: library.Search | None, now: datetime | None) -> dict[str, Any]:
+    """The setup of one Ask turn, the same for the whole answer and the streamed one: the conversation, the subject (a
+    follow-up keeps the conversation's), the library rows, the evidence and the request. ``rejected`` holds the reason
+    when the facts are refused (then nothing else is set)."""
     from aiad.intelligence.safety import ContextRejected
 
     question = (question or "").strip()
     if conversation_id is not None and not _CONVERSATION.match(conversation_id):
         raise ValueError("conversation_id must be 32 lowercase hex characters")
-    conversation_id = conversation_id or uuid.uuid4().hex
+    turn: dict[str, Any] = {"question": question, "conversation_id": conversation_id or uuid.uuid4().hex}
     facts = facts if isinstance(facts, dict) else {}
-    subject = subject_of(symbol, facts)
-    base: dict[str, Any] = {"conversation_id": conversation_id, "question": question, "subject": subject,
-                            "advisory": True, "sentences": [], "citations": [], "sources": [], "withheld": None}
+    turn["subject"] = subject_of(symbol, facts)
     try:
         check_context(facts)
     except ContextRejected as exc:
-        return {**base, "available": False, "reason": str(exc)}
-    earlier = history(conn, conversation_id, client)
-    if subject is None:   # a follow-up keeps the subject of the conversation
-        subject = next((t["subject"] for t in reversed(earlier) if t.get("subject")), None)
-        base["subject"] = subject
-    library_rows, sources, retrieval = [], [], {"used": False, "reason": "no share or index named"}
-    if subject and search is not None:
-        library_rows, sources, retrieval = library.retrieve({"focus": {"symbol": subject}}, search, now or datetime.now(UTC),
-                                                            history=library.asks_for_history(question))
-    evidence = evidence_for(question, subject, facts, earlier, library_rows)
+        return {**turn, "rejected": str(exc)}
+    earlier = history(conn, turn["conversation_id"], client)
+    if turn["subject"] is None:
+        turn["subject"] = next((t["subject"] for t in reversed(earlier) if t.get("subject")), None)
+    rows, sources, retrieval = [], [], {"used": False, "reason": "no share or index named"}
+    if turn["subject"] and search is not None:
+        rows, sources, retrieval = library.retrieve({"focus": {"symbol": turn["subject"]}}, search,
+                                                    now or datetime.now(UTC), history=library.asks_for_history(question))
+    evidence = evidence_for(question, turn["subject"], facts, earlier, rows)
     req = IntelligenceRequest(domain=trade_desk.DOMAIN, task=trade_desk.TASK_ANSWER,
                               context={"question": question[:500], "evidence": evidence},
                               constraints={"priority": "high"})
-    result = run(req)
+    return {**turn, "rejected": None, "library_rows": rows, "sources": sources, "retrieval": retrieval,
+            "evidence": evidence, "req": req}
+
+
+def answer(conn: sqlite3.Connection, client: str, question: str, facts: dict[str, Any], *, run: Run,
+           conversation_id: str | None = None, symbol: str | None = None,
+           search: library.Search | None = None, now: datetime | None = None) -> dict[str, Any]:
+    """One Ask turn: evidence in, checked sentences out (with sources and the provider label); the turn is stored."""
+    turn = _prepare(conn, client, question, facts, conversation_id, symbol, search, now)
+    question, conversation_id, subject = turn["question"], turn["conversation_id"], turn["subject"]
+    base: dict[str, Any] = {"conversation_id": conversation_id, "question": question, "subject": subject,
+                            "advisory": True, "sentences": [], "citations": [], "sources": [], "withheld": None}
+    if turn["rejected"]:
+        return {**base, "available": False, "reason": turn["rejected"]}
+    library_rows, sources, retrieval, evidence = turn["library_rows"], turn["sources"], turn["retrieval"], turn["evidence"]
+    result = run(turn["req"])
     provider = provider_of(result)
     base.update(sources=sources, retrieval=retrieval, provider=provider, seconds=result.usage.seconds)
     lead = [ADVICE_LINE] if asks_for_advice(question) else []
@@ -256,37 +269,21 @@ def answer_stream(conn: sqlite3.Connection, client: str, question: str, facts: d
                   checks (the wording guard and figure check of sentence_problem, and every answer check of the desk
                   task: runner.desk_problems); its citation is code-derived (citations_for). The fixed advice line
                   comes first when the question asks for advice.
-        withheld  the plain line for the first sentence that failed: the model request is closed there, nothing after
-                  it is sent or kept
-        done      provider label, availability, reason, seconds; the turn is stored (only the sentences sent)
+        done      provider label, availability, reason, seconds, and ``withheld``: the plain line for the first
+                  sentence that failed (the model request was closed there; nothing after it was sent or kept). The
+                  turn is stored with only the sentences sent.
     A machine whose provider order is not local first, or a request the stream path cannot run, is answered through
     ``run`` (the job path of POST /v1/ask) and its checked sentences are sent the same way."""
     from aiad.intelligence import runner
-    from aiad.intelligence.safety import ContextRejected
 
-    question = (question or "").strip()
-    if conversation_id is not None and not _CONVERSATION.match(conversation_id):
-        raise ValueError("conversation_id must be 32 lowercase hex characters")
-    conversation_id = conversation_id or uuid.uuid4().hex
-    facts = facts if isinstance(facts, dict) else {}
-    subject = subject_of(symbol, facts)
-    try:
-        check_context(facts)
-    except ContextRejected as exc:
-        yield {"type": "done", "conversation_id": conversation_id, "available": False, "reason": str(exc),
+    turn = _prepare(conn, client, question, facts, conversation_id, symbol, search, now)
+    question, conversation_id, subject = turn["question"], turn["conversation_id"], turn["subject"]
+    if turn["rejected"]:
+        yield {"type": "done", "conversation_id": conversation_id, "available": False, "reason": turn["rejected"],
                "provider": None, "withheld": None}
         return
-    earlier = history(conn, conversation_id, client)
-    if subject is None:
-        subject = next((t["subject"] for t in reversed(earlier) if t.get("subject")), None)
-    library_rows, sources, retrieval = [], [], {"used": False, "reason": "no share or index named"}
-    if subject and search is not None:
-        library_rows, sources, retrieval = library.retrieve({"focus": {"symbol": subject}}, search, now or datetime.now(UTC),
-                                                            history=library.asks_for_history(question))
-    evidence = evidence_for(question, subject, facts, earlier, library_rows)
-    req = IntelligenceRequest(domain=trade_desk.DOMAIN, task=trade_desk.TASK_ANSWER,
-                              context={"question": question[:500], "evidence": evidence},
-                              constraints={"priority": "high"})
+    library_rows, sources, retrieval, evidence, req = (turn["library_rows"], turn["sources"], turn["retrieval"],
+                                                       turn["evidence"], turn["req"])
     yield {"type": "start", "conversation_id": conversation_id, "question": question, "subject": subject,
            "sources": sources, "retrieval": retrieval, "advisory": True}
     sent: list[str] = []
