@@ -20,7 +20,7 @@
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 1 Nov 11:38 IST · `edd7df65` · deployed, check passed · T-2472, T-2593, T-2598, T-2599, T-2602
+- 1 Nov 11:38 IST · `edd7df65` · deployed, check passed · T-1780, T-2472, T-2593, T-2598, T-2599, T-2602
 - 1 Nov 11:02 IST · `d560e6eb` · deployed, check passed · T-2590
 - 1 Nov 10:52 IST · `96a9af85` · deployed, check passed · T-2557, T-2559, T-2597
 - 1 Nov 10:40 IST · `9ef71b14` · deployed, check passed · T-2554, T-2589
