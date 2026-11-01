@@ -18,7 +18,7 @@ CONTRACT = {"tradingsymbol": "X26OCT105CE", "instrument_token": 9, "underlying":
             "strike": 105.0, "option_type": "CE", "lot_size": 100, "exchange": "NFO", "label": "X OCT 105 CE",
             "strike_display": "105", "expiry_display": "27 Oct 2026"}
 LEVELS = dict(stop=4.2, targets=[6.0, 6.5, 7.2], reasons=["t"])
-GATE = {"verdict": "HOLD", "code": "NOT_CERTIFIED", "mode": "shadow", "reason": "no certification"}
+GATE = {"verdict": "HOLD", "code": "NOT_CERTIFIED", "mode": "advisory", "reason": "no certification"}
 
 
 def at(hm: str) -> datetime:

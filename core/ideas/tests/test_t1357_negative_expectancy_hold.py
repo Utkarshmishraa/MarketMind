@@ -5,7 +5,7 @@ visible 'Held by backtest' section with the numbers; everything else unchanged."
 
 Pinned here: an entry whose verdict carries a negative expectancy after costs is HELD_BACKTEST (never pending, no
 alert, listed in the Desk's queue.held with its figures in payload.backtest_hold), and later events of that idea are
-held too; a positive cell (ELIGIBLE or not) and the explicit shadow mode keep the shadow routing (T-2077, owner 26
+held too; a positive cell (ELIGIBLE or not) and the advisory mode keep the advisory routing (T-2077, owner 26
 Oct 2026: a verdict with no figure is held too, test_t2077_no_figure_hold.py); a held card is approvable only with a written reason. Old code: enforce_negative was not a mode
 (INVALID_MODE, nothing held, no figures).
 
@@ -103,7 +103,7 @@ def test_negative_cell_is_held_with_its_figures_and_never_alerts(tmp_path, cells
     assert not [a for a in alert_events(tmp_path / "live.sqlite3", held["event_id"]) if a[0] != "NOT_ALERT"]
 
 
-def test_positive_expectancy_keeps_the_shadow_routing(tmp_path, cells, monkeypatch):
+def test_positive_expectancy_keeps_the_advisory_routing(tmp_path, cells, monkeypatch):
     set_mode(monkeypatch, "enforce_negative", allow_override=True)
     store = negative_store(tmp_path / "live.sqlite3")
     created = by_key(store.save_ideas(scenario()))
@@ -112,7 +112,7 @@ def test_positive_expectancy_keeps_the_shadow_routing(tmp_path, cells, monkeypat
         assert item["status"] == "PENDING_APPROVAL", key
         assert "backtest_hold" not in item["payload"], key
         assert item["payload"]["backtest_gate"]["verdict"] == verdict, key
-        assert item["payload"]["backtest_gate"]["routing"] == "UNCHANGED", key   # exactly the shadow routing
+        assert item["payload"]["backtest_gate"]["routing"] == "UNCHANGED", key   # exactly the advisory routing
     assert created["pos1:NEW_IDEA"]["payload"]["backtest_gate"]["expectancy"] > 0
     unknown = created["unk1:NEW_IDEA"]   # T-2077 (owner 26 Oct 2026): no figure is held, never released
     assert unknown["status"] == "HELD_BACKTEST" and unknown["payload"]["backtest_gate"].get("expectancy") is None
@@ -123,7 +123,7 @@ def test_pure_rule_holds_a_negative_figure_or_none_at_all():
     hold = lambda v: backtest_gate._holds_entry(v, "enforce_negative")   # noqa: E731
     assert hold({"verdict": "HOLD", "expectancy": -0.01}) is True
     assert hold({"verdict": "HOLD", "expectancy": 0.0}) is False
-    assert hold({"verdict": "HOLD", "expectancy": 5.0}) is False                     # positive: shadow routing
+    assert hold({"verdict": "HOLD", "expectancy": 5.0}) is False                     # positive: advisory routing
     # T-2077 (owner 26 Oct 2026): a HOLD with no figure fails closed
     assert hold({"verdict": "HOLD", "code": "UNPROVEN_FAMILY"}) is True
     assert hold({"verdict": "HOLD", "code": "REGIME_INELIGIBLE", "expectancy": None}) is True
@@ -144,10 +144,10 @@ def test_later_events_of_a_held_idea_are_held(tmp_path, cells, monkeypatch):
     assert facts.from_inbox(store.inbox.get(stop["event_id"]), alert_service.inbox_tiers()) is None
 
 
-def test_explicit_shadow_holds_nothing(tmp_path, cells, monkeypatch):
-    set_mode(monkeypatch, "shadow")
+def test_explicit_advisory_holds_nothing(tmp_path, cells, monkeypatch):
+    set_mode(monkeypatch, "advisory")
     # four live PE ideas: the T-2014 same-side cap (its own rule, test_t2014_side_cap_and_direction) is off here so
-    # this test sees only the backtest gate's shadow routing
+    # this test sees only the backtest gate's advisory routing
     from ideas.ideas import direction_arbiter
     monkeypatch.setattr(direction_arbiter, "side_cap_settings",
                         lambda params=None: {"enabled": False, "max_open_same_side": 3})
@@ -186,7 +186,7 @@ def test_desk_held_list_carries_the_figures_and_approval_is_refused(tmp_path, ce
 
 
 def test_mode_switch_keeps_the_gate_cache_valid():
-    """enforce_negative is routing policy: it hashes like shadow, so switching keeps the nightly cache valid."""
-    base = {"mode": "shadow", "allow_override": False, "min_trades": 200}
-    assert gate_store._verdict_inputs({**base, "mode": "enforce_negative", "allow_override": True}) == base
+    """enforce_negative is routing policy: it hashes like advisory, so switching keeps the nightly cache valid."""
+    base = {"mode": "advisory", "allow_override": False, "min_trades": 200}
+    assert gate_store._verdict_inputs({**base, "mode": "enforce_negative", "allow_override": True}) == gate_store._verdict_inputs(base)
     assert "enforce_negative" in backtest_gate.MODES

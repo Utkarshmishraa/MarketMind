@@ -4,7 +4,7 @@ backtest was negative, labelled with the old version; never release on an old fi
 Pinned here (mode enforce_negative): while the gate cache's newest complete run is built for another config version
 (a deploy changed the code before the rebuild), an entry whose cell was negative in that run is HELD_BACKTEST with the
 older run's figures and 'previous build <v> (as of <date>)'; an older positive or unknown figure keeps the
-shadow routing; the verdict itself stays HOLD CONFIG_VERSION_MISMATCH without a figure (never ELIGIBLE), and in mode
+advisory routing; the verdict itself stays HOLD CONFIG_VERSION_MISMATCH without a figure (never ELIGIBLE), and in mode
 enforce an older positive figure releases nothing. Old code: every mismatch verdict had no figure, so nothing was held.
 
 Synthetic bars, cells and ideas only (SIMULATED test data). Nothing reaches Kite or any network and nothing places

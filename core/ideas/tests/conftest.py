@@ -76,7 +76,7 @@ def quote_market_not_quiet_unless_testing_it(request, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def fresh_liquidity_state():
-    """Regression (committee 6 Oct): the three approval tests test_shadow_hold_routes_exactly_as_with_the_gate_off,
+    """Regression (committee 6 Oct): the three approval tests test_advisory_hold_routes_exactly_as_with_the_gate_off,
     test_approve_enter_unlink_skip_over_http and test_enforce_mode_requires_an_override_reason_to_approve_a_blocked_idea
     passed alone but failed in the full run. Live option approval reads a quote through liquidity.option_quote, whose
     module-level CACHE (incl. cached 'Insight down' failures) and _INFLIGHT tasks (bound to a finished TestClient

@@ -183,20 +183,23 @@ def load_strategies(path: Path | None = None) -> dict[str, Any]:
 
 
 ROUTING_ONLY_KEYS = ("index_plan",)   # T-225 Batch 3 routing policy: never changes a cell or a verdict
+# The hash input of every routing mode: the Batch 2 mode name, kept as a literal (T-2351 deleted that mode) because
+# changing it would re-key every cached backtest version.
+HASHED_MODE = "shadow"
 
 
 def _verdict_inputs(block):
     """The risk.yaml backtest_gate block as it enters the version hash. Routing policy changes no cell and no
-    verdict, so it must not invalidate the cache: Batch 3's routing-only keys are left out, ``mode: enforce`` hashes
-    like ``shadow`` (switching shadow <-> enforce keeps the nightly cache valid) and ``allow_override`` hashes as
-    false. Everything else is hashed as before, so the committed config (shadow, allow_override false) keeps
-    exactly the version it had in Batch 2."""
+    verdict, so it must not invalidate the cache: Batch 3's routing-only keys are left out, every routing mode hashes
+    as ``HASHED_MODE`` (switching advisory <-> enforce keeps the nightly cache valid) and ``allow_override`` hashes
+    as false. Everything else is hashed as before, so the committed config keeps exactly the version it had in
+    Batch 2."""
     if not isinstance(block, dict):
         return block
     out = {k: v for k, v in block.items() if k not in ROUTING_ONLY_KEYS}
     # T-1357: enforce_negative is routing policy too; T-2261: so is advisory (it changes no cell and no verdict)
     if out.get("mode") in ("advisory", "enforce", "enforce_negative"):
-        out["mode"] = "shadow"
+        out["mode"] = HASHED_MODE
     if "allow_override" in out:
         out["allow_override"] = False
     return out

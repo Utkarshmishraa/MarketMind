@@ -34,7 +34,7 @@ def test_config_carries_blackout_rate_limit_and_periods():
     assert fetch["intervals"]["5minute"]["chunk_days"] <= 100 and fetch["intervals"]["minute"]["chunk_days"] <= 60
     gate = RISK["idea_gate"]
     assert "historical_expectancy" in gate["checks"]["OPTION"]
-    # T-775 (owner, 15 Oct): backtest_gate is shadow, so the expectancy check is shown but non-blocking again; it is
+    # T-775 (owner, 15 Oct): backtest_gate is non-holding (advisory, D-011), so the expectancy check is shown but non-blocking; it is
     # blocking only together with backtest_gate enforce (design 3.5).
     assert ("historical_expectancy" in gate["non_blocking_checks"]) == (RISK["backtest_gate"]["mode"] != "enforce")
     assert gate["min_backtest_trades"] > 0 and "min_backtest_expectancy_rupees" in gate
@@ -328,7 +328,7 @@ def backtest(n, expectancy, layer="MODELLED|5minute"):
 
 
 # The enforce-era policy (backtest_gate enforce, historical_expectancy blocking), kept explicit so its fail-closed
-# behaviour stays tested while the committed policy is shadow (T-775).
+# behaviour stays tested while the committed policy is advisory (D-011).
 ENFORCE_RISK = copy.deepcopy(RISK)
 ENFORCE_RISK["backtest_gate"]["mode"] = "enforce"
 ENFORCE_RISK["idea_gate"]["non_blocking_checks"] = [
@@ -356,13 +356,13 @@ def test_historical_expectancy_fails_closed_under_the_enforce_policy():
     assert check["status"] == "UNAVAILABLE" and result["verdict"] == "UNAVAILABLE"
 
 
-def test_historical_expectancy_is_shown_but_not_blocking_under_the_shadow_policy():
+def test_historical_expectancy_is_shown_but_not_blocking_under_the_advisory_policy():
     """T-775: a losing or missing backtest is visible on the card but never decides the verdict."""
-    shadow = copy.deepcopy(ENFORCE_RISK)
-    shadow["backtest_gate"]["mode"] = "shadow"
-    shadow["idea_gate"]["non_blocking_checks"] = ["historical_expectancy", *ENFORCE_RISK["idea_gate"]["non_blocking_checks"]]
+    advisory = copy.deepcopy(ENFORCE_RISK)
+    advisory["backtest_gate"]["mode"] = "advisory"
+    advisory["idea_gate"]["non_blocking_checks"] = ["historical_expectancy", *ENFORCE_RISK["idea_gate"]["non_blocking_checks"]]
     minimum = RISK["idea_gate"]["min_backtest_trades"]
-    result, check = evaluate(backtest(minimum, -400.0), shadow)
+    result, check = evaluate(backtest(minimum, -400.0), advisory)
     assert check["status"] == "FAIL" and check.get("non_blocking") is True
     assert "historical_expectancy" not in (result.get("unavailable") or [])
 
@@ -387,7 +387,7 @@ def test_inbox_items_carry_the_backtest(tmp_path, monkeypatch):
     from ideas.tests.test_runtime import make_settings
     from ideas.tests.test_backtest_gate_enforce import committed_gate_mode
 
-    committed_gate_mode(monkeypatch, "shadow")   # T-2077: no gate cache; enforce_negative would hold the card
+    committed_gate_mode(monkeypatch, "advisory")   # T-2077: no gate cache; enforce_negative would hold the card
     root = tmp_path / "data"
     rows = [dict(trade(f"2026-11-{d:02d}", 10 * d, symbol="X"), family="F", side="PE") for d in range(1, 9)]
     stats.write(stats.build(rows, CONFIG, holdout_fraction=0.25), root / "backtest" / "stats.json")
@@ -406,7 +406,7 @@ def test_inbox_items_carry_the_backtest(tmp_path, monkeypatch):
         assert checks["historical_expectancy"]["status"] == "UNAVAILABLE"   # 4 trades < min_backtest_trades
         # T-362: not PASS (Insight is down: no live quote, fail closed), and never because of the advisory backtest
         assert item["risk_gate"]["verdict"] in ("BLOCK", "UNAVAILABLE")
-        # blocking (listed as unavailable) only under the enforce policy; shown but non-blocking in shadow (T-775)
+        # blocking (listed as unavailable) only under the enforce policy; shown but non-blocking in advisory
         blocking = "historical_expectancy" not in RISK["idea_gate"]["non_blocking_checks"]
         assert ("historical_expectancy" in item["risk_gate"]["unavailable"]) == blocking
 

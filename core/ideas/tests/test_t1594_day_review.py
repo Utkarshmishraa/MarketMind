@@ -24,10 +24,10 @@ from ideas.tests.test_backtest_gate_enforce import committed_gate_mode
 from backtest.outcomes import load_costs
 
 @pytest.fixture(autouse=True)
-def _gate_shadow(monkeypatch):
+def _gate_advisory(monkeypatch):
     """This review's fixture expects its entry cards pending first (it sets each outcome itself); without a gate cache the
     committed enforce_negative would hold them as having no figure (T-2077)."""
-    committed_gate_mode(monkeypatch, "shadow")
+    committed_gate_mode(monkeypatch, "advisory")
 
 
 NEXT = date(2026, 10, 7)          # DAY is Tue 6 Oct 2026; Wed 7 Oct is the next session

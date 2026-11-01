@@ -1,4 +1,4 @@
-"""T-978: are the backtest results (the gate cache the shadow backtest verdict reads) current?
+"""T-978: are the backtest results (the gate cache the advisory backtest verdict reads) current?
 
 The backtest jobs run in the after-close chain of each session (T-2063, config/batches.yaml: backtest_fetch,
 backtest_run and backtest_certify right after the evening jobs); a machine that was off after the close has OLD results

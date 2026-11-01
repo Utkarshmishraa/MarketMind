@@ -17,7 +17,7 @@ STATUSES = ("PENDING_APPROVAL", "APPROVED", "REJECTED", "HELD_BACKTEST", "INFO_O
 # T-225 Batch 3 (risk.yaml backtest_gate.mode: enforce only): HELD_BACKTEST = an idea event the backtest gate held
 # before approval (listed with its reason, never pending, never approvable: T-2127 / T-2138, Watch only);
 # INFO_ONLY = the NIFTY 09:30 index plan under backtest_gate.index_plan: info_only (shown, never approvable).
-# Neither is counted as pending. With the committed config (mode: shadow) no row ever gets either status.
+# Neither is counted as pending. With the committed config (mode: advisory) no row ever gets either status.
 HELD_BACKTEST, INFO_ONLY = "HELD_BACKTEST", "INFO_ONLY"
 # T-229 (R-074): ALERT_ONLY = a PERSONAL_TRADE event about the user's own position (alerts feed only, never
 # approvable, never pending); LAPSED = a pending item whose actionable window passed (decision_note 'lapsed: ...').

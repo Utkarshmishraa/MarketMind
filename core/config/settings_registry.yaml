@@ -461,9 +461,9 @@ settings:
     path: backtest_gate.mode
   default: advisory
   label: Backtest gate mode
-  meaning: 'off: nothing. shadow: a verdict is stored and shown, routing unchanged. enforce: only backtest-eligible ideas enter the approval inbox; missing or unproven evidence is held. enforce_negative: only an idea whose backtest expectancy after costs is negative is held (no sound, not in To decide, listed under Held by backtest with its numbers); every other idea is routed as in shadow. advisory: the verdict is stored and shown on every card, nothing is held and the Desk''s Ready to take never waits on it (shown as an advisory line); every other check still gates Ready.'
+  meaning: 'off: nothing. enforce: only backtest-eligible ideas enter the approval inbox; missing or unproven evidence is held. enforce_negative: only an idea whose backtest expectancy after costs is negative is held (no sound, not in To decide, listed under Held by backtest with its numbers); every other idea is routed as in advisory. advisory: the verdict is stored and shown on every card, nothing is held and the Desk''s Ready to take never waits on it (shown as an advisory line); every other check still gates Ready.'
   unit: mode
-  range: off | shadow | advisory | enforce | enforce_negative
+  range: off | advisory | enforce | enforce_negative
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
   enforcement: ENFORCED
@@ -4644,7 +4644,7 @@ settings:
   risk_class: TRADING_RULE
   status: UNCALIBRATED
   enforcement: ADVISORY
-  enforcement_evidence: Gate eligibility thresholds; the backtest gate is in shadow mode.
+  enforcement_evidence: Gate eligibility thresholds; the backtest gate is advisory (shown, never holding).
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.backtest_stats
@@ -4684,7 +4684,7 @@ settings:
   risk_class: TRADING_RULE
   status: UNCALIBRATED
   enforcement: ADVISORY
-  enforcement_evidence: Cache of the backtest gate statistics, which are shown, not enforced (shadow mode).
+  enforcement_evidence: Cache of the backtest gate statistics, which are shown, not enforced (advisory mode).
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.backtest_modelled
@@ -5474,7 +5474,7 @@ settings:
   risk_class: TRADING_RULE
   status: UNVALIDATED
   enforcement: ADVISORY
-  enforcement_evidence: Family labels and status for evidence and picks display; the gate they feed is in shadow mode.
+  enforcement_evidence: Family labels and status for evidence and picks display; the gate they feed is advisory.
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.context_live_sources

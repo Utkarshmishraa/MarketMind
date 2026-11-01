@@ -681,7 +681,7 @@ def build_report(*, results: list[SymbolResult], cfg, args_line: str, data_dirs:
         "Data window ends at the last archived nightly file; sessions after that are not included.",
     ):
         w(f"- {line}")
-    w("\n**The signal family stays UNPROVEN and held by the backtest gate (`backtest_gate.mode: shadow`, "
+    w("\n**The signal family stays UNPROVEN and held by the backtest gate (`backtest_gate.mode: advisory`, "
       "`HOLD UNPROVEN_FAMILY`). This replay changes nothing about that.**")
     return "\n".join(out).rstrip() + "\n"
 
@@ -866,7 +866,7 @@ def build_prefilter_report(*, variants: dict, cfg, args_line: str, data_dir: str
                  "Relative volume is not part of the pre-filter and is not replayed (it needs a time-of-day profile; it stays an attribute).",
                  "`require_tag` removes most candidates by construction (a tag needs a breakout beyond PDH/PDL or the opening range)."):
         w(f"- {line}")
-    w("\n**The signal family stays UNPROVEN and held by the backtest gate (`backtest_gate.mode: shadow`). This replay changes nothing "
+    w("\n**The signal family stays UNPROVEN and held by the backtest gate (`backtest_gate.mode: advisory`). This replay changes nothing "
       "about that, and the pre-filter stays observe-only.**")
     return "\n".join(out).rstrip() + "\n"
 

@@ -315,7 +315,7 @@ def build_snapshot(*, settings, state: dict, events_config: dict, source_status:
                                   f"expectations for it are unknown, not 'none expected'."})
     if backtest_results is not None and backtest_results.get("stale"):
         # T-978: the night backtest run did not finish (laptop asleep, failed, deferred): old results are never shown
-        # as current (ideas/backtest_freshness.py). A WARNING: the shadow gate blocks nothing.
+        # as current (ideas/backtest_freshness.py). A WARNING: the advisory gate blocks nothing.
         alerts.append({"severity": WARNING, "kind": "BACKTEST_RESULTS_STALE", "job": "backtest_run",
                        "session": backtest_results.get("expected_session"), "at": backtest_results.get("observed_at"),
                        "attempts": None, "reason": backtest_results.get("state"),
