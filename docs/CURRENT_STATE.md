@@ -8,15 +8,15 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `96a9af85` | 1 Nov 10:52 IST | deploy/gate of 96a9af85, check passed |
-| broker | `96a9af85` | 1 Nov 10:52 IST | deploy/gate of 96a9af85, check passed |
+| ai | `d560e6eb` | 1 Nov 10:55 IST | deploy/gate of d560e6eb (record says deploying) |
+| broker | `d560e6eb` | 1 Nov 10:55 IST | deploy/gate of d560e6eb (record says deploying) |
 | collector | `42c97a93` | 1 Nov 07:50 IST | deploy collector 42c97a93, check passed |
-| ideas | `96a9af85` | 1 Nov 10:52 IST | deploy/gate of 96a9af85, check passed |
-| jobs | `96a9af85` | 1 Nov 10:52 IST | deploy/gate of 96a9af85, check passed |
+| ideas | `d560e6eb` | 1 Nov 10:55 IST | deploy/gate of d560e6eb (record says deploying) |
+| jobs | `d560e6eb` | 1 Nov 10:55 IST | deploy/gate of d560e6eb (record says deploying) |
 | live-signals | `6a0b6c3f` | 31 Oct 03:02 IST | deploy collector 6a0b6c3f, check passed |
-| market-data | `96a9af85` | 1 Nov 10:52 IST | deploy/gate of 96a9af85, check passed |
-| trades | `96a9af85` | 1 Nov 10:52 IST | deploy/gate of 96a9af85, check passed |
-| web | `96a9af85` | 1 Nov 10:52 IST | deploy/gate of 96a9af85, check passed |
+| market-data | `d560e6eb` | 1 Nov 10:55 IST | deploy/gate of d560e6eb (record says deploying) |
+| trades | `d560e6eb` | 1 Nov 10:55 IST | deploy/gate of d560e6eb (record says deploying) |
+| web | `d560e6eb` | 1 Nov 10:55 IST | deploy/gate of d560e6eb (record says deploying) |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
@@ -62,7 +62,7 @@
 - T-2075 (in review): Phone: Desk Watching keeps price and state readable
 - T-1547 (in review): Verify by hand in a browser: market-rule sources the automated fetch could not read (BSE notices, SEBI PDF, C…
 
-**In-session checks pending** (152; open tickets whose notes say Monday or in session):
+**In-session checks pending** (153; open tickets whose notes say Monday or in session):
 
 - T-1002 (in review): A background loop that fails continuously raises one clear incident, and warnings show the error type
 - T-1005 (in review): One alert per trade: merge idea and own-position alerts for the same instrument
@@ -89,7 +89,7 @@
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
 - T-1514 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-1519 (in review): System: a failing service shows what to do and a safe Restart button
-- … and 127 more (Development page)
+- … and 128 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
