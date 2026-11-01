@@ -161,3 +161,104 @@ def test_rollback_writer_keeps_the_old_marketingested_path(monkeypatch, env):
     calls = aiad_answers(monkeypatch, FakeResponse(200, aiad_page()))
     assert news_events.refresh() is False and calls == []
     assert news_events.freshness()["source"] == "server"
+
+
+# ── T-1259 second fix (live 26 Oct: GET /wealth/sentiment/latest answered {"items": []} with no freshness) ──────────
+# The AI app is a real HTTP server behind an httpx MockTransport; the clock is the fixed NOW above.
+
+def aiad_transport(monkeypatch, handler):
+    """ai_gateway.request through an httpx MockTransport standing in for the AI app."""
+    calls = []
+
+    def recording(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return handler(request)
+
+    client = httpx.Client(transport=httpx.MockTransport(recording), base_url="http://ai:8766")
+    monkeypatch.setattr(ai_gateway, "configured", lambda: True)
+    monkeypatch.setattr(ai_gateway, "request",
+                        lambda method, path, *, timeout=10.0, **kw: client.request(method, path, timeout=timeout, **kw))
+    return calls
+
+
+def ai_down(request: httpx.Request) -> httpx.Response:
+    raise httpx.ConnectError("Name or service not known", request=request)
+
+
+def sentiment_route():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from src.api import wealth_routes
+
+    app = FastAPI()
+    app.include_router(wealth_routes.router)
+    return TestClient(app)
+
+
+def sentiment_rows(db_path) -> list[tuple]:
+    with sqlite3.connect(db_path) as conn:
+        return conn.execute("SELECT headline, captured_at FROM sentiment_events").fetchall()
+
+
+def test_the_sentiment_feed_follows_the_ai_apps_stories_and_says_how_current_they_are(monkeypatch, env):
+    page = aiad_page()
+    calls = aiad_transport(monkeypatch, lambda request: httpx.Response(200, json=page))
+    body = sentiment_route().get("/wealth/sentiment/latest").json()
+    story = page["items"][0]
+    assert "/v1/news" in calls
+    assert events(env) and events(env)[0][2] == story["title"]
+    assert [item["headline"] for item in body["items"]] == [story["title"]]
+    assert body["items"][0]["capturedAt"] == story["published_at"]
+    assert body["freshness"] == {"status": "OK", "source": "aiad", "asOf": page["fetched_at"], "reason": None}
+
+
+def test_repeated_projections_never_store_a_headline_twice(monkeypatch, env):
+    aiad_transport(monkeypatch, lambda request: httpx.Response(200, json=aiad_page()))
+    news_events.project_now()
+    news_events.project_now()
+    sentiment_collector.analyse_recent_headlines(hours=24)
+    sentiment_collector.analyse_recent_headlines(hours=24)
+    assert len(sentiment_rows(env)) == 1
+
+
+def test_the_ai_app_down_gives_a_labelled_stale_feed_not_an_empty_silent_one(monkeypatch, env):
+    aiad_transport(monkeypatch, ai_down)
+    body = sentiment_route().get("/wealth/sentiment/latest").json()
+    assert body["items"] == []
+    assert body["freshness"]["status"] == "STALE"
+    assert "AI is off: start it on System" in body["freshness"]["reason"]   # T-1812's one 'AI is off' answer
+
+
+def test_a_failed_projection_is_logged_and_shown_in_the_label(monkeypatch, env):
+    aiad_transport(monkeypatch, lambda request: httpx.Response(200, json=aiad_page()))
+    logged = []
+    monkeypatch.setattr(news_events, "_log", SimpleNamespace(
+        exception_event=lambda event, **fields: logged.append((event, fields))))
+
+    def broken(_snapshot, index_knowledge=True):
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(knowledge_repository, "project_market_knowledge_from_snapshot", broken)
+    fresh = news_events.current()
+    assert logged == [("news_events_projection_failed", {"error": "OperationalError"})]
+    assert fresh["status"] == "STALE" and fresh["reason"] == "news events projection failed (OperationalError)"
+    assert news_events._lock.acquire(blocking=False)   # the failure released the single-flight lock
+    news_events._lock.release()
+
+
+def test_a_cached_analysis_shows_the_news_label_as_of_the_read(monkeypatch, env):
+    """Live 31 Oct: RELIANCE's 28 h old analysis snapshot still said News OK as of 30 Oct 10:34."""
+    from src.services import market_data_service
+
+    aiad_transport(monkeypatch, ai_down)
+    stored_ok = {"status": "OK", "source": "aiad", "asOf": (NOW - timedelta(hours=28)).isoformat(), "reason": None}
+    cached = {"symbol": "RELIANCE", "decisionCoverage": [
+        {"layer": "Technical", "status": "available", "completion": 100},
+        {"layer": "News", "status": "available", "completion": 100, "freshness": stored_ok}]}
+    monkeypatch.setattr(market_data_service, "_cache_get", lambda _key: cached)
+    served = market_data_service.analyze_ticker("RELIANCE")
+    news = [layer for layer in served["decisionCoverage"] if layer["layer"] == "News"][0]
+    assert news["freshness"]["status"] == "STALE" and "AI is off" in news["freshness"]["reason"]
+    assert "freshness" not in served["decisionCoverage"][0]
+    assert cached["decisionCoverage"][1]["freshness"] == stored_ok   # the cached analysis itself is not changed

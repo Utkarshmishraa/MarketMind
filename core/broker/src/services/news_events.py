@@ -20,8 +20,11 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
-from src.services import ai_gateway, knowledge_repository, news_reader
+from src.core.logging_config import get_logger
+from src.services import ai_gateway, knowledge_repository, news_reader, sentiment_collector
 from src.services.news_writer import server_writes
+
+_log = get_logger("broker.news_events", component="NEWS")   # shared.observability transport
 
 REFRESH_SECONDS = 5 * 60           # AIAD ingests every 15 min; a reader sees a new batch within 5 min of its page
 STALE_AFTER_SECONDS = 45 * 60      # AIAD's own STALE rule (aiad.news.contracts.STALE_AFTER_SECONDS)
@@ -47,6 +50,10 @@ def project_now() -> dict:
         snapshot = {"items": page.get("items") or [], "fetched_at": fresh.get("asOf")}
         # AIAD indexes its own stories into its knowledge store; publishing them back would index them twice
         out = knowledge_repository.project_market_knowledge_from_snapshot(snapshot, index_knowledge=False)
+        # T-1259 (live 26 Oct: /wealth/sentiment/latest answered {"items": []}): the sentiment feed reads
+        # sentiment_events, which nothing ever wrote (POST /wealth/sentiment/analyse has no caller). Each projection
+        # scores the projected headlines it has not scored before, so the feed follows the AI app's stories.
+        sentiment_collector.score_recent_headlines()
         stale = fresh.get("status") != "OK"
         result = {"status": "STALE" if stale else "OK",
                   "reason": f"AI news is stale: {fresh.get('reason')}" if stale else None,
@@ -58,8 +65,9 @@ def project_now() -> dict:
 def _run() -> None:
     try:
         project_now()
-    except Exception as exc:  # noqa: BLE001 - shown as STALE with its reason; the next reader tries again
-        _state.update(status="STALE", reason=f"projection failed ({type(exc).__name__})", events=0)
+    except Exception as exc:  # noqa: BLE001 - logged, and shown as STALE with its reason; the next reader tries again
+        _log.exception_event("news_events_projection_failed", error=type(exc).__name__)
+        _state.update(status="STALE", reason=f"news events projection failed ({type(exc).__name__})", events=0)
     finally:
         _lock.release()
 
@@ -108,3 +116,11 @@ def current() -> dict:
     """What a market_events reader calls: start a projection when due, then label what it serves."""
     refresh()
     return freshness()
+
+
+def label_news_layer(coverage: list[dict]) -> list[dict]:
+    """Give the News layer of a decision-coverage list the freshness as of NOW (T-1259). A stored analysis snapshot is
+    served for hours off-market (live 31 Oct: RELIANCE's 28 h old snapshot still said OK as of 30 Oct 10:34), so the
+    label it was stored with is replaced on every read; an empty News layer gets one too."""
+    fresh = current()
+    return [{**layer, "freshness": fresh} if layer.get("layer") == "News" else layer for layer in coverage or []]

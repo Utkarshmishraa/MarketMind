@@ -905,8 +905,6 @@ def get_evidence_coverage(symbol: str, fundamentals: dict | None = None) -> list
             layer = {"layer": layer_name, "status": "partial", "displayStatus": "Partial", "completion": completion}
         else:
             layer = {"layer": layer_name, "status": "pending_data", "displayStatus": "Pending data", "completion": 0}
-        if evidence.get("freshness"):   # T-1259: the News layer says whether its AIAD-fed events are current
-            layer["freshness"] = evidence["freshness"]
         return layer
 
     def _layer(name: str, score: int) -> dict[str, Any]:
@@ -917,7 +915,9 @@ def get_evidence_coverage(symbol: str, fundamentals: dict | None = None) -> list
         else:
             return {"layer": name, "status": "partial", "displayStatus": "Partial", "completion": score}
 
-    return [
+    from src.services import news_events
+
+    return news_events.label_news_layer([
         {"layer": "Technical", "status": "available", "displayStatus": "Complete", "completion": 100},
         _from_evidence(market_evidence, "Market context"),
         _layer("Fundamentals", fund_score),
@@ -925,7 +925,7 @@ def get_evidence_coverage(symbol: str, fundamentals: dict | None = None) -> list
         _layer("Ownership", ownership_score),
         _layer("Governance", governance_score),
         _from_evidence(mgmt_evidence, "Management commentary"),
-    ]
+    ])
 
 
 def list_india_research_sources() -> list[dict[str, Any]]:
