@@ -3724,6 +3724,57 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
+- id: ops.memory_series_keep_days
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: MEMORY_SERIES_KEEP_DAYS
+  default: '14'
+  label: Memory history kept
+  meaning: How many days of the hourly per-service memory samples the host watchdog keeps (local-data/docker/watchdog/memory.jsonl).
+  unit: days
+  range: 3-60
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
+  note: 'T-2603 (1 Nov 2026): a file-size choice, not a market fact.'
+- id: ops.memory_series_warn_pct
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: MEMORY_SERIES_WARN_PCT
+  default: '75'
+  label: Service memory warning
+  meaning: System > Services shows a service's memory line in the warning colour when it uses more than this share of its container limit. Display only; nothing is restarted.
+  unit: '% of the container limit'
+  range: 50-95
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
+  note: 'T-2603 (1 Nov 2026): first value, chosen before any memory history existed; the series it reads is what will calibrate it.'
+- id: ops.memory_series_growth_mb_per_hour
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: MEMORY_SERIES_GROWTH_MB_PER_HOUR
+  default: '50'
+  label: Service memory growth warning
+  meaning: System > Services shows a service's memory line in the warning colour when it has grown faster than this since its container started (measured over at least an hour). Display only; nothing is restarted.
+  unit: MB per hour
+  range: 10-500
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
+  note: 'T-2603 (1 Nov 2026): first value; ideas went from about 432 MB to 1.3 GB over 14-21 Oct (T-2595), but no hourly series existed to set it.'
 - id: ops.batch_jobs
   group: ops
   source:

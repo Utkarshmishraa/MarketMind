@@ -25,7 +25,7 @@ vi.mock('next/dynamic', () => ({default: () => function Later() { return null; }
 vi.mock('@/hooks/useOpsBoard', () => ({useOpsBoard: sel => read(sel ? sel(F.board) : F.board)}));
 vi.mock('@/hooks/useSystem', () => ({
   useStorage: () => read(F.storage), useBatchHealth: () => read(F.batch), useBatchOverview: () => read(F.overview),
-  useDataCollection: () => read(F.collection), useReliability: () => read(undefined), useBrokerAccounts: () => read(F.accounts),
+  useDataCollection: () => read(F.collection), useReliability: () => read(F.reliability), useBrokerAccounts: () => read(F.accounts),
   useKiteStatus: () => read(F.kite), useSettingsOverview: () => read({settings: []}), useOrchestratorHealth: () => read(null),
   useControlReads: () => ({today: read(null), batch: read(null), testMode: read(null), engine: read(null), cap: read(undefined),
     dayLoss: read(undefined), switches: read(null)}),
@@ -80,6 +80,10 @@ F.batch = {observed_at: '2026-10-30T12:30:00+00:00',
     failed: ['market_events'], close_line: 'Machine can close at ~18:10 IST once the backups finish.'}};
 F.overview = {jobs: [{id: 'aiad-news', name: 'Market news collection', owner: 'AIAD / News', status: 'SUCCESS', interval_seconds: 900,
   last_run_at: '2026-10-30T12:15:00+00:00', duration_ms: 4200, coverage: 'Every 15 min.'}]};
+// T-2603: the memory line on each service card (the reliability read's memory measure) stays a few words on the face
+F.reliability = {day: '2026-10-30', measures: [{id: 'memory', status: 'measured', level: 'watch', limits: {warn_pct: 75, growth_mb_per_hour: 50},
+  services: [{service: 'ideas', now_mb: 1331.2, limit_mb: 4096, high_mb: 1400, day_start_mb: 432, day_start_at: '2026-10-30T03:40:00+00:00',
+    since_start_mb: 899.2, since_at: '2026-10-29T03:40:00+00:00', per_hour_mb: 37.5, level: 'watch', why: ['above_limit_share']}]}]};
 F.collection = {computed_at: '2026-10-31T09:30:00+00:00', phase: 'closed', phase_text: 'Market closed: the last good data', level: 'check',
   headline: 'Check: Ticks (tick tape) has a gap', window: {sessions: 20, from: '2026-10-01', to: '2026-10-30'},
   datasets: [{id: 'ticks', label: 'Ticks (tick tape)', sessions: 10, count_basis: 'held', first_session: '2026-10-15', newest_session: '2026-10-30',

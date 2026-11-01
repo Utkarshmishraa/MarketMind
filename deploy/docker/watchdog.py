@@ -27,6 +27,8 @@ container gets the Docker socket. Each run:
 8. T-2063: the night rest. Once the after-close chain's summary says done (deploy/docker/rest_cycle.py rest_step), it
    starts ``scripts/mm.ps1 rest`` once for that session; while the stack rests (the resting marker) it reports one
    "resting" row instead of a stack that is not answering, and heals nothing until ``scripts/mm.ps1 start``.
+9. T-2603: the memory series. Every hour and once after each container start, `docker stats` memory used + limit per
+   running container of both projects into <state>/memory.jsonl (14 days), for System > Services' memory line.
 
 Never deletes data, never touches Kite, orders, credentials or trading rules. A maintenance flag
 (<state>/maintenance, written by a deploy, expires after 2 hours) pauses healing.
@@ -1406,6 +1408,120 @@ def _perf():
     return _PERF[0]
 
 
+# T-2603 (owner 1 Nov: ideas grew from a 432 MiB median to 1.3 GB over 14-21 Oct and ~20 restarts a day hide any
+# growth): one memory sample per running MarketMind container (app and feed projects) every MEMORY_SERIES_EVERY_S and
+# once right after each container start, from `docker stats --no-stream` (names and numbers only, never env or logs),
+# appended to <state>/memory.jsonl and trimmed to MEMORY_SERIES_KEEP_DAYS. ideas reads it through the read-only watchdog
+# mount (core/ideas/reliability_day.py memory) for System > Services; the warn limits travel in status.json.
+MEMORY_SERIES_FILE = "memory.jsonl"
+MEMORY_SERIES_EVERY_S = 3600
+_MEM_UNITS = {"b": 1 / 1048576, "kb": 1 / 1024, "kib": 1 / 1024, "mb": 1.0, "mib": 1.0, "gb": 1024.0, "gib": 1024.0,
+              "tb": 1048576.0, "tib": 1048576.0}
+
+
+def memory_series_conf(conf: dict) -> dict:
+    """ops.conf MEMORY_SERIES_* (UNCALIBRATED warn limits, the kept days); a bad value falls back to the default."""
+    def num(key: str, default: float) -> float:
+        try:
+            return float(str(conf.get(key, default)).strip())
+        except ValueError:
+            return default
+    return {"warn_pct": num("MEMORY_SERIES_WARN_PCT", 75), "growth_mb_per_hour": num("MEMORY_SERIES_GROWTH_MB_PER_HOUR", 50),
+            "keep_days": max(1, int(num("MEMORY_SERIES_KEEP_DAYS", 14)))}
+
+
+def mem_mb(text: str) -> float | None:
+    """'463.2MiB' / '4GiB' / '1.3GB' / '0B' -> MB (MiB); None when unreadable."""
+    raw = str(text).strip().lower().replace(" ", "")
+    num = raw.rstrip("abcdefghijklmnopqrstuvwxyz")
+    unit = raw[len(num):]
+    try:
+        return round(float(num) * _MEM_UNITS[unit], 1)
+    except (ValueError, KeyError):
+        return None
+
+
+def parse_stats(stdout: str) -> dict[str, tuple[float, float]]:
+    """`docker stats --no-stream --format '{{.Name}}\\t{{.MemUsage}}'` -> {container name: (used MB, limit MB)}."""
+    out = {}
+    for line in (stdout or "").splitlines():
+        name, _, usage = line.partition("\t")
+        used, _, limit = usage.partition("/")
+        u, lim = mem_mb(used), mem_mb(limit)
+        if name.strip() and u is not None and lim:
+            out[name.strip()] = (u, lim)
+    return out
+
+
+def memory_due(rows: list[dict], ids: dict, last: dict, now: float, every_s: float = MEMORY_SERIES_EVERY_S) -> dict[str, str]:
+    """Pure. service -> why ('start' | 'hourly') for each RUNNING service due a sample: a container start not sampled yet
+    (its StartedAt differs from the last sample's), or the last sample is ``every_s`` old."""
+    due = {}
+    for r in rows:
+        svc = r.get("service")
+        if r.get("status") != "running" or not svc or svc not in ids:
+            continue
+        prev = last.get(svc) or {}
+        if prev.get("started_at") != ids[svc].get("started_at"):
+            due[svc] = "start"
+        elif now - float(prev.get("at") or 0) >= every_s:
+            due[svc] = "hourly"
+    return due
+
+
+def trim_series(lines: list[str], now: float, keep_days: int) -> list[str]:
+    """Pure. The rows of the last ``keep_days`` (an unreadable row is dropped)."""
+    cutoff = now - keep_days * 86400
+    kept = []
+    for line in lines:
+        try:
+            at = datetime.fromisoformat(json.loads(line)["at"]).timestamp()
+        except (ValueError, KeyError, TypeError):
+            continue
+        if at >= cutoff:
+            kept.append(line)
+    return kept
+
+
+def memory_series_step(rows: list[dict], ids: dict, state: dict, new_state: dict, now: float, cfg: dict, *,
+                       state_dir: Path, dry_run: bool, docker=None) -> dict:
+    """Sample the due services (one `docker stats` call), append them, trim the file to the kept days once per IST day."""
+    last = dict(state.get("memory_series") or {})
+    due = memory_due(rows, ids, last, now)
+    note = {"due": sorted(due), "sampled": []}
+    new_state["memory_series"] = last
+    if state.get("memory_series_trimmed"):
+        new_state["memory_series_trimmed"] = state["memory_series_trimmed"]
+    if not due or dry_run:
+        return note
+    names = {r["name"]: r["service"] for r in rows if r.get("service") in due}
+    done = (docker or _docker)("stats", "--no-stream", "--format", "{{.Name}}\t{{.MemUsage}}", *sorted(names), timeout=60)
+    stats = parse_stats(done.stdout) if done.returncode == 0 or done.stdout else {}
+    at = datetime.fromtimestamp(now, timezone.utc).isoformat()
+    lines = []
+    for name, svc in sorted(names.items()):
+        if name not in stats:
+            continue
+        used, limit = stats[name]
+        lines.append(json.dumps({"at": at, "service": svc, "name": name, "used_mb": used, "limit_mb": limit,
+                                 "started_at": ids[svc].get("started_at", ""), "why": due[svc]}))
+        last[svc] = {"at": now, "started_at": ids[svc].get("started_at", "")}
+        note["sampled"].append(svc)
+    path = state_dir / MEMORY_SERIES_FILE
+    state_dir.mkdir(parents=True, exist_ok=True)
+    today = datetime.fromtimestamp(now, IST).date().isoformat()
+    if state.get("memory_series_trimmed") != today and path.exists():
+        kept = trim_series(path.read_text(encoding="utf-8").splitlines(), now, cfg["keep_days"])
+        tmp = path.with_suffix(".jsonl.tmp")
+        tmp.write_text("".join(f"{x}\n" for x in kept + lines), encoding="utf-8")
+        os.replace(tmp, path)
+    elif lines:
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write("".join(f"{x}\n" for x in lines))
+    new_state["memory_series_trimmed"] = today
+    return note
+
+
 def stale_lock_actions(lock: dict) -> list[dict]:
     """T-2442 review: a stale deploy lock is one incident row (the same reason every run, so incidents.jsonl keeps one
     row with a count), never a silent wait."""
@@ -1447,6 +1563,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         REST.clear_marker(state_dir, REST.RESTING_FILE)   # started again without mm start: it is not resting any more
         resting = None
     stalled = "" if resting else stall_reason(raw, prev_ids)
+    memory_series: dict = {"due": [], "sampled": []}   # T-2603: sampled only while the stack is seen
     if resting:   # T-2063: down for the night on purpose (mm rest): one plain row, nothing healed, no incident
         actions, new_state = [resting_action(resting)], dict(state)
     elif stalled:   # T-1497: one Docker problem, not a missing/exited row per service; the last seen stack is kept
@@ -1473,6 +1590,11 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         # a container a deploy has removed but not yet replaced keeps its last identity, so its recreation is still seen
         known = {s["name"] for s in SERVICES}
         new_state["containers"] = {k: v for k, v in {**prev_ids, **ids}.items() if k in known}
+        try:   # T-2603: never breaks a watchdog run; tests (another data root) only decide, Docker is not called
+            memory_series = memory_series_step(rows, ids, state, new_state, now, memory_series_conf(conf),
+                                               state_dir=state_dir, dry_run=dry_run or bool(paused) or data_root != DATA_ROOT)
+        except Exception as exc:   # noqa: BLE001
+            memory_series = {"error": f"{type(exc).__name__}: {exc}"[:200]}
     actions += stale_lock_actions(lock)
     # T-2099 / T-2123 (owner 29 Oct 2026): the automatic morning start of both projects and the local AI, from the day's
     # MORNING_START (deploy/ops.conf, a schedule anchor) on a session day until the night rest; also the first run
@@ -1576,7 +1698,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
               "ai_mode": ai_host["mode"], "ai_mode_error": ai_host["error"],
               "ai_warm": model_load, "actions": actions,
               "disk": disk, "storage": storage, "kernel": kernel, "storage_survey": storage_note,
-              "memory": memory}
+              "memory": memory, "memory_series": memory_series,
+              "memory_series_limits": {k: v for k, v in memory_series_conf(conf).items() if k != "keep_days"}}
     if not dry_run:
         state_dir.mkdir(parents=True, exist_ok=True)
         if not paused:
@@ -1610,7 +1733,9 @@ def status_body(report: dict, *, interval_seconds: int) -> dict:
             "required_failing": " ".join(failing), "maintenance": bool(report.get("maintenance")),
             "disk": (report.get("disk") or {}).get("level"),
             "resting": bool(report.get("resting")),   # T-2063: the stack is down for the night on purpose
-            "memory": (report.get("memory") or {}).get("line")}   # T-1665: one plain line for System > Health
+            "memory": (report.get("memory") or {}).get("line"),   # T-1665: one plain line for System > Health
+            # T-2603: the UNCALIBRATED warn limits of the memory series (ideas holds no ops.conf)
+            "memory_series_limits": report.get("memory_series_limits") or {}}
 
 
 def exit_code(report: dict) -> int:

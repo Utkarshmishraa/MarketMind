@@ -1,7 +1,7 @@
 """T-2443 (reliability review 30 Oct, section 3): GET /api/operations/reliability, the daily reliability numbers for
 the trader on System > Health ("Daily reliability").
 
-Five measures of one trading session (``?day=YYYY-MM-DD``, default the session ``shared.session.session_of(now)``
+Six measures of one trading session (``?day=YYYY-MM-DD``, default the session ``shared.session.session_of(now)``
 belongs to), each computed only from what is ALREADY recorded. A measure that is not recorded says so
 (``status: not_measured`` / ``not_available`` with ``what_would_record``); nothing is estimated or invented.
 
@@ -24,6 +24,9 @@ belongs to), each computed only from what is ALREADY recorded. A measure that is
 5. ``restart_latency`` - per service, the read times (operational_events http_request, GET/HEAD, no stream, no
    expected-unavailable answer, no /health) in the AFTER_RESTART_S after each restart that day vs the rest of the
    day; over its perf-budget.json ``apiP95Ms`` budget after a restart = watch.
+6. ``memory`` (T-2603) - per service from the host watchdog's hourly ``docker stats`` samples (watchdog folder
+   memory.jsonl): now, the day's high, the day's first sample, growth since the container started, the limit; watch
+   above the watchdog's UNCALIBRATED ops.conf MEMORY_SERIES_WARN_PCT / MEMORY_SERIES_GROWTH_MB_PER_HOUR (status.json).
 
 Levels: ``watch`` only where a configured limit exists (the quote limit, the API budgets, a labelled gap in the
 recorder); everything else is information. Built in a worker thread, cached ``TTL_SECONDS`` per day (ops_board._Timed:
@@ -322,6 +325,76 @@ def deploys(state_dir: Path | None, stack_restarts: int | None) -> dict[str, Any
             "stack_restarts": stack_restarts, "last_deploy": last}
 
 
+# ── 6. memory per service (T-2603) ──────────────────────────────────────────────────────────────────────────────
+MEMORY_FILE = "memory.jsonl"        # deploy/docker/watchdog.py MEMORY_SERIES_FILE, in the read-only watchdog folder
+
+
+def _memory_limits(state_dir: Path) -> dict[str, float] | None:
+    """The watchdog's warn limits (status.json memory_series_limits, from ops.conf MEMORY_SERIES_*; UNCALIBRATED)."""
+    try:
+        raw = json.loads((state_dir / "status.json").read_text(encoding="utf-8")).get("memory_series_limits") or {}
+        return {"warn_pct": float(raw["warn_pct"]), "growth_mb_per_hour": float(raw["growth_mb_per_hour"])}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def memory(state_dir: Path | None, day: date, now: datetime) -> dict[str, Any]:
+    """Per service from the host watchdog's hourly samples: now (the day's last sample), the day's high, the day's first
+    sample, the growth since the running container started (its first sample) and per hour over at least an hour, and
+    the container limit. ``watch`` above warn_pct of the limit or above growth_mb_per_hour (when the limits are known)."""
+    base = {"id": "memory", "source": "host watchdog docker stats, hourly and at each container start"}
+    if state_dir is None:
+        return {**base, "status": "not_available", "level": "info",
+                "what_would_record": "the watchdog folder mounted read-only (MARKETMIND_STATE_DIR)"}
+    try:
+        lines = (state_dir / MEMORY_FILE).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {**base, "status": "not_measured", "level": "info",
+                "what_would_record": "the host watchdog's memory series (deploy/docker/watchdog.py, T-2603)"}
+    lo, hi = day_bounds(day)
+    hi = min(hi, now) if now > lo else hi
+    rows: dict[str, list[dict]] = defaultdict(list)
+    for line in lines:
+        try:
+            row = json.loads(line)
+            at = _parse(row["at"])
+            used, limit = float(row["used_mb"]), float(row["limit_mb"])
+        except (ValueError, KeyError, TypeError):
+            continue
+        if at is None or at >= hi or not row.get("service"):
+            continue
+        rows[str(row["service"])].append({"at": at, "used": used, "limit": limit, "started_at": row.get("started_at") or ""})
+    limits = _memory_limits(state_dir)
+    services = []
+    for svc in sorted(rows):
+        series = sorted(rows[svc], key=lambda r: r["at"])
+        today = [r for r in series if r["at"] >= lo]
+        if not today:
+            continue
+        last = today[-1]
+        start = next(r for r in series if r["started_at"] == last["started_at"])
+        grown = round(last["used"] - start["used"], 1)
+        hours = (last["at"] - start["at"]).total_seconds() / 3600
+        per_hour = round(grown / hours, 1) if hours >= 1 else None
+        share = last["used"] / last["limit"] if last["limit"] else None
+        why = []
+        if limits and share is not None and share * 100 > limits["warn_pct"]:
+            why.append("above_limit_share")
+        if limits and per_hour is not None and per_hour > limits["growth_mb_per_hour"]:
+            why.append("growing")
+        services.append({"service": svc, "now_mb": last["used"], "limit_mb": last["limit"],
+                         "share": round(share, 4) if share is not None else None, "at": last["at"].isoformat(),
+                         "high_mb": max(r["used"] for r in today), "day_start_mb": today[0]["used"],
+                         "day_start_at": today[0]["at"].isoformat(), "since_start_mb": grown,
+                         "since_at": start["at"].isoformat(), "per_hour_mb": per_hour, "samples": len(today),
+                         "level": "watch" if why else "info", "why": why})
+    if not services:
+        return {**base, "status": "not_measured", "level": "info", "limits": limits,
+                "what_would_record": "a memory sample of this day (the watchdog samples hourly while the stack runs)"}
+    return {**base, "status": "measured", "level": "watch" if any(s["why"] for s in services) else "info",
+            "limits": limits, "limits_status": "UNCALIBRATED", "services": services}
+
+
 # ── 5. first reads after a restart ──────────────────────────────────────────────────────────────────────────────
 def _pct(values: list[float], q: float) -> float | None:
     from shared.observability.percentile import nearest_rank
@@ -445,8 +518,9 @@ def build(day: date, now: datetime, *, schedule, idea_connect: Callable, ops_con
     restart = guarded("restart_latency", latency)
     cap = guarded("capture", lambda: capture(snapshot[0], snapshot[1], day, now, schedule, engine))
     dep = guarded("deploys", lambda: deploys(state_dir, stack[0]))
+    mem = guarded("memory", lambda: memory(state_dir, day, now))   # T-2603
     return {"schema": SCHEMA, "day": key, "computed_at": now.astimezone(timezone.utc).isoformat(), "read_only": True,
-            "measures": [fresh, alerts, cap, dep, restart]}
+            "measures": [fresh, alerts, cap, dep, restart, mem]}
 
 
 def _state_dir() -> Path | None:

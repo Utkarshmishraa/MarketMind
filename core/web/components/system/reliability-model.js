@@ -4,7 +4,7 @@
 // measure the stack does not record says "not recorded yet" (or "not available here") with what would record it, never
 // a guess. Watch only where a configured limit exists (the quote age limit, the API budgets, a labelled recorder gap);
 // everything else is information.
-import {istClock, istDateWeekday} from '@/lib/ist-format';
+import {istClock, istDateKey, istDateWeekday} from '@/lib/ist-format';
 import {percentOf} from '@/lib/ui-core/money.js';
 
 const rec = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
@@ -23,6 +23,7 @@ export const MEASURES = Object.freeze([
   ['capture', 'Minutes of the session recorded'],
   ['deploys', 'Deploys and hotfixes'],
   ['restart_latency', 'Reads just after a restart'],
+  ['memory', 'Service memory'],
 ]);
 
 const line = (id, level, text, todo = null, notes = []) => ({id, title: Object.fromEntries(MEASURES)[id], level, text, todo, notes});
@@ -127,7 +128,50 @@ function restartLatency(m) {
     slow.length ? 'Nothing to do now; first reads after a restart are slow until the service warms its answers.' : null, services.map(about));
 }
 
-const BUILD = {freshness, alerts, capture, deploys, restart_latency: restartLatency};
+/** T-2603: 463 -> '463 MB', 4096 -> '4 GB', 1331.2 -> '1.3 GB'. */
+export const memText = mb => (num(mb) === null ? '?' : mb < 1000 ? `${Math.round(mb)} MB` : `${(mb / 1024).toFixed(1).replace(/\.0$/, '')} GB`);
+const signed = mb => `${mb < 0 ? '−' : '+'}${memText(Math.abs(mb))}`;
+
+/**
+ * T-2603: one plain line per service from the memory measure (the host watchdog's hourly samples), for the service
+ * cards: {service: {text, value (the card face's few words: '580 MB / 4 GB · +180 MB'), level, sentence (the drawer)}}. "Memory 463 MB of 4 GB, +31 MB since 09:15"; watch when the read judged it
+ * (above its UNCALIBRATED share of the limit or growing faster than its limit per hour).
+ */
+export function memoryLines(body) {
+  const m = rec(list(rec(body).measures).find(x => x?.id === 'memory'));
+  if (m.status !== 'measured') return {};
+  const day = rec(body).day;
+  return Object.fromEntries(list(m.services).map(s => {
+    const since = s.since_at ? `${istClock(s.since_at)}${day && istDateKey(s.since_at) !== day ? ` ${istDateWeekday(s.since_at)}` : ''}` : null;
+    const grown = since && num(s.since_start_mb) !== null;
+    const text = `Memory ${memText(s.now_mb)} of ${memText(s.limit_mb)}${grown ? `, ${signed(s.since_start_mb)} since ${since}` : ''}`;
+    const value = `${memText(s.now_mb)} / ${memText(s.limit_mb)}${grown ? ` · ${signed(s.since_start_mb)}` : ''}`;
+    const why = list(s.why).map(w => (w === 'growing' ? `growing ${memText(s.per_hour_mb)} an hour since it started`
+      : `above ${num(rec(m.limits).warn_pct) ?? '?'}% of its limit`));
+    const sentence = [text, `The day’s high ${memText(s.high_mb)}, ${memText(s.day_start_mb)} at ${istClock(s.day_start_at)} (first sample of the day)`,
+      num(s.per_hour_mb) !== null ? `${signed(s.per_hour_mb)} an hour since it started` : null,
+      why.length ? `Watch: ${why.join(' and ')}` : null].filter(Boolean).join('. ') + '.';
+    return [s.service, {text, value, level: s.level === 'watch' ? 'watch' : 'info', sentence}];
+  }));
+}
+
+function memoryMeasure(m) {
+  if (m.status === 'error') return couldNot('memory', m);
+  if (m.status !== 'measured') return line('memory', 'info', 'Not recorded yet: the watchdog samples each service’s memory every hour while the app runs.');
+  const lines = memoryLines({measures: [m]});
+  const services = list(m.services);
+  const watch = services.filter(s => s.level === 'watch').map(s => s.service);
+  const lim = rec(m.limits);
+  const notes = [...services.map(s => `${s.service}: ${lines[s.service].sentence}`),
+    num(lim.warn_pct) !== null
+      ? `Watch above ${lim.warn_pct}% of a service’s limit or growing more than ${memText(lim.growth_mb_per_hour)} an hour (first values, not yet calibrated).`
+      : 'The watchdog has not reported its warning limits, so nothing is judged.'];
+  return line('memory', watch.length ? 'watch' : 'info',
+    watch.length ? `Memory to watch: ${watch.join(', ')}.` : `${plural(services.length, 'service')} within their memory limits.`,
+    watch.length ? 'Nothing to do now; a service that keeps growing through the session is a leak to report.' : null, notes);
+}
+
+const BUILD = {freshness, alerts, capture, deploys, restart_latency: restartLatency, memory: memoryMeasure};
 
 /**
  * T-2492 (owner 30 Oct: "a block of text"): the one number of each measure for the card's compact tile: value (short),
@@ -135,7 +179,7 @@ const BUILD = {freshness, alerts, capture, deploys, restart_latency: restartLate
  * the sentences stay in the drawer (the card's lines).
  */
 const TILE_LABEL = Object.freeze({freshness: 'on old quotes', alerts: 'alerts withdrawn', capture: 'session recorded',
-  deploys: 'app restarts', restart_latency: 'service restarts'});
+  deploys: 'app restarts', restart_latency: 'service restarts', memory: 'services to watch for memory'});
 function tileOf(id, m, level) {
   const t = (value, label = TILE_LABEL[id]) => ({id, value, label, level, title: Object.fromEntries(MEASURES)[id]});
   if (!m) return t('—', 'not recorded');
@@ -148,6 +192,7 @@ function tileOf(id, m, level) {
     const shares = list(m.datasets).map(d => d.share ?? 0);
     return t(shares.length ? percentOf(Math.min(...shares)) : '0%');
   }
+  if (id === 'memory') return m.status === 'measured' ? t(String(list(m.services).filter(s => s.level === 'watch').length)) : t('—', 'memory not recorded');
   if (id === 'deploys') return num(m.stack_restarts) !== null ? t(String(m.stack_restarts)) : t('—', 'not available');
   const slow = list(m.services).filter(s => s.over_budget).length;
   // T-2599 (owner 1 Nov: 'RESTARTS · 3 SLOW 18' did not say what it counts): '18 service restarts · 3 slow just after'
