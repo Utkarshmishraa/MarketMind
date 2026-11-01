@@ -235,7 +235,7 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
     indexCard('bank', view.bank, 'Bank NIFTY today', 'BANKNIFTY'),
     {id: 'events', title: 'Events', urgency: 'watch', ...(view.planAsOf ? {asOf: view.planAsOf, staleAfterS: 24 * 3600} : {}),
       ...(view.plan || !view.planError ? {} : {state: 'na', reason: `pre-market plan: ${view.planError}`}),
-      body: view.planLoading ? <Loading label="Loading the events" lines={2} /> : <EventsBody events={view.events} />},
+      body: view.planLoading || !view.events ? <Loading label="Loading the events" lines={2} /> : <EventsBody events={view.events} />},
   );
   // T-2555: the info cards (sectors, biggest moves, the phase card and the heatmap) come after every card above in the
   // page order and their sizes follow the company list and the plan, so they join once those reads have answered
