@@ -13,7 +13,7 @@ export function brokerHoldingsState(kite, result) {
     const count = Array.isArray(result.rows) ? result.rows.length : 0;
     return { tone: 'good', state: 'holdings-ok', connected: connected !== false,
       title: count ? `Kite holdings available (${count})` : 'Kite returned no holdings',
-      detail: count ? 'Read from your Kite account. This table below is your own imported list; it is separate.' : 'The Kite account has no equity holdings, or none were returned.' };
+      detail: count ? 'Read from your Kite account (read-only).' : 'The Kite account has no equity holdings, or none were returned.' };
   }
   const reason = String(result?.detail || '').trim();
   if (connected === true) {
@@ -24,7 +24,7 @@ export function brokerHoldingsState(kite, result) {
   if (connected === false) {
     return { tone: 'neutral', state: 'not-connected', connected: false,
       title: 'Kite is not connected on this machine',
-      detail: 'Log in to Kite from Settings to read holdings. Until then the table shows only holdings you imported yourself.' };
+      detail: 'Log in to Kite from Settings to read holdings.' };
   }
   return { tone: 'warn', state: 'unknown', connected: null,
     title: 'Kite connection could not be checked',

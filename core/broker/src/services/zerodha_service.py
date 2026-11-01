@@ -371,11 +371,11 @@ def get_holdings_readonly(portfolio_id: str = "utkarsh") -> tuple[list[dict], st
             if reauth_required:
                 raise KiteReauthRequiredError(
                     f"Live sync failed: {sync_result['error']}\n"
-                    "No cached snapshot available. Reconnect Kite in Settings or import holdings manually."
+                    "No cached snapshot available. Reconnect Kite in Settings."
                 )
             raise ValueError(
                 f"Live sync failed: {sync_result['error']}\n"
-                "No cached snapshot available. Connect Kite in Settings or import holdings manually."
+                "No cached snapshot available. Connect Kite in Settings."
             )
         return [_normalize_holding(item) for item in mark_sold_not_settled(holdings)], "snapshot", reauth_required
 

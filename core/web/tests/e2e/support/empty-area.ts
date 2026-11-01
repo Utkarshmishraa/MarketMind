@@ -7,8 +7,8 @@ import type {Page} from '@playwright/test';
 const BASE_SURFACES = 'button, select, input, svg, canvas, [role="img"], [data-viz]';
 
 export const PORTFOLIO_ROOT = 'main[data-testid="portfolio-page"]';
-// Kite tiles or the replacement scrollable holdings table, and the folded no-import card are semantic surfaces.
-export const PORTFOLIO_SURFACES = '[data-testid="kite-holding-tile"], [data-testid="kite-holding-tiles"], [data-testid="portfolio-empty-import"]';
+// Kite tiles or the replacement scrollable holdings table are semantic surfaces.
+export const PORTFOLIO_SURFACES = '[data-testid="kite-holding-tile"], [data-testid="kite-holding-tiles"]';
 
 
 export const INSIGHT_ROOT = '[data-testid="market-insight-screen"]';

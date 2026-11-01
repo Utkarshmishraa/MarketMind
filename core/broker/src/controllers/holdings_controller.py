@@ -6,11 +6,6 @@ from src.dto.zerodha_dto import HoldingDTO, PortfolioAnalysisDTO
 
 router = APIRouter()
 
-# T-503: manual holdings store (replaces the browser's localStorage list); registered first so its fixed paths win.
-from src.controllers.manual_holdings_controller import router as _manual_holdings_router  # noqa: E402
-
-router.include_router(_manual_holdings_router)
-
 
 def _facade():
     from src.controllers import news_controller
@@ -211,15 +206,3 @@ def holdings_sync(account_id: str | None = Query(default=None)) -> dict:
 def holdings_sync_status_view() -> dict:
     return _facade().holdings_sync_status()
 
-
-@router.post("/zerodha/holdings/import")
-def holdings_import(payload: dict) -> dict:
-    raw = payload.get("holdings")
-    if not isinstance(raw, list):
-        raise HTTPException(status_code=400, detail="Body must contain a 'holdings' array.")
-    broker = str(payload.get("broker", "zerodha")).lower()
-    account = str(payload.get("account", "manual"))
-    try:
-        return _facade().import_holdings(raw, broker=broker, account_label=account)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc

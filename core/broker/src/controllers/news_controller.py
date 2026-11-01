@@ -28,7 +28,7 @@ from src.services.market_data import (
 from src.services.zerodha_service import get_holdings_readonly, get_portfolio_analysis
 from src.services.holding_analysis_service import get_holding_analysis
 from src.services.candle_sync import sync_symbol
-from src.services.holdings_sync_service import sync_holdings, holdings_sync_status, import_holdings, push_period
+from src.services.holdings_sync_service import sync_holdings, holdings_sync_status, push_period
 from src.services.live_prices_service import get_live_prices
 from src.services.portfolio_service import delete_portfolio, import_csv_holdings, list_portfolios
 from src.services.portfolio_decision_service import build_portfolio_holding_decisions

@@ -147,4 +147,10 @@ def _rename_strategy_key(conn: sqlite3.Connection) -> None:
 _WEALTH_MIGRATIONS = (
     Migration(1, "wealth features", apply=_apply_wealth_features),
     Migration(2, "manual holdings", apply=_apply_manual_holdings),
+    # T-2590 (owner 1 Nov 2026): the manual-holdings import is deleted (Kite holdings show by themselves). The live store
+    # held 0 rows when it was retired, and the migration runner copies the database before this runs.
+    Migration(3, "drop manual holdings", sql=(
+        "DROP TABLE IF EXISTS manual_holdings",
+        "DROP TABLE IF EXISTS manual_holdings_meta",
+    )),
 )

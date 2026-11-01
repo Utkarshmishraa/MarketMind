@@ -11,10 +11,8 @@ import {phoneMediaQuery} from '../lib/ui-core/breakpoint.js';
 import {dashboardKpis} from '../components/dashboard/template.js';
 
 vi.mock('@/lib/api-client', () => ({
-  getPortfolioInsights: async () => ({}), getLivePrices: async () => ({prices: []}), getKiteConnection: async () => ({}),
-  getKiteHoldingsResult: async () => ({}), subscribeLivePricesStream: () => ({close() {}}),
+  getKiteConnection: async () => ({}), getKiteHoldingsResult: async () => ({}),
 }));
-vi.mock('next/dynamic', () => ({default: () => () => null}));
 const {KiteHoldingsTable} = await import('../components/portfolio/PortfolioPage.jsx');
 
 const web = path.join(__dirname, '..');

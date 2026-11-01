@@ -3,7 +3,7 @@
 // each: Health | Kite and accounts | Services and jobs | Storage and settings | AI (System › AI is ?tab=ai).
 export const SYSTEM_VIEWS = Object.freeze([
   ['overview', 'Health', 'What needs you now, every before-you-trade check with its fix'],
-  ['kite', 'Kite and accounts', 'Kite login, API key, permissions, Kite API use, broker accounts and the holdings import'],
+  ['kite', 'Kite and accounts', 'Kite login, API key, permissions, Kite API use, broker accounts'],
   ['services', 'Services and jobs', 'Every service with restart, every job, the F&O ban list, data collection, slow pages, daily reliability'],
   ['storage', 'Storage and settings', 'What each data store holds, backups, disk left, and every setting with its enforcement'],
 ]);

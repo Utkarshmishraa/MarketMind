@@ -24,7 +24,7 @@ export function kiteFigures(rows = []) {
 const percentWords = v => (isNum(v) ? signedNumber(v, 2, ' %') : '');
 
 /** T-2507 C (design 8.2 Trades › Holdings): Holdings value, Today, Total P&L, Needs a look (n). Cash is the Desk's Size
- *  card and the imported list is its own card, so neither is a tile. `needsLook` = the holdings down today and below your
+ *  card, so it is not a tile. `needsLook` = the holdings down today and below your
  *  buy price (holdings-view buildHoldingsView actNow). */
 export function holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook = null, showRupees, closed}) {
   const base = {asOf: kiteAt || null, staleAfterS: 300, closed};

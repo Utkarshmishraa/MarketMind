@@ -354,19 +354,6 @@ export async function syncHoldingsFromMcp(accountId) {
   return res.json();
 }
 
-export async function importHoldingsManual(holdings, broker = 'zerodha', account = 'manual') {
-  const res = await tracedFetch('/api/broker/zerodha/holdings/import', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ holdings, broker, account }),
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err?.detail || 'Import failed');
-  }
-  return res.json();
-}
-
 // ---------------------------------------------------------------------------
 // Kite OAuth connect
 // ---------------------------------------------------------------------------
@@ -384,28 +371,6 @@ export async function getKiteConnection() {
     const body = await res.json().catch(() => null);
     return res.ok && body && typeof body.connected === 'boolean' ? { connected: body.connected } : null;
   } catch { return null; }
-}
-
-async function manualHoldingsRequest(path, method, rows) {
-  const response = await tracedFetch(`/api/broker/zerodha/holdings/manual${path}`, {
-    method,
-    cache: 'no-store',
-    ...(rows === undefined ? {} : {
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ rows }),
-    }),
-  });
-  const body = await response.json().catch(() => null);
-  if (!response.ok || !Array.isArray(body?.rows)) throw new Error('Manual holdings could not be saved. Please try again.');
-  return body;
-}
-
-export function getManualHoldings() {
-  return manualHoldingsRequest('', 'GET');
-}
-
-export function replaceManualHoldings(rows) {
-  return manualHoldingsRequest('', 'PUT', rows);
 }
 
 export async function getKiteDiagnostics() {
@@ -447,18 +412,6 @@ export async function disconnectKite() {
   const res = await tracedFetch('/api/broker/broker/kite/disconnect', { method: 'POST' });
   if (!res.ok) throw new Error('Disconnect failed');
   return res.json();
-}
-
-export async function getPortfolioInsights(holdings) {
-  const res = await tracedFetch('/api/broker/zerodha/portfolio/insights', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ holdings }),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error || 'Failed to fetch portfolio insights');
-  if (data?.error) throw new Error(data.error);
-  return data;
 }
 
 // ---------------------------------------------------------------------------

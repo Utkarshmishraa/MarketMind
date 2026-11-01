@@ -79,7 +79,6 @@ export async function mockTrades(page: Page, o: {positions?: unknown; trades?: u
   await page.route('**/api/trades/personal/prices*', r => r.fulfill(json({items: [], quote: {state: 'LIVE', label: 'live (simulated)'}})));
   await page.route('**/api/trades/analytics*', r => r.fulfill(json({period: 'month', n: 4, metrics: {}})));
   await page.route('**/broker/kite/positions', r => r.fulfill(json({net: [], day: []})));
-  await page.route('**/zerodha/holdings/manual', r => r.fulfill(json({rows: [], count: 0, source: 'manual-store', updatedAt: null, rupees: true})));
   await page.route('**/zerodha/holdings?*', r => r.fulfill(json(o.holdings === undefined ? KITE_HOLDINGS : o.holdings)));
   // T-2507 C: History > Journal and evening notes (the server's day lists; a spec routes its own notes after this)
   await page.route('**/session/notes', r => r.fulfill(json({date: '2026-10-23', items: []})));
