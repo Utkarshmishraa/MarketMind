@@ -3,17 +3,10 @@ whole-session totals next to a labelled sample, names initial vs trailed stops, 
 compact, credential-free summary of the user's own trades. SIMULATED data only."""
 import json
 
-import httpx
 import pytest
-from fastapi.testclient import TestClient
 
-from aiad.api import app as api_app
-from aiad.api.app import create_app
 from aiad.intelligence import trade_desk
-from aiad.intelligence.connectors.mia import MiaConnector
-from aiad.intelligence.contracts import IntelligenceResult
 from aiad.intelligence.safety import check_context
-from aiad.storage.db import connect, migrate
 from tests.test_intelligence_market import FIXTURE
 
 DAY = "2026-10-08"
@@ -62,28 +55,6 @@ def test_the_focus_idea_is_sampled_first():
     ideas = [_idea(n, 10, n) for n in range(30)]
     ev = trade_desk.gather([], ideas, {"idea": ideas[17]}, DAY)
     assert ev["ideas_sample"][0]["sampled_as"] == "focus" and ev["ideas_sample"][0]["idea_id"] == "sim-17"
-
-
-def test_connector_pages_history_until_the_session_starts_in_ist():
-    pages = {0: [_decision(n) for n in range(449, 249, -1)],
-             200: [_decision(n) for n in range(249, 49, -1)],
-             400: [_decision(n) for n in range(49, -1, -1)]
-             + [{**FIXTURE, "decision_id": "prev", "created_at": "2026-10-07T09:00:00+00:00"}]
-             + [{**FIXTURE, "decision_id": f"old{n}", "created_at": "2026-10-07T08:00:00+00:00"} for n in range(149)]}
-    # 8 Oct 01:00 IST is still 7 Oct in UTC: it belongs to the 8 Oct IST day, not the 7th
-    pages[0].insert(0, {**FIXTURE, "decision_id": "late-utc", "created_at": "2026-10-07T19:30:00+00:00"})
-    pages[0] = pages[0][:200]
-    asked = []
-
-    def handler(request):
-        offset = int(request.url.params["offset"])
-        asked.append(offset)
-        return httpx.Response(200, json={"items": pages.get(offset, [])})
-
-    got, complete = MiaConnector("http://127.0.0.1:8001", transport=httpx.MockTransport(handler)).session_decisions(DAY)
-    assert asked == [0, 200, 400] and complete is True
-    ids = {d["decision_id"] for d in got}
-    assert "late-utc" in ids and "prev" not in ids and len(got) == 450
 
 
 # --- S4: trailed stops, event meaning, realised legs, price basis --------------------------------------------------
@@ -142,106 +113,6 @@ def test_replay_evidence_is_labelled_and_never_presented_as_live():
     assert ev["personal_trades"] == {"available": False, "reason": "not included in replay mode"}
     assert trade_desk.gather([], [_idea(1, 10, 0)], None, DAY)["data_mode"].startswith("LIVE")
     assert "REPLAY" in trade_desk.SYSTEM
-
-
-# --- S6: the user's own trades, read-only and advisory ------------------------------------------------------------
-
-PERSONAL = {"available": True, "reason": None, "label": "ADVISORY, read-only: your own trades today (SIMULATED)",
-            "as_of": f"{DAY}T10:00:00+00:00", "date": DAY, "mode": "READ_ONLY",
-            "day_totals": {"completed_trades": 33, "open_legs": 1, "closed_realised_gross": 1520.5,
-                           "closed_charges": 610.25, "closed_realised_net": 910.25},
-            "exit_source_counts": {"USER": 31, "BROKER_SQUARE_OFF": 2},
-            "open_legs": [{"name": "SIMULATED 100 CE", "position": "long (bought)", "average_entry": 15.2,
-                           "current_stop": 13.1, "r_multiple_now": 0.8,
-                           "rules_broken_advisory": [{"rule": "late_entry", "text": "entry 15:15 after 15:00"}]}],
-            "closed_legs_latest": [], "risk_today": {"one_r": 1002.59, "daily_budget": 3007.77,
-                                                     "enforcement": "ADVISORY", "blocking": False},
-            # anything outside the projection must never be forwarded
-            "account": {"access_token": "SIMULATED-not-a-real-token"}, "fills": [{"order_id": "1"}]}
-
-
-def mia_with(requests: list):
-    def handler(request):
-        requests.append((request.url.path, dict(request.url.params)))
-        path = request.url.path
-        if path == "/api/ideas/history":
-            return httpx.Response(200, json={"items": [_decision(1)]})
-        if path == "/api/ideas/ideas":
-            return httpx.Response(200, json={"items": [TRAILED]})
-        if path == "/api/ideas/ideas/opt-1/review":
-            return httpx.Response(200, json={"idea": TRAILED, "review": "SIMULATED review"})
-        if path == "/api/ideas/personal/summary":
-            return httpx.Response(200, json=PERSONAL)
-        if path == "/api/ideas/test-mode":   # outside market hours: TEST available (dummy-data gate, 8 Oct)
-            return httpx.Response(200, json={"available": True, "market_live": False, "reason": None, "label": "TEST"})
-        return httpx.Response(404)
-    return handler
-
-
-@pytest.fixture
-def desk(tmp_path, monkeypatch):
-    db = tmp_path / "d.sqlite3"
-    migrate(connect(db))
-    seen, requests = [], []
-
-    def fake_run(req, conn, **kw):
-        seen.append(req)
-        return IntelligenceResult(request_id=req.request_id, domain=req.domain, task=req.task, status="ok",
-                                  result={"text": "SIMULATED answer"})
-
-    monkeypatch.setattr(api_app, "run_intelligence", fake_run)
-    app = create_app("tok", db_path=db, mia_url="http://127.0.0.1:8001", mia_transport=httpx.MockTransport(mia_with(requests)))
-    return TestClient(app, base_url="http://127.0.0.1:8766"), seen, requests
-
-
-def _ask(c, **body):
-    with c.stream("POST", "/v1/market/ask", headers=H, json={"question": "Summarise today", "session": DAY, **body}) as r:
-        return [json.loads(line[6:]) for line in r.iter_lines() if line.startswith("data: ")]
-
-
-def test_live_evidence_carries_a_token_free_personal_summary(desk):
-    c, seen, _ = desk
-    evs = _ask(c)
-    ev = seen[0].context["evidence"]
-    pt = ev["personal_trades"]
-    assert pt["available"] is True and pt["day_totals"]["completed_trades"] == 33
-    assert pt["risk_today"]["one_r"] == 1002.59 and pt["risk_today"]["enforcement"] == "ADVISORY"
-    assert pt["open_legs"][0]["r_multiple_now"] == 0.8 and pt["open_legs"][0]["rules_broken_advisory"]
-    assert pt["exit_source_counts"]["BROKER_SQUARE_OFF"] == 2
-    text = json.dumps(ev)
-    assert "account" not in pt and "fills" not in pt and "SIMULATED-not-a-real-token" not in text
-    assert "access_token" not in text and "order_id" not in text
-    check_context({"question": "Summarise today", "evidence": ev})
-    assert "nothing is traded" not in trade_desk.SYSTEM and "personal_trades" in trade_desk.SYSTEM
-    info = next(e for e in evs if e["type"] == "evidence")
-    assert info["personal"] is True and info["ideas"] == 1 and "ideas_shown" in info
-
-
-def test_replay_ask_reads_mia_replay_store_labels_it_and_skips_personal(desk):
-    c, seen, requests = desk
-    _ask(c, mode="replay")
-    idea_reads = [p for path, p in requests if path == "/api/ideas/ideas"]
-    assert idea_reads and all(p["mode"] == "replay" for p in idea_reads)        # MIA answers 422 to mode=test
-    assert not any(path == "/api/ideas/personal/summary" for path, _ in requests)
-    ev = seen[0].context["evidence"]
-    assert ev["data_mode"].startswith("REPLAY") and ev["personal_trades"]["available"] is False
-
-
-def test_a_personal_summary_with_credential_like_content_is_refused_not_forwarded(desk, monkeypatch):
-    c, seen, _ = desk
-    monkeypatch.setitem(PERSONAL, "label", "Bearer abcdefghijklmnopqrstuvwxyz0123456789")
-    _ask(c)
-    pt = seen[0].context["evidence"]["personal_trades"]
-    assert pt["available"] is False and "refused" in pt["reason"]
-    assert "abcdefghijklmnopqrstuvwxyz" not in json.dumps(seen[0].context)
-
-
-def test_desk_panel_keeps_its_stop_column_and_reports_totals(desk):
-    c, _, _ = desk
-    body = c.get(f"/v1/market/desk?session={DAY}", headers=H).json()
-    assert body["ideas"][0]["stop"] == 16.5 and body["ideas"][0]["initial_stop"] == 13.1
-    assert body["ideas_total"] == 1 and body["decisions_total"] == 1 and body["data_mode"].startswith("LIVE")
-    assert body["no_trade_summary"]["most_common_blocks"]["OPTION_STOP_UNAVAILABLE"] == 1
 
 
 # --- T-472 (data review S2b, S9a): CONTEXT/INFORMATIONAL meanings, compact nifty_context, decision time in IST -----

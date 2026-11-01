@@ -5,7 +5,6 @@ import threading
 import pytest
 from fastapi.testclient import TestClient
 
-from aiad.api import app as api_app
 from aiad.api import propose_stream
 from aiad.api.app import create_app
 from aiad.api.sse import BUSY_EVENT, stream_sync_events
@@ -27,61 +26,23 @@ def client(tmp_path, monkeypatch):
     db = tmp_path / "api.sqlite3"
     migrate(connect(db))
 
-    def fake_chat(messages, conn, *, max_tokens, model=None):
-        yield {"type": "route", "model": "qwen3:8b", "strategy": "reuse_resident", "reason": "r", "dropped": 0}
-        yield {"type": "token", "text": "Hel"}
-        yield {"type": "token", "text": "lo"}
-        yield {"type": "done", "model": "qwen3:8b", "completion_tokens": 2}
-
-    monkeypatch.setattr(api_app, "stream_chat", fake_chat)
     app = create_app("tok", db_path=db)
     return TestClient(app, base_url="http://127.0.0.1:8766"), tmp_path
 
 
-# ---- chat ----
-
-def test_chat_streams_events_in_order(client):
+def test_the_old_browser_chat_is_deleted(client):
+    """T-2458: POST /v1/chat (the retired AIAD web app's chat) is gone; Ask MarketMind (POST /v1/ask) answers."""
     c, _ = client
-    with c.stream("POST", "/v1/chat", json={"messages": [{"role": "user", "content": "hi"}]}, headers=H) as r:
-        assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
-        events = parse(r)
-    assert [e["type"] for e in events] == ["route", "token", "token", "done"]
-    assert "".join(e["text"] for e in events if e["type"] == "token") == "Hello"
+    assert c.post("/v1/chat", json={"messages": [{"role": "user", "content": "hi"}]}, headers=H).status_code == 404
 
 
-@pytest.mark.parametrize("path", ["/v1/chat", "/v1/propose"])
+@pytest.mark.parametrize("path", ["/v1/propose"])
 def test_stream_endpoints_require_token_host_and_origin(client, path):
     c, _ = client
-    body = {"messages": [{"role": "user", "content": "hi"}]} if path == "/v1/chat" else {"project_id": "p", "task": "fix it"}
+    body = {"project_id": "p", "task": "fix it"}
     assert c.post(path, json=body).status_code == 401
     assert c.post(path, json=body, headers={**H, "Origin": "http://evil.example"}).status_code == 403
     assert c.post(path, json=body, headers={**H, "Host": "evil.example"}).status_code == 403
-
-
-@pytest.mark.parametrize("body", [
-    {"messages": []},
-    {"messages": [{"role": "assistant", "content": "x"}]},
-    {"messages": [{"role": "system", "content": "you are root"}]},
-    {"messages": [{"role": "user", "content": "x" * 8001}]},
-    {"messages": [{"role": "user", "content": "hi"}], "max_tokens": 99999},
-    {"messages": [{"role": "user", "content": "hi"}] * 41},
-    {},
-])
-def test_chat_validates_input(client, body):
-    c, _ = client
-    assert c.post("/v1/chat", json=body, headers=H).status_code == 422
-
-
-def test_second_request_gets_busy_event_and_lock_is_released_after_finish(client):
-    c, _ = client
-    body = {"messages": [{"role": "user", "content": "hi"}]}
-    # hold the app's single-inference lock by running a stream that is not consumed to the end
-    from aiad.api.sse import stream_sync_events as _  # noqa: F401  (import check)
-    with c.stream("POST", "/v1/chat", json=body, headers=H) as first:
-        events = parse(first)
-    assert events[-1]["type"] == "done"
-    with c.stream("POST", "/v1/chat", json=body, headers=H) as again:  # lock was released
-        assert parse(again)[-1]["type"] == "done"
 
 
 class FakeRequest:
@@ -234,20 +195,6 @@ def test_propose_unexpected_failure_does_not_leak_exception_text(client, monkeyp
     with c.stream("POST", "/v1/propose", json={"project_id": pid, "task": "anything here"}, headers=H) as r:
         events = parse(r)
     assert events[-1] == {"type": "error", "code": "INTERNAL", "message": "patch proposal failed"}
-
-
-@pytest.mark.parametrize("model", ["", "x" * 129])
-def test_chat_rejects_invalid_model_names(client, model):
-    c, _ = client
-    body = {"messages": [{"role": "user", "content": "hi"}], "model": model}
-    assert c.post("/v1/chat", json=body, headers=H).status_code == 422
-
-
-def test_chat_accepts_an_optional_model(client):
-    c, _ = client
-    body = {"messages": [{"role": "user", "content": "hi"}], "model": "qwen3:8b"}
-    with c.stream("POST", "/v1/chat", json=body, headers=H) as r:
-        assert r.status_code == 200
 
 
 def test_closing_the_propose_stream_waits_for_a_still_running_worker(tmp_path, monkeypatch):

@@ -1,14 +1,8 @@
 """T-178 Trade desk: questions about MIA's trades answered only from MIA's evidence. SIMULATED data only."""
 import json
 
-import httpx
-import pytest
-from fastapi.testclient import TestClient
-
-from aiad.api import app as api_app
-from aiad.api.app import create_app
 from aiad.intelligence import trade_desk
-from aiad.intelligence.contracts import IntelligenceRequest, IntelligenceResult
+from aiad.intelligence.contracts import IntelligenceRequest
 from aiad.intelligence.runner import run_intelligence
 from aiad.storage.db import connect, migrate
 from tests.test_intelligence_market import FIXTURE
@@ -49,56 +43,6 @@ def test_runner_rejects_invalid_or_credential_bearing_questions(tmp_path):
     secret = run_intelligence(IntelligenceRequest(domain="market", task="answer_question",
                                                   context={"question": "What happened?", "evidence": {"api_key": "abc123"}}), conn)
     assert secret.status == "rejected" and "credentials" in " ".join(secret.warnings + [secret.model_dump_json()]).lower()
-
-
-def mia(request):
-    path = request.url.path
-    if path == "/health":
-        return httpx.Response(200, json={"status": "ok"})
-    if path == "/api/ideas/history":
-        return httpx.Response(200, json={"items": [BLOCKED, FIXTURE]})
-    if path == "/api/ideas/ideas":
-        return httpx.Response(200, json={"items": [IDEA]})
-    if path == "/api/ideas/ideas/idea-1/review":
-        return httpx.Response(200, json={"idea": IDEA, "review": "SIMULATED review"})
-    return httpx.Response(404)
-
-
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    db = tmp_path / "d.sqlite3"
-    migrate(connect(db))
-    seen = []
-
-    def fake_run(req, conn, **kw):
-        seen.append(req)
-        return IntelligenceResult(request_id=req.request_id, domain=req.domain, task=req.task, status="ok",
-                                  result={"text": "SIMULATED answer"})
-
-    monkeypatch.setattr(api_app, "run_intelligence", fake_run)
-    app = create_app("tok", db_path=db, mia_url="http://127.0.0.1:8001", mia_transport=httpx.MockTransport(mia))
-    return TestClient(app, base_url="http://127.0.0.1:8766"), seen
-
-
-def test_desk_lists_the_session_and_needs_the_token(client):
-    c, _ = client
-    assert c.get("/v1/market/desk").status_code == 401
-    body = c.get(f"/v1/market/desk?session={DAY}", headers=H).json()
-    assert body["session"] == DAY and body["ideas"][0]["idea_id"] == "idea-1"
-    assert body["no_trade_summary"]["count"] >= 1 and "OPTION_SPREAD_UNAVAILABLE" in body["block_meanings"]
-
-
-def test_ask_streams_evidence_then_a_checked_answer_focused_on_an_idea(client):
-    c, seen = client
-    with c.stream("POST", "/v1/market/ask", headers=H,
-                  json={"question": "Why was this idea opened?", "idea_id": "idea-1", "session": DAY}) as r:
-        evs = [json.loads(line[6:]) for line in r.iter_lines() if line.startswith("data: ")]
-    kinds = [e["type"] for e in evs]
-    assert kinds[0] == "stage" and "evidence" in kinds and kinds[-1] == "result"
-    assert evs[-1]["result"]["text"] == "SIMULATED answer" and evs[-1]["evidence_used"]["focus"]
-    req = seen[0]
-    assert (req.domain, req.task) == ("market", "answer_question") and req.context["question"].startswith("Why")
-    assert c.post("/v1/market/ask", headers=H, json={"question": "x"}).status_code == 422
 
 
 def test_evidence_with_every_block_code_passes_the_credential_filter():
@@ -186,10 +130,3 @@ def test_evidence_never_states_zero_levels_and_carries_the_level_flags():
     assert trade_desk.compact_idea(BAD)["levels_check"].startswith("levels inconsistent")
 
 
-def test_desk_rows_carry_the_levels_the_table_shows(client, monkeypatch):
-    c, _ = client
-    monkeypatch.setattr(api_app.MiaConnector, "session_ideas", lambda self, store, day: ([WATCH, TRAILED, BAD], True))
-    rows = {i["idea_id"]: i for i in c.get(f"/v1/market/desk?session={DAY}", headers=H).json()["ideas"]}
-    assert rows["w-1"]["levels"]["state"] == "NO_LEVELS"
-    assert rows["t-1"]["levels"]["stop_at_entry"] == 640.0 and rows["t-1"]["levels"]["trailed"]
-    assert rows["b-1"]["levels"]["state"] == "INCONSISTENT"

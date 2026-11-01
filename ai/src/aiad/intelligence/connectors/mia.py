@@ -17,46 +17,18 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from aiad.analytics.trades import TradeRecord
-from aiad.intelligence.market import DecisionContext, NiftyContext
 from aiad.intelligence.safety import ContextRejected, check_context
 
 DEFAULT_URL = "http://127.0.0.1:8001"
+# T-2458: the reads of the deleted /v1/market/* routes (NIFTY context, decision history, paper trades, the personal
+# summary, test mode) are gone with them; the evidence intake reads ideas and an idea's review.
 ALLOWED_GET = frozenset({
     "/health",
-    "/api/ideas/nifty-context",   # T-2144: the NIFTY market context (the old /decision engine is retired)
-    "/api/ideas/history",
     "/api/ideas/ideas",
-    "/api/ideas/paper-trades",
-    "/api/ideas/status",
-    # review S6 (8 Oct 2026): a compact, projected, read-only summary of the user's own trades today (no fills,
-    # no order ids, no account body); never the raw /personal/positions rows.
-    "/api/ideas/personal/summary",
-    # 8 Oct 2026 (live-demo rule): is TEST / replay data available now (outside market hours only)? ai/api/test_gate.py
-    "/api/ideas/test-mode",
 })
 _REVIEW_PATH = re.compile(r"^/api/ideas/ideas/[A-Za-z0-9_.:-]{1,120}/review$")
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 PAGE = 200
-MAX_PAGES = 5
-
-
-PERSONAL_KEEP = ("available", "reason", "label", "as_of", "date", "day_totals", "exit_source_counts", "open_legs",
-                 "closed_legs_latest", "closed_legs_note", "r_basis", "risk_today", "mode")
-
-
-def ist_day(value: Any) -> str | None:
-    """The IST trading date of an ISO timestamp (MIA's decision created_at is UTC; review S9)."""
-    if not isinstance(value, str) or not value:
-        return None
-    from datetime import datetime, timedelta, timezone
-    try:
-        at = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return value[:10] if re.match(r"\d{4}-\d{2}-\d{2}", value) else None
-    if at.tzinfo is None:
-        at = at.replace(tzinfo=timezone.utc)
-    return at.astimezone(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
 
 
 class ConnectorError(Exception):
@@ -135,73 +107,6 @@ class MiaConnector:
         # MIA's health reports per-service states under "platform"; older shapes use "status".
         return {"reachable": True, "status": report.get("status") or report.get("platform")}
 
-    @staticmethod
-    def _decision(raw: Any) -> dict[str, Any]:
-        if not isinstance(raw, dict):
-            raise ConnectorError("ideas service decision is not an object")
-        try:
-            check_context(raw)  # credentials or oversized data from MIA are refused, not forwarded
-            DecisionContext.model_validate(raw)
-        except ContextRejected as exc:
-            raise ConnectorError("ideas service data was refused: " + str(exc)) from exc
-        except ValueError as exc:
-            raise ConnectorError("ideas service data is not a valid decision") from exc
-        return raw
-
-    def latest_nifty_context(self) -> dict[str, Any]:
-        raw = self._get("/api/ideas/nifty-context")
-        if not isinstance(raw, dict):
-            raise ConnectorError("ideas service NIFTY context is not an object")
-        try:
-            check_context(raw)  # credentials or oversized data from MIA are refused, not forwarded
-            NiftyContext.model_validate(raw)
-        except ContextRejected as exc:
-            raise ConnectorError("ideas service data was refused: " + str(exc)) from exc
-        except ValueError as exc:
-            raise ConnectorError("ideas service data is not a valid NIFTY context") from exc
-        return raw
-
-    def decision_history(self, limit: int = 50, offset: int = 0) -> list[dict[str, Any]]:
-        data = self._get("/api/ideas/history", {"limit": max(1, min(limit, PAGE)), "offset": max(0, offset)})
-        items = data.get("items") if isinstance(data, dict) else None
-        if not isinstance(items, list):
-            raise ConnectorError("ideas service history has an unexpected shape")
-        out = []
-        for item in items:
-            try:
-                out.append(self._decision(item))
-            except ConnectorError:
-                continue  # one malformed record does not hide the rest
-        return out
-
-    def session_decisions(self, day: str, max_pages: int = 10) -> tuple[list[dict[str, Any]], bool]:
-        """Every decision of one IST trading day (review S3: one page of 200 covered ~1.5 h of a session).
-        History is newest first; pages are read until a decision from before `day` appears. Returns
-        (decisions, complete); complete is False when the page cap stopped the read inside the session."""
-        out: list[dict[str, Any]] = []
-        for page in range(max_pages):
-            data = self._get("/api/ideas/history", {"limit": PAGE, "offset": page * PAGE})
-            items = data.get("items") if isinstance(data, dict) else None
-            if not isinstance(items, list):
-                raise ConnectorError("ideas service history has an unexpected shape")
-            older = False
-            for item in items:
-                when = ist_day(item.get("created_at") if isinstance(item, dict) else None)
-                if when is None:
-                    continue
-                if when < day:
-                    older = True
-                    continue
-                if when != day:
-                    continue
-                try:
-                    out.append(self._decision(item))
-                except ConnectorError:
-                    continue
-            if older or len(items) < PAGE:
-                return out, True
-        return out, False
-
     def ideas(self, mode: str = "live", limit: int = 200, session: str | None = None,
               offset: int = 0) -> list[dict[str, Any]]:
         """MIA's alert ideas with their events (evidence intake, session reads). Read-only.
@@ -231,101 +136,9 @@ class MiaConnector:
             out.append(item)
         return out
 
-    def session_ideas(self, mode: str, session: str, max_pages: int = 5) -> tuple[list[dict[str, Any]], bool]:
-        """Every idea opened in one session (review S3: 189 ideas on 8 Oct), paged by 200. (ideas, complete)."""
-        out: list[dict[str, Any]] = []
-        for page in range(max_pages):
-            items = self.ideas(mode=mode, limit=PAGE, session=session, offset=page * PAGE)
-            out.extend(items)
-            if len(items) < PAGE:
-                return out, True
-        return out, False
-
-    def personal_summary(self) -> dict[str, Any]:
-        """The user's own trades today, as MIA's compact read-only summary (review S6). Only the projected fields
-        are kept here as well; a body with credential-like content is refused, never forwarded."""
-        data = self._get("/api/ideas/personal/summary")
-        if not isinstance(data, dict):
-            raise ConnectorError("ideas service personal summary has an unexpected shape")
-        keep = {k: data.get(k) for k in PERSONAL_KEEP if k in data}
-        try:
-            check_context(keep)
-        except ContextRejected as exc:
-            raise ConnectorError("ideas service personal summary was refused: " + str(exc)) from exc
-        return keep
-
     def idea_review(self, idea_id: str) -> dict[str, Any]:
         """Deterministic review of a closed idea (no narrative). Read-only."""
         data = self._get(f"/api/ideas/ideas/{idea_id}/review", {"mode": "live", "narrative": "false"})
         if not isinstance(data, dict):
             raise ConnectorError("ideas service review has an unexpected shape")
         return data
-
-    def paper_trades(self, max_records: int = 1000) -> tuple[list[TradeRecord], int]:
-        """Return (trades, skipped). Records that cannot be understood are counted, not guessed."""
-        records: list[TradeRecord] = []
-        skipped = 0
-        for page in range(MAX_PAGES):
-            try:
-                data = self._get("/api/ideas/paper-trades", {"limit": PAGE, "offset": page * PAGE})
-            except ConnectorError as exc:
-                raise ConnectorError(f"The ideas service could not provide paper trades: {exc}") from exc
-            items = data.get("items") if isinstance(data, dict) else None
-            if not isinstance(items, list):
-                raise ConnectorError("ideas service trades have an unexpected shape")
-            for i, raw in enumerate(items):
-                trade = normalize_trade(raw, page * PAGE + i)
-                if trade is None:
-                    skipped += 1
-                else:
-                    records.append(trade)
-            if len(items) < PAGE or len(records) >= max_records:
-                break
-        return records[:max_records], skipped
-
-
-def _payload(raw: dict[str, Any]) -> dict[str, Any]:
-    payload = raw.get("payload_json") or raw.get("payload")
-    if isinstance(payload, str):
-        try:
-            payload = json.loads(payload)
-        except ValueError:
-            payload = None
-    return payload if isinstance(payload, dict) else {}
-
-
-def normalize_trade(raw: Any, index: int = 0) -> TradeRecord | None:
-    """Map a Trade Tracker row to a TradeRecord, using only fields that are actually present."""
-    if not isinstance(raw, dict):
-        return None
-    extra = _payload(raw)
-
-    def pick(*keys: str) -> Any:
-        for source in (raw, extra):
-            for key in keys:
-                if source.get(key) is not None:
-                    return source[key]
-        return None
-
-    direction = pick("direction", "option_type")
-    if direction not in ("CE", "PE"):
-        direction = None
-    try:
-        return TradeRecord.model_validate({
-            "trade_id": str(pick("trade_id", "id") or f"row-{index}"),
-            "underlying": str(pick("underlying", "symbol", "instrument") or "NIFTY")[:40],
-            "direction": direction,
-            "state": str(pick("state", "status") or "UNKNOWN"),
-            "mode": pick("mode"),
-            "entry_price": pick("entry_price", "entry"),
-            "exit_price": pick("exit_price"),
-            "pnl_points": pick("pnl_points"),
-            "stop": pick("stop", "stop_loss"),
-            "lot_size": pick("lot_size"),
-            "opened_at": pick("opened_at", "triggered_at", "created_at"),
-            "closed_at": pick("closed_at", "exited_at", "updated_at"),
-            "regime": pick("regime"),
-            "setup_state": pick("setup_state", "setup"),
-        })
-    except ValueError:
-        return None
