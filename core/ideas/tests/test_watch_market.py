@@ -48,6 +48,6 @@ async def test_catalogue_cache_and_exact_resolution():
         assert (await market.resolve(10))['option_type'] is None
         assert (await market.resolve(11))['underlying'] == 'RELIANCE'
         await market.catalogue()
-        assert calls == ['/api/market/instruments/NSE','/api/market/instruments/NFO']
+        assert calls == ['/api/market/instruments/NSE','/api/market/instruments/NFO','/api/market/instruments/BFO']   # T-2439: BFO too
         with pytest.raises(ValueError):
             await market.resolve(99)

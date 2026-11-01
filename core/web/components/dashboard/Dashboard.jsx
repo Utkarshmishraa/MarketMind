@@ -9,7 +9,7 @@
 // Decides nothing: no Approve/Reject, no buy/sell words; the research drawer opens on demand only.
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {LAYOUT} from '@/lib/ui-layout.js';
-import {PageLayout, useDrawer, AgeChip, useAgeNow, useNow, FactTiles, ReadError} from '@/components/ui';
+import {PageLayout, useDrawer, AgeChip, useAgeNow, useNow, FactTiles, ReadError, Loading} from '@/components/ui';
 import {lastGoodText} from '@/lib/read-failure';
 import {ageOf} from '@/components/ui/KpiStrip';
 import {useNews} from '@/hooks/useNews';
@@ -191,7 +191,7 @@ function useDrawnGridCols(ref) {
  * act now (Ideas on the Desk), then watch (NIFTY plan, NIFTY 50 today, Bank NIFTY today, Events), then info (Sectors,
  * Biggest moves, the heatmap, the phase card), each level in order.json's phase order.
  */
-export function dashboardCards({view, ui, set, universe, sparks = {}, cols = null, pagePhase = 'session', now = Date.now()}) {
+export function dashboardCards({view, ui, set, universe, sparks = {}, cols = null, pagePhase = 'session', now = Date.now(), pending = false}) {
   const {phase} = view;
   const stale = view.staleSeconds ?? undefined;
   const closed = view.closed;
@@ -213,27 +213,42 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
       detail: <FactTiles tiles={indexTiles(row, now, prev)} label={`${title}: figures`} testId="index-tiles" />};
   };
   const cards = [];
-  // T-2507 (design 8.2): act now, one line, only while ideas wait; the decision is the Desk's
-  if (view.desk?.count || view.readFailures?.monitor?.error) cards.push({id: 'desk', title: 'Ideas on the Desk', urgency: 'act', ...(view.desk?.asOf ? {asOf: view.desk.asOf, staleAfterS: 60} : {}),
-    body: <p className={styles.line} data-testid="desk-waiting"><a href="/orchestrator">{view.desk?.count} waiting ›</a></p>});
+  // T-2555 (owner 1 Nov): Ideas on the Desk and the NIFTY plan are always on the page, in their final places, so the cards
+  // after them never move when the monitor and plan reads answer. Each keeps one box: the desk card one line (reading,
+  // n waiting, or none waiting), the plan card the plan's three lines (loading, the plan, or why there is none).
+  const deskLine = !view.desk && !view.readFailures?.monitor?.error
+    ? <span role="status" aria-busy="true">Reading waiting ideas…</span>
+    : view.desk?.count ? <a href="/orchestrator">{view.desk.count} waiting ›</a> : <span className={styles.dim}>No idea waiting</span>;
+  cards.push({id: 'desk', title: 'Ideas on the Desk', urgency: 'act', ...(view.desk?.asOf ? {asOf: view.desk.asOf, staleAfterS: 60} : {}),
+    body: <p className={styles.line} data-testid="desk-waiting">{deskLine}</p>});
   // T-1448: the day's NIFTY plan in every phase; its drawer keeps the status, set time, next levels, contracts and history
-  if (view.planCard || view.readFailures?.plan?.error) {
-    cards.push({id: 'niftyplan', title: 'NIFTY plan', urgency: 'watch', body: view.planCard ? <NiftyPlanCard view={view.planCard} /> : null,
-      detail: <><FactTiles tiles={niftyPlanTiles(view.planCard || {}, now)} label="NIFTY plan: figures" testId="nifty-plan-tiles" />
-        <h3>Last sessions</h3><PlanHistory history={view.planCard?.history} /></>});
-  }
+  const planBody = view.planCard ? <NiftyPlanCard view={view.planCard} />
+    : view.planLoading ? <Loading label="Loading the NIFTY plan" lines={3} />
+      : <p className="ui-state" data-testid="nifty-plan-status">No NIFTY plan recorded for this session.</p>;
+  cards.push({id: 'niftyplan', title: 'NIFTY plan', urgency: 'watch', body: <div className={styles.planBox} data-reserved-lines="3">{planBody}</div>,
+    detail: <><FactTiles tiles={niftyPlanTiles(view.planCard || {}, now)} label="NIFTY plan: figures" testId="nifty-plan-tiles" />
+      <h3>Last sessions</h3><PlanHistory history={view.planCard?.history || []} /></>});
   cards.push(
     indexCard('n50', view.nifty, 'NIFTY 50 today', 'NIFTY'),
     indexCard('bank', view.bank, 'Bank NIFTY today', 'BANKNIFTY'),
     {id: 'events', title: 'Events', urgency: 'watch', ...(view.planAsOf ? {asOf: view.planAsOf, staleAfterS: 24 * 3600} : {}),
       ...(view.plan || !view.planError ? {} : {state: 'na', reason: `pre-market plan: ${view.planError}`}),
-      body: <EventsBody events={view.events} />},
+      body: view.planLoading || !view.events ? <Loading label="Loading the events" lines={2} /> : <EventsBody events={view.events} />},
+  );
+  // T-2555: the info cards (sectors, biggest moves, the phase card and the heatmap) come after every card above in the
+  // page order and their sizes follow the company list and the plan, so they join once those reads have answered
+  // (appended after the others, they move nothing that is already drawn)
+  if (pending) return finish(cards);
+  cards.push(
     {id: 'sectors', title: `Sectors · ${dataIndex}`, urgency: 'info', ...heatAge, body: <SectorBars sectors={view.sectors} frozen={view.frozen} />},
     {id: 'moves', title: `Biggest moves · ${dataIndex}`, urgency: 'info', ...heatAge,
       body: <MoversBody lists={view.moverLists} basis={ui.moversBasis} onBasis={set.moversBasis} onOpen={set.research} frozen={view.frozen} />},
   );
   if (view.phaseCard) cards.push({id: 'phase', title: view.phaseCard.title, urgency: 'info',
     ...(view.phaseCard.asOf ? {asOf: view.phaseCard.asOf, staleAfterS: 24 * 3600} : {}), body: <PhaseCard view={view.phaseCard} />});
+  return finish(cards, true);
+
+  function finish(list, withHeat = false) {
   const where = heatPlacement(cols);
   // the heatmap's age sits in its footer: its head holds the index chooser and order, which must not move when an age arrives
   const heat = {id: 'heat', title: `${picked} heatmap`, urgency: 'info', w: where.w,
@@ -243,13 +258,14 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
       footer: <><span className={styles.footText} title="Price moves only, not a recommendation · never an order"><span data-testid="heat-age" title={view.heatFresh?.title || undefined}>{view.heatFresh?.closed && /^last close/.test(view.heatFresh.text || '')
         ? view.heatFresh.text : heatAge.asOf ? <CardAge {...heatAge} /> : null}</span>{view.heatFresh?.closed || heatAge.asOf ? ' · ' : null}Price moves only, not a recommendation · never an order</span><GlossaryLink /></>};
   const reads = {n50: 'indices', bank: 'indices', niftyplan: 'plan', events: 'plan', phase: 'plan', sectors: 'companies', moves: 'companies', heat: universe.error ? 'companies' : 'catalogue', desk: 'monitor'};
-  const shown = [...cards, heat].map(card => withReadFailure(card, view.readFailures?.[reads[card.id]]));
+  const shown = (withHeat ? [...list, heat] : list).map(card => withReadFailure(card, view.readFailures?.[reads[card.id]]));
   const ordered = orderedSections('dashboard', pagePhase, shown, card => card.urgency, pageOrder('dashboard', pagePhase));
   // T-1765: beside the wide heatmap every other card is one column wide (each as tall as its content, T-2115)
   return where.narrowSides ? ordered.map(c => (c.id === 'heat' ? c : {...c, w: 1})) : ordered;
+  }
 }
 
-export function DashboardView({view, ui, set, universe, now, sparks = {}, aiHidden = false}) {
+export function DashboardView({view, ui, set, universe, now, sparks = {}, aiHidden = false, drawPending = true}) {
   // the news KPI opens its stories on the News page (the stories' one home)
   const kpis = dashboardKpis(view).map(k => (k.id === 'news' ? {...k, detail: <p><a href="/news">Stories on your trades and ideas ›</a></p>} : k));
   const phaseId = view.phase?.id;
@@ -257,7 +273,9 @@ export function DashboardView({view, ui, set, universe, now, sparks = {}, aiHidd
   // CLS 0: the grid area is reserved and filled once, when the reads that decide which cards exist have answered
   const mainRef = useRef(null);
   const cols = useDrawnGridCols(mainRef);
-  const cards = view.cardsPending ? [] : dashboardCards({view, ui, set, universe, sparks, cols, pagePhase, now: now ?? Date.now()});
+  // T-2555: the cards that always exist show from the start (titles, loading boxes of their final size); the live page
+  // inserts them one frame after it mounts, never in the frame that replaces the placeholder
+  const cards = view.cardsPending && !drawPending ? [] : dashboardCards({view, ui, set, universe, sparks, cols, pagePhase, now: now ?? Date.now(), pending: Boolean(view.cardsPending)});
   return (
     <main ref={mainRef} className={`${styles.scope} ${styles.screen}`} data-page="dashboard" data-phase={view.phase.id}>
       <h1 className="ui-sr">Dashboard</h1>
@@ -297,6 +315,8 @@ function DashboardLive({config}) {
   const [moversBasis, setMoversBasis] = useState('prev');
   const [research, setResearch] = useState('');
   const aiHidden = useAiHidden();   // T-1082: the owner's demo switch
+  const [drawPending, setDrawPending] = useState(false);   // T-2555: see DashboardView
+  useEffect(() => { const id = requestAnimationFrame(() => setDrawPending(true)); return () => cancelAnimationFrame(id); }, []);
 
   useEffect(() => {
     setSelected(readPref(INDEX_KEY, 'NSE:NIFTY 50'));
@@ -351,6 +371,6 @@ function DashboardLive({config}) {
     text: `last close · ${dayLabel(closeSnapshot.date)}`, title: `Company values from the last session close · ${dayLabel(closeSnapshot.date)}`};
   // T-1412: the day lines load after the page (their own read), drawn into a reserved box, so nothing shifts
   const sparks = useIndexSparks(['NIFTY', 'BANKNIFTY'], LIVE_PHASES.includes(view.phase?.id));
-  return <DashboardView view={view} ui={ui} set={set} universe={displayUniverse} now={now} sparks={sparks} aiHidden={aiHidden} />;
+  return <DashboardView view={view} ui={ui} set={set} universe={displayUniverse} now={now} sparks={sparks} aiHidden={aiHidden} drawPending={drawPending} />;
 }
 
