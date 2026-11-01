@@ -212,3 +212,6 @@ p.dim { line-height: 16px; }
 .reserve { visibility: hidden; }
 .openText, .twoLines { min-height: 2lh; }
 .openLine { flex-direction: column; align-items: flex-start; }
+/* T-2555: the NIFTY plan card holds its three lines (two levels and where the price is) in every state: loading, the plan,
+   or why there is none, so the cards under it never move when the plan read answers */
+.planBox { min-height: 60px; }

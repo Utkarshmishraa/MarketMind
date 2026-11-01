@@ -2,6 +2,7 @@ import {test, expect, type Page} from './support/test';
 import {mockShell} from './support/shell-fixtures';
 import * as F from '../market-insight-fixtures.js';
 import {mockInsightContext} from './support/config-context';
+import {AT, MONITOR, PREMARKET_PLAN, mockBackends} from './support/dashboard-fixtures';
 
 // T-2555 / T-2561 / T-2563 / T-2565 (owner 31 Oct; reverted 1 Nov when the card set or heights moved as data landed):
 // while a page's first reads are pending it shows its FIXED card list, each card titled with a loading body in a box of
@@ -67,3 +68,33 @@ for (const size of SIZES) {
   });
 }
 
+/** The Dashboard's reads that decide its cards, answered late (each through the fixture's own answer). */
+async function mockSlowDashboard(page: Page) {
+  await mockBackends(page, MONITOR, PREMARKET_PLAN, AT);
+  const late = (ms: number) => async (route: {fallback: () => Promise<void>}) => { await sleep(ms); await route.fallback(); };
+  await page.route('**/api/ideas/api/ideas/monitor*', late(1200));
+  await page.route('**/api/ideas/api/ideas/premarket-plan*', late(1800));
+  await page.route('**/api/broker/broker/kite/dashboard/**', late(1500));
+  await page.route('**/api/ideas/api/market/indices*', late(700));
+}
+
+for (const size of SIZES) {
+  test(`Dashboard at ${size.w} px: Ideas on the Desk and the NIFTY plan are in place from the start, no shift when the reads land`, async ({page}) => {
+    await watchShift(page);
+    await page.clock.setFixedTime(new Date(AT));
+    await mockSlowDashboard(page);
+    await page.setViewportSize({width: size.w, height: size.h});
+    await page.goto('/dashboard');
+    await expect(page.locator('[data-card="niftyplan"] [role="status"]').first()).toBeVisible({timeout: 40_000});
+    const pendingCards = await page.locator('[data-card]').evaluateAll(els => els.map(e => e.getAttribute('data-card')));
+    expect(pendingCards.slice(0, 2)).toEqual(['desk', 'niftyplan']);
+    const pendingParts = await parts(page);
+    await expect(page.locator('[data-card="niftyplan"] [data-testid^="nifty-plan"]').first()).toBeVisible({timeout: 15_000});
+    await expect(page.locator('[data-card="heat"]')).toBeVisible({timeout: 15_000});
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(1500);
+    const s = await shift(page);
+    const finalCards = await page.locator('[data-card]').evaluateAll(els => els.map(e => e.getAttribute('data-card')));
+    expect(s.__cls, `layout shift across the first open; pending ${pendingCards.join(',')}; final ${finalCards.join(',')}; shifts ${JSON.stringify(s.__shifts)}; parts ${pendingParts} -> ${await parts(page)}`).toBeLessThanOrEqual(0.005);
+  });
+}
