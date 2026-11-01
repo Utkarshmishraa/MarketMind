@@ -5,7 +5,6 @@
 // writes go to the service-write proxy). The server checks the note; its refusal is shown in its own words. A phone or
 // a remote screen only reads. Recording only: no decision reads a process note and nothing is ordered.
 import EmptyState from '@/components/ui/EmptyState';
-import ErrorState from '@/components/ui/ErrorState';
 import {useCallback, useEffect, useState} from 'react';
 import {plainLabel, plainText} from '@/lib/ui-core/plain-words.js';
 import {deskApi, F} from './desk-core';
@@ -40,9 +39,7 @@ export default function ProcessNote({ideaId, readOnly, save, lessonOnly = false,
   useEffect(() => { setForm(EMPTY); setStatus({text: '', tone: ''}); setRead({state: 'loading'}); load(); }, [load]);
 
   if (read.state === 'loading') return <p className={styles.state} data-testid="process-note">Reading your notes…</p>;
-  // T-2558: the shared failed-read state; Retry reads the notes again (only this read)
-  if (read.state === 'error') return <div data-testid="process-note"><ErrorState what="your notes on this idea" detail={plainText(read.reason)}
-    onRetry={() => { setRead({state: 'loading'}); load(); }} /></div>;
+  if (read.state === 'error') return <p className={styles.state} data-testid="process-note" role="status">Your notes could not be read: {plainText(read.reason)}</p>;
   const notes = Array.isArray(read.notes) ? read.notes : [];
   const limits = read.limits || {};
   const set = key => e => setForm(f => ({...f, [key]: e.target.value}));
