@@ -571,6 +571,20 @@ try {
                     if ($LASTEXITCODE -ne 0) { throw 'T-1137: copying the recorded sessions into the dev replay volume failed' }
                     Write-Host "Dev stack: recorded sessions copied from production into the volume $devReplay (replay data, production untouched)." -ForegroundColor Cyan
                 }
+                # T-2585: a fresh clone has no production to copy from, so the Desk's TEST lane starts empty. One finished
+                # SIMULATED Test-a-day sample run (backtest.sandbox.sample_run, labelled TEST / HISTORICAL REPLAY
+                # (SIMULATED)) goes into the dev stack's own volumes; it writes nothing when any run request exists.
+                $devOrch = "$($env:MARKETMIND_NAME_PREFIX)-orchestrator-state"
+                $devJobs = "$($env:MARKETMIND_NAME_PREFIX)-jobs-state"
+                $sample = @(& docker run --rm --network none --user 10001:10001 -v "${devOrch}:/var/lib/mia/orchestrator" -v "${devJobs}:/var/lib/mia/jobs" "marketmind/ideas:$($env:MARKETMIND_IMAGE_TAG)" python -m backtest.sandbox.sample_run --requests /var/lib/mia/orchestrator/test-day/requests --runs /var/lib/mia/jobs/test-day 2>&1)
+                if ($LASTEXITCODE -ne 0) { Write-Host "WARN: T-2585 sample Test-a-day run not written: $($sample -join ' ')" -ForegroundColor Yellow }
+                else { Write-Host "Dev stack: $($sample -join ' ')" -ForegroundColor Cyan }
+                # T-2585: and a few closed SIMULATED trades for the Trades pages (trades.dev_sample, names end
+                # "(SIMULATED)"), into the dev stack's own tracker-state volume, only while that file holds no trade
+                $devTracker = "$($env:MARKETMIND_NAME_PREFIX)-tracker-state"
+                $trades = @(& docker run --rm --network none --user 10001:10001 -v "${devTracker}:/var/lib/mia/tracker" "marketmind/trades:$($env:MARKETMIND_IMAGE_TAG)" python -m trades.dev_sample --dev-stack --db /var/lib/mia/tracker/tracker.sqlite3 2>&1)
+                if ($LASTEXITCODE -ne 0) { Write-Host "WARN: T-2585 sample trades not written: $($trades -join ' ')" -ForegroundColor Yellow }
+                else { Write-Host "Dev stack: $($trades -join ' ')" -ForegroundColor Cyan }
             }
             # T-1172: AI running now (or named) -> it is redeployed with the rest; AI off stays off (a normal state).
             # T-1550: the one coverage rule (DeployImages.ps1), the same one scripts/mm.ps1 checks after the deploy

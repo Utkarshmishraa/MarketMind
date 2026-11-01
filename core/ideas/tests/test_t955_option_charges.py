@@ -161,3 +161,19 @@ def test_costs_yaml_has_one_reader_in_the_shared_module():
                 "ideas/paper_ledger.py", "ideas/session_outcomes.py"):
         text = (MIA / rel).read_text(encoding="utf-8")
         assert not re.search(r"^\s*(from|import)\s+backtest\b", text, re.M), rel
+
+
+def test_every_costs_yaml_read_goes_through_option_charges(monkeypatch):
+    """New ticket after T-1250 (lead 1 Nov): collector/validation.py, ideas/risk_budget.py and the option facts each
+    parsed costs.yaml themselves (old code: three more readers). Now every one calls option_charges.load_costs: a reader
+    that bypasses it never sees the stubbed answer below, and no other source names costs.yaml as a path to open."""
+    from collector import validation
+    from shared.contracts import option_facts as facts
+    marker = {"config_version": "stub", "brokerage": {}}
+    monkeypatch.setattr(option_charges, "load_costs", lambda path=None: dict(marker))
+    assert risk_budget.load_costs() == marker and facts.load_config()["costs"] == marker
+    assert not hasattr(validation, "load_costs")
+    readers = [p.relative_to(MIA).as_posix() for p in MIA.rglob("*.py")
+               if "tests" not in p.parts and "node_modules" not in p.parts
+               and re.search(r"""(/|_yaml\()\s*["']costs\.yaml["']""", p.read_text(encoding="utf-8"))]
+    assert readers == ["option_charges.py"], readers

@@ -31,7 +31,6 @@ from config_cache import load_yaml
 import option_charges
 from ideas import reward_risk
 
-COSTS_PATH = Path(__file__).resolve().parents[1] / "config" / "costs.yaml"
 INSTRUMENTS_PATH = Path(__file__).resolve().parents[1] / "config" / "instruments.yaml"
 # T-882 / T-887: no personal settings exist, so the served label states facts only (guard: test_t887_served_labels.py)
 LABEL = "SIZING FACTS - account facts from your Kite margins and the contract; information only, not an approved limit"
@@ -54,7 +53,12 @@ def _load(path: Path) -> dict:
 
 
 def load_costs() -> dict:
-    return _load(COSTS_PATH)
+    """config/costs.yaml through its one reader (option_charges.load_costs); planning's own error rule stays: an
+    unreadable file is {} (every charge then UNAVAILABLE), never an exception on a card read."""
+    try:
+        return option_charges.load_costs()
+    except (OSError, yaml.YAMLError):
+        return {}
 
 
 _FREEZE_CACHE: dict = {}
