@@ -13,7 +13,6 @@ import {isNum, price} from './model';
 import {istClock} from '@/lib/ist-format';
 import {moveText} from '@/lib/ui-core/money.js';
 import {factValue} from '@/lib/ui-core/fact-format.js';
-import {useAiHidden} from '@/lib/ai-visibility';
 
 export const liveChartHref = symbol => `/chart?symbol=${encodeURIComponent(symbol)}`;
 const quoteStatusText = status => status === 'LAST_CLOSE' ? 'last close' : factValue(status);
@@ -66,10 +65,9 @@ export function DrawerBody({symbol, item, indexName, now, research, error, aiHid
   );
 }
 
-export default function ResearchDrawer({symbol, item, indexName, now, onClose}) {
+export default function ResearchDrawer({symbol, item, indexName, now, onClose, aiHidden = false}) {
   const [research, setResearch] = useState(null);
   const [error, setError] = useState('');
-  const aiHidden = useAiHidden();
   useEffect(() => {
     let active = true;
     setResearch(null); setError('');
