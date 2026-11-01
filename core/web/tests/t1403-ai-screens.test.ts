@@ -42,7 +42,7 @@ describe('System › AI', () => {
     expect(c.model.rows[0]).toEqual({label: 'Loaded', value: 'qwen2.5:7b-instruct'});
     // T-2142: from AIAD's own 7-day request record, never the server's in-memory usage (empty after a restart)
     expect(c.tasks.rows).toEqual([{label: 'Desk answers and explanations', value: '41 calls · 2 failed'},
-      {label: 'Reading the ideas service's evidence into the library', value: '12 calls · 0 failed'}]);
+      {label: 'Reading the ideas service’s evidence into the library', value: '12 calls · 0 failed'}]);
     expect(c.tasks.footer).toBe("Last 7 days · AI's own record");
     expect(systemAiCards({...on, helped: {state: 'OK', by_task: [{task: 'x', calls: 9, ok: 9, failed: 0}]}, requests: {}}).find((x) => x.id === 'tasks')!.rows)
       .toEqual([]);
@@ -64,7 +64,7 @@ describe('System › AI', () => {
         sentence: 'Explaining a decision: 100 calls · 28 failed — 17 answer withheld (it used trade words), 8 answer failed checks, 1 machine too busy for the model, 2 other'},
       {label: 'Desk answers and explanations', value: '1,111 calls · 14 failed',
         sentence: 'Desk answers and explanations: 1,111 calls · 14 failed — 14 machine too busy for the model'},
-      {label: 'Reading the ideas service's evidence into the library', value: '690 calls · 0 failed'},
+      {label: 'Reading the ideas service’s evidence into the library', value: '690 calls · 0 failed'},
       {label: 'Writing text', value: '5 calls · 1 failed'}]);
     for (const r of rows) expect(`${r.value} ${r.sentence || ''}`).not.toMatch(/\b[a-z]+_[a-z_]+\b/);   // no internal reason code
   });

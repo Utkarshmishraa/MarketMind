@@ -124,7 +124,7 @@ const TASK_WORDS: Record<string, string> = {
   'market-explain-decision': 'Explaining an idea', 'knowledge-publish': 'Publishing knowledge', 'text-generation': 'Writing text',
   'news-summary': 'News summaries', 'market-debrief': 'Day debrief',
   'market/answer_question': 'Desk answers and explanations', 'market/explain_decision': 'Explaining a decision',
-  'text/generate': 'Writing text', 'knowledge/intake': 'Reading the ideas service's evidence into the library',
+  'text/generate': 'Writing text', 'knowledge/intake': 'Reading the ideas service’s evidence into the library',
   'knowledge/publish': 'Publishing knowledge', 'knowledge/search': 'Library searches', 'knowledge/purge': 'Library clean-up',
 };
 export const plainTask = (task: string) => TASK_WORDS[task] || task.replace(/[-_/]/g, ' ');
