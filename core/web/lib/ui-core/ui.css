@@ -99,7 +99,9 @@
 .ui-grid-tools { display: flex; justify-content: flex-end; flex: none; }
 .ui-card-head { display: flex; gap: 6px; align-items: center; padding: 6px 10px 2px; white-space: nowrap; min-width: 0; flex: none; }
 .ui-card-title { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: var(--f14); font-weight: 700;
-  overflow: hidden; text-overflow: ellipsis; min-width: 0; text-align: left; cursor: pointer; }
+  white-space: normal; overflow-wrap: break-word; min-width: 0; text-align: left; cursor: pointer; }
+/* T-2626 (owner: plain labels inside cards, no hidden words): a card title never ends in "…"; a title longer than its
+   room wraps onto a second line. The head stays one row for the chips, age and buttons (nowrap on the head). */
 .ui-card-title:not([data-plain]):hover { text-decoration: underline; }
 /* owner 30 Oct: a title that opens more detail shows a chevron; a plain heading has none (and a normal cursor) */
 .ui-card-title:not([data-plain])::after { content: " ›"; color: var(--muted); font-weight: 400; }
@@ -108,14 +110,13 @@
 /* T-1562 root cause: the right-hand chips were `flex: none` while the title could shrink to 0, so a long chip (System AI
    "AI · <model> · local · not advice") squeezed the title "Local model" to zero width. The title never gives way to chips:
    it keeps its whole width (flex-shrink 0) and the chips take what is left, a long chip ending in "…" (its full text stays
-   in its tooltip). Only a title longer than the head minus a small floor for the chips (30% or 6em) ends in "…" itself.
+   in its tooltip). Only a title longer than the head minus a small floor for the chips (30% or 6em) wraps (T-2626).
    Age and buttons stay whole.
    T-1895: the floor is kept only for a head that has a chip. With only an age and buttons on the right (they never
    shrink) the title takes the rest of the head, so "To approve on the Desk" (165 px) beside "more" (50 px) in a 258 px
    card is whole instead of being cut at the 30 % floor (159 px). */
-.ui-card-head > .ui-card-title { flex: 0 0 auto; max-width: 100%; }
-.ui-card-head:has(> .ui-card-right > .ui-chip) > .ui-card-title { max-width: calc(100% - min(30%, 6em) - 6px); }
-.ui-card-head:has(> .ui-card-right):not(:has(> .ui-card-right > .ui-chip)) > .ui-card-title { flex-shrink: 1; }
+.ui-card-head > .ui-card-title { flex: 0 1 auto; max-width: 100%; }
+.ui-card-head:has(> .ui-card-right > .ui-chip) > .ui-card-title { flex-shrink: 0; max-width: calc(100% - min(30%, 6em) - 6px); }
 .ui-card-head:not(:has(> .ui-card-right > .ui-chip)) > .ui-card-right { min-width: auto; }
 .ui-card-head > .ui-card-right { flex: 0 1 auto; min-width: 0; justify-content: flex-end; }
 /* live 29 Oct ("ACKNOWL…", "AT C…" on the Desk): a state chip is never cut; the head wraps it to its own line instead */

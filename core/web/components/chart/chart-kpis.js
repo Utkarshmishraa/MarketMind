@@ -1,8 +1,9 @@
 // T-1403 P8 (T-1394 section 6.5), T-2507 (design 8.2, "What does this chart show, with my levels?"): the Charts KPI strip,
 // from what the chart already derived (deriveChart: last price and its age, closed candles) and the trade on this symbol
-// (Tracker positions: side, quantity, stop now, Target 1): Price now (a contract or stock only: an index price is the
-// header's), To your stop, To Target 1, Chart high-low, Volume today. The last candle's time is the chart corner's age, not
-// a tile. Pure (unit-tested in tests/t1403-page-screens.test.js). Read-only: nothing here is a signal.
+// (Tracker positions: side, quantity, stop now, Target 1): Price now (a contract or stock; for an index the tile says its
+// price is the header's), To your stop, To Target 1, Chart high-low, Volume today. T-2620: always these five tiles, whatever
+// the subject, so the strip never gains or loses a tile when the chart's subject is decided (phone CLS 0.22). The last
+// candle's time is the chart corner's age, not a tile. Pure (unit-tested in tests/t1403-page-screens.test.js). Read-only: nothing here is a signal.
 import {fixed} from '@/lib/ui-core/money.js';   // T-2507: the one price format (was chart/model.js fmtPrice)
 import {fmtQty} from './model';
 import {kpiQty, sentenceMoney} from '@/lib/ui-core/money.js';
@@ -17,6 +18,8 @@ const AGE_STATE = {LIVE: 'ok', DELAYED: 'act', STALE: 'act', FROZEN: 'act', CLOS
 
 /** T-1478: the basis of the Price now change, said on the tile (the header's change is vs the previous close). */
 export const CHANGE_BASIS = 'from the open';
+/** T-2620: what the Price now tile says for an index (T-2507: an index's price and change are shown once, in the header). */
+export const INDEX_PRICE_REASON = 'an index’s price is in the market strip at the top';
 export const CHANGE_BASIS_HELP = "from the shown session's first candle open to the price now (not the previous close the market strip uses).";
 
 /** T-2571: each Charts KPI tile's (?) text, the one place: what the number is and where it comes from, then what to do
@@ -30,7 +33,7 @@ export const CHART_KPI_HELP = Object.freeze({
 });
 
 /**
- * The KPIs in priority order: Price now (not for an index), To your stop, To Target 1, Chart high-low, Volume today.
+ * The KPIs in priority order: Price now, To your stop, To Target 1, Chart high-low, Volume today (always all five, T-2620).
  * `d` = deriveChart output, `view` = the chart view (title, option, trade), `staleSeconds` = the quote stale limit.
  */
 export function chartKpis({d, view, staleSeconds, loading = false}) {
@@ -44,7 +47,7 @@ export function chartKpis({d, view, staleSeconds, loading = false}) {
   const base = {ageS, staleAfterS: finite(staleSeconds) ?? undefined, closed};
   const pending = (id, label, source) => ({id, label, value: null, loading: true, help: CHART_KPI_HELP[id], source});
   if (loading && !s && last === null) {
-    return [...(index ? [] : [pending('price', 'Price now', 'candles last · age')]), pending('stop', 'To your stop', 'trade stop now'),
+    return [pending('price', 'Price now', 'candles last · age'), pending('stop', 'To your stop', 'trade stop now'),
       pending('t1', 'To Target 1', 'trade Target 1'), pending('range', 'Chart high-low', 'candles high / low'), pending('volume', 'Volume today', 'candles volume')];
   }
   const t = view?.trade || null;
@@ -62,12 +65,14 @@ export function chartKpis({d, view, staleSeconds, loading = false}) {
   const noTrade = !t ? 'no trade of yours on this symbol today' : !open ? 'your trade on this symbol is closed' : null;
   const fromOpen = s && s.open ? ((last ?? s.close) - s.open) / s.open * 100 : null;
   return [
-    ...(index ? [] : [{id: 'price', label: 'Price now', value: last === null ? null : fixed(last), reason: last === null ? 'no candle yet' : undefined,
+    // T-2620: an index keeps the tile (no gap, no shift when the subject is decided); its price lives once, in the header
+    index ? {id: 'price', label: 'Price now', value: null, reason: INDEX_PRICE_REASON, help: CHART_KPI_HELP.price, source: 'header market strip'}
+      : {id: 'price', label: 'Price now', value: last === null ? null : fixed(last), reason: last === null ? 'no candle yet' : undefined,
       // T-1478: the change names its basis. The chart has no previous close (the market strip's % is vs the previous
       // close, from the quote), so this one is from the session open and says so; never two unlabelled answers.
       change: fromOpen === null ? undefined : `${fromOpen > 0 ? '+' : ''}${fromOpen.toFixed(1)} % ${CHANGE_BASIS}`, changeValue: fromOpen ?? undefined, changeKind: 'price',
       state: AGE_STATE[age.tone] || 'info', help: CHART_KPI_HELP.price, detail: `${age.text || ''} Change: ${CHANGE_BASIS_HELP}`.replace(/\s+/g, ' ').trim(),
-      unit: option ? 'premium' : undefined, source: 'candles last · price stream · change from the session open', ...base}]),
+      unit: option ? 'premium' : undefined, source: 'candles last · price stream · change from the session open', ...base},
     noTrade || stop === null || last === null
       ? {id: 'stop', label: 'To your stop', value: null, reason: noTrade || (stop === null ? 'your trade has no stop recorded' : 'no price yet'), help: CHART_KPI_HELP.stop, source: STOP_SOURCE}
       : {id: 'stop', label: 'To your stop', value: fixed(Math.abs(last - stop)), unit: (last - stop) * sign >= 0 ? 'away' : 'past',

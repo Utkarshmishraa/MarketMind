@@ -101,26 +101,32 @@ def test_a_morning_rest_stops_the_stack_but_never_starts_the_suite(tmp_path):
 
 
 # -- stopping run-gate.sh stops everything it started -----------------------------------------------------------------
+# T-2614: a pid the stub cannot write (a full /dev/shm: the guards' TMPDIR is in RAM) ends the suite with 97 at once (its
+# sleeps stopped); the old stub carried on, the file stayed empty and the test waited out its 120 s with no reason
 STUB_SUITE = """#!/bin/bash
 # a suite whose runner starts a worker in its own process group (as a test runner does)
 setsid sleep 300 &
-echo $! > "$STUB_PIDS/worker"
+echo $! > "$STUB_PIDS/worker" || { kill $(jobs -p); exit 97; }
 sleep 300 &
-echo $! > "$STUB_PIDS/runner"
+echo $! > "$STUB_PIDS/runner" || { kill $(jobs -p); exit 97; }
 wait
 """
+PID_WAIT_S = 120
 
 
-def _wait_for_pids(folder: Path, names: tuple[str, ...], seconds: float) -> list[int] | None:
+def _wait_for_pids(folder: Path, names: tuple[str, ...], seconds: float, running=lambda: True) -> list[int] | None:
     """T-2579 (31 Oct: test_t1628, which runs this file inside, failed once in a parallel guard run): the stub's
     `echo $! > file` creates the file before it writes the pid, so waiting for the file alone and reading it at once
-    raced (int('') under load). A pid counts only once its whole line is written; None when the time runs out."""
+    raced (int('') under load). A pid counts only once its whole line is written; None when the time runs out.
+    T-2614 (1 Nov: 'never started ... within 120 s' in the dev gate, passed alone): the wait also ends, with None, as
+    soon as `running()` says the gate has exited: a gate that stopped before its suite wrote the pids never writes them,
+    so waiting the full time for them was waiting on the wrong signal and hid the gate's own exit code and output."""
     deadline = time.monotonic() + seconds
     while True:
         texts = [(folder / n).read_text() if (folder / n).is_file() else "" for n in names]
         if all(t.endswith("\n") and t.strip().isdigit() for t in texts):
             return [int(t) for t in texts]
-        if time.monotonic() >= deadline:
+        if not running() or time.monotonic() >= deadline:
             return None
         time.sleep(0.05)
 
@@ -133,6 +139,12 @@ def test_a_pid_file_counts_only_once_its_pid_is_written(tmp_path):
     assert _wait_for_pids(tmp_path, ("worker", "runner"), 0.2) == [34, 12]
 
 
+def test_the_pid_wait_ends_when_the_gate_has_exited(tmp_path):
+    asked = []
+    assert _wait_for_pids(tmp_path, ("worker", "runner"), PID_WAIT_S, running=lambda: asked.append(1) or False) is None
+    assert asked == [1], "the wait went on polling after the gate had exited"
+
+
 def _alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -142,8 +154,8 @@ def _alive(pid: int) -> bool:
     return not (stat.is_file() and stat.read_text().split()[2] == "Z")
 
 
-@pytest.mark.skipif(not sys.platform.startswith("linux") or shutil.which("bash") is None, reason="runs the bash gate")
-def test_stopping_run_gate_stops_its_whole_process_tree(tmp_path, git_sandbox):
+def _start_gate(tmp_path: Path, git_sandbox: dict, pids: Path):
+    """run-gate.sh on a temp repository whose suite is STUB_SUITE; its output goes to tmp_path/gate.out."""
     repo = tmp_path / "repo"
     (repo / "scripts").mkdir(parents=True)
     shutil.copy(ROOT / "scripts" / "run-gate.sh", repo / "scripts" / "run-gate.sh")
@@ -154,16 +166,49 @@ def test_stopping_run_gate_stops_its_whole_process_tree(tmp_path, git_sandbox):
     env = dict(git_sandbox)
     for args in (["init", "-q"], ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "x"]):
         subprocess.run(["git", "-C", str(repo), *args], check=True, env=env)
-    pids = tmp_path / "pids"
-    pids.mkdir()
     env.update(STUB_PIDS=str(pids), GATE_RUNS=str(tmp_path / "runs"), GATE_SHM=str(tmp_path), GATE_NO_SCOPE="1",
                MM_GATE_NICED="1", MM_KEEP_CACHE="1")
-    gate = subprocess.Popen(["bash", str(repo / "scripts" / "run-gate.sh")], cwd=repo, env=env,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    started = _wait_for_pids(pids, ("worker", "runner"), 120)
-    if started is None:
+    with (tmp_path / "gate.out").open("wb") as sink:
+        return subprocess.Popen(["bash", str(repo / "scripts" / "run-gate.sh")], cwd=repo, env=env,
+                                stdin=subprocess.DEVNULL, stdout=sink, stderr=subprocess.STDOUT)
+
+
+def _wait_for_suite(gate, tmp_path: Path, pids: Path) -> tuple[list[int] | None, str]:
+    """The stub's pids, or None and why: the gate's exit code, its output and log, the pid files, the free space."""
+    t0 = time.monotonic()
+    started = _wait_for_pids(pids, ("worker", "runner"), PID_WAIT_S, running=lambda: gate.poll() is None)
+    if started is not None:
+        return started, ""
+    if gate.poll() is None:
         gate.kill()
-        pytest.fail("run-gate.sh never started the stub suite's processes within 120 s")
+        gate.wait()
+    space = shutil.disk_usage(tmp_path)
+    logs = {p.name: p.read_text(errors="replace")[-1500:] for p in tmp_path.glob("gate-*.log")}
+    files = {p.name: p.read_text(errors="replace") for p in pids.glob("*")} if pids.is_dir() else "no pid folder"
+    output = (tmp_path / "gate.out").read_text(errors="replace")[-1500:]
+    return None, (f"run-gate.sh never started the stub suite's processes: gate exit {gate.returncode} after "
+                  f"{time.monotonic() - t0:.1f} s (limit {PID_WAIT_S} s); pid files {files!r}; "
+                  f"{space.free // 2**20} MB free in {tmp_path}; output {output!r}; logs {logs!r}")
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux") or shutil.which("bash") is None, reason="runs the bash gate")
+def test_a_suite_that_cannot_record_its_pids_fails_at_once_with_the_reason(tmp_path, git_sandbox):
+    """T-2614: what a full /dev/shm does to the stub (its pid write fails). Before: an empty pid file and a blind
+    120 s wait ending 'never started'. Now: the suite exits 97, the gate passes that on and the wait stops at once."""
+    gate = _start_gate(tmp_path, git_sandbox, tmp_path / "not-there")   # every pid write fails
+    started, why = _wait_for_suite(gate, tmp_path, tmp_path / "not-there")
+    assert started is None
+    assert "gate exit 97" in why and "No such file or directory" in why, why
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux") or shutil.which("bash") is None, reason="runs the bash gate")
+def test_stopping_run_gate_stops_its_whole_process_tree(tmp_path, git_sandbox):
+    pids = tmp_path / "pids"
+    pids.mkdir()
+    gate = _start_gate(tmp_path, git_sandbox, pids)
+    started, why = _wait_for_suite(gate, tmp_path, pids)
+    if started is None:
+        pytest.fail(why)
     try:
         assert all(_alive(p) for p in started)
         gate.send_signal(signal.SIGTERM)   # what `pkill run-gate.sh` sends
