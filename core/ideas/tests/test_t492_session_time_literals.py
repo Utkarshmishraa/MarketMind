@@ -47,6 +47,13 @@ BARE = re.compile(r"(?<![\d:.T/-])" + H + r":[0-5]\d(?![\d:])")
 TIME = re.compile(r"time\(\s*" + H + r"\s*,\s*\d{1,2}\s*[,)]")
 ARITH = re.compile(r"(?<![\w.])" + H + r"\s*\*\s*60\s*\+\s*\d{1,2}\b")
 TUPLE = re.compile(r"(?<![\w])\(\s*(?:0?8|0?9|15)\s*,\s*[0-5]?\d\s*\)")
+# T-2607 (market_data/history_days.py SESSION_OPEN = (9, 15) lived on as an allowance, and its reader compared
+# `(start.hour, start.minute) < SESSION_OPEN`): a [H, M] list (a JS / JSON / YAML session time) and an hour-minute pair
+# compared as a clock rule are counted too, so neither form can hide a session time behind a name
+LIST = re.compile(r"(?<![\w\]])\[\s*(?:0?8|0?9|15)\s*,\s*[0-5]?\d\s*\]")
+# (compared with a NAME: a literal (H, M) on the other side is already counted by TUPLE)
+HM_PAIR = re.compile(r"\(\s*[\w.]+\.hour\s*,\s*[\w.]+\.minute\s*\)\s*(?:<=?|>=?)\s*[A-Za-z_]"
+                     r"|[A-Za-z_][\w.]*\s*(?:<=?|>=?)\s*\(\s*[\w.]+\.hour\s*,\s*[\w.]+\.minute\s*\)")
 HOUR = re.compile(r"replace\(\s*hour\s*=\s*" + H + r"(?!\d)|\.hour\s*(?:<|<=|>|>=)\s*" + H + r"(?!\d)")
 WEEKDAY = re.compile(r"\.(?:iso)?weekday\(\)\s*(?:<|<=|>|>=|==|!=|not in|in)\s*|(?<!\w)get(?:UTC)?Day\(\)")
 _COMMENT = re.compile(r"<#.*?#>|(?:^|\s)(?:#|//|REM\s)[^\r\n]*", re.S | re.M)
@@ -66,6 +73,7 @@ def hits(rel: str, text: str) -> int:
     else:
         n += len(QUOTED.findall(text))
     n += len(TIME.findall(text)) + len(ARITH.findall(text)) + len(HOUR.findall(text)) + len(WEEKDAY.findall(text))
+    n += len(LIST.findall(text)) + len(HM_PAIR.findall(text))   # T-2607
     n += len([m for m in TUPLE.finditer(text) if not text[max(0, m.start() - 4):m.start()].endswith("time")])
     return n
 
@@ -102,7 +110,8 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "core/config/research_strategies.yaml": (10, "G8: research strategy entry / exit windows (offline studies)"),
     "core/config/signal_engine.yaml": (4, "G4: watch_from / idle_after / rules.window (audit G4 item 2)"),
     "core/config/signal_variants.yaml": (2, "G4: replay variant time_exit / window_end (research variants of the engine rules)"),
-    "core/market_data/history_days.py": (1, "G3: SESSION_OPEN (9, 15) grid (audit G3 item 7, after F5 evidence)"),
+    # T-2607: newly seen by HM_PAIR (the guard got stricter, nothing new was written): a broker fact, not a session time
+    "core/jobs/runner.py": (1, "KEEP: (hour, minute) >= KITE_TOKEN_EXPIRY_IST, Kite's daily token expiry at 06:00 IST (a broker fact, Kite Connect docs), not a session time"),
     "core/market_data/options.py": (1, "G3: time(15, 30) expiry fallback fails open (audit G3 item 6: return None)"),
     "core/market_events/ban_retry.py": (2, "G8: 16:00 evening cutoff (audit G8 item 7)"),
     "core/ideas/ban_list.py": (3, "G8: ban-list evening cutoff 16:00 default (audit G8 item 7: anchor)"),
@@ -182,3 +191,12 @@ def test_the_scan_sees_the_f6_forms():
     assert hits("core/config/x.yaml", 'earliest: "09:45"   # 09:15 + 30') == 1      # the comment is not counted
     assert hits("deploy/docker/ops.conf", "FREEZE_START=08:15") == 1
     assert hits("core/x.py", 'stamp = "2026-10-24T09:15:00"; n = time(3, 0)') == 0  # not a session time
+
+
+def test_the_scan_sees_the_t2607_forms():
+    """T-2607: the two forms SESSION_OPEN hid behind: a [H, M] list and an hour-minute pair compared as a clock rule."""
+    assert hits("core/web/x.js", "const OPEN = [9, 15];") == 1
+    assert hits("core/x.py", "pre_open = (start.hour, start.minute) < OPEN") == 1
+    assert hits("core/x.py", "if OPEN <= (t.hour, t.minute):") == 1
+    assert hits("core/x.py", "rows = items[9, 15]; pair = [3, 0]") == 0          # an index, not a session time
+    assert "core/market_data/history_days.py" not in ALLOWED                      # the grid reads shared.session

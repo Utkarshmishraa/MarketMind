@@ -506,7 +506,11 @@ TRAIL_STOP_KEYS = ("previous_stop", "old_stop", "from", "new_stop", "current_sto
 # T-2111: desk_action / ready_alert_key: the shell chimes only a TAKE row whose READY_TO_TAKE alert the server raised
 ALERTS_VIEW_QUEUE_KEYS = ("event_id", "status", "test", "category", "event_type", "tradingsymbol", "side", "symbol",
                           "desk_action", "ready_alert_key")
-ALERTS_VIEW_PAYLOAD_KEYS = ("event_type", "option_type", "side", "underlying", "symbol")
+# T-2606: price, detail.stop and risk_1_lot.text: a new idea's "Entry · Stop · Risk 1 lot" line in the rail (alert-box.js
+# ideaLevelsLine through lib/position-levels.js levelsOfItem / riskText), so every page's rail shows it, not only the
+# Desk's (whose view=desk answer carried them). A few numbers per waiting idea.
+ALERTS_VIEW_PAYLOAD_KEYS = ("event_type", "option_type", "side", "underlying", "symbol", "price")
+ALERTS_VIEW_DETAIL_KEYS = ("stop",)
 ALERTS_VIEW_CONTRACT_KEYS = ("tradingsymbol", "option_type", "underlying")
 
 
@@ -549,6 +553,8 @@ def _alerts_queue_row(item: dict) -> dict:
     pay = item.get("payload")
     if isinstance(pay, dict):
         out["payload"] = _pick(pay, ALERTS_VIEW_PAYLOAD_KEYS)
+        if isinstance(pay.get("detail"), dict) and _pick(pay["detail"], ALERTS_VIEW_DETAIL_KEYS):
+            out["payload"]["detail"] = _pick(pay["detail"], ALERTS_VIEW_DETAIL_KEYS)
         if isinstance(pay.get("contract"), dict):
             out["payload"]["contract"] = _pick(pay["contract"], ALERTS_VIEW_CONTRACT_KEYS)
     if isinstance(item.get("contract"), dict):
@@ -556,6 +562,9 @@ def _alerts_queue_row(item: dict) -> dict:
     for block in ("risk_gate", "liquidity"):
         if isinstance(item.get(block), dict):
             out[block] = {"verdict": item[block].get("verdict")}
+    risk = item.get("risk_1_lot")
+    if isinstance(risk, dict) and isinstance(risk.get("text"), str):   # T-2606: the server's own risk words
+        out["risk_1_lot"] = {"text": risk["text"]}
     return out
 
 

@@ -9,6 +9,8 @@
 // a step, a chip or an approval, and nothing reads it back.
 import {useQuery} from '@tanstack/react-query';
 import {INSIGHT_QUERIES} from '@/hooks/useMarketInsight';
+import ReadError from '@/components/ui/ReadError';
+import {lastGoodText} from '@/lib/read-failure';
 import {CONTEXT_NOTE, OI_LEARN, OI_NO_CHAIN, chainContext, num, strikeSignalText, wallPlacement} from '@/lib/option-context';
 import {numberText} from '@/lib/ui-core/fact-format.js';
 import {isIndexSymbol} from '@/components/chart/quick-contract';
@@ -83,6 +85,11 @@ export default function OptionWallsLine({row, now, staleAfterS = null, learn = f
   const line = strikeContextLine(subject, sym ? read.data : null, sym ? atm.data : null, {nowMs: now, staleAfterS, loading: read.isLoading,
     error: read.error ? read.error.message || 'unavailable' : ''});
   if (!line) return null;
+  // T-2558: a failed chain read is the shared failed-read face (plain words, the last good read, Retry for this read)
+  if (line.state === 'error') {
+    return <div data-testid="option-walls-line" data-state="error">
+      <ReadError what={`the ${sym} option chain`} lastGood={lastGoodText(read.dataUpdatedAt)} onRetry={() => read.refetch()} /></div>;
+  }
   return (
     <>
       <p className={styles.why} role="note" data-testid="option-walls-line" data-state={line.state} title={line.title || undefined}>{line.text}</p>

@@ -9,8 +9,8 @@
 // Decides nothing: no Approve/Reject, no buy/sell words; the research drawer opens on demand only.
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {LAYOUT} from '@/lib/ui-layout.js';
-import {PageLayout, useDrawer, AgeChip, useAgeNow, useNow, FactTiles, ErrorState} from '@/components/ui';
-import {istDateTimeLong} from '@/lib/ist-format';
+import {PageLayout, useDrawer, AgeChip, useAgeNow, useNow, FactTiles, ReadError} from '@/components/ui';
+import {lastGoodText} from '@/lib/read-failure';
 import {ageOf} from '@/components/ui/KpiStrip';
 import {useNews} from '@/hooks/useNews';
 import {dashboardPollIntervals, useIndexCatalogue, useIndexUniverse, useInsightIndices} from './useDashboardData';
@@ -138,10 +138,8 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
 }
 
 export function DashboardReadError({failure}) {
-  const stamp = failure.at ? istDateTimeLong(failure.at) : '';
-  return <ErrorState title={`Could not read ${failure.what}`}
-    message={stamp ? `Last good data: ${stamp} IST.` : 'No successful read yet.'}
-    action={<button type="button" onClick={() => failure.retry?.()}>Retry</button>} />;
+  // T-2558: the one failed-read face (components/ui/ReadError, lib/read-failure.js), shared with the Desk
+  return <ReadError what={failure.what} lastGood={lastGoodText(failure.at)} onRetry={() => failure.retry?.()} />;
 }
 export function withReadFailure(card, failure) {
   if (!failure?.error) return card;

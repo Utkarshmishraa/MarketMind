@@ -128,7 +128,6 @@
     }
     return {status: `Session ${d.session || day} · updated ${F.istClock(d.as_of)} IST · ${d.note || ''} Decision support · outcome record · not orders.`, blocks: b};
   }
-  const outcomesFail = e => (/404/.test(String(e && e.message)) ? 'Session outcomes not available in this build.' : `Could not refresh session outcomes (${(e && e.message) || 'network'}); the last data stays shown.`);
 
   // Why no alert, per idea family (GET /ideas/why-quiet?session=)
   function quietView(d, day) {
@@ -140,7 +139,6 @@
         rowData: rows.map(r => ({family: r.family})), rows: rows.map(r => [F.words(r.family), String(r.ideas || 0), String(r.alerted || 0), String(r.held || 0), r.gate_text || gateText(r.gate), r.verdict || ''])}]
         : [{t: 'empty', text: 'No idea family produced anything on this session yet.'}]};
   }
-  const quietFail = e => (/404/.test(String(e && e.message)) ? 'Why-no-alert summary not available in this build.' : `Could not refresh (${(e && e.message) || 'network'}); the last data stays shown.`);
 
   // Alert flaws & tuning (GET /alert-review/board?weeks=)
   const FLAW_TITLES = {WICK_ACTIVATION: 'Wick entry', PREMIUM_ONLY_TRIGGER: 'Premium-only trigger', LEVELS_OUT_OF_SCALE: 'Levels out of scale',
@@ -343,7 +341,7 @@
   }
   const replaySummary = (d, session) => `${session} · ${d.summary.candles_replayed} candles · ${d.summary.recorded_alerts} recorded alerts. Ctrl + scroll to zoom, drag to pan. ${(d.limitations || []).join(' ')}`;
 
-  const VIEWS = {outcomesView, outcomesFail, quietView, quietFail, flawsView, candidatesView, CANDIDATE_TEXT, alertsView, alertsCsvHref,
+  const VIEWS = {outcomesView, quietView, flawsView, candidatesView, CANDIDATE_TEXT, alertsView, alertsCsvHref,
     watchingView, testDayView, testDaySteps, testDayLatest, testDayNoRun, testDayBanner, TEST_DAY_TEXT, REPLAY_TFS, REPLAY_TEXT, replayDefaultDate, replayBars, replayDetail, replaySummary};
   // T-2507: `?review=alerts|today` (the alert rail's "see all", the Dashboard's "Ideas today") opens the Review on that
   // section; the id or null

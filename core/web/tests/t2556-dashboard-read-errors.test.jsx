@@ -11,7 +11,7 @@ describe('Dashboard read failures', () => {
     expect(html).toContain(`Could not read ${what}`);
     expect(html).toContain('Retry');
     expect(html).not.toMatch(/503|TypeError|secret/);
-    element.props.action.props.onClick();
+    element.props.onRetry();
     expect(retry).toHaveBeenCalledTimes(1);
     expect(other).not.toHaveBeenCalled();
   });

@@ -261,7 +261,8 @@ function TradesList(props) {
       onRetry={reads?.positions?.reload} detail={errors.positions} /> : null}
     {errors.trades ? <ErrorState what="your closed trades" lastGood={reads?.trades?.at ?? null} onRetry={reads?.trades?.reload} detail={errors.trades} /> : null}
     {tab === 'today' ? <>
-      {loading ? <p className={styles.empty} aria-busy="true" data-testid="personal-list-skeleton">Reading your trades…</p> : <>
+      {/* T-2604: on a phone the loading line holds the screen (styles.listLoading): the arriving list moves nothing in view */}
+      {loading ? <p className={`${styles.empty} ${styles.listLoading}`} aria-busy="true" data-testid="personal-list-skeleton">Reading your trades…</p> : <>
       <div data-testid="pt-today-sections" data-phase={phase}>
         {s.needs.length ? <Section key="needs" title="Needs you" testid="lane-needs" rows={s.needs} {...sel} /> : null}
         {todayOrder.map(id => sections[id])}
@@ -270,7 +271,7 @@ function TradesList(props) {
       <TradeAlerts now={ctx.now} />
       <a className={styles.fold} href="/personal-trades?tab=history" data-testid="history-link">▸ Earlier trades, results and journal: History ({fmtInt(lanes.earlier.length)})</a>
       </>}
-    </> : loading ? <p className={styles.empty} aria-busy="true" data-testid="personal-list-skeleton">Reading your trades…</p> : <>
+    </> : loading ? <p className={`${styles.empty} ${styles.listLoading}`} aria-busy="true" data-testid="personal-list-skeleton">Reading your trades…</p> : <>
       <div className={styles.range} data-testid="range">
         <span title="Earlier trades in this range">Range {rangeDay(range?.from)} – {rangeDay(range?.to)}</span>
         <label>From <input type="date" value={range?.from || ''} max={range?.to || undefined} onChange={e => onRange({...range, from: e.target.value})} /></label>

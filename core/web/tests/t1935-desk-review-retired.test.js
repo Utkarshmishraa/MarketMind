@@ -11,8 +11,9 @@ const RETIRED = ['paperView', 'paperIdeasUrl', 'paperIdeaTime', 'paperLedgerHref
   'SCAN_NOTE', 'indicatorsView', 'engineView', 'ENGINE_DOWN', 'OBSERVED_FAIL', 'observedHitRateLines', 'releaseView',
   'serviceHealthView', 'batchHealthView', 'servicePerfView', 'OPS_BATCH', 'auditView', 'decisionWord', 'isEntryAlert',
   'entryAlertsView', 'flawOutcome', 'FLAW_TITLES', 'FLAW_KIND', 'shownAs', 'closedTrackerReview', 'contractName',
-  'summaryView'];   // T-2507: Review > Today is the ideas' outcomes only (design 8.6)
-const DRAWN = ['SECTIONS', 'sectionFromSearch', 'outcomesView', 'outcomesFail', 'quietView', 'quietFail', 'flawsView', 'candidatesView',
+  'summaryView',   // T-2507: Review > Today is the ideas' outcomes only (design 8.6)
+  'outcomesFail', 'quietFail'];   // T-2558: a failed Review read is the shared ReadError (components/ui/ReadError)
+const DRAWN = ['SECTIONS', 'sectionFromSearch', 'outcomesView', 'quietView', 'flawsView', 'candidatesView',
   'CANDIDATE_TEXT', 'alertsView', 'alertsCsvHref', 'watchingView', 'testDayView', 'testDaySteps', 'testDayLatest', 'testDayNoRun',
   'testDayBanner', 'TEST_DAY_TEXT', 'REPLAY_TFS', 'REPLAY_TEXT', 'replayDefaultDate', 'replayBars', 'replayDetail', 'replaySummary'];
 
