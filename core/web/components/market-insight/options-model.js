@@ -30,6 +30,16 @@ export function pcrWords(pcr) {
  * (ages say "close"); `expiry` = lib/market-calendar expiryInfo of the chain's expiry; `withheld` = the demo rule withholds
  * the data (why).
  */
+/** T-2570: each Options KPI tile's (?) text, the one place: what the number is and where it comes from, then what to do
+ *  when it is amber or red. Plain words only, no market codes (tests/t2567-kpi-help.test.js). */
+export const OPTIONS_KPI_HELP = Object.freeze({
+  atm: 'The strike price nearest the index price now, with its expiry, from the option chain read from Kite. Amber means today is expiry day: option prices can move very fast near the close.',
+  puts: 'The strike where traders hold the most put options, from the option chain read from Kite: crowding, not a floor. It is context only and never red; read it with the positions on each strike below.',
+  calls: 'The strike where traders hold the most call options, from the option chain read from Kite: crowding, not a ceiling. Amber means its lead over the next strike is small, so read it as a weak marker.',
+  pcr: 'Open put positions divided by open call positions on the strikes near the price, from the option chain read from Kite. It is context only and never red; a high number can mean put selling or put buying for protection, so no level is a signal.',
+  straddle: 'How far the index may move by expiry as option prices pay for it: the call plus put price at the nearest strike, from the option chain. It is never red; it is the market’s price, not a forecast.',
+});
+
 export function optionsKpis({ symbol, oiQuery, staleAfter = null, closed = false, expiry = null, withheld = '' }) {
   const oi = oiQuery?.data || null;
   const w = chainWalls(oi);   // T-2507 audit M9: the one walls reader
@@ -51,24 +61,25 @@ export function optionsKpis({ symbol, oiQuery, staleAfter = null, closed = false
       // tile and which session in the drawer. T-2507 (design 8.4): the expiry in words ("Expires today", "Expires tomorrow")
       change: lastSession ? 'last session' : expiryWords(expiry) || (oi?.expiry ? `expires ${expiry?.label || oi.expiry}` : ''),
       state: expiry?.isExpiryDay && !lastSession ? 'act' : 'info',
-      help: `The strike nearest the index price (the at-the-money strike, ATM). The index price itself is in the header.${lastSession
-        ? ` Market closed and no live Kite read: ${lastSessionLabel(oi.last_session?.date || oi.timestamp)}, from its last recorded option chain.` : ''}`,
+      help: OPTIONS_KPI_HELP.atm,
+      detail: lastSession ? `Market closed and no live Kite read: ${lastSessionLabel(oi.last_session?.date || oi.timestamp)}, from its last recorded option chain.` : undefined,
       source: src('atm_strike · expiry') }),
     kpi('puts', 'Most put positions at', w.put ? fmtStrike(w.put.strike) : null, {
       change: word(w.put?.strength), state: 'info',
-      help: `The strike with the largest put open interest (OI): option sellers and buyers crowding, not a floor. ${w.caveat || WALLS_CAVEAT}`,
+      help: OPTIONS_KPI_HELP.puts,
       source: src('walls.support_strike · support_strength') }),
     kpi('calls', 'Most call positions at', w.call ? fmtStrike(w.call.strike) : null, {
       change: word(w.call?.strength), state: w.call?.weak ? 'act' : 'info',
-      help: `The strike with the largest call open interest (OI): crowding, not a cap. ${w.caveat || WALLS_CAVEAT}`,
+      help: OPTIONS_KPI_HELP.calls,
       source: src('walls.resistance_strike · resistance_strength') }),
     kpi('pcr', 'Puts vs calls · near price', isNum(oi?.pcr) ? fixed(oi.pcr, 2) : null, {
       change: pcrWords(oi?.pcr), state: 'info',
-      help: 'Put-call ratio (PCR): put open interest divided by call open interest over the strikes near the price (the recorded ATM ±20 window). A high ratio can mean put writing or put hedging; no level is a signal.',
+      help: OPTIONS_KPI_HELP.pcr,
       source: src('pcr') }),
     kpi('straddle', 'Expected move by expiry', isNum(st.combined_premium) ? `±${fixed(st.combined_premium, 1)}` : null, {
       unit: 'pts', change: isNum(st.decay_pct) ? `down ${fixed(st.decay_pct, 1)}% today` : word(st.status), state: 'info',
-      help: `The call plus put premium at the nearest strike (ATM straddle${isNum(st.atm_strike) ? ` ${fmtStrike(st.atm_strike)}` : ''}): the move by expiry the option prices pay for, not a forecast. The change is its fall since the session's first snapshot. Status: ${word(st.status) || 'not reported'}.`,
+      help: OPTIONS_KPI_HELP.straddle,
+      detail: `Strike ${isNum(st.atm_strike) ? fmtStrike(st.atm_strike) : 'not reported'}. The change is its fall since the session's first snapshot. Status: ${word(st.status) || 'not reported'}.`,
       source: src('straddle.combined_premium · decay_pct · status') }),
   ];
 }

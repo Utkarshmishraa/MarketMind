@@ -31,6 +31,7 @@ async function strips() {
   const {deskKpis, DESK_KPI_HELP} = await import('../components/desk/desk-kpis.js');
   const {tradesKpis, historyKpis, TRADES_KPI_HELP} = await import('../components/personal/trades-kpis.jsx');
   const {holdingsKpis, HOLDINGS_KPI_HELP} = await import('../components/portfolio/holdings-template.jsx');
+  const {optionsKpis, OPTIONS_KPI_HELP} = await import('../components/market-insight/options-model.js');
   const lanes = {open: [], carried: [], closedToday: [], earlier: []};
   return {
     'T-2567 Dashboard': {help: DASHBOARD_KPI_HELP, tiles: [dashboardKpis({})]},
@@ -38,6 +39,7 @@ async function strips() {
     'T-2569 Trades': {help: TRADES_KPI_HELP, tiles: [tradesKpis({day: null, strip: null, lanes: null, ctx: {}, riskDay: null, loading: true}),
       historyKpis({lanes, ctx: {}, range: {from: '2026-10-26', to: '2026-10-30'}, loading: false})]},
     'T-2569 Holdings': {help: HOLDINGS_KPI_HELP, tiles: [holdingsKpis({})]},
+    'T-2570 Options': {help: OPTIONS_KPI_HELP, tiles: [optionsKpis({symbol: 'NIFTY', oiQuery: {}})]},
   };
 }
 
