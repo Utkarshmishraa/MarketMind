@@ -96,6 +96,18 @@ export function istEventTime(value, now = Date.now()) {
   return day && day !== istDate(now) ? `${day} ${time}` : time;
 }
 
+/** T-2622: when an event happened, for a list row or a chip: "15:14" today, "Fri 15:14" in the last six days, "30 Oct
+ *  15:14" before that (IST calendar days); '' for a missing or invalid value. */
+export function istRecentTime(value, now = Date.now()) {
+  const time = istClock(value);
+  if (!time) return '';
+  const day = istDateKey(value), today = istDateKey(now);
+  if (day === today) return time;
+  const days = (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86400000;
+  if (days > 0 && days < 7) return `${formatDate(toDate(value), 'en-GB', {timeZone: TZ, weekday: 'short'})} ${time}`;
+  return `${istDate(value)} ${time}`;
+}
+
 // Signed source age stays available for explaining clock skew even when the displayed age is clamped.
 export function sourceClockSkewTitle(seconds) {
   return Number.isFinite(seconds) && seconds < 0

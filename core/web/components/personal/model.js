@@ -1,4 +1,4 @@
-import {ageLabel, istClock, istDate, istDateKey, istStamp, timestampAge} from '@/lib/ist-format';
+import {ageLabel, istClock, istDate, istDateKey, istRecentTime, istStamp, timestampAge} from '@/lib/ist-format';
 // T-391 Personal trades: pure view-model. Every figure comes from the Trade Tracker personal payloads
 // (/api/trades/personal/positions?status=all, /api/trades/personal/trades), GET /api/ideas/risk-day (T-400) and
 // MIA's config (the Orchestrator's config/context answer, lib/config-context.js). Nothing here computes risk from assumptions: risk, trade R, charges and slip
@@ -93,6 +93,49 @@ export function eventsOf(p = {}) {
 }
 export const firstEvent = (p, type) => eventsOf(p).filter(e => e.type === type).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0] || null;
 export const hasEventType = (p, type) => (Array.isArray(p.events) ? p.events : []).some(e => (typeof e === 'string' ? e : e?.type) === type);
+
+// T-2622 (live 1 Nov: a carried leg's row said "TARGET 1 HIT" because a Friday 14:32 target event existed at all, while
+// its later plan exit reached at 15:14 and the trailing stop hit at 14:45 were ignored, and the row's Target 1 was today's
+// 200, not the 155.1 the hit was against): the row's advisory state is the LATEST of MIA's advice events, by rank (plan
+// exit reached > trailing stop hit > a target hit), the most recent within a rank, with its day and time. Advice from
+// MIA's rules, never the stop in force (STOP REACHED keeps reading the stop in force: stopReached).
+const ADVISORY = Object.freeze([
+  {re: /^PLAN_EXIT_REACHED$/, rank: 3, why: 'planExitReached', word: () => 'Plan exit reached'},
+  {re: /^TRAILING_STOP_HIT$/, rank: 2, why: 'trailHit', word: () => 'Trailing stop hit'},
+  {re: /^TARGET_(\d)_HIT$/, rank: 1, why: 'targetHit', word: m => `Target ${m[1]} hit`},
+]);
+
+/** Target 1 as the row shows it today: your broker GTT target trigger covering the position, else MIA's rule Target 1. */
+export function target1Today(p = {}) {
+  const broker = p.broker_gtt?.status === 'AVAILABLE' ? (p.broker_gtt.triggers || []).find(t => t.label === 'TARGET_TRIGGER' && t.covers_position) : null;
+  const rule = levelReaders.positionLevels(p).targets.find(isNum) ?? null;
+  return {value: broker?.trigger ?? rule, source: broker ? 'broker GTT trigger' : 'rule', broker};
+}
+
+/** The latest advisory state of an open leg: {type, at, rank, why, word, title} or null (no advice event). */
+export function latestAdvisory(p = {}, now = Date.now()) {
+  let best = null;
+  for (const e of eventsOf(p)) {
+    const spec = ADVISORY.find(a => a.re.test(e.type));
+    const at = Date.parse(e.at);
+    if (!spec || !Number.isFinite(at)) continue;
+    if (!best || spec.rank > best.spec.rank || (spec.rank === best.spec.rank && at > best.at)) best = {spec, e, at};
+  }
+  if (!best) return null;
+  const {spec, e} = best;
+  const m = spec.re.exec(e.type);
+  const when = istRecentTime(e.at, now);
+  let word = `${spec.word(m)} · ${when}`;
+  if (spec.why === 'targetHit') {
+    // the level the hit was recorded against, said beside today's when they differ (the row shows today's)
+    const today = m[1] === '1' ? target1Today(p).value : null;
+    if (isNum(e.price) && isNum(today) && Math.abs(Number(e.price) - Number(today)) > 1e-6) {
+      word = `Target ${m[1]} ${fixed(e.price)} hit ${when}; today's Target ${m[1]} ${fixed(today)}`;
+    }
+  }
+  return {type: e.type, at: e.at, rank: spec.rank, why: spec.why, word,
+    title: `${word}: advice from MIA's rules (not your stop in force)${isNum(e.price) ? `, traded ${fixed(e.price)}` : ''}.`};
+}
 
 // ── Stops ──────────────────────────────────────────────────────────────────────────────────────────────────────
 const sideSign = p => (String(p.side || '').toUpperCase() === 'SELL' || num(p.quantity) < 0 ? -1 : 1);
@@ -389,8 +432,11 @@ export function rowChip(row, ctx = {}) {
     if (!isNum(p.risk_now?.stop)) return {word: 'NO STOP', tier: 'action', why: 'noStop'};
     if (ts?.expiresToday) return {word: 'EXPIRES TODAY', tier: 'action', why: 'expires'};
     if (ts?.tier === 'action') return {word: ts.word, tier: 'action', why: 'planExit'};
+    // T-2622: the latest advice (plan exit reached, trailing stop hit) with its time; a target hit ranks below an early exit
+    const advice = latestAdvisory(p, ctx.now);
+    if (advice && advice.rank >= 2) return {word: advice.word, tier: 'action', why: advice.why, title: advice.title};
     if (hasEventType(p, 'EARLY_EXIT_WARNING') || hasEventType(p, 'EARLY_EXIT')) return {word: 'EARLY EXIT', tier: 'action', why: 'earlyExit'};
-    if (hasEventType(p, 'TARGET_1_HIT')) return {word: 'TARGET 1 HIT', tier: 'action', why: 'targetHit'};
+    if (advice) return {word: advice.word, tier: 'action', why: advice.why, title: advice.title};
     return {word: 'OPEN · STOP SET', tier: 'info', why: 'stopSet'};
   }
   // T-2389: shares sold from your holdings are a closed sale, not a trade with a stop or rules to review
@@ -436,9 +482,7 @@ export function openRowLevels(p = {}) {
   // T-2050 / T-2513: the stop in force (your plan > your GTT > MIA rule) with its source, a tighter MIA trail as its own
   // labelled item (never the stop; 26 Oct: GTT 120 vs trail 150.60) and MIA's targets: lib/position-levels.js positionLevels
   const lv = levelReaders.positionLevels(p);
-  const rule = lv.targets.find(isNum) ?? null;
-  const broker = p.broker_gtt?.status === 'AVAILABLE' ? (p.broker_gtt.triggers || []).find(t => t.label === 'TARGET_TRIGGER' && t.covers_position) : null;
-  const t1 = broker?.trigger ?? rule;
+  const {value: t1, broker} = target1Today(p);   // T-2622: one reader of today's Target 1 (the advice chip compares with it)
   const stop = num(lv.stop), r = num(p.risk_now?.r_multiple_now);
   const lvWhy = lv.status && lv.status !== 'AVAILABLE' ? `Rule levels ${UNAVAILABLE}` : 'no rule target';
   return [
