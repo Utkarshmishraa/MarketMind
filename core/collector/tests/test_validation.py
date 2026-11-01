@@ -96,7 +96,7 @@ def test_local_mirrors_match_replay_lab_helpers():
     assert v.realised_vol(closes, model) == pytest.approx(eng.realised_vol([type("D", (), {"close": c}) for c in closes], model))
     flat = {**COSTS, "brokerage": {"per_executed_order_rupees": 0, "orders_per_round_trip": 2}}
     assert v.option_costs(50.0, 60.0, COSTS) == pytest.approx(pytest.importorskip("option_charges").costs_for(50.0, 60.0, 1, 1, flat)["total"], abs=0.02)
-    assert v.load_costs()["config_version"] == pytest.importorskip("option_charges").load_costs()["config_version"]
+    assert not hasattr(v, "load_costs")   # costs.yaml has one reader, option_charges.load_costs
     sess = [f"2026-07-{d:02d}" for d in range(1, 29)]
     assert v.chronological_split(sess, v.load_validation()) == spl.chronological_split(sess)
 
