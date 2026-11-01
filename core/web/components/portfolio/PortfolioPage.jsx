@@ -1363,8 +1363,10 @@ export default function PortfolioPage() {
   // cards are then drawn once, at their settled places.
   const layoutKnown = gridCols !== null && Boolean(portfolio.kiteHoldings.data || portfolio.kiteHoldings.isError)
     && (manualStoreReady || portfolio.holdings.isError);
-  const shownCards = layoutKnown ? cards : [{id: 'loading', title: 'Holdings',
-    body: <p className="ui-state" role="status" data-testid="portfolio-cards-loading">Reading your Kite holdings and imported list…</p>}];
+  // T-2559: until then the cards every answer has (Kite holdings, Portfolio summary, Imported list, Insights) show their
+  // titles and the shared loading skeleton at their no-import places, never one blank box; a card per holding joins first
+  // (act now / watch) once Kite has answered.
+  const shownCards = layoutKnown ? cards : holdingsPendingCards();
   return (
     <main className={styles.holdingsPage} data-testid="portfolio-page">
       <h1 className="ui-sr">Trades · Holdings</h1>
@@ -1372,6 +1374,13 @@ export default function PortfolioPage() {
       {modal}
     </main>
   );
+}
+
+/** T-2559: the Holdings cards while the Kite holdings and the imported list have not answered (titles + Loading). */
+export function holdingsPendingCards() {
+  const card = (id, title, label, w = 1) => ({id, title, w, body: <Loading label={`Loading ${label}`} lines={id === 'kite' ? 4 : 2} />});
+  return [card('kite', 'Kite holdings', 'your Kite holdings', 2), card('summary', 'Portfolio summary', 'the portfolio summary'),
+    card('imported', 'Imported list', 'your imported list', 2), card('insights', 'Insights', 'the insights')];
 }
 
 /** The Kite holdings card: the broker state in words, the allocation and the holdings table (read-only, from Kite). */
