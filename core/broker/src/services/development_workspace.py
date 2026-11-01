@@ -45,6 +45,13 @@ def task_state(value: str) -> str:
     return 'UNKNOWN'
 
 
+# T-2617: the special characters of a table row (an escaped pipe, a backtick, a pipe). split_row walks only these,
+# copying the text between them in one slice, instead of visiting every character in Python: the 3 MB board's cold
+# parse spent 0.8 of its 0.9 s in a per-character loop (cProfile, 1 Nov 2026), which made the Dev board summary the
+# first read after every board write 570 ms.
+_ROW_TOKEN = re.compile(r'\\\||[`|]')
+
+
 def split_row(line: str) -> list[str]:
     """Split one Markdown table row into cells. A `|` separates cells unless it is escaped (backslash-pipe) or
     inside a backtick code span (FT-11: rows such as `marketmind data export|import` lost five tickets)."""
@@ -53,21 +60,20 @@ def split_row(line: str) -> list[str]:
         text = text[1:]
     if text.endswith('|') and not text.endswith('\\|'):
         text = text[:-1]
-    cells, current, in_code, i = [], [], False, 0
-    while i < len(text):
-        ch = text[i]
-        if ch == '\\' and i + 1 < len(text) and text[i + 1] == '|':
-            current.append('|')
-            i += 2
-            continue
-        if ch == '`':
+    cells, current, in_code, last = [], [], False, 0
+    for match in _ROW_TOKEN.finditer(text):
+        token = match.group()
+        current.append(text[last:match.start()])
+        last = match.end()
+        if token == '`':
             in_code = not in_code
-        if ch == '|' and not in_code:
+            current.append(token)
+        elif token != '|' or in_code:
+            current.append('|')
+        else:
             cells.append(''.join(current).strip())
             current = []
-        else:
-            current.append(ch)
-        i += 1
+    current.append(text[last:])
     cells.append(''.join(current).strip())
     return cells
 
