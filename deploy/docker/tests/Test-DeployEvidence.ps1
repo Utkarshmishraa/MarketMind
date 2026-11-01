@@ -216,16 +216,16 @@ try {
     Check 'deploy-log.tsv: 9 columns with lane, evidence, the AIAD lock and the commits' ($rows.Count -eq 3 -and $c0.Count -eq 9 -and $c0[5] -eq 'hotfix' -and $c0[6] -eq 'a b' -and $c0[7] -eq 'aiad-lock none' -and $c0[8] -eq 'commits none')
     Check 'deploy-log.tsv: no repository: commits none' ($c1[8] -eq 'commits none')
     Check 'deploy-log.tsv: at most 300 commits are listed' (($c2[8] -split ',').Count -le 300)
-    # T-2589: the commits since the previous passed release, from the repository (HEAD~2 deployed, then HEAD)
+    # T-2589: the commits since the previous passed release, read from the fixture repository above (develop commit
+    # deployed, then the other commit): the gate runs this test in an archive copy with no git history of its own
     $ld2 = Join-Path $ld 'commits'
-    $prevHead = ((& git -C $repoRoot rev-parse HEAD~2) | Out-String).Trim()
-    Add-MmDeployRecord -LocalData $ld2 -Sha $prevHead -Outcome 'DEPLOYED, smoke passed' -Lane 'gate'
-    Add-MmDeployRecord -LocalData $ld2 -Sha $lockHead -Outcome 'SMOKE FAILED (smoke exit 1)' -Lane 'gate' -Repo $repoRoot
-    Add-MmDeployRecord -LocalData $ld2 -Sha $lockHead -Outcome 'DEPLOYED, smoke passed' -Lane 'gate' -Repo $repoRoot
-    $wantCommits = 'commits ' + ((@(& git -C $repoRoot rev-list --max-count=300 "$prevHead..$lockHead") | ForEach-Object { $_.Substring(0, 8) }) -join ',')
+    Add-MmDeployRecord -LocalData $ld2 -Sha $dev -Outcome 'DEPLOYED, smoke passed' -Lane 'gate'
+    Add-MmDeployRecord -LocalData $ld2 -Sha $x -Outcome 'SMOKE FAILED (smoke exit 1)' -Lane 'gate' -Repo $fx
+    Add-MmDeployRecord -LocalData $ld2 -Sha $x -Outcome 'DEPLOYED, smoke passed' -Lane 'gate' -Repo $fx
+    $wantCommits = "commits $($x.Substring(0, 8))"
     $r2 = @(Get-Content -LiteralPath (Join-Path $ld2 'deploy-smoke\deploy-log.tsv'))
     $k1 = ($r2[1] -split "`t")[8]; $k2 = ($r2[2] -split "`t")[8]
-    Check "deploy-log.tsv: the commits since the previous passed release ($k2)" ($k1 -eq $wantCommits -and $k2 -eq $wantCommits -and $wantCommits -like "commits $($lockHead.Substring(0, 8))*")
+    Check "deploy-log.tsv: the commits since the previous passed release ($k2)" ($k1 -eq $wantCommits -and $k2 -eq $wantCommits)
     Check 'deploy-log.tsv: no service means all' ($c1[2] -eq 'all' -and $c1[5] -eq 'auto-rollback')
     # T-2208: the emergency row as scripts\mm.ps1 hotfix -OwnerReason records it (lane, the check folder, reason, who)
     $em = Get-MmEmergencyHotfix -Service 'market-data' -Found -Reason "OI frozen`r`nsince 10:05" -By 'utkar'
