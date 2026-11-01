@@ -350,17 +350,17 @@ def _mark_withheld(base: IntelligenceResult, hits: list[str]) -> None:
     base.warnings.insert(0, base.withheld["reason"])
 
 
-def _run_desk(req: IntelligenceRequest, conn: sqlite3.Connection, *, search: library.Search | None = None,
-              now: datetime | None = None, **kw: Any) -> IntelligenceResult:
-    """`market/answer_question` (T-178): a question about MIA's trades, answered only from the evidence sent."""
+def _desk_inputs(req: IntelligenceRequest, search: library.Search | None, now: datetime | None):
+    """(context, text context, sources, retrieval) of a `market/answer_question` request, or (rejection, None, ...)."""
     try:
         check_context(req.context)
         ctx = trade_desk.DeskContext.model_validate(req.context)
     except ContextRejected as exc:
-        return _rejected(req, str(exc))
+        return _rejected(req, str(exc)), None, [], {}
     except ValidationError as exc:
         first = exc.errors()[0]
-        return _rejected(req, "context is not a valid question: " + ".".join(str(p) for p in first["loc"]) + ": " + first["msg"])
+        return (_rejected(req, "context is not a valid question: " + ".".join(str(p) for p in first["loc"]) + ": "
+                          + first["msg"]), None, [], {})
     # T-2143: related library documents (news, notes) for the row's stock, sent as a labelled section; the figures in
     # them count as evidence for the grounding check because they were sent
     library_rows, sources, retrieval = library.retrieve(ctx.evidence, search or knowledge.search_knowledge, now or datetime.now(UTC),
@@ -374,6 +374,26 @@ def _run_desk(req: IntelligenceRequest, conn: sqlite3.Connection, *, search: lib
     # T-500 / E-06: build_prompt keeps the prompt within trade_desk.PROMPT_CHARS by whole evidence sections; a character
     # cut here ended the evidence JSON mid-object and dropped the user's own trades first (rehearsal 9 Oct)
     text_ctx = text.TextContext(purpose="trade_desk", prompt=trade_desk.build_prompt(ctx), max_tokens=700)
+    return ctx, text_ctx, sources, retrieval
+
+
+def desk_problems(answer: str, ctx: trade_desk.DeskContext, text_ctx: text.TextContext, *,
+                  whole: bool = True) -> list[str]:
+    """The answer checks of `market/answer_question` on any text (the whole answer, or T-2458: one sentence): the
+    output validator (non-empty, the one wording guard) and the desk checks (figures, stops, card state). [] = passes."""
+    output, _checks, errors = text.validate(answer, text_ctx)
+    if errors or output is None:
+        return errors or ["the answer is empty"]
+    _more_checks, more = trade_desk.answer_checks(output.get("text", ""), ctx, whole=whole)
+    return list(more)
+
+
+def _run_desk(req: IntelligenceRequest, conn: sqlite3.Connection, *, search: library.Search | None = None,
+              now: datetime | None = None, **kw: Any) -> IntelligenceResult:
+    """`market/answer_question` (T-178): a question about MIA's trades, answered only from the evidence sent."""
+    ctx, text_ctx, sources, retrieval = _desk_inputs(req, search, now)
+    if text_ctx is None:
+        return ctx
     out = _run_text(req, conn, ctx_override=text_ctx, extra_check=lambda answer: trade_desk.answer_checks(answer, ctx), **kw)
     if isinstance(out.result, dict) and isinstance(out.result.get("text"), str):   # rehearsal 9 Oct: no raw field names
         out.result = {**out.result, "text": trade_desk.plain_field_names(out.result["text"])}
@@ -417,3 +437,61 @@ def _cloud_chain(base: IntelligenceResult, names: list[str], prompt: str, check)
 def _label_checks(checks: list[ValidationCheck], provider: str) -> list[ValidationCheck]:
     """Keep each result's validation evidence tied to the provider whose answer was checked."""
     return [check.model_copy(update={"provider": provider}) for check in checks]
+
+
+def stream_desk(req: IntelligenceRequest, conn: sqlite3.Connection, *, search: library.Search | None = None,
+                now: datetime | None = None, endpoint: str = DEFAULT_ENDPOINT,
+                transport: httpx.BaseTransport | None = None, snap: HardwareSnapshot | None = None):
+    """T-2458: `market/answer_question` with the local model's reply streamed. Yields ("inputs", (ctx, text_ctx)) once
+    (what each sentence is checked against: desk_problems), ("model", id), ("token", text) pieces, then ("result",
+    IntelligenceResult). The model is chosen as _run_text chooses it (decide_model) and the run goes through the one
+    gate and observation record (core.local_run.run_task_stream); the whole reply is still validated for the record.
+    Local only: a machine whose provider order does not start with local gets None (the caller uses the job path)."""
+    from aiad.core.local_run import run_task_stream
+    if (cli_agents.provider_order() or ["local"])[0] != "local":
+        yield "result", None
+        return
+    ctx, text_ctx, sources, retrieval = _desk_inputs(req, search, now)
+    if text_ctx is None:
+        yield "result", ctx
+        return
+    yield "inputs", (ctx, text_ctx)
+    base = IntelligenceResult(request_id=req.request_id, domain=req.domain, task=req.task, status="unavailable",
+                              data_quality={"purpose": text_ctx.purpose})
+    base.sources, base.retrieval = sources, retrieval
+    snap = snap or snapshot()
+    models = build_registry(discover(endpoint, transport=transport, include_gguf=should_probe_gguf(snap),
+                                     max_model_weight_bytes=max_model_weight_for_gguf_probe(snap)))
+    decision = decide_model(None, TaskProfile(category=text.CATEGORY, risk=Risk.LOW, validation_available=True,
+                                              privacy_mode=PrivacyMode.LOCAL_ONLY), models, snap, conn)
+    if decision.action != "run_local" or decision.model_id is None:
+        yield "result", None   # no local model now: the job path decides again (cloud after local, or unavailable)
+        return
+    yield "model", decision.model_id   # T-2458: the provider label can be shown before the reply ends
+    report = None
+    run = run_task_stream(text.build_prompt(text_ctx), conn, category=text.CATEGORY, model=decision.model_id,
+                          validator=lambda answer: not desk_problems(answer, ctx, text_ctx),
+                          validator_name="text-generate", max_tokens=text_ctx.max_tokens, timeout=180.0,
+                          endpoint=endpoint, transport=transport, snap=snap)
+    try:
+        for kind, value in run:
+            if kind == "token":
+                yield "token", value
+            else:
+                report = value
+    finally:
+        run.close()   # a caller that stopped (a withheld sentence) closes the model request; the record says so
+    base.model_path.append(ModelExecution(model_id=report.model_id or decision.model_id, mode="fast",
+                                          outcome=report.outcome,
+                                          failure_type=report.failure_type.value if report.failure_type else None))
+    if report.result is not None:
+        base.usage.attempts = 1
+        base.usage.prompt_tokens = report.result.prompt_tokens or 0
+        base.usage.completion_tokens = report.result.completion_tokens or 0
+        base.usage.seconds = round(report.result.total_seconds or 0.0, 1)
+    if report.outcome == "pass" and report.result is not None:
+        base.status, base.provider = "ok", "local"
+        base.result = {"text": trade_desk.plain_field_names(text.clean(report.result.content))}
+    else:
+        base.warnings.append("generation unavailable: " + (report.message or report.outcome))
+    yield "result", base

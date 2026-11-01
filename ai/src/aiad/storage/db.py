@@ -156,9 +156,11 @@ def default_data_dir() -> Path:
     return Path(base) / "AIAD" if base else Path.home() / ".local" / "share" / "AIAD"
 
 
-def connect(path: Path) -> sqlite3.Connection:
+def connect(path: Path, *, any_thread: bool = False) -> sqlite3.Connection:
+    """``any_thread``: one connection used step by step from worker threads, never at the same time (T-2458: a
+    streamed answer runs each step of its generator in a worker thread)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, timeout=5.0)
+    conn = sqlite3.connect(path, timeout=5.0, check_same_thread=not any_thread)
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA busy_timeout = 5000")
     try:

@@ -123,8 +123,8 @@ def create_app(
     jobs = JobManager(inference)
     hits: dict[str, deque[float]] = defaultdict(deque)  # per-client request times for rate limiting
 
-    def open_db():
-        conn = connect(database)
+    def open_db(any_thread: bool = False):
+        conn = connect(database, any_thread=any_thread)
         migrate(conn)
         return conn
 
@@ -442,6 +442,72 @@ def create_app(
                               symbol=body.symbol, search=knowledge.search_knowledge)
         finally:
             conn.close()
+
+    @app.post("/v1/ask/stream")
+    async def ask_marketmind_stream(body: AskMarketMindRequest, request: Request,
+                                    client: str = Depends(client_guard)) -> StreamingResponse:
+        """T-2458: the same Ask turn with the local model's reply streamed as server-sent events (start, sentence,
+        done; ask.answer_stream). Each sentence is sent once it is complete and has passed its checks, with its
+        code-derived citation; the provider label comes with the done event. Behind the one single-inference lock
+        (a busy lock is a BUSY event: the caller uses POST /v1/ask, which queues). The local run goes through the one
+        gate and observation record (core.local_run.run_task_stream); the request log row is written as for a job.
+        When nothing can be streamed (cloud first, no local model now) the job's own function answers inside the lock
+        already held. Never an order, never advice."""
+        from aiad.intelligence import ask, runner
+        from aiad.intelligence.contracts import IntelligenceResult
+
+        check_size(request)
+        require_capability(client, "market/answer_question")
+
+        def make_events():
+            conn = open_db(any_thread=True)   # stream_sync_events runs each step in a worker thread, one at a time
+
+            def stream(req: IntelligenceRequest):
+                row, final, model = None, None, None
+                gen = runner.stream_desk(req, conn)
+                try:
+                    for kind, value in gen:
+                        if kind == "inputs":
+                            row = request_log.start(conn, client, req, "high")
+                        elif kind == "model":
+                            model = value
+                        elif kind == "result":
+                            final = value
+                        yield kind, value
+                finally:
+                    gen.close()
+                    if row is not None:
+                        if final is not None:
+                            request_log.finish(conn, row, final.model_dump(mode="json"))
+                        else:   # stopped at a withheld sentence, or no local model (the job function answers)
+                            request_log.finish(conn, row, {
+                                "status": "unavailable", "usage": {},
+                                "model_path": [{"model_id": model, "outcome": "fail", "location": "local"}] if model else [],
+                                "warnings": ["the streamed answer stopped: a sentence failed its check" if model
+                                             else "no local model to stream; answered without streaming"]})
+
+            def run(req: IntelligenceRequest) -> IntelligenceResult:
+                row = request_log.start(conn, client, req, "high")
+                try:
+                    result = run_intelligence(req, conn, deadline=time.monotonic() + ASK_WAIT_SECONDS)
+                except Exception:
+                    request_log.finish(conn, row, None, "the analysis failed unexpectedly")
+                    raise
+                request_log.finish(conn, row, result.model_dump(mode="json"))
+                return result
+
+            def events():
+                try:
+                    yield from ask.answer_stream(conn, client, body.question, body.facts, stream=stream, run=run,
+                                                 conversation_id=body.conversation_id, symbol=body.symbol,
+                                                 search=knowledge.search_knowledge)
+                finally:
+                    conn.close()
+
+            return events()
+
+        return StreamingResponse(stream_sync_events(request, inference, make_events),
+                                 media_type="text/event-stream", headers=STREAM_HEADERS)
 
     # ---- knowledge (moved from MIA, T-104): hosts publish documents and search; AIAD owns the store ----
 
