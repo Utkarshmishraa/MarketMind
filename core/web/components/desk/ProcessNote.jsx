@@ -4,6 +4,7 @@
 // POST /ideas/{idea_id}/process through the Desk's one URL rule (desk-core deskApi: the app's orchestrator proxy, whose
 // writes go to the service-write proxy). The server checks the note; its refusal is shown in its own words. A phone or
 // a remote screen only reads. Recording only: no decision reads a process note and nothing is ordered.
+import EmptyState from '@/components/ui/EmptyState';
 import {useCallback, useEffect, useState} from 'react';
 import {plainLabel, plainText} from '@/lib/ui-core/plain-words.js';
 import {deskApi, F} from './desk-core';
@@ -93,7 +94,7 @@ export default function ProcessNote({ideaId, readOnly, save, lessonOnly = false,
       </> : null}
       {newest.length ? <ol className={styles.events} aria-label="Your saved notes" data-testid="process-notes">
         {newest.map((n, i) => <li key={`${n.recorded_at}-${i}`} data-testid="process-saved"><span className={styles.tm}>{F.istClock(n.recorded_at)}</span><span /><span>{noteLine(n) || 'empty note'}</span></li>)}
-      </ol> : <p className={styles.state}>No note on this idea yet.</p>}
+      </ol> : <EmptyState title="No note on this idea yet." reason="Saved notes appear here after you record one." />}
       {notes.length > SHOWN ? <p className={styles.label}>{notes.length - SHOWN} earlier note{notes.length - SHOWN === 1 ? '' : 's'} not shown</p> : null}
       {lessonOnly ? null : readOnly ? <p className={styles.state}>Read-only screen: write your note on the desk PC.</p> : (
         <form className={styles.processForm} onSubmit={submit} aria-label="Write a process note">
