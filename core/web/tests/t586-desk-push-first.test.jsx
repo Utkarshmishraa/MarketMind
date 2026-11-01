@@ -72,11 +72,17 @@ describe('T-586 the Desk is push first', () => {
     console.log(`T-586 Desk tab, stream open: ${perMinute} requests in 60 s ${JSON.stringify(byPath)}`);
     expect(monitorReads(t0, Date.now()), 'the Desk list with push').toBeLessThanOrEqual(1);
     // every event-covered Desk read waits for its event; what still polls is what no change event covers (measured 1 Nov,
-    // one-minute window: picks 4 (T-2615), observed signals 6, the NIFTY side 4, plan, budget and risk-day 1 each)
-    expect(Object.keys(byPath).filter(p => /^\/(monitor|ideas|inbox|alerts\/history|alerts\/acks|nifty-context)$/.test(p)), 'covered reads polled').toEqual([]);
+    // one-minute window: picks 4 (T-2615), the NIFTY side 4, plan, budget and risk-day 1 each; T-2616: observed signals
+    // are sampled by the server, which announces observed_changed, so they wait for the event (was 6 a minute)
+    expect(Object.keys(byPath).filter(p => /^\/(monitor|ideas|inbox|alerts\/history|alerts\/acks|nifty-context|observed-signals)$/.test(p)), 'covered reads polled').toEqual([]);
     // T-2615 step 1: picks at the board's own evaluation period (15 s, from its answer), was every 10 s (6 a minute)
     expect(byPath['/picks'], 'picks per minute').toBeLessThanOrEqual(4);
-    expect(perMinute, 'a Desk tab with the stream open, per minute').toBeLessThanOrEqual(17);   // was 19 (one-minute window)
+    expect(perMinute, 'a Desk tab with the stream open, per minute').toBeLessThanOrEqual(11);   // was 19, then 17 (T-2615)
+    // T-2616: observed_changed re-reads the observed board at once
+    const tObs = Date.now();
+    streams[0].emit('change', {type: 'observed_changed', ids: ['s1'], seq: 0});
+    await run(2_000);
+    expect(calls.filter(c => c.url.includes('/observed-signals') && c.at >= tObs).length, 'observed_changed re-reads the board').toBe(1);
     // a change event re-reads it at once
     const t1 = Date.now();
     streams[0].emit('change', {type: 'monitor_changed', ids: ['live:all'], seq: 1});

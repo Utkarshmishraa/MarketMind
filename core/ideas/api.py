@@ -222,6 +222,10 @@ def create_app(
                 sleep=lambda s: sv.nap("observed_outcomes", s),
                 bars_source=lambda: app.state.observed_bars(app.state.ideas_service)
                 if getattr(app.state, "ideas_service", None) else None), required=False, max_silence=900)
+            # T-2616: observed-signal price samples on a session-aware cadence, never on a read; observed_changed events
+            app.state.observed_signals.events = decision_events
+            sv.spawn("observed_samples", lambda: app.state.observed_signals.sample_worker(
+                sleep=lambda s: sv.nap("observed_samples", s)), required=False, max_silence=600)
         # T-968: the shared market-context cache (NIFTY, BANKNIFTY) is refreshed every ~60 s in session hours only, so
         # the first Desk open after a quiet spell does not wait ~6 s on a cold Insight. No Insight read when closed.
         from ideas import market_context as _mctx

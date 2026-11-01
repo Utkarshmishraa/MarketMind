@@ -2218,6 +2218,23 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: engine.observed_sample
+  group: engine
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: monitoring.observed_sample_seconds
+  default: 10
+  label: Observed-signal price sample
+  meaning: 'T-2616: how often the ideas service samples the price of each running observed signal (its best and worst move, frozen-price flag and partial outcome are built from these samples), only while the session runs. The read never samples.'
+  unit: seconds
+  range: 5-30
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Kept at the old read-driven rate (one Desk read every 10 s), so the outcome accuracy is no worse; no primary source.'
 - id: alerts.quote_stale
   group: alerts
   source:

@@ -66,9 +66,15 @@ def service(live, feed, window_end=None):
     return ObservedSignals(live, clock=lambda: feed.now, ltp_fetch=feed.fetch, window_end=window_end or (lambda: EXIT_AT.timetz().replace(tzinfo=None)))
 
 
+def look(svc):
+    """T-2616: the sample worker's pass at the service clock, then a read (a read never samples on its own)."""
+    asyncio.run(svc.sample_pass(svc.clock()))
+    return asyncio.run(svc.view())
+
+
 def step(svc, feed, at, ltp):
     feed.now, feed.ltp = at, ltp
-    return asyncio.run(svc.view())
+    return look(svc)
 
 
 def one(view, sid):
@@ -79,7 +85,7 @@ def test_ce_status_transitions_and_levels(live):
     add(live, "ce000001")
     feed = Feed(OPEN_AT - timedelta(minutes=1))
     svc = service(live, feed)
-    v = asyncio.run(svc.view())
+    v = look(svc)
     s = one(v, "ce000001")
     assert s["status"] == "WATCHING" and s["tracking"] is None and s["tracking_reason"] == "SIGNAL_BAR_NOT_CLOSED"
     assert (s["entry"], s["stop"], s["target_1r"], s["target_1_5r"]) == (100.0, 99.0, 101.0, 101.5)
@@ -97,7 +103,7 @@ def test_ce_status_transitions_and_levels(live):
     assert s["status"] == "R15_HIT" and t["stopped"] is True and t["r_so_far"] == -1.0 and t["mae_r"] == 1.1
     assert t["r_at_1r"] == 1.0 and t["r_at_1_5r"] == 1.5 and t["source"] == "LTP_SAMPLES" and t["samples"] == 5 - 1
     n = len(feed.calls)
-    asyncio.run(svc.view())
+    look(svc)
     assert len(feed.calls) == n, "a stopped signal is not sampled again"
 
 
@@ -113,7 +119,7 @@ def test_pe_is_direction_aware_and_stop(live):
     assert s["status"] == "R1_HIT" and s["tracking"]["r_so_far"] == 1.0
     s = one(step(svc, feed, OPEN_AT + timedelta(minutes=3), 101.2), "pe000001")
     assert s["status"] == "R1_HIT" and s["tracking"]["stopped"] is True and s["closed"] is True
-    other = one(asyncio.run(svc.view()), "pe000002")           # second signal (bar 10:25 closes 10:30) is not tracked at 10:28
+    other = one(look(svc), "pe000002")           # second signal (bar 10:25 closes 10:30) is not tracked at 10:28
     assert other["status"] == "WATCHING" and other["tracking_reason"] == "SIGNAL_BAR_NOT_CLOSED"
     s = one(step(svc, feed, OPEN_AT + timedelta(minutes=6), 101.5), "pe000002")
     assert s["status"] == "STOP" and s["tracking"]["r_so_far"] == -1.0 and s["closed"] is True
@@ -132,7 +138,7 @@ def test_time_exit_after_window_and_expired_without_samples(live):
     assert s["tracking"]["r_at_1r"] == 0.4 and v["session_live"] is False
     never = one(v, "te000002")
     assert never["status"] == "EXPIRED" and never["tracking"] is None and never["tracking_reason"] == "SESSION_OVER_NO_SAMPLES"
-    assert asyncio.run(svc.view())["counts"] == {"total": 2, "running": 0, "closed": 2}
+    assert look(svc)["counts"] == {"total": 2, "running": 0, "closed": 2}
 
 
 def test_past_session_without_cache_is_expired_not_faked(live):
@@ -156,7 +162,7 @@ def test_engine_unreachable_is_null_tracking_with_reason(live):
     add(live, "un000001")
     feed = Feed(OPEN_AT + timedelta(minutes=2), reason="ENGINE_UNREACHABLE")
     svc = service(live, feed)
-    v = asyncio.run(svc.view())
+    v = look(svc)
     s = one(v, "un000001")
     assert s["tracking"] is None and s["status"] == "UNTRACKED" and s["tracking_reason"] == "ENGINE_UNREACHABLE"
     assert v["engine"] == "UNREACHABLE" and s["closed"] is False
@@ -164,7 +170,7 @@ def test_engine_unreachable_is_null_tracking_with_reason(live):
     async def boom(symbol):
         raise RuntimeError("down")
     svc2 = ObservedSignals(live, clock=lambda: feed.now, ltp_fetch=boom, window_end=lambda: EXIT_AT.timetz().replace(tzinfo=None))
-    assert one(asyncio.run(svc2.view()), "un000001")["tracking"] is None
+    assert one(look(svc2), "un000001")["tracking"] is None
 
 
 def test_engine_down_after_samples_keeps_last_values_marked_stale(live):
@@ -182,19 +188,19 @@ def test_real_engine_client_reports_unreachable_without_faking(live):
     now = OPEN_AT + timedelta(minutes=2)
     svc = ObservedSignals(live, clock=lambda: now, engine_url="http://127.0.0.1:9", timeout=1.0,
                           window_end=lambda: EXIT_AT.timetz().replace(tzinfo=None))
-    s = one(asyncio.run(svc.view()), "rc000001")
+    s = one(look(svc), "rc000001")
     assert s["tracking"] is None and s["tracking_reason"] == "ENGINE_UNREACHABLE"
 
 
 def test_lists_only_observed_newest_first_and_empty_table(live):
     feed = Feed(OPEN_AT + timedelta(minutes=30))
     svc = service(live, feed)
-    assert asyncio.run(svc.view())["signals"] == []
+    assert look(svc)["signals"] == []
     add(live, "o0000001", bar_open="2026-10-06T10:00:00+05:30")
     add(live, "o0000002", bar_open="2026-10-06T10:20:00+05:30")
     add(live, "a0000003", bar_open="2026-10-06T10:10:00+05:30", status="accepted")
     add(live, "b0000004", bar_open="2026-10-06T10:15:00+05:30", status="blocked")
-    v = asyncio.run(svc.view())
+    v = look(svc)
     assert [s["id"] for s in v["signals"]] == ["o0000002", "o0000001"]
     assert v["approvable"] is False and v["mode"] == "observe" and "not trackable" in v["notice"]
 
@@ -260,7 +266,7 @@ def test_the_engines_own_tick_age_is_used_when_it_sends_one(live):
         return 100.5, None, 1200.0        # the engine says the last tick is 20 minutes old
     svc = ObservedSignals(live, clock=lambda: feed.now, ltp_fetch=fetch, window_end=lambda: EXIT_AT.timetz().replace(tzinfo=None))
     feed.now = OPEN_AT + timedelta(minutes=30)
-    t = one(asyncio.run(svc.view()), "frz00002")["tracking"]
+    t = one(look(svc), "frz00002")["tracking"]
     assert t["price_at"] == (feed.now - timedelta(seconds=1200)).isoformat() and t["stale"] is True
 
 
