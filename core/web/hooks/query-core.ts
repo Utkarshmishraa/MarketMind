@@ -8,7 +8,7 @@
 import {useContext, useEffect, useSyncExternalStore} from 'react';
 import {QueryClientContext, useQuery, type QueryClient, type UseQueryResult} from '@tanstack/react-query';
 import {orchestratorBaseUrl, serverBaseUrl, trackerBaseUrl} from '@/lib/backend-transport';
-import {canonicalKey, getDataHub, pollPeriod, PUSH_SAFETY_MS} from '@/lib/data-hub';
+import {canonicalKey, getDataHub, pollPeriod, pushCovered, PUSH_SAFETY_MS} from '@/lib/data-hub';
 import {marketPhase, rebuildRetry, sessionPeriod} from '@/lib/poll-cadence';
 import {onShellSession} from '@/lib/shell-session';
 import {getJson} from '@/lib/get-json';
@@ -233,8 +233,14 @@ export function useDataHubBridge(client: QueryClient) {
         client.setQueryData(q.queryKey, data, {updatedAt: Math.min(at, Date.now())});
       }
     });
-    const offEvents = hub.onEvent((type: string, ev: {stale?: string[]}) => {
+    const offEvents = hub.onEvent((type: string, ev: {stale?: string[]; open?: boolean}) => {
       if (type === 'resync') client.invalidateQueries({predicate: q => Boolean((q.meta as {hub?: string} | undefined)?.hub)});
+      // T-586: while the stream is open an event-covered read polls only every PUSH_SAFETY_MS (its change event re-reads
+      // it). When the stream drops, each such read is re-read at once, which re-arms its poll at its own period (the
+      // armed safety timer would otherwise wait up to PUSH_SAFETY_MS before the first poll without push).
+      else if (type === 'stream' && ev?.open === false) {
+        client.invalidateQueries({predicate: q => pushCovered((q.meta as {hub?: string} | undefined)?.hub || '')});
+      }
       else if (type === 'change' && ev.stale?.length) {
         const stale = new Set(ev.stale);
         client.invalidateQueries({predicate: q => stale.has((q.meta as {hub?: string} | undefined)?.hub || '')});
