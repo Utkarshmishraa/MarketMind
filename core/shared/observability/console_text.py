@@ -36,6 +36,8 @@ PHRASES = {
     'ws_reconnected': 'Kite live feed reconnected after {gap_seconds} s',
     # T-1188 (spec 16): decision outcome, Desk actions, feed state and research runs (one line per event)
     'decision_outcome': 'Decision {outcome} for {symbol}',
+    # T-2593: one line per gate verdict (PASS / BLOCK), why, the strategy and the policy version it was judged with
+    'backtest_gate_verdict': 'Gate {outcome} for {family} on {symbol}: {reason} (policy {policy_version}, {mode})',
     'desk_action': 'Desk {action} on {symbol}',
     'ws_connected': 'Kite live feed connected',
     'backtest_gate_certify_started': 'Research: certification run started',

@@ -32,7 +32,7 @@ def test_desk_approve_and_reject_log_one_line_each_without_the_note(tmp_path, ca
     store.inbox.decide("event-2", False, "private note text")
     approve, reject = (_pairs(r) for r in _lines(caplog, "desk_action"))
     assert approve == {"item": "event-1", "action": "APPROVE", "symbol": "RELIANCE", "status": "APPROVED",
-                       "test": approve["test"]}
+                       "family": "-", "policy_version": "-", "test": approve["test"]}   # T-2593: strategy + policy
     assert (reject["item"], reject["action"], reject["status"]) == ("event-2", "REJECT", "REJECTED")
     assert not any("private note" in r.getMessage() for r in caplog.records)
 
