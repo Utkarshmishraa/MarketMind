@@ -83,7 +83,9 @@ export function ContractQuickView({contract}) {
           groupsOn={QUICK_VIEW_GROUPS} words={pair.mode === 'pair' ? {} : undefined}
           panes={{[pair.mode === 'pair' ? 'contract' : 'single']: {key: `qv:${contract.key}`, closed: closedBars, candles, lines, overlays: reach, liveTime,
             title: pair.mode === 'pair' ? view.title : '', label: `${view.title}: today, 5-minute candles`,
-            emptyText: chart.loading ? 'Loading today’s 5-minute candles…' : chart.error ? `Chart unavailable: ${chart.error}` : '',
+            emptyText: chart.loading ? 'Loading today’s 5-minute candles…' : '',
+            // T-2564: the failed candle read, with a Retry of this read only (the raw error under Details)
+            error: chart.error ? {what: 'today’s 5-minute candles', lastGood: chart.at, onRetry: chart.retry, detail: chart.error} : null,
             empty: chart.loading || chart.error ? null : {title: 'No candles today yet', reason: 'A 5-minute candle shows once this contract trades.', today: true}}}} /> : null}
         <p className={styles.dim}>Today · 5-minute candles{chart.count ? ` · ${chart.count} closed` : ''}</p>
       </div>

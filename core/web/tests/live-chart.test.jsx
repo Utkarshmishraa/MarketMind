@@ -296,7 +296,7 @@ describe("the Premium view asks the server for the contract on its own exchange 
     expect(d.empty).toMatchObject({ kind: 'error', reconnect: false });
     expect(d.empty.text).toBe(`Chart unavailable: ${error}`);
     const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view)} />);
-    expect(text(html)).toMatch(/Chart unavailable: No Kite instrument token for 'NIFTY26SEP25000CE'.*expired or unknown contract/);
+    expect(text(html)).toMatch(/Could not read this chart's candles.*Details No Kite instrument token for 'NIFTY26SEP25000CE'.*expired or unknown contract/);
     expect(html).toMatch(/role="alert"/);
     expect(text(html)).not.toMatch(/Reconnect Zerodha|Open Settings/);
     const unread = "No Kite instrument token for 'NIFTY26O1325200CE': the Kite NFO instrument list could not be read.";

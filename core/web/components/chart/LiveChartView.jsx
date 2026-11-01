@@ -1,6 +1,7 @@
 import {fixed, signedNumber} from '@/lib/ui-core/money.js';   // T-2507: the one price format (was chart/model.js fmtPrice)
 import {DrawerProvider, KpiStrip} from '@/components/ui';
 import EmptyState from '@/components/ui/EmptyState';
+import ErrorState from '@/components/ui/ErrorState';
 import {chartKpis} from './chart-kpis';
 import { candleSession } from '@/lib/market-day';
 // T-398 Live chart: the presentational layer (no effects, no network), so the server renderer and the tests can
@@ -116,7 +117,8 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
         <span className={styles.dim}>Saved on this browser · watch only; never approval.</span>
         {manualWatchMessage ? <span className={styles.dim} role="status">{manualWatchMessage}</span> : null}
       </div>
-      {listError && <p className={styles.dim} role="status" data-testid="live-chart-list-error">{listError}</p>}
+      {listError && <div data-testid="live-chart-list-error"><ErrorState what={listError.what} message={listError.message} lastGood={listError.at}
+        onRetry={listError.retry} detail={listError.detail} /></div>}
       {listLoading ? <p className={styles.dim} role="status" data-testid="live-chart-list-loading">Loading the Desk list…</p> : tail.map(section)}
     </nav>
   );
@@ -125,7 +127,7 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
 // T-2340 (owner 29 Oct: "move the indices selection & search stocks on top of the charts"): ONE bar above the charts with
 // the index buttons and the stock / option search (Ctrl K). The matches float under the search while it holds text.
 function PickBar({ indices = [], selectedKey, onSelect, stockValue = '', onStockChange, onStockSubmit, onStockClear, stockRef, stockChoices: availableStocks = [],
-  stockListLoading = false, stockListError = '', onStockPick = () => {} }) {
+  stockListLoading = false, stockListError = null, onStockPick = () => {} }) {
   const query = String(stockValue || '');
   const stockResults = useMemo(() => stockChoices({items: availableStocks}, query), [availableStocks, query]);
   // T-2170: a short list (layout.json chartSearch.shown) plus "Show more" (chartSearch.step); a new search starts short again
@@ -148,7 +150,7 @@ function PickBar({ indices = [], selectedKey, onSelect, stockValue = '', onStock
         </div>
         {open ? <div className={styles.stockResults} id="chart-stock-results" data-testid="chart-stock-results">
           {stockListLoading ? <p className={styles.dim} role="status">Loading stocks…</p>
-            : stockListError ? <p className={styles.dim} role="status">{stockListError}</p>
+            : stockListError ? <ErrorState what={stockListError.what} lastGood={stockListError.at} onRetry={stockListError.retry} detail={stockListError.detail} />
               : stockResults.length ? <><ul className={styles.stockList} aria-label="Available stocks">{stockView.visible.map(item => <li key={item.symbol}>
                 <button type="button" className={styles.stockChoice} onClick={() => onStockPick(item.symbol)}><strong>{item.symbol}</strong>{item.companyName ? <small>{item.companyName}</small> : null}</button>
               </li>)}</ul>
@@ -368,8 +370,10 @@ export function LiveChartView(p) {
           <div className={styles.stage} data-testid="live-chart-stage">
             {session ? <span className={styles.candleAge} data-testid="live-chart-candle-age" title="When the newest closed candle of this chart ended">
               last candle {istHM(session.lastTime + (INTERVAL_SECONDS[p.timeframe] || 0))}{candleAge ? ` · ${candleAge} ago` : ''}</span> : null}
-            {d.empty && <div className={`${styles.banner} ${styles.slim} ${styles.emptyOverlay}`} data-kind={d.empty.kind} data-testid="live-chart-empty" role={d.empty.kind === 'kite' || d.empty.kind === 'error' ? 'alert' : 'status'}>
-              {EMPTY_KINDS.has(d.empty.kind) ? <EmptyState title={d.empty.text} /> : d.empty.text}{d.empty.retry && <> <button type="button" className={styles.btn} onClick={p.onRefresh} disabled={p.loading}>Retry</button></>}{d.empty.reconnect && <> <a href="/system">Open System</a></>}
+            {d.empty && <div className={`${styles.banner} ${styles.slim} ${styles.emptyOverlay}`} data-kind={d.empty.kind} data-testid="live-chart-empty" role={d.empty.kind === 'kite' ? 'alert' : d.empty.kind === 'error' ? undefined : 'status'}>
+              {/* T-2564: a failed candle read is the shared error state; Retry re-reads this chart's candles only */}
+              {d.empty.kind === 'error' ? <ErrorState what="this chart's candles" message={d.empty.message} lastGood={null} onRetry={p.onRefresh} detail={d.empty.detail} />
+                : EMPTY_KINDS.has(d.empty.kind) ? <EmptyState title={d.empty.text} /> : d.empty.text}{d.empty.reconnect && <> <a href="/system">Open System</a></>}
             </div>}
             <div className={`${styles.frame} ${p.pair ? styles.pairedFrame : ''}`} data-panes={panes} data-focused-level={p.focusedLevel || undefined} data-live-candle={p.liveCandleTime || undefined} data-live-ohlc={p.liveOhlc} data-trend={p.trendState || undefined}
               data-session-divider={p.sessionDividerDate || undefined} data-ema20-points={p.d.indicators.ema20?.filter(value => value !== null).length || 0} data-testid="live-chart-frame">

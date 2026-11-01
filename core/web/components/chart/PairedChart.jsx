@@ -15,6 +15,7 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 import CandlesChart from '@/components/market-insight/CandlesChart';
 import EmptyState from '@/components/ui/EmptyState';
+import ErrorState from '@/components/ui/ErrorState';
 import {serverBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {subscribeLivePricesStream} from '@/lib/api-client';
@@ -61,7 +62,7 @@ export function usePaneHistory({identity, range, timeframe, historyStart, enable
   const error = q.error ? q.error.message || 'unavailable' : '';
   const data = merged;
   return {data, loading: !data && !error, error: data ? data.error : error, refreshError: data ? error : '',
-    retrying: q.isFetching && q.failureCount > 0, refetch: () => q.refetch()};
+    retrying: q.isFetching && q.failureCount > 0, refetch: () => q.refetch(), at: q.dataUpdatedAt || null};
 }
 
 /** T-1107: the forming bar of this pane from the same Kite stream as the main chart (day and week take none). */
@@ -128,15 +129,20 @@ function LoadedPane({role, identity, word, under, title, range, timeframe, histo
   const shown = useMemo(() => withWhitespace(withLiveCandle(closed, drawnLive), align), [closed, drawnLive, align]);
   const price = panePrice({tick: live.tick, lastCandle: closed.at(-1) || null, intervalS: INTERVAL_SECONDS[timeframe] || 300,
     source: hist.data?.source, nowMs: nowMs ?? Date.now(), staleSeconds, closed: marketClosed});
-  const meta = (
-    <p className={styles.meta} data-testid="paired-chart-meta" data-state={hist.loading ? 'loading' : hist.error ? 'error' : price.state}
+  // T-2564: a failed read is the shared error state (what, last good time, Retry of this pane's read only; the raw error
+  // under Details); a failed refresh over drawn candles says so in words (the raw error in its tooltip)
+  const meta = hist.error && !hist.loading ? (
+    <div className={styles.meta} data-testid="paired-chart-meta" data-state="error">
+      <ErrorState what={`the ${identity.label} candles`} lastGood={hist.at} onRetry={hist.refetch} detail={hist.error} />
+    </div>
+  ) : (
+    <p className={styles.meta} data-testid="paired-chart-meta" data-state={hist.loading ? 'loading' : price.state}
       title={price.exact || undefined}>
-      {hist.loading ? (hist.retrying ? 'Loading candles… (retrying)' : 'Loading candles…') : hist.error ? <>
-        <span role="alert">{`${identity.label} chart unavailable: ${hist.error}`}</span>
-        <button type="button" className={styles.retry} onClick={hist.refetch} data-testid="paired-chart-retry">Retry</button></> : <>
+      {hist.loading ? (hist.retrying ? 'Loading candles… (retrying)' : 'Loading candles…') : <>
         <b className={styles.ltp}>{price.text}</b> <span>{price.source}</span>
         {price.chip ? <span className="ui-age" data-state={price.state} data-testid="paired-chart-age"> {price.chip}</span> : null}</>}
-      {hist.refreshError ? <span data-stale="true">{` · refresh failed (${hist.refreshError}) · showing the last candles read`}</span> : null}
+      {hist.refreshError ? <span data-stale="true" title={hist.refreshError}>{' · refresh failed · showing the last candles read '}
+        <button type="button" className={styles.retry} onClick={hist.refetch} data-testid="paired-chart-retry">Retry</button></span> : null}
     </p>
   );
   return (
@@ -161,7 +167,7 @@ function GivenPane({role, identity, word, under, title, range, timeframe, spec, 
       live={spec.liveTime} bars={withWhitespace(closed, align)} overlays={(spec.overlays || []).length} meta={spec.meta} compact={compact}>
       {shown.length ? <CandlesChart candles={shown} contractKey={`paired:${role}:${spec.key || identity.symbol}|${range}|${timeframe}`} height={paneHeight === 'fill' ? '100%' : paneHeight}
         volume={!compact} label={spec.label || `${identity.label} candles`} lines={lines} overlays={spec.overlays || null} timeSync={timeSync} />
-        : spec.empty ? <EmptyState {...spec.empty} /> : <p className={styles.state} role="status">{spec.emptyText || 'Loading candles…'}</p>}
+        : spec.error ? <ErrorState {...spec.error} /> : spec.empty ? <EmptyState {...spec.empty} /> : <p className={styles.state} role="status">{spec.emptyText || 'Loading candles…'}</p>}
     </PaneFrame>
   );
 }
