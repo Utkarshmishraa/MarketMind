@@ -20,7 +20,7 @@
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 1 Nov 11:38 IST · `edd7df65` · deployed, check passed · T-1006, T-1035, T-1153, T-1160, T-1193, T-1245, T-1263, T-1432, T-1449, T-1465, T-1525, T-1529, T-1532, T-1548, T-1579, T-1581, T-1583, T-1584, T-1589, T-1597, T-1615, T-1628, T-1629, T-1643, T-1668, T-1708, T-1720, T-1735, T-1743, T-1748, T-1763, T-1777, T-1780, T-1813, T-1816, T-1819, T-1828, T-1836, T-1839, T-1858, T-1898, T-1905, T-1916, T-1923, T-1930, T-1986, T-2071, T-2102, T-2103, T-2126, T-2135, T-2144, T-2150, T-2218, T-2221, T-2229, T-2234, T-2235, T-2244, T-2259, T-2262, T-2272, T-2290, T-2295, T-2310, T-2311, T-2312, T-2314, T-2327, T-2335, T-2339, T-2346, T-2349, T-2354, T-2356, T-2360, T-2377, T-2387, T-2389, T-2415, T-2431, T-2433, T-2441, T-2445, T-2452, T-2460, T-2472, T-2492, T-2495, T-2496, T-2523, T-2535, T-2546, T-2548, T-2550, T-2552, T-2588, T-2593, T-2598, T-2599, T-2602, T-942
+- 1 Nov 11:38 IST · `edd7df65` · deployed, check passed · T-1006, T-1035, T-1153, T-1160, T-1193, T-1245, T-1263, T-1392, T-1432, T-1449, T-1465, T-1525, T-1529, T-1532, T-1548, T-1579, T-1583, T-1584, T-1589, T-1597, T-1615, T-1628, T-1629, T-1643, T-1668, T-1708, T-1720, T-1735, T-1743, T-1748, T-1763, T-1777, T-1780, T-1813, T-1816, T-1819, T-1828, T-1836, T-1839, T-1858, T-1898, T-1905, T-1916, T-1923, T-1930, T-1986, T-2071, T-2102, T-2103, T-2126, T-2135, T-2144, T-2150, T-2218, T-2221, T-2229, T-2234, T-2235, T-2244, T-2259, T-2262, T-2272, T-2290, T-2295, T-2310, T-2311, T-2312, T-2314, T-2327, T-2335, T-2339, T-2344, T-2346, T-2349, T-2354, T-2356, T-2360, T-2377, T-2387, T-2389, T-2415, T-2431, T-2432, T-2433, T-2441, T-2445, T-2452, T-2460, T-2472, T-2492, T-2495, T-2496, T-2523, T-2535, T-2546, T-2548, T-2550, T-2552, T-2588, T-2593, T-2598, T-2599, T-2602, T-942
 - 1 Nov 11:02 IST · `d560e6eb` · deployed, check passed · T-2315, T-2590
 - 1 Nov 10:52 IST · `96a9af85` · deployed, check passed · T-2557, T-2559, T-2597
 - 1 Nov 10:40 IST · `9ef71b14` · deployed, check passed · T-2589
@@ -34,7 +34,7 @@
 - T-2494 P0 (in review): Market-data ingestion audit and fixes: data loss, duplicates, gaps, timestamps, races, blocking, retries, rec…
 - T-1121 P1 (in review): a MarketMind page leaks memory in Chrome: one tab grew to 14.9 GB over a trading day (RAM 29.3/31.4 GB, the w…
 - T-1429 P1 (in review): 5-minute option ideas fall behind through the day (slow pass can't reach all candidates)
-- T-1581 P1 (in review): Bug: stock ideas are backtested over 2 sessions though they hold up to 10 (Flash) and 63 (Short Term)
+- T-1581 P1 (blocked): Bug: stock ideas are backtested over 2 sessions though they hold up to 10 (Flash) and 63 (Short Term)
 - T-1600 P1 (in review): A silently stalled contract tick stream delays stop alerts up to ~30 s
 - T-1610 P1 (in review): Intraday option family: pick the contract by sessions to expiry and exit same day in expiry week (52 of 55 ca…
 - T-1613 P1 (in review): Special-session reader: Muhurat Sun 8 Nov 2026 (cited in session_schedule.yaml) must open the app's session,…
@@ -80,7 +80,7 @@
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1355 (in review): AI explain sends 'time since entry' for an idea that was never entered (DRREDDY: WATCHLIST time 12:16)
 - T-1362 (in review): Web alert shell: delete the dead watch_only handling (T-1334/T-1301 follow-up)
-- T-1392 (in progress): Test a day 7/8: runner via jobs spool + read-only TEST API + Desk Review 'Test a day' section and Desk TEST t…
+- T-1392 (in review): Test a day 7/8: runner via jobs spool + read-only TEST API + Desk Review 'Test a day' section and Desk TEST t…
 - T-1474 (in review): Every page shows information by relevance and urgency (one urgency scale across the app)
 - T-1487 (in review): One in-session deploy lane: Run-Docker -Service refuses in market hours unless called by mm hotfix
 - T-1490 (in review): Health shows a failing ideas pass (DEGRADED after N failed passes or 3 min without a pass)
