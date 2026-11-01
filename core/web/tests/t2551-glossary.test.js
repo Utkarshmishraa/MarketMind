@@ -77,15 +77,13 @@ describe('T-2551 the one glossary', () => {
 
   // T-2551 follow-up (1 Nov): the Desk's two copies (its help-sheet list and the local '?' fallback) and the ideas
   // service's served term list are gone; the Desk help sheet draws lib/glossary.js. Old code: M.GLOSSARY, glossaryText
-  // and LOCAL_GLOSSARY existed and plain_glossary.py served eight terms nothing read.
-  it('the Desk reads the one glossary: no copy in the Desk model or in the ideas service', async () => {
+  // and LOCAL_GLOSSARY existed (the served term list's removal is ideas/tests/test_t1359_plain_layer.py's).
+  it('the Desk reads the one glossary: no copy in the Desk model', async () => {
     const {default: M} = await import('../lib/desk-logic/desk-model.js');
     expect(M.GLOSSARY).toBeUndefined();
     expect(M.glossaryText).toBeUndefined();
     const model = fs.readFileSync(path.join(ROOT, 'lib/desk-logic/desk-model.js'), 'utf8');
     expect(model).not.toMatch(/LOCAL_GLOSSARY/);
-    const served = fs.readFileSync(path.join(ROOT, '..', 'ideas', 'ideas', 'plain_glossary.py'), 'utf8');
-    expect(served).not.toMatch(/^GLOSSARY\s*=|"terms"/m);
     const keys = fs.readFileSync(path.join(ROOT, 'components/desk/DeskKeys.jsx'), 'utf8');
     expect(keys).toMatch(/glossaryFor\('desk'\)/);
     const {glossaryEntry, glossaryFor} = await import('../lib/glossary.js');
