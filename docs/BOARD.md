@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 01 Nov 2026 10:40 IST (after `7769b5959`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 01 Nov 2026 10:41 IST (after `07401d78c`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 9 | 395 | 9 | 91 | 957 |
+| Claude | 9 | 395 | 9 | 93 | 957 |
 | Codex |  | 140 |  |  | 250 |
 | User |  | 1 |  |  | 9 |
-| **All (1871)** | **9** | **536** | **9** | **91** | **1216** |
+| **All (1873)** | **9** | **536** | **9** | **93** | **1216** |
 
 **In Progress:** T-2555 (Claude), T-2557 (Claude), T-2559 (Claude), T-2561 (Claude), T-2563 (Claude), T-2565 (Claude), T-2590 (Claude), T-2597 (Claude), T-2307 (Claude)
 
@@ -1203,6 +1203,8 @@ history. MIA's **Development** page reads this file.
 | T-2596 | P3 S3 · Dev board Area filter lists System twice (duplicate React key in AREAS, dev-board-view.js) | Claude | TODO | Found by the T-2589 agent 1 Nov; pre-existing. Test: `core/web dev-board vitest`. |
 | T-2597 | P2 S2 · Backups 'after-close copy old' fires on weekends: the 30 h rule counts clock hours, not sessions (owner saw it Sun 1 Nov: last copy Fri 16:15 is correct) | Claude | IN PROGRESS | Owner 1 Nov: System > Backups said 'After-close copy old (41 h; expected within 30 h)' on a Sunday. The copy runs after each trading session's close; the rule must read shared.session (the last session's close + grace), never wall-clock hours (CLAUDE.md: every process is time-aware). Find the rule (rg 'within 30 h\|after-close copy' core deploy scripts), fix it once, tests on a fixed clock: Fri copy read on Sat/Sun/Mon 09:00 = current; a missed copy after a trading day = old; holiday (e.g. a mid-week NSE holiday) = current. Test: `data_backup / ops board freshness tests on a fixed clock over a weekend and a holiday`. 1 Nov: agent fixing the backup freshness rule to follow sessions. |
 | T-2598 | P2 S3 · [perf] broker News API p95 962 ms (p50 145, 40 reads/24 h) and job health p95 ~800 ms (p50 ~210-270): find the spike cause | Claude | TODO | Live slow list 1 Nov ~11:00 IST (start-up reads already excluded): /api/broker news p95 962 / p50 145 (n 40); ideas batch-health p95 787-878 / p50 209-267 (heaviest steady read; minute-archive scan of ~220 files on the Windows volume, T-2216 warm only covers the first read). Find why some reads spike (AI-app round trip in news? archive scan not cached on a change key?), fix the cause. Test: `broker news + ideas batch-health tests (call counters, no timing sleeps)`. |
+| T-2599 | P3 S3 · Daily reliability card: plain label for restarts ('18 service restarts · 3 slow just after') and today's service names (shows 'Decisions', 'Server') | Claude | TODO | Owner 1 Nov pointed at System > Services 'RESTARTS · 3 SLOW 18'. Card for Fri 30 Oct: 14 app restarts, 18 service restarts, slow just after a restart: ideas 5.1 s p95 (138 ms rest of day), market-data 1.4 s (1.2 s rest of day), broker 0.86 s. Fix: tile label says what it counts; the service list uses broker/ideas/trades/market-data (server-side names from /api/operations/reliability, never Decisions/Server); the no-codenames guard should catch served names here (extend it). Test: `core/web reliability-model vitest + ops reliability tests`. |
+| T-2600 | P2 S2 · [perf] market-data reads slow all session day (p95 1.2 s outside restarts on Fri 30 Oct, limit 500 ms) | Claude | TODO | Daily reliability 30 Oct: market-data p95 1,192 ms for the rest of the day (589 reads after restarts p95 1,381). Related: Options atm-signals 3-3.9 s in session (T-2020/T-2582). Find the slow routes in session (slow list per route), the cause (Kite queue waits behind the 0.8/s quote limit? chain rebuild per read?), fix. Needs a session to measure: Monday 2 Nov. Test: `market_data tests with call counters; live slow list in session`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
 | T-2481 | P2 · [perf] read status over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. |
@@ -3208,6 +3210,8 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-2596 | 2026-11-01 |  |  |  |
 | T-2597 | 2026-11-01 | 2026-11-01 |  |  |
 | T-2598 | 2026-11-01 |  |  |  |
+| T-2599 | 2026-11-01 |  |  |  |
+| T-2600 | 2026-11-01 |  |  |  |
 | T-2479 | 2026-10-30 |  |  |  |
 | T-2480 | 2026-10-30 |  |  |  |
 | T-2481 | 2026-10-30 |  |  |  |

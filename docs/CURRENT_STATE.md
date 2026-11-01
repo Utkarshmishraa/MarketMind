@@ -8,23 +8,23 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `9ef71b14` | 1 Nov 10:33 IST | deploy/gate of 9ef71b14 (record says deploying) |
-| broker | `9ef71b14` | 1 Nov 10:33 IST | deploy/gate of 9ef71b14 (record says deploying) |
+| ai | `9ef71b14` | 1 Nov 10:40 IST | deploy/gate of 9ef71b14, check passed |
+| broker | `9ef71b14` | 1 Nov 10:40 IST | deploy/gate of 9ef71b14, check passed |
 | collector | `42c97a93` | 1 Nov 07:50 IST | deploy collector 42c97a93, check passed |
-| ideas | `9ef71b14` | 1 Nov 10:33 IST | deploy/gate of 9ef71b14 (record says deploying) |
-| jobs | `9ef71b14` | 1 Nov 10:33 IST | deploy/gate of 9ef71b14 (record says deploying) |
+| ideas | `9ef71b14` | 1 Nov 10:40 IST | deploy/gate of 9ef71b14, check passed |
+| jobs | `9ef71b14` | 1 Nov 10:40 IST | deploy/gate of 9ef71b14, check passed |
 | live-signals | `6a0b6c3f` | 31 Oct 03:02 IST | deploy collector 6a0b6c3f, check passed |
-| market-data | `9ef71b14` | 1 Nov 10:33 IST | deploy/gate of 9ef71b14 (record says deploying) |
-| trades | `9ef71b14` | 1 Nov 10:33 IST | deploy/gate of 9ef71b14 (record says deploying) |
-| web | `9ef71b14` | 1 Nov 10:33 IST | deploy/gate of 9ef71b14 (record says deploying) |
+| market-data | `9ef71b14` | 1 Nov 10:40 IST | deploy/gate of 9ef71b14, check passed |
+| trades | `9ef71b14` | 1 Nov 10:40 IST | deploy/gate of 9ef71b14, check passed |
+| web | `9ef71b14` | 1 Nov 10:40 IST | deploy/gate of 9ef71b14, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 1 Nov 10:40 IST · `9ef71b14` · deployed, check passed · T-2554, T-2589
 - 1 Nov 09:53 IST · `f31256a7` · deployed, check passed · every service at f31256a7; no ticket names this commit
 - 1 Nov 09:44 IST · `45b061c4` · deployed, check passed · every service at 45b061c4; no ticket names this commit
 - 1 Nov 08:12 IST · `ed2c0aaf` · deployed, check passed · every service at ed2c0aaf; no ticket names this commit
 - 1 Nov 07:56 IST · `51aefe93` · deployed (web), check passed · web at 51aefe93; no ticket names this commit
-- 1 Nov 07:50 IST · `42c97a93` · collector deployed, check passed · collector at 42c97a93; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (80):
@@ -62,7 +62,7 @@
 - T-2075 (in review): Phone: Desk Watching keeps price and state readable
 - T-1547 (in review): Verify by hand in a browser: market-rule sources the automated fetch could not read (BSE notices, SEBI PDF, C…
 
-**In-session checks pending** (152; open tickets whose notes say Monday or in session):
+**In-session checks pending** (153; open tickets whose notes say Monday or in session):
 
 - T-1002 (in review): A background loop that fails continuously raises one clear incident, and warnings show the error type
 - T-1005 (in review): One alert per trade: merge idea and own-position alerts for the same instrument
@@ -89,7 +89,7 @@
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
 - T-1514 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-1519 (in review): System: a failing service shows what to do and a safe Restart button
-- … and 127 more (Development page)
+- … and 128 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
