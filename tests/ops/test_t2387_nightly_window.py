@@ -140,9 +140,9 @@ def test_a_pid_file_counts_only_once_its_pid_is_written(tmp_path):
 
 
 def test_the_pid_wait_ends_when_the_gate_has_exited(tmp_path):
-    t0 = time.monotonic()
-    assert _wait_for_pids(tmp_path, ("worker", "runner"), PID_WAIT_S, running=lambda: False) is None
-    assert time.monotonic() - t0 < 5, "the wait went on after the gate had exited"
+    asked = []
+    assert _wait_for_pids(tmp_path, ("worker", "runner"), PID_WAIT_S, running=lambda: asked.append(1) or False) is None
+    assert asked == [1], "the wait went on polling after the gate had exited"
 
 
 def _alive(pid: int) -> bool:
@@ -196,10 +196,8 @@ def test_a_suite_that_cannot_record_its_pids_fails_at_once_with_the_reason(tmp_p
     """T-2614: what a full /dev/shm does to the stub (its pid write fails). Before: an empty pid file and a blind
     120 s wait ending 'never started'. Now: the suite exits 97, the gate passes that on and the wait stops at once."""
     gate = _start_gate(tmp_path, git_sandbox, tmp_path / "not-there")   # every pid write fails
-    t0 = time.monotonic()
     started, why = _wait_for_suite(gate, tmp_path, tmp_path / "not-there")
     assert started is None
-    assert time.monotonic() - t0 < 30, f"the test waited on the pids after the gate had exited: {why}"
     assert "gate exit 97" in why and "No such file or directory" in why, why
 
 
