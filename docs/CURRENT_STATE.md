@@ -20,14 +20,14 @@
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 1 Nov 11:38 IST · `edd7df65` · deployed, check passed · T-1006, T-1035, T-1193, T-1245, T-1263, T-1392, T-1432, T-1449, T-1465, T-1525, T-1532, T-1548, T-1558, T-1579, T-1581, T-1584, T-1628, T-1668, T-1720, T-1748, T-1777, T-1780, T-1813, T-1816, T-1819, T-1836, T-1839, T-1858, T-1898, T-1923, T-1930, T-1986, T-2102, T-2103, T-2126, T-2144, T-2150, T-2221, T-2229, T-2234, T-2259, T-2262, T-2295, T-2310, T-2312, T-2314, T-2346, T-2354, T-2356, T-2415, T-2432, T-2433, T-2445, T-2452, T-2460, T-2472, T-2492, T-2496, T-2523, T-2535, T-2546, T-2548, T-2550, T-2552, T-2588, T-2593, T-2598, T-2599, T-2602
+- 1 Nov 11:38 IST · `edd7df65` · deployed, check passed · T-1006, T-1035, T-1193, T-1245, T-1263, T-1432, T-1449, T-1465, T-1525, T-1532, T-1548, T-1579, T-1581, T-1584, T-1628, T-1668, T-1720, T-1748, T-1777, T-1780, T-1813, T-1816, T-1819, T-1836, T-1839, T-1858, T-1898, T-1923, T-1930, T-1986, T-2102, T-2103, T-2126, T-2144, T-2150, T-2221, T-2229, T-2234, T-2259, T-2262, T-2295, T-2310, T-2312, T-2314, T-2346, T-2354, T-2356, T-2415, T-2433, T-2445, T-2452, T-2460, T-2472, T-2492, T-2496, T-2523, T-2535, T-2546, T-2548, T-2550, T-2552, T-2588, T-2593, T-2598, T-2599, T-2602
 - 1 Nov 11:02 IST · `d560e6eb` · deployed, check passed · T-2590
 - 1 Nov 10:52 IST · `96a9af85` · deployed, check passed · T-2557, T-2559, T-2597
 - 1 Nov 10:40 IST · `9ef71b14` · deployed, check passed · T-2589
 - 1 Nov 09:53 IST · `f31256a7` · deployed, check passed · T-2554
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (70):
+**Open P0/P1 tickets** (72):
 
 - T-1514 P0 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-2031 P0 (in review): A re-entered leg of the same contract gets levels from a stale anchor entry (NIFTY 22700PE leg 4: bought 79.2…
@@ -54,7 +54,7 @@
 - T-2158 P1 (in review): A Tracker read after midnight IST drops the last session's fills: every open leg's P&L unknown until the next…
 - T-2178 P1 (in review): Owner's OnePlus Open (698 x 616 CSS px, dpr 3.25) gets the one-column phone layout and feels bloated: phone r…
 - T-2180 P1 (in review): Session page / Settings teaching: show the cited Muhurat MIS square-off (broker_rules.yaml zerodha.special_se…
-- … and 45 more (Development page)
+- … and 47 more (Development page)
 
 **Waits on the owner** (2; the Development page's Needs you rule):
 
@@ -80,7 +80,7 @@
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1355 (in review): AI explain sends 'time since entry' for an idea that was never entered (DRREDDY: WATCHLIST time 12:16)
 - T-1362 (in review): Web alert shell: delete the dead watch_only handling (T-1334/T-1301 follow-up)
-- T-1392 (in review): Test a day 7/8: runner via jobs spool + read-only TEST API + Desk Review 'Test a day' section and Desk TEST t…
+- T-1392 (in progress): Test a day 7/8: runner via jobs spool + read-only TEST API + Desk Review 'Test a day' section and Desk TEST t…
 - T-1474 (in review): Every page shows information by relevance and urgency (one urgency scale across the app)
 - T-1487 (in review): One in-session deploy lane: Run-Docker -Service refuses in market hours unless called by mm hotfix
 - T-1490 (in review): Health shows a failing ideas pass (DEGRADED after N failed passes or 3 min without a pass)
