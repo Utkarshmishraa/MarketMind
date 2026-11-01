@@ -2622,6 +2622,79 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-1023 (18 Oct 2026): design or operations value, a data-freshness cut-off (how old a number may be and still count as live), an operations rule; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
+- id: rules.regime_policy_version
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/regime_policy.yaml
+    path: version
+  default: 1
+  label: 'Regime thresholds: policy version'
+  meaning: 'T-1161: the version of the regime classifier thresholds below; every change raises it, and each classification carries policy_version v<version>-<content hash> so a card or study says which policy decided it.'
+  unit: version
+  range: whole number >= 1
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: 'ideas/ideas/regime.py policy() refuses a missing or invalid file (RegimePolicyError); tests core/ideas/tests/test_t1161_regime_policy.py.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.regime_rsi_momentum
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/regime_policy.yaml
+    path: rsi_momentum
+  default:
+    bull_band: 55
+    bear_band: 45
+  label: 'Regime: RSI momentum bands'
+  meaning: 'RSI(14) at or above bull_band (and up to Wilder''s 70) counts bullish, below bear_band (and down to 30) bearish, in the market-regime classifier (ideas/ideas/regime.py). Was the RSI_BULL_BAND / RSI_BEAR_BAND constants (T-875), values unchanged.'
+  unit: RSI points
+  range: 30 < bear_band < bull_band < 70
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'regime.classify_regime reads them through regime.policy(); invalid order or units are refused (T-1161 tests).'
+  decided_by: ARCHITECT
+  how_to_change: 'Only through a recorded study (T-1153 / T-1155) and the owner''s approval; raise version.'
+- id: rules.regime_atr_pct
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/regime_policy.yaml
+    path: atr_pct
+  default:
+    low: 0.3
+    normal: 0.8
+    high: 1.5
+  label: 'Regime: ATR% volatility buckets'
+  meaning: 'ATR(14) as percent of price: below low = LOW, below normal = NORMAL, below high = HIGH, at or above high = EXTREME volatility in the market-regime classifier. Was the ATR_PCT_LOW / NORMAL / HIGH constants (T-875), values unchanged.'
+  unit: percent of price
+  range: 0 < low < normal < high <= 20
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'regime.classify_regime reads them through regime.policy(); invalid order or units are refused (T-1161 tests).'
+  decided_by: ARCHITECT
+  how_to_change: 'Only through a recorded study (T-1153 / T-1155) and the owner''s approval; raise version.'
+- id: rules.regime_vwap_band
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/regime_policy.yaml
+    path: vwap_band
+  default: 0.001
+  label: 'Regime: VWAP band'
+  meaning: 'Price beyond VWAP by more than this fraction (0.001 = 0.1 %) counts as ABOVE / BELOW in the market-regime classifier. Was the VWAP_BAND constant (T-875), value unchanged.'
+  unit: fraction of price
+  range: 0 < band < 0.05
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'regime.classify_regime reads it through regime.policy(); an invalid value is refused (T-1161 tests).'
+  decided_by: ARCHITECT
+  how_to_change: 'Only through a recorded study (T-1153 / T-1155) and the owner''s approval; raise version.'
 - id: data.context_walls
   group: data
   source:
@@ -7161,22 +7234,10 @@ code_constants:
      meaning: "family-wise alpha of the Holm correction on paper scores (a statistical convention)"}
   - {file: core/ideas/personal_day_review.py, name: FLIP_WINDOW_DEFAULT, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,
      meaning: "minutes within which a re-entry counts as a flip (owner 22 Oct; guardrails.yaml may override; advisory)"}
-  - {file: core/ideas/ideas/regime.py, name: ATR_PCT_HIGH, class: TRADING_VALUE, value: 1.5, status: UNCALIBRATED,
-     meaning: "ATR14 % at or above = EXTREME (T-1161 versions these)"}
-  - {file: core/ideas/ideas/regime.py, name: ATR_PCT_LOW, class: TRADING_VALUE, value: 0.3, status: UNCALIBRATED,
-     meaning: "ATR14 % of price below = LOW volatility (T-1161 versions these)"}
-  - {file: core/ideas/ideas/regime.py, name: ATR_PCT_NORMAL, class: TRADING_VALUE, value: 0.8, status: UNCALIBRATED,
-     meaning: "ATR14 % NORMAL/HIGH boundary (T-1161 versions these)"}
-  - {file: core/ideas/ideas/regime.py, name: RSI_BEAR_BAND, class: TRADING_VALUE, value: 45, status: UNCALIBRATED,
-     meaning: "RSI momentum band for bearish (T-1161 versions these)"}
-  - {file: core/ideas/ideas/regime.py, name: RSI_BULL_BAND, class: TRADING_VALUE, value: 55, status: UNCALIBRATED,
-     meaning: "RSI momentum band for bullish (T-1161 versions these)"}
   - {file: core/ideas/ideas/regime.py, name: RSI_OVERBOUGHT, class: TRADING_VALUE, value: 70, status: UNVALIDATED,
      meaning: "RSI overbought level (Wilder 1978, a book, not a primary market source)"}
   - {file: core/ideas/ideas/regime.py, name: RSI_OVERSOLD, class: TRADING_VALUE, value: 30, status: UNVALIDATED,
      meaning: "RSI oversold level (Wilder 1978)"}
-  - {file: core/ideas/ideas/regime.py, name: VWAP_BAND, class: TRADING_VALUE, value: 0.001, status: UNCALIBRATED,
-     meaning: "distance from VWAP that counts as ABOVE / BELOW (T-1161 versions these)"}
   - {file: core/ideas/session.py, name: _CLOSING_BEFORE_CLOSE, class: TRADING_VALUE, value: 10, status: UNCALIBRATED,
      meaning: "minutes before close where the session phase becomes CLOSING"}
   - {file: core/ideas/session.py, name: _LATE_BEFORE_CLOSE, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,

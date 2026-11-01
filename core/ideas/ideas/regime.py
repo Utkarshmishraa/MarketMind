@@ -1,21 +1,86 @@
 from __future__ import annotations
 
+import hashlib
+import math
+import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 
 from ideas.contracts import MarketRegime
 
 # T-875 (industry-standard audit 16 Oct 2026). RSI 70 / 30 are Wilder's overbought / oversold levels (J. Welles Wilder,
-# "New Concepts in Technical Trading Systems", 1978). The 55 / 45 momentum bands and the ATR% volatility buckets below
-# have no primary source: they are UNCALIBRATED constants, shown as such, and change only through a recorded study.
+# "New Concepts in Technical Trading Systems", 1978): a published definition, kept here.
 RSI_OVERBOUGHT = 70
 RSI_OVERSOLD = 30
-RSI_BULL_BAND = 55          # UNCALIBRATED
-RSI_BEAR_BAND = 45          # UNCALIBRATED
-ATR_PCT_LOW = 0.3           # UNCALIBRATED: ATR14 as % of price, below = LOW volatility
-ATR_PCT_NORMAL = 0.8        # UNCALIBRATED
-ATR_PCT_HIGH = 1.5          # UNCALIBRATED: at or above = EXTREME
-VWAP_BAND = 0.001           # UNCALIBRATED: price beyond VWAP by more than 0.1% counts as ABOVE / BELOW
+# T-1161: the mutable thresholds (RSI momentum bands, ATR% volatility buckets, VWAP band) are versioned config,
+# core/config/regime_policy.yaml, read through policy(); values unchanged, all UNCALIBRATED.
+POLICY_FILE = Path(__file__).resolve().parents[2] / "config" / "regime_policy.yaml"
+
+
+class RegimePolicyError(ValueError):
+    """regime_policy.yaml is missing a value, has a wrong unit or an impossible order: refused, never guessed."""
+
+
+@dataclass(frozen=True)
+class RegimePolicy:
+    version: str            # v<version>-<sha256 of the file, 12>: what decided a classification (provenance)
+    rsi_bull_band: float
+    rsi_bear_band: float
+    atr_pct_low: float
+    atr_pct_normal: float
+    atr_pct_high: float
+    vwap_band: float
+
+
+def _number(block: dict, key: str, where: str) -> float:
+    value = block.get(key) if isinstance(block, dict) else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise RegimePolicyError(f"{where}.{key} must be a number, got {value!r}")
+    return value   # as written: 55 stays 55 in the reason text (parity with the old constants)
+
+
+def parse_policy(raw: bytes) -> RegimePolicy:
+    """The validated policy of one file content. Units and ranges: RSI bands inside Wilder's 30-70 with bear < bull;
+    ATR% 0 < low < normal < high <= 20 (percent of price); VWAP band a fraction 0 < band < 0.05."""
+    import yaml
+    try:
+        doc = yaml.safe_load(raw) or {}
+    except yaml.YAMLError as exc:
+        raise RegimePolicyError(f"regime_policy.yaml is not valid YAML: {exc}") from None
+    version = doc.get("version") if isinstance(doc, dict) else None
+    if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+        raise RegimePolicyError(f"version must be a whole number >= 1, got {version!r}")
+    rsi, atr = doc.get("rsi_momentum"), doc.get("atr_pct")
+    bull, bear = _number(rsi, "bull_band", "rsi_momentum"), _number(rsi, "bear_band", "rsi_momentum")
+    if not RSI_OVERSOLD < bear < bull < RSI_OVERBOUGHT:
+        raise RegimePolicyError(f"rsi_momentum needs {RSI_OVERSOLD} < bear_band < bull_band < {RSI_OVERBOUGHT}, "
+                                f"got bear {bear}, bull {bull}")
+    low, normal, high = (_number(atr, k, "atr_pct") for k in ("low", "normal", "high"))
+    if not 0 < low < normal < high <= 20:
+        raise RegimePolicyError(f"atr_pct needs 0 < low < normal < high <= 20 (% of price), got {low}, {normal}, {high}")
+    band = _number(doc, "vwap_band", "regime_policy")
+    if not 0 < band < 0.05:
+        raise RegimePolicyError(f"vwap_band is a fraction of price, 0 < band < 0.05, got {band}")
+    return RegimePolicy(f"v{version}-{hashlib.sha256(raw).hexdigest()[:12]}", bull, bear, low, normal, high, band)
+
+
+_CACHE: dict[str, tuple[bytes, RegimePolicy]] = {}
+
+
+def policy(path: Path | None = None) -> RegimePolicy:
+    """regime_policy.yaml (MIA_REGIME_POLICY_FILE only for tests), parsed once per content; an edit applies on the next
+    call. Missing or invalid: RegimePolicyError (fail closed: no regime is classified on a guessed threshold)."""
+    source = Path(path or os.getenv("MIA_REGIME_POLICY_FILE") or POLICY_FILE)
+    try:
+        raw = source.read_bytes()
+    except OSError as exc:
+        raise RegimePolicyError(f"regime_policy.yaml unreadable: {type(exc).__name__}") from None
+    hit = _CACHE.get(str(source))
+    if hit is None or hit[0] != raw:
+        hit = (raw, parse_policy(raw))
+        _CACHE[str(source)] = hit
+    return hit[1]
 
 
 @dataclass(frozen=True)
@@ -32,6 +97,7 @@ class RegimeEvidence:
     breadth_signal: str
     reasons: list[str]
     conflicts: list[str]
+    policy_version: str | None = None   # T-1161: the regime_policy.yaml version that decided it
 
 
 def classify_regime(
@@ -50,6 +116,7 @@ def classify_regime(
     timestamp: datetime | None = None,
 ) -> RegimeEvidence:
     ts = timestamp or datetime.now(tz=timezone.utc)
+    pol = policy()
     trend_score = 0
     reasons: list[str] = []
     conflicts: list[str] = []
@@ -107,14 +174,14 @@ def classify_regime(
     if vwap is None or vwap <= 0:
         price_vs_vwap = "UNAVAILABLE"
         vwap_delta = 0
-    elif close > vwap * (1 + VWAP_BAND):
+    elif close > vwap * (1 + pol.vwap_band):
         price_vs_vwap = "ABOVE"
         vwap_delta = 1
-        reasons.append(f"Price above VWAP by >{VWAP_BAND:.1%} (UNCALIBRATED band)")
-    elif close < vwap * (1 - VWAP_BAND):
+        reasons.append(f"Price above VWAP by >{pol.vwap_band:.1%} (UNCALIBRATED band)")
+    elif close < vwap * (1 - pol.vwap_band):
         price_vs_vwap = "BELOW"
         vwap_delta = -1
-        reasons.append(f"Price below VWAP by >{VWAP_BAND:.1%} (UNCALIBRATED band)")
+        reasons.append(f"Price below VWAP by >{pol.vwap_band:.1%} (UNCALIBRATED band)")
     else:
         price_vs_vwap = "AT"
         vwap_delta = 0
@@ -128,17 +195,17 @@ def classify_regime(
     elif rsi > RSI_OVERBOUGHT:
         rsi_zone = "OVERBOUGHT"
         rsi_delta = 0
-    elif rsi >= RSI_BULL_BAND:
+    elif rsi >= pol.rsi_bull_band:
         rsi_zone = "BULLISH"
         rsi_delta = 1
-        reasons.append(f"RSI {rsi:.1f} in bullish zone ({RSI_BULL_BAND}–{RSI_OVERBOUGHT}, UNCALIBRATED band)")
-    elif rsi >= RSI_BEAR_BAND:
+        reasons.append(f"RSI {rsi:.1f} in bullish zone ({pol.rsi_bull_band}–{RSI_OVERBOUGHT}, UNCALIBRATED band)")
+    elif rsi >= pol.rsi_bear_band:
         rsi_zone = "NEUTRAL"
         rsi_delta = 0
     elif rsi >= RSI_OVERSOLD:
         rsi_zone = "BEARISH"
         rsi_delta = -1
-        reasons.append(f"RSI {rsi:.1f} in bearish zone ({RSI_OVERSOLD}–{RSI_BEAR_BAND}, UNCALIBRATED band)")
+        reasons.append(f"RSI {rsi:.1f} in bearish zone ({RSI_OVERSOLD}–{pol.rsi_bear_band}, UNCALIBRATED band)")
     else:
         rsi_zone = "OVERSOLD"
         rsi_delta = 0
@@ -160,11 +227,11 @@ def classify_regime(
     # Volatility category
     if atr_pct is None:
         volatility_category = "NORMAL"
-    elif atr_pct < ATR_PCT_LOW:
+    elif atr_pct < pol.atr_pct_low:
         volatility_category = "LOW"
-    elif atr_pct < ATR_PCT_NORMAL:
+    elif atr_pct < pol.atr_pct_normal:
         volatility_category = "NORMAL"
-    elif atr_pct < ATR_PCT_HIGH:
+    elif atr_pct < pol.atr_pct_high:
         volatility_category = "HIGH"
     else:
         volatility_category = "EXTREME"
@@ -222,4 +289,5 @@ def classify_regime(
         breadth_signal=breadth_signal,
         reasons=reasons,
         conflicts=conflicts,
+        policy_version=pol.version,
     )
