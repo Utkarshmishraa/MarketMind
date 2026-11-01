@@ -8,6 +8,7 @@
   const money=require('../ui-core/money.js');   // T-2507: the shared money and percent formats
   module.exports=factory(require('./desk-model.js'),require('./desk-format.js'),()=>facts,backtest,money);
 })(function(M,F,FX,BT,MO){
+  const {needsYou}=require('../alert-view.js');   // T-2592: the one alert view-model (needs you)
   const numeric=v=>typeof v==='number'&&Number.isFinite(v);
   const UNKNOWN='UNKNOWN';
   const forbidden=/\b1R\b|1 R =|daily budget|risk percent/i;
@@ -526,7 +527,7 @@
     if(k==='?')return {id:'help'};
     return null;
   }
-  const ackTargetOf=(row,isAcked)=>(row&&row.alerts||[]).find(x=>!isAcked(x)&&(x.tier==='critical'||x.tier==='action'))||null;
+  const ackTargetOf=(row,isAcked)=>(row&&row.alerts||[]).find(x=>needsYou(x,isAcked(x)))||null;   // T-2592: lib/alert-view.js
   const snoozeTargetOf=(row,isAcked)=>(row&&row.alerts||[]).find(x=>!isAcked(x)&&x.tier==='action')||null;
   function ackAllTargets(d,isAcked){
     const out=[];
@@ -549,13 +550,6 @@
   // Desks); '' when nothing waits below. BELOW_LANES = the sections that carry it.
   const BELOW_LANES=Object.freeze(['decide','watch','done']);
   const belowText=(shown,total,below)=>(below>0?`Showing ${shown} of ${total} · ${below} more below ↓`:'');
-  // T-2507 (design 8.4.6): what changed since you last looked: a lane's rows that arrived after your last visit
-  // (`since` = epoch ms, a per-viewer convenience); '' when none or no earlier visit is known
-  function newSinceText(rows,since){
-    if(!numeric(since))return '';
-    const n=(rows||[]).filter(r=>numeric(r&&r.sortAt)&&r.sortAt>since).length;
-    return n?`${n} new since ${F.istClock(new Date(since).toISOString())}`:'';
-  }
   // T-1607: the Decide KPI drawer's pointer to the rows that left the Desk (both Desks)
   const DECIDE_NOTE="Picks and observed signals: open Watching on the Desk. Earlier days: Review › Today.";
   // T-1607: the Desk's own state lines over the case, urgent first, one line each with the full sentence as the title
@@ -603,5 +597,5 @@
   }
   return Object.freeze({ticketOf,factCards,wordCount,phraseCut,caseHead,kindLabel,WARN_RANK,levelsCardOf,CARD_ORDER,CARD_NAMES,
     chartSourceOf,chartLevelsOf,chartLevelList,chartStatus,CHART_TFS,chartDefaultTf,chartRequest,testBanner,monitorDownLine,capLineOf,looseTagOf,looseAckRow,alertLineOf,displayMarks,PHONE_TABS,phoneTabOf,phoneTabCounts,
-    KEY_HELP,SNOOZE_KEY_MIN,typingIn,deskKeyOf,ackTargetOf,snoozeTargetOf,ackAllTargets,laneOfKey,BOOT_HOLD_MAX_MS,bootPhase,BELOW_LANES,belowText,newSinceText,DECIDE_NOTE,stateLines,lossLine,alertLoadLine,entriesLine});
+    KEY_HELP,SNOOZE_KEY_MIN,typingIn,deskKeyOf,ackTargetOf,snoozeTargetOf,ackAllTargets,laneOfKey,BOOT_HOLD_MAX_MS,bootPhase,BELOW_LANES,belowText,DECIDE_NOTE,stateLines,lossLine,alertLoadLine,entriesLine});
 });

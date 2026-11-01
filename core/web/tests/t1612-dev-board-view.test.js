@@ -1,7 +1,7 @@
 // T-1612 (owner 24 Oct 2026: the Development board means something to a trader, not a Jira table): the view logic in
 // lib/dev-board-view.js. Fixed clock; board rows shaped like GET /development/board items.
 import {describe, expect, it} from 'vitest';
-import {boardView, latestDate, daysSince, plainTitle, areaOf, goalOf, recommendation, viewRow, ageText, recordedDay} from '../lib/dev-board-view.js';
+import {AREAS, boardView, latestDate, daysSince, plainTitle, areaOf, goalOf, recommendation, viewRow, ageText, recordedDay} from '../lib/dev-board-view.js';
 import {internalTokens} from '../lib/ui-core/plain-words.js';
 
 const NOW = Date.parse('2026-10-24T12:00:00+05:30');
@@ -42,6 +42,20 @@ describe('area and goal come from the ticket words (title first)', () => {
     expect(areaOf(row('T-2', 'TODO', 'Chart libraries load only where a chart is shown'))).toBe('Charts');
     expect(areaOf(row('T-3', 'TODO', 'Backtest sample wording on the paper ledger'))).toBe('Backtest');
     expect(areaOf(row('T-4', 'TODO', 'Docker cleanup keeps nothing stale'))).toBe('System');
+    // T-2588 follow-up: the System rule's word boundaries had lost their backslashes ('bgateb'), so 'gate' and 'smoke'
+    // never matched as words and every such ticket fell through to the catch-all
+    const ruleOf = name => AREAS.find(([n]) => n === name)[1];
+    expect(ruleOf('System').test('the release gate refuses a red build')).toBe(true);
+    expect(ruleOf('System').test('post-deploy smoke check')).toBe(true);
+    expect(ruleOf('System').test('aggregate the totals')).toBe(false);
+  });
+  // T-2596: the Area filter draws one option per AREAS name (its React key); System was listed twice (its rule and the
+  // catch-all). Old code: the names were [..., 'System', 'System'].
+  it('lists each area once, and a ticket no rule matches still falls to System', () => {
+    const names = AREAS.map(([name]) => name);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names.at(-1)).toBe('System');
+    expect(areaOf(row('T-5', 'TODO', 'Rename a word'))).toBe('System');
   });
   it('groups by goal', () => {
     expect(goalOf(row('T-1', 'TODO', 'Approvable alerts need an eligible evidence verdict'))).toBe('Approvable alerts');

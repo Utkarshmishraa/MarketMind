@@ -8,26 +8,26 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `d560e6eb` | 1 Nov 11:02 IST | deploy/gate of d560e6eb, check passed |
-| broker | `d560e6eb` | 1 Nov 11:02 IST | deploy/gate of d560e6eb, check passed |
+| ai | `edd7df65` | 1 Nov 11:38 IST | deploy/gate of edd7df65, check passed |
+| broker | `edd7df65` | 1 Nov 11:38 IST | deploy/gate of edd7df65, check passed |
 | collector | `42c97a93` | 1 Nov 07:50 IST | deploy collector 42c97a93, check passed |
-| ideas | `d560e6eb` | 1 Nov 11:02 IST | deploy/gate of d560e6eb, check passed |
-| jobs | `d560e6eb` | 1 Nov 11:02 IST | deploy/gate of d560e6eb, check passed |
+| ideas | `edd7df65` | 1 Nov 11:38 IST | deploy/gate of edd7df65, check passed |
+| jobs | `edd7df65` | 1 Nov 11:38 IST | deploy/gate of edd7df65, check passed |
 | live-signals | `6a0b6c3f` | 31 Oct 03:02 IST | deploy collector 6a0b6c3f, check passed |
-| market-data | `d560e6eb` | 1 Nov 11:02 IST | deploy/gate of d560e6eb, check passed |
-| trades | `d560e6eb` | 1 Nov 11:02 IST | deploy/gate of d560e6eb, check passed |
-| web | `d560e6eb` | 1 Nov 11:02 IST | deploy/gate of d560e6eb, check passed |
+| market-data | `edd7df65` | 1 Nov 11:38 IST | deploy/gate of edd7df65, check passed |
+| trades | `edd7df65` | 1 Nov 11:38 IST | deploy/gate of edd7df65, check passed |
+| web | `edd7df65` | 1 Nov 11:38 IST | deploy/gate of edd7df65, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 1 Nov 11:38 IST · `edd7df65` · deployed, check passed · T-2472, T-2593, T-2598, T-2599, T-2602
 - 1 Nov 11:02 IST · `d560e6eb` · deployed, check passed · T-2590
 - 1 Nov 10:52 IST · `96a9af85` · deployed, check passed · T-2557, T-2559, T-2597
 - 1 Nov 10:40 IST · `9ef71b14` · deployed, check passed · T-2554, T-2589
 - 1 Nov 09:53 IST · `f31256a7` · deployed, check passed · every service at f31256a7; no ticket names this commit
-- 1 Nov 09:44 IST · `45b061c4` · deployed, check passed · every service at 45b061c4; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (79):
+**Open P0/P1 tickets** (78):
 
 - T-1514 P0 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-2031 P0 (in review): A re-entered leg of the same contract gets levels from a stale anchor entry (NIFTY 22700PE leg 4: bought 79.2…
@@ -54,15 +54,14 @@
 - T-2127 P1 (in review): Approve route still accepts a written-reason approval for a WATCH row when called directly; it must refuse an…
 - T-2132 P1 (in review): Service alerts: tier stays INFO (Dashboard critical count and tab counter miss them); decisions cannot alert…
 - T-2139 P1 (in review): After T-2050: the Tracker's STOP_HIT / TRAILING_STOP_HIT price alert still fires on MIA's trailed stop, not t…
-- … and 54 more (Development page)
+- … and 53 more (Development page)
 
-**Waits on the owner** (3; the Development page's Needs you rule):
+**Waits on the owner** (2; the Development page's Needs you rule):
 
-- T-1939 (in review): Charts manual watch tools stay usable on a phone
 - T-2075 (in review): Phone: Desk Watching keeps price and state readable
 - T-1547 (in review): Verify by hand in a browser: market-rule sources the automated fetch could not read (BSE notices, SEBI PDF, C…
 
-**In-session checks pending** (153; open tickets whose notes say Monday or in session):
+**In-session checks pending** (151; open tickets whose notes say Monday or in session):
 
 - T-1002 (in review): A background loop that fails continuously raises one clear incident, and warnings show the error type
 - T-1005 (in review): One alert per trade: merge idea and own-position alerts for the same instrument
@@ -89,7 +88,7 @@
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
 - T-1514 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-1519 (in review): System: a failing service shows what to do and a safe Restart button
-- … and 128 more (Development page)
+- … and 126 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in

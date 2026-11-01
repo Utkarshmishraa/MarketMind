@@ -15,7 +15,8 @@ import {
   DRAWERS, QUESTIONS, QUESTION_IDS, liquidity, liquidityChecks, parseDeepLink, pickerContracts, requestPlan,
   toLots, ageText,
 } from '../components/market-insight/model.js';
-import { GLOSSARY, TEACH, TOUR } from '../components/market-insight/teach.js';
+import { TEACH, TOUR } from '../components/market-insight/teach.js';
+import { glossaryEntry, glossaryFor } from '../lib/glossary.js';
 import { insightContext } from '../hooks/useMarketInsight';
 import { configContext } from './support/config-context.js';
 import { DataStateBar, StaleAfterContext } from '../components/market-insight/ui.jsx';
@@ -427,7 +428,7 @@ describe('context band and questions', () => {
 
 describe('teaching layer', () => {
   it('every term used by a question exists in the glossary; the tour has five steps', () => {
-    for (const t of Object.values(TEACH)) for (const term of t.terms) expect(GLOSSARY[term], term).toBeTruthy();
+    for (const t of Object.values(TEACH)) for (const term of t.terms) expect(glossaryEntry(term), term).toBeTruthy();
     expect(TOUR).toHaveLength(5);
     expect(new Set(TOUR.map(s => s.target))).toEqual(new Set(['band', 'questions', 'answer', 'drawers', 'desk']));
   });
@@ -436,17 +437,17 @@ describe('teaching layer', () => {
     expect(T({ q: 'q2' })).not.toContain('Learn: Short build-up');
     expect(T({ q: 'q2', ui: { learn: true } })).toContain('Learn: Short build-up = price down with OI up: consistent with new writing, not proof');
     expect(T({ q: 'q1', ui: { aWhy: true } })).toContain('the concentrations are the top strike per side with their runner-up');
-    expect(T({ ui: { term: 'pcr' } })).toContain('A high PCR can mean put writing or put hedging; OI cannot tell which.');
+    expect(T({ ui: { term: 'pcr' } })).toContain('A high number can mean put selling or put buying for protection, so no level is a signal.');   // T-2551: plain words
     const tour = renderToStaticMarkup(<InsightScreenView symbol="NIFTY" symbols={['NIFTY']} pair="NIFTY_BANKNIFTY" q="q1" strike={null} drawer={null} now={F.NOW}
       actions={actions} renderers={FIXTURE_RENDERERS} staleAfter={180} ui={{ ...UI, tour: 1 }} data={SCREEN_DATA} />);
     expect(text(tour)).toContain('Tour 1 of 5');
   });
 
   it('teaches no threshold as a signal and no support/resistance claim', () => {
-    const all = [...Object.values(GLOSSARY).flatMap(g => [g.plain, g.product]), ...Object.values(TEACH).flatMap(t => [t.why, t.learn])].join(' ');
+    const all = [...glossaryFor('options').map(g => g.text), ...Object.values(TEACH).flatMap(t => [t.why, t.learn])].join(' ');
     expect(all).not.toMatch(/\b(0\.7|1\.2|1\.0)\b|bullish above|bearish below|price will/i);
     expect(all.replace(/No evidence it acts as support or resistance/g, '')).not.toMatch(/acts as (support|resistance)/i);
-    expect(GLOSSARY.maxpain.plain).toMatch(/summed intrinsic value/);
+    expect(glossaryEntry('maxpain').text).toMatch(/summed intrinsic value/);
   });
 });
 

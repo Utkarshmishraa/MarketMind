@@ -4,14 +4,15 @@
 // T-993 part 5: the "Ideas vs your own calls" pair heads the card: it is the same groups summed by the server
 // (by_idea_type.scoreboard), so it stays in this one home instead of a second card with a second grouping.
 import {ideaTypeRows} from './idea-types';
+import EmptyState from '@/components/ui/EmptyState';
 import styles from './PersonalTrades.module.css';
 
 export default function IdeaTypeResults({byIdeaType}) {
   const view = ideaTypeRows(byIdeaType);
   return <section className={styles.performanceCard} aria-labelledby="pt2-idea-types" data-content-card data-testid="idea-type-results">
     <h3 id="pt2-idea-types" className={styles.sub}>Results by idea type</h3>
-    {!view ? <p className={styles.empty}>Not available: the trades service did not send results by idea type.</p>
-      : view.empty ? <p className={styles.empty}>No closed trades in this period.</p>
+    {!view ? <EmptyState state="unavailable" reason="the trades service did not send results by idea type. They show again with its next answer." />
+      : view.empty ? <EmptyState title="No closed trades in this period" reason="Each trade you close adds to its idea type here. Pick a longer period to see older trades." />
         : <>{view.scoreboard.length ? <table className={styles.table} data-testid="ideas-vs-own">
           <caption className={styles.dim}>Ideas vs your own calls</caption>
           <thead><tr><th scope="col">Came from</th><th scope="col" className={styles.r}>Trades</th>

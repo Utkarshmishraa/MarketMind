@@ -197,7 +197,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
     pcr: <p>{fixed(pcrW.corridor, 2)} puts per call over the {pcrW.corridorWindow}; {fixed(pcrW.recorded, 2)} over the {pcrW.recordedWindow}. {PCR_WHY}</p>,
   };
   const kpis = optionsKpis({ symbol, oiQuery: data.oi, staleAfter, closed, expiry, withheld })
-    .map(k => (DETAIL[k.id] ? { ...k, detail: DETAIL[k.id] } : k));
+    .map(k => (DETAIL[k.id] ? { ...k, detail: <>{DETAIL[k.id]}{k.detail ? <p>{k.detail}</p> : null}</> } : k));
   const age = oi?.timestamp ? { asOf: oi.timestamp, staleAfterS: staleAfter ?? undefined, closed } : {};
   const atmStamp = data.atm?.data?.timestamp || data.atm?.data?.as_of || null;
   const atmAge = atmStamp ? { asOf: atmStamp, staleAfterS: staleAfter ?? undefined, closed } : {};

@@ -20,12 +20,16 @@ const ALLOWED = [
   new RegExp(`^price-vs-oi/(data|dates)/${SYMBOL}$`),
   /^fyers\/status$/,
   /^provider\/status$/,
+  // T-2456 part 2: ONE stock's day change on Options (market-data's bounded NSE quote batch, stream first; read only)
+  /^market\/quotes$/,
 ];
 
 // Query strings are rebuilt from known keys with simple values only (no free text reaches the service).
 const QUERY_KEYS = new Set(['range', 'interval', 'date', 'range_mode', 'time_str', 'trade_date', 'strike', 'option_type',
-  'mode', 'limit', 'expiry']);
+  'mode', 'limit', 'expiry', 'symbols']);
 const QUERY_VALUE = /^[A-Za-z0-9_.:-]{1,24}$/;
+// symbols: exactly one NSE instrument (the route's own rule, market_data/api.py market_quotes; M&M keeps its "&")
+const KEY_VALUE = Object.freeze({symbols: /^NSE:[A-Z0-9&._-]{1,30}$/});
 
 /** '/api/<path>?<query>' for an allowed Insight read path, or null. `segments` are the catch-all route segments. */
 export function insightRelayPath(segments, search = '') {
@@ -35,7 +39,7 @@ export function insightRelayPath(segments, search = '') {
   const params = new URLSearchParams(search || '');
   const kept = new URLSearchParams();
   for (const [key, value] of params) {
-    if (QUERY_KEYS.has(key) && QUERY_VALUE.test(value)) kept.append(key, value);
+    if (QUERY_KEYS.has(key) && (KEY_VALUE[key] || QUERY_VALUE).test(value) && !(key === 'symbols' && kept.has(key))) kept.append(key, value);
   }
   const qs = kept.toString();
   return `/api/${path}${qs ? `?${qs}` : ''}`;

@@ -430,7 +430,9 @@ export function historyRetryDelay(failures, normalPollMs = 60_000) {
 export function emptyState({ retrySeconds = null, error = '', count = 0, phase = null, symbol = '' } = {}) {
   if (error) {
     if (isKiteReason(error)) return { kind: 'kite', reconnect: true, text: `${error} Reconnect Zerodha in Settings.` };
-    return { kind: 'error', reconnect: false, retry: true, text: `Chart unavailable: ${error}${retrySeconds === null ? '' : ` · retrying in ${retrySeconds} s`}` };
+    // T-2564: `text` keeps the old one-line form (aria, logs); the face shows `message` and the raw error only as `detail`
+    return { kind: 'error', reconnect: false, retry: true, text: `Chart unavailable: ${error}${retrySeconds === null ? '' : ` · retrying in ${retrySeconds} s`}`,
+      message: retrySeconds === null ? '' : `Trying again in ${retrySeconds} s.`, detail: error };
   }
   if (count > 0) return null;
   const next = phase?.next ? dayLabel(phase.next) : null;

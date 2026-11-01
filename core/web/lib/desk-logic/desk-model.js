@@ -10,6 +10,7 @@
   const {percentOf, sentenceMoney, signedNumber} = require('../ui-core/money.js');   // T-2507: the shared rupee format (whole rupees, true minus)
   const {moneyFromEntry} = require('./fmt-core.js');   // T-2376: the one per-lot money rule
   const TF = require('../trade-focus.js');   // where an alert on your own trade opens (shared with the alert rail)
+  const {needsYou} = require('../alert-view.js');   // T-2592: the one alert view-model (needs you)
   const {num, price, words, istClock, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
   // T-1655: the Desk list's row model (buildDesk and everything it uses) lives in desk-rows.js, shared with the Charts list
@@ -432,7 +433,7 @@
     if (newest) {
       const a = newest.latest, crit = newest.tier === 'critical';
       const acts = [];
-      if (!readOnly && !isAcked(newest) && (newest.tier === 'critical' || newest.tier === 'action')) acts.push({id: 'ack', label: 'Acknowledge', group: newest.id});
+      if (!readOnly && needsYou(newest, isAcked(newest))) acts.push({id: 'ack', label: 'Acknowledge', group: newest.id});
       if (!readOnly && !isAcked(newest) && newest.tier === 'action') { acts.push({id: 'snooze', label: 'Snooze 5 min', minutes: 5, group: newest.id}); acts.push({id: 'snooze', label: 'Snooze 15 min', minutes: 15, group: newest.id}); }
       steps.push({n: 1, id: 'alert', title: 'Alert', state: crit && !isAcked(newest) ? 'now' : newest.tier === 'action' && !isAcked(newest) ? 'warn' : 'done',
         chip: {text: isAcked(newest) ? 'ACKNOWLEDGED' : newest.tier.toUpperCase(), tone: crit ? 'crit' : newest.tier === 'action' ? 'act' : 'info'},
@@ -937,7 +938,7 @@
     const crit = [...(model.critical || [])].sort((x, y) => atOf(y.group) - atOf(x.group));
     const byId = id !== 'latest' && crit.find(c => hit(c.group));
     if (byId) return byId;
-    const open = model.rows.filter(r => r.lane !== 'ended').flatMap(r => (r.alerts || []).filter(g => !acked(g) && (g.tier === 'critical' || g.tier === 'action')).map(g => ({key: r.key, row: r, group: g})));
+    const open = model.rows.filter(r => r.lane !== 'ended').flatMap(r => (r.alerts || []).filter(g => needsYou(g, acked(g))).map(g => ({key: r.key, row: r, group: g})));
     const idea = id !== 'latest' ? model.rows.find(r => r.lane !== 'ended' && r.kind === 'idea' && String(r.src?.event_id ?? '') === id) : null;
     return (id !== 'latest' && open.find(o => hit(o.group))) || (idea ? {key: idea.key, row: idea, group: null} : null)
       || crit[0] || open.sort((x, y) => atOf(y.group) - atOf(x.group))[0] || null;
@@ -1083,15 +1084,15 @@
     const k = [];
     k.push({id: 'decide', label: 'Ready', loading, value: String(dec.total), unit: dec.total === 1 ? 'idea' : 'ideas', reason: monReason,
       change: newest ? `newest ${istClock(new Date(newest).toISOString())}` : '', state: dec.total ? 'dec' : 'info',
-      asOf: mon, staleAfterS: 60, source: 'GET /monitor queue desk_action TAKE: every check passes (server verdict)', help: 'Ideas on which every check passes; nothing else is ever listed here'});
+      asOf: mon, staleAfterS: 60, source: 'GET /monitor queue desk_action TAKE: every check passes (server verdict)'});
     const top = topReason(wat.rows);
     k.push({id: 'watch', label: 'Not takeable now', loading, value: String(wat.total), reason: monReason,
       change: wat.total && top ? top : '', state: 'info',
-      asOf: mon, staleAfterS: 60, source: 'GET /monitor queue desk_action WATCH: each with its one blocking reason', help: 'Ideas you cannot take now; each row says what blocks it'});
+      asOf: mon, staleAfterS: 60, source: 'GET /monitor queue desk_action WATCH: each with its one blocking reason'});
     const day = deskDayLine(desk, d.monitor);
     k.push({id: 'alerts', label: 'Alerts today', loading, value: day.alerted === null ? null : String(day.alerted),
       reason: monReason || 'GET /monitor has no notification summary', change: day.info || '', state: 'info',
-      asOf: mon, staleAfterS: 60, source: 'GET /monitor silenced (alerts that reached you today)', help: 'Idea alerts that reached you today; Review › Alert history lists every one'});
+      asOf: mon, staleAfterS: 60, source: 'GET /monitor silenced (alerts that reached you today)'});
     const b = d.watch?.bias || null;
     const side = b && b.state !== 'UNAVAILABLE' && b.side ? ({CALLS: 'Calls', PUTS: 'Puts', NONE: 'None'}[b.side] || words(b.side)) : null;
     const watchAt = at.watch || null;
@@ -1101,7 +1102,7 @@
       reason: closedContext ? context.line : b ? (b.reason || 'NIFTY bias unavailable') : 'GET /desk/watch not readable',
       change: closedContext ? context.age.text : b && b.since_ist ? `since ${b.since_ist}` : '', state: b && b.state === 'STALE' ? 'act' : 'info',
       asOf: closedContext ? now : watchAt && b && num(b.age_seconds) ? watchAt - b.age_seconds * 1000 : watchAt, staleAfterS: 600,
-      source: 'GET /desk/watch bias (NIFTY context rule, closed 5-minute bars): context, not a price and not a signal', help: 'Which side the NIFTY context rule favours today; context only'});
+      source: 'GET /desk/watch bias (NIFTY context rule, closed 5-minute bars): context, not a price and not a signal'});
     return k;
   }
   const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, SETTINGS, LANES: DESK_LANES, laneEmpty, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, FOLDED_ON_PHONE, ideaStage, endedCounts, laneOrder, lanesInOrder, viewRows, assetSections: R.assetSections, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, stopFillFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines,

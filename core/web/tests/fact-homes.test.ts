@@ -13,6 +13,7 @@ import {describe, expect, it} from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {BANNED_CASED, CAPS_CODE, CAPS_OK} from './support/plain-words-guard';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REG = JSON.parse(fs.readFileSync(path.join(ROOT, 'lib/fact-homes.json'), 'utf8'));
@@ -389,7 +390,23 @@ export const RETIRED_COPIES: Array<[string, string, string]> = [
   ['lib/desk-logic/desk-review.js', 'r2', 'M5: lib/ui-core/money.js'],
   ['lib/desk-logic/desk-review.js', 'sgn', 'M5: lib/ui-core/money.js signedNumber'],
   ['lib/desk-logic/desk-review.js', 'fix', 'M5: lib/ui-core/money.js exactMoney'],
+  // T-2592 (target architecture view 03): one alert view-model, lib/alert-view.js
+  ['components/personal/trade-alerts.js', 'tradeAlertsView', 'T-2592: lib/alert-view.js tradeAlertLines'],
+  ['components/personal/PersonalTrades.jsx', 'NEEDS_YOU', 'T-2592: lib/alert-view.js needsYouTier'],
+  ['lib/desk-logic/desk-view.js', 'newSinceText', 'T-2592: lib/alert-view.js newSince'],
+  ['components/alerts-global/monitor-paths.js', 'DASHBOARD_MONITOR_PATH', 'T-2592: one /monitor read per tab (view=dashboard deleted)'],
 ];
+
+// T-2592: the needs-you rule (a critical or action tier, not acknowledged) is lib/alert-view.js needsYou / needsYouTier;
+// no component or model spells it out again.
+describe('one alert view-model: no inline needs-you rule (T-2592)', () => {
+  it('no file outside lib/alert-view.js tests a tier for critical or action itself', () => {
+    const inline = /([\w$.?]+)\.tier\s*===\s*'critical'\s*\|\|\s*\1\.tier\s*===\s*'action'/;
+    const found = [...walk(path.join(ROOT, 'components')), ...walk(path.join(ROOT, 'lib')), ...walk(path.join(ROOT, 'hooks'))]
+      .map(rel).filter(f => f !== 'lib/alert-view.js' && inline.test(stripComments(read(f))));
+    expect(found).toEqual([]);
+  });
+});
 const defines = (src: string, name: string) => new RegExp(`(function\\s+${name}\\s*\\(|(const|let|var)\\s+${name}\\s*=|export\\s*\\{[^}]*\\b${name}\\b)`).test(stripComments(src));
 
 describe('one computation per fact: replaced copies stay deleted', () => {
@@ -432,18 +449,7 @@ describe('shared formatters only (lib/ui-core/money.js, lib/ist-format.js, lib/u
 });
 
 // ── 5. KPI strips and card faces ────────────────────────────────────────────────────────────────────────────────────
-export const BANNED = /\b(PCR|OI|ATM|FIFO|p95|CHASE|DECIDE|SHADOW)\b|\bfamil(y|ies)\b|\bgates?\b/i;
-const BANNED_CASED = (text: string) => {
-  const m = BANNED.exec(text);
-  if (!m) return false;
-  return m[1] ? /^(PCR|OI|ATM|FIFO|p95|CHASE|DECIDE|SHADOW)$/.test(m[1]) : true;
-};
-
-// T-2522: an ALL-CAPS word of 3+ letters (with or without underscores) on a tile face is a served code, except the
-// market names and abbreviations a trader reads as words and the T-1445 STALE age chip.
-const CAPS_CODE = /\b[A-Z][A-Z0-9]{2,}(?:_[A-Z0-9]+)*\b/g;
-const CAPS_OK = new Set(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX', 'IST', 'LTP', 'GTT', 'VIX', 'NSE', 'BSE', 'ATM', 'PCR',
-  'EMA', 'ATR', 'MIS', 'NRML', 'SEBI', 'STALE']);
+// the banned words and served-code rule: tests/support/plain-words-guard.ts (one list, shared with the KPI help guard)
 
 /** Each page's KPI strip as its builder returns it for an empty read (the strip always shows every tile). */
 async function kpiStrips(): Promise<Record<string, Array<{label: string}>>> {

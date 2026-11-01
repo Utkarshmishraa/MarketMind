@@ -9,9 +9,9 @@ const response = (status, body, etag) => new Response(status === 304 ? null : JS
 afterEach(() => vi.unstubAllGlobals());
 
 describe('T-1269 compact monitor read', () => {
-  it('uses the alerts view (the monitorAlerts dataset) and sends the last ETag on revalidation', async () => {
+  it('uses the alerts view (the monitor dataset with no Desk drawn) and sends the last ETag on revalidation', async () => {
     expect(MONITOR_PATH).toBe('/api/ideas/monitor?mode=live&view=alerts');
-    expect(DATASETS.monitorAlerts.path).toBe(MONITOR_PATH);
+    expect(DATASETS.monitor.path).toBe(MONITOR_PATH);
     const fetch = vi.fn().mockResolvedValueOnce(response(200, {view: 'alerts', alerts: []}, '"alerts-abc"'))
       .mockResolvedValueOnce(response(304, null, '"alerts-abc"'));
     vi.stubGlobal('fetch', fetch);
@@ -32,8 +32,8 @@ describe('T-1269 compact monitor read', () => {
     resetMonitorFeed();
   });
 
-  it('rejects an unexpected response shape instead of treating it as an alerts view', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(200, {alerts: []}, '"other"')));
-    await expect(readAlerts(null)).rejects.toThrow('unknown alerts view');
+  it('rejects an answer that is not a monitor body instead of treating it as one', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(200, [], '"other"')));
+    await expect(readAlerts(null)).rejects.toThrow('Monitor answered no body');
   });
 });

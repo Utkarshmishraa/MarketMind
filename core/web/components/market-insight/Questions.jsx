@@ -87,7 +87,7 @@ function AnswerCard({ id, ctx, facts, chips = null, drawers = [], extra = null, 
   }
   return (
     <MiCard name="answer" title={qTitle(id)} st={st} data={query?.data} staleAfter={ctx.staleAfter} className={s.answerCard}
-      info={<>{id === 'ref' ? `${TEACH.q4.why} ` : ''}{teach.why} {teach.learn} <span className={s.terms}>Terms: {teach.terms.map(t => <Term key={t} id={t} onOpen={ctx.actions.openTerm} />)}</span> Readings are context, never a recommendation.</>}>
+      info={<>{teach.why} {teach.learn} <span className={s.terms}>Terms: {teach.terms.map(t => <Term key={t} id={t} onOpen={ctx.actions.openTerm} />)}</span> Readings are context, never a recommendation.</>}>
       <Facts items={facts} tour={ctx.tourTarget === 'answer'} />
       {delta || chips ? <p className={s.delta}>{chips}{chips && delta ? ' ' : ''}{delta ? `Δ ${delta}` : ''}</p> : null}
       {ctx.learn ? <p className={s.learnLine}><strong>Learn:</strong> {teach.learn}</p> : null}

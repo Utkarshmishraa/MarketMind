@@ -13,6 +13,7 @@
   const {percentOf, sentenceMoney, signedNumber} = require('../ui-core/money.js');   // T-2507: the shared money and percent formats
   const {dayLabel, expiryInfo, expiryWords} = require('../market-calendar.js');   // T-2507: the one day label ("Fri 9 Oct")
   const {levelsOfItem, riskText} = require('../position-levels.js');   // T-2383: a card's levels, one place (shared with the Alert box)
+  const {needsYou} = require('../alert-view.js');   // T-2592: the one alert view-model (needs you)
   const {num, price, words, istClock, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
   // T-802: the desk model's dates follow its own clock (opts.now), so a fixed clock in a test or replay never shows a
@@ -1078,7 +1079,7 @@
     const groups = groupAlerts(m.alerts || [], m.alerts_policy?.group_window_seconds || m.config?.dedupe_seconds, {flood: floodOn});
     const loose = attachAlerts([...rows, ...closedLegs], groups);
     for (const row of rows) {
-      if (row.alerts.some(g => !isAcked(g) && (g.tier === 'critical' || g.tier === 'action')) && row.lane !== 'ended') {
+      if (row.alerts.some(g => needsYou(g, isAcked(g))) && row.lane !== 'ended') {
         row.tier = row.alerts.filter(g => !isAcked(g)).reduce((t, g) => (TIER_RANK[g.tier] > TIER_RANK[t] ? g.tier : t), row.tier || 'info');
       }
       row.snoozed = row.alerts.some(g => g.tier === 'action' && isSnoozed(g.id));

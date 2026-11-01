@@ -61,7 +61,7 @@ describe('your watchlist: the rule checks and the card in plain words', () => {
     expect(verdictView({...VERDICT, passes: true, text: 'Passes our checks'}).tone).toBe('good');
   });
 
-  it('a watching card says the price with its time, the distance to every level, what alerted and offers Bought / Remove', () => {
+  it('a watching card says the price with its time, the distance to every level, what alerted and offers Bought / Withdraw', () => {
     const v = watchCardView(card());
     const lines = Object.fromEntries(v.lines);
     expect(lines['Entry above']).toBe('219.00 (2.00 below the price, −0.9%)');
@@ -79,7 +79,7 @@ describe('your watchlist: the rule checks and the card in plain words', () => {
       position: {status: 'OPEN', quantity: 65, avg_price: 220, pnl: 650}}));
     expect(Object.fromEntries(v.lines)['Your Kite position']).toMatch(/^open 65 at 220.00, P&L /);
     expect(v.tone).toBe('bad');
-    expect(v.actions.map(a => a.mark)).toEqual(['CLOSED']);
+    expect(v.actions.map(a => a.mark)).toEqual(['CLOSED', 'WITHDRAWN']);   // T-2425: a bought call pasted by mistake can be withdrawn too
     const none = watchCardView(card({state: 'BOUGHT', position: null, position_note: 'no Kite position on this contract today', fresh: false, price_note: 'market closed'}));
     const lines = Object.fromEntries(none.lines);
     expect(lines['Your Kite position']).toBe('no Kite position on this contract today');
@@ -94,7 +94,7 @@ describe('your watchlist: the rule checks and the card in plain words', () => {
     expect(view.capNote).toMatch(/^2 older calls are listed without a live price/);
     expect(contractOptions([HIT])).toEqual([{value: '12345', label: 'NIFTY 3 Nov 2026 22750 CE · lot 65', item: HIT}]);
     expect(distanceText({level: 219, points: 0})).toBe('219.00 (at the price)');
-    expect(STATE_WORDS.WITHDRAWN).toBe('Removed');
+    expect(STATE_WORDS.WITHDRAWN).toBe('Withdrawn');
   });
 
   it('the Desk section renders the label, the add button and, in the form, search first with the paste path second', () => {

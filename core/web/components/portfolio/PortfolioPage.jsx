@@ -18,6 +18,8 @@ import { usePortfolio } from '@/hooks/usePortfolio';
 import QuoteAge from './QuoteAge';
 import { mapKiteHoldings, holdingValue } from './model';
 import {PageLayout} from '@/components/ui';
+import EmptyState from '@/components/ui/EmptyState';
+import ErrorState from '@/components/ui/ErrorState';
 import {ContractLink} from '@/components/chart/quick-view-context';
 
 // T-913: the session state comes from the one client session check (lib/trading-window marketSession over the schedule +
@@ -92,12 +94,18 @@ export default function PortfolioPage() {
   const kiteAt = portfolio.kiteHoldings.data?.syncedAt || portfolio.kiteHoldings.dataUpdatedAt || null;
   const kiteReason = portfolio.kiteHoldings.data && !portfolio.kiteHoldings.data.ok ? broker.detail || broker.title
     : portfolio.kiteHoldings.isError ? 'Kite holdings could not be read' : null;
+  // T-2560: a failed holdings read (no answer at all) is the shared error state with a Retry of this read only; Kite's own
+  // "not connected" answer stays the card's plain unavailable state
+  const readFailed = !portfolio.kiteHoldings.data && portfolio.kiteHoldings.isError;
   const kiteCard = {id: 'kite', title: 'Kite holdings', asOf: kite ? kiteAt : undefined, staleAfterS: 300, w: 2,   // wide (spec 3.3 R3: a table): its 6 columns never fit one column (t1095)
-    ...(kite ? {} : {state: kiteReason ? 'na' : undefined, reason: kiteReason || undefined}),
+    ...(kite || readFailed ? {} : {state: kiteReason ? 'na' : undefined, reason: kiteReason || undefined}),
     chip: <span className="ui-chip" data-tone={broker.tone === 'good' ? 'ok' : broker.tone === 'warn' ? 'act' : 'info'}>{kite ? 'read-only' : 'not read'}</span>,
-    body: <KiteHoldingsBody rows={kiteRows} broker={broker} showRupees={showRupees} checkedAt={portfolio.kiteHoldings.data?.syncedAt} />};
+    body: readFailed ? <ErrorState what="your Kite holdings" lastGood={null} onRetry={() => portfolio.kiteHoldings.refetch()}
+      detail={portfolio.kiteHoldings.error?.message || 'no answer'} />
+      : <KiteHoldingsBody rows={kiteRows} broker={broker} showRupees={showRupees} checkedAt={portfolio.kiteHoldings.data?.syncedAt} />};
   const holdingsView = useMemo(() => buildHoldingsView({rows: kiteRows, stories: (newsRead.data?.items || []).map((x) => mapStory(x)), closed: !marketOpen}), [kiteRows, newsRead.data, marketOpen]);
-  const viewCards = kite ? holdingsViewCards(holdingsView, {showRupees, kiteAt}) : [];
+  const newsState = {error: newsRead.error ? newsRead.error.message || 'no answer' : '', at: newsRead.dataUpdatedAt || null, retry: () => newsRead.refetch()};
+  const viewCards = kite ? holdingsViewCards(holdingsView, {showRupees, kiteAt, news: newsState}) : [];
   // T-2507 C (design 8.2): Holdings value, Today, Total P&L, Needs a look; cash is the Desk's Size card
   const kpis = holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook: kite ? holdingsView.actNow.length : null, showRupees, closed: !marketOpen});
   const cards = [...viewCards, kiteCard];   // act now / watch first (T-1473), then the Kite holdings table
@@ -124,7 +132,9 @@ export function KiteHoldingsBody({rows = [], broker = null, showRupees = false, 
     {broker ? <p className="ui-state" role="status" data-state={broker.state} title={broker.detail}>{broker.title}{showRupees ? '' : ' · P&L values hidden on this host'}</p> : null}
     {kite.valued.length ? <>
       <KiteHoldingsTable rows={kite.valued} showRupees={showRupees} checkedAt={checkedAt} />
-    </> : <p className="ui-state">Kite holdings are unavailable or empty. No substitute values are shown.</p>}
+    </> : rows.length ? <EmptyState state="unavailable" title="Kite sent holdings without values"
+        reason="No substitute values are shown. The table fills with Kite's next holdings read." />
+      : <EmptyState title="No holdings in Kite" reason="Kite reports no shares in your demat account. Shares show here once Kite lists them in your holdings." />}
     <p className="ui-state">Bought today (CNC) and F&amp;O positions: <a href="/personal-trades">Trades › Today</a></p>
   </section>;
 }

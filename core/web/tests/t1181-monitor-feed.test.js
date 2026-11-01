@@ -37,9 +37,9 @@ describe('one alert rule module', () => {
 });
 
 describe('one /monitor reader per tab', () => {
-  it('the Dashboard reads its own monitor view through its own query key; the shell owns acknowledgements', () => {
+  it('the Dashboard reads the tab\'s one monitor dataset; the shell owns acknowledgements', () => {
     const hook = read('../components/dashboard/useDashboard.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-    expect(hook).toMatch(/useDataset\('monitorDashboard'\)/);   // the shared dataset (hooks/query-core DATASETS, its URL in alerts-global/model.js)
+    expect(hook).toMatch(/useDataset\('monitor'\)/);   // T-2592: the one dataset (hooks/query-core DATASETS, its URL in alerts-global/monitor-paths.js)
     // T-1402: the Dashboard shows no Needs-you counts (the Alert box has them), so it reads no acknowledgement state at all
     expect(hook).not.toMatch(/useMonitorFeed|useAcks/);
   });
@@ -53,6 +53,6 @@ describe('one /monitor reader per tab', () => {
   it('only the shell hook fetches the monitor path', () => {
     const shell = read('../components/alerts-global/useGlobalAlerts.js');
     expect(shell).toMatch(/publishMonitor\(/);
-    expect(shell).toMatch(/readDataset\('monitorAlerts'\)/);
+    expect(shell).toMatch(/readMonitor\(/);   // T-2592: the same URL and sharing window as the pages' monitor dataset
   });
 });

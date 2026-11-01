@@ -45,13 +45,13 @@ Each row is either done in today's code or open with its board ticket; the board
 | 03 | No external forwarding | Done: no forwarder code; release mode says `sends_telegram: false` | — |
 | 03 | One Desk-to-trade link | Open: the idea match (T-2512) is the one link; the old Tracker link waits to be retired | T-1044 |
 | 03 | Advice kept apart from trade facts | Open | T-2591 |
-| 03 | One alert view-model, one `/monitor` poll per tab | Open (three 15 s polls today) | T-2592 |
+| 03 | One alert view-model, one `/monitor` poll per tab | In review: one `monitor` dataset per tab (view=alerts, view=desk while the Desk or Charts list is drawn; view=dashboard deleted) and `core/web/lib/alert-view.js` | T-2592 |
 | 04 | One live Kite writer across machines, seven-day buffer | Open, blocked until the cloud move (after 15 Nov) | T-1191 |
 | 04 | Every service has limits; capture keeps its share | Partly: memory limits set; on-demand tiers open | T-1172 |
 | 04 | Service token on every write | Done: writes need the token and come from this PC | — |
 | 05 | Promotion only with the owner's approval per family | Done: certified + owner-approved in `strategies.yaml` | — |
 | 05 | Holdout never reused | In review | T-1155 |
 | 05 | Past lot sizes and fees for old trades | Fees in review; lot sizes open | T-1157, T-1192 |
-| 05 | Trading constants in code are in the registry | Open | T-2594 |
+| 05 | Trading constants in code are in the registry | In review: `code_constants` covers ideas, trades and market-data; guard `tests/ops/architecture/test_t2594_trading_code_constants.py` | T-2594 |
 | Logs | Gate PASS/BLOCK and Desk approve/reject log lines | Open | T-2593 |
 | Runtime | Ideas memory growth re-measured | Open | T-2595 |

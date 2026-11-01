@@ -95,7 +95,7 @@ describe('T-2241 the screens on lean rows', () => {
     const waiting = tradeCards(lanes.closedToday[0], ctx);
     expect(waiting.map(c => c.id)).toEqual(['file']);
     expect(cardsText(waiting)).toMatch(/Reading this trade's file/);
-    expect(cardsText(tradeCards(lanes.closedToday[0], { ...ctx, tradeFileError: 'Trade Tracker unreachable' }))).toMatch(/This trade's file: .*Trade Tracker unreachable/);
+    expect(cardsText(tradeCards(lanes.closedToday[0], { ...ctx, tradeFileError: 'Trade Tracker unreachable' }))).toMatch(/Could not read this trade's file Details Trade Tracker unreachable/);   // T-2560: the raw reason only under Details
     const merged = buildLanes({ positions: { items: [] }, trades: withTradeDetail({ items }, FULL), now: NOW });
     const full = tradeCards(merged.closedToday[0], ctx);
     expect(full.map(c => c.id)).toEqual(tradeCards(buildLanes({ positions: { items: [] }, trades: { items: [FULL] }, now: NOW }).closedToday[0], ctx).map(c => c.id));
