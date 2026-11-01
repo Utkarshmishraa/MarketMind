@@ -6,7 +6,7 @@
 import {istClock, istDateKey} from './ist-format.js';
 import {dayLabel, eraFor, hmText, istNow} from './market-calendar.js';
 import {sessionTimes} from './session-phase.js';
-import {fixed, moveText} from './ui-core/money.js';
+import {fixed, moveText, signedNumber} from './ui-core/money.js';
 import {UNAVAILABLE_VALUE as NOT_AVAILABLE} from './missing-words.js';
 
 const isNum = v => v !== null && v !== undefined && v !== '' && typeof v !== 'boolean' && Number.isFinite(Number(v));
@@ -64,6 +64,31 @@ export function closedUntil(config, phase) {
   if (!phase.next) return {text: `${NOT_AVAILABLE} · next session not known (calendar unread)`, day: null};
   const open = sessionTimes(eraFor(config?.schedule, phase.next), config?.rules || {}).open;
   return {text: `Closed until ${dayLabel(phase.next)}${Number.isFinite(open) ? ` ${hmText(open)}` : ''}`, day: phase.next};
+}
+
+/**
+ * T-2456 part 2: a stock's day change from ONE market-data quote answer (GET /api/market/quotes?symbols=NSE:<SYM>: a
+ * Kite /quote body, stream first; `net_change` is Kite's last price minus the previous close). The change is worded by
+ * the shared move format (lib/ui-core/money.js moveText) with the price's own time; off-market the same answer is the
+ * last trade, said as such (`open`: the market is open now, lib/poll-cadence marketPhase). -> {price, pct, pts, at, text} | {text: 'Not available', reason} | null (not read yet).
+ */
+export function stockDayChange(body, symbol, {open = true} = {}) {
+  if (!body) return null;
+  const q = body.quotes?.[`NSE:${String(symbol || '').toUpperCase()}`];
+  if (!q) {
+    const pending = (body.pending || []).length > 0;
+    return {text: NOT_AVAILABLE, reason: pending ? 'the price is still being fetched' : 'market data has no quote for this stock'};
+  }
+  const close = isNum(q.ohlc?.close) && n(q.ohlc.close) > 0 ? n(q.ohlc.close) : null;
+  if (!isNum(q.last_price) || n(q.last_price) <= 0 || close === null) {
+    return {text: NOT_AVAILABLE, reason: close === null ? 'no previous close in the quote' : 'no last price in the quote'};
+  }
+  const price = n(q.last_price);
+  const pts = isNum(q.net_change) ? n(q.net_change) : price - close;
+  const pct = pts / close * 100;
+  const at = q.timestamp || q.last_trade_time || null;
+  return {price, pct, pts, at,
+    text: `${fixed(price)} · ${moveText(pct)} (${signedNumber(pts)}) today · ${open ? 'as of' : 'last trade'} ${istClock(at) || 'time unknown'}`};
 }
 
 /** One breadth figure for the whole app (the Insight feed's NIFTY 50 count, with its n). */
