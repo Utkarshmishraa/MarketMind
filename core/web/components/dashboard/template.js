@@ -6,7 +6,17 @@
 import {isNum, nextEvent, withoutUnavailable} from './model';
 import {signedNumber, moveText} from '../../lib/ui-core/money.js';
 import {monitorSymbols, storiesAbout} from '../../lib/story-match.js';
-import {WHY} from './teaching';
+
+/** T-2567: each KPI tile's (?) text, the one place: what the number is and where it comes from, then what to do when it
+ *  is amber or red. Plain words only (tests/t2567-kpi-help.test.js). */
+export const DASHBOARD_KPI_HELP = Object.freeze({
+  gap: 'How far NIFTY 50 opened above or below yesterday’s close, in points, from the exchange’s index prices (before the open, the pre-open price). Amber means it opened lower: read the NIFTY plan’s levels before acting on an idea.',
+  trend: 'The market trend of this morning’s plan (up, down or sideways), from the ideas service’s trend check on NIFTY. Amber means the reading is old: check the plan’s time before relying on it.',
+  stocks: 'How many NIFTY 50 companies are up and how many are down now, of those with a price, from the exchange’s index feed. Amber means more are falling than rising: read it as the market’s mood, not a signal.',
+  sectors: 'How many sectors of the selected index are up on average, and which one leads, from company prices. Amber means fewer than half are up: check whether your trades sit in the weak sectors.',
+  event: 'The next market event (a results day, a policy decision or an expiry), from the exchange and central bank calendar the morning plan reads. It is never red; an event close to now can move prices fast, so check your stops before it.',
+  news: 'How many news stories name a stock of your open trades or of an idea waiting on the Desk, from the news feed. It is never red; above zero, read those stories on the News page.',
+});
 
 const n = v => Number(v);
 
@@ -78,17 +88,17 @@ export function dashboardKpis(view) {
 
   return [
     {id: 'gap', label: gapLabel || 'Opening gap', ...gap, asOf: indexAsOf, staleAfterS: stale, closed,
-      help: 'NIFTY 50 at the open against the previous close, in points. Before the open it is the pre-open price against the close; not known before pre-open prices arrive.',
+      help: DASHBOARD_KPI_HELP.gap,
       source: 'market/indices indices[NIFTY].open (pre-open: last) vs previous_close; next session from the served schedule'},
-    {id: 'trend', label: 'Market trend', ...trendKpi, asOf: trend.asOf || view.planAsOf || null, staleAfterS: 24 * 3600, help: WHY.trend,
+    {id: 'trend', label: 'Market trend', ...trendKpi, asOf: trend.asOf || view.planAsOf || null, staleAfterS: 24 * 3600, help: DASHBOARD_KPI_HELP.trend,
       source: 'premarket-plan session_plan.bias (the ideas service regime snapshot)'},
-    {id: 'stocks', label: 'Stocks up / down', ...stocks, asOf: indexAsOf, staleAfterS: stale, closed, help: WHY.breadth,
+    {id: 'stocks', label: 'Stocks up / down', ...stocks, asOf: indexAsOf, staleAfterS: stale, closed, help: DASHBOARD_KPI_HELP.stocks,
       source: 'market/indices breadth.advances / declines / constituents_quoted (the shell\'s one read)'},
-    {id: 'sectors', label: 'Sectors up', ...sectorsUp, asOf: view.heatAsOf || null, staleAfterS: stale, closed, help: WHY.sectors,
+    {id: 'sectors', label: 'Sectors up', ...sectorsUp, asOf: view.heatAsOf || null, staleAfterS: stale, closed, help: DASHBOARD_KPI_HELP.sectors,
       source: 'dashboard members + quotes: sector averages of the selected index'},
-    {id: 'event', label: 'Next event', ...eventKpi, asOf: view.planAsOf || null, staleAfterS: 24 * 3600, help: WHY.events,
+    {id: 'event', label: 'Next event', ...eventKpi, asOf: view.planAsOf || null, staleAfterS: 24 * 3600, help: DASHBOARD_KPI_HELP.event,
       source: 'premarket-plan calendar.events_today (config/event_calendar.yaml); after the close calendar.events_next'},
-    {id: 'news', label: 'News on your trades', ...newsKpi, asOf: news.asOf || null, staleAfterS: 900, help: WHY.news,
+    {id: 'news', label: 'News on your trades', ...newsKpi, asOf: news.asOf || null, staleAfterS: 900, help: DASHBOARD_KPI_HELP.news,
       source: 'News feed: stories that name your symbols (Desk monitor, open trades and waiting ideas)'},
   ].map(k => (view.indexLoading && ['gap', 'stocks'].includes(k.id) && !view.closedUntil ? {...k, value: null, loading: true, change: undefined, reason: undefined}
     : k.value === null && !k.loading ? {...k, change: undefined} : k));   // T-584: reading, not "Not available", before the first index answer

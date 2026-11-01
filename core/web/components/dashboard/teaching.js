@@ -1,13 +1,5 @@
 // Page explanations remain available through why? and Help. Learn and Tour belong to the shell.
 
-export const WHY = {
-  trend: 'The market trend reading of the morning plan (the trend check on NIFTY): trending up, trending down or sideways. Context, not a signal.',
-  breadth: 'Advancing vs declining NIFTY 50 companies that have a quote, with how many were quoted. One breadth figure for the whole app.',
-  sectors: 'Equal-weighted average move of the priced companies in each sector of the selected index.',
-  events: 'The next market event in the exchange and RBI calendar the plan reads: today\'s while the market is open, the next session\'s after the close.',
-  news: 'Stories in the news feed that name a stock of your open trades or of an idea waiting on the Desk. The stories are on the News page.',
-};
-
 export const GLOSSARY = [
   ['Breadth', 'How many companies are up vs down. Always read it with its n ("49 quoted"): a count of 20 says less than a count of 50.'],
   ['Previous close', 'The official closing price of the last session. Every "change" on this page is measured from it unless it says "from open".'],

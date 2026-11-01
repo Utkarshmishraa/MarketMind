@@ -13,7 +13,8 @@ import {
   freshness, movers, indexName, eventsView, deskWaiting,
 } from '../components/dashboard/model.js';
 import { ageText } from '../lib/ist-format.js';
-import { WHY, GLOSSARY } from '../components/dashboard/teaching.js';
+import { GLOSSARY } from '../components/dashboard/teaching.js';
+import { DASHBOARD_KPI_HELP } from '../components/dashboard/template.js';
 import { buildView, DashboardView, dashboardCards } from '../components/dashboard/Dashboard.jsx';
 import { LAYOUT } from '../lib/ui-layout.js';
 import { dashboardKpis } from '../components/dashboard/template.js';
@@ -480,7 +481,7 @@ describe('plain dashboard toolbar and session wording', () => {
     expect(text(html)).not.toMatch(/Learn OFF|Tour|\b[DT]-\d{3}\b/);
   });
   it('explains every why and glossary entry without internal IDs', () => {
-    for (const value of [...Object.values(WHY), ...GLOSSARY.flat()]) expect(value).not.toMatch(/\b[DT]-\d{3}\b/);
+    for (const value of [...Object.values(DASHBOARD_KPI_HELP), ...GLOSSARY.flat()]) expect(value).not.toMatch(/\b[DT]-\d{3}\b/);
   });
 });
 
