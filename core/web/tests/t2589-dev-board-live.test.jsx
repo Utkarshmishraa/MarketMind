@@ -6,6 +6,7 @@
 import {afterAll, beforeAll, describe, expect, it, vi} from 'vitest';
 import {act} from 'react';
 import {installMiniDom} from './support/mini-dom.js';
+import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {releaseRows, todayLine, todayTickets, sectionUrl, stateWords, boardView, filterRows, VIEW} from '../lib/dev-board-view.js';
 
 const NOW = Date.parse('2026-11-01T10:00:00+05:30');
@@ -58,7 +59,7 @@ const press = node => { const key = Object.keys(node).find(k => k.startsWith('__
 describe('the releases and the Today line (view model)', () => {
   it('a release reads its IST time, commit, outcome in words and the tickets it shipped; else the row\'s own words', () => {
     const [first, second] = releaseRows(SUMMARY.releases);
-    expect(first.when).toBe('1 Nov 2026, 09:44 IST');
+    expect(first.when).toBe('1 Nov, 09:44 IST');
     expect([first.commit, first.outcome]).toEqual(['45b061c4', 'deployed, check passed']);
     expect(first.tickets).toEqual([{id: 'T-2584', title: 'Shell health stops waiting on the operations board'}]);
     expect(second.tickets).toEqual([]);
@@ -89,10 +90,10 @@ describe('the Development page', () => {
     const {default: DevelopmentBoard} = await import('../components/DevelopmentBoard.jsx');
     const host = document.createElement('div');
     const root = createRoot(host);
-    act(() => root.render(<DevelopmentBoard />));
+    act(() => root.render(<QueryClientProvider client={new QueryClient()}><DevelopmentBoard /></QueryClientProvider>));
     const text = host.textContent;
     expect(all(host, 'data-release').map(n => n.getAttribute('data-release'))).toEqual(['45b061c4', 'd4127a60']);
-    expect(text).toContain('1 Nov 2026, 09:44 IST · deployed, check passed');
+    expect(text).toContain('1 Nov, 09:44 IST · deployed, check passed');
     expect(text).toContain('rolled back to d4127a60');
     expect(text).toContain('Today: 1 release · 5 tickets moved: 2 finished, 3 built');
     expect(text).not.toContain('tickets closed');
@@ -103,7 +104,7 @@ describe('the Development page', () => {
     const {default: DevelopmentBoard} = await import('../components/DevelopmentBoard.jsx');
     const host = document.createElement('div');
     const root = createRoot(host);
-    act(() => root.render(<DevelopmentBoard />));
+    act(() => root.render(<QueryClientProvider client={new QueryClient()}><DevelopmentBoard /></QueryClientProvider>));
     const buttons = all(host, 'data-open-section');
     expect(new Set(buttons.map(b => b.getAttribute('data-open-section')))).toEqual(
       new Set(['needs_you', 'in_progress', 'todo', 'built', 'finished_week']));   // every count opens its list

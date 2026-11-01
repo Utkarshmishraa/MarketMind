@@ -55,7 +55,7 @@ def test_staged_paths_pick_their_generators():
     assert _names(regen.triggered([WEB_CSS], gens)) == ["ui_tokens"]          # a hand edit of an output
     assert _names(regen.triggered(["docs/architecture/owners.yaml"], gens)) == ["architecture", "owners_table"]
     assert _names(regen.triggered(["docs/architecture/diagrams/services.svg"], gens)) == ["architecture"]
-    assert _names(regen.triggered(["docs/board.json", "docs/BOARD.md"], gens)) == ["board"]
+    assert _names(regen.triggered(["docs/board.json", "docs/BOARD.md"], gens)) == ["board", "current_state"]   # T-2589
     assert "batches_table" in _names(regen.triggered(["core/config/batches.yaml"], gens))
     # T-2589: an unrelated commit triggers only the every-commit status block (its live part is outside git)
     assert [(g.name, why) for g, why in regen.triggered(["core/ideas/api.py", "README.md"], gens)] == [
