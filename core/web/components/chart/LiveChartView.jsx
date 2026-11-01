@@ -290,8 +290,8 @@ function PastIdeasCard({ ideas, loading = false }) {
   return (
     <section className={styles.card} aria-labelledby="live-chart-ideas" data-testid="live-chart-ideas">
       <h2 id="live-chart-ideas" className={styles.cardHead}>Past ideas on this symbol</h2>
-      {/* T-2563: the Desk's ideas read pending is not "no idea" */}
-      {loading && !ideas.length ? <Loading label="Loading the past ideas" lines={2} /> : ideas.length ? <ul className={styles.fillList}>
+      {/* T-2563: the Desk's ideas read pending is not "no idea"; one skeleton line, the height of the "no idea" line (CLS) */}
+      {loading && !ideas.length ? <Loading label="Loading the past ideas" lines={1} /> : ideas.length ? <ul className={styles.fillList}>
         {ideas.map(i => <li key={i.id ?? i.symbol}>{i.kind === 'OPTION' ? 'Option idea' : 'Stock idea'} · {String(i.status || '').toLowerCase()}{i.underlying_invalidation != null ? ` · invalidation ${fixed(i.underlying_invalidation)} (underlying)` : ''}</li>)}
       </ul> : <p className={styles.dim}>No MarketMind idea on this symbol today.</p>}
       <p><a href="/orchestrator">Open the Desk ›</a></p>
