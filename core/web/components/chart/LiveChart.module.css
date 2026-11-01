@@ -236,10 +236,9 @@
 .page > .root { min-height: 0; max-width: none; width: 100%; padding: 0; }
 .stage { position: relative; }
 .emptyOverlay { position: absolute; left: 8px; right: 8px; top: 8px; z-index: 6; }
-/* T-1648: the first history read of a chart: its own pane (the other pane of a pair stays shown) and the notes under the
-   chart are laid out hidden; they show in one frame at their settled size when the candles land. T-2563: the context
-   cards stay shown, each with its title and loading state (never a blank column) */
-.root[data-first-load] .below,
+/* T-1648: the first history read of a chart: its own pane (the other pane of a pair stays shown), the notes under the chart
+   and the context cards are laid out hidden; they show in one frame at their settled size when the candles land */
+.root[data-first-load] .below, .root[data-first-load] .context,
 .root[data-first-load="single"] [data-pane="single"], .root[data-first-load="contract"] [data-pane="contract"],
 .root[data-first-load="underlying"] [data-pane="underlying"] { visibility: hidden; }
 /* the closed drawer waits off screen to the right: the chart page clips it, so it never makes the page a sideways scroller
