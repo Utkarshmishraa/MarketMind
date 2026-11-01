@@ -27,16 +27,22 @@ fi
 
 # --tar <archive.tar> [label]: `mm guards` hands an LF git archive made on Windows; it is unpacked into /dev/shm (RAM),
 # checked, and removed again
+# T-2628: a temp dir below scripts/heavy-run.sh's HEAVY_TMP_MIN_FREE_MB stops the run at once with one plain line (a
+# full /dev/shm made a guard test time out with no reason, T-2614); each run removes only the folders it made, also
+# when it is stopped (EXIT / INT / TERM / HUP).
+HEAVY_RUN="$(dirname "${BASH_SOURCE[0]}")/heavy-run.sh"
 if [ "${1:-}" = --tar ]; then
   archive="${2:-}"; label="${3:-}"
   [ -f "$archive" ] || { echo "usage: guards.sh --tar <archive.tar> [label]   (no file '$archive')"; exit 2; }
+  space="$(source "$HEAVY_RUN" && heavy_tmp_space "${GUARDS_SHM:-/dev/shm}" guards)" \
+    || { echo "${space:-guards: no $HEAVY_RUN}"; echo "GUARDS FAILED $label: temp space"; exit 1; }
   shm="$(mktemp -d "${GUARDS_SHM:-/dev/shm}/mm-guards.XXXXXX")" || { echo "GUARDS FAILED $label: no work dir"; exit 1; }
-  if ! tar -x -C "$shm" -f "$archive"; then rm -rf "$shm"; echo "GUARDS FAILED $label: cannot unpack $archive"; exit 1; fi
+  trap 'rm -rf "$shm" "$shm.tmp"' EXIT
+  trap 'exit 130' INT; trap 'exit 143' TERM HUP
+  if ! tar -x -C "$shm" -f "$archive"; then echo "GUARDS FAILED $label: cannot unpack $archive"; exit 1; fi
   mkdir -p "$shm.tmp"
   TMPDIR="$shm.tmp" bash "${BASH_SOURCE[0]}" "$shm" "${label:-$archive}"
-  rc=$?
-  rm -rf "$shm" "$shm.tmp"
-  exit "$rc"
+  exit $?
 fi
 
 DIR="${1:-}"
@@ -49,8 +55,12 @@ MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
 JOBS="${GUARDS_JOBS:-6}"
 CACHE="${GATE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/marketmind-gate}"
 SHARDS_PY="$DIR/scripts/gate_shards.py"
+space="$(source "$HEAVY_RUN" && heavy_tmp_space "${TMPDIR:-/tmp}" guards)" \
+  || { echo "${space:-guards: no $HEAVY_RUN}"; echo "GUARDS FAILED $LABEL: temp space"; exit 1; }
 W="$(mktemp -d "${TMPDIR:-/tmp}/guards.XXXXXX")" || { echo "GUARDS FAILED $LABEL: no temp dir"; exit 1; }
 trap 'rm -rf "$W"' EXIT
+kill_tree() { local p; for p in $(ps -o pid= --ppid "$1" 2>/dev/null); do kill_tree "$p"; kill -TERM "$p" 2>/dev/null; done; }
+trap 'kill_tree $$; exit 130' INT; trap 'kill_tree $$; exit 143' TERM HUP   # the shards stop before W goes
 started=$(date +%s)
 KEY="${GUARDS_TREE_KEY:-}"
 case "$KEY" in *[!0-9a-z-]*) KEY="" ;; esac   # a key is a tree id and a digest, nothing a path could escape with

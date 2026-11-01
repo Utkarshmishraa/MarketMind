@@ -20,7 +20,7 @@ HOOK = (ROOT / ".githooks" / "pre-push").read_text(encoding="utf-8")
 def _tree(tmp_path, ok: bool):
     """A tree with the real guards.sh, its shard helper and manifest reader, and a one-test manifest."""
     t = tmp_path / "tree"
-    for rel in ("scripts/guards.sh", "scripts/gate_shards.py", "tests/ops/architecture/source_scan.py"):
+    for rel in ("scripts/guards.sh", "scripts/heavy-run.sh", "scripts/gate_shards.py", "tests/ops/architecture/source_scan.py"):
         (t / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / rel, t / rel)
     (t / "tests" / "guards.txt").write_text("tests/test_g.py\n", encoding="utf-8")

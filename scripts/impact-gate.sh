@@ -49,10 +49,17 @@ else
   BASE="$("${G[@]}" rev-parse --verify --quiet "${live:-none}^{commit}" 2>/dev/null \
           || "${G[@]}" rev-parse --verify --quiet origin/main 2>/dev/null || "${G[@]}" rev-parse "$SHA~1")"
 fi
+# T-2628: a temp dir below scripts/heavy-run.sh's HEAVY_TMP_MIN_FREE_MB stops the gate at once with one plain line (a
+# full /dev/shm made a guard test time out with no reason, T-2614); every temp file of the run (syntax check, plan,
+# jobs) goes under its own work dir, which goes on exit, also when the gate is stopped
+space="$(source "$REPO/scripts/heavy-run.sh" && heavy_tmp_space "${TMPDIR:-/dev/shm}" impact-gate.sh)" \
+  || { echo "$space"; echo "RELEASE GATE FAILED for $sha8: no temp space — do not deploy."; exit 2; }
 W="$(mktemp -d "${TMPDIR:-/dev/shm}/impact-gate.XXXXXX")" || { echo "impact-gate.sh: no work dir"; exit 2; }
 kill_tree() { local p; for p in $(ps -o pid= --ppid "$1" 2>/dev/null); do kill_tree "$p"; kill -TERM "$p" 2>/dev/null; done; }
 trap 'kill_tree $$; rm -rf "$W"' EXIT
+trap 'exit 130' INT; trap 'exit 143' TERM HUP
 S="$W/src"; mkdir -p "$S" "$W/res" "$W/tmp"
+export TMPDIR="$W/tmp"
 "${G[@]}" archive "$SHA" | tar -x -C "$S" || { echo "impact-gate.sh: git archive failed"; exit 2; }
 if [ -n "$CHANGED_IN" ]; then cp "$CHANGED_IN" "$W/changed.txt" && : >"$W/diff.txt"
 else

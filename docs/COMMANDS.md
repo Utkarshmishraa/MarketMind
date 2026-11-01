@@ -86,6 +86,10 @@ Rules that keep tripping agents:
   and docs name them as they are. Inside the images the code root stays `/opt/mia` (`/opt/aiad` for ai) and every data
   mount target is unchanged.
 - **WSL tests need `TMPDIR=/dev/shm`** (the WSL disk's fsync is slow; the orchestrator suite otherwise takes 25+ min).
+  `/dev/shm` is RAM (about 6 GB) shared by every agent's copies and test runs: `guards.sh`, `impact-gate.sh` and
+  `hotfix-check.sh` stop at once when their temp dir has less than `HEAVY_TMP_MIN_FREE_MB` (1024 MB, `scripts/heavy-run.sh`)
+  free, naming the dir and its free MB, and each removes only the folders it made (T-2628). What fills it, read-only:
+  `bash scripts/heavy-run.sh tmp-report /dev/shm` (WSL).
 - **Nothing heavy 08:15-15:45 IST on trading days** (gate, builds, load tests share the WSL VM with the live stack).
 - **One gate at a time, and no load tests during it:** timing tests fail under extra load.
 

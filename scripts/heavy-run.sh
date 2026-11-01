@@ -17,10 +17,13 @@
 #   heavy_freeze_jobs                   processes of a gate inside the change freeze: CPUs / 4, at least 2 (T-2384)
 #   heavy_gate_memory                   "<MemoryHigh MB> <MemoryMax MB>" of the gate's systemd scope, sized from the WSL
 #                                       memory limit (MemTotal): GATE_MEMORY_HIGH / _MAX, at most 3.5 / 4.5 GB below 10 GB
+#   heavy_tmp_space <dir> <who>         T-2628: 0 when the temp dir has HEAVY_TMP_MIN_FREE_MB free, else one plain line
+#                                       (dir, free MB, the floor) and 1; heavy_tmp_report <dir>: its entries, size, age
 # CLI (the host watchdog runs it through scripts/wsl-run.sh, which drops the page cache after the run):
 #   bash scripts/heavy-run.sh hold "<reason>"   new heavy runs wait (expires HOLD_MAX_MIN after the last refresh)
 #   bash scripts/heavy-run.sh release           lift the hold
 #   bash scripts/heavy-run.sh status            slots in use and the hold
+#   bash scripts/heavy-run.sh tmp-report [dir]  T-2628: what fills a temp dir (default /dev/shm), read-only
 # Values: deploy/ops.conf (DEV_MEMORY_GUARD = the one on/off switch, HEAVY_RUN_SLOTS, PW_GB_PER_WORKER, GATE_*); registered in
 # core/config/settings_registry.yaml. Retirement: docs/OPERATIONS.md "Dev memory guard".
 # How a slot is held: a small background holder takes flock on <dir>/slot.<n> and lives while the caller's shell does,
@@ -190,6 +193,40 @@ heavy_mem_low() {   # 0 when free WSL memory is below GATE_MIN_FREE_MB (0 = neve
   [ -n "$mb" ] && [ "$mb" -lt "$floor" ]
 }
 
+# T-2628 (1 Nov 2026, T-2614: a guard test timed out with no reason while /dev/shm, the RAM every agent's archive copy,
+# build and test temp folder shares, was full): the test runners (guards.sh, impact-gate.sh, hotfix-check.sh) check the
+# free space of their temp dir before they start and stop at once with one plain line naming the dir and its free MB.
+# HEAVY_TMP_MIN_FREE_MB: measured 1 Nov on the 5982 MB /dev/shm, one `mm guards` run peaks at 142 MB (99 MB archive + test
+# temp); the floor leaves room for that run and one gate beside it. MM_TMP_MIN_FREE_MB overrides it for one run.
+HEAVY_TMP_MIN_FREE_MB="${MM_TMP_MIN_FREE_MB:-1024}"
+heavy_tmp_free_mb() {   # dir -> free MB of the filesystem holding dir (`df -Pm`; MM_DF_OUTPUT=<file>: that text, tests)
+  { if [ -n "${MM_DF_OUTPUT:-}" ]; then cat "$MM_DF_OUTPUT"; else df -Pm "$1"; fi; } 2>/dev/null \
+    | awk 'NR == 2 && $4 ~ /^[0-9]+$/ {print $4}'
+}
+heavy_tmp_space() {   # dir who -> 0 when dir has HEAVY_TMP_MIN_FREE_MB free; else one plain line on stdout and 1 (an
+  # unreadable free space fails too: a run that cannot tell must not start into a full RAM disk)
+  local free
+  free="$(heavy_tmp_free_mb "$1")"
+  if [ -z "$free" ]; then
+    echo "$2: cannot read the free space of the temp dir $1 (df): not started"; return 1
+  fi
+  if [ "$free" -lt "$HEAVY_TMP_MIN_FREE_MB" ]; then
+    echo "$2: only $free MB free in the temp dir $1, below the $HEAVY_TMP_MIN_FREE_MB MB a test run needs" \
+         "(HEAVY_TMP_MIN_FREE_MB, scripts/heavy-run.sh): not started. What is there: bash scripts/heavy-run.sh tmp-report $1"
+    return 1
+  fi
+}
+heavy_tmp_report() {   # dir -> its top-level entries, largest first: MB, age in minutes, path. Read-only (lists, never
+  # removes: the lead decides what goes)
+  local d="${1:-/dev/shm}" now e
+  now=$(date +%s)
+  echo "$d: $(heavy_tmp_free_mb "$d") MB free"
+  for e in "$d"/* "$d"/.[!.]*; do
+    [ -e "$e" ] || continue
+    printf '%8s MB %8s min  %s\n' "$(du -sm "$e" 2>/dev/null | cut -f1)" "$(( (now - $(stat -c %Y "$e")) / 60 ))" "$e"
+  done | sort -rn
+}
+
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   set -u
   case "${1:-status}" in
@@ -199,6 +236,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
       if heavy__hold_active; then echo "hold: $(cat "$HEAVY_DIR/hold")"; else echo "hold: none"; fi
       echo "slots in use: $(ls "$HEAVY_DIR"/slot.*.owner 2>/dev/null | wc -l) of $(heavy__conf HEAVY_RUN_SLOTS 2)"
       if [ -n "$(ls "$HEAVY_DIR"/slot.*.owner 2>/dev/null)" ]; then echo "held by: $(heavy__busy)"; fi;;
-    *) echo "usage: heavy-run.sh hold <reason> | release | status" >&2; exit 2;;
+    tmp-report) heavy_tmp_report "${2:-/dev/shm}";;
+    *) echo "usage: heavy-run.sh hold <reason> | release | status | tmp-report [dir]" >&2; exit 2;;
   esac
 fi
