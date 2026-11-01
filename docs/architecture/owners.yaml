@@ -89,7 +89,6 @@ reasons:   # shared reason texts (YAML anchors), so one wording is used everywhe
   JS: &JS "jobs import collector in-process to replay or reconcile the engine's bars and rules offline"
   LS: &LS "collector imports the decision / research reference for the user-rule parity check"
   LR: &LR "collector imports strategy_lab in-process for the research view"
-  TR: &TR "trades imports backtest.outcomes.load_costs in-process"
   TS: &TS "trades console_compare imports the server's wealth_db in-process"
   OP: &OP "host-side ops script imports a service package in-process"
 
@@ -485,7 +484,6 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/ideas/paper_replay.py, imports: backtest, reason: *RL, ticket: T-1250}
     - {path: core/ideas/paper_scores.py, imports: backtest, reason: *RL, ticket: T-1250}
     - {path: core/ideas/session_outcomes.py, imports: backtest, reason: *RL, ticket: T-1250}
-    - {path: core/ideas/session_outcomes_router.py, imports: backtest, reason: *RL, ticket: T-1250}
     - {path: core/ideas/day_runs_router.py, imports: backtest, reason: "the TEST API of the one Test-a-day runner reads its run folders through its owner (backtest.sandbox.day_runs)", ticket: T-1392}
     - {path: core/ideas/day_review.py, imports: backtest, reason: "Day Review names each card's bar source (Kite, Kite-filled, our own recording) through the one reader backtest.core.recorded (design P6(a), display only)", ticket: T-1800}
     - {path: core/ideas/settings_overview.py, imports: backtest, reason: *RL, ticket: T-1250}
@@ -536,9 +534,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/collector/research.py, imports: strategy_lab, reason: *LR, ticket: T-1250}
     - {path: core/strategy_lab/replay.py, imports: collector, reason: *JS, ticket: T-1250}
     - {path: core/strategy_lab/user_replay.py, imports: collector, reason: *JS, ticket: T-1250}
-    - {path: core/trades/console_compare.py, imports: backtest, reason: *TR, ticket: T-1250}
     - {path: core/trades/console_compare.py, imports: src, reason: *TS, ticket: T-1250}
-    - {path: core/trades/personal_trades.py, imports: backtest, reason: *TR, ticket: T-1250}
     - {path: scripts/settings_overview.py, imports: ideas, reason: *OP, ticket: T-1250}
     - {path: scripts/t1023_calibration_study.py, imports: ideas, reason: *OP, ticket: T-1250}
 

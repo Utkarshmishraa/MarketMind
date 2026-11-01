@@ -11,7 +11,7 @@ from ideas.ideas.lifecycle import Idea
 from ideas.ideas.series import IST
 from ideas.ideas.store import IdeaStore
 from ideas.session_outcomes_router import build_router
-from backtest.outcomes import load_costs
+from option_charges import load_costs
 
 DAY = date(2026, 10, 6)
 CONTRACT = {"tradingsymbol": "X26OCT105CE", "instrument_token": 9, "underlying": "X", "expiry": "2026-10-27",

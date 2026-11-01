@@ -6,8 +6,10 @@ labeller (``backtest.outcomes.costs_for``), the signal-engine validation model a
 fills-based legs (``trades.fills_basis.charges``). No other module may compute option charges (guard:
 ``ideas/tests/test_t955_option_charges.py``).
 
-Standalone on purpose (like shared/session.py): standard library only, no imports from orchestrator,
-backtest, collector, trades or server. It works on the already-loaded config/costs.yaml dict;
+Standalone on purpose (like shared/session.py): standard library and the shared parse-once cache (config_cache) only,
+no imports from ideas, backtest, collector, trades or broker. ``load_costs`` is the one reader of config/costs.yaml
+(T-1250: moved here from backtest.outcomes, so ideas and trades read it without importing the research code); the
+formula works on that loaded dict;
 the rates and their primary sources (NSE circulars FA73061 / FATAX73524, BSE notice 20240927-37, NSE stamp page,
 SEBI Schedule III, zerodha.com/charges) are cited in costs.yaml itself.
 
@@ -28,11 +30,27 @@ Rules (one answer everywhere):
 from __future__ import annotations
 
 import math
+from hashlib import sha256
+from pathlib import Path
 from typing import Any
+
+CONFIG = Path(__file__).resolve().parent / "config"
 
 BSE_PREFIXES = ("SENSEX", "BANKEX")   # BSE-only index derivatives (SENSEX 50 included): exchange BFO
 UNAVAILABLE = None
 PARTS = ("brokerage", "stt", "exchange", "ipft", "sebi", "stamp_duty", "gst")
+
+
+def load_costs(path: Path | None = None) -> dict[str, Any]:
+    """config/costs.yaml with its ``config_version`` (content hash). T-2258 / T-2244: read every call (an edit applies on
+    the next call) but parsed once per file content (config_cache, a deep copy per caller): the Tracker's positions read
+    parsed it once per leg (~6 ms each) and its tick check twice per tick."""
+    from config_cache import parse_yaml
+    source = Path(path or CONFIG / "costs.yaml")
+    raw = source.read_bytes()
+    cfg = parse_yaml(raw, str(source)) or {}
+    cfg["config_version"] = sha256(raw).hexdigest()[:12]
+    return cfg
 
 
 def _rate(cfg: dict, block: str, key: str) -> float | None:

@@ -14,7 +14,7 @@ import pytest
 from trades import fills_basis as fb
 from trades.personal_trades import IST, PersonalConfig, PersonalTracker
 from trades.storage import TradeRepository
-from backtest.outcomes import load_costs
+from option_charges import load_costs
 
 COSTS = load_costs()
 KEY = ("NFO", "NIFTY26O1322200CE", "NRML")

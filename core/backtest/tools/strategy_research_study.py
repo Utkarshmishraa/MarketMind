@@ -171,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
 
     from backtest.core import gate_store
-    from backtest.outcomes import load_costs
+    from option_charges import load_costs
     config = load_config()
     root = args.root or data_root(config)
     gate = (gate_store._blocks_source(gate_store.CONFIG_DIR)[0] or {}).get("backtest_gate") or {}

@@ -7,7 +7,7 @@ from datetime import timedelta
 from ideas import session_outcomes as so
 from ideas.tests.test_t236_session_outcomes import ACT, CONTRACT, DAY, T1, at, by_id, make, store
 from quote_tape import DESK_TAPE_FILE, QuoteTape
-from backtest.outcomes import load_costs
+from option_charges import load_costs
 
 STOP = ("STOP_HIT", "10:40", 4.2, dict(targets_hit=0, return_pct=-17.6))          # risk 5.1 - 4.2 = 0.9, lot 100
 GAP = ("STOP_HIT", "10:40", 4.0, dict(targets_hit=0, return_pct=-21.6))           # candle opened through the stop

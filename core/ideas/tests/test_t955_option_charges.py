@@ -16,7 +16,8 @@ import option_charges
 from ideas import paper_ledger, risk_budget, session_outcomes
 from shared.contracts import option_facts
 from shared.contracts import daily_budget
-from backtest.outcomes import costs_for, load_costs
+from backtest.outcomes import costs_for
+from option_charges import load_costs
 from trades import fills_basis
 
 MIA = Path(__file__).resolve().parents[2]
@@ -148,3 +149,14 @@ def test_guard_no_other_module_computes_option_charges():
 def test_option_charges_is_standalone():
     text = (MIA / "option_charges.py").read_text(encoding="utf-8")
     assert not re.search(r"^\s*(from|import)\s+(ideas|backtest|trades|collector|src)\b", text, re.M)
+
+
+def test_costs_yaml_has_one_reader_in_the_shared_module():
+    """T-1250: load_costs lives in option_charges (shared), so the Tracker and ideas read costs.yaml without importing
+    the research package; old code: backtest.outcomes.load_costs and three import-boundary exceptions."""
+    from backtest import outcomes
+    assert not hasattr(outcomes, "load_costs")
+    assert COSTS["config_version"] and "brokerage" in COSTS
+    for rel in ("trades/personal_trades.py", "trades/console_compare.py", "ideas/session_outcomes_router.py"):
+        text = (MIA / rel).read_text(encoding="utf-8")
+        assert not re.search(r"^\s*(from|import)\s+backtest\b", text, re.M), rel

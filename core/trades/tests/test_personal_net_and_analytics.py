@@ -18,7 +18,7 @@ from trades.analytics_router import analytics_router, compute
 from trades.personal_trades import IST, PersonalConfig, PersonalTracker, personal_router
 from trades.storage import TradeRepository
 from fixtures.personal_synth import digest, generate
-from backtest.outcomes import load_costs
+from option_charges import load_costs
 
 COSTS = load_costs()
 KEY = ("NFO", "NIFTY26O0725000CE", "NRML")

@@ -329,7 +329,7 @@ def main(argv: list[str] | None = None) -> int:
         from ideas.ideas.lifecycle import time_limit_sessions
         from ideas.ideas.params import load_params
         from backtest.core import engine, stats
-        from backtest.outcomes import load_costs
+        from option_charges import load_costs
         from backtest.splits import load_validation
         root = _root(config)
         run_lock = single_run_lock(root)

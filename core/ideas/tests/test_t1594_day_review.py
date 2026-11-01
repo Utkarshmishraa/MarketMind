@@ -21,7 +21,7 @@ from ideas.inbox import HELD_BACKTEST, Inbox
 from ideas.tests.test_runtime import make_settings
 from ideas.tests.test_t236_session_outcomes import ACT, DAY, STOP, T1, WATCH, make, store
 from ideas.tests.test_backtest_gate_enforce import committed_gate_mode
-from backtest.outcomes import load_costs
+from option_charges import load_costs
 
 @pytest.fixture(autouse=True)
 def _gate_advisory(monkeypatch):

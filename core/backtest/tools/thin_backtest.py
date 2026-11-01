@@ -30,7 +30,8 @@ import shared.session
 from quote_tape import IST, TAPE_FILES, TapeReplay
 from backtest import splits
 from backtest.baseline import wilson_interval
-from backtest.outcomes import costs_for, load_costs
+from backtest.outcomes import costs_for
+from option_charges import load_costs
 from backtest.tools import replay_gate
 
 LABEL = "REPLAY / RECORDED DATA, PROVISIONAL: recorded quotes and the live idea outcomes; Kite never contacted"

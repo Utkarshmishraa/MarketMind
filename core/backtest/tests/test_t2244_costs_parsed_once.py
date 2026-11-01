@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import yaml
 
-from backtest.outcomes import load_costs
+from option_charges import load_costs
 
 
 def test_costs_are_parsed_once_per_content_and_an_edit_applies_at_once(tmp_path, monkeypatch):

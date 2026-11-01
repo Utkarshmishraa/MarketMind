@@ -19,7 +19,7 @@ from ideas import held_track as ht
 from ideas import paper_ledger as pl
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_t1343_alert_review import ledger_row
-from backtest.outcomes import load_costs
+from option_charges import load_costs
 
 COSTS = load_costs()
 RULE = ht.promotion_rule()

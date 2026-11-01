@@ -8,32 +8,17 @@ are supplied (``rules["fine_bars"]``); if it is still ambiguous it follows ``rul
 Labelling exit policy: the whole position exits at T1 or the stop, whichever trades first (a gap through the stop
 fills at the bar open, the worse price; a gap through T1 is filled at T1, the conservative price). When neither
 trades, the trade exits at the last close supplied (the caller limits ``bars`` to the horizon).
-Costs come from ``config/costs.yaml`` (:func:`load_costs`). Pure functions: no I/O except the loaders.
+Costs come from ``config/costs.yaml`` (``option_charges.load_costs``). Pure functions: no I/O except the loaders.
 """
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from hashlib import sha256
-from pathlib import Path
 from statistics import median
 from typing import Any
 
 
-CONFIG = Path(__file__).resolve().parents[1] / "config"
 OUTCOMES = ("T1_BEFORE_STOP", "STOP_FIRST", "NEITHER", "NO_DATA")
 AMBIGUOUS_RULES = ("stop_first", "target_first", "ohlc_path")
-
-
-def load_costs(path: Path | None = None) -> dict[str, Any]:
-    """config/costs.yaml with its ``config_version`` (content hash). T-2258 / T-2244: read every call (an edit applies on
-    the next call) but parsed once per file content (config_cache, a deep copy per caller): the Tracker's positions read
-    parsed it once per leg (~6 ms each) and its tick check twice per tick."""
-    from config_cache import parse_yaml
-    source = Path(path or CONFIG / "costs.yaml")
-    raw = source.read_bytes()
-    cfg = parse_yaml(raw, str(source)) or {}
-    cfg["config_version"] = sha256(raw).hexdigest()[:12]
-    return cfg
 
 
 # ── costs ─────────────────────────────────────────────────────────────────────────────────────────────────────

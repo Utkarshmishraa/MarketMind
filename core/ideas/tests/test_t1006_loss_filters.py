@@ -18,7 +18,8 @@ from ideas.ideas.series import IST, Bar
 from ideas.tests.test_t361_closed_bar_staged import (CONTRACTS, FLAT, PREV, SESSION, STAGED, minute,
                                                             option_series, path)
 from backtest.core import engine
-from backtest.outcomes import costs_for, load_costs
+from backtest.outcomes import costs_for
+from option_charges import load_costs
 
 COSTS = load_costs()
 SHIPPED = staged.staged_defaults()["loss_filters"]

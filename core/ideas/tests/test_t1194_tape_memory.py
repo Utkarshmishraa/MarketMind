@@ -19,7 +19,7 @@ from ideas import premarket_plan as pp
 from ideas import session_outcomes as so
 from ideas.tests.test_t236_session_outcomes import ACT, DAY, at, by_id, make, store
 from quote_tape import DESK_TAPE_FILE, IST, TAPE_FILE, TapeReplay
-from backtest.outcomes import load_costs
+from option_charges import load_costs
 
 START = at("09:15")
 STOP_TIMES = ("10:40", "11:15", "12:30", "13:45", "14:50")

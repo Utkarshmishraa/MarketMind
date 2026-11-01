@@ -251,7 +251,7 @@ def option_costs(fill: float, exit_fill: float, lot: float, costs_cfg: dict, spr
 
 
 def load_costs_config() -> dict:
-    from backtest.outcomes import load_costs
+    from option_charges import load_costs
     return load_costs()
 
 

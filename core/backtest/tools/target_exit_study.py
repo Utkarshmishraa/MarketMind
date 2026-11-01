@@ -825,7 +825,7 @@ def study_config() -> tuple[dict, dict, str]:
     """(staged params, costs config, ideas config_version) as committed: the one loader of the staged-option studies
     (this tool, partial_booking_study, confirmed_break_study)."""
     from ideas.ideas.params import load_params
-    from backtest.outcomes import load_costs
+    from option_charges import load_costs
     loaded = load_params()
     return loaded["staged"], load_costs(), loaded["config_version"]
 

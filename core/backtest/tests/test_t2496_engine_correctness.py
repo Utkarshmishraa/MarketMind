@@ -23,7 +23,8 @@ import option_charges
 from ideas.ideas.options import Contract
 from ideas.ideas.series import IST, Bar
 from backtest.core import engine, load_config
-from backtest.outcomes import label_managed_exit, label_option_trade, load_costs
+from backtest.outcomes import label_managed_exit, label_option_trade
+from option_charges import load_costs
 
 MODEL = engine.modelled_settings(load_config())
 STOP, MARKET = "STOP", "MARKET"   # backtest.outcomes entry orders (literal, so the old code fails per test)

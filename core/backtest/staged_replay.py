@@ -27,7 +27,7 @@ from ideas.ideas.rvol import SessionProfiles
 from ideas.ideas.simulate import by_session
 from ideas.ideas.staged import index_levels, simulate_staged, staged_defaults
 from ideas.test_mode import LABEL
-from backtest.outcomes import load_costs
+from option_charges import load_costs
 from backtest.paths import reports_dir
 from backtest.tools.catalogue import load_contracts, option_underlyings
 

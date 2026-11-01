@@ -12,7 +12,7 @@ from ideas import session_outcomes as so
 from ideas.ideas import personal_match
 from ideas.ideas.series import IST
 from ideas.tests.test_t236_session_outcomes import ACT, DAY, STOP, T1, at, by_id, make, store
-from backtest.outcomes import load_costs
+from option_charges import load_costs
 
 NOW = datetime.combine(DAY, datetime.strptime("15:30", "%H:%M").time(), IST)
 
