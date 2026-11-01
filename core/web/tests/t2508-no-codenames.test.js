@@ -13,7 +13,6 @@ const WEB = path.resolve(__dirname, '..');
 const DIRS = ['components', 'lib', 'hooks', 'app'];
 const WORD = /\b(?:MIA|AIAD)\b/;
 const SERVICE_WORD = /\b(?:Orchestrator|Signal [Ee]ngine)\b/;
-const OTHER_AGENT = /^(?:components\/(?:system|backtesting|paper-ledger|ai)\/)/;
 const ALLOWED = {
   // 'relative/path.js': {strings: ['exact string'], why: '...'}
 };
@@ -45,7 +44,7 @@ function scan() {
   for (const file of DIRS.flatMap(d => files(path.join(WEB, d)))) {
     const rel = path.relative(WEB, file).split(path.sep).join('/');
     for (const {line, text} of visibleStrings(file, readFileSync(file, 'utf8'))) {
-      if (!WORD.test(text) && (OTHER_AGENT.test(rel) || !SERVICE_WORD.test(text))) continue;
+      if (!WORD.test(text) && !SERVICE_WORD.test(text)) continue;
       // These are legacy input keys translated to plain output, never displayed themselves.
       if (rel === 'lib/ui-core/plain-words.js' && ['Orchestrator regime snapshot', 'Orchestrator session outcomes', 'Orchestrator inbox'].includes(text)) continue;
       if (ALLOWED[rel]?.strings.includes(text)) { used.add(`${rel}\0${text}`); continue; }

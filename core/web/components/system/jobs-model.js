@@ -160,7 +160,7 @@ export function jobsCardPlan(rows, {health, overviewFailed = false, healthFailed
   const out = [];
   if (needs.length) out.push({id: 'needs', title: 'Needs a look', urgency: needs.some(r => r.level === 'act') ? 'act' : 'watch', rows: needs});
   out.push({id: 'chain', title: 'After-close jobs', urgency: 'info', rows: chain, state: healthFailed ? 'na' : undefined,
-    reason: healthFailed ? 'the Orchestrator’s nightly job status did not answer' : undefined,
+    reason: healthFailed ? 'the ideas service’s nightly job status did not answer' : undefined,
     empty: rows.some(r => r.kind === 'chain') ? 'All in Needs a look' : 'No recorded run yet',
     // T-2532: when the chain ended is a glance row (its time); the full line (and when the machine can close) is its sentence
     ended: c.finished_at || c.close_line ? {at: c.finished_at ? istClock(c.finished_at) || 'Ended' : 'Not ended',
