@@ -133,8 +133,8 @@ export function ConfluenceTable({ data, filter, onOpenChart, compact = false }) 
                 <td><strong>{fixed(r.confluence?.score, 1)}</strong></td>
                 <td><Pill tone={biasTone(r.confluence?.final_bias)}>{enumLabel(r.confluence?.final_bias)}</Pill></td>
                 <td className="wrap"><div>{r.confluence?.signal || DASH}</div><div className={`${s.tiny} ${s.muted}`}>{r.confluence?.interpretation || DASH}</div></td>
-                <td><button type="button" className={s.btn} onClick={() => onOpenChart && onOpenChart(data.symbol, r.strike, 'CE')}>CE</button>{' '}
-                  <button type="button" className={s.btn} onClick={() => onOpenChart && onOpenChart(data.symbol, r.strike, 'PE')}>PE</button></td>
+                <td><button type="button" className={s.btn} aria-label={`Open ${data.symbol} ${fmtStrike(r.strike)} call chart`} onClick={() => onOpenChart && onOpenChart(data.symbol, r.strike, 'CE')}>CE</button>{' '}
+                  <button type="button" className={s.btn} aria-label={`Open ${data.symbol} ${fmtStrike(r.strike)} put chart`} onClick={() => onOpenChart && onOpenChart(data.symbol, r.strike, 'PE')}>PE</button></td>
               </tr>
             );
           }) : <tr><td colSpan={23} className="center">No strikes matched the active filter &quot;{filter}&quot;.</td></tr>}
