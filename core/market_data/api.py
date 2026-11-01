@@ -261,9 +261,12 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     @app.get("/api/market/historical/{instrument_token}/{interval}")
     async def market_historical(instrument_token: int, interval: str,
                                 from_: str = Query(alias="from", min_length=19, max_length=19),
-                                to: str = Query(min_length=19, max_length=19), oi: bool = False):
+                                to: str = Query(min_length=19, max_length=19), oi: bool = False,
+                                recheck: bool = False):
         """Bounded historical candles through the shared, rate-limited Kite client (T-287); held days are served from
-        the T-1520 day-piece cache, identical concurrent misses share one Kite call (counters on /health)."""
+        the T-1520 day-piece cache, identical concurrent misses share one Kite call (counters on /health).
+        T-2636 ``recheck=true``: the range is read fresh from Kite once per token, interval and trading session; the
+        body's ``readjusted`` says Kite re-adjusted the history (the token's held days were dropped)."""
         from datetime import datetime
         if interval not in {"minute", "3minute", "5minute", "10minute", "15minute", "30minute", "60minute", "day"}:
             raise KiteError("Unsupported historical interval", "INVALID")
@@ -273,11 +276,17 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
             raise KiteError("Historical range must use YYYY-MM-DD HH:MM:SS", "INVALID") from exc
         if start > end:
             raise KiteError("Historical range start must not follow end", "INVALID")
-        candles = await data.kite.historical(instrument_token, interval, start, end, oi=oi)
+        if recheck:
+            candles, readjusted = await data.kite.historical_read(instrument_token, interval, start, end, oi=oi,
+                                                                  recheck=True)
+            body = {"candles": candles, "readjusted": readjusted}
+        else:
+            body = {"candles": await data.kite.historical(instrument_token, interval, start, end, oi=oi)}
         # T-2273 (the busiest read: 45,806 a day): returned as a dict, FastAPI walked every candle value through
         # jsonable_encoder on the event loop before encoding it (375 bars ~1.1 ms, 7,500 bars ~24 ms; json.dumps
         # ~5x less). Candles are Kite JSON values (str / number), so they are encoded directly, same body.
-        return Response(json.dumps({"candles": candles, "provider": "KITE", "mode": "MONITOR_ONLY"},
+        body.update(provider="KITE", mode="MONITOR_ONLY")
+        return Response(json.dumps(body,
                                    separators=(",", ":")), media_type="application/json")
 
     @app.get("/api/market/option-chain-symbols")
