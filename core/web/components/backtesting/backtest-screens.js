@@ -216,6 +216,8 @@ export function closestView(body, limit = 8) {
       checks: list(r.checks).map(k => ({id: k.id, label: k.label, text: checkText(k)})),
     })), more: Math.max(0, all.length - limit),
     old: c.current === false ? 'This list comes from a test run for older rules.' : null,
+    // why nothing is listed (server's plain words: e.g. every candidate is an idea type not yet backed by research)
+    why: all.length ? null : (c.reason || null),
     bar: `Passing all tests needs ${t.trades ?? '?'} trades, ${t.sessions ?? '?'} trading days, a day-by-day t-score of ${t.t_stat ?? '?'}, `
       + `the false-discovery test at ${t.fdr_q ?? '?'} and ${t.holdout_trades ?? '?'} holdout trades.`,
     basis: c.basis || null,

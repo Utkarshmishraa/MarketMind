@@ -48,7 +48,10 @@ describe('closestView', () => {
     expect(closestView({}).state).toBe('missing');
     expect(closestView({closest_to_certified: {state: 'UNAVAILABLE', reason: 'no certification report found', cells: []}}))
       .toMatchObject({state: 'na', reason: 'no certification report found'});
-    expect(closestView({closest_to_certified: {state: 'EMPTY', cells: []}}).state).toBe('empty');
+    expect(closestView({closest_to_certified: {state: 'EMPTY', cells: []}})).toMatchObject({state: 'empty', why: null});
+    // live 1 Nov: an empty list says why nothing can pass (every candidate an unproven idea type), not "none waiting"
+    const why = 'none of the 8 candidate cells can be certified now: 8 idea type not yet backed by published research';
+    expect(closestView({closest_to_certified: {state: 'EMPTY', reason: why, cells: []}}).why).toBe(why);
     expect(closestView({closest_to_certified: {...BODY.closest_to_certified, current: false}}).old).toMatch(/older rules/);
   });
 
