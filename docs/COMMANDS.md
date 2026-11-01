@@ -502,8 +502,9 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
 ## Cleanup
 
 ```powershell
-# Docker build cache down to 6 GB (keeps recent layers, so the next deploy stays quick)
-docker builder prune -f --max-used-space 6gb
+# Docker build cache down to the 10 GB cap (T-2315; keeps recent layers and the pip/npm caches, so the next deploy stays
+# quick). Never `docker builder prune -a` / without a limit: that drops the dependency caches too
+docker builder prune -f --max-used-space 10gb
 # Leftover gate folders in WSL
 wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/run-gate.sh --cleanup   # never touches a running gate (T-1561)
 ```
