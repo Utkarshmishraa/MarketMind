@@ -20,3 +20,5 @@ deploy/**     text eol=lf
 docs/BOARD.md   text eol=lf
 docs/board.json text eol=lf
 .githooks/* text eol=lf
+# T-2589: the CURRENT_STATE status block is generated (scripts/current_state.py); LF like the board
+docs/CURRENT_STATE.md   text eol=lf

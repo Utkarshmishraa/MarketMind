@@ -15,6 +15,8 @@ Generators (each script stays the one owner of its rendering; this file only kno
     batches_table   scripts/batches_table.py --write  core/config/batches.yaml -> docs/BATCHES_AND_CALENDAR.md job table
     architecture    scripts/architecture_diagrams.py  compose/services/config files -> architecture SVGs + JSON
     board           scripts/tasks.py export           the task database / docs/board.json -> docs/BOARD.md
+    current_state   scripts/current_state.py --write  board + local-data deploy record -> docs/CURRENT_STATE.md status
+                                                      block (T-2589; runs on EVERY commit: its live part is outside git)
 Sources and outputs are read from the generators' own constants, never repeated here. A generator whose script is
 missing (a partial checkout) is skipped.
 """
@@ -43,6 +45,7 @@ class Generator:
     check: list[str]            # arguments that exit 1 when an output is stale
     sources: list[str]          # files or folders (ending in /) whose change needs a regeneration
     outputs: list[str]          # files or folders (ending in /) the generator writes
+    always: bool = False        # T-2589: checked on every commit (a source outside git, e.g. local-data)
 
 
 def _module(root: Path, script: str):
@@ -82,7 +85,14 @@ def generators(root: Path = ROOT) -> list[Generator]:
         m = _module(root, "scripts/tasks.py")
         out.append(Generator("board", "scripts/tasks.py", ["export"], ["export", "--check"],
                              ["scripts/tasks.py", m.JSON_REL.as_posix()], [m.MD_REL.as_posix(), m.JSON_REL.as_posix()]))
+    if (root / "scripts/current_state.py").is_file():   # T-2589: after `board`, whose BOARD.md it reads
+        m = _module(root, "scripts/current_state.py")
+        out.append(Generator("current_state", "scripts/current_state.py", ["--write"], ["--check"],
+                             list(m.SOURCES), [_rel(root, m.DOC)], always=True))
     return out
+
+
+EVERY_COMMIT = "(every commit)"   # the trigger of an `always` generator when none of its files is staged
 
 
 def _hit(path: str, entries: list[str]) -> bool:
@@ -97,6 +107,8 @@ def triggered(staged: list[str], gens: list[Generator]) -> list[tuple[Generator,
         why = [p for p in staged if _hit(p, g.sources) or _hit(p, g.outputs)]
         if why:
             hits.append((g, why))
+        elif g.always and staged:
+            hits.append((g, [EVERY_COMMIT]))
     return hits
 
 
@@ -215,7 +227,8 @@ def run_staged(root: Path, gens: list[Generator]) -> int:
         for g, why in hits:
             trigger = f"{', '.join(why[:3])}{' ...' if len(why) > 3 else ''} staged"
             if _run(snap, g, g.check).returncode == 0:
-                print(f"regen: {g.name}: up to date ({trigger})")
+                if not (g.always and why == [EVERY_COMMIT]):   # an every-commit check that changed nothing stays quiet
+                    print(f"regen: {g.name}: up to date ({trigger})")
                 continue
             tree_clean = (_git(root, "diff", "--quiet", "--", *g.sources, *g.outputs).returncode == 0
                           and not _git(root, "ls-files", "--others", "--exclude-standard", "--", *g.outputs).stdout.strip())
@@ -255,6 +268,9 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     mode.add_argument("--staged", action="store_true")
     mode.add_argument("--list", action="store_true")
     a = ap.parse_args(argv)
+    # T-2589: the checkout's local-data (the live deploy record) for generators that read it, also when the hook renders
+    # a staged snapshot in a temporary folder; a worktree or a fresh clone has none, and the generator keeps the last one
+    os.environ.setdefault("MM_LOCAL_DATA", str(root / "local-data"))
     gens = generators(root)
     if a.list:
         for g in gens:

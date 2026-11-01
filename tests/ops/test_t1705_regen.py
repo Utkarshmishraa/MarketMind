@@ -32,12 +32,16 @@ WEB_CSS = "core/web/app/ui-tokens.css"
 
 
 def _names(hits):
-    return sorted(g.name for g, _ in hits)
+    """The generators a staged path triggers (T-2589: current_state is also checked on every commit; see below)."""
+    return sorted(g.name for g, why in hits if why != [regen.EVERY_COMMIT])
 
 
 def test_every_generator_is_known_with_sources_and_outputs():
     gens = {g.name: g for g in regen.generators(ROOT)}
-    assert set(gens) == {"ui_tokens", "owners_table", "batches_table", "architecture", "board"}
+    assert set(gens) == {"ui_tokens", "owners_table", "batches_table", "architecture", "board", "current_state"}
+    assert gens["current_state"].outputs == ["docs/CURRENT_STATE.md"] and gens["current_state"].always   # T-2589
+    assert "docs/board.json" in gens["current_state"].sources
+    assert [g.name for g in regen.generators(ROOT)][-2:] == ["board", "current_state"]   # it reads the fresh BOARD.md
     assert gens["batches_table"].outputs == ["docs/BATCHES_AND_CALENDAR.md"]   # T-1538
     assert {WEB_CSS, "core/web/lib/ui-layout.js"} <= set(gens["ui_tokens"].outputs)
     assert "core/config/ui/" in gens["ui_tokens"].sources
@@ -53,7 +57,10 @@ def test_staged_paths_pick_their_generators():
     assert _names(regen.triggered(["docs/architecture/diagrams/services.svg"], gens)) == ["architecture"]
     assert _names(regen.triggered(["docs/board.json", "docs/BOARD.md"], gens)) == ["board"]
     assert "batches_table" in _names(regen.triggered(["core/config/batches.yaml"], gens))
-    assert regen.triggered(["core/ideas/api.py", "README.md"], gens) == []
+    # T-2589: an unrelated commit triggers only the every-commit status block (its live part is outside git)
+    assert [(g.name, why) for g, why in regen.triggered(["core/ideas/api.py", "README.md"], gens)] == [
+        ("current_state", [regen.EVERY_COMMIT])]
+    assert regen.triggered([], gens) == []
 
 
 def test_check_passes_on_the_committed_tree():

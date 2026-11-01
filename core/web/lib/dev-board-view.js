@@ -9,6 +9,7 @@
 // built, done, from scripts/tasks.py); only when that day is unknown is the latest date in the ticket's text used, and
 // the row says so in words ("date unknown").
 import {plainText} from './plain-words.js';
+import {istDateTime} from './ist-format.js';
 
 /** Tunable numbers of the view in one place (the UI tests read behaviour, not these values). */
 export const VIEW = Object.freeze({
@@ -18,6 +19,7 @@ export const VIEW = Object.freeze({
   needsYou: 8,             // Needs you: shown before "Show all"
   todo: 10,                // Still to do: shown before "Show all"
   finished: 10,            // Finished this week: shown before "Show all"
+  sectionPage: 100,        // T-2589: rows per page of a section's full list
 });
 
 /** The priority a title starts with ("P2 · ..."), as a plain word; the title is shown without it. */
@@ -170,7 +172,10 @@ export function recommendation(row) {
 const OPEN_STATES = new Set(['TODO', 'UNKNOWN', 'IN PROGRESS', 'BLOCKED', 'IN REVIEW', 'READY TO DEPLOY']);
 const isTask = row => row.category === 'TASK' || row.category === 'REVIEW';
 const ownerIsUser = row => /^user\b/i.test(String(row.owner || '').trim());
-const waitsOnOwner = row => /\b(owner|user)\s+(decides|decision|call|to decide|approval|approves|to approve|action)\b|\bneeds (the )?(owner|user)\b|\bawaiting (the )?(owner|user)\b/i.test(String(row.reported_status || ''));
+// T-2589: the server decides who waits on the owner (development_workspace._waits_on_owner, sent as waits_on_owner:
+// a status that records a decision no longer waits); this text rule is only for a row without that field
+const waitsOnOwnerText = row => /\b(owner|user)\s+(decides|decision|call|to decide|approval|approves|to approve|action)\b|\bneeds (the )?(owner|user)\b|\bawaiting (the )?(owner|user)\b/i.test(String(row.reported_status || ''));
+const ownerWaits = row => (typeof row.waits_on_owner === 'boolean' ? row.waits_on_owner : ownerIsUser(row) || waitsOnOwnerText(row));
 const looksLive = row => /\b(deployed|live)\b/i.test(row.reported_status || '') && !/next release|not (yet )?deployed|undeployed|before deploy/i.test(row.reported_status || '');
 
 /** The latest day a ticket's own words name (the age fallback when no stage date is recorded). */
@@ -236,6 +241,11 @@ export function groupBy(items, key) {
  * (a Set) when the details were searched server side, else the row's own words are searched.
  */
 export function listRows(rows, filters, ids = null) {
+  return filterRows(rows, filters, ids).sort((a, b) => (a.stage === 'live') - (b.stage === 'live') || (b.stuck - a.stuck) || ((b.days ?? -1) - (a.days ?? -1)));
+}
+
+/** The page's filters over view rows, order kept (T-2589: a section list keeps the server's order). */
+export function filterRows(rows, filters, ids = null) {
   const {owner, category, stage, area, goal, priority, severity, query} = filters;
   return (rows || []).filter(row => {
     const r = row.raw;
@@ -250,7 +260,7 @@ export function listRows(rows, filters, ids = null) {
     if (priority !== 'All' && row.priorityWord !== priority) return false;
     if (severity !== 'All' && row.severityWord !== severity) return false;
     return !query || (ids ? ids.has(r.id) : searchText(r).includes(query.toLowerCase()));
-  }).sort((a, b) => (a.stage === 'live') - (b.stage === 'live') || (b.stuck - a.stuck) || ((b.days ?? -1) - (a.days ?? -1)));
+  });
 }
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -266,7 +276,7 @@ export function boardView(items, now, counts = null) {
   const tasks = rows.filter(r => isTask(r.raw) && r.stage);
   const decisions = rows.filter(r => r.raw.category === 'DECISION' && !/^(decided|superseded|dropped|done|withdrawn)\b/i.test(String(r.raw.reported_status || '').trim()));
 
-  const waitingTasks = tasks.filter(r => r.stage !== 'live' && OPEN_STATES.has(r.state) && (ownerIsUser(r.raw) || waitsOnOwner(r.raw)));
+  const waitingTasks = tasks.filter(r => r.stage !== 'live' && OPEN_STATES.has(r.state) && ownerWaits(r.raw));
   const waitingIds = new Set(waitingTasks.map(r => r.id));
   const waiting = [...decisions, ...waitingTasks].map(r => ({...r,
     title: capital(plainTitle(stripPrefixes(r.raw.title).replace(/^\s*decide\s*:\s*/i, ''))),
@@ -293,19 +303,64 @@ export function boardView(items, now, counts = null) {
 }
 
 /**
- * T-2444: the short release history: the last days that closed tickets, newest first, as plain words
- * ("Fri 30 Oct: 4 tickets closed"). `perDay` is the summary read's closed_per_day ([{day: 'YYYY-MM-DD', closed}]).
+ * T-2589 / T-2554 (owner 1 Nov 2026: "our board still doesn't feel dynamic"): the Releases section, one row per deploy,
+ * rollback or hotfix from the host deploy log (the summary read's `releases`, newest first): when (IST, the shared
+ * formatter), the commit, the outcome in plain words and what shipped (the tickets whose notes name its commits, else
+ * the deploy row's own words).
  */
-export function historyRows(perDay, limit = 7) {
-  return [...(perDay || [])].filter(d => d.closed > 0).sort((a, b) => b.day.localeCompare(a.day)).slice(0, limit).map(d => {
-    const ms = recordedDay(d.day);
-    const weekday = ms === null ? '' : new Date(ms).toLocaleDateString('en-GB', {weekday: 'short', timeZone: 'UTC'});
-    return {day: d.day, closed: d.closed, text: `${weekday} ${dayText(ms)}`.trim(), words: plural(d.closed, 'ticket closed', 'tickets closed')};
-  });
+export function releaseRows(releases) {
+  return (releases || []).map((r, i) => ({
+    key: `${r.time}-${r.sha8}-${i}`,
+    when: r.time ? `${istDateTime(r.time)} IST` : 'time unknown',
+    commit: r.sha8, outcome: r.outcome || 'no outcome written', tone: r.tone || 'other',
+    tickets: (r.tickets || []).map(t => ({id: t.id, title: plainTitle(t.title)})),
+    note: r.note || '',
+  }));
+}
+
+const MOVE_WORDS = [['done', 'finished'], ['built', 'built'], ['started', 'started'], ['created', 'added']];
+
+/** The Today line: the releases today and the tickets whose status changed today (the summary read's today_activity,
+ * from the deploy log and the board's recorded dates), in words. */
+export function todayLine(today) {
+  if (!today) return '';
+  const releases = today.releases ? plural(today.releases, 'release', 'releases') : 'no release yet';
+  const moves = MOVE_WORDS.filter(([key]) => (today.moves || {})[key] > 0).map(([key, word]) => `${today.moves[key]} ${word}`);
+  const tickets = moves.length ? `${plural(today.changed_count || 0, 'ticket', 'tickets')} moved: ${moves.join(', ')}` : 'no ticket moved yet';
+  return `Today: ${releases} · ${tickets}`;
+}
+
+/** The tickets that moved today, newest move first, with their move in a word (the Today line's fold). */
+export function todayTickets(today) {
+  const word = Object.fromEntries(MOVE_WORDS);
+  return (today?.changed || []).map(c => ({id: c.id, title: plainTitle(c.title), move: word[c.change] || c.change}));
 }
 
 /** T-2476: "showing the newest N of M" when a section holds fewer rows than its true count (the summary read caps each
  * section); empty when every row is here. */
 export function truncationNote(shown, total) {
-  return Number.isFinite(total) && total > shown ? `Showing the newest ${shown} of ${total}. The rest is under All tickets.` : '';
+  return Number.isFinite(total) && total > shown ? `Showing the newest ${shown} of ${total}. Open the count for the full list.` : '';
+}
+
+/** T-2589: the board's sections; each count on the page opens its full list (server: development_workspace SECTIONS /
+ * board_sections, the one rule behind both the count and the list). */
+export const SECTIONS = Object.freeze([
+  {id: 'needs_you', label: 'Needs you', words: n => plural(n, 'needs you', 'need you')},
+  {id: 'in_progress', label: 'Being built now', words: n => `${n} being built`},
+  {id: 'todo', label: 'Still to do', words: n => `${n} still to do`},
+  {id: 'built', label: 'Waiting for a live check', words: n => `${n} waiting for a live check`},
+  {id: 'finished_week', label: 'Finished this week', words: n => `${n} finished this week`},
+]);
+
+/** The URL of one page of a section's full list (the board read passes it to GET /development/summary?section=). */
+export const sectionUrl = (base, id, offset = 0, limit = VIEW.sectionPage, query = '') =>
+  `${base}&section=${encodeURIComponent(id)}&offset=${offset}&limit=${limit}${query ? `&q=${encodeURIComponent(query)}` : ''}`;
+
+/** A row's state in plain words and its last recorded change ("Built · last change 31 Oct"). */
+export function stateWords(row) {
+  const stage = (STAGES.find(s => s.id === row.stage) || {}).label;
+  const state = row.raw.category === 'DECISION' ? 'Decision to make' : row.blocked ? 'Blocked' : stage || 'Reference';
+  const days = Object.values(row.raw.dates || {}).filter(Boolean).sort();
+  const last = days.length ? recordedDay(days[days.length - 1]) : null;
+  return `${state} · ${last === null ? 'no change recorded' : `last change ${dayText(last)}`}`;
 }

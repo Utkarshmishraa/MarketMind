@@ -2,7 +2,7 @@
 import ipaddress
 import os
 from fastapi import APIRouter, Depends, HTTPException, Request
-from src.services.development_workspace import board_snapshot, board_summary, batch_snapshot
+from src.services.development_workspace import SECTIONS, board_snapshot, board_summary, batch_snapshot, section_page
 
 
 def local_development(request: Request):
@@ -33,9 +33,15 @@ def development_board():
 
 
 @router.get('/development/summary')
-def development_summary():
+def development_summary(section: str | None = None, offset: int = 0, limit: int = 100, q: str = ''):
+    """The first view (no section), or T-2589: one page of the full list behind a section's count
+    (?section=needs_you|in_progress|todo|built|finished_week&offset=&limit=&q=)."""
     try:
-        return board_summary()
+        if section is None:
+            return board_summary()
+        return section_page(section, offset, limit, q)
+    except KeyError:
+        raise HTTPException(404, f'No board section {section!r}; sections: {", ".join(SECTIONS)}')
     except (FileNotFoundError, PermissionError):
         raise HTTPException(503, 'Shared task sheet unavailable')
 

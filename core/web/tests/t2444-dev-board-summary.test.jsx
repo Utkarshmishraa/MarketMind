@@ -1,10 +1,10 @@
 // T-2444 (owner 30 Oct 2026: the Dev board gets a fast summary first): the first view is read from the summary read
-// (the few rows it draws + the true counts + tickets closed per day), never the whole list; the owner's items come first
-// (act now), then what is being built, what shipped, a short release history; the full list sits behind its filters and
+// (the few rows it draws + the true counts + the releases, T-2589), never the whole list; the owner's items come first
+// (act now), then what is being built, what shipped, the releases; the full list sits behind its filters and
 // is read only when All tickets is open. SIMULATED rows, fixed clock; behaviour only (no layout values).
 import {describe, expect, it, vi} from 'vitest';
 import {renderWithQuery} from './support/render-query';
-import {boardView, historyRows, listRows, truncationNote} from '../lib/dev-board-view.js';
+import {boardView, listRows, truncationNote} from '../lib/dev-board-view.js';
 
 const NOW = Date.parse('2026-10-30T06:00:00+05:30');
 const row = (id, state, title, extra = {}) => ({id, state, title, category: 'TASK', owner: 'Claude', reviewer: 'Codex',
@@ -19,8 +19,10 @@ const SUMMARY = {
   ],
   // the true numbers of the whole board: far more than the few rows sent
   counts: {needs_you: 1, in_progress: 3, todo: 250, built: 40},
-  closed_per_day: [{day: '2026-10-28', closed: 0}, {day: '2026-10-29', closed: 3}, {day: '2026-10-30', closed: 1}],
-  history_basis: 'Tickets closed per day, from the days the task database recorded.',
+  releases: [{time: '2026-10-30T05:10:00+05:30', sha8: 'abc12345', services: 'all', outcome: 'deployed, check passed', tone: 'ok',
+    tickets: [{id: 'T-9504', title: 'P2 · Desk cards stop shuffling', state: 'DONE'}], note: ''}],
+  releases_basis: 'One row per deploy, rollback or hotfix, from the host deploy log.',
+  today_activity: {day: '2026-10-30', releases: 1, moves: {started: 1}, changed_count: 1, changed: [{id: 'T-9502', title: 'P0 · Morning check', change: 'started'}]},
 };
 const reads = [];
 vi.mock('../components/ui/use-now', async (orig) => ({...(await orig()), useAgeNow: () => NOW}));
@@ -44,13 +46,8 @@ describe('the summary view model', () => {
     expect(view.finished).toHaveLength(40);
     expect(view.counts.finished).toBe(1000);
     expect(view.summary).toContain('1000 finished this week');
-    expect(truncationNote(40, 1000)).toBe('Showing the newest 40 of 1000. The rest is under All tickets.');
+    expect(truncationNote(40, 1000)).toBe('Showing the newest 40 of 1000. Open the count for the full list.');
     expect(truncationNote(12, 12)).toBe('');
-  });
-  it('the release history lists the days that closed tickets, newest first, in words', () => {
-    expect(historyRows(SUMMARY.closed_per_day).map(r => [r.text, r.words])).toEqual([
-      ['Fri 30 Oct', '1 ticket closed'], ['Thu 29 Oct', '3 tickets closed']]);
-    expect(historyRows([])).toEqual([]);
   });
   it('the full list filters by state, owner, priority, severity and search', () => {
     const view = boardView(SUMMARY.items, NOW);
@@ -69,13 +66,12 @@ describe('the Development page', async () => {
     expect(reads.every(url => url.endsWith('?summary=1'))).toBe(true);
     expect(reads.length).toBeGreaterThan(0);
   });
-  it('orders what needs you first, then building, to do, shipped and the release history', () => {
-    const order = ['needs-you', 'building', 'todo', 'finished', 'history'].map(id => html.indexOf(`data-panel="${id}"`));
+  it('orders what needs you first, then building, to do, shipped and the releases', () => {
+    const order = ['needs-you', 'building', 'todo', 'finished', 'releases'].map(id => html.indexOf(`data-panel="${id}"`));
     expect(order.every(i => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(html).toContain('250 still to do');
-    expect(html).toContain('Thu 29 Oct: 3 tickets closed');
-    expect(html).toContain('Tickets closed per day');
+    expect(html).not.toContain('tickets closed');   // T-2554: no ticket-count history remains
   });
   it('the list view reads the full board only when All tickets is open', () => {
     reads.length = 0;

@@ -134,6 +134,12 @@ cd mia && python -m ideas.config_context write
 # `python` or the WSL venv; --check to compare). Guard: tests/ops/test_t1611_architecture_diagrams.py; view test:
 # core/web/tests/t1611-architecture-view.test.jsx ("One client unit-test file" bullet below)
 python scripts/architecture_diagrams.py
+# T-2589: the status block at the top of docs/CURRENT_STATE.md (live commit per service, last 5 releases, open P0/P1,
+# what waits on the owner, in-session checks pending) from docs/BOARD.md + local-data/deploy-smoke (desired.json,
+# deploy-log.tsv). The pre-commit hook (and pre-merge-commit) refreshes it on EVERY commit, so nobody runs it by hand;
+# --check to compare. Without local-data (a worktree, a fresh clone) the live part last written on the live PC is kept.
+# Tests: tests/ops/test_t2589_current_state.py; guard tests/ops/architecture/test_t2589_structure_docs_fresh.py
+python scripts/current_state.py --write
 # UI tokens / layout / perf budgets (T-1394): regenerate both ui-tokens.css + core/web/lib/ui-layout.js after an edit of
 # core/config/ui/*.json (--check to compare); guard: tests/ops/test_ui_tokens.py
 python scripts/ui_tokens.py --check
