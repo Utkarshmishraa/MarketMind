@@ -8,6 +8,8 @@ root=$(git rev-parse --show-toplevel) || exit 1
 # text file that still holds a merge conflict marker line is never committed.
 marked=$(git diff --cached --name-only --diff-filter=ACMR -z | xargs -0 -r -I{} sh -c 'git show ":{}" 2>/dev/null | grep -Iq -E "^(<<<<<<<|>>>>>>>)( |$)" && echo "{}"')
 if [ -n "$marked" ]; then echo "pre-commit: BLOCKED - merge conflict markers in: $marked (T-2531)"; exit 1; fi
+# 1 Nov: no __pycache__ from the hook in a repository that does not ignore it (the regen tests' throwaway repos)
+export PYTHONDONTWRITEBYTECODE=1
 # Known problem 12: on Windows `python3` is the Store stub that runs nothing; `python` first, then python3 (WSL / Linux)
 py=""
 for c in python python3; do
