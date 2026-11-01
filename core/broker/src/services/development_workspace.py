@@ -15,6 +15,10 @@ ROOT = Path(__file__).resolve().parents[3]
 # One board for MIA + AIAD at the MarketMind root (4 Oct 2026). T-2358: in Docker the live board is the checkout's
 # docs folder mounted read-only (MIA_BOARD_FILE), never a copy built into the image, so a tasks.py write shows at once.
 TRACKER = Path(os.getenv('MIA_BOARD_FILE') or ROOT.parent / 'docs' / 'BOARD.md')
+# T-2589 (owner 1 Nov 2026: "I have to keep asking for board update"): the host's deploy log, one row per deploy,
+# rollback, hotfix or collector deploy. In Docker the host folder local-data/deploy-smoke is mounted read-only
+# (MIA_DEPLOY_LOG_FILE, the same pattern as the board); in a checkout it is read in place. Never git in a container.
+DEPLOY_LOG = Path(os.getenv('MIA_DEPLOY_LOG_FILE') or ROOT.parent / 'local-data' / 'deploy-smoke' / 'deploy-log.tsv')
 
 
 def task_state(value: str) -> str:
@@ -155,6 +159,8 @@ def _board(path: str, modified: int, size: int) -> dict:
     content = Path(path).read_text(encoding='utf-8')
     items = parse_tracker(content)
     tasks = [row for row in items if row['category'] in {'TASK', 'REVIEW'}]
+    for row in tasks:   # T-2589: the server's one waiting rule travels with the row (the page never re-decides it)
+        row['waits_on_owner'] = _waits_on_owner(row)
     counts = dict(Counter(row['state'] for row in tasks))
     return {'items': items, 'counts': counts, 'task_count': len(tasks),
         'done_count': counts.get('DONE', 0), 'source': TRACKER.name,
@@ -172,9 +178,9 @@ def board_snapshot() -> dict:
 # SAME parsed board (_board, no second parser), so the page does not read the whole 1.7 MB list to show them. The page
 # runs its own view rules (lib/dev-board-view.js boardView) over these rows; here only WHICH rows and the true counts.
 SUMMARY = {'week_days': 7,       # the page's "finished this week" window (lib/dev-board-view.js VIEW.recentDays); its true count is counts.finished_week
-           'recent_days': 14,    # finished tickets sent (the page shows the last 7; the history strip covers these 14)
+           'recent_days': 14,    # finished tickets sent (the page shows the last 7)
            'todo_rows': 12,      # still-to-do rows sent (the true count is in `counts`)
-           'history_days': 14}   # days in the "closed per day" strip
+           'releases': 10}       # T-2589: the newest releases (deploy-log rows) the summary sends
 # T-2476: the newest N rows of each section the summary read sends (needs you, being built, finished); the true counts
 # stay in `counts`, the full list is the All tickets read. Registry: ops.dev_board_summary_rows.
 SUMMARY_ROWS_ENV = 'MIA_DEV_BOARD_SUMMARY_ROWS'
@@ -196,8 +202,21 @@ def ist_today() -> date:
     return (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).date()
 
 
+# T-2589 (1 Nov: T-2269 "Owner decision 29 Oct ~19:30 IST: REFUSE in session, merge as built" counted as Needs you): a
+# status that RECORDS an owner decision is not waiting; one that ASKS still is, even next to a recorded one.
+_ASKS_OWNER = re.compile(r'\bneeds (the )?(owner|user)\b|\bawaiting (the )?(owner|user)\b|\b(owner|user)\s+(to decide|to approve|action)\b'
+                         r'|\b(owner|user) decision\s*[:\-–—]\s*(blocked|open|pending|needed|wanted)\b', re.I)
+_DECIDED = re.compile(r'\b(owner|user)\s+(decision|decided|chose|approved|said|answered)\s*(on\s+)?\d{1,2}\s+[a-z]{3}'
+                      r'|\b(owner|user),?\s+\d{1,2}\s+[a-z]{3}[a-z]*(\s+20\d\d)?\b[^:\n]{0,30}:'
+                      r'|\b(owner|user)\s+(chose|decided|approved)\b|\bdecided\b', re.I)
+
+
+def _status_waits(status: str) -> bool:
+    return bool(_ASKS_OWNER.search(status) or (_WAITS_ON_OWNER.search(status) and not _DECIDED.search(status)))
+
+
 def _waits_on_owner(row: dict) -> bool:
-    return row['state'] in _OPEN and (row['owner'].strip().lower().startswith('user') or bool(_WAITS_ON_OWNER.search(row['reported_status'])))
+    return row['state'] in _OPEN and (row['owner'].strip().lower().startswith('user') or _status_waits(row['reported_status']))
 
 
 def _priority_rank(row: dict) -> int:
@@ -205,40 +224,239 @@ def _priority_rank(row: dict) -> int:
     return int(m.group(1)) if m else 4
 
 
+def waiting_on_owner(items: list[dict]) -> list[dict]:
+    """The one rule for what waits on the owner (T-2589: the Dev board and the CURRENT_STATE status block both use it):
+    the open decisions, then the open tasks the owner holds or whose status says they wait on the owner."""
+    tasks = [r for r in items if r['category'] in {'TASK', 'REVIEW'}]
+    decisions = [r for r in items if r['category'] == 'DECISION' and not _CLOSED_DECISION.match(r['reported_status'].strip())]
+    return decisions + [r for r in tasks if _waits_on_owner(r)]
+
+
+# --- T-2589 / T-2554: releases from the host's deploy log -------------------------------------------------------------
+_HEX = re.compile(r'[0-9a-f]{7,40}')
+_NAMED_SHA = re.compile(r'(?<![0-9A-Za-z])[0-9a-f]{7,40}(?![0-9A-Za-z])')
+_SHIPPED_STATES = {'IN REVIEW', 'READY TO DEPLOY', 'DONE'}
+_STAGE_ORDER = ('done', 'built', 'started', 'created')   # the newest move of a ticket first
+SHA_KEY = 7   # commits are compared on their first 7 characters (the log writes 8 or 9, the board 8 or 9)
+
+
+def _iso_time(value: str) -> datetime | None:
+    """The deploy log's time (PowerShell `Get-Date -Format o`: 7 fraction digits) as an aware datetime, else None."""
+    text = re.sub(r'(\.\d{6})\d+', r'\1', value.strip())
+    try:
+        moment = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else None
+
+
+def parse_deploy_log(text: str) -> list[dict]:
+    """deploy-log.tsv rows, oldest first: time, commit, services, outcome, folder, lane, evidence, the AIAD lock and
+    (since T-2589) `commits <sha8,...>`: the commits since the previous release. A row without a time or commit is
+    skipped."""
+    rows = []
+    for line in text.splitlines():
+        cells = [c.strip() for c in line.split('\t')]
+        if len(cells) < 4 or not _HEX.fullmatch(cells[1].lower()):
+            continue
+        moment = _iso_time(cells[0])
+        if moment is None:
+            continue
+        commits = []
+        for cell in cells[7:]:
+            if cell.startswith('commits '):
+                commits = [c for c in re.split(r'[,\s]+', cell[len('commits '):].lower()) if _HEX.fullmatch(c)]
+        rows.append({'time': moment.isoformat(), 'at': moment, 'sha': cells[1].lower(), 'sha8': cells[1].lower()[:8],
+                     'services': cells[2] or 'all', 'outcome': cells[3], 'lane': cells[5] if len(cells) > 5 else '',
+                     'evidence': cells[6] if len(cells) > 6 else '', 'commits': commits})
+    return rows
+
+
+def outcome_words(row: dict) -> tuple[str, str]:
+    """(plain words, tone) of a deploy-log row: 'deployed, check passed', 'rolled back to X', 'hotfix: web, check
+    passed', ...; tone is ok | failed | rollback | other."""
+    text, lane, services = row['outcome'].upper(), row['lane'], row['services']
+    if text.startswith('ROLLBACK'):
+        after = re.search(r'AFTER\s+([0-9A-F]{7,40})', text)
+        return (f"rolled back to {row['sha8']}" + (f" after {after.group(1).lower()[:8]}" if after else '')), 'rollback'
+    if text.startswith('DEPLOYED'):
+        check = 'check passed' if 'PASSED' in text else 'no check recorded'
+        if lane in ('hotfix', 'emergency'):
+            return f"{'emergency fix' if lane == 'emergency' else 'hotfix'}: {services}, {check}", 'ok'
+        if lane.startswith('collector') or services == 'collector':
+            return f'collector deployed, {check}', 'ok'
+        if 'same images' in row['evidence']:
+            return f'started from the same images, {check}', 'ok'
+        return (f'deployed, {check}' if services == 'all' else f'deployed ({services}), {check}'), 'ok'
+    if text.startswith('SMOKE FAILED'):
+        return 'deployed, check failed', 'failed'
+    if text.startswith('NOT DEPLOYED'):
+        return 'not deployed: the deploy stopped', 'failed'
+    if text.startswith('RECORD CORRECTED'):
+        return 'deploy record corrected', 'other'
+    return row['outcome'].split('(')[0].strip().lower() or 'no outcome written', 'other'
+
+
+def _row_reason(row: dict) -> str:
+    """The deploy row's own words when no ticket names its commits: the reason it carries, else what it changed."""
+    reason = re.match(r'^\s*reason:\s*(.+)$', row['evidence'], re.I)
+    if reason:
+        return reason.group(1).strip()
+    what = 'every service' if row['services'] == 'all' else row['services']
+    return f"{what} at {row['sha8']}; no ticket names this commit"
+
+
+def _ticket_shas(items: list[dict]) -> dict[str, set[str]]:
+    """{ticket id: the commits (first 7 characters) its status or notes name}, for built and finished tickets."""
+    out = {}
+    for r in items:
+        if r['category'] in {'TASK', 'REVIEW'} and r['state'] in _SHIPPED_STATES:
+            text = f"{r['reported_status']}\n{r['scope']}"
+            named = {m[:SHA_KEY] for m in _NAMED_SHA.findall(text) if re.search(r'\d', m)}
+            if named:
+                out[r['id']] = named
+    return out
+
+
+def releases(log_rows: list[dict], items: list[dict], limit: int) -> list[dict]:
+    """The newest `limit` releases, newest first. What shipped: the built or finished tickets whose status or notes name
+    the release's commit or a commit the log lists between it and the previous release; each ticket goes to the first
+    passed release that names it (a later restart of the same commit lists none). Without a match: the row's reason."""
+    named, by_id = _ticket_shas(items), {r['id']: r for r in items}
+    taken, out = set(), []
+    for row in log_rows:
+        words, tone = outcome_words(row)
+        keys = {row['sha'][:SHA_KEY], *(c[:SHA_KEY] for c in row['commits'])}
+        shipped = []
+        if tone == 'ok':
+            shipped = sorted(t for t, shas in named.items() if t not in taken and shas & keys)
+            taken.update(shipped)
+        out.append({'time': row['time'], 'sha8': row['sha8'], 'services': row['services'], 'outcome': words,
+                    'tone': tone, 'lane': row['lane'], 'commits_known': bool(row['commits']),
+                    'tickets': [{'id': t, 'title': by_id[t]['title'], 'state': by_id[t]['state']} for t in shipped],
+                    'note': '' if shipped else _row_reason(row)})
+    return out[::-1][:limit]
+
+
+def ist_day_of(moment: datetime) -> str:
+    return (moment.astimezone(timezone.utc) + timedelta(hours=5, minutes=30)).date().isoformat()
+
+
+def today_activity(log_rows: list[dict], items: list[dict], today: str, cap: int) -> dict:
+    """The Today line: the releases today (IST) and the tickets whose status changed today, from the board's generated
+    dates table (T-1625), each ticket once by its newest move (done, built, started, created)."""
+    changed = []
+    for r in items:
+        if r['category'] in {'TASK', 'REVIEW'}:
+            move = next((k for k in _STAGE_ORDER if r['dates'].get(k) == today), None)
+            if move:
+                changed.append({'id': r['id'], 'title': r['title'], 'change': move})
+    changed.sort(key=lambda c: (_STAGE_ORDER.index(c['change']), c['id']))
+    return {'day': today, 'releases': sum(1 for row in log_rows if ist_day_of(row['at']) == today),
+            'moves': dict(Counter(c['change'] for c in changed)), 'changed_count': len(changed),
+            'changed': changed[:cap]}
+
+
+def read_deploy_log(path: Path | None = None) -> tuple[list[dict], str | None]:
+    """(rows oldest first, None), or ([], why in words) when the log cannot be read here."""
+    try:
+        return parse_deploy_log((path or DEPLOY_LOG).read_text(encoding='utf-8', errors='replace')), None
+    except FileNotFoundError:
+        return [], 'No deploy log here yet (every deploy writes it on the host).'
+    except OSError:
+        return [], 'The deploy log could not be read here.'
+
+
 @lru_cache(maxsize=4)
-def _summary(path: str, modified: int, size: int, today: str, cap: int) -> dict:
+def _log_rows(path: str, modified: int, size: int) -> tuple[list[dict], str | None]:
+    return read_deploy_log(Path(path))
+
+
+def _log_stat() -> tuple[str, int, int]:
+    try:
+        stat = DEPLOY_LOG.stat()
+        return str(DEPLOY_LOG), stat.st_mtime_ns, stat.st_size
+    except OSError:
+        return str(DEPLOY_LOG), 0, -1
+
+
+# T-2589 (owner 1 Nov 2026: "95 to do" but the tickets could not be seen): every count on the Development page opens
+# its full list. ONE rule per section, used by both the counts and the lists, so they can never disagree.
+SECTIONS = ('needs_you', 'in_progress', 'todo', 'built', 'finished_week')
+SECTION_PAGE_MAX = 500   # the most rows one section page sends
+
+
+def board_sections(items: list[dict], today: str) -> dict[str, list[dict]]:
+    """{section id: its tickets, in the order the page lists them}: needs you (open decisions and tasks waiting on the
+    owner, priority first), being built now (IN PROGRESS, not waiting on the owner), still to do (TODO / BLOCKED, not
+    waiting on the owner, priority first), built and waiting for a live check (IN REVIEW / READY TO DEPLOY, newest
+    first) and finished this week (DONE within SUMMARY['week_days'], newest first)."""
+    tasks = [r for r in items if r['category'] in {'TASK', 'REVIEW'}]
+    waiting = sorted(waiting_on_owner(items), key=lambda r: (_priority_rank(r), r['dates'].get('created', '')))
+    waiting_ids = {r['id'] for r in waiting}
+    building = sorted((r for r in tasks if r['state'] == 'IN PROGRESS' and r['id'] not in waiting_ids),
+                      key=lambda r: (_priority_rank(r), r['dates'].get('started', '')))
+    todo = sorted((r for r in tasks if r['state'] in {'TODO', 'BLOCKED'} and r['id'] not in waiting_ids),
+                  key=lambda r: (_priority_rank(r), r['dates'].get('created', '')))
+    built = sorted((r for r in tasks if r['state'] in _BUILT), key=lambda r: r['dates'].get('built', ''), reverse=True)
+    week = (date.fromisoformat(today) - timedelta(days=SUMMARY['week_days'])).isoformat()
+    finished = sorted((r for r in tasks if r['state'] == 'DONE' and week <= r['dates'].get('done', '') <= today),
+                      key=lambda r: r['dates']['done'], reverse=True)
+    return {'needs_you': waiting, 'in_progress': building, 'todo': todo, 'built': built, 'finished_week': finished}
+
+
+@lru_cache(maxsize=4)
+def _sections(path: str, modified: int, size: int, today: str) -> dict[str, list[dict]]:
+    return board_sections(_board(path, modified, size)['items'], today)
+
+
+def section_page(section: str, offset: int = 0, limit: int = 100, q: str = '', today: str | None = None) -> dict:
+    """One page of one section's full list (the rows behind its count), optionally narrowed by words (id, title,
+    status, details). `total` is the section's count (the same rule as the summary's counts); `matched` after the
+    words. KeyError for an unknown section."""
+    if section not in SECTIONS:
+        raise KeyError(section)
+    stat = TRACKER.stat()
+    rows = _sections(str(TRACKER), stat.st_mtime_ns, stat.st_size, today or ist_today().isoformat())[section]
+    words = (q or '').strip().lower()
+    found = [r for r in rows if words in f"{r['id']} {r['title']} {r['reported_status']} {r['scope']}".lower()] if words else rows
+    offset, limit = max(0, int(offset)), max(1, min(int(limit), SECTION_PAGE_MAX))
+    board = _board(str(TRACKER), stat.st_mtime_ns, stat.st_size)
+    return {'section': section, 'total': len(rows), 'matched': len(found), 'offset': offset, 'limit': limit,
+            'items': found[offset:offset + limit], 'q': words, 'source': board['source'], 'revision': board['revision'],
+            'read_only': True}
+
+
+@lru_cache(maxsize=4)
+def _summary(path: str, modified: int, size: int, today: str, cap: int, log: tuple[str, int, int]) -> dict:
     board = _board(path, modified, size)
     day = date.fromisoformat(today)
     tasks = [r for r in board['items'] if r['category'] in {'TASK', 'REVIEW'}]
-    decisions = [r for r in board['items'] if r['category'] == 'DECISION' and not _CLOSED_DECISION.match(r['reported_status'].strip())]
-    waiting = decisions + [r for r in tasks if _waits_on_owner(r)]
-    waiting_ids = {r['id'] for r in waiting}
-    building = [r for r in tasks if r['state'] == 'IN PROGRESS' and r['id'] not in waiting_ids]
-    todo = sorted((r for r in tasks if r['state'] in {'TODO', 'BLOCKED'} and r['id'] not in waiting_ids),
-                  key=lambda r: (_priority_rank(r), r['dates'].get('created', '')))
-    done = [(r, r['dates'].get('done')) for r in tasks if r['state'] == 'DONE']
+    sections = _sections(path, modified, size, today)
     first = (day - timedelta(days=SUMMARY['recent_days'])).isoformat()
-    recent = sorted((r for r, d in done if d and first <= d <= today), key=lambda r: r['dates']['done'], reverse=True)
-    window = (day - timedelta(days=SUMMARY['history_days'])).isoformat()
-    per_day = Counter(d for _, d in done if d and window < d <= today)
-    counts = {'needs_you': len(waiting), 'in_progress': len(building), 'todo': len(todo),
-              'built': sum(1 for r in tasks if r['state'] in _BUILT), 'finished_recent': len(recent),
-              'finished_week': sum(1 for r in recent if r['dates']['done'] >= (day - timedelta(days=SUMMARY['week_days'])).isoformat()), 'by_state': board['counts']}
-    waiting_rows = sorted(waiting, key=lambda r: (_priority_rank(r), r['dates'].get('created', '')))[:cap]
-    items = waiting_rows + building[:cap] + todo[:SUMMARY['todo_rows']] + recent[:cap]
-    return {'items': items, 'counts': counts, 'row_cap': cap,
-            'closed_per_day': [{'day': d, 'closed': per_day[d]} for d in sorted(per_day, reverse=True)],
+    recent = sorted((r for r in tasks if r['state'] == 'DONE' and first <= r['dates'].get('done', '') <= today),
+                    key=lambda r: r['dates']['done'], reverse=True)
+    counts = {**{name: len(rows) for name, rows in sections.items()}, 'finished_recent': len(recent),
+              'by_state': board['counts']}
+    items = (sections['needs_you'][:cap] + sections['in_progress'][:cap] + sections['todo'][:SUMMARY['todo_rows']]
+             + recent[:cap])
+    log_rows, log_problem = _log_rows(*log)
+    return {'items': items, 'counts': counts, 'row_cap': cap, 'sections': list(SECTIONS),
+            'releases': releases(log_rows, board['items'], SUMMARY['releases']),
+            'releases_basis': log_problem or ('One row per deploy, rollback or hotfix, from the host deploy log. What '
+                                              'shipped: the tickets whose notes name its commit.'),
+            'releases_revision': sha256(f'{log[1]}:{log[2]}'.encode()).hexdigest()[:16],
+            'today_activity': today_activity(log_rows, board['items'], today, cap),
             'today': today, 'source': board['source'], 'revision': board['revision'], 'updated_at': board['updated_at'],
-            'read_only': True,
-            'history_basis': 'Tickets closed per day, from the days the task database recorded. The deploy log is not readable from here.'}
-
+            'read_only': True}
 
 def board_summary(today: str | None = None) -> dict:
     """The first view of the Development page: the owner-waiting, in-progress, top still-to-do and recently finished
-    rows (full rows; the web read trims them), the true counts and the tickets closed per day; each section sends at most the newest N rows (T-2476). Kept per board-file stat
-    and IST day, like board_snapshot."""
+    rows (full rows; the web read trims them), the true counts, the newest releases and today's activity (T-2589);
+    each section sends at most the newest N rows (T-2476). Kept per board-file stat, deploy-log stat and IST day."""
     stat = TRACKER.stat()
-    return _summary(str(TRACKER), stat.st_mtime_ns, stat.st_size, today or ist_today().isoformat(), _summary_rows())
+    return _summary(str(TRACKER), stat.st_mtime_ns, stat.st_size, today or ist_today().isoformat(), _summary_rows(),
+                    _log_stat())
 
 
 def batch_snapshot() -> dict:

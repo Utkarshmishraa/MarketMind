@@ -213,13 +213,25 @@ try {
     Add-MmDeployRecord -LocalData $ld -Sha $lockHead -Outcome 'DEPLOYED, smoke passed' -Lane 'gate' -Evidence 'gate: x' -Repo $repoRoot
     $rows = @(Get-Content -LiteralPath (Join-Path $ld 'deploy-smoke\deploy-log.tsv'))
     $c0 = $rows[0] -split "`t"; $c1 = $rows[1] -split "`t"; $c2 = $rows[2] -split "`t"
-    Check 'deploy-log.tsv: 8 columns with lane, evidence and the AIAD lock' ($rows.Count -eq 3 -and $c0.Count -eq 8 -and $c0[5] -eq 'hotfix' -and $c0[6] -eq 'a b' -and $c0[7] -eq 'aiad-lock none')
+    Check 'deploy-log.tsv: 9 columns with lane, evidence, the AIAD lock and the commits' ($rows.Count -eq 3 -and $c0.Count -eq 9 -and $c0[5] -eq 'hotfix' -and $c0[6] -eq 'a b' -and $c0[7] -eq 'aiad-lock none' -and $c0[8] -eq 'commits none')
+    Check 'deploy-log.tsv: no repository: commits none' ($c1[8] -eq 'commits none')
+    Check 'deploy-log.tsv: at most 300 commits are listed' (($c2[8] -split ',').Count -le 300)
+    # T-2589: the commits since the previous passed release, from the repository (HEAD~2 deployed, then HEAD)
+    $ld2 = Join-Path $ld 'commits'
+    $prevHead = ((& git -C $repoRoot rev-parse HEAD~2) | Out-String).Trim()
+    Add-MmDeployRecord -LocalData $ld2 -Sha $prevHead -Outcome 'DEPLOYED, smoke passed' -Lane 'gate'
+    Add-MmDeployRecord -LocalData $ld2 -Sha $lockHead -Outcome 'SMOKE FAILED (smoke exit 1)' -Lane 'gate' -Repo $repoRoot
+    Add-MmDeployRecord -LocalData $ld2 -Sha $lockHead -Outcome 'DEPLOYED, smoke passed' -Lane 'gate' -Repo $repoRoot
+    $wantCommits = 'commits ' + ((@(& git -C $repoRoot rev-list --max-count=300 "$prevHead..$lockHead") | ForEach-Object { $_.Substring(0, 8) }) -join ',')
+    $r2 = @(Get-Content -LiteralPath (Join-Path $ld2 'deploy-smoke\deploy-log.tsv'))
+    $k1 = ($r2[1] -split "`t")[8]; $k2 = ($r2[2] -split "`t")[8]
+    Check "deploy-log.tsv: the commits since the previous passed release ($k2)" ($k1 -eq $wantCommits -and $k2 -eq $wantCommits -and $wantCommits -like "commits $($lockHead.Substring(0, 8))*")
     Check 'deploy-log.tsv: no service means all' ($c1[2] -eq 'all' -and $c1[5] -eq 'auto-rollback')
     # T-2208: the emergency row as scripts\mm.ps1 hotfix -OwnerReason records it (lane, the check folder, reason, who)
     $em = Get-MmEmergencyHotfix -Service 'market-data' -Found -Reason "OI frozen`r`nsince 10:05" -By 'utkar'
     Add-MmDeployRecord -LocalData $ld -Sha 'fee655e6' -Services 'market-data' -Outcome 'DEPLOYED, smoke passed' -Lane $em.Lane -Evidence "$mdPass; $($em.Evidence)"
     $c3 = @(Get-Content -LiteralPath (Join-Path $ld 'deploy-smoke\deploy-log.tsv'))[3] -split "`t"
-    Check "deploy-log.tsv: the emergency row ($($c3[5]) | $($c3[6]))" ($c3.Count -eq 8 -and $c3[2] -eq 'market-data' -and $c3[5] -eq 'emergency' -and $c3[6] -eq "$mdPass; reason: OI frozen since 10:05; by: utkar")
+    Check "deploy-log.tsv: the emergency row ($($c3[5]) | $($c3[6]))" ($c3.Count -eq 9 -and $c3[2] -eq 'market-data' -and $c3[5] -eq 'emergency' -and $c3[6] -eq "$mdPass; reason: OI frozen since 10:05; by: utkar")
     $mmSrc = Get-Content -Raw -LiteralPath (Join-Path $dockerDir '..\..\scripts\mm.ps1')
     Check 'mm.ps1 hotfix records lane emergency with the check folder and the reason, and passes the reason to Run-Docker' (
         $mmSrc -match [regex]::Escape('$script:Lane = $em.Lane; $script:LaneEvidence = "$evidence; $($em.Evidence)"') -and

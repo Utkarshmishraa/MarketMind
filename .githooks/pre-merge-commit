@@ -1,0 +1,5 @@
+#!/bin/sh
+# T-2589: a merge commit regenerates like any other commit (git runs pre-commit only for plain commits and for a merge
+# whose conflicts were resolved by hand): the same checks and scripts/regen.py --staged, so a merged board, owners file
+# or deploy record never lands with a stale generated file (docs/BOARD.md, the CURRENT_STATE status block, ...).
+exec "$(dirname "$0")/pre-commit"

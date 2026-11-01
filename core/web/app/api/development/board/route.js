@@ -10,6 +10,9 @@ import { backendUnavailable } from '@/lib/server/backend-unavailable.cjs';
 //   GET                the board with lean rows (lib/dev-board-view.js leanItem: no details, what they decide derived)
 //   GET ?ticket=<id>   {item}: one ticket's full row (the drawer)
 //   GET ?q=<words>     {ids}: the tickets whose words, details included, contain the words (the search)
+//   GET ?summary=1     the first view (T-2444); its ETag also carries the deploy log's revision (T-2589: a new release
+//                      shows without a board change)
+//   GET ?summary=1&section=<id>&offset=&limit=&q=   T-2589: one page of the full list behind a section's count
 // The lean answer carries an ETag (the board's revision + the IST day the derived ages are capped at), so the page's
 // 30 s re-read is a 304 while the board is unchanged. Nothing is written; the server's own local-only rule still applies
 // (this web server is its caller, as for the /api/broker proxy). Answers are gzipped (lib/server/json-response).
@@ -29,15 +32,20 @@ async function fullBoard(path = 'board') {
 export async function GET(request) {
   const url = new URL(request.url);
   const summary = url.searchParams.get('summary') !== null;   // T-2444: the page's first view (server /development/summary)
+  // T-2589: ?summary=1&section=<id>&offset=&limit=&q= = one page of the full list behind a section's count
+  const section = summary ? url.searchParams.get('section') : null;
+  const sectionQuery = section === null ? '' : `?${new URLSearchParams(['section', 'offset', 'limit', 'q']
+    .filter(key => url.searchParams.get(key) !== null).map(key => [key, url.searchParams.get(key)])).toString()}`;
   let read;
   try {
-    read = await fullBoard(summary ? 'summary' : 'board');
+    read = await fullBoard(summary ? `summary${sectionQuery}` : 'board');
   } catch {
     return backendUnavailable('broker');   // T-1627: 503 + Retry-After
   }
   if (read.error) return read.error;
   const { body } = read;
-  if (summary) return leanAnswer(request, body, 's-');
+  if (section !== null) return jsonResponse(request, { ...body, lean: true, items: body.items.map(row => leanItem(row, Date.now())) });
+  if (summary) return leanAnswer(request, body, `s-${body.releases_revision || 'none'}-`);
   const ticket = url.searchParams.get('ticket');
   if (ticket !== null) {
     const item = body.items.find(row => row.id === ticket);

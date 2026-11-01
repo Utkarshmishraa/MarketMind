@@ -358,15 +358,41 @@ function Get-MmAiadLockDigest {
     } catch { return 'none' }
 }
 
+function Get-MmReleaseCommits {
+    # T-2589: 'commits <sha8>,<sha8>,...' = the commits in $Ref that the previous passed release ($Previous) did not
+    # have (git rev-list, newest first, at most 300), so the Development page can say which tickets shipped without git
+    # in a container; 'commits none' when there is no repo, no previous release or git fails.
+    param([string]$Repo = '', [string]$Ref = '', [string]$Previous = '')
+    if (-not $Repo -or -not $Ref -or -not $Previous) { return 'commits none' }
+    try {
+        $out = @(& git -C $Repo rev-list --max-count=300 "$Previous..$Ref" 2>$null)
+        if ($LASTEXITCODE -ne 0) { return 'commits none' }
+        $list = @($out | Where-Object { $_ -match '^[0-9a-f]{40}$' } | ForEach-Object { $_.Substring(0, 8) })
+        if ($list.Count -eq 0) { return 'commits none' }
+        return 'commits ' + ($list -join ',')
+    } catch { return 'commits none' }
+}
+
+function Get-MmPreviousRelease {
+    # T-2589: the commit of the newest passed deploy in deploy-log.tsv (an outcome that starts DEPLOYED), or ''
+    param([string]$LogFile)
+    if (-not (Test-Path -LiteralPath $LogFile)) { return '' }
+    $rows = @(Get-Content -LiteralPath $LogFile | Where-Object { ($_ -split "`t").Count -ge 4 -and ($_ -split "`t")[3] -like 'DEPLOYED*' })
+    if ($rows.Count -eq 0) { return '' }
+    return (($rows[-1] -split "`t")[1]).Trim()
+}
+
 function Add-MmDeployRecord {
     # T-1459 / T-1488: one append-only row per deploy attempt, from every deploy path; T-1791: with the AIAD lock digest
-    # of the deployed commit (8th column), so the ai image's dependency set is on record
+    # of the deployed commit (8th column), so the ai image's dependency set is on record; T-2589: the commits since the
+    # previous passed release (9th column, 'commits ...'), read by the Development page's Releases section
     param([Parameter(Mandatory)] [string]$LocalData, [string]$Sha = '', [string]$Services = '', [string]$Outcome = '',
         [string]$Folder = '', [string]$Lane = '', [string]$Evidence = '', [string]$Repo = '')
     $dir = Join-Path $LocalData 'deploy-smoke'
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     $svc = if ($Services) { $Services } else { 'all' }
     $lock = "aiad-lock $(Get-MmAiadLockDigest -Repo $Repo -Ref $Sha)"
-    $cells = @((Get-Date -Format o), $Sha, $svc, $Outcome, $Folder, $Lane, $Evidence, $lock) | ForEach-Object { "$_" -replace '[\t\r\n]+', ' ' }
+    $commits = Get-MmReleaseCommits -Repo $Repo -Ref $Sha -Previous (Get-MmPreviousRelease -LogFile (Join-Path $dir 'deploy-log.tsv'))
+    $cells = @((Get-Date -Format o), $Sha, $svc, $Outcome, $Folder, $Lane, $Evidence, $lock, $commits) | ForEach-Object { "$_" -replace '[\t\r\n]+', ' ' }
     Add-Content -LiteralPath (Join-Path $dir 'deploy-log.tsv') -Value ($cells -join "`t") -Encoding ascii
 }

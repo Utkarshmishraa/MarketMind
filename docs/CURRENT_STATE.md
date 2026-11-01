@@ -1,5 +1,97 @@
 # MarketMind: current state (one document, read top to bottom)
 
+<!-- status:start -->
+## Status (generated at every commit by `scripts/current_state.py`; do not edit this block)
+
+<!-- status:live:start -->
+**Live now** (desired-stack record, `local-data/deploy-smoke/desired.json`):
+
+| Service | Commit | Set | Why |
+|---|---|---|---|
+| ai | `f31256a7` | 1 Nov 09:53 IST | deploy/gate of f31256a7, check passed |
+| broker | `f31256a7` | 1 Nov 09:53 IST | deploy/gate of f31256a7, check passed |
+| collector | `42c97a93` | 1 Nov 07:50 IST | deploy collector 42c97a93, check passed |
+| ideas | `f31256a7` | 1 Nov 09:53 IST | deploy/gate of f31256a7, check passed |
+| jobs | `f31256a7` | 1 Nov 09:53 IST | deploy/gate of f31256a7, check passed |
+| live-signals | `6a0b6c3f` | 31 Oct 03:02 IST | deploy collector 6a0b6c3f, check passed |
+| market-data | `f31256a7` | 1 Nov 09:53 IST | deploy/gate of f31256a7, check passed |
+| trades | `f31256a7` | 1 Nov 09:53 IST | deploy/gate of f31256a7, check passed |
+| web | `f31256a7` | 1 Nov 09:53 IST | deploy/gate of f31256a7, check passed |
+
+**Last 5 releases** (`deploy-log.tsv`, newest first):
+
+- 1 Nov 09:53 IST · `f31256a7` · deployed, check passed · every service at f31256a7; no ticket names this commit
+- 1 Nov 09:44 IST · `45b061c4` · deployed, check passed · every service at 45b061c4; no ticket names this commit
+- 1 Nov 08:12 IST · `ed2c0aaf` · deployed, check passed · every service at ed2c0aaf; no ticket names this commit
+- 1 Nov 07:56 IST · `51aefe93` · deployed (web), check passed · web at 51aefe93; no ticket names this commit
+- 1 Nov 07:50 IST · `42c97a93` · collector deployed, check passed · collector at 42c97a93; no ticket names this commit
+<!-- status:live:end -->
+
+**Open P0/P1 tickets** (80):
+
+- T-1514 P0 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
+- T-2031 P0 (in review): A re-entered leg of the same contract gets levels from a stale anchor entry (NIFTY 22700PE leg 4: bought 79.2…
+- T-2494 P0 (in review): Market-data ingestion audit and fixes: data loss, duplicates, gaps, timestamps, races, blocking, retries, rec…
+- T-1121 P1 (in review): a MarketMind page leaks memory in Chrome: one tab grew to 14.9 GB over a trading day (RAM 29.3/31.4 GB, the w…
+- T-1429 P1 (in review): 5-minute option ideas fall behind through the day (slow pass can't reach all candidates)
+- T-1546 P1 (in review): SEBI 15 Oct 2026 CAS review: encode the session era that starts 7 Dec 2026, and settle the expiry-instant que…
+- T-1581 P1 (in review): Bug: stock ideas are backtested over 2 sessions though they hold up to 10 (Flash) and 63 (Short Term)
+- T-1600 P1 (in review): A silently stalled contract tick stream delays stop alerts up to ~30 s
+- T-1610 P1 (in review): Intraday option family: pick the contract by sessions to expiry and exit same day in expiry week (52 of 55 ca…
+- T-1613 P1 (in review): Special-session reader: Muhurat Sun 8 Nov 2026 (cited in session_schedule.yaml) must open the app's session,…
+- T-1642 P1 (in review): Muhurat MIS square-off times from a cited Zerodha source (broker_rules.yaml)
+- T-1652 P1 (in review): Special sessions: watchdog in_freeze/ai_warm_decision, Insight expiry holiday shift and session-page MIS disp…
+- T-1879 P1 (in review): Decisions after-close data copy failed 24 Oct 16:10; last good copy 23 Oct 20:30
+- T-1911 P1 (in review): Trailed stop hit gets no plan-exit-overdue alert and no PLAN_STOP close kind (monitor._PLAN_END_KIND lacks TR…
+- T-1928 P1 (in review): Slow pages 25 Oct: Backtest 7.9 s, Dev board 6.1 s, System 5.3 s, Desk 5.1 s to finish (budget 3 s) while eac…
+- T-1950 P1 (in review): Index option contract facts stay CONTRACT_FACTS_EARLY all session: market-data keeps the 06:50 Kite instrumen…
+- T-1976 P1 (in review): Kite historical calls pinned at the limiter target all session (150/min, ~59 s waited per minute), driven by…
+- T-2037 P1 (in review): Alerts: auto-clear on position close, snooze, dismiss and quiet-until-new
+- T-2067 P1 (in review): Live signals: a mid-session restart replays the day's spool ON the event loop (26 Oct: 1.16 M ticks 8 s at 10…
+- T-2086 P1 (in review): Page scroll: body overflow hidden; the Desk only scrolls inside Desk_lists (803 of 1677 px) - blocked page sc…
+- T-2098 P1 (in review): After-close chain: backtest_tail DEFERRED every night (16:00 start < 16:05 day-bars-final) and never re-runs…
+- T-2126 P1 (in review): Service down = a critical alert: watchdog incidents (service unhealthy, restarted, restart failed, collector…
+- T-2127 P1 (in review): Approve route still accepts a written-reason approval for a WATCH row when called directly; it must refuse an…
+- T-2132 P1 (in review): Service alerts: tier stays INFO (Dashboard critical count and tab counter miss them); decisions cannot alert…
+- T-2139 P1 (in review): After T-2050: the Tracker's STOP_HIT / TRAILING_STOP_HIT price alert still fires on MIA's trailed stop, not t…
+- … and 55 more (Development page)
+
+**Waits on the owner** (3; the Development page's Needs you rule):
+
+- T-1939 (in review): Charts manual watch tools stay usable on a phone
+- T-2075 (in review): Phone: Desk Watching keeps price and state readable
+- T-1547 (in review): Verify by hand in a browser: market-rule sources the automated fetch could not read (BSE notices, SEBI PDF, C…
+
+**In-session checks pending** (152; open tickets whose notes say Monday or in session):
+
+- T-1002 (in review): A background loop that fails continuously raises one clear incident, and warnings show the error type
+- T-1005 (in review): One alert per trade: merge idea and own-position alerts for the same instrument
+- T-1039 (in review): AT-5: A lesson entry can be written
+- T-1062 (in review): Option alerts open Insight Price vs OI at the alert's day, strike and minute (cursor on the alert time), from…
+- T-1111 (in review): After a Kite WebSocket drop the signal engine refills the gap one symbol every ~6 s (219 symbols, ~20 min), s…
+- T-1121 (in review): a MarketMind page leaks memory in Chrome: one tab grew to 14.9 GB over a trading day (RAM 29.3/31.4 GB, the w…
+- T-1123 (in review): Charts: draw the session's main trend lines from bigger swings next to the short-term lines
+- T-1174 (in review): Architecture: a dropped tick (queue overflow) raises a gap event and the existing refill
+- T-1176 (in review): Architecture: one candle owner (Orchestrator reads engine bars + one Insight history endpoint)
+- T-1261 (in review): Alerts button opens the Desk on the alerted card (scroll + flash; 'No active alerts' when none)
+- T-1292 (in review): AI assistant on a Desk card contradicts the card: called a BUY PE 'a long-side idea' and said 'data is live,…
+- T-1314 (in review): Live feed: core index/stock subscriptions pinned, watch cap from config (Kite 3000/connection), Desk contract…
+- T-1317 (in review): live-signals /bars claims gap-free coverage for a series that stopped (NIFTY 50 after 11:21): bar_source trus…
+- T-1344 (in review): Quote tape: record depth and keep quoting THIN contracts until each idea's exit
+- T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
+- T-1355 (in review): AI explain sends 'time since entry' for an idea that was never entered (DRREDDY: WATCHLIST time 12:16)
+- T-1362 (in review): Web alert shell: delete the dead watch_only handling (T-1334/T-1301 follow-up)
+- T-1392 (in review): Test a day 7/8: runner via jobs spool + read-only TEST API + Desk Review 'Test a day' section and Desk TEST t…
+- T-1432 (in review): Options Rules table wraps 'NEUTRAL' mid-word
+- T-1474 (in review): Every page shows information by relevance and urgency (one urgency scale across the app)
+- T-1487 (in review): One in-session deploy lane: Run-Docker -Service refuses in market hours unless called by mm hotfix
+- T-1490 (in review): Health shows a failing ideas pass (DEGRADED after N failed passes or 3 min without a pass)
+- T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
+- T-1514 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
+- T-1519 (in review): System: a failing service shows what to do and a safe Restart button
+- … and 127 more (Development page)
+<!-- status:end -->
+
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
 [docs/COMMANDS.md](COMMANDS.md) and [docs/OPERATIONS.md](OPERATIONS.md); the system's shape is in
 [docs/ARCHITECTURE.md](ARCHITECTURE.md). **The single read-through document** (owner, 21 Oct: "don't create many

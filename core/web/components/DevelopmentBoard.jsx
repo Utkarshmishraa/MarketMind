@@ -3,14 +3,14 @@
 // jira"; 30 Oct 2026: "can we simplify the dev board, it's too complex to understand right now", "no pending list?"):
 // one summary sentence on top, then four sections in vertical columns: Needs you, Being built now, Still to do and
 // Finished this week (by area). Every card says its priority in a word (urgent, high, normal, low, no priority) and the
-// open sections are sorted by it. Second: the full searchable list. Third: the architecture (target diagrams + the
-// current architecture, T-1611; it has no route of its own).
+// open sections are sorted by it. Second: the full searchable list. Third: the architecture as it runs now (the
+// generated drawings, T-1611; it has no route of its own; the hand-drawn target pictures were retired 1 Nov 2026).
 // Every derived word comes from lib/dev-board-view.js; the task database (scripts/tasks.py -> docs/BOARD.md) stays
 // the one source and this page is read-only.
 import {useEffect, useMemo, useState} from 'react';
 import {DrawerEntry} from '@/components/ui/Drawer';
 import {useLiveQuery} from '@/lib/use-live-query';
-import {boardView, truncationNote, groupBy, historyRows, viewRow, listRows, severityOptions, STAGES, VIEW, AREAS, GOALS, PRIORITY_WORDS} from '@/lib/dev-board-view';
+import {boardView, truncationNote, groupBy, releaseRows, todayLine, todayTickets, viewRow, listRows, filterRows, sectionUrl, stateWords, severityOptions, SECTIONS, STAGES, VIEW, AREAS, GOALS, PRIORITY_WORDS} from '@/lib/dev-board-view';
 import styles from './DevelopmentBoard.module.css';
 import PageHeader from './ui/PageHeader';
 import IconButton from './ui/IconButton';
@@ -27,24 +27,10 @@ export function handoffFreeze(rows) {
   const window = freezeWindowWords(rows);
   return window ? `No deploys ${window} on trading days.` : 'No deploys during the trading-day freeze (its times did not reach this page, so the whole trading day counts as frozen).';
 }
-// Owner 21 Oct 2026: the target architecture is the reference for every board and review meeting, one click away on this
-// page (the Architecture view). One copy of the images (public/architecture); the index and the owner's full
-// specification are in docs/architecture/target-2026-10/ (README.md, MASTER-SPEC.md).
-export const ARCHITECTURE = [
-  ['Overview', '00-overview.webp'], ['1 System', '01-system-architecture.png'], ['2 Cache & data flow', '02-redis-cache-and-data-flow.png'],
-  ['3 Desk vs Trades', '03-desk-vs-personal-trades.png'], ['4 Cloud vs laptop', '04-cloud-vs-laptop-deployment.png'],
-  ['5 Strategy approval', '05-strategy-research-and-approval.png'],
-];
-export const ARCHITECTURE_DETAIL = [
-  ['Platform detail', '10-detail-platform-data-research-aiad.png'], ['Trading detail', '11-detail-mia-trading-intelligence.png'],
-  ['Cache detail', '12-detail-redis-hit-miss-invalidation.png'], ['Desk/Trades detail', '13-detail-desk-vs-trades-workflows.png'],
-  ['Deployment detail', '14-detail-deployment-cloud-laptop.png'], ['Research detail', '15-detail-quant-research-pipeline.png'],
-];
-
 export const VIEWS = [
   {id: 'overview', label: 'For you', title: 'What needs you, what is being built, what is still to do and what finished this week'},
   {id: 'list', label: 'All tickets', title: 'Every ticket, searchable'},
-  {id: 'architecture', label: 'Architecture', title: 'Target and current architecture diagrams'},
+  {id: 'architecture', label: 'Architecture', title: 'The architecture as it runs now, drawn from the files that define it'},
 ];
 const VIEW_IDS = new Set(VIEWS.map(v => v.id));
 // T-1283: the board with lean rows (app/api/development/board); a ticket's details and the search over them on demand
@@ -101,9 +87,16 @@ function Cut({shown, total}) {
   return note ? <p className={styles.meaning} data-testid="dev-cut">{note}</p> : null;
 }
 
-function Panel({id, title, meaning, count, children, tone}) {
+/** T-2589: a count that opens the full list of its section (every count on the page does). */
+function OpenAll({section, count, onOpenSection, children}) {
+  if (!onOpenSection || !section) return children ?? <span className={styles.count}>{count}</span>;
+  return <button type="button" className={styles.countLink} data-open-section={section} onClick={() => onOpenSection(section)}
+    title="Open the full list">{children ?? count}</button>;
+}
+
+function Panel({id, title, meaning, count, children, tone, section, onOpenSection}) {
   return <section className={styles.panel} data-panel={id} data-tone={tone} aria-labelledby={`panel-${id}`}>
-    <header className={styles.panelHead}><h2 id={`panel-${id}`}>{title}</h2>{count !== undefined && <span className={styles.count}>{count}</span>}</header>
+    <header className={styles.panelHead}><h2 id={`panel-${id}`}>{title}</h2>{count !== undefined && <OpenAll section={section} count={count} onOpenSection={onOpenSection} />}</header>
     {meaning && <p className={styles.meaning}>{meaning}</p>}
     {children}
   </section>;
@@ -122,38 +115,66 @@ function Finished({rows, onOpen}) {
   </>;
 }
 
-/** Release history: the last days that closed tickets, in words. The basis line says where the days come from. */
-function History({perDay, basis}) {
-  const rows = historyRows(perDay);
-  return <Panel id="history" title="Release history" tone="info">
-    {rows.length ? <ul className={styles.items}>{rows.map(r => <li key={r.day} className={styles.item} data-day={r.day}><span className={styles.itemTitle}>{r.text}: {r.words}</span></li>)}</ul>
-      : <p className={styles.empty}>No tickets were closed in the last two weeks.</p>}
+/** T-2589 / T-2554: one row per deploy, rollback or hotfix (the host deploy log), newest first: when, the commit, the
+ * outcome in words and what shipped. The basis line says where the rows come from. */
+function Releases({releases, basis, onOpen}) {
+  const rows = releaseRows(releases);
+  return <Panel id="releases" title="Releases" tone="info">
+    {rows.length ? <ul className={styles.items}>{rows.map(r => <li key={r.key} className={styles.item} data-release={r.commit} data-tone={r.tone}>
+      <span className={styles.itemTitle}>{r.when} · {r.outcome}</span>
+      <span className={styles.kind}>commit {r.commit}</span>
+      {r.tickets.length ? <ul className={styles.shipped}>{r.tickets.map(t => <li key={t.id}>
+        <a className={styles.idLink} href={`?ticket=${encodeURIComponent(t.id)}`} onClick={event => { event.preventDefault(); onOpen(t.id); }}>{t.id}</a> {t.title}</li>)}</ul>
+        : <span className={styles.kind}>{r.note}</span>}
+    </li>)}</ul> : <p className={styles.empty}>No release is recorded yet.</p>}
     {basis && <p className={styles.meaning}>{basis}</p>}
   </Panel>;
 }
 
-function Overview({view, onOpen, perDay, basis}) {
-  return <div className={styles.panels}>
-    <Panel id="needs-you" title="Needs you" tone="act" count={view.counts.needs_you}>
+/** T-2589: the Today line (releases today, tickets that moved today) and, folded, the tickets that moved. */
+function Today({today, onOpen}) {
+  const line = todayLine(today), moved = todayTickets(today);
+  if (!line) return null;
+  return <div className={styles.today} data-testid="dev-today">
+    {moved.length ? <details className={styles.more}><summary>{line}</summary><ul className={styles.items}>{moved.map(t => <li key={t.id} className={styles.item}>
+      <span><a className={styles.idLink} href={`?ticket=${encodeURIComponent(t.id)}`} onClick={event => { event.preventDefault(); onOpen(t.id); }}>{t.id}</a> {t.move}: {t.title}</span></li>)}</ul></details>
+      : <p className={styles.meaning}>{line}</p>}
+  </div>;
+}
+
+/** T-2589: every count of the board as a button that opens its full list. */
+function Counts({counts, onOpenSection}) {
+  return <nav className={styles.counts} aria-label="Open a full list" data-testid="dev-counts">
+    {SECTIONS.map(sec => <OpenAll key={sec.id} section={sec.id} onOpenSection={onOpenSection}>{sec.words(counts[sec.id === 'in_progress' ? 'in_progress' : sec.id === 'finished_week' ? 'finished' : sec.id] ?? 0)}</OpenAll>)}
+  </nav>;
+}
+
+function Overview({view, onOpen, data, onOpenSection}) {
+  return <>
+  <Today today={data.today_activity} onOpen={onOpen} />
+  <Counts counts={view.counts} onOpenSection={onOpenSection} />
+  <div className={styles.panels}>
+    <Panel id="needs-you" title="Needs you" tone="act" count={view.counts.needs_you} section="needs_you" onOpenSection={onOpenSection}>
       {view.waiting.length ? <Items rows={view.waiting} onOpen={onOpen} limit={VIEW.needsYou} render={row => <Item key={row.id} row={row} onOpen={onOpen}>
         {row.recommendation && <span className={styles.recommend}>Suggested: {row.recommendation}</span>}
       </Item>} /> : <p className={styles.empty}>Nothing needs you right now.</p>}
       <Cut shown={view.waiting.length} total={view.counts.needs_you} />
     </Panel>
-    <Panel id="building" title="Being built now" tone="info" count={view.counts.in_progress}>
+    <Panel id="building" title="Being built now" tone="info" count={view.counts.in_progress} section="in_progress" onOpenSection={onOpenSection}>
       {view.building.length ? <Items rows={view.building} onOpen={onOpen} /> : <p className={styles.empty}>Nothing is being built right now.</p>}
       <Cut shown={view.building.length} total={view.counts.in_progress} />
     </Panel>
-    <Panel id="todo" title="Still to do" tone="info" count={view.counts.todo}>
+    <Panel id="todo" title="Still to do" tone="info" count={view.counts.todo} section="todo" onOpenSection={onOpenSection}>
       {view.todo.length ? <Items rows={view.todo} onOpen={onOpen} limit={VIEW.todo} /> : <p className={styles.empty}>Nothing is waiting to be started.</p>}
       <Cut shown={view.todo.length} total={view.counts.todo} />
     </Panel>
-    <Panel id="finished" title="Finished this week" tone="ok" count={view.counts.finished}>
+    <Panel id="finished" title="Finished this week" tone="ok" count={view.counts.finished} section="finished_week" onOpenSection={onOpenSection}>
       {view.finished.length ? <Finished rows={view.finished} onOpen={onOpen} /> : <p className={styles.empty}>Nothing was finished this week.</p>}
       <Cut shown={view.finished.length} total={view.counts.finished} />
     </Panel>
-    <History perDay={perDay} basis={basis} />
-  </div>;
+    <Releases releases={data.releases} basis={data.releases_basis} onOpen={onOpen} />
+  </div>
+  </>;
 }
 
 /** T-1283: on a lean board the details are searched by the board read (?q=); until it answers, the row's own words. */
@@ -164,14 +185,10 @@ function useSearchIds(query, lean) {
   return lean && asked && asked === query.toLowerCase() && Array.isArray(read.data?.ids) ? new Set(read.data.ids) : null;
 }
 
-function List({view, onOpen, filters, setFilters, lean}) {
+function Toolbar({filters, setFilters, severities}) {
   const {owner, category, stage, area, goal, priority, severity, query} = filters;
   const set = key => event => setFilters(f => ({...f, [key]: event.target.value}));
-  const ids = useSearchIds(query, lean);
-  const rows = useMemo(() => listRows(view.rows, filters, ids), [view, filters, ids]);
-  const severities = useMemo(() => severityOptions(view.rows), [view]);
-  return <div className={styles.listView} data-testid="dev-list">
-    <div className={styles.toolbar}>
+  return <div className={styles.toolbar}>
       <input aria-label="Search tasks" placeholder="Search words or a ticket number" value={query} onChange={set('query')} />
       <label>Stage <select value={stage} onChange={set('stage')}><option value="All">All</option>{STAGES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
       <label>Priority <select value={priority} onChange={set('priority')}><option value="All">All</option>{Object.values(PRIORITY_WORDS).map(word => <option key={word}>{word}</option>)}</select></label>
@@ -180,20 +197,61 @@ function List({view, onOpen, filters, setFilters, lean}) {
       <label>Area <select value={area} onChange={set('area')}><option>All</option>{AREAS.map(([name]) => <option key={name}>{name}</option>)}</select></label>
       <label>Owner <select value={owner} onChange={set('owner')}>{['All', 'Codex', 'Claude', 'User'].map(item => <option key={item}>{item}</option>)}</select></label>
       <label>Show <select value={category} onChange={set('category')}>{['Tasks', 'Decisions', 'Findings', 'Requirements', 'All'].map(item => <option key={item}>{item}</option>)}</select></label>
-    </div>
+    </div>;
+}
+
+function List({view, onOpen, filters, setFilters, lean}) {
+  const ids = useSearchIds(filters.query, lean);
+  const rows = useMemo(() => listRows(view.rows, filters, ids), [view, filters, ids]);
+  const severities = useMemo(() => severityOptions(view.rows), [view]);
+  return <div className={styles.listView} data-testid="dev-list">
+    <Toolbar filters={filters} setFilters={setFilters} severities={severities} />
     <p className={styles.meaning} role="status">{rows.length} matching · open work first, stuck and oldest on top</p>
     <ul className={styles.rows}>{rows.map(row => <Item key={row.id} row={row} onOpen={onOpen}><span className={styles.kind}>{row.stage ? STAGE_LABEL[row.stage] : 'Reference'} · {row.goal} · {row.owner}</span></Item>)}</ul>
   </div>;
 }
 
-function Architecture() {
-  return <div className={styles.architectureView}>
-    <nav className={styles.architecture} aria-label="Target architecture" data-testid="dev-architecture"><b title="Owner 21 Oct 2026: cross-check every ticket and review against these">Target architecture</b>
-      {ARCHITECTURE.map(([label,file])=><a key={file} href={`/architecture/${file}`} target="_blank" rel="noopener noreferrer">{label}</a>)}
-      <details><summary>Detail views</summary>{ARCHITECTURE_DETAIL.map(([label,file])=><a key={file} href={`/architecture/${file}`} target="_blank" rel="noopener noreferrer">{label}</a>)}</details></nav>
-    {/* the current architecture as it runs now (T-1611), generated from the repository files */}
-    <ArchitectureView />
+/** T-2589: one page of a section's full list (offset `page` x VIEW.sectionPage), its rows through the page's filters. */
+function SectionPage({section, page, query, filters, onOpen, onAnswer}) {
+  const url = sectionUrl(SUMMARY_URL, section, page * VIEW.sectionPage, VIEW.sectionPage, query);
+  const read = useLiveQuery({key: ['next', url], url, intervalMs: 30000});
+  const now = useAgeNow();
+  const rows = useMemo(() => read.data && now !== null ? filterRows(boardView(read.data.items, now).rows, {...filters, query: ''}) : [], [read.data, now, filters]);
+  // the list's totals go up once per change of the answer's numbers or revision (never on every render)
+  const total = read.data?.total, matched = read.data?.matched, revision = read.data?.revision;
+  useEffect(() => { if (read.data && onAnswer) onAnswer(read.data); }, [total, matched, revision]);   // eslint-disable-line react-hooks/exhaustive-deps
+  if (!read.data) return <p className={styles.empty}>{read.error ? 'This list could not be read. Refresh to retry.' : 'Reading the list…'}</p>;
+  return <ul className={styles.rows} data-section-page={page}>{rows.map(row => <Item key={row.id} row={row} onOpen={onOpen}>
+    <span className={styles.kind}>{stateWords(row)} · {row.owner}</span></Item>)}</ul>;
+}
+
+// a section holds tasks and (Needs you) decisions: no category filter by default
+const SECTION_FILTERS = {owner: 'All', category: 'All', stage: 'All', area: 'All', goal: 'All', priority: 'All', severity: 'All', query: ''};
+
+/** T-2589: the full list behind a count: paged by the server, searched by the server, filtered here. */
+function SectionList({section, onOpen, onClose}) {
+  const sec = SECTIONS.find(s => s.id === section) || SECTIONS[0];
+  const [filters, setFilters] = useState(SECTION_FILTERS);
+  const [query, setQuery] = useState('');
+  const [pages, setPages] = useState(1);
+  const [answer, setAnswer] = useState(null);
+  useEffect(() => { const t = setTimeout(() => { setQuery(filters.query.trim()); setPages(1); }, SEARCH_WAIT_MS); return () => clearTimeout(t); }, [filters.query]);
+  const now = useAgeNow();
+  const severities = useMemo(() => answer && now !== null ? severityOptions(boardView(answer.items, now).rows) : [], [answer, now]);
+  const total = answer?.total, matched = answer?.matched;
+  const more = Number.isFinite(matched) && pages * VIEW.sectionPage < matched;
+  return <div className={styles.listView} data-testid="dev-section" data-section={sec.id}>
+    <div className={styles.sectionHead}><button type="button" className="ui-btn" onClick={onClose}>Back to the overview</button>
+      <h2>{sec.label}{Number.isFinite(total) ? ` · ${total}` : ''}</h2></div>
+    <Toolbar filters={filters} setFilters={setFilters} severities={severities} />
+    <p className={styles.meaning} role="status">{Number.isFinite(matched) ? `${Math.min(matched, pages * VIEW.sectionPage)} of ${matched}${query ? ` matching "${query}"` : ''} shown` : 'Reading…'}</p>
+    {Array.from({length: pages}, (_, page) => <SectionPage key={`${query}-${page}`} section={sec.id} page={page} query={query} filters={filters} onOpen={onOpen} onAnswer={page === 0 ? setAnswer : undefined} />)}
+    {more && <button type="button" className="ui-btn" data-testid="dev-section-more" onClick={() => setPages(n => n + 1)}>Show the next {Math.min(VIEW.sectionPage, matched - pages * VIEW.sectionPage)}</button>}
   </div>;
+}
+
+function Architecture() {
+  return <div className={styles.architectureView}><ArchitectureView /></div>;
 }
 
 /** The summary sentence at the top. The phone gets the short form so the line, About and Refresh stay on one header
@@ -212,6 +270,7 @@ const NO_FILTERS = {owner: 'All', category: 'Tasks', stage: 'All', area: 'All', 
 export default function DevelopmentBoard({initialView = 'overview'}){
   const [view,setView]=useState(VIEW_IDS.has(initialView)?initialView:'overview'),[selected,setSelected]=useState(null),[copied,setCopied]=useState(false);
   const [filters,setFilters]=useState(NO_FILTERS);
+  const [section,setSection]=useState(null);   // T-2589: the section whose full list is open
   const read=useLiveQuery({key:['next',SUMMARY_URL],url:SUMMARY_URL,intervalMs:30000});
   const data=read.data, refreshing=read.isFetching, fetchedAt=read.updatedAt;
   const now=useAgeNow();
@@ -227,7 +286,7 @@ export default function DevelopmentBoard({initialView = 'overview'}){
     if(fromUrl&&VIEW_IDS.has(fromUrl))setView(fromUrl);
     if(params.get('ticket'))setSelected(params.get('ticket'));
   },[]);
-  const openView=id=>{setView(id);writeAddress(id,selected);};
+  const openView=id=>{setView(id);setSection(null);writeAddress(id,selected);};
   const open=id=>{setSelected(id);setCopied(false);writeAddress(view,id);};
   const close=()=>{setSelected(null);writeAddress(view,null);};
   // T-1283 / T-2444: the open ticket reads its full row once (the summary and the list rows are lean)
@@ -248,7 +307,8 @@ export default function DevelopmentBoard({initialView = 'overview'}){
     </div>
     <div className={styles.scroll} role="tabpanel" aria-label={VIEWS.find(v=>v.id===view).label} aria-busy={refreshing}>
       {view==='architecture'?<Architecture/>:view==='list'?(listBoard?<List view={listBoard} onOpen={open} filters={filters} setFilters={setFilters} lean={lean}/>:<p className={styles.empty}>{listRead.error?'No board loaded. Refresh to retry.':'Reading the full list…'}</p>)
-        :board?<Overview view={board} onOpen={open} perDay={data.closed_per_day} basis={data.history_basis}/>
+        :section?<SectionList section={section} onOpen={open} onClose={()=>setSection(null)}/>
+        :board?<Overview view={board} onOpen={open} data={data} onOpenSection={setSection}/>
         :<p className={styles.empty}>{error?'No board snapshot loaded. Refresh to retry.':'Reading the board…'}</p>}
     </div>
     <footer className={styles.footer}><span>Source: {data?.source||'docs/BOARD.md'} · Saved {savedTime(data?.updated_at)}</span><span>{error&&data?'Retained snapshot · ':''}Last read {savedTime(fetchedAt)} · checks every 30 s while visible</span></footer>

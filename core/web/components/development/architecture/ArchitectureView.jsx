@@ -10,6 +10,9 @@ import styles from './ArchitectureView.module.css';
 
 export const SUMMARY_URL = '/architecture/current/architecture.json';
 export const SCHEMA = 'mm.architecture_current.v1';
+/** T-2589 (owner 1 Nov: "Drawn from 17 files" read as 17 empty bullets): each source file as a short path in plain
+ * text, its folder and name ("docker/compose.yaml"); the full repository path is the row's title. */
+export const shortPath = (path) => String(path || '').split('/').filter(Boolean).slice(-2).join('/') || 'unnamed file';
 // Which card goes in which column (ids are the generator's diagram ids; 'safety' and 'parts' are this view's cards).
 export const COLUMNS = [
   ['safety', '1-containers', '2-market-data-flow', '5-environments'],
@@ -119,7 +122,7 @@ export default function ArchitectureView({ summary: given = null }) {
           <ArchitectureCards summary={summary} />
           <details className={styles.sources}>
             <summary>Drawn from {summary.sources.length} files</summary>
-            <ul>{summary.sources.map((source) => <li key={source}><code>{source}</code></li>)}</ul>
+            <ul>{summary.sources.map((source) => <li key={source} data-source={source} title={source}>{shortPath(source)}</li>)}</ul>
           </details>
         </>
       ) : null}

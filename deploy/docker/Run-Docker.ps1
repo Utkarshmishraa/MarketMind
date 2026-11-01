@@ -364,6 +364,12 @@ if (-not (Test-Path -LiteralPath $serviceTokenFile) -or (Get-Item -LiteralPath $
 $env:MARKETMIND_DATA_ROOT = $dataRoot.Replace('\', '/')
 # T-2358: the server reads the live board from the checkout's docs folder (read-only), never a copy in its image
 $env:MARKETMIND_BOARD_DIR = (Join-Path $repoRoot 'docs').Replace('\', '/')
+# T-2589: the server reads the deploy log (releases on the Development page) from the host's deploy evidence folder,
+# read-only; created here when a fresh machine has none yet, so the bind never makes a root-owned folder
+$deployLogDir = Join-Path $LocalData 'deploy-smoke'   # the folder Add-MmDeployRecord writes
+New-Item -ItemType Directory -Force -Path $deployLogDir | Out-Null
+$deployLogDir = (Resolve-Path -LiteralPath $deployLogDir).Path
+$env:MARKETMIND_DEPLOY_LOG_DIR = $deployLogDir.Replace('\', '/')
 $redirectFile = Join-Path $dataRoot 'kite-redirect-url'
 if ($KiteRedirectUrl) {
     # Same rule as run-docker.sh: https://<host>/kite-callback, or http only on this machine.

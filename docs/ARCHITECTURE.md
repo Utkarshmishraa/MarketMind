@@ -60,6 +60,12 @@ flowchart LR
 - **Live board** (T-2358, 30 Oct): no image carries `docs/BOARD.md`. The server mounts the checkout's `docs/` folder
   read-only at `/opt/mia/board` (`MARKETMIND_BOARD_DIR`, set by Run-Docker; store `board-docs` in owners.yaml) and
   reads `MIA_BOARD_FILE`, so a `tasks.py` write shows on the Development page within its 30 s re-read, with no deploy.
+- **Live releases** (T-2589, 1 Nov): the server also mounts the host's `local-data/deploy-smoke` read-only at
+  `/opt/mia/deploy-log` (`MARKETMIND_DEPLOY_LOG_DIR`, set and created by Run-Docker; store `deploy-log`) and reads
+  `MIA_DEPLOY_LOG_FILE`: GET /development/summary serves the newest releases (one row per deploy, rollback or hotfix)
+  and today's activity. Each `deploy-log.tsv` row carries `commits <sha8,...>` (column 9: the commits since the previous
+  passed release, from git on the host), so what shipped = the tickets whose notes name one of them; no git in a
+  container. The folder holds deploy records, smoke results and test logs only, no secret.
 - **One single-flight rule** (T-1967 / T-2396, 30 Oct): `core/single_flight.py` (shared, owners.yaml) is the one helper for
   "join a fetch already in flight that covers my misses, else start exactly one": market-data's contract-quote fetches
   (`market_data/chain.py`) and the ideas liquidity prefetch (`ideas/ideas/liquidity.py`) both use it; the
