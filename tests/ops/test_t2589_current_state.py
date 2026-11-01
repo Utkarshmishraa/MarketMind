@@ -106,16 +106,18 @@ def test_the_committed_block_matches_the_committed_board():
 
 # --- the pre-commit hook refreshes the block on an unrelated commit -------------------------------------------------
 FILES = ["scripts/regen.py", "scripts/git_env.py", "scripts/current_state.py", ".githooks/pre-commit",
-         "core/broker/src/services/development_workspace.py"]
+         ".githooks/post-commit", "core/broker/src/services/development_workspace.py"]
 
 
-@pytest.mark.usefixtures("git_sandbox")
-def test_every_commit_refreshes_the_block_from_the_deploy_record(tmp_path):
+@pytest.fixture()
+def hook_repo(tmp_path, git_sandbox):
+    """A fixture repository with the real hooks and a deploy record the committed block does not show yet."""
     repo = tmp_path / "repo"
     for rel in FILES:
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / rel, repo / rel)
-    (repo / ".githooks" / "pre-commit").chmod(0o755)
+        if rel.startswith(".githooks/"):
+            (repo / rel).chmod(0o755)
     (repo / "docs").mkdir(exist_ok=True)
     (repo / "docs" / "BOARD.md").write_text(BOARD, encoding="utf-8")
     (repo / "docs" / "CURRENT_STATE.md").write_text(DOC, encoding="utf-8")
@@ -137,6 +139,11 @@ def test_every_commit_refreshes_the_block_from_the_deploy_record(tmp_path):
     git("add", "-A")
     git("commit", "-q", "-m", "fixture")
     git("config", "core.hooksPath", ".githooks")
+    return repo, git
+
+
+def test_every_commit_refreshes_the_block_from_the_deploy_record(hook_repo):
+    repo, git = hook_repo
     (repo / "notes.txt").write_text("x\n", encoding="utf-8")
     git("add", "notes.txt")
     out = git("commit", "-m", "an unrelated change")
@@ -148,3 +155,31 @@ def test_every_commit_refreshes_the_block_from_the_deploy_record(tmp_path):
     quiet = git("commit", "-m", "nothing changed in the record")
     assert "regen:" not in quiet.stdout + quiet.stderr                       # an unchanged record: no diff, no noise
     assert set(git("show", "--name-only", "--format=", "HEAD").stdout.split()) == {"notes.txt"}
+    assert git("status", "--porcelain").stdout == ""
+
+
+def test_a_commit_by_explicit_path_leaves_a_clean_tree(hook_repo):
+    """T-2601 (1 Nov, two merges blocked): `git commit <paths>` (how the board is committed) hands the hook a temporary
+    index; the regenerated block went into the commit but not into the real index, so `git status` read
+    `MM docs/CURRENT_STATE.md` after the commit. Old code: that status line; now: a clean tree."""
+    repo, git = hook_repo
+    (repo / "docs" / "BOARD.md").write_text(BOARD.replace("Tidy footer", "Tidy the footer"), encoding="utf-8")
+    out = git("commit", "-m", "board: by explicit path", "--", "docs/BOARD.md")
+    assert "regenerated and staged docs/CURRENT_STATE.md" in out.stdout + out.stderr
+    assert set(git("show", "--name-only", "--format=", "HEAD").stdout.split()) == {"docs/BOARD.md", "docs/CURRENT_STATE.md"}
+    assert "| web | `abcd1234` |" in git("show", "HEAD:docs/CURRENT_STATE.md").stdout
+    assert git("status", "--porcelain").stdout == ""
+    assert not (repo / ".git" / "regen-partial-commit").exists()
+
+
+def test_a_commit_by_explicit_path_keeps_a_version_staged_by_hand(hook_repo):
+    """The post-commit step moves only what nobody staged: a CURRENT_STATE.md staged by hand before a commit of other
+    paths stays staged as it was."""
+    repo, git = hook_repo
+    hand = DOC.replace("more hand-written text", "staged by hand")
+    (repo / "docs" / "CURRENT_STATE.md").write_text(hand, encoding="utf-8")
+    git("add", "docs/CURRENT_STATE.md")
+    (repo / "notes.txt").write_text("x\n", encoding="utf-8")
+    git("add", "notes.txt")
+    git("commit", "-m", "notes only", "--", "notes.txt")
+    assert git("show", ":docs/CURRENT_STATE.md").stdout == hand

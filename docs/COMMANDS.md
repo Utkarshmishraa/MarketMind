@@ -138,6 +138,8 @@ python scripts/architecture_diagrams.py
 # what waits on the owner, in-session checks pending) from docs/BOARD.md + local-data/deploy-smoke (desired.json,
 # deploy-log.tsv). The pre-commit hook (and pre-merge-commit) refreshes it on EVERY commit, so nobody runs it by hand;
 # --check to compare. Without local-data (a worktree, a fresh clone) the live part last written on the live PC is kept.
+# T-2601: after `git commit <paths>` the post-commit hook (`scripts/regen.py --post-commit`) puts the regenerated block
+# into the real index too, so the commit leaves a clean tree (it read `MM docs/CURRENT_STATE.md` before).
 # Tests: tests/ops/test_t2589_current_state.py; guard tests/ops/architecture/test_t2589_structure_docs_fresh.py
 python scripts/current_state.py --write
 # UI tokens / layout / perf budgets (T-1394): regenerate both ui-tokens.css + core/web/lib/ui-layout.js after an edit of
