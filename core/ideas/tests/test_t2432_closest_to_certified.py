@@ -84,6 +84,20 @@ def test_states_are_stated_never_guessed():
     assert cd.closest(REPORT, GATE, VALIDATION, "other")["current"] is False
 
 
+def test_an_empty_list_says_why_every_cell_was_left_out():
+    # live 1 Nov: the report's candidates were all unproven families and the card read "None waiting on tests"
+    report = {"config_version": "old", "certification": {"cells": [
+        cell("BREAKOUT", "UNPROVEN_FAMILY"), cell("BREAKDOWN", "UNPROVEN_FAMILY"), cell("MODEL", "MODELLED_SCREEN_ONLY")]}}
+    out = cd.closest(report, GATE, VALIDATION, "new")
+    assert out["state"] == "EMPTY" and out["current"] is False and out["cells"] == []
+    assert out["left_out"] == {"UNPROVEN_FAMILY": 2, "MODELLED_SCREEN_ONLY": 1}
+    assert out["reason"].startswith("none of the 3 candidate cells can be certified now: 2 idea type not yet backed")
+    assert "1 modelled prices only" in out["reason"]
+    listed = cd.closest(REPORT, GATE, VALIDATION, "v1")
+    assert listed["reason"] is None and listed["left_out"] == {"CERTIFIED": 1, "UNPROVEN_FAMILY": 1,
+                                                               "MODELLED_SCREEN_ONLY": 1}
+
+
 def test_the_families_read_carries_the_list_and_a_new_report_rebuilds_it(tmp_path, monkeypatch):
     import json
 

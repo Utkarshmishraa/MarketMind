@@ -99,6 +99,27 @@ def _cell_row(rules: Any, cell: dict, gate: dict, validation: dict) -> dict | No
             "shortfall": round(sum(c["relative"] for c in checks), 4), "checks": checks}
 
 
+# T-2432 follow-up (live 1 Nov: the card said "None waiting on tests" while every candidate cell of the report was an
+# unproven family): why the cells that are not listed are left out, in plain words, counted from certify.py's statuses
+LEFT_OUT = {"UNPROVEN_FAMILY": "idea type not yet backed by published research",
+            "REGIME_INELIGIBLE": "no trades in a market type the idea type may trade",
+            "MODELLED_SCREEN_ONLY": "modelled prices only (certification needs real option prices)",
+            "CERTIFIED": "already passed every test",
+            "REFUSED_REPEAT": "already passed every test"}
+
+
+def _left_out(cells: list[dict], listed: int) -> tuple[dict, str | None]:
+    counts: dict[str, int] = {}
+    for cell in cells:
+        status = str(cell.get("status") or "UNKNOWN")
+        if status not in LISTED or (status == "REFUSED_REPEAT" and cell.get("recorded") == "CERTIFIED"):
+            counts[status] = counts.get(status, 0) + 1
+    if listed or not counts:
+        return counts, None
+    parts = [f"{n} {LEFT_OUT.get(s, s.replace('_', ' ').lower())}" for s, n in sorted(counts.items(), key=lambda kv: -kv[1])]
+    return counts, f"none of the {len(cells)} candidate cells can be certified now: " + "; ".join(parts)
+
+
 def closest(report: dict | None, gate: dict, validation: dict, version: str | None = None, rules: Any = None) -> dict:
     """The ranked list from one gate_report.json body; states are stated, never guessed. ``rules`` is
     backtest.core.gate_rules (the caller, backtest_summary, owns that import: one reader of the gate's rules)."""
@@ -111,7 +132,9 @@ def closest(report: dict | None, gate: dict, validation: dict, version: str | No
     for rank, row in enumerate(rows, 1):
         row["rank"] = rank
     minimum = validation.get("minimum_sample") or {}
-    return {"state": "OK" if rows else "EMPTY", "report_version": report.get("config_version"),
+    left_out, why_empty = _left_out(cert["cells"], len(rows))
+    return {"state": "OK" if rows else "EMPTY", "reason": why_empty, "left_out": left_out,
+            "report_version": report.get("config_version"),
             "current": version is None or report.get("config_version") == version,
             "generated_at": report.get("generated_at"), "holdout": cert.get("holdout"),
             "thresholds": {"trades": gate.get("min_trades"), "sessions": gate.get("min_sessions"),
