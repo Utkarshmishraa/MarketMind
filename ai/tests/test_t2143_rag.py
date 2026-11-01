@@ -10,13 +10,13 @@ from fastapi.testclient import TestClient
 
 from aiad.api import app as api_app
 from aiad.api.app import create_app
-from aiad.intelligence import library, trade_desk
+from aiad.intelligence import library
 from aiad.intelligence.contracts import IntelligenceRequest
 from aiad.intelligence.runner import run_intelligence
 from aiad.knowledge import store
 from aiad.security.clients import create_client
 from aiad.storage.db import connect, migrate
-from tests.test_trade_desk import BLOCKED, DAY, IDEA
+from tests.test_trade_desk import BLOCKED, IDEA, desk_evidence
 
 NOW = datetime(2026, 10, 29, 4, 0, tzinfo=UTC)
 
@@ -40,7 +40,7 @@ def kstore(tmp_path, monkeypatch):
 # ---- retrieval for desk answers ----
 
 def test_the_library_sends_news_about_the_rows_symbol_never_mias_own_records_or_future_stories(kstore):
-    ev = trade_desk.gather([BLOCKED], [IDEA], {"idea": IDEA}, DAY)
+    ev = desk_evidence([IDEA], {"idea": IDEA}, [BLOCKED])
     rows, sources, facts = library.retrieve(ev, store.search_knowledge, NOW)
     titles = [s["title"] for s in sources]
     assert facts == {"used": True, "count": 2, "symbol": "SIMULATED"}
@@ -66,7 +66,7 @@ def test_a_desk_answer_names_the_library_documents_it_was_sent(kstore, tmp_path)
     conn = connect(tmp_path / "r.sqlite3")
     migrate(conn)
     bodies: list = []
-    ev = trade_desk.gather([BLOCKED], [IDEA], {"idea": IDEA}, DAY)
+    ev = desk_evidence([IDEA], {"idea": IDEA}, [BLOCKED])
     r = run_intelligence(
         IntelligenceRequest(domain="market", task="answer_question", context={"question": "Why this idea?", "evidence": ev}),
         conn, transport=ollama(capture_handler(["The story 'SIMULATED Ltd wins order' (28 Oct) reports an order of 120 crore."],
