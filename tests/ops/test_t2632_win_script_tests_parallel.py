@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("git_sandbox")   # T-1628: the runner's copy is a git repo, so git runs sandboxed
+
 ROOT = Path(__file__).resolve().parents[2]
 RUNNER = ROOT / "scripts" / "win-script-tests.sh"
 TESTS_DIR = ROOT / "deploy" / "docker" / "tests"
@@ -103,7 +105,7 @@ def _fixture(tmp_path: Path, scripts: dict[str, str]):
 
 
 def _run(tmp_path, tree, bin_, wintmp, args=(), jobs="3"):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env = dict(os.environ)   # the git_sandbox environment (scripts/git_env.py): no GIT_* redirects, a temp HOME
     env.update(PATH=f"{bin_}:{env.get('PATH', '/usr/bin:/bin')}", GATE_POWERSHELL=str(bin_ / "powershell.exe"),
                FAKE_WINTMP=str(wintmp), FAKE_EVENTS=str(tmp_path / "events.txt"), WIN_PS_JOBS=jobs)
     (tmp_path / "events.txt").write_text("", encoding="utf-8")
