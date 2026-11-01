@@ -481,9 +481,9 @@ describe('T-608 question tabs, compact tables and liquidity visuals', () => {
     expect(text(html)).toContain('Largest OI ≠ support or resistance');
     // no OI: the reason inside the ladder's own column, never a blank panel and never a re-flowed page (T-1145)
     const gone = view({ data: { oi: { data: null, error: 'HTTP 503', loading: false } } });
-    expect(gone).toContain('data-empty="unavailable"');
+    expect(gone).toContain('data-ui="error-state"');
     expect(gone).not.toMatch(/data-ladder=|data-collapsed=/);
-    expect(text(gone)).toContain('Could not load open interest: HTTP 503');
+    expect(text(gone)).toContain('Could not read option positions');
     // T-1402: while the OI read is pending the grid is not placed yet (CLS 0) and the KPIs say "…"
     const pending = optionsScreen({ symbol: 'NIFTY', symbols: ['NIFTY'], pair: 'NIFTY_BANKNIFTY', q: 'q1', ui: UI, now: F.NOW, actions,
       renderers: FIXTURE_RENDERERS, data: { ...SCREEN_DATA, oi: { data: null, error: '', loading: true } } });
@@ -534,8 +534,8 @@ describe('T-608 question tabs, compact tables and liquidity visuals', () => {
     const fChange = cardHtml(failed, 'change'), fSignals = cardHtml(failed, 'signals');
     expect(reserved(fChange).rows).toBe('5');
     expect(reserved(fSignals).lines).toBe('4');
-    expect(text(fChange)).toContain('Could not load the ATM ±2 rows for NIFTY.');
-    expect(text(fSignals)).toContain('Could not load the ATM ±2 rows for NIFTY.');
+    expect(text(fChange)).toContain('Could not read near-price option rows');
+    expect(text(fSignals)).toContain('Could not read near-price option rows');
   });
 
   it('Q1 and Q2 tables fit: lots and ΔOI merged into fewer columns, units still named', () => {

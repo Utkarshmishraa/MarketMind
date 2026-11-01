@@ -22,6 +22,8 @@ import {createLearnPreference} from '@/components/ui/learn-preference';
 import dynamic from 'next/dynamic';
 import Loading from '@/components/ui/Loading';
 import EmptyState from '@/components/ui/EmptyState';
+import ErrorState from '@/components/ui/ErrorState';
+import {istDateTimeLong} from '@/lib/ist-format';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {byUrgency, orderedSections} from '@/lib/urgency';
 import {useShellSession} from '@/lib/shell-session';
@@ -161,6 +163,13 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
  * shared ctx of the question views, the five KPIs and the cards with their urgency. `find`: the contract search (the
  * research page's), drawn in the Find a contract card.
  */
+export function OptionReadError({read, what}) {
+  const lastGood = read.data && read.at ? istDateTimeLong(read.at) : '';
+  return <ErrorState title={`Could not read ${what}`}
+    message={lastGood ? `Last good data: ${lastGood} IST.` : 'No successful read is available yet.'}
+    action={typeof read.reload === 'function' ? <button type="button" className="ui-btn" onClick={() => read.reload()}>Retry</button> : null} />;
+}
+
 export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actions, renderers = DEFAULT_RENDERERS, data, staleAfter = null, testStatus = null, pvoLink = null, placed = false, find = null }) {
   const { sess, cfg, entry, lotSize, frozen, baselineText, useLastSessionOi, windowText, expiry, walls, source, demoView, optionDated } =
     insightScreenModel({ data, symbol, testStatus });
@@ -255,7 +264,16 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
       detail: <>{notices}<p>{PROVIDER_NOTE} OI is reported by Kite in units and shown in lots too; every PCR names its strike window. The Desk reads the same Insight data with the same stale limit ({plainText(cfg?.stale_source || 'market_context.yaml')}). Context, never confirmation: nothing on this page is counted by a gate or an approval. {DECISION_SUPPORT}</p></> },
   ];
 
-  return { ctx, kpis, cards: cards.map(card => ({ urgency: 'info', ...card })), demoView };
+  const cardReads = {ladder: ['oi'], change: ['atm'], signals: ['atm'], means: ['oi'], liquidity: ['chain'], find: ['config', 'catalogue'], nolive: ['oi']};
+  const readNames = {oi: 'option positions', atm: 'near-price option rows', chain: 'option quotes', config: 'contract settings', catalogue: 'the contract catalogue'};
+  return { ctx, kpis, cards: cards.map(card => {
+    const failures = (cardReads[card.id] || []).filter(key => data[key]?.error);
+    if (!failures.length) return {urgency: 'info', ...card};
+    const errors = failures.map(key => <OptionReadError key={key} read={data[key]} what={readNames[key]} />);
+    const body = card.id === 'change' ? <div className={s.cardQ} data-reserved-rows="5">{errors}</div>
+      : card.id === 'signals' ? <div className={s.signalsBox} data-reserved-lines={SIGNAL_LINES}>{errors}</div> : <>{errors}</>;
+    return {...card, urgency: 'act', body};
+  }), demoView };
 }
 
 /**
