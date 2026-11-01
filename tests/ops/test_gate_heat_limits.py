@@ -34,6 +34,19 @@ def test_the_process_count_is_never_more_than_half_the_cpus(tmp_path, cpus, aske
 
 
 @linux
+@pytest.mark.parametrize("cpus, want", [(12, 3), (16, 4), (22, 5), (8, 2), (2, 2)])
+def test_in_the_freeze_a_gate_uses_a_quarter_of_the_real_cpus(tmp_path, cpus, want):
+    """T-2384 (WSL 12 CPUs, was 16): old rule "4 on 16+ CPUs, else 2" read a fixed 16, so 12 CPUs fell to 2."""
+    assert _heavy(tmp_path, "heavy_freeze_jobs", MM_NPROC=cpus) == str(want)
+
+
+def test_no_gate_sizes_itself_from_a_fixed_cpu_count():
+    for rel in ("scripts/impact-gate.sh", "scripts/hotfix-check.sh"):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert "-ge 16" not in text and "heavy_freeze_jobs" in text, rel
+
+
+@linux
 @pytest.mark.parametrize("wsl_mb, conf, want", [
     (12288, None, "5120 6144"),                       # the 12 GB WSL: deploy/ops.conf 5 / 6 GB
     (16384, None, "5120 6144"),

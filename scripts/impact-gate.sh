@@ -64,7 +64,7 @@ IN_SESSION=0; python3 "$S/scripts/market_hours_guard.py" --held && IN_SESSION=1
 LOW=(); JOBS="${IMPACT_JOBS:-}"
 if [ "$IN_SESSION" = 1 ]; then
   LOW=(nice -n 15); command -v ionice >/dev/null 2>&1 && LOW+=(ionice -c 3)
-  [ -n "$JOBS" ] || JOBS=$( [ "$(nproc 2>/dev/null || echo 2)" -ge 16 ] && echo 4 || echo 2)
+  [ -n "$JOBS" ] || JOBS="$(source "$S/scripts/heavy-run.sh" && heavy_freeze_jobs)"   # T-2384: the real CPU count
 else
   LOW=()   # already at nice 10 (the top of this script)
   [ -n "$JOBS" ] || JOBS="$(source "$S/scripts/heavy-run.sh" && heavy_gate_jobs $(( $(nproc 2>/dev/null || echo 8) * 3 / 4 )))"

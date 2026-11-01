@@ -14,6 +14,7 @@
 #   heavy_gate_jobs <cpu cap>           release gate slots from free memory (GATE_MB_PER_SLOT after GATE_MEM_RESERVE_MB)
 #   heavy_mem_low                       0 while free memory is below GATE_MIN_FREE_MB (the gate starts no new job then)
 #   heavy_cpu_cap <jobs>                min(jobs, available CPUs / 2), at least 1 (owner 29 Oct 2026, heat)
+#   heavy_freeze_jobs                   processes of a gate inside the change freeze: CPUs / 4, at least 2 (T-2384)
 #   heavy_gate_memory                   "<MemoryHigh MB> <MemoryMax MB>" of the gate's systemd scope, sized from the WSL
 #                                       memory limit (MemTotal): GATE_MEMORY_HIGH / _MAX, at most 3.5 / 4.5 GB below 10 GB
 # CLI (the host watchdog runs it through scripts/wsl-run.sh, which drops the page cache after the run):
@@ -139,6 +140,14 @@ heavy_gate_jobs() {   # cpu_cap -> release gate slots: (MemAvailable - GATE_MEM_
   n=$(( (mb - $(heavy__conf GATE_MEM_RESERVE_MB 2048)) / $(heavy__conf GATE_MB_PER_SLOT 750) ))
   [ "$n" -lt 3 ] && n=3
   [ "$n" -gt "$cap" ] && n="$cap"
+  echo "$n"
+}
+
+heavy_freeze_jobs() {   # -> processes of a gate or hotfix check inside the change freeze: a quarter of the CPUs this
+  # VM really has, at least 2. T-2384 (owner 30 Oct: WSL 12 CPUs, was 16): the old rule "4 on 16+ CPUs, else 2" read a
+  # fixed 16, so a 12-CPU VM fell to 2; now 12 -> 3, 16 -> 4, 8 -> 2.
+  local n=$(( ${MM_NPROC:-$(nproc 2>/dev/null || echo 2)} / 4 ))
+  [ "$n" -lt 2 ] && n=2
   echo "$n"
 }
 
