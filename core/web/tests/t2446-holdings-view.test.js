@@ -42,6 +42,22 @@ describe('T-2446 holdings view', () => {
     expect(knownSector({sector: 'Unknown'})).toBeNull();
   });
 
+  it('T-2454: the server\'s NSE industry and its source are shown; "Sector not known" is counted, never a sector', () => {
+    const SRC = 'NSE NIFTY 50 constituent list, Industry (https://www.niftyindices.com/IndexConstituent/ind_nifty50list.csv, 2026-10-01, FRESH)';
+    const rows = [
+      {symbol: 'INFY', quantity: 10, ltp: 100, pnl: 0, sector: 'Information Technology', sectorSource: SRC},   // 1000
+      {symbol: 'SHIPWAVES', quantity: 10, ltp: 50, pnl: 0, sector: 'Sector not known', sectorSource: null},    // 500
+      {symbol: 'XYZ', quantity: 5, ltp: 100, pnl: 0, sector: 'Sector not known'},                              // 500
+    ];
+    const v = buildHoldingsView({rows});
+    expect(knownSector({sector: 'Sector not known'})).toBeNull();    // old code: "Sector not known" became a sector
+    expect(v.sectors).toEqual([{sector: 'Information Technology', pct: expect.closeTo(50, 5)}]);
+    expect(v.sectorSources).toEqual([SRC]);
+    expect(v.sectorNote).toBe('Sector not known: 2 holdings, 50.0% of the portfolio');
+    expect(v.holdings.find((h) => h.symbol === 'INFY').sectorSource).toBe(SRC);
+    expect(v.holdings.find((h) => h.symbol === 'XYZ').sectorText).toBe('Sector not known');
+  });
+
   it('says facts, never advice: down from cost, down today, news, rank', () => {
     const v = buildHoldingsView({rows: ROWS, stories: STORIES});
     expect(v.holdings.find((h) => h.symbol === 'AAA').why).toBe('down 16.7% from cost, down 2.5% today, 3rd largest holding');
