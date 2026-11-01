@@ -42,6 +42,12 @@ describe('area and goal come from the ticket words (title first)', () => {
     expect(areaOf(row('T-2', 'TODO', 'Chart libraries load only where a chart is shown'))).toBe('Charts');
     expect(areaOf(row('T-3', 'TODO', 'Backtest sample wording on the paper ledger'))).toBe('Backtest');
     expect(areaOf(row('T-4', 'TODO', 'Docker cleanup keeps nothing stale'))).toBe('System');
+    // T-2588 follow-up: the System rule's word boundaries had lost their backslashes ('bgateb'), so 'gate' and 'smoke'
+    // never matched as words and every such ticket fell through to the catch-all
+    const ruleOf = name => AREAS.find(([n]) => n === name)[1];
+    expect(ruleOf('System').test('the release gate refuses a red build')).toBe(true);
+    expect(ruleOf('System').test('post-deploy smoke check')).toBe(true);
+    expect(ruleOf('System').test('aggregate the totals')).toBe(false);
   });
   // T-2596: the Area filter draws one option per AREAS name (its React key); System was listed twice (its rule and the
   // catch-all). Old code: the names were [..., 'System', 'System'].

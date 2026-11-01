@@ -67,7 +67,7 @@ export const AREAS = Object.freeze([
   ['Options', /\boptions?\b|\binsight\b|\bstrikes?\b|\bexpiry|banknifty|\boi\b|f&o|\bfno\b/i],
   ['Desk', /\bdesk\b|\bideas?\b|approv|\balerts?\b|\bsignals?\b|orchestrator|case card|approaching/i],
   ['Data', /market[- ]data|\bkite\b|\bquotes?\b|\bfeed\b|\bnews\b|\bdata(base)?s?\b|sqlite|\bcache|redis|\btokens?\b|\bticks?\b/i],
-  ['System', /bdeploy|docker|bgateb|bsmoke|baib|ollama|bservices?b|bserverb|backup|bwslb|btests?b|release|machine/i],
+  ['System', /\bdeploy|docker|\bgate\b|\bsmoke|\bai\b|ollama|\bservices?\b|\bserver\b|backup|\bwsl\b|\btests?\b|release|machine/i],
 ]);
 
 /** The outcome a ticket serves (first match on the title, then on the details); the owner's goals first. */
