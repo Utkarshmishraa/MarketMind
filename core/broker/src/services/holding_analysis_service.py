@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import math
 from datetime import datetime, timezone
-from pathlib import Path
 from shared.data_dirs import BROKER_DATA_DIR   # T-2508: the data keeps its folder (core/server/data)
 from typing import Any
 
@@ -76,10 +75,6 @@ def _dynamic_peers(symbol: str, fundamentals: dict | None = None) -> list[dict]:
     except Exception:
         return _DEFAULT_PEERS
 
-
-
-def _candle_path(symbol: str) -> Path:
-    return _CANDLE_DIR / f"candles_{symbol}_day.json"
 
 
 def _load_candles(

@@ -105,39 +105,6 @@ def zerodha_delete_portfolio(portfolio_id: str) -> dict:
     return {"deleted": True, "portfolio_id": portfolio_id}
 
 
-@router.get("/zerodha/holdings/{symbol}/analysis")
-def zerodha_holding_analysis(
-    symbol: str,
-    exchange: str = Query(default=""),
-    instrument_token: int | None = Query(default=None),
-    name: str = Query(default=""),
-    quantity: float | None = Query(default=None),
-    avg_price: float | None = Query(default=None),
-    ltp: float | None = Query(default=None),
-    portfolio_weight_pct: float | None = Query(default=None),
-) -> dict:
-    facade = _facade()
-    facade.sync_symbol(symbol.upper(), instrument_token=instrument_token, exchange_hint=exchange)
-    position_override = None
-    if any(value is not None for value in (quantity, avg_price, ltp, portfolio_weight_pct)):
-        position_override = {
-            "quantity": quantity,
-            "avgPrice": avg_price,
-            "ltp": ltp,
-            "_portfolioWeightPct": portfolio_weight_pct,
-        }
-    result = facade.get_holding_analysis(
-        symbol.upper(),
-        exchange_hint=exchange,
-        instrument_token=instrument_token,
-        display_name=name,
-        position_override=position_override,
-    )
-    if "error" in result:
-        return {"noData": True, "symbol": symbol.upper(), "reason": result["error"]}
-    return result
-
-
 @router.post("/zerodha/candles/sync")
 def candle_sync_all() -> dict:
     from src.services.candle_sync import sync_all_holdings

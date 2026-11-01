@@ -84,32 +84,15 @@ def test_zerodha_endpoints_contracts(monkeypatch):
     assert analysis.json()["concentrationRisk"] == "medium"
 
 
-def test_zerodha_holding_analysis_forwards_hints(monkeypatch):
-    from src.controllers import news_controller
-
-    captured = {}
-
-    def _fake_get_holding_analysis(symbol, exchange_hint="", instrument_token=None, display_name="", position_override=None):
-        captured["symbol"] = symbol
-        captured["exchange_hint"] = exchange_hint
-        captured["instrument_token"] = instrument_token
-        captured["display_name"] = display_name
-        return {"symbol": symbol, "candles": [], "summary": {}, "strategies": [], "srLevels": [], "peers": []}
-
-    monkeypatch.setattr(news_controller, "get_holding_analysis", _fake_get_holding_analysis)
-
-    app = create_app()
-    client = TestClient(app)
-
-    response = client.get("/zerodha/holdings/SBIFUNDS/analysis?exchange=BSE&instrument_token=98765&name=SBI%20Funds%20Management")
-
-    assert response.status_code == 200
-    assert captured == {
-        "symbol": "SBIFUNDS",
-        "exchange_hint": "BSE",
-        "instrument_token": 98765,
-        "display_name": "SBI Funds Management",
-    }
+def test_t2602_the_orphaned_holdings_analysis_routes_are_gone():
+    """T-2602 (owner 1 Nov): POST /zerodha/portfolio/insights and GET /zerodha/holdings/{symbol}/analysis had no
+    caller; they are deleted with portfolio_decision_service. Old code: both answered."""
+    paths = {getattr(r, "path", "") for r in create_app().routes}
+    assert "/zerodha/portfolio/insights" not in paths
+    assert "/zerodha/holdings/{symbol}/analysis" not in paths
+    client = TestClient(create_app())
+    assert client.post("/zerodha/portfolio/insights", json={"holdings": []}).status_code in (404, 405)
+    assert client.get("/zerodha/holdings/SBIN/analysis").status_code in (404, 405)
 
 
 def test_zerodha_endpoints_service_unavailable(monkeypatch):
