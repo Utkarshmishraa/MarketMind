@@ -5,7 +5,7 @@ once in the shared package (the same functions the signal engine, the Orchestrat
 module only converts: inputs may be lists, numpy arrays or pandas Series; outputs are numpy arrays with NaN where the
 shared module says None, or a pandas Series on the input's index when a Series came in.
 
-Definitions (docs/audit/2026-10/W1-C-indicators.md section 1; independent oracle docs/audit/2026-10/tools/C/oracle.py):
+Definitions (the T-369 indicator audit; independent oracle core/tests/fixtures/indicator_oracle.py):
 - RSI: Wilder smoothing (alpha 1/n) seeded with the SMA of the first n gains/losses; first value at index n; 100 when
   the average loss is 0 (all gains AND a flat window: the one flat-price rule, T-958).
 - ATR: Wilder RMA of the true range, seeded with the SMA of the first n true ranges (TR[0] = high - low).

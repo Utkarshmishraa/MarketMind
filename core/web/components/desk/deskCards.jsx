@@ -150,7 +150,8 @@ export function caseCards(row, ctx) {
   if (!ctx.test && optionSubjectOf(row)) out.push({key: 'strike', card: {id: 'strike', title: V.CARD_NAMES.strike,
     body: <OptionWallsLine row={row} now={ctx.now} staleAfterS={ctx.staleAfterS ?? null} learn={ctx.learn} />}});
   out.push({key: 'events', card: {id: 'events', title: V.CARD_NAMES.events, body: eventsBody(M.caseEvents(row, ctx.isAcked))}});
-  out.push({key: 'ai', card: {id: 'ai', title: V.CARD_NAMES.ai, body: <AiNote core={ctx.aiCore} row={row} brief />, full: <AiNote core={ctx.aiCore} row={row} />}});
+  // T-1082: the owner's demo switch hides the AI note card (lib/ai-visibility.js)
+  if (!ctx.aiHidden) out.push({key: 'ai', card: {id: 'ai', title: V.CARD_NAMES.ai, body: <AiNote core={ctx.aiCore} row={row} brief />, full: <AiNote core={ctx.aiCore} row={row} />}});
   // an ended idea's or a closed trade's own steps (Outcome, ...) stay cards of their own
   // (how it was ranked rides in the first one's drawer: drawer only, never a card face)
   if (!ideaCase) {

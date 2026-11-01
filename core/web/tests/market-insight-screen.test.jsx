@@ -15,7 +15,7 @@ import {
   DRAWERS, QUESTIONS, QUESTION_IDS, liquidity, liquidityChecks, parseDeepLink, pickerContracts, requestPlan,
   toLots, ageText,
 } from '../components/market-insight/model.js';
-import { TEACH, TOUR } from '../components/market-insight/teach.js';
+import { TEACH } from '../components/market-insight/teach.js';
 import { glossaryEntry, glossaryFor } from '../lib/glossary.js';
 import { insightContext } from '../hooks/useMarketInsight';
 import { configContext } from './support/config-context.js';
@@ -427,20 +427,15 @@ describe('context band and questions', () => {
 });
 
 describe('teaching layer', () => {
-  it('every term used by a question exists in the glossary; the tour has five steps', () => {
+  it('every term used by a question exists in the glossary', () => {
     for (const t of Object.values(TEACH)) for (const term of t.terms) expect(glossaryEntry(term), term).toBeTruthy();
-    expect(TOUR).toHaveLength(5);
-    expect(new Set(TOUR.map(s => s.target))).toEqual(new Set(['band', 'questions', 'answer', 'drawers', 'desk']));
   });
 
-  it('Learn mode adds the Learn line; why these readings; glossary card; tour banner', () => {
+  it('Learn mode adds the Learn line; why these readings; glossary card', () => {
     expect(T({ q: 'q2' })).not.toContain('Learn: Short build-up');
-    expect(T({ q: 'q2', ui: { learn: true } })).toContain('Learn: Short build-up = price down with OI up: consistent with new writing, not proof');
-    expect(T({ q: 'q1', ui: { aWhy: true } })).toContain('the concentrations are the top strike per side with their runner-up');
+    expect(T({ q: 'q2', ui: { learn: true } })).toContain('Learn: Short build-up is the price down with open positions up: it fits new selling, but does not prove who traded');
+    expect(T({ q: 'q1', ui: { aWhy: true } })).toContain('the most crowded strike on each side is shown with its runner-up');
     expect(T({ ui: { term: 'pcr' } })).toContain('A high number can mean put selling or put buying for protection, so no level is a signal.');   // T-2551: plain words
-    const tour = renderToStaticMarkup(<InsightScreenView symbol="NIFTY" symbols={['NIFTY']} pair="NIFTY_BANKNIFTY" q="q1" strike={null} drawer={null} now={F.NOW}
-      actions={actions} renderers={FIXTURE_RENDERERS} staleAfter={180} ui={{ ...UI, tour: 1 }} data={SCREEN_DATA} />);
-    expect(text(tour)).toContain('Tour 1 of 5');
   });
 
   it('teaches no threshold as a signal and no support/resistance claim', () => {

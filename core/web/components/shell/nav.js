@@ -73,9 +73,11 @@ export function testerPageAllowed(pathname, search = '') {
   return TESTER_ROUTES.some((r) => route === r || (r !== '/' && route.startsWith(`${r}/`)));
 }
 
-/** The header pages for a role: everything for the owner, the seven for a tester. */
-export const pagesFor = (role) => (role === 'tester'
-  ? [...PAGES.filter((p) => TESTER_PAGE_IDS.includes(p.id)), TESTER_AI] : PAGES);
+/** The header pages for a role: everything for the owner, the seven for a tester (six while the owner's T-1082 demo
+ *  switch hides AI: lib/ai-visibility.js). */
+export const pagesFor = (role, aiHidden = false) => (role === 'tester'
+  ? [...PAGES.filter((p) => TESTER_PAGE_IDS.includes(p.id)), ...(aiHidden ? [] : [TESTER_AI])] : PAGES);
+const AI_TAB = '/system?tab=ai';
 
 /** The page a route belongs to (null for a route outside the eight, e.g. /ui-fixture). */
 export function pageFor(pathname) {
@@ -93,9 +95,10 @@ export function pageFor(pathname) {
 }
 
 /** The tabs of the page `pathname` belongs to, for this viewer, with the active one marked. `search` = location.search. */
-export function pageTabs(pathname, search = '', local = true) {
+export function pageTabs(pathname, search = '', local = true, aiHidden = false) {
   const page = pageFor(pathname);
-  const tabs = (page && PAGE_TABS[page.id] || []).filter((t) => !t.localOnly || local === true);
+  // T-1082: the System › AI tab is not listed while the owner's demo switch hides AI
+  const tabs = (page && PAGE_TABS[page.id] || []).filter((t) => (!t.localOnly || local === true) && !(aiHidden && t.href === AI_TAB));
   const route = routeOf(pathname);
   const params = new URLSearchParams(String(search || '').replace(/^\?/, ''));
   const active = tabs.find((t) => routeOf(t.href) === route && queryOf(t.href) && queryOf(t.href).split('&').every((kv) => { const [k, v] = kv.split('='); return params.get(k) === v; }))

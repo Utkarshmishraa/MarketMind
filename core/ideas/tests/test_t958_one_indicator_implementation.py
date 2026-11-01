@@ -24,7 +24,7 @@ from shared.contracts import indicators as MI
 
 MIA = Path(__file__).resolve().parents[2]
 FIXTURES = MIA / "tests" / "fixtures"
-ORACLE = MIA.parent / "docs" / "audit" / "2026-10" / "tools" / "C" / "oracle.py"
+ORACLE = MIA / "tests" / "fixtures" / "indicator_oracle.py"   # the T-369 audit oracle
 T0 = datetime(2026, 9, 1, 3, 45, tzinfo=timezone.utc)
 
 

@@ -95,7 +95,7 @@ test('? opens the help sheet (keys, glossary, the tour); the tour waits as a chi
   const help = page.locator('.ui-drawer[data-open="true"] [data-testid="desk-help"]');
   await expect(help).toContainText('Keys (no key approves or rejects)');
   await expect(help).toContainText('acknowledge all ACTION alerts (never CRITICAL)');
-  await expect(help.getByTestId('desk-glossary')).toContainText('In MarketMind:');
+  await expect(help.getByTestId('desk-glossary')).toContainText('Lots the cash covers');   // T-2551: the one glossary's Desk entries
   await help.getByTestId('desk-tour-start').click();
   const tour = page.getByTestId('desk-tour');
   await expect(tour).toContainText('Tour 1 of 6 · Key figures');

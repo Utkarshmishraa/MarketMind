@@ -1,5 +1,5 @@
 """T-361: live staged/equity passes decide on CLOSED bars only and replay == live (F-002/H-001, F-013/K-011, H-002,
-H-003, H-004). Fixtures re-create the audit reproductions docs/audit/2026-10/tools/F/f2, H/h1, H/h2, H/h4 (synthetic,
+H-003, H-004). Fixtures re-create the audit reproductions F/f2, H/h1, H/h2, H/h4 (synthetic,
 offline). Expected values are written from the scenario definitions, not from the production code under test."""
 from __future__ import annotations
 

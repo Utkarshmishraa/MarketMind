@@ -1,7 +1,7 @@
 // T-394 teaching for the shell (review must-fix 8): a "why?" for each strip pill. Every market fact is printed from
 // core/config (session_schedule.yaml with its NSE circulars, market_calendar.json, risk.yaml, ideas.yaml,
 // broker_rules.yaml) or from the source named next to it; nothing here is a new rule.
-// Sources: docs/audit/2026-10/RULES-VERIFICATION.md (R-20, R-24, R-38, R-39); NSE/CMTR/74466, NSE/FAOP/74467,
+// Sources: the October audit's rules matrix (R-20, R-24, R-38, R-39); NSE/CMTR/74466, NSE/FAOP/74467,
 // NSE/CMTR/73362 section 6.5 (closing auction, index frozen); NSE/FAOP/71777 (2026 holidays);
 // kite.trade/docs/connect/v3/user/ (token expiry 06:00, read 8 Oct 2026).
 import {hmText} from '@/lib/market-calendar';

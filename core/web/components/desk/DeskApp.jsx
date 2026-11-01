@@ -21,6 +21,7 @@ import {M, V, REVIEW, ackState, deskReadOnly} from './desk-core';
 import {useCaseDetail, useDeskNow, useDeskReads, useDeskRefresh} from './useDeskReads';
 import {useDeskActions} from './useDeskActions';
 import {useAiCore} from './AiNote';
+import {useAiHidden} from '@/lib/ai-visibility';
 import DeskList, {ListGrip, laneFoldKeys, useDeskFolds} from './DeskList';
 import DeskCase from './DeskCase';
 import {caseCards, pendingCaseCards} from './deskCards';
@@ -174,6 +175,7 @@ export default function DeskApp() {
   const actions = useDeskActions(env.readOnly);
   const refresh = useDeskRefresh();
   const aiCore = useAiCore();
+  const aiHidden = useAiHidden();   // T-1082: the owner's demo switch
   // T-1645: the old Desk's Learn mode (one Learn line per case step), on the app's ONE Learn preference (the header's
   // Learn mode, components/shell/learn.js); the Desk's help sheet switches it too
   const [learn, setLearnOn] = useState(() => readLearn());
@@ -307,7 +309,7 @@ export default function DeskApp() {
   );
   const live = useMemo(() => ({desk, reads, src, now, select: setSelected, readOnly: env.readOnly, setTest: test.set, showTestRun: test.pick}), [desk, reads, src, now, env.readOnly, test.set, test.pick]);   // T-1601: what drawers read
   const boot = useBootHold(env.phone, reads, test.capAnswered);   // T-937: the phone shows the Desk once, settled
-  const cards = row && T ? caseCards(row, {T, steps, head, glossary, isAcked, actions, monitor: reads.monitor, openIdea, aiCore, test: test.on, readOnly: env.readOnly, learn,
+  const cards = row && T ? caseCards(row, {T, steps, head, glossary, isAcked, actions, monitor: reads.monitor, openIdea, aiCore, aiHidden, test: test.on, readOnly: env.readOnly, learn,
     phone: env.phone, budget: reads.budget, riskDay: reads.riskDay, plan: reads.plan, indices: reads.indices, now, staleAfterS: reads.monitor?.config?.quote_stale_seconds ?? null})
     // T-2557: while the first monitor read is pending the case's cards show their titles and skeletons (not on a phone,
     // where the list comes first and a case opens only from a tapped row)

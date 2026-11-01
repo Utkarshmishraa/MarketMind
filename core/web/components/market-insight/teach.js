@@ -1,25 +1,16 @@
-// T-392 teaching layer for Market insight: the 5-step tour, Learn lines and "why these readings?" text; the terms each
-// question names are lib/glossary.js entries (T-2551: the one glossary).
-// Definitions come from the service's own code and the decisions they cite (options.py, labels.js,
-// market_context.yaml, D-002, D-005, T-320, T-372). No threshold is taught as a signal (review must-fix 9): PCR is
-// taught with its two readings, build-up as "consistent with", OI concentration with its caveat.
-
-export const TOUR = [
-  { target: 'band', text: 'The band: spot and expiry, PCR by named window, the largest OI strikes, build-up counts, the flow agreement index and the data age.' },
-  { target: 'questions', text: 'Ask a question instead of hunting through twelve tabs; every old field sits inside one question, labelled "from <old tab>".' },
-  { target: 'answer', text: 'Each question opens with a factual answer, its baseline (chain ΔOI vs the previous close; build-up since the first snapshot of the day) and its age.' },
-  { target: 'drawers', text: 'Charts are reference only and open on request; numbers answer first. Nothing is loaded for a chart until you open it.' },
-  { target: 'desk', text: 'The desk\'s Market context card reads the same Insight data with the same stale limit. Dotted terms and "why?" explain each reading.' },
-];
+// T-392 teaching layer for Options: per question the "why these readings?" line, the Learn line and the glossary
+// terms it names (lib/glossary.js, T-2551). T-2609: the five-step tour is deleted (nothing started it any more and its
+// targets were gone) and the words are plain (tests/t2609-options-teach-words.test.js guards them). No threshold is
+// taught as a signal; build-up is "fits", never proof; the most crowded strike carries its caveat.
 
 /** Per question: why these readings, the Learn line and the glossary terms. */
 export const TEACH = {
-  q1: { why: 'The table lists OI per strike from the OI payload with change vs the previous session; the concentrations are the top strike per side with their runner-up over the recorded ATM ±20 window.',
-    learn: 'OI shows where contracts are open, not who holds them or where price must turn. Read the margin to the runner-up before trusting a "wall".', terms: ['wall', 'maxpain', 'oi', 'pcr', 'frozen'] },
-  q2: { why: 'Each class pairs the price change and the OI change at one strike since the first recorded snapshot of the same day (not vs the previous session), as the Insight service classes it.',
-    learn: 'Short build-up = price down with OI up: consistent with new writing, not proof of who traded. One trade can open or close a position for either side, so read the counts on both sides.', terms: ['buildup', 'flow', 'atm'] },
-  q3: { why: 'Bid/ask come from Kite market depth in the chain snapshot; the spread is checked against the option-quality limit the desk gate uses (risk.yaml, UNVALIDATED).',
-    learn: 'What one lot costs to enter and exit: the spread per lot first, then the premium and the lots traded.', terms: ['spread', 'iv', 'oi'] },
-  ref: { why: 'Material kept for comparison, not used in session. The original Insight rules, computed by the Insight data service; scores and every cut-off are UNCALIBRATED and carry no measured edge.',
+  q1: { why: 'The table lists the open positions at each strike with their change since the previous session; the most crowded strike on each side is shown with its runner-up, over the 20 strikes either side of the price.',
+    learn: 'Open positions show where contracts are open, not who holds them or where the price must turn. Read the gap to the runner-up before trusting the most crowded strike.', terms: ['wall', 'maxpain', 'oi', 'pcr', 'frozen'] },
+  q2: { why: 'Each class pairs the price change and the change in open positions at one strike since the day’s first snapshot (not since the previous session), as the market data service classes it.',
+    learn: 'Short build-up is the price down with open positions up: it fits new selling, but does not prove who traded. One trade can open or close a position for either side, so read the counts on both sides.', terms: ['buildup', 'flow', 'atm'] },
+  q3: { why: 'Bid and ask come from Kite’s market depth in the option chain snapshot; the spread is checked against the option quality limit, which is not yet tested on past data.',
+    learn: 'What one lot costs to enter and exit: the spread per lot first, then the price and the lots traded.', terms: ['spread', 'iv', 'oi'] },
+  ref: { why: 'Material kept for comparison, not used in the session: the original Options rules, computed by the market data service. Their scores and cut-offs are not calibrated and show no measured edge.',
     learn: 'A rule match is a condition, not a forecast. Read the reason column, not the score.', terms: ['kite', 'rule', 'flow'] },
 };

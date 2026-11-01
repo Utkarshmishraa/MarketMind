@@ -391,3 +391,7 @@ option_bars_lease: true
 # settings registry, data.option_bars_pick_lease_max).
 option_bars_lease_picks: true   # owner 31 Oct 15:00 (T-2430): ship on; capped by option_bars_pick_lease_max so positions keep their leases
 option_bars_pick_lease_max: 120
+# T-1082 (owner 1 Nov 2026): hide every AI element of the trader's pages (Desk AI note, Dashboard research answer, News
+# AI summaries, the AI page links) for a client demo. Read only by the web app; decisions ignore it. The owner flips it
+# in System > Every setting with no deploy (core/ideas/runtime_switches.py); this is the default.
+ai_hidden: false

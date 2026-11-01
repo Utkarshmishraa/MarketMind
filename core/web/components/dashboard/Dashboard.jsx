@@ -34,6 +34,7 @@ import ResearchDrawer from './ResearchDrawer';
 import NiftyPlanCard, {niftyPlanView, PlanHistory} from './NiftyPlanCard';
 import PhaseCard, {phaseCardView} from './PhaseCard';
 import {indexTiles, niftyPlanTiles} from './drawerTiles';
+import {useAiHidden} from '@/lib/ai-visibility';
 
 const FAVOURITES = ['NIFTY 50', 'NIFTY BANK', 'NIFTY NEXT 50', 'NIFTY 100'];
 const INDEX_KEY = 'mia.dash.index';
@@ -250,7 +251,7 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
   return where.narrowSides ? ordered.map(c => (c.id === 'heat' ? c : {...c, w: 1})) : ordered;
 }
 
-export function DashboardView({view, ui, set, universe, now, sparks = {}}) {
+export function DashboardView({view, ui, set, universe, now, sparks = {}, aiHidden = false}) {
   // the news KPI opens its stories on the News page (the stories' one home)
   const kpis = dashboardKpis(view).map(k => (k.id === 'news' ? {...k, detail: <p><a href="/news">Stories on your trades and ideas ›</a></p>} : k));
   const phaseId = view.phase?.id;
@@ -268,7 +269,7 @@ export function DashboardView({view, ui, set, universe, now, sparks = {}}) {
           <button key={id} type="button" onClick={() => document.querySelector(`[data-card="${id}"]`)?.scrollIntoView({block: 'start'})}>{label}</button>))}
       </nav>
       <PageLayout label="Dashboard" kpis={kpis} cards={cards} drawers={ui.research ? <ResearchDrawer symbol={ui.research}
-        item={universe.items.find(i => i.symbol === ui.research)} indexName={universe.name} now={now} onClose={() => set.research('')} /> : null} />
+        item={universe.items.find(i => i.symbol === ui.research)} indexName={universe.name} now={now} onClose={() => set.research('')} aiHidden={aiHidden} /> : null} />
       <p className="ui-sr">{NOT_ADVICE}</p>
     </main>
   );
@@ -297,6 +298,7 @@ function DashboardLive({config}) {
   const [heatMode, setHeatMode] = useState('sector');
   const [moversBasis, setMoversBasis] = useState('prev');
   const [research, setResearch] = useState('');
+  const aiHidden = useAiHidden();   // T-1082: the owner's demo switch
 
   useEffect(() => {
     setSelected(readPref(INDEX_KEY, 'NSE:NIFTY 50'));
@@ -351,6 +353,6 @@ function DashboardLive({config}) {
     text: `last close · ${dayLabel(closeSnapshot.date)}`, title: `Company values from the last session close · ${dayLabel(closeSnapshot.date)}`};
   // T-1412: the day lines load after the page (their own read), drawn into a reserved box, so nothing shifts
   const sparks = useIndexSparks(['NIFTY', 'BANKNIFTY'], LIVE_PHASES.includes(view.phase?.id));
-  return <DashboardView view={view} ui={ui} set={set} universe={displayUniverse} now={now} sparks={sparks} />;
+  return <DashboardView view={view} ui={ui} set={set} universe={displayUniverse} now={now} sparks={sparks} aiHidden={aiHidden} />;
 }
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """T-375 (audit N-009): mutation-score floor for the decision modules.
 
-Runs the Agent N mutant catalogue (docs/audit/2026-10/tools/N/mutants.py: single-line, hand-written bugs in risk_gate,
+Runs the Agent N mutant catalogue (scripts/mutation/mutants.py, from the T-375 audit: single-line, hand-written bugs in risk_gate,
 risk, picks, early_exit, liquidity, risk_budget, option_guide, alert_budget, rules, outcomes, indicators, candles, pipeline,
 reward_risk, router, insight signals) against the CURRENT tests and fails when the share of mutants the tests kill is below
 a floor. A green test run says the tests pass; this says they can fail.
@@ -35,7 +35,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-CATALOGUE = REPO / "docs" / "audit" / "2026-10" / "tools" / "N" / "mutants.py"
+CATALOGUE = REPO / "scripts" / "mutation" / "mutants.py"
 
 # The 27 semantic survivors of W2-N section 3.2 (a safety rule, sign, unit or data-handling rule broken silently).
 SEMANTIC = ("IS1 IS2 IS3 IS4 PL1 PL2 PL3 K01 K03 I01 I03 I04 I06 I07 R16 R08 G09 L07 G10 G21 A05 B02 OG03 OG08 OG12 "

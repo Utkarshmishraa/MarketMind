@@ -184,10 +184,10 @@ def test_no_score_no_imperative_words_and_answers_are_short(make):
         assert len(q["answer_text"].split()) <= 12, q["answer_text"]
         assert q["colour"] in {"GREEN", "AMBER", "RED", "GREY"} and q["question"].endswith("?")
     assert not IMPERATIVE.search(block["next_text"]), block["next_text"]
-    terms = glossary()
-    assert {t["term"] for t in terms["terms"]} >= {"premium", "stop", "targets", "open interest", "spread",
-                                                   "reward:risk", "expiry", "lot"}
-    assert not any(IMPERATIVE.search(t["text"]) for t in terms["terms"])
+    served = glossary()
+    # T-2551: the served block is the four questions and the label; the terms are the web app's one glossary
+    assert set(served) == {"questions", "label"}
+    assert not any(IMPERATIVE.search(q) for q in served["questions"].values())
 
 
 def test_list_form_is_compact_and_detail_form_keeps_question_and_basis():
@@ -252,4 +252,4 @@ def test_desk_list_carries_compact_plain_detail_the_full_block_and_day_policy_th
     assert "plain" not in listed
     assert all("plain" not in i for lane in ("items", "blocked", "held") for i in full_body.get(lane) or [])
     assert policy["glossary"]["questions"]["on_time"] == "Is it still on time?"
-    assert {t["term"] for t in policy["glossary"]["terms"]} >= {"premium", "stop", "targets", "lot"}
+    assert "terms" not in policy["glossary"]   # T-2551: one glossary, in the web app

@@ -14,7 +14,7 @@ import {BANNED_CASED, CAPS_CODE, CAPS_OK} from './support/plain-words-guard';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PAGE_DIRS = {dashboard: ['components/dashboard', 'components/shell', 'lib'], trades: ['components/personal', 'lib'],
-  options: ['components/market-insight', 'lib']};
+  options: ['components/market-insight', 'lib'], desk: ['components/desk', 'lib']};
 const NOT_SOURCES = /(^|\/)(glossary\.js|teach\.js|teaching\.js)$/;
 function sources(dirs) {
   const out = [];
@@ -73,5 +73,24 @@ describe('T-2551 the one glossary', () => {
     expect(fs.existsSync(path.join(ROOT, 'components/dashboard/teaching.js'))).toBe(false);
     expect(Object.keys(await import('../components/personal/teaching.js'))).not.toContain('GLOSSARY');
     expect(Object.keys(await import('../components/market-insight/teach.js'))).not.toContain('GLOSSARY');
+  });
+
+  // T-2551 follow-up (1 Nov): the Desk's two copies (its help-sheet list and the local '?' fallback) and the ideas
+  // service's served term list are gone; the Desk help sheet draws lib/glossary.js. Old code: M.GLOSSARY, glossaryText
+  // and LOCAL_GLOSSARY existed (the served term list's removal is ideas/tests/test_t1359_plain_layer.py's).
+  it('the Desk reads the one glossary: no copy in the Desk model', async () => {
+    const {default: M} = await import('../lib/desk-logic/desk-model.js');
+    expect(M.GLOSSARY).toBeUndefined();
+    expect(M.glossaryText).toBeUndefined();
+    const model = fs.readFileSync(path.join(ROOT, 'lib/desk-logic/desk-model.js'), 'utf8');
+    expect(model).not.toMatch(/LOCAL_GLOSSARY/);
+    const keys = fs.readFileSync(path.join(ROOT, 'components/desk/DeskKeys.jsx'), 'utf8');
+    expect(keys).toMatch(/glossaryFor\('desk'\)/);
+    const {glossaryEntry, glossaryFor} = await import('../lib/glossary.js');
+    expect(glossaryFor('desk').length).toBeGreaterThan(10);
+    // the chip why-lines name glossary entries by id
+    const ids = [...model.matchAll(/^\s+(?:'[^']+'|\w+): \['[^\n]*', '[^\n]*', '([\w-]+)'\],$/gm)].map(m => m[1]);
+    expect(ids.length).toBeGreaterThan(5);
+    for (const id of ids) expect(glossaryEntry(id), id).toBeTruthy();
   });
 });
