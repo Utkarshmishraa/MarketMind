@@ -84,14 +84,8 @@
 .task dt { color:var(--muted); margin-top:12px; font-size:13px; }
 .task dd { margin:4px 0; line-height:1.5; white-space:pre-line; }
 
-/* Owner 21 Oct 2026: the target architecture links, now in the Architecture view */
+/* the Architecture view: the generated drawings only (the hand-drawn target pictures were retired 1 Nov 2026) */
 .architectureView { display:flex; flex-direction:column; gap:10px; }
-.architecture { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; font-size:13px; }
-.architecture > b { font-weight:650; }
-.architecture a { white-space:nowrap; color:var(--text); text-decoration:underline; text-underline-offset:2px; }
-.architecture details { display:inline-flex; gap:4px 10px; flex-wrap:wrap; }
-.architecture details[open] { display:flex; flex-basis:100%; }
-.architecture summary { cursor:pointer; }
 
 /* phone (the shell's phone width, T-1171): one document scroll, one column of cards */
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {

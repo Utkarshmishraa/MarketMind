@@ -3,8 +3,8 @@
 // jira"; 30 Oct 2026: "can we simplify the dev board, it's too complex to understand right now", "no pending list?"):
 // one summary sentence on top, then four sections in vertical columns: Needs you, Being built now, Still to do and
 // Finished this week (by area). Every card says its priority in a word (urgent, high, normal, low, no priority) and the
-// open sections are sorted by it. Second: the full searchable list. Third: the architecture (target diagrams + the
-// current architecture, T-1611; it has no route of its own).
+// open sections are sorted by it. Second: the full searchable list. Third: the architecture as it runs now (the
+// generated drawings, T-1611; it has no route of its own; the hand-drawn target pictures were retired 1 Nov 2026).
 // Every derived word comes from lib/dev-board-view.js; the task database (scripts/tasks.py -> docs/BOARD.md) stays
 // the one source and this page is read-only.
 import {useEffect, useMemo, useState} from 'react';
@@ -27,24 +27,10 @@ export function handoffFreeze(rows) {
   const window = freezeWindowWords(rows);
   return window ? `No deploys ${window} on trading days.` : 'No deploys during the trading-day freeze (its times did not reach this page, so the whole trading day counts as frozen).';
 }
-// Owner 21 Oct 2026: the target architecture is the reference for every board and review meeting, one click away on this
-// page (the Architecture view). One copy of the images (public/architecture); the index and the owner's full
-// specification are in docs/architecture/target-2026-10/ (README.md, MASTER-SPEC.md).
-export const ARCHITECTURE = [
-  ['Overview', '00-overview.webp'], ['1 System', '01-system-architecture.png'], ['2 Cache & data flow', '02-redis-cache-and-data-flow.png'],
-  ['3 Desk vs Trades', '03-desk-vs-personal-trades.png'], ['4 Cloud vs laptop', '04-cloud-vs-laptop-deployment.png'],
-  ['5 Strategy approval', '05-strategy-research-and-approval.png'],
-];
-export const ARCHITECTURE_DETAIL = [
-  ['Platform detail', '10-detail-platform-data-research-aiad.png'], ['Trading detail', '11-detail-mia-trading-intelligence.png'],
-  ['Cache detail', '12-detail-redis-hit-miss-invalidation.png'], ['Desk/Trades detail', '13-detail-desk-vs-trades-workflows.png'],
-  ['Deployment detail', '14-detail-deployment-cloud-laptop.png'], ['Research detail', '15-detail-quant-research-pipeline.png'],
-];
-
 export const VIEWS = [
   {id: 'overview', label: 'For you', title: 'What needs you, what is being built, what is still to do and what finished this week'},
   {id: 'list', label: 'All tickets', title: 'Every ticket, searchable'},
-  {id: 'architecture', label: 'Architecture', title: 'Target and current architecture diagrams'},
+  {id: 'architecture', label: 'Architecture', title: 'The architecture as it runs now, drawn from the files that define it'},
 ];
 const VIEW_IDS = new Set(VIEWS.map(v => v.id));
 // T-1283: the board with lean rows (app/api/development/board); a ticket's details and the search over them on demand
@@ -265,13 +251,7 @@ function SectionList({section, onOpen, onClose}) {
 }
 
 function Architecture() {
-  return <div className={styles.architectureView}>
-    <nav className={styles.architecture} aria-label="Target architecture" data-testid="dev-architecture"><b title="Owner 21 Oct 2026: cross-check every ticket and review against these">Target architecture</b>
-      {ARCHITECTURE.map(([label,file])=><a key={file} href={`/architecture/${file}`} target="_blank" rel="noopener noreferrer">{label}</a>)}
-      <details><summary>Detail views</summary>{ARCHITECTURE_DETAIL.map(([label,file])=><a key={file} href={`/architecture/${file}`} target="_blank" rel="noopener noreferrer">{label}</a>)}</details></nav>
-    {/* the current architecture as it runs now (T-1611), generated from the repository files */}
-    <ArchitectureView />
-  </div>;
+  return <div className={styles.architectureView}><ArchitectureView /></div>;
 }
 
 /** The summary sentence at the top. The phone gets the short form so the line, About and Refresh stay on one header

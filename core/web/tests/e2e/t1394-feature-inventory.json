@@ -1123,7 +1123,7 @@
     },
     {
      "id": "DEV-04",
-     "sel": "data-testid=dev-architecture"
+     "sel": "data-testid=architecture-view"
     }
    ]
   },
