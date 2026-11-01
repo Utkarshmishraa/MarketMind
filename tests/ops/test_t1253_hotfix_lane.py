@@ -254,7 +254,7 @@ def test_t1253_ops_node_and_vitest_run_in_the_parallel_phase_and_timing_files_st
         assert line.rstrip().endswith(("&", "& fi")), line   # started in the background, before the barrier
     assert "node --check" in before
     timing = [ln for ln in lines[barrier + 1:] if '"${PYTT[@]}"' in ln]
-    assert len(timing) == 1 and '-m pytest "$f"' in timing[0] and not timing[0].rstrip().endswith("&")
+    assert len(timing) == 1 and '"${PYCMD[@]}" "$f"' in timing[0] and not timing[0].rstrip().endswith("&")
     assert 'check "' not in after.replace(timing[0], "")   # nothing else runs beside the timing files
     for key in ("PYTEST", "PYTEST_TIMING", "NODE", "JSCHECK", "VITEST", "OPS"):   # no plan key is dropped
         assert f"$(get {key})" in CHECK

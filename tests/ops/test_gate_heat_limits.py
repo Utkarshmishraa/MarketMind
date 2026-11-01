@@ -78,7 +78,7 @@ def test_every_gate_script_lowers_its_priority_and_the_gates_cap_their_processes
 @linux
 def test_a_gate_process_runs_at_nice_10_and_a_lower_priority_is_kept(tmp_path):
     t = tmp_path / "tree"
-    for rel in ("scripts/guards.sh", "scripts/gate_shards.py", "tests/ops/architecture/source_scan.py"):
+    for rel in ("scripts/guards.sh", "scripts/heavy-run.sh", "scripts/gate_shards.py", "tests/ops/architecture/source_scan.py"):
         (t / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / rel, t / rel)
     (t / "tests" / "guards.txt").write_text("tests/test_n.py\n", encoding="utf-8")
