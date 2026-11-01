@@ -130,6 +130,38 @@ def record_first_shown(store, item: dict, now: datetime | None = None) -> bool:
     return cursor.rowcount == 1
 
 
+def record_near_miss(store, symbol: str, trace: dict, at: datetime, session: date) -> bool:
+    """T-2040: one index staged side's watch-rule trace (staged.watch_near_miss) of a live pass, appended to
+    ``index_near_misses`` only when the condition that holds the side back changed since the last row of that session,
+    symbol and side (or the setup formed: blocked_by None), so a session keeps the sequence of what blocked each pass,
+    a few rows per side. True when a row was written. Recording only: no decision reads it."""
+    side = trace.get("side")
+    if side not in ("CE", "PE"):
+        return False
+    ensure_schema(store)
+    blocked = trace.get("blocked_by")
+    with store.connect() as conn:
+        last = conn.execute("SELECT blocked_by FROM index_near_misses WHERE mode = ? AND session = ? AND symbol = ?"
+                            " AND side = ? ORDER BY id DESC LIMIT 1",
+                            (store.mode, session.isoformat(), symbol, side)).fetchone()
+        if last is not None and last[0] == blocked:
+            return False
+        conn.execute("INSERT INTO index_near_misses (mode, session, symbol, side, at, blocked_by, trace_json)"
+                     " VALUES (?,?,?,?,?,?,?)",
+                     (store.mode, session.isoformat(), symbol, side, at.isoformat(), blocked,
+                      json.dumps(trace, sort_keys=True, default=str)))
+    return True
+
+
+def near_misses(store, session: date) -> list[dict]:
+    """T-2040: the session's near-miss rows, oldest first (read only; [] before the first one)."""
+    ensure_schema(store)
+    with store.connect() as conn:
+        rows = conn.execute("SELECT symbol, side, at, blocked_by, trace_json FROM index_near_misses WHERE mode = ? AND"
+                            " session = ? ORDER BY id", (store.mode, session.isoformat())).fetchall()
+    return [{"symbol": r[0], "side": r[1], "at": r[2], "blocked_by": r[3], "trace": json.loads(r[4])} for r in rows]
+
+
 def _text(value) -> str | None:
     return None if value is None else str(value)[:TEXT_MAX]
 

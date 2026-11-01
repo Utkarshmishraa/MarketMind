@@ -3,6 +3,7 @@ import math
 from datetime import datetime, timezone
 from ideas.clock import IST
 from shared.contracts import indicators as _mi   # T-958: the one indicator implementation
+from ideas.indicators import supertrend_params
 
 TIMEFRAMES = ("1m", "3m", "5m", "15m", "60m", "day")
 EMA_PERIODS = (7, 9, 20, 50, 100)
@@ -18,7 +19,7 @@ def chart_projection(candles, contract, timeframe):
                 if v is not None and math.isfinite(v)]
     highs, lows, closes = [c.high for c in candles], [c.low for c in candles], [c.close for c in candles]
     ema = {str(p):points(_mi.ema(closes,p)) for p in EMA_PERIODS}
-    st_line, st_dir, st_cross = _mi.supertrend(highs,lows,closes,7,3)
+    st_line, st_dir, st_cross = _mi.supertrend(highs, lows, closes, *supertrend_params())   # T-880: config/indicators.yaml
     rsi = _mi.rsi(closes,14)
     # session VWAP (resets each IST date); none on daily candles
     vwaps = ([None]*len(candles) if timeframe == "day" else
