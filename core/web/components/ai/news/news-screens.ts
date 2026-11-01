@@ -107,7 +107,18 @@ export interface CardPlan {
   state?: 'na';
   /** the reads of yours that failed, named (honest: a stock you hold may be missing) */
   footer?: string;
+  /** T-2565: the feed's first read is pending: the card shows its title and the shared loading skeleton */
+  loading?: boolean;
 }
+
+/** T-2565: while the feed's first read is pending, the cards in reading order, each titled and loading (never a blank
+ *  page); the counts and the sections a read leaves empty follow its answer. */
+export const PENDING_NEWS_CARDS: readonly CardPlan[] = Object.freeze([
+  {id: 'mine', title: 'Your trades and holdings', urgency: 'act', loading: true},
+  {id: 'watch', title: 'Watchlist and ideas', urgency: 'watch', loading: true},
+  {id: 'market', title: 'Market-wide', urgency: 'info', loading: true},
+  {id: 'other', title: 'Other stocks', urgency: 'info', loading: true},
+] as CardPlan[]);
 
 export interface CardPlanInput {
   status: 'loading' | 'error' | 'ok';
@@ -126,7 +137,7 @@ const titled = (t: string, n: number) => `${t} · ${n}`;
  *  stories (no stock named), then other stocks. Empty sections are left out; a feed that failed, is empty or matches
  *  nothing is ONE line. */
 export function newsCardPlan(view: NewsView, {status, error = '', loaded, matching, refreshing = false, noSources = '', mineState = 'ok', unread = []}: CardPlanInput): CardPlan[] {
-  if (status === 'loading') return [];
+  if (status === 'loading') return [...PENDING_NEWS_CARDS];
   if (status === 'error') return [{id: 'none', title: 'Market news', urgency: 'info', state: 'na', line: error || 'Could not load market news'}];
   if (!loaded) {
     return [{id: 'none', title: refreshing ? 'Checking the news feed' : 'No stories', urgency: 'info',
