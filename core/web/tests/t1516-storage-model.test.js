@@ -1,5 +1,6 @@
 import {describe, expect, it} from 'vitest';
-import {backupRows, dayText, diskRows, headline, sizeText, spanText, storageKpis, storeRows} from '../components/system/storage-model';
+import {backupRows, dayText, diskRows, headline, spanText, storageKpis, storeRows} from '../components/system/storage-model';
+import {sizeText} from '../lib/ui-core/size.js';
 import {internalTokens} from '../lib/ui-core/plain-words.js';
 import STORAGE from './fixtures/t1516-storage-view.json';
 
@@ -10,7 +11,7 @@ const byId = list => Object.fromEntries(list.map(k => [k.id, k]));
 
 describe('T-1516 storage model', () => {
   it('formats sizes, days and spans', () => {
-    expect([sizeText(1300 * 2 ** 20), sizeText(90 * 2 ** 20), sizeText(2048), sizeText(12), sizeText(null)]).toEqual(['1.3 GB', '90.0 MB', '2 KB', '12 B', '—']);
+    expect([sizeText(1300 * 2 ** 20), sizeText(90 * 2 ** 20), sizeText(2048), sizeText(12), sizeText(null)]).toEqual(['1.3 GB', '90 MB', '2 KB', '12 B', '—']);
     expect([dayText('2026-10-15', 2026), dayText('2016-10-21', 2026), dayText('bad', 2026)]).toEqual(['15 Oct', '21 Oct 2016', '']);
     expect([spanText(1), spanText(9), spanText(3654), spanText(null)]).toEqual(['1 day', '9 days', '10.0 years', '']);
   });

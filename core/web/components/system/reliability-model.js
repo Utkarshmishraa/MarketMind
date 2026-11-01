@@ -6,6 +6,7 @@
 // everything else is information.
 import {istClock, istDateKey, istDateWeekday} from '@/lib/ist-format';
 import {percentOf} from '@/lib/ui-core/money.js';
+import {sizeFromMb} from '@/lib/ui-core/size.js';
 
 const rec = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const list = v => (Array.isArray(v) ? v : []);
@@ -128,9 +129,6 @@ function restartLatency(m) {
     slow.length ? 'Nothing to do now; first reads after a restart are slow until the service warms its answers.' : null, services.map(about));
 }
 
-/** T-2603: 463 -> '463 MB', 4096 -> '4 GB', 1331.2 -> '1.3 GB'. */
-export const memText = mb => (num(mb) === null ? '?' : mb < 1000 ? `${Math.round(mb)} MB` : `${(mb / 1024).toFixed(1).replace(/\.0$/, '')} GB`);
-const signed = mb => `${mb < 0 ? '−' : '+'}${memText(Math.abs(mb))}`;
 
 /**
  * T-2603: one plain line per service from the memory measure (the host watchdog's hourly samples), for the service
@@ -144,12 +142,12 @@ export function memoryLines(body) {
   return Object.fromEntries(list(m.services).map(s => {
     const since = s.since_at ? `${istClock(s.since_at)}${day && istDateKey(s.since_at) !== day ? ` ${istDateWeekday(s.since_at)}` : ''}` : null;
     const grown = since && num(s.since_start_mb) !== null;
-    const text = `Memory ${memText(s.now_mb)} of ${memText(s.limit_mb)}${grown ? `, ${signed(s.since_start_mb)} since ${since}` : ''}`;
-    const value = `${memText(s.now_mb)} / ${memText(s.limit_mb)}${grown ? ` · ${signed(s.since_start_mb)}` : ''}`;
-    const why = list(s.why).map(w => (w === 'growing' ? `growing ${memText(s.per_hour_mb)} an hour since it started`
+    const text = `Memory ${sizeFromMb(s.now_mb)} of ${sizeFromMb(s.limit_mb)}${grown ? `, ${sizeFromMb(s.since_start_mb, {sign: true})} since ${since}` : ''}`;
+    const value = `${sizeFromMb(s.now_mb)} / ${sizeFromMb(s.limit_mb)}${grown ? ` · ${sizeFromMb(s.since_start_mb, {sign: true})}` : ''}`;
+    const why = list(s.why).map(w => (w === 'growing' ? `growing ${sizeFromMb(s.per_hour_mb)} an hour since it started`
       : `above ${num(rec(m.limits).warn_pct) ?? '?'}% of its limit`));
-    const sentence = [text, `The day’s high ${memText(s.high_mb)}, ${memText(s.day_start_mb)} at ${istClock(s.day_start_at)} (first sample of the day)`,
-      num(s.per_hour_mb) !== null ? `${signed(s.per_hour_mb)} an hour since it started` : null,
+    const sentence = [text, `The day’s high ${sizeFromMb(s.high_mb)}, ${sizeFromMb(s.day_start_mb)} at ${istClock(s.day_start_at)} (first sample of the day)`,
+      num(s.per_hour_mb) !== null ? `${sizeFromMb(s.per_hour_mb, {sign: true})} an hour since it started` : null,
       why.length ? `Watch: ${why.join(' and ')}` : null].filter(Boolean).join('. ') + '.';
     return [s.service, {text, value, level: s.level === 'watch' ? 'watch' : 'info', sentence}];
   }));
@@ -164,7 +162,7 @@ function memoryMeasure(m) {
   const lim = rec(m.limits);
   const notes = [...services.map(s => `${s.service}: ${lines[s.service].sentence}`),
     num(lim.warn_pct) !== null
-      ? `Watch above ${lim.warn_pct}% of a service’s limit or growing more than ${memText(lim.growth_mb_per_hour)} an hour (first values, not yet calibrated).`
+      ? `Watch above ${lim.warn_pct}% of a service’s limit or growing more than ${sizeFromMb(lim.growth_mb_per_hour)} an hour (first values, not yet calibrated).`
       : 'The watchdog has not reported its warning limits, so nothing is judged.'];
   return line('memory', watch.length ? 'watch' : 'info',
     watch.length ? `Memory to watch: ${watch.join(', ')}.` : `${plural(services.length, 'service')} within their memory limits.`,

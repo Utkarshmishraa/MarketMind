@@ -1,5 +1,6 @@
 import {describe, expect, it} from 'vitest';
-import {memText, memoryLines, reliabilityCard} from '../components/system/reliability-model';
+import {memoryLines, reliabilityCard} from '../components/system/reliability-model';
+import {sizeFromMb} from '../lib/ui-core/size.js';
 import {internalTokens} from '../lib/ui-core/plain-words.js';
 
 // T-2603: System › Services shows one memory line per service card from the reliability read's memory measure (the
@@ -30,7 +31,7 @@ describe('T-2603 memory line per service', () => {
     const b = body();
     b.measures[0].services[1] = {...b.measures[0].services[1], level: 'watch', why: ['above_limit_share'], now_mb: 900};
     expect(memoryLines(b).web.sentence).toMatch(/Watch: above 75% of its limit\.$/);
-    expect([memText(463.2), memText(1331.2), memText(4096), memText(-12), memText(null)]).toEqual(['463 MB', '1.3 GB', '4 GB', '-12 MB', '?']);
+    expect([sizeFromMb(463.2), sizeFromMb(1331.2), sizeFromMb(4096), sizeFromMb(-12), sizeFromMb(31, {sign: true}), sizeFromMb(null)]).toEqual(['463 MB', '1.3 GB', '4 GB', '-12 MB', '+31 MB', '—']);
   });
 
   it('the daily reliability card carries the memory measure as a line and a tile', () => {

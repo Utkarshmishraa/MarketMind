@@ -5,6 +5,7 @@
 // measured time goes to the KPI strip as asOf, so the one age rule applies (T-1445: a fresh value shows no age). Unit-tested in
 // tests/t1516-storage-model.test.js; the page is StorageView.jsx.
 import {plain, plainText} from '@/lib/plain-words';
+import {sizeText} from '@/lib/ui-core/size.js';
 
 const list = v => (Array.isArray(v) ? v : []);
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -19,18 +20,6 @@ export const VOLUME_WORDS = Object.freeze({
   'replay-data': 'replay and candle data', 'server-state': 'server data', 'server-candles': 'chart candle cache',
   'aiad-state': 'AI service data', 'kite-limiter': 'Kite rate limiter', 'client-cache': 'web app cache',
 });
-
-const unitText = (v, unit) => `${Math.abs(v) >= 100 ? Math.round(v) : v.toFixed(1)} ${unit}`;
-/** "1.4 GB", "85.8 MB", "175 MB", "12 KB"; null -> "—" (three figures at most, so a KPI value never cuts off) */
-export function sizeText(bytes) {
-  const n = num(bytes);
-  if (n === null) return '—';
-  const abs = Math.abs(n);
-  if (abs >= 2 ** 30) return unitText(n / 2 ** 30, 'GB');
-  if (abs >= 2 ** 20) return unitText(n / 2 ** 20, 'MB');
-  if (abs >= 2 ** 10) return `${Math.round(n / 2 ** 10)} KB`;
-  return `${Math.round(n)} B`;
-}
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** "2026-10-15" -> "15 Oct" (same year as `year`) or "15 Oct 2025" */
@@ -65,7 +54,7 @@ export function storeRows(view, now = Date.now()) {
     return {
       id: s.id, name: s.name || s.id, level, tone: TONE[level], word: LEVEL_WORD[level],
       held: held || (s.state === 'ok' ? 'Not dated' : '—'), range, size: sizeText(s.bytes),
-      growth: growth === null ? '—' : `${growth >= 0 ? '+' : ''}${sizeText(growth)}`,
+      growth: growth === null ? '—' : sizeText(growth, {sign: true}),
       kept, why: s.why ? plainText(s.why) : '',
       // T-1558: a store the nightly snapshot leaves out on purpose says so on its row: a glance word on the face (T-2532:
       // a few words), the service's sentence (from the store registry) as its tooltip and in the row's detail; '' for a
