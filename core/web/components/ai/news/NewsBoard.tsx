@@ -18,7 +18,8 @@ import {useEffect, useState, type ReactNode} from 'react';
 import {useQueries, useQuery, useQueryClient} from '@tanstack/react-query';
 import {AiLabel, PageLayout, useDrawer, type GridCard} from '@/components/ui';
 import {getKiteHoldingsResult, getMarketNews} from '@/lib/api-client';
-import {istDateTime} from '@/lib/ist-format';
+import {istDateTime, istDateTimeLong} from '@/lib/ist-format';
+import ErrorState from '@/components/ui/ErrorState';
 import {newsQuery} from '@/hooks/useNews';
 import type {NewsPageBody} from '@/hooks/useNews';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
@@ -138,12 +139,34 @@ export function NewsToolbar({windowHours, onWindow, search, onSearch, linkedOnly
       <button type="button" className="ui-btn" disabled={refreshDisabled} onClick={onRefresh}>{refreshing ? 'Refreshing…' : 'Refresh'}</button>
       <button type="button" className="ui-btn" disabled={moreDisabled} onClick={onMore}>{moreLabel}</button>
     </span>
-    {error ? <p role="alert" className={own.error}>Refresh failed: {error}</p> : null}
+    {error ? <ErrorState title="Could not refresh news sources" action={<button type="button" className="ui-btn" onClick={onRefresh}>Retry</button>} /> : null}
   </div>;
 }
 
+export interface NewsReadFailure {
+  id: string;
+  what: string;
+  at?: number;
+  hasData: boolean;
+  retry: () => unknown;
+}
+
+export function NewsReadError({failure}: {failure: NewsReadFailure}) {
+  const lastGood = failure.hasData && failure.at ? istDateTimeLong(failure.at) : '';
+  return <ErrorState title={`Could not read ${failure.what}`}
+    message={lastGood ? `Last good data: ${lastGood} IST.` : 'No successful read is available yet.'}
+    action={<button type="button" className="ui-btn" onClick={() => failure.retry()}>Retry</button>} />;
+}
+
+export function toCard(plan: CardPlan, now: number, failures: NewsReadFailure[] = []): GridCard {
+  const card = plainNewsCard(plan, now);
+  if (!failures.length) return card;
+  return {...card, state: undefined, reason: undefined, urgency: 'act',
+    body: <>{failures.map(failure => <NewsReadError key={failure.id} failure={failure} />)}{card.body}</>};
+}
+
 /** A card plan (./news-screens newsCardPlan) as a grid card: the first rows in the body, the rest under "more". */
-function toCard(plan: CardPlan, now: number): GridCard {
+function plainNewsCard(plan: CardPlan, now: number): GridCard {
   const head = {id: plan.id, title: plan.title, urgency: plan.urgency, count: plan.count};
   if (plan.state === 'na') return {...head, state: 'na', reason: plan.line};
   const extra = plan.footer ? <span data-testid="news-unread">{plan.footer}</span> : undefined;
@@ -243,11 +266,27 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
     onMore={() => setOffsets((list) => (list.includes(feed.nextOffset) ? list : [...list, feed.nextOffset]))}
     moreLabel={loadingMore ? 'Loading…' : feed.hasMore ? 'Load more' : 'All loaded'} moreDisabled={loadingMore || !feed.hasMore} error={refreshError}
     focus={focus} allHref={tab === 'world' ? '/news?tab=world' : '/news'} />;
+  const failedRead = (id: string, what: string, read: {data?: unknown; dataUpdatedAt: number; refetch: () => unknown}, hasData = Boolean(read.data)): NewsReadFailure =>
+    ({id, what, at: read.dataUpdatedAt, hasData, retry: () => read.refetch()});
+  const feedFailures = pages.flatMap((read, index) => read.isError ? [failedRead(`feed:${index}`, 'news stories', read)] : []);
+  const personalFailures = [
+    ...(kitePositions.isError ? [failedRead('positions', 'your positions', kitePositions)] : []),
+    ...(holdingsRead.isError || holdingsRead.data?.ok === false ? [failedRead('holdings', 'your holdings', holdingsRead, Boolean(holdingsRead.data?.ok))] : []),
+    ...(watchRead.isError ? [failedRead('watchlist', 'your watchlist', watchRead)] : []),
+    ...(ideasRead.isError ? [failedRead('ideas', 'your saved ideas', ideasRead)] : []),
+  ];
+  const failuresFor = (plan: CardPlan) => [
+    ...feedFailures,
+    ...personalFailures.filter(failure => plan.id === 'yours' || plan.id === 'other'
+      || (plan.id === 'mine' && ['positions', 'holdings'].includes(failure.id))
+      || (plan.id === 'watch' && ['watchlist', 'ideas'].includes(failure.id))),
+    ...(priceRead.isError && plan.rows?.some(row => need.includes(row.symbol)) ? [failedRead('prices', 'stock prices', priceRead)] : []),
+  ];
   const label = tab === 'india' ? 'News · India' : 'News · World';
   return (
     <main className={own.screen} data-page="news" data-tab={tab}>
       <h1 className="ui-sr">{label}</h1>
-      <PageLayout label={label} kpis={kpis} top={toolbar} fill cards={plans.map((p) => toCard(p, now))} />
+      <PageLayout label={label} kpis={kpis} top={toolbar} fill cards={plans.map((p) => toCard(p, now, failuresFor(p)))} />
     </main>
   );
 }
