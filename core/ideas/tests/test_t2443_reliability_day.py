@@ -215,7 +215,8 @@ def test_route_serves_the_day_cached_with_every_measure(tmp_path, ideas):
     client = TestClient(app)
     body = client.get("/api/operations/reliability").json()
     assert body["schema"] == rd.SCHEMA and body["day"] == "2026-10-29"
-    assert [m["id"] for m in body["measures"]] == ["freshness", "alerts", "capture", "deploys", "restart_latency"]
+    assert [m["id"] for m in body["measures"]] == ["freshness", "alerts", "capture", "deploys", "restart_latency",
+                                                     "memory"]
     assert body["measures"][2]["datasets"][0]["share"] == 1.0
     client.get("/api/operations/reliability")
     assert calls == ["2026-10-29"]                                   # cached: one build per TTL

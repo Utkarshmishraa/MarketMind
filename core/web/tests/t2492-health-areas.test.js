@@ -138,7 +138,7 @@ describe('T-2492 incidents in plain words', () => {
 });
 
 describe('T-2492 daily reliability tiles', () => {
-  it('five tiles: one number, a small label, the watch level; the sentences stay for the drawer', () => {
+  it('six tiles: one number, a small label, the watch level; the sentences stay for the drawer', () => {
     const card = reliabilityCard({day: '2026-10-29', measures: [
       {id: 'freshness', status: 'measured', limit_seconds: 60, moments: 7, old: 2, by_hour: []},
       {id: 'alerts', status: 'measured', firings: 4, withdrawn: 1, repeat_firings: 0},
@@ -149,9 +149,10 @@ describe('T-2492 daily reliability tiles', () => {
     ]});
     expect(card.tiles.map(t => [t.id, t.value, t.label, t.level])).toEqual([
       ['freshness', '2 of 7', 'on old quotes', 'watch'], ['alerts', '1 of 4', 'alerts withdrawn', 'info'], ['capture', '98%', 'session recorded', 'watch'],
-      ['deploys', '2', 'app restarts', 'info'], ['restart_latency', '1', 'service restarts · 1 slow just after', 'watch']]);
+      ['deploys', '2', 'app restarts', 'info'], ['restart_latency', '1', 'service restarts · 1 slow just after', 'watch'],
+      ['memory', '—', 'not recorded', 'info']]);   // T-2603: the sixth measure, not in this body
     expect(card.day).toBe('Thu 29 Oct');
-    expect(card.lines).toHaveLength(5);
+    expect(card.lines).toHaveLength(6);
   });
 
   it('not recorded is a dash with its reason, never a zero; no read yet has no tiles', () => {
