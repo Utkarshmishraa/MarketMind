@@ -8,23 +8,23 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `d560e6eb` | 1 Nov 11:02 IST | deploy/gate of d560e6eb, check passed |
-| broker | `d560e6eb` | 1 Nov 11:02 IST | deploy/gate of d560e6eb, check passed |
+| ai | `edd7df65` | 1 Nov 11:38 IST | deploy/gate of edd7df65, check passed |
+| broker | `edd7df65` | 1 Nov 11:38 IST | deploy/gate of edd7df65, check passed |
 | collector | `42c97a93` | 1 Nov 07:50 IST | deploy collector 42c97a93, check passed |
-| ideas | `d560e6eb` | 1 Nov 11:02 IST | deploy/gate of d560e6eb, check passed |
-| jobs | `d560e6eb` | 1 Nov 11:02 IST | deploy/gate of d560e6eb, check passed |
+| ideas | `edd7df65` | 1 Nov 11:38 IST | deploy/gate of edd7df65, check passed |
+| jobs | `edd7df65` | 1 Nov 11:38 IST | deploy/gate of edd7df65, check passed |
 | live-signals | `6a0b6c3f` | 31 Oct 03:02 IST | deploy collector 6a0b6c3f, check passed |
-| market-data | `d560e6eb` | 1 Nov 11:02 IST | deploy/gate of d560e6eb, check passed |
-| trades | `d560e6eb` | 1 Nov 11:02 IST | deploy/gate of d560e6eb, check passed |
-| web | `d560e6eb` | 1 Nov 11:02 IST | deploy/gate of d560e6eb, check passed |
+| market-data | `edd7df65` | 1 Nov 11:38 IST | deploy/gate of edd7df65, check passed |
+| trades | `edd7df65` | 1 Nov 11:38 IST | deploy/gate of edd7df65, check passed |
+| web | `edd7df65` | 1 Nov 11:38 IST | deploy/gate of edd7df65, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 1 Nov 11:38 IST · `edd7df65` · deployed, check passed · T-2472, T-2593, T-2598, T-2599, T-2602
 - 1 Nov 11:02 IST · `d560e6eb` · deployed, check passed · T-2590
 - 1 Nov 10:52 IST · `96a9af85` · deployed, check passed · T-2557, T-2559, T-2597
 - 1 Nov 10:40 IST · `9ef71b14` · deployed, check passed · T-2554, T-2589
 - 1 Nov 09:53 IST · `f31256a7` · deployed, check passed · every service at f31256a7; no ticket names this commit
-- 1 Nov 09:44 IST · `45b061c4` · deployed, check passed · every service at 45b061c4; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (79):
