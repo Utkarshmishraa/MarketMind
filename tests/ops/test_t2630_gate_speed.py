@@ -25,9 +25,9 @@ RUN_GATE = (ROOT / "scripts" / "run-gate.sh").read_text(encoding="utf-8")
 
 
 def _planner_code() -> str:
-    """The impact gate's job queue and planner (queue, pycmd .. the first suite loop), as it runs."""
+    """The impact gate's job queue and planner (queue, pycmd .. the end of the planner's functions), as it runs."""
     queue = IMPACT[IMPACT.index("# ---- the job queue"):IMPACT.index("# ---- end of the job queue")]
-    end = IMPACT.index("k=0\nwhile IFS=$'\\t' read -r key run_dir files; do\n  [ \"$key\" = PYTEST ]")
+    end = IMPACT.index("# ---- end of the planner")
     return queue + IMPACT[IMPACT.index("pycmd() {"):end]
 
 

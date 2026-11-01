@@ -201,6 +201,7 @@ plan_suite() {   # k run_dir list-file kind(par|tim) ask-shards
     fi
   done
 }
+# ---- end of the planner (the functions above; the run starts here)
 sel_est="$(selection_estimate)"; gj="$(guards_jobs_for "$sel_est")"
 echo "$gj" >"$W/guards-jobs.tmp" && mv "$W/guards-jobs.tmp" "$W/guards-jobs"
 echo "Guards: $gj processes (the selection's estimate: ${sel_est} s; one shard: ${SHARD_TARGET} s)"
