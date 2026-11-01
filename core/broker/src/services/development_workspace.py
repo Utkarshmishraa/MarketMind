@@ -188,8 +188,8 @@ def _summary_rows() -> int:
         return SUMMARY_ROWS_DEFAULT
 _OPEN = {'TODO', 'UNKNOWN', 'IN PROGRESS', 'BLOCKED', 'IN REVIEW', 'READY TO DEPLOY'}
 _BUILT = {'IN REVIEW', 'READY TO DEPLOY'}
-_WAITS_ON_OWNER = re.compile(r'(owner|user)\s+(decides|decision|call|to decide|approval|approves|to approve|action)|needs (the )?(owner|user)|awaiting (the )?(owner|user)', re.I)
-_CLOSED_DECISION = re.compile(r'^(decided|superseded|dropped|done|withdrawn)', re.I)
+_WAITS_ON_OWNER = re.compile(r'\b(owner|user)\s+(decides|decision|call|to decide|approval|approves|to approve|action)\b|\bneeds (the )?(owner|user)\b|\bawaiting (the )?(owner|user)\b', re.I)
+_CLOSED_DECISION = re.compile(r'^(decided|superseded|dropped|done|withdrawn)\b', re.I)
 
 
 def ist_today() -> date:
@@ -201,7 +201,7 @@ def _waits_on_owner(row: dict) -> bool:
 
 
 def _priority_rank(row: dict) -> int:
-    m = re.match(r'^\s*(?:\*\*)?\s*P([0-3])', row['title'], re.I)
+    m = re.match(r'^\s*(?:\*\*)?\s*P([0-3])\b', row['title'], re.I)
     return int(m.group(1)) if m else 4
 
 

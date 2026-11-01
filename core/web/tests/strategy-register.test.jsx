@@ -67,7 +67,7 @@ describe('Rules and strategies on Backtest › My strategies', () => {
     expect(visible).toContain('7 of 30 decided');
     expect(visible).toContain('Better');
     expect(visible).toContain('version not recorded');
-    expect(visible).not.toMatch(/(UNCALIBRATED|INSUFFICIENT|IMPROVING|NOT_APPLICABLE|UNVALIDATED)|[A-Z]+_[A-Z_]+/);   // no codes on the face
+    expect(visible).not.toMatch(/\b(UNCALIBRATED|INSUFFICIENT|IMPROVING|NOT_APPLICABLE|UNVALIDATED)\b|\b[A-Z]+_[A-Z_]+\b/);   // no codes on the face
     expect(visible).not.toContain('6 of 15 reached 1R before the stop');
     expect(reachable).toContain('6 of 15 reached 1R before the stop');
     expect(reachable).toContain("research ledger: the signal engine's research ledger is not readable from this service");

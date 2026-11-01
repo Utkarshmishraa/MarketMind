@@ -20,7 +20,7 @@ def test_the_mirror_runs_after_the_snapshot_line_and_never_fails_it():
     assert code.index("Add-Content -LiteralPath $log -Value ($entry") < mirror < code.index("if (-not $entry.ok) { exit 1 }")
     block = code[mirror:code.index("if (-not $entry.ok) { exit 1 }")]
     assert "Mirror-Archive.ps1" in block and "event = 'mirror'" in block
-    assert "try {" in block and "catch" in block and not re.search(r"^\s*exit", block, re.M)
+    assert "try {" in block and "catch" in block and not re.search(r"^\s*exit\b", block, re.M)
     assert "-not $SnapshotRoot" in block            # a test run with its own snapshot root never touches the real drive
 
 

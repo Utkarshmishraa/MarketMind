@@ -59,8 +59,8 @@ PERMANENT_PATTERNS: tuple[tuple[re.Pattern, str], ...] = tuple((re.compile(p), w
 # never re-labels a failure that had another cause.
 _NOT_RESOLVED = re.compile(r"Name or service not known|Temporary failure in name resolution|\[Errno -[23]\]|"
                            r"getaddrinfo failed|nodename nor servname")
-_REFUSED = re.compile(r"Connection refused|\[Errno 111\]|ConnectionRefusedError")
-_CONNECT = re.compile(r"ConnectError|ConnectionError|ConnectTimeout")
+_REFUSED = re.compile(r"Connection refused|\[Errno 111\]|\bConnectionRefusedError\b")
+_CONNECT = re.compile(r"\bConnectError\b|\bConnectionError\b|\bConnectTimeout\b")
 
 _EXCEPTION_LINE = re.compile(r"^[A-Za-z_][\w.]*(Error|Exception|Exit|Interrupt)\b.*$", re.M)
 _SECRET_KV = re.compile(r"(?i)\b(\w*(token|secret|password|passwd|api[_-]?key|authorization|cookie)\w*)(\s*[=:]\s*)\S+")

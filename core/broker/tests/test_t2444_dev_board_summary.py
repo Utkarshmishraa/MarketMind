@@ -39,6 +39,17 @@ def test_summary_picks_the_first_view_rows_and_true_counts(tmp_path, monkeypatch
     assert out['read_only'] and out['revision'] and 'deploy log' in out['history_basis']
 
 
+def test_decided_decisions_owner_waits_and_priorities_are_read(tmp_path, monkeypatch):
+    """T-2588: the 31 Oct rename turned the patterns' word boundaries into backspace characters, so a DONE decision
+    counted as 'needs you' (36 of the owner's 38), an owner-wait status was never seen and every ticket ranked P4."""
+    assert dw._CLOSED_DECISION.match('DONE') and dw._CLOSED_DECISION.match('Decided 25 Oct: yes')
+    assert not dw._CLOSED_DECISION.match('OPEN: awaiting the owner')
+    row = {'state': 'BLOCKED', 'owner': 'Claude', 'reported_status': 'BLOCKED: needs the owner to choose A or B'}
+    assert dw._waits_on_owner(row)
+    assert dw._priority_rank({'title': 'P0 · Morning check'}) == 0 and dw._priority_rank({'title': 'P2 · x'}) == 2
+    assert dw._priority_rank({'title': 'Tidy footer'}) == 4
+
+
 def test_summary_is_small_and_kept_per_board_file_stat(tmp_path, monkeypatch):
     path = tmp_path / 'BOARD.md'
     rows = [(f'T-{n}', 'P3 · idea', 'Claude', 'TODO') for n in range(100, 400)]
