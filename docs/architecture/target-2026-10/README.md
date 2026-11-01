@@ -52,6 +52,6 @@ Each row is either done in today's code or open with its board ticket; the board
 | 05 | Promotion only with the owner's approval per family | Done: certified + owner-approved in `strategies.yaml` | — |
 | 05 | Holdout never reused | In review | T-1155 |
 | 05 | Past lot sizes and fees for old trades | Fees in review; lot sizes open | T-1157, T-1192 |
-| 05 | Trading constants in code are in the registry | Open | T-2594 |
+| 05 | Trading constants in code are in the registry | In review: `code_constants` covers ideas, trades and market-data; guard `tests/ops/architecture/test_t2594_trading_code_constants.py` | T-2594 |
 | Logs | Gate PASS/BLOCK and Desk approve/reject log lines | Open | T-2593 |
 | Runtime | Ideas memory growth re-measured | Open | T-2595 |
