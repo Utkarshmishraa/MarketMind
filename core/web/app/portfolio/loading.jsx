@@ -5,7 +5,7 @@ export default function Loading() {
     <RouteBoundaryState
       title="Portfolio"
       message="Loading your portfolio…"
-      detail="Trades · Holdings: Kite holdings and your imported list."
+      detail="Trades · Holdings: your Kite holdings."
     />
   );
 }

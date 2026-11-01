@@ -15,7 +15,6 @@ async function mockPortfolio(page: Page) {
     return route.fulfill(json({detail: 'T-1095 fixture: endpoint not mocked'}, 503));
   });
   await page.route('**/broker/kite/status', route => route.fulfill(json({connected: true})));
-  await page.route('**/zerodha/holdings/manual', route => route.fulfill(json({rows: [], count: 0, source: 'manual-store', updatedAt: null, migratedAt: null, rupees: true})));
   await page.route('**/zerodha/holdings?*', route => route.fulfill(json(HOLDINGS)));
 }
 
@@ -27,11 +26,10 @@ for (const [width, height] of [[1366, 768], [1920, 1080]] as const) {
     await page.goto('/portfolio');
 
     const table = page.getByTestId('kite-holdings-table');
-    const emptyImport = page.getByTestId('portfolio-empty-import');
     await expect(table).toBeVisible({timeout: 30_000});
-    await expect(emptyImport).toBeVisible();
-    await expect(emptyImport.locator('summary')).toHaveText('No imported holdings yet. Kite holdings stay separate.');
-    await expect(emptyImport).not.toHaveAttribute('open', '');
+    // T-2590 (owner 1 Nov 2026): the manual-holdings import is deleted; no import control or imported list is drawn
+    await expect(page.locator('input[type="file"]')).toHaveCount(0);
+    await expect(page.getByTestId('portfolio-empty-import')).toHaveCount(0);
     // T-2446 (30 Oct) removed the allocation donut (one place per figure: the shares of the portfolio are in the
     // Concentration card); the table stays in the "Kite holdings" card
     const card = page.locator('[data-card="kite"]');

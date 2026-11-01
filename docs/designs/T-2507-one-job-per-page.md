@@ -76,7 +76,8 @@ cards, drawer); this document replaces its section 6 page contents and adds the 
 ## 4. System, Trades and Desk structure after the move
 
 - **System** (5 tabs): Health (what needs you, with every before-you-trade check and its fix in the drawer) | Kite and
-  accounts (login, API key, permissions, Kite API use, broker accounts, holdings import) | Services and jobs (services
+  accounts (login, API key, permissions, Kite API use, broker accounts; the holdings import is deleted, T-2590) |
+  Services and jobs (services
   with restart, one job list, ban list, data collection, slow pages, incidents) | Storage and settings (stores,
   backups, disk, every setting) | AI. Checks and the Accounts system-status table are retired.
 - **Trades** gains the per-trade risk card, named rule breaks, cash available and today's loss against the limit;

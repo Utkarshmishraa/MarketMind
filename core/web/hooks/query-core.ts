@@ -44,11 +44,9 @@ export const QUERY_KEYS = {
   contractFacts: ['orchestrator-contract-facts'] as const,
   insight: (path: string, params: Record<string, string | number | boolean | null> = {}) => ['market-insight', path, params] as const,
   // T-1254: Portfolio (hooks/usePortfolio.ts, useHoldings.ts); its trades read reuses personalTrades (same endpoint, one key)
-  portfolioHoldings: ['portfolio-holdings'] as const,
   portfolioKiteConnection: ['portfolio-kite-connection'] as const,
   portfolioKiteHoldings: ['portfolio-kite-holdings'] as const,
   portfolioLivePrices: (symbols: readonly string[]) => ['portfolio-live-prices', symbols] as const,
-  portfolioInsights: (holdings: readonly unknown[]) => ['portfolio-insights', holdings] as const,
 } as const;
 
 /** What a page's view reads from one query: the last good data (kept through a failed refresh), the failure in words,

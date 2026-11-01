@@ -10,7 +10,6 @@ import {kiteChip} from '../components/shell/market-panel';
 import {servedReadiness} from './support/served-readiness.js';
 import {dataFreshness} from '../lib/data-freshness';
 import {ageLabel, bannerItems} from '../components/alerts-global/model';
-import {computeIndicatorTally} from '../lib/indicator-tally';
 import {formatPublishedAt} from '../components/ai/news/model';
 
 const NOW = Date.parse('2026-10-15T07:00:00Z'), FUTURE = '2026-10-15T07:00:06Z';
@@ -55,10 +54,6 @@ describe('T-806 one age clamp, signed skew metadata', () => {
     expect(underlyingLine({underlying_ltp:23000,underlying_as_of:FUTURE},NOW)).toMatchObject({title:TITLE});
     expect(positionPriceStatus({price_source:'KITE_WS_TICK',price_at:FUTURE},{stream:{connected:true}},NOW)).toMatchObject({title:TITLE});
     expect(livePriceLine({items:[{age_seconds:-6}],receivedAt:NOW},NOW)).toMatchObject({title:TITLE});
-  });
-  it('signal evidence age in the portfolio uses the same clock-skew presentation', () => {
-    const f=computeIndicatorTally({strategies:[{name:'fixture',signals:[{signal:'BUY',date:FUTURE}]}]},null,NOW).factors[0];
-    expect(f).toMatchObject({ageTitle:TITLE}); expect(f.note).toContain('last signal 0 s ago');
   });
   it('global alert and news ages retain a future source explanation', () => {
     const effect={id:'e',event:'STOP_HIT',severity:'critical',banner:true};

@@ -1,7 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
 import Performance from '../components/personal/Performance';
-import {HoldingsTable} from '../components/portfolio/PortfolioPage';
 const check=html=>{
   const controls=[...html.matchAll(/<(button|a)\b([^>]*)>([\s\S]*?)<\/\1>/g)];
   expect(controls.length).toBeGreaterThan(0);
@@ -13,10 +12,5 @@ describe('Trades controls have meaningful names',()=>{
     check(html);
     expect(html).toContain('aria-label="Open equity and drawdown chart"');
     expect(html).toContain('aria-label="Open trade result buckets chart"');
-  });
-  it('names holdings analysis and removal controls for their stock',()=>{
-    const html=render(<HoldingsTable rows={[{id:'fixture',instrument:'SBIN',qty:1,avgCost:100,ltp:100,dayChg:0}]} sortBy="instrument" sortDir="asc" onSort={()=>{}} onAnalyse={()=>{}} onDelete={()=>{}} />);
-    check(html);
-    expect(html).toContain('aria-label="Remove SBIN from this tracker"');
   });
 });
