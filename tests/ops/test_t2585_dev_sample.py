@@ -33,3 +33,15 @@ def test_dev_ideas_reads_the_requests_and_the_jobs_run_folders():
     mounts = {(v["source"], v["target"]): v for v in ideas["volumes"] if isinstance(v, dict) and v.get("type") == "volume"}
     assert mounts[("jobs-state", "/var/lib/mia/jobs")].get("read_only") is True
     assert ("orchestrator-state", "/var/lib/mia/orchestrator") in mounts
+
+
+def test_the_sample_trades_go_only_into_the_dev_trackers_own_file():
+    calls = [line for line in RUN.splitlines() if "python -m trades.dev_sample" in line]
+    assert len(calls) == 1
+    line = calls[0]
+    at = RUN.index(line)
+    assert "$devReplay" in RUN[RUN.rindex("if ($Stack -eq 'dev') {", 0, at):at]
+    assert '"${devTracker}:/var/lib/mia/tracker"' in line and "--dev-stack" in line and "--network none" in line
+    assert '$devTracker = "$($env:MARKETMIND_NAME_PREFIX)-tracker-state"' in RUN and "ProdEnv" not in line
+    compose = yaml.safe_load((ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8"))
+    assert compose["services"]["trades"]["environment"]["TRACKER_DB_PATH"] == "/var/lib/mia/tracker/tracker.sqlite3"

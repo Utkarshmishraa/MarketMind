@@ -579,6 +579,12 @@ try {
                 $sample = @(& docker run --rm --network none --user 10001:10001 -v "${devOrch}:/var/lib/mia/orchestrator" -v "${devJobs}:/var/lib/mia/jobs" "marketmind/ideas:$($env:MARKETMIND_IMAGE_TAG)" python -m backtest.sandbox.sample_run --requests /var/lib/mia/orchestrator/test-day/requests --runs /var/lib/mia/jobs/test-day 2>&1)
                 if ($LASTEXITCODE -ne 0) { Write-Host "WARN: T-2585 sample Test-a-day run not written: $($sample -join ' ')" -ForegroundColor Yellow }
                 else { Write-Host "Dev stack: $($sample -join ' ')" -ForegroundColor Cyan }
+                # T-2585: and a few closed SIMULATED trades for the Trades pages (trades.dev_sample, names end
+                # "(SIMULATED)"), into the dev stack's own tracker-state volume, only while that file holds no trade
+                $devTracker = "$($env:MARKETMIND_NAME_PREFIX)-tracker-state"
+                $trades = @(& docker run --rm --network none --user 10001:10001 -v "${devTracker}:/var/lib/mia/tracker" "marketmind/trades:$($env:MARKETMIND_IMAGE_TAG)" python -m trades.dev_sample --dev-stack --db /var/lib/mia/tracker/tracker.sqlite3 2>&1)
+                if ($LASTEXITCODE -ne 0) { Write-Host "WARN: T-2585 sample trades not written: $($trades -join ' ')" -ForegroundColor Yellow }
+                else { Write-Host "Dev stack: $($trades -join ' ')" -ForegroundColor Cyan }
             }
             # T-1172: AI running now (or named) -> it is redeployed with the rest; AI off stays off (a normal state).
             # T-1550: the one coverage rule (DeployImages.ps1), the same one scripts/mm.ps1 checks after the deploy
