@@ -8,7 +8,7 @@ import { cardState, lotsText } from './model';
 import { formatOiLakh } from './oi-format';
 import { isNum, price, strike as fmtStrike } from './lib/format';
 
-// T-895 OI ladder (replaces the ATM Â±4 butterfly): ATM Â±10 strikes, high strikes on top, calls left and puts right, the
+// T-895 OI ladder (replaces the ATM ±4 butterfly): ATM ±10 strikes, high strikes on top, calls left and puts right, the
 // spot line at its true place between two strikes, ATM, max pain, the largest OI per side and its runner-up marked on the
 // strike axis. Built only from the OI payload (strike_comparison, walls, max_pain, spot_price); nothing is computed here
 // except the bar lengths. Largest OI is where contracts are open, never support or resistance (options.py WALLS_CAVEAT).
@@ -17,7 +17,7 @@ const RANGE = 10;
 const FILL = 100;   // % of the bar area the longest bar uses; the value has its own column beside it (T-1534)
 
 /** OI in lakh for the value column: one decimal under 100 L, whole lakh from 100 L (never clipped: "189", not "189."). */
-export const ladderValue = v => (isNum(v) ? (v / 100000 >= 100 ? String(Math.round(v / 100000)) : (v / 100000).toFixed(1)) : 'â€”');
+export const ladderValue = v => (isNum(v) ? (v / 100000 >= 100 ? String(Math.round(v / 100000)) : (v / 100000).toFixed(1)) : '—');
 
 /** T-1534: the largest-OI strike of each side that is NOT one of the drawn rows, with the edge it lies beyond. */
 export function offLadderWalls(rows, oi) {
@@ -29,7 +29,7 @@ export function offLadderWalls(rows, oi) {
     .map(([side, word, strike, value]) => ({ side, word, strike, oi: value, edge: strike > top ? 'above' : 'below' }));
 }
 
-/** The Â±10 rows, high strike first, each with its markers. */
+/** The ±10 rows, high strike first, each with its markers. */
 export function ladderRows(oi) {
   const list = (Array.isArray(oi?.strike_comparison) ? [...oi.strike_comparison] : []).filter(r => isNum(r?.strike)).sort((a, b) => a.strike - b.strike);
   const i = list.findIndex(r => r.strike === oi?.atm_strike);
@@ -69,15 +69,15 @@ export default function OiLadder({ ctx }) {
   const rows = ladderRows(oi);
   const head = (
     <div className={s.ladderHead}>
-      <h2 className={s.visualTitle}>Â±{RANGE} strikes around the price</h2>
+      <h2 className={s.visualTitle}>±{RANGE} strikes around the price</h2>
       <Info label="Positions by strike">
-        Open interest by strike in lakh units (Kite reports units; lots = units Ã· {lotSize ?? 'lot size, not reported'}). Calls left, puts right.
-        Outlined bar = largest OI per side, â–¨ runner-up, â—‡ max pain (descriptive, recorded ATM Â±20 window), â–¸ATMâ—‚, dashed line = spot.
+        Open interest by strike in lakh units (Kite reports units; lots = units ÷ {lotSize ?? 'lot size, not reported'}). Calls left, puts right.
+        Outlined bar = largest OI per side, ▨ runner-up, ◇ max pain (descriptive, recorded ATM ±20 window), ▸ATM◂, dashed line = spot.
         A largest strike outside these rows is named above or below the ladder.
-        Largest OI â‰  support or resistance: OI shows where contracts are open, not who holds them. Î”OI on hover: {oi?.change_basis || baselineText}.
+        Largest OI ≠ support or resistance: OI shows where contracts are open, not who holds them. ΔOI on hover: {oi?.change_basis || baselineText}.
       </Info>
       {/* T-2428: the chip follows the title (its start never moves when its words change from loading to an age) */}
-      {switching ? <span className={s.ladderSwitching} role="status">loading {switching}â€¦</span> : <Fresh st={st} data={oi} staleAfter={staleAfter} />}
+      {switching ? <span className={s.ladderSwitching} role="status">loading {switching}…</span> : <Fresh st={st} data={oi} staleAfter={staleAfter} />}
       <span className={s.grow} />
     </div>
   );
@@ -86,7 +86,7 @@ export default function OiLadder({ ctx }) {
       <section className={`${s.visualPanel} ${s.ladder}`} data-empty={st.kind === 'LOADING' ? 'loading' : 'unavailable'} aria-label="Open interest ladder" data-testid="mi-ladder">
         {head}
         <div className={s.ladderEmpty} role="status">
-          {st.kind === 'LOADING' ? <span>Loading open interestâ€¦</span>
+          {st.kind === 'LOADING' ? <span>Loading open interest…</span>
             : st.kind === 'UNAVAILABLE' ? <p className={s.ladderGone}>Could not load open interest: {st.detail || 'the latest read failed'}</p>
               : <EmptyState title="No strike data in this open-interest snapshot."
                 reason="Strike rows appear when the selected index has a recorded option snapshot." today />}
@@ -97,16 +97,16 @@ export default function OiLadder({ ctx }) {
   const max = Math.max(1, ...rows.flatMap(r => [r.ce_oi, r.pe_oi]).filter(isNum));
   const off = offLadderWalls(rows, oi);
   const edge = where => off.filter(o => o.edge === where).map(o => (
-    <p key={o.side} className={s.ladderEdge} data-off-ladder={o.side} title={`${o.strike}: ${formatOiLakh(o.oi)} L, outside the Â±${RANGE} rows`}>
-      {where === 'above' ? 'â–²' : 'â–¼'} Most {o.word} positions {fmtStrike(o.strike)} Â· {ladderValue(o.oi)} L, {where} these rows
+    <p key={o.side} className={s.ladderEdge} data-off-ladder={o.side} title={`${o.strike}: ${formatOiLakh(o.oi)} L, outside the ±${RANGE} rows`}>
+      {where === 'above' ? '▲' : '▼'} Most {o.word} positions {fmtStrike(o.strike)} · {ladderValue(o.oi)} L, {where} these rows
     </p>));
   const drawn = side => rows.some(r => r.largest[side]);
   const runner = rows.some(r => r.runnerUp.CE || r.runnerUp.PE);
   const width = v => (isNum(v) ? `${Math.max(1, (v / max) * FILL)}%` : '0%');
   const spot = frozen.frozen ? null : oi?.spot_price;
   const at = spotPosition(rows, spot);
-  const tip = r => `${fmtStrike(r.strike)} Â· CE ${formatOiLakh(r.ce_oi)} L (${lotsText(r.ce_oi, lotSize)}) Â· PE ${formatOiLakh(r.pe_oi)} L (${lotsText(r.pe_oi, lotSize)})`
-    + ` Â· Î”OI CE ${formatOiLakh(r.ce_oi_chg, { sign: true })} L Â· PE ${formatOiLakh(r.pe_oi_chg, { sign: true })} L`;
+  const tip = r => `${fmtStrike(r.strike)} · CE ${formatOiLakh(r.ce_oi)} L (${lotsText(r.ce_oi, lotSize)}) · PE ${formatOiLakh(r.pe_oi)} L (${lotsText(r.pe_oi, lotSize)})`
+    + ` · ΔOI CE ${formatOiLakh(r.ce_oi_chg, { sign: true })} L · PE ${formatOiLakh(r.pe_oi_chg, { sign: true })} L`;
   const bar = (r, side) => {
     const v = side === 'CE' ? r.ce_oi : r.pe_oi;
     return (
@@ -127,7 +127,7 @@ export default function OiLadder({ ctx }) {
           <div key={r.strike} className={s.ladderRow} data-strike={r.strike} data-atm={r.atm || undefined} data-maxpain={r.maxPain || undefined}
             data-largest={r.largest.PE ? 'PE' : r.largest.CE ? 'CE' : undefined} data-runner-up={r.runnerUp.PE ? 'PE' : r.runnerUp.CE ? 'CE' : undefined} title={tip(r)}>
             {bar(r, 'CE')}
-            <b>{r.maxPain ? 'â—‡' : ''}{r.atm ? 'â–¸' : ''}{fmtStrike(r.strike)}{r.atm ? 'â—‚' : ''}</b>
+            <b>{r.maxPain ? '◇' : ''}{r.atm ? '▸' : ''}{fmtStrike(r.strike)}{r.atm ? '◂' : ''}</b>
             {bar(r, 'PE')}
           </div>
         ))}
@@ -137,7 +137,7 @@ export default function OiLadder({ ctx }) {
       {/* T-1534: the legend names only the marks that are drawn, each with a swatch styled like its bar */}
       <div className={s.ladderLegend} aria-hidden="true">
         {drawn('CE') || drawn('PE') ? <span data-key="largest"><i className={s.ladderKey} data-largest /> largest</span> : null}{runner ? <span data-key="runner"><i className={s.ladderKey} data-runner /> runner-up</span> : null}
-        <span title="max pain: the strike where option holders would collect the least at expiry">â—‡ least paid out at expiry</span><span title="the at-the-money strike">â–¸nearestâ—‚</span><span>â”„ price</span></div>
+        <span title="max pain: the strike where option holders would collect the least at expiry">◇ least paid out at expiry</span><span title="the at-the-money strike">▸nearest◂</span><span>┄ price</span></div>
     </section>
   );
 }
