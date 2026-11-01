@@ -18,7 +18,7 @@ if str(AI_APP_ROOT) not in sys.path:
 
 from src.services import wilder_indicators as wi  # noqa: E402
 
-ORACLE = Path(__file__).resolve().parents[3] / "docs" / "audit" / "2026-10" / "tools" / "C" / "oracle.py"
+ORACLE = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "indicator_oracle.py"   # the T-369 audit oracle
 
 
 def _oracle():

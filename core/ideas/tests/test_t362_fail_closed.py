@@ -1,7 +1,7 @@
 """T-362 (audit I-001, I-003, I-004, B-004, Q-001..Q-003, Q-011, Q-012, X-R-001, decision D-006): the approve endpoint
 fails CLOSED on alert quality and never gates on the user's personal limits.
 
-Fixtures are ported from the audit reproductions (docs/audit/2026-10/tools/I/approve_bypass.py, tools/Q/q1_approval_
+Fixtures are ported from the audit reproductions (I/approve_bypass.py, Q/q1_approval_
 bypass.py, tools/X-risk/x1_gate_crossexam.py). Every expected value below is written from the hazard, not read from the
 gate code: a price already under the stop, at T2, a closed market, an unreadable config or a missing quote must be
 refused; a valid, freshly quoted, liquid card at 10:35 on a trading day must be approvable without an override. All
@@ -288,7 +288,7 @@ def test_guardrails_warn_from_the_users_own_trades_and_never_block():
     assert out["blocking"] is False and out["enforcement"] == "ADVISORY"
 
 
-# ── pure gate cases ported from docs/audit/2026-10/tools/I/gate_fuzz.py (D-006: personal-limit cases dropped) ─────────────
+# ── pure gate cases ported from the audit's I/gate_fuzz.py (D-006: personal-limit cases dropped) ─────────────
 def _subject(**kw):
     base = {"idea_id": "s", "event_type": "NEW_IDEA", "kind": "OPTION", "entry": 100.0, "stop": 80.0,
             "targets": [120.0, 130.0, 150.0], "contract": {"lot_size": 50, "underlying": "NIFTY", "expiry": "2026-10-13"},

@@ -17,7 +17,6 @@ HISTORY = (
     "docs/board.json",                      # the task database dump (ticket text written at the time)
     "docs/BOARD.md",                        # generated from docs/board.json
     "docs/board-archive/",                  # closed tickets
-    "docs/audit/",                          # October 2026 audit evidence and its tools
     "docs/reviews/",                        # review reports
     "docs/designs/",                        # design records of shipped tickets
     "docs/architecture/target-2026-10/MASTER-SPEC.md",   # the frozen target specification

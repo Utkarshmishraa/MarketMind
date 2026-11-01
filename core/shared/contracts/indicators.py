@@ -8,7 +8,7 @@ pipeline and ideas engine, the Orchestrator chart route, and the server's resear
 
 Pure Python, standard library only (every image and every test environment can import it; no numpy).
 
-Conventions (audit docs/audit/2026-10/W1-C-indicators.md section 1, independent oracle tools/C/oracle.py):
+Conventions (the T-369 indicator audit, independent oracle core/tests/fixtures/indicator_oracle.py):
 * Inputs are plain sequences of finite numbers, oldest first. Outputs are lists of the same length with ``None``
   before the first defined index (a warm-up value is never a partial or first-value-seeded number, never 0).
 * SMA(n): mean of the last n values, each window summed oldest-first; first value at index n-1.

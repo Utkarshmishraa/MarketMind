@@ -21,10 +21,6 @@ evidence/private/
 # Python caches
 __pycache__/
 *.pyc
-docs/audit/2026-10/tools/*/_data/
-docs/audit/2026-10/tools/*/out_*.jsonl
-docs/audit/2026-10/tools/*/cov.json
-docs/audit/2026-10/tools/*/*.jsonl
 
 # T-478 (UD-7a): secrets files never enter git at any depth; templates (*.example) stay versioned
 .env

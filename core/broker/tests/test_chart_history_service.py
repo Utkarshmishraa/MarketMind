@@ -21,7 +21,7 @@ for p in (AI_APP_ROOT,):
 
 from src.services import chart_history_service as svc  # noqa: E402
 
-ORACLE = Path(__file__).resolve().parents[3] / "docs" / "audit" / "2026-10" / "tools" / "C" / "oracle.py"
+ORACLE = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "indicator_oracle.py"   # the T-369 audit oracle
 IST = svc.IST
 
 

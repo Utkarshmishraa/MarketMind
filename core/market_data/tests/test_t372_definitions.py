@@ -1,7 +1,7 @@
 """T-372 (6 Oct 2026): Insight definitions beyond wording (audit D-001/D-002/D-005/D-006/D-007).
 
 SIMULATED fixtures only. Expected values are written by hand, never derived from the production code under test.
-The circularity oracle is docs/audit/2026-10/tools/D/test_buildup_circularity.py section A, reproduced here as a test.
+The circularity oracle is the T-372 audit's D/test_buildup_circularity.py section A, reproduced here as a test.
 """
 import itertools
 from datetime import datetime, timedelta

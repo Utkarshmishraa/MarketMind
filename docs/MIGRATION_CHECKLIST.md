@@ -13,7 +13,7 @@
 | Tickets and requirements (R-xxx, T-xxx) | `docs/BOARD.md` |
 | Operator guide, ports, data paths | `docs/OPERATIONS.md`, `README.md` |
 | Process, freeze, go/no-go | `docs/PROCESS.md` |
-| Forensic audit and decisions D-001..D-010 | `docs/audit/2026-10/` |
+| Forensic audit and decisions D-001..D-010 | git history: `543472879:docs/audit/2026-10/` (decisions in `docs/DECISIONS.md`) |
 | Design notes per ticket | `docs/designs/` |
 | Reviews | `docs/reviews/` |
 
