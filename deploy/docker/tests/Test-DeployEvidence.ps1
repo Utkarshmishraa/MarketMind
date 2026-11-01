@@ -17,6 +17,18 @@ function HotfixFolder([string]$name, [string]$line) {
     return $f
 }
 try {
+    # T-2629: the watch reads an address the front door serves, and a 404 is an error read (it read a 404 from 31 Oct to
+    # 1 Nov: never a clean sample, so never an early stop, and never a rollback)
+    $publicReads = Get-Content -Raw (Join-Path $dockerDir '..\..\tests\ops\t2508_front_door_public_reads.json') | ConvertFrom-Json
+    Check "the watch reads a front-door public read ($MmIdeasStatusPath)" (@($publicReads.public_reads) -contains $MmIdeasStatusPath)
+    $script:asked = @()
+    $s = Read-MmDecisionsSample -BaseUrl 'http://x' -Container 'c' -Inspect { 'healthy' } -Get { param($uri) $script:asked += $uri; [pscustomobject]@{ StatusCode = 200; Content = '{"fast_pass_failures":0,"error":null,"last_intraday_pass":"p1"}' } }
+    Check 'the sample reads the front-door ideas status' (($script:asked -join ',') -eq "http://x$MmIdeasStatusPath" -and (Test-MmCleanSample $s))
+    $nf = @{ Http = 404; TimedOut = $false; Health = 'healthy'; FastFailures = 0 }
+    $v = Get-MmWatchVerdict -Samples @($nf, $nf, $nf)
+    Check 'three 404 reads in a row: rollback' ($v.Rollback -and $v.Reason -like '*404*')
+    $ok = @{ Http = 200; TimedOut = $false; Health = 'healthy'; FastFailures = 0; LastPass = 'p1' }
+    Check 'clean reads: no rollback' (-not (Get-MmWatchVerdict -Samples @($ok, $ok, $ok)).Rollback)
     # T-1487: one in-session lane
     $d = Get-MmInSessionDecision -Service @('ideas') -FullSha $sha -LocalData $ld
     Check 'one service, no evidence: refused' (-not $d.Allowed)

@@ -153,18 +153,19 @@ function Remove-MmGoodSha {
 
 function Get-MmWatchVerdict {
     # T-1493 (engineering review P7; lead 24 Oct: roll back on errors only, never on slowness): the rule over the
-    # post-deploy watch's samples of ideas, oldest first. A sample: @{ Http = status of GET /api/ideas/ideas/status
+    # post-deploy watch's samples of ideas, oldest first. A sample: @{ Http = status of GET $MmIdeasStatusPath
     # (0 = no answer); TimedOut = the read got no answer within its timeout (slow, not refused); Health = the container's
     # health ('healthy', 'starting', 'unhealthy', '' = missing or stopped); FastFailures = ideas state fast_pass_failures
     # (failed fast passes in a row); Error = state.error; LastPass }.
-    # Rollback when, in a row, $ErrorReads status reads answered 5xx or nothing (refused), or the container was unhealthy
+    # Rollback when, in a row, $ErrorReads status reads answered 4xx/5xx or nothing (refused), or the container was unhealthy
     # or gone $ErrorReads times, or one read shows $FastFailures (or more) failed fast passes in a row. A timed-out read
     # (review 24 Oct: three reads slower than 15 s used to roll back) neither counts toward nor breaks the error run: it is
     # only a note, as are no completed pass and 'starting'. Returns @{ Rollback; Reason; Notes }.
     param([object[]]$Samples = @(), [int]$ErrorReads = 3, [int]$FastFailures = 2)
     $httpRun = 0; $healthRun = 0
     foreach ($s in $Samples) {
-        if (-not $s.TimedOut) { $httpRun = if ([int]$s.Http -eq 0 -or [int]$s.Http -ge 500) { $httpRun + 1 } else { 0 } }
+        # T-2629: a 4xx is an error read too (the 31 Oct address change left the watch reading a 404, unseen)
+        if (-not $s.TimedOut) { $httpRun = if ([int]$s.Http -eq 0 -or [int]$s.Http -ge 400) { $httpRun + 1 } else { 0 } }
         $healthRun = if ("$($s.Health)" -in @('unhealthy', '')) { $healthRun + 1 } else { 0 }
         if ($httpRun -ge $ErrorReads) { return @{ Rollback = $true; Reason = "ideas' ideas status answered $(if ([int]$s.Http) { $s.Http } else { 'nothing' }) in $httpRun reads in a row"; Notes = @() } }
         if ($healthRun -ge $ErrorReads) { return @{ Rollback = $true; Reason = "the ideas container was $(if ($s.Health) { $s.Health } else { 'not running' }) in $healthRun checks in a row"; Notes = @() } }
@@ -180,8 +181,12 @@ function Get-MmWatchVerdict {
     return @{ Rollback = $false; Reason = ''; Notes = $notes }
 }
 
+# T-2629: the ideas status through the web front door (front-door-routes.json: /api/ideas -> the ideas service, whose
+# route is /api/ideas/ideas/status). Test-DeployEvidence.ps1 checks it is a read the front door serves (T-2508 list).
+$MmIdeasStatusPath = '/api/ideas/api/ideas/ideas/status'
+
 function Read-MmDecisionsSample {
-    # T-1493: one read-only sample for Get-MmWatchVerdict: GET <base>/api/ideas/ideas/status through the web front
+    # T-1493: one read-only sample for Get-MmWatchVerdict: GET <base>$MmIdeasStatusPath through the web front
     # door and the container's health (docker inspect). Nothing is written. A read that times out is TimedOut (slowness),
     # not Http 0 (refused). -Get / -Inspect are for the stubbed test (no HTTP, no Docker).
     param([Parameter(Mandatory)] [string]$BaseUrl, [Parameter(Mandatory)] [string]$Container,
@@ -190,7 +195,7 @@ function Read-MmDecisionsSample {
     $s = @{ Http = 0; TimedOut = $false; Health = ''; FastFailures = 0; Error = ''; LastPass = '' }
     $s.Health = "$(& $Inspect $Container)".Trim()
     try {
-        $r = & $Get "$BaseUrl/api/ideas/ideas/status"
+        $r = & $Get "$BaseUrl$MmIdeasStatusPath"
         $s.Http = [int]$r.StatusCode
         $state = $r.Content | ConvertFrom-Json
         $s.FastFailures = [int]$state.fast_pass_failures
