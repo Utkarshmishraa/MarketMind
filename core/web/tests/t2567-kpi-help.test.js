@@ -28,9 +28,11 @@ function problems(text) {
 
 async function strips() {
   const {dashboardKpis, DASHBOARD_KPI_HELP} = await import('../components/dashboard/template.js');
+  const {deskKpis, DESK_KPI_HELP} = await import('../components/desk/desk-kpis.js');
   const lanes = {open: [], carried: [], closedToday: [], earlier: []};
   return {
     'T-2567 Dashboard': {help: DASHBOARD_KPI_HELP, tiles: [dashboardKpis({})]},
+    'T-2568 Desk': {help: DESK_KPI_HELP, tiles: [deskKpis({lanes: []}, {}, NOW)]},
   };
 }
 
