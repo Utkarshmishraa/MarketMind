@@ -33,8 +33,16 @@ const urlOf = name => (name === 'alertHistory' ? `${deskSource('alertHistory')}?
 // T-1715: the plan's `rebuilding: true` answer is asked again once ~5 s later (lib/poll-cadence, the Dashboard's rule too)
 const RETRY = Object.freeze({plan: rebuildRetry()});
 export const deskReadMaxAge = name => (RETRY[name]?.freshRead() ? 0 : Math.floor(SOURCES[name].ms * 0.8));
+// T-2615: a read whose answer states how often it changes is polled at that period, never faster: the picks board is
+// re-evaluated every picks.yaml board.evaluate_seconds (served as rules.evaluate_seconds), so reading it more often only
+// re-reads the same board. desk-sources.js `ms` is the period only until the first answer states its own.
+const OWN_PERIOD = Object.freeze({picks: data => Number(data?.rules?.evaluate_seconds) * 1000});
+export const ownPeriod = (name, data) => {
+  const ms = OWN_PERIOD[name] ? OWN_PERIOD[name](data) : NaN;
+  return Number.isFinite(ms) && ms > 0 ? ms : SOURCES[name].ms;
+};
 export const deskReadPeriod = (name, data) => {
-  const ms = sessionPeriod(pollPeriod(urlOf(name), SOURCES[name].ms));
+  const ms = sessionPeriod(pollPeriod(urlOf(name), ownPeriod(name, data)));
   return RETRY[name] && ms ? RETRY[name].period(data, ms) : ms;
 };
 

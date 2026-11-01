@@ -34,7 +34,10 @@ beforeAll(async () => {
   delete globalThis.BroadcastChannel;   // one tab: the hub leads at once and opens the stream itself
   globalThis.fetch = vi.fn(async (url) => {
     calls.push({url: String(url), at: Date.now()});
-    const body = String(url).includes('/monitor') ? {view: 'desk', as_of: new Date().toISOString(), queue: {items: []}, active: [], alerts: []} : {items: []};
+    const u = String(url);
+    // the picks board states its own evaluation period (picks.yaml board.evaluate_seconds, served as rules.evaluate_seconds)
+    const body = u.includes('/monitor') ? {view: 'desk', as_of: new Date().toISOString(), queue: {items: []}, active: [], alerts: []}
+      : u.includes('/picks') ? {rules: {evaluate_seconds: 15}, picks: [], more: [], events: []} : {items: []};
     return new Response(JSON.stringify(body), {status: 200, headers: {'content-type': 'application/json'}});
   });
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -63,15 +66,17 @@ describe('T-586 the Desk is push first', () => {
     await run(30_000);   // first reads land; then one minute of a healthy stream
     const t0 = Date.now();
     await run(60_000);
-    const perMinute = calls.filter(c => c.at >= t0).length;
+    const perMinute = calls.filter(c => c.at >= t0 && c.at < t0 + 60_000).length;
     const byPath = {};
-    for (const c of calls.filter(c => c.at >= t0)) { const p = new URL(c.url, 'http://x').pathname.replace(/^.*\/api\/ideas/, ''); byPath[p] = (byPath[p] || 0) + 1; }
+    for (const c of calls.filter(c => c.at >= t0 && c.at < t0 + 60_000)) { const p = new URL(c.url, 'http://x').pathname.replace(/^.*\/api\/ideas/, ''); byPath[p] = (byPath[p] || 0) + 1; }
     console.log(`T-586 Desk tab, stream open: ${perMinute} requests in 60 s ${JSON.stringify(byPath)}`);
     expect(monitorReads(t0, Date.now()), 'the Desk list with push').toBeLessThanOrEqual(1);
-    // every event-covered Desk read waits for its event; what still polls is what no change event covers (measured 1 Nov:
-    // 22 a minute: picks and observed signals every 10 s, the NIFTY side every 15 s, plan, budget and risk-day)
+    // every event-covered Desk read waits for its event; what still polls is what no change event covers (measured 1 Nov,
+    // one-minute window: picks 4 (T-2615), observed signals 6, the NIFTY side 4, plan, budget and risk-day 1 each)
     expect(Object.keys(byPath).filter(p => /^\/(monitor|ideas|inbox|alerts\/history|alerts\/acks|nifty-context)$/.test(p)), 'covered reads polled').toEqual([]);
-    expect(perMinute, 'a Desk tab with the stream open, per minute').toBeLessThanOrEqual(22);
+    // T-2615 step 1: picks at the board's own evaluation period (15 s, from its answer), was every 10 s (6 a minute)
+    expect(byPath['/picks'], 'picks per minute').toBeLessThanOrEqual(4);
+    expect(perMinute, 'a Desk tab with the stream open, per minute').toBeLessThanOrEqual(17);   // was 19 (one-minute window)
     // a change event re-reads it at once
     const t1 = Date.now();
     streams[0].emit('change', {type: 'monitor_changed', ids: ['live:all'], seq: 1});
