@@ -44,3 +44,22 @@ def load_history_complete_grace_seconds(path: Path = LIMITS_FILE) -> float:
 
 
 HISTORY_COMPLETE_GRACE_SECONDS: float = load_history_complete_grace_seconds()
+
+
+# T-2636: the one "did Kite re-adjust this candle" rule (corporate action: Kite rewrites past OHLC, Zerodha support
+# "Why does the OHLC of historical data on the Kite charts sometimes not match the records updated in NSE or BSE?",
+# https://support.zerodha.com/category/trading-and-markets/kite-web-and-mobile/charts/articles/kite-charts-not-matching-as-per-the-records-in-nse-or-bse,
+# retrieved 2026-11-01; WHEN Kite applies it is not documented there, nor on https://kite.trade/docs/connect/v3/historical/,
+# retrieved 2026-11-01). Shared by market-data's held days (history_days.recheck) and the server chart's display cache.
+# Relative tolerance: two reads of one completed candle from one source are otherwise identical (float noise only;
+# a technical bound, no trading value).
+READJUST_TOLERANCE = 1e-4
+
+
+def close_moved(old, new, tol: float = READJUST_TOLERANCE) -> bool:
+    """True when a completed candle's close ``new`` differs from the held ``old`` by more than ``tol`` (relative)."""
+    try:
+        old, new = float(old), float(new)
+    except (TypeError, ValueError):
+        return False
+    return bool(new) and abs(new - old) > tol * abs(new)

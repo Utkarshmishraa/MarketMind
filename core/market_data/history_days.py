@@ -49,7 +49,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import shared.session
-from shared.contracts.kite_history import HISTORY_COMPLETE_GRACE_SECONDS
+from shared.contracts.kite_history import HISTORY_COMPLETE_GRACE_SECONDS, close_moved
 
 IST = timezone(timedelta(hours=5, minutes=30))
 ONE_S = timedelta(seconds=1)
@@ -237,16 +237,30 @@ class DiskStore:
                              (token, interval, oi, day.isoformat(), piece.lo.isoformat(), piece.hi.isoformat(),
                               piece.settled.isoformat(), piece.fetched_at, blob, len(piece.candles), size, now))
                 self.bytes += size - (int(old[0]) if old else 0)
-            if self.bytes > self.max_bytes:
-                target = int(self.max_bytes * 0.9)
-                for key in conn.execute("SELECT token, interval, oi, day, bytes FROM history_days ORDER BY used_at"
-                                        ).fetchall():
-                    if self.bytes <= target:
-                        break
-                    conn.execute("DELETE FROM history_days WHERE token = ? AND interval = ? AND oi = ? AND day = ?",
-                                 tuple(key[:4]))
-                    self.bytes -= int(key[4])
-                    self.evicted += 1
+            self._trim(conn)
+
+    def drop_token(self, token: str) -> int:
+        """T-2636: every held piece of ``token`` (all intervals, oi flags, days) deleted; returns the rows deleted."""
+        with self._connect() as conn:
+            self._ready(conn)
+            gone = conn.execute("SELECT COUNT(*), COALESCE(SUM(bytes), 0) FROM history_days WHERE token = ?",
+                                (token,)).fetchone()
+            conn.execute("DELETE FROM history_days WHERE token = ?", (token,))
+            self.bytes -= int(gone[1])
+            return int(gone[0])
+
+    def _trim(self, conn) -> None:
+        """Least recently used pieces out until the store is under 90 % of its bound."""
+        if self.bytes <= self.max_bytes:
+            return
+        target = int(self.max_bytes * 0.9)
+        for key in conn.execute("SELECT token, interval, oi, day, bytes FROM history_days ORDER BY used_at").fetchall():
+            if self.bytes <= target:
+                break
+            conn.execute("DELETE FROM history_days WHERE token = ? AND interval = ? AND oi = ? AND day = ?",
+                         tuple(key[:4]))
+            self.bytes -= int(key[4])
+            self.evicted += 1
 
 
 class HistoryDays:
@@ -272,7 +286,8 @@ class HistoryDays:
         self.counters = {"requests": 0, "hits": 0, "misses": 0, "coalesced": 0, "upstream_calls": 0,
                          "upstream_errors": 0, "day_piece_hits": 0, "day_pieces_fetched": 0, "stored": 0,
                          "empty_not_stored": 0, "exact_window": 0, "exact_hits": 0, "disk_loads": 0,
-                         "disk_errors": 0, "memory_evicted": 0}
+                         "disk_errors": 0, "memory_evicted": 0, "rechecks": 0, "readjusted": 0}
+        self._rechecked: dict[tuple, date] = {}                     # (token, interval, oi) -> session re-read (T-2636)
         self.by_caller: dict[str, dict[str, int]] = {}
 
     # -- counters ---------------------------------------------------------------------------------------------------
@@ -436,6 +451,70 @@ class HistoryDays:
         middle = [c for c in fetched if lo <= bar_open(c[0]) <= hi]
         return ([c for c in held if bar_open(c[0]) < span[0]] + middle
                 + [c for c in held if bar_open(c[0]) > span[1]])
+
+    # -- corporate-action re-adjustment (T-2636) ----------------------------------------------------------------------
+    async def recheck(self, token, interval: str, start: datetime, end: datetime, oi: bool, fetch,
+                      caller: str = "unknown", record: dict | None = None) -> tuple[list, bool]:
+        """(candles, readjusted): [start, end] read FRESH from Kite once per (token, interval, oi) and trading session,
+        compared with the completed bars held for it; any held close that moved (shared.contracts.kite_history
+        close_moved) means Kite re-adjusted the history (split / bonus / rights / spin-off / extraordinary dividend:
+        Zerodha support, retrieved 2026-11-01), so EVERY held piece of the token (all intervals, oi flags, memory and
+        disk, exact windows too) is dropped and the next read refetches it adjusted.
+
+        T-2636 (found 1 Nov 2026): the server chart's daily check re-read its overlap through ``get``, which serves held
+        completed days (and held exact windows) without asking Kite, so the check compared the cache with itself and a
+        re-adjustment was never seen. The session is shared.session.session_of (the session an instant belongs to: a
+        weekend, a holiday or a morning before the pre-open belongs to the last session), so a closed day never re-reads
+        what was already re-read in that session; an unverified day (None) fails closed to the plain held read, and
+        nothing is marked. When Kite applies an adjustment is not documented (UNVERIFIED: Kite Connect historical docs
+        and the Zerodha support article say nothing on timing, retrieved 2026-11-01), so one re-read per session
+        catches both an ex-date-morning and a weekend adjustment on the next session. The one Kite call goes through
+        ``fetch`` (the shared limiter)."""
+        start, end = naive_ist(start), naive_ist(end)
+        base = (str(token).strip(), interval, int(bool(oi)))
+        session = shared.session.session_of(self._now()) if interval in INTERVALS else None
+        if session is None or self._rechecked.get(base) == session:
+            return await self.get(token, interval, start, end, oi, fetch, caller=caller, record=record), False
+        days = [start.date() + timedelta(days=k) for k in range((end.date() - start.date()).days + 1)]
+        await self._ensure_loaded(base, days)
+        self._count(caller, "requests")
+        self._count(caller, "upstream_calls")
+        self.counters["rechecks"] += 1
+        if record is not None:
+            record["outcome"] = "miss"
+        try:
+            fresh = list(await fetch(start, end))
+        except BaseException:
+            self.counters["upstream_errors"] += 1
+            raise                                   # nothing marked: the next read re-reads again
+        self._rechecked[base] = session
+        held: dict[datetime, float] = {}
+        for d in days:
+            piece = self._pieces.get(base + (d,))
+            if piece is not None:
+                for opened, c in zip(piece.opens, piece.candles):
+                    if opened <= piece.settled and len(c) > 4:
+                        held[opened] = c[4]
+        moved = [c for c in fresh if len(c) > 4 and bar_open(c[0]) in held
+                 and close_moved(held[bar_open(c[0])], c[4])]
+        if moved:
+            self.counters["readjusted"] += 1
+            await self.drop_token(base[0])
+        return [c for c in fresh if start <= bar_open(c[0]) <= end], bool(moved)
+
+    async def drop_token(self, token: str) -> None:
+        """Every held piece and exact window of ``token`` out of memory and disk (a re-adjusted history, T-2636)."""
+        for key in [k for k in self._pieces if k[0] == token]:
+            self._candles -= len(self._pieces.pop(key).candles)
+        self._loaded = {k for k in self._loaded if k[0] != token}
+        self._known = {k for k in self._known if k[0] != token}
+        for key in [k for k in self._exact if k[0] == token]:
+            self._exact.pop(key, None)
+        if self.disk is not None:
+            try:
+                await self.disk.run(self.disk.drop_token, token)
+            except Exception:
+                self.counters["disk_errors"] += 1
 
     async def _fetch_span(self, base: tuple, interval: str, span: tuple[datetime, datetime], fetch):
         try:

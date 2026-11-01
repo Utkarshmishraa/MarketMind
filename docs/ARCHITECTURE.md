@@ -356,7 +356,11 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   in session; replay runs write their own sandbox database and every message starts with "TEST / HISTORICAL REPLAY".
 - **Candles and corporate actions** (T-820): Kite re-adjusts an equity's past candles on an ex-date; indices are not
   adjusted. Every kept candle store re-reads an overlap (ideas daily bars 10 sessions, the 1-minute archive 7 days,
-  the chart cache 7 sessions) and replaces its series when a past close moved.
+  the chart cache 7 sessions) and replaces its series when a past close moved. T-2636: market-data serves held days
+  without asking Kite, so an overlap re-read must use its `recheck=true` history read (fresh from Kite once per token,
+  interval and trading session, `shared.session.session_of`; a moved held close drops every held day of the token);
+  the chart check uses it. When Kite applies an adjustment is UNVERIFIED (not in the Kite Connect or Zerodha support
+  docs, retrieved 2026-11-01).
 - **One market-data owner** (T-1520): every Kite call goes through market-data except the named exceptions in
   `owners.yaml` `kite_gateway` (guard `tests/ops/architecture/test_kite_gateway.py`). Stage 2 (one queue per endpoint
   class, single flight, day-piece history cache) is live. Stage 3 is built behind switches: live-signals leases

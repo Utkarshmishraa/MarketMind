@@ -99,6 +99,12 @@ def quiet_since(now: datetime | None = None) -> datetime | None:
     return _schedule_module().quiet_since(now or datetime.now(timezone.utc), _schedule())
 
 
+def session_of(now: datetime | None = None) -> date | None:
+    """shared.session.session_of on the server's calendar: the trading session an instant belongs to (a weekend, a
+    holiday or a morning before the pre-open belongs to the last session); None when the calendar cannot say."""
+    return _schedule_module().session_of(now or datetime.now(timezone.utc), _schedule())
+
+
 def settlement_day(trade_day: date) -> date:
     """T-2389: the day equity cash trades of ``trade_day`` settle: T+1 rolling settlement, one session after the
     trade (SEBI circular SEBI/HO/MRD2/DCAP/P/CIR/2021/628, 7 Sep 2021, "Introduction of T+1 rolling settlement on an

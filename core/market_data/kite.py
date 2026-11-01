@@ -547,6 +547,12 @@ class KiteClient:
     async def historical(self, token: int | str, interval: str, start: datetime, end: datetime, oi: bool = True) -> list[list]:
         """Kite candles through the T-1520 day-piece cache (``history_days``): held days are served without a Kite
         call, and the one Kite call of a miss asks only for the range not held (never wider than the caller's)."""
+        return (await self.historical_read(token, interval, start, end, oi))[0]
+
+    async def historical_read(self, token: int | str, interval: str, start: datetime, end: datetime, oi: bool = True,
+                              *, recheck: bool = False) -> tuple[list[list], bool]:
+        """(candles, readjusted). ``recheck`` (T-2636): the range is read fresh from Kite once per token, interval and
+        trading session and a re-adjusted history drops the token's held days (``HistoryDays.recheck``)."""
         async def fetch(span_from: datetime, span_to: datetime):
             params = {"from": span_from.strftime("%Y-%m-%d %H:%M:%S"), "to": span_to.strftime("%Y-%m-%d %H:%M:%S"),
                       "oi": int(oi)}
@@ -555,9 +561,14 @@ class KiteClient:
         record, started = {}, time.perf_counter()
         context = UPSTREAM.set(record)
         candles: list = []
+        readjusted = False
         try:
-            candles = await self.candle_cache.get(token, interval, start, end, oi, fetch, caller=CALLER.get(),
-                                                  record=record)
+            if recheck:
+                candles, readjusted = await self.candle_cache.recheck(token, interval, start, end, oi, fetch,
+                                                                      caller=CALLER.get(), record=record)
+            else:
+                candles = await self.candle_cache.get(token, interval, start, end, oi, fetch, caller=CALLER.get(),
+                                                      record=record)
         except BaseException:
             record["outcome"] = "error"
             raise
@@ -565,4 +576,4 @@ class KiteClient:
             UPSTREAM.reset(context)
             self._observe_upstream("historical", f"historical:{token}:{interval}", record, started,
                                    _newest_bar_age(candles))
-        return candles
+        return candles, readjusted
