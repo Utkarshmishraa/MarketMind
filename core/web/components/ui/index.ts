@@ -31,6 +31,8 @@ export {EmptyState} from './EmptyState';
 export type {EmptyStateProps} from './EmptyState';
 export {default as ErrorState} from './ErrorState';
 export type {ErrorStateProps} from './ErrorState';
+export {default as ReadError} from './ReadError';
+export type {ReadErrorProps} from './ReadError';
 export {default as Loading} from './Loading';
 export type {LoadingProps} from './Loading';
 export {default as Sparkline} from './Sparkline';

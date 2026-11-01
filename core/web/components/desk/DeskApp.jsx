@@ -7,6 +7,8 @@
 // nothing is ordered; Track / Reject record a decision.
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import PageLayout from '@/components/ui/PageLayout';
+import ReadError from '@/components/ui/ReadError';
+import {lastGoodText} from '@/lib/read-failure';
 import {caseRevealDelta} from '@/lib/case-reveal';
 import {useDrawer} from '@/components/ui/Drawer';
 import {LAYOUT} from '@/lib/ui-layout.js';
@@ -289,8 +291,12 @@ export default function DeskApp() {
       </div>
       <TestBanner test={test} />
       {/* T-1607: the Desk's state lines, urgent first (desk-view.js stateLines, as the old Desk) */}
-      {lines.map(ln => <p key={ln.key} className={styles.stateline} data-tone={ln.tone} role={ln.tone === 'bad' ? 'alert' : 'status'} title={ln.title}
-        data-testid={ln.key === 'mon' ? 'desk-monitor-down' : ln.key === 'loss' ? 'loss-warning' : `desk-state-${ln.key}`}>{ln.text}</p>)}
+      {/* T-2558: the Desk's own list read failing is the shared failed-read face: the last good rows' time, Retry for that
+          read only (the rows stay as last read; the raw reason is the line's title in desk-view, never on the face) */}
+      {lines.map(ln => (ln.key === 'mon' ? <div key="mon" data-testid="desk-monitor-down">
+        <ReadError what="the Desk's ideas (the ideas service did not answer)" lastGood={lastGoodText(reads.at.monitor)} onRetry={() => refresh('monitor')} /></div>
+        : <p key={ln.key} className={styles.stateline} data-tone={ln.tone} role={ln.tone === 'bad' ? 'alert' : 'status'} title={ln.title}
+        data-testid={ln.key === 'loss' ? 'loss-warning' : `desk-state-${ln.key}`}>{ln.text}</p>))}
       {focusMark?.none ? <p className={styles.stateline} role="status" data-testid="desk-focus-none">{NO_ACTIVE_ALERTS}</p> : null}
       {/* T-993: for the window after a personal exit, his own re-entry record on the same underlying (advisory) */}
       <AfterExitCard afterExit={reads.monitor?.closed_today?.day?.after_exit} now={now} />
