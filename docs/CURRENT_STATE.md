@@ -56,12 +56,11 @@
 - T-2139 P1 (in review): After T-2050: the Tracker's STOP_HIT / TRAILING_STOP_HIT price alert still fires on MIA's trailed stop, not t…
 - … and 55 more (Development page)
 
-**Waits on the owner** (4; the Development page's Needs you rule):
+**Waits on the owner** (3; the Development page's Needs you rule):
 
 - T-1939 (in review): Charts manual watch tools stay usable on a phone
 - T-2075 (in review): Phone: Desk Watching keeps price and state readable
 - T-1547 (in review): Verify by hand in a browser: market-rule sources the automated fetch could not read (BSE notices, SEBI PDF, C…
-- T-503 (in review): Persist manual holdings and audit market-news tagging
 
 **In-session checks pending** (152; open tickets whose notes say Monday or in session):
 

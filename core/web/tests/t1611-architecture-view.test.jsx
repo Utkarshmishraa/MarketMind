@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
-import ArchitectureView, { COLUMNS, SCHEMA } from '../components/development/architecture/ArchitectureView.jsx';
+import ArchitectureView, { COLUMNS, SCHEMA, shortPath } from '../components/development/architecture/ArchitectureView.jsx';
 
 const CURRENT = path.join(__dirname, '..', 'public', 'architecture', 'current');
 const svg = (label) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 100" role="img" aria-label="${label}"><text class="mm-t">${label}</text></svg>`;
@@ -30,6 +30,14 @@ const fixture = () => ({
 const order = (html, ids) => ids.map((id) => html.indexOf(`data-testid="arch-${id}"`));
 
 describe('T-1611 architecture view', () => {
+  it('T-2589: "Drawn from N files" lists each file as a short path in plain text, the full path as its title', () => {
+    const html = renderToStaticMarkup(<ArchitectureView summary={fixture()} />);
+    expect(html).toContain('Drawn from 2 files');
+    expect(html).toContain('<li data-source="deploy/docker/compose.yaml" title="deploy/docker/compose.yaml">docker/compose.yaml</li>');
+    expect(html).toContain('<li data-source="core/config/batches.yaml" title="core/config/batches.yaml">config/batches.yaml</li>');
+    expect(shortPath('core/web/lib/desk-logic/desk-poll.js')).toBe('desk-logic/desk-poll.js');
+    expect(shortPath('')).toBe('unnamed file');
+  });
   it('shows every drawing inline with its claim, its notes and a link to the file', () => {
     const html = renderToStaticMarkup(<ArchitectureView summary={fixture()} />);
     for (const d of fixture().diagrams) {
