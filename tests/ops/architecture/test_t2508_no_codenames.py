@@ -118,3 +118,36 @@ def test_the_scan_sees_retired_service_names(tmp_path, monkeypatch):
     hits, _ = scan()
     assert len(hits) == 3
     assert all("unavailable" in hit for hit in hits)
+
+
+# T-2599 (owner 1 Nov: the daily reliability card listed "Decisions" and "Server"): a map from a telemetry service id to
+# the name a service SENDS uses today's service names (broker, ideas, trades, market-data), never the retired ones.
+TELEMETRY_IDS = {"ORCHESTRATOR", "SERVER", "INSIGHT_DATA", "TRACKER"}
+RETIRED_SERVICE_NAME = re.compile(r"(?i)decisions|server|orchestrator|tracker|insight(?: data)?")
+
+
+def scan_service_names():
+    hits = []
+    for rel, path in _sources():
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Dict):
+                continue
+            for key, value in zip(node.keys, node.values):
+                if (isinstance(key, ast.Constant) and key.value in TELEMETRY_IDS and isinstance(value, ast.Constant)
+                        and isinstance(value.value, str) and RETIRED_SERVICE_NAME.fullmatch(value.value)):
+                    hits.append(f"{rel}:{node.lineno}: {key.value} -> {value.value!r}")
+    return hits
+
+
+def test_no_retired_service_name_is_served_for_a_telemetry_id():
+    hits = scan_service_names()
+    assert not hits, ("A telemetry service id maps to a retired name; use broker / ideas / trades / market-data "
+                      "(shared.observability.ops_minutes.BUDGET_SERVICES):\n" + "\n".join(hits))
+
+
+def test_the_service_name_scan_sees_a_retired_name(tmp_path, monkeypatch):
+    mod = tmp_path / "core" / "x.py"
+    mod.parent.mkdir(parents=True)
+    mod.write_text('LABELS = {"ORCHESTRATOR": "Decisions", "SERVER": "Server", "TRACKER": "trades"}\n', encoding="utf-8")
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
+    assert scan_service_names() == ["core/x.py:1: ORCHESTRATOR -> 'Decisions'", "core/x.py:1: SERVER -> 'Server'"]

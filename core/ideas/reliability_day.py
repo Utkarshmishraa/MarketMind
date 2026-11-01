@@ -56,8 +56,14 @@ ENDED = ("RESOLVED", "EXPIRED")
 NOT_WITHDRAWN = ("DISMISSED", "SUPERSEDED")   # the trader cleared it / a stronger alert replaced it
 # probe report name (operational_reports) -> request telemetry service (operational_events) where they differ
 PROBE_TO_SERVICE = {"INSIGHT": "INSIGHT_DATA"}
-SERVICE_LABELS = {"ORCHESTRATOR": "Decisions", "INSIGHT_DATA": "Market data", "TRACKER": "Trades", "SERVER": "Server",
-                  "SIGNAL_ENGINE": "Live signals", "CLIENT": "Web"}
+
+
+def service_name(telemetry: str) -> str:
+    """T-2599 (owner 1 Nov: the card said 'Decisions', 'Server'): today's service name of a telemetry service id, the
+    one map shared.observability.ops_minutes.BUDGET_SERVICES (ORCHESTRATOR -> ideas, SERVER -> broker, INSIGHT_DATA ->
+    market-data, TRACKER -> trades); any other id in lower case with dashes (BATCH_SCHEDULER -> batch-scheduler)."""
+    from shared.observability.ops_minutes import BUDGET_SERVICES
+    return BUDGET_SERVICES.get(telemetry) or str(telemetry).lower().replace("_", "-")
 DEPLOY_RECORD = "local-data/deploy-smoke/deploy-log.tsv"
 _STAMP = "%Y-%m-%dT%H:%M:%S"
 
@@ -317,7 +323,7 @@ def restart_latency(conn: sqlite3.Connection, lo: datetime, hi: datetime, budget
         budget = budgets.get(svc)
         p95 = _pct(values, 0.95)
         over = bool(budget and p95 is not None and len(values) >= MIN_READS and p95 > budget)
-        out.append({"service": SERVICE_LABELS.get(svc, svc), "restarts": len(windows[svc]),
+        out.append({"service": service_name(svc), "restarts": len(windows[svc]),
                     "after": {"reads": len(values), "p50_ms": _pct(values, 0.5), "p95_ms": p95,
                               "first_ms": round(first[0][1], 1) if first else None},
                     "steady": {"reads": len(steady.get(svc, [])), "p50_ms": _pct(steady.get(svc, []), 0.5),

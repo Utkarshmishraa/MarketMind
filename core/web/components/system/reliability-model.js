@@ -132,7 +132,8 @@ function tileOf(id, m, level) {
   }
   if (id === 'deploys') return num(m.stack_restarts) !== null ? t(String(m.stack_restarts)) : t('—', 'not available');
   const slow = list(m.services).filter(s => s.over_budget).length;
-  return t(String(num(m.restarts) ?? 0), slow ? `restarts · ${slow} slow` : TILE_LABEL[id]);
+  // T-2599 (owner 1 Nov: 'RESTARTS · 3 SLOW 18' did not say what it counts): '18 service restarts · 3 slow just after'
+  return t(String(num(m.restarts) ?? 0), slow ? `${TILE_LABEL[id]} · ${slow} slow just after` : TILE_LABEL[id]);
 }
 
 /**

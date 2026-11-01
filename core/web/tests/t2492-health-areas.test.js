@@ -145,11 +145,11 @@ describe('T-2492 daily reliability tiles', () => {
       {id: 'capture', status: 'measured', expected_minutes: 225, gap_minutes: 2, datasets: [{name: 'A', minutes: 220, expected: 225, share: 0.9778}],
         gaps: [{from: '10:12', to: '10:13', minutes: 2, reason: 'restart'}]},
       {id: 'deploys', status: 'not_available', stack_restarts: 2},
-      {id: 'restart_latency', status: 'measured', restarts: 1, services: [{service: 'Decisions', over_budget: true, after: {reads: 1}, steady: {}}]},
+      {id: 'restart_latency', status: 'measured', restarts: 1, services: [{service: 'ideas', over_budget: true, after: {reads: 1}, steady: {}}]},
     ]});
     expect(card.tiles.map(t => [t.id, t.value, t.label, t.level])).toEqual([
       ['freshness', '2 of 7', 'on old quotes', 'watch'], ['alerts', '1 of 4', 'alerts withdrawn', 'info'], ['capture', '98%', 'session recorded', 'watch'],
-      ['deploys', '2', 'app restarts', 'info'], ['restart_latency', '1', 'restarts · 1 slow', 'watch']]);
+      ['deploys', '2', 'app restarts', 'info'], ['restart_latency', '1', 'service restarts · 1 slow just after', 'watch']]);
     expect(card.day).toBe('Thu 29 Oct');
     expect(card.lines).toHaveLength(5);
   });

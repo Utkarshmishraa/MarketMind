@@ -158,7 +158,7 @@ def test_restart_latency_first_five_minutes_after_a_restart_vs_the_rest_of_the_d
         out, stack = rd.restart_latency(conn, lo, NOW.astimezone(timezone.utc), {"ORCHESTRATOR": 500.0})
     assert stack == 0 and out["restarts"] == 1 and out["level"] == "watch"
     svc = out["services"][0]
-    assert svc["service"] == "Decisions" and svc["after"]["reads"] == 6 and svc["after"]["first_ms"] == 2000.0
+    assert svc["service"] == "ideas" and svc["after"]["reads"] == 6 and svc["after"]["first_ms"] == 2000.0
     assert svc["steady"]["reads"] == 20 and svc["steady"]["p95_ms"] == 100.0 and svc["over_budget"] is True
 
 
