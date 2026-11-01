@@ -8,23 +8,23 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `9ef71b14` | 1 Nov 10:40 IST | deploy/gate of 9ef71b14, check passed |
-| broker | `9ef71b14` | 1 Nov 10:40 IST | deploy/gate of 9ef71b14, check passed |
+| ai | `96a9af85` | 1 Nov 10:52 IST | deploy/gate of 96a9af85, check passed |
+| broker | `96a9af85` | 1 Nov 10:52 IST | deploy/gate of 96a9af85, check passed |
 | collector | `42c97a93` | 1 Nov 07:50 IST | deploy collector 42c97a93, check passed |
-| ideas | `9ef71b14` | 1 Nov 10:40 IST | deploy/gate of 9ef71b14, check passed |
-| jobs | `9ef71b14` | 1 Nov 10:40 IST | deploy/gate of 9ef71b14, check passed |
+| ideas | `96a9af85` | 1 Nov 10:52 IST | deploy/gate of 96a9af85, check passed |
+| jobs | `96a9af85` | 1 Nov 10:52 IST | deploy/gate of 96a9af85, check passed |
 | live-signals | `6a0b6c3f` | 31 Oct 03:02 IST | deploy collector 6a0b6c3f, check passed |
-| market-data | `9ef71b14` | 1 Nov 10:40 IST | deploy/gate of 9ef71b14, check passed |
-| trades | `9ef71b14` | 1 Nov 10:40 IST | deploy/gate of 9ef71b14, check passed |
-| web | `9ef71b14` | 1 Nov 10:40 IST | deploy/gate of 9ef71b14, check passed |
+| market-data | `96a9af85` | 1 Nov 10:52 IST | deploy/gate of 96a9af85, check passed |
+| trades | `96a9af85` | 1 Nov 10:52 IST | deploy/gate of 96a9af85, check passed |
+| web | `96a9af85` | 1 Nov 10:52 IST | deploy/gate of 96a9af85, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 1 Nov 10:52 IST · `96a9af85` · deployed, check passed · T-2557, T-2559, T-2597
 - 1 Nov 10:40 IST · `9ef71b14` · deployed, check passed · T-2554, T-2589
 - 1 Nov 09:53 IST · `f31256a7` · deployed, check passed · every service at f31256a7; no ticket names this commit
 - 1 Nov 09:44 IST · `45b061c4` · deployed, check passed · every service at 45b061c4; no ticket names this commit
 - 1 Nov 08:12 IST · `ed2c0aaf` · deployed, check passed · every service at ed2c0aaf; no ticket names this commit
-- 1 Nov 07:56 IST · `51aefe93` · deployed (web), check passed · web at 51aefe93; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (79):
