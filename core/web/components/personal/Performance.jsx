@@ -5,9 +5,10 @@
 import {useEffect, useState} from 'react';
 import {DASH, fmtInt, isNum, metricText} from '@/lib/personal-trades';
 import {EquityChart, PERIODS} from './EquityChart';
-import {equityByDay, fmtTradeR, monthsBetween, rBuckets, ruleAdherence, tradingMonth, unavailableText, UNAVAILABLE} from './model';
+import {equityByDay, fmtTradeR, monthsBetween, rBuckets, ruleAdherence, tradingMonth, unavailableText} from './model';
 import AfterMount from '@/components/ui/AfterMount';
 import EmptyState from '@/components/ui/EmptyState';
+import ErrorState from '@/components/ui/ErrorState';
 import DayVsMia from './DayVsMia';
 import IdeaTypeResults from './IdeaTypeResults';
 import LosingTypes from './LosingTypes';
@@ -102,7 +103,7 @@ export function TradingCalendar({months, schedule, cells}) {
 
 const EQUITY_PREF = 'mia.pt.v2.equityChart';
 
-export default function Performance({data, error, period, onPeriod, trades = [], tradesRange, ctx = {}, schedule, initialCharts = {}, noCharts = false}) {
+export default function Performance({data, error, at = null, onRetry, period, onPeriod, trades = [], tradesRange, ctx = {}, schedule, initialCharts = {}, noCharts = false}) {
   // User, 8 Oct: the equity and drawdown chart is kept open on Performance (it was behind "Open chart"); closing it is
   // remembered on this browser only. The R-buckets chart stays on demand.
   const [charts, setCharts] = useState({equity: true, buckets: false, ...initialCharts});
@@ -129,7 +130,8 @@ export default function Performance({data, error, period, onPeriod, trades = [],
         {PERIODS.map(([k, label]) => <button key={k} type="button" aria-pressed={period === k} onClick={() => onPeriod?.(k)}>{period === k ? '✓ ' : ''}{label}</button>)}
       </div>
     </div>
-    {error ? <p className={styles.crit} role="alert">Analytics: {UNAVAILABLE} ({error})</p> : null}
+    {error ? <ErrorState what="your results for this period" message={data ? 'Showing the last results read.' : undefined} lastGood={data ? at : null}
+      onRetry={onRetry} detail={error} /> : null}
     {!data && !error ? <p className={styles.empty}>Loading…</p> : null}
     {data ? <>
       <p className={styles.dim} data-testid="coverage">{fmtInt(data.coverage?.trades)} closed · {fmtInt(data.coverage?.sessions)} sessions · {data.period?.from} to {data.period?.to}

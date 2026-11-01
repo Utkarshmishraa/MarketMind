@@ -29,6 +29,7 @@ import {ContractLink} from '@/components/chart/quick-view-context';
 import styles from './PersonalTrades.module.css';
 import Loading from '@/components/ui/Loading';
 import EmptyState from '@/components/ui/EmptyState';
+import ErrorState from '@/components/ui/ErrorState';
 import {exactMoney, fixed, signedNumber} from '@/lib/ui-core/money.js';
 
 const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'up' : 'down');
@@ -362,7 +363,7 @@ export function tradeCards(row, ctx) {
   // drawn from the list facts as if the rest were missing
   if (!open && p?.view === 'list') {
     return [{id: 'file', title: 'Trade file', body: ctx?.tradeFileError
-      ? <p className={styles.crit} role="alert" data-testid="trade-file-error">This trade&apos;s file: {UNAVAILABLE} ({ctx.tradeFileError})</p>
+      ? <div data-testid="trade-file-error"><ErrorState what="this trade's file" onRetry={ctx.tradeFileRetry} detail={ctx.tradeFileError} /></div>
       : <Loading label="Reading this trade's file" />}];
   }
   const learn = ctx.learn ? LEARN : {};

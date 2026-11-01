@@ -62,8 +62,7 @@ function useHistoryViews(active) {
 }
 
 function HistoryView({views, children}) {
-  if (views?.error) return <ErrorState title="This view could not be loaded" message={views.error}
-    action={<button type="button" onClick={views.onRetry}>Retry</button>} />;
+  if (views?.error) return <ErrorState title="This view could not be loaded" onRetry={views.onRetry} detail={views.error} />;
   return children || <Loading label="Loading this view" />;
 }
 import {plainText} from '@/lib/plain-words';   // T-1473: glossary sources and notes in words
@@ -190,11 +189,14 @@ function ListFooter({strip, demo, positionsError, reconcile, breakdown}) {
 
 /** T-1184: today's alerts on your own trades (moved off the Desk). The shell's one alerts feed; acknowledge in the Alert box. */
 function TradeAlerts({now}) {
-  const v = tradeAlertsView(useMonitorFeed(), now);
+  const feed = useMonitorFeed();
+  const v = tradeAlertsView(feed, now);
   return <section className={styles.alerts} aria-label="Alerts on your trades" data-testid="pt-alerts" data-state={v.state}>
     <h3 className={styles.laneHead}>Alerts on your trades</h3>
     {v.state === 'loading' ? <p className={styles.dim}>Reading alerts…</p>
-      : v.state === 'unavailable' ? <p className={styles.crit} role="alert">Alerts on your trades: not available ({v.reason}). Never read this as "no alert".</p>
+      // T-2560: the alerts are the header's one feed (no read of this card's own to retry): the header's next read refills it
+      : v.state === 'unavailable' ? <ErrorState what="the alerts on your trades" message='The header reads them again on its next refresh. Never read this as "no alert".'
+        lastGood={feed?.at ?? null} detail={v.reason} />
         : !v.rows.length ? <div data-testid="pt-alerts-empty"><EmptyState {...TRADE_ALERTS_EMPTY} /></div>
           : <ul className={styles.alertList}>{v.rows.map(r => <li key={r.id} data-testid="pt-alert" data-tone={r.tone}>
             <span className="num">{r.time}</span><strong>{r.name}</strong><span>{r.what}</span></li>)}</ul>}
@@ -228,7 +230,7 @@ export function todaySections(lanes, ctx, {sortByRisk = false} = {}) {
 
 /** The list column of Today or History. */
 function TradesList(props) {
-  const {tab, lanes, filter, onFilter, range, onRange, selectedId, onSelect, ctx, viewed, strip, demo, errors, positionsNotice, onSync, syncing, syncMsg, loading, execPattern, sortByRisk} = props;
+  const {tab, lanes, filter, onFilter, range, onRange, selectedId, onSelect, ctx, viewed, strip, demo, errors, positionsNotice, onSync, syncing, syncMsg, loading, execPattern, sortByRisk, reads} = props;
   const pick = list => list.filter(r => matchesFilter(r, filter, ctx));
   const rule = ruleCounts(lanes, ctx, tab), counts = {broken: rule.broken, nostop: rule.noStop};   // T-2395: the rows this tab lists
   const earlierSum = closedSummary(pick(lanes.earlier));
@@ -254,8 +256,10 @@ function TradesList(props) {
     </div>
     {syncMsg ? <p className={styles.dim} role="status">{syncMsg}</p> : null}
     {positionsNotice ? <p className={styles.crit} role="alert" data-testid="positions-sync-warning">{positionsNotice}</p> : null}
-    {errors.positions ? <p className={styles.crit} role="alert">Trade Tracker positions: {UNAVAILABLE} ({errors.positions}). Showing the last rows read, if any.</p> : null}
-    {errors.trades ? <p className={styles.crit} role="alert">Closed trades: {UNAVAILABLE} ({errors.trades})</p> : null}
+    {/* T-2560: each failed read says what in words, its last good time and a Retry of that read only; the raw error is in Details */}
+    {errors.positions ? <ErrorState what="your positions" message="Showing the last rows read, if any." lastGood={reads?.positions?.at ?? null}
+      onRetry={reads?.positions?.reload} detail={errors.positions} /> : null}
+    {errors.trades ? <ErrorState what="your closed trades" lastGood={reads?.trades?.at ?? null} onRetry={reads?.trades?.reload} detail={errors.trades} /> : null}
     {tab === 'today' ? <>
       {loading ? <p className={styles.empty} aria-busy="true" data-testid="personal-list-skeleton">Reading your trades…</p> : <>
       <div data-testid="pt-today-sections" data-phase={phase}>
@@ -293,8 +297,8 @@ export function PersonalTradesView(props) {
   // T-1472: the grid's column count (beside the list) sizes the Targets & stop card: 2 rows in 2 columns, 3 in 3
   const gridCols = useGridCols(true);
   const pending = Boolean(props.loading) && !selected;   // T-2559: the trade's cards with titles and skeletons while read
-  const cards = useMemo(() => (pending ? pendingTradeCards() : tradeCards(selected, {...ctx, gridCols, tradeFileError: props.tradeFileError})),
-    [pending, selected, ctx, gridCols, props.tradeFileError]);
+  const cards = useMemo(() => (pending ? pendingTradeCards() : tradeCards(selected, {...ctx, gridCols, tradeFileError: props.tradeFileError, tradeFileRetry: props.tradeFileRetry})),
+    [pending, selected, ctx, gridCols, props.tradeFileError, props.tradeFileRetry]);
   const glossary = <section data-testid="pt-glossary"><h3>Words on this page</h3><dl>{GLOSSARY.map(([term, what, why, src]) => <div key={term}><dt>{term}</dt><dd>{plainText(what)} {plainText(why)} <span className={styles.dim} title={plainText(src) !== src ? src : undefined}>{plainText(src)}</span></dd></div>)}</dl></section>;
   const withGlossary = cards.map(c => (c.id === 'basis' ? {...c, detail: <>{c.detail}{glossary}</>} : c));
   const showTrade = tab === 'today' || view === 'trade';
@@ -409,11 +413,13 @@ function OwnerPersonalTrades({config}) {
     strip={screen.strip} now={now} loading={positions.loading || (trades.loading && !trades.error)}
     lanes={lanes} sortByRisk={sortByRisk} filter={filter} onFilter={setFilter} range={range} onRange={setRange} selectedId={selectedId} onSelect={select}
     view={view} onView={setView} ctx={ctx} viewed={viewed} onSync={sync} syncing={acts.syncing} syncMsg={syncMsg}
-    performance={{data: analytics.data, error: analytics.error, period, onPeriod: setPeriod, trades: trades.data?.items || [], tradesRange: range, schedule: config?.schedule || null}}
+    performance={{data: analytics.data, error: analytics.error, at: analytics.at, onRetry: analytics.reload, period, onPeriod: setPeriod, trades: trades.data?.items || [], tradesRange: range, schedule: config?.schedule || null}}
     onImport={acts.importTradebook}
     historyViews={historyViews}
     execPattern={screen.execPattern}
     tradeFileError={trade.error}
+    tradeFileRetry={trade.reload}
+    reads={{positions: {at: positions.at, reload: positions.reload}, trades: {at: trades.at, reload: trades.reload}}}
     positionsNotice={screen.positionsNotice}
     errors={screen.errors}
     demo={screen.demo} />;

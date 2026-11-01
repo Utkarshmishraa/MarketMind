@@ -3,6 +3,7 @@ import {exactMoney, fixed} from '@/lib/ui-core/money.js';
 import {NEEDS_A_LOOK_RULE} from './holdings-view';
 import {safeHttpUrl} from '@/lib/safe-url';
 import EmptyState from '@/components/ui/EmptyState';
+import ErrorState from '@/components/ui/ErrorState';
 
 const share = (v) => (typeof v === 'number' ? `${fixed(v, 1)}%` : '—');
 
@@ -13,7 +14,7 @@ function HoldingLine({h, showRupees}) {
   </li>;
 }
 
-export function holdingsViewCards(view, {showRupees, kiteAt}) {
+export function holdingsViewCards(view, {showRupees, kiteAt, news = null}) {
   if (!view.holdings.length) return [];
   const cards = [];
   const base = {asOf: kiteAt || undefined, staleAfterS: 300};
@@ -23,8 +24,11 @@ export function holdingsViewCards(view, {showRupees, kiteAt}) {
       <ul className="ui-state" data-testid="holdings-act-now">{view.actNow.map((h) => <HoldingLine key={h.symbol} h={h} showRupees={showRupees} />)}</ul></>});
   if (view.watch.length) cards.push({id: 'watch', title: 'Keep an eye on', ...base,
     body: <ul className="ui-state" data-testid="holdings-watch">{view.watch.map((h) => <HoldingLine key={h.symbol} h={h} showRupees={showRupees} />)}</ul>});
+  // T-2560: the news read failed with nothing to show: say so with a Retry of the news read only (never "no news")
+  const newsFailed = Boolean(news?.error) && !view.withNews.length;
   cards.push({id: 'hold-news', title: 'News on what you hold',
-    body: view.withNews.length
+    body: newsFailed ? <ErrorState what="the news on what you hold" lastGood={news.at} onRetry={news.retry} detail={news.error} />
+      : view.withNews.length
       ? <ul className="ui-state" data-testid="holdings-news">{view.withNews.flatMap((h) => h.news.slice(0, 2).map((n, i) => <li key={`${h.symbol}-${i}`}>
         <b>{h.symbol}</b> · {safeHttpUrl(n.url) ? <a href={safeHttpUrl(n.url)} target="_blank" rel="noopener noreferrer">{n.title}</a> : n.title}{n.published ? ` · ${n.published}` : ''}</li>))}</ul>
       : <div data-testid="holdings-news-none"><EmptyState title="No recent news on what you hold"
