@@ -7,7 +7,12 @@ Where the facts come from (read-only, nothing here writes):
     after-close copy, hourly safety copy, nightly snapshot and external-drive copy, the backup drive's free space and one
     size sample per day, and writes local-data/docker/watchdog/storage.json; that folder is mounted read-only into this
     service at MARKETMIND_STATE_DIR (the same mount as the watchdog status card);
-  * core/config/storage_stores.json `thresholds`: when a backup is old and how many days of disk headroom are low.
+  * core/config/storage_stores.json `thresholds`: when a backup is old and how many days of disk headroom are low;
+  * the session schedule (core/shared/session.py, T-2597): the after-close copy is due once per SESSION, so it is
+    "current" when it was taken after the close of the most recent session whose due time (``after_close_due``, a
+    schedule anchor) has passed; a weekend or holiday never makes it old, an unverified calendar day reads "cannot
+    tell". The hourly safety copy is expected only inside its window on a verified trading day (unverified: cannot
+    tell). The nightly snapshot runs every night, weekends too, so clock hours are its honest rule.
 
 This module turns them into rows with growth per day (last 7 days), days of disk headroom at that growth and one
 urgency per row, ``act`` (act now: a failed or old backup, low disk headroom), ``check`` (a store that could not be
@@ -29,16 +34,18 @@ from typing import Any, Callable
 
 from fastapi import APIRouter
 
-SCHEMA = "mm.storage_view.v1"
+import shared.session
 from ideas.clock import IST
+
+SCHEMA = "mm.storage_view.v1"
 CATALOGUE = Path(__file__).resolve().parents[1] / "config" / "storage_stores.json"
 LEVELS = ("act", "check", "ok")
 GIB = 2 ** 30
-DEFAULT_THRESHOLDS = {"headroom_act_days": 14, "headroom_check_days": 60, "after_close_old_hours": 30,
+DEFAULT_THRESHOLDS = {"headroom_act_days": 14, "headroom_check_days": 60, "after_close_due": "FO.close+150m",
                       "nightly_old_hours": 30, "safety_old_hours": 2, "safety_window_ist": ["10:00", "16:00"],
                       "survey_old_hours": 26}
 BACKUP_KINDS = (
-    ("after_close", "After-close copy", "after_close_old_hours",
+    ("after_close", "After-close copy", None,
      "every volume copied and verified to the backup drive after the close (16:10 IST)"),
     ("nightly", "Nightly snapshot", "nightly_old_hours",
      "a consistent snapshot of all data with a restore drill (04:30 IST)"),
@@ -161,16 +168,61 @@ def _store_row(raw: dict, history: list[dict], today: str, now: datetime) -> dic
     return {**row, "level": "ok", "why": raw.get("reason")}
 
 
-def _in_window(now: datetime, window: list[str], trading_day: Callable[[date], bool | None]) -> bool:
+def _day_text(day: date) -> str:
+    return day.strftime("%a %d %b")
+
+
+def _safety_window(now: datetime, window: list[str], schedule: shared.session.Schedule) -> bool | None:
+    """True inside the hourly safety copy's window on a verified trading day (a special session counts), False
+    outside it or on a weekend / holiday, None when the day is not verified (fail closed: cannot tell)."""
     local = now.astimezone(IST)
     start, end = (datetime.strptime(x, "%H:%M").time() for x in window)
     if not start <= local.time() <= end:
         return False
-    return trading_day(local.date()) is not False
+    return schedule.is_trading_day(local.date())
+
+
+def after_close_expected(now: datetime, due: str, schedule: shared.session.Schedule
+                         ) -> tuple[date | None, datetime | None, str | None]:
+    """T-2597: the session whose after-close copy must exist at ``now`` and the earliest moment a copy of it counts
+    (that session's last close: the end of its trading window), or (None, None, why) when it cannot be told. Walks back from today over the ONE trading-day
+    answer (``Schedule.day_state``): a weekend, a holiday or a special session with pending times has no copy and is
+    skipped; a session whose due time (``due``, a schedule anchor such as 'FO.close+150m') has not passed yet is
+    skipped; an UNKNOWN day (no verified calendar) fails closed."""
+    day = now.astimezone(IST).date()
+    for _ in range(shared.session._SESSION_SEARCH_DAYS):
+        state = schedule.day_state(day)
+        if state == shared.session.UNKNOWN:
+            return None, None, f"the market calendar for {_day_text(day)} is not verified"
+        if state == shared.session.OPEN:
+            due_t = shared.session.resolve_time(due, day, schedule)
+            window = schedule.trading_window(day)   # the day's last close (FO 15:40 under CAS)
+            close = schedule.at(day, window[1]) if window else None
+            if due_t is None or close is None:
+                return None, None, f"no session times for {_day_text(day)}"
+            if datetime.combine(day, due_t, IST) <= now:
+                return day, close, None
+        day -= timedelta(days=1)
+    return None, None, "no session found in the last two weeks"
+
+
+def _after_close_row(row: dict, now: datetime, th: dict, schedule: shared.session.Schedule,
+                     good: datetime | None) -> dict:
+    session, close, why = after_close_expected(now, th["after_close_due"], schedule)
+    last = f"last good copy {_ist_text(good)}" if good else "no good copy recorded"
+    if session is None:
+        return {**row, "level": "check", "word": "Cannot tell", "why": f"{last}; {why}"}
+    row = {**row, "expected_session": session.isoformat()}
+    if good is not None and good >= close:
+        return {**row, "level": "ok", "word": "Done", "why": f"{last} (after the {_day_text(session)} close)"}
+    if good is None:
+        return {**row, "level": "act", "word": "Never", "why": f"no run recorded; the {_day_text(session)} copy is due"}
+    return {**row, "level": "act", "word": "Old",
+            "why": f"{last}; the copy after the {_day_text(session)} close is missing"}
 
 
 def _backup_row(kind: str, name: str, limit_key: str | None, what: str, raw: dict | None, now: datetime,
-                th: dict, trading_day: Callable[[date], bool | None]) -> dict:
+                th: dict, schedule: shared.session.Schedule) -> dict:
     raw = raw or {}
     at, ok_at = _parse(raw.get("at")), _parse(raw.get("last_ok_at"))
     row = {"id": kind, "name": name, "what": what, "state": raw.get("state") or "none", "at": raw.get("at"),
@@ -184,14 +236,21 @@ def _backup_row(kind: str, name: str, limit_key: str | None, what: str, raw: dic
     if row["state"] == "failed":
         good = f"; last good {_ist_text(ok_at)}" if ok_at else "; no good copy recorded"
         return {**row, "level": "act", "word": "Failed", "why": f"the last run at {when} failed{good}"}
+    if kind == "after_close":
+        return _after_close_row(row, now, th, schedule, None if row["state"] == "none" else (ok_at or at))
+    if kind == "safety":
+        expected = _safety_window(now, th["safety_window_ist"], schedule)
+        if expected is None:
+            return {**row, "level": "check", "word": "Cannot tell",
+                    "why": f"the market calendar for {_day_text(now.astimezone(IST).date())} is not verified"}
+        if not expected:
+            if row["state"] == "none":
+                return {**row, "level": "ok", "word": "Not run yet", "why": "runs only during the session"}
+            return {**row, "level": "ok", "word": "Done", "why": f"last copy {_ist_text(ok_at or at)}; runs only during the session"}
     if row["state"] == "none":
-        if kind == "safety" and not _in_window(now, th["safety_window_ist"], trading_day):
-            return {**row, "level": "ok", "word": "Not run yet", "why": "runs only during the session"}
         return {**row, "level": "act" if kind != "safety" else "check", "word": "Never", "why": "no run recorded"}
     age = _hours(now, ok_at or at)
     limit = float(th[limit_key])
-    if kind == "safety" and not _in_window(now, th["safety_window_ist"], trading_day):
-        return {**row, "level": "ok", "word": "Done", "why": f"last copy {_ist_text(ok_at or at)}; runs only during the session"}
     if age is not None and age > limit:
         return {**row, "level": "act", "word": "Old",
                 "why": f"the last good copy is {age:.0f} h old ({_ist_text(ok_at or at)}); expected within {limit:g} h"}
@@ -223,9 +282,12 @@ def _by_level(rows: list[dict]) -> list[dict]:
 
 
 def build_view(body: dict | None, now: datetime, *, th: dict | None = None,
-               trading_day: Callable[[date], bool | None] = lambda _d: None, body_error: str | None = None) -> dict:
-    """The page body from the host's storage.json (``body``; None when it is missing or unreadable: ``body_error``)."""
+               schedule: shared.session.Schedule | None = None, body_error: str | None = None) -> dict:
+    """The page body from the host's storage.json (``body``; None when it is missing or unreadable: ``body_error``).
+    ``schedule``: the session schedule (default ``shared.session.load()``, which never raises: an unreadable one is
+    UNVERIFIED, so the session-bound copies read "cannot tell")."""
     th = {**DEFAULT_THRESHOLDS, **(th or {})}
+    schedule = schedule or shared.session.load()
     body = body or {}
     survey = body.get("survey") or {}
     measured = _parse(survey.get("measured_at"))
@@ -244,7 +306,7 @@ def build_view(body: dict | None, now: datetime, *, th: dict | None = None,
         if body.get("survey_error"):
             problems.append({"level": "check", "text": f"the last survey failed: {body['survey_error']}"})
     backups = body.get("backups") or {}
-    backup_rows = [_backup_row(k, n, lim, what, backups.get(k), now, th, trading_day) for k, n, lim, what in BACKUP_KINDS]
+    backup_rows = [_backup_row(k, n, lim, what, backups.get(k), now, th, schedule) for k, n, lim, what in BACKUP_KINDS]
     if not backups:   # nothing read: unknown, not "never ran"
         backup_rows = [{**r, "level": "check", "word": "Unknown", "why": "the backup results were not read"} for r in backup_rows]
     policy = body.get("policy") or {}
@@ -280,10 +342,10 @@ class StorageView:
     """Cached, single-flight, off-loop build of the view."""
 
     def __init__(self, path: Path, *, ttl: float = 60.0, th: dict | None = None,
-                 trading_day: Callable[[date], bool | None] = lambda _d: None,
+                 schedule: shared.session.Schedule | None = None,
                  now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
                  monotonic: Callable[[], float] = time.monotonic):
-        self.path, self.ttl, self.th, self.trading_day = path, ttl, th, trading_day
+        self.path, self.ttl, self.th, self.schedule = path, ttl, th, schedule
         self._now, self._monotonic = now, monotonic
         self._lock = asyncio.Lock()
         self._cached: tuple[float, dict] | None = None
@@ -299,7 +361,7 @@ class StorageView:
         except (OSError, ValueError) as exc:
             error = f"unreadable ({type(exc).__name__})"
         return build_view(body if isinstance(body, dict) else None, self._now(), th=self.th or thresholds(),
-                          trading_day=self.trading_day, body_error=error)
+                          schedule=self.schedule, body_error=error)
 
     async def get(self) -> dict:
         cached = self._cached
@@ -314,19 +376,10 @@ class StorageView:
             return {**view, "cache_age_seconds": 0.0}
 
 
-def _session_check() -> Callable[[date], bool | None]:
-    try:
-        import shared.session  # noqa: PLC0415 - shared calendar; unreadable = unknown (the window alone decides)
-        schedule = shared.session.load()
-        return schedule.may_be_session
-    except Exception:  # noqa: BLE001
-        return lambda _d: None
-
-
 def build_router(view: StorageView | None = None) -> APIRouter:
     router = APIRouter()
     state_dir = Path(os.getenv("MARKETMIND_STATE_DIR", "/var/lib/marketmind"))
-    storage = view or StorageView(state_dir / "storage.json", trading_day=_session_check())
+    storage = view or StorageView(state_dir / "storage.json")
 
     @router.get("/api/operations/storage")
     async def get_storage() -> dict[str, Any]:

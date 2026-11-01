@@ -29,14 +29,15 @@
   {
    "at": "2026-10-23T15:00:02Z",
    "detail": "",
+   "expected_session": "2026-10-23",
    "id": "after_close",
    "last_ok_at": "2026-10-23T15:00:02Z",
    "level": "ok",
-   "limit_hours": 30,
+   "limit_hours": null,
    "name": "After-close copy",
    "state": "ok",
    "what": "every volume copied and verified to the backup drive after the close (16:10 IST)",
-   "why": "last good copy 23 Oct 20:30",
+   "why": "last good copy 23 Oct 20:30 (after the Fri 23 Oct close)",
    "word": "Done"
   },
   {
