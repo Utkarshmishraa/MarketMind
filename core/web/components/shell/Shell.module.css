@@ -232,9 +232,11 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 /* T-2605 (tester phone: the Ready chip was a 42x24 tap): on a touch phone the chip keeps its look and gets a 44 px touch
    area (an invisible box around it, layout.json touchTarget; the strip is that tall there); the fixed part clips
    sideways only, so the area is not cut */
-@media (pointer: coarse) and (max-width: 599px), (pointer: coarse) and (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
-  .mktFixed { overflow-x: clip; overflow-y: visible; }
-  .ready { position: relative; overflow: visible; }
-  .ready::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, var(--touch-target, 44px));
-    height: max(100%, var(--touch-target, 44px)); transform: translate(-50%, -50%); }
+@media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
+  @media (pointer: coarse) {
+    .mktFixed { overflow-x: clip; overflow-y: visible; }
+    .ready { position: relative; overflow: visible; }
+    .ready::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, var(--touch-target, 44px));
+      height: max(100%, var(--touch-target, 44px)); transform: translate(-50%, -50%); }
+  }
 }
