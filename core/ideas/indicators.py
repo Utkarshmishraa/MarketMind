@@ -33,6 +33,27 @@ def minimum_candles() -> dict[str, int]:
     return _minimum_candles
 
 
+_supertrend_params: tuple[int, float] | None = None
+
+
+def supertrend_params() -> tuple[int, float]:
+    """T-880: (atr_period, multiplier) of the snapshot's Supertrend from config/indicators.yaml indicators SUPERTREND
+    parameters (7 / 3.0 today: MarketMind's own 5-minute trigger setting, no published default behind it, so it is a
+    configured choice, UNCALIBRATED, never a code literal). Read once; missing or malformed fails closed (ValueError)."""
+    global _supertrend_params
+    if _supertrend_params is None:
+        import yaml
+        data = yaml.safe_load(_INDICATORS_CONFIG.read_text(encoding="utf-8")) or {}
+        rows = [r for r in (data.get("indicators") or []) if isinstance(r, dict) and r.get("name") == "SUPERTREND"]
+        params = (rows[0].get("parameters") or {}) if rows else {}
+        period, mult = params.get("atr_period"), params.get("multiplier")
+        if isinstance(period, bool) or not isinstance(period, int) or period < 1 \
+                or isinstance(mult, bool) or not isinstance(mult, (int, float)) or mult <= 0:
+            raise ValueError(f"{_INDICATORS_CONFIG} indicators SUPERTREND needs atr_period (int) and multiplier (> 0)")
+        _supertrend_params = (period, float(mult))
+    return _supertrend_params
+
+
 # T-958: no indicator maths lives here any more. Every number below comes from shared/contracts/indicators.py, the one
 # Python implementation (the same functions the signal engine, the ideas engine and the server use).
 
@@ -99,7 +120,7 @@ def compute_snapshot(
     ema_200_val = _mi.ema(closes, 200)[-1] if n >= need["EMA_200"] else None
 
     atr_val = _mi.atr(highs, lows, closes, 14)[-1]
-    st_line, st_dir, st_cross = (_mi.supertrend(highs, lows, closes, 7, 3.0) if n >= need["SUPERTREND"]
+    st_line, st_dir, st_cross = (_mi.supertrend(highs, lows, closes, *supertrend_params()) if n >= need["SUPERTREND"]
                                  else ([None], [None], [None]))
     rsi_val = _mi.rsi(closes, 14)[-1] if n >= need["RSI"] else None
     if n >= need["BOLLINGER_BANDS"] and n >= 20:

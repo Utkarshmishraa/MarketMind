@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from market_data import signals as sg
+from shared.contracts import indicators as MI
 from market_data.atm_api import spot_adx
 
 FIXTURE = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "indicator_parity.json"
@@ -60,5 +61,5 @@ def test_trend_strength_reads_the_fixtures_ema():
     case = CASES[0]
     bars = _bars(case)
     ema20 = case["expected"]["ema20"][-1]
-    atr = sg.atr_series(bars, 14)[-1]
+    atr = MI.atr([b[1] for b in bars], [b[2] for b in bars], [b[3] for b in bars], 14)[-1]   # T-880: Wilder
     assert sg.trend_strength(bars, 20, 14)["strength"] == round(math.tanh((bars[-1][3] - ema20) / atr), 3)

@@ -234,10 +234,14 @@ def ott_state(values, period: int = 2, percent: float = 1.4, min_bars: int = 12)
 
 
 def trend_strength(bars, ema_n: int = 21, atr_n: int = 14) -> dict:
+    """tanh of the close's distance from its EMA in ATRs. T-880 (audit 16 Oct): the ATR is Wilder's (the one shared
+    implementation, shared/contracts/indicators.py atr), the industry definition; the SMA-of-true-range ATR above is
+    AlphaTrend's own and stays with AlphaTrend only."""
     need = max(ema_n, atr_n)
     if len(bars) < need:
         return {"strength": None, "bars": len(bars), "needed": need}
-    ema, atr = MI.ema([b[3] for b in bars], ema_n)[-1], atr_series(bars, atr_n)[-1]
+    ema = MI.ema([b[3] for b in bars], ema_n)[-1]
+    atr = MI.atr([b[1] for b in bars], [b[2] for b in bars], [b[3] for b in bars], atr_n)[-1]
     dist = bars[-1][3] - ema
     if not atr:
         return {"strength": 0.0 if dist == 0 else None, "bars": len(bars), "needed": need}

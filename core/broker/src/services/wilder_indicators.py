@@ -88,7 +88,7 @@ def bollinger(close, period: int = 20, k: float = 2.0):
     return _wrap(close, _np(mid)), _wrap(close, _np(up)), _wrap(close, _np(lo))
 
 
-def supertrend(high, low, close, period: int = 7, multiplier: float = 3.0):
+def supertrend(high, low, close, period: int, multiplier: float):   # T-880: no default (each caller names its own)
     """Supertrend (T-954), the Orchestrator's T-875 formula, now the one shared function (T-958). Returns
     (line, direction) numpy arrays, NaN before bar 2 x period; direction 1 = line under price (bullish), -1 = over."""
     line, direction, _ = _mi.supertrend(_list(high), _list(low), _list(close), period, multiplier)
