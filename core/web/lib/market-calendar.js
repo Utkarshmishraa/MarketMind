@@ -103,8 +103,13 @@ export function squareOffOf(config, iso, kind) {
 export function expiryWords(info) {
   if (!info?.known) return null;
   if (info.isExpiryDay) return 'Expires today';
-  const left = info.sessionsLeft;   // counts today
-  if (Number.isInteger(left) && left >= 2) return left === 2 ? 'Expires tomorrow' : `Expires in ${left - 1} sessions`;
+  const left = info.sessionsLeft;   // the sessions from today to the expiry, both included (today only when it is one)
+  // 1 Nov (owner: "it says tomorrow, expiry is on 3rd"): on a weekend or holiday today is not a session, so every
+  // session in the count is still ahead; "tomorrow" only when the expiry is tomorrow's date, and the date is shown
+  const after = Number.isInteger(left) ? left - (info.todayOpen === false ? 0 : 1) : null;
+  const date = info.label ? ` · ${info.label}` : '';
+  if (after === 1) return info.calendarDaysLeft === undefined || info.calendarDaysLeft === 1 ? `Expires tomorrow${date}` : `Expires next session${date}`;
+  if (Number.isInteger(after) && after >= 2) return `Expires in ${after} sessions${date}`;
   return `Expires ${info.label}`;
 }
 
@@ -190,6 +195,8 @@ export function expiryInfo({expiry, today, sessionDays, nextExpiry = null}) {
   const sessionsLeft = covered && isIsoDay(today) ? tradingSessions(today, expiry, sessionDays) : null;
   return {
     known: true, date: expiry, label: dayLabel(expiry), isExpiryDay: today === expiry, shift, sessionsLeft,
+    todayOpen: isIsoDay(today) && covered ? dayState(sessionDays, today) === 'OPEN' : undefined,
+    calendarDaysLeft: isIsoDay(today) ? Math.round((Date.parse(`${expiry}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000) : undefined,
     holidaysKnown: covered,
     holidaysReason: !covered ? `the verified session calendar does not cover ${expiry} (session_days.json)`
       : sessionsLeft === null && isIsoDay(today) ? `the verified session calendar does not cover every day from ${today}`
