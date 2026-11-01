@@ -61,7 +61,7 @@ export function storeRows(view, now = Date.now()) {
     const range = dated
       ? (s.first_day === s.last_day ? dayText(s.last_day, year) : `${dayText(s.first_day, year)} – ${dayText(s.last_day, year)}`) : '';
     const growth = num(s.growth_bytes_per_day);
-    const kept = s.kept_forever ? 'Forever' : num(s.kept_days) ? `${s.kept_days} days` : 'See rule';
+    const kept = s.kept_forever ? 'Forever' : num(s.kept_days) ? `${s.kept_days} days` : s.kept_limit ? `Up to ${s.kept_limit}` : 'See rule';
     return {
       id: s.id, name: s.name || s.id, level, tone: TONE[level], word: LEVEL_WORD[level],
       held: held || (s.state === 'ok' ? 'Not dated' : '—'), range, size: sizeText(s.bytes),

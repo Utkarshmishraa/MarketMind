@@ -173,8 +173,13 @@ def _dig(data, dotted: str):
 
 
 def retention(spec: dict, config_dir: Path | None) -> dict:
-    """{text, setting, value, forever}: the rule in words and the setting that sets it."""
+    """{text, setting, value, forever, unit}: the rule in words, the setting that sets it and the unit of its value
+    (days unless the registry says otherwise, e.g. a size cap in MB)."""
     spec = spec or {}
+    return {**_retention(spec, config_dir), "unit": spec.get("unit") or "days"}
+
+
+def _retention(spec: dict, config_dir: Path | None) -> dict:
     if spec.get("kept") == "forever":
         return {"text": f"kept forever: {spec.get('why', 'nothing deletes it')}", "setting": None, "value": None, "forever": True}
     if spec.get("config"):

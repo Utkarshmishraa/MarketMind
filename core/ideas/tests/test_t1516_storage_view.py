@@ -217,7 +217,7 @@ HISTORY_CACHE = dict(name="Market-data history cache", volumes=["insight-data-st
                      first_day=None, last_day=None, span_days=None, dates_from="no dates are read from this store",
                      retention={"text": "the least recently used day pieces are removed above 256 MB",
                                 "setting": "INSIGHT_HISTORY_DAYS_MAX_MB (container setting, code default 256)",
-                                "value": 256, "forever": False},
+                                "value": 256, "forever": False, "unit": "MB"},
                      snapshot={"excluded": True, "why": "T-1558: a cache refetched from Kite on demand",
                                "shown": "Not in the nightly backup: it can be fetched again from Kite"})
 
@@ -234,6 +234,8 @@ def test_t1558_a_store_left_out_of_the_nightly_snapshot_says_so():
     assert (cache["in_nightly_snapshot"], cache["snapshot_note"]) == (False, "Not in the nightly backup: it can be fetched again from Kite")
     assert cache["snapshot_why"].startswith("T-1558") and cache["level"] == "ok"
     assert (rows["decisions"]["in_nightly_snapshot"], rows["decisions"]["snapshot_note"]) == (True, None)
+    # T-2627: the cache's 256 is a size cap in MB, never "kept 256 days"; a rule in days stays days
+    assert (cache["kept_days"], cache["kept_limit"]) == (None, "256 MB")
     assert (rows["tapes"]["in_nightly_snapshot"], rows["tapes"]["snapshot_note"]) == (None, None)
 
 

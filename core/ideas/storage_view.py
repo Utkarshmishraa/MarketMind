@@ -148,6 +148,14 @@ def _snapshot_fields(snap: Any) -> dict:
             "snapshot_why": snap.get("why") or None}
 
 
+def _kept(ret: dict) -> int | None:
+    """The retention value when it is a positive whole number and not "kept forever"; its unit is ret['unit'] (days
+    unless the survey says otherwise; T-2627: the history cache is capped in MB, which is not a number of days)."""
+    value = ret.get("value")
+    ok = isinstance(value, int) and not isinstance(value, bool) and value > 0 and not ret.get("forever")
+    return value if ok else None
+
+
 def _store_row(raw: dict, history: list[dict], today: str, now: datetime) -> dict:
     ret = raw.get("retention") or {}
     cleanup, cleanup_why = _cleanup(raw.get("cleanup"), now)
@@ -158,8 +166,8 @@ def _store_row(raw: dict, history: list[dict], today: str, now: datetime) -> dic
            "days_with_data": raw.get("days_with_data"), "dates_from": raw.get("dates_from"),
            "retention": ret.get("text") or "no rule recorded", "retention_setting": ret.get("setting"),
            "kept_forever": bool(ret.get("forever")),
-           "kept_days": ret.get("value") if isinstance(ret.get("value"), int) and not isinstance(ret.get("value"), bool)
-           and ret.get("value", 0) > 0 and not ret.get("forever") else None,
+           "kept_days": _kept(ret) if (ret.get("unit") or "days") == "days" else None,
+           "kept_limit": f"{_kept(ret)} {ret['unit']}" if (ret.get("unit") or "days") != "days" and _kept(ret) else None,
            "last_cleanup": cleanup, **_snapshot_fields(raw.get("snapshot"))}
     growth, basis = store_growth(row["id"], history, raw.get("recent_bytes_by_day"), today) \
         if raw.get("state") == "ok" else (None, "unknown: the store was not read")
@@ -168,9 +176,8 @@ def _store_row(raw: dict, history: list[dict], today: str, now: datetime) -> dic
         return {**row, "level": "check", "why": f"not found: {raw.get('reason') or 'nothing on disk'}"}
     if raw.get("state") != "ok":
         return {**row, "level": "check", "why": f"could not be read: {raw.get('reason') or 'no reason given'}"}
-    keep = ret.get("value")
-    if isinstance(keep, int) and not isinstance(keep, bool) and keep > 0 and not ret.get("forever") \
-            and isinstance(row["span_days"], int) and row["span_days"] > keep + 1:
+    keep = row["kept_days"]
+    if keep and isinstance(row["span_days"], int) and row["span_days"] > keep + 1:
         return {**row, "level": "check",
                 "why": f"holds {row['span_days']} days but its rule keeps {keep}: the clean-up may not be running"
                 + (f"; {cleanup_why}" if cleanup_why else "")}

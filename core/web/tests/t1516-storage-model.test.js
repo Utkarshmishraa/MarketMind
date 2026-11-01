@@ -63,4 +63,11 @@ describe('T-1516 storage model', () => {
     expect(rows.tapes.backupNote).toBe('');
     expect(Object.fromEntries(rows.tapes.detail)['Nightly backup']).toBeUndefined();   // an older survey: not said
   });
+
+  // T-2627 (1 Nov 2026): the history cache's 256 is a size cap in MB; the row said 'Kept 256 days'
+  it('a size cap reads as a size, never as days', () => {
+    const rows = byId(storeRows(STORAGE, NOW));
+    expect(rows['history-days-cache'].kept).toBe('Up to 256 MB');
+    expect(rows.decisions.kept).toMatch(/^\d+ days$|^Forever$/);
+  });
 });
