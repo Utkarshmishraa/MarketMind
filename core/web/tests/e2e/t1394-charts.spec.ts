@@ -62,6 +62,32 @@ for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.d
   });
 }
 
+// T-2620: on a phone the KPI strip gained "Price now" once the chart's subject was decided (NIFTY while nothing is picked,
+// then the open trade's option): CLS 0.22 live. The strip keeps the same tiles from the first paint, so nothing shifts.
+test(`T-2620 Charts at ${LAYOUT.viewports.phone.w}x${LAYOUT.viewports.phone.h}: the KPI tiles are reserved, no shift when the subject is decided`, async ({page}) => {
+  await page.setViewportSize({width: LAYOUT.viewports.phone.w, height: LAYOUT.viewports.phone.h});
+  await page.clock.setFixedTime(new Date(AT));
+  await page.addInitScript(() => {
+    const w = window as any;
+    w.__cls = 0;
+    w.__kpiSets = [];
+    new PerformanceObserver(l => { for (const e of l.getEntries() as any[]) if (!e.hadRecentInput) w.__cls += e.value; }).observe({type: 'layout-shift', buffered: true});
+    // every tile set the strip ever drew (ids in order), from its first paint on
+    new MutationObserver(() => {
+      const ids = [...document.querySelectorAll('.ui-kpis [data-kpi]')].map(e => e.getAttribute('data-kpi')).join(',');
+      if (ids && w.__kpiSets.at(-1) !== ids) w.__kpiSets.push(ids);
+    }).observe(document, {subtree: true, childList: true});
+  });
+  await mockBackends(page);
+  await page.goto('/chart');
+  await expect(page.getByTestId('live-chart-frame').getByRole('heading', {level: 2, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 60_000});
+  await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 30_000});
+  await expect(page.locator('[data-kpi="price"] .ui-kpi-value')).not.toHaveText('Not available');
+  const f = await page.evaluate(() => ({cls: (window as any).__cls as number, sets: (window as any).__kpiSets as string[]}));
+  expect(f.sets, 'one tile set from the first paint').toEqual(['price,stop,t1,range,volume']);
+  expect(f.cls, 'layout shift on load').toBeLessThanOrEqual(0.02);
+});
+
 test('T-1281 Charts manual watch saves and reopens a chart on this browser only', async ({page}) => {
   await page.addInitScript(() => {
     if (!sessionStorage.getItem('t1281-manual-watch-clean')) {
