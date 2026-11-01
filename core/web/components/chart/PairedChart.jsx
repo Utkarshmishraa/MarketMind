@@ -14,6 +14,7 @@
 // or reads its own history here (Kite candles via the server, the Kite stream for the forming bar). Read-only.
 import {useEffect, useMemo, useRef, useState} from 'react';
 import CandlesChart from '@/components/market-insight/CandlesChart';
+import EmptyState from '@/components/ui/EmptyState';
 import {serverBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {subscribeLivePricesStream} from '@/lib/api-client';
@@ -143,7 +144,7 @@ function LoadedPane({role, identity, word, under, title, range, timeframe, histo
       live={live.candle?.time} liveOhlc={liveOhlcText(drawnLive)} bars={withWhitespace(closed, align)} overlays={drawn.overlays.length} meta={meta} compact={compact}>
       {shown.length ? <CandlesChart candles={shown} contractKey={`paired:${role}:${identity.symbol}|${identity.exchange || ''}|${range}|${timeframe}`}
         height={paneHeight === 'fill' ? '100%' : paneHeight} volume={!compact} label={`${identity.label} candles`} overlays={drawn.overlays} lines={drawn.lines} timeSync={timeSync} />
-        : !hist.loading && !hist.error ? <p className={styles.state} role="status">No candles in this range.</p> : null}
+        : !hist.loading && !hist.error ? <EmptyState title="No candles in this range" reason="A candle shows once its time has traded. Pick a longer range to see older candles." today /> : null}
     </PaneFrame>
   );
 }
@@ -160,7 +161,7 @@ function GivenPane({role, identity, word, under, title, range, timeframe, spec, 
       live={spec.liveTime} bars={withWhitespace(closed, align)} overlays={(spec.overlays || []).length} meta={spec.meta} compact={compact}>
       {shown.length ? <CandlesChart candles={shown} contractKey={`paired:${role}:${spec.key || identity.symbol}|${range}|${timeframe}`} height={paneHeight === 'fill' ? '100%' : paneHeight}
         volume={!compact} label={spec.label || `${identity.label} candles`} lines={lines} overlays={spec.overlays || null} timeSync={timeSync} />
-        : <p className={styles.state} role="status">{spec.emptyText || 'No candles yet.'}</p>}
+        : spec.empty ? <EmptyState {...spec.empty} /> : <p className={styles.state} role="status">{spec.emptyText || 'Loading candles…'}</p>}
     </PaneFrame>
   );
 }

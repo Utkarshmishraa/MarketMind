@@ -1,5 +1,6 @@
 import {fixed, signedNumber} from '@/lib/ui-core/money.js';   // T-2507: the one price format (was chart/model.js fmtPrice)
 import {DrawerProvider, KpiStrip} from '@/components/ui';
+import EmptyState from '@/components/ui/EmptyState';
 import {chartKpis} from './chart-kpis';
 import { candleSession } from '@/lib/market-day';
 // T-398 Live chart: the presentational layer (no effects, no network), so the server renderer and the tests can
@@ -51,6 +52,11 @@ export function Why({ text, label }) {
 // T-1510: the rail is the Desk's own list (same lanes, rows and order as the Desk; footer lanes folded). T-2340 (owner 29
 // Oct): the indices and the search moved to the pick bar above the charts; the rail is My trades, your manual watch list
 // and the rest of the Desk list.
+// T-2547: when an empty rail lane fills (the manual watch list's own words already say how)
+const RAIL_FILLS = Object.freeze({active: 'Your open trades show here as Kite reports them.',
+  decide: 'An idea shows here when the Desk raises one.', watch: 'An idea shows here when the Desk raises one.',
+  done: 'An idea shows here once it ends or is decided.'});
+
 function Rail({ sections, listError, listLoading = false, selectedKey, onSelect, onOpenSection, historyNote = '', currentWatchItem, manualWatchMessage, onAddCurrentToWatch, onRemoveFromWatch }) {
   const [heldSections, setHeldSections] = useState(null);
   const shown = heldSections || sections;
@@ -75,7 +81,7 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
       <summary className={styles.railHead}>{sec.title}<span className={styles.railCount}
         title={sec.pending ? 'Open to read today\'s decided entries' : undefined}>{sec.pending ? `${sec.items.length}+` : sec.items.length}</span></summary>
       {sec.pending && historyNote && <p className={styles.dim} role="status" data-testid="live-chart-history-note">{historyNote}</p>}
-      {sec.items.length === 0 && !sec.pending && <p className={styles.dim}>{sec.empty}</p>}
+      {sec.items.length === 0 && !sec.pending && <EmptyState title={sec.empty} reason={RAIL_FILLS[sec.lane] || undefined} today={Boolean(sec.lane)} />}
       {items(sec.items)}
     </details>
   );
@@ -224,7 +230,6 @@ function LevelsCard({ groupsOn, show, onFocusLevel, lines, mineNotes, hasTrade, 
     <section className={styles.card} aria-labelledby="live-chart-lv" tabIndex={0}>
       <h2 id="live-chart-lv" className={styles.cardHead}>Trade levels <span className={styles.dim}>read-only · switch groups in the Lines menu</span></h2>
       <ul className={styles.levelList} aria-label="Trade levels">
-        {lines.length === 0 && <li className={styles.dim}>No levels drawn. Switch a level group on in the Lines menu.</li>}
         {lines.map(l => (
           <li key={l.id} data-group={l.group}>
             <button type="button" className={styles.levelButton} data-testid="live-chart-level" aria-label={`Focus chart on ${l.title} at ${fixed(l.price)}`} onClick={() => onFocusLevel(l)}>
@@ -236,12 +241,16 @@ function LevelsCard({ groupsOn, show, onFocusLevel, lines, mineNotes, hasTrade, 
           </li>
         ))}
       </ul>
+      {lines.length === 0 && <EmptyState title="No levels drawn" reason="No level group is on, or this symbol has no levels yet. Switch a group on in the Lines menu to draw its levels here." />}
       {hasTrade && show?.mine && mineNotes.map(n => <p key={n} className={styles.reason} data-mine-note>{n}</p>)}
       {hasTrade && <p className={styles.dim}>My trade lines are drawn {styleWord(MINE_STYLES.avg)} in the text colour, stops red and targets green; market levels are grey dashes. <Why label="open average and first entry" text={why.average} /></p>}
       {groupsOn.trend !== false && trendReason && <p className={styles.reason} data-testid="live-chart-trend-reason">{trendReason}</p>}
     </section>
   );
 }
+// T-2547: an empty chart (no candles: none, weekend, holiday, before the open, unverified day) is the shared empty
+// state; its words (what, why, when the next session is) are chart/model.js emptyState's, from the session phase
+const EMPTY_KINDS = new Set(['none', 'weekend', 'holiday', 'early', 'unverified']);
 const styleWord = s => (s.lineStyle === 0 ? 'solid' : 'dashed');
 
 // T-1142 / T-2507 audit M13 and design 8.2: the chart's high and low from closed candles (lib/market-day.js candleSession;
@@ -250,7 +259,7 @@ function HighLowCard({ facts, timeframe }) {
   return (
     <section className={styles.card} aria-labelledby="live-chart-sess" data-testid="live-chart-session-facts">
       <h2 id="live-chart-sess" className={styles.cardHead}>Chart high-low <span className={styles.dim}>closed candles · not a signal</span></h2>
-      {!facts ? <p className={styles.dim}>No closed candles yet.</p> : (
+      {!facts ? <EmptyState title="No closed candles yet" reason="The high and low show once the first candle of this chart closes." today /> : (
         <dl className={`${styles.kv} fit-grid`}>
           <div><dt>High / low</dt><dd className={styles.num}>{fixed(facts.high)} / {fixed(facts.low)}</dd></div>
           <div><dt>Range</dt><dd className={styles.num}>{fixed(facts.range)}</dd></div>
@@ -290,7 +299,7 @@ function PastIdeasCard({ ideas }) {
       <h2 id="live-chart-ideas" className={styles.cardHead}>Past ideas on this symbol</h2>
       {ideas.length ? <ul className={styles.fillList}>
         {ideas.map(i => <li key={i.id ?? i.symbol}>{i.kind === 'OPTION' ? 'Option idea' : 'Stock idea'} · {String(i.status || '').toLowerCase()}{i.underlying_invalidation != null ? ` · invalidation ${fixed(i.underlying_invalidation)} (underlying)` : ''}</li>)}
-      </ul> : <p className={styles.dim}>No MarketMind idea on this symbol today.</p>}
+      </ul> : <EmptyState title="No idea on this symbol today" reason="An idea shows here when the Desk raises one for this symbol." today />}
       <p><a href="/orchestrator">Open the Desk ›</a></p>
     </section>
   );
@@ -360,7 +369,7 @@ export function LiveChartView(p) {
             {session ? <span className={styles.candleAge} data-testid="live-chart-candle-age" title="When the newest closed candle of this chart ended">
               last candle {istHM(session.lastTime + (INTERVAL_SECONDS[p.timeframe] || 0))}{candleAge ? ` · ${candleAge} ago` : ''}</span> : null}
             {d.empty && <div className={`${styles.banner} ${styles.slim} ${styles.emptyOverlay}`} data-kind={d.empty.kind} data-testid="live-chart-empty" role={d.empty.kind === 'kite' || d.empty.kind === 'error' ? 'alert' : 'status'}>
-              {d.empty.text}{d.empty.retry && <> <button type="button" className={styles.btn} onClick={p.onRefresh} disabled={p.loading}>Retry</button></>}{d.empty.reconnect && <> <a href="/system">Open System</a></>}
+              {EMPTY_KINDS.has(d.empty.kind) ? <EmptyState title={d.empty.text} /> : d.empty.text}{d.empty.retry && <> <button type="button" className={styles.btn} onClick={p.onRefresh} disabled={p.loading}>Retry</button></>}{d.empty.reconnect && <> <a href="/system">Open System</a></>}
             </div>}
             <div className={`${styles.frame} ${p.pair ? styles.pairedFrame : ''}`} data-panes={panes} data-focused-level={p.focusedLevel || undefined} data-live-candle={p.liveCandleTime || undefined} data-live-ohlc={p.liveOhlc} data-trend={p.trendState || undefined}
               data-session-divider={p.sessionDividerDate || undefined} data-ema20-points={p.d.indicators.ema20?.filter(value => value !== null).length || 0} data-testid="live-chart-frame">

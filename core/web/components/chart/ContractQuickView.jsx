@@ -16,21 +16,26 @@ import {QUICK_VIEW_RANGE, QUICK_VIEW_TIMEFRAME, useContractQuickViewData} from '
 import {useContractQuickView} from './quick-view-context';
 import PairedChart from './PairedChart';
 import {paneLevels, resolvePair} from './pairing';
+import EmptyState from '@/components/ui/EmptyState';
 import styles from './ContractQuickView.module.css';
 
 // the underlying pane of the quick view draws the market levels a trader reads first (previous day, opening range)
 const QUICK_VIEW_GROUPS = Object.freeze({prev: true, orb: true});
 
 const LINE_STYLE = ['solid', 'dotted', 'dashed', 'dashed', 'dotted'];
+const LEVELS_EMPTY = Object.freeze({
+  mia: {title: 'No rule levels', reason: 'Entry, stop and targets show here when an idea on this contract has them.'},
+  yours: {title: 'No levels of yours', reason: 'Your stop and targets show here once you hold this contract and set them in Trades.'},
+});
 
-function Levels({levels}) {
+export function Levels({levels}) {
   const mia = levels.lines.filter(l => l.owner === 'mia'), yours = levels.lines.filter(l => l.owner === 'yours');
-  const list = (rows, who) => (
-    <ul className={styles.levelList} data-testid={`quick-view-levels-${who}`}>
+  // T-2547: an empty list says why and when it fills, never a bare "none"
+  const list = (rows, who) => (rows.length
+    ? <ul className={styles.levelList} data-testid={`quick-view-levels-${who}`}>
       {rows.map(l => <li key={l.id} data-owner={who}><i style={{borderTopColor: l.color, borderTopStyle: LINE_STYLE[l.lineStyle] || 'solid'}} aria-hidden="true" />{l.title}</li>)}
-      {!rows.length ? <li className={styles.dim}>none</li> : null}
     </ul>
-  );
+    : <div data-testid={`quick-view-levels-${who}`}><EmptyState {...LEVELS_EMPTY[who]} /></div>);
   return (
     <section className={styles.levels} aria-label="Levels" data-testid="quick-view-levels" data-count={levels.lines.length}>
       <div><h3>Rule levels</h3>{list(mia, 'mia')}</div>
@@ -78,7 +83,8 @@ export function ContractQuickView({contract}) {
           groupsOn={QUICK_VIEW_GROUPS} words={pair.mode === 'pair' ? {} : undefined}
           panes={{[pair.mode === 'pair' ? 'contract' : 'single']: {key: `qv:${contract.key}`, closed: closedBars, candles, lines, overlays: reach, liveTime,
             title: pair.mode === 'pair' ? view.title : '', label: `${view.title}: today, 5-minute candles`,
-            emptyText: chart.loading ? 'Loading today’s 5-minute candles…' : chart.error ? `Chart unavailable: ${chart.error}` : 'No candles today yet.'}}} /> : null}
+            emptyText: chart.loading ? 'Loading today’s 5-minute candles…' : chart.error ? `Chart unavailable: ${chart.error}` : '',
+            empty: chart.loading || chart.error ? null : {title: 'No candles today yet', reason: 'A 5-minute candle shows once this contract trades.', today: true}}}} /> : null}
         <p className={styles.dim}>Today · 5-minute candles{chart.count ? ` · ${chart.count} closed` : ''}</p>
       </div>
       {contract.note ? <p className={styles.dim} data-testid="quick-view-note">{contract.note}</p> : null}
