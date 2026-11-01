@@ -27,7 +27,7 @@
 - 1 Nov 09:53 IST · `f31256a7` · deployed, check passed · every service at f31256a7; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (78):
+**Open P0/P1 tickets** (79):
 
 - T-1514 P0 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-2031 P0 (in review): A re-entered leg of the same contract gets levels from a stale anchor entry (NIFTY 22700PE leg 4: bought 79.2…
@@ -54,7 +54,7 @@
 - T-2127 P1 (in review): Approve route still accepts a written-reason approval for a WATCH row when called directly; it must refuse an…
 - T-2132 P1 (in review): Service alerts: tier stays INFO (Dashboard critical count and tab counter miss them); decisions cannot alert…
 - T-2139 P1 (in review): After T-2050: the Tracker's STOP_HIT / TRAILING_STOP_HIT price alert still fires on MIA's trailed stop, not t…
-- … and 53 more (Development page)
+- … and 54 more (Development page)
 
 **Waits on the owner** (2; the Development page's Needs you rule):
 
