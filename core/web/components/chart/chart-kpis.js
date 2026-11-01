@@ -19,6 +19,16 @@ const AGE_STATE = {LIVE: 'ok', DELAYED: 'act', STALE: 'act', FROZEN: 'act', CLOS
 export const CHANGE_BASIS = 'from the open';
 export const CHANGE_BASIS_HELP = "from the shown session's first candle open to the price now (not the previous close the market strip uses).";
 
+/** T-2571: each Charts KPI tile's (?) text, the one place: what the number is and where it comes from, then what to do
+ *  when it is amber or red. Plain words only (tests/t2567-kpi-help.test.js). Values of this chart go in each drawer. */
+export const CHART_KPI_HELP = Object.freeze({
+  price: 'The last price of this contract or stock and its change from the chart’s first candle, from the live price stream and the candles. Amber means the price is late or old: check its age before acting on it.',
+  stop: 'How far the price is from the stop in force on your trade, and the rupees you lose if it fills there, from the trades service. Red means the price is past your stop: look at the trade in Trades now.',
+  t1: 'How far the price is from your trade’s first target, and the rupees there, from the trades service. It is never red; green means the target is reached.',
+  range: 'The high and low of the candles this chart shows, from its closed candles; the index’s whole-day range is on the Dashboard. It is never red; it is a range, not a signal.',
+  volume: 'How many shares or contracts traded in the shown session, from the chart’s closed candles; an index has none. It is never red; a thin volume can mean wider spreads and harder exits.',
+});
+
 /**
  * The KPIs in priority order: Price now (not for an index), To your stop, To Target 1, Chart high-low, Volume today.
  * `d` = deriveChart output, `view` = the chart view (title, option, trade), `staleSeconds` = the quote stale limit.
@@ -32,8 +42,7 @@ export function chartKpis({d, view, staleSeconds, loading = false}) {
   const ageS = finite(age.secs);
   const closed = age.tone === 'CLOSED';
   const base = {ageS, staleAfterS: finite(staleSeconds) ?? undefined, closed};
-  const help = 'From the chart\'s own candles (closed candles; the forming candle from the price stream).';
-  const pending = (id, label, source) => ({id, label, value: null, loading: true, help, source});
+  const pending = (id, label, source) => ({id, label, value: null, loading: true, help: CHART_KPI_HELP[id], source});
   if (loading && !s && last === null) {
     return [...(index ? [] : [pending('price', 'Price now', 'candles last · age')]), pending('stop', 'To your stop', 'trade stop now'),
       pending('t1', 'To Target 1', 'trade Target 1'), pending('range', 'Chart high-low', 'candles high / low'), pending('volume', 'Volume today', 'candles volume')];
@@ -57,23 +66,23 @@ export function chartKpis({d, view, staleSeconds, loading = false}) {
       // T-1478: the change names its basis. The chart has no previous close (the market strip's % is vs the previous
       // close, from the quote), so this one is from the session open and says so; never two unlabelled answers.
       change: fromOpen === null ? undefined : `${fromOpen > 0 ? '+' : ''}${fromOpen.toFixed(1)} % ${CHANGE_BASIS}`, changeValue: fromOpen ?? undefined, changeKind: 'price',
-      state: AGE_STATE[age.tone] || 'info', help: `${help} ${age.text || ''} Change: ${CHANGE_BASIS_HELP}`.replace(/\s+/g, ' ').trim(),
+      state: AGE_STATE[age.tone] || 'info', help: CHART_KPI_HELP.price, detail: `${age.text || ''} Change: ${CHANGE_BASIS_HELP}`.replace(/\s+/g, ' ').trim(),
       unit: option ? 'premium' : undefined, source: 'candles last · price stream · change from the session open', ...base}]),
     noTrade || stop === null || last === null
-      ? {id: 'stop', label: 'To your stop', value: null, reason: noTrade || (stop === null ? 'your trade has no stop recorded' : 'no price yet'), help: 'How far the price is above your stop, and the rupees it costs if it fills there', source: STOP_SOURCE}
+      ? {id: 'stop', label: 'To your stop', value: null, reason: noTrade || (stop === null ? 'your trade has no stop recorded' : 'no price yet'), help: CHART_KPI_HELP.stop, source: STOP_SOURCE}
       : {id: 'stop', label: 'To your stop', value: fixed(Math.abs(last - stop)), unit: (last - stop) * sign >= 0 ? 'away' : 'past',
         change: moneyMove(-(last - stop) * sign * qty), changeValue: -1, changeKind: 'money', state: closed ? 'info' : (last - stop) * sign <= 0 ? 'crit' : 'info',
-        help: `${stopWhat}; rupees for ${fmtQty(qty)} at the stop`, source: STOP_SOURCE, ...base},
+        help: CHART_KPI_HELP.stop, detail: `${stopWhat}; rupees for ${fmtQty(qty)} at the stop`, source: STOP_SOURCE, ...base},
     noTrade || t1 === null || last === null
-      ? {id: 't1', label: 'To Target 1', value: null, reason: noTrade || (t1 === null ? 'your trade has no Target 1 recorded' : 'no price yet'), help: 'How far Target 1 is, and the rupees there', source: 'Tracker positions levels.targets[0] × quantity'}
+      ? {id: 't1', label: 'To Target 1', value: null, reason: noTrade || (t1 === null ? 'your trade has no Target 1 recorded' : 'no price yet'), help: CHART_KPI_HELP.t1, source: 'Tracker positions levels.targets[0] × quantity'}
       : {id: 't1', label: 'To Target 1', value: fixed(Math.abs(t1 - last)), unit: (t1 - last) * sign > 0 ? 'to go' : 'reached',
         change: moneyMove((t1 - last) * sign * qty), changeValue: 1, changeKind: 'money', state: (t1 - last) * sign <= 0 ? 'ok' : 'info',
-        help: `Target 1 ${fixed(t1)}; rupees for ${fmtQty(qty)} there`, source: 'Tracker positions levels.targets[0] × quantity', ...base},
+        help: CHART_KPI_HELP.t1, detail: `Target 1 ${fixed(t1)}; rupees for ${fmtQty(qty)} there`, source: 'Tracker positions levels.targets[0] × quantity', ...base},
     s ? {id: 'range', label: 'Chart high-low', value: fixed(s.high - s.low), change: `${fixed(s.low)} – ${fixed(s.high)}`.length <= 12 ? `${fixed(s.low)} – ${fixed(s.high)}` : 'high − low',
-      state: 'info', help: `Low ${fixed(s.low)} · high ${fixed(s.high)} of the shown session, closed candles (the index day range is the Dashboard's)`, source: 'candles high / low', ...base}
-      : {id: 'range', label: 'Chart high-low', value: null, reason: 'no closed candle yet', help, source: 'candles high / low'},
-    d?.indexSeries ? {id: 'volume', label: 'Volume today', value: null, reason: 'indices have no traded volume', help, source: 'candles volume'}
-      : s ? {id: 'volume', label: 'Volume today', value: kpiQty(s.volume), unit: option ? 'contracts' : 'shares', state: 'info', help: `Traded volume of the shown session: ${fmtQty(s.volume)}`, source: 'candles volume', ...base}
-        : {id: 'volume', label: 'Volume today', value: null, reason: 'no closed candle yet', help, source: 'candles volume'},
+      state: 'info', help: CHART_KPI_HELP.range, detail: `Low ${fixed(s.low)} · high ${fixed(s.high)} of the shown session, closed candles`, source: 'candles high / low', ...base}
+      : {id: 'range', label: 'Chart high-low', value: null, reason: 'no closed candle yet', help: CHART_KPI_HELP.range, source: 'candles high / low'},
+    d?.indexSeries ? {id: 'volume', label: 'Volume today', value: null, reason: 'indices have no traded volume', help: CHART_KPI_HELP.volume, source: 'candles volume'}
+      : s ? {id: 'volume', label: 'Volume today', value: kpiQty(s.volume), unit: option ? 'contracts' : 'shares', state: 'info', help: CHART_KPI_HELP.volume, detail: `Traded volume of the shown session: ${fmtQty(s.volume)}`, source: 'candles volume', ...base}
+        : {id: 'volume', label: 'Volume today', value: null, reason: 'no closed candle yet', help: CHART_KPI_HELP.volume, source: 'candles volume'},
   ];
 }

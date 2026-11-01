@@ -65,7 +65,7 @@ describe('T-2050 one stop in force on every reader', () => {
     const closed = [0, 1].map(i => ({time: t0 + i * 300, open: 150, high: 155, low: 148, close: 152, volume: 10}));
     const tile = chartKpis({d: {closed, lastPrice: 152, age: {tone: 'LIVE', secs: 3}}, view: {option: true, trade: TRADE}, staleSeconds: 60}).find(k => k.id === 'stop');
     expect(tile).toMatchObject({value: '32.00', unit: 'away', change: '−₹2,400'});
-    expect(tile.help).toContain('Rule trail 150.60 · your stop in force 120.00 (GTT)');
+    expect(tile.detail).toContain('Rule trail 150.60 · your stop in force 120.00 (GTT)');
     const titles = tradeLines(TRADE, []).lines.map(l => l.title);
     expect(titles).toContain('YOUR GTT STOP 120.00 · IN FORCE');
     expect(titles).toContain('RULE TRAIL 150.60 (not in force)');

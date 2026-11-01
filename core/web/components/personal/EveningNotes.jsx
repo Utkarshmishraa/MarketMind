@@ -5,6 +5,8 @@
 import {useRef, useState} from 'react';
 import {useEveningNotes} from '@/hooks/usePersonalTrades';
 import {EVENING_NOTES_ANCHOR, NOTE_CATEGORIES, noteBody, notesOf, screenshotPayload, screenshotSaved} from './evening-notes';
+import EmptyState from '@/components/ui/EmptyState';
+import ErrorState from '@/components/ui/ErrorState';
 import styles from './PersonalTrades.module.css';
 
 const readImage = file => new Promise((resolve, reject) => {
@@ -16,7 +18,7 @@ const readImage = file => new Promise((resolve, reject) => {
 
 /** Pure view (tests render it with simulated answers). `onSaveNote(category, symbol, text)` and `onSaveShot(file, fields)`
  *  resolve to the line to show (or throw with the server's reason). */
-export function EveningNotesView({notes = [], notesError = '', screenshots = null, onSaveNote, onSaveShot}) {
+export function EveningNotesView({notes = [], notesError = '', notesAt = null, onRetryNotes, screenshots = null, onSaveNote, onSaveShot}) {
   const [category, setCategory] = useState('observation');
   const [symbol, setSymbol] = useState('');
   const [text, setText] = useState('');
@@ -41,7 +43,8 @@ export function EveningNotesView({notes = [], notesError = '', screenshots = nul
   };
   return <section id={EVENING_NOTES_ANCHOR} className={styles.panel} aria-label="Evening notes" data-testid="evening-notes">
     <h2>Evening notes <span className={styles.dim}>{notesError ? 'not available' : `${notes.length} today`}</span></h2>
-    {notesError ? <p className={styles.crit} role="alert">Notes not available ({notesError}). You can still write one; it is saved when the server answers.</p> : null}
+    {notesError ? <ErrorState what="today's notes" message="You can still write one; it is saved when the server answers." lastGood={notesAt}
+      onRetry={onRetryNotes} detail={notesError} /> : null}
     <form className={styles.noteForm} onSubmit={saveNote}>
       <select aria-label="Category" value={category} onChange={e => setCategory(e.target.value)}>{NOTE_CATEGORIES.map(c => <option key={c}>{c}</option>)}</select>
       <input aria-label="Symbol (optional)" placeholder="symbol" maxLength={40} value={symbol} onChange={e => setSymbol(e.target.value)} />
@@ -50,6 +53,7 @@ export function EveningNotesView({notes = [], notesError = '', screenshots = nul
     </form>
     {message ? <p className={styles.dim} role="status" data-testid="evening-notes-message">{message}</p> : null}
     <ul className={styles.noteList} data-testid="evening-notes-list">{notes.map((n, i) => <li key={i}><span className={styles.num}>{n.time || '—'}</span> · {n.category} · {n.text}</li>)}</ul>
+    {!notes.length && !notesError ? <EmptyState title="No evening notes today" reason="Write what you saw in the market above; each saved note shows here with its time." /> : null}
     <details className={styles.noteShots}>
       <summary>Add a screenshot · {screenshots ?? '–'} today</summary>
       <form className={styles.noteForm} onSubmit={saveShot}>
@@ -67,7 +71,7 @@ export function EveningNotesView({notes = [], notesError = '', screenshots = nul
 export default function EveningNotes() {
   const {notes, screenshots, saveNote, saveScreenshot} = useEveningNotes();
   const count = Array.isArray(screenshots.data?.items) ? screenshots.data.items.length : null;
-  return <EveningNotesView notes={notesOf(notes.data)} notesError={notes.error && !notes.data ? notes.error : ''} screenshots={count}
+  return <EveningNotesView notes={notesOf(notes.data)} notesError={notes.error && !notes.data ? notes.error : ''} notesAt={notes.at} onRetryNotes={notes.reload} screenshots={count}
     onSaveNote={async (category, symbol, text) => { const b = noteBody(category, symbol, text); await saveNote(b.text, b.category); }}
     onSaveShot={async (f, fields) => screenshotSaved(await saveScreenshot(screenshotPayload({dataUrl: await readImage(f), filename: f.name,
       symbol: fields.symbol, note: fields.note, now: Date.now()})))} />;

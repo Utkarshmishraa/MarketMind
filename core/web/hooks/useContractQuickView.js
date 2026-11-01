@@ -51,7 +51,7 @@ export function quickViewIdeasQuery(session) {
 /** One of the reads above (full query options, so each keeps its own key): last good data and the failure in words. */
 function useRead(options) {
   const q = useQuery(options);
-  return {data: q.data ?? null, error: q.error ? q.error.message || 'unavailable' : ''};
+  return {data: q.data ?? null, error: q.error ? q.error.message || 'unavailable' : '', at: q.dataUpdatedAt || null, refetch: () => q.refetch()};
 }
 
 /** The forming bar and the last tick of this contract from the Kite stream (null when the stream has nothing fresh). */
@@ -101,7 +101,8 @@ export function useContractQuickViewData(contract, {nowMs, staleSeconds = null, 
     historySource: history.data?.source, nowMs, staleSeconds, closed});
   return {
     view, candles, closedBars, position, idea, target, liveTime: live.candle?.time ?? null,
-    chart: {loading: !history.data && !history.error, error: history.data?.error || history.error || '', count: closedBars.length},
+    chart: {loading: !history.data && !history.error, error: history.data?.error || history.error || '', count: closedBars.length,
+      at: history.at, retry: history.refetch},
     reads: {positions: positions.isPending ? 'loading' : positions.error ? 'failed' : 'ok', ideas: ideas.data ? 'ok' : ideas.error ? 'failed' : 'loading'},
   };
 }

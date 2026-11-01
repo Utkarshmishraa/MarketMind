@@ -58,7 +58,8 @@ const STAGE_OF = Object.fromEntries(STAGES.flatMap(s => s.states.map(state => [s
 /** The recorded date (row.dates key, T-1625) that says since when a ticket is in each stage. */
 export const STAGE_DATE = Object.freeze({idea: 'created', building: 'started', built: 'built', live: 'done'});
 
-/** The app area a ticket changes (first match on the title, then on the details). */
+/** The app area a ticket changes (first match on the title, then on the details). One row per area (the Area filter
+ *  lists these names as React keys, T-2596); a ticket no rule matches falls to the last row, System (firstMatch). */
 export const AREAS = Object.freeze([
   ['Backtest', /\bback-?test|\breplay|paper[- ]?(ledger|cost|trad|p&l)|\bholdout|\bstud(y|ies)\b|idea famil|\bcalibrat|\bpre-?regist/i],
   ['Charts', /\bcharts?\b|candle|supertrend|vwap|indicator/i],
@@ -67,7 +68,6 @@ export const AREAS = Object.freeze([
   ['Desk', /\bdesk\b|\bideas?\b|approv|\balerts?\b|\bsignals?\b|orchestrator|case card|approaching/i],
   ['Data', /market[- ]data|\bkite\b|\bquotes?\b|\bfeed\b|\bnews\b|\bdata(base)?s?\b|sqlite|\bcache|redis|\btokens?\b|\bticks?\b/i],
   ['System', /bdeploy|docker|bgateb|bsmoke|baib|ollama|bservices?b|bserverb|backup|bwslb|btests?b|release|machine/i],
-  ['System', /./],
 ]);
 
 /** The outcome a ticket serves (first match on the title, then on the details); the owner's goals first. */

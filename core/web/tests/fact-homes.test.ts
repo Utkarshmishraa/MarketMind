@@ -13,6 +13,7 @@ import {describe, expect, it} from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {BANNED_CASED, CAPS_CODE, CAPS_OK} from './support/plain-words-guard';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REG = JSON.parse(fs.readFileSync(path.join(ROOT, 'lib/fact-homes.json'), 'utf8'));
@@ -448,18 +449,7 @@ describe('shared formatters only (lib/ui-core/money.js, lib/ist-format.js, lib/u
 });
 
 // ── 5. KPI strips and card faces ────────────────────────────────────────────────────────────────────────────────────
-export const BANNED = /\b(PCR|OI|ATM|FIFO|p95|CHASE|DECIDE|SHADOW)\b|\bfamil(y|ies)\b|\bgates?\b/i;
-const BANNED_CASED = (text: string) => {
-  const m = BANNED.exec(text);
-  if (!m) return false;
-  return m[1] ? /^(PCR|OI|ATM|FIFO|p95|CHASE|DECIDE|SHADOW)$/.test(m[1]) : true;
-};
-
-// T-2522: an ALL-CAPS word of 3+ letters (with or without underscores) on a tile face is a served code, except the
-// market names and abbreviations a trader reads as words and the T-1445 STALE age chip.
-const CAPS_CODE = /\b[A-Z][A-Z0-9]{2,}(?:_[A-Z0-9]+)*\b/g;
-const CAPS_OK = new Set(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX', 'IST', 'LTP', 'GTT', 'VIX', 'NSE', 'BSE', 'ATM', 'PCR',
-  'EMA', 'ATR', 'MIS', 'NRML', 'SEBI', 'STALE']);
+// the banned words and served-code rule: tests/support/plain-words-guard.ts (one list, shared with the KPI help guard)
 
 /** Each page's KPI strip as its builder returns it for an empty read (the strip always shows every tile). */
 async function kpiStrips(): Promise<Record<string, Array<{label: string}>>> {

@@ -26,12 +26,22 @@ export interface NewsKpi {
 /** The stale limit of the feed: it is re-read every minute; 15 minutes without a fetch is stale. */
 export const NEWS_STALE_AFTER_S = 900;
 
+/** T-2572: each News KPI tile's (?) text, the one place: what the number is and where it comes from, then what to do when
+ *  it is amber or red. Plain words only (tests/t2567-kpi-help.test.js). */
+export const NEWS_KPI_HELP = Object.freeze({
+  yours: 'How many of your open positions and holdings are named in the stories shown, from the news feed matched to your Kite positions and holdings. Amber means at least one: read its stories first.',
+  watch: 'How many stocks on your watchlist or in today’s ideas are named in the stories shown, from the news feed. It is never red; read them before you take one of those ideas.',
+  market: 'Stories that name no single stock, such as rates, currency, money flows, sectors or indices, from the news feed. It is never red; they can move the whole market at once.',
+  newest: 'How long ago the newest story shown was published, from the news feed. It is never red; a long gap can mean a quiet market or a slow feed, so check Feed next to it.',
+  feed: 'Whether the news feed is being read and when it last answered, from the news service. Amber or red means the feed has stopped or is late: the stories shown may be old.',
+});
+
 const IDS = [
-  ['yours', 'Your trades and holdings', 'Your open positions and holdings named in the stories shown', 'news tickers × your Kite positions and holdings'],
-  ['watch', 'Watchlist and ideas', 'Your outside-call watchlist and today\'s ideas named in the stories shown', 'news tickers × your watchlist and the Desk ideas'],
-  ['market', 'Market-wide', 'Stories that name no stock: rates, currency, flows, sectors, indices (a channel into Indian markets first)', 'news items naming no stock · indiaImpact'],
-  ['newest', 'Newest', 'How long ago the newest story shown was published', 'max publishedAt'],
-  ['feed', 'Feed', 'Is the news feed being read', 'news feed state (ingestion, AI)'],
+  ['yours', 'Your trades and holdings', NEWS_KPI_HELP.yours, 'news tickers × your Kite positions and holdings'],
+  ['watch', 'Watchlist and ideas', NEWS_KPI_HELP.watch, 'news tickers × your watchlist and the Desk ideas'],
+  ['market', 'Market-wide', NEWS_KPI_HELP.market, 'news items naming no stock · indiaImpact'],
+  ['newest', 'Newest', NEWS_KPI_HELP.newest, 'max publishedAt'],
+  ['feed', 'Feed', NEWS_KPI_HELP.feed, 'news feed state (ingestion, AI)'],
 ] as const;
 
 /** "12" "min ago" / "3" "h ago" from a publication time, or null. */

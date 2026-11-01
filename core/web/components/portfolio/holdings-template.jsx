@@ -26,6 +26,15 @@ const percentWords = v => (isNum(v) ? signedNumber(v, 2, ' %') : '');
 /** T-2507 C (design 8.2 Trades › Holdings): Holdings value, Today, Total P&L, Needs a look (n). Cash is the Desk's Size
  *  card, so it is not a tile. `needsLook` = the holdings down today and below your
  *  buy price (holdings-view buildHoldingsView actNow). */
+/** T-2569: each Holdings KPI tile's (?) text, the one place: what the number is and where it comes from, then what to do
+ *  when it is amber or red. Plain words only (tests/t2567-kpi-help.test.js). */
+export const HOLDINGS_KPI_HELP = Object.freeze({
+  value: 'What your Kite holdings are worth at the last price (quantity times last price), from Kite. It is never red; a holding Kite sends no price for is left out and named in the drawer.',
+  today: 'Today’s move of your holdings, each weighted by what it is worth, from Kite’s prices. It is never red; orange means down today, a price move and not a signal.',
+  pnl: 'Your profit or loss on your Kite holdings since you bought them, as Kite reports it. Red means they are worth less than you paid: Needs a look lists the ones also down today.',
+  needs: `Holdings that are ${NEEDS_A_LOOK_RULE.toLowerCase()}, from Kite’s prices in session. Amber means at least one: the Needs a look card lists them; it is a fact, never advice.`,
+});
+
 export function holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook = null, showRupees, closed}) {
   const base = {asOf: kiteAt || null, staleAfterS: 300, closed};
   const shown = (v, opts) => (showRupees === false ? null : isNum(v) ? kpiMoney(v, opts) : null);
@@ -35,20 +44,20 @@ export function holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook = null
   const count = kite ? `${k.valued.length} ${k.valued.length === 1 ? 'stock' : 'stocks'}` : '';
   return [
     {id: 'value', label: 'Holdings value', ...base, loading, value: shown(k.total), reason: why || (k.total === null && kite ? 'Kite sent no last price for any holding' : undefined),
-      change: count, help: 'What your Kite holdings are worth at the last price (quantity x last price).', source: 'Kite holdings: sum of quantity x last price',
+      change: count, help: HOLDINGS_KPI_HELP.value, source: 'Kite holdings: sum of quantity x last price',
       detail: <>{broker ? <p>{broker.title}: {broker.detail}</p> : null}{k.excluded ? <p>{k.excluded} holding(s) left out: Kite sent no value for them.</p> : null}</>},
     {id: 'today', label: 'Today', ...base, loading, value: shown(k.dayRs, {sign: true}) ?? (showRupees === false && isNum(k.dayPct) ? percentWords(k.dayPct) : null),
       reason: kite && k.dayPct === null ? 'Kite sent no day change for these holdings' : why || undefined,
       change: percentWords(k.dayPct), changeValue: k.dayPct ?? undefined, changeKind: 'price',
-      help: "Today's move of your holdings, weighted by what each is worth.", source: 'Kite holdings rows: dayChangePct weighted by quantity x ltp'},
+      help: HOLDINGS_KPI_HELP.today, source: 'Kite holdings rows: dayChangePct weighted by quantity x ltp'},
     {id: 'pnl', label: 'Total P&L', ...base, loading, value: shown(k.pnl, {sign: true}), reason: why || (k.pnl === null && kite ? 'Kite sent no P&L for these holdings' : undefined),
       change: percentWords(k.pnlPct), changeValue: closed && k.pnl < 0 ? undefined : k.pnl ?? undefined, changeKind: 'money', numeric: k.pnl,
       state: closed && k.pnl < 0 ? 'info' : undefined,
       rules: closed && k.pnl < 0 ? [] : [{op: '<', value: 0, state: 'crit'}, {op: '>', value: 0, state: 'ok'}],
-      help: 'Profit or loss on your Kite holdings since you bought them, as Kite reports it.', source: 'Kite holdings rows: sum(pnl)'},
+      help: HOLDINGS_KPI_HELP.pnl, source: 'Kite holdings rows: sum(pnl)'},
     {id: 'needs', label: 'Needs a look', ...base, loading: !kite && !kiteReason, value: kite && isNum(needsLook) ? String(needsLook) : null, unit: needsLook === 1 ? 'stock' : 'stocks',
       reason: kiteReason || undefined, change: kite ? NEEDS_A_LOOK_RULE : '', numeric: needsLook,
       rules: [{op: '>', value: 0, state: 'act'}, {op: '==', value: 0, state: 'ok'}],
-      help: `Holdings that are ${NEEDS_A_LOOK_RULE.toLowerCase()} (in session). A fact, never advice.`, source: 'Kite holdings rows: day change and P&L'},
+      help: HOLDINGS_KPI_HELP.needs, source: 'Kite holdings rows: day change and P&L'},
   ];
 }

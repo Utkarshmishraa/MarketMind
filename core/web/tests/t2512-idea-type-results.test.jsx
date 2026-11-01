@@ -36,9 +36,9 @@ describe('Results by idea type', () => {
 
   it('has an honest empty state and says when the figure was not sent', () => {
     expect(text(renderToStaticMarkup(<IdeaTypeResults byIdeaType={{ rows: [], not_checked: 0, trades: 0 }} />)))
-      .toContain('No closed trades in this period.');
+      .toMatch(/No closed trades in this period Each trade you close adds to its idea type here/);
     expect(text(renderToStaticMarkup(<IdeaTypeResults byIdeaType={undefined} />)))
-      .toContain('Not available: the trades service did not send results by idea type.');
+      .toMatch(/Not available the trades service did not send results by idea type/);
     expect(ideaTypeRows({ rows: [{ kind: 'IDEA', idea_type: 'X', trades: 1, wins: 0, losses: 0, net_pnl: null, n_unpriced: 1 }] }).rows[0].net)
       .toBe('unknown');
   });

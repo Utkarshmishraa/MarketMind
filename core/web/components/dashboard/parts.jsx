@@ -11,11 +11,11 @@ import {NOT_AVAILABLE, dir, eventText, indexName, isNum, price} from './model';
 import {fromOpen} from '@/lib/market-day';
 import {exactMoney, moveText, signedNumber} from '@/lib/ui-core/money.js';
 import {LAYOUT} from '@/lib/ui-layout.js';
-import {GLOSSARY} from './teaching';
+import {glossaryFor} from '@/lib/glossary';
 
 /** The page's terms, shown in the drawer from the heatmap card's footer (one place, not a page bar). */
 export function GlossaryBody() {
-  return <dl className={styles.gloss} data-testid="dash-glossary">{GLOSSARY.map(([term, text]) => <div key={term}><dt>{term}</dt><dd>{text}</dd></div>)}</dl>;
+  return <dl className={styles.gloss} data-testid="dash-glossary">{glossaryFor('dashboard').map(g => <div key={g.id}><dt>{g.term}</dt><dd>{g.text}</dd></div>)}</dl>;
 }
 
 // ── an index's day: the line through the day (T-1536: its end dot and last five-minute close), the range bar with

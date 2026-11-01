@@ -2,6 +2,8 @@
 import {exactMoney, fixed} from '@/lib/ui-core/money.js';
 import {NEEDS_A_LOOK_RULE} from './holdings-view';
 import {safeHttpUrl} from '@/lib/safe-url';
+import EmptyState from '@/components/ui/EmptyState';
+import ErrorState from '@/components/ui/ErrorState';
 
 const share = (v) => (typeof v === 'number' ? `${fixed(v, 1)}%` : '—');
 
@@ -12,7 +14,7 @@ function HoldingLine({h, showRupees}) {
   </li>;
 }
 
-export function holdingsViewCards(view, {showRupees, kiteAt}) {
+export function holdingsViewCards(view, {showRupees, kiteAt, news = null}) {
   if (!view.holdings.length) return [];
   const cards = [];
   const base = {asOf: kiteAt || undefined, staleAfterS: 300};
@@ -22,15 +24,20 @@ export function holdingsViewCards(view, {showRupees, kiteAt}) {
       <ul className="ui-state" data-testid="holdings-act-now">{view.actNow.map((h) => <HoldingLine key={h.symbol} h={h} showRupees={showRupees} />)}</ul></>});
   if (view.watch.length) cards.push({id: 'watch', title: 'Keep an eye on', ...base,
     body: <ul className="ui-state" data-testid="holdings-watch">{view.watch.map((h) => <HoldingLine key={h.symbol} h={h} showRupees={showRupees} />)}</ul>});
+  // T-2560: the news read failed with nothing to show: say so with a Retry of the news read only (never "no news")
+  const newsFailed = Boolean(news?.error) && !view.withNews.length;
   cards.push({id: 'hold-news', title: 'News on what you hold',
-    body: view.withNews.length
+    body: newsFailed ? <ErrorState what="the news on what you hold" lastGood={news.at} onRetry={news.retry} detail={news.error} />
+      : view.withNews.length
       ? <ul className="ui-state" data-testid="holdings-news">{view.withNews.flatMap((h) => h.news.slice(0, 2).map((n, i) => <li key={`${h.symbol}-${i}`}>
         <b>{h.symbol}</b> · {safeHttpUrl(n.url) ? <a href={safeHttpUrl(n.url)} target="_blank" rel="noopener noreferrer">{n.title}</a> : n.title}{n.published ? ` · ${n.published}` : ''}</li>))}</ul>
-      : <p className="ui-state" data-testid="holdings-news-none">No recent story names a stock you hold.</p>});
+      : <div data-testid="holdings-news-none"><EmptyState title="No recent news on what you hold"
+        reason="No story of the last three days names a stock you hold. A story shows here as soon as the news feed reads one." /></div>});
   const {largest, topThreePct, perStock} = view.concentration;
   cards.push({id: 'concentration', title: 'Concentration and sectors', ...base,
     body: <div data-testid="holdings-concentration">
-      {largest ? <p className="ui-state">Largest: {largest.symbol}, {share(largest.pct)} of the portfolio · top three {share(topThreePct)}</p> : <p className="ui-state">Shares of the portfolio need Kite last prices.</p>}
+      {largest ? <p className="ui-state">Largest: {largest.symbol}, {share(largest.pct)} of the portfolio · top three {share(topThreePct)}</p>
+        : <EmptyState state="waiting" what="Kite last prices" reason="Each holding's share of the portfolio needs its last price from Kite." />}
       <ul className="ui-state">{perStock.slice(0, 8).map((s) => <li key={s.symbol}>{s.symbol} {share(s.pct)}</li>)}</ul>
       {view.sectorsKnown ? <ul className="ui-state" data-testid="holdings-sectors">{view.sectors.map((s) => <li key={s.sector}>{s.sector} {share(s.pct)}</li>)}</ul> : null}
       {view.sectorNote ? <p className="ui-state" data-testid="holdings-sector-note">{view.sectorNote}</p> : null}
