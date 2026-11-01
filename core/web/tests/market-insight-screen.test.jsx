@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
 import MarketInsightSwitch from '../components/market-insight/MarketInsightSwitch.jsx';
-import { InsightScreenView, drawerBody, gridCards, optionsScreen } from '../components/market-insight/InsightScreen.jsx';
+import { InsightScreenView, drawerBody, gridCards, keepCardOrder, optionsScreen } from '../components/market-insight/InsightScreen.jsx';
 import { optionsKpis } from '../components/market-insight/options-model.js';
 import { ChartDrawer } from '../components/market-insight/parts.jsx';
 import { LiquidityVisual } from '../components/market-insight/Questions.jsx';
@@ -689,5 +689,24 @@ describe('T-2507 L Options declutter', () => {
     expect(order.at(-1)).toBe('ask');
     // while the options cards wait for their first read, the research cards wait too (nothing moves when they land)
     expect(gridCards([], extra, 'session')).toEqual([]);
+  });
+
+  // T-2621: the contract catalogue's 503 landing after the grid was drawn made Find a contract "act"; the re-sort moved
+  // every card across the columns (CLS 0.189). The drawn order stays; only a different card set is ordered afresh.
+  it('a card whose urgency rises after the grid is drawn keeps its place', () => {
+    const extra = [{ id: 'ideas', title: 'Past ideas', urgency: 'info', body: null }, { id: 'ask', title: 'Ask', urgency: 'info', body: null }];
+    const catalogue = read => ({ ...SCREEN_DATA, catalogue: read });
+    const cardsWith = data => optionsScreen({ symbol: 'NIFTY', symbols: ['NIFTY', 'BANKNIFTY'], pair: 'NIFTY_BANKNIFTY', q: 'q1', strike: null,
+      ui: UI, now: F.NOW, actions, renderers: FIXTURE_RENDERERS, staleAfter: 180, placed: true, data }).cards;
+    const drawn = keepCardOrder(null, gridCards(cardsWith(catalogue({ data: null, error: '', loading: true })), extra, 'session'));
+    const late = gridCards(cardsWith(catalogue({ data: null, error: 'Instrument catalogue HTTP 503', loading: false })), extra, 'session');
+    expect(late.find(c => c.id === 'find').urgency).toBe('act');
+    expect(late.map(c => c.id)).not.toEqual(drawn.ids);   // the urgency order alone would move Find a contract
+    const kept = keepCardOrder(drawn.ids, late);
+    expect(kept.ids).toEqual(drawn.ids);
+    expect(kept.cards.find(c => c.id === 'find').urgency).toBe('act');   // the change shows on the card itself
+    // a different card set is a new grid: the urgency order again
+    const fewer = late.filter(c => c.id !== 'ask');
+    expect(keepCardOrder(drawn.ids, fewer).ids).toEqual(fewer.map(c => c.id));
   });
 });

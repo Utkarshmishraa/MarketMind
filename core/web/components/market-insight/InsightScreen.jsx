@@ -298,12 +298,32 @@ export function gridCards(cards, extraCards, phase) {
   return cards.length && extraCards?.length ? byUrgency([...optionCards, ...extraCards], card => card.urgency || 'info') : optionCards;
 }
 
+/**
+ * T-2621: the grid keeps the card order it was first drawn in while it holds the same cards. A read that answers after
+ * the cards are drawn can change a card's urgency (the contract catalogue's error makes Find a contract "act", the ATM ±2
+ * rows make Near-price signals "watch"); re-sorting then moved every card across the columns (CLS 0.189 at 1366 px when
+ * the catalogue's 503 landed late). Now the change shows on the card (its urgency cue, chip and body) and the card stays
+ * where it is (T-1145: once placed, the grid stays). A different card set (No live data, the research cards joining) is
+ * a new grid and takes the urgency order afresh. `placedIds`: the ids as drawn (null before the first draw). Returns the
+ * cards to draw and their ids.
+ */
+export function keepCardOrder(placedIds, cards) {
+  const ids = cards.map(c => c.id);
+  const same = Array.isArray(placedIds) && placedIds.length === ids.length && ids.every(id => placedIds.includes(id));
+  if (!same) return { ids, cards };
+  const byId = new Map(cards.map(c => [c.id, c]));
+  return { ids: placedIds, cards: placedIds.map(id => byId.get(id)) };
+}
+
 /** Pure render of the page from the polled queries. */
 export function InsightScreenView(props) {
   const { symbol, drawer = null, drawers = null, chartRequest = null, ui, actions, layoutToggle = null, extraCards = null } = props;
   const openDrawers = drawers || (drawer ? [drawer] : []);
   const { ctx, kpis, cards, demoView } = optionsScreen(props);
-  const orderedCards = gridCards(cards, extraCards, layoutPhase(useShellSession()));
+  const drawnOrder = useRef(null);
+  const kept = keepCardOrder(drawnOrder.current, gridCards(cards, extraCards, layoutPhase(useShellSession())));
+  if (kept.cards.length) drawnOrder.current = kept.ids;
+  const orderedCards = kept.cards;
   return (
     <main className={`${s.scope} ${s.optionsPage}`} data-layout="market-insight" data-testid="market-insight-screen" data-symbol={symbol}>
       <h1 className="ui-sr">Options · {symbol}</h1>
