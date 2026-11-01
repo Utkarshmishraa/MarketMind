@@ -54,7 +54,16 @@ PAGE_READS: tuple[tuple[str, str], ...] = (
     # Windows-backed volume, kept by file stat afterwards), the calendar and the jobs imports
     ("batch_health", "/api/ideas/batch-health"),
 )
-WARM_READS: tuple[tuple[str, str], ...] = DESK_READS + PAGE_READS
+# T-2584 (slow list 31 Oct: /dashboard settled 3.4 s at 09:31:38 UTC, its /api/shell/health read 3.0 s, 8 min after the
+# 09:16 restart's start window closed; 20-200 ms on every later read): every page's header strip reads the operations
+# board through the web server (core/web/app/api/shell/health/route.js). The board is served stale-while-revalidate
+# (ops_board._Timed), so only its first read after a start waits for a full compute (status model, 7-day history,
+# AI summary up to OPS_BOARD_AI_TIMEOUT_SECONDS); with no page open in the start window that first read landed on a
+# browser outside it. The warm builds it, exactly as the web server asks.
+SHELL_READS: tuple[tuple[str, str], ...] = (
+    ("ops_board", "/api/operations/board"),
+)
+WARM_READS: tuple[tuple[str, str], ...] = DESK_READS + PAGE_READS + SHELL_READS
 Getter = Callable[[str, str], Awaitable[int]]
 
 
