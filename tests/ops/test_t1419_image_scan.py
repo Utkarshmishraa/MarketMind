@@ -20,8 +20,13 @@ def test_scan_reads_only_local_images_and_changes_nothing():
     import re
     assert set(re.findall(r"& docker (\S+)", code)) == {"scout", "images"}   # the only docker commands it runs
     assert set(re.findall(r"Scout @\('(\w+)'", code)) == {"cves"}           # scout only reads CVEs
-    for forbidden in ("compose", "prune", "Remove-Item"):
+    for forbidden in ("compose", "prune"):
         assert forbidden not in code, forbidden
+    # T-2345: the only deletions are its own temp folder and old trivy-* folders (deploy/docker/tests/Test-ImageScanTemp.ps1)
+    removes = [l.strip() for l in code.splitlines() if "Remove-Item" in l]
+    assert removes == ["Remove-Item -LiteralPath $scanTemp -Recurse -Force -ErrorAction SilentlyContinue",
+                       "foreach ($d in $stale) { Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction SilentlyContinue }"]
+    assert "-Filter 'trivy-*'" in code
     assert "-like \"marketmind/*:${Tag}|*\"" in code and "[string]$Tag = 'prod'" in SCAN
 
 
