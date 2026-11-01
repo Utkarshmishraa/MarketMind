@@ -2,12 +2,14 @@
 
 Every MIA caller that turns option premium into rupees of charges calls THIS module: the risk budget and the
 option guide (planning), the daily budget (one order), the paper ledger, session outcomes and the replay
-labeller (``backtest.outcomes.costs_for``), the signal-engine validation model and the Trade Tracker's
+labeller (:func:`costs_for`, here since T-1250), the signal-engine validation model and the Trade Tracker's
 fills-based legs (``trades.fills_basis.charges``). No other module may compute option charges (guard:
 ``ideas/tests/test_t955_option_charges.py``).
 
-Standalone on purpose (like shared/session.py): standard library only, no imports from orchestrator,
-backtest, collector, trades or server. It works on the already-loaded config/costs.yaml dict;
+Standalone on purpose (like shared/session.py): standard library and the shared parse-once cache (config_cache) only,
+no imports from ideas, backtest, collector, trades or broker. ``load_costs`` is the one reader of config/costs.yaml
+(T-1250: moved here from backtest.outcomes, so ideas and trades read it without importing the research code); the
+formula works on that loaded dict;
 the rates and their primary sources (NSE circulars FA73061 / FATAX73524, BSE notice 20240927-37, NSE stamp page,
 SEBI Schedule III, zerodha.com/charges) are cited in costs.yaml itself.
 
@@ -28,11 +30,27 @@ Rules (one answer everywhere):
 from __future__ import annotations
 
 import math
+from hashlib import sha256
+from pathlib import Path
 from typing import Any
+
+CONFIG = Path(__file__).resolve().parent / "config"
 
 BSE_PREFIXES = ("SENSEX", "BANKEX")   # BSE-only index derivatives (SENSEX 50 included): exchange BFO
 UNAVAILABLE = None
 PARTS = ("brokerage", "stt", "exchange", "ipft", "sebi", "stamp_duty", "gst")
+
+
+def load_costs(path: Path | None = None) -> dict[str, Any]:
+    """config/costs.yaml with its ``config_version`` (content hash). T-2258 / T-2244: read every call (an edit applies on
+    the next call) but parsed once per file content (config_cache, a deep copy per caller): the Tracker's positions read
+    parsed it once per leg (~6 ms each) and its tick check twice per tick."""
+    from config_cache import parse_yaml
+    source = Path(path or CONFIG / "costs.yaml")
+    raw = source.read_bytes()
+    cfg = parse_yaml(raw, str(source)) or {}
+    cfg["config_version"] = sha256(raw).hexdigest()[:12]
+    return cfg
 
 
 def _rate(cfg: dict, block: str, key: str) -> float | None:
@@ -203,3 +221,42 @@ def slippage_per_unit(price: float, spread: float | None, costs: dict | None, ti
         return max(float(spread) / 2.0, floor)
     pct = _rate({"s": slip}, "s", "fallback_pct_of_premium_per_side")
     return None if pct is None else max(float(price) * pct / 100.0, floor)
+
+
+def _slippage_per_unit(price: float, spread: float | None, cfg: dict, tick: float | None = None) -> float:
+    """T-1614: the one helper slippage_per_unit (at least one tick of the contract). A costs config
+    without a slippage block (the stock-horizon labeller passes {}) adds no slippage, as before; its charges are
+    UNAVAILABLE anyway (costs_for total None, T-955)."""
+    per_unit = slippage_per_unit(price, spread, cfg, tick)
+    return 0.0 if per_unit is None else per_unit
+
+
+def costs_for(entry: float, exit: float, lot_size: int, lots: int, costs_cfg: dict, spread=None,
+              exchange: str | None = None, symbol: str | None = None) -> dict:
+    """Round-trip cost breakdown (rupees) for buying ``lots`` lots at ``entry`` and selling at ``exit``.
+
+    T-1250: moved here from backtest.outcomes. Charges come from the one formula :func:`charges` (T-955): exchange-aware (``exchange`` BFO, or a
+    SENSEX/BANKEX ``symbol``, takes the BSE rate), contract-note rounding, and a missing rate gives
+    ``statutory_and_broker`` and ``total`` None (UNAVAILABLE, never 0). Slippage is added on top here.
+    ``spread`` is the quoted bid-ask spread in premium points: a number (same at both sides), a dict
+    ``{"entry": x, "exit": y}``, or ``None`` (fallback % of premium from costs.yaml).
+    """
+    qty = int(lot_size) * int(lots)
+    buy_value, sell_value = entry * qty, exit * qty
+    orders = ((costs_cfg or {}).get("brokerage") or {}).get("orders_per_round_trip")
+    parts = (charges(buy_value, sell_value, costs_cfg, int(orders), exchange, symbol)
+             if isinstance(orders, (int, float)) and not isinstance(orders, bool) else None)
+    if isinstance(spread, dict):
+        s_entry, s_exit = spread.get("entry"), spread.get("exit")
+    else:
+        s_entry = s_exit = spread
+    places = decimals(costs_cfg)
+    slippage = round((_slippage_per_unit(entry, s_entry, costs_cfg) + _slippage_per_unit(exit, s_exit, costs_cfg))
+                     * qty, places)
+    out = {"quantity": qty, "buy_value": round(buy_value, places), "sell_value": round(sell_value, places),
+           **{k: (parts or {}).get(k) for k in PARTS}, "slippage": slippage,
+           "slippage_basis": "half_spread" if spread is not None else "fallback_pct",
+           "venue": (parts or {}).get("venue")}
+    out["statutory_and_broker"] = parts["total"] if parts else None
+    out["total"] = round(parts["total"] + slippage, places) if parts else None
+    return out

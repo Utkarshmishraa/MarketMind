@@ -32,7 +32,7 @@ REAL_LAYER = RISK["backtest_gate"]["real_option_layer"]
 PROMOTING_RISK = copy.deepcopy(RISK)
 PROMOTING_RISK["backtest_gate"]["layers"] = {**RISK["backtest_gate"]["layers"], "OPTION": REAL_LAYER}
 # Pure verdict tests retain explicit annotate-mode coverage; live-path tests use the committed enforce mode.
-ANNOTATE_GATE = {**PROMOTING_RISK["backtest_gate"], "mode": "shadow"}
+ANNOTATE_GATE = {**PROMOTING_RISK["backtest_gate"], "mode": "advisory"}
 # T-878: the drawdown threshold is risk.yaml max_drawdown_r (in R, the trade's own risk), read as is; the T-400
 # computed-daily-budget fixture is gone with the personal daily budget (T-882).
 GATE = ANNOTATE_GATE
@@ -139,7 +139,7 @@ def codes(result):
 
 @pytest.fixture
 def enforce_policy(monkeypatch):
-    """The enforce routing policy, explicit: the committed mode is shadow by owner decision (T-775, 15 Oct), and the
+    """The enforce routing policy, explicit: the committed mode is advisory by owner decision (D-011), and the
     enforce path must stay tested for when it is switched back on."""
     configured, version = risk_gate.load_config()
     policy = copy.deepcopy(configured)
@@ -233,6 +233,15 @@ def test_real_option_layer_vetoes_a_modelled_pass():
     result = verdict(bun=bundle(real_option=real))
     assert result["verdict"] == "HOLD" and "REAL_OPTION_CONTRADICTS" in codes(result)
     assert verdict(bun=bundle(real_option=good_cell(layer="REAL_OPTION|minute", n=3, expectancy=-200.0)))["verdict"] == "ELIGIBLE"
+
+
+def test_the_deleted_shadow_mode_is_refused_as_invalid():
+    """T-2351 (D-011 made advisory the one non-holding mode): a config that still says shadow is INVALID_MODE, never
+    ELIGIBLE (old code: shadow was a valid mode)."""
+    assert "shadow" not in backtest_gate.MODES
+    old = verdict(config={**CONFIG, "gate": {**CONFIG["gate"], "mode": "shadow"}})
+    assert old["verdict"] == "HOLD" and "INVALID_MODE" in codes(old)
+    assert "INVALID_MODE" not in codes(verdict(config={**CONFIG, "gate": {**CONFIG["gate"], "mode": "advisory"}}))
 
 
 def test_never_eligible_by_default():
@@ -342,7 +351,7 @@ def test_an_exception_while_gathering_inputs_holds_and_still_saves(tmp_path, gat
     assert created[0]["payload"]["backtest_gate"]["code"] == "EVALUATION_ERROR"
 
 
-def test_shadow_hold_routes_exactly_as_with_the_gate_off(tmp_path, gate_root, monkeypatch):
+def test_advisory_hold_routes_exactly_as_with_the_gate_off(tmp_path, gate_root, monkeypatch):
     """A HELD idea still reaches PENDING_APPROVAL with the same category, title, message, risk-gate verdict and
     approval behaviour as with the gate off; only the payload gains the stored verdict."""
     # T-229: these fixtures are dated in the past; pin the lapse clock inside their session so the queue rules
@@ -357,7 +366,7 @@ def test_shadow_hold_routes_exactly_as_with_the_gate_off(tmp_path, gate_root, mo
         policy = copy.deepcopy(configured_risk)
         policy['backtest_gate']['mode'] = mode
         # Explicit legacy-policy test: every config reader sees that policy,
-        # rather than mixing a shadow store with the current enforce router.
+        # rather than mixing an advisory store with the current enforce router.
         monkeypatch.setattr(risk_gate, 'load_config', lambda *a, **k: (policy, risk_version))
         monkeypatch.setattr(backtest_gate, "load_settings",
                             lambda: {"gate": gate, "entry_events": RISK["idea_gate"]["entry_events"]})
@@ -372,7 +381,7 @@ def test_shadow_hold_routes_exactly_as_with_the_gate_off(tmp_path, gate_root, mo
                                    json={"override_reason": "SIMULATED: same path in both modes"})
         return created, listed, refused, approved
     off, off_list, off_refused, off_ok = run("off", "off")
-    on, on_list, on_refused, on_ok = run("shadow", "shadow")
+    on, on_list, on_refused, on_ok = run("advisory", "advisory")
     assert "backtest_gate" not in off[0]["payload"]
     assert on[0]["payload"]["backtest_gate"]["verdict"] == "HOLD"
     assert "UNPROVEN_FAMILY" in codes(on[0]["payload"]["backtest_gate"])

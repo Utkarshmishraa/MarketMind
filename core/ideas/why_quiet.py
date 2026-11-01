@@ -132,7 +132,7 @@ def summarize(ideas: list[dict], notify: list[dict], gates: dict[str, dict],
         gate_text = None
         if gate:
             what = "passes" if gate.get("verdict") == "PASS" else GATE_WORDS.get(gate.get("code"), str(gate.get("code") or "not recorded").replace("_", " ").lower())
-            gate_text = what + (" · shown only, not blocking" if gate.get("mode") == "shadow" and gate.get("verdict") != "PASS" else "")
+            gate_text = what + (" · shown only, not blocking" if gate.get("mode") == "advisory" and gate.get("verdict") != "PASS" else "")
         rows.append({**f, "gate": gate, "gate_text": gate_text, "verdict": verdict})
     return rows
 

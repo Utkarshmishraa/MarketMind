@@ -28,7 +28,8 @@ import yaml
 
 from ideas.ideas.series import IST, Bar, bars_from_kite
 from backtest import baseline
-from backtest.outcomes import label_option_trade, load_costs
+from backtest.outcomes import label_option_trade
+from option_charges import load_costs
 from backtest.paths import reports_dir
 
 MIA = Path(__file__).resolve().parents[2]

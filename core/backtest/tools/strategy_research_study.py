@@ -66,7 +66,7 @@ def cost_share_pct(row: dict, costs: dict) -> float | None:
 def _leg_cost(entry: float, exit_price: float, lot: int, costs: dict, entry_at: datetime, symbol: str) -> dict:
     import option_charges
     from shared.contracts.session_date import ist_today
-    from backtest.outcomes import costs_for
+    from option_charges import costs_for
     dated, _ = option_charges.schedule_for(costs, ist_today(entry_at))
     return costs_for(entry, exit_price, lot, 1, dated, None, None, symbol)
 
@@ -171,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
 
     from backtest.core import gate_store
-    from backtest.outcomes import load_costs
+    from option_charges import load_costs
     config = load_config()
     root = args.root or data_root(config)
     gate = (gate_store._blocks_source(gate_store.CONFIG_DIR)[0] or {}).get("backtest_gate") or {}

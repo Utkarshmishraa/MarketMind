@@ -10,7 +10,7 @@ import pytest
 
 from ideas import paper_ledger as pl
 from ideas.tests.test_t236_session_outcomes import ACT, DAY, STOP, T1, WATCH, at, make, store
-from backtest.outcomes import load_costs
+from option_charges import load_costs
 
 MIA = Path(__file__).resolve().parents[2]
 SYMBOL = "X26OCT105CE"

@@ -152,3 +152,48 @@ def test_a_heavy_file_runs_split_over_shards_and_every_test_runs_exactly_once(tm
     assert set(cache["files"]) == {"t/test_heavy.py", "t/test_a.py", "t/test_b.py"}
     assert cache["files"]["t/test_heavy.py"] < 120.0             # this run's measured seconds replace the old ones
     assert len([k for k in cache["tests"] if k.startswith("t/test_heavy.py::test_v[")]) == 6
+
+
+# --- T-2579: a failed job keeps its reason in the gate log -----------------------------------------------------------
+GUARD_LOG = ("\n".join(["....................."] * 3) + "\n"
+             + "_____ test_git_writers_leave_an_inherited_git_dir_untouched _____\n"
+             + "E       AssertionError: inner run failed\n"
+             + "E         FAILED tests/ops/test_t2387_nightly_window.py::test_stopping - ValueError: invalid literal\n"
+             + "E       assert 1 == 0\n"
+             + "\n".join(f"traceback line {i}" for i in range(40)) + "\n"
+             + "FAILED tests/ops/test_t1628_git_env_isolation.py::test_git_writers_leave_an_inherited_git_dir_untouched\n"
+             + "[FAIL] guards — 1 failed, 300 passed (3 shards, one pytest process per group of files)\n"
+             + "GUARDS FAILED abcd1234 (60 s)\n")
+
+
+def test_failure_detail_keeps_the_assertion_text_before_the_tail():
+    detail = gs.failure_detail(GUARD_LOG)
+    assert "E         FAILED tests/ops/test_t2387_nightly_window.py::test_stopping - ValueError" in detail
+    assert detail.index("E       AssertionError: inner run failed") < detail.index("--- end of the log:")
+    assert "FAILED tests/ops/test_t1628_git_env_isolation.py::" in detail and "GUARDS FAILED abcd1234" in detail
+    assert "traceback line 3\n" not in detail                       # noise between them stays out
+    many = "\n".join(f"E   line {i}" for i in range(200))
+    assert "... 120 more failure lines" in gs.failure_detail(many)
+
+
+@linux
+def test_the_impact_gate_verdict_prints_why_a_guard_shard_failed(tmp_path):
+    """Old behaviour (31 Oct, dff9958e): the verdict printed the FAILED lines and the last 15 log lines, sorted with
+    the other verdicts, so the guard's assertion text was lost."""
+    verdict = IMPACT[IMPACT.index("# ---- verdict: fail closed"):IMPACT.index("secs=$(( $(date +%s) - T0 ))")]
+    w = tmp_path / "w"
+    (w / "res").mkdir(parents=True)
+    (w / "res" / "guards.log").write_text(GUARD_LOG, encoding="utf-8")
+    (w / "res" / "guards.rc").write_text("1\n", encoding="utf-8")
+    (w / "res" / "ok.log").write_text("3 passed in 1.0s\n", encoding="utf-8")
+    (w / "res" / "ok.rc").write_text("0\n", encoding="utf-8")
+    script = tmp_path / "verdict.sh"
+    script.write_text("set -uo pipefail\n"
+                      f"W={w}; S={ROOT}; MIA_PY={sys.executable}; failed=()\n"
+                      "declare -A LABEL=([guards]='guards — tests/guards.txt' [ok]='a suite')\n"
+                      + verdict + '\necho "FAILED_LIST=${failed[*]}"\n', encoding="utf-8")
+    out = subprocess.run([BASH, str(script)], capture_output=True, text=True, timeout=120).stdout
+    assert "[FAIL] guards — tests/guards.txt (exit 1)" in out and "[PASS] a suite — 3 passed in 1.0s" in out
+    why = out[out.index("---- why guards — tests/guards.txt failed:"):]
+    assert "E         FAILED tests/ops/test_t2387_nightly_window.py::test_stopping - ValueError" in why
+    assert "FAILED_LIST=guards — tests/guards.txt" in out

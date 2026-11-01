@@ -1,0 +1,13 @@
+#!/bin/sh
+# T-2601: `git commit <paths>` commits a temporary index; the outputs the pre-commit hook regenerated into it (e.g.
+# docs/CURRENT_STATE.md) are committed but missing from the real index, so the tree read MM after the commit and
+# blocked the next merge. scripts/regen.py --post-commit puts them into the real index (only what the hook recorded,
+# only when nobody staged that path since). Never fails a commit: the commit is already made.
+root=$(git rev-parse --show-toplevel) || exit 0
+for c in python python3; do
+  if command -v "$c" >/dev/null 2>&1 && "$c" -c "import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)" >/dev/null 2>&1; then
+    "$c" "$root/scripts/regen.py" --post-commit || echo "post-commit: scripts/regen.py --post-commit failed; run  git status  (T-2601)"
+    exit 0
+  fi
+done
+exit 0

@@ -447,5 +447,5 @@ def test_costs_yaml_6_oct_changes_and_futures_block_is_data_only():
         "brokerage": {"pct_per_order": 0.03, "cap_rupees_per_order": 20, "orders_per_round_trip": 2},
         "stt_sell_pct": 0.05, "nse_txn_pct": 0.00183, "sebi_rupees_per_crore": 10, "stamp_buy_pct": 0.002,
         "ipft_rupees_per_crore": 0.01, "gst_pct": 18}
-    from backtest.outcomes import load_costs
+    from option_charges import load_costs
     assert load_costs()["futures"]["stt_sell_pct"] == 0.05

@@ -2653,7 +2653,7 @@ class PersonalTracker(LivePriceMixin):
     @staticmethod
     def _costs_cfg():
         try:
-            from backtest.outcomes import load_costs
+            from option_charges import load_costs
             return load_costs()
         except Exception:   # costs are optional: unknown stays unknown
             return None

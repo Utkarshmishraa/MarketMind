@@ -339,7 +339,7 @@ def backtest_evidence(symbol: str, family: str | None, side: str, fno: bool, gat
     return {"baseline": block, "verdict": None, "n": int(n), "hit_rate": hit, "hit_rate_ci": None if hit is None else wilson(hit * n, int(n)),
             "mean_r_after_costs": None, "window": window,
             "source": f"backtest.core stats {found['primary']} (development, generated {found.get('generated_at')})",
-            "status": "SHADOW" if (gate_mode or "shadow") != "enforce" else "OK", "reason": found.get("reason")}
+            "status": "SHADOW" if (gate_mode or "off") != "enforce" else "OK", "reason": found.get("reason")}
 
 
 def ack_from_inbox(rows: list[dict]) -> dict:

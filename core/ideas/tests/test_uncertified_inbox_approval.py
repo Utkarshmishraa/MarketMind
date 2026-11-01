@@ -10,7 +10,7 @@ from ideas.tests.test_t362_fail_closed import app, seed, approve, OVERRIDE
 
 @pytest.fixture(autouse=True)
 def enforce_policy(monkeypatch):
-    """T-748's approval refusals apply with backtest_gate enforce. The committed mode is shadow by owner decision
+    """T-748's approval refusals apply with backtest_gate enforce. The committed mode is advisory by owner decision
     (T-775, 15 Oct 2026), so these tests set enforce explicitly to keep that fail-closed path covered."""
     configured, version = risk_gate.load_config()
     policy = copy.deepcopy(configured)

@@ -138,6 +138,8 @@ python scripts/architecture_diagrams.py
 # what waits on the owner, in-session checks pending) from docs/BOARD.md + local-data/deploy-smoke (desired.json,
 # deploy-log.tsv). The pre-commit hook (and pre-merge-commit) refreshes it on EVERY commit, so nobody runs it by hand;
 # --check to compare. Without local-data (a worktree, a fresh clone) the live part last written on the live PC is kept.
+# T-2601: after `git commit <paths>` the post-commit hook (`scripts/regen.py --post-commit`) puts the regenerated block
+# into the real index too, so the commit leaves a clean tree (it read `MM docs/CURRENT_STATE.md` before).
 # Tests: tests/ops/test_t2589_current_state.py; guard tests/ops/architecture/test_t2589_structure_docs_fresh.py
 python scripts/current_state.py --write
 # UI tokens / layout / perf budgets (T-1394): regenerate both ui-tokens.css + core/web/lib/ui-layout.js after an edit of
@@ -265,6 +267,8 @@ powershell -ExecutionPolicy Bypass -File deploy\docker\Install-MorningCheck.ps1
 # Report: local-data\image-scan\<date>\ (summary.txt, summary.json, <service>.gitlab.json, <service>.txt) and one line per
 # image (critical/high/medium/low) in local-data\image-scan\scans.jsonl. Skips market hours and a running gate (-Force runs
 # anyway). Needs no Docker Hub login for local images on this PC; if Scout asks for one it prints LOGIN REQUIRED, exit 0.
+# T-2345: Scout's trivy-* unpack folders go to the scan's own %TEMP%\mm-image-scan-<pid>, deleted at the end (also on a
+# failed scan), with any trivy-* folder older than a day in %TEMP%. Stubbed test: deploy/docker/tests/Test-ImageScanTemp.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Scan-Images.ps1
 # Schedule it weekly, Sunday 10:00 (once per machine; -WhatIf shows it, -Remove unregisters)
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Install-ImageScan.ps1

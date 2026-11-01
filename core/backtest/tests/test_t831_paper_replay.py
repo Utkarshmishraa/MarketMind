@@ -18,7 +18,7 @@ from ideas.paper_ledger_router import build_router
 from ideas.tests.test_paper_ledger import rows_of, session, tape
 from ideas.tests.test_t236_session_outcomes import DAY
 from backtest.baseline import expectancy_p_value, holm
-from backtest.outcomes import load_costs
+from option_charges import load_costs
 
 MIA = Path(__file__).resolve().parents[2]
 CFG = {"min_n": 30, "ci_level": 0.95, "bootstrap_samples": 500, "bootstrap_seed": 293}

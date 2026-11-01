@@ -22,8 +22,8 @@ OWNER=(); [ "${3:-}" = "--owner-approved" ] && OWNER=(--owner-approved)
 export PATH=/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TMPDIR=/dev/shm
 MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
 CLIENT_NM="${CLIENT_NM:-}"   # T-2290: an override only; nm_for resolves the lock's install
-# T-1253: 4 low-priority processes on a machine with 16+ CPUs (the reduced gate took 140 + 184 s on 2), else 2
-JOBS="${HOTFIX_JOBS:-$( [ "$(nproc 2>/dev/null || echo 2)" -ge 16 ] && echo 4 || echo 2)}"
+# T-1253: a few low-priority processes (the reduced gate took 140 + 184 s on 2); T-2384: a quarter of the real CPUs, at least 2
+JOBS="${HOTFIX_JOBS:-$(source "$REPO/scripts/heavy-run.sh" && heavy_freeze_jobs)}"
 G=(git -c safe.directory='*' -C "$REPO")
 SHA="$("${G[@]}" rev-parse --verify "$SHA_IN^{commit}" 2>/dev/null)" || { echo "[hotfix-check] unknown commit $SHA_IN"; exit 2; }
 BASE="${HOTFIX_BASE:-$(tr -d '\r\n' <"$REPO/local-data/deploy-smoke/last-good.txt" 2>/dev/null)}"   # HOTFIX_BASE: another base

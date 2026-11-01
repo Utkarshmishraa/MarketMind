@@ -126,7 +126,7 @@ def _option_entry(close: datetime, idea_id: str = "t1339-old") -> Idea:
 
 
 def test_t1339_an_entry_older_than_max_age_is_a_missed_info_row_not_an_entry(tmp_path, monkeypatch):
-    committed_gate_mode(monkeypatch, "shadow")   # T-2077: no gate cache here; enforce_negative would hold the fresh card
+    committed_gate_mode(monkeypatch, "advisory")   # T-2077: no gate cache here; enforce_negative would hold the fresh card
     now = at_ist(SESSION, "12:30").astimezone(UTC)
     service = _service(tmp_path, monkeypatch, now)
     old = _option_entry(at_ist(SESSION, "10:00"), "t1339-old")          # 150 min after its bar

@@ -123,7 +123,7 @@ def test_picks_backtest_block_always_carries_a_baseline():
     from ideas.ideas import picks
     found = {"status": "OK", "primary": "REAL_OPTION|minute", "generated_at": "x",
              "layers": {"REAL_OPTION|minute": {"symbol": {"development": {"n": 12, "t1_rate": 0.5, "from": "a", "to": "b"}}}}}
-    out = picks.backtest_evidence("X", "f", "BUY", True, "shadow", lookup=lambda *a, **k: found)
+    out = picks.backtest_evidence("X", "f", "BUY", True, "advisory", lookup=lambda *a, **k: found)
     assert out["hit_rate"] == 0.5 and out["n"] == 12            # existing fields untouched
     assert "n too small" in out["baseline"]["text"]
 

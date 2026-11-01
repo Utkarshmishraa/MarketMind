@@ -370,7 +370,7 @@ def track_record(trades: list[dict], bt_config: dict, gate: dict, library: dict,
         fam.pop("direction_filter", None)
     gate_cache = bt_config.get("gate_cache") or {}
     peer_cfg = gate_cache.get("peer") or {}
-    config = {"gate": {**gate, "mode": "shadow"}, "library": lib, "peer": peer_cfg,
+    config = {"gate": {**gate, "mode": "advisory"}, "library": lib, "peer": peer_cfg,
               "ci_level": (gate_cache.get("bootstrap") or {}).get("ci_level")}
     sessions = sorted({t["session"] for t in trades})
     by_month: dict[str, list[str]] = defaultdict(list)

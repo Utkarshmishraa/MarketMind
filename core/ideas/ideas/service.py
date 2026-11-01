@@ -845,9 +845,9 @@ class IdeasService:
             held_ideas = {g.idea_id for g in ghosts if any("backtest_hold" in e.detail for e in g.events)}
             universe_slow, universe_staged = ghost_slow + fresh_slow, ghost_staged + fresh_staged
             # T-564: the risk.yaml read in a thread, never on the loop (T-878: no capital snapshot read any more).
-            # An unreadable risk.yaml gives True (fail closed, T-878) unless the last mode read was off / shadow.
+            # An unreadable risk.yaml gives True (fail closed, T-878) unless the last mode read was off / advisory.
             if not await asyncio.to_thread(backtest_gate.enforce_mode):
-                # off / shadow (the committed config): exactly the Batch 2 path; save_ideas stores shadow verdicts.
+                # off / advisory (the committed config): exactly the Batch 2 path; save_ideas stores the verdicts.
                 apply_notification_budget(universe_slow, params)
                 apply_staged_budget(universe_staged, params, sectors)
                 silence_duplicate_options(universe_slow + universe_staged)
@@ -2040,7 +2040,7 @@ class IdeasService:
         # moment: once recorded today it is left as it is (as the enforce path below always did).
         if await asyncio.to_thread(self.store.inbox.get, event_id) is not None:
             return
-        if await asyncio.to_thread(backtest_gate.index_plan_policy) is None:   # off / shadow: exactly as before
+        if await asyncio.to_thread(backtest_gate.index_plan_policy) is None:   # off / advisory: exactly as before
             await asyncio.to_thread(lambda: self.store.inbox.accept(event_id=event_id, source="IDEAS", category="INDEX_PLAN",
                                     title="INTRADAY LEVELS · NIFTY", message=render_index_levels(plan, at),
                                     payload={**plan, "session": today.isoformat()}, symbol="NIFTY",

@@ -8,7 +8,7 @@ from datetime import datetime, time
 from ideas import session_outcomes as so
 from ideas.ideas.series import IST
 from ideas.tests.test_t236_session_outcomes import DAY, LEVELS, at, by_id, make, store
-from backtest.outcomes import load_costs
+from option_charges import load_costs
 
 REASONS = ["above previous-day high 100.00 since 09:55 IST", "above session VWAP 99.10"]
 WATCH = ("WATCHLIST", "10:00", 5.0, dict(level=100.0, spot=101.0, reasons=REASONS))

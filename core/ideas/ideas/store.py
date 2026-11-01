@@ -747,7 +747,7 @@ class IdeaStore:
         """Upsert ideas; append unseen events and route each to the approval inbox. Returns new inbox items.
 
         ``screen`` (``backtest_gate.Screen``): the T-225 gate routing the caller already used for the notification
-        budget; computed here when absent. In shadow it only carries the verdicts (routing unchanged).
+        budget; computed here when absent. In advisory it only carries the verdicts (routing unchanged).
         ``detected_at``: the wall clock at which MIA saw these events (default now); every new event stores it next
         to its bar time. A stored idea only grows by appended events (``history_check``); ``self.last_save`` reports
         what the call did (new event latencies, frozen / conflicting ideas).
@@ -933,7 +933,7 @@ class IdeaStore:
                             conflict = self._direction_conflict(conn, idea, event, arbiter, detected, now, routable)
                         stamp = self._entry_stamp(idea, event, gate_config)
                         # no previous-close fallback here: the gate verdict on this event names it (label_intraday),
-                        # and the idea must read the same with the gate off or in shadow (T-225 parity)
+                        # and the idea must read the same with the gate off or advisory (T-225 parity)
                         regime_fact = intraday_regime.assess(idea.kind, idea.side, idea.contract, stamp.get("regime"),
                                                              detected, regime_cfg)
                         if side_cap is self._UNSET:
@@ -1038,7 +1038,7 @@ class IdeaStore:
                     payload = {"idea_id": idea.idea_id, "event_type": event.type, "price": event.price,
                                "detail": event.detail, "mode": "TEST" if test else "ALERT", "kind": idea.kind,
                                "symbol": idea.symbol, "side": idea.side, "contract": idea.contract}
-                    if verdict is not None:   # shadow: stored and shown only; status/category/routing unchanged
+                    if verdict is not None:   # advisory: stored and shown only; status/category/routing unchanged
                         payload["backtest_gate"] = verdict
                     if again is not None:
                         payload[REENTRY_KEY] = again
@@ -2068,7 +2068,7 @@ class IdeaStore:
 
     def backtest_screen(self, ideas: list[Idea]):
         """T-225: the gate's verdicts for the new entry events and, only when risk.yaml backtest_gate.mode is
-        enforce or enforce_negative (T-1357), which new events are held (``backtest_gate.holds_for``). Read-only. In off / shadow the holds are
+        enforce or enforce_negative (T-1357), which new events are held (``backtest_gate.holds_for``). Read-only. In off / advisory the holds are
         empty, so saving and routing are exactly the Batch 2 path."""
         from ideas.ideas import backtest_gate
         verdicts = self._backtest_verdicts(ideas)

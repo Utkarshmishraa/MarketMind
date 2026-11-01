@@ -21,7 +21,7 @@ _log = logging.getLogger(__name__)
 
 def _costs() -> dict | None:
     try:
-        from backtest.outcomes import load_costs
+        from option_charges import load_costs
         return load_costs()
     except Exception as exc:   # no cost model: rupees stay null rather than guessed
         _log.warning("session_outcomes_cost_config_unavailable error=%s", type(exc).__name__)

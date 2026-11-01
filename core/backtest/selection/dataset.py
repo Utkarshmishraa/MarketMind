@@ -135,10 +135,11 @@ def default_labeller() -> Callable[..., dict]:
     (review 5 Oct: a same-day horizon trained the model on a different target than the scoreboard measures).
     The most recent sessions can have fewer future days available; the scoreboard shares that limit.
     """
+    import option_charges
     from backtest import outcomes  # owned by the outcome-ledger work; imported lazily
     from backtest.splits import load_validation
     from backtest.tools.scoreboard import horizon_bars
-    costs = outcomes.load_costs()
+    costs = option_charges.load_costs()
     rules = dict(load_validation().get("labelling", {}))
     sessions = int(rules.get("horizon_sessions", 1))
 

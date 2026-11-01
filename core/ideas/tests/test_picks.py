@@ -622,15 +622,15 @@ def test_triggered_pick_links_the_idea_the_pipeline_created_and_never_creates_on
 
 # ------------------------------------------------------------------------------------------------ R-094
 def test_backtest_evidence_missing_for_equity_and_read_from_the_cache_for_fno():
-    assert picks.backtest_evidence("AAA", "BREAKOUT", "BUY", False, "shadow")["status"] == "MISSING"
+    assert picks.backtest_evidence("AAA", "BREAKOUT", "BUY", False, "advisory")["status"] == "MISSING"
     found = {"status": "OK", "primary": "REAL|minute", "generated_at": "2026-10-01",
              "layers": {"REAL|minute": {"symbol": {"development": {"n": 40, "t1_rate": 0.55, "from": "2026-01-01", "to": "2026-09-30"}}}}}
-    got = picks.backtest_evidence("AAA", "BREAKOUT", "BUY", True, "shadow", lambda *a, **k: found)
+    got = picks.backtest_evidence("AAA", "BREAKOUT", "BUY", True, "advisory", lambda *a, **k: found)
     assert got["status"] == "SHADOW" and got["n"] == 40 and got["hit_rate"] == 0.55
     low, high = got["hit_rate_ci"]
     assert 0.39 < low < 0.55 < high < 0.70 and got["mean_r_after_costs"] is None and got["window"] == "2026-01-01 to 2026-09-30"
     assert picks.backtest_evidence("AAA", "BREAKOUT", "BUY", True, "enforce", lambda *a, **k: found)["status"] == "OK"
-    empty = picks.backtest_evidence("AAA", "BREAKOUT", "BUY", True, "shadow", lambda *a, **k: {"status": "UNAVAILABLE", "reason": "x"})
+    empty = picks.backtest_evidence("AAA", "BREAKOUT", "BUY", True, "advisory", lambda *a, **k: {"status": "UNAVAILABLE", "reason": "x"})
     assert empty["status"] == "MISSING" and empty["hit_rate"] is None
 
 

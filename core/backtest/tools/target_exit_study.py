@@ -20,7 +20,7 @@ it cannot show IV changes, so variant A is judged on the REAL_OPTION layer first
 
 Exit simulation reuses ideas.ideas.lifecycle.step_option (stop_first ambiguous bars, gap-through-stop fills
 at the open) on 1-minute premium bars after the activation bar. Every trade still open is closed at the close of
-the last bar ending by SESSION_EXIT (config/early_exit.yaml last_exit_ist 15:15). Costs: backtest.outcomes.costs_for
+the last bar ending by SESSION_EXIT (config/early_exit.yaml last_exit_ist 15:15). Costs: option_charges.costs_for
 (config/costs.yaml, 1 lot; slippage = its fallback % of premium per side). Every multiple and time below that is not
 from a cited source is marked "to calibrate".
 
@@ -427,7 +427,7 @@ def simulate(c: Candidate, stop: float, targets: list[float], manage: str, param
 
 def net_per_lot(entry: float, legs: list[tuple[float, float]], lot: int, costs_cfg: dict) -> tuple[float, float, float]:
     """(gross, costs, net) rupees per lot. A split exit is costed as 2 lots (one buy order, two sell orders) / 2."""
-    from backtest.outcomes import costs_for
+    from option_charges import costs_for
     if len(legs) == 1:
         cost = costs_for(entry, legs[0][1], lot, 1, costs_cfg)["total"]
     else:
@@ -825,7 +825,7 @@ def study_config() -> tuple[dict, dict, str]:
     """(staged params, costs config, ideas config_version) as committed: the one loader of the staged-option studies
     (this tool, partial_booking_study, confirmed_break_study)."""
     from ideas.ideas.params import load_params
-    from backtest.outcomes import load_costs
+    from option_charges import load_costs
     loaded = load_params()
     return loaded["staged"], load_costs(), loaded["config_version"]
 

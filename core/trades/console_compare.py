@@ -286,7 +286,7 @@ def compare_tradebook(csv_path: str | Path, day: str) -> list[dict[str, Any]]:
     selected_day = _day(day).isoformat()
     console = _read_console(Path(csv_path), selected_day)
     tracker = _read_tracker(selected_day)
-    from backtest.outcomes import load_costs
+    from option_charges import load_costs
 
     costs = load_costs()
     rows = []

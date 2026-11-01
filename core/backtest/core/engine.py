@@ -51,7 +51,8 @@ from ideas.ideas.staged import simulate_staged
 from backtest.core import MODELLED, REAL_OPTION, data_root, load_config
 from backtest.core.data import (INTERVAL_MINUTES, Cache, by_session, intraday_bars, liquidity_universe,
                                      nse_symbol, resample, total_market_symbols)
-from backtest.outcomes import MANAGED_EXIT, MARKET, STOP, label_managed_exit, label_option_trade, load_costs
+from backtest.outcomes import MANAGED_EXIT, MARKET, STOP, label_managed_exit, label_option_trade
+from option_charges import load_costs
 from backtest.splits import load_validation
 
 STAGED = {"CE": "STAGED_BREAKOUT", "PE": "STAGED_BREAKDOWN"}

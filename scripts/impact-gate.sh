@@ -64,7 +64,7 @@ IN_SESSION=0; python3 "$S/scripts/market_hours_guard.py" --held && IN_SESSION=1
 LOW=(); JOBS="${IMPACT_JOBS:-}"
 if [ "$IN_SESSION" = 1 ]; then
   LOW=(nice -n 15); command -v ionice >/dev/null 2>&1 && LOW+=(ionice -c 3)
-  [ -n "$JOBS" ] || JOBS=$( [ "$(nproc 2>/dev/null || echo 2)" -ge 16 ] && echo 4 || echo 2)
+  [ -n "$JOBS" ] || JOBS="$(source "$S/scripts/heavy-run.sh" && heavy_freeze_jobs)"   # T-2384: the real CPU count
 else
   LOW=()   # already at nice 10 (the top of this script)
   [ -n "$JOBS" ] || JOBS="$(source "$S/scripts/heavy-run.sh" && heavy_gate_jobs $(( $(nproc 2>/dev/null || echo 8) * 3 / 4 )))"
@@ -225,10 +225,15 @@ for id in "${!LABEL[@]}"; do
   summary="$(grep -hE '[0-9]+ passed|Tests +[0-9]|^# pass|\[PASS\]' "$W/res/$id.log" 2>/dev/null | tail -1 | sed 's/\x1b\[[0-9;]*m//g')"
   if [ "$rc" = 0 ]; then echo "[PASS] ${LABEL[$id]} — $summary"
   elif [ "$rc" = 5 ]; then echo "[SKIP] ${LABEL[$id]} — no tests collected"
-  else echo "[FAIL] ${LABEL[$id]} (exit $rc)"; grep -hE '^(FAILED|ERROR)|^\[FAIL\]|✖|not ok' "$W/res/$id.log" | head -20; tail -15 "$W/res/$id.log"; failed+=("${LABEL[$id]}"); fi
+  else echo "[FAIL] ${LABEL[$id]} (exit $rc)"; fi
 done | sort
+# T-2579: each failed job's reason after the sorted verdict lines (sorting scrambled them, and a guard shard's assertion
+# text was cut): its FAILED / ERROR lines and every assertion (E) line, then the end of its log
 for id in "${!LABEL[@]}"; do
-  rc="$(cat "$W/res/$id.rc" 2>/dev/null || echo missing)"; [ "$rc" = 0 ] || [ "$rc" = 5 ] || failed+=("${LABEL[$id]}")
+  rc="$(cat "$W/res/$id.rc" 2>/dev/null || echo missing)"; [ "$rc" = 0 ] || [ "$rc" = 5 ] && continue
+  failed+=("${LABEL[$id]}")
+  echo "---- why ${LABEL[$id]} failed:"
+  "$MIA_PY" "$S/scripts/gate_shards.py" failure-detail "$W/res/$id.log"
 done
 secs=$(( $(date +%s) - T0 ))
 echo "Total wall time: $((secs / 60))m $((secs % 60))s ($n_jobs jobs)"

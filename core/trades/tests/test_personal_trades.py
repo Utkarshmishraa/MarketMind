@@ -980,7 +980,7 @@ def _counting_positions(tracker):
 
 
 def test_t2258_costs_yaml_is_parsed_once_per_content_not_per_leg(setup, monkeypatch):
-    """Old code: backtest.outcomes.load_costs ran yaml.safe_load on every call (~6 ms each), once per leg view plus
+    """Old code: load_costs (then backtest.outcomes, now option_charges) ran yaml.safe_load on every call (~6 ms each), once per leg view plus
     the day block, day net and budget on every positions read. Same content -> one parse; the figures are unchanged."""
     import yaml
     import config_cache
@@ -998,7 +998,7 @@ def test_t2258_costs_yaml_is_parsed_once_per_content_not_per_leg(setup, monkeypa
     monkeypatch.setattr(yaml, "safe_load", counted)
     first = tracker.positions(None, "all")
     second = tracker.positions(None, "all")
-    from backtest.outcomes import load_costs
+    from option_charges import load_costs
     assert load_costs()["config_version"] == load_costs()["config_version"]
     costs_parses = len(parses)
     assert costs_parses <= 1, f"costs.yaml parsed {costs_parses} times for two positions reads (old: once per call)"

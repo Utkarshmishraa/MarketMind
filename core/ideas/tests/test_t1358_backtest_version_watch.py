@@ -80,7 +80,7 @@ def test_stale_version_is_blind_and_says_how_many_the_older_figure_held():
 
 
 def test_current_version_after_a_blind_morning_still_reports_the_share_then_ok_when_clean():
-    earlier = watch.assess(session=SESSION, version=CURRENT, mode="shadow", observed_at=NOW,
+    earlier = watch.assess(session=SESSION, version=CURRENT, mode="advisory", observed_at=NOW,
                            counts={"checked": 10, "blind": 4, "with_figure": 6, "blind_share": 0.4})
     assert earlier["state"] == watch.BLIND_EARLIER and watch.alert(earlier) is not None
     clean = watch.assess(session=SESSION, version=CURRENT, mode="enforce_negative", observed_at=NOW,
