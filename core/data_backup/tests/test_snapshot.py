@@ -200,3 +200,34 @@ def test_t1558_the_history_day_cache_is_left_out_and_named_in_the_manifest(tmp_p
     assert not list((tmp_path / "snap" / "data" / "insight-data-state").glob("history_days*"))
     result = sn.drill(tmp_path / "snap", tmp_path / "scratch")
     assert result["ok"] is True and not (tmp_path / "scratch" / "insight-data-state" / "history_days.sqlite3").exists()
+
+
+def test_the_service_token_never_enters_a_snapshot(tmp_path):
+    """Root cause (T-1449 review): snapshot.py's secret list lacked service-token (volume_copy.py had it), so the
+    nightly snapshot of the data root carried secrets/service-token, and Copy-BackupToDrive.ps1 took it to the disk."""
+    src = tmp_path / "data"
+    (src / "secrets").mkdir(parents=True)
+    (src / "secrets" / "service-token").write_text("SIMULATED-SERVICE-TOKEN", encoding="utf-8")
+    (src / "notes.json").write_text("{}", encoding="utf-8")
+    m = sn.snapshot(src, tmp_path / "snap")
+    assert {e["path"] for e in m["files"]} == {"notes.json"}
+    assert sn.verify(tmp_path / "snap")["ok"] is True
+
+
+def test_t1449_backups_are_plain_verified_copies_with_no_key_path(root, tmp_path, capsys):
+    """Owner 1 Nov 2026: backups stay unencrypted, so the unused key path is gone: no keygen, no --key-file, no
+    encryption field in the manifest; the stored file is the source's bytes and the drill still restores and checks it."""
+    for argv in (["keygen", "--key-file", str(tmp_path / "k")],
+                 ["verify", "--backup", str(tmp_path / "snap"), "--key-file", str(tmp_path / "k")]):
+        with pytest.raises(SystemExit) as refused:
+            sn.main(argv)
+        assert refused.value.code == 2
+    capsys.readouterr()
+    assert sn.main(["snapshot", "--source", str(root), "--dest", str(tmp_path / "snap")]) == 0
+    assert "encrypted" not in json.loads(capsys.readouterr().out)
+    manifest = json.loads((tmp_path / "snap" / "manifest.json").read_text(encoding="utf-8"))
+    assert "encryption" not in manifest
+    notes = tmp_path / "snap" / "data" / "orchestrator-state" / "notes.json"
+    assert notes.read_bytes() == (root / "orchestrator-state" / "notes.json").read_bytes()
+    assert sn.main(["drill", "--backup", str(tmp_path / "snap"), "--scratch", str(tmp_path / "scratch")]) == 0
+    assert json.loads(capsys.readouterr().out)["ok"] is True

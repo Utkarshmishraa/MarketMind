@@ -14,9 +14,7 @@
                      verify) writes local-data\volume-backup\<YYYY-MM-DD>\<volume>\. The day's folder is built as
                      <date>.partial and replaces the earlier copy of that day only when every volume verified; the newest
                      2 day folders are kept (data-volumes.json after_close.keep_days). Holds the Run-Docker lock (never in parallel with a deploy or the nightly
-                     snapshot). T-1449: encrypted at rest (AES-256-GCM) with the environment's backup key
-                     (data-volumes.json backup_key, mounted read-only); verify decrypts and checks each file. No key
-                     yet = unencrypted, recorded as encrypted:false plus a warn incident on every run.
+                     snapshot). T-1449 (owner 1 Nov 2026): plain copies, checked by verify.
 
   Both run the code of the RUNNING image's commit (MARKETMIND_BUILD_SHA of the ideas container; the safety tool is
   that commit's deploy/docker/volume_copy.py, git show). One JSON line per run in local-data\volume-backup\copies.jsonl;
@@ -30,8 +28,7 @@ param(
     [string]$Now = '',
     [string]$Prefix = '',   # T-1575: default = production's name from deploy/docker/environments.json
     [string]$CalendarFile = '',
-    [string]$BackupRoot = '',
-    [string]$DataRoot = ''   # T-1449: where the backup key lives; default = the environment of -Prefix (environments.json data_dir)
+    [string]$BackupRoot = ''
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -107,18 +104,18 @@ function Format-MmToolFailure($Result) {
     return "exit code $($Result.Code) with no output from the tool"
 }
 
-function Invoke-MmVolumeSnapshot([string[]]$RunArgs, [string]$Key, [string]$Dest, [string[]]$KeyArgs) {
-    $r = Invoke-MmDockerCapture (@($RunArgs) + @('snapshot', '--source', '/src', '--volume', $Key, '--dest', $Dest) + @($KeyArgs))
+function Invoke-MmVolumeSnapshot([string[]]$RunArgs, [string]$Key, [string]$Dest) {
+    $r = Invoke-MmDockerCapture (@($RunArgs) + @('snapshot', '--source', '/src', '--volume', $Key, '--dest', $Dest))
     $volumeArg = $true
     if ($r.Code -eq 2 -and (($r.Err -join ' ') -match 'unrecognized arguments:.*--volume')) {
-        $r = Invoke-MmDockerCapture (@($RunArgs) + @('snapshot', '--source', '/src', '--dest', $Dest) + @($KeyArgs))
+        $r = Invoke-MmDockerCapture (@($RunArgs) + @('snapshot', '--source', '/src', '--dest', $Dest))
         $volumeArg = $false
     }
     [pscustomobject]@{ Code = $r.Code; Out = $r.Out; Err = $r.Err; VolumeArg = $volumeArg }
 }
 
-function Invoke-MmVolumeVerify([string[]]$RunArgs, [string]$Backup, [string[]]$KeyArgs) {
-    Invoke-MmDockerCapture (@($RunArgs) + @('verify', '--backup', $Backup) + @($KeyArgs))
+function Invoke-MmVolumeVerify([string[]]$RunArgs, [string]$Backup) {
+    Invoke-MmDockerCapture (@($RunArgs) + @('verify', '--backup', $Backup))
 }
 # END Invoke-MmVolumeSnapshot
 
@@ -163,32 +160,19 @@ try {
     if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Recurse -Force }   # an earlier failed run's unfinished copy
     New-Item -ItemType Directory -Path $partial -Force | Out-Null
     $outMount = ConvertTo-MmDockerPath $partial
-    # T-1449: encrypted at rest with the environment's backup key (outside the backup; mounted read-only, never read here)
-    if (-not $DataRoot) {
-        $envRow = @(@('prod', 'dev') | ForEach-Object { Get-MmEnvironment $_ } | Where-Object { $_.name -eq $Prefix })[0]
-        if ($envRow) { $DataRoot = Join-Path $repoRoot ([string]$envRow.data_dir).Replace('/', '\') }
-    }
-    $key = if ($DataRoot) { Get-MmBackupKey -DataRoot $DataRoot } else { $null }
-    $keyMount = @(); $keyArgs = @()
-    if ($key) { $keyMount = $key.DockerArgs; $keyArgs = $key.ToolArgs }
-    $entry.encrypted = [bool]$key
-    # owner 24 Oct: key creation deferred (data-volumes.json backup_key.deferred_by_owner): record it, raise no incident
-    $deferred = [string](Get-MmVolumeSettings).BackupKey.deferred_by_owner
-    if (-not $key -and -not $deferred) { Write-Incident "after-close copy is NOT encrypted: no backup key under $DataRoot (create it once: data_backup.snapshot keygen; T-1449)" }
-    $entry.encryption_deferred = [bool]$deferred
     $summary = [ordered]@{}
     $noVolumeArg = @()
     foreach ($v in $volumes) {
         # read-write mount as the nightly snapshot: the tool opens every database read-only (mode=ro) itself
-        $args1 = @('run', '--rm', '--network', 'none', '--user', '0', '--cpus', '2', '-v', "$($v.Name):/src", '-v', "${outMount}:/out") + $keyMount + @($image,
+        $args1 = @('run', '--rm', '--network', 'none', '--user', '0', '--cpus', '2', '-v', "$($v.Name):/src", '-v', "${outMount}:/out", $image,
                    'nice', '-n', '19', 'ionice', '-c', '3', 'python', '-m', 'data_backup.snapshot')
         # T-1558: --volume names the one volume mounted at /src, so its refetchable caches are left out like in the nightly
         # snapshot; an older image's tool without it (after a rollback) copies the whole volume (Invoke-MmVolumeSnapshot)
-        $res = Invoke-MmVolumeSnapshot -RunArgs $args1 -Key $v.Key -Dest "/out/$($v.Key)" -KeyArgs $keyArgs
+        $res = Invoke-MmVolumeSnapshot -RunArgs $args1 -Key $v.Key -Dest "/out/$($v.Key)"
         $snap = $res.Out
         if ($res.Code -ne 0) { Finish $false "after-close snapshot of $($v.Name) failed: $(Format-MmToolFailure $res); the unfinished copy is kept at $partial" }
         if (-not $res.VolumeArg) { $noVolumeArg += $v.Key }
-        $check = Invoke-MmVolumeVerify -RunArgs $args1 -Backup "/out/$($v.Key)" -KeyArgs $keyArgs
+        $check = Invoke-MmVolumeVerify -RunArgs $args1 -Backup "/out/$($v.Key)"
         if ($check.Code -ne 0) { Finish $false "after-close copy of $($v.Name) did not verify: $(Format-MmToolFailure $check); kept at $partial" }
         $summary[$v.Key] = (@($snap) | Select-Object -Last 1 | ConvertFrom-Json)
     }
