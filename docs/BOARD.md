@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 01 Nov 2026 08:16 IST (after `450ff5ab7`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 01 Nov 2026 09:24 IST (after `34a9f8b43`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 1 | 389 | 10 | 93 | 956 |
+| Claude | 1 | 389 | 10 | 94 | 956 |
 | Codex |  | 141 |  |  | 249 |
 | User |  | 1 | 1 |  | 8 |
-| **All (1859)** | **1** | **531** | **11** | **93** | **1213** |
+| **All (1860)** | **1** | **531** | **11** | **94** | **1213** |
 
 **In Progress:** T-2307 (Claude)
 
@@ -1191,6 +1191,7 @@ history. MIA's **Development** page reads this file.
 | T-2584 | P3 S3 · /api/shell/health inherits the ideas operations board's 3 s stalls (one /dashboard settle 3.4 s) | Claude | DONE | Found 31 Oct by the page-speed agent: the web route forwards the ideas ops board; a 3.0 s answer held /dashboard. Check after T-2216 start windows whether stalls remain outside starts; if so cache the board on its change key. Test: `ideas operations board tests`. Root cause: the one 3,032 ms read (31 Oct 09:31:38) was the first board read after the 09:16 restart, 8 min after its 300 s start window; ops_board serves a kept copy except on its first build. Fix: startup_warm builds /api/operations/board. 2 tests fail on old; 125 pass. Steady p95 10-162 ms over 30 live calls. GUARDS PASSED 92a2ad00. Live 1 Nov @ 9b0b2f7ad: /health/ready startup_warm ops_board 200 in 7,416 ms (built during start); first /api/shell/health after the deploy 108 ms. |
 | T-2585 | P3 S3 · Fresh clone shows data: SIMULATED sample set for the local copy (Desk test-day run, Trades made-up rows, Options source label) | Claude | TODO | From T-2440 (31 Oct): dev up's replay copy feeds none of Desk/Options/Trades. Honest options: Desk = seed one finished Test-a-day run (already labelled TEST / HISTORICAL REPLAY (SIMULATED)); check the dev stack mounts its jobs folder; Trades = a dev-only DB with closed rows named '(SIMULATED)' (body DEMO blanks the page); Options = market_data/history_api._head must keep a SIMULATED source's own label instead of 'Kite' (service code change, gate + live check). Test: `tests/ops dev-stack tests + market_data history label test`. |
 | T-2586 | P3 S3 Phone layout tests wait for retired KPI readiness marker | Claude | TODO | Found by T-2534 targeted browser checks. On unchanged develop base 7c31ed9ea and on the Holdings chart-link branch, tests/e2e/t1481-phone-no-sideways.spec.ts fails Trades Today, Trades History and Desk sideways swipe while support/visible-text.ts waits for data-kpi-ready=true, absent on the current KPI strip. Same 30 browser cases pass and same 3 fail on both commits. Files: core/web/tests/e2e/support/visible-text.ts and the affected spec; lead owns e2e in this round. Acceptance: wait for current readiness evidence without hiding layout failures. Test: targeted t1481-phone-no-sideways and t1484-keyboard-focus. |
+| T-2587 | P3 S3 · desired-stack record keeps retired services (decisions, server from before the T-2508 rename); mm start prints them | Claude | TODO | Found 1 Nov: local-data/deploy-smoke/desired.json still names decisions 6a0b6c3f and server 6a0b6c3f; Set-MmDesiredStack (DesiredStack.ps1) carries every old key forward, and rest_cycle.py prints every recorded service. Starting is safe (start-desired filters by services.json), but the record and the line are wrong. Fix: the writer keeps only services.json names; rest_cycle prints only APP_SERVICES; a test with a retired key. Test: `tests/ops desired-stack tests (fails on a record with a retired name)`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
 | T-2481 | P2 · [perf] read status over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. |
@@ -3184,6 +3185,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-2584 | 2026-10-31 |  | 2026-11-01 | 2026-11-01 |
 | T-2585 | 2026-10-31 |  |  |  |
 | T-2586 | 2026-10-31 |  |  |  |
+| T-2587 | 2026-11-01 |  |  |  |
 | T-2479 | 2026-10-30 |  |  |  |
 | T-2480 | 2026-10-30 |  |  |  |
 | T-2481 | 2026-10-30 |  |  |  |
