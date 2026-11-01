@@ -27,7 +27,7 @@ export function useOrchestratorIdeas() {
 // the last values and its reason (e.g. "Kite session expired"); the strip then marks every tile stale.
 export function useInsightIndices(ms = 60_000) {
   const query = useMarketIndices(ms);
-  return {data: query.data ?? null, error: query.error?.message || ''};
+  return {data: query.data ?? null, error: query.error?.message || '', refetch: query.refetch, at: query.dataUpdatedAt};
 }
 
 // The banner names the reason (status code / gate detail, timeout, network) instead of a bare "unavailable", so a
@@ -47,7 +47,7 @@ export function useScanStatus(getStatus) {
 export function useIndexCatalogue() {
   const query = useQuery({queryKey: QUERY_KEYS.dashboardMarket('indices'), queryFn: () => getDashboardMarket('indices'),
     retry: false, staleTime: 60_000, refetchOnWindowFocus: false});
-  return {rows: query.data?.indices || [], error: query.error ? 'Index catalogue unavailable' : ''};
+  return {rows: query.data?.indices || [], error: query.error ? 'Index catalogue unavailable' : '', refetch: query.refetch, at: query.dataUpdatedAt};
 }
 
 // T-1328: a quote batch the server answered with PENDING rows or an `error` (Kite still fetching, the market-data service
@@ -124,9 +124,9 @@ export function useIndexUniverse(providerSymbol, interval = 60_000) {
   }, [waiting, refetch, read.updatedAt, providerSymbol]);
   if (read.data && !waiting) retry.current.tries = 0;
   if (read.data) previous.current = read.data;
-  if (read.error) return {...(read.data || {name, items: []}), status: 'UNAVAILABLE', error: 'Company list unavailable.'};
-  if (read.data) return read.data;
+  if (read.error) return {...(read.data || {name, items: []}), status: 'UNAVAILABLE', error: 'Company list unavailable.', refetch, at: read.updatedAt};
+  if (read.data) return {...read.data, refetch, at: read.updatedAt};
   // T-1017: keep the previous index's named list until the new index replaces it atomically.
-  if (previous.current?.items.length) return {...previous.current, status: 'SWITCHING', switchingTo: name, error: ''};
-  return {name, items: [], status: 'LOADING', source: '', error: ''};
+  if (previous.current?.items.length) return {...previous.current, status: 'SWITCHING', switchingTo: name, error: '', refetch, at: read.updatedAt};
+  return {name, items: [], status: 'LOADING', source: '', error: '', refetch, at: read.updatedAt};
 }
