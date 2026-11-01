@@ -461,6 +461,97 @@ def test_collector_rest_stops_only_the_feed_project_and_records_it(tmp_path):
     assert in_session.commands == []
 
 
+LOCK_BUSY = ("T-897: another Run-Docker (deploy or nightly snapshot) is still running after 30 min; 'feed-down' was not "
+             "started in parallel. Run it again when the other one has finished.")
+
+
+class FeedHost(Host):
+    """Run-Docker answers each feed-down / down with the next of ``exits`` (the machine-wide Run-Docker lock busy = 1)."""
+    def __init__(self, now, exits):
+        super().__init__(now)
+        self.exits = list(exits)
+
+    def run(self, argv, timeout=3600):
+        if "Run-Docker.ps1" in " ".join(argv):
+            self.commands.append(list(argv))
+            code = self.exits.pop(0)
+            return code, ("done" if code == 0 else LOCK_BUSY)
+        return super().run(argv, timeout)
+
+
+def _collector_pass(state, when, tmp_path, launched):
+    def docker(*args, timeout=60):
+        if args[2] == "cat":
+            return subprocess.CompletedProcess(args, 0, json.dumps({"jobs": _jobs_state("2026-10-16")}), "")
+        return subprocess.CompletedProcess(args, 0, "", "")
+    new = {}
+    out = rc.collector_rest_step(state, new, {}, when.timestamp(), dry_run=False, maintenance=False, freeze_held=False,
+                                 schedule=SCHEDULE, docker=docker, launch=launched.append, state_dir=tmp_path,
+                                 jobs=COLLECTOR_JOBS)
+    return out, new
+
+
+def test_t2625_a_collector_rest_that_found_the_run_docker_lock_busy_is_tried_again(tmp_path):
+    # 30 Oct 2026: the 16:10 after-close copy held the Run-Docker lock for 47 min; the 16:25 collector rest waited 30 min,
+    # gave up, and the watchdog (session already marked) never tried again: the collector ran until 18:11.
+    launched = []
+    out, state = _collector_pass({}, at(FRI, 16, 25), tmp_path, launched)
+    assert out["action"] == "rest-collector" and len(launched) == 1
+    host = FeedHost(at(FRI, 16, 55), exits=[1, 0])
+    assert rc.do_collector_rest(host, "2026-10-16", state_dir=tmp_path, freeze_held=False) == 1   # lock busy 30 min
+    out, state = _collector_pass(state, at(FRI, 16, 57), tmp_path, launched)   # 2 min after: not yet
+    assert out["action"] == "none" and len(launched) == 1 and "tried again" in out["retry"]
+    out, state = _collector_pass(state, at(FRI, 17, 1), tmp_path, launched)    # the next try
+    assert out["action"] == "rest-collector" and len(launched) == 2
+    assert launched[1][-2:] == ["rest-collector", "2026-10-16"] and "attempt 2" in out["retry"]
+    assert state["rest"]["collector_rested_session"] == "2026-10-16"
+    host.clock = at(FRI, 17, 4)
+    assert rc.do_collector_rest(host, "2026-10-16", state_dir=tmp_path, freeze_held=False) == 0   # the copy ended
+    for minute in (10, 30):
+        out, state = _collector_pass(state, at(FRI, 17, minute), tmp_path, launched)
+        assert out["action"] == "none" and "retry" not in out and len(launched) == 2      # done: no third launch
+    rows = [json.loads(line) for line in (tmp_path / rc.REST_LOG).read_text(encoding="utf-8").splitlines()]
+    assert [r["event"] for r in rows] == ["collector_rest", "collector_rest_retry", "collector_rest"]
+    assert rows[0]["docker_down_exit"] == 1 and "not started in parallel" in rows[0]["detail"]
+    assert rows[1]["attempt"] == 2 and rows[2]["docker_down_exit"] == 0
+
+
+def test_t2625_a_rest_refused_by_a_deploy_writes_its_outcome_and_is_tried_again(tmp_path):
+    def busy(*a, **k):
+        raise rc.DeployLockBusy("deploy abc123 (process 42) since 16:20")
+    host = Host(at(FRI, 16, 30))
+    assert rc.do_collector_rest(host, "2026-10-16", state_dir=tmp_path, freeze_held=False, locker=busy) == 2
+    assert rc.do_rest(host, "2026-10-16", state_dir=tmp_path, freeze_held=False, locker=busy) == 2
+    assert host.commands == []
+    rows = [json.loads(line) for line in (tmp_path / rc.REST_LOG).read_text(encoding="utf-8").splitlines()]
+    assert [(r["event"], r["docker_down_exit"]) for r in rows] == [("collector_rest", None), ("rest", None)]
+    assert all("deploy abc123" in r["refused"] for r in rows)
+    # the full rest: launched at 16:29, refused, tried again on a pass at least 5 min after the refusal
+    state = {"rest": {"rested_session": "2026-10-16", "rest_launched_at": at(FRI, 16, 29).isoformat(),
+                      "rest_attempts": {"session": "2026-10-16", "n": 1}}}
+    launched, new = [], {}
+    out = rc.rest_step(state, new, {}, at(FRI, 16, 40).timestamp(), dry_run=False, maintenance=False, freeze_held=False,
+                       schedule=SCHEDULE, docker=lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(DONE), ""),
+                       launch=launched.append, state_dir=tmp_path)
+    assert out["action"] == "rest" and launched[0][-2:] == ["rest", "2026-10-16"]
+    assert new["rest"]["rest_attempts"] == {"session": "2026-10-16", "n": 2}
+
+
+def test_t2625_a_rest_that_keeps_failing_is_given_up_after_the_last_attempt(tmp_path):
+    rc.log_row(tmp_path, {"at": at(FRI, 17, 0).isoformat(), "event": "collector_rest", "session": "2026-10-16",
+                          "docker_down_exit": 1, "detail": LOCK_BUSY})
+    rest = {"collector_rested_session": "2026-10-16", "collector_launched_at": at(FRI, 16, 30).isoformat(),
+            "collector_attempts": {"session": "2026-10-16", "n": rc.REST_MAX_ATTEMPTS}}
+    said = rc.retry_failed_launch(rest, mark="collector_rested_session", kind="collector", event="collector_rest",
+                                  state_dir=tmp_path, when=at(FRI, 17, 10), dry_run=False)
+    assert "not tried again" in said and rest["collector_rested_session"] == "2026-10-16"   # the night rest takes it
+    assert "collector_launched_at" not in rest                                            # said once
+    assert rc.retry_failed_launch(rest, mark="collector_rested_session", kind="collector", event="collector_rest",
+                                  state_dir=tmp_path, when=at(FRI, 17, 11), dry_run=False) == ""
+    last = json.loads((tmp_path / rc.REST_LOG).read_text(encoding="utf-8").splitlines()[-1])
+    assert last["event"] == "collector_rest_gave_up" and last["attempts"] == rc.REST_MAX_ATTEMPTS
+
+
 def test_feed_down_is_the_same_stop_the_full_rest_runs_first():
     text = (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8-sig")
     assert "'feed-up', 'feed-down')]" in text
