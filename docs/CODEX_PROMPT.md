@@ -71,72 +71,12 @@ and your ticket: `python scripts/tasks.py list --owner Codex`, then `python scri
    report to the owner in two lines: what changed, which test proves it, your branch name. Claude merges it.
 7. `bash scripts/cleanup-check.sh` must pass; delete scratch files.
 
-## Current round: round 10 (31 Oct 2026)
+## Current round: none (round 10 closed 1 Nov 2026)
 
-**First, three minor fixes, one at a time, each in its own worktree branch.** Use the normal "How to work" steps above,
-and hand back the `GUARDS PASSED <sha>` line for each.
-1. **T-2533:** web strings that still say "Orchestrator" or "Signal engine" to a user.
-   - Do not touch these folders: `components/system`, `components/backtesting`, `components/paper-ledger`,
-     `components/ai`, `tests/e2e`. Another agent is working in them now.
-   - Extend `core/web/tests/t2508-no-codenames.test.js` so it checks both words.
-2. **T-2534:** the Holdings stock pop-up draws its own candle chart. Replace the chart with "Open <symbol> in Charts ›".
-   Delete the chart files and their CSS/tests if nothing else imports them.
-3. **T-2535:** the service tables in `core/AGENTS.md` and `ai/AGENTS.md` still use old names. Change them to broker,
-   ideas, trades, market-data and collector. Docs only; every rule stays word for word.
+Round 10 is closed. Every Codex branch and worktree was merged or deleted on 1 Nov (the list of deleted branch heads is
+in `local-data/codex-branches-deleted-2026-11-01.tsv`). The tickets Codex handed back (page loading, error and empty
+states that need the shared card grid, the glossary, the Dev board release history) are Claude's now. Board triage
+batches 1-4 are recorded in the ticket notes; the lead decides statuses from them.
 
-4. **T-2537:** server-sent text that the web shows still says "Orchestrator" or "Signal engine". Use plain words.
-   Never change stored values, field names, env names or log event names. Leave `core/ideas/header_facts.py` alone.
-   Extend `tests/ops/architecture/test_t2508_no_codenames.py` to cover both words. Extending a guard is allowed;
-   weakening one is not.
-
-5. **T-2538 to T-2572,** one page area at a time (Dashboard, Desk, Trades, Options, Charts, News), in this order per
-   area:
-   - accessible names
-   - honest empty states
-   - loading states
-   - plain error states with Retry
-   - KPI help text (T-2567 to T-2572)
-   - then T-2550 page help text, T-2551 glossary, T-2552 README, T-2553 MVC ledger, T-2554 Dev board release history
-
-   `python scripts/tasks.py list --owner Codex` lists them. Never touch `components/system`, `backtesting`,
-   `paper-ledger`, `ai` (except `ai/news`, which is yours) or `tests/e2e` while the lead says other agents work there.
-
-`python scripts/tasks.py show T-xxxx` has each ticket's files, acceptance line and test command. T-2533 is done and
-merged.
-
-**Then, the board triage below, batch 2 onward, until every IN REVIEW ticket has a round-10 note.** Work in batches of 50.
-Hand back after each batch. For UNCLEAR, say in one line what would settle it: a file, a page or a session check.
-
-### Board triage
-
-This round changes **no code**: it writes ticket notes only, through
-`python scripts/tasks.py update T-xxxx --note "..."`. Never change a ticket's status or owner in this round. The lead
-decides those from your notes.
-
-**Why.** On 31 Oct the app was reorganised:
-- one job per page (T-2507)
-- services and folders renamed (T-2508: `core/`, `ai/`, `/api/<service>`)
-- the Desk backend (T-2509)
-- Health checks moved to the server (T-2514)
-
-There are 461 tickets IN REVIEW, many from 9 to 29 Oct. A good share now describe screens, cards, files or addresses
-that no longer exist. A DONE needs a live check, and the lead can only check what still exists.
-
-**For each IN REVIEW ticket** (`python scripts/tasks.py list | grep "IN REVIEW"`), oldest first, work in batches of 50.
-Add one note that starts with exactly one of these words:
-- `SUPERSEDED:` the behaviour, card, page or file it changed was deleted or replaced on 31 Oct. Name the replacing
-  ticket, file or commit (`git log --oneline -S "<name>"`, `rg -w <name> core ai`).
-- `STILL-VALID:` the change is still in the code. Give where to see it live (page, card, drawer, or API address with
-  the new `/api/<service>` form) and what to look for, in one line. The lead uses this line for the live check.
-- `NEEDS-SESSION:` same as STILL-VALID, but it can only be seen in market hours (09:15-15:30 IST on a trading day).
-- `UNCLEAR:` you could not tell. Say what you checked.
-
-**Rules.**
-- Read-only on code.
-- Notes in plain words: one or two lines, no ticket-speak.
-- Never weaken or delete tests. Never touch `docs/board.json` by hand.
-- Commit `docs/board.json` and `docs/BOARD.md` after each batch of 50, by explicit path, with the message
-  `board: Codex round 10 triage batch N`.
-- Do not push.
-
-**Hand back** after each batch, in two lines: counts per word and the commit SHA.
+**Next job:** wait for the lead's next round here. Start from a clean `develop` (`git pull`, `git status` clean, no
+leftover worktrees: `git worktree list` shows only `D:\MarketMind`), one worktree per ticket.
