@@ -21,6 +21,7 @@ import {getKiteHoldingsResult, getMarketNews} from '@/lib/api-client';
 import {istDateTime, istDateTimeLong} from '@/lib/ist-format';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
+import AskAbout from '@/components/ask/AskAbout';
 import {newsQuery} from '@/hooks/useNews';
 import type {NewsPageBody} from '@/hooks/useNews';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
@@ -65,6 +66,8 @@ export function StoryFull({story}: {story: StoryView}) {
     <p className={own.text}><span className={own.label}>From the source:</span> {story.summary}</p>
     {story.context.map((c) => <p key={c.key} className={own.text}><span className={own.label}>{c.label}</span> {c.text}</p>)}
     <p className={own.meta}>{story.outlets}{story.url ? <> · <a href={story.url} target="_blank" rel="noopener noreferrer">Read the original</a></> : null}</p>
+    {/* T-2458: ask about the story's first company (the one Ask panel, its facts and stored news) */}
+    {story.symbols.length ? <p className={own.meta}><AskAbout symbol={story.symbols[0]} /></p> : null}
   </section>;
 }
 
