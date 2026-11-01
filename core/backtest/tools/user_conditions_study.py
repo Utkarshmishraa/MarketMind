@@ -487,7 +487,7 @@ def _years(expiry: date, at: datetime) -> float:
 def premium_leg(mk: Market, day: date, day_open: float, entry: float, entry_at: datetime, exit_px: float,
                 exit_at: datetime, vol: float | None) -> float | None:
     """Net rupees per lot of the MODELLED ATM CE bought at entry and sold at the underlying's exit."""
-    from backtest.outcomes import costs_for
+    from option_charges import costs_for
     c = mk.contract(day, day_open)
     if c is None or vol is None:
         return None

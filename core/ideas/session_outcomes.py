@@ -168,7 +168,7 @@ def _rupees(kind, entry, exit_price, side, lot_size, costs_cfg, symbol=None) -> 
     if str(side or "BUY").upper() != "BUY":   # the costs model is long premium
         return dict(_NO_MONEY)
     try:
-        from backtest.outcomes import costs_for
+        from option_charges import costs_for
         cost = costs_for(entry, exit_price, int(lot), 1, costs_cfg, symbol=symbol)["total"]   # T-955: BSE for SENSEX
     except Exception as exc:   # a missing / broken cost file must not fake a rupee figure
         _log.warning("session_outcomes_costs_unavailable error=%s", type(exc).__name__)

@@ -13,7 +13,7 @@ exit, never the candle price, or thin contracts look better than they can be tra
   fallback slippage (FALLBACK);
 * exit (target, stop or time exit, the idea's own exit event): the recorded bid within the same window (TAPE), else the
   exit event's candle price with fallback slippage (CANDLE).
-Costs: config/costs.yaml through backtest.outcomes.costs_for (one lot; long premium only, else NOT_MODELLED). A quoted
+Costs: config/costs.yaml through option_charges.costs_for (one lot; long premium only, else NOT_MODELLED). A quoted
 side already paid the spread, so only the per-unit floor is added there (paper_ledger.paper_row's rule). Stressed net:
 the same trade with the slippage multiplied by backtest.yaml gate_cache.cost_stress_multiplier (the gate's own stress).
 

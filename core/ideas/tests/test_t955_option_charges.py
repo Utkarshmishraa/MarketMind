@@ -1,6 +1,6 @@
 """T-955 (audit T-912 row 2): option charges come from ONE formula, core/option_charges.py.
 
-Before T-955 backtest.outcomes.costs_for (paper ledger, session outcomes, backtests) always charged the NSE fee and
+Before T-955 option_charges.costs_for (paper ledger, session outcomes, backtests) always charged the NSE fee and
 read a missing rate as 0, while the Orchestrator planning copies used the BSE fee for SENSEX/BFO and returned None.
 Rates: config/costs.yaml (NSE circular NSE/FA/73061, BSE notice 20240927-37, NSE/FATAX/73524, NSE stamp page, SEBI
 Schedule III, zerodha.com/charges). Synthetic prices only; no Kite, no orders."""
@@ -16,7 +16,7 @@ import option_charges
 from ideas import paper_ledger, risk_budget, session_outcomes
 from shared.contracts import option_facts
 from shared.contracts import daily_budget
-from backtest.outcomes import costs_for
+from option_charges import costs_for
 from option_charges import load_costs
 from trades import fills_basis
 
@@ -152,11 +152,12 @@ def test_option_charges_is_standalone():
 
 
 def test_costs_yaml_has_one_reader_in_the_shared_module():
-    """T-1250: load_costs lives in option_charges (shared), so the Tracker and ideas read costs.yaml without importing
-    the research package; old code: backtest.outcomes.load_costs and three import-boundary exceptions."""
+    """T-1250: load_costs and costs_for live in option_charges (shared), so the Tracker and ideas read costs.yaml without importing
+    the research package; old code: backtest.outcomes.load_costs / costs_for and five import-boundary exceptions."""
     from backtest import outcomes
-    assert not hasattr(outcomes, "load_costs")
+    assert not hasattr(outcomes, "load_costs") and outcomes.costs_for is option_charges.costs_for   # one home
     assert COSTS["config_version"] and "brokerage" in COSTS
-    for rel in ("trades/personal_trades.py", "trades/console_compare.py", "ideas/session_outcomes_router.py"):
+    for rel in ("trades/personal_trades.py", "trades/console_compare.py", "ideas/session_outcomes_router.py",
+                "ideas/paper_ledger.py", "ideas/session_outcomes.py"):
         text = (MIA / rel).read_text(encoding="utf-8")
         assert not re.search(r"^\s*(from|import)\s+backtest\b", text, re.M), rel

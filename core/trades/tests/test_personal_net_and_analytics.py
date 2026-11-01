@@ -78,7 +78,7 @@ def test_partial_fills_multi_leg_gross_charges_net_by_hand():
 def test_old_model_overstated_charges_slippage_and_two_orders():
     """The pre-fix net used replay_lab.costs_for (backtest model: +0.5 % slippage per side, 2 orders) on real
     fills. For leg 1 that is Rs 40 brokerage + Rs 152.25 slippage instead of Rs 60 brokerage + none."""
-    from backtest.outcomes import costs_for
+    from option_charges import costs_for
     old = costs_for(100.5, 102.5, 75, 2, COSTS)
     assert old["slippage"] == 152.25          # (100.5 + 102.5) x 0.5 % x 150
     assert old["total"] > fb.leg_charges({**_legs()[0], "kind": "OPTION", "product": "NRML"}, COSTS)["total"] + 100

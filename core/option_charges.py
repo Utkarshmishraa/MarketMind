@@ -2,7 +2,7 @@
 
 Every MIA caller that turns option premium into rupees of charges calls THIS module: the risk budget and the
 option guide (planning), the daily budget (one order), the paper ledger, session outcomes and the replay
-labeller (``backtest.outcomes.costs_for``), the signal-engine validation model and the Trade Tracker's
+labeller (:func:`costs_for`, here since T-1250), the signal-engine validation model and the Trade Tracker's
 fills-based legs (``trades.fills_basis.charges``). No other module may compute option charges (guard:
 ``ideas/tests/test_t955_option_charges.py``).
 
@@ -221,3 +221,42 @@ def slippage_per_unit(price: float, spread: float | None, costs: dict | None, ti
         return max(float(spread) / 2.0, floor)
     pct = _rate({"s": slip}, "s", "fallback_pct_of_premium_per_side")
     return None if pct is None else max(float(price) * pct / 100.0, floor)
+
+
+def _slippage_per_unit(price: float, spread: float | None, cfg: dict, tick: float | None = None) -> float:
+    """T-1614: the one helper slippage_per_unit (at least one tick of the contract). A costs config
+    without a slippage block (the stock-horizon labeller passes {}) adds no slippage, as before; its charges are
+    UNAVAILABLE anyway (costs_for total None, T-955)."""
+    per_unit = slippage_per_unit(price, spread, cfg, tick)
+    return 0.0 if per_unit is None else per_unit
+
+
+def costs_for(entry: float, exit: float, lot_size: int, lots: int, costs_cfg: dict, spread=None,
+              exchange: str | None = None, symbol: str | None = None) -> dict:
+    """Round-trip cost breakdown (rupees) for buying ``lots`` lots at ``entry`` and selling at ``exit``.
+
+    T-1250: moved here from backtest.outcomes. Charges come from the one formula :func:`charges` (T-955): exchange-aware (``exchange`` BFO, or a
+    SENSEX/BANKEX ``symbol``, takes the BSE rate), contract-note rounding, and a missing rate gives
+    ``statutory_and_broker`` and ``total`` None (UNAVAILABLE, never 0). Slippage is added on top here.
+    ``spread`` is the quoted bid-ask spread in premium points: a number (same at both sides), a dict
+    ``{"entry": x, "exit": y}``, or ``None`` (fallback % of premium from costs.yaml).
+    """
+    qty = int(lot_size) * int(lots)
+    buy_value, sell_value = entry * qty, exit * qty
+    orders = ((costs_cfg or {}).get("brokerage") or {}).get("orders_per_round_trip")
+    parts = (charges(buy_value, sell_value, costs_cfg, int(orders), exchange, symbol)
+             if isinstance(orders, (int, float)) and not isinstance(orders, bool) else None)
+    if isinstance(spread, dict):
+        s_entry, s_exit = spread.get("entry"), spread.get("exit")
+    else:
+        s_entry = s_exit = spread
+    places = decimals(costs_cfg)
+    slippage = round((_slippage_per_unit(entry, s_entry, costs_cfg) + _slippage_per_unit(exit, s_exit, costs_cfg))
+                     * qty, places)
+    out = {"quantity": qty, "buy_value": round(buy_value, places), "sell_value": round(sell_value, places),
+           **{k: (parts or {}).get(k) for k in PARTS}, "slippage": slippage,
+           "slippage_basis": "half_spread" if spread is not None else "fallback_pct",
+           "venue": (parts or {}).get("venue")}
+    out["statutory_and_broker"] = parts["total"] if parts else None
+    out["total"] = round(parts["total"] + slippage, places) if parts else None
+    return out

@@ -10,7 +10,7 @@ import pytest
 
 from ideas import paper_ledger
 from quote_tape import DESK_TAPE_FILE, IST, QuoteTape, TapeReplay
-from backtest.outcomes import costs_for
+from option_charges import costs_for
 from option_charges import load_costs
 from backtest.tools import thin_backtest as tb
 

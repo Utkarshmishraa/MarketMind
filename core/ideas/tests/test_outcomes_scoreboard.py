@@ -3,6 +3,8 @@ from datetime import datetime, timedelta
 
 import pytest
 
+import option_charges
+
 from ideas.ideas.series import IST, Bar
 from backtest import outcomes as oc
 from backtest.splits import chronological_split, embargoed_split, load_validation, walk_forward
@@ -50,7 +52,7 @@ def test_walk_forward_never_touches_holdout():
 # ── costs ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_costs_breakdown_arithmetic():
-    c = oc.costs_for(100.0, 120.0, 50, 1, COSTS, spread=0.4)
+    c = option_charges.costs_for(100.0, 120.0, 50, 1, COSTS, spread=0.4)
     assert c["brokerage"] == 40
     assert c["stt"] == pytest.approx(9.0)                     # 0.15 % of 6,000 sell premium
     assert c["exchange"] == pytest.approx(3.9083)             # 0.03553 % of 11,000 turnover
@@ -59,13 +61,13 @@ def test_costs_breakdown_arithmetic():
     assert c["gst"] == pytest.approx(0.18 * (40 + 3.9083 + 0.011), abs=1e-3)
     assert c["slippage"] == pytest.approx(20.0)               # half of 0.4 per side x 2 sides x 50
     assert c["total"] == pytest.approx(c["statutory_and_broker"] + c["slippage"], abs=1e-3)
-    fallback = oc.costs_for(100.0, 120.0, 50, 1, COSTS)
+    fallback = option_charges.costs_for(100.0, 120.0, 50, 1, COSTS)
     assert fallback["slippage"] == pytest.approx((0.5 + 0.6) * 50) and fallback["slippage_basis"] == "fallback_pct"
-    assert oc.costs_for(100.0, 120.0, 50, 2, COSTS, spread=0.4)["stt"] == pytest.approx(18.0)
+    assert option_charges.costs_for(100.0, 120.0, 50, 2, COSTS, spread=0.4)["stt"] == pytest.approx(18.0)
 
 
 def test_costs_config_records_as_of_date():
-    cfg = oc.load_costs()
+    cfg = option_charges.load_costs()
     assert cfg["as_of"] and cfg["stt"]["sell_side_pct_of_premium"] > 0 and cfg["config_version"]
 
 

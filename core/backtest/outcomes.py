@@ -16,54 +16,11 @@ from datetime import datetime, timedelta
 from statistics import median
 from typing import Any
 
+from option_charges import costs_for
+
 
 OUTCOMES = ("T1_BEFORE_STOP", "STOP_FIRST", "NEITHER", "NO_DATA")
 AMBIGUOUS_RULES = ("stop_first", "target_first", "ohlc_path")
-
-
-# ── costs ─────────────────────────────────────────────────────────────────────────────────────────────────────
-
-def _slippage_per_unit(price: float, spread: float | None, cfg: dict, tick: float | None = None) -> float:
-    """T-1614: the one helper option_charges.slippage_per_unit (at least one tick of the contract). A costs config
-    without a slippage block (the stock-horizon labeller passes {}) adds no slippage, as before; its charges are
-    UNAVAILABLE anyway (costs_for total None, T-955)."""
-    import option_charges
-
-    per_unit = option_charges.slippage_per_unit(price, spread, cfg, tick)
-    return 0.0 if per_unit is None else per_unit
-
-
-def costs_for(entry: float, exit: float, lot_size: int, lots: int, costs_cfg: dict, spread=None,
-              exchange: str | None = None, symbol: str | None = None) -> dict:
-    """Round-trip cost breakdown (rupees) for buying ``lots`` lots at ``entry`` and selling at ``exit``.
-
-    Charges come from the one formula ``option_charges.charges`` (T-955): exchange-aware (``exchange`` BFO, or a
-    SENSEX/BANKEX ``symbol``, takes the BSE rate), contract-note rounding, and a missing rate gives
-    ``statutory_and_broker`` and ``total`` None (UNAVAILABLE, never 0). Slippage is added on top here.
-    ``spread`` is the quoted bid-ask spread in premium points: a number (same at both sides), a dict
-    ``{"entry": x, "exit": y}``, or ``None`` (fallback % of premium from costs.yaml).
-    """
-    import option_charges
-
-    qty = int(lot_size) * int(lots)
-    buy_value, sell_value = entry * qty, exit * qty
-    orders = ((costs_cfg or {}).get("brokerage") or {}).get("orders_per_round_trip")
-    parts = (option_charges.charges(buy_value, sell_value, costs_cfg, int(orders), exchange, symbol)
-             if isinstance(orders, (int, float)) and not isinstance(orders, bool) else None)
-    if isinstance(spread, dict):
-        s_entry, s_exit = spread.get("entry"), spread.get("exit")
-    else:
-        s_entry = s_exit = spread
-    decimals = option_charges.decimals(costs_cfg)
-    slippage = round((_slippage_per_unit(entry, s_entry, costs_cfg) + _slippage_per_unit(exit, s_exit, costs_cfg))
-                     * qty, decimals)
-    out = {"quantity": qty, "buy_value": round(buy_value, decimals), "sell_value": round(sell_value, decimals),
-           **{k: (parts or {}).get(k) for k in option_charges.PARTS}, "slippage": slippage,
-           "slippage_basis": "half_spread" if spread is not None else "fallback_pct",
-           "venue": (parts or {}).get("venue")}
-    out["statutory_and_broker"] = parts["total"] if parts else None
-    out["total"] = round(parts["total"] + slippage, decimals) if parts else None
-    return out
 
 
 # ── labeller ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -135,8 +92,8 @@ def label_option_trade(entry: float, stop: float, targets: list[float], lot_size
 
     ``rules`` keys (all optional): ``ambiguous_bar_rule`` (stop_first | target_first | ohlc_path),
     ``fine_bars`` (1-minute bars used to resolve ambiguous coarser bars), ``until`` (datetime horizon end),
-    ``spread`` (see :func:`costs_for`), ``bar_interval_minutes`` (bar length; inferred from spacing if absent).
-    ``exchange`` / ``symbol`` (T-955: a SENSEX/BANKEX or BFO trade is charged the BSE rate, see :func:`costs_for`).
+    ``spread`` (see ``option_charges.costs_for``), ``bar_interval_minutes`` (bar length; inferred from spacing if absent).
+    ``exchange`` / ``symbol`` (T-955: a SENSEX/BANKEX or BFO trade is charged the BSE rate, see ``option_charges.costs_for``).
     ``entry_order`` (T-2496, :func:`entry_fill`): STOP or MARKET fills the entry at the first available price at or
     after the order (a gap is never filled at the planned price); absent = filled at ``entry`` (reference alerts).
     The STOP activation bar is labelled too: a T1 touch in it is after the fill (the path crosses the trigger first),

@@ -8,7 +8,7 @@ contacted. The orchestrator database is read from a read-only COPY (``copy_db``:
 Reused, not re-implemented:
 * THIN label: ``replay_gate.replay_verdict`` (liquidity.build_quote on the taped quote at the card time, risk.yaml limits);
 * fills: the ``paper_ledger.tape_entry_quote`` probe (nearest recorded side), window 120 s (T-496 amendment 1);
-* costs: ``backtest.outcomes.costs_for`` (a taped side paid the spread: floor only, as paper_ledger.paper_row; a
+* costs: ``option_charges.costs_for`` (a taped side paid the spread: floor only, as paper_ledger.paper_row; a
   CANDLE side pays half the labelling quote's spread, else the costs.yaml fallback);
 * Wilson interval: ``backtest.baseline.wilson_interval``; split: ``backtest.splits.chronological_split``.
 
@@ -30,7 +30,7 @@ import shared.session
 from quote_tape import IST, TAPE_FILES, TapeReplay
 from backtest import splits
 from backtest.baseline import wilson_interval
-from backtest.outcomes import costs_for
+from option_charges import costs_for
 from option_charges import load_costs
 from backtest.tools import replay_gate
 

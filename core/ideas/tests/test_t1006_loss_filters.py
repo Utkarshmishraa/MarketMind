@@ -3,7 +3,7 @@
 Each filter drops exactly the cases it should (market direction, cost share of the T1 reward, late bearish activation),
 an idea the filters cancel never activates, shadow mode drops nothing, and the live pass (``now`` walk) and the backtest
 engine's call produce the same events on the same inputs. Synthetic bars, a fixed session (1 Oct 2026); expected values
-come from the scenario, the cost yardstick from ``backtest.outcomes.costs_for`` (the study's formula)."""
+come from the scenario, the cost yardstick from ``option_charges.costs_for`` (the study's formula)."""
 from __future__ import annotations
 
 import copy
@@ -18,7 +18,7 @@ from ideas.ideas.series import IST, Bar
 from ideas.tests.test_t361_closed_bar_staged import (CONTRACTS, FLAT, PREV, SESSION, STAGED, minute,
                                                             option_series, path)
 from backtest.core import engine
-from backtest.outcomes import costs_for
+from option_charges import costs_for
 from option_charges import load_costs
 
 COSTS = load_costs()

@@ -11,7 +11,8 @@ import pytest
 
 import option_charges
 from ideas.ideas.series import IST, Bar
-from backtest.outcomes import costs_for, label_option_trade
+from backtest.outcomes import label_option_trade
+from option_charges import costs_for
 from option_charges import load_costs
 
 COSTS = load_costs()
