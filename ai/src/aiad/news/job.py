@@ -80,7 +80,8 @@ def run_once(*, fetch: collector.Fetch | None = None, now: datetime | None = Non
                           "stored": len(stories), "new": len(new_keys), "indexed": indexed, "errors": errors}
                 # A partly failed batch still counts as fresh data: OK in the run table means "stories arrived".
                 store.record_run(conn, now, {**result, "status": "OK" if ok else "ERROR"})
-                result["pruned"] = store.prune(conn, now)
+                retention = store.prune(conn, now)   # T-1067: counted, never silent
+                result["pruned"], result["retention"] = retention["pruned"], retention
                 return result
             finally:
                 store.release_lease(conn, holder, datetime.now(UTC))

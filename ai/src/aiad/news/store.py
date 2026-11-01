@@ -1,7 +1,9 @@
 """AIAD's news store (T-1158/T-1159): one row per story under its dedup key, aliases, run history and a writer lease.
 
 File: AIAD_NEWS_DB, else <AIAD data dir>/news.sqlite3 (WAL + busy_timeout through the knowledge store's connect_db).
-Retention: stories not seen for AIAD_NEWS_RETENTION_DAYS (default 30) are pruned after each run. MIA's server keeps
+Retention: stories not seen for AIAD_NEWS_RETENTION_DAYS (default 90, T-1067) are pruned after each run, except a
+company's results and corporate actions (aiad.news.retention), and every prune is counted in news_retention_runs.
+MIA's server keeps
 its own old store (news.db) untouched as evidence until the owner verifies the move; its copy (T-1257,
 `aiad.news.archive`) lives in news_archive / news_archive_captures, which the prune never touches.
 """
@@ -65,6 +67,10 @@ def connect(timeout: float = 3.0) -> sqlite3.Connection:
         -- with the provider and model that wrote it; a story without a row is "not summarised yet"
         CREATE TABLE IF NOT EXISTS news_ai_summaries (dedup_key TEXT PRIMARY KEY, text TEXT NOT NULL,
             provider TEXT NOT NULL, model TEXT NOT NULL, created_at TEXT NOT NULL);
+        -- T-1067: every retention prune, counted (never a silent delete)
+        CREATE TABLE IF NOT EXISTS news_retention_runs (run_at TEXT PRIMARY KEY, window_days INTEGER NOT NULL,
+            rows_before INTEGER NOT NULL, rows_after INTEGER NOT NULL, pruned INTEGER NOT NULL,
+            kept_company_events INTEGER NOT NULL);
     """)
     return conn
 
@@ -131,16 +137,40 @@ def upsert(conn: sqlite3.Connection, stories: list[tuple[dict, list[str]]], now:
     return new_keys
 
 
-def prune(conn: sqlite3.Connection, now: datetime) -> int:
-    cutoff = _iso(now - timedelta(days=retention_days()))
+def prune(conn: sqlite3.Connection, now: datetime) -> dict:
+    """T-1067: remove the stories not seen for retention_days(), except a company's results and corporate actions
+    (aiad.news.retention.company_event). Returns and stores (news_retention_runs) the counts: rows before and after,
+    removed, and old company events kept. The copied archive (news_archive) is never touched."""
+    from aiad.news.retention import company_event
+    window = retention_days()
+    cutoff = _iso(now - timedelta(days=window))
     with conn:
-        removed = conn.execute("DELETE FROM news_items WHERE last_seen_at < ?", (cutoff,)).rowcount
+        before = conn.execute("SELECT COUNT(1) FROM news_items").fetchone()[0]
+        old = conn.execute("SELECT dedup_key, payload_json FROM news_items WHERE last_seen_at < ?", (cutoff,)).fetchall()
+        drop, kept = [], 0
+        for key, payload in old:
+            try:
+                story = json.loads(payload)
+            except ValueError:
+                story = {}
+            if company_event(story):
+                kept += 1
+            else:
+                drop.append((key,))
+        conn.executemany("DELETE FROM news_items WHERE dedup_key = ?", drop)
+        removed = len(drop)
         conn.execute("DELETE FROM news_ai_summaries WHERE dedup_key NOT IN (SELECT dedup_key FROM news_items) "
                      "AND dedup_key NOT IN (SELECT dedup_key FROM news_archive)")
         conn.execute("DELETE FROM news_aliases WHERE dedup_key NOT IN (SELECT dedup_key FROM news_items) "
                      "AND dedup_key NOT IN (SELECT dedup_key FROM news_archive)")   # the copied old ids stay resolvable
         conn.execute("DELETE FROM news_runs WHERE run_at NOT IN (SELECT run_at FROM news_runs ORDER BY run_at DESC LIMIT 200)")
-    return removed
+        after = conn.execute("SELECT COUNT(1) FROM news_items").fetchone()[0]
+        conn.execute("INSERT OR REPLACE INTO news_retention_runs VALUES (?, ?, ?, ?, ?, ?)",
+                     (_iso(now), window, before, after, removed, kept))
+        conn.execute("DELETE FROM news_retention_runs WHERE run_at NOT IN "
+                     "(SELECT run_at FROM news_retention_runs ORDER BY run_at DESC LIMIT 200)")
+    return {"window_days": window, "rows_before": before, "rows_after": after, "pruned": removed,
+            "kept_company_events": kept}
 
 
 def record_run(conn: sqlite3.Connection, now: datetime, result: dict) -> None:

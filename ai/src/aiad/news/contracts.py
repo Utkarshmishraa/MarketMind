@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 SCHEMA_VERSION = "aiad.news.v1"
 COLLECTOR = "aiad.news.collector"
-RETENTION_DAYS_DEFAULT = 30
+RETENTION_DAYS_DEFAULT = 90           # T-1067: 90 days of headlines; company events kept longer (news/retention.py)
 STALE_AFTER_SECONDS = 45 * 60          # three missed 15-minute runs
 MAX_PAGE = 60                          # the MIA web news page's largest page
 _TRACKING = re.compile(r"^(utm_[a-z]+|fbclid|gclid|ref|cmpid)$", re.IGNORECASE)
