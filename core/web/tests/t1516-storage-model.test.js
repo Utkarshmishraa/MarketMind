@@ -22,7 +22,7 @@ describe('T-1516 storage model', () => {
     const spool = byId(rows).spool;
     expect([spool.held, spool.range, spool.size, spool.growth, spool.kept]).toEqual(['7 days', '17 Oct – 23 Oct', '1.3 GB', '+41.4 MB', '3 days']);
     const news = byId(rows).news;
-    expect([news.held, news.size, news.growth, news.kept]).toEqual(['—', '10.0 MB', '—', '30 days']);
+    expect([news.held, news.size, news.growth, news.kept]).toEqual(['—', '10 MB', '—', '30 days']);
     expect(byId(rows).backtest.kept).toBe('Forever');
     const detail = Object.fromEntries(spool.detail);
     expect(detail['Set by']).toBe('live signal recorder settings: spool keep days');
