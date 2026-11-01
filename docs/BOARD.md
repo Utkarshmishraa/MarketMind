@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 01 Nov 2026 10:21 IST (after `6fed4e431`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 01 Nov 2026 10:33 IST (after `9ef71b144`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 7 | 395 | 9 | 91 | 957 |
+| Claude | 7 | 395 | 9 | 92 | 957 |
 | Codex |  | 140 |  |  | 250 |
 | User |  | 1 |  |  | 9 |
-| **All (1869)** | **7** | **536** | **9** | **91** | **1216** |
+| **All (1870)** | **7** | **536** | **9** | **92** | **1216** |
 
 **In Progress:** T-2555 (Claude), T-2557 (Claude), T-2559 (Claude), T-2561 (Claude), T-2563 (Claude), T-2565 (Claude), T-2307 (Claude)
 
@@ -1201,6 +1201,7 @@ history. MIA's **Development** page reads this file.
 | T-2594 | P3 S3 · Target 05: guard that trading constants in code are in the settings registry | Claude | TODO | 21 Oct gap, open 1 Nov: settings registry guards cover YAML; numbers hard-coded in trading code are not checked. Add a guard (tests/ops/architecture) with reasoned exceptions. Test: `tests named in the ticket`. |
 | T-2595 | P3 S3 · Runtime: re-measure ideas memory growth (432 MiB median -> 1.3 GB over 14-21 Oct) against today's 4 GB limit | Claude | TODO | 21 Oct gap, open 1 Nov: measure from the watchdog/perf records over the last week; find growth cause if it still climbs. Test: `tests named in the ticket`. |
 | T-2596 | P3 S3 · Dev board Area filter lists System twice (duplicate React key in AREAS, dev-board-view.js) | Claude | TODO | Found by the T-2589 agent 1 Nov; pre-existing. Test: `core/web dev-board vitest`. |
+| T-2597 | P2 S2 · Backups 'after-close copy old' fires on weekends: the 30 h rule counts clock hours, not sessions (owner saw it Sun 1 Nov: last copy Fri 16:15 is correct) | Claude | TODO | Owner 1 Nov: System > Backups said 'After-close copy old (41 h; expected within 30 h)' on a Sunday. The copy runs after each trading session's close; the rule must read shared.session (the last session's close + grace), never wall-clock hours (CLAUDE.md: every process is time-aware). Find the rule (rg 'within 30 h\|after-close copy' core deploy scripts), fix it once, tests on a fixed clock: Fri copy read on Sat/Sun/Mon 09:00 = current; a missed copy after a trading day = old; holiday (e.g. a mid-week NSE holiday) = current. Test: `data_backup / ops board freshness tests on a fixed clock over a weekend and a holiday`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
 | T-2481 | P2 · [perf] read status over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. |
@@ -3204,6 +3205,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-2594 | 2026-11-01 |  |  |  |
 | T-2595 | 2026-11-01 |  |  |  |
 | T-2596 | 2026-11-01 |  |  |  |
+| T-2597 | 2026-11-01 |  |  |  |
 | T-2479 | 2026-10-30 |  |  |  |
 | T-2480 | 2026-10-30 |  |  |  |
 | T-2481 | 2026-10-30 |  |  |  |

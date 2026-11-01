@@ -8,15 +8,15 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `f31256a7` | 1 Nov 09:53 IST | deploy/gate of f31256a7, check passed |
-| broker | `f31256a7` | 1 Nov 09:53 IST | deploy/gate of f31256a7, check passed |
+| ai | `9ef71b14` | 1 Nov 10:33 IST | deploy/gate of 9ef71b14 (record says deploying) |
+| broker | `9ef71b14` | 1 Nov 10:33 IST | deploy/gate of 9ef71b14 (record says deploying) |
 | collector | `42c97a93` | 1 Nov 07:50 IST | deploy collector 42c97a93, check passed |
-| ideas | `f31256a7` | 1 Nov 09:53 IST | deploy/gate of f31256a7, check passed |
-| jobs | `f31256a7` | 1 Nov 09:53 IST | deploy/gate of f31256a7, check passed |
+| ideas | `9ef71b14` | 1 Nov 10:33 IST | deploy/gate of 9ef71b14 (record says deploying) |
+| jobs | `9ef71b14` | 1 Nov 10:33 IST | deploy/gate of 9ef71b14 (record says deploying) |
 | live-signals | `6a0b6c3f` | 31 Oct 03:02 IST | deploy collector 6a0b6c3f, check passed |
-| market-data | `f31256a7` | 1 Nov 09:53 IST | deploy/gate of f31256a7, check passed |
-| trades | `f31256a7` | 1 Nov 09:53 IST | deploy/gate of f31256a7, check passed |
-| web | `f31256a7` | 1 Nov 09:53 IST | deploy/gate of f31256a7, check passed |
+| market-data | `9ef71b14` | 1 Nov 10:33 IST | deploy/gate of 9ef71b14 (record says deploying) |
+| trades | `9ef71b14` | 1 Nov 10:33 IST | deploy/gate of 9ef71b14 (record says deploying) |
+| web | `9ef71b14` | 1 Nov 10:33 IST | deploy/gate of 9ef71b14 (record says deploying) |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
