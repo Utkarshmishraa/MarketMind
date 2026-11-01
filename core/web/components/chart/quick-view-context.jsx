@@ -59,10 +59,11 @@ export function ContractQuickViewDrawer() {
  */
 export function ContractLink({contract, children, className = '', title, stopPropagation = false, ...rest}) {
   const {open} = useContractQuickView();
-  const usable = Boolean(quickContract(contract));
+  const parsed = quickContract(contract);
+  const usable = Boolean(parsed);
   if (!usable) return <span className={className}>{children}</span>;
   // a caller's own class (a chip) styles the button; otherwise it reads as underlined text in its place
   return <button type="button" className={className ? `${className} ${styles.cursor}` : `${styles.link} ui-plain`} data-quick-view="open"
-    title={title || 'Contract quick view: chart, price, levels (Esc closes)'} {...rest}
+    aria-label={`Open ${parsed.label} quick view`} title={title || 'Contract quick view: chart, price, levels (Esc closes)'} {...rest}
     onClick={(event) => { if (stopPropagation) event.stopPropagation(); open(contract); }}>{children}</button>;
 }

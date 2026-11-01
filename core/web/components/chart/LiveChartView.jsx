@@ -42,7 +42,7 @@ export function Why({ text, label }) {
   const [open, setOpen] = useState(false);
   return (
     <span className={styles.whyWrap}>
-      <button type="button" className={styles.why} aria-expanded={open} aria-label={`why? ${label}`} title={`Why: ${label}`} onClick={() => setOpen(o => !o)}>ⓘ</button>
+      <button type="button" className={styles.why} aria-expanded={open} aria-label={`why? ${label}`} title={`Why: ${label}`} onClick={() => setOpen(o => !o)}><span aria-hidden="true">ⓘ</span></button>
       {open && <span className={styles.whyText} role="note">{text}</span>}
     </span>
   );
@@ -136,7 +136,7 @@ function PickBar({ indices = [], selectedKey, onSelect, stockValue = '', onStock
       <form className={styles.stockForm} onSubmit={onStockSubmit} role="search" onKeyDown={e => { if (e.key === 'Escape' && open) { e.preventDefault(); onStockClear?.(); } }}>
         <label htmlFor="live-chart-stock" className="ui-sr">Search stocks or options</label>
         <div className={styles.row}>
-          <input id="live-chart-stock" type="search" ref={stockRef} value={query} maxLength={30} placeholder="Stock or option symbol (Ctrl K)" onChange={onStockChange} autoComplete="off"
+          <input id="live-chart-stock" type="search" aria-label="Search stocks or options" ref={stockRef} value={query} maxLength={30} placeholder="Stock or option symbol (Ctrl K)" onChange={onStockChange} autoComplete="off"
             aria-controls="chart-stock-results" aria-expanded={open} />
           <button type="submit" className={styles.btn}>Go</button>
         </div>
@@ -191,7 +191,7 @@ function Toolbar({ pick = null, d, liveStatus, range, onRange, timeframe, onTime
               <button key={b.key} type="button" className={styles.toggle} data-toggle={b.key} data-ind={b.kind === 'ind' ? b.id : undefined}
                 aria-pressed={b.pressed} aria-disabled={b.reason ? 'true' : undefined} data-on={b.on ? 'true' : 'false'} title={b.title}
                 onClick={() => { if (!b.reason) onToggle?.(b); }}>
-                {b.kind === 'ind' ? <i className={styles.swatch} style={{ borderTopColor: indicatorColor(INDICATORS.find(i => i.id === b.id)) }} /> : null}{b.label}
+                {b.kind === 'ind' ? <i aria-hidden="true" className={styles.swatch} style={{ borderTopColor: indicatorColor(INDICATORS.find(i => i.id === b.id)) }} /> : null}{b.label}
               </button>
             ))}
             </div>
@@ -228,7 +228,7 @@ function LevelsCard({ groupsOn, show, onFocusLevel, lines, mineNotes, hasTrade, 
         {lines.map(l => (
           <li key={l.id} data-group={l.group}>
             <button type="button" className={styles.levelButton} data-testid="live-chart-level" aria-label={`Focus chart on ${l.title} at ${fixed(l.price)}`} onClick={() => onFocusLevel(l)}>
-              <i className={styles.swatch} style={{ borderTopColor: l.color, borderTopStyle: LINE_STYLE_CSS[l.lineStyle] || 'solid', borderTopWidth: (l.lineWidth || 1) + 1 }} />
+              <i aria-hidden="true" className={styles.swatch} style={{ borderTopColor: l.color, borderTopStyle: LINE_STYLE_CSS[l.lineStyle] || 'solid', borderTopWidth: (l.lineWidth || 1) + 1 }} />
               <span className={styles.levelName}><span className={styles.num}>{l.title}</span>
                 {l.source ? <small className={styles.levelSource} data-testid="live-chart-level-source">{l.source}</small> : null}</span>
               <span className={styles.levelPrice}>{fixed(l.price)}</span>
