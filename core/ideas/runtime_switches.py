@@ -7,7 +7,9 @@ daily-loss limit (the same ``ui_prefs`` store, newest row wins, shared by every 
 * ``option_bars_source`` (``kite_history`` | ``measure`` | ``stream``): where option contracts' 1-minute bars come
   from (``ideas.bar_source.option_bars_source``, the one reader);
 * ``option_bars_lease_picks`` (on / off): whether the fast pass subscribes the contracts it picks
-  (``ideas.ideas.stream_leases.pick_lease_max``, the one reader).
+  (``ideas.ideas.stream_leases.pick_lease_max``, the one reader);
+* ``ai_hidden`` (on / off; T-1082, owner 1 Nov 2026): hide every AI element of the trader's pages for a client demo.
+  Read only by the web app (``core/web/lib/ai-visibility.js``); decisions ignore it. Default off: AI shows as usual.
 
 ``core/config/ideas.yaml`` holds the default; an owner-set value wins. ``apply`` lays the owner's values over the ideas
 params (``IdeasService.params``), so both readers see the effective value without a second reader; every pass calls
@@ -34,7 +36,9 @@ PREF_PREFIX = "switch."
 CHOICES: dict[str, tuple] = {
     "option_bars_source": ("kite_history", "measure", "stream"),
     "option_bars_lease_picks": (True, False),
+    "ai_hidden": (True, False),   # T-1082
 }
+ON_OFF = frozenset(name for name, choices in CHOICES.items() if choices == (True, False))
 FILE = "core/config/ideas.yaml"
 _log = logging.getLogger(__name__)
 _state: dict[str, Any] = {"repo": None, "rows": {}}
@@ -47,7 +51,7 @@ def bind(repo) -> None:
 
 def _parse(name: str, value: Any) -> Any:
     """The stored form of ``value`` for switch ``name``; ValueError for anything not one of its choices."""
-    if name == "option_bars_lease_picks":
+    if name in ON_OFF:
         text = str(value).strip().lower()
         if value is True or text in ("true", "on"):
             return True
@@ -132,7 +136,9 @@ def build_router(repo) -> APIRouter:
 
     @router.get("/api/ideas/ui-prefs/switches")
     async def switches():
-        """The live option-bar switches: the effective value, its source, and who changed it when."""
+        """The live switches: the effective value, its source, and who changed it when. T-1082: re-read first, so a
+        page reads the owner's value even before the first pass after a restart (off-market no pass may run)."""
+        await refresh()
         return {"switches": await asyncio.to_thread(view), "applies": "on the next pass (within a minute), no deploy"}
 
     @router.post("/api/ideas/ui-prefs/switches/{name}")

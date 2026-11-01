@@ -677,6 +677,28 @@ settings:
     route: POST /api/ideas/ui-prefs/switches/option_bars_lease_picks (service token + the web proxy's owner marker; viewers read only)
     applies: on the next fast pass, no restart; effective value in GET /api/ideas/ideas/status timeliness.bar_source.switches
   note: 'T-2430 (lead 31 Oct 2026): a live load change (more WebSocket subscriptions, one market-data back-fill read per new lease), so its own default-off switch. A load control, not a market value.'
+- id: ops.ai_hidden
+  group: ops
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: ai_hidden
+  default: false
+  label: Hide AI for a demo
+  meaning: 'T-1082: on = the trader''s pages draw no AI element (the Desk''s AI note card, the Dashboard research drawer''s AI answer, the News AI summaries and their chips, the AI links in the menu); off = AI shows as usual (each answer labelled with its provider). Read only by the web app (core/web/lib/ai-visibility.js); decisions, alerts and every computed value ignore it.'
+  unit: on/off
+  range: true | false
+  risk_class: DISPLAY
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'In session, with no deploy: System > Storage and settings > Every setting, "Hide AI for a demo" (owner only; the pages follow within a minute; who, when and the previous value are recorded). The file value is the default when no owner value is set.'
+  runtime_override:
+    by: owner
+    store: ui_prefs switch.ai_hidden (core/ideas/runtime_switches.py; the newest row wins over the file)
+    route: POST /api/ideas/ui-prefs/switches/ai_hidden (service token + the web proxy's owner marker; viewers read only)
+    applies: the next time a page reads the switches (within a minute), no restart
+  note: 'T-1082 (owner 1 Nov 2026): a presentation switch for client demos, not a market value. Default off.'
 - id: data.option_bars_pick_lease_max
   group: data
   source:

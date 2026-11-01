@@ -25,7 +25,8 @@ UNVERSIONED_BLOCKS = ("monitoring",)
 # T-1552: the option bar source switch and the stream leases choose where live bars come from, never a backtest cell
 # (the nightly backtest reads recorded history), so they stay out of the gate cache version too.
 ROUTING_ONLY_BLOCKS = ("direction_arbiter", "intraday_regime", "option_bars_source", "option_bars_lease",
-                       "option_bars_lease_picks", "option_bars_pick_lease_max")   # T-2430
+                       "option_bars_lease_picks", "option_bars_pick_lease_max",   # T-2430
+                       "ai_hidden")   # T-1082: a page switch, read only by the web app
 
 
 def versioned_bytes(raw: bytes, exclude: tuple[str, ...] = UNVERSIONED_BLOCKS) -> bytes:

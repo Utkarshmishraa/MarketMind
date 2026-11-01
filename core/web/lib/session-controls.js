@@ -88,6 +88,12 @@ export const SWITCH_CONTROLS = [
     labels: {on: 'On', off: 'Off'},
     affects: 'Whether the option contracts the fast pass is checking are added to the live price stream, so their prices can come from it (with Option bars from Measure or Live stream). Off: their prices come from Kite. Positions keep their place in the stream either way. Applies at once (within a minute), no deploy.',
   },
+  // T-1082 (owner 1 Nov 2026): one switch hides every AI element of the trader's pages for a client demo (lib/ai-visibility.js)
+  {
+    name: 'ai_hidden', id: 'ai-hidden', title: 'Hide AI for a demo',
+    labels: {on: 'On (AI hidden)', off: 'Off (AI shown)'},
+    affects: 'On: the pages draw no AI element: the Desk\'s AI note, the Dashboard research answer, the News AI summaries and the AI links in the menu. Off: AI shows as usual, each answer labelled with its provider. Nothing else changes: ideas, alerts and every figure are the same either way. Pages follow within a minute, no deploy.',
+  },
 ];
 
 /** A switch value as the select holds it ('on' / 'off' for on/off switches). */

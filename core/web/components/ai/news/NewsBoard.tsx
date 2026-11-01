@@ -41,6 +41,7 @@ import {newsCardPlan, newsKpis, ROWS_IN_CARD, type CardPlan} from './news-screen
 import {storiesOn} from '@/lib/story-match';
 import {INDICES} from '@/components/chart/quick-contract';
 import own from './News.module.css';
+import {useAiHidden, withoutAiSummaries} from '@/lib/ai-visibility';
 
 const selectAi = (board: OpsBoard) => board.ai;
 const placeOf = (story: StoryView) => (story.india ? 'India effect' : story.region === 'IN' ? 'India' : story.region);
@@ -205,15 +206,18 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   const closed = layoutPhase(useShellSession()) === 'closed';
   const ai = useOpsBoard(selectAi);
   const bodies = pages.map((p) => p.data as NewsPageBody | undefined);
-  const mapped = mapFeed(bodies, {region: tab === 'india' ? 'IN' : 'WORLD', linkedOnly, search}, now);
+  // T-1082: with the owner's demo switch on, no story carries its AI summary (nor its chip), and the feed tile says nothing about AI
+  const aiHidden = useAiHidden();
+  const fed = mapFeed(bodies, {region: tab === 'india' ? 'IN' : 'WORLD', linkedOnly, search}, now);
+  const mapped = aiHidden ? withoutAiSummaries(fed) as typeof fed : fed;
   // T-2507: /news?symbol=X (the one story matcher, lib/story-match), an index also by its name ("NIFTY 50")
   const aliases = INDICES.filter((i) => i.symbol === focus).map((i) => i.label);
   const feed = focus ? {...mapped, stories: storiesOn(mapped.stories, focus, aliases) as StoryView[]} : mapped;
   if (focus) feed.matching = feed.stories.length;
   // T-1296: a slow AI status read is 'AI busy' with the age of the last good read, never 'AI is off'
   const aiState = useAiStatus(ai.data);
-  const aiOff = aiState.kind === 'off';
-  const aiBusy = aiState.kind === 'busy' ? aiState.text : '';
+  const aiOff = !aiHidden && aiState.kind === 'off';
+  const aiBusy = !aiHidden && aiState.kind === 'busy' ? aiState.text : '';
   const first = pages[0];
   const loadingMore = pages.some((p) => p.isFetching);
 
