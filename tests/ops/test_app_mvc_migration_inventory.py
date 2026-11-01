@@ -55,13 +55,13 @@ def test_migration_ledger_covers_the_current_application_surface():
     assert "| Web Next.js pages | 15 |" in ledger
     assert "| Web Next.js API | 0 pages | 12 across 9 route modules |" in ledger
     assert "AIAD Next.js" not in ledger
-    for service, count in (
-        ("Server FastAPI", 122), ("Orchestrator FastAPI", 153),
-        ("Trade Tracker FastAPI", 26), ("Insight Data FastAPI", 33),
+    for service in (
+        "Server FastAPI", "Orchestrator FastAPI", "Trade Tracker FastAPI", "Insight Data FastAPI",
     ):
-        assert f"| {service} | — | {count} declarations |" in ledger
+        # The ledger must match the route inventory above, not a second set of old counts.
+        assert f"| {service} | — | {expected[service]} declarations |" in ledger
     assert "page/view" in ledger
     assert "Complete as part of the broker feature extraction" in ledger
     assert "All 10 route modules delegate to a shared controller and server service" in ledger
     assert "The migration remains incomplete: waves 3–6 are still open" in ledger
-    assert "The migration is complete only when all 15 pages and all 347 declared HTTP handlers" in ledger
+    assert "The migration is complete only when all 15 pages and all 351 declared HTTP handlers" in ledger
