@@ -656,8 +656,34 @@ def order_history(order_id: str, client: httpx.Client | None = None) -> dict:
             "as_of": datetime.now(timezone.utc).isoformat(), "items": _order_rows(body)}
 
 
-def positions(client: httpx.Client | None = None) -> dict:
-    """Normalised net and day positions. Raises KiteUnconfigured / KiteSessionInvalid / KiteUnavailable."""
+# T-2434 step 2: the last good positions answer and when it was read. While both markets are closed (shared.session's
+# quiet spell: NSE / BSE, the only exchanges counted since step 1) a position cannot change, so an answer read after
+# the close that began the spell is served again, labelled with its read time, and Kite is not called.
+_kept: dict = {}
+_kept_lock = threading.Lock()
+
+
+def positions(client: httpx.Client | None = None, *, now: datetime | None = None) -> dict:
+    """Normalised net and day positions. Raises KiteUnconfigured / KiteSessionInvalid / KiteUnavailable.
+    Off-market (both markets closed, shared.session.quiet_since) the last answer read since that close is returned
+    with ``kept`` true and its own ``as_of``, without a Kite call; in session every call reads Kite (freshness rules)."""
+    from src.services import market_state_service
+    wall = now or datetime.now(timezone.utc)
+    quiet = market_state_service.quiet_since(wall)
+    with _kept_lock:
+        kept = dict(_kept)
+    if quiet is not None and kept and kept["read_at"] >= quiet:
+        return {**kept["body"], "kept": True,
+                "kept_reason": f"markets closed since {quiet.isoformat()}: the answer read at "
+                               f"{kept['body']['as_of']} is served without a new Kite read (T-2434)"}
+    body = _read_positions(client)
+    with _kept_lock:
+        _kept.clear()
+        _kept.update(body=body, read_at=wall)
+    return {**body, "kept": False}
+
+
+def _read_positions(client: httpx.Client | None) -> dict:
     headers = _headers()
     client = client or kite_client()   # T-2391: the one shared Kite client (no CA load / TLS per read)
     data = _get_json(client, "/portfolio/positions", headers)

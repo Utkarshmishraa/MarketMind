@@ -43,6 +43,7 @@ export function holdingsViewCards(view, {showRupees, kiteAt, news = null}) {
       <ul className="ui-state">{perStock.slice(0, 8).map((s) => <li key={s.symbol}>{s.symbol} {share(s.pct)}</li>)}</ul>
       {view.sectorsKnown ? <ul className="ui-state" data-testid="holdings-sectors">{view.sectors.map((s) => <li key={s.sector}>{s.sector} {share(s.pct)}</li>)}</ul> : null}
       {view.sectorNote ? <p className="ui-state" data-testid="holdings-sector-note">{view.sectorNote}</p> : null}
+      {view.sectorSources?.length ? <p className="ui-state" data-testid="holdings-sector-source">Sectors: {view.sectorSources.join('; ')}</p> : null}
       {view.excluded > 0 ? <p className="ui-state" data-testid="holdings-excluded">{view.excluded} holding(s) left out: value unavailable</p> : null}
       <p className="ui-state">Shares only: you set your own limits (advisory).</p>
     </div>});

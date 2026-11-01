@@ -6,14 +6,16 @@
 import {mapKiteHoldings} from './model.js';
 import {storiesAbout} from '../../lib/story-match.js';
 
-export const SECTOR_UNAVAILABLE = 'sector not available';
+// T-2454: the server's own words (holdings_sync_service.SECTOR_NOT_KNOWN) for a stock outside the NSE industry list
+export const SECTOR_UNAVAILABLE = 'Sector not known';
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({1: 'st', 2: 'nd', 3: 'rd'})[n % 10] || 'th'}`;
 
-/** The sector Kite or the server sent, or null: the server fills "Unknown" when it has none, which is not a sector. */
+/** The sector the server sent (T-2454: the official NSE industry, with its source), or null: "Sector not known" (or an older
+ * "Unknown") is not a sector. */
 export function knownSector(row) {
   const s = String(row?.sector ?? '').trim();
-  return !s || /^(unknown|n\/a|na|none|-|—)$/i.test(s) ? null : s;
+  return !s || /^(unknown|sector not known|n\/a|na|none|-|—)$/i.test(s) ? null : s;
 }
 
 /**
@@ -42,7 +44,7 @@ export function buildHoldingsView({rows = [], stories = [], closed = false} = {}
     return {symbol, sharesText: r.sharesText, soldText: r.soldText, marketValue: r.marketValue, dayChange: r.dayChange, dayChangeText: r.dayChangeText,
       pnl: r.pnl, pnlPct: cost > 0 ? (100 * r.pnl) / cost : null, pnlDirection: r.pnlDirection,
       weightPct: base > 0 && r.marketValue !== null ? (100 * r.marketValue) / base : null,
-      sector, sectorText: sector || SECTOR_UNAVAILABLE, news: items, tier, why: ''};
+      sector, sectorText: sector || SECTOR_UNAVAILABLE, sectorSource: sector ? (r.sectorSource || null) : null, news: items, tier, why: ''};
   });
   const rank = {act: 0, watch: 1, info: 2};
   // order: act now, watch, info; inside a tier the biggest holding first, so the largest worry reads first
@@ -62,10 +64,13 @@ export function buildHoldingsView({rows = [], stories = [], closed = false} = {}
   const topThreePct = byValue.slice(0, 3).reduce((s, h) => s + h.weightPct, 0);
   const sectorTotals = new Map();
   let unknownPct = 0;
+  let unknownCount = 0;
   for (const h of byValue) {
     if (h.sector) sectorTotals.set(h.sector, (sectorTotals.get(h.sector) || 0) + h.weightPct);
-    else unknownPct += h.weightPct;
+    else { unknownPct += h.weightPct; unknownCount += 1; }
   }
+  // T-2454: where the sectors come from (the server names its NSE list per row), each source once
+  const sectorSources = [...new Set(holdings.map((h) => h.sectorSource).filter(Boolean))];
   const sectors = [...sectorTotals].map(([sector, pct]) => ({sector, pct})).sort((a, b) => b.pct - a.pct);
   return {
     holdings, excluded: valued.length - held.filter((h) => h.marketValue !== null).length,
@@ -75,7 +80,8 @@ export function buildHoldingsView({rows = [], stories = [], closed = false} = {}
     withNews: holdings.filter((h) => h.news.length),
     concentration: {largest: byValue[0] ? {symbol: byValue[0].symbol, pct: byValue[0].weightPct} : null, topThreePct: byValue.length ? topThreePct : null,
       perStock: byValue.map((h) => ({symbol: h.symbol, pct: h.weightPct}))},
-    sectors, sectorsKnown: sectors.length > 0,
-    sectorNote: sectors.length ? (unknownPct > 0.05 ? `${unknownPct.toFixed(1)}% of the portfolio has ${SECTOR_UNAVAILABLE}` : '') : `Sector split: ${SECTOR_UNAVAILABLE} from Kite`,
+    sectors, sectorsKnown: sectors.length > 0, sectorSources,
+    // T-2454: every holding without an official sector is counted, never folded into another sector
+    sectorNote: unknownCount ? `${SECTOR_UNAVAILABLE}: ${unknownCount} holding${unknownCount === 1 ? '' : 's'}, ${unknownPct.toFixed(1)}% of the portfolio` : '',
   };
 }
