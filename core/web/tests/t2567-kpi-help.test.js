@@ -29,10 +29,15 @@ function problems(text) {
 async function strips() {
   const {dashboardKpis, DASHBOARD_KPI_HELP} = await import('../components/dashboard/template.js');
   const {deskKpis, DESK_KPI_HELP} = await import('../components/desk/desk-kpis.js');
+  const {tradesKpis, historyKpis, TRADES_KPI_HELP} = await import('../components/personal/trades-kpis.jsx');
+  const {holdingsKpis, HOLDINGS_KPI_HELP} = await import('../components/portfolio/holdings-template.jsx');
   const lanes = {open: [], carried: [], closedToday: [], earlier: []};
   return {
     'T-2567 Dashboard': {help: DASHBOARD_KPI_HELP, tiles: [dashboardKpis({})]},
     'T-2568 Desk': {help: DESK_KPI_HELP, tiles: [deskKpis({lanes: []}, {}, NOW)]},
+    'T-2569 Trades': {help: TRADES_KPI_HELP, tiles: [tradesKpis({day: null, strip: null, lanes: null, ctx: {}, riskDay: null, loading: true}),
+      historyKpis({lanes, ctx: {}, range: {from: '2026-10-26', to: '2026-10-30'}, loading: false})]},
+    'T-2569 Holdings': {help: HOLDINGS_KPI_HELP, tiles: [holdingsKpis({})]},
   };
 }
 

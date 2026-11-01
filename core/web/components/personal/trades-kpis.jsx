@@ -41,11 +41,26 @@ export function ruleBreaks(lanes, ctx, tab = 'today') {
   return [...tally].map(([name, n]) => ({name, n})).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
 }
 
+/** T-2569: each KPI tile's (?) text on Trades › Today and History, the one place: what the number is and where it comes
+ *  from, then what to do when it is amber or red. Plain words only (tests/t2567-kpi-help.test.js). */
+export const TRADES_KPI_HELP = Object.freeze({
+  net: 'Today’s profit or loss on all your trades after charges, from the trades service’s day net of your Kite fills. Red means the day is down: check Rules broken and your open trades’ stops before the next trade.',
+  openpnl: 'The profit or loss of your open trades now, before charges, from the trades service’s live prices. Red means an open trade has reached its stop: look at Needs you in the list first.',
+  wonlost: 'How many of today’s closed trades made money and how many lost, from the trades service. Amber means fewer than half won: read the losing trades’ reviews in the list.',
+  giveback: 'How much of today’s best day net (after charges) you have given back since, from the trades service’s record of the day. Amber means you are below your best; it is a fact about your trades and nothing is blocked.',
+  broken: 'Your own trading rules broken on the trades this tab lists, by name (a trade without a stop counts as No stop), from the trades service’s checks. Red means at least one: the red chips above the list show those trades.',
+  periodnet: 'The profit or loss after charges of the closed trades in the chosen range, from the trades service. Red means the range lost money: Results by idea type in Performance shows where.',
+  winrate: 'The share of the range’s closed trades that made money after charges, from the trades service. Amber means fewer than half won: compare the average win and loss next to it.',
+  avgwinloss: 'The average profit of a winning trade and the average loss of a losing trade in the range, after charges, from the trades service. It is never red; a win much smaller than a loss needs a high win rate to break even.',
+  worstday: 'The day in the range with the biggest loss after charges, all its closed trades added, from the trades service. Amber means a losing day exists: open that day’s trades in the list to see what went wrong.',
+  trades: 'How many trades you closed in the range (shares sold from your holdings are not counted), from the trades service. It is never red; the line under it counts the rules broken in the range.',
+});
+
 function rulesTile(breaks, base, loading) {
   return {id: 'broken', label: 'Rules broken', ...base, loading, value: loading ? null : breaks.length ? `${breaks[0].name} ×${breaks[0].n}` : 'None',
     change: breaks.slice(1).map(b => `${b.name} ×${b.n}`).join(' · '), numeric: breaks.reduce((s, b) => s + b.n, 0),
     rules: [{op: '>', value: 0, state: 'crit'}, {op: '==', value: 0, state: 'ok'}],
-    help: 'Your measurable rules broken on the trades this tab lists, by name; "No stop" counts trades without a stop. The red chips in the list filter them.',
+    help: TRADES_KPI_HELP.broken,
     source: "the Tracker's rule checks on closed trades (review.checks) · trades without a stop"};
 }
 
@@ -73,7 +88,7 @@ export function tradesKpis({day, strip, lanes, ctx, loading, error, staleAfterS 
   return [
     // T-1012: an empty day is no trades closed, not zero and not "not available". T-2113: the one day-net KPI (lib
     // dayNetKpi): ₹0 + "no trades today" for a day without trades, the last session's figure + "Closed · <date>" off-market
-    na({...base, ...dayNetKpi(day, {id: 'net', label: 'Net today', loading, staleAfterS: base.staleAfterS}),
+    na({...base, ...dayNetKpi(day, {id: 'net', label: 'Net today', loading, staleAfterS: base.staleAfterS}), help: TRADES_KPI_HELP.net,
       ...(day?.day_net ? {} : {asOf: base.asOf, closed: base.closed,
         value: net === null && (trades === 0 || (trades === null && !error && !loading && !(lanes?.closedToday || []).length)) ? 'No trades' : net === null ? null : kpiMoney(net, {sign: true})}),
       ...(day?.day_net && (dn.closed || day.day_net.legs === 0) ? {} : {change: trades === null ? '' : `${trades} trade${trades === 1 ? '' : 's'} · after charges`}),
@@ -91,20 +106,20 @@ export function tradesKpis({day, strip, lanes, ctx, loading, error, staleAfterS 
       change: open.length ? `${open.length} open` : '', numeric: open.length ? unreal : null,
       state: open.some(r => r.p?.stop_reached || r.p?.risk_now?.stop_reached) ? 'crit' : undefined,
       rules: [{op: '<', value: 0, state: 'act'}],
-      help: "Your open trades' profit or loss now, before charges. Each open row says its money to the stop.",
+      help: TRADES_KPI_HELP.openpnl,
       source: 'Tracker personal/positions open rows · gross_since_entry',
       detail: <p>{strip?.open?.sub || 'gross · open trade rows'}{strip?.livePrices ? ` · ${strip.livePrices.text}` : ''}.</p>}),
     na({id: 'wonlost', label: 'Won / lost', ...base, loading, value: wins === null || losses === null ? null : `${wins} / ${losses}`, unit: 'trades',
       reason: wins === null || losses === null ? 'the Tracker day block has no wins / losses' : undefined,
       change: wins !== null && losses !== null && wins + losses > 0 ? `${Math.round((100 * wins) / (wins + losses))} % won` : '',
       numeric: wins !== null && losses !== null && wins + losses > 0 ? wins / (wins + losses) : null, rules: [{op: '<', value: 0.5, state: 'act'}],
-      help: 'Closed trades today that made money / lost money.', source: 'Tracker personal/positions day.wins / day.losses'}),
+      help: TRADES_KPI_HELP.wonlost, source: 'Tracker personal/positions day.wins / day.losses'}),
     // T-993 (owner 17 Oct, T-981): Profit given back from the day's best point of THE day net (recorded by the trades
     // service), with the Kept today line beside Net today: "Best today ₹8,200 at 10:41 · kept 62% · 3 trades since"
     na({id: 'giveback', label: 'Profit given back', ...base, loading, value: kept.value,
       reason: kept.value === null ? kept.reason : undefined,
       change: kept.line, numeric: kept.givenBack, rules: [{op: '>', value: 0, state: 'act'}],
-      help: "How much of today's best day net (after charges) you have given back since, and how much of it you keep now. A fact about your own trades; nothing is blocked.",
+      help: TRADES_KPI_HELP.giveback,
       source: 'trades service day.kept_today (keep_gains.kept_today: the running best of the day net)',
       detail: <div data-testid="keep-gains">
         {kept.line ? <p data-testid="keep-today-line">{kept.line}</p> : null}
@@ -145,20 +160,20 @@ export function historyKpis({lanes, ctx, range, loading, error}) {
       reason: why || (f.count && f.net === null ? 'no trade in this range has a net after charges yet' : undefined),
       change: [period, f.unknown ? `${f.unknown} without a net yet (not added)` : ''].filter(Boolean).join(' · '),
       rules: [{op: '<', value: 0, state: 'crit'}, {op: '>', value: 0, state: 'ok'}],
-      help: 'The net after charges of the closed trades in the range, as the Trade Tracker sends each one.', source: 'Tracker personal/trades net_since_entry'},
+      help: TRADES_KPI_HELP.periodnet, source: 'Tracker personal/trades net_since_entry'},
     {id: 'winrate', label: 'Win rate', loading, value: decided ? percentOf(f.wins / decided) : none, numeric: decided ? f.wins / decided : null,
       reason: why || (f.count && !decided ? 'no trade with a net yet' : undefined), change: decided ? `${f.wins} won of ${decided}` : '',
-      rules: [{op: '<', value: 0.5, state: 'act'}], help: 'Trades that made money after charges, of the trades with a net.'},
+      rules: [{op: '<', value: 0.5, state: 'act'}], help: TRADES_KPI_HELP.winrate},
     {id: 'avgwinloss', label: 'Average win / loss', loading, reason: why,
       value: f.avgWin === null && f.avgLoss === null ? none : `${kpiMoney(f.avgWin)} / ${kpiMoney(f.avgLoss, {sign: true})}`,
       change: f.avgWin !== null && f.avgLoss !== null ? `a win is ${fixed(f.avgWin / Math.abs(f.avgLoss), 1)}× a loss` : '',
-      help: 'The average net of a winning trade and of a losing trade in the range.'},
+      help: TRADES_KPI_HELP.avgwinloss},
     {id: 'worstday', label: 'Worst day', loading, reason: why, numeric: f.worstDay?.net ?? null,
       value: f.worstDay ? kpiMoney(f.worstDay.net, {sign: true}) : f.count ? 'No losing day' : 'No trades',
       change: f.worstDay ? istDateWeekday(`${f.worstDay.day}T12:00:00+05:30`) : '', rules: [{op: '<', value: 0, state: 'act'}],
-      help: 'The day in the range with the biggest net loss, all its closed trades added.'},
+      help: TRADES_KPI_HELP.worstday},
     {id: 'trades', label: 'Trades', loading, reason: why, value: loading ? null : String(f.count), unit: 'trades',
       change: [period, breaks ? `rules broken ${breaks}` : ''].filter(Boolean).join(' · '),
-      help: 'Closed trades in the range (shares sold from your holdings are not counted).'},
+      help: TRADES_KPI_HELP.trades},
   ];
 }
