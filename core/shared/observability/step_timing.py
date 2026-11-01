@@ -16,14 +16,20 @@ _ENTRY = re.compile(r"^\s*([A-Za-z0-9_-]{1,32})\s*;\s*dur=([0-9]+(?:\.[0-9]+)?)\
 
 class StepTimer:
     """Wall time per named step (perf_counter): ``lap(name)`` closes the step that began at the previous lap (or at
-    creation); a repeated name adds up. Steps keep the order first seen."""
+    creation); a repeated name adds up. Steps keep the order first seen. ``clock`` (seconds, default perf_counter) is
+    the test seam (T-2623: a test pins it instead of asserting elapsed time)."""
 
-    def __init__(self) -> None:
+    def __init__(self, clock=None) -> None:
+        self.clock = clock or time.perf_counter
         self.steps: dict[str, float] = {}
-        self._mark = time.perf_counter()
+        self._mark = self.clock()
+
+    def total(self) -> float:
+        """The sum of the steps so far, in milliseconds."""
+        return sum(self.steps.values())
 
     def lap(self, name: str) -> None:
-        now = time.perf_counter()
+        now = self.clock()
         self.steps[name] = self.steps.get(name, 0.0) + (now - self._mark) * 1000
         self._mark = now
 

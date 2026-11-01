@@ -28,7 +28,9 @@ export function AnswerLabel({research}) {
   return <span className="ui-chip" data-tone="info" data-source-label="rule" title="Fixed wording from MarketMind's code; no AI wrote it.">{RULE_TEXT_LABEL}</span>;
 }
 
-export function DrawerBody({symbol, item, indexName, now, research, error}) {
+export function DrawerBody({symbol, item, indexName, now, research, error, aiHidden = false}) {
+  // T-1082: with the owner's demo switch on, an answer a model wrote is not drawn (the cited sources still are)
+  const modelAnswer = research?.answer_source === 'model';
   const has = item && isNum(item.currentPrice) && Number(item.currentPrice) > 0;
   const age = item?.quoteTimestamp ? ageSeconds(item.quoteTimestamp, now) : null;
   const sources = research?.results || [];
@@ -44,7 +46,7 @@ export function DrawerBody({symbol, item, indexName, now, research, error}) {
       {error && <p role="alert" className={styles.unavailable}>{error}</p>}
       {/* T-1403: every AI answer names its provider and says not advice (the shared AiLabel). T-2451: only model
           output carries it; the server's fixed sentences (answer_source "rule_text") are labelled as rule text */}
-      {research && <p>{research.answer ? <><AnswerLabel research={research} /> {research.answer}</> : 'No research summary was returned.'}</p>}
+      {research && !(aiHidden && modelAnswer) && <p>{research.answer ? <><AnswerLabel research={research} /> {research.answer}</> : 'No research summary was returned.'}</p>}
       {research && (
         <ul className={styles.sources}>
           {!sources.length && <li>No supporting documents returned for this lookup.</li>}
@@ -57,13 +59,13 @@ export function DrawerBody({symbol, item, indexName, now, research, error}) {
       <p className={styles.from}>Research evidence is context; it does not approve a trade or validate a risk check.</p>
       <div className={styles.actions}>
         <a className={`${styles.btn} ${styles.primary}`} href={liveChartHref(symbol)}>Open in Live chart</a>
-        <a className={styles.btn} href="/system?tab=ai">AI library: System › AI</a>
+        {aiHidden ? null : <a className={styles.btn} href="/system?tab=ai">AI library: System › AI</a>}
       </div>
     </>
   );
 }
 
-export default function ResearchDrawer({symbol, item, indexName, now, onClose}) {
+export default function ResearchDrawer({symbol, item, indexName, now, onClose, aiHidden = false}) {
   const [research, setResearch] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -71,12 +73,12 @@ export default function ResearchDrawer({symbol, item, indexName, now, onClose}) 
     setResearch(null); setError('');
     askResearch({query: `Reported news and research for ${symbol}`, symbol})
       .then(r => { if (active) setResearch(r); })
-      .catch(() => { if (active) setError('Research evidence unavailable. Try again in AI -> News & knowledge.'); });
+      .catch(() => { if (active) setError('Research evidence unavailable. Try again later.'); });
     return () => { active = false; };
   }, [symbol]);
   return (
     <DrawerEntry open={Boolean(symbol)} id="research" openKey={symbol} onClose={onClose} title={`${symbol} · company research`}>
-      <DrawerBody symbol={symbol} item={item} indexName={indexName} now={now} research={research} error={error} />
+      <DrawerBody symbol={symbol} item={item} indexName={indexName} now={now} research={research} error={error} aiHidden={aiHidden} />
     </DrawerEntry>
   );
 }

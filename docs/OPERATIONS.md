@@ -200,7 +200,6 @@ Linux host the modes shown apply.
 | `secrets/service-token` | `/run/marketmind/service-token` (`MARKETMIND_SERVICE_TOKEN_FILE`), read-only in web and every MIA service, not ai | the write-route token between MIA services (T-1190), 32 random bytes as hex | folder 0750, file 0640, group 10001 on Linux | created once by `Run-Docker.ps1` when absent; to rotate delete it, then run the deploy (all services restart with the new one) | excluded |
 | `aiad-client/client-token` | `/run/aiad/client-token` (`AIAD_CLIENT_TOKEN_FILE`), read-only in server and ideas | MIA's AIAD client token (T-795) | read-only bind | `Run-Docker.ps1 -Action aiad-token` after deleting the file (it revokes the old client first); restart server and ideas | excluded |
 | `aiad-state/session_token` (in the `aiad-state` volume) | AIAD's own data dir, ai only | AIAD's local session token | 0600 (best effort) | new on every AIAD start | excluded (`data-volumes.json` aiad-state `exclude`) |
-| `secrets/backup-key` | `/run/marketmind-backup/backup-key` | backup encryption key | - | not created yet (owner 24 Oct: deferred, `data-volumes.json` backup_key) | never in a backup |
 
 No other file of the stack holds a secret: databases, logs, deploy evidence and the board must not contain one. A new
 secret file is added to this table, to the snapshot exclusions and

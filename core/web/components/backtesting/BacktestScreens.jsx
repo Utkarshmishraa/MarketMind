@@ -198,7 +198,7 @@ export function BacktestFamilies({family = null}) {
           check.state === 'missing' ? null : check.state === 'na' ? {id: 'closest', title: 'Closest to passing', state: 'na', reason: check.reason}
             : {id: 'closest', title: 'Closest to passing', urgency: 'info', count: check.rows.length, chip: <Chip tone="info">REPLAY</Chip>,
               body: check.state === 'empty' ? <>{check.old ? <GlanceRows scope="closest" label="Closest to passing" rows={oldRow(check)} /> : null}
-                <p className={own.line} data-testid="closest-empty" title="No idea type is waiting on its tests.">None waiting on tests</p></> : <Closest v={check} />,
+                <p className={own.line} data-testid="closest-empty" title="No idea type is waiting on its tests.">{check.why ? `None can pass yet: ${check.why}` : 'None waiting on tests'}</p></> : <Closest v={check} />,
               detail: <Checklist v={check} />,
               full: check.more ? <p className={own.line}>And {check.more} more further away</p> : undefined},
         ].filter(Boolean);

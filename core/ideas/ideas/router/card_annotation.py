@@ -219,9 +219,9 @@ def build(ctx: SimpleNamespace) -> None:
                 never.append(f"{event_type} is a notice, not an entry: it cannot be approved")
             policy = backtest_policy or {}
             if (mode == "live" and event_type in set(gate.get("entry_events") or [])
-                    and policy.get("mode") not in {"off", "shadow", "advisory", "enforce_negative"}
+                    and policy.get("mode") not in {"off", "advisory", "enforce_negative"}
                     and policy.get("allow_override") is not True):
-                # T-1357: enforce_negative leaves every entry it does not hold exactly as in shadow (its held cards go
+                # T-1357: enforce_negative leaves every entry it does not hold exactly as in advisory (its held cards go
                 # through the HELD_BACKTEST override path of the approve route); T-2261: advisory never needs ELIGIBLE
                 evidence = pay.get("backtest_gate")
                 if not isinstance(evidence, dict) or evidence.get("verdict") != "ELIGIBLE":
@@ -520,7 +520,7 @@ def build(ctx: SimpleNamespace) -> None:
                 loaded = risk_gate.load_config()
                 policy = loaded[0].get("backtest_gate") or {}
                 live_version = None
-                if policy.get("mode") not in {"off", "shadow"}:
+                if policy.get("mode") != "off":
                     try:
                         live_version = gate_store.current_version()
                     except Exception as exc:

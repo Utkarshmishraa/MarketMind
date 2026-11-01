@@ -1,4 +1,4 @@
-"""Personal trades: the user's own positions tracked against MIA rule levels (mocked the server / Orchestrator)."""
+"""Personal trades: the user's own positions tracked against MIA rule levels (mocked the server / ideas service)."""
 from __future__ import annotations
 
 import asyncio
@@ -20,11 +20,11 @@ NOW = datetime(2026, 10, 5, 10, 0, tzinfo=IST)
 
 
 class Upstream:
-    """The server + Orchestrator stand-in. Records every request; only GET to the server, POST to Orchestrator."""
+    """The server + ideas service stand-in. Records every request; only GET to the server, POST to ideas service."""
 
     def __init__(self):
         self.ltp, self.open, self.server_status = 52.0, True, 200
-        # T-400: 1R and the daily R come from the Orchestrator risk budget (Kite start-of-day cash); None = 404
+        # T-400: 1R and the daily R come from the ideas service risk budget (Kite start-of-day cash); None = 404
         self.budget: dict | None = {"one_r": 7000.0, "daily_limit_r": 3, "equity": 350000.0}
         # the underlying's LTP and ATR(14) per timeframe from the signal engine (None = unavailable)
         self.underlying: dict | None = None
@@ -174,12 +174,12 @@ def test_carry_outcome_and_user_idea_link_survive_tracker_restart(setup):
 
 def test_option_payload_explains_unknown_underlying_quote(setup):
     tracker, upstream, _ = setup
-    run(sync(upstream, tracker, NOW))  # the mocked Signal Engine returns 404
+    run(sync(upstream, tracker, NOW))  # the mocked data collector returns 404
     view = tracker.positions(NOW)["items"][0]
     assert view["underlying_ltp"] is None
     assert view["underlying_as_of"] is None
     assert view["underlying_source"] is None
-    assert view["underlying_reason"] == "Signal Engine returned HTTP 404"
+    assert view["underlying_reason"] == "data collector returned HTTP 404"
 
 
 @pytest.mark.parametrize("alias,canonical", [("NIFTY", "NIFTY 50"), ("BANKNIFTY", "NIFTY BANK")])
@@ -199,7 +199,7 @@ def test_index_underlying_alias_uses_signal_engine_canonical_name(setup, alias, 
 
 
 class IndexEngine(Upstream):
-    """T-850: a Signal Engine that, like the real one, keys index runtimes by their Kite spot name and answers an
+    """T-850: a data collector that, like the real one, keys index runtimes by their Kite spot name and answers an
     unknown name with 404 UNKNOWN_SYMBOL."""
 
     def __init__(self, known: dict[str, float]):
@@ -271,7 +271,7 @@ def test_index_leg_the_engine_does_not_track_stays_unavailable_with_the_reason(i
     tracker, upstream = index_setup
     leg = _legs_view(tracker, upstream, [index_leg("SENSEX", "SENSEX26O2081500CE", 81500.0, lot=20)])["SENSEX"]
     assert leg["underlying_ltp"] is None and leg["underlying_as_of"] is None and leg["underlying_source"] is None
-    assert leg["underlying_reason"] == "Signal Engine returned HTTP 404: SENSEX is not in its universe"
+    assert leg["underlying_reason"] == "data collector returned HTTP 404: SENSEX is not in its universe"
 
 
 def test_stop_near_then_stop_hit_once_each(setup):
@@ -740,7 +740,7 @@ def _phantom_from(record, today_close, **extra):
 def test_yesterdays_record_closed_by_mistake_is_superseded_by_todays_carried_leg(setup):
     """Live 8 Oct 2026 (22550 CE): the first sync closed the 7 Oct record with no fills, and today's carried leg
     holds the real figures. The mistaken record must not stay in today's list, where its unknown P&L kept the
-    Orchestrator's daily budget (and lots by risk) UNAVAILABLE all session."""
+    ideas service's daily budget (and lots by risk) UNAVAILABLE all session."""
     tracker, upstream, repo = setup
     t = [NOW + timedelta(minutes=m) for m in (0, 1)]
     scenario(upstream, [kite_row(350, 100.0, 95.0, overnight=350, close=100.0)], [])
@@ -840,7 +840,7 @@ def test_no_fills_means_unknown_pnl_never_zero_and_never_the_kite_day_average(se
 
 def test_limit_stop_alerts_are_retired_and_budget_is_sizing_only(setup):
     """R-083: one lot risks 3,150 at the rule stop -> NO LIMIT_* event, no tighter stop; sizing gives the facts only
-    (T-887: no 1R and no SKIP_SIZE, even when an older Orchestrator still serves a 1R of 3,000)."""
+    (T-887: no 1R and no SKIP_SIZE, even when an older ideas service still serves a 1R of 3,000)."""
     tracker, upstream, _ = setup
     upstream.budget = {"one_r": 3000.0, "daily_limit_r": 3, "equity": 150000.0}
     run(sync(upstream, tracker, NOW))
@@ -980,7 +980,7 @@ def _counting_positions(tracker):
 
 
 def test_t2258_costs_yaml_is_parsed_once_per_content_not_per_leg(setup, monkeypatch):
-    """Old code: backtest.outcomes.load_costs ran yaml.safe_load on every call (~6 ms each), once per leg view plus
+    """Old code: load_costs (then backtest.outcomes, now option_charges) ran yaml.safe_load on every call (~6 ms each), once per leg view plus
     the day block, day net and budget on every positions read. Same content -> one parse; the figures are unchanged."""
     import yaml
     import config_cache
@@ -998,7 +998,7 @@ def test_t2258_costs_yaml_is_parsed_once_per_content_not_per_leg(setup, monkeypa
     monkeypatch.setattr(yaml, "safe_load", counted)
     first = tracker.positions(None, "all")
     second = tracker.positions(None, "all")
-    from backtest.outcomes import load_costs
+    from option_charges import load_costs
     assert load_costs()["config_version"] == load_costs()["config_version"]
     costs_parses = len(parses)
     assert costs_parses <= 1, f"costs.yaml parsed {costs_parses} times for two positions reads (old: once per call)"

@@ -279,7 +279,6 @@
 .glossCard { position: fixed; right: 16px; bottom: 16px; z-index: var(--z-popover); width: min(380px, calc(100vw - 32px)); background: var(--s2); border: 1px solid var(--learnL); border-radius: var(--r-lg); padding: 12px 14px; box-shadow: var(--shadow2); display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
 .glossCard h3 { margin: 0; font-size: 14px; }
 
-.tourTarget { outline: 2px solid var(--learn); outline-offset: 3px; border-radius: var(--r-lg); }
 .details { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--s2); padding: 4px 12px; }
 .details > summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 .details[open] > summary { margin-bottom: 8px; }
@@ -363,6 +362,9 @@
 /* T-2582: four 20 px line slots (2 px apart), reserved before the ATM read lands: the skeleton, the lines and a message
    fill one fixed height */
 .signalsBox { height: 86px; overflow: hidden; }
+/* T-2561: What this means holds three lines (the one-sentence answer, its loading lines) whatever fills it */
+.meansBox { height: 66px; overflow: hidden; }
+.meansBox > p { margin: 0; }
 .signalsBox > p { margin: 0; }
 
 /* T-1394 port (gate 23 Oct): the question views were drawn for a wide panel; inside a one-column template card

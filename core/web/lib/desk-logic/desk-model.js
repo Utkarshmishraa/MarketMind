@@ -10,6 +10,7 @@
   const {percentOf, sentenceMoney, signedNumber} = require('../ui-core/money.js');   // T-2507: the shared rupee format (whole rupees, true minus)
   const {moneyFromEntry} = require('./fmt-core.js');   // T-2376: the one per-lot money rule
   const TF = require('../trade-focus.js');   // where an alert on your own trade opens (shared with the alert rail)
+  const {needsYou} = require('../alert-view.js');   // T-2592: the one alert view-model (needs you)
   const {num, price, words, istClock, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
   // T-1655: the Desk list's row model (buildDesk and everything it uses) lives in desk-rows.js, shared with the Charts list
@@ -261,26 +262,6 @@
     // and its rupee lines are gone); the four answers fold into the Decision card
     return {answers, next: String(p.next_text || p.next || ''), label: String(p.label || 'Facts in plain words - not advice')};
   }
-  // The '?' marks: the server's one glossary (GET /desk/day-policy `glossary`); without it this small local copy of the
-  // same terms, so a mark never shows blank. Facts only, never what to do.
-  const LOCAL_GLOSSARY = Object.freeze([
-    ['premium', ['option price', 'LTP', 'NOW'], 'The price of one option unit. One lot costs the premium times the lot size.'],
-    ['stop', ['SL', 'stop loss'], 'The price at which the idea is wrong. If the option price falls to it, the plan ends at a loss.'],
-    ['targets', ['T1', 'T2', 'T3'], 'The prices the plan aims for: T1 is the first, T2 the second, T3 the third.'],
-    ['entry', ['E'], 'The price at which the plan buys.'],
-    ['open interest', ['OI'], 'How many contracts of this option are still open in the market.'],
-    ['spread', ['bid', 'ask'], 'The gap between the best price buyers offer (bid) and sellers ask (ask). A wide gap costs money to exit.'],
-    ['reward:risk', ['R:R', 'RR'], 'The possible gain at a target divided by the possible loss at the stop.'],
-    ['expiry', ['expiry date'], 'The last day the option exists.'],
-    ['lot', ['lot size'], 'The fixed number of units the exchange lets you trade in one go for this contract.']]);
-  function glossaryText(term, glossary) {
-    const t = String(term || '').trim().toLowerCase();
-    if (!t) return '';
-    const hit = (glossary && Array.isArray(glossary.terms) ? glossary.terms : []).find(g => g && (String(g.term).toLowerCase() === t || (g.aka || []).some(a => String(a).toLowerCase() === t)));
-    if (hit && hit.text) return `${hit.term}: ${hit.text}`;
-    const loc = LOCAL_GLOSSARY.find(([k, aka]) => k === t || aka.some(a => a.toLowerCase() === t));
-    return loc ? `${loc[0]}: ${loc[2]}` : '';
-  }
   function heldInstrument(r) {   // a /monitor position or a closed-today leg
     const ts = String(r.tradingsymbol || ''), ex = String(r.exchange || '').toUpperCase(), k = String(r.kind || '').toUpperCase();
     const short = (num(r.quantity) && r.quantity < 0) || String(r.side || '').toUpperCase() === 'SELL';
@@ -432,7 +413,7 @@
     if (newest) {
       const a = newest.latest, crit = newest.tier === 'critical';
       const acts = [];
-      if (!readOnly && !isAcked(newest) && (newest.tier === 'critical' || newest.tier === 'action')) acts.push({id: 'ack', label: 'Acknowledge', group: newest.id});
+      if (!readOnly && needsYou(newest, isAcked(newest))) acts.push({id: 'ack', label: 'Acknowledge', group: newest.id});
       if (!readOnly && !isAcked(newest) && newest.tier === 'action') { acts.push({id: 'snooze', label: 'Snooze 5 min', minutes: 5, group: newest.id}); acts.push({id: 'snooze', label: 'Snooze 15 min', minutes: 15, group: newest.id}); }
       steps.push({n: 1, id: 'alert', title: 'Alert', state: crit && !isAcked(newest) ? 'now' : newest.tier === 'action' && !isAcked(newest) ? 'warn' : 'done',
         chip: {text: isAcked(newest) ? 'ACKNOWLEDGED' : newest.tier.toUpperCase(), tone: crit ? 'crit' : newest.tier === 'action' ? 'act' : 'info'},
@@ -776,29 +757,17 @@
     }
     return [kv('Status', words(s.status)), kv('Entry', price(s.entry))];
   }
-  // ── teaching (Teaching.dc.html): why-sentences from the rule behind a state, a glossary, Learn-mode lines ──────────────
+  // ── teaching (Teaching.dc.html): why-sentences from the rule behind a state and Learn-mode lines (the glossary is
+  //    lib/glossary.js, T-2551) ──────────────
   // Explanations name their source key; they explain the rule behind the number on screen and never advise or rank.
-  const GLOSSARY = Object.freeze([
-    ['Trade R', 'Trade R = result divided by this trade\'s own planned risk (entry to the stop recorded at entry).', 'Sizing and open risk on this desk are in rupees (no personal risk unit, T-882). Outcomes use trade R and need a stop at entry; never guessed.', 'T-353; T-887'],
-    ['Stop and trail', 'The stop is where the plan says the trade is wrong. A trail moves the stop towards profit after a target.', 'Only the rule stop and its trail. Never tightened to fit the cash; the cash changes the lot count.', 'R-083; ideas.yaml exits.trailing'],
-    ['Approval vs acknowledge', 'Monitor this idea = your recorded decision that MarketMind monitors a system alert (no order, not your trade). Acknowledge = "I have seen this alert".', 'Neither places an order. Acknowledging stops the highlight and the banner; the state stays.', 'T-283; alerts.yaml'],
-    ['No orders', 'Decision support only: MarketMind never places orders.', 'There is no order code; Kite is read through a read-only allowlist.', 'CLAUDE.md non-negotiable rules'],
-    ['UNAVAILABLE / fail-closed', 'A check that could not run. Fail-closed means it counts as not passed.', 'Alert-quality gates never show PASS with an UNAVAILABLE check; approving needs a written reason, or is impossible if BLOCKED.', 'D-006; risk_gate.py'],
-    ['Lots that fit', 'How many lots your Kite cash covers at one lot\'s cash cost (premium + buy charges).', 'Facts only: no personal limit applies (T-882). Information only.', 'risk_budget.py idea_sizing; T-882'],
-    ['Alert tiers', 'CRITICAL interrupts; ACTION is visible and quiet; Decide now is a highlight; INFO never interrupts.', 'Only alerts about trades you hold can be CRITICAL or ACTION. Square, triangle, diamond, circle: the shape carries the tier, not only the colour.', 'alerts.yaml tiers'],
-    ['Early-exit warning', 'A prompt that something moved against an open trade before the stop.', 'Display only; never moves the stop. Review the position; it is not a stop.', 'T-331; early_exit.yaml'],
-    ['Rule match (unproven)', 'A rule found the setup; that does not mean it makes money.', 'Shown with backtest n and the after-cost result; "edge NONE SHOWN" is the default.', 'D-008, D-009; T-363'],
-    ['Stop-limit entry', 'Buy only if the premium trades up to a trigger; the limit caps the price paid.', '"Above 96.00" means a stop-limit trigger at 96.00, never a plain limit (which fills at once below).', 'Trader review 7 Oct, item 2'],
-    ['Price ran past entry', 'The live premium is further above the entry than the chase limit allows.', 'The limit is the risk gate\'s premium_chase check (risk.yaml entry.max_premium_chase_percent); the desk never uses a number of its own.', 'risk.yaml; risk_gate.py'],
-  ]);
   const WHY_BY_CHIP = {
-    DECIDE: ['A rule matched and every risk check ran without a block, so it waits for your decision. No sound.', 'risk.yaml idea_gate', 'Rule match (unproven)'],
-    UNAVAILABLE: ['At least one risk check could not run, so the verdict is not PASS. The card is not takeable now until every check runs; read step 3.', 'risk_gate.py (fail-closed)', 'UNAVAILABLE / fail-closed'],
-    'GATE BLOCK': ['A risk check failed. The card is not takeable now: no written reason releases it.', 'risk.yaml idea_gate', 'UNAVAILABLE / fail-closed'],
-    BLOCKED: ['A server blocker (thin or missing quote, invalid levels, or a non-overridable check) stops approval. No override.', 'risk.yaml idea_gate.non_overridable_checks', 'UNAVAILABLE / fail-closed'],
-    'BACKTEST SAYS THIS LOSES': ['The backtest gate held this idea: its family loses money after costs in the backtest. It never chimes and is not takeable now: no written reason releases it.', 'risk.yaml backtest_gate', 'Rule match (unproven)'],
-    'RULES BROKEN': ['This trade of yours closed today with at least one of your own rules broken; "what happened, what to learn" is in step 7.', 'your Kite fills; risk gate limits; early_exit.yaml', 'Stop and trail'],
-    TEST: ['Replayed from recorded sessions. TEST data is never forwarded and never approvable.', 'test-mode (FT-07)', 'No orders'],
+    DECIDE: ['A rule matched and every risk check ran without a block, so it waits for your decision. No sound.', 'risk.yaml idea_gate', 'unproven'],
+    UNAVAILABLE: ['At least one risk check could not run, so the verdict is not PASS. The card is not takeable now until every check runs; read step 3.', 'risk_gate.py (fail-closed)', 'check-not-run'],
+    'GATE BLOCK': ['A risk check failed. The card is not takeable now: no written reason releases it.', 'risk.yaml idea_gate', 'check-not-run'],
+    BLOCKED: ['A server blocker (thin or missing quote, invalid levels, or a non-overridable check) stops approval. No override.', 'risk.yaml idea_gate.non_overridable_checks', 'check-not-run'],
+    'BACKTEST SAYS THIS LOSES': ['The backtest gate held this idea: its family loses money after costs in the backtest. It never chimes and is not takeable now: no written reason releases it.', 'risk.yaml backtest_gate', 'unproven'],
+    'RULES BROKEN': ['This trade of yours closed today with at least one of your own rules broken; "what happened, what to learn" is in step 7.', 'your Kite fills; risk gate limits; early_exit.yaml', 'stop-trail'],
+    TEST: ['Replayed from recorded sessions. TEST data is never forwarded and never approvable.', 'test-mode (FT-07)', 'decision-support'],
   };
   const STEP_LEARN = {
     alert: 'Only alerts about trades you hold can interrupt. Acknowledge means "seen"; it changes no state.',
@@ -814,7 +783,7 @@
     if (c) return {text: c[0], source: c[1], term: c[2]};
     return whyFromReason(row);
   }
-  // "Why am I seeing this": one line from the existing reason fields (glossary hook: `term` names the glossary entry).
+  // "Why am I seeing this": one line from the existing reason fields (`term` is the lib/glossary.js entry id).
   function whyFromReason(row) {
     const s = row.src || {};
     if (row.kind === 'idea') return {text: (s.payload?.detail?.reasons || row.idea?.reasons || [])[0] || `${words(s.payload?.event_type || 'idea')} rule matched (UNPROVEN).`, term: 'Rule match (unproven)', source: 'idea reasons'};
@@ -937,7 +906,7 @@
     const crit = [...(model.critical || [])].sort((x, y) => atOf(y.group) - atOf(x.group));
     const byId = id !== 'latest' && crit.find(c => hit(c.group));
     if (byId) return byId;
-    const open = model.rows.filter(r => r.lane !== 'ended').flatMap(r => (r.alerts || []).filter(g => !acked(g) && (g.tier === 'critical' || g.tier === 'action')).map(g => ({key: r.key, row: r, group: g})));
+    const open = model.rows.filter(r => r.lane !== 'ended').flatMap(r => (r.alerts || []).filter(g => needsYou(g, acked(g))).map(g => ({key: r.key, row: r, group: g})));
     const idea = id !== 'latest' ? model.rows.find(r => r.lane !== 'ended' && r.kind === 'idea' && String(r.src?.event_id ?? '') === id) : null;
     return (id !== 'latest' && open.find(o => hit(o.group))) || (idea ? {key: idea.key, row: idea, group: null} : null)
       || crit[0] || open.sort((x, y) => atOf(y.group) - atOf(x.group))[0] || null;
@@ -1083,15 +1052,15 @@
     const k = [];
     k.push({id: 'decide', label: 'Ready', loading, value: String(dec.total), unit: dec.total === 1 ? 'idea' : 'ideas', reason: monReason,
       change: newest ? `newest ${istClock(new Date(newest).toISOString())}` : '', state: dec.total ? 'dec' : 'info',
-      asOf: mon, staleAfterS: 60, source: 'GET /monitor queue desk_action TAKE: every check passes (server verdict)', help: 'Ideas on which every check passes; nothing else is ever listed here'});
+      asOf: mon, staleAfterS: 60, source: 'GET /monitor queue desk_action TAKE: every check passes (server verdict)'});
     const top = topReason(wat.rows);
     k.push({id: 'watch', label: 'Not takeable now', loading, value: String(wat.total), reason: monReason,
       change: wat.total && top ? top : '', state: 'info',
-      asOf: mon, staleAfterS: 60, source: 'GET /monitor queue desk_action WATCH: each with its one blocking reason', help: 'Ideas you cannot take now; each row says what blocks it'});
+      asOf: mon, staleAfterS: 60, source: 'GET /monitor queue desk_action WATCH: each with its one blocking reason'});
     const day = deskDayLine(desk, d.monitor);
     k.push({id: 'alerts', label: 'Alerts today', loading, value: day.alerted === null ? null : String(day.alerted),
       reason: monReason || 'GET /monitor has no notification summary', change: day.info || '', state: 'info',
-      asOf: mon, staleAfterS: 60, source: 'GET /monitor silenced (alerts that reached you today)', help: 'Idea alerts that reached you today; Review › Alert history lists every one'});
+      asOf: mon, staleAfterS: 60, source: 'GET /monitor silenced (alerts that reached you today)'});
     const b = d.watch?.bias || null;
     const side = b && b.state !== 'UNAVAILABLE' && b.side ? ({CALLS: 'Calls', PUTS: 'Puts', NONE: 'None'}[b.side] || words(b.side)) : null;
     const watchAt = at.watch || null;
@@ -1101,13 +1070,13 @@
       reason: closedContext ? context.line : b ? (b.reason || 'NIFTY bias unavailable') : 'GET /desk/watch not readable',
       change: closedContext ? context.age.text : b && b.since_ist ? `since ${b.since_ist}` : '', state: b && b.state === 'STALE' ? 'act' : 'info',
       asOf: closedContext ? now : watchAt && b && num(b.age_seconds) ? watchAt - b.age_seconds * 1000 : watchAt, staleAfterS: 600,
-      source: 'GET /desk/watch bias (NIFTY context rule, closed 5-minute bars): context, not a price and not a signal', help: 'Which side the NIFTY context rule favours today; context only'});
+      source: 'GET /desk/watch bias (NIFTY context rule, closed 5-minute bars): context, not a price and not a signal'});
     return k;
   }
   const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, SETTINGS, LANES: DESK_LANES, laneEmpty, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, FOLDED_ON_PHONE, ideaStage, endedCounts, laneOrder, lanesInOrder, viewRows, assetSections: R.assetSections, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, stopFillFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines,
-    unitOf, instrumentOf, plainOf, PLAIN_TONE, glossaryText, watchingRows, entryWaitRows, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, pastResults, deskDayLine,
+    unitOf, instrumentOf, plainOf, PLAIN_TONE, watchingRows, entryWaitRows, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, pastResults, deskDayLine,
     levelsOfItem, displayName, phaseOf, expiryFacts, decidedEntriesToday, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine,
-    capFold, floodGroups, closedReview, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle,
+    capFold, floodGroups, closedReview, riskDayFacts, cardFactLines, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle,
     carryFacts, GAP_TEXT,
     niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, familyEvidence, VERDICT_WORDS,
     ADVISORY_TEXT, lossPatternBanner, weakEntryOf, guardWarnings, dayReviewView, chaseOf, joinBacktestFamilies, joinSharedFacts,

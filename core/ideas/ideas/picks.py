@@ -339,7 +339,7 @@ def backtest_evidence(symbol: str, family: str | None, side: str, fno: bool, gat
     return {"baseline": block, "verdict": None, "n": int(n), "hit_rate": hit, "hit_rate_ci": None if hit is None else wilson(hit * n, int(n)),
             "mean_r_after_costs": None, "window": window,
             "source": f"backtest.core stats {found['primary']} (development, generated {found.get('generated_at')})",
-            "status": "SHADOW" if (gate_mode or "shadow") != "enforce" else "OK", "reason": found.get("reason")}
+            "status": "SHADOW" if (gate_mode or "off") != "enforce" else "OK", "reason": found.get("reason")}
 
 
 def ack_from_inbox(rows: list[dict]) -> dict:
@@ -1026,10 +1026,10 @@ class PicksService:
                 # gate for using a price (refresh_row fails closed when age is missing or too old).
                 await self._lookups(cfg, state, sources, symbols, live, refresh=engine == "STALE")
             if engine == "STALE":
-                notes.append("Signal engine scanner is stale; current candidate prices are checked per symbol. "
+                notes.append("data collector scanner is stale; current candidate prices are checked per symbol. "
                              "Missing or aged quotes remain unavailable and cannot trigger a pick.")
             elif engine == "UNREACHABLE":
-                notes.append("Signal engine is unreachable: live price, relative volume, tags and tick age are unavailable; "
+                notes.append("data collector is unreachable: live price, relative volume, tags and tick age are unavailable; "
                              "picks use the daily-scan fields only and no state changes from live prices.")
                 live = {}
             index = index_context(scanner, cfg) if engine == "OK" else None

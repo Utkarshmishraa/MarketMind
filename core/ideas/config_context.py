@@ -165,7 +165,7 @@ def _insight(market: dict, risk: dict | None, session_days: dict | None, era: di
     quality = _get(risk, "option_quality") or {}
     body = {
         "stale_after_seconds": _num(market.get("stale_after_seconds")),
-        "stale_source": "core/config/market_context.yaml stale_after_seconds (shared with the Orchestrator market-context card)",
+        "stale_source": "core/config/market_context.yaml stale_after_seconds (shared with the ideas service market-context card)",
         "live_sources": [str(s) for s in live if s] if isinstance(live, list) else None,
         "near_wall_pct": _num(_get(market, "walls", "near_wall_pct")),
         "atm_strikes_each_side": _num(_get(market, "buildup", "atm_strikes_each_side")),

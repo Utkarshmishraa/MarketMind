@@ -291,7 +291,7 @@ IST_ZONE_KNOWN: dict[str, tuple[int, str]] = {
     "core/broker/src/controllers/session_controller.py": (1, _SERVICE),
     "core/broker/src/controllers/system_controller.py": (1, _SERVICE),
     "core/broker/src/services/broker_positions.py": (1, _SERVICE),
-    "core/broker/src/services/chart_history_service.py": (2, _SERVICE),
+    "core/broker/src/services/chart_history_service.py": (1, _SERVICE),
     "core/broker/src/services/kite_auth_service.py": (1, _SERVICE),
     "core/broker/src/services/margins_service.py": (1, _SERVICE),
     "core/broker/src/services/market_data/dashboard_market.py": (1, _SERVICE),

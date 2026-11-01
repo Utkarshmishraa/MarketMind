@@ -8,6 +8,7 @@ import {useEffect, useRef, useState} from 'react';
 import {useDrawer} from '@/components/ui/Drawer';
 import {M, V, F, TOUR} from './desk-core';
 import styles from './Desk.module.css';
+import {glossaryFor} from '@/lib/glossary';   // T-2551: the one glossary (the Desk's entries included)
 
 const CASE = '[data-testid="desk-case"]';
 const rowEl = key => document.querySelector(`[data-testid="react-desk"] [data-testid="desk-row"][data-key="${CSS.escape(String(key))}"]`);
@@ -102,8 +103,8 @@ export function DeskHelp({onTour, onReview, learn = false, onLearn = null}) {
       <button type="button" className="ui-btn" data-testid="desk-tour-start" title="Replays the first-run tour. Skip ends it at any step; it never blocks a click."
         onClick={() => { drawer.close(); onTour(); }}>Take the tour ({TOUR.STEPS.length} steps, non-modal)</button>
       <h3>Glossary</h3>
-      <dl className={styles.gloss} data-testid="desk-glossary">{M.GLOSSARY.map(([term, plain, product, source]) => <div key={term}>
-        <dt>{term}</dt><dd>{`${plain} In MarketMind: ${product}`}</dd><dd className={styles.state}>{`Source: ${source}`}</dd></div>)}</dl>
+      <dl className={styles.gloss} data-testid="desk-glossary">{glossaryFor('desk').map(g => <div key={g.id}>
+        <dt>{g.term}</dt><dd>{g.text}</dd></div>)}</dl>
       <h3>Layout</h3>
       <button type="button" className="ui-btn" title="Today, Why no alert, and Alert history; Watching has its own Desk button"
         onClick={() => { drawer.close(); onReview(); }}>Review</button>

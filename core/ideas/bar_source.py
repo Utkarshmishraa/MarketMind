@@ -106,16 +106,21 @@ def option_bars_source(params: dict | None) -> str:
 History = Callable[[int, str, datetime, datetime], Awaitable[list[Candle]]]
 
 
-def insight_history(client, *, strict: bool = True, before: Callable[[], Awaitable[None]] | None = None) -> History:
+def insight_history(client, *, strict: bool = True, before: Callable[[], Awaitable[None]] | None = None,
+                    recheck: Callable[[bool], None] | None = None) -> History:
     """The Orchestrator's ONE client of the market_data history endpoint (T-1176): the only caller of
     ``ideas.candles.fetch_zerodha_candles`` outside tests (guard tests/ops/test_t1176_one_history_gateway.py).
     ``before`` runs ahead of every request (the ideas service's limiter slot and per-lane count). ``strict`` keeps the
-    E-008 typed failures (KiteHistoryError); a rejected token always raises PermissionError."""
+    E-008 typed failures (KiteHistoryError); a rejected token always raises PermissionError. ``recheck`` (T-2638): the
+    read is market_data's re-adjust check and the callable receives its ``readjusted`` flag (a plain read's call is
+    unchanged)."""
+    extra = {"recheck": recheck} if recheck is not None else {}
+
     async def history(token: int, interval: str, start: datetime, end: datetime) -> list[Candle]:
         if before is not None:
             await before()
         return await _candles.fetch_zerodha_candles(client=client, instrument_token=token, interval=interval,
-                                                    from_dt=start, to_dt=end, strict=strict)
+                                                    from_dt=start, to_dt=end, strict=strict, **extra)
     return history
 
 

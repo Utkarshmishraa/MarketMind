@@ -55,8 +55,8 @@ def test_decision_envelope_builds_explainable_risk_and_levels():
     assert len(result["plan"]["entryRationale"]) >= 2
     assert result["investmentReadiness"]["value"] == 11
     assert result["coverage"][1]["displayStatus"] == "Pending data"
-    # T-1177: the envelope never sizes; it names the Desk (Orchestrator) as the only sizing source
-    assert result["positionSizing"] == {"status": "desk", "source": "Orchestrator (Desk)",
+    # T-1177: the envelope never sizes; it names the Desk (ideas service) as the only sizing source
+    assert result["positionSizing"] == {"status": "desk", "source": "ideas service (Desk)",
                                         "reason": "Sizing comes from the Desk."}
 
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -243,6 +244,7 @@ async def fetch_zerodha_candles(
     to_dt: datetime,     # UTC aware
     *,
     strict: bool = False,
+    recheck: Callable[[bool], None] | None = None,
 ) -> list[Candle]:
     """Fetch and parse historical candles through the shared Insight data service (the one Kite history gateway).
 
@@ -251,7 +253,10 @@ async def fetch_zerodha_candles(
 
     market_data holds the Kite session, so no Kite base URL or credentials are passed in (orphan sweep 22 Oct).
     A rejected token always raises PermissionError. Any other failure logs a warning and returns [] by default (chart
-    and pipeline callers treat that as "no data"); with ``strict=True`` it raises KiteHistoryError instead (E-008)."""
+    and pipeline callers treat that as "no data"); with ``strict=True`` it raises KiteHistoryError instead (E-008).
+    T-2638 ``recheck``: the read is market_data's re-adjust check (``recheck=true``: the range read fresh from Kite once
+    per token, interval and trading session there, T-2636); the callable receives the body's ``readjusted`` (market_data
+    saw a held close move and dropped the token's held days) once the read succeeded."""
     zerodha_interval = _INTERVAL_MAP.get(interval, interval)
     interval_minutes = _INTERVAL_MINUTES.get(interval, 1)
 
@@ -260,6 +265,8 @@ async def fetch_zerodha_candles(
     to_str = to_dt.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S")
 
     params: dict[str, str] = {"from": from_str, "to": to_str}
+    if recheck is not None:
+        params["recheck"] = "true"
 
     try:
         response = await client.get(f"{_insight_data_base()}/api/market/historical/{instrument_token}/{zerodha_interval}",
@@ -273,6 +280,7 @@ async def fetch_zerodha_candles(
         if payload.get("provider") != "KITE":
             raise ValueError("Invalid shared historical response")
         raw: list[list] = payload["candles"]
+        readjusted = bool(payload.get("readjusted"))
     except PermissionError:
         raise
     except httpx.HTTPStatusError as exc:
@@ -288,6 +296,8 @@ async def fetch_zerodha_candles(
             raise KiteHistoryError(f"{type(exc).__name__} for token {instrument_token} {interval}") from exc
         return []
 
+    if recheck is not None:
+        recheck(readjusted)
     if not raw:
         return []
 

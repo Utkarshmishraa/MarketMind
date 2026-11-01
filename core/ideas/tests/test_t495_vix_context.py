@@ -57,7 +57,7 @@ def test_t848_the_daily_scan_stores_india_vix_bars_that_the_card_reads(tmp_path,
     vix = series([12.0 + (i % 9) for i in range(300)], last=target)
     asked = []
 
-    async def history(token, interval, start, end):
+    async def history(token, interval, start, end, recheck=None):   # T-2638: the daily scan may ask for a re-adjust read
         asked.append((token, interval))
         return [b for b in vix if start.date() <= b.session <= end.date()] if token == vc.KITE_TOKEN else []
 

@@ -26,6 +26,8 @@ DATA_ROOT = "${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/"
 # T-2358: the one bind outside the data root (the checkout's docs folder, read-only, for the live board); its rule is
 # in tests/ops/test_docker_compose_contract.py
 BOARD_BIND = "${MARKETMIND_BOARD_DIR:?Run Run-Docker.ps1 first}"
+DEPLOY_LOG_BIND = "${MARKETMIND_DEPLOY_LOG_DIR:?Run Run-Docker.ps1 first}"   # T-2589: the host deploy evidence folder, read-only
+CHECKOUT_BINDS = {BOARD_BIND, DEPLOY_LOG_BIND}
 PS_RUNNER = (DOCKER / "Run-Docker.ps1").read_text(encoding="utf-8-sig")
 
 
@@ -69,7 +71,7 @@ def test_every_hot_path_is_a_nocopy_volume_and_binds_are_only_the_kept_list():
             used.add(mount["source"])
         else:
             assert mount["type"] == "bind", (name, mount)
-            if mount["source"] == BOARD_BIND:
+            if mount["source"] in CHECKOUT_BINDS:
                 continue
             host = mount["source"].removeprefix(DATA_ROOT)
             assert mount["source"].startswith(DATA_ROOT) and host in KEPT, (name, host)
@@ -112,7 +114,7 @@ def test_secrets_are_never_volumes_or_copied():
 
 # ── both runners in sync ─────────────────────────────────────────────────────────────────────────────────────────────
 def _bind_dirs() -> set[str]:
-    return {m["source"].removeprefix(DATA_ROOT) for _n, m in _mounts() if m["type"] == "bind" and m["source"] != BOARD_BIND}
+    return {m["source"].removeprefix(DATA_ROOT) for _n, m in _mounts() if m["type"] == "bind" and m["source"] not in CHECKOUT_BINDS}
 
 
 def test_windows_runner_creates_exactly_the_bind_folders_and_prepares_the_volumes():

@@ -461,9 +461,9 @@ settings:
     path: backtest_gate.mode
   default: advisory
   label: Backtest gate mode
-  meaning: 'off: nothing. shadow: a verdict is stored and shown, routing unchanged. enforce: only backtest-eligible ideas enter the approval inbox; missing or unproven evidence is held. enforce_negative: only an idea whose backtest expectancy after costs is negative is held (no sound, not in To decide, listed under Held by backtest with its numbers); every other idea is routed as in shadow. advisory: the verdict is stored and shown on every card, nothing is held and the Desk''s Ready to take never waits on it (shown as an advisory line); every other check still gates Ready.'
+  meaning: 'off: nothing. enforce: only backtest-eligible ideas enter the approval inbox; missing or unproven evidence is held. enforce_negative: only an idea whose backtest expectancy after costs is negative is held (no sound, not in To decide, listed under Held by backtest with its numbers); every other idea is routed as in advisory. advisory: the verdict is stored and shown on every card, nothing is held and the Desk''s Ready to take never waits on it (shown as an advisory line); every other check still gates Ready.'
   unit: mode
-  range: off | shadow | advisory | enforce | enforce_negative
+  range: off | advisory | enforce | enforce_negative
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
   enforcement: ENFORCED
@@ -677,6 +677,28 @@ settings:
     route: POST /api/ideas/ui-prefs/switches/option_bars_lease_picks (service token + the web proxy's owner marker; viewers read only)
     applies: on the next fast pass, no restart; effective value in GET /api/ideas/ideas/status timeliness.bar_source.switches
   note: 'T-2430 (lead 31 Oct 2026): a live load change (more WebSocket subscriptions, one market-data back-fill read per new lease), so its own default-off switch. A load control, not a market value.'
+- id: ops.ai_hidden
+  group: ops
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: ai_hidden
+  default: false
+  label: Hide AI for a demo
+  meaning: 'T-1082: on = the trader''s pages draw no AI element (the Desk''s AI note card, the Dashboard research drawer''s AI answer, the News AI summaries and their chips, the AI links in the menu); off = AI shows as usual (each answer labelled with its provider). Read only by the web app (core/web/lib/ai-visibility.js); decisions, alerts and every computed value ignore it.'
+  unit: on/off
+  range: true | false
+  risk_class: DISPLAY
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'In session, with no deploy: System > Storage and settings > Every setting, "Hide AI for a demo" (owner only; the pages follow within a minute; who, when and the previous value are recorded). The file value is the default when no owner value is set.'
+  runtime_override:
+    by: owner
+    store: ui_prefs switch.ai_hidden (core/ideas/runtime_switches.py; the newest row wins over the file)
+    route: POST /api/ideas/ui-prefs/switches/ai_hidden (service token + the web proxy's owner marker; viewers read only)
+    applies: the next time a page reads the switches (within a minute), no restart
+  note: 'T-1082 (owner 1 Nov 2026): a presentation switch for client demos, not a market value. Default off.'
 - id: data.option_bars_pick_lease_max
   group: data
   source:
@@ -2196,6 +2218,23 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: engine.observed_sample
+  group: engine
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: monitoring.observed_sample_seconds
+  default: 10
+  label: Observed-signal price sample
+  meaning: 'T-2616: how often the ideas service samples the price of each running observed signal (its best and worst move, frozen-price flag and partial outcome are built from these samples), only while the session runs. The read never samples.'
+  unit: seconds
+  range: 5-30
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Kept at the old read-driven rate (one Desk read every 10 s), so the outcome accuracy is no worse; no primary source.'
 - id: alerts.quote_stale
   group: alerts
   source:
@@ -2600,6 +2639,79 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-1023 (18 Oct 2026): design or operations value, a data-freshness cut-off (how old a number may be and still count as live), an operations rule; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
+- id: rules.regime_policy_version
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/regime_policy.yaml
+    path: version
+  default: 1
+  label: 'Regime thresholds: policy version'
+  meaning: 'T-1161: the version of the regime classifier thresholds below; every change raises it, and each classification carries policy_version v<version>-<content hash> so a card or study says which policy decided it.'
+  unit: version
+  range: whole number >= 1
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: 'ideas/ideas/regime.py policy() refuses a missing or invalid file (RegimePolicyError); tests core/ideas/tests/test_t1161_regime_policy.py.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.regime_rsi_momentum
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/regime_policy.yaml
+    path: rsi_momentum
+  default:
+    bull_band: 55
+    bear_band: 45
+  label: 'Regime: RSI momentum bands'
+  meaning: 'RSI(14) at or above bull_band (and up to Wilder''s 70) counts bullish, below bear_band (and down to 30) bearish, in the market-regime classifier (ideas/ideas/regime.py). Was the RSI_BULL_BAND / RSI_BEAR_BAND constants (T-875), values unchanged.'
+  unit: RSI points
+  range: 30 < bear_band < bull_band < 70
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'regime.classify_regime reads them through regime.policy(); invalid order or units are refused (T-1161 tests).'
+  decided_by: ARCHITECT
+  how_to_change: 'Only through a recorded study (T-1153 / T-1155) and the owner''s approval; raise version.'
+- id: rules.regime_atr_pct
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/regime_policy.yaml
+    path: atr_pct
+  default:
+    low: 0.3
+    normal: 0.8
+    high: 1.5
+  label: 'Regime: ATR% volatility buckets'
+  meaning: 'ATR(14) as percent of price: below low = LOW, below normal = NORMAL, below high = HIGH, at or above high = EXTREME volatility in the market-regime classifier. Was the ATR_PCT_LOW / NORMAL / HIGH constants (T-875), values unchanged.'
+  unit: percent of price
+  range: 0 < low < normal < high <= 20
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'regime.classify_regime reads them through regime.policy(); invalid order or units are refused (T-1161 tests).'
+  decided_by: ARCHITECT
+  how_to_change: 'Only through a recorded study (T-1153 / T-1155) and the owner''s approval; raise version.'
+- id: rules.regime_vwap_band
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/regime_policy.yaml
+    path: vwap_band
+  default: 0.001
+  label: 'Regime: VWAP band'
+  meaning: 'Price beyond VWAP by more than this fraction (0.001 = 0.1 %) counts as ABOVE / BELOW in the market-regime classifier. Was the VWAP_BAND constant (T-875), value unchanged.'
+  unit: fraction of price
+  range: 0 < band < 0.05
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'regime.classify_regime reads it through regime.policy(); an invalid value is refused (T-1161 tests).'
+  decided_by: ARCHITECT
+  how_to_change: 'Only through a recorded study (T-1153 / T-1155) and the owner''s approval; raise version.'
 - id: data.context_walls
   group: data
   source:
@@ -3612,6 +3724,57 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
+- id: ops.memory_series_keep_days
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: MEMORY_SERIES_KEEP_DAYS
+  default: '14'
+  label: Memory history kept
+  meaning: How many days of the hourly per-service memory samples the host watchdog keeps (local-data/docker/watchdog/memory.jsonl).
+  unit: days
+  range: 3-60
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
+  note: 'T-2603 (1 Nov 2026): a file-size choice, not a market fact.'
+- id: ops.memory_series_warn_pct
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: MEMORY_SERIES_WARN_PCT
+  default: '75'
+  label: Service memory warning
+  meaning: System > Services shows a service's memory line in the warning colour when it uses more than this share of its container limit. Display only; nothing is restarted.
+  unit: '% of the container limit'
+  range: 50-95
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
+  note: 'T-2603 (1 Nov 2026): first value, chosen before any memory history existed; the series it reads is what will calibrate it.'
+- id: ops.memory_series_growth_mb_per_hour
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: MEMORY_SERIES_GROWTH_MB_PER_HOUR
+  default: '50'
+  label: Service memory growth warning
+  meaning: System > Services shows a service's memory line in the warning colour when it has grown faster than this since its container started (measured over at least an hour). Display only; nothing is restarted.
+  unit: MB per hour
+  range: 10-500
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
+  note: 'T-2603 (1 Nov 2026): first value; ideas went from about 432 MB to 1.3 GB over 14-21 Oct (T-2595), but no hourly series existed to set it.'
 - id: ops.batch_jobs
   group: ops
   source:
@@ -4644,7 +4807,7 @@ settings:
   risk_class: TRADING_RULE
   status: UNCALIBRATED
   enforcement: ADVISORY
-  enforcement_evidence: Gate eligibility thresholds; the backtest gate is in shadow mode.
+  enforcement_evidence: Gate eligibility thresholds; the backtest gate is advisory (shown, never holding).
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.backtest_stats
@@ -4684,7 +4847,7 @@ settings:
   risk_class: TRADING_RULE
   status: UNCALIBRATED
   enforcement: ADVISORY
-  enforcement_evidence: Cache of the backtest gate statistics, which are shown, not enforced (shadow mode).
+  enforcement_evidence: Cache of the backtest gate statistics, which are shown, not enforced (advisory mode).
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.backtest_modelled
@@ -5474,7 +5637,7 @@ settings:
   risk_class: TRADING_RULE
   status: UNVALIDATED
   enforcement: ADVISORY
-  enforcement_evidence: Family labels and status for evidence and picks display; the gate they feed is in shadow mode.
+  enforcement_evidence: Family labels and status for evidence and picks display; the gate they feed is advisory.
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.context_live_sources
@@ -7054,7 +7217,7 @@ code_constants:
   # fails the guard), status and meaning; VALIDATED needs primary-source evidence. OPERATIONS / PROTOCOL / MATH /
   # DISPLAY: a reason. Effective values are still read from the code; nothing reads a value from here.
   # GUARD: ideas/tests/test_settings_registry.py (settings_overview.code_constant_problems).
-  scope: ["core/ideas", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/broker/src/services/signal_params.py"]   # T-2145: option facts moved here; T-2455: the server scan parameters
+  scope: ["core/ideas", "core/trades", "core/market_data", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/broker/src/services/signal_params.py"]   # T-2145: option facts moved here; T-2455: the server scan parameters; T-2594: the trades and market-data services
   constants:
   - {file: core/broker/src/services/signal_params.py, name: SIGNAL_PARAMS, class: TRADING_VALUE, value: {"breakout_score_threshold": 1.2, "buy_score_threshold": 0.75, "buy_watch_score_threshold": 0.4, "watch_score_threshold": 0.1, "watch_negative_score_threshold": -0.35, "book_profit_watch_score_threshold": -0.75, "sell_score_threshold": -1.2, "actionable_confidence_floor": 0.8, "informational_confidence_floor": 0.72, "actionable_confidence_relax_max": 0.08, "actionable_confidence_tighten_max": 0.04, "breakout_volume_floor": 1.3, "breakout_volume_relax_max": 0.3, "breakout_volume_tighten_max": 0.3, "partial_confidence_margin": 0.04, "partial_volume_margin": 0.2, "rsi_oversold_strong_weight": 0.3, "rsi_oversold_weight": 0.15, "rsi_neutral_weight": 0.05, "rsi_overbought_weight": 0.2, "rsi_overbought_strong_weight": 0.3, "macd_positive_weight": 0.3, "sma200_trend_weight": 0.25, "sma50_trend_weight": 0.2, "sma20_trend_weight": 0.15, "bollinger_extreme_weight": 0.2, "support_proximity_weight": 0.2, "resistance_proximity_weight": 0.2, "breakout_confirmation_weight": 0.65, "breakout_confirmation_volume_ratio": 1.5, "breakout_confirmation_pct_change": 2.5, "entry_adverse_day_watch_pct": -2.0, "entry_adverse_day_block_pct": -5.0, "entry_risk_reward_watch_floor": 1.5, "entry_risk_reward_block_floor": 1.0, "entry_resistance_gap_watch_pct": 2.0, "entry_resistance_gap_block_pct": 1.0, "entry_day_chase_watch_pct": 6.0, "entry_day_chase_block_pct": 9.0, "entry_rsi_watch_threshold": 75.0, "entry_rsi_block_threshold": 80.0, "entry_exceptional_volume_ratio": 3.0, "entry_exceptional_breakout_quality_floor": 0.8, "confidence_penalty_rsi_watch_threshold": 75.0, "confidence_penalty_rsi_block_threshold": 85.0, "confidence_penalty_day_move_watch_pct": 8.0, "confidence_penalty_day_move_block_pct": 15.0, "confidence_penalty_support_distance_watch_pct": 8.0, "confidence_penalty_support_distance_block_pct": 12.0, "confidence_penalty_near_52w_high_pct": 1.5, "confidence_penalty_rsi_watch": 0.06, "confidence_penalty_rsi_block": 0.12, "confidence_penalty_day_move_watch": 0.06, "confidence_penalty_day_move_block": 0.12, "confidence_penalty_support_distance_watch": 0.05, "confidence_penalty_support_distance_block": 0.1, "confidence_penalty_near_52w_high": 0.05, "confidence_penalty_exceptional_relief_factor": 0.5, "breakout_close_buffer_pct": 0.15, "breakout_close_near_high_pct": 1.5, "breakout_quality_confidence_floor": 0.76, "breakout_market_breadth_floor": 0.48, "breakout_sector_strength_floor": 0.5, "indicator_single_cap": 0.35}, status: UNCALIBRATED,
      meaning: "T-2455 (owner 30 Oct 2026): the server technical-scan score weights, entry-gate limits and alert confidence floors (market_data_service, ticker_intelligence_service). Frozen at the last calibrated state (the code defaults; the live parameter store held no saved profile) when the old signal calibration stack was retired; no primary source, never backtest certified, so UNCALIBRATED and advisory scan context only"}
@@ -7139,22 +7302,10 @@ code_constants:
      meaning: "family-wise alpha of the Holm correction on paper scores (a statistical convention)"}
   - {file: core/ideas/personal_day_review.py, name: FLIP_WINDOW_DEFAULT, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,
      meaning: "minutes within which a re-entry counts as a flip (owner 22 Oct; guardrails.yaml may override; advisory)"}
-  - {file: core/ideas/ideas/regime.py, name: ATR_PCT_HIGH, class: TRADING_VALUE, value: 1.5, status: UNCALIBRATED,
-     meaning: "ATR14 % at or above = EXTREME (T-1161 versions these)"}
-  - {file: core/ideas/ideas/regime.py, name: ATR_PCT_LOW, class: TRADING_VALUE, value: 0.3, status: UNCALIBRATED,
-     meaning: "ATR14 % of price below = LOW volatility (T-1161 versions these)"}
-  - {file: core/ideas/ideas/regime.py, name: ATR_PCT_NORMAL, class: TRADING_VALUE, value: 0.8, status: UNCALIBRATED,
-     meaning: "ATR14 % NORMAL/HIGH boundary (T-1161 versions these)"}
-  - {file: core/ideas/ideas/regime.py, name: RSI_BEAR_BAND, class: TRADING_VALUE, value: 45, status: UNCALIBRATED,
-     meaning: "RSI momentum band for bearish (T-1161 versions these)"}
-  - {file: core/ideas/ideas/regime.py, name: RSI_BULL_BAND, class: TRADING_VALUE, value: 55, status: UNCALIBRATED,
-     meaning: "RSI momentum band for bullish (T-1161 versions these)"}
   - {file: core/ideas/ideas/regime.py, name: RSI_OVERBOUGHT, class: TRADING_VALUE, value: 70, status: UNVALIDATED,
      meaning: "RSI overbought level (Wilder 1978, a book, not a primary market source)"}
   - {file: core/ideas/ideas/regime.py, name: RSI_OVERSOLD, class: TRADING_VALUE, value: 30, status: UNVALIDATED,
      meaning: "RSI oversold level (Wilder 1978)"}
-  - {file: core/ideas/ideas/regime.py, name: VWAP_BAND, class: TRADING_VALUE, value: 0.001, status: UNCALIBRATED,
-     meaning: "distance from VWAP that counts as ABOVE / BELOW (T-1161 versions these)"}
   - {file: core/ideas/session.py, name: _CLOSING_BEFORE_CLOSE, class: TRADING_VALUE, value: 10, status: UNCALIBRATED,
      meaning: "minutes before close where the session phase becomes CLOSING"}
   - {file: core/ideas/session.py, name: _LATE_BEFORE_CLOSE, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,
@@ -7298,7 +7449,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/router/card_annotation.py, class: OPERATIONS, names: ["ANNOTATE_CONCURRENCY", "ANNOT_CONFIG_TTL", "FACTS_CACHE_SECONDS", "GET_QUOTE_WAIT_S", "LIGHT_CACHE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ideas/router/idea_lists.py, class: OPERATIONS, names: ["IDEAS_LIST_CACHE_SECONDS"],
+  - {file: core/ideas/ideas/router/idea_lists.py, class: OPERATIONS, names: ["IDEAS_LIST_CACHE_SECONDS", "SLOW_BUILDS_KEPT", "SLOW_BUILD_MS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/router/monitor_view.py, class: OPERATIONS, names: ["MONITOR_IDLE_REVALIDATE_SECONDS", "MONITOR_SLOW_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
@@ -7412,6 +7563,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/reconcile_sample.py, class: OPERATIONS, names: ["TOP_EXAMPLES"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/collector/spool.py, class: OPERATIONS, names: ["MINUTES_WRITE_EVERY_S"],
+     reason: "T-2457: how often the day spool's per-minute tick and bar counts (minutes.json) are written; bookkeeping only"}
   - {file: core/collector/service.py, class: OPERATIONS, names: ["IDLE_RETRY_DEFAULT_S", "INDEX_JOIN_WAIT_S", "REFILL_RETRY_S", "RETRY_WINDOW", "SESSIONS_MARGIN", "SKEW_SAMPLES", "TICK_LOOP_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/validation.py, class: MATH, names: ["_PER_UNIT_SCALE"],
@@ -7422,3 +7575,53 @@ code_constants:
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
   - {file: core/strategy_lab/user_replay.py, class: MATH, names: ["TF_MIN"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
+  - {file: core/market_data/atm_api.py, name: SCORE_BAND_HIGH, class: TRADING_VALUE, value: 85, status: UNCALIBRATED,
+     meaning: "T-2594: the ATM signal score at or above which a strike reads HIGH (no primary source; shown UNCALIBRATED)"}
+  - {file: core/market_data/atm_api.py, name: SCORE_BAND_MEDIUM, class: TRADING_VALUE, value: 70, status: UNCALIBRATED,
+     meaning: "T-2594: the ATM signal score at or above which a strike reads MEDIUM (no primary source; shown UNCALIBRATED)"}
+  - {file: core/market_data/chain.py, name: STRIKES_EACH_SIDE, class: TRADING_VALUE, value: 20, status: UNCALIBRATED,
+     meaning: "T-2594: strikes each side of the money the option chain carries (the puts vs calls near-price window, ATM +-20 in the drawer)"}
+  - {file: core/market_data/chain.py, name: LIVE_MAX_AGE_SECONDS, class: TRADING_VALUE, value: 120, status: UNCALIBRATED,
+     meaning: "T-2594: a Kite chain quote older than this many seconds is not LIVE (readers still judge the quote timestamp; ideas rejects one over 60 s)"}
+  - {file: core/market_data/domain/chain_view.py, name: ATM_BAND_STEPS, class: TRADING_VALUE, value: 2, status: UNCALIBRATED,
+     meaning: "T-2594 (T-1175): the chain rows that decide LIVE are the strikes within this many steps of the money"}
+  - {file: core/market_data/domain/chain_view.py, name: ENGINE_TICK_MAX_AGE, class: TRADING_VALUE, value: 10.0, status: UNCALIBRATED,
+     meaning: "T-2594 (T-1314): an engine stream tick older than this many seconds is not used as a live price"}
+  - {file: core/market_data/options.py, name: DEFAULT_WALL_WEAK_MARGIN_PCT, class: TRADING_VALUE, value: 15.0, status: UNCALIBRATED,
+     meaning: "T-2594: an option wall whose OI leads the runner-up by less than this percent is called weak (its identity may flip)"}
+  - {file: core/market_data/kite.py, class: PROTOCOL, names: ["QUOTE_BATCH"],
+     reason: "instruments per Kite /quote call, below Kite's limit of 500: a contract with the broker API, not a tunable value"}
+  - {file: core/market_data/api.py, class: OPERATIONS, names: ["FLUSH_SAFE_AFTER_IST"],
+     reason: "T-826: the IST time after which Kite's morning token flush is over, so a login is kept: broker plumbing, no trading value"}
+  - {file: core/market_data/api.py, class: PROTOCOL, names: ["_STATUS_HTTP"],
+     reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
+  - {file: core/market_data/chain.py, class: OPERATIONS, names: ["ENGINE_RETRY", "ENGINE_TICKS_MAX", "ENGINE_TICK_TIMEOUT", "INDICES_SERVE_STALE", "LAST_SESSION_LOOKBACK_DAYS", "LAST_SESSION_RETRY", "LAST_SESSION_WAIT", "MAX_OPTION_QUOTES", "OPTION_QUOTE_FETCH_MAX", "OPTION_QUOTE_SERVE_STALE", "OPTION_QUOTE_TTL", "OPTION_QUOTE_WAIT", "RECORD_EVERY", "REST_SERVE_STALE_MAX"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/market_data/history_days.py, class: MATH, names: ["BAR_MINUTES"],
+     reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
+  - {file: core/market_data/history_days.py, class: OPERATIONS, names: ["DEFAULT_MAX_DISK_MB", "MAX_CALLERS", "MAX_EXACT_ENTRIES", "MAX_MEMORY_CANDLES", "ROW_OVERHEAD_BYTES"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/market_data/kite.py, class: OPERATIONS, names: ["INSTRUMENTS_RETRY_S", "MAX_WAIT_CALLERS", "QUOTE_CACHE_TTL"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/market_data/order_margin.py, class: OPERATIONS, names: ["CACHE_MAX", "CACHE_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/market_data/replay.py, class: OPERATIONS, names: ["MAX_REPLAY_QUOTES"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/market_data/settle_reconcile.py, class: DISPLAY, names: ["MAX_EXAMPLES"],
+     reason: "how much is shown on screen (rows, characters): no trading value"}
+  - {file: core/market_data/snapshots.py, class: OPERATIONS, names: ["DAY_READ_MAX_ROWS", "MISSED_GAP_MAX", "MISSED_KEEP", "PASS_OFFSET_S"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/trades/api.py, class: OPERATIONS, names: ["_LOOP_SILENCE", "_PERSONAL_SILENCE_MIN"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/trades/carry_repair.py, class: MATH, names: ["TOL"],
+     reason: "a rounding tolerance: carried figures are rounded to paise, so two prices within 0.011 are the same"}
+  - {file: core/trades/idea_match.py, class: OPERATIONS, names: ["MAX_DAYS_PER_PASS", "PAGE", "RETRY_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/trades/keep_gains.py, class: DISPLAY, names: ["GAVE_BACK_SESSIONS_SHOWN"],
+     reason: "how much is shown on screen (rows, characters): no trading value"}
+  - {file: core/trades/order_history.py, class: OPERATIONS, names: ["WAIT_CUT_S", "WAKE_MIN_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/trades/personal_rules.py, class: DISPLAY, names: ["OWN_PLAN_SOURCE_MAX"],
+     reason: "how much is shown on screen (rows, characters): no trading value"}
+  - {file: core/trades/personal_trades.py, class: OPERATIONS, names: ["OFFHOURS_BACKOFF_MAX", "POLL_FLOOR_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}

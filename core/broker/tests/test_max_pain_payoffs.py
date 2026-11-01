@@ -12,7 +12,7 @@ if str(AI_APP_ROOT) not in sys.path:
 from src.dto.fno_dto import FNOContractDTO, FNOGreeksDTO, FNOOptionDTO, FNOQuoteDTO, FNOVolatilityDTO  # noqa: E402
 from src.engines import CalculationContext, MaxPainEngine  # noqa: E402
 
-# Same open-interest map as docs/audit/2026-10/tools/D/oracle_max_pain_server.py
+# Same open-interest map as the T-372 audit max-pain oracle
 OI = {("CE", 100): 10, ("CE", 110): 10, ("CE", 120): 50, ("CE", 130): 80, ("CE", 140): 200,
       ("PE", 100): 200, ("PE", 110): 80, ("PE", 120): 50, ("PE", 130): 10, ("PE", 140): 10}
 STRIKES = [100, 110, 120, 130, 140]

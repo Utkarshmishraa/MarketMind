@@ -46,7 +46,27 @@ function NeedsLogin([string]$text) { return $text -match '(?i)docker login|log ?
 $images = @(& docker images --format '{{.Repository}}:{{.Tag}}|{{.ID}}' 2>$null | Where-Object { $_ -like "marketmind/*:${Tag}|*" })
 if (-not $images) { Write-Output "NO IMAGES: no marketmind/*:$Tag image on this machine; nothing scanned"; exit 0 }
 
+# T-2345: Docker Scout's indexer unpacks every image into a trivy-* folder under %TEMP% and leaves it there (34 folders,
+# 3 GB by 29 Oct). The scan gives docker its own temp folder (TMP/TEMP of this process, inherited by docker and its
+# scout plugin) and deletes it at the end, also when a scan fails; trivy-* folders a run before this fix (or a killed
+# run) left in the user's temp folder are deleted once they are a day old (a newer one may belong to a running scan).
+$userTemp = [System.IO.Path]::GetTempPath()
+$scanTemp = Join-Path $userTemp "mm-image-scan-$PID"
+New-Item -ItemType Directory -Force -Path $scanTemp | Out-Null
+$savedTmp = $env:TMP; $savedTemp = $env:TEMP
+$env:TMP = $scanTemp; $env:TEMP = $scanTemp
+function Clear-ScanTemp {
+    $env:TMP = $savedTmp; $env:TEMP = $savedTemp
+    Remove-Item -LiteralPath $scanTemp -Recurse -Force -ErrorAction SilentlyContinue
+    $stale = @(Get-ChildItem -LiteralPath $userTemp -Directory -Filter 'trivy-*' -ErrorAction SilentlyContinue |
+        Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) })
+    foreach ($d in $stale) { Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+    $left = @(Get-ChildItem -LiteralPath $userTemp -Directory -Filter 'trivy-*' -ErrorAction SilentlyContinue).Count
+    Write-Output ("temp: scan folder removed; {0} old trivy-* folder(s) removed{1}" -f $stale.Count, $(if ($left) { ", $left newer one(s) kept" } else { '' }))
+}
+
 $rows = @(); $failed = 0; $loginNeeded = $false
+try {
 foreach ($line in $images) {
     $ref, $id = $line -split '\|', 2
     $svc = ($ref -split '[/:]')[1]
@@ -68,6 +88,7 @@ foreach ($line in $images) {
     $rows += [pscustomobject]$row
     Add-Content -LiteralPath $jsonl -Value ([pscustomobject]$row | ConvertTo-Json -Compress) -Encoding utf8
 }
+} finally { Clear-ScanTemp }
 
 $summary = [ordered]@{ at = $stamp; tag = $Tag; login_required = $loginNeeded; failed = $failed; images = $rows }
 Set-Content -LiteralPath (Join-Path $dir 'summary.json') -Value ($summary | ConvertTo-Json -Depth 4) -Encoding utf8

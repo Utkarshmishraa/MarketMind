@@ -1,30 +1,36 @@
-// Owner 21 Oct 2026: the target architecture is the reference for every board and review meeting. The Development page
-// links each diagram; every link must point at a file the app serves, and the docs index must name the same files.
+// Owner 1 Nov 2026: the hand-drawn target architecture pictures are retired (deleted); the Development page's
+// Architecture view keeps only "Architecture as it runs now", the drawings scripts/architecture_diagrams.py generates
+// (T-1611), with the files they are drawn from (T-2589: shown as short plain paths, never a blank list; the view's own
+// tests are t1611-architecture-view.test.jsx). Old code: a "Target architecture" link row and a "Detail views" menu
+// pointing at 12 files that no longer exist.
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
-import DevelopmentBoard, { ARCHITECTURE, ARCHITECTURE_DETAIL } from '../components/DevelopmentBoard.jsx';
+import ArchitectureView from '../components/development/architecture/ArchitectureView.jsx';
+import * as board from '../components/DevelopmentBoard.jsx';
 
 const PUBLIC = path.join(__dirname, '..', 'public', 'architecture');
-const DOCS = path.join(__dirname, '..', '..', '..', 'docs', 'architecture', 'target-2026-10');
+const CURRENT = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'current', 'architecture.json'), 'utf8'));
 
-describe('target architecture reference', () => {
-  it('every diagram the Development page links exists in public/architecture, and nothing there is unlinked', () => {
-    const linked = [...ARCHITECTURE, ...ARCHITECTURE_DETAIL].map(([, file]) => file);
-    for (const file of linked) expect(fs.existsSync(path.join(PUBLIC, file)), file).toBe(true);
-    // current/ is the generated CURRENT architecture (T-1611, scripts/architecture_diagrams.py), not a target image
-    expect(fs.readdirSync(PUBLIC).filter((f) => f !== 'current').sort()).toEqual([...linked].sort());
+describe('the Architecture view: only the generated drawings', () => {
+  it('public/architecture holds only the generated current/ folder, and the page exports no target list', () => {
+    expect(fs.readdirSync(PUBLIC)).toEqual(['current']);
+    expect(board.ARCHITECTURE).toBeUndefined();
+    expect(board.ARCHITECTURE_DETAIL).toBeUndefined();
   });
-  it('the page renders the links in its Architecture view (T-1612: one click away), with the current architecture', () => {
-    const html = renderToStaticMarkup(<DevelopmentBoard initialView="architecture" />);
+  it('the Development page\'s Architecture view has no target links, only the generated view', () => {
+    const html = renderToStaticMarkup(<board.default initialView="architecture" />);
     expect(html).toContain('data-testid="architecture-view"');
-    expect(html).toContain('data-testid="dev-architecture"');
-    for (const [, file] of ARCHITECTURE) expect(html).toContain(`href="/architecture/${file}"`);
+    expect(html).not.toContain('Target architecture');
+    expect(html).not.toContain('Detail views');
+    expect(html).not.toMatch(/href="\/architecture\/(?!current\/)/);
   });
-  it('the docs index names the same files and the owner specification is saved beside it', () => {
-    const readme = fs.readFileSync(path.join(DOCS, 'README.md'), 'utf8');
-    for (const [, file] of [...ARCHITECTURE, ...ARCHITECTURE_DETAIL]) expect(readme, file).toContain(`public/architecture/${file}`);
-    expect(fs.readFileSync(path.join(DOCS, 'MASTER-SPEC.md'), 'utf8')).toContain('MARKETMIND — FINAL CONSOLIDATED MASTER PROMPT');
+  it('the committed drawings render with every source file named (no blank bullet)', () => {
+    const html = renderToStaticMarkup(<ArchitectureView summary={CURRENT} />);
+    expect(html).toContain(`Drawn from ${CURRENT.sources.length} files`);
+    const items = [...html.matchAll(/<li data-source="([^"]+)" title="[^"]+">([^<]+)<\/li>/g)];
+    expect(items.map((m) => m[1])).toEqual(CURRENT.sources);
+    for (const [, , shown] of items) expect(shown.trim().length).toBeGreaterThan(0);
   });
 });

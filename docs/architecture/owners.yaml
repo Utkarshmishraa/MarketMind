@@ -89,7 +89,6 @@ reasons:   # shared reason texts (YAML anchors), so one wording is used everywhe
   JS: &JS "jobs import collector in-process to replay or reconcile the engine's bars and rules offline"
   LS: &LS "collector imports the decision / research reference for the user-rule parity check"
   LR: &LR "collector imports strategy_lab in-process for the research view"
-  TR: &TR "trades imports backtest.outcomes.load_costs in-process"
   TS: &TS "trades console_compare imports the server's wealth_db in-process"
   OP: &OP "host-side ops script imports a service package in-process"
 
@@ -209,6 +208,7 @@ domains:
           - {path: core/backtest/alert_check.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
           - {path: core/backtest/sandbox/run_day.py, store: orchestrator.sqlite3, reason: "Test a day: copies an after-close backup of the ideas store into the run folder (read-only source) and runs the live store on that copy", ticket: T-1390}
           - {path: core/backtest/sandbox/day_runs.py, store: orchestrator.sqlite3, reason: "Test a day: reads a finished run's sandbox copy of the ideas store (read-only, in the run folder) for the Desk TEST time slider; never the live store", ticket: T-1392}
+          - {path: core/backtest/sandbox/sample_run.py, store: orchestrator.sqlite3, reason: "local copy only: writes the SIMULATED sample run's sandbox inbox in its run folder of the dev stack (never the live store)", ticket: T-2585}
           - {path: core/backtest/tools/fetch_session_options.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
           - {path: core/backtest/tools/scoreboard.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
           - {path: core/backtest/tools/session_review.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
@@ -338,7 +338,6 @@ domains:
           - {path: core/backtest/tools/live_session_recorder.py, reason: "session recorder started by the jobs loop (batches.yaml loop.recorder); stops itself at the stop time", ticket: T-1162}
           - {path: core/broker/src/controllers/news_controller.py, reason: "WebSocket push loop per connected client", ticket: T-1162}
           - {path: core/broker/src/controllers/ticker_controller.py, reason: "SSE stream loop per connected client", ticket: T-1162}
-          - {path: core/broker/src/services/market_feed.py, reason: "reviewed T-1252, stays: the ROLLBACK news writer only (it runs when MARKETMIND_NEWS_WRITER=server; otherwise AIAD's news clock is the one writer, T-1159) and refreshes the server's in-memory news state that its own routes serve", ticket: T-1252}
           - {path: core/broker/src/services/ticker_intelligence_service.py, reason: "reviewed T-1252, stays: the ticker scanner refreshes the server's in-memory scan state (every TICKER_SCAN_INTERVAL_SECONDS in session, once after the close) that its SSE stream and routes serve; a batches.yaml subprocess cannot feed that stream", ticket: T-1252}
           - {path: core/collector/service.py, reason: *WORKER, ticket: T-1162}
           - {path: core/trades/api.py, reason: *WORKER, ticket: T-1162}
@@ -356,12 +355,12 @@ domains:
 
   - id: news
     domain: "News ingestion, dedup and news store (T-1158/T-1159)"
-    owner: {service: ai, label: "ai (AIAD `aiad.news`), the one writer; switch MARKETMIND_NEWS_WRITER (server = rollback)", modules: [ai/src/aiad/news/]}
+    owner: {service: ai, label: "ai (AIAD `aiad.news`), the one writer (T-1257: no switch, no server collector)", modules: [ai/src/aiad/news/]}
     store: "AIAD `news.sqlite3` (aiad.news.v1, one dedup key) + RAG"
     db_files: [news.sqlite3]
     writers: [ai/src/aiad/news/]
-    readers: "server /news read adapter (`news_reader.py`); AIAD off = last stored server headlines, read-only, labelled STALE"
-    gap: "stored-news copy check T-1257; market_events from AIAD news T-1259"
+    readers: "server /news read adapter (`news_reader.py`); AIAD off = last stored server headlines (news.db, `market_feed.py` read-only), labelled STALE; the local copy runs no writer and says so"
+    gap: "market_events from AIAD news T-1259"
     checks:
       - {fact: sqlite_store}
 
@@ -481,11 +480,8 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/ideas/alert_candidates.py, imports: backtest, reason: "the nightly alert-candidate search replays candidates with the staged engine and splits by the one validation rules (backtest.tools.promote, splits, baseline, trial_ledger)", ticket: T-1346}
     - {path: core/ideas/family_ladder.py, imports: backtest, reason: "the family ladder reads certifications and appends demotions in the gate cache by its one owner (backtest.core.gate_store), as backtest_gate.py does", ticket: T-1589}
     - {path: core/ideas/paper_ledger.py, imports: jobs, reason: *BS, ticket: T-1250}
-    - {path: core/ideas/paper_ledger.py, imports: backtest, reason: *RL, ticket: T-1250}
     - {path: core/ideas/paper_replay.py, imports: backtest, reason: *RL, ticket: T-1250}
     - {path: core/ideas/paper_scores.py, imports: backtest, reason: *RL, ticket: T-1250}
-    - {path: core/ideas/session_outcomes.py, imports: backtest, reason: *RL, ticket: T-1250}
-    - {path: core/ideas/session_outcomes_router.py, imports: backtest, reason: *RL, ticket: T-1250}
     - {path: core/ideas/day_runs_router.py, imports: backtest, reason: "the TEST API of the one Test-a-day runner reads its run folders through its owner (backtest.sandbox.day_runs)", ticket: T-1392}
     - {path: core/ideas/day_review.py, imports: backtest, reason: "Day Review names each card's bar source (Kite, Kite-filled, our own recording) through the one reader backtest.core.recorded (design P6(a), display only)", ticket: T-1800}
     - {path: core/ideas/settings_overview.py, imports: backtest, reason: *RL, ticket: T-1250}
@@ -503,6 +499,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/backtest/sandbox/day_snapshot.py, imports: ideas, reason: "Test a day: the snapshot finds the live paper-ledger file by the ONE location rule (ideas.paper_ledger.ledger_path; the jobs-owned volume for the live store) instead of a copy of it", ticket: T-1640}
     - {path: core/backtest/sandbox/candidates.py, imports: ideas, reason: "Test a day 8/8: the candidate batch reads the OPEN alert candidates with their own store (ideas.alert_candidates.CandidateStore on the paper-ledger side file, read only) instead of a copy of that search", ticket: T-1393}
     - {path: core/backtest/sandbox/day_runs.py, imports: ideas, reason: "Test a day: the runner's Desk view reads a run's sandbox inbox with the inbox's own row decoder (ideas.inbox.Inbox._row) and the change freeze from shared.session", ticket: T-1392}
+    - {path: core/backtest/sandbox/sample_run.py, imports: ideas, reason: "local copy only: the SIMULATED sample run's sandbox inbox is written with the inbox's own writer (ideas.inbox.Inbox) so the Desk's TEST read decodes it unchanged; IST from ideas.clock like the rest of the sandbox", ticket: T-2585}
     - {path: core/backtest/sandbox/ports.py, imports: ideas, reason: "Test a day: the replay bars / quotes ports implement ideas.ideas.ports on the clock seam so the sandbox runs the live engine on a recorded day", ticket: T-1389}
     - {path: core/backtest/sandbox/ports.py, imports: collector, reason: "Stage 3 proof: an option contract's stream bars are rebuilt from its recorded tick tape by the engine's own lease code (collector.leases.ContractRuntime), never a second bar builder", ticket: T-1552}
     - {path: core/backtest/sandbox/run_day.py, imports: ideas, reason: "Test a day: the driver runs the live IdeasService passes, idea store, inbox and alert service on a sandbox copy of the day on the simulated clock", ticket: T-1390}
@@ -536,9 +533,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/collector/research.py, imports: strategy_lab, reason: *LR, ticket: T-1250}
     - {path: core/strategy_lab/replay.py, imports: collector, reason: *JS, ticket: T-1250}
     - {path: core/strategy_lab/user_replay.py, imports: collector, reason: *JS, ticket: T-1250}
-    - {path: core/trades/console_compare.py, imports: backtest, reason: *TR, ticket: T-1250}
     - {path: core/trades/console_compare.py, imports: src, reason: *TS, ticket: T-1250}
-    - {path: core/trades/personal_trades.py, imports: backtest, reason: *TR, ticket: T-1250}
     - {path: scripts/settings_overview.py, imports: ideas, reason: *OP, ticket: T-1250}
     - {path: scripts/t1023_calibration_study.py, imports: ideas, reason: *OP, ticket: T-1250}
 
@@ -584,6 +579,7 @@ store_mounts:
     aiad-client: ops               # the AIAD client token, written by the host runner
     insight-session: broker        # the Kite session file (kite_auth_service STAYS with the server, owner 23 Oct)
     board-docs: broker             # T-2358: the checkout's docs folder, read-only: the live board for the Development page
+    deploy-log: broker             # T-2589: the host's local-data/deploy-smoke, read-only: releases on the Development page
     server-candles/config: broker
     server-candles/tickers: broker
     orchestrator-state/morning-check: ops   # written by the host morning check

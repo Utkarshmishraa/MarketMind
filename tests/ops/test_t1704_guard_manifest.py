@@ -69,6 +69,7 @@ def _tree(tmp_path: Path, tests: dict[str, str], manifest: str) -> Path:
     (tree / "tests" / "ops" / "architecture").mkdir(parents=True)
     (tree / "scripts").mkdir()
     shutil.copy(ROOT / "scripts" / "gate_shards.py", tree / "scripts" / "gate_shards.py")
+    shutil.copy(ROOT / "scripts" / "heavy-run.sh", tree / "scripts" / "heavy-run.sh")   # T-2628: the temp-space check
     shutil.copy(ROOT / "tests" / "ops" / "architecture" / "source_scan.py", tree / "tests" / "ops" / "architecture")
     for name, body in tests.items():
         (tree / name).write_text(body, encoding="utf-8")

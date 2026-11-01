@@ -44,7 +44,7 @@ function PostDeployCheck([string]$sha, [string]$service, [string]$stamp, [bool]$
 }
 function WatchDecisions { return $null }
 function Test-MmAiRunning { return $false }
-function AiHostMode { return @{ Mode = 'on-demand'; NewsWriter = 'server' } }
+function AiHostMode { return @{ Mode = 'on-demand' } }
 function LatestSmoke { return '' }
 function Images([string]$sha8, [string[]]$services) { foreach ($s in $services) { $global:Images["marketmind/${s}:$sha8"] = 'x' } }
 function Desired { $d = Read-MmDesiredStack -LocalData $ld; if (-not $d) { return @{} }; $m = @{}; foreach ($k in $d.Services.Keys) { $m[$k] = $d.Services[$k].sha8 }; return $m }
@@ -72,6 +72,22 @@ try {
     Set-MmDesiredStack -LocalData $ld -Restore -From $null
     Check 'restore of "no record" removes the file' (-not (Test-Path -LiteralPath (Get-MmDesiredFile -LocalData $ld)))
     Check 'the collector keeps its own record file (T-2123)' ((Get-MmDesiredFile -LocalData $ld -Record collector) -like '*desired-collector.json')
+    # T-2587: a record written before the T-2508 rename still names decisions / server; the next write drops them
+    $old = [ordered]@{ record = 'app'; state = 'running'; services = [ordered]@{
+        decisions = @{ sha8 = '0ad0ad00'; prev = ''; by = 'deploy/gate'; at = ''; why = 'before the rename' }
+        server = @{ sha8 = '0ad0ad00'; prev = ''; by = 'deploy/gate'; at = ''; why = 'before the rename' }
+        ideas = @{ sha8 = 'aaaa1111'; prev = ''; by = 'deploy/gate'; at = ''; why = 'test' } } }
+    [IO.File]::WriteAllText((Get-MmDesiredFile -LocalData $ld), ($old | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding($false)))
+    $retired = Read-MmDesiredStack -LocalData $ld
+    Set-MmDesiredStack -LocalData $ld -Services @('web') -Sha8 'bbbb2222' -By 'hotfix'
+    $d = Read-MmDesiredStack -LocalData $ld
+    Check 'T-2587: a write keeps only services.json names (decisions / server dropped)' (-not $d.Services.ContainsKey('decisions') -and -not $d.Services.ContainsKey('server') -and $d.Services['ideas'].sha8 -eq 'aaaa1111' -and $d.Services['web'].sha8 -eq 'bbbb2222')
+    Set-MmDesiredStack -LocalData $ld -Restore -From $retired -Why 'test'
+    $d = Read-MmDesiredStack -LocalData $ld
+    Check 'T-2587: a restore drops retired names too' (-not $d.Services.ContainsKey('decisions') -and $d.Services['ideas'].sha8 -eq 'aaaa1111')
+    $threw = $false; try { Set-MmDesiredStack -LocalData $ld -Services @('server') -Sha8 'bbbb2222' -By 'test' } catch { $threw = "$_" -like 'T-2587:*' }
+    Check 'T-2587: a service outside services.json is refused, never recorded' $threw
+    Remove-Item -LiteralPath (Get-MmDesiredFile -LocalData $ld)   # back to "no record" for the cases below
     # the cleanup keeps every commit the records name (after a rest no container runs)
     Set-MmDesiredStack -LocalData $ld -Services @('ideas') -Sha8 'eeee5555' -By 'rollback'
     Set-MmDesiredStack -LocalData $ld -Record collector -Services @('collector') -Sha8 'ffff6666' -By 'collector/gate'

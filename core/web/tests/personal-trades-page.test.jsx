@@ -454,19 +454,19 @@ describe('charts open on demand only', () => {
   afterEach(() => vi.unstubAllGlobals());
   it('Performance opens the equity and drawdown chart by default (user 8 Oct); R buckets stay on demand; closable', () => {
     const first = renderToStaticMarkup(<Performance data={ANALYTICS} period="month" trades={[C1, C2]} schedule={config.schedule} ctx={ctxFor()} />);
-    expect((first.match(/<svg/g) || []).length).toBe(1);
+    expect((first.match(/<svg[^>]*role="img"/g) || []).length).toBe(1);
     expect(text(first)).toMatch(/Equity and drawdown\s*Close chart/);
     expect(text(first)).toMatch(/Trade R buckets \(net\)\s*Open chart/);
     const closed = renderToStaticMarkup(<Performance data={ANALYTICS} period="month" trades={[C1, C2]} schedule={config.schedule} ctx={ctxFor()} initialCharts={{ equity: false }} />);
-    expect(closed).not.toMatch(/<svg/);
+    expect(closed).not.toMatch(/<svg[^>]*role="img"/);
     expect(text(closed)).toMatch(/Open chart/);
     expect(closed).toMatch(/data-testid="equity-table"/);
     expect(text(closed)).toMatch(/Drawdown ₹/);
     expect(text(closed)).not.toMatch(/R \(acct\)|1R/);   // T-885: drawdown in rupees only
     const open = renderToStaticMarkup(<Performance data={ANALYTICS} period="month" trades={[C1, C2]} schedule={config.schedule} ctx={ctxFor()} initialCharts={{ equity: true, buckets: true }} />);
-    expect((open.match(/<svg/g) || []).length).toBe(2);
+    expect((open.match(/<svg[^>]*role="img"/g) || []).length).toBe(2);
     const phone = renderToStaticMarkup(<Performance data={ANALYTICS} period="month" trades={[C1]} schedule={config.schedule} ctx={ctxFor()} initialCharts={{ equity: true }} noCharts />);
-    expect(phone).not.toMatch(/<svg/);
+    expect(phone).not.toMatch(/<svg[^>]*role="img"/);
     expect(text(phone)).not.toMatch(/Open chart/);
   });
   it('the trade file draws no chart: "Open chart (F)" is a link to the Live chart page', () => {

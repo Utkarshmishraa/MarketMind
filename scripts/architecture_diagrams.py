@@ -105,7 +105,7 @@ SAFETY = [
     "MarketMind never places, modifies or cancels a broker order: no service calls place_order, modify_order or "
     "cancel_order, and the Kite MCP is limited to a read-only allowlist.",
     "Every Kite read is a read: market data through market-data, account reads (positions, orders, GTTs, margins) "
-    "through the server, order updates passed through read-only by collector.",
+    "through the broker, order updates passed through read-only by collector.",
     "AI never approves, sizes or executes a trade; the owner approves every idea in the inbox.",
     "Secrets stay on the machine (mounted files); the browser never sees the service token or the Kite key.",
 ]
@@ -562,7 +562,7 @@ def draw_flow(m: dict) -> tuple[str, str, list[str]]:
         f"Named direct Kite callers still to move to the owner ({len(f['direct_callers'])}): "
         + ", ".join(Path(x["path"]).name for x in f["direct_callers"]) + ".",
         f"Switches now: option bars from {f['option_bars_source']}; trades' account reads {f['account_reads']}; "
-        f"signal engine {f['signal_mode']}.",
+        f"collector signals {f['signal_mode']}.",
     ]
     return s.render(height), claim, legend
 

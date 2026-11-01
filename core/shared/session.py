@@ -764,6 +764,31 @@ def session_open_at(day: date, segment: str = "CM_CAS", schedule: Schedule | Non
     return sched.at(day, sched.open_time(day, segment, any_day=any_day))
 
 
+_GRID_OPEN: dict = {}   # (id(schedule), day, segment) -> (schedule, open): a replay asks for the same day per bar
+
+
+def grid_open(day: date, segment: str = "CM_CAS", schedule: Schedule | None = None) -> time:
+    """T-2607 / T-2613: the anchor of ``day``'s intraday bar grid and of a replay's "as of the open" cut-off: the
+    continuous open of ``segment`` from this schedule (the era's times for the date, a special session's own on its
+    day). A date no era covers takes the nearest era's open (a grid, not a session claim); no schedule at all fails
+    closed (ValueError). The one rule for market-data's bar grid and the backtest engine (was a literal in each)."""
+    sched = schedule or load()
+    key = (id(sched), day, segment)
+    hit = _GRID_OPEN.get(key)
+    if hit is not None and hit[0] is sched:
+        return hit[1]
+    opened = sched.open_time(day, segment, any_day=True)
+    if opened is None:
+        eras = sorted(sched.eras, key=lambda e: abs((e.valid_from - day).days) if getattr(e, "valid_from", None) else 0)
+        opened = next((w[0] for e in eras if (w := (e.segments.get(segment) or {}).get("continuous"))), None)
+    if opened is None:
+        raise ValueError("no session schedule: the intraday bar grid of this day is unknown")
+    if len(_GRID_OPEN) > 8192:
+        _GRID_OPEN.clear()
+    _GRID_OPEN[key] = (sched, opened)
+    return opened
+
+
 def fetch_start(day: date, segment: str = "CM_CAS", schedule: Schedule | None = None) -> datetime:
     """T-492: lower bound for a history fetch of ``day``: the era's open of the segment, or 00:00 IST when no era
     covers the date (a wider fetch bound never invents an open; nothing trades before the real open). A bound, not a

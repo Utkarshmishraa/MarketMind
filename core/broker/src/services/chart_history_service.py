@@ -39,7 +39,7 @@ from shared.observability.step_timing import StepTimer
 from src.services import wilder_indicators as wi
 
 try:  # T-1548: the one Kite history days-per-request cap; by path in a checkout without the mia root (never a copy)
-    from shared.contracts.kite_history import HISTORY_MAX_DAYS
+    from shared.contracts.kite_history import HISTORY_MAX_DAYS, close_moved   # T-2636: the one re-adjust rule
 except ImportError:  # pragma: no cover - mia root not on sys.path
     import importlib.util as _ilu
     _hspec = _ilu.spec_from_file_location("market_contracts_kite_history",
@@ -47,6 +47,7 @@ except ImportError:  # pragma: no cover - mia root not on sys.path
     _khist = _ilu.module_from_spec(_hspec)
     _hspec.loader.exec_module(_khist)
     HISTORY_MAX_DAYS = _khist.HISTORY_MAX_DAYS
+    close_moved = _khist.close_moved
 
 _log = logging.getLogger(__name__)
 
@@ -418,34 +419,48 @@ def parse_rows(raw: list, interval: str) -> list[dict]:
     return out
 
 
+async def _read_page(client: Any, token: int, interval: str, start: datetime, end: datetime, **extra) -> dict:
+    """One market_data history read (the only history source; T-1176): its JSON body, Kite errors raised."""
+    params = {"from": _ist(start).strftime("%Y-%m-%d %H:%M:%S"), "to": _ist(end).strftime("%Y-%m-%d %H:%M:%S"), **extra}
+    response = await client.get(f"{INSIGHT_DATA_BASE}/api/market/historical/{token}/{interval}", params=params,
+                                headers={"X-MarketMind-Caller": "server-chart"})   # T-1313 caller tag
+    status = int(getattr(response, "status_code", 0))
+    if response_session_expired(response):          # Kite 401/403 or the gateway's TOKEN_EXPIRED (T-763)
+        raise KiteHistoryError("Zerodha session expired. Reconnect Kite in Settings.", 503)
+    if status == 429:
+        raise KiteHistoryError("Zerodha rate limit hit; try again in a moment.", 429)
+    if status != 200:
+        raise KiteHistoryError(f"Zerodha historical API returned HTTP {status}", 502)
+    try:
+        payload = response.json()
+        if payload.get("provider") != "KITE":
+            raise ValueError("Insight data returned an invalid historical response")
+        payload["candles"] = payload.get("candles") or []
+    except Exception as exc:
+        raise KiteHistoryError(f"Unreadable Zerodha response: {exc}", 502) from exc
+    return payload
+
+
 async def fetch_kite_pages(client: Any, token: int, interval: str, from_dt: datetime, to_dt: datetime) -> list[dict]:
     """Page historical candles through the market_data history endpoint (the only history source; T-1176). Tests pass
     a fake async client."""
     rows: dict[int, dict] = {}
     for start, end in page_windows(interval, from_dt, to_dt):
-        params = {"from": _ist(start).strftime("%Y-%m-%d %H:%M:%S"), "to": _ist(end).strftime("%Y-%m-%d %H:%M:%S")}
-        response = await client.get(f"{INSIGHT_DATA_BASE}/api/market/historical/{token}/{interval}", params=params,
-                                    headers={"X-MarketMind-Caller": "server-chart"})   # T-1313 caller tag
-        status = int(getattr(response, "status_code", 0))
-        if response_session_expired(response):          # Kite 401/403 or the gateway's TOKEN_EXPIRED (T-763)
-            raise KiteHistoryError("Zerodha session expired. Reconnect Kite in Settings.", 503)
-        if status == 429:
-            raise KiteHistoryError("Zerodha rate limit hit; try again in a moment.", 429)
-        if status != 200:
-            raise KiteHistoryError(f"Zerodha historical API returned HTTP {status}", 502)
-        try:
-            payload = response.json()
-            if payload.get("provider") != "KITE":
-                raise ValueError("Insight data returned an invalid historical response")
-            raw = payload.get("candles") or []
-        except Exception as exc:
-            raise KiteHistoryError(f"Unreadable Zerodha response: {exc}", 502) from exc
-        page = parse_rows(raw, interval)
+        page = parse_rows((await _read_page(client, token, interval, start, end))["candles"], interval)
         for c in page:
             rows[c["time"]] = c
         if not page:
             break   # nothing older on Kite for this instrument: stop paging back
     return [rows[t] for t in sorted(rows)]
+
+
+async def recheck_kite_window(client: Any, token: int, interval: str, from_dt: datetime,
+                              to_dt: datetime) -> tuple[list[dict], bool]:
+    """T-2636: [from, to] (at most one page: READJUST_OVERLAP_DAYS) read FRESH from Kite by market_data's re-adjust
+    check (``recheck``; once per token, interval and session there), never its held days: (rows, market_data saw a
+    re-adjustment and dropped the token's held days)."""
+    payload = await _read_page(client, token, interval, from_dt, to_dt, recheck="true")
+    return parse_rows(payload["candles"], interval), bool(payload.get("readjusted"))
 
 
 # ----------------------------------------------------------------------------- cache
@@ -686,23 +701,30 @@ def missing_windows(cached: list[dict], interval: str, from_dt: datetime, to_dt:
 
 
 # T-820 (corporate actions): Kite re-adjusts an equity's past candles on a split / bonus / rights / spin-off /
-# extraordinary-dividend ex-date, retroactively (Zerodha support + Kite Connect forum staff, read 15 Oct 2026). A cache
-# that only fetches missing windows would then mix unadjusted cached candles with adjusted new ones. Once per symbol,
-# interval and IST day (Kite adjusts at the start of the ex-date) an equity re-reads READJUST_OVERLAP_DAYS of cached
-# completed sessions; a moved close replaces the cache with a fresh read of the requested range instead of merging.
+# extraordinary dividend (Zerodha support, "Why does the Open, High, Low, Close (OHLC) of historical data on the Kite
+# charts sometimes not match the records updated in NSE or BSE?", https://support.zerodha.com/category/trading-and-markets/
+# kite-web-and-mobile/charts/articles/kite-charts-not-matching-as-per-the-records-in-nse-or-bse, retrieved 2026-11-01).
+# WHEN it is applied is UNVERIFIED: that article and https://kite.trade/docs/connect/v3/historical/ (retrieved
+# 2026-11-01) say nothing on timing; Kite forum staff (rakeshr, Oct 2018, https://kite.trade/forum/discussion/5004)
+# said "over upcoming weekends". A cache that only fetches missing windows would then mix unadjusted cached candles
+# with adjusted new ones. Once per symbol, interval and trading SESSION (T-2636: shared.session.session_of through
+# market_state_service; a weekend, holiday or pre-open morning belongs to the last session, so a closed day never
+# re-runs it; an unverified day does not run it) an equity re-reads READJUST_OVERLAP_DAYS of cached sessions FRESH from
+# Kite through market_data's re-adjust check (recheck_kite_window; before T-2636 the read went through market_data's
+# held days and compared the cache with itself). A moved close, or market_data reporting the re-adjustment (it then
+# dropped the token's held days), replaces this cache with a read of the requested range instead of merging.
 READJUST_OVERLAP_DAYS = 7
-READJUST_TOLERANCE = 1e-4
 _READJUST_CHECKED: dict[tuple, str] = {}
 
 
-def moved_closes(cached: list[dict], fresh: list[dict], tol: float = READJUST_TOLERANCE) -> list[str]:
-    """Candles in both whose close moved (relative > tol); the cache's last day is excluded (it may be forming)."""
+def moved_closes(cached: list[dict], fresh: list[dict]) -> list[str]:
+    """Candles in both whose close moved (shared close_moved); the cache's last day is excluded (it may be forming)."""
     if not cached:
         return []
     last_day = max(str(c.get("date", ""))[:10] for c in cached)
     old = {c["time"]: c["close"] for c in cached if str(c.get("date", ""))[:10] < last_day}
     return [f"{c.get('date')} {old[c['time']]:g}->{c['close']:g}" for c in fresh
-            if c["time"] in old and c["close"] and abs(c["close"] - old[c["time"]]) > tol * abs(c["close"])]
+            if c["time"] in old and close_moved(old[c["time"]], c["close"])]
 
 
 def complete_days(rows: list[dict], fetched_at: datetime | None, now: datetime) -> list[dict]:
@@ -790,18 +812,24 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
                     reset = False
                     equity = not is_index(symbol) and not (exchange in DERIVATIVE_EXCHANGES or looks_like_derivative(symbol))
                     check_key = (str(cache_base or CANDLE_DIR), symbol, interval)
-                    today = datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
-                    if equity and cached and _READJUST_CHECKED.get(check_key) != today:
+                    session = None
+                    if equity and cached:   # T-2636: the trading session of the read; None (unverified) = no check
+                        from src.services import market_state_service as ms
+                        session = ms.session_of(now)
+                    session = session.isoformat() if session is not None else None
+                    if session and _READJUST_CHECKED.get(check_key) != session:
                         _READJUST_CHECKED[check_key] = await asyncio.to_thread(kept_readjust_day, check_key[0], symbol,
                                                                                interval) or ""
-                    if equity and cached and _READJUST_CHECKED.get(check_key) != today:
+                    if session and _READJUST_CHECKED.get(check_key) != session:
                         last = datetime.fromtimestamp(cached[-1]["time"], timezone.utc)
-                        overlap = await fetch_kite_pages(client, tok, interval, last - timedelta(days=READJUST_OVERLAP_DAYS), last)
-                        _READJUST_CHECKED[check_key] = today
-                        await asyncio.to_thread(keep_tail_state, check_key[0], symbol, interval, readjust_day=today)
+                        overlap, dropped = await recheck_kite_window(client, tok, interval,
+                                                                     last - timedelta(days=READJUST_OVERLAP_DAYS), last)
+                        _READJUST_CHECKED[check_key] = session
+                        await asyncio.to_thread(keep_tail_state, check_key[0], symbol, interval, readjust_day=session)
                         moved = moved_closes(cached, overlap)
-                        if moved:   # Kite re-adjusted the history: the old cached candles must not survive
-                            _log.warning("chart_candles_readjusted symbol=%s interval=%s first_moved=%s", symbol, interval, moved[0])
+                        if moved or dropped:   # Kite re-adjusted the history: the old cached candles must not survive
+                            _log.warning("chart_candles_readjusted symbol=%s interval=%s first_moved=%s market_data=%s",
+                                         symbol, interval, moved[0] if moved else "-", dropped)
                             reset = True
                             windows = [(from_dt, to_dt)]
                     fresh: dict[int, dict] = {}

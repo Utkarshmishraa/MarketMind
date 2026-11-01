@@ -235,14 +235,7 @@ class OptionModel:
         return {"p0": p0, "p1": p1, "net_pct": 100.0 * (p1 - p0 - cost) / p0, "gross_pct": 100.0 * (p1 - p0) / p0}
 
 
-# --- config / split (mirrors of the outcomes cost loader and the splits module; no cross-service import) -------------------
-def load_costs(path: Optional[Path] = None) -> dict:
-    raw = Path(path or CONFIG_DIR / "costs.yaml").read_bytes()
-    cfg = yaml.safe_load(raw) or {}
-    cfg["config_version"] = hashlib.sha256(raw).hexdigest()[:12]
-    return cfg
-
-
+# --- config / split (costs.yaml through its one reader, option_charges.load_costs; a mirror of the splits module) -----
 def load_validation(path: Optional[Path] = None) -> dict:
     return yaml.safe_load(Path(path or CONFIG_DIR / "validation.yaml").read_text(encoding="utf-8")) or {}
 
@@ -433,7 +426,7 @@ def build_report(*, cells: dict, dev: list[str], hold: list[str], folds: list[li
     w = out.append
     names = [v[0] for v in variants]
     eq = costs_cfg["equity_intraday"]
-    w("# Signal engine: cost-aware walk-forward validation (T-301) - REPLAY, UNPROVEN, observe-only\n")
+    w("# data collector: cost-aware walk-forward validation (T-301) - REPLAY, UNPROVEN, observe-only\n")
     w("> **Status: REPLAY data on a few weeks of one market regime. Not live recommendations. The family stays UNPROVEN and "
       "observe-only (not in `strategies.yaml`, backtest gate unchanged). Every rule and cost value was fixed before the numbers "
       "were read; nothing was tuned. The option leg is MODELLED, never real premiums.**\n")
@@ -588,7 +581,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     t0 = _time.monotonic()
     cfg = load_config(args.config)
     cfgs = variant_configs(cfg)
-    costs = load_costs()
+    import option_charges   # the one costs.yaml reader (shared module)
+    costs = option_charges.load_costs()
     bt = yaml.safe_load((CONFIG_DIR / "backtest.yaml").read_text(encoding="utf-8"))
     notional = float(bt["engine"]["equity"]["notional_rupees"])
     block = costs["equity_intraday"]

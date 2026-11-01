@@ -68,16 +68,73 @@ def test_storage_view_old_copy_is_act_now_safety_quiet_outside_session():
     raw["backups"]["after_close"] = {"state": "ok", "at": "2026-10-21T15:00:00Z", "ok": True, "last_ok_at": "2026-10-21T15:00:00Z"}
     view = sv.build_view(raw, NOW)
     after = next(b for b in view["backups"] if b["id"] == "after_close")
-    assert (after["level"], after["word"]) == ("act", "Old") and "50 h old" in after["why"]
+    assert (after["level"], after["word"]) == ("act", "Old")
+    assert "the copy after the Fri 23 Oct close is missing" in after["why"] and after["expected_session"] == "2026-10-23"
     # the hourly safety copy is 7.5 h old at 22:30 IST: normal outside 10:00-16:00
     assert next(b for b in view["backups"] if b["id"] == "safety")["level"] == "ok"
-    # ...but at 13:00 IST on a trading day the same copy is act now
+    # ...but at 13:00 IST on a trading day (Fri 23 Oct 2026) the same copy is act now
     noon = datetime(2026, 10, 23, 7, 30, tzinfo=timezone.utc)
     raw["backups"]["safety"]["last_ok_at"] = raw["backups"]["safety"]["at"] = "2026-10-23T04:00:00Z"
-    safety = next(b for b in sv.build_view(raw, noon, trading_day=lambda d: True)["backups"] if b["id"] == "safety")
+    safety = next(b for b in sv.build_view(raw, noon)["backups"] if b["id"] == "safety")
     assert safety["level"] == "act"
-    holiday = next(b for b in sv.build_view(raw, noon, trading_day=lambda d: False)["backups"] if b["id"] == "safety")
+    # Tue 20 Oct 2026 is an NSE holiday (Dussehra, NSE/FAOP/71777): no safety copy is expected at 13:00
+    holiday_noon = datetime(2026, 10, 20, 7, 30, tzinfo=timezone.utc)
+    holiday = next(b for b in sv.build_view(raw, holiday_noon)["backups"] if b["id"] == "safety")
     assert holiday["level"] == "ok"
+
+
+# ── T-2597 (Sun 1 Nov 2026: "After-close copy old (the last good copy is 41 h old (30 Oct 16:15); expected within
+# 30 h)"): the after-close copy is due once per SESSION (core/shared/session.py, the cited NSE calendar), never by
+# wall-clock hours. Fixed clocks; the real session schedule and calendar.
+def _ist(y: int, mo: int, d: int, h: int, mi: int) -> datetime:
+    return datetime(y, mo, d, h, mi, tzinfo=sv.IST)
+
+
+def _after_close(copy_at: datetime, now: datetime) -> dict:
+    raw = body()
+    stamp = copy_at.astimezone(timezone.utc).isoformat()
+    raw["backups"]["after_close"] = {"state": "ok", "at": stamp, "ok": True, "last_ok_at": stamp}
+    return next(b for b in sv.build_view(raw, now)["backups"] if b["id"] == "after_close")
+
+
+FRI_COPY = _ist(2026, 10, 30, 16, 15)   # Fri 30 Oct 2026, the last session before the weekend
+
+
+def test_t2597_friday_copy_is_current_over_the_weekend_and_monday_morning():
+    for now in (_ist(2026, 10, 31, 12, 0), _ist(2026, 11, 1, 9, 15), _ist(2026, 11, 1, 21, 30), _ist(2026, 11, 2, 9, 0)):
+        row = _after_close(FRI_COPY, now)
+        assert (row["level"], row["word"]) == ("ok", "Done"), (now, row["why"])
+        assert row["expected_session"] == "2026-10-30" and "after the Fri 30 Oct close" in row["why"]
+
+
+def test_t2597_monday_without_a_monday_copy_is_old_after_its_due_time():
+    assert _after_close(FRI_COPY, _ist(2026, 11, 2, 18, 0))["level"] == "ok"     # before the F&O close + 150 m (18:10)
+    row = _after_close(FRI_COPY, _ist(2026, 11, 2, 18, 11))
+    assert (row["level"], row["word"]) == ("act", "Old") and row["expected_session"] == "2026-11-02"
+    assert "the copy after the Mon 02 Nov close is missing" in row["why"]
+    # a copy taken that day BEFORE the close (a manual run at 10:00) is not the after-close copy
+    assert _after_close(_ist(2026, 11, 2, 10, 0), _ist(2026, 11, 2, 18, 11))["word"] == "Old"
+    assert _after_close(_ist(2026, 11, 2, 16, 12), _ist(2026, 11, 2, 18, 11))["word"] == "Done"
+
+
+def test_t2597_mid_week_nse_holiday_never_makes_the_copy_old():
+    # Tue 20 Oct 2026 is an NSE trading holiday (NSE/FAOP/71777, core/config/market_calendar.json): Monday's copy
+    # stays the current one through Tuesday and into Wednesday morning
+    monday = _ist(2026, 10, 19, 16, 15)
+    for now in (_ist(2026, 10, 20, 22, 0), _ist(2026, 10, 21, 9, 0)):
+        row = _after_close(monday, now)
+        assert (row["level"], row["expected_session"]) == ("ok", "2026-10-19"), (now, row["why"])
+
+
+def test_t2597_an_unverified_calendar_day_reads_cannot_tell():
+    # 2027 has no verified NSE holiday list yet: never "current", never "old"
+    row = _after_close(_ist(2026, 12, 31, 16, 15), _ist(2027, 1, 1, 20, 0))
+    assert (row["level"], row["word"]) == ("check", "Cannot tell")
+    assert "not verified" in row["why"] and "expected_session" not in row
+    raw = body()
+    raw["backups"]["safety"] = {"state": "ok", "at": "2027-01-01T03:30:00Z", "ok": True, "last_ok_at": "2027-01-01T03:30:00Z"}
+    safety = next(b for b in sv.build_view(raw, _ist(2027, 1, 1, 13, 0))["backups"] if b["id"] == "safety")
+    assert (safety["level"], safety["word"]) == ("check", "Cannot tell")
 
 
 def test_storage_view_low_headroom_is_act_now():
@@ -147,12 +204,39 @@ def test_storage_view_cached_off_loop_and_served(tmp_path):
 def test_storage_view_thresholds_come_from_the_catalogue():
     th = sv.thresholds()
     assert th["headroom_act_days"] == 14 and th["safety_window_ist"] == ["10:00", "16:00"]
+    assert th["after_close_due"] == "FO.close+150m" and "after_close_old_hours" not in th   # T-2597: retired
 
 
 # The web's mocked body (core/web/tests/fixtures/t1516-storage-view.json, used by the Vitest model test and the Playwright
 # spec) is THIS service's answer for a fixed body and clock, so the UI is never tested on a shape the service cannot
 # send. Regenerate with T1516_WRITE_FIXTURE=1 after a deliberate change of the view.
 WEB_FIXTURE = sv.CATALOGUE.parents[1] / "web" / "tests" / "fixtures" / "t1516-storage-view.json"
+
+
+HISTORY_CACHE = dict(name="Market-data history cache", volumes=["insight-data-state"], bytes=67 * 2 ** 20, files=1,
+                     first_day=None, last_day=None, span_days=None, dates_from="no dates are read from this store",
+                     retention={"text": "the least recently used day pieces are removed above 256 MB",
+                                "setting": "INSIGHT_HISTORY_DAYS_MAX_MB (container setting, code default 256)",
+                                "value": 256, "forever": False, "unit": "MB"},
+                     snapshot={"excluded": True, "why": "T-1558: a cache refetched from Kite on demand",
+                               "shown": "Not in the nightly backup: it can be fetched again from Kite"})
+
+
+def test_t1558_a_store_left_out_of_the_nightly_snapshot_says_so():
+    """T-1558 (live check 1 Nov 2026): the storage answer had no excluded flag for the history cache. The row carries
+    the survey's snapshot rule (from the store registry); an older survey without it is 'not known', never 'backed up'."""
+    view = sv.build_view(body(survey={"measured_at": "2026-10-23T16:00:00+00:00", "day": "2026-10-23", "volumes": {},
+                                      "stores": [store("history-days-cache", **HISTORY_CACHE), store("tapes"),
+                                                 store("decisions", snapshot={"excluded": False, "why": None, "shown": None})]}),
+                         NOW, th=sv.thresholds())
+    rows = {s["id"]: s for s in view["stores"]}
+    cache = rows["history-days-cache"]
+    assert (cache["in_nightly_snapshot"], cache["snapshot_note"]) == (False, "Not in the nightly backup: it can be fetched again from Kite")
+    assert cache["snapshot_why"].startswith("T-1558") and cache["level"] == "ok"
+    assert (rows["decisions"]["in_nightly_snapshot"], rows["decisions"]["snapshot_note"]) == (True, None)
+    # T-2627: the cache's 256 is a size cap in MB, never "kept 256 days"; a rule in days stays days
+    assert (cache["kept_days"], cache["kept_limit"]) == (None, "256 MB")
+    assert (rows["tapes"]["in_nightly_snapshot"], rows["tapes"]["snapshot_note"]) == (None, None)
 
 
 def fixture_body() -> dict:
@@ -179,7 +263,8 @@ def fixture_body() -> dict:
         store("tapes", name="Quote tapes (live sessions)", bytes=175 * 2 ** 20, files=24, days_with_data=7,
               dates_from="the dates in the file names"),
         store("backtest", name="Backtest cache", bytes=2600 * 2 ** 20, files=16526, first_day="2016-10-21",
-              last_day="2026-10-22", span_days=3654),
+              last_day="2026-10-22", span_days=3654, snapshot={"excluded": False, "why": None, "shown": None}),
+        store("history-days-cache", **HISTORY_CACHE),   # T-1558: left out of the nightly snapshot
     ]
     raw["history"] = [{"day": "2026-10-20", "stores": {"tapes": 160 * 2 ** 20, "decisions": 80 * 2 ** 20}},
                       {"day": "2026-10-23", "stores": {"tapes": 175 * 2 ** 20, "decisions": 90 * 2 ** 20}}]

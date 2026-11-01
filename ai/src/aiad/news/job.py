@@ -1,7 +1,7 @@
 """The news ingestion job (T-1159): the one news writer, moved from MIA's server scheduler into AIAD.
 
-`register_writer()` is called by `ai-router serve`; it starts the clock only when MARKETMIND_NEWS_WRITER makes AIAD
-the writer (aiad.news.writer), so the server's old scheduler and this one are never both registered. Each run fetches
+`register_writer()` is called by `ai-router serve` and starts the clock (T-1257: the AI app is the one news writer; the
+server's old collector and the writer switch are deleted). Each run fetches
 one rotating batch of feeds, stores every story once under its dedup key (aliases catch the same story from another
 feed), indexes new stories into the knowledge store (RAG) with their dedup key and feed id for citations, records the
 run and prunes past retention. `ai-router news ingest` runs one batch by hand; the store's writer lease keeps the two
@@ -15,7 +15,6 @@ import threading
 from datetime import UTC, datetime
 
 from aiad.news import collector, sources, store
-from aiad.news.writer import aiad_writes
 
 _run_lock = threading.Lock()
 _rotation = collector.Rotation(active=int(os.environ.get("AIAD_NEWS_ACTIVE_SOURCES", "24") or 24))
@@ -81,7 +80,8 @@ def run_once(*, fetch: collector.Fetch | None = None, now: datetime | None = Non
                           "stored": len(stories), "new": len(new_keys), "indexed": indexed, "errors": errors}
                 # A partly failed batch still counts as fresh data: OK in the run table means "stories arrived".
                 store.record_run(conn, now, {**result, "status": "OK" if ok else "ERROR"})
-                result["pruned"] = store.prune(conn, now)
+                retention = store.prune(conn, now)   # T-1067: counted, never silent
+                result["pruned"], result["retention"] = retention["pruned"], retention
                 return result
             finally:
                 store.release_lease(conn, holder, datetime.now(UTC))
@@ -101,11 +101,9 @@ def _loop() -> None:
             return
 
 
-def register_writer(env: dict[str, str] | None = None) -> bool:
-    """Start the news clock in this process if AIAD is the news writer. Returns True when it started now."""
+def register_writer() -> bool:
+    """Start the news clock in this process (once). Returns True when it started now."""
     global _started
-    if not aiad_writes(env):
-        return False
     with _start_lock:
         if _started:
             return False

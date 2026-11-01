@@ -7,7 +7,8 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { serverBaseUrl } from '@/lib/backend-transport';
 import { getJson } from '@/lib/get-json';
-import { QUERY_KEYS, useDataset } from '@/hooks/query-core';
+import { QUERY_KEYS, useDataset, useDeskView } from '@/hooks/query-core';
+import { deskMonitorOf } from '@/components/alerts-global/monitor-paths';
 import { subscribeLivePricesStream } from '@/lib/api-client';
 import { istDateTimeLong, istTickFormatter } from '@/lib/ist-format';
 import { useAgeNow } from '@/components/ui/use-now';
@@ -45,7 +46,7 @@ const frozenEdge = () => chartColor('info');
 // T-1105: the candle reads pass HISTORY_TIMEOUT_MS as a time limit or the load's AbortSignal (lib/get-json takes either).
 // T-586 follow-up: the rail's legs, the ideas and the Desk list are the query-core datasets (one read per browser,
 // re-read on their change events): personalPositions (5 s while a session or position is open, else 15 s), deskIdeas,
-// monitorDesk and deskInbox.
+// monitor (T-2592: the tab's one /monitor read, its Desk view) and deskInbox.
 const NO_LINES = Object.freeze([]);   // a stable empty list (a memo dependency)
 const itemsOf = (body) => (Array.isArray(body) ? body : body?.ideas || body?.items || []);
 
@@ -110,7 +111,9 @@ export default function LiveChart({ config }) {
   const positions = useMemo(() => positionsRead.data?.items || [], [positionsRead.data]);
   const ideasRead = useDataset('deskIdeas', { select: itemsOf });
   const ideas = useMemo(() => ideasRead.data || [], [ideasRead.data]);
-  const ideasError = ideasRead.error ? 'Idea refresh failed; listed rows may be stale.' : '';
+  // T-2564: a failed list read names the read, its last good time and a Retry of that read only (raw text in Details)
+  const ideasError = ideasRead.error ? {what: 'the ideas list', message: 'Listed rows may be stale.', detail: ideasRead.error?.message || 'unavailable',
+    at: ideasRead.dataUpdatedAt || null, retry: () => ideasRead.refetch()} : null;
   // T-2340: the toolbar's switches (toolbar-model.js): indicators, level groups and the show groups, kept per viewer
   const [toggles, setToggles] = useState(chartToggleDefaults);
   const { indOn, groupsOn, show, oiOn } = toggles;
@@ -184,7 +187,8 @@ export default function LiveChart({ config }) {
     return own?.mode === 'pair' ? { ...own, main: 'contract', source: view.trade ? 'trade' : selection?.ideaId ? 'idea' : 'symbol' } : null;
   }, [view, selection?.ideaId]);
   // T-1510: the Desk's list, from the Desk's reads and the Desk's row model (desk-list.js)
-  const deskMonitor = liveResult(useDataset('monitorDesk'));
+  useDeskView();   // T-2592: the Desk view of the tab's one /monitor read while the Charts Desk list is drawn
+  const deskMonitor = liveResult(useDataset('monitor', { select: deskMonitorOf }));
   const tickerUniverse = useDataset('tickerUniverse');
   // T-1698: today's decided entries (GET /inbox, ~110 KB gzip) feed only the folded Finished lane: read once it is opened
   // (an answer already in the cache, e.g. from the Desk, is used at once)
@@ -193,7 +197,8 @@ export default function LiveChart({ config }) {
   const historyNote = !historyWanted || deskHistory.data ? ''
     : deskHistory.error ? `Today's decided entries unavailable (${deskHistory.error}); the list shows the ended ideas only.` : 'Reading today\'s decided entries…';
   const deskSession = useShellSession();   // the shell's one session/mode read (T-1515: one read per URL)
-  const listError = ideasError || (deskMonitor.error ? `Desk list refresh failed (${deskMonitor.error}); rows may be stale.` : '');
+  const listError = ideasError || (deskMonitor.error ? {what: 'the Desk list', message: 'Rows may be stale.', detail: deskMonitor.error,
+    at: deskMonitor.updatedAt, retry: () => deskMonitor.refetch()} : null);
   const tradeId = view.trade?.id || null;
   // a new fill on the selected leg (quantity, status or fill count changed) re-reads the fills at once, not after 120 s
   const tradeFills = view.trade ? `${view.trade.quantity}:${view.trade.status}:${(view.trade.fill_list || []).length}` : null;
@@ -642,12 +647,13 @@ export default function LiveChart({ config }) {
       liveStatus={chartStreamStatus} liveCandleTime={liveCandle?.time} liveOhlc={liveOhlcText(drawnLive)} staleSeconds={config?.staleSeconds ?? null}
       sessionDividerDate={(() => { const dates = [...new Set(d.closed.map(c => istDate(c.time)))]; return dates.length > 1 ? dates[0] : undefined; })()}
       trendState={(d.trend?.lines || []).map(l => `${l.id}:${l.broken ? 'broken' : 'intact'}`).join(' ') || undefined}
-      indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggle={b => setToggles(prev => flipToggle(prev, b.kind, b.id))} oiOn={oiOn} oiSymbol={oiSym} oi={oi} loading={loading} painted={paintedKey === key} note={[replayLink && view?.chartSymbol === replayLink.symbol ? replayNote(replayLink) : '', note].filter(Boolean).join(' · ')} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas}
+      indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggle={b => setToggles(prev => flipToggle(prev, b.kind, b.id))} oiOn={oiOn} oiSymbol={oiSym} oi={oi} loading={loading} painted={paintedKey === key} note={[replayLink && view?.chartSymbol === replayLink.symbol ? replayNote(replayLink) : '', note].filter(Boolean).join(' · ')} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas} symbolIdeasLoading={!ideasRead.data && !ideasRead.error}
       pair={pair} peerLevels={peerLevels} decided={decided} onFocusLevel={focusLevel} timeSync={timeSync}
       onAligned={times => setAlignTimes(prev => (prev?.key === `${key}|${pairKey}` && timesSignature(prev.times) === timesSignature(times) ? prev : { key: `${key}|${pairKey}`, times }))}
       historyStart={d.closed[0]?.time} nowMs={nowSec * 1000} marketClosed={marketShut}
       indices={pickIndices} stockValue={stock} stockRef={stockRef} onStockChange={e => setStock(e.target.value)} onStockClear={() => setStock('')} stockChoices={tickerUniverse.data?.items || []}
-      stockListLoading={tickerUniverse.isLoading} stockListError={tickerUniverse.error ? 'Stock list unavailable.' : ''}
+      stockListLoading={tickerUniverse.isLoading} stockListError={tickerUniverse.error ? {what: 'the stock list', detail: tickerUniverse.error?.message || 'unavailable',
+        at: tickerUniverse.dataUpdatedAt || null, retry: () => tickerUniverse.refetch()} : null}
       onStockPick={sym => { setStock(''); setSelection({kind: 'stock', symbol: sym}); }} currentWatchItem={currentWatchItem}
       manualWatchMessage={manualWatchMessage} onAddCurrentToWatch={addCurrentToWatch} onRemoveFromWatch={removeFromWatch}
       onStockSubmit={e => {

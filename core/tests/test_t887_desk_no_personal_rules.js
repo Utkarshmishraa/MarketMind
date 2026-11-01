@@ -80,7 +80,9 @@ test('T-887 / T-2507: Room today never takes a limit from an old daily budget', 
   const room = roomToday({...OLD_RISK_DAY, pattern: {facts: {losses_in_a_row: 2}}});
   assert.equal(room.limit, null); assert.equal(room.left, null); assert.equal(room.value, null);
   assert.equal(room.state, 'NOT_SERVED');
-  const none = roomToday({...OLD_RISK_DAY, room_today: {limit: null, used: 1411, left: null, losses_in_a_row: 2, state: 'NO_LIMIT', blocking: false}});
+  // T-2624: "lost today" is the realised loss on a session day (never the open legs' loss at their stops)
+  const none = roomToday({...OLD_RISK_DAY, realised_net: -1411, open_risk: 0,
+    room_today: {limit: null, used: 1411, left: null, losses_in_a_row: 2, state: 'NO_LIMIT', blocking: false}}, {session: 'OPEN'});
   assert.equal(none.value, 'No limit set');
   assert.equal(none.change, '₹1,411 lost today · 2 losses in a row');
   assert.equal(hit(texts(none)), null);

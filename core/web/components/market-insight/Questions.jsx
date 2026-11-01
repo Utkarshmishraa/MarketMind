@@ -1,4 +1,5 @@
 'use client';
+import EmptyState from '@/components/ui/EmptyState';
 import { useState } from 'react';
 import Link from 'next/link';
 import s from './InsightScreen.module.css';
@@ -60,6 +61,9 @@ function AnswerCard({ id, ctx, facts, chips = null, drawers = [], extra = null, 
   const delta = noDelta ? null : SAME_DAY.has(id) ? (ctx.windowText || 'since the first snapshot of the session') : ctx.baselineText;
   // Card fit (23 Oct): inside a grid card the answer is its facts as rows plus the age / window line; the whole view
   // (visuals, tables, drawer buttons) is the card's drawer (click its title). Nothing hides behind a 4,000 px scroll.
+  if (ctx.compact && !query?.loading && !query?.error && (!query?.data || (['q2', 'q4'].includes(id) && !ctx.entry))) {
+    return <EmptyState title="No option facts for this index yet" reason="This card fills when the selected index read includes its option facts." today />;
+  }
   if (ctx.compact) {
     return (
       <div className={s.cardQ} data-question-compact={id}>
@@ -83,11 +87,11 @@ function AnswerCard({ id, ctx, facts, chips = null, drawers = [], extra = null, 
   }
   return (
     <MiCard name="answer" title={qTitle(id)} st={st} data={query?.data} staleAfter={ctx.staleAfter} className={s.answerCard}
-      info={<>{id === 'ref' ? `${TEACH.q4.why} ` : ''}{teach.why} {teach.learn} <span className={s.terms}>Terms: {teach.terms.map(t => <Term key={t} id={t} onOpen={ctx.actions.openTerm} />)}</span> Readings are context, never a recommendation.</>}>
-      <Facts items={facts} tour={ctx.tourTarget === 'answer'} />
+      info={<>{teach.why} {teach.learn} <span className={s.terms}>Terms: {teach.terms.map(t => <Term key={t} id={t} onOpen={ctx.actions.openTerm} />)}</span> Readings are context, never a recommendation.</>}>
+      <Facts items={facts} />
       {delta || chips ? <p className={s.delta}>{chips}{chips && delta ? ' ' : ''}{delta ? `Δ ${delta}` : ''}</p> : null}
       {ctx.learn ? <p className={s.learnLine}><strong>Learn:</strong> {teach.learn}</p> : null}
-      <div className={`${s.tools} ${ctx.tourTarget === 'drawers' ? s.tourTarget : ''}`} data-tour="drawers">
+      <div className={s.tools}>
         {drawers.map(d => <DrawerLauncher key={d} id={d} onOpen={ctx.actions.openDrawer} />)}
         {extra}
       </div>

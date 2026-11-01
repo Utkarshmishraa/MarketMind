@@ -21,6 +21,7 @@ from typing import Any, Awaitable, Callable
 from ideas import alert_budget, pnl_contract, stage_timing
 from ideas.ideas import early_exit
 from ideas.ideas.params import quote_stale_seconds
+from ideas.ideas import trade_evidence_log
 from ideas.ideas.trade_attribution import evidence_state, execution_comparison, link_association
 from ideas.contract_validity import NOT_LIVE, UNVERIFIED, contract_check
 from ideas.ideas.series import IST
@@ -1141,7 +1142,7 @@ def _idea_links(store, idea_ids, reads: "_FeedReads | None" = None) -> list[dict
 # expiry and data age, the rolling alert load, the quiet window) is still computed on every build, so each body is
 # identical to one built from fresh reads. A store without a change bus (tests, replay) reads fresh every build.
 FEED_REUSE_MAX_SECONDS = 30.0
-_FEED_QUIET_HINTS = frozenset({"quote_freshness_changed", "nifty_context_recorded", "alert_acked",
+_FEED_QUIET_HINTS = frozenset({"quote_freshness_changed", "nifty_context_recorded", "alert_acked", "observed_changed",
                                "monitor_changed"})   # never enter these rows (T-1380: monitor_changed is our own push)
 _FEED_STATE: dict[str, Any] = {"version": 0, "memo": None}
 _FEED_LOCK = threading.Lock()
@@ -1808,7 +1809,8 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                               for event in link.get("history") or [])} if link else None),
                 "idea": _idea_summary(idea), "execution_comparison": execution_comparison(idea, position),
                 # T-1186 (spec 8.4): the deterministic evidence state of this trade against its linked idea
-                "evidence": evidence_state(position, link_association(link), idea),
+                "evidence": {**evidence_state(position, link_association(link), idea),
+                             "record": trade_evidence_log.record_url(position["id"])},   # T-2591: its own record, read-only
                 "hint": hint, "link_candidates": ambiguous.get(position["id"], []),
                 "idea_stop": inherited_idea_stop(position, link, links, ideas),
                 "chase": position_chase(position, idea if link else _matched_idea(hint, ideas), chase_lim)})
@@ -1819,6 +1821,8 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                                persist=persist_early_exit)
             if writes:   # T-1471: positions unread (no Tracker body) = None, so no open check is called closed
                 _report_desk_checks(store, active if body is not None else None, now)
+                if body is not None:   # T-2591: each changed assessment into its own record (worker pass only)
+                    trade_evidence_log.record(store, active, now)
         t = stage_timing.clock()
         # T-253 (FT-02): the Tracker's single day summary (fills basis); nothing is recomputed from averages here.
         day = body.get("day") or {}

@@ -228,7 +228,7 @@ def test_web_file_no_unit_test_reaches_runs_every_vitest_file_instead_of_a_refus
 # ---------------------------------------------------------------- the lane's runner and the command
 def test_runner_is_low_priority_and_records_evidence():
     assert "LOW=(nice -n 15); command -v ionice >/dev/null 2>&1 && LOW+=(ionice -c 3)" in CHECK
-    assert 'JOBS="${HOTFIX_JOBS:-$( [ "$(nproc 2>/dev/null || echo 2)" -ge 16 ] && echo 4 || echo 2)}"' in CHECK
+    assert 'JOBS="${HOTFIX_JOBS:-$(source "$REPO/scripts/heavy-run.sh" && heavy_freeze_jobs)}"' in CHECK   # T-2384
     # T-1253: the parts are balanced by the gate's per-file seconds, and every selected file still runs
     assert 'gate_shards.py" plan --files "$WORK/pyt.txt" --shards "$JOBS"' in CHECK
     assert "local-data/deploy-smoke/hotfix/" in CHECK and "log.tsv" in CHECK
@@ -254,7 +254,7 @@ def test_t1253_ops_node_and_vitest_run_in_the_parallel_phase_and_timing_files_st
         assert line.rstrip().endswith(("&", "& fi")), line   # started in the background, before the barrier
     assert "node --check" in before
     timing = [ln for ln in lines[barrier + 1:] if '"${PYTT[@]}"' in ln]
-    assert len(timing) == 1 and '-m pytest "$f"' in timing[0] and not timing[0].rstrip().endswith("&")
+    assert len(timing) == 1 and '"${PYCMD[@]}" "$f"' in timing[0] and not timing[0].rstrip().endswith("&")
     assert 'check "' not in after.replace(timing[0], "")   # nothing else runs beside the timing files
     for key in ("PYTEST", "PYTEST_TIMING", "NODE", "JSCHECK", "VITEST", "OPS"):   # no plan key is dropped
         assert f"$(get {key})" in CHECK

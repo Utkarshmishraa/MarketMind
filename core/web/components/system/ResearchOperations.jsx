@@ -64,7 +64,7 @@ export function ResearchOperationsView({scan, health, ideas, now, starting = fal
   return <>
     <section className={styles.card} aria-label="Research scans" data-testid="session-research">
       <h2 className={styles.h}>Research scans <button type="button" className={styles.info} aria-label="About this card"
-        title="Runs stock research and the Orchestrator idea scan. Research never approves, forwards or orders a trade.">ⓘ</button>
+        title="Runs stock research and the ideas service's scan. Research never approves, forwards or orders a trade.">ⓘ</button>
         <Freshness at={scan.at} error={scan.error} now={now} /></h2>
       {replayActive ? <p className={styles.pill} data-tone="action" data-testid="replay-mode">Test mode · {replay.label || 'replay'}</p>
         : <p className={styles.note}>{replayActive === false ? 'Replay is inactive.' : 'Replay status unavailable.'}</p>}

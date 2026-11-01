@@ -5,8 +5,10 @@
 import {useEffect, useState} from 'react';
 import {DASH, fmtInt, isNum, metricText} from '@/lib/personal-trades';
 import {EquityChart, PERIODS} from './EquityChart';
-import {equityByDay, fmtTradeR, monthsBetween, rBuckets, ruleAdherence, tradingMonth, unavailableText, UNAVAILABLE} from './model';
+import {equityByDay, fmtTradeR, monthsBetween, rBuckets, ruleAdherence, tradingMonth, unavailableText} from './model';
 import AfterMount from '@/components/ui/AfterMount';
+import EmptyState from '@/components/ui/EmptyState';
+import ErrorState from '@/components/ui/ErrorState';
 import DayVsMia from './DayVsMia';
 import IdeaTypeResults from './IdeaTypeResults';
 import LosingTypes from './LosingTypes';
@@ -69,7 +71,7 @@ export function FixList({fixes, findings}) {
       <details><summary>Show the {(f.trades || []).length} trades</summary>
         <ul>{(f.trades || []).map(t => <li key={t.id}>{(istDateTime(t.entry_at) || DASH)} · {t.name} · <span data-tone={tone(t.pnl)}>{exactMoney(t.pnl, {sign: true})}</span>{isNum(t.r) ? ` · ${fmtTradeR(t.r)} (gross)` : ''}</li>)}</ul>
       </details>
-    </li>)}</ol> : <p className={styles.empty}>Nothing to fix yet: no behaviour check has met its minimum sample with a negative impact.</p>}
+    </li>)}</ol> : <EmptyState title="Nothing to fix yet" reason="No behaviour check has enough closed trades with a cost to you yet. A finding shows here once a check has its minimum number of trades." />}
     {all.length ? <details><summary className={styles.dim}>All checks ({all.length})</summary>
       <ul>{all.map(f => <li key={f.id}><b>{f.title}</b>: {f.status === 'OK' ? `${f.n_flagged} flagged of ${f.n_base}` : f.status === 'LOW_SAMPLE' ? `not enough data (have ${f.have ?? 0} of ${f.need})` : `not measurable${f.reason ? `: ${f.reason}` : ''}`}<span className={styles.dim}> · {f.rule}</span></li>)}</ul>
     </details> : null}
@@ -101,7 +103,7 @@ export function TradingCalendar({months, schedule, cells}) {
 
 const EQUITY_PREF = 'mia.pt.v2.equityChart';
 
-export default function Performance({data, error, period, onPeriod, trades = [], tradesRange, ctx = {}, schedule, initialCharts = {}, noCharts = false}) {
+export default function Performance({data, error, at = null, onRetry, period, onPeriod, trades = [], tradesRange, ctx = {}, schedule, initialCharts = {}, noCharts = false}) {
   // User, 8 Oct: the equity and drawdown chart is kept open on Performance (it was behind "Open chart"); closing it is
   // remembered on this browser only. The R-buckets chart stays on demand.
   const [charts, setCharts] = useState({equity: true, buckets: false, ...initialCharts});
@@ -128,7 +130,8 @@ export default function Performance({data, error, period, onPeriod, trades = [],
         {PERIODS.map(([k, label]) => <button key={k} type="button" aria-pressed={period === k} onClick={() => onPeriod?.(k)}>{period === k ? '✓ ' : ''}{label}</button>)}
       </div>
     </div>
-    {error ? <p className={styles.crit} role="alert">Analytics: {UNAVAILABLE} ({error})</p> : null}
+    {error ? <ErrorState what="your results for this period" message={data ? 'Showing the last results read.' : undefined} lastGood={data ? at : null}
+      onRetry={onRetry} detail={error} /> : null}
     {!data && !error ? <p className={styles.empty}>Loading…</p> : null}
     {data ? <>
       <p className={styles.dim} data-testid="coverage">{fmtInt(data.coverage?.trades)} closed · {fmtInt(data.coverage?.sessions)} sessions · {data.period?.from} to {data.period?.to}
@@ -164,13 +167,13 @@ export default function Performance({data, error, period, onPeriod, trades = [],
           </section>
         </div>
         <div className={styles.performanceColumn}>
-          <section className={styles.performanceCard} data-content-card><h3 className={styles.sub}>Equity and drawdown {noCharts ? null : <button type="button" className={styles.btn} aria-expanded={charts.equity} onClick={() => toggle('equity')}>{charts.equity ? 'Close chart' : 'Open chart'}</button>}</h3>
+          <section className={styles.performanceCard} data-content-card><h3 className={styles.sub}>Equity and drawdown {noCharts ? null : <button type="button" className={styles.btn} aria-expanded={charts.equity} aria-label={`${charts.equity ? 'Close' : 'Open'} equity and drawdown chart`} onClick={() => toggle('equity')}>{charts.equity ? 'Close chart' : 'Open chart'}</button>}</h3>
           {charts.equity && !noCharts ? <EquityChart points={data.equity} /> : null}
           {days.length ? <details className={styles.performanceMore}><summary>Daily figures ({days.length})</summary><table className={styles.table} data-testid="equity-table">
             <thead><tr><th scope="col">Date</th><th scope="col" className={styles.r}>Net</th><th scope="col" className={styles.r}>Cumulative</th><th scope="col" className={styles.r}>Drawdown ₹</th></tr></thead>
             <tbody>{days.map(d => <tr key={d.date}><td>{d.date}</td><td className={styles.r} data-tone={tone(d.net)}>{exactMoney(d.net, {sign: true})}</td><td className={styles.r} data-tone={tone(d.cumulative)}>{exactMoney(d.cumulative, {sign: true})}</td>
               <td className={styles.r}>{exactMoney(d.drawdown, {sign: true})}</td></tr>)}</tbody>
-          </table></details> : <p className={styles.empty}>No closed trades with a known P&amp;L in this period.</p>}</section>
+          </table></details> : <EmptyState title="No closed trades with a known P&L in this period" reason="Each closed trade with its charges adds a day here. Pick a longer period to see older days." />}</section>
           <section className={styles.performanceCard} data-content-card><h3 className={styles.sub}>Rule adherence</h3>
             <p className={styles.dim}>{adherence.filter(a => a.n > 0).length} checks measured</p>
       <details className={styles.performanceMore}><summary>Review all checks</summary><table className={styles.table} data-testid="adherence">
@@ -180,7 +183,7 @@ export default function Performance({data, error, period, onPeriod, trades = [],
       </table></details></section>
         </div>
         <div className={styles.performanceColumn}>
-          <section className={styles.performanceCard} data-content-card><h3 className={styles.sub}>Trade R buckets (net) {noCharts ? null : <button type="button" className={styles.btn} aria-expanded={charts.buckets} onClick={() => toggle('buckets')}>{charts.buckets ? 'Close chart' : 'Open chart'}</button>}</h3>
+          <section className={styles.performanceCard} data-content-card><h3 className={styles.sub}>Trade R buckets (net) {noCharts ? null : <button type="button" className={styles.btn} aria-expanded={charts.buckets} aria-label={`${charts.buckets ? 'Close' : 'Open'} trade result buckets chart`} onClick={() => toggle('buckets')}>{charts.buckets ? 'Close chart' : 'Open chart'}</button>}</h3>
           <Buckets buckets={buckets} open={charts.buckets && !noCharts} />
           <p className={styles.dim}>{buckets.n} trades with known trade R · {buckets.unknown} without a stop</p>
           <details className={styles.performanceMore}><summary>Review bucket counts</summary><table className={styles.table} data-testid="bucket-table">

@@ -1,7 +1,7 @@
 import {createLearnPreference} from '../ui/learn-preference';
 
-// T-391 teaching layer, written for THIS page (T-389 section 13 patterns): a "why" on every chip, a glossary shown as an
-// overlay, one Learn line per step and a five-step tour. Learn mode is OFF by default (and stays OFF during the session
+// T-391 teaching layer, written for THIS page (T-389 section 13 patterns): a "why" on every chip (the glossary is
+// lib/glossary.js, T-2551), one Learn line per step and a five-step tour. Learn mode is OFF by default (and stays OFF during the session
 // unless the user turns it on; remembered per browser, a convenience only). The tour never starts by itself.
 // Sources: trade_tracker/analytics.py, config/costs.yaml, risk.yaml, early_exit.yaml, broker_rules.yaml,
 // D-001, D-006, T-353, T-400, T-885 (facts only: no personal account unit or budget).
@@ -14,6 +14,9 @@ export const WHY = {
   planExit: 'The plan exit time is within the reminder window (early_exit.yaml time_stop.minutes_before).',
   expires: 'This contract expires today. Time value is zero at expiry; a stock option held in the money is physically settled.',
   earlyExit: 'An early-exit warning from the Tracker fired on this position (see the events).',
+  planExitReached: 'The plan exit time passed with the position still open (the Tracker\'s latest advice on this leg, with its time). Advice from the rule levels: your stop in force is what is watched.',
+  trailHit: 'The price traded at or through the rule trailing stop (the latest advice on this leg, with its time). Advice only: your stop in force is what is watched.',
+  targetHit: 'The price reached a rule target (the latest advice on this leg, with its time and the level it was recorded against). Advice only, not an order.',
   stopSet: 'A stop is recorded and nothing needs attention now. This is the Tracker\'s state, not advice to hold.',
   ruleBroken: 'At least one rule the product can measure from your fills and config was broken. The review names each rule and its cost.',
   keptRules: 'Every rule the product could measure held. Rules it cannot measure yet are listed as not checked.',
@@ -30,20 +33,6 @@ export const LEARN = {
   trade: 'Every figure comes from your Kite fills (FIFO). Gross while open; net after charges once closed.',
   outcome: 'The review uses only your own rules and fills: what held, what broke and what it cost. Not advice.',
 };
-
-export const GLOSSARY = [
-  ['trade R', 'A result divided by this trade\'s own risk: |entry − stop recorded at entry| × quantity.', 'Used to review a trade. A later stop move never changes it.', 'Tracker R basis'],
-  ['Kite cash and lots', 'Kite cash is your account cash as Kite last reported it, with its age.', 'Lots the cash allows = Kite cash ÷ the cash one lot needs. A fact, not a size instruction.', 'Kite margins (read-only)'],
-  ['Fills basis', 'Entry, exit and P&L come from your executed fills, first in first out. Kite\'s day-average price is never used.', 'Gross until the close; net = gross − charges.', 'fill matching (fills_basis.py)'],
-  ['Charges', 'Brokerage ₹20 per executed order + GST, STT 0.15% on the sell, exchange, SEBI and stamp duty.', 'Charged per order, so a partial exit pays brokerage again.', 'costs.yaml (zerodha.com/charges)'],
-  ['Stop and trail', 'The rule stop (and its trail) and your own stop. Risk now uses the farther of the two from price; trade R uses the stop recorded at entry.', 'The rule stop is preferred for trade R when both existed at entry.', 'Tracker stop used for risk'],
-  ['Partial exit', 'Part of the position sold while the rest stays open. A leg runs flat to flat, so the realised part sits inside an open leg.', 'Realised today includes it; each exit order pays brokerage.', 'fills_basis.py'],
-  ['Plan exit and MIS square-off', 'Plan exit 15:15 is your policy time for intraday plans (MIS, a contract expiring today, an intraday idea); a carried NRML option has no plan exit and shows its expiry, holding cost per day and gap risk instead. Zerodha squares off MIS F&O at its MIS time; NRML is not squared off. F&O trades to 15:40.', 'From early_exit.yaml, broker_rules.yaml and the session schedule.', 'broker_rules.yaml (Zerodha support)'],
-  ['Exit slip', 'How far past the stop the exit filled: points, rupees and trade R.', 'A 1-2 point slip on a 16-point NIFTY ATM stop is 0.06-0.13 trade R.', 'Tracker exit_slip'],
-  ['n and interval', 'How many trades a figure rests on, and its 95% range.', 'A rate needs n ≥ 20 before it is a headline.', 'analytics.py'],
-  ['What to fix', 'Measured behaviour checks (revenge, averaging down, late day...) with their rule, n and rupee impact.', 'A check below its minimum sample says "not enough data".', 'trade analytics'],
-  ['Loss if every stop fills', 'The open risk: from entry to each current stop, charges and slippage included.', 'A fact; nothing is blocked.', 'ideas service day risk: open risk'],
-];
 
 export const LEARN_KEY = 'mia.pt.learn';
 export const {readLearn, writeLearn} = createLearnPreference(LEARN_KEY);

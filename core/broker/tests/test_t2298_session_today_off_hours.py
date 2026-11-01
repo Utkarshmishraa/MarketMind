@@ -4,8 +4,8 @@
 Root cause: the Session checks' inputs (Kite profile check, Orchestrator health, AIAD status) were served from the
 stale-while-revalidate cache only up to STALE_SECONDS (120 s) old. Outside the session nobody reads that often, so
 every read after a quiet spell measured all three again while the reader waited. Now shared.session decides: outside
-the watched hours (RECORDER_START..RECORDER_STOP of a trading day) the last measured answer is served at once,
-labelled with when it was measured, while one background read replaces it; inside them (and on an unverified day) the
+the watched hours (market_state_service WATCHED_START..WATCHED_STOP of a trading day) the last measured answer is
+served at once, labelled with when it was measured, while one background read replaces it; inside them (and on an unverified day) the
 120 s rule stays. Fixed IST clock, SIMULATED inputs, no network. Old code: the off-hours read measured the inputs again
 while it waited (3 more input reads before the answer)."""
 from __future__ import annotations
@@ -72,15 +72,15 @@ def _join_refresh():
 
 
 def test_watched_hours_follow_the_market_schedule():
-    assert sc._checks_watched(FRI_SESSION) is True
-    assert sc._checks_watched(THU_LATE) is False
-    assert sc._checks_watched(FRI_EARLY) is False
-    assert sc._checks_watched(SAT) is False
+    assert ms.watched(FRI_SESSION) is True
+    assert ms.watched(THU_LATE) is False
+    assert ms.watched(FRI_EARLY) is False
+    assert ms.watched(SAT) is False
 
 
 def test_an_unverified_day_keeps_the_freshness_rule(monkeypatch):
     monkeypatch.setattr(ms, "is_trading_day", lambda day: None)
-    assert sc._checks_watched(SAT) is True
+    assert ms.watched(SAT) is True
 
 
 def test_off_hours_a_read_after_a_quiet_spell_serves_the_last_checks_at_once(monkeypatch, tmp_path):

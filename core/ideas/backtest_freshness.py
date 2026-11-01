@@ -1,4 +1,4 @@
-"""T-978: are the backtest results (the gate cache the shadow backtest verdict reads) current?
+"""T-978: are the backtest results (the gate cache the advisory backtest verdict reads) current?
 
 The backtest jobs run in the after-close chain of each session (T-2063, config/batches.yaml: backtest_fetch,
 backtest_run and backtest_certify right after the evening jobs); a machine that was off after the close has OLD results
@@ -226,8 +226,9 @@ def current(now: datetime | None = None, *, settings=None, state: dict | None = 
     latest_complete = latest_any = coverage = None
     cache_error = None
     try:
-        from backtest.core import data_root, gate_store, load_config
-        config = load_config()
+        from backtest.core import data_root, gate_store
+        from backtest.core.stale_check import read_config   # T-2598: parsed once per file content
+        config = read_config()
         root = data_root(config)
         path = gate_store.store_path(root, config) if root is not None else None
         if path is None or not path.is_file():

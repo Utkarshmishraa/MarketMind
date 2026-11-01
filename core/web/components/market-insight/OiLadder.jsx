@@ -1,4 +1,5 @@
 'use client';
+import EmptyState from '@/components/ui/EmptyState';
 import { useRef } from 'react';
 import { chainWalls } from '@/lib/option-context';
 import s from './InsightScreen.module.css';
@@ -80,15 +81,42 @@ export default function OiLadder({ ctx }) {
       <span className={s.grow} />
     </div>
   );
+  // T-2561: while the first OI read is pending the ladder is drawn as its own skeleton (the head, the columns, the 21 rows
+  // and the legend of an answer, with no values), so its card is the answer's height at every width and nothing moves
+  // when the rows land
+  if (!rows.length && st.kind === 'LOADING') {
+    return (
+      <section className={`${s.visualPanel} ${s.ladder}`} data-empty="loading" aria-label="Open interest ladder" data-testid="mi-ladder" aria-busy="true">
+        {head}
+        <div className={s.ladderCols} aria-hidden="true"><span>Calls (lakh)</span><span>strike</span><span>Puts (lakh)</span></div>
+        {/* the same children in the same places as the answer's (its edge lines are empty lists here), so React keeps each
+            box when the rows land instead of moving one into another's place */}
+        {[]}
+        <div className={s.ladderBody} role="status" aria-label="Loading open interest" style={{ gridTemplateRows: `repeat(${RANGE * 2 + 1}, minmax(0, 1fr))` }}>
+          {Array.from({ length: RANGE * 2 + 1 }, (_, i) => (
+            <div key={i} className={s.ladderRow} data-skeleton="">
+              <span className={s.ladderTrack} data-side="CE"><span><i data-bar style={{ width: '0%' }} /></span><em>&nbsp;</em></span>
+              <b>&nbsp;</b>
+              <span className={s.ladderTrack} data-side="PE"><span><i data-bar style={{ width: '0%' }} /></span><em>&nbsp;</em></span>
+            </div>
+          ))}
+        </div>
+        {[]}
+        <div className={s.ladderLegend} aria-hidden="true">
+          <span data-key="largest"><i className={s.ladderKey} data-largest /> largest</span><span data-key="runner"><i className={s.ladderKey} data-runner /> runner-up</span>
+          <span>◇ least paid out at expiry</span><span>▸nearest◂</span><span>┄ price</span></div>
+      </section>
+    );
+  }
   if (!rows.length) {
     return (
       <section className={`${s.visualPanel} ${s.ladder}`} data-empty={st.kind === 'LOADING' ? 'loading' : 'unavailable'} aria-label="Open interest ladder" data-testid="mi-ladder">
         {head}
         <div className={s.ladderEmpty} role="status">
           {st.kind === 'LOADING' ? <span>Loading open interest…</span>
-            : <p className={s.ladderGone}>{st.kind === 'UNAVAILABLE'
-              ? `Could not load open interest: ${st.detail || 'the latest read failed'}`
-              : 'No strike data in this open-interest snapshot.'}</p>}
+            : st.kind === 'UNAVAILABLE' ? <p className={s.ladderGone}>Could not load open interest: {st.detail || 'the latest read failed'}</p>
+              : <EmptyState title="No strike data in this open-interest snapshot."
+                reason="Strike rows appear when the selected index has a recorded option snapshot." today />}
         </div>
       </section>
     );

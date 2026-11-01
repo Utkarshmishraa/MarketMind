@@ -7,6 +7,8 @@ import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
 import {ALERT_CAP_PATH} from '@/lib/session-controls';
 import {useDrawer} from '@/components/ui/Drawer';
+import ReadError from '@/components/ui/ReadError';
+import {lastGoodText} from '@/lib/read-failure';
 import {F, REVIEW, deskApi, deskUrl} from './desk-core';
 import {DESK_KEY} from './desk-reads';
 import {useDeskLive} from './DeskLive';
@@ -14,7 +16,8 @@ import ReviewBlocks from './ReviewBlocks';
 import styles from './Review.module.css';
 
 const poll = (key, url, ms) => ({queryKey: [DESK_KEY, 'review', key, url], queryFn: () => getJson(url), refetchInterval: () => sessionPeriod(ms), refetchIntervalInBackground: false, refetchOnWindowFocus: refetchOnReturn, retry: false});
-const failText = error => error?.message || 'network';
+// T-2558: a failed read names what is missing, the last good data and Retry for that read only (components/ui/ReadError)
+const Failed = ({q, what}) => <ReadError what={what} lastGood={lastGoodText(q.dataUpdatedAt)} onRetry={() => q.refetch()} />;
 
 function Status({text}) { return text ? <p className={styles.note} role="status">{text}</p> : null; }
 function DateTools({value, onChange, onRefresh, children}) {
@@ -27,7 +30,7 @@ function Outcomes() {
   const q = useQuery(poll('outcomes-day', `${deskApi()}/session-outcomes?date=${encodeURIComponent(day || F.todayIst())}`, 30000));
   const view = q.data ? REVIEW.outcomesView(q.data, day) : null;
   return <><DateTools value={day} onChange={setDay} onRefresh={() => q.refetch()} />
-    <Status text={q.error ? REVIEW.outcomesFail(q.error) : view ? view.status : ''} />{view ? <ReviewBlocks blocks={view.blocks} /> : null}</>;
+    {q.error ? <Failed q={q} what="the ideas' outcomes of this day" /> : <Status text={view ? view.status : ''} />}{view ? <ReviewBlocks blocks={view.blocks} /> : null}</>;
 }
 
 // T-2507 (design 8.6): Today is the ideas' own outcomes only. Paper results live on Backtest > Paper and your own trades
@@ -44,7 +47,7 @@ function Quiet() {
   const q = useQuery(poll('quiet', `${deskApi()}/ideas/why-quiet?session=${encodeURIComponent(day || F.todayIst())}`, 60000));
   const view = q.data ? REVIEW.quietView(q.data, day) : null;
   return <><DateTools value={day} onChange={setDay} onRefresh={() => q.refetch()} />
-    <Status text={q.error ? REVIEW.quietFail(q.error) : view ? view.status : ''} />{view ? <ReviewBlocks blocks={view.blocks} /> : null}</>;
+    {q.error ? <Failed q={q} what="why no alert came" /> : <Status text={view ? view.status : ''} />}{view ? <ReviewBlocks blocks={view.blocks} /> : null}</>;
 }
 
 function Alerts() {
@@ -53,7 +56,7 @@ function Alerts() {
   const cap = useQuery(poll('alert-cap', deskUrl(ALERT_CAP_PATH), 300000));
   const view = q.data ? REVIEW.alertsView(q.data, cap.data?.value ?? null) : null;
   return <><div className={styles.tools}><a className="ui-btn" href={REVIEW.alertsCsvHref(deskApi(), day)} download>Download CSV</a>{view ? <span>{view.capText}</span> : null}</div>
-    <Status text={q.error ? `Alert history unavailable (${failText(q.error)}).` : view ? view.status : ''} />{view ? <ReviewBlocks blocks={view.blocks} /> : null}</>;
+    {q.error ? <Failed q={q} what="today's alert history" /> : <Status text={view ? view.status : ''} />}{view ? <ReviewBlocks blocks={view.blocks} /> : null}</>;
 }
 
 export function DeskWatching() {

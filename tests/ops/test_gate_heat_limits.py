@@ -34,6 +34,19 @@ def test_the_process_count_is_never_more_than_half_the_cpus(tmp_path, cpus, aske
 
 
 @linux
+@pytest.mark.parametrize("cpus, want", [(12, 3), (16, 4), (22, 5), (8, 2), (2, 2)])
+def test_in_the_freeze_a_gate_uses_a_quarter_of_the_real_cpus(tmp_path, cpus, want):
+    """T-2384 (WSL 12 CPUs, was 16): old rule "4 on 16+ CPUs, else 2" read a fixed 16, so 12 CPUs fell to 2."""
+    assert _heavy(tmp_path, "heavy_freeze_jobs", MM_NPROC=cpus) == str(want)
+
+
+def test_no_gate_sizes_itself_from_a_fixed_cpu_count():
+    for rel in ("scripts/impact-gate.sh", "scripts/hotfix-check.sh"):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert "-ge 16" not in text and "heavy_freeze_jobs" in text, rel
+
+
+@linux
 @pytest.mark.parametrize("wsl_mb, conf, want", [
     (12288, None, "5120 6144"),                       # the 12 GB WSL: deploy/ops.conf 5 / 6 GB
     (16384, None, "5120 6144"),
@@ -65,7 +78,7 @@ def test_every_gate_script_lowers_its_priority_and_the_gates_cap_their_processes
 @linux
 def test_a_gate_process_runs_at_nice_10_and_a_lower_priority_is_kept(tmp_path):
     t = tmp_path / "tree"
-    for rel in ("scripts/guards.sh", "scripts/gate_shards.py", "tests/ops/architecture/source_scan.py"):
+    for rel in ("scripts/guards.sh", "scripts/heavy-run.sh", "scripts/gate_shards.py", "tests/ops/architecture/source_scan.py"):
         (t / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / rel, t / rel)
     (t / "tests" / "guards.txt").write_text("tests/test_n.py\n", encoding="utf-8")

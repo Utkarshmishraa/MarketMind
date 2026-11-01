@@ -1,6 +1,6 @@
-"""T-402: the news feed is ordered by publishedAt (newest first, undated last), not by rankScore; and market_feed opens
-SQLite only through the shared wealth_db.connect_db() (CLAUDE.md: WAL + busy_timeout)."""
-import json
+"""T-402: the stored headlines are ordered by publishedAt (newest first, undated last), not by rankScore; and
+market_feed (T-1257: the read-only reader of the old store) opens SQLite only through the shared wealth_db.connect_db()
+(CLAUDE.md: WAL + busy_timeout)."""
 import sys
 from pathlib import Path
 
@@ -11,6 +11,7 @@ for candidate in (AI_APP_ROOT,):
 
 from src.services import market_feed  # noqa: E402
 from src.services import wealth_db  # noqa: E402
+from tests.news_store_fixture import write_rows  # noqa: E402
 
 # rankScore deliberately disagrees with publication time.
 ITEMS = [
@@ -24,7 +25,6 @@ EXPECTED = ["newest-low-rank", "middle", "old-high-rank", "undated"]
 
 def _fresh_db(monkeypatch, tmp_path):
     monkeypatch.setenv("DB_PATH", str(tmp_path / "news.db"))
-    monkeypatch.setattr(market_feed, "_ensure_db_done", False)
 
 
 def test_sort_key_newest_first_undated_last():
@@ -32,32 +32,9 @@ def test_sort_key_newest_first_undated_last():
     assert [i["id"] for i in ordered] == EXPECTED
 
 
-def test_refresh_cycle_orders_by_published_at(monkeypatch, tmp_path):
-    _fresh_db(monkeypatch, tmp_path)
-    monkeypatch.setenv("MARKETMIND_NEWS_WRITER", "server")  # T-1159: the old collector runs only as the rollback writer
-    monkeypatch.setattr(market_feed, "_select_active_sources",
-                        lambda: [{"id": "s1", "name": "S1", "region": "GLOBAL", "url": "http://x"}])
-    monkeypatch.setattr(market_feed, "_fetch_source",
-                        lambda source: ([dict(i) for i in ITEMS], {"sourceId": "s1", "ok": True}, []))
-    monkeypatch.setattr(market_feed, "_build_clusters", lambda raw: [[r] for r in raw])
-    monkeypatch.setattr(market_feed, "_build_item", lambda cluster, min_sources=1: dict(cluster[0]))
-    monkeypatch.setattr(market_feed, "_persist_snapshot", lambda *a, **k: None)
-    monkeypatch.setitem(market_feed._state, "items", [])
-    market_feed._run_refresh_cycle()
-    assert [i["id"] for i in market_feed._state["items"]] == EXPECTED
-
-
 def test_cold_start_hydration_orders_by_published_at(monkeypatch, tmp_path):
     _fresh_db(monkeypatch, tmp_path)
-    market_feed._ensure_db()
-    with market_feed._connect_db() as conn:
-        for n, item in enumerate(ITEMS):
-            conn.execute(
-                "INSERT INTO news_history (item_id, captured_at, capture_date, title, region, signal, confidence,"
-                " rank_score, source_count, payload_json) VALUES (?, strftime('%Y-%m-%dT%H:%M:%fZ','now'), ?, ?,"
-                " 'GLOBAL', 'INFORMATION', 0, ?, 1, ?)",
-                (item["id"], f"2026-10-0{n + 1}", item["id"], item["rankScore"], json.dumps(item)),
-            )
+    write_rows(tmp_path / "news.db", ITEMS)
     monkeypatch.setitem(market_feed._state, "items", [])
     assert market_feed._hydrate_state_from_db() is True
     assert [i["id"] for i in market_feed._state["items"]] == EXPECTED

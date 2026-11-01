@@ -101,16 +101,16 @@ async def test_outage_is_not_counted_against_events(tmp_path, answer):
 
 @pytest.mark.asyncio
 async def test_skipped_is_final_and_unexpected_status_counts_as_rejection(tmp_path):
-    repo = repo_with_events(tmp_path, "shadow", "odd")
-    inbox = Inbox({"shadow": httpx.Response(200, json={"status": "skipped", "reason": "SHADOW mode events"}),
+    repo = repo_with_events(tmp_path, "skip", "odd")
+    inbox = Inbox({"skip": httpx.Response(200, json={"status": "skipped", "reason": "already decided"}),
                    "odd": httpx.Response(200, json={"status": "maybe"})})
     counts = await deliver(repo, inbox)
     assert counts["skipped"] == 1 and counts["rejected"] == 1
     assert pending_ids(repo) == ["odd"]
     assert repo.outbox_status()["counts"]["SKIPPED"] == 1
     with repo.connect() as conn:
-        row = conn.execute("SELECT * FROM notification_outbox WHERE event_id='shadow'").fetchone()
-        assert row["delivered"] == 1 and row["outcome"] == "SKIPPED" and "SHADOW" in row["last_error"]
+        row = conn.execute("SELECT * FROM notification_outbox WHERE event_id='skip'").fetchone()
+        assert row["delivered"] == 1 and row["outcome"] == "SKIPPED" and "already decided" in row["last_error"]
         odd = conn.execute("SELECT * FROM notification_outbox WHERE event_id='odd'").fetchone()
         assert odd["attempts"] == 1 and "maybe" in odd["last_error"]
 

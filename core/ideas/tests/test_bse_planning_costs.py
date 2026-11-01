@@ -9,9 +9,9 @@ from ideas import risk_budget
 from shared.contracts import option_facts
 from shared.contracts import risk_config
 from shared.contracts import daily_budget
-from ideas.risk_budget import COSTS_PATH
+from option_charges import CONFIG
 
-COSTS = yaml.safe_load(COSTS_PATH.read_text(encoding="utf-8"))
+COSTS = yaml.safe_load((CONFIG / "costs.yaml").read_text(encoding="utf-8"))
 NSE = COSTS["exchange"]["nse_txn_pct_of_premium"]
 BSE = COSTS["bse_fo"]["sensex_bankex_options_txn_pct_of_premium"]
 BSE_OTHER = COSTS["bse_fo"]["other_options_txn_pct_of_premium"]

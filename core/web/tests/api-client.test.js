@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { getMarketNews, getPortfolioInsights, triggerTickerScan, subscribeLivePricesStream, getBatchHealth } from '../lib/api-client.js';
+import { getMarketNews, triggerTickerScan, subscribeLivePricesStream, getBatchHealth } from '../lib/api-client.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -69,15 +69,6 @@ describe('api-client domain fetchers', () => {
     finish();
     await expect(pending).resolves.toEqual({jobs: []});
     vi.useRealTimers();
-  });
-
-  it('surfaces portfolio insight errors returned by a successful proxy response', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => ({
-      ok: true,
-      json: async () => ({ error: 'No holdings provided' }),
-    })));
-
-    await expect(getPortfolioInsights([])).rejects.toThrow('No holdings provided');
   });
 
   it('calls the unfiltered market news proxy with a bounded page size', async () => {

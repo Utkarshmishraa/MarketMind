@@ -34,18 +34,21 @@ def test_t2301_a_poll_inside_the_stale_window_never_waits_for_the_engine(live, m
     svc = service(live, feed)
 
     async def main():
+        await svc.sample_pass(feed.now)                       # T-2616: the sample worker samples, never the read
         first = await svc.view()
         assert first["signals"][0]["tracking"]["price_now"] == 100.5 and feed.calls == ["NIFTY"]
         feed.now, feed.ltp, feed.gate = OPEN_AT + timedelta(minutes=6), 100.8, asyncio.Event()
-        second = await asyncio.wait_for(svc.view(), 1.0)      # old code: built on the request path, held on the engine
-        assert second is first
+        held = asyncio.ensure_future(svc.sample_pass(feed.now))
         for _ in range(5):
-            await asyncio.sleep(0)                            # let the background build reach the engine call
-        assert len(svc._kept.rebuilding) == 1
-        assert await asyncio.wait_for(svc.view(), 1.0) is first and len(svc._kept.rebuilding) == 1   # one build only
-        feed.gate.set()
+            await asyncio.sleep(0)                            # the worker's pass reaches the engine call and waits
+        second = await asyncio.wait_for(svc.view(), 1.0)      # a read never waits for the engine (holds no lock on it)
+        assert second is first and feed.calls == ["NIFTY"]
         await asyncio.gather(*svc._kept.rebuilding.values())
-        third = await svc.view()                              # the background build's view, sampled at 10:31
+        assert feed.calls == ["NIFTY"]                        # the background build asked the engine nothing either
+        feed.gate.set()
+        await held
+        monkeypatch.setattr(ob, "SERVE_STALE_SECONDS", 0)
+        third = await svc.view()                              # built from the 10:31 sample
         assert third["signals"][0]["tracking"]["price_now"] == 100.8 and third["as_of"] != first["as_of"]
     asyncio.run(main())
 

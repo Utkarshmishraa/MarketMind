@@ -37,7 +37,7 @@ describe('browser writes are routed to the token-attaching proxy', () => {
   it('maps every proxied backend write and leaves reads alone', () => {
     expect(serviceWritePath('POST', '/api/ideas/api/ideas/ban-list')).toBe('/api/service-write/ideas/api/ideas/ban-list');
     expect(serviceWritePath('PATCH', '/api/trades/api/trades/personal/positions/7')).toBe('/api/service-write/trades/api/trades/personal/positions/7');
-    expect(serviceWritePath('DELETE', '/api/broker/zerodha/holdings/manual')).toBe('/api/service-write/broker/zerodha/holdings/manual');
+    expect(serviceWritePath('DELETE', '/api/broker/zerodha/portfolio/p1')).toBe('/api/service-write/broker/zerodha/portfolio/p1');
     expect(serviceWritePath('POST', '/api/ideas/api/ideas/inbox/1/approve')).toBe('/api/service-write/ideas/api/ideas/inbox/1/approve');
     expect(serviceWritePath('POST', '/api/ideas/api/operations/events')).toBe('/api/service-write/ideas/api/operations/events');
     // T-1757: the bare same-origin API paths are no longer proxied, so they are not service writes either

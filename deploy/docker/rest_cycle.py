@@ -170,6 +170,80 @@ def log_row(state_dir: Path, row: dict) -> None:
         fh.write(json.dumps(row) + "\n")
 
 
+def _parse_at(raw) -> datetime | None:
+    try:
+        when = datetime.fromisoformat(str(raw))
+    except (TypeError, ValueError):
+        return None
+    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+
+
+def outcome_row(state_dir: Path, event: str, session: str, since: datetime) -> dict | None:
+    """The newest ``event`` row of ``session`` in the rest log written at or after ``since`` (the launch): the outcome
+    of that launch, or None while it still runs (or wrote nothing)."""
+    try:
+        lines = (state_dir / REST_LOG).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(row, dict) or row.get("event") != event or row.get("session") != session:
+            continue
+        at = _parse_at(row.get("at"))
+        if at is not None and at >= since:
+            return row
+    return None
+
+
+# T-2625 (30 Oct 2026, 16:25 IST): the collector's rest waited 30 min on the machine-wide Run-Docker lock that the
+# 16:10 after-close copy held for 47 min, gave up ("was not started in parallel") and, because the watchdog had marked
+# the session as rested before the launch, was never tried again: the collector ran until the whole stack rested at
+# 18:11. A launch whose outcome row says it failed or was refused is now tried again on a later watchdog pass.
+REST_RETRY_S = 5 * 60        # a failed / refused stop is tried again this long after its outcome row
+REST_MAX_ATTEMPTS = 6        # per session; then one *_gave_up row (the full rest still stops everything at night)
+
+
+def retry_failed_launch(rest: dict, *, mark: str, kind: str, event: str, state_dir: Path, when: datetime,
+                        dry_run: bool) -> str:
+    """T-2625: when the launch recorded under ``rest[mark]`` (the session) ended with a failed or refused stop (its
+    rest-log ``event`` row has a docker_down_exit other than 0), clear the mark once REST_RETRY_S passed so this pass
+    decides again (and launches again), up to REST_MAX_ATTEMPTS per session. Mutates ``rest``; returns what it did
+    ('' = nothing: no launch, still running, or it succeeded)."""
+    session, launched = rest.get(mark), _parse_at(rest.get(f"{kind}_launched_at"))
+    if not session or launched is None:
+        return ""
+    row = outcome_row(state_dir, event, session, launched)
+    if row is None or row.get("docker_down_exit") == 0:
+        return ""
+    failed_at = _parse_at(row.get("at")) or launched
+    if (when - failed_at).total_seconds() < REST_RETRY_S:
+        return f"the last {event} of {session} failed; it is tried again {REST_RETRY_S // 60} min after it"
+    attempts = rest.get(f"{kind}_attempts") or {}
+    n = int(attempts.get("n") or 1) if attempts.get("session") == session else 1
+    why = (row.get("detail") or row.get("refused") or f"exit {row.get('docker_down_exit')}")[:200]
+    if dry_run:
+        return f"the {event} of {session} failed ({why}): it would be tried again"
+    rest.pop(f"{kind}_launched_at", None)
+    if n >= REST_MAX_ATTEMPTS:
+        log_row(state_dir, {"at": when.isoformat(), "event": f"{event}_gave_up", "session": session, "attempts": n,
+                            "reason": why})
+        return f"the {event} of {session} failed {n} times: not tried again"
+    rest.pop(mark, None)
+    log_row(state_dir, {"at": when.isoformat(), "event": f"{event}_retry", "session": session, "attempt": n + 1,
+                        "reason": why})
+    return f"the {event} of {session} failed ({why}): trying again (attempt {n + 1})"
+
+
+def _note_launch(rest: dict, *, kind: str, session: str, when: datetime) -> None:
+    attempts = rest.get(f"{kind}_attempts") or {}
+    n = int(attempts.get("n") or 0) if attempts.get("session") == session else 0
+    rest[f"{kind}_attempts"] = {"session": session, "n": n + 1}
+    rest[f"{kind}_launched_at"] = when.isoformat()
+
+
 # ── the session rule (core/shared/session.py through scripts/mm_policy.py) ──────────────────────────────────────────
 def newest_closed_session(now: datetime, schedule, ms=None) -> date | None:
     """The newest session whose F&O close has passed at ``now``: today after its close, else the session before.
@@ -248,6 +322,8 @@ def rest_step(state: dict, new_state: dict, conf: dict, now: float, *, dry_run: 
     the background; the session is recorded in the watchdog state before it, so it starts at most once."""
     rest = dict(state.get("rest") or {})
     when = datetime.fromtimestamp(now, timezone.utc)
+    retry = retry_failed_launch(rest, mark="rested_session", kind="rest", event="rest", state_dir=state_dir, when=when,
+                                dry_run=dry_run)
     session = newest_closed_session(when, schedule)
     awake = (read_marker(state_dir, AWAKE_FILE) or {}).get("session")
     pre = rest_decision({"session": session.isoformat() if session else None, "done": True, "critical_not_ok": []},
@@ -256,12 +332,15 @@ def rest_step(state: dict, new_state: dict, conf: dict, now: float, *, dry_run: 
                         maintenance=maintenance)
     if pre["action"] != "rest":
         new_state["rest"] = rest
-        return pre
+        return {**pre, "retry": retry} if retry else pre
     decision = rest_decision(read_summary(docker), session=session,
                              rested=rest.get("rested_session"), awake=awake, enabled=True, freeze_held=freeze_held,
                              maintenance=maintenance)
+    if retry:
+        decision["retry"] = retry
     if decision["action"] == "rest" and not dry_run:
         rest["rested_session"] = decision["session"]
+        _note_launch(rest, kind="rest", session=decision["session"], when=when)
         new_state["rest"] = rest
         launch(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "scripts" / "mm.ps1"),
                 "rest", decision["session"]])
@@ -352,6 +431,8 @@ def collector_rest_step(state: dict, new_state: dict, conf: dict, now: float, *,
     The session is recorded in the watchdog state before the launch, so it starts at most once."""
     rest = dict(new_state.get("rest") or state.get("rest") or {})
     when = datetime.fromtimestamp(now, timezone.utc)
+    retry = retry_failed_launch(rest, mark="collector_rested_session", kind="collector", event="collector_rest",
+                                state_dir=state_dir, when=when, dry_run=dry_run)
     session = newest_closed_session(when, schedule)
     ms = POLICY.session_module()
     today = when.astimezone(ms.IST).date() if ms is not None else when.date()
@@ -364,10 +445,13 @@ def collector_rest_step(state: dict, new_state: dict, conf: dict, now: float, *,
     pre = collector_rest_decision(assumed_done, True, **args)
     if pre["action"] != "rest-collector":
         new_state["rest"] = rest
-        return pre
+        return {**pre, "retry": retry} if retry else pre
     decision = collector_rest_decision(read_state_jobs(docker), read_compacted(docker, session.isoformat()), **args)
+    if retry:
+        decision["retry"] = retry
     if decision["action"] == "rest-collector" and not dry_run:
         rest["collector_rested_session"] = decision["session"]
+        _note_launch(rest, kind="collector", session=decision["session"], when=when)
         new_state["rest"] = rest
         launch(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "scripts" / "mm.ps1"),
                 "rest-collector", decision["session"]])
@@ -748,7 +832,10 @@ def do_rest(host, session: str, *, state_dir: Path = STATE_DIR, freeze_held: boo
     try:   # T-2442: the rest holds the one deploy lock, so a deploy and the rest never run at once
         lock = locker(smoke_dir, "rest", session)
     except DeployLockBusy as busy:
-        host.say(f"refused: a deploy is running ({busy}); the rest waits for it")
+        host.say(f"refused: a deploy is running ({busy}); the watchdog tries the rest again after it")
+        # T-2625: the outcome row the watchdog reads to try again (a refusal wrote nothing before)
+        log_row(state_dir, {"at": host.now().isoformat(), "event": "rest", "session": session, "docker_down_exit": None,
+                            "refused": f"a deploy holds the deploy lock ({busy})"[:200]})
         return 2
     try:
         return _rest(host, session, state_dir=state_dir, conf=conf, schedule=schedule)
@@ -799,7 +886,9 @@ def do_collector_rest(host, session: str, *, state_dir: Path = STATE_DIR, freeze
     try:
         lock = (locker or acquire_deploy_lock)(smoke_dir, "rest-collector", session)
     except DeployLockBusy as busy:
-        host.say(f"refused: a deploy is running ({busy}); the collector rest waits for it")
+        host.say(f"refused: a deploy is running ({busy}); the watchdog tries the collector rest again after it")
+        log_row(state_dir, {"at": host.now().isoformat(), "event": "collector_rest", "session": session,
+                            "docker_down_exit": None, "refused": f"a deploy holds the deploy lock ({busy})"[:200]})
         return 2
     try:
         return _collector_rest(host, session, state_dir=state_dir)
@@ -869,7 +958,9 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
     # last-good.txt for every service (that is only the fallback while no record exists)
     good = last_good()
     recorded = desired_stack(smoke_dir)
-    desired = desired_stack(smoke_dir, services=APP_SERVICES, fallback=good)
+    # T-2587: only the app services of services.json; a record written before a rename (decisions, server) still names
+    # retired services, which are neither started nor shown
+    desired = {s: h for s, h in desired_stack(smoke_dir, services=APP_SERVICES, fallback=good).items() if s in APP_SERVICES}
     # review 30 Oct (LOW a): settings_overview --expect-sha compares ideas' /version, so ideas' recorded commit
     sha = desired.get("ideas") or good
     if not sha:

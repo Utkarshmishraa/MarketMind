@@ -5,7 +5,6 @@ from pydantic import BaseModel, Field
 
 from src.dto.news_consolidated_dto import ConsolidatedNewsCardDTO, StockDeepDiveDTO
 from src.dto.news_dto import DedupeRequest, DedupeResponse, NewsDetailResponse, NewsListResponse
-from src.services.market_feed import start_news_refresh
 
 router = APIRouter()
 
@@ -68,7 +67,6 @@ def knowledge_documents(
 
 @router.get("/news", response_model=NewsListResponse)
 def news(
-    refresh: bool = Query(default=False),
     region: str = Query(default="IN"),
     large_only: bool = Query(default=True),
     include_us_macro: bool = Query(default=True),
@@ -77,8 +75,6 @@ def news(
     limit: int = Query(default=18, ge=1),
     window_hours: int = Query(default=72, ge=24, le=720),
 ) -> NewsListResponse:
-    if refresh:
-        start_news_refresh()
     payload = _facade().list_news(
         region=region,
         large_only=large_only,

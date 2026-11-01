@@ -146,8 +146,8 @@ def test_enforce_mode_unreadable_after_enforce_is_true(fresh_mode, monkeypatch):
     assert backtest_gate.enforce_mode() is True
 
 
-def test_enforce_mode_unreadable_after_shadow_is_false(fresh_mode, monkeypatch):
-    monkeypatch.setattr(backtest_gate, "load_settings", _settings("shadow"))
+def test_enforce_mode_unreadable_after_advisory_is_false(fresh_mode, monkeypatch):
+    monkeypatch.setattr(backtest_gate, "load_settings", _settings("advisory"))
     assert backtest_gate.enforce_mode() is False
     monkeypatch.setattr(backtest_gate, "load_settings", _unreadable)
     assert backtest_gate.enforce_mode() is False

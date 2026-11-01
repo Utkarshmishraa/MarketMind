@@ -60,14 +60,14 @@ def test_empty_database_answers_the_full_shape_with_zero_counts(svc):
     assert body["queue"]["queued"] == 0 and body["runtime"]["state"] == "READY"
     assert body["runtime"]["loaded"] == ["qwen3:8b"] and body["runtime"]["gpus"][0]["vram_free"] == 2
     assert body["knowledge"]["documents"] == 0 and body["knowledge"]["indexed_today"] == 0
-    assert [j["id"] for j in body["jobs"]] == ["aiad-news", "aiad-knowledge-intake", "aiad-knowledge-refresh", "aiad-reference-daily"]
-    assert [j["status"] for j in body["jobs"]] == ["NO_RUNS", "NO_RUNS", "NO_RUNS", "NOT_SCHEDULED"]
+    assert [j["id"] for j in body["jobs"]] == ["aiad-news", "aiad-knowledge-intake", "aiad-knowledge-refresh"]
+    assert [j["status"] for j in body["jobs"]] == ["NO_RUNS", "NO_RUNS", "NO_RUNS"]
     assert token not in str(body)
 
 
-def test_t2142_news_job_comes_from_aiads_own_runs_and_the_reference_job_says_it_has_no_scheduler(svc, monkeypatch):
-    """Owner 29 Oct: the Jobs page showed the server's dead news scheduler (IDLE, never run) and the reference
-    comparison as 'NO_RUNS, one report at 16:30' although nothing schedules it in Docker."""
+def test_t2142_news_job_comes_from_aiads_own_runs_and_the_retired_reference_job_is_gone(svc, monkeypatch):
+    """Owner 29 Oct: the Jobs page showed the server's dead news scheduler (IDLE, never run). T-2150 (owner 1 Nov):
+    the daily reference comparison is retired, so no job row names it."""
     from aiad.news import store as news_store
     client, token, _ = svc
     conn = news_store.connect()
@@ -79,12 +79,10 @@ def test_t2142_news_job_comes_from_aiads_own_runs_and_the_reference_job_says_it_
     assert news["id"] == "aiad-news" and news["status"] == "OK"
     assert news["last_run_at"].startswith("2026-10-28T21:41") and news["interval_seconds"] == 900
     assert news["result"] == {"sources_ok": 24, "sources_total": 24, "stored": 60, "new": 7}
-    ref = jobs[-1]
-    assert ref["status"] == "NOT_SCHEDULED" and ref["interval_seconds"] is None
-    assert "16:30" not in ref["coverage"] and "Not scheduled" in ref["coverage"]
-    monkeypatch.setenv("MARKETMIND_NEWS_WRITER", "server")   # the server writes the news: AIAD lists no news job
+    assert not any("reference" in j["id"] or "Liquide" in j["name"] for j in jobs)
+    monkeypatch.setenv("MARKETMIND_NEWS_WRITER", "server")   # T-1257: a leftover value changes nothing
     jobs = client.get("/v1/operations/jobs", headers={"Authorization": f"Bearer {token}"}).json()["jobs"]
-    assert [j["id"] for j in jobs] == ["aiad-knowledge-intake", "aiad-knowledge-refresh", "aiad-reference-daily"]
+    assert [j["id"] for j in jobs] == ["aiad-news", "aiad-knowledge-intake", "aiad-knowledge-refresh"]
 
 
 def test_requests_are_counted_by_day_task_client_with_latency_and_errors(tmp_path):
@@ -203,11 +201,8 @@ def test_t2474_a_reachable_runtime_says_whether_a_text_model_would_run():
     assert view["runtime_reachable"] is True and view["text_ready"] is False
 
 
-def test_knowledge_intake_does_not_claim_a_fixed_two_minute_schedule(tmp_path):
-    conn = connect(tmp_path / "jobs.sqlite3")
-    migrate(conn)
-    jobs = operations_summary.jobs_view(conn, [])
-    conn.close()
+def test_knowledge_intake_does_not_claim_a_fixed_two_minute_schedule():
+    jobs = operations_summary.jobs_view([])
     intake = next(job for job in jobs if job["id"] == "aiad-knowledge-intake")
     assert intake["interval_seconds"] is None
     assert intake["coverage"] == "No fixed interval is published by the AI service."

@@ -1,6 +1,7 @@
 'use client';
 // T-394.3 global critical alerts (a safety feature). One hook per MIA tab:
-//   - reads the Orchestrator's compact view=alerts payload: the monitorAlerts dataset (hooks/query-core: one leader tab of
+//   - reads the tab's ONE /monitor answer (T-2592, hooks/query-core readMonitor: the compact view=alerts, view=desk while
+//     the Desk is drawn; the same request the page's own poll makes: one leader tab of
 //     the browser fetches it, ETag 304s; every 15 s, at the safety interval while the event stream is open). A hidden tab never polls
 //     while push works: the stream's monitor_changed event wakes the tab that owns sound (review must-fix 3); only while the
 //     stream is down does that hidden owner tab keep polling;
@@ -17,7 +18,8 @@ import {publishMonitor, publishMonitorAcks, publishMonitorUnchanged} from './mon
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {canonicalKey, getDataHub} from '@/lib/data-hub';
-import {datasetUrl, readDataset} from '@/hooks/query-core';
+import {readMonitor} from '@/hooks/query-core';
+import {monitorPath} from './monitor-paths';
 import fx from './fx';
 import {createShellSound} from './coordinator';
 import {deskInPage, onDeskInPage} from './desk-presence';
@@ -37,10 +39,12 @@ const coalesceMs = () => (Number.isFinite(Number(fx.CONFIG.sound.coalesce_ms)) ?
 // shared with the other tabs inside a poll period (an acknowledgement event drops the kept acks at once)
 const readOrNull = (url, periodMs) => getJson(url, {maxAgeMs: Math.floor(periodMs * 0.8)}).catch(() => null);
 const pushWorks = () => Boolean(getDataHub()?.streamOpen());
-/** The compact alerts view (the monitorAlerts dataset); a 304 is the kept body itself, so `unchanged` is its identity. */
-export async function readAlerts(last) {
-  const data = await readDataset('monitorAlerts');
-  if (!data || data.view !== 'alerts') throw new Error('Monitor answered an unknown alerts view');
+/** T-2592: the tab's one /monitor answer (hooks/query-core readMonitor: view=alerts, or view=desk while the Desk or the
+ *  Charts list is drawn; both carry every field the rail reads). A 304 is the kept body itself, so `unchanged` is its
+ *  identity. */
+export async function readAlerts(last, hidden = false) {
+  const data = await readMonitor(hidden);
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Monitor answered no body');
   return {unchanged: data === last, data};
 }
 
@@ -151,13 +155,13 @@ export function useGlobalAlerts(pathname, readOnly) {
     try {
       const base = orchestratorBaseUrl();
       let answer;
-      try { answer = await readAlerts(s.monitor); }
+      try { answer = await readAlerts(s.monitor, typeof document !== 'undefined' && Boolean(document.hidden)); }
       catch { publishMonitor({error: 'unavailable'}); return; }   // keep the last payload: nothing is inferred
       if (!answer.unchanged) s.monitor = answer.data;
       const monitor = s.monitor;
       stampReceipts(storage(), today(), monitor, Date.now());   // T-2404: when each alert first reached this browser
       // Server acknowledgements of the alerts that would show or sound (the desk may have acknowledged them), plus the
-      // CRITICAL alert ids the Dashboard counts from its separate full monitor query.
+      // CRITICAL alert ids of the answer.
       const pre = evaluate({monitor, now: Date.now(), fired: new Set(readDaySet(storage(), FIRED_KEY, today())), acked: () => false});
       const ids = [...new Set([...pre.effects.filter((e) => isServerAlert(e) && e.visual !== 'none').map((e) => e.id),
         ...criticalAlertKeys(monitor)])].filter((id) => !s.serverAcked.has(id)).slice(0, 50);
@@ -289,9 +293,10 @@ export function useGlobalAlerts(pathname, readOnly) {
       if (coord.shouldPoll(false)) poll();
     };
     // T-586 follow-up: the stream's monitor_changed (or a resync) re-reads the alerts at once, also in a hidden owner tab
-    const alertsKey = canonicalKey(datasetUrl('monitorAlerts'), window.location.origin);
+    // T-2592: either view of the tab's one /monitor read (the one this tab reads changes with the Desk claim)
+    const monitorKeys = () => [false, true].map(hidden => canonicalKey(`${orchestratorBaseUrl()}${monitorPath(hidden)}`, window.location.origin));
     const offEvents = getDataHub()?.onEvent((type, ev) => {
-      if (type !== 'resync' && !(type === 'change' && (ev?.stale || []).includes(alertsKey))) return;
+      if (type !== 'resync' && !(type === 'change' && monitorKeys().some(k => (ev?.stale || []).includes(k)))) return;
       if (coord.shouldPoll(document.hidden)) poll();
     });
     const onStorage = (ev) => {

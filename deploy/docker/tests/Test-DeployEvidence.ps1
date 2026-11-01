@@ -17,6 +17,18 @@ function HotfixFolder([string]$name, [string]$line) {
     return $f
 }
 try {
+    # T-2629: the watch reads an address the front door serves, and a 404 is an error read (it read a 404 from 31 Oct to
+    # 1 Nov: never a clean sample, so never an early stop, and never a rollback)
+    $publicReads = Get-Content -Raw (Join-Path $dockerDir '..\..\tests\ops\t2508_front_door_public_reads.json') | ConvertFrom-Json
+    Check "the watch reads a front-door public read ($MmIdeasStatusPath)" (@($publicReads.public_reads) -contains $MmIdeasStatusPath)
+    $script:asked = @()
+    $s = Read-MmDecisionsSample -BaseUrl 'http://x' -Container 'c' -Inspect { 'healthy' } -Get { param($uri) $script:asked += $uri; [pscustomobject]@{ StatusCode = 200; Content = '{"fast_pass_failures":0,"error":null,"last_intraday_pass":"p1"}' } }
+    Check 'the sample reads the front-door ideas status' (($script:asked -join ',') -eq "http://x$MmIdeasStatusPath" -and (Test-MmCleanSample $s))
+    $nf = @{ Http = 404; TimedOut = $false; Health = 'healthy'; FastFailures = 0 }
+    $v = Get-MmWatchVerdict -Samples @($nf, $nf, $nf)
+    Check 'three 404 reads in a row: rollback' ($v.Rollback -and $v.Reason -like '*404*')
+    $ok = @{ Http = 200; TimedOut = $false; Health = 'healthy'; FastFailures = 0; LastPass = 'p1' }
+    Check 'clean reads: no rollback' (-not (Get-MmWatchVerdict -Samples @($ok, $ok, $ok)).Rollback)
     # T-1487: one in-session lane
     $d = Get-MmInSessionDecision -Service @('ideas') -FullSha $sha -LocalData $ld
     Check 'one service, no evidence: refused' (-not $d.Allowed)
@@ -213,13 +225,25 @@ try {
     Add-MmDeployRecord -LocalData $ld -Sha $lockHead -Outcome 'DEPLOYED, smoke passed' -Lane 'gate' -Evidence 'gate: x' -Repo $repoRoot
     $rows = @(Get-Content -LiteralPath (Join-Path $ld 'deploy-smoke\deploy-log.tsv'))
     $c0 = $rows[0] -split "`t"; $c1 = $rows[1] -split "`t"; $c2 = $rows[2] -split "`t"
-    Check 'deploy-log.tsv: 8 columns with lane, evidence and the AIAD lock' ($rows.Count -eq 3 -and $c0.Count -eq 8 -and $c0[5] -eq 'hotfix' -and $c0[6] -eq 'a b' -and $c0[7] -eq 'aiad-lock none')
+    Check 'deploy-log.tsv: 9 columns with lane, evidence, the AIAD lock and the commits' ($rows.Count -eq 3 -and $c0.Count -eq 9 -and $c0[5] -eq 'hotfix' -and $c0[6] -eq 'a b' -and $c0[7] -eq 'aiad-lock none' -and $c0[8] -eq 'commits none')
+    Check 'deploy-log.tsv: no repository: commits none' ($c1[8] -eq 'commits none')
+    Check 'deploy-log.tsv: at most 300 commits are listed' (($c2[8] -split ',').Count -le 300)
+    # T-2589: the commits since the previous passed release, read from the fixture repository above (develop commit
+    # deployed, then the other commit): the gate runs this test in an archive copy with no git history of its own
+    $ld2 = Join-Path $ld 'commits'
+    Add-MmDeployRecord -LocalData $ld2 -Sha $dev -Outcome 'DEPLOYED, smoke passed' -Lane 'gate'
+    Add-MmDeployRecord -LocalData $ld2 -Sha $x -Outcome 'SMOKE FAILED (smoke exit 1)' -Lane 'gate' -Repo $fx
+    Add-MmDeployRecord -LocalData $ld2 -Sha $x -Outcome 'DEPLOYED, smoke passed' -Lane 'gate' -Repo $fx
+    $wantCommits = "commits $($x.Substring(0, 8))"
+    $r2 = @(Get-Content -LiteralPath (Join-Path $ld2 'deploy-smoke\deploy-log.tsv'))
+    $k1 = ($r2[1] -split "`t")[8]; $k2 = ($r2[2] -split "`t")[8]
+    Check "deploy-log.tsv: the commits since the previous passed release ($k2)" ($k1 -eq $wantCommits -and $k2 -eq $wantCommits)
     Check 'deploy-log.tsv: no service means all' ($c1[2] -eq 'all' -and $c1[5] -eq 'auto-rollback')
     # T-2208: the emergency row as scripts\mm.ps1 hotfix -OwnerReason records it (lane, the check folder, reason, who)
     $em = Get-MmEmergencyHotfix -Service 'market-data' -Found -Reason "OI frozen`r`nsince 10:05" -By 'utkar'
     Add-MmDeployRecord -LocalData $ld -Sha 'fee655e6' -Services 'market-data' -Outcome 'DEPLOYED, smoke passed' -Lane $em.Lane -Evidence "$mdPass; $($em.Evidence)"
     $c3 = @(Get-Content -LiteralPath (Join-Path $ld 'deploy-smoke\deploy-log.tsv'))[3] -split "`t"
-    Check "deploy-log.tsv: the emergency row ($($c3[5]) | $($c3[6]))" ($c3.Count -eq 8 -and $c3[2] -eq 'market-data' -and $c3[5] -eq 'emergency' -and $c3[6] -eq "$mdPass; reason: OI frozen since 10:05; by: utkar")
+    Check "deploy-log.tsv: the emergency row ($($c3[5]) | $($c3[6]))" ($c3.Count -eq 9 -and $c3[2] -eq 'market-data' -and $c3[5] -eq 'emergency' -and $c3[6] -eq "$mdPass; reason: OI frozen since 10:05; by: utkar")
     $mmSrc = Get-Content -Raw -LiteralPath (Join-Path $dockerDir '..\..\scripts\mm.ps1')
     Check 'mm.ps1 hotfix records lane emergency with the check folder and the reason, and passes the reason to Run-Docker' (
         $mmSrc -match [regex]::Escape('$script:Lane = $em.Lane; $script:LaneEvidence = "$evidence; $($em.Evidence)"') -and

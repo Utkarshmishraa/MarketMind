@@ -28,7 +28,10 @@ import {istEventTime} from '@/lib/ist-format';
 import {ContractLink} from '@/components/chart/quick-view-context';
 import styles from './PersonalTrades.module.css';
 import Loading from '@/components/ui/Loading';
+import EmptyState from '@/components/ui/EmptyState';
+import ErrorState from '@/components/ui/ErrorState';
 import {exactMoney, fixed, signedNumber} from '@/lib/ui-core/money.js';
+import {needsYouTier} from '@/lib/alert-view';
 
 const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'up' : 'down');
 
@@ -129,7 +132,7 @@ function OpenTrade({p, ctx}) {
   const verdict = verdictOf(p);
   const stale = ctx.strip?.stale;
   const priceStatus = positionPriceStatus(p, ctx.priceQuote, ctx.now);
-  const urgentTime = ts && (ts.tier === 'critical' || ts.tier === 'action');
+  const urgentTime = Boolean(ts) && needsYouTier(ts.tier);   // T-2592: lib/alert-view.js
   const timeLine = ts ? <p className={ts.tier === 'critical' ? styles.crit : ts.tier === 'action' ? styles.warn : styles.note} data-testid="time-state">
     {ts.word ? <b>{ts.word} · </b> : null}{ts.line}{ts.squareOffCharge ? ` · ${ts.squareOffCharge}` : ''}
   </p> : <p className={styles.note}>Time facts: {UNAVAILABLE} (the Tracker sent no entry or exit times for this trade)</p>;
@@ -295,7 +298,7 @@ function EventsList({p, now}) {
   const events = eventsOf(p).length ? sortedEvents(eventsOf(p)) : null;
   if (events) return <ul className={styles.tl}>{events.map(e => <li key={`${e.type}-${e.at}`}><span className={styles.num}>{istEventTime(e.at, now) || DASH}</span><span title={e.message}>{eventLabel(e)}{isNum(e.price) ? ` · ${fixed(e.price)}` : ''}</span></li>)}</ul>;
   if (Array.isArray(p.events) && p.events.length) return <><ul className={styles.tl}>{p.events.map((e, i) => <li key={`${e}-${i}`}><span className={styles.num}>{DASH}</span><span>{eventLabel({type: e, retired: Array.isArray(p.retired_events) && p.retired_events.includes(e)})}</span></li>)}</ul><p className={styles.dim}>Event times are kept for today&apos;s legs only.</p></>;
-  return <p className={styles.dim}>No events recorded.</p>;
+  return <EmptyState title="No events recorded for this trade" reason="Stop moves, target hits and exits show here as the Trade Tracker records them." />;
 }
 
 function KeyFigures({p, ctx, open}) {
@@ -345,6 +348,14 @@ function Ladder({p, open}) {
  * The selected trade as template cards (T-1394 3.3: half-height; "more" grows a card or opens the drawer; the title
  * opens the drawer). Every fact of the old seven-step file is in one of them; nothing is computed here.
  */
+/** T-2559: while the trades and positions are being read (no trade to select yet) the trade's cards show their titles and
+ *  the shared loading skeleton (an open trade's cards, the usual first selection), never a blank box. */
+export const PENDING_TRADE_CARDS = Object.freeze([['targets', 'Targets & stop'], ['now', 'Now'], ['stop', 'At the stop'], ['plan', 'Your plan and GTT'],
+  ['trade', 'Fills and orders'], ['events', 'Events'], ['basis', 'How the money is counted']]);
+export function pendingTradeCards() {
+  return PENDING_TRADE_CARDS.map(([id, title]) => ({id, title, body: <Loading label={`Loading ${title}`} lines={2} />}));
+}
+
 export function tradeCards(row, ctx) {
   if (!row) return [];
   const p = row.p, open = row.kind === 'open';
@@ -353,7 +364,7 @@ export function tradeCards(row, ctx) {
   // drawn from the list facts as if the rest were missing
   if (!open && p?.view === 'list') {
     return [{id: 'file', title: 'Trade file', body: ctx?.tradeFileError
-      ? <p className={styles.crit} role="alert" data-testid="trade-file-error">This trade&apos;s file: {UNAVAILABLE} ({ctx.tradeFileError})</p>
+      ? <div data-testid="trade-file-error"><ErrorState what="this trade's file" onRetry={ctx.tradeFileRetry} detail={ctx.tradeFileError} /></div>
       : <Loading label="Reading this trade's file" />}];
   }
   const learn = ctx.learn ? LEARN : {};

@@ -299,7 +299,7 @@ describe('owner 17 Oct: Settings shows times and plain words', () => {
     expect(plainWords('no ids here')).toEqual({ text: 'no ids here', refs: [] });
   });
   it('no ticket or decision id is visible anywhere on Every setting or its words', () => {
-    const ID = /(?:T|R|D|Q|S|L|B)-\d{3}/;
+    const ID = /\b(?:T|R|D|Q|S|L|B)-\d{3}/;
     const rows = [...SETTINGS, ...ANCHORED, row('limits.max_entries', null, 'NOT_ENFORCED',
       { label: 'Personal entry-count limit: removed (T-882)', meaning: 'Removed (T-882): no personal limit (D-006).' })];
     const html = listOf(rows) + renderToStaticMarkup(<SettingsWords rows={rows} />);

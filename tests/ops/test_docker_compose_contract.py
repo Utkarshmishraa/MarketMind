@@ -129,6 +129,12 @@ def test_services_use_private_network_health_checks_and_bounded_logs():
                 assert mount["target"] == "/opt/mia/board" and mount["read_only"] is True
                 assert service["environment"]["MIA_BOARD_FILE"] == "/opt/mia/board/BOARD.md"
                 continue
+            if mount["source"] == "${MARKETMIND_DEPLOY_LOG_DIR:?Run Run-Docker.ps1 first}":
+                # T-2589: the host's deploy evidence folder, read-only, for the Development page's releases
+                assert mount["target"] == "/opt/mia/deploy-log" and mount["read_only"] is True
+                assert mount["bind"]["create_host_path"] is False
+                assert service["environment"]["MIA_DEPLOY_LOG_FILE"] == "/opt/mia/deploy-log/deploy-log.tsv"
+                continue
             assert mount["source"].startswith("${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/")
             assert not mount["source"].startswith(("/etc/mia", ".env", "../"))
             assert mount["bind"]["create_host_path"] is True

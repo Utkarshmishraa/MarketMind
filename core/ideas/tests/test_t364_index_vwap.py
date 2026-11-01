@@ -1,6 +1,6 @@
 """T-364 (decision D-002; audit A-001, A-014, C-002, H-005): an index has no traded volume, so its VWAP is UNAVAILABLE
 (None), never a substitute value, and every rule that used it treats it explicitly. Fixture h3 re-creates
-docs/audit/2026-10/tools/H/h3_index_vwap_vacuous.py (NIFTY falling from 25,400 to 25,197 while above PDH 25,000)."""
+the audit's H/h3_index_vwap_vacuous.py (NIFTY falling from 25,400 to 25,197 while above PDH 25,000)."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta

@@ -349,16 +349,40 @@ def find_watch(symbol: str, prev: DailyContext, bars: list[Bar], side: str, para
 
     On a gap beyond that extreme the level becomes the opening-range extreme (gap_level='opening_range').
     """
+    return _watch_scan(symbol, prev, bars, side, params)[0]
+
+
+# T-2040: the watch rule's conditions, in the rule's order; a near miss names the first one a side did not meet
+NEAR_MISS_CONDITIONS = ("previous_day_level", "hold", "start_time", "latest_time", "vwap")
+
+
+def watch_near_miss(symbol: str, prev: DailyContext, bars: list[Bar], side: str, params: dict) -> dict:
+    """T-2040: the watch rule of ``find_watch`` on the bars so far, condition by condition: {side, level, formed,
+    blocked_by (None when the setup formed; else previous_day_level: never closed beyond it, hold: beyond it but never
+    for the hold minutes, start_time / latest_time: held only before the start / after the latest time, vwap: held in
+    the window on the wrong side of VWAP), the longest run beyond the level and the hold it needs, the first close beyond
+    the level and, when never beyond, how close the best close came (points and daily ATRs)}. The same loop as
+    find_watch (one rule, never a copy). Recording only: no decision reads it."""
+    return _watch_scan(symbol, prev, bars, side, params)[1]
+
+
+def _watch_scan(symbol: str, prev: DailyContext, bars: list[Bar], side: str,
+                params: dict) -> tuple[StagedSetup | None, dict]:
+    trace = {"side": side, "level": None, "formed": False, "blocked_by": "previous_day_level", "best_hold_minutes": 0,
+             "hold_minutes": params.get("watch_hold_minutes"), "first_beyond_at": None, "closest_points": None,
+             "closest_atr": None}
+    flags = {"before": False, "after": False, "vwap": False}
     if not bars:
-        return None
+        return None, trace
     level = prev.high if side == "CE" else prev.low
     gapped = bars[0].open > level if side == "CE" else bars[0].open < level
     if gapped and params.get("gap_level") == "opening_range":
         end = opening_range_end(bars[0].session)
         opening = [b for b in bars if end is not None and b.ts < end]
         if not opening:   # no schedule row or no bar in the opening range: no level (was max() of [] -> ValueError)
-            return None
+            return None, trace
         level = max(b.high for b in opening) if side == "CE" else min(b.low for b in opening)
+    trace["level"] = round(level, 2)
     setup = StagedSetup(symbol, side, bars[0].session, round(level, 2))
     earliest = staged_time(params, "earliest", bars[0].session)   # T-2500: schedule-relative, per session
     latest = staged_time(params, "latest_watch", bars[0].session)
@@ -373,17 +397,27 @@ def find_watch(symbol: str, prev: DailyContext, bars: list[Bar], side: str, para
         vwap = None if index or not vol else pv / vol
         beyond = bar.close > level if side == "CE" else bar.close < level
         if not beyond:
+            gap = (level - bar.close) if side == "CE" else (bar.close - level)
+            if trace["first_beyond_at"] is None and (trace["closest_points"] is None or gap < trace["closest_points"]):
+                trace["closest_points"] = round(gap, 2)
             hold_start = None
             continue
         hold_start = hold_start or bar.ts
         if setup.breakout_at is None:
             setup.breakout_at = bar.ts
+            trace["first_beyond_at"] = bar.ts.isoformat()
         local = (bar.ts + timedelta(minutes=1)).astimezone(IST).time()
-        held = (bar.ts - hold_start).total_seconds() / 60 + 1 >= params["watch_hold_minutes"]
+        run = (bar.ts - hold_start).total_seconds() / 60 + 1
+        trace["best_hold_minutes"] = max(trace["best_hold_minutes"], int(run))
+        held = run >= params["watch_hold_minutes"]
         if index or not params["require_vwap_side"]:
             vwap_ok = True
         else:
             vwap_ok = vwap is not None and (bar.close >= vwap if side == "CE" else bar.close <= vwap)
+        if held:   # T-2040: what kept a held break from forming the setup
+            flags["before"] |= local < earliest
+            flags["after"] |= local > latest
+            flags["vwap"] |= earliest <= local <= latest and not vwap_ok
         if held and vwap_ok and earliest <= local <= latest:
             setup.watch_at = bar.ts + timedelta(minutes=1)
             setup.spot_at_watch = bar.close
@@ -392,8 +426,13 @@ def find_watch(symbol: str, prev: DailyContext, bars: list[Bar], side: str, para
                              INDEX_VWAP_NOTE if index else
                              f"{'above' if side == 'CE' else 'below'} session VWAP {vwap:,.2f}" if vwap is not None
                              else "VWAP condition not applied"]
-            return setup
-    return None
+            trace.update(formed=True, blocked_by=None)
+            return setup, trace
+    if trace["closest_points"] is not None and prev.atr:
+        trace["closest_atr"] = round(trace["closest_points"] / prev.atr, 3)
+    trace["blocked_by"] = ("previous_day_level" if trace["first_beyond_at"] is None else "vwap" if flags["vwap"]
+                           else "latest_time" if flags["after"] else "start_time" if flags["before"] else "hold")
+    return None, trace
 
 
 def first_stage(symbol: str, prev: DailyContext, bars: list[Bar], side: str, params: dict,

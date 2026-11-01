@@ -59,12 +59,12 @@ def backtest_block(symbol="X", family="STAGED_BREAKOUT", side="CE", *_args, **_k
 
 
 def gate_record(event_id: str) -> dict:
-    """The stored T-225 backtest-gate verdict (shadow mode), SIMULATED, ~700 bytes like the live ones."""
+    """The stored T-225 backtest-gate verdict (advisory mode), SIMULATED, ~700 bytes like the live ones."""
     return {"cache_age_sessions": 1, "cache_config_version": "9739335c1f27", "cache_covered_through": "2026-10-02",
             "cell": {"own": None, "peer": None, "peer_source": None, "real_option": None, "source": None},
             "certification": None, "ci_level": 0.9, "code": "UNPROVEN_FAMILY", "config_version": "433da5579525",
             "evaluated_at": "2026-10-05T04:30:00+00:00", "event_id": event_id, "event_type": "IDEA",
-            "family": "STAGED_BREAKOUT", "kind": "OPTION", "layer": "MODELLED|5minute", "mode": "shadow",
+            "family": "STAGED_BREAKOUT", "kind": "OPTION", "layer": "MODELLED|5minute", "mode": "advisory",
             "reason": "STAGED_BREAKOUT is UNPROVEN (class UNPROVEN)",
             "reasons": [{"code": "UNPROVEN_FAMILY", "detail": "STAGED_BREAKOUT is UNPROVEN (class UNPROVEN)"},
                         {"code": "REGIME_INELIGIBLE", "detail": "STAGED_BREAKOUT CE not eligible in TREND_DOWN"}],

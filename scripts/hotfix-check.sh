@@ -22,8 +22,8 @@ OWNER=(); [ "${3:-}" = "--owner-approved" ] && OWNER=(--owner-approved)
 export PATH=/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TMPDIR=/dev/shm
 MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
 CLIENT_NM="${CLIENT_NM:-}"   # T-2290: an override only; nm_for resolves the lock's install
-# T-1253: 4 low-priority processes on a machine with 16+ CPUs (the reduced gate took 140 + 184 s on 2), else 2
-JOBS="${HOTFIX_JOBS:-$( [ "$(nproc 2>/dev/null || echo 2)" -ge 16 ] && echo 4 || echo 2)}"
+# T-1253: a few low-priority processes (the reduced gate took 140 + 184 s on 2); T-2384: a quarter of the real CPUs, at least 2
+JOBS="${HOTFIX_JOBS:-$(source "$REPO/scripts/heavy-run.sh" && heavy_freeze_jobs)}"
 G=(git -c safe.directory='*' -C "$REPO")
 SHA="$("${G[@]}" rev-parse --verify "$SHA_IN^{commit}" 2>/dev/null)" || { echo "[hotfix-check] unknown commit $SHA_IN"; exit 2; }
 BASE="${HOTFIX_BASE:-$(tr -d '\r\n' <"$REPO/local-data/deploy-smoke/last-good.txt" 2>/dev/null)}"   # HOTFIX_BASE: another base
@@ -31,7 +31,14 @@ BASE="$("${G[@]}" rev-parse -q --verify "${BASE:-$SHA~1}^{commit}" 2>/dev/null |
 OUT="$REPO/local-data/deploy-smoke/hotfix/$(date -u +%Y%m%dT%H%M%SZ)-${SHA:0:8}-$SERVICE"
 mkdir -p "$OUT"; LOG="$OUT/gate.log"
 echo "$OUT" >"$REPO/local-data/deploy-smoke/hotfix/latest.txt"
-WORK="$(mktemp -d /dev/shm/hotfix.XXXXXX)"; trap 'rm -rf "$WORK"' EXIT
+# T-2628: a temp dir below scripts/heavy-run.sh's HEAVY_TMP_MIN_FREE_MB stops the check at once with one plain line (a
+# full /dev/shm made a guard test time out with no reason, T-2614); every temp file of the checks goes under the run's
+# own WORK dir, which goes on exit, also when the check is stopped
+space="$(source "$REPO/scripts/heavy-run.sh" && heavy_tmp_space "$TMPDIR" "[hotfix-check]")" \
+  || { echo "$space" | tee -a "$LOG"; exit 2; }
+WORK="$(mktemp -d "$TMPDIR/hotfix.XXXXXX")"; trap 'rm -rf "$WORK"' EXIT
+trap 'exit 130' INT; trap 'exit 143' TERM HUP
+mkdir -p "$WORK/tmp"; export TMPDIR="$WORK/tmp"
 T0=$(date +%s)
 LOW=(nice -n 15); command -v ionice >/dev/null 2>&1 && LOW+=(ionice -c 3)
 say() { echo "$*" | tee -a "$LOG"; }
@@ -78,6 +85,10 @@ S="$WORK/src"
 # the other, with nothing else of the lane running. --durations names each run's slowest tests in checks.log.
 GATE_CACHE="${GATE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/marketmind-gate}"
 DUR=(--durations=5 --durations-min=2)
+# T-2637 (as impact-gate.sh pycmd, T-2631, and release-gate.sh, T-2379): the root pytest.ini made the repository root
+# pytest's rootdir, so the suite's tests were named 'core/ideas/tests/...' and never matched the per-file and per-test
+# seconds keyed 'ideas/tests/...'. --rootdir keeps the names relative to the folder the suite runs in.
+PYCMD=("$MIA_PY" -m pytest --rootdir "$S/$RUN_DIR")
 T_PAR=$(date +%s)
 if [ "${#PYT[@]}" -gt 0 ]; then
   printf '%s\n' "${PYT[@]}" >"$WORK/pyt.txt"
@@ -85,7 +96,7 @@ if [ "${#PYT[@]}" -gt 0 ]; then
   if ! "$MIA_PY" "$S/scripts/gate_shards.py" plan --files "$WORK/pyt.txt" --shards "$JOBS" --out-prefix "$WORK/pyt.part" \
        --weights "$S/scripts/gate-shard-weights.json" --weights "$GATE_CACHE/durations-orch.json" \
        --weights "$GATE_CACHE/durations-impact-${RUN_DIR//\//_}.json" --split-over 30 --collect-cwd "$S/$RUN_DIR" \
-       -- "$MIA_PY" -m pytest -p no:cacheprovider -k "not native_windows" >/dev/null 2>&1; then
+       -- "${PYCMD[@]}" -p no:cacheprovider -k "not native_windows" >/dev/null 2>&1; then
     rm -f "$WORK/pyt.part."*
     for ((k = 0; k < JOBS; k++)); do   # planner unavailable: every k-th file, as before
       for ((i = k; i < ${#PYT[@]}; i += JOBS)); do echo "${PYT[$i]}"; done >"$WORK/pyt.part.$((k+1))"
@@ -93,7 +104,7 @@ if [ "${#PYT[@]}" -gt 0 ]; then
   fi
   for ((k = 1; k <= JOBS; k++)); do
     part=(); while IFS= read -r f; do [ -n "$f" ] && part+=("$f"); done <"$WORK/pyt.part.$k"
-    [ "${#part[@]}" -gt 0 ] && check "pytest $SERVICE part $k" "$S/$RUN_DIR" "$MIA_PY" -m pytest "${part[@]}" -q -p no:cacheprovider "${DUR[@]}" -k "not native_windows" &
+    [ "${#part[@]}" -gt 0 ] && check "pytest $SERVICE part $k" "$S/$RUN_DIR" "${PYCMD[@]}" "${part[@]}" -q -p no:cacheprovider "${DUR[@]}" -k "not native_windows" &
   done
 fi
 [ "${#OPS[@]}" -gt 0 ] && check "ops guards (${#OPS[@]} files)" "$S" "$MIA_PY" -m pytest "${OPS[@]}" -q -p no:cacheprovider &
@@ -110,7 +121,7 @@ if [ "${VIT[*]:-}" = ALL ]; then check "mia-client vitest (all files)" "$S/core/
 elif [ "${#VIT[@]}" -gt 0 ]; then check "mia-client vitest (${#VIT[@]} files)" "$S/core/web" timeout 300 ./node_modules/.bin/vitest run "${VIT[@]}" & fi
 wait
 T_TIM=$(date +%s)
-for f in "${PYTT[@]}"; do check "pytest $SERVICE $(basename "$f")" "$S/$RUN_DIR" "$MIA_PY" -m pytest "$f" -q -p no:cacheprovider "${DUR[@]}"; done
+for f in "${PYTT[@]}"; do check "pytest $SERVICE $(basename "$f")" "$S/$RUN_DIR" "${PYCMD[@]}" "$f" -q -p no:cacheprovider "${DUR[@]}"; done
 say "[hotfix-check] set-up $((T_PAR - T0)) s, parallel phase $((T_TIM - T_PAR)) s, timing files (${#PYTT[@]}, one after the other) $(( $(date +%s) - T_TIM )) s"
 secs=$(( $(date +%s) - T0 ))
 failed=(); mapfile -t failed <"$FAILED"

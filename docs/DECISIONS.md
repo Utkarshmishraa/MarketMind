@@ -208,7 +208,8 @@ before the switch keep their stored HELD_BACKTEST status (history, never rewritt
 **Supersedes:** the 22 Oct enforce_negative hold (T-1357) with its 22 Oct version-mismatch and 26 Oct no-figure
 extensions (T-1358, T-2077) above; rule A1 "backtest not negative" for the Ready lane in
 `543472879:docs/reviews/2026-10-28-ui-rethink.md` (28 Oct); and the 25 Oct owner decision that the gate leaves shadow only after a
-certified family. The holding modes stay in the code for a future owner decision.
+certified family. The holding modes stay in the code for a future owner decision. T-2351 (1 Nov): the old `shadow` mode
+is deleted (advisory is the one non-holding mode); a config that still says shadow is refused as INVALID_MODE.
 
 ## 30 Oct 2026: the live regime LOW_VOLATILITY is a RANGE day (owner)
 Owner, 30 Oct 11:00 IST (multiple choice, T-2282 with T-2272): LOW_VOLATILITY counts as RANGE (sideways: both sides

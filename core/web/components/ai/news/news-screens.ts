@@ -26,12 +26,22 @@ export interface NewsKpi {
 /** The stale limit of the feed: it is re-read every minute; 15 minutes without a fetch is stale. */
 export const NEWS_STALE_AFTER_S = 900;
 
+/** T-2572: each News KPI tile's (?) text, the one place: what the number is and where it comes from, then what to do when
+ *  it is amber or red. Plain words only (tests/t2567-kpi-help.test.js). */
+export const NEWS_KPI_HELP = Object.freeze({
+  yours: 'How many of your open positions and holdings are named in the stories shown, from the news feed matched to your Kite positions and holdings. Amber means at least one: read its stories first.',
+  watch: 'How many stocks on your watchlist or in today’s ideas are named in the stories shown, from the news feed. It is never red; read them before you take one of those ideas.',
+  market: 'Stories that name no single stock, such as rates, currency, money flows, sectors or indices, from the news feed. It is never red; they can move the whole market at once.',
+  newest: 'How long ago the newest story shown was published, from the news feed. It is never red; a long gap can mean a quiet market or a slow feed, so check Feed next to it.',
+  feed: 'Whether the news feed is being read and when it last answered, from the news service. Amber or red means the feed has stopped or is late: the stories shown may be old.',
+});
+
 const IDS = [
-  ['yours', 'Your trades and holdings', 'Your open positions and holdings named in the stories shown', 'news tickers × your Kite positions and holdings'],
-  ['watch', 'Watchlist and ideas', 'Your outside-call watchlist and today\'s ideas named in the stories shown', 'news tickers × your watchlist and the Desk ideas'],
-  ['market', 'Market-wide', 'Stories that name no stock: rates, currency, flows, sectors, indices (a channel into Indian markets first)', 'news items naming no stock · indiaImpact'],
-  ['newest', 'Newest', 'How long ago the newest story shown was published', 'max publishedAt'],
-  ['feed', 'Feed', 'Is the news feed being read', 'news feed state (ingestion, AI)'],
+  ['yours', 'Your trades and holdings', NEWS_KPI_HELP.yours, 'news tickers × your Kite positions and holdings'],
+  ['watch', 'Watchlist and ideas', NEWS_KPI_HELP.watch, 'news tickers × your watchlist and the Desk ideas'],
+  ['market', 'Market-wide', NEWS_KPI_HELP.market, 'news items naming no stock · indiaImpact'],
+  ['newest', 'Newest', NEWS_KPI_HELP.newest, 'max publishedAt'],
+  ['feed', 'Feed', NEWS_KPI_HELP.feed, 'news feed state (ingestion, AI)'],
 ] as const;
 
 /** "12" "min ago" / "3" "h ago" from a publication time, or null. */
@@ -96,7 +106,7 @@ export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {storie
 export const ROWS_IN_CARD = 6;
 
 export interface CardPlan {
-  id: 'mine' | 'watch' | 'yours' | 'other' | 'market' | 'none';
+  id: 'mine' | 'watch' | 'yours' | 'other' | 'market' | 'none' | 'loading';
   title: string;
   urgency: 'act' | 'watch' | 'info';
   count?: number;
@@ -126,7 +136,11 @@ const titled = (t: string, n: number) => `${t} · ${n}`;
  *  stories (no stock named), then other stocks. Empty sections are left out; a feed that failed, is empty or matches
  *  nothing is ONE line. */
 export function newsCardPlan(view: NewsView, {status, error = '', loaded, matching, refreshing = false, noSources = '', mineState = 'ok', unread = []}: CardPlanInput): CardPlan[] {
-  if (status === 'loading') return [];
+  // T-2565 (owner 31 Oct): the feed's first read pending is one titled loading card, never a blank grid. The section
+  // cards are the answer's own (a section with no story is left out, Your trades and holdings changes form, the rows fill
+  // the width), so a fixed set of section cards would move when the feed lands; this one card is removed, not moved, and
+  // the answer's cards are drawn in its place with nothing below them to push
+  if (status === 'loading') return [{id: 'loading', title: 'Market news', urgency: 'info', line: 'Reading the news feed…'}];
   if (status === 'error') return [{id: 'none', title: 'Market news', urgency: 'info', state: 'na', line: error || 'Could not load market news'}];
   if (!loaded) {
     return [{id: 'none', title: refreshing ? 'Checking the news feed' : 'No stories', urgency: 'info',

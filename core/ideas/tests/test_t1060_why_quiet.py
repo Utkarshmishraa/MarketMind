@@ -10,7 +10,7 @@ def test_each_family_says_what_was_alerted_and_what_held_the_rest_back():
               + [{"family": "BREAKOUT", "idea_id": f"h{i}", "shown": 0, "reason": "min_score"} for i in range(7)]
               + [{"family": "PULLBACK", "idea_id": f"p{i}", "shown": 0, "reason": "min_score"} for i in range(4)]
               + [{"family": "BREAKOUT", "idea_id": "b0", "shown": 1, "reason": None}])   # a 2nd entry event of one idea
-    gates = {"PULLBACK": {"verdict": "HOLD", "code": "REGIME_INELIGIBLE", "mode": "shadow", "reason": "x"}}
+    gates = {"PULLBACK": {"verdict": "HOLD", "code": "REGIME_INELIGIBLE", "mode": "advisory", "reason": "x"}}
     rows = {r["family"]: r for r in wq.summarize(ideas, notify, gates)}
     assert rows["BREAKOUT"]["verdict"] == "13 alerted; 7 held back (7 score below the minimum)"   # per idea, not per event
     assert rows["PULLBACK"]["verdict"] == "Nothing alerted: 4 held back (4 score below the minimum)"

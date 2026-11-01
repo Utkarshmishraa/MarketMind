@@ -18,6 +18,7 @@ import {isTrustedAppLocation} from '@/lib/app-access';
 import {requestRefresh, MIA_REFRESHED_EVENT} from '@/lib/mia-refresh';
 import {useShellStatus} from '@/lib/use-shell-status';
 import {useDataset} from '@/hooks/query-core';
+import {useAiHidden} from '@/lib/ai-visibility';
 import GlobalAlerts from '../alerts-global/GlobalAlerts';
 import {ALERT_FOCUS_EVENT, ALERTS_SEEN_KEY, alertsClick} from '../alerts-global/alert-count';
 import CardGuide, {PageAbout} from '../CardGuide';
@@ -109,6 +110,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const status = useShellStatus();
   // open risk for the Market panel: the risk-day dataset (one key and one read for the browser, shared with Trades)
   const riskQuery = useDataset('riskDay');
+  const aiHidden = useAiHidden();   // T-1082: the owner's demo switch (no AI links in the menu)
   const risk = {data: riskQuery.data ?? null, loading: riskQuery.isPending, error: riskQuery.error ? riskQuery.error.message : ''};
   const [now, setNow] = useState(null);
   const [help, setHelp] = useState(false);
@@ -150,10 +152,10 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const roleKnown = access != null;
   const tester = access === 'tester';
   const hold = (items) => (roleKnown ? items : items.map((x) => (testerPageAllowed(x.href) ? x : {...x, held: true})));
-  const pages = (tester ? pagesFor('tester') : hold(pagesFor('owner'))).map((p) => ({href: p.href, label: p.label, held: p.held, icon: p.icon, desc: p.desc,
+  const pages = (tester ? pagesFor('tester', aiHidden) : hold(pagesFor('owner'))).map((p) => ({href: p.href, label: p.label, held: p.held, icon: p.icon, desc: p.desc,
     active: page?.id === p.id || (p.id === TESTER_AI.id && page?.id === 'system')}));
   // the this-PC-only tabs are drawn until the location says otherwise, so the header never grows after load on this PC
-  const allTabs = pageTabs(pathname, search, local !== false && !tester);
+  const allTabs = pageTabs(pathname, search, local !== false && !tester, aiHidden);
   const tabs = tester ? allTabs.filter((t) => testerPageAllowed(t.href)) : hold(allTabs);
 
   useEffect(() => setTrusted(isTrustedAppLocation(window.location)), []);

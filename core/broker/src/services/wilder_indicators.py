@@ -5,7 +5,7 @@ once in the shared package (the same functions the signal engine, the Orchestrat
 module only converts: inputs may be lists, numpy arrays or pandas Series; outputs are numpy arrays with NaN where the
 shared module says None, or a pandas Series on the input's index when a Series came in.
 
-Definitions (docs/audit/2026-10/W1-C-indicators.md section 1; independent oracle docs/audit/2026-10/tools/C/oracle.py):
+Definitions (the T-369 indicator audit; independent oracle core/tests/fixtures/indicator_oracle.py):
 - RSI: Wilder smoothing (alpha 1/n) seeded with the SMA of the first n gains/losses; first value at index n; 100 when
   the average loss is 0 (all gains AND a flat window: the one flat-price rule, T-958).
 - ATR: Wilder RMA of the true range, seeded with the SMA of the first n true ranges (TR[0] = high - low).
@@ -88,7 +88,7 @@ def bollinger(close, period: int = 20, k: float = 2.0):
     return _wrap(close, _np(mid)), _wrap(close, _np(up)), _wrap(close, _np(lo))
 
 
-def supertrend(high, low, close, period: int = 7, multiplier: float = 3.0):
+def supertrend(high, low, close, period: int, multiplier: float):   # T-880: no default (each caller names its own)
     """Supertrend (T-954), the Orchestrator's T-875 formula, now the one shared function (T-958). Returns
     (line, direction) numpy arrays, NaN before bar 2 x period; direction 1 = line under price (bullish), -1 = over."""
     line, direction, _ = _mi.supertrend(_list(high), _list(low), _list(close), period, multiplier)

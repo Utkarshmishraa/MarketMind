@@ -17,7 +17,7 @@ STATUSES = ("PENDING_APPROVAL", "APPROVED", "REJECTED", "HELD_BACKTEST", "INFO_O
 # T-225 Batch 3 (risk.yaml backtest_gate.mode: enforce only): HELD_BACKTEST = an idea event the backtest gate held
 # before approval (listed with its reason, never pending, never approvable: T-2127 / T-2138, Watch only);
 # INFO_ONLY = the NIFTY 09:30 index plan under backtest_gate.index_plan: info_only (shown, never approvable).
-# Neither is counted as pending. With the committed config (mode: shadow) no row ever gets either status.
+# Neither is counted as pending. With the committed config (mode: advisory) no row ever gets either status.
 HELD_BACKTEST, INFO_ONLY = "HELD_BACKTEST", "INFO_ONLY"
 # T-229 (R-074): ALERT_ONLY = a PERSONAL_TRADE event about the user's own position (alerts feed only, never
 # approvable, never pending); LAPSED = a pending item whose actionable window passed (decision_note 'lapsed: ...').
@@ -368,9 +368,14 @@ class Inbox:
             self._note(conn, event_id, status)
         item = self.get(event_id)
         # T-1188 (spec 16): one INFO line per Desk decision, after the commit; item id, action and symbol only (the
-        # free-text note is never logged).
-        _log.info("desk_action item=%s action=%s symbol=%s status=%s test=%s", event_id,
-                  "APPROVE" if approve else "REJECT", "_".join(str((item or {}).get("symbol") or "-").split()), status,
+        # free-text note is never logged). T-2593: plus the strategy and the gate policy version the card was judged
+        # with (its frozen backtest_gate verdict; '-' when the card has none).
+        payload = (item or {}).get("payload") or {}
+        gate = payload.get("backtest_gate") if isinstance(payload.get("backtest_gate"), dict) else {}
+        word = lambda value: "_".join(str(value or "-").split())   # noqa: E731 - one token per key=value pair
+        _log.info("desk_action item=%s action=%s symbol=%s status=%s family=%s policy_version=%s test=%s", event_id,
+                  "APPROVE" if approve else "REJECT", word((item or {}).get("symbol")), status,
+                  word(gate.get("family") or payload.get("family")), word(gate.get("config_version")),
                   str(self.test).lower())
         return item
 

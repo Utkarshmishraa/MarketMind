@@ -1,0 +1,17 @@
+# T-1161 (audit 21 Oct 2026, owner KEEP 30 Oct): the mutable thresholds of the market-regime classifier
+# (ideas/ideas/regime.py classify_regime), versioned config instead of module constants. Values UNCHANGED from the
+# constants they replace (T-875): none has a primary source, all are UNCALIBRATED and change only through a recorded
+# study (T-1153 / T-1155) with the owner's approval. Wilder's RSI 70 / 30 levels are a published definition and stay in
+# the code (regime.RSI_OVERBOUGHT / RSI_OVERSOLD).
+# Owner: ideas (regime.policy()). Precedence: this file only; no environment override, no UI editing.
+# Every change: raise `version` (the classifier stamps policy_version = v<version>-<content hash> on its evidence, so
+# a card or study says which policy decided it). An invalid file is refused (regime.RegimePolicyError).
+version: 1
+rsi_momentum:            # RSI(14) momentum bands inside Wilder's 30-70: >= bull_band bullish, < bear_band bearish
+  bull_band: 55          # UNCALIBRATED
+  bear_band: 45          # UNCALIBRATED
+atr_pct:                 # ATR(14) as % of price: < low LOW, < normal NORMAL, < high HIGH, >= high EXTREME
+  low: 0.3               # UNCALIBRATED
+  normal: 0.8            # UNCALIBRATED
+  high: 1.5              # UNCALIBRATED
+vwap_band: 0.001         # UNCALIBRATED: price beyond VWAP by more than this fraction (0.1 %) counts as ABOVE / BELOW

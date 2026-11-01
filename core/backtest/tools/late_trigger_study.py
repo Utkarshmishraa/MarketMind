@@ -80,7 +80,7 @@ def main() -> None:
     args = ap.parse_args()
     from ideas.ideas.params import load_params
     from ideas.session_outcomes import plan_exit_time
-    from backtest.outcomes import load_costs
+    from option_charges import load_costs
     cands = [c for path in args.candidates for c in tes.iter_candidates(path) if c.session >= args.since]
     layers = sorted({c.layer for c in cands})
     report = {"layers": layers, "since": args.since.isoformat(), "candidates": len(cands),

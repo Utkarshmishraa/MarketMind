@@ -11,7 +11,7 @@ and confirmed on its 614-session holdout only as HARM REDUCTION, docs/reviews/20
   to the last bar closed by the activation). Bullish exposure needs a rise, bearish a fall; flat, missing or stale
   index bars = not taken (fails closed).
 * ``cost_share``: the modelled round-trip cost of a T1 exit (``option_charges``: charges + slippage on both sides, the
-  formula ``backtest.outcomes.costs_for`` uses) is at most ``max_pct`` % of the T1 reward in rupees. Unknown cost =
+  formula ``option_charges.costs_for`` uses) is at most ``max_pct`` % of the T1 reward in rupees. Unknown cost =
   not taken.
 * ``late_cutoff``: no activation after ``after`` (a session-schedule anchor, "CM_CAS.open+285m" = 14:00 IST in
   every schedule era so far) for the listed exposures (BEARISH: the PE-buy side today). No schedule era = not taken.
@@ -80,7 +80,7 @@ def market_return(market_bars: Iterable[Bar], at: datetime, max_age_minutes: flo
 def round_trip_cost(entry: float, exit_price: float, quantity: int, costs: dict | None, exchange: str | None = None,
                     symbol: str | None = None, tick: float | None = None) -> float | None:
     """Charges + modelled slippage (both sides, no live spread) in rupees of a round trip ``entry`` -> ``exit_price``:
-    the shared formulas of ``option_charges`` (the sum ``backtest.outcomes.costs_for`` reports). None: UNAVAILABLE."""
+    the shared formulas of ``option_charges`` (the sum ``option_charges.costs_for`` reports). None: UNAVAILABLE."""
     charges = option_charges.round_trip(entry, exit_price, quantity, costs, exchange, symbol)
     sides = [option_charges.slippage_per_unit(p, None, costs, tick) for p in (entry, exit_price)]
     if charges is None or None in sides:

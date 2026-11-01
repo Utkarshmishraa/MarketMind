@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
 import MarketInsightSwitch from '../components/market-insight/MarketInsightSwitch.jsx';
-import { InsightScreenView, drawerBody, gridCards, optionsScreen } from '../components/market-insight/InsightScreen.jsx';
+import { InsightScreenView, drawerBody, gridCards, keepCardOrder, optionsScreen } from '../components/market-insight/InsightScreen.jsx';
 import { optionsKpis } from '../components/market-insight/options-model.js';
 import { ChartDrawer } from '../components/market-insight/parts.jsx';
 import { LiquidityVisual } from '../components/market-insight/Questions.jsx';
@@ -15,7 +15,8 @@ import {
   DRAWERS, QUESTIONS, QUESTION_IDS, liquidity, liquidityChecks, parseDeepLink, pickerContracts, requestPlan,
   toLots, ageText,
 } from '../components/market-insight/model.js';
-import { GLOSSARY, TEACH, TOUR } from '../components/market-insight/teach.js';
+import { TEACH } from '../components/market-insight/teach.js';
+import { glossaryEntry, glossaryFor } from '../lib/glossary.js';
 import { insightContext } from '../hooks/useMarketInsight';
 import { configContext } from './support/config-context.js';
 import { DataStateBar, StaleAfterContext } from '../components/market-insight/ui.jsx';
@@ -426,27 +427,22 @@ describe('context band and questions', () => {
 });
 
 describe('teaching layer', () => {
-  it('every term used by a question exists in the glossary; the tour has five steps', () => {
-    for (const t of Object.values(TEACH)) for (const term of t.terms) expect(GLOSSARY[term], term).toBeTruthy();
-    expect(TOUR).toHaveLength(5);
-    expect(new Set(TOUR.map(s => s.target))).toEqual(new Set(['band', 'questions', 'answer', 'drawers', 'desk']));
+  it('every term used by a question exists in the glossary', () => {
+    for (const t of Object.values(TEACH)) for (const term of t.terms) expect(glossaryEntry(term), term).toBeTruthy();
   });
 
-  it('Learn mode adds the Learn line; why these readings; glossary card; tour banner', () => {
+  it('Learn mode adds the Learn line; why these readings; glossary card', () => {
     expect(T({ q: 'q2' })).not.toContain('Learn: Short build-up');
-    expect(T({ q: 'q2', ui: { learn: true } })).toContain('Learn: Short build-up = price down with OI up: consistent with new writing, not proof');
-    expect(T({ q: 'q1', ui: { aWhy: true } })).toContain('the concentrations are the top strike per side with their runner-up');
-    expect(T({ ui: { term: 'pcr' } })).toContain('A high PCR can mean put writing or put hedging; OI cannot tell which.');
-    const tour = renderToStaticMarkup(<InsightScreenView symbol="NIFTY" symbols={['NIFTY']} pair="NIFTY_BANKNIFTY" q="q1" strike={null} drawer={null} now={F.NOW}
-      actions={actions} renderers={FIXTURE_RENDERERS} staleAfter={180} ui={{ ...UI, tour: 1 }} data={SCREEN_DATA} />);
-    expect(text(tour)).toContain('Tour 1 of 5');
+    expect(T({ q: 'q2', ui: { learn: true } })).toContain('Learn: Short build-up is the price down with open positions up: it fits new selling, but does not prove who traded');
+    expect(T({ q: 'q1', ui: { aWhy: true } })).toContain('the most crowded strike on each side is shown with its runner-up');
+    expect(T({ ui: { term: 'pcr' } })).toContain('A high number can mean put selling or put buying for protection, so no level is a signal.');   // T-2551: plain words
   });
 
   it('teaches no threshold as a signal and no support/resistance claim', () => {
-    const all = [...Object.values(GLOSSARY).flatMap(g => [g.plain, g.product]), ...Object.values(TEACH).flatMap(t => [t.why, t.learn])].join(' ');
+    const all = [...glossaryFor('options').map(g => g.text), ...Object.values(TEACH).flatMap(t => [t.why, t.learn])].join(' ');
     expect(all).not.toMatch(/\b(0\.7|1\.2|1\.0)\b|bullish above|bearish below|price will/i);
     expect(all.replace(/No evidence it acts as support or resistance/g, '')).not.toMatch(/acts as (support|resistance)/i);
-    expect(GLOSSARY.maxpain.plain).toMatch(/summed intrinsic value/);
+    expect(glossaryEntry('maxpain').text).toMatch(/summed intrinsic value/);
   });
 });
 
@@ -481,13 +477,14 @@ describe('T-608 question tabs, compact tables and liquidity visuals', () => {
     expect(text(html)).toContain('Largest OI ≠ support or resistance');
     // no OI: the reason inside the ladder's own column, never a blank panel and never a re-flowed page (T-1145)
     const gone = view({ data: { oi: { data: null, error: 'HTTP 503', loading: false } } });
-    expect(gone).toContain('data-empty="unavailable"');
+    expect(gone).toContain('data-ui="error-state"');
     expect(gone).not.toMatch(/data-ladder=|data-collapsed=/);
-    expect(text(gone)).toContain('Could not load open interest: HTTP 503');
-    // T-1402: while the OI read is pending the grid is not placed yet (CLS 0) and the KPIs say "…"
+    expect(text(gone)).toContain('Could not read option positions');
+    // T-1402 / T-2561: while the OI read is pending the KPIs say "…" and every card shows its title and loading state
+    // (t2561-options-loading-cards.test.jsx)
     const pending = optionsScreen({ symbol: 'NIFTY', symbols: ['NIFTY'], pair: 'NIFTY_BANKNIFTY', q: 'q1', ui: UI, now: F.NOW, actions,
       renderers: FIXTURE_RENDERERS, data: { ...SCREEN_DATA, oi: { data: null, error: '', loading: true } } });
-    expect(pending.cards).toEqual([]);
+    expect(pending.cards.map(c => c.id)).toEqual(['ladder', 'change', 'signals', 'means', 'liquidity', 'find']);
     expect(pending.kpis.every(k => k.loading)).toBe(true);
     // once placed (an index switch reloads the reads), the grid stays
     expect(optionsScreen({ symbol: 'NIFTY', symbols: ['NIFTY'], pair: 'NIFTY_BANKNIFTY', q: 'q1', ui: UI, now: F.NOW, actions, placed: true,
@@ -534,8 +531,8 @@ describe('T-608 question tabs, compact tables and liquidity visuals', () => {
     const fChange = cardHtml(failed, 'change'), fSignals = cardHtml(failed, 'signals');
     expect(reserved(fChange).rows).toBe('5');
     expect(reserved(fSignals).lines).toBe('4');
-    expect(text(fChange)).toContain('Could not load the ATM ±2 rows for NIFTY.');
-    expect(text(fSignals)).toContain('Could not load the ATM ±2 rows for NIFTY.');
+    expect(text(fChange)).toContain('Could not read near-price option rows');
+    expect(text(fSignals)).toContain('Could not read near-price option rows');
   });
 
   it('Q1 and Q2 tables fit: lots and ΔOI merged into fewer columns, units still named', () => {
@@ -692,5 +689,24 @@ describe('T-2507 L Options declutter', () => {
     expect(order.at(-1)).toBe('ask');
     // while the options cards wait for their first read, the research cards wait too (nothing moves when they land)
     expect(gridCards([], extra, 'session')).toEqual([]);
+  });
+
+  // T-2621: the contract catalogue's 503 landing after the grid was drawn made Find a contract "act"; the re-sort moved
+  // every card across the columns (CLS 0.189). The drawn order stays; only a different card set is ordered afresh.
+  it('a card whose urgency rises after the grid is drawn keeps its place', () => {
+    const extra = [{ id: 'ideas', title: 'Past ideas', urgency: 'info', body: null }, { id: 'ask', title: 'Ask', urgency: 'info', body: null }];
+    const catalogue = read => ({ ...SCREEN_DATA, catalogue: read });
+    const cardsWith = data => optionsScreen({ symbol: 'NIFTY', symbols: ['NIFTY', 'BANKNIFTY'], pair: 'NIFTY_BANKNIFTY', q: 'q1', strike: null,
+      ui: UI, now: F.NOW, actions, renderers: FIXTURE_RENDERERS, staleAfter: 180, placed: true, data }).cards;
+    const drawn = keepCardOrder(null, gridCards(cardsWith(catalogue({ data: null, error: '', loading: true })), extra, 'session'));
+    const late = gridCards(cardsWith(catalogue({ data: null, error: 'Instrument catalogue HTTP 503', loading: false })), extra, 'session');
+    expect(late.find(c => c.id === 'find').urgency).toBe('act');
+    expect(late.map(c => c.id)).not.toEqual(drawn.ids);   // the urgency order alone would move Find a contract
+    const kept = keepCardOrder(drawn.ids, late);
+    expect(kept.ids).toEqual(drawn.ids);
+    expect(kept.cards.find(c => c.id === 'find').urgency).toBe('act');   // the change shows on the card itself
+    // a different card set is a new grid: the urgency order again
+    const fewer = late.filter(c => c.id !== 'ask');
+    expect(keepCardOrder(drawn.ids, fewer).ids).toEqual(fewer.map(c => c.id));
   });
 });

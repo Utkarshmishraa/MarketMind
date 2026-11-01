@@ -63,7 +63,7 @@ function Read-MmPassedGateLog {
 }
 
 function Get-MmGateEvidence {
-    # the gate log that passed this commit, or '' (run-gate.sh keeps the last 5 runs: an older pass needs a new gate).
+    # the gate log that passed this commit, or '' (run-gate.sh keeps the last 5 change-impact runs and 3 full-suite runs: an older pass needs a new gate).
     # T-1707 (architect rec 4): the gate tests a commit's TREE, so a commit with the same tree is the same release: the
     # develop -> main merge commit of a gated develop needs no second gate. With -Repo, any passed gate log whose commit
     # has this commit's tree is accepted: the log's TREE=<git rev-parse <sha>^{tree}> line, or (a log written before
@@ -153,18 +153,19 @@ function Remove-MmGoodSha {
 
 function Get-MmWatchVerdict {
     # T-1493 (engineering review P7; lead 24 Oct: roll back on errors only, never on slowness): the rule over the
-    # post-deploy watch's samples of ideas, oldest first. A sample: @{ Http = status of GET /api/ideas/ideas/status
+    # post-deploy watch's samples of ideas, oldest first. A sample: @{ Http = status of GET $MmIdeasStatusPath
     # (0 = no answer); TimedOut = the read got no answer within its timeout (slow, not refused); Health = the container's
     # health ('healthy', 'starting', 'unhealthy', '' = missing or stopped); FastFailures = ideas state fast_pass_failures
     # (failed fast passes in a row); Error = state.error; LastPass }.
-    # Rollback when, in a row, $ErrorReads status reads answered 5xx or nothing (refused), or the container was unhealthy
+    # Rollback when, in a row, $ErrorReads status reads answered 4xx/5xx or nothing (refused), or the container was unhealthy
     # or gone $ErrorReads times, or one read shows $FastFailures (or more) failed fast passes in a row. A timed-out read
     # (review 24 Oct: three reads slower than 15 s used to roll back) neither counts toward nor breaks the error run: it is
     # only a note, as are no completed pass and 'starting'. Returns @{ Rollback; Reason; Notes }.
     param([object[]]$Samples = @(), [int]$ErrorReads = 3, [int]$FastFailures = 2)
     $httpRun = 0; $healthRun = 0
     foreach ($s in $Samples) {
-        if (-not $s.TimedOut) { $httpRun = if ([int]$s.Http -eq 0 -or [int]$s.Http -ge 500) { $httpRun + 1 } else { 0 } }
+        # T-2629: a 4xx is an error read too (the 31 Oct address change left the watch reading a 404, unseen)
+        if (-not $s.TimedOut) { $httpRun = if ([int]$s.Http -eq 0 -or [int]$s.Http -ge 400) { $httpRun + 1 } else { 0 } }
         $healthRun = if ("$($s.Health)" -in @('unhealthy', '')) { $healthRun + 1 } else { 0 }
         if ($httpRun -ge $ErrorReads) { return @{ Rollback = $true; Reason = "ideas' ideas status answered $(if ([int]$s.Http) { $s.Http } else { 'nothing' }) in $httpRun reads in a row"; Notes = @() } }
         if ($healthRun -ge $ErrorReads) { return @{ Rollback = $true; Reason = "the ideas container was $(if ($s.Health) { $s.Health } else { 'not running' }) in $healthRun checks in a row"; Notes = @() } }
@@ -180,8 +181,12 @@ function Get-MmWatchVerdict {
     return @{ Rollback = $false; Reason = ''; Notes = $notes }
 }
 
+# T-2629: the ideas status through the web front door (front-door-routes.json: /api/ideas -> the ideas service, whose
+# route is /api/ideas/ideas/status). Test-DeployEvidence.ps1 checks it is a read the front door serves (T-2508 list).
+$MmIdeasStatusPath = '/api/ideas/api/ideas/ideas/status'
+
 function Read-MmDecisionsSample {
-    # T-1493: one read-only sample for Get-MmWatchVerdict: GET <base>/api/ideas/ideas/status through the web front
+    # T-1493: one read-only sample for Get-MmWatchVerdict: GET <base>$MmIdeasStatusPath through the web front
     # door and the container's health (docker inspect). Nothing is written. A read that times out is TimedOut (slowness),
     # not Http 0 (refused). -Get / -Inspect are for the stubbed test (no HTTP, no Docker).
     param([Parameter(Mandatory)] [string]$BaseUrl, [Parameter(Mandatory)] [string]$Container,
@@ -190,7 +195,7 @@ function Read-MmDecisionsSample {
     $s = @{ Http = 0; TimedOut = $false; Health = ''; FastFailures = 0; Error = ''; LastPass = '' }
     $s.Health = "$(& $Inspect $Container)".Trim()
     try {
-        $r = & $Get "$BaseUrl/api/ideas/ideas/status"
+        $r = & $Get "$BaseUrl$MmIdeasStatusPath"
         $s.Http = [int]$r.StatusCode
         $state = $r.Content | ConvertFrom-Json
         $s.FastFailures = [int]$state.fast_pass_failures
@@ -358,15 +363,41 @@ function Get-MmAiadLockDigest {
     } catch { return 'none' }
 }
 
+function Get-MmReleaseCommits {
+    # T-2589: 'commits <sha8>,<sha8>,...' = the commits in $Ref that the previous passed release ($Previous) did not
+    # have (git rev-list, newest first, at most 300), so the Development page can say which tickets shipped without git
+    # in a container; 'commits none' when there is no repo, no previous release or git fails.
+    param([string]$Repo = '', [string]$Ref = '', [string]$Previous = '')
+    if (-not $Repo -or -not $Ref -or -not $Previous) { return 'commits none' }
+    try {
+        $out = @(& git -C $Repo rev-list --max-count=300 "$Previous..$Ref" 2>$null)
+        if ($LASTEXITCODE -ne 0) { return 'commits none' }
+        $list = @($out | Where-Object { $_ -match '^[0-9a-f]{40}$' } | ForEach-Object { $_.Substring(0, 8) })
+        if ($list.Count -eq 0) { return 'commits none' }
+        return 'commits ' + ($list -join ',')
+    } catch { return 'commits none' }
+}
+
+function Get-MmPreviousRelease {
+    # T-2589: the commit of the newest passed deploy in deploy-log.tsv (an outcome that starts DEPLOYED), or ''
+    param([string]$LogFile)
+    if (-not (Test-Path -LiteralPath $LogFile)) { return '' }
+    $rows = @(Get-Content -LiteralPath $LogFile | Where-Object { ($_ -split "`t").Count -ge 4 -and ($_ -split "`t")[3] -like 'DEPLOYED*' })
+    if ($rows.Count -eq 0) { return '' }
+    return (($rows[-1] -split "`t")[1]).Trim()
+}
+
 function Add-MmDeployRecord {
     # T-1459 / T-1488: one append-only row per deploy attempt, from every deploy path; T-1791: with the AIAD lock digest
-    # of the deployed commit (8th column), so the ai image's dependency set is on record
+    # of the deployed commit (8th column), so the ai image's dependency set is on record; T-2589: the commits since the
+    # previous passed release (9th column, 'commits ...'), read by the Development page's Releases section
     param([Parameter(Mandatory)] [string]$LocalData, [string]$Sha = '', [string]$Services = '', [string]$Outcome = '',
         [string]$Folder = '', [string]$Lane = '', [string]$Evidence = '', [string]$Repo = '')
     $dir = Join-Path $LocalData 'deploy-smoke'
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     $svc = if ($Services) { $Services } else { 'all' }
     $lock = "aiad-lock $(Get-MmAiadLockDigest -Repo $Repo -Ref $Sha)"
-    $cells = @((Get-Date -Format o), $Sha, $svc, $Outcome, $Folder, $Lane, $Evidence, $lock) | ForEach-Object { "$_" -replace '[\t\r\n]+', ' ' }
+    $commits = Get-MmReleaseCommits -Repo $Repo -Ref $Sha -Previous (Get-MmPreviousRelease -LogFile (Join-Path $dir 'deploy-log.tsv'))
+    $cells = @((Get-Date -Format o), $Sha, $svc, $Outcome, $Folder, $Lane, $Evidence, $lock, $commits) | ForEach-Object { "$_" -replace '[\t\r\n]+', ' ' }
     Add-Content -LiteralPath (Join-Path $dir 'deploy-log.tsv') -Value ($cells -join "`t") -Encoding ascii
 }

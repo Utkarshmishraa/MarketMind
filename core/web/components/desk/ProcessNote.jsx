@@ -4,6 +4,9 @@
 // POST /ideas/{idea_id}/process through the Desk's one URL rule (desk-core deskApi: the app's orchestrator proxy, whose
 // writes go to the service-write proxy). The server checks the note; its refusal is shown in its own words. A phone or
 // a remote screen only reads. Recording only: no decision reads a process note and nothing is ordered.
+import EmptyState from '@/components/ui/EmptyState';
+import ReadError from '@/components/ui/ReadError';
+import {lastGoodText} from '@/lib/read-failure';
 import {useCallback, useEffect, useState} from 'react';
 import {plainLabel, plainText} from '@/lib/ui-core/plain-words.js';
 import {deskApi, F} from './desk-core';
@@ -32,13 +35,14 @@ export default function ProcessNote({ideaId, readOnly, save, lessonOnly = false,
       const r = await fetch(deskApi(`/ideas/${encodeURIComponent(ideaId)}/process?mode=live`));
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : `HTTP ${r.status}`);
-      setRead({state: 'ok', ...d});
-    } catch (e) { setRead({state: 'error', reason: e.message}); }
+      setRead({state: 'ok', ...d, readAt: Date.now()});
+    } catch (e) { setRead(r => ({state: 'error', reason: e.message, readAt: r.readAt || null})); }
   }, [ideaId]);
   useEffect(() => { setForm(EMPTY); setStatus({text: '', tone: ''}); setRead({state: 'loading'}); load(); }, [load]);
 
   if (read.state === 'loading') return <p className={styles.state} data-testid="process-note">Reading your notes…</p>;
-  if (read.state === 'error') return <p className={styles.state} data-testid="process-note" role="status">Your notes could not be read: {plainText(read.reason)}</p>;
+  // T-2558: the shared failed-read face: what is missing, the last good read, Retry for this read only (no raw reason)
+  if (read.state === 'error') return <div data-testid="process-note"><ReadError what="your notes on this idea" lastGood={lastGoodText(read.readAt)} onRetry={load} /></div>;
   const notes = Array.isArray(read.notes) ? read.notes : [];
   const limits = read.limits || {};
   const set = key => e => setForm(f => ({...f, [key]: e.target.value}));
@@ -93,7 +97,7 @@ export default function ProcessNote({ideaId, readOnly, save, lessonOnly = false,
       </> : null}
       {newest.length ? <ol className={styles.events} aria-label="Your saved notes" data-testid="process-notes">
         {newest.map((n, i) => <li key={`${n.recorded_at}-${i}`} data-testid="process-saved"><span className={styles.tm}>{F.istClock(n.recorded_at)}</span><span /><span>{noteLine(n) || 'empty note'}</span></li>)}
-      </ol> : <p className={styles.state}>No note on this idea yet.</p>}
+      </ol> : <EmptyState title="No note on this idea yet." reason="Saved notes appear here after you record one." />}
       {notes.length > SHOWN ? <p className={styles.label}>{notes.length - SHOWN} earlier note{notes.length - SHOWN === 1 ? '' : 's'} not shown</p> : null}
       {lessonOnly ? null : readOnly ? <p className={styles.state}>Read-only screen: write your note on the desk PC.</p> : (
         <form className={styles.processForm} onSubmit={submit} aria-label="Write a process note">

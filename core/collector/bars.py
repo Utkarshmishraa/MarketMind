@@ -100,7 +100,7 @@ def grid_note(day: date) -> Optional[dict]:
 
 _emit = emitter(log)
 
-# T-2068 (read 29 Oct 2026; NSE texts from the copies in docs/audit/2026-10/tools/X-data). In the call auctions the
+# T-2068 (read 29 Oct 2026; NSE texts, as copied in the October audit). In the call auctions the
 # exchange disseminates INDICATIVE values, not trades: "Indicative equilibrium price of the security and indicative
 # tradable quantity at that price", and the order-book total buy / sell quantities "as per current practice ... in
 # pre-open session" (NSE/CMTR/73362 sec. 6.1-6.2, https://nsearchives.nseindia.com/content/circulars/CMTR73362.pdf;
@@ -108,7 +108,7 @@ _emit = emitter(log)
 # Kite's tick volume is "Volume traded for the day" (https://kite.trade/docs/connect/v3/websocket/). So a cumulative
 # value seen inside an auction phase may rise and fall (26 Oct: 543 'volume_glitch' lines in the pre-open; LT
 # 1,112,179 -> 32,017 in the closing auction) and is never a baseline. Attribution, measured on Kite's history
-# (docs/audit/2026-10/X-data-temporal-crossexam.md and W1-E-market-data.md E-003, 14,271 stock symbol-days): the day
+# (the October audit, finding E-003, 14,271 stock symbol-days): the day
 # open equals the first 1m open on every day (the pre-open equilibrium price opens the first continuous bar) and
 # before 3 Aug 2026 the 1m volumes add up to the day volume (median shortfall 0.27%), so the opening auction's matched
 # quantity sits in the first continuous bar; since the closing auction the 1m bars miss its volume (median shortfall

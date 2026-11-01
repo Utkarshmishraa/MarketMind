@@ -174,6 +174,17 @@ describe('expiry words and square-off time (market-calendar)', () => {
     expect(expiryWords({known: true, isExpiryDay: false, sessionsLeft: null, label: 'Tue 3 Nov'})).toBe('Expires Tue 3 Nov');
     expect(expiryWords({known: false})).toBe(null);
   });
+  it('counts only the sessions after today, and says tomorrow only for tomorrow\'s date (owner 1 Nov)', () => {
+    // Sun 1 Nov, expiry Tue 3 Nov: Mon and Tue are both ahead (old code: "Expires tomorrow")
+    expect(expiryWords({known: true, isExpiryDay: false, sessionsLeft: 2, todayOpen: false, calendarDaysLeft: 2, label: 'Tue 3 Nov'}))
+      .toBe('Expires in 2 sessions · Tue 3 Nov');
+    // Fri, expiry Mon: the next session, but not tomorrow's date
+    expect(expiryWords({known: true, isExpiryDay: false, sessionsLeft: 2, todayOpen: true, calendarDaysLeft: 3, label: 'Mon 2 Nov'}))
+      .toBe('Expires next session · Mon 2 Nov');
+    // Mon, expiry Tue
+    expect(expiryWords({known: true, isExpiryDay: false, sessionsLeft: 2, todayOpen: true, calendarDaysLeft: 1, label: 'Tue 3 Nov'}))
+      .toBe('Expires tomorrow · Tue 3 Nov');
+  });
   it("uses the served regular-day time, and on a special session only the day's own cited time", () => {
     const regular = {facts: {misFo: '15:20'}, schedule: {session_days: {special: {}}}};
     expect(squareOffOf(regular, '2026-11-02', 'OPTION')).toEqual({time: '15:20', special: null});

@@ -32,7 +32,7 @@ from backtest.sandbox import run_day
 DAY = date(2026, 10, 22)
 MIA = Path(__file__).resolve().parents[2]
 LEVELS = dict(stop=4.2, targets=[6.0, 6.5, 7.2], reasons=["t"])
-GATE = {"verdict": "HOLD", "code": "NOT_CERTIFIED", "mode": "shadow", "reason": "no certification"}
+GATE = {"verdict": "HOLD", "code": "NOT_CERTIFIED", "mode": "advisory", "reason": "no certification"}
 
 
 def at(hm: str) -> datetime:
@@ -140,7 +140,7 @@ def made(tmp_path_factory):
         mp.setattr(direction_arbiter, "side_cap_settings", lambda params=None: {"enabled": False, "max_open_same_side": 3})
         mp.setenv("OPTION_PAPER_ONLY", "false")   # the fixture's option alerts: the T-2018 switch (its own tests) is off
         from ideas.tests.test_backtest_gate_enforce import committed_gate_mode
-        committed_gate_mode(mp, "shadow")         # no gate cache here: T-2077 (its own tests) would hold every entry
+        committed_gate_mode(mp, "advisory")         # no gate cache here: T-2077 (its own tests) would hold every entry
         fx = build_fixture(tmp_path_factory.mktemp("sandbox_report"))
     before = files_outside(fx["root"], fx["run"])
     live_bytes = fx["live_db"].read_bytes()

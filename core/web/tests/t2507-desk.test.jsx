@@ -10,6 +10,7 @@ import {deskKpis} from '../components/desk/desk-kpis.js';
 import {PHONE_CARDS, caseCards} from '../components/desk/deskCards.jsx';
 import {OpenTradesLink} from '../components/desk/DeskList.jsx';
 import {readSizeMargin, sizeSubject} from '../components/desk/SizeCard.jsx';
+import {newSince} from '../lib/alert-view.js';
 
 const require = createRequire(import.meta.url);
 const M = require('../lib/desk-logic/desk-model.js');
@@ -45,7 +46,7 @@ const room = (over = {}) => ({limit: null, used: 2350.4, left: null, losses_in_a
 const RISK_DAY = {realised_net: -2350.4, pattern: {facts: {losses_in_a_row: 1}}, account: {live_cash: 50000}, room_today: room()};
 
 describe('the KPI strip: Ready, Not takeable now, Alerts today, Favoured side, Room today', () => {
-  const k = deskKpis(desk, {monitor: src.monitor, riskDay: RISK_DAY, at: {monitor: NOW, riskDay: NOW}, err: {}}, NOW);
+  const k = deskKpis(desk, {monitor: src.monitor, riskDay: RISK_DAY, sessionDays, at: {monitor: NOW, riskDay: NOW}, err: {}}, NOW);
   it('has these five tiles and no day net, open trades or losses in a row', () => {
     expect(k.map(x => x.label)).toEqual(['Ready', 'Not takeable now', 'Alerts today', 'Favoured side', 'Room today']);
     expect(k.map(x => x.id)).not.toEqual(expect.arrayContaining(['daynet', 'open', 'losses']));
@@ -151,9 +152,9 @@ describe('lanes and rows', () => {
     expect(M.rowView(desk.byKey.get('q:E-T1'), null, false).dte).toEqual({text: 'Expires in 4 sessions', today: false});
   });
   it('"new since HH:MM" counts the rows that arrived after your last look', () => {
-    expect(V.newSinceText(desk.lanes.find(l => l.id === 'watch').rows, NOW - 10 * 60000)).toBe('1 new since 10:20');
-    expect(V.newSinceText([], NOW)).toBe('');
-    expect(V.newSinceText(desk.lanes.find(l => l.id === 'watch').rows, null)).toBe('');
+    expect(newSince(desk.lanes.find(l => l.id === 'watch').rows.map(r => r.sortAt), NOW - 10 * 60000).text).toBe('1 new since 10:20');
+    expect(newSince([], NOW).text).toBe('');
+    expect(newSince(desk.lanes.find(l => l.id === 'watch').rows.map(r => r.sortAt), null).text).toBe('');
   });
 });
 

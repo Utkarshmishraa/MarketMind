@@ -130,7 +130,9 @@ class FakeKite:
         return out
 
     async def fetch(self, *, client=None, instrument_token: int,
-                    interval: str, from_dt: datetime, to_dt: datetime, strict: bool = False):
+                    interval: str, from_dt: datetime, to_dt: datetime, strict: bool = False, recheck=None):
+        if recheck is not None:            # T-2638: market-data's re-adjust read; this fake never re-adjusts
+            recheck(False)
         self.requests.append((instrument_token, interval, from_dt, to_dt))
         self.stamps.append(self.stamp_clock())
         self.in_flight += 1

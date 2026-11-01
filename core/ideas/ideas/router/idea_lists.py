@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
+from collections import deque
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
@@ -20,6 +22,7 @@ from ideas.ideas.series import IST, Bar
 from ideas.ideas.store import CARRY_ENDED, LATEST_SESSION, IdeaStore, ended_in_session
 from ideas.inbox import SEGMENTS
 from ideas.read_flights import KeptAnswers, ReadFlights
+from shared.observability.step_timing import SERVER_TIMING, StepTimer
 
 
 DISCLAIMER = ("Decision support only — not investment advice. Ideas are rule-based observations and require "
@@ -42,6 +45,28 @@ def _session_arg(session: str | None) -> str | None:
 # T-1680: an unchanged live idea list (same store version, date and instrument list) is reused at most this long;
 # technical bound only (the version key decides), so a forgotten input can never keep a body longer than this
 IDEAS_LIST_CACHE_SECONDS = 300.0
+
+
+# T-2623 (in-app timing: GET /ideas p95 820 ms while a cold build alone takes 55-75 ms): a list build or a read slower
+# than SLOW_BUILD_MS keeps its step timings, so a slow cold build names the step that took the time. A build over it is
+# kept in memory (the newest SLOW_BUILDS_KEPT, background rebuilds included) and shown on GET /api/ideas/ideas/status
+# (timeliness.ideas_list); a read over it sends them as Server-Timing, which RequestTelemetry records as steps_ms on the
+# read's http_request event. A faster build or read records and sends nothing. Measurement only: nothing is decided
+# from it. Half the ideas service's read budget (core/config/ui/perf-budget.json apiP95Ms.ideas 500 ms).
+SLOW_BUILD_MS = 250.0
+SLOW_BUILDS_KEPT = 20
+step_clock = time.perf_counter   # the step timer's clock (tests pin it; no test asserts elapsed time)
+QUERY_KEYS = ("status", "limit", "notified_only", "segment", "session", "carry", "include_quarantined", "offset",
+              "events")
+
+
+def slow_steps(steps: StepTimer, threshold_ms: float = SLOW_BUILD_MS) -> dict | None:
+    """T-2623: {total_ms, slowest, steps_ms} of a build or read at or over ``threshold_ms``, else None."""
+    total = steps.total()
+    if total < threshold_ms or not steps.steps:
+        return None
+    return {"total_ms": round(total, 1), "slowest": max(steps.steps.items(), key=lambda kv: kv[1])[0],
+            "steps_ms": {name: round(ms, 1) for name, ms in steps.steps.items()}}
 
 
 # T-927: the event fields the desk's idea list readers use (desk-model.js, desk-v2.js, desk-review.js, desk-format.js,
@@ -76,6 +101,7 @@ def desk_events(items: list[dict]) -> None:
 
 def register(router: APIRouter, ctx: SimpleNamespace) -> None:
     live, service, catalogue_snapshot, store_for = ctx.live, ctx.service, ctx.catalogue_snapshot, ctx.store_for
+    slow_builds: deque = deque(maxlen=SLOW_BUILDS_KEPT)   # T-2623: the newest slow list builds (thread-safe appends)
 
     @router.get("/api/ideas/test-mode")
     async def test_mode_status():
@@ -105,7 +131,10 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         timeliness = service.state.get("timeliness") or {}
         switches = await asyncio.to_thread(runtime_switches.view)
         return {**service.state, "timeliness": {**timeliness, "bar_source": {**(timeliness.get("bar_source") or {}),
-                                                                             "switches": switches}}}
+                                                                             "switches": switches},
+                                                 # T-2623: the idea list builds slower than slow_build_ms, newest last
+                                                 "ideas_list": {"slow_build_ms": SLOW_BUILD_MS,
+                                                                "slow_builds": list(slow_builds)}}}
 
     @router.get("/api/ideas/ideas/stock-profiles")
     async def stock_profiles(symbols: str = Query(default="", max_length=4000)):
@@ -130,6 +159,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         if segment is not None and segment.upper() not in SEGMENTS:
             raise HTTPException(422, "segment must be STOCK or FNO")
         session = _session_arg(session)
+        steps = StepTimer(clock=step_clock)   # T-2623: this read's own steps (sent only when the read is slow)
         # T-1680: a live list is a pure function of the stored rows (ideas, events, inbox statuses, links, kept contract
         # checks: all in the live database), the IST date and the loaded instrument list, so its body is reused while
         # none of them changed.
@@ -141,20 +171,43 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         # background build replaces it (the same window a 304 of this read already reuses a body for, T-1564).
         bus = getattr(live, "change_bus", None)
         versions = read_versions(request, bus, IDEAS_CHANGE_TYPES) if mode == "live" else None
+        query = (status, limit, notified_only, segment, session, carry, include_quarantined, offset, events)
+
+        async def build() -> tuple[bytes, dict]:
+            # T-250 V2 / T-1963: the build runs in a worker thread, never on the event loop
+            built = StepTimer(clock=step_clock)
+            response = await asyncio.to_thread(_ideas_body, store, mode, status, limit, notified_only, segment,
+                                               session, include_quarantined, offset, events, carry, built)
+            slow = slow_steps(built)
+            if slow is not None:
+                slow_builds.append({"at": clk.now().isoformat(), "mode": mode, **dict(zip(QUERY_KEYS, query)), **slow})
+            return response.body, built.steps
+
         if versions is not None:
             rows, loaded_at = catalogue_snapshot()
-            query = (status, limit, notified_only, segment, session, carry, include_quarantined, offset, events)
             hard = (versions[0], datetime.now(IST).date(), loaded_at, len(rows) if rows is not None else None)
+            steps.lap("versions")
+            how, (body, built) = await ideas_kept.read(query, hard, versions[1], build)
+        else:
+            how, (body, built) = "built", await build()
+        steps.lap("read")
+        return _list_response(body, steps, built if how == "built" else None, how)
 
-            async def build() -> bytes:
-                response = await asyncio.to_thread(_ideas_body, store, mode, status, limit, notified_only, segment,
-                                                   session, include_quarantined, offset, events, carry)
-                return response.body
-            _how, body = await ideas_kept.read(query, hard, versions[1], build)
-            return Response(content=body, media_type="application/json")
-        # T-250 V2 / T-1963: the build runs in a worker thread, never on the event loop
-        return await asyncio.to_thread(_ideas_body, store, mode, status, limit, notified_only, segment, session,
-                                       include_quarantined, offset, events, carry)
+    def _list_response(body: bytes, steps: StepTimer, built: dict | None, how: str) -> Response:
+        """T-2623: the list body; a read at or over SLOW_BUILD_MS names its steps as Server-Timing: ``versions``, then
+        the build's own steps when this read waited for one (``wait`` = the rest of the read: a shared build already
+        running, the worker-thread hand-back), else ``kept`` / ``stale`` for a kept body."""
+        response = Response(content=body, media_type="application/json")
+        if slow_steps(steps) is None:
+            return response
+        read_ms = steps.steps.pop("read")
+        if built is not None:
+            steps.steps.update(built)
+            steps.steps["wait"] = max(0.0, read_ms - sum(built.values()))
+        else:
+            steps.steps[how] = read_ms
+        response.headers[SERVER_TIMING] = steps.header()
+        return response
 
     ideas_kept = KeptAnswers(lambda: shared.kept_clock(), IDEAS_LIST_CACHE_SECONDS, READ_REVALIDATE_SECONDS,
                              on_error=lambda exc: logging.getLogger(__name__).warning(
@@ -162,13 +215,19 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
     read_flights = ReadFlights()   # T-1963: one build per identical concurrent read (the idea review)
 
     def _ideas_body(store: IdeaStore, mode: str, status, limit, notified_only, segment, session, include_quarantined,
-                    offset, events, carry: bool = False) -> Response:
+                    offset, events, carry: bool = False, steps: StepTimer | None = None) -> Response:
+        # T-2623: ``steps`` (made on the event loop) times the build: ``queue`` (waiting for a worker thread), ``rows``
+        # (store.ideas: its connection and query), ``levels``, annotate_ideas' ``contracts`` / ``inbox`` / ``links`` /
+        # ``annotate``, then ``shape`` and ``encode``
+        steps = steps if steps is not None else StepTimer(clock=step_clock)
+        steps.lap("queue")
         # T-927: notified_only is applied in the query (store.ideas), before LIMIT / OFFSET; only a segment filter
         # (computed from the contract) still reads the newest 5000 and filters here.
         filtered = segment is not None
         items = store.ideas(status=status, limit=5000 if filtered else limit, session=session, events=events,
                             offset=0 if filtered else offset, include_quarantined=include_quarantined,
                             notified_only=notified_only, carry_open=carry)
+        steps.lap("rows")
         from ideas.ideas.level_check import annotate_levels   # T-335: read-time only, nothing is rewritten
         for item in items:
             item["segment"] = idea_segment(item)
@@ -176,8 +235,9 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         if segment is not None:
             items = [i for i in items if i["segment"] == segment.upper()]
         items = items[offset:offset + limit] if filtered else items[:limit]
+        steps.lap("levels")
         if mode == "live":
-            annotate_ideas(items)
+            annotate_ideas(items, steps)
         if carry and session:   # T-1760: a carried idea whose shown status ended (e.g. its contract EXPIRED) is not carried
             day = store.resolve_session(session)
             items = [i for i in items if i.get("opened_session") == day or i.get("status") not in CARRY_ENDED
@@ -186,11 +246,14 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
             desk_events(items)   # T-927: the desk list's event shape (events=full keeps every event field)
         from ideas.ideas import paper_only
         paper_only.stamp_all(items)   # T-2018: every option idea row says PAPER ONLY on the Desk's ideas read
-        return json_body({"mode": mode.upper(), "items": items, "offset": offset,   # T-1515
-                          "events": events,
-                          "disclaimer": DISCLAIMER})
+        steps.lap("shape")
+        response = json_body({"mode": mode.upper(), "items": items, "offset": offset,   # T-1515
+                              "events": events,
+                              "disclaimer": DISCLAIMER})
+        steps.lap("encode")
+        return response
 
-    def annotate_ideas(items: list[dict]) -> None:
+    def annotate_ideas(items: list[dict], steps: StepTimer) -> None:
         """T-229 2.5: contract_state on each live idea, a display status (an ACTIVE / PENDING idea on an EXPIRED or
         INVALID_CONTRACT contract is reported with that state; the stored status is kept as stored_status and never
         rewritten) and approval {inbox_status, link_state, close_kind}. UNVERIFIED keeps the status but is never called valid."""
@@ -198,11 +261,14 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         rows, _ = catalogue_snapshot()
         today = clk.today()   # T-2108: the engine clock (live: the wall clock), so a test can pin the day
         prime_kept((i.get("contract") for i in items), today)   # T-1680: one read for every kept check below
+        steps.lap("contracts")
         event_ids = [e["event_id"] for i in items for e in i.get("events") or []]
         inbox_status = live.inbox.statuses(event_ids) if event_ids else {}   # T-1680: the status column only
+        steps.lap("inbox")
         links = {}
         for link in live.links(idea_ids=sorted({i["idea_id"] for i in items})):
             links[link["idea_id"]] = link   # ordered by approval time: the latest link wins
+        steps.lap("links")
         for item in items:
             check = contract_check(item.get("contract"), rows if item.get("opened_session") == today.isoformat()
                                    else None, today)
@@ -220,6 +286,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
                                 "link_id": link["link_id"] if link else None,
                                 # T-1931: how a tracked trade ended (T-1038, set when the link closes; None otherwise)
                                 "close_kind": link.get("close_kind") if link else None}
+        steps.lap("annotate")
 
     def find_idea(store: IdeaStore, idea_id: str) -> dict:
         found = store.idea(idea_id)   # T-252: indexed lookup (was a scan of the newest 1000 ideas)

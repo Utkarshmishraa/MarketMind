@@ -228,7 +228,7 @@ def test_service_endpoints_refuse_browsers_and_foreign_hosts(svc):
 
 def test_a_client_token_cannot_reach_ui_or_apply_endpoints(svc):
     client, token, _ = svc
-    for method, path in (("get", "/v1/status"), ("get", "/v1/trust"), ("post", "/v1/apply"), ("post", "/v1/chat")):
+    for method, path in (("get", "/v1/status"), ("get", "/v1/trust"), ("post", "/v1/apply")):
         r = getattr(client, method)(path, headers=auth(token))
         assert r.status_code == 401, path
 

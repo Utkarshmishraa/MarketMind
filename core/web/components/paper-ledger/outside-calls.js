@@ -98,6 +98,8 @@ export function verdictView(verdict) {
 export function callCard(item) {
   const r = item.result || null;
   const lines = [['Source', item.source], ['Called', istStamp(item.called_at) || item.session]];
+  // T-2425: a call pasted by mistake: kept in the history, labelled, left out of every score (server compare_view)
+  if (item.withdrawn) lines.push(['Withdrawn', 'pasted by mistake: not followed and left out of every score']);
   if (!r) {
     lines.push(['Result', item.waiting || 'Not followed yet']);
   } else {
@@ -113,8 +115,9 @@ export function callCard(item) {
   lines.push(['MarketMind on this contract', ours.length
     ? ours.map(m => `${m.track === 'HELD' ? 'held idea' : 'idea'} ${OUTCOME_WORDS[m.outcome] ? OUTCOME_WORDS[m.outcome].toLowerCase() : m.outcome}${m.net_rupees_1_lot != null ? `, ${exactMoney(m.net_rupees_1_lot, {sign: true})}` : ''}`).join(' · ')
     : 'no MarketMind paper idea on this contract']);
-  const tone = r?.net_rupees_1_lot == null || r.net_rupees_1_lot === 0 ? undefined : r.net_rupees_1_lot > 0 ? 'good' : 'bad';
-  return {id: item.call_id, title: item.summary, raw: item.raw_text, lines, tone};
+  const tone = item.withdrawn || r?.net_rupees_1_lot == null || r.net_rupees_1_lot === 0 ? undefined : r.net_rupees_1_lot > 0 ? 'good' : 'bad';
+  return {id: item.call_id, title: item.withdrawn ? `${item.summary} (withdrawn)` : item.summary, raw: item.raw_text, lines, tone,
+    withdrawn: Boolean(item.withdrawn)};
 }
 
 /** One side of the comparison (a source, MarketMind's ideas, or its held ideas) in plain words. */

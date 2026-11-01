@@ -6,6 +6,8 @@
 // This idea's alerts, AI note). How it was ranked and the idea's step facts (alert, idea, evidence, risk) are in the
 // Decision card's drawer. An ended idea or a closed trade keeps its own step cards (Outcome). On a phone the case
 // is Decision, Size and Trade levels only. Facts only from the model; this file draws them.
+import EmptyState from '@/components/ui/EmptyState';
+import Loading from '@/components/ui/Loading';
 import FactRows from '@/components/ui/FactRows';
 import {factLabel, factValue} from '@/lib/ui-core/fact-format.js';
 import {roomToday} from '@/lib/room-today';
@@ -38,7 +40,8 @@ function levelsBody(L, row, test) {
 
 function stepBody(c, st, row, ctx) {
   return <div className={styles.facts} data-step={c.id} data-testid={`step-${c.id}`}>
-    {c.face.length ? <FactRows rows={rows(c.face)} label={`${c.title}: facts`} /> : null}
+    {c.face.length ? <FactRows rows={rows(c.face)} label={`${c.title}: facts`} /> : row.src?._detail === 'loading' ? <Loading label={`Loading ${c.title}`} lines={2} />
+      : !(st.actions || []).length ? <EmptyState state="unavailable" title="No recorded facts" reason="This idea has not supplied facts for this step. They appear when its record is updated." /> : null}
     <StepActions step={st} row={row} actions={ctx.actions} monitor={ctx.monitor} onOpenIdea={ctx.openIdea} />
     {/* T-1645: the old Desk's Learn mode (desk-v2.js: one explanation line per case step), from the header's one Learn switch */}
     {ctx.learn && M.STEP_LEARN[c.id] && !st.na ? <p className={styles.learn} data-testid="learn-line">{M.STEP_LEARN[c.id]}</p> : null}
@@ -57,7 +60,7 @@ function groupsBody(cards, extra = null) {
 }
 
 function eventsBody(items) {
-  if (!items.length) return <p className={styles.state}>No alerts on this idea yet.</p>;
+  if (!items.length) return <EmptyState title="No alerts on this idea yet." reason="Alerts appear here when this idea meets an alert condition." today />;
   return <ol className={styles.events}>{items.map((i, k) => <li key={k}><span className={styles.tm}>{F.istClock(i.at)}</span><span className={styles.glyph} data-tier={i.tier} /><span>{text(i.text)}</span></li>)}</ol>;
 }
 
@@ -101,6 +104,14 @@ export function planLine(row, ctx) {
 
 /** The case cards (GridCard[]) for one selected row. ctx: {T, steps, head, glossary, isAcked, actions, monitor, openIdea,
  *  aiCore, test, readOnly, learn, phone, budget, riskDay, plan, indices, now, staleAfterS}. */
+/** T-2557: the cards an idea's case has (CARD_ORDER: Decision, Size, Trade levels, Against the plan, Past results, This
+ *  idea's alerts, AI note), each with its title and the shared loading skeleton, while the Desk's first monitor read is
+ *  pending (no row to select yet): the case area is never a blank box. */
+export const PENDING_CASE_CARDS = Object.freeze(['decision', 'size', 'levels', 'plan', 'past', 'events', 'ai']);
+export function pendingCaseCards() {
+  return PENDING_CASE_CARDS.map(id => ({id, title: V.CARD_NAMES[id], body: <Loading label={`Loading ${V.CARD_NAMES[id]}`} lines={2} />}));
+}
+
 export function caseCards(row, ctx) {
   const {T, steps} = ctx;
   const out = [];
@@ -139,7 +150,8 @@ export function caseCards(row, ctx) {
   if (!ctx.test && optionSubjectOf(row)) out.push({key: 'strike', card: {id: 'strike', title: V.CARD_NAMES.strike,
     body: <OptionWallsLine row={row} now={ctx.now} staleAfterS={ctx.staleAfterS ?? null} learn={ctx.learn} />}});
   out.push({key: 'events', card: {id: 'events', title: V.CARD_NAMES.events, body: eventsBody(M.caseEvents(row, ctx.isAcked))}});
-  out.push({key: 'ai', card: {id: 'ai', title: V.CARD_NAMES.ai, body: <AiNote core={ctx.aiCore} row={row} brief />, full: <AiNote core={ctx.aiCore} row={row} />}});
+  // T-1082: the owner's demo switch hides the AI note card (lib/ai-visibility.js)
+  if (!ctx.aiHidden) out.push({key: 'ai', card: {id: 'ai', title: V.CARD_NAMES.ai, body: <AiNote core={ctx.aiCore} row={row} brief />, full: <AiNote core={ctx.aiCore} row={row} />}});
   // an ended idea's or a closed trade's own steps (Outcome, ...) stay cards of their own
   // (how it was ranked rides in the first one's drawer: drawer only, never a card face)
   if (!ideaCase) {

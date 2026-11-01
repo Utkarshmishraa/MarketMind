@@ -50,7 +50,10 @@ def load_config() -> dict:
     loaded = _yaml("option_guide.yaml")
     cfg = {k: {**v, **(loaded.get(k) or {})} for k, v in DEFAULTS.items()}
     cfg["option_quality"] = (_yaml("risk.yaml").get("option_quality") or {})
-    cfg["costs"] = _yaml("costs.yaml")
+    try:
+        cfg["costs"] = option_charges.load_costs()   # the one costs.yaml reader; unreadable stays {} as before
+    except (OSError, yaml.YAMLError):
+        cfg["costs"] = {}
     cfg["events"] = load_events()
     cfg["holidays"] = holidays()
     cfg["broker_rules"] = _yaml("broker_rules.yaml")

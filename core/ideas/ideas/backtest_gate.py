@@ -1,4 +1,4 @@
-"""T-225 Batch 2: pre-inbox backtest gate verdict, SHADOW only (docs/designs/T-225-backtest-gate.md section 3).
+"""T-225 Batch 2: pre-inbox backtest gate verdict (docs/designs/T-225-backtest-gate.md section 3).
 
 ``evaluate(idea, event, regime_today, cache_row, config)`` is pure: it turns the idea's family, today's regime (as of
 the previous close), the nightly gate cache (``backtest/core/gate_store.py``) and the ``risk.yaml
@@ -9,7 +9,7 @@ exception all give HOLD with a code, never ELIGIBLE.
 
 ``verdicts_for`` (impure, read-only) gathers those inputs once per ``IdeaStore.save_ideas`` call. The verdict is
 computed when an entry event is first accepted and frozen into the event detail and the inbox payload; nothing
-re-decides it later. In ``mode: shadow`` the verdict is stored and shown, and routing,
+re-decides it later. In ``mode: advisory`` the verdict is stored and shown, and routing,
 ``PENDING_APPROVAL``, the T-198 risk gate and approvals are unchanged (``routing: UNCHANGED``).
 
 Batch 3 (``mode: enforce`` only; see "enforce path" at the end of this module): an entry event whose verdict is not
@@ -21,13 +21,13 @@ T-1357 (``mode: enforce_negative``, owner 22 Oct 2026, the committed setting): a
 carries a backtest expectancy after costs below zero is held (``HELD_BACKTEST``, the same holding path, approvable
 with a written reason when ``allow_override``). T-2077 (owner 26 Oct 2026): so is a HOLD verdict with NO figure
 (NO_CACHE, version mismatch, no cell), its hold reason "no backtest figure: <fault>". Only an entry with zero or
-positive figures, the index plan and the release gates stay exactly as in shadow. T-1358 (owner, 22 Oct 2026): while the cache is built for an older config version, an entry
+positive figures, the index plan and the release gates stay exactly as in advisory. T-1358 (owner, 22 Oct 2026): while the cache is built for an older config version, an entry
 whose cell had a negative expectancy in that last complete run is held too, labelled 'previous build <v> (as of
 <date>)'; an old figure never releases an entry or makes anything ELIGIBLE. Every such verdict (any mode) also names
 that previous-build figure in its reason, so a card shows the last figure instead of a bare version mismatch.
 
 T-2261 (``mode: advisory``, owner 29 Oct 2026 ~16:30 IST, D-011, the committed setting): "flip the switch today",
-ALL FAMILIES. The verdict is computed, stored and shown exactly as in shadow, nothing is ever HELD_BACKTEST, and the
+ALL FAMILIES. The verdict is computed, stored and shown on every card, nothing is ever HELD_BACKTEST, and the
 Desk's Ready-to-take rule (desk_action.py) shows the verdict as an advisory line instead of blocking on it
 (``advisory_mode``). Every other check still gates Ready.
 
@@ -51,12 +51,14 @@ from ideas import clock as clk
 
 SCHEMA = 1
 ELIGIBLE, HOLD, NOT_APPLICABLE = "ELIGIBLE", "HOLD", "N/A"
-MODES = ("off", "shadow", "advisory", "enforce", "enforce_negative")
+# T-2351: the old "shadow" mode (verdict shown, routing unchanged) is deleted: D-011 made advisory the one
+# non-holding mode, and a config that still says shadow is refused as INVALID_MODE (fail closed).
+MODES = ("off", "advisory", "enforce", "enforce_negative")
 # T-1357 (owner, 22 Oct 2026): the modes that hold entry events. enforce holds every entry that is not ELIGIBLE;
 # enforce_negative holds only an entry whose verdict carries a backtest expectancy after costs below zero.
 HOLDING_MODES = ("enforce", "enforce_negative")
 # T-2261 (owner 29 Oct 2026, D-011): advisory = verdict computed and shown, never a hold, and never a block of the
-# Desk's Ready-to-take lane (desk_action.py reads advisory_mode()). Routing is as in shadow.
+# Desk's Ready-to-take lane (desk_action.py reads advisory_mode()). Routing is unchanged (Batch 2).
 ADVISORY = "advisory"
 DIRECTION = {"CE": 1, "BUY": 1, "PE": -1, "SELL": -1}
 from shared.contracts.kite_names import index_daily_key   # T-905: IdeaStore daily-bar key of an index (one home)
@@ -64,7 +66,7 @@ REQUIRED = ("min_trades", "min_sessions", "min_t_stat", "min_t1_rate", "min_expe
             "min_stressed_expectancy_rupees", "max_drawdown_r", "min_walk_forward_positive_share",
             "max_stats_age_sessions", "layers")
 TEXT = {
-    "INVALID_MODE": "backtest_gate.mode is not off / shadow / advisory / enforce / enforce_negative",
+    "INVALID_MODE": "backtest_gate.mode is not off / advisory / enforce / enforce_negative",
     "THRESHOLD_MISSING": "a risk.yaml backtest_gate threshold is missing",
     "UNKNOWN_KIND": "no deciding layer for this idea kind",
     "UNMAPPED_FAMILY": "family not in config/strategies.yaml",
@@ -765,8 +767,9 @@ def verdicts_for(store, items: list[tuple[Any, Any]], now: datetime | None = Non
             out[event.event_id] = verdict
         except Exception as exc:
             out[event.event_id] = error_verdict(idea_d, event_d, exc, mode)
-        log_verdict(event.event_id, idea_d.get("family"), out[event.event_id]["verdict"],
-                    out[event.event_id]["code"], mode, now or clk.now())
+        done = out[event.event_id]
+        log_verdict(event.event_id, idea_d.get("family"), done["verdict"], done["code"], mode, now or clk.now(),
+                    reason=done.get("reason"), symbol=done.get("symbol"), policy_version=done.get("config_version"))
     return out
 
 
@@ -777,9 +780,16 @@ _verdict_log_lock = threading.Lock()
 _verdict_log: dict[str, Any] = {"session": None, "seen": {}}
 
 
-def log_verdict(event_id: str, family: str | None, verdict: str, code: str, mode: str, now: datetime) -> bool:
+GATE_OUTCOME = {ELIGIBLE: "PASS", HOLD: "BLOCK"}   # T-2593: the line's word; N/A stays N/A (the gate does not apply)
+
+
+def log_verdict(event_id: str, family: str | None, verdict: str, code: str, mode: str, now: datetime, *,
+                reason: str | None = None, symbol: str | None = None, policy_version: str | None = None) -> bool:
     """Log one backtest_gate_verdict unless this event already logged the same (verdict, code, mode) this session.
-    Returns whether a line was written."""
+    Returns whether a line was written. T-2593 (spec 16, target logs): the line says PASS or BLOCK (``outcome``; in the
+    shadow mode a BLOCK holds nothing, ``mode`` says which), why (``reason``, the verdict's own reason), the strategy
+    (``family``, ``symbol``) and the policy version it was judged with (``policy_version``: the live version of the
+    gate's versioned config, risk.yaml included)."""
     session = now.astimezone(IST).date()
     key = (verdict, code, mode)
     with _verdict_log_lock:
@@ -789,7 +799,8 @@ def log_verdict(event_id: str, family: str | None, verdict: str, code: str, mode
             return False
         _verdict_log["seen"][event_id] = key
     log.info("backtest_gate_verdict", extra={"log_event": "backtest_gate_verdict", "log_fields": {
-        "event_id": event_id, "family": family, "verdict": verdict, "code": code, "mode": mode}})
+        "event_id": event_id, "outcome": GATE_OUTCOME.get(verdict, verdict), "family": family, "symbol": symbol,
+        "verdict": verdict, "code": code, "reason": reason, "mode": mode, "policy_version": policy_version}})
     return True
 
 
@@ -835,11 +846,11 @@ def _event_dict(event) -> dict:
 
 # ── enforce path (T-225 Batch 3; risk.yaml backtest_gate.mode "enforce", and T-1357 "enforce_negative") ────────
 #
-# Nothing below changes anything in mode off / shadow: every entry point returns "not enforcing" first, and the
+# Nothing below changes anything in mode off / advisory: every entry point returns "not enforcing" first, and the
 # callers then take exactly the Batch 2 path. enforce_negative (owner, 22 Oct 2026, docs/DECISIONS.md) uses the same
 # holding path but holds only an entry whose verdict carries a negative expectancy after costs, or (T-2077) no figure
-# at all; an entry with zero or positive figures keeps the shadow routing (pending, sound), and the index plan and the
-# pipeline release gate stay as in shadow.
+# at all; an entry with zero or positive figures keeps the advisory routing (pending, sound), and the index plan and
+# the pipeline release gate stay as in advisory.
 
 from ideas.inbox import HELD_BACKTEST, INFO_ONLY  # noqa: E402  (one definition: the inbox owns statuses)
 
@@ -852,7 +863,7 @@ _last_mode: str | None = None    # T-878: the last backtest_gate.mode read succe
 def enforce_mode(settings: dict | None = None) -> bool:
     """True when risk.yaml backtest_gate.mode holds entry events (``HOLDING_MODES``: ``enforce``, or T-1357
     ``enforce_negative``). T-878: fails CLOSED. When the config cannot be read, True if the last mode read in this
-    process was a holding mode or no mode was ever read, False only when the last known mode was off / shadow; a
+    process was a holding mode or no mode was ever read, False only when the last known mode was off / advisory; a
     warning ``backtest_gate_config_unreadable`` is logged. ``verdicts_for`` still records nothing on an unreadable
     config (no verdict is invented)."""
     global _last_mode
@@ -1149,7 +1160,7 @@ def _holds_entry(verdict: dict, mode: str) -> bool:
     (T-1357): a negative expectancy after costs, upper bound or stressed figure (T-2010, ``negative_figure``);
     T-1358: on a version mismatch, also the older run's negative figure (the old figure never releases anything);
     T-2077 (owner 26 Oct 2026): also a HOLD verdict with no figure at all (data fault, no cell): fails closed.
-    Only a verdict with zero or positive figures keeps the shadow routing."""
+    Only a verdict with zero or positive figures keeps the advisory routing."""
     if mode == "enforce_negative":
         return (negative_figure(verdict) is not None or older_negative_expectancy(verdict) is not None
                 or no_figure(verdict))
@@ -1165,7 +1176,7 @@ def holds_for(ideas: list, verdicts: dict[str, dict], stored: dict[str, dict], k
     A new entry event without a verdict gets HOLD EVALUATION_ERROR (added to ``verdicts``): it holds in both modes
     (fail closed; in enforce_negative as a verdict with no figure, T-2077). The new
     verdicts' ``routing`` is set to HELD_BACKTEST, else RELEASED (enforce) or UNCHANGED (enforce_negative: the
-    shadow routing, exactly as before); ``verdicts`` is updated in place."""
+    advisory routing, exactly as before); ``verdicts`` is updated in place."""
     holds: dict[str, dict] = {}
     held_ideas: set[str] = set()
     released = "UNCHANGED" if mode == "enforce_negative" else RELEASED

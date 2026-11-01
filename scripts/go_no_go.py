@@ -110,11 +110,11 @@ class Env:
             return None
 
     def ai_host_mode(self) -> dict:
-        """T-1258: this host's ai-mode / news-writer (the watchdog's reader of the same files as AiMode.ps1)."""
+        """T-1258: this host's ai-mode (the watchdog's reader of the same file as AiMode.ps1)."""
         try:
             return _watchdog().ai_host_mode(DATA_ROOT)
         except Exception as exc:  # noqa: BLE001 - unreadable: fail closed in the caller
-            return {"mode": "on-demand", "news_writer": "?", "error": f"ai-mode unreadable ({type(exc).__name__})"}
+            return {"mode": "on-demand", "error": f"ai-mode unreadable ({type(exc).__name__})"}
 
     def git(self, *args: str) -> str | None:
         try:
@@ -148,16 +148,11 @@ def _get(d, *path, default=None):
 
 
 def _check_containers(env: Env, add) -> None:
-    # T-1258: on an ai-mode always host ai is the news writer and a required service (an unloaded model is normal);
-    # on an on-demand host it is advisory and "AI off" is normal. An inconsistent host setting is a NO-GO.
-    host = env.ai_host_mode() if hasattr(env, "ai_host_mode") else {"mode": "on-demand", "news_writer": "server", "error": ""}
+    # T-1258: on an ai-mode always host ai (the one news writer, T-1257) is a required service (an unloaded model is
+    # normal); on an on-demand host it is advisory and "AI off" is normal.
+    host = env.ai_host_mode() if hasattr(env, "ai_host_mode") else {"mode": "on-demand", "error": ""}
     always = host.get("mode") == "always"
     required = TIER1 + (("ai",) if always else ())
-    if host.get("error"):
-        add("AI mode and news writer", FAIL, host["error"],
-            "set it once: Run-Docker.ps1 -AiMode always (news by AIAD) or -NewsWriter server, then deploy after the close")
-    else:
-        add("AI mode and news writer", PASS, f"ai-mode {host.get('mode')}, news writer {host.get('news_writer')}")
     rows = env.containers()
     if rows is None:
         add("Containers healthy", FAIL, "Docker could not be read (Docker Desktop not running?)",

@@ -10,19 +10,26 @@ GET  /api/ideas/ask/evidence?symbol=  the facts card: computed here with NO AI, 
 POST /api/ideas/ask  {question, symbol?, conversation_id?}: the same facts, then AIAD ``POST /v1/ask`` writes the
      answer; AIAD returns only sentences that passed its wording guard and figure check, with the provider label. The
      owner's positions are not part of these facts (owner-only data stays out of this first version).
+POST /api/ideas/ask/stream  the same turn as server-sent events (T-2458): ``facts`` (the card, at once), then AIAD
+     ``POST /v1/ask/stream`` relayed event by event (start, each checked sentence with its citation, done with the
+     provider label). When AIAD cannot stream (not set up, unreachable, busy with another answer, an older AIAD) the
+     JSON route answers and is sent as one ``answer`` event; a stream cut after it started ends with an ``error`` event.
 MarketMind never places, modifies or cancels an order; the AI never approves, sizes or executes a trade.
 """
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import re
 import time
 from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable
+from typing import Any, AsyncIterator, Awaitable, Callable
 
+import httpx
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 log = logging.getLogger(__name__)
@@ -37,6 +44,9 @@ MARKET_SYMBOL = "NIFTY"       # a question about "the market" reads the NIFTY co
 NOT_AVAILABLE = "not available"
 NEWS_BUILD_S = 8.0            # the library read itself may take longer than the card's deadline: it finishes behind it
 NEWS_KEEP_S = 120.0           # a kept story list is the answer for this long; it is served at once while older
+# T-1651: no-transform, or the web app's Next proxy (compress on) gzips the stream and holds every event until it ends
+SSE_HEADERS = {"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"}
+ASK_STREAM_CUT = "the AI stopped answering part way; the sentences above passed their checks"
 NEWS_STALE_S = 6 * 3600.0     # ... and a cold or slow library never blanks the card while any earlier list exists
 
 
@@ -183,6 +193,40 @@ async def aiad_ask(body: dict[str, Any]) -> dict[str, Any]:
     return r.json()
 
 
+class NoStream(Exception):
+    """AIAD sent nothing to relay (not set up, unreachable, an HTTP error, busy): the JSON route answers instead."""
+
+
+async def aiad_ask_stream(body: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
+    """AIAD ``POST /v1/ask/stream`` events in order. Raises NoStream before the first event when there is nothing to
+    relay; AIAD's BUSY event (another answer holds the local model) counts as nothing."""
+    base, token = _aiad()
+    if not token:
+        raise NoStream("the AI is not set up on this machine (no AI client token)")
+    from ideas.loopback_url import service_client
+    try:
+        async with service_client(ASK_AI_WAIT_S) as client:
+            async with client.stream("POST", f"{base}/v1/ask/stream", json=body,
+                                     headers={"Authorization": f"Bearer {token}"}) as r:
+                if r.status_code != 200:
+                    raise NoStream(f"HTTP {r.status_code}")
+                first = True
+                async for line in r.aiter_lines():
+                    if not line.startswith("data: "):
+                        continue
+                    event = json.loads(line[6:])
+                    if first and event.get("type") == "error":
+                        raise NoStream(str(event.get("code") or "error"))
+                    first = False
+                    yield event
+    except httpx.ConnectError as exc:
+        raise NoStream(type(exc).__name__) from exc
+
+
+def sse(event: dict[str, Any]) -> str:
+    return "data: " + json.dumps(event, separators=(",", ":"), default=str) + "\n\n"
+
+
 class AskBody(BaseModel):
     question: str = Field(min_length=3, max_length=500)
     symbol: str | None = Field(default=None, pattern=SYMBOL_RE)
@@ -190,7 +234,7 @@ class AskBody(BaseModel):
 
 
 def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, context_fn=None, family_fn=None,
-                 news_fn=None, ask_fn=None, today_fn=None, clock: Callable[[], float] = time.monotonic,
+                 news_fn=None, ask_fn=None, ask_stream_fn=None, today_fn=None, clock: Callable[[], float] = time.monotonic,
                  part_timeout: float = ASK_PART_TIMEOUT_S) -> APIRouter:
     router = APIRouter()
     family_cache: dict[str, Any] = {}
@@ -297,5 +341,34 @@ def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, contex
                    "conversation_id": body.conversation_id}
         answer = await (ask_fn(request) if ask_fn is not None else aiad_ask(request))
         return {"facts": card, "answer": answer}
+
+    @router.post("/api/ideas/ask/stream")
+    async def ask_stream(body: AskBody):
+        """T-2458: the facts card at once, then the answer sentence by sentence as AIAD checks it (module doc)."""
+        symbol = symbol_of(body.symbol)
+        card = await facts(symbol)
+        request = {"question": body.question, "facts": card, "symbol": symbol,
+                   "conversation_id": body.conversation_id}
+
+        async def events():
+            yield sse({"type": "facts", "facts": card})
+            relayed = False
+            try:
+                async for event in (ask_stream_fn or aiad_ask_stream)(request):
+                    relayed = True
+                    yield sse(event)
+                return
+            except NoStream as exc:
+                log.info("ask stream not available, answering in one piece: %s", exc)
+            except Exception as exc:   # noqa: BLE001 - a cut stream keeps what was sent and says so
+                if relayed:
+                    log.warning("ask stream cut: %s", type(exc).__name__)
+                    yield sse({"type": "error", "code": "CUT", "message": ASK_STREAM_CUT})
+                    return
+                log.info("ask stream failed before it started (%s): answering in one piece", type(exc).__name__)
+            answer = await (ask_fn(request) if ask_fn is not None else aiad_ask(request))
+            yield sse({"type": "answer", "answer": answer})
+
+        return StreamingResponse(events(), media_type="text/event-stream", headers=SSE_HEADERS)
 
     return router

@@ -10,14 +10,18 @@ import {useSearchParams} from 'next/navigation';
 import {PageLayout} from '@/components/ui';
 import {DrawerProvider} from '@/components/ui/Drawer';
 import Loading from '@/components/ui/Loading';
+import {useQuery} from '@tanstack/react-query';
 import {useDataset} from '@/hooks/query-core';
-import {layoutPhase} from '@/lib/poll-cadence';
+import {getJson} from '@/lib/get-json';
+import {stockDayChange} from '@/lib/market-day';
+import {UNAVAILABLE_VALUE as NOT_AVAILABLE} from '@/lib/missing-words.js';
+import {layoutPhase, marketPhase, sessionPeriod} from '@/lib/poll-cadence';
 import {useShellSession} from '@/lib/shell-session';
 import {URGENCY_WORDS} from '@/lib/urgency';
 import {openAsk} from '@/lib/ask-open';
 import {searchContracts} from '@/components/paper-ledger/outside-calls';
 import {parseDeepLink} from './model';
-import {OPTIONS_INDICES_ONLY, chartHref, contractChartHref, looksLikeContract, newsHref, researchFromParams, researchHref, researchPageModel, researchSymbol, symbolPicks} from './research-model';
+import {OPTIONS_INDICES_ONLY, chartHref, stockQuoteUrl, contractChartHref, looksLikeContract, newsHref, researchFromParams, researchHref, researchPageModel, researchSymbol, symbolPicks} from './research-model';
 import s from './ResearchPage.module.css';
 
 // owner 30 Oct 23:40: "i want the old tool as before ... why we need charts on this page again": the Options tool is
@@ -30,6 +34,23 @@ const InsightScreen = dynamic(() => import('./InsightScreen'),
   {ssr: false, loading: () => <PageLayout label="Options"><Loading label="Loading the options detail" /></PageLayout>});
 
 const readOf = q => ({data: q?.data ?? null, loading: Boolean(q?.isPending ?? q?.loading), error: q?.error ? (q.error.message || String(q.error)) : ''});
+
+// T-2456 part 2: a stock's day change, from ONE cheap quote read (market-data's NSE quote batch, stream first, through
+// the read-only relay): every minute in session, at the slow off-market cadence otherwise (lib/poll-cadence); worded by
+// lib/market-day.js stockDayChange (the shared move format, the price's own time).
+const STOCK_QUOTE_MS = 60_000;
+function StockDay({subject}) {
+  const q = useQuery({queryKey: ['research-stock-quote', subject.symbol],
+    queryFn: () => getJson(stockQuoteUrl(subject.symbol), {maxAgeMs: Math.floor(STOCK_QUOTE_MS * 0.8), timeoutMs: 8_000}),
+    refetchInterval: () => sessionPeriod(STOCK_QUOTE_MS), refetchIntervalInBackground: false, retry: false});
+  const day = q.error ? {text: NOT_AVAILABLE, reason: q.error.message || 'quote unavailable'}
+    : stockDayChange(q.data, subject.symbol, {open: marketPhase() !== 'off'});
+  return (
+    <p className={s.dim} data-testid="research-day-change" title={day?.reason || undefined}>
+      <b>{subject.label}</b> {day ? day.text : 'Reading the price…'}{day?.reason ? ` · ${day.reason}` : ''}
+    </p>
+  );
+}
 
 /** The option indices as buttons, with the links to this symbol's chart and news (one home each: Charts, News). */
 function IndexRow({subject}) {
@@ -153,7 +174,7 @@ export default function ResearchPage({initialParams = {}}) {
           </section>
         </DrawerProvider>
       ) : (
-        <PageLayout label={`Options · ${subject.label}`} top={<IndexRow subject={subject} />} cards={[findCard, ...cards]} />
+        <PageLayout label={`Options · ${subject.label}`} top={<><IndexRow subject={subject} /><StockDay subject={subject} /></>} cards={[findCard, ...cards]} />
       )}
     </div>
   );

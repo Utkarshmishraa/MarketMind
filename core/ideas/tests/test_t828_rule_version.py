@@ -12,7 +12,7 @@ import yaml
 from ideas import rule_version as rv
 from ideas import session_outcomes as so
 from ideas.tests.test_t236_session_outcomes import ACT, DAY, T1, by_id, make, store
-from backtest.outcomes import load_costs
+from option_charges import load_costs
 
 FAMILIES = ("STAGED_BREAKOUT", "STAGED_BREAKDOWN", "INTRADAY_BREAKOUT", "BREAKOUT", "PULLBACK", "INTRADAY_44EMA_PULLBACK")
 

@@ -13,7 +13,8 @@ import {
   freshness, movers, indexName, eventsView, deskWaiting,
 } from '../components/dashboard/model.js';
 import { ageText } from '../lib/ist-format.js';
-import { WHY, GLOSSARY } from '../components/dashboard/teaching.js';
+import { glossaryFor } from '../lib/glossary.js';
+import { DASHBOARD_KPI_HELP } from '../components/dashboard/template.js';
 import { buildView, DashboardView, dashboardCards } from '../components/dashboard/Dashboard.jsx';
 import { LAYOUT } from '../lib/ui-layout.js';
 import { dashboardKpis } from '../components/dashboard/template.js';
@@ -332,7 +333,9 @@ describe('UNAVAILABLE paths', () => {
     const t = text(html);
     const kpis = dashboardKpis(view);
     expect(kpis.find(k => k.id === 'stocks').reason).toContain('Kite session expired');
-    expect(html).not.toContain('data-card="desk"');   // the monitor did not answer: no ideas line, never a 0
+    expect(html).toContain('data-card="desk"'); // failed read has its own retry, never an invented zero
+    expect(t).toContain('Could not read waiting ideas');
+    expect(html).not.toContain('data-testid="desk-waiting"');
     expect(t).toContain('Kite session expired');
     expect(html).not.toContain('data-testid="daily-budget"');
   });
@@ -341,14 +344,14 @@ describe('UNAVAILABLE paths', () => {
 describe('from the desk', () => {
   // T-2507 (design 8.2): the To approve table (premium vs entry, CHASE / DECIDE) left; the Desk decides, the Dashboard
   // says how many ideas wait, in one line that opens the Desk, and nothing at 0
-  it('Ideas on the Desk: one line "N waiting ›" to the Desk, hidden at 0, no internal words', () => {
+  it('Ideas on the Desk: one line "N waiting ›" to the Desk, "No idea waiting" at 0 (T-2555: always in its place), no internal words', () => {
     const five = { ...monitor, counts: { ...monitor.counts, queue: 5 } };
     expect(deskWaiting(five)).toEqual({ count: 5, asOf: monitor.as_of });
     const html = page(ist(D, '11:42:07'), { monitor: { data: five, error: '' } }).html;
     expect(html).toMatch(/data-card="desk"[\s\S]*Ideas on the Desk[\s\S]*href="\/orchestrator">5 waiting ›/);
     expect(text(html)).not.toMatch(/CHASE|DECIDE|To approve|Premium now vs entry|Approve\b|Reject\b/);
     const none = { ...monitor, counts: { ...monitor.counts, queue: 0 }, queue: { items: [] } };
-    expect(page(ist(D, '11:42:07'), { monitor: { data: none, error: '' } }).html).not.toContain('data-card="desk"');
+    expect(page(ist(D, '11:42:07'), { monitor: { data: none, error: '' } }).html).toMatch(/data-card="desk"[\s\S]*No idea waiting/);
   });
 });
 
@@ -447,7 +450,7 @@ describe('teaching and phone', () => {
     expect(html).not.toContain('<b>Learn</b>');
     expect(html).toContain('Glossary');   // the heatmap card's Glossary button opens the drawer
     const glossary = text(renderToStaticMarkup(<GlossaryBody />));
-    for (const term of ['Breadth', 'Previous close', 'Opening gap', 'Day range', 'Frozen / auction']) expect(glossary).toContain(term);
+    for (const term of ['Stocks up / down', 'Previous close', 'Opening gap', 'Day range', 'Frozen (closing auction)']) expect(glossary).toContain(term);
     expect(glossary).not.toMatch(/max pain|PCR|OI build|CHASE|India VIX/i);
   });
   it('phone: section buttons Indices / Movers / Events jump to the stacked cards', () => {
@@ -478,7 +481,7 @@ describe('plain dashboard toolbar and session wording', () => {
     expect(text(html)).not.toMatch(/Learn OFF|Tour|\b[DT]-\d{3}\b/);
   });
   it('explains every why and glossary entry without internal IDs', () => {
-    for (const value of [...Object.values(WHY), ...GLOSSARY.flat()]) expect(value).not.toMatch(/\b[DT]-\d{3}\b/);
+    for (const value of [...Object.values(DASHBOARD_KPI_HELP), ...glossaryFor('dashboard').flatMap(g => [g.term, g.text])]) expect(value).not.toMatch(/\b[DT]-\d{3}\b/);
   });
 });
 
@@ -596,5 +599,31 @@ describe('T-2507 the phase card (design 8.2 / 8.6)', () => {
     const v = phaseCardView(phaseAt(config, ist('2026-10-17', '10:00:00')), plan);
     expect(v).toMatchObject({ title: 'Last session', lines: ['Last session: Fri 16 Oct'] });
     expect(v.links.map(l => l.href)).toEqual(['/orchestrator?review=today', '/personal-trades?tab=history', '/personal-trades?tab=history#evening-notes']);
+  });
+});
+
+// T-2555 (owner 1 Nov, after the revert of the first attempt: Ideas on the Desk and the NIFTY plan joined AHEAD of the
+// drawn cards when their reads answered, a 0.40 shift): while the monitor, plan and company reads are pending the page
+// draws its fixed watch list in its final order, Ideas on the Desk and the NIFTY plan included, each with a loading body
+// in its final box; the info cards (sectors, moves, heatmap, phase card) come last and join once their reads answered.
+// Old code: the page drew no card until every read had answered (cardsPending -> []), and the two cards were missing at 0.
+describe('T-2555 the Dashboard fixed cards while its reads are pending', () => {
+  const WAIT = { data: null, error: '' };
+  it('draws desk, plan, NIFTY 50, Bank NIFTY and Events in their final order, each with a loading state', () => {
+    const view = buildView(inputs(ist(D, '11:42:07'), { monitor: WAIT, plan: WAIT, insight: WAIT }));
+    expect(view.cardsPending).toBe(true);
+    const pending = dashboardCards({ view, ui, set, universe, pending: true });
+    expect(pending.map(c => c.id)).toEqual(['desk', 'niftyplan', 'n50', 'bank', 'events']);
+    for (const c of pending) expect(renderToStaticMarkup(<>{c.body}</>), c.id).toMatch(/role="status"|aria-busy/);
+    expect(renderToStaticMarkup(<>{pending.find(c => c.id === 'niftyplan').body}</>)).toMatch(/data-reserved-lines="3"/);
+    // the answered page keeps the same first five in the same order, then the info cards
+    const done = dashboardCards({ view: buildView(inputs(ist(D, '11:42:07'))), ui, set, universe });
+    expect(done.map(c => c.id).slice(0, 5)).toEqual(['desk', 'niftyplan', 'n50', 'bank', 'events']);
+    expect(done.map(c => c.id)).toEqual(expect.arrayContaining(['sectors', 'moves', 'heat']));
+  });
+  it('the live page draws the pending cards one frame after it mounts (never in the placeholder frame)', () => {
+    const view = buildView(inputs(ist(D, '11:42:07'), { monitor: WAIT, plan: WAIT }));
+    const first = renderToStaticMarkup(<DashboardView view={view} ui={ui} set={set} universe={universe} now={ist(D, '11:42:07')} drawPending={false} />);
+    expect(first).not.toContain('data-card=');
   });
 });

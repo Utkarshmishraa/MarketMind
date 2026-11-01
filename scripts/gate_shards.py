@@ -17,6 +17,7 @@ that ran do not add up to the number the collection selected, so speed can never
       [--loads FILE]   each shard's estimated seconds, one per line (the change-impact gate starts the heaviest first)
   gate_shards.py summarize --expected FILE --out LOG --codes C1,C2,.. SHARD_LOG ...       -> exit code of the suite
   gate_shards.py durations --cache FILE --files-prefix P --shards N XML ...               -> merges per-file seconds
+  gate_shards.py failure-detail LOG    T-2579: a failed job's FAILED / ERROR and assertion (E) lines, then its tail
 
 Standard library only (runs on the gate's MIA python).
 """
@@ -196,6 +197,19 @@ def summarize(expected: int, codes: list[int], logs: list[str]) -> tuple[int, st
     return 0, line
 
 
+_DETAIL = re.compile(r"^(FAILED|ERROR) |^E  |^\[FAIL\]|^Fatal Python error|BrokenProcessPool|✖|^not ok")
+
+
+def failure_detail(log: str, max_lines: int = 80, tail: int = 15) -> str:
+    """T-2579 (31 Oct: a guard shard failure left only the summary line in the gate log): the lines of a failed job's
+    log that say WHY: the FAILED / ERROR lines and every assertion line (`E   ...`, in log order), then the log's tail."""
+    lines = [re.sub(r"\x1b\[[0-9;]*m", "", raw) for raw in log.splitlines()]
+    why = [x for x in lines if _DETAIL.search(x)]
+    out = why[:max_lines] + ([f"... {len(why) - max_lines} more failure lines"] if len(why) > max_lines else [])
+    end = [x for x in lines[-tail:] if x not in out]
+    return "\n".join(out + (["--- end of the log:"] + end if end else [])) + "\n"
+
+
 def file_seconds(xml_paths: list[str], files: set[str]) -> dict[str, float]:
     """Per-file seconds from junit xml: a testcase's classname is the dotted module path (+ class)."""
     return file_and_test_seconds(xml_paths, files)[0]
@@ -267,6 +281,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--codes", required=True)
     s.add_argument("--out", required=True)
     s.add_argument("logs", nargs="*")
+    f = sub.add_parser("failure-detail")
+    f.add_argument("log")
     d = sub.add_parser("durations")
     d.add_argument("--cache", required=True)
     d.add_argument("--files-prefix", required=True)
@@ -274,6 +290,13 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("xml", nargs="*")
     a = ap.parse_args(argv)
 
+    if a.cmd == "failure-detail":
+        try:
+            with open(a.log, encoding="utf-8", errors="replace") as fh:
+                sys.stdout.write(failure_detail(fh.read()))
+        except OSError as e:
+            print(f"(no log: {e})")
+        return 0
     if a.cmd == "plan":
         if a.files:
             with open(a.files, encoding="utf-8") as fh:

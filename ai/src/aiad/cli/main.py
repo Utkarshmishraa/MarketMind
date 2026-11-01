@@ -306,7 +306,7 @@ def projects() -> None:
 
 @app.command("market-explain")
 def market_explain(
-    decision_file: str = typer.Argument(..., help="JSON file holding an Orchestrator decision payload"),
+    decision_file: str = typer.Argument(..., help="JSON file holding an ideas service decision payload"),
     as_of: str = typer.Option(None, help="Judge freshness as of this ISO time (default: now)"),
     freshness: float = typer.Option(120.0, help="Seconds before an observation counts as stale"),
     as_json: bool = typer.Option(False, "--json", help="Print the full result as JSON"),
@@ -352,7 +352,7 @@ def market_explain(
     raise typer.Exit(0 if result.status == "ok" else 1)
 
 
-client_app = typer.Typer(help="Service clients (for example the Orchestrator) that call the intelligence API")
+client_app = typer.Typer(help="Service clients (for example the ideas service) that call the intelligence API")
 app.add_typer(client_app, name="client")
 
 
@@ -415,112 +415,6 @@ def client_revoke(name: str) -> None:
     from aiad.security.clients import revoke
 
     typer.echo("Revoked." if revoke(_db(), name) else f"No active client named {name!r}.")
-
-
-reference_app = typer.Typer(help="Reference alerts (Liquide) kept as evidence and compared daily with MarketMind")
-app.add_typer(reference_app, name="reference")
-
-
-@reference_app.command("add")
-def reference_add(
-    symbol: str,
-    event: str = typer.Option(..., help="e.g. TARGET_HIT, EXIT, CONVERTED, ENTRY"),
-    session: str = typer.Option(..., help="Trading date YYYY-MM-DD"),
-    at: str = typer.Option("", help="Alert time with offset, e.g. 2026-10-02T10:41:00+05:30 (optional)"),
-    published: str = typer.Option("{}", help="JSON of the figures the alert published"),
-) -> None:
-    """Record one reference alert by hand."""
-    import json
-
-    from pydantic import ValidationError
-
-    from aiad.reference.ledger import ReferenceAlert, add_alert
-
-    try:
-        alert = ReferenceAlert.model_validate({
-            "symbol": symbol, "event": event, "session": session, "alert_at": at or None,
-            "published": json.loads(published),
-        })
-        added = add_alert(_db(), alert)
-    except (ValidationError, ValueError) as exc:
-        raise typer.BadParameter(str(exc)) from exc
-    typer.echo("Recorded." if added else "Already recorded; nothing changed.")
-
-
-@reference_app.command("import")
-def reference_import(path: Path) -> None:
-    """Import a JSON file of transcribed alerts (MIA's reference_alerts.json shape works)."""
-    from aiad.reference.ledger import import_file
-
-    c = import_file(_db(), path)
-    typer.echo(f"added={c['added']} duplicate={c['duplicate']} unreadable={c['unreadable']}")
-
-
-@reference_app.command("inbox")
-def reference_inbox(folder: Path, session: str = typer.Option("", help="Trading date for these screenshots")) -> None:
-    """Take in screenshots from a folder: hash, archive if a drive is configured, queue for transcription."""
-    from datetime import date as _date
-
-    from aiad.reference import archive
-    from aiad.reference.ledger import add_pending_image
-
-    day = _date.fromisoformat(session) if session else None
-    conn = _db()
-    new = dup = bad = 0
-    for f in sorted(folder.iterdir()) if folder.is_dir() else []:
-        if f.suffix.lower() not in archive.IMAGE_SUFFIXES:
-            continue
-        try:
-            digest, where, note = archive.archive_image(f, session or "undated")
-            if add_pending_image(conn, digest, where, day):
-                new += 1
-            else:
-                dup += 1
-            if where is None:
-                typer.echo(f"{f.name}: kept as evidence record only ({note})")
-        except (OSError, ValueError) as exc:
-            bad += 1
-            typer.echo(f"{f.name}: skipped ({exc})")
-    typer.echo(f"new={new} duplicate={dup} skipped={bad}. Screenshots stay PENDING until transcribed.")
-
-
-@reference_app.command("daily")
-def reference_daily(
-    session: str = typer.Option("", help="Trading date YYYY-MM-DD (default: today, IST)"),
-    mia_url: str = typer.Option("", help="Orchestrator address (default: AIAD_MIA_URL or http://127.0.0.1:8001)"),
-) -> None:
-    """Compare the day's reference alerts with MIA's ideas and record the report."""
-    import json
-    from datetime import UTC, datetime
-
-    from aiad.intelligence.connectors.mia import ConnectorError, MiaConnector
-    from aiad.reference.compare import IST
-    from aiad.reference.daily import run_daily
-
-    day = datetime.fromisoformat(session).date() if session else datetime.now(UTC).astimezone(IST).date()
-    try:
-        connector = MiaConnector(mia_url or None)
-    except ConnectorError:
-        connector = None
-    out = run_daily(_db(), day, connector)
-    typer.echo(json.dumps({"status": out["status"], "summary": out["report"]["summary"],
-                           "notes": out["report"]["notes"], "cumulative": out["cumulative"]}, indent=2))
-    raise typer.Exit(0 if out["status"] in {"OK", "NO_REFERENCE"} else 2)
-
-
-@reference_app.command("status")
-def reference_status() -> None:
-    """Ledger counts, cumulative comparison and the archive drive state."""
-    import json
-
-    from aiad.reference import archive, compare, ledger
-
-    conn = _db()
-    st = archive.status()
-    typer.echo(json.dumps({"alerts": ledger.counts(conn), "cumulative": compare.cumulative(conn),
-                           "archive": {"configured": st.configured, "available": st.available,
-                                       "path": st.path, "free_gb": round(st.free_bytes / 1e9, 1) if st.free_bytes else None,
-                                       "detail": st.detail}}, indent=2))
 
 
 @app.command()
@@ -722,9 +616,9 @@ def serve(port: int = 8766) -> None:
     typer.echo(f"API on http://{bind_host}:{port}  (session token written to {token_file})")
     from aiad.news import job as news_job
 
-    # T-1159: AIAD is the news writer unless MARKETMIND_NEWS_WRITER=server (then MIA's server is, never both).
+    # T-1159 / T-1257: the AI service is the one news writer
     if news_job.register_writer():
-        typer.echo("News ingestion: the AI service is the news writer (MARKETMIND_NEWS_WRITER).")
+        typer.echo("News ingestion: the AI service is the news writer.")
     config = uvicorn.Config(create_app(token), log_level="warning")
     uvicorn.Server(config).run(sockets=[sock])
 
@@ -772,7 +666,7 @@ def knowledge_evaluate(
 
 
 @knowledge_app.command("intake")
-def knowledge_intake(mia_url: str = typer.Option("", help="Orchestrator (default: AIAD_MIA_URL)")) -> None:
+def knowledge_intake(mia_url: str = typer.Option("", help="ideas service (default: AIAD_MIA_URL)")) -> None:
     """Pull recent Orchestrator evidence from MIA into the knowledge store (run by a timer)."""
     import json
 
@@ -794,15 +688,10 @@ app.add_typer(news_app, name="news")
 
 @news_app.command("ingest")
 def news_ingest() -> None:
-    """Run one news batch now (refused when MARKETMIND_NEWS_WRITER=server: the server is the writer then)."""
+    """Run one news batch now (the store's writer lease keeps it apart from the clock's run)."""
     import json
 
     from aiad.news.job import run_once
-    from aiad.news.writer import aiad_writes
-
-    if not aiad_writes():
-        typer.echo(json.dumps({"status": "REFUSED", "reason": "MARKETMIND_NEWS_WRITER=server: the core server is the news writer"}))
-        raise typer.Exit(2)
     out = run_once()
     typer.echo(json.dumps(out))
     raise typer.Exit(0 if out["status"] in {"OK", "DEGRADED"} else 2)

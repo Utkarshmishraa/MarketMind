@@ -1,4 +1,4 @@
-"""T-223: the Orchestrator must stop within a few seconds of SIGTERM, not wait for systemd's 20 s SIGKILL."""
+"""T-223: the ideas service must stop within a few seconds of SIGTERM, not wait for systemd's 20 s SIGKILL."""
 import asyncio
 import os
 import signal
@@ -109,7 +109,7 @@ def test_in_flight_aiad_poll_stops_on_shutdown():
     worker.join(timeout=5)
     try:
         assert not worker.is_alive() and time.monotonic() - began < 2
-        assert errors == ["Orchestrator shutting down"] and polls == []
+        assert errors == ["ideas service shutting down"] and polls == []
     finally:
         av._stop.clear()
     # The worker resumes for the next app (tests start and stop many apps in one process).

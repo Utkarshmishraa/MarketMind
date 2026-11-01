@@ -17,6 +17,7 @@ import {useControlReads, useSettingsOverview} from '@/hooks/useSystem';
 import {SourceLinks} from '@/components/ui/SourceLinks';
 import {Chip} from '@/components/settings/parts';
 import {glossaryItems} from '@/components/settings/teaching';
+import {plainWords} from '@/components/settings/model';
 import {settingsGroups} from './model';
 import styles from './SystemScreens.module.css';
 
@@ -122,8 +123,12 @@ export function SettingsList({overview, controls = [], onCapSaved = async () => 
 
 /** What the chips mean and the release rule (the card's drawer). */
 export function SettingsWords({rows}) {
-  return <dl className={styles.rows} data-testid="settings-words">{glossaryItems(rows).map(([term, plain, product, source]) => <div key={term} className={styles.row}>
-    <dt>{term}</dt><dd>{plain} {product} <span className={styles.muted}>Source: {source}</span></dd></div>)}</dl>;
+  // T-2588: the source names its decision record for developers (hover); the visible words carry no ticket id
+  return <dl className={styles.rows} data-testid="settings-words">{glossaryItems(rows).map(([term, plain, product, source]) => {
+    const cite = plainWords(source);
+    return <div key={term} className={styles.row}>
+      <dt>{term}</dt><dd>{plain} {product} <span className={styles.muted} title={cite.refs.join(', ') || undefined}>Source: {cite.text}</span></dd></div>;
+  })}</dl>;
 }
 
 /** The card on Storage and settings: the reads, the controls, the list. */

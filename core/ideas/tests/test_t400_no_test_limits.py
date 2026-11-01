@@ -16,7 +16,7 @@ from shared.contracts import risk_config
 REPO = Path(__file__).resolve().parents[3]
 KEY_NAMES = re.compile(r"per_trade_loss|daily_loss_rupees:\s*\d|max_risk_per_trade_rupees|max_daily_loss_rupees|"
                        r"daily_loss_limit_rupees|effective_per_trade|ceilings|max_drawdown_rupees:\s*\d")
-# code, config and UI (review should-fix 8); history (docs/audit, board archive, dated reviews) is not scanned
+# code, config and UI (review should-fix 8); history (git history, board archive, dated reviews) is not scanned
 SCAN = ["core/config", "core/ideas", "core/trades", "core/web/components",
         "core/web/lib", "core/web/app", "ai/src", "scripts"]
 SKIP_PARTS = ("node_modules", "__pycache__", "/tests/", "/dashboard/")   # dashboard: another agent's files (listed)

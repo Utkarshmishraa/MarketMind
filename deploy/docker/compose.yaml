@@ -229,6 +229,7 @@ services:
       SERVER_DATA_DIR: /opt/mia/server/data
       SERVER_KITE_ENV_FILE: /var/lib/mia/server-kite/.env.local   # T-946: the D: bind, outside the data volume
       MIA_BOARD_FILE: /opt/mia/board/BOARD.md   # T-2358: the Development page reads the live board (bind below)
+      MIA_DEPLOY_LOG_FILE: /opt/mia/deploy-log/deploy-log.tsv   # T-2589: the Development page's releases (bind below)
       INSIGHT_KITE_SESSION_FILE: /var/lib/mia/insight-session/session.env
       SERVER_LOG_DIR: /opt/mia/server/data/logs
       DATA_DIR: /opt/mia/server/data
@@ -237,9 +238,6 @@ services:
       CHROMA_DIR: /opt/mia/server/data/chroma
       AIAD_URL: http://ai:8766
       AIAD_CLIENT_TOKEN_FILE: /run/aiad/client-token
-      # T-1159/T-1258: the one news writer, set per host by Run-Docker.ps1 (deploy/docker/AiMode.ps1);
-      # the same value goes to the ai service, so exactly one of them runs the news clock
-      MARKETMIND_NEWS_WRITER: ${MARKETMIND_NEWS_WRITER:-aiad}
       MODELS_DIR: /opt/mia/server/data/models
       TICKERS_DIR: /opt/mia/server/data/tickers
       MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
@@ -277,6 +275,15 @@ services:
       - type: bind
         source: ${MARKETMIND_BOARD_DIR:?Run Run-Docker.ps1 first}
         target: /opt/mia/board
+        read_only: true
+        bind:
+          create_host_path: false
+      # T-2589 (owner 1 Nov: the board should be live without asking): the host's deploy evidence folder
+      # local-data/deploy-smoke, read-only, so the Development page lists every deploy, rollback and hotfix from
+      # deploy-log.tsv. It holds deploy records, smoke results and test logs only (no secret; checked 1 Nov 2026).
+      - type: bind
+        source: ${MARKETMIND_DEPLOY_LOG_DIR:?Run Run-Docker.ps1 first}
+        target: /opt/mia/deploy-log
         read_only: true
         bind:
           create_host_path: false
@@ -803,7 +810,6 @@ services:
       AIAD_OLLAMA_DOCKER_HOST: "1"
       AIAD_OLLAMA_HOST: windows_host
       AIAD_ANALYSIS_PROVIDERS: local
-      MARKETMIND_NEWS_WRITER: ${MARKETMIND_NEWS_WRITER:-aiad}   # T-1258: same value as the server's
     volumes:
       - type: volume
         source: aiad-state

@@ -111,8 +111,29 @@ def _first(item: dict, *keys):
     return None
 
 
+SECTOR_NOT_KNOWN = "Sector not known"
+
+
+def _official_industries() -> tuple[dict[str, str], str | None]:
+    """T-2454 item 3: the official NSE industry of each NIFTY 50 constituent (the 'Industry' column of NSE's index
+    constituent file ind_nifty50list.csv, through the one shared dated reader core/index_constituents.py, loaded the
+    way the dashboard loads it) and the label of that source. Kite holdings carry no sector; a stock outside the list,
+    or no readable list, is "Sector not known" (never a guess, never a name-based mapping)."""
+    try:
+        from src.services.market_data.dashboard_market import _constituents
+        listing = _constituents().load_nifty50()
+    except Exception as exc:  # noqa: BLE001 - no list: every sector is not known, the holdings still load
+        _log.warning("holdings sector: NIFTY 50 constituent list unreadable (%s)", type(exc).__name__)
+        return {}, None
+    if not listing.rows:
+        return {}, None
+    when = listing.fetched_on.isoformat() if listing.fetched_on else "date unknown"
+    return listing.industries, f"NSE NIFTY 50 constituent list, Industry ({listing.source_url}, {when}, {listing.status})"
+
+
 def _normalize_holdings(raw: list, broker: str) -> list[dict]:
     out = []
+    industries, industry_source = _official_industries()
     for item in raw:
         if not isinstance(item, dict):
             continue
@@ -173,7 +194,8 @@ def _normalize_holdings(raw: list, broker: str) -> list[dict]:
             "t1Quantity": t1,
             "soldQuantity": sold,
             "pledgedQuantity": pledged,
-            "sector": str(item.get("sector") or "Unknown"),
+            "sector": industries.get(symbol.upper()) or SECTOR_NOT_KNOWN,
+            "sectorSource": industry_source if symbol.upper() in industries else None,
             "exchange": str(item.get("exchange") or "NSE"),
             "isin": str(item.get("isin") or ""),
             "instrument_token": int(item.get("instrument_token") or 0),
@@ -270,8 +292,8 @@ def sync_holdings(account_id: str | None = None, now: datetime | None = None) ->
             err_msg = (
                 f"Could not reach MCP server '{mcp_server}'. "
                 "Fix options: (1) update MCP server to https://mcp.kite.trade/sse and ensure "
-                "VS Code has an active Kite session, (2) connect via Kite API in Settings → "
-                "Zerodha API Connection, or (3) use Manual Holdings Import."
+                "VS Code has an active Kite session, or (2) connect via Kite API in Settings → "
+                "Zerodha API Connection."
             )
         failure = {
             "synced": 0, "symbols": [], "broker": broker, "source": "none",
@@ -355,48 +377,3 @@ def holdings_sync_status() -> dict:
     except Exception:
         return {"exists": True, "synced": 0, "symbols": [], "syncedAt": None, "broker": None, "account": None}
 
-
-def import_holdings(raw_holdings: list[dict], broker: str = "zerodha", account_label: str = "manual") -> dict:
-    """
-    Accept a manually-provided list of holdings (any supported format) and write
-    it to holdings_snapshot.json.  Works offline — no MCP required.
-
-    Supported input formats:
-      - Kite API  : {tradingsymbol, quantity, average_price, last_price, pnl, ...}
-      - Our format: {symbol, quantity, avgPrice, ltp, pnl, ...}
-      - Groww     : {symbol, quantity, avgPrice, ltp, pnl, ...}
-    """
-    if not isinstance(raw_holdings, list):
-        raise ValueError("holdings must be a JSON array")
-
-    normalized = _normalize_holdings(raw_holdings, broker)
-    if not normalized:
-        raise ValueError("No valid holdings entries found. Check the format.")
-
-    # Preserve existing mutual_funds
-    existing: dict = {}
-    if _HOLDINGS_SNAPSHOT.exists():
-        try:
-            existing = json.loads(_HOLDINGS_SNAPSHOT.read_text(encoding="utf-8"))
-        except Exception:
-            pass
-
-    _CANDLE_DIR.mkdir(parents=True, exist_ok=True)
-    snapshot = {
-        "holdings": normalized,
-        "mutual_funds": existing.get("mutual_funds", []),
-        "syncedAt": datetime.now(timezone.utc).isoformat(),
-        "broker": broker,
-        "account": account_label,
-        "mcpServer": "manual-import",
-    }
-    _HOLDINGS_SNAPSHOT.write_text(
-        json.dumps(snapshot, indent=2, ensure_ascii=False), encoding="utf-8"
-    )
-    return {
-        "imported": len(normalized),
-        "symbols": [h["symbol"] for h in normalized],
-        "broker": broker,
-        "account": account_label,
-        "syncedAt": snapshot["syncedAt"],
-    }

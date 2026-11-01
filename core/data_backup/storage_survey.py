@@ -173,8 +173,13 @@ def _dig(data, dotted: str):
 
 
 def retention(spec: dict, config_dir: Path | None) -> dict:
-    """{text, setting, value, forever}: the rule in words and the setting that sets it."""
+    """{text, setting, value, forever, unit}: the rule in words, the setting that sets it and the unit of its value
+    (days unless the registry says otherwise, e.g. a size cap in MB)."""
     spec = spec or {}
+    return {**_retention(spec, config_dir), "unit": spec.get("unit") or "days"}
+
+
+def _retention(spec: dict, config_dir: Path | None) -> dict:
     if spec.get("kept") == "forever":
         return {"text": f"kept forever: {spec.get('why', 'nothing deletes it')}", "setting": None, "value": None, "forever": True}
     if spec.get("config"):
@@ -227,10 +232,20 @@ def last_cleanup(spec: dict | None, root: Path, vols: list[str]) -> dict | None:
             "failed": [{"day": str(f.get("day")), "error": str(f.get("error"))[:160]} for f in failed[:10] if isinstance(f, dict)]}
 
 
+def snapshot_rule(store: dict) -> dict:
+    """T-1558: whether the nightly snapshot leaves this store out, from the store's own ``snapshot`` entry in the
+    registry (the same entry data_backup/snapshot.py cache_exclusions reads; no second list): {excluded, why, shown}."""
+    snap = store.get("snapshot") if isinstance(store.get("snapshot"), dict) else {}
+    excluded = snap.get("excluded") is True
+    return {"excluded": excluded, "why": str(snap.get("why") or "") if excluded else None,
+            "shown": str(snap.get("shown") or "Not in the nightly backup") if excluded else None}
+
+
 def measure_store(store: dict, root: Path, listing: dict[str, list], config_dir: Path | None, today: str) -> dict:
     vols = _volumes(store.get("volume"))
     out = {"id": store["id"], "name": store.get("name", store["id"]), "holds": store.get("holds", ""), "volumes": vols,
-           "paths": store.get("paths", []), "dates_from": DATES_FROM.get((store.get("dates") or {}).get("kind", "none"))}
+           "paths": store.get("paths", []), "dates_from": DATES_FROM.get((store.get("dates") or {}).get("kind", "none")),
+           "snapshot": snapshot_rule(store)}
     try:
         out["retention"] = retention(store.get("retention"), config_dir)
     except Exception as exc:  # noqa: BLE001

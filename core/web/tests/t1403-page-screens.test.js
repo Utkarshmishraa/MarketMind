@@ -5,7 +5,7 @@ import {kiteUsageRows} from '../components/system/kite-usage';
 import {familyKpis, familyCards, resultWord, shortDay} from '../components/backtesting/backtest-screens';
 import {paperKpi} from '../components/paper-ledger/paper-board';
 import {newsKpis} from '../components/ai/news/news-screens';
-import {chartKpis} from '../components/chart/chart-kpis';
+import {chartKpis, INDEX_PRICE_REASON} from '../components/chart/chart-kpis';
 import {candleSession} from '../lib/market-day.js';
 import {BOARD_AI_ON} from './e2e/support/ops-board-fixture';
 import LIVE_BOARD from './fixtures/t1623-board-live-24-oct.json';
@@ -131,17 +131,32 @@ describe('Charts', () => {
   it('T-1478: the Price now change names its basis (from the open), never a bare % beside the strip\'s prev-close %', () => {
     const v = byId(chartKpis({d: {closed, lastPrice: 103, age: {tone: 'LIVE', secs: 3}}, view: {option: true, trade}, staleSeconds: 60}));
     expect(v.price.change).toBe('+3.0 % from the open');
-    expect(v.price.help).toMatch(/Change: from the shown session's first candle open to the price now \(not the previous close the market strip uses\)\.$/);
+    expect(v.price.detail).toMatch(/Change: from the shown session's first candle open to the price now \(not the previous close the market strip uses\)\.$/);
   });
-  it('no trade: the levels say so; an index has no price tile (the header has it) and no volume; a stop already passed is red', () => {
+  it('no trade: the levels say so; an index shows no price (the header has it) and no volume; a stop already passed is red', () => {
     const v = byId(chartKpis({d: {closed, lastPrice: 103, age: {}, indexSeries: true}, view: {option: false, trade: null}}));
-    expect(v.price).toBeUndefined();
+    expect(v.price).toMatchObject({label: 'Price now', value: null, reason: INDEX_PRICE_REASON});   // T-2620: the tile stays
     expect(byId(chartKpis({d: {closed, lastPrice: 103, age: {}}, view: {option: false, trade: null}})).price.label).toBe('Price now');
     expect(v.stop.reason).toBe('no trade of yours on this symbol today');
     expect(v.volume.reason).toBe('indices have no traded volume');
     expect(byId(chartKpis({d: {closed, lastPrice: 97, age: {}}, view: {option: true, trade}})).stop).toMatchObject({unit: 'past', state: 'crit'});
     expect(byId(chartKpis({d: {closed, lastPrice: 97, age: {tone: 'CLOSED'}}, view: {option: true, trade}})).stop).toMatchObject({unit: 'past', state: 'info', closed: true});
     expect(chartKpis({d: {closed: [], lastPrice: null, age: {}}, view: {}, loading: true}).every(k => k.loading)).toBe(true);
+  });
+  // T-2620: the strip added "Price now" once the subject was decided (an index while nothing is picked, then the open
+  // trade's option): phone CLS 0.22. The tile set is the same before and after the subject is known, loading or not.
+  it('T-2620: the same five tiles in the same order before and after the subject is known', () => {
+    const ids = kpis => kpis.map(k => k.id);
+    const five = ['price', 'stop', 't1', 'range', 'volume'];
+    const undecided = chartKpis({d: {closed: [], lastPrice: null, age: {}, indexSeries: true}, view: {option: false, trade: null, indexSeries: true}, loading: true});
+    expect(ids(undecided)).toEqual(five);
+    expect(undecided.every(k => k.loading)).toBe(true);
+    for (const d of [{closed, lastPrice: 103, age: {}, indexSeries: true}, {closed, lastPrice: 103, age: {}}, {closed: [], lastPrice: null, age: {}}]) {
+      for (const view of [{option: true, trade}, {option: false, trade: null}]) {
+        expect(ids(chartKpis({d, view, staleSeconds: 60})), JSON.stringify({index: d.indexSeries, option: view.option})).toEqual(five);
+        expect(ids(chartKpis({d: {...d, closed: [], lastPrice: null}, view, loading: true}))).toEqual(five);
+      }
+    }
   });
 });
 

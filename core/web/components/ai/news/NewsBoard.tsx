@@ -18,7 +18,10 @@ import {useEffect, useState, type ReactNode} from 'react';
 import {useQueries, useQuery, useQueryClient} from '@tanstack/react-query';
 import {AiLabel, PageLayout, useDrawer, type GridCard} from '@/components/ui';
 import {getKiteHoldingsResult, getMarketNews} from '@/lib/api-client';
-import {istDateTime} from '@/lib/ist-format';
+import {istDateTime, istDateTimeLong} from '@/lib/ist-format';
+import EmptyState from '@/components/ui/EmptyState';
+import ErrorState from '@/components/ui/ErrorState';
+import AskAbout from '@/components/ask/AskAbout';
 import {newsQuery} from '@/hooks/useNews';
 import type {NewsPageBody} from '@/hooks/useNews';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
@@ -39,6 +42,7 @@ import {newsCardPlan, newsKpis, ROWS_IN_CARD, type CardPlan} from './news-screen
 import {storiesOn} from '@/lib/story-match';
 import {INDICES} from '@/components/chart/quick-contract';
 import own from './News.module.css';
+import {useAiHidden, withoutAiSummaries} from '@/lib/ai-visibility';
 
 const selectAi = (board: OpsBoard) => board.ai;
 const placeOf = (story: StoryView) => (story.india ? 'India effect' : story.region === 'IN' ? 'India' : story.region);
@@ -62,6 +66,8 @@ export function StoryFull({story}: {story: StoryView}) {
     <p className={own.text}><span className={own.label}>From the source:</span> {story.summary}</p>
     {story.context.map((c) => <p key={c.key} className={own.text}><span className={own.label}>{c.label}</span> {c.text}</p>)}
     <p className={own.meta}>{story.outlets}{story.url ? <> · <a href={story.url} target="_blank" rel="noopener noreferrer">Read the original</a></> : null}</p>
+    {/* T-2458: ask about the story's first company (the one Ask panel, its facts and stored news) */}
+    {story.symbols.length ? <p className={own.meta}><AskAbout symbol={story.symbols[0]} /></p> : null}
   </section>;
 }
 
@@ -132,30 +138,55 @@ export function NewsToolbar({windowHours, onWindow, search, onSearch, linkedOnly
       {WINDOWS.map((w) => <option key={w.hours} value={w.hours}>{w.label}</option>)}
     </select>
     <input className={own.search} type="search" value={search} onChange={(e) => onSearch(e.target.value)} placeholder="Search headlines" aria-label="Search headlines" />
-    <label className={own.check}><input type="checkbox" checked={linkedOnly} onChange={(e) => onLinked(e.target.checked)} /> NSE-linked only</label>
+    <label className={own.check}><input type="checkbox" aria-label="Only stories linked to Indian stocks" checked={linkedOnly} onChange={(e) => onLinked(e.target.checked)} /> NSE-linked only</label>
     <span role="status" className={own.countLine} data-testid="news-count">{count}</span>
     <span className={own.actions}>
       <button type="button" className="ui-btn" disabled={refreshDisabled} onClick={onRefresh}>{refreshing ? 'Refreshing…' : 'Refresh'}</button>
-      <button type="button" className="ui-btn" disabled={moreDisabled} onClick={onMore}>{moreLabel}</button>
+      <button type="button" className="ui-btn" disabled={moreDisabled} onClick={onMore}>{moreLabel || 'Load more stories'}</button>
     </span>
-    {error ? <p role="alert" className={own.error}>Refresh failed: {error}</p> : null}
+    {error ? <ErrorState title="Could not refresh news sources" action={<button type="button" className="ui-btn" onClick={onRefresh}>Retry</button>} /> : null}
   </div>;
 }
 
+export interface NewsReadFailure {
+  id: string;
+  what: string;
+  at?: number;
+  hasData: boolean;
+  retry: () => unknown;
+}
+
+export function NewsReadError({failure}: {failure: NewsReadFailure}) {
+  const lastGood = failure.hasData && failure.at ? istDateTimeLong(failure.at) : '';
+  return <ErrorState title={`Could not read ${failure.what}`}
+    message={lastGood ? `Last good data: ${lastGood} IST.` : 'No successful read is available yet.'}
+    action={<button type="button" className="ui-btn" onClick={() => failure.retry()}>Retry</button>} />;
+}
+
+export function toCard(plan: CardPlan, now: number, failures: NewsReadFailure[] = []): GridCard {
+  const card = plainNewsCard(plan, now);
+  if (!failures.length) return card;
+  return {...card, state: undefined, reason: undefined, urgency: 'act',
+    body: <>{failures.map(failure => <NewsReadError key={failure.id} failure={failure} />)}{card.body}</>};
+}
+
 /** A card plan (./news-screens newsCardPlan) as a grid card: the first rows in the body, the rest under "more". */
-function toCard(plan: CardPlan, now: number): GridCard {
+function plainNewsCard(plan: CardPlan, now: number): GridCard {
   const head = {id: plan.id, title: plan.title, urgency: plan.urgency, count: plan.count};
   if (plan.state === 'na') return {...head, state: 'na', reason: plan.line};
   const extra = plan.footer ? <span data-testid="news-unread">{plan.footer}</span> : undefined;
-  if (plan.rows) {
+  if (plan.rows?.length) {
     return {...head, footer: extra, body: <SymbolRows rows={plan.rows.slice(0, ROWS_IN_CARD)} now={now} />,
       full: plan.rows.length > ROWS_IN_CARD ? <SymbolRows rows={plan.rows.slice(ROWS_IN_CARD)} now={now} /> : undefined};
   }
-  if (plan.stories) {
+  if (plan.stories?.length) {
     return {...head, body: <StoryRows stories={plan.stories.slice(0, ROWS_IN_CARD)} now={now} />,
       full: plan.stories.length > ROWS_IN_CARD ? <StoryRows stories={plan.stories.slice(ROWS_IN_CARD)} now={now} /> : undefined};
   }
-  return {...head, footer: extra, body: <p className="ui-state" data-testid="news-line">{plan.line}</p>};
+  return {...head, footer: extra, body: <div data-testid="news-line"><EmptyState
+    state={plan.line?.startsWith('Reading ') ? 'waiting' : plan.line?.includes('could not be read') ? 'unavailable' : 'none'}
+    title={plan.line || 'No stories have been recorded yet.'}
+    reason={plan.id === 'yours' ? 'Matching stories appear when the feed names one of your stocks.' : 'Stories appear as news sources publish and the feed records them.'} today /></div>};
 }
 
 export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' | 'world'; symbol?: string}) {
@@ -178,15 +209,18 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   const closed = layoutPhase(useShellSession()) === 'closed';
   const ai = useOpsBoard(selectAi);
   const bodies = pages.map((p) => p.data as NewsPageBody | undefined);
-  const mapped = mapFeed(bodies, {region: tab === 'india' ? 'IN' : 'WORLD', linkedOnly, search}, now);
+  // T-1082: with the owner's demo switch on, no story carries its AI summary (nor its chip), and the feed tile says nothing about AI
+  const aiHidden = useAiHidden();
+  const fed = mapFeed(bodies, {region: tab === 'india' ? 'IN' : 'WORLD', linkedOnly, search}, now);
+  const mapped = aiHidden ? withoutAiSummaries(fed) as typeof fed : fed;
   // T-2507: /news?symbol=X (the one story matcher, lib/story-match), an index also by its name ("NIFTY 50")
   const aliases = INDICES.filter((i) => i.symbol === focus).map((i) => i.label);
   const feed = focus ? {...mapped, stories: storiesOn(mapped.stories, focus, aliases) as StoryView[]} : mapped;
   if (focus) feed.matching = feed.stories.length;
   // T-1296: a slow AI status read is 'AI busy' with the age of the last good read, never 'AI is off'
   const aiState = useAiStatus(ai.data);
-  const aiOff = aiState.kind === 'off';
-  const aiBusy = aiState.kind === 'busy' ? aiState.text : '';
+  const aiOff = !aiHidden && aiState.kind === 'off';
+  const aiBusy = !aiHidden && aiState.kind === 'busy' ? aiState.text : '';
   const first = pages[0];
   const loadingMore = pages.some((p) => p.isFetching);
 
@@ -243,11 +277,27 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
     onMore={() => setOffsets((list) => (list.includes(feed.nextOffset) ? list : [...list, feed.nextOffset]))}
     moreLabel={loadingMore ? 'Loading…' : feed.hasMore ? 'Load more' : 'All loaded'} moreDisabled={loadingMore || !feed.hasMore} error={refreshError}
     focus={focus} allHref={tab === 'world' ? '/news?tab=world' : '/news'} />;
+  const failedRead = (id: string, what: string, read: {data?: unknown; dataUpdatedAt: number; refetch: () => unknown}, hasData = Boolean(read.data)): NewsReadFailure =>
+    ({id, what, at: read.dataUpdatedAt, hasData, retry: () => read.refetch()});
+  const feedFailures = pages.flatMap((read, index) => read.isError ? [failedRead(`feed:${index}`, 'news stories', read)] : []);
+  const personalFailures = [
+    ...(kitePositions.isError ? [failedRead('positions', 'your positions', kitePositions)] : []),
+    ...(holdingsRead.isError || holdingsRead.data?.ok === false ? [failedRead('holdings', 'your holdings', holdingsRead, Boolean(holdingsRead.data?.ok))] : []),
+    ...(watchRead.isError ? [failedRead('watchlist', 'your watchlist', watchRead)] : []),
+    ...(ideasRead.isError ? [failedRead('ideas', 'your saved ideas', ideasRead)] : []),
+  ];
+  const failuresFor = (plan: CardPlan) => [
+    ...feedFailures,
+    ...personalFailures.filter(failure => plan.id === 'yours' || plan.id === 'other'
+      || (plan.id === 'mine' && ['positions', 'holdings'].includes(failure.id))
+      || (plan.id === 'watch' && ['watchlist', 'ideas'].includes(failure.id))),
+    ...(priceRead.isError && plan.rows?.some(row => need.includes(row.symbol)) ? [failedRead('prices', 'stock prices', priceRead)] : []),
+  ];
   const label = tab === 'india' ? 'News · India' : 'News · World';
   return (
     <main className={own.screen} data-page="news" data-tab={tab}>
       <h1 className="ui-sr">{label}</h1>
-      <PageLayout label={label} kpis={kpis} top={toolbar} fill cards={plans.map((p) => toCard(p, now))} />
+      <PageLayout label={label} kpis={kpis} top={toolbar} fill cards={plans.map((p) => toCard(p, now, failuresFor(p)))} />
     </main>
   );
 }

@@ -23,7 +23,8 @@ from typing import Iterable
 
 from backtest import baseline
 from backtest.core import load_config
-from backtest.outcomes import MANAGED_EXIT, load_costs
+from backtest.outcomes import MANAGED_EXIT
+from option_charges import load_costs
 from backtest.splits import (SPLIT_RULE, calibration_sessions, embargo_sessions, embargoed_split, horizon_embargo,
                                load_validation, walk_forward, widen_embargo)
 

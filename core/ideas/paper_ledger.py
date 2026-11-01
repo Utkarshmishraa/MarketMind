@@ -16,7 +16,7 @@ Fills (every price says where it came from):
 * FALLBACK: the card's entry (candle trigger) with config/costs.yaml fallback slippage in the costs.
 * exit_fill_basis TAPE for a stop exit the T-859 stop-slippage measure found on the tape (the recorded bid), else
   CANDLE: the idea's own closing event price (candle model).
-Costs: config/costs.yaml through backtest.outcomes.costs_for (long premium; option BUY ideas only, else null with
+Costs: config/costs.yaml through option_charges.costs_for (long premium; option BUY ideas only, else null with
 cost_basis NOT_MODELLED). A quoted side already paid the spread, so only the per-unit floor is added there.
 T-1593 (owner 24 Oct): the fallback slippage of an unquoted side comes from the session's paper cost basis
 (config/paper_ledger.yaml cost_bases; from 26 Oct 2026 paper_costs/2 = the measured 0.9 % per side); a session before
@@ -239,11 +239,11 @@ def run_costs_version(costs_cfg: dict | None, session: str) -> str | None:
 
 def option_costs(fill: float, exit_fill: float, lot: float, costs_cfg: dict, spread: dict, symbol: str | None,
                  base: dict | None = None) -> dict:
-    """The round-trip cost breakdown of 1 lot of a long option (backtest.outcomes.costs_for, config/costs.yaml): the
+    """The round-trip cost breakdown of 1 lot of a long option (option_charges.costs_for, config/costs.yaml): the
     one cost call of the LIVE ledger, its T-831 replay and the T-1588 held track. ``spread`` {"entry", "exit"}: 0.0 for
     a quoted side (the spread is already in the fill; only the per-unit floor is added), None for the fallback
     slippage. ``base`` (cost_base of the session): its fallback replaces costs.yaml's for an unquoted side."""
-    from backtest.outcomes import costs_for
+    from option_charges import costs_for
     if base is not None:
         costs_cfg = {**costs_cfg, "slippage": {**(costs_cfg.get("slippage") or {}),
                                                "fallback_pct_of_premium_per_side": base["fallback_pct_of_premium_per_side"]}}
@@ -251,7 +251,7 @@ def option_costs(fill: float, exit_fill: float, lot: float, costs_cfg: dict, spr
 
 
 def load_costs_config() -> dict:
-    from backtest.outcomes import load_costs
+    from option_charges import load_costs
     return load_costs()
 
 

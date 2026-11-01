@@ -65,11 +65,12 @@ def test_day_roll_evicts_earlier_sessions_samples(live, monkeypatch):
     monkeypatch.setattr(ob, "SERVE_STALE_SECONDS", 0)   # T-2301: every read builds (no kept view served)
     feed = Feed()
     svc = service(live, feed)
-    days = [FIRST + timedelta(days=i) for i in range(4)]
+    # T-2616: trading days only (the sample worker samples while prices can move; 2 Oct 2026 is an NSE holiday)
+    days = [date(2026, 10, 1), date(2026, 10, 5), date(2026, 10, 6), date(2026, 10, 7)]
     for i, day in enumerate(days[:3]):
         add(live, f"sig{i}", day)
         feed.now = at(day)
-        asyncio.run(svc.view())                   # live session: the signal is sampled
+        asyncio.run(svc.sample_pass(feed.now))     # live session: the sample worker samples the signal (T-2616)
         assert f"sig{i}" in svc.cache._last
     assert set(svc.cache._last) == {"sig2"}, "each day roll drops the previous session's samples"
     feed.now = at(days[3])

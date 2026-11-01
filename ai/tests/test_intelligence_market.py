@@ -304,7 +304,6 @@ def test_t2177_the_prompt_example_paths_exist_and_it_states_the_driver_limit_and
 
 # ---- T-2179: Desk answers get the same side words and word rule; the think retry's budget fits the context ----
 
-DESK_DAY = "2026-10-28"
 DESK_IDEAS = [
     {"idea_id": "o-1", "symbol": "KALYANKJIL", "kind": "OPTION", "side": "BUY", "status": "ACTIVE", "entry": 33.6,
      "stop": 25.2, "targets": [42.0], "contract": {"tradingsymbol": "KALYANKJIL26NOV500CE", "option_type": "CE"}},
@@ -318,8 +317,8 @@ DESK_IDEAS = [
 
 
 def test_t2179_every_side_in_desk_evidence_is_shown_in_words_and_the_input_is_not_changed():
-    from aiad.intelligence import trade_desk
-    ev = trade_desk.gather([], DESK_IDEAS, {"idea": DESK_IDEAS[0]}, DESK_DAY)
+    from tests.test_trade_desk import desk_evidence
+    ev = desk_evidence(DESK_IDEAS, {"idea": DESK_IDEAS[0]})
     ev["personal_trades"] = {"available": True, "open_legs": [{"tradingsymbol": "NIFTY26NOV24500PE", "side": "BUY"}]}
     before = json.dumps(ev, sort_keys=True)
     out = market.neutral_sides(ev)
@@ -334,7 +333,7 @@ def test_t2179_every_side_in_desk_evidence_is_shown_in_words_and_the_input_is_no
 
 def test_t2179_a_desk_answer_gets_side_words_and_the_word_rule_and_passes_when_it_quotes_them(tmp_path):
     # live 22-29 Oct: 14 Desk answers unavailable; the evidence carried side BUY and the guard withholds a repeated "buy"
-    from aiad.intelligence import trade_desk
+    from tests.test_trade_desk import desk_evidence
     from aiad.intelligence.contracts import IntelligenceRequest
     from aiad.intelligence.runner import run_intelligence
     from aiad.storage.db import connect, migrate
@@ -343,7 +342,7 @@ def test_t2179_a_desk_answer_gets_side_words_and_the_word_rule_and_passes_when_i
 
     conn = connect(tmp_path / "desk.sqlite3")
     migrate(conn)
-    ev = trade_desk.gather([], DESK_IDEAS, {"idea": DESK_IDEAS[0]}, DESK_DAY)
+    ev = desk_evidence(DESK_IDEAS, {"idea": DESK_IDEAS[0]})
     bodies: list = []
     answer = "Idea o-1 is long (option held, premium paid) on KALYANKJIL at an entry of 33.6 with a stop at entry of 25.2."
     r = run_intelligence(
@@ -413,19 +412,4 @@ def test_t2179_a_replayed_long_think_attempt_is_no_longer_cut_off(tmp_path):
 
 # ---- T-2144: MIA's NIFTY context as the explain input ----
 
-def test_a_nifty_context_becomes_evidence_without_a_made_up_decision():
-    from tests.test_mia_connector import NIFTY_CONTEXT
-    ctx = market.DecisionContext.model_validate(market.nifty_context_input(NIFTY_CONTEXT))
-    ev, q = market.build_evidence(ctx, datetime(2026, 10, 30, 4, 30, 30, tzinfo=UTC))
-    assert "decision" not in ev and ev["direction"]["bias"] == "BULLISH" and ev["direction"]["forecast"] == "not available"
-    assert ev["levels"]["nearest_support"] == 24400.0 and ev["derived"]["latest_price"] == 24512.35
-    assert q["level"] == "DEGRADED"  # one source (Kite only): fewer than two independent live sources
 
-
-def test_a_nifty_context_that_is_stale_or_missing_is_judged_so():
-    from tests.test_mia_connector import NIFTY_CONTEXT
-    ctx = market.DecisionContext.model_validate(market.nifty_context_input({**NIFTY_CONTEXT, "stale": True}))
-    assert market.build_evidence(ctx, datetime(2026, 10, 30, 4, 30, 30, tzinfo=UTC))[1]["level"] == "STALE"
-    none_yet = market.nifty_context_input({"kind": "NIFTY_MARKET_CONTEXT", "available": False, "reason": "NO_CONTEXT_YET"})
-    ev, q = market.build_evidence(market.DecisionContext.model_validate(none_yet), NOW)
-    assert q["level"] == "UNKNOWN" and "NO_CONTEXT_YET" in ev["reasons"][0]

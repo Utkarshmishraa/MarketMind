@@ -4,15 +4,20 @@ import {ageLabel, istDateTime, timestampAge} from '@/lib/ist-format';
 
 // Lives with the portfolio, not in components/ui: it reads the clock and formats IST ages (lib), so it is not a
 // dumb primitive (tests/ui-primitives.test.tsx).
-/** A source quote time and a snapshot-read time are different facts; never substitute one silently. */
-export default function QuoteAge({at, checkedAt, basis, asOf}: {at?: string | null; checkedAt?: string | null; basis?: string | null; asOf?: string | null}) {
+/** A source quote time and a snapshot-read time are different facts; never substitute one silently.
+ *  T-1811: `closed` is the page's one session answer (the same as its KPI tiles and cards): off-market Kite's last price
+ *  is the last session's settled price, said as such with when it was read, never as an ageing quote. */
+export default function QuoteAge({at, checkedAt, basis, asOf, closed = false}: {at?: string | null; checkedAt?: string | null; basis?: string | null; asOf?: string | null; closed?: boolean}) {
   const now = useNow();
   const clock = now ?? NaN;
   const quoteAt = asOf || at;
   const quote = timestampAge(quoteAt, clock);
   const checked = timestampAge(checkedAt, clock);
   const basisText = basis && asOf ? istDateTime(asOf) : '';
+  const closedText = !closed ? '' : quote.seconds !== null ? `Last close · ${istDateTime(quoteAt)}`
+    : checked.seconds !== null ? `Last close · read ${istDateTime(checkedAt)}` : 'Last close';
   const text = basisText ? `${String(basis).toLowerCase()} ${basisText}`
+    : closedText ? closedText
     : quote.seconds !== null ? `${ageLabel(quote.seconds, clock)} old`
     : checked.seconds !== null ? `Quote time unavailable · snapshot read ${ageLabel(checked.seconds, clock)} ago`
       : 'Quote time unavailable';

@@ -127,7 +127,7 @@ def test_daily_refresh_covers_every_index_target(tmp_path, monkeypatch, staged):
     service, _, _ = build_service(tmp_path, symbols=2, watch=1, scale=100.0, monkeypatch=monkeypatch)
     seen = {}
 
-    async def refresh(symbols, tokens, target):
+    async def refresh(symbols, tokens, target, recheck=None):
         seen.update({s: tokens[s] for s in symbols})
         raise RuntimeError("stop after the refresh call")
 

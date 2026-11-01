@@ -55,7 +55,7 @@ def test_once_the_plan_is_set_the_brief_reads_the_same_ladder_as_the_desk_strip(
     assert [v["value"] for v in levels["above"]["next"]] == strip["upside"]      # one ladder, no second copy
     assert [v["value"] for v in levels["below"]["next"]] == strip["downside"]
     assert levels["above"]["trigger"]["value"] == strip["bullish_above"] and levels["below"]["trigger"]["value"] == strip["bearish_below"]
-    assert all(v["source"] == "NIFTY plan set 09:30 IST (Orchestrator inbox)" for v in levels["above"]["next"])
+    assert all(v["source"] == "NIFTY plan set 09:30 IST (ideas service inbox)" for v in levels["above"]["next"])
 
 
 def test_no_ladder_is_said_honestly_and_option_interest_stays_context():

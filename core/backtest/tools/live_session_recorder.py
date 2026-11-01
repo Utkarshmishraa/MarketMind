@@ -218,7 +218,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--date", default=None, help="Session date YYYY-MM-DD (default: today IST)")
     parser.add_argument("--stop", default=None, help=f"Stop polling at this time IST (HH:MM or anchor; default {STOP_SPEC})")
-    parser.add_argument("--url", default="http://127.0.0.1:8001", help="Orchestrator base URL")
+    parser.add_argument("--url", default="http://127.0.0.1:8001", help="ideas service base URL")
     parser.add_argument("--interval", type=int, default=60, help="Poll interval in seconds")
     args = parser.parse_args(argv)
 

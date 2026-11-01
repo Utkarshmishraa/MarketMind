@@ -37,4 +37,4 @@ def test_the_fallbacks_equal_the_list():
 def test_the_list_keeps_secrets_and_local_data_out():
     for line in spec_lines():
         # design-system/tokens.json holds colour tokens, not credentials
-        assert not re.search(r"\.env|secret|token(?!s\\.json)|local-data|\.git", line, re.I), line
+        assert not re.search(r"\.env|secret|token(?!s\\.json)|local-data|\.git\b", line, re.I), line

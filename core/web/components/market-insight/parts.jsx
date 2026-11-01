@@ -1,7 +1,7 @@
 'use client';
 import { DrawerEntry } from '@/components/ui/Drawer';
 import s from './InsightScreen.module.css';
-import { GLOSSARY, TOUR } from './teach';
+import { glossaryEntry } from '@/lib/glossary';
 import { DRAWERS, freshChip } from './model';
 import { plainNode } from '@/components/ui/plain-node';
 import Popover from '@/components/ui/Popover';
@@ -44,9 +44,9 @@ export function Seg({ label, value, options, onChange }) {
 
 /** A dotted glossary term: opens the one glossary card. */
 export function Term({ id, onOpen, children }) {
-  const g = GLOSSARY[id];
+  const g = glossaryEntry(id);
   if (!g) return children || null;
-  return <button type="button" className={s.link} onClick={() => onOpen && onOpen(id)} data-term={id}>{children || g.label}</button>;
+  return <button type="button" className={s.link} onClick={() => onOpen && onOpen(id)} data-term={id}>{children || g.term}</button>;
 }
 
 /** The closed form of a chart drawer: a description and an "Open chart" button. Nothing is fetched here. */
@@ -64,9 +64,9 @@ export function DrawerLauncher({ id, onOpen, note }) {
 }
 
 /** T-895 key facts: one row of label / value / short line cells (64 px), the answer to the open question. */
-export function Facts({ items, tour }) {
+export function Facts({ items }) {
   return (
-    <dl className={`${s.facts} fit-grid ${tour ? s.tourTarget : ''}`} data-testid="mi-facts" data-tour="answer">
+    <dl className={`${s.facts} fit-grid`} data-testid="mi-facts">
       {items.filter(Boolean).map(f => (
         <div key={f.label} className={s.fact} title={f.title || (typeof f.sub === 'string' ? f.sub : undefined)} data-fact={f.id || undefined}>
           <dt>{f.label}</dt>
@@ -94,27 +94,13 @@ export function ChartDrawer({ id, open, onClose, children }) {
 }
 
 export function GlossaryCard({ id, onClose }) {
-  const g = GLOSSARY[id];
+  const g = glossaryEntry(id);
   if (!g) return null;
   return (
-    <aside className={s.glossCard} role="dialog" aria-label={`Glossary: ${g.label}`}>
-      <h3>{g.label}</h3>
-      <p style={{ margin: 0 }}>{g.plain}</p>
-      <p style={{ margin: 0 }}><strong>In MarketMind:</strong> {g.product}</p>
-      <p className={s.caveat}>Source: {g.source}</p>
+    <aside className={s.glossCard} role="dialog" aria-label={`Glossary: ${g.term}`}>
+      <h3>{g.term}</h3>
+      <p style={{ margin: 0 }}>{g.text}</p>
       <button type="button" className={s.btn} onClick={onClose}>Close</button>
     </aside>
-  );
-}
-
-export function TourBanner({ step, onNext, onSkip }) {
-  if (!step) return null;
-  const t = TOUR[step - 1];
-  return (
-    <div className={s.banner} data-tone="learn" role="status">
-      <strong>Tour {step} of {TOUR.length}</strong><span className={s.grow}>{t.text}</span>
-      <button type="button" className={s.btn} onClick={onNext}>{step >= TOUR.length ? 'Done' : 'Next'}</button>
-      <button type="button" className={s.btn} onClick={onSkip}>Skip</button>
-    </div>
   );
 }

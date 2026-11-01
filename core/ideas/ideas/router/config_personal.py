@@ -42,7 +42,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
                   # 8 Oct 2026: advisory facts on the desk (D-006, never a gate): trades/day and the last entry time
                   "max_trades_per_day": guard.get("trades_per_day") if on else None,
                   "last_entry_time": (risk.get("entry") or {}).get("last_new_entry_time_ist")}
-        # T-225: the backtest gate block (mode shadow: the card shows each event's stored verdict; nothing re-decides it)
+        # T-225: the backtest gate block (mode advisory: the card shows each event's stored verdict; nothing re-decides it)
         gate = risk.get("backtest_gate") if isinstance(risk.get("backtest_gate"), dict) else None
         parameters = {k: v for k, v in params.items() if k != "config_version"}
         if isinstance(parameters.get("staged"), dict):   # T-2500: staged times are schedule anchors; the page gets today's clock times

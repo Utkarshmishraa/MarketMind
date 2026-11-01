@@ -5,6 +5,7 @@
 // measured time goes to the KPI strip as asOf, so the one age rule applies (T-1445: a fresh value shows no age). Unit-tested in
 // tests/t1516-storage-model.test.js; the page is StorageView.jsx.
 import {plain, plainText} from '@/lib/plain-words';
+import {sizeText} from '@/lib/ui-core/size.js';
 
 const list = v => (Array.isArray(v) ? v : []);
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -19,18 +20,6 @@ export const VOLUME_WORDS = Object.freeze({
   'replay-data': 'replay and candle data', 'server-state': 'server data', 'server-candles': 'chart candle cache',
   'aiad-state': 'AI service data', 'kite-limiter': 'Kite rate limiter', 'client-cache': 'web app cache',
 });
-
-const unitText = (v, unit) => `${Math.abs(v) >= 100 ? Math.round(v) : v.toFixed(1)} ${unit}`;
-/** "1.4 GB", "85.8 MB", "175 MB", "12 KB"; null -> "—" (three figures at most, so a KPI value never cuts off) */
-export function sizeText(bytes) {
-  const n = num(bytes);
-  if (n === null) return '—';
-  const abs = Math.abs(n);
-  if (abs >= 2 ** 30) return unitText(n / 2 ** 30, 'GB');
-  if (abs >= 2 ** 20) return unitText(n / 2 ** 20, 'MB');
-  if (abs >= 2 ** 10) return `${Math.round(n / 2 ** 10)} KB`;
-  return `${Math.round(n)} B`;
-}
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** "2026-10-15" -> "15 Oct" (same year as `year`) or "15 Oct 2025" */
@@ -61,12 +50,17 @@ export function storeRows(view, now = Date.now()) {
     const range = dated
       ? (s.first_day === s.last_day ? dayText(s.last_day, year) : `${dayText(s.first_day, year)} – ${dayText(s.last_day, year)}`) : '';
     const growth = num(s.growth_bytes_per_day);
-    const kept = s.kept_forever ? 'Forever' : num(s.kept_days) ? `${s.kept_days} days` : 'See rule';
+    const kept = s.kept_forever ? 'Forever' : num(s.kept_days) ? `${s.kept_days} days` : s.kept_limit ? `Up to ${s.kept_limit}` : 'See rule';
     return {
       id: s.id, name: s.name || s.id, level, tone: TONE[level], word: LEVEL_WORD[level],
       held: held || (s.state === 'ok' ? 'Not dated' : '—'), range, size: sizeText(s.bytes),
-      growth: growth === null ? '—' : `${growth >= 0 ? '+' : ''}${sizeText(growth)}`,
+      growth: growth === null ? '—' : sizeText(growth, {sign: true}),
       kept, why: s.why ? plainText(s.why) : '',
+      // T-1558: a store the nightly snapshot leaves out on purpose says so on its row: a glance word on the face (T-2532:
+      // a few words), the service's sentence (from the store registry) as its tooltip and in the row's detail; '' for a
+      // store that is backed up or whose survey did not say
+      backupNote: s.in_nightly_snapshot === false ? 'Not in nightly backup' : '',
+      backupWhy: s.in_nightly_snapshot === false ? plainText(s.snapshot_note || 'Not in the nightly backup') : '',
       detail: [
         ['Holds', s.holds || '—'],
         ['Where', list(s.where).map(v => `${VOLUME_WORDS[v] || plainText(v)} (${v})`).join(', ') || '—'],
@@ -76,6 +70,8 @@ export function storeRows(view, now = Date.now()) {
         ['Growth a day', growth === null ? `unknown (${plainText(s.growth_basis || 'no measurement yet')})` : `${sizeText(growth)} (${plainText(s.growth_basis || '')})`],
         ['Kept', plainText(s.retention || '—')],
         ['Set by', s.retention_setting ? plain(s.retention_setting).text : 'no setting: nothing removes it'],
+        ...(s.in_nightly_snapshot === false ? [['Nightly backup', plainText(s.snapshot_note || 'Not in the nightly backup')]]
+          : s.in_nightly_snapshot === true ? [['Nightly backup', 'Included']] : []),
         // T-1551: when the store's own clean-up last ran (the service words it and flags an old, failed or missing run)
         ...(s.last_cleanup ? [['Last clean-up', plainText(s.last_cleanup.text || 'never recorded')],
           ...(s.last_cleanup.by ? [['Cleaned by', plainText(s.last_cleanup.by)]] : [])] : []),

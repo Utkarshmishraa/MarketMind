@@ -19,7 +19,7 @@ const hits = file => readFileSync(file, 'utf8').split('\n')
 describe('T-1637 no page colour of its own (web)', () => {
   for (const rel of ['components/dashboard/Dashboard.module.css', 'components/market-insight/InsightScreen.module.css',
     'components/market-insight/MarketInsight.module.css', 'components/market-insight/OptionChainTab.jsx',
-    'components/market-insight/OiAnalyticsTab.jsx', 'components/holdings/CandleChart.jsx']) {
+    'components/market-insight/OiAnalyticsTab.jsx']) {
     it(rel, () => expect(hits(path.join(web, rel))).toEqual([]));
   }
 });

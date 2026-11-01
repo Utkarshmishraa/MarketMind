@@ -241,6 +241,10 @@
 .root[data-first-load] .below, .root[data-first-load] .context,
 .root[data-first-load="single"] [data-pane="single"], .root[data-first-load="contract"] [data-pane="contract"],
 .root[data-first-load="underlying"] [data-pane="underlying"] { visibility: hidden; }
+/* T-2563: over the hidden context column, its cards' titles and loading lines (absolute: they take no space and are
+   removed, not moved, when the candles land) */
+.root[data-first-load] .context { position: relative; }
+.root[data-first-load] .context > .contextLoading { display: flex; visibility: visible; }
 /* the closed drawer waits off screen to the right: the chart page clips it, so it never makes the page a sideways scroller
    (clip is not a scroll box: the page grows in the shell's one main content container) */
 :global(.viewport-layout .content-wrap) > .page { overflow: clip; }
@@ -283,3 +287,5 @@
   .stockForm { max-width: none; flex-basis: 100%; }
   .toggleBar { gap: 6px 10px; }
 }
+/* T-2563: the context cards' loading view; shown only from 1181 px, over the hidden column during a chart's first read */
+.contextLoading { display: none; position: absolute; inset: 0 0 auto 0; flex-direction: column; gap: 10px; z-index: 1; }

@@ -658,11 +658,15 @@
     },
     {
      "id": "PORT-04",
-     "sel": "text=Upload CSV / Excel"
+     "sel": "text=Upload CSV / Excel",
+     "absent": true,
+     "retired": "T-2590 (owner 1 Nov 2026): the manual-holdings import, its imported list and the Insights and Portfolio summary cards that read only that list are deleted; Kite holdings show by themselves"
     },
     {
      "id": "PORT-05",
-     "sel": "text=Add Stock"
+     "sel": "text=Add Stock",
+     "absent": true,
+     "retired": "T-2590 (owner 1 Nov 2026): the manual-holdings import, its imported list and the Insights and Portfolio summary cards that read only that list are deleted; Kite holdings show by themselves"
     },
     {
      "id": "PORT-13",
@@ -670,11 +674,15 @@
     },
     {
      "id": "PORT-15",
-     "sel": "[data-card=\"insights\"], [data-card=\"more\"]:has-text(\"Insights\")"
+     "sel": "[data-card=\"insights\"], [data-card=\"more\"]:has-text(\"Insights\")",
+     "absent": true,
+     "retired": "T-2590 (owner 1 Nov 2026): the manual-holdings import, its imported list and the Insights and Portfolio summary cards that read only that list are deleted; Kite holdings show by themselves"
     },
     {
      "id": "PORT-17",
-     "sel": "[data-card=\"summary\"]"
+     "sel": "[data-card=\"summary\"]",
+     "absent": true,
+     "retired": "T-2590 (owner 1 Nov 2026): the manual-holdings import, its imported list and the Insights and Portfolio summary cards that read only that list are deleted; Kite holdings show by themselves"
     },
     {
      "id": "PORT-02",
@@ -1123,7 +1131,7 @@
     },
     {
      "id": "DEV-04",
-     "sel": "data-testid=dev-architecture"
+     "sel": "data-testid=architecture-view"
     }
    ]
   },

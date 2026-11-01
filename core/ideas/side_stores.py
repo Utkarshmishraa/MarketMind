@@ -123,7 +123,7 @@ def evidence_prune_connect(store: SideStore) -> Iterator[sqlite3.Connection]:
 
 
 # ── T-489: decision evidence stored compressed ───────────────────────────────
-# A decision's evidence is ~108 KB of JSON, almost all two 300-candle windows (docs/audit/2026-10/W2-P-observability.md).
+# A decision's evidence is ~108 KB of JSON, almost all two 300-candle windows (the October audit, observability review).
 # New rows store zlib(UTF-8 JSON) as a BLOB in the same payload_json column: no schema change, the same three-column
 # INSERT, and each row stays self-contained (no delta chain, so archive-before-prune of any one day never breaks
 # another row). Rows written before T-489 stay plain TEXT: they are never rewritten, because rewriting needs an UPDATE

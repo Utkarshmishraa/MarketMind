@@ -2,7 +2,7 @@
 // T-2507 (design 4 and 8.2): System › Kite and accounts, one tab for everything that connects MarketMind to the broker:
 //   KPI strip   Kite login (state, good until) · Kite API use ("0.4 of 1/s", the family nearest its limit) · Broker accounts
 //   cards       Kite connection (the three login steps: key and secret, log in, permission checks; Disconnect) ·
-//               Kite API use (each family against its documented limit) · Broker accounts and holdings import
+//               Kite API use (each family against its documented limit) · Broker accounts
 // Was the Kite tab (settings/Settings.jsx: account facts, the key-rule table, the strategies register, the data and system
 // sections) and the Accounts tab: account cash is the Desk Size card's (8.1), every setting is on Storage and settings,
 // the register is Backtest's, the machine facts are Health's. Container only: the operations board (T-2514: its
@@ -72,7 +72,7 @@ export default function KiteAccountsView({config}) {
       ...(board.data?.computed_at ? {asOf: board.data.computed_at, staleAfterS: 120} : {}),
       body: <div data-testid="kite-usage" data-status={usage?.status || (board.isError ? 'UNAVAILABLE' : 'LOADING')}>
         <GlanceRows scope="kite-use" label="Kite API use" rows={usageRows(summary, kiteUsageRows(usage || null))} /></div>},
-    {id: 'accounts', title: 'Broker accounts and holdings import', urgency: 'info', body: <AccountsView />},
+    {id: 'accounts', title: 'Broker accounts', urgency: 'info', body: <AccountsView />},
   ];
   return <main className={styles.screen} data-page="system-kite" data-system-view="kite">
     <h1 className="ui-sr">System · Kite and accounts</h1>

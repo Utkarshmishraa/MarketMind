@@ -37,7 +37,6 @@ def _old_row(conn, days_old, capability="text/generate", client="mia"):
 def setup(tmp_path, monkeypatch):
     monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "knowledge.sqlite3"))
     monkeypatch.setenv("AIAD_REQUEST_DETAIL_DAYS", "30")
-    monkeypatch.delenv("AIAD_ARCHIVE_DIR", raising=False)
     db = tmp_path / "aiad.sqlite3"
     conn = connect(db)
     migrate(conn)
@@ -78,7 +77,7 @@ def test_storage_view_lists_stores_free_space_and_mia_managed(setup):
     aiad_db = next(s for s in body["stores"] if s["id"] == "aiad-db")
     assert aiad_db["bytes"] > 0 and aiad_db["details"]["rows"] == 4
     assert body["filesystems"] and body["filesystems"][0]["free"] > 0
-    assert body["retention"]["value"] == 30 and body["mia"]["evidence_retention"] == "managed by the Orchestrator"
+    assert body["retention"]["value"] == 30 and body["mia"]["evidence_retention"] == "managed by the ideas service"
     assert client.get("/v1/data/storage").status_code == 401
 
 
@@ -113,7 +112,7 @@ def test_retention_change_previews_then_applies_without_deleting(setup):
 def test_disk_report_handles_missing_stores(tmp_path):
     conn = connect(tmp_path / "aiad.sqlite3")
     migrate(conn)
-    out = disk.report(tmp_path, conn, knowledge_db=tmp_path / "none.sqlite3", archive_dir=tmp_path / "nope")
+    out = disk.report(tmp_path, conn, knowledge_db=tmp_path / "none.sqlite3")
     k = next(s for s in out["stores"] if s["id"] == "knowledge")
     assert k["bytes"] is None and k["details"] == {}
 

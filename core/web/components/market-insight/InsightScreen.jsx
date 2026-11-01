@@ -9,8 +9,7 @@ import { SIGNAL_LINES, crowdingWords, nearPriceSignals, optionsKpis } from './op
 import { DASH, isNum, lakhs, strike as fmtStrike } from './lib/format';
 import { fixed, signedNumber } from '@/lib/ui-core/money.js';
 import OiLadder from './OiLadder';
-import { ChartDrawer, DrawerLauncher, GlossaryCard, Term, TourBanner } from './parts';
-import { TOUR } from './teach';
+import { ChartDrawer, DrawerLauncher, GlossaryCard, Term } from './parts';
 import { DRAWERS, TOOLS, countsWords, lotsText, pcrWindows, requestPlan, shortDate } from './model';
 import { insightScreenModel } from './screen-model';
 import { OiSymbolBlock } from './OiAnalyticsTab';
@@ -22,6 +21,8 @@ import {createLearnPreference} from '@/components/ui/learn-preference';
 import dynamic from 'next/dynamic';
 import Loading from '@/components/ui/Loading';
 import EmptyState from '@/components/ui/EmptyState';
+import ErrorState from '@/components/ui/ErrorState';
+import {istDateTimeLong} from '@/lib/ist-format';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {byUrgency, orderedSections} from '@/lib/urgency';
 import {useShellSession} from '@/lib/shell-session';
@@ -77,10 +78,15 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   // stack decides: one opened from the page replaces the others (they are closed through onClose).
   const [drawers, setDrawers] = useState(initial.pvo ? ['pvo'] : []);   // T-1062: an alert link opens Price vs OI
   const [chartRequest, setChartRequest] = useState(null);
-  const [ui, setUi] = useState({ bandWhy: '', aWhy: false, term: '', tour: 0, learn: false });
+  const [ui, setUi] = useState({ bandWhy: '', aWhy: false, term: '', learn: false });
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, []);
   useEffect(() => { if (readLearn()) setUi(u => ({ ...u, learn: true })); }, []);
+  // T-2561: the pending cards are inserted one frame after this tool mounts (in its own frame, beside nothing that moves),
+  // never in the frame that replaces the loading placeholder with the KPI strip: there Chrome counted their appearance as
+  // a layout shift (0.21 on a phone)
+  const [drawPending, setDrawPending] = useState(false);
+  useEffect(() => { const id = requestAnimationFrame(() => setDrawPending(true)); return () => cancelAnimationFrame(id); }, []);
 
   const pair = pairOf(symbol);
   const symbols = PAIRS[pair].symbols;
@@ -122,9 +128,6 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
     setBandWhy: id => setUi(u => ({ ...u, bandWhy: id })),
     toggleAWhy: () => setUi(u => ({ ...u, aWhy: !u.aWhy })),
     toggleLearn: () => setUi(u => { writeLearn(!u.learn); return { ...u, learn: !u.learn }; }),
-    startTour: () => setUi(u => ({ ...u, tour: 1 })),
-    tourNext: () => setUi(u => ({ ...u, tour: u.tour >= TOUR.length ? 0 : u.tour + 1 })),
-    tourSkip: () => setUi(u => ({ ...u, tour: 0 })),
     refresh: () => [config, catalogue, session, oi, atm, smartMoney, chain, decision].forEach(x => x.reload()),
   }), [pickSymbol, config, catalogue, session, oi, atm, smartMoney, chain, decision]);
 
@@ -150,7 +153,7 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   [chartRequest, symbol, strikeKey]);
   return (
     <StaleAfterContext.Provider value={staleAfter}>
-      <InsightScreenView {...{ symbol, symbols, pair, q, strike, drawers, chartRequest: optionRequest, ui, now, actions, renderers, staleAfter, layoutToggle, find, extraCards }} placed={placed.current} pvoLink={initial.pvo ? { ...initial.pvo, symbol: initial.index } : null}
+      <InsightScreenView {...{ symbol, symbols, pair, q, strike, drawers, chartRequest: optionRequest, ui, now, actions, renderers, staleAfter, layoutToggle, find, extraCards }} placed={placed.current} drawPending={drawPending} pvoLink={initial.pvo ? { ...initial.pvo, symbol: initial.index } : null}
         data={{ config, catalogue, session, oi, atm, smartMoney, chain, decision }} testStatus={testStatus} />
     </StaleAfterContext.Provider>
   );
@@ -161,13 +164,27 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
  * shared ctx of the question views, the five KPIs and the cards with their urgency. `find`: the contract search (the
  * research page's), drawn in the Find a contract card.
  */
-export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actions, renderers = DEFAULT_RENDERERS, data, staleAfter = null, testStatus = null, pvoLink = null, placed = false, find = null }) {
+export function OptionReadError({read, what}) {
+  const lastGood = read.data && read.at ? istDateTimeLong(read.at) : '';
+  return <ErrorState title={`Could not read ${what}`}
+    message={lastGood ? `Last good data: ${lastGood} IST.` : 'No successful read is available yet.'}
+    action={typeof read.reload === 'function' ? <button type="button" className="ui-btn" onClick={() => read.reload()}>Retry</button> : null} />;
+}
+
+/** A read that has not answered yet (T-2561: the reads that wait for the OI answer, while it is pending). */
+const PENDING_READ = Object.freeze({ data: null, error: '', loading: true });
+
+export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actions, renderers = DEFAULT_RENDERERS, data, staleAfter = null, testStatus = null, pvoLink = null, placed = false, find = null, drawPending = true }) {
+  // T-2561: until the OI read has answered the grid shows every card with its title and its loading state (the ladder's
+  // own, the ATM ±2 cards' reserved skeletons, the shared Loading); the ATM ±2 and quotes reads have not answered either,
+  // so their cards say loading, never "no rows"
+  const pending = !placed && Boolean(data.oi) && !(data.oi.data || data.oi.error);
+  if (pending) data = { ...data, atm: PENDING_READ, chain: PENDING_READ };
   const { sess, cfg, entry, lotSize, frozen, baselineText, useLastSessionOi, windowText, expiry, walls, source, demoView, optionDated } =
     insightScreenModel({ data, symbol, testStatus });
-  const tourTarget = ui.tour ? TOUR[ui.tour - 1].target : null;
   const mainQuery = id => ({ q1: data.oi, q2: data.atm, q3: data.chain, q4: data.atm, ref: data.decision }[id]);
   const ctx = { symbol, symbols, pair, session: sess, now, staleAfter, config: cfg, data, entry, lotSize, walls, pvoLink,
-    frozen, expiry, baselineText, useLastSessionOi, windowText, strike, learn: ui.learn, aWhy: ui.aWhy, tourTarget, actions, renderers, mainQuery };
+    frozen, expiry, baselineText, useLastSessionOi, windowText, strike, learn: ui.learn, aWhy: ui.aWhy, actions, renderers, mainQuery };
   const oi = data.oi?.data || null;
   const closed = Boolean(sess && sess.is_market_open === false);
   const withheld = demoView.show ? '' : demoView.empty || 'demo data is withheld in market hours';
@@ -188,7 +205,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
     pcr: <p>{fixed(pcrW.corridor, 2)} puts per call over the {pcrW.corridorWindow}; {fixed(pcrW.recorded, 2)} over the {pcrW.recordedWindow}. {PCR_WHY}</p>,
   };
   const kpis = optionsKpis({ symbol, oiQuery: data.oi, staleAfter, closed, expiry, withheld })
-    .map(k => (DETAIL[k.id] ? { ...k, detail: DETAIL[k.id] } : k));
+    .map(k => (DETAIL[k.id] ? { ...k, detail: <>{DETAIL[k.id]}{k.detail ? <p>{k.detail}</p> : null}</> } : k));
   const age = oi?.timestamp ? { asOf: oi.timestamp, staleAfterS: staleAfter ?? undefined, closed } : {};
   const atmStamp = data.atm?.data?.timestamp || data.atm?.data?.as_of || null;
   const atmAge = atmStamp ? { asOf: atmStamp, staleAfterS: staleAfter ?? undefined, closed } : {};
@@ -211,20 +228,23 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   // the card shows the answer's facts (compact); the whole view is the card's drawer (click the title)
   const cctx = { ...ctx, compact: true };
   const compactView = id => { const V = QUESTION_VIEWS[id]; return <V ctx={cctx} />; };
-  // CLS 0: the grid area is reserved and filled once the OI read (the KPIs and the ladder) has answered; a read the caller
-  // does not pass counts as answered
-  const pending = !placed && Boolean(data.oi) && !(data.oi.data || data.oi.error);
   // T-2582: the Near-price signals card's box holds SIGNAL_LINES lines whatever fills it (skeleton, lines or a message)
   const signalsInner = near ? (near.lines.length
     ? <ul className={s.cardSignals} data-testid="near-price">{near.lines.slice(0, SIGNAL_LINES).map(l => <li key={l.key} data-leg={l.leg} title={l.text}>{l.text}</li>)}</ul>
-    : <p className="ui-state" data-testid="near-price">No new or closing positions near the price yet ({near.strikes} strikes read).</p>)
+    : <div data-testid="near-price"><EmptyState title={`No new or closing positions near the price yet (${near.strikes} strikes read).`} reason="Changes appear when the next recorded snapshot contains new or closing positions." today /></div>)
     : data.atm?.loading ? <Loading label={`Loading the ATM ±2 rows for ${symbol}…`} lines={SIGNAL_LINES} />
-    : <p className="ui-state" data-testid="near-price-pending">{data.atm?.error ? `Could not load the ATM ±2 rows for ${symbol}.` : `Not available: no ATM ±2 row for ${symbol} yet.`}</p>;
+    : <div data-testid="near-price-pending"><EmptyState state="unavailable" title={data.atm?.error ? `Could not load the ATM ±2 rows for ${symbol}.` : `No near-price option rows for ${symbol} yet.`} reason="This card fills when the selected index has a recorded option snapshot." today /></div>;
   const signalsBody = <div className={s.signalsBox} data-reserved-lines={SIGNAL_LINES}>{signalsInner}</div>;
-  const cards = pending ? [] : !demoView.show ? [
+  // T-2561: Find a contract keeps its urgency (and so its place) until both reads it depends on have answered: the
+  // contract settings and the catalogue; a read the caller does not pass counts as answered
+  const answered = read => !read || Boolean(read.data || read.error || (read.loading === false && 'data' in read));
+  const findAct = answered(data.config) && answered(data.catalogue)
+    && Boolean(cfg?.problems?.length || (cfg === null && data.config && !data.config.loading));
+  const cards = pending && !drawPending ? [] : !demoView.show && !pending ? [
     { id: 'nolive', title: 'No live data', w: 3, body: <div data-testid="no-live-data"><EmptyState state="unavailable" title="No live data" reason={String(demoView.empty || '').replace(/^No live data:\s*/i, '')} /></div> },
   ] : [
-    { id: 'ladder', title: 'Positions by strike', urgency: frozen.frozen ? 'act' : 'watch', ...age, chip: chips.length ? <>{chips}</> : null,
+    // T-2561: no chip while OI is pending (the source chip's words change when it lands and, right-aligned, moved)
+    { id: 'ladder', title: 'Positions by strike', urgency: frozen.frozen ? 'act' : 'watch', ...age, chip: chips.length && !pending ? <>{chips}</> : null,
       body: <OiLadder ctx={ctx} />,
       detail: <>{notices}<p className="ui-state">{isNum(oi?.max_pain) ? `Max pain ${fmtStrike(oi.max_pain)} · ${frozen.frozen ? 'distance n/a' : pts(oi.max_pain)} · descriptive only; not a forecast.` : 'Max pain: not in the OI payload.'} {MAXPAIN_WHY}</p><OiTable ctx={ctx} /></> },
     { id: 'change', title: 'Change in positions today', urgency: 'watch', w: 2, ...atmAge, body: compactView('q2'), detail: view('q2') },
@@ -236,13 +256,14 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
     // T-2507 L: the face is one sentence (the gap); the strikes and puts vs calls are KPI tiles, so the figures behind
     // them (largest put / call, max pain, the windows, change by strike) are this card's drawer, never its face
     { id: 'means', title: 'What this means', urgency: 'info', ...age,
-      body: words ? <p className={s.cardLead} data-sentence>{words.lead}</p> : <EmptyState state="waiting" what="the option positions read" reason="This card is drawn from the largest put and call positions." />,
+      // T-2561: one box for the sentence, its loading lines and its waiting words, so the card keeps its height when OI lands
+      body: <div className={s.meansBox} data-reserved-lines="3">{words ? <p className={s.cardLead} data-sentence>{words.lead}</p> : pending ? <Loading label="Loading the option positions" lines={2} /> : <EmptyState state="waiting" what="the option positions read" reason="This card is drawn from the largest put and call positions." />}</div>,
       detail: <>{words ? <p className={s.cardLead}>{words.lead}</p> : null}{words ? <p className="ui-state">{words.more} {words.caveat}</p> : null}{view('q1')}</> },
     { id: 'liquidity', title: 'Easy to trade?', urgency: 'info', body: compactView('q3'), detail: view('q3') },
     // T-2507 (design 8.2) / T-2507 L: the contract search, three tools in plain words and the rest behind "More tools"
     // (the index is picked once, above the page: NIFTY · BANK NIFTY · FIN NIFTY · MIDCAP)
-    { id: 'find', title: 'Find a contract', urgency: cfg?.problems?.length || (cfg === null && data.config && !data.config.loading) ? 'act' : 'info',
-      chip: cfg?.problems?.length || (cfg === null && data.config && !data.config.loading) ? <Chip tone="act">Settings</Chip> : null,
+    { id: 'find', title: 'Find a contract', urgency: findAct ? 'act' : 'info',
+      chip: findAct ? <Chip tone="act">Settings</Chip> : null,
       body: <div className={s.cardTools} data-testid="mi-tools">
         {find}
         <span className={s.cardLaunchers}>{TOOLS.main.map(id => <DrawerLauncher key={id} id={id} onOpen={actions.openDrawer} />)}</span>
@@ -255,7 +276,16 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
       detail: <>{notices}<p>{PROVIDER_NOTE} OI is reported by Kite in units and shown in lots too; every PCR names its strike window. The Desk reads the same Insight data with the same stale limit ({plainText(cfg?.stale_source || 'market_context.yaml')}). Context, never confirmation: nothing on this page is counted by a gate or an approval. {DECISION_SUPPORT}</p></> },
   ];
 
-  return { ctx, kpis, cards: cards.map(card => ({ urgency: 'info', ...card })), demoView };
+  const cardReads = {ladder: ['oi'], change: ['atm'], signals: ['atm'], means: ['oi'], liquidity: ['chain'], find: ['config', 'catalogue'], nolive: ['oi']};
+  const readNames = {oi: 'option positions', atm: 'near-price option rows', chain: 'option quotes', config: 'contract settings', catalogue: 'the contract catalogue'};
+  return { ctx, kpis, cards: cards.map(card => {
+    const failures = (cardReads[card.id] || []).filter(key => data[key]?.error);
+    if (!failures.length) return {urgency: 'info', ...card};
+    const errors = failures.map(key => <OptionReadError key={key} read={data[key]} what={readNames[key]} />);
+    const body = card.id === 'change' ? <div className={s.cardQ} data-reserved-rows="5">{errors}</div>
+      : card.id === 'signals' ? <div className={s.signalsBox} data-reserved-lines={SIGNAL_LINES}>{errors}</div> : <>{errors}</>;
+    return {...card, urgency: 'act', body};
+  }), demoView };
 }
 
 /**
@@ -268,18 +298,37 @@ export function gridCards(cards, extraCards, phase) {
   return cards.length && extraCards?.length ? byUrgency([...optionCards, ...extraCards], card => card.urgency || 'info') : optionCards;
 }
 
+/**
+ * T-2621: the grid keeps the card order it was first drawn in while it holds the same cards. A read that answers after
+ * the cards are drawn can change a card's urgency (the contract catalogue's error makes Find a contract "act", the ATM ±2
+ * rows make Near-price signals "watch"); re-sorting then moved every card across the columns (CLS 0.189 at 1366 px when
+ * the catalogue's 503 landed late). Now the change shows on the card (its urgency cue, chip and body) and the card stays
+ * where it is (T-1145: once placed, the grid stays). A different card set (No live data, the research cards joining) is
+ * a new grid and takes the urgency order afresh. `placedIds`: the ids as drawn (null before the first draw). Returns the
+ * cards to draw and their ids.
+ */
+export function keepCardOrder(placedIds, cards) {
+  const ids = cards.map(c => c.id);
+  const same = Array.isArray(placedIds) && placedIds.length === ids.length && ids.every(id => placedIds.includes(id));
+  if (!same) return { ids, cards };
+  const byId = new Map(cards.map(c => [c.id, c]));
+  return { ids: placedIds, cards: placedIds.map(id => byId.get(id)) };
+}
+
 /** Pure render of the page from the polled queries. */
 export function InsightScreenView(props) {
   const { symbol, drawer = null, drawers = null, chartRequest = null, ui, actions, layoutToggle = null, extraCards = null } = props;
   const openDrawers = drawers || (drawer ? [drawer] : []);
   const { ctx, kpis, cards, demoView } = optionsScreen(props);
-  const orderedCards = gridCards(cards, extraCards, layoutPhase(useShellSession()));
+  const drawnOrder = useRef(null);
+  const kept = keepCardOrder(drawnOrder.current, gridCards(cards, extraCards, layoutPhase(useShellSession())));
+  if (kept.cards.length) drawnOrder.current = kept.ids;
+  const orderedCards = kept.cards;
   return (
     <main className={`${s.scope} ${s.optionsPage}`} data-layout="market-insight" data-testid="market-insight-screen" data-symbol={symbol}>
       <h1 className="ui-sr">Options · {symbol}</h1>
       {layoutToggle}
       {demoView.label ? <span className="ui-sr">{demoView.label}</span> : null}
-      <TourBanner step={ui.tour} onNext={actions.tourNext} onSkip={actions.tourSkip} />
       {/* T-1666: the chart drawers are drawn in the page's one drawer: a chart opened from a card's drawer stacks on it */}
       <PageLayout label={`Options · ${symbol}`} kpis={kpis} cards={orderedCards} drawers={Object.keys(DRAWERS).map(id => (
         <ChartDrawer key={id} id={id} open={openDrawers.includes(id)} onClose={() => actions.closeDrawer(id)}>

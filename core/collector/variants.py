@@ -35,6 +35,8 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Optional, Sequence
 
+import option_charges
+
 import yaml
 
 from . import bars as bars_mod
@@ -44,7 +46,7 @@ from .config import MIA_ROOT, load_config
 from .replay_report import fingerprint, find_data_dir, run_symbol_variants, variant_configs, wilson
 from .types import Bar
 from .validation import (CONFIG_DIR, INDEX_NAMES, OptionModel, bootstrap_mean, bonferroni, chronological_split, calibration_sessions,
-                         equity_costs, holm, load_costs, load_validation)
+                         equity_costs, holm, load_validation)
 from .warmup import load_minute_history
 
 def strict_split(sessions: Sequence[str], validation: dict, n_hold: int) -> tuple[list, list]:
@@ -387,7 +389,7 @@ def build_report(*, vcfg: dict, variants: Sequence[tuple], cells: dict, adj: dic
     out: list[str] = []
     w = out.append
     eq = costs_cfg["equity_intraday"]
-    w("# Signal engine variants: exits, selection, vehicle (T-316) - REPLAY, UNPROVEN, observe-only\n")
+    w("# data collector variants: exits, selection, vehicle (T-316) - REPLAY, UNPROVEN, observe-only\n")
     w("> **Status: REPLAY data on about two months of one market regime. Not live recommendations. Nothing here is promoted, enabled "
       "or changed: the engine stays in observe mode and the backtest gate stays shadow. Every variant and parameter was fixed in "
       f"`core/config/signal_variants.yaml` (sha256 `{vcfg_sha}`) before any result was read; nothing was tuned. The option leg is "
@@ -501,7 +503,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     vcfg = load_variants(vpath)
     cfg = load_config(args.config)
     cfgs = variant_configs(cfg)
-    costs = load_costs()
+    costs = option_charges.load_costs()   # the one costs.yaml reader
     block = costs["equity_intraday"]
     bt = yaml.safe_load((CONFIG_DIR / "backtest.yaml").read_text(encoding="utf-8"))
     notional = float(vcfg.get("sizing_notional_rupees") or bt["engine"]["equity"]["notional_rupees"])

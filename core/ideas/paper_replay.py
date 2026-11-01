@@ -418,7 +418,7 @@ def main(argv=None) -> int:
         print(f"CONFIG: {exc}", file=sys.stderr, flush=True)
         return EXIT_CONFIG_ERROR
     from ideas.ideas.store import IdeaStore
-    from backtest.outcomes import load_costs
+    from option_charges import load_costs
     try:
         costs_cfg = load_costs()
     except Exception as exc:   # rows are still written; rupee and net-R fields stay null with COSTS_UNAVAILABLE

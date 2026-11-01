@@ -1974,7 +1974,7 @@
  },
  "insight": {
   "stale_after_seconds": 180,
-  "stale_source": "core/config/market_context.yaml stale_after_seconds (shared with the Orchestrator market-context card)",
+  "stale_source": "core/config/market_context.yaml stale_after_seconds (shared with the ideas service market-context card)",
   "live_sources": [
    "KITE_LIVE",
    "NSE_LIVE",

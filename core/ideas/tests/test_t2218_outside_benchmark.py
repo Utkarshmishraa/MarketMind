@@ -21,7 +21,7 @@ from ideas import outside_calls as oc
 from ideas import paper_ledger as pl
 from ideas import paper_scores
 from ideas.tests.test_t1343_alert_review import ledger_row
-from backtest.outcomes import load_costs
+from option_charges import load_costs
 
 IST = clk.IST
 COSTS = load_costs()

@@ -7,6 +7,8 @@
 // nothing is ordered; Track / Reject record a decision.
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import PageLayout from '@/components/ui/PageLayout';
+import ReadError from '@/components/ui/ReadError';
+import {lastGoodText} from '@/lib/read-failure';
 import {caseRevealDelta} from '@/lib/case-reveal';
 import {useDrawer} from '@/components/ui/Drawer';
 import {LAYOUT} from '@/lib/ui-layout.js';
@@ -21,9 +23,10 @@ import {M, V, REVIEW, ackState, deskReadOnly} from './desk-core';
 import {useCaseDetail, useDeskNow, useDeskReads, useDeskRefresh} from './useDeskReads';
 import {useDeskActions} from './useDeskActions';
 import {useAiCore} from './AiNote';
+import {useAiHidden} from '@/lib/ai-visibility';
 import DeskList, {ListGrip, laneFoldKeys, useDeskFolds} from './DeskList';
 import DeskCase from './DeskCase';
-import {caseCards} from './deskCards';
+import {caseCards, pendingCaseCards} from './deskCards';
 import ReviewDrawer, {REVIEW_KEY} from './ReviewDrawer';
 import {DeskWatching} from './ReviewSections';
 import {useDeskLive} from './DeskLive';
@@ -174,6 +177,7 @@ export default function DeskApp() {
   const actions = useDeskActions(env.readOnly);
   const refresh = useDeskRefresh();
   const aiCore = useAiCore();
+  const aiHidden = useAiHidden();   // T-1082: the owner's demo switch
   // T-1645: the old Desk's Learn mode (one Learn line per case step), on the app's ONE Learn preference (the header's
   // Learn mode, components/shell/learn.js); the Desk's help sheet switches it too
   const [learn, setLearnOn] = useState(() => readLearn());
@@ -289,8 +293,12 @@ export default function DeskApp() {
       </div>
       <TestBanner test={test} />
       {/* T-1607: the Desk's state lines, urgent first (desk-view.js stateLines, as the old Desk) */}
-      {lines.map(ln => <p key={ln.key} className={styles.stateline} data-tone={ln.tone} role={ln.tone === 'bad' ? 'alert' : 'status'} title={ln.title}
-        data-testid={ln.key === 'mon' ? 'desk-monitor-down' : ln.key === 'loss' ? 'loss-warning' : `desk-state-${ln.key}`}>{ln.text}</p>)}
+      {/* T-2558: the Desk's own list read failing is the shared failed-read face: the last good rows' time, Retry for that
+          read only (the rows stay as last read; the raw reason is the line's title in desk-view, never on the face) */}
+      {lines.map(ln => (ln.key === 'mon' ? <div key="mon" data-testid="desk-monitor-down">
+        <ReadError what="the Desk's ideas (the ideas service did not answer)" lastGood={lastGoodText(reads.at.monitor)} onRetry={() => refresh('monitor')} /></div>
+        : <p key={ln.key} className={styles.stateline} data-tone={ln.tone} role={ln.tone === 'bad' ? 'alert' : 'status'} title={ln.title}
+        data-testid={ln.key === 'loss' ? 'loss-warning' : `desk-state-${ln.key}`}>{ln.text}</p>))}
       {focusMark?.none ? <p className={styles.stateline} role="status" data-testid="desk-focus-none">{NO_ACTIVE_ALERTS}</p> : null}
       {/* T-993: for the window after a personal exit, his own re-entry record on the same underlying (advisory) */}
       <AfterExitCard afterExit={reads.monitor?.closed_today?.day?.after_exit} now={now} />
@@ -307,8 +315,11 @@ export default function DeskApp() {
   );
   const live = useMemo(() => ({desk, reads, src, now, select: setSelected, readOnly: env.readOnly, setTest: test.set, showTestRun: test.pick}), [desk, reads, src, now, env.readOnly, test.set, test.pick]);   // T-1601: what drawers read
   const boot = useBootHold(env.phone, reads, test.capAnswered);   // T-937: the phone shows the Desk once, settled
-  const cards = row && T ? caseCards(row, {T, steps, head, glossary, isAcked, actions, monitor: reads.monitor, openIdea, aiCore, test: test.on, readOnly: env.readOnly, learn,
-    phone: env.phone, budget: reads.budget, riskDay: reads.riskDay, plan: reads.plan, indices: reads.indices, now, staleAfterS: reads.monitor?.config?.quote_stale_seconds ?? null}) : undefined;
+  const cards = row && T ? caseCards(row, {T, steps, head, glossary, isAcked, actions, monitor: reads.monitor, openIdea, aiCore, aiHidden, test: test.on, readOnly: env.readOnly, learn,
+    phone: env.phone, budget: reads.budget, riskDay: reads.riskDay, plan: reads.plan, indices: reads.indices, now, staleAfterS: reads.monitor?.config?.quote_stale_seconds ?? null})
+    // T-2557: while the first monitor read is pending the case's cards show their titles and skeletons (not on a phone,
+    // where the list comes first and a case opens only from a tapped row)
+    : loading && !env.phone ? pendingCaseCards() : undefined;
   return (
     <div ref={rootRef} className={styles.root} data-testid="react-desk" data-boot={boot} data-case={row ? row.key : ''} data-test={test.on ? 'true' : undefined} data-phone={env.phone ? 'true' : undefined} data-pending={row?.src?._detail === 'loading' ? 'detail' : ''}>
       <BootMask state={boot} />

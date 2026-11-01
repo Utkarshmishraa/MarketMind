@@ -54,12 +54,10 @@ param(
     [switch]$ReseedReplay,
     # T-2440: dev stack only: start the Python API services under debugpy (compose.dev-debug.yaml; scripts\mm.ps1 dev up -Debug)
     [switch]$DebugPython,
-    # T-1258 (owner 22 Oct): this host's AI mode and news writer, saved under local-data and reused (AiMode.ps1).
+    # T-1258 (owner 22 Oct): this host's AI mode, saved under local-data and reused (AiMode.ps1).
     # always = ai runs with the stack (internet egress for news, required service); on-demand (default) = T-1172 profile.
     [ValidateSet('', 'always', 'on-demand')]
     [string]$AiMode = '',
-    [ValidateSet('', 'aiad', 'server')]
-    [string]$NewsWriter = '',
     # T-1416 (owner 22 Oct: instant rollback): when every image of this commit exists as marketmind/<service>:<sha8>,
     # retag them :prod and start them without a build (scripts/mm.ps1 rollback and the smoke rollback pass it);
     # any missing tag builds as usual. -DryRun only says whether this up would reuse or build, and changes nothing.
@@ -308,10 +306,9 @@ $env:MARKETMIND_ROLE = $resolvedRole
 # T-1258: the per-host AI mode and the one news writer (refuses on-demand + aiad); the dev stack has no AI, so the server
 # writes its news
 . (Join-Path $PSScriptRoot 'AiMode.ps1')
-$aiHost = if ($Stack -eq 'dev') { [pscustomobject]@{ Mode = 'on-demand'; NewsWriter = 'server' } } else { Resolve-AiHostMode -DataRoot $dataRoot -AiMode $AiMode -NewsWriter $NewsWriter }
+$aiHost = if ($Stack -eq 'dev') { [pscustomobject]@{ Mode = 'on-demand' } } else { Resolve-AiHostMode -DataRoot $dataRoot -AiMode $AiMode }
 $env:MARKETMIND_AI_MODE = $aiHost.Mode
-$env:MARKETMIND_NEWS_WRITER = $aiHost.NewsWriter
-Write-Host "AI mode: $($aiHost.Mode); news writer: $($aiHost.NewsWriter)." -ForegroundColor Cyan
+Write-Host "AI mode: $($aiHost.Mode) (the AI app writes the news while it runs)." -ForegroundColor Cyan
 # T-1137: the stack's identity: separate images, port, role and market-data source for the dev stack (T-1575: values
 # from deploy/docker/environments.json; T-972: containers <name>-web, -ideas, ...)
 $env:MARKETMIND_NAME_PREFIX = $StackEnv.name
@@ -364,6 +361,12 @@ if (-not (Test-Path -LiteralPath $serviceTokenFile) -or (Get-Item -LiteralPath $
 $env:MARKETMIND_DATA_ROOT = $dataRoot.Replace('\', '/')
 # T-2358: the server reads the live board from the checkout's docs folder (read-only), never a copy in its image
 $env:MARKETMIND_BOARD_DIR = (Join-Path $repoRoot 'docs').Replace('\', '/')
+# T-2589: the server reads the deploy log (releases on the Development page) from the host's deploy evidence folder,
+# read-only; created here when a fresh machine has none yet, so the bind never makes a root-owned folder
+$deployLogDir = Join-Path $LocalData 'deploy-smoke'   # the folder Add-MmDeployRecord writes
+New-Item -ItemType Directory -Force -Path $deployLogDir | Out-Null
+$deployLogDir = (Resolve-Path -LiteralPath $deployLogDir).Path
+$env:MARKETMIND_DEPLOY_LOG_DIR = $deployLogDir.Replace('\', '/')
 $redirectFile = Join-Path $dataRoot 'kite-redirect-url'
 if ($KiteRedirectUrl) {
     # Same rule as run-docker.sh: https://<host>/kite-callback, or http only on this machine.
@@ -452,18 +455,13 @@ try {
             $volumeMounts += @('-v', "$($v.Name):/data/$($v.HostDir)")
         }
         $volumeMounts += @('-v', "${env:MARKETMIND_DATA_ROOT}/orchestrator-state/morning-check:/data/orchestrator-state/morning-check:ro")
-        # T-1449: encrypted when the owner has created the backup key (mounted read-only; never read here).
         # T-1134: low priority (nice 19, idle I/O) like the after-close copy - a 22-67 min snapshot at normal priority
         # coincided with 2-75 s event-loop lags on 24 Oct 04:29-04:40.
-        $key = Get-MmBackupKey -DataRoot $env:MARKETMIND_DATA_ROOT
-        $keyDocker = if ($key) { $key.DockerArgs } else { @() }
-        $keyTool = if ($key) { $key.ToolArgs } else { @() }
-        $run = @('run', '--rm', '--no-deps', '-v', "${env:MARKETMIND_DATA_ROOT}:/data") + $volumeMounts + $keyDocker + @('-v', "${snapMount}:/snapshots", 'ideas',
+        $run = @('run', '--rm', '--no-deps', '-v', "${env:MARKETMIND_DATA_ROOT}:/data") + $volumeMounts + @('-v', "${snapMount}:/snapshots", 'ideas',
                  'nice', '-n', '19', 'ionice', '-c', '3', 'python', '-m', 'data_backup.snapshot')
-        if (-not $key) { Write-Warning 'T-1449: no backup key yet - this snapshot is NOT encrypted (create it once: docs/COMMANDS.md, backup key)' }
-        & docker @dockerArgs @run snapshot --source /data --dest "/snapshots/$stamp" @keyTool
+        & docker @dockerArgs @run snapshot --source /data --dest "/snapshots/$stamp"
         if ($LASTEXITCODE -ne 0) { throw "snapshot failed; the folder $snapRoot\$stamp is kept for inspection" }
-        $drillOut = & docker @dockerArgs @run drill --backup "/snapshots/$stamp" --scratch "/snapshots/restore-drill-$stamp" @keyTool
+        $drillOut = & docker @dockerArgs @run drill --backup "/snapshots/$stamp" --scratch "/snapshots/restore-drill-$stamp"
         $drillExit = $LASTEXITCODE
         $scratch = Join-Path $snapRoot "restore-drill-$stamp"
         if ($drillExit -ne 0) { throw "restore drill FAILED; the restored copy is kept at $scratch" }
@@ -570,6 +568,20 @@ try {
                     if ($LASTEXITCODE -ne 0) { throw 'T-1137: copying the recorded sessions into the dev replay volume failed' }
                     Write-Host "Dev stack: recorded sessions copied from production into the volume $devReplay (replay data, production untouched)." -ForegroundColor Cyan
                 }
+                # T-2585: a fresh clone has no production to copy from, so the Desk's TEST lane starts empty. One finished
+                # SIMULATED Test-a-day sample run (backtest.sandbox.sample_run, labelled TEST / HISTORICAL REPLAY
+                # (SIMULATED)) goes into the dev stack's own volumes; it writes nothing when any run request exists.
+                $devOrch = "$($env:MARKETMIND_NAME_PREFIX)-orchestrator-state"
+                $devJobs = "$($env:MARKETMIND_NAME_PREFIX)-jobs-state"
+                $sample = @(& docker run --rm --network none --user 10001:10001 -v "${devOrch}:/var/lib/mia/orchestrator" -v "${devJobs}:/var/lib/mia/jobs" "marketmind/ideas:$($env:MARKETMIND_IMAGE_TAG)" python -m backtest.sandbox.sample_run --requests /var/lib/mia/orchestrator/test-day/requests --runs /var/lib/mia/jobs/test-day 2>&1)
+                if ($LASTEXITCODE -ne 0) { Write-Host "WARN: T-2585 sample Test-a-day run not written: $($sample -join ' ')" -ForegroundColor Yellow }
+                else { Write-Host "Dev stack: $($sample -join ' ')" -ForegroundColor Cyan }
+                # T-2585: and a few closed SIMULATED trades for the Trades pages (trades.dev_sample, names end
+                # "(SIMULATED)"), into the dev stack's own tracker-state volume, only while that file holds no trade
+                $devTracker = "$($env:MARKETMIND_NAME_PREFIX)-tracker-state"
+                $trades = @(& docker run --rm --network none --user 10001:10001 -v "${devTracker}:/var/lib/mia/tracker" "marketmind/trades:$($env:MARKETMIND_IMAGE_TAG)" python -m trades.dev_sample --dev-stack --db /var/lib/mia/tracker/tracker.sqlite3 2>&1)
+                if ($LASTEXITCODE -ne 0) { Write-Host "WARN: T-2585 sample trades not written: $($trades -join ' ')" -ForegroundColor Yellow }
+                else { Write-Host "Dev stack: $($trades -join ' ')" -ForegroundColor Cyan }
             }
             # T-1172: AI running now (or named) -> it is redeployed with the rest; AI off stays off (a normal state).
             # T-1550: the one coverage rule (DeployImages.ps1), the same one scripts/mm.ps1 checks after the deploy

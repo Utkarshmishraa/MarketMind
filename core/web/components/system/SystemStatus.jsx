@@ -41,7 +41,7 @@ export function BanFixes({onDone}) {
   };
   return <div className={styles.detail} data-testid="ban-fixes">
     <p className={styles.todo}><button type="button" className="ui-btn" data-action="retry-nse" disabled={busy} onClick={retry}
-      title="Asks the Orchestrator to fetch NSE’s ban list now: one request, refused within a minute of the last try.">Retry NSE fetch</button></p>
+      title="Asks the ideas service to fetch NSE’s ban list now: one request, refused within a minute of the last try.">Retry NSE fetch</button></p>
     {msg ? <p role="status" className={styles.line}>{msg}</p> : null}
     <BanListPanel open missing onLoaded={onDone} />
   </div>;

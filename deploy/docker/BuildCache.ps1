@@ -10,7 +10,8 @@
   printed the target instead of a measurement. Not a wrong builder: `default` and `desktop-linux` both use the one
   Docker Desktop daemon (driver "docker"), so they share one cache.
   Fix: measure with `docker system df`; prune with --max-used-space first (keeps the hottest cache); while still above
-  the cap, prune unused cache older than 72 h, 24 h, 6 h, then all unused cache; measure again and report it.
+  the cap, prune unused cache older than 72 h, 24 h, then 6 h; measure again and report it. T-2315: never 'all unused'
+  (the pip/npm download layers stay), and a cap always applies (Daily-Cleanup.ps1 -KeepCacheGB, default 10).
 #>
 
 function ConvertFrom-MmDockerSize([string]$text) {
@@ -47,7 +48,7 @@ function Invoke-MmBuildCacheTrim {
     foreach ($pass in $passes) {
         if ($steps.Count -gt 0 -and $null -ne $now -and $now -le $cap) { break }
         $out = & docker builder prune -f @pass 2>&1
-        $steps.Add($(if ($pass.Count) { $pass -join ' ' } else { 'all unused' }))
+        $steps.Add($pass -join ' ')
         if ($LASTEXITCODE -ne 0) { $failed = "$(@($out) | Select-Object -Last 1)"; break }
         $now = Get-MmBuildCacheBytes
     }

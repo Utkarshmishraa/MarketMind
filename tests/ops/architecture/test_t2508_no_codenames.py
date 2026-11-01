@@ -15,18 +15,18 @@ import sys
 
 from .index import ROOT
 
-WORD = re.compile(r"\b(?:MIA|AIAD)\b")
+WORD = re.compile(r"\b(?:MIA|AIAD|Orchestrator|Signal [Ee]ngine)\b")
 SCOPE = ("core", "ai/src")
 LOG_CALLS = {"debug", "info", "warning", "error", "exception", "critical", "log"}
 
 # (repo path, full-string pattern) -> why the value stays
 ALLOWED = {
+    ("ai/src/aiad/knowledge/intake.py", r"Orchestrator HTTP evidence"):
+        "the stored knowledge-source provenance label; changing it would split existing source records",
     ("core/backtest/tools/promote.py", r"MIA"):
         "the stored `system` value of a labelled scoreboard trade (MIA vs REFERENCE); old reports and promotions read it",
     ("core/backtest/tools/scoreboard.py", r"MIA"):
         "the same stored `system` value, written into the scoreboard JSON and filtered on",
-    ("ai/src/aiad/api/app.py", r"MIA"):
-        "a machine error `code` of the streamed answer events (the connector failed), not text; clients key on it",
     ("ai/src/aiad/storage/db.py", r"AIAD"):
         "the AI service's data folder name on disk (LOCALAPPDATA/AIAD); renaming it would orphan the stored data",
     ("ai/src/aiad/news/store.py", r"(?s)\s*CREATE TABLE IF NOT EXISTS news_items.*"):
@@ -86,7 +86,7 @@ def scan():
 
 def test_no_codename_in_a_served_string():
     hits, _ = scan()
-    assert not hits, "MIA / AIAD in a string a service sends; say what it is in plain words:\n" + "\n".join(hits)
+    assert not hits, "Retired product or service name in a string a service sends; say what it is in plain words:\n" + "\n".join(hits)
 
 
 def test_allowed_entries_still_apply():
@@ -105,3 +105,47 @@ def test_the_scan_sees_a_codename(tmp_path, monkeypatch):
     monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
     hits, _ = scan()
     assert hits == ["core/x.py:4: 'MIA rule stop'"]
+
+
+def test_the_scan_sees_retired_service_names(tmp_path, monkeypatch):
+    mod = tmp_path / "core" / "x.py"
+    mod.parent.mkdir(parents=True)
+    mod.write_text('LABEL = "Orchestrator unavailable"\nOTHER = "Signal engine unavailable"\n'
+                   'TITLE = "Signal Engine unavailable"\nKEY = "orchestrator_evidence"\n', encoding="utf-8")
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
+    hits, _ = scan()
+    assert len(hits) == 3
+    assert all("unavailable" in hit for hit in hits)
+
+
+# T-2599 (owner 1 Nov: the daily reliability card listed "Decisions" and "Server"): a map from a telemetry service id to
+# the name a service SENDS uses today's service names (broker, ideas, trades, market-data), never the retired ones.
+TELEMETRY_IDS = {"ORCHESTRATOR", "SERVER", "INSIGHT_DATA", "TRACKER"}
+RETIRED_SERVICE_NAME = re.compile(r"(?i)decisions|server|orchestrator|tracker|insight(?: data)?")
+
+
+def scan_service_names():
+    hits = []
+    for rel, path in _sources():
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Dict):
+                continue
+            for key, value in zip(node.keys, node.values):
+                if (isinstance(key, ast.Constant) and key.value in TELEMETRY_IDS and isinstance(value, ast.Constant)
+                        and isinstance(value.value, str) and RETIRED_SERVICE_NAME.fullmatch(value.value)):
+                    hits.append(f"{rel}:{node.lineno}: {key.value} -> {value.value!r}")
+    return hits
+
+
+def test_no_retired_service_name_is_served_for_a_telemetry_id():
+    hits = scan_service_names()
+    assert not hits, ("A telemetry service id maps to a retired name; use broker / ideas / trades / market-data "
+                      "(shared.observability.ops_minutes.BUDGET_SERVICES):\n" + "\n".join(hits))
+
+
+def test_the_service_name_scan_sees_a_retired_name(tmp_path, monkeypatch):
+    mod = tmp_path / "core" / "x.py"
+    mod.parent.mkdir(parents=True)
+    mod.write_text('LABELS = {"ORCHESTRATOR": "Decisions", "SERVER": "Server", "TRACKER": "trades"}\n', encoding="utf-8")
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
+    assert scan_service_names() == ["core/x.py:1: ORCHESTRATOR -> 'Decisions'", "core/x.py:1: SERVER -> 'Server'"]

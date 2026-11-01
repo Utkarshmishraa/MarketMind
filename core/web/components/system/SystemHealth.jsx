@@ -26,7 +26,7 @@ import {restartPanel} from './restart-model';
 import {healthPlaced, healthTone, healthWord, overallKpi, overallParts, serviceCards} from './system-screens';
 import {jobRows, jobsCardPlan, jobsKpis, nextChainRun} from './jobs-model';
 import {jobRowsBody} from './JobRows';
-import {reliabilityCard} from './reliability-model';
+import {memoryLines, reliabilityCard} from './reliability-model';
 import {slowCard} from './SlowPages';
 import GlanceRows, {GlanceDot} from '@/components/ui/GlanceRows';
 import {layoutPhase} from '@/lib/poll-cadence';
@@ -53,12 +53,16 @@ function OpenScans() {
 
 /** T-2532: a service card's face: its state, how slow its replies are and its data age as glance rows; why it slows and
  *  its message open in the drawer (ServiceDetail). */
-function ServiceBody({svc}) {
+function ServiceBody({svc, memory}) {
   const level = {ok: 'info', act: 'watch', crit: 'act'}[healthTone(svc.health)];
   const rows = [
     {key: 'state', label: 'State', value: `${svc.word}${svc.degrading ? ' · slowing' : ''}`, level, title: svc.title,
       sentence: [svc.line, ...svc.reasons, svc.message].filter(Boolean).join('. ') || undefined, detail: <ServiceDetail svc={svc} />},
     ...(svc.p95 ? [{key: 'p95', label: 'Slow replies', value: svc.p95}] : []),
+    // T-2603: its memory now, of its limit, and the growth since its container started (the watchdog's hourly samples);
+    // the row is always there (CLS 0: the reliability read lands after the grid is placed)
+    memory ? {key: 'memory', label: 'Memory', value: memory.value, ...(memory.level === 'watch' ? {level: 'watch'} : {}), sentence: memory.sentence}
+      : {key: 'memory', label: 'Memory', value: '—', sentence: 'No memory sample of this service today yet (the watchdog samples every hour).'},
     ...(svc.age ? [{key: 'age', label: 'Data age', value: `${svc.age}${svc.late ? ' · late' : ''}`, tone: svc.late ? 'act' : undefined,
       sentence: svc.freshness?.detail}] : []),
     ...(svc.reasons.length ? [{key: 'why', label: 'Why it slows', value: String(svc.reasons.length), level: 'watch', title: `${svc.title}: why it slows`,
@@ -163,13 +167,14 @@ export default function SystemHealth() {
   const data = dataCollectionCard(settled(collection), {failed: collection.isError, loading: collection.isPending});
   // T-2443 / T-2507 (8.2: moved from Health): the daily reliability numbers (watch only where a configured limit is crossed)
   const daily = reliabilityCard(settled(reliability), {failed: reliability.isError});
+  const memory = memoryLines(settled(reliability));   // T-2603: one line per service card
 
   const cards = [
     ...(slow && slow.urgent ? [slow] : []),
     ...(board.data ? services.map(svc => ({id: svc.id, title: svc.title, chip: chipOf(svc, restartPanel(svc, restarts.data, {now: Date.now(), stateError: restarts.isError && !restarts.data})),
       // T-1284: a service whose data is over its own budget greys as STALE (the board's freshness state, not a guess)
       ...(String(svc.freshness?.state || '').toUpperCase() === 'STALE' ? {state: 'stale'} : {}),
-      asOf: boardAt, staleAfterS: 120, body: <ServiceBody svc={svc} />, full: serviceFull(svc), footer: svc.footer, urgency: urgencyOf(healthTone(svc.health))}))
+      asOf: boardAt, staleAfterS: 120, body: <ServiceBody svc={svc} memory={memory[svc.id.replace(/^svc-/, '')]} />, full: serviceFull(svc), footer: svc.footer, urgency: urgencyOf(healthTone(svc.health))}))
       : [{id: 'services', title: 'Services', state: board.isError ? 'na' : 'ok', reason: board.isError ? 'the operations board did not answer' : undefined, urgency: 'info',
         body: <p className="ui-state" role="status">Reading the operations board…</p>}]),
     {id: 'data', title: 'Data collection', chip: data.word ? <Chip tone={data.tone}>{data.word}</Chip> : null, urgency: urgencyOf(data.tone),

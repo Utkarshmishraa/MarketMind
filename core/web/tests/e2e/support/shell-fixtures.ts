@@ -94,6 +94,11 @@ export async function mockShell(page: Page, o: ShellMockOptions = {}) {
     if (p === SHELL_HEALTH_PATH) return route.fulfill(json(shellHealth(SHELL_BOARD(kite))));
     if (p.endsWith('/api/ideas/risk-day')) return route.fulfill(json(o.riskDay === undefined ? RISK_DAY : o.riskDay));
     if (p.endsWith('/api/ideas/monitor') && url.searchParams.get('view') === 'alerts') return route.fulfill(json(o.alerts === undefined ? ALERTS_VIEW : o.alerts, {ETag: '"fixture-1"'}));
+    // T-2592: on the Desk the tab's one /monitor read is view=desk (a superset of view=alerts): the same alerts, no ideas
+    if (p.endsWith('/api/ideas/monitor') && url.searchParams.get('view') === 'desk') {
+      const body = (o.alerts === undefined ? ALERTS_VIEW : o.alerts) as {queue?: Record<string, unknown>} | null;
+      return route.fulfill(json(body && {...body, view: 'desk', queue: {items: [], blocked: [], held: [], watch: [], notices: [], hard_to_exit: [], ...(body.queue || {})}}, {ETag: '"fixture-desk-1"'}));
+    }
     if (p.endsWith('/api/ideas/alerts/acks')) return route.fulfill(json({acks: []}));
     if (p.endsWith('/api/ideas/desk/day-policy')) return route.fulfill(json({}));
     return route.fulfill({status: 503, contentType: 'application/json', body: JSON.stringify({detail: 'shell fixture: not mocked'})});

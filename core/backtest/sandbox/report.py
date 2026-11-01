@@ -465,7 +465,7 @@ def build(run_dir: Path, live_db: Path | None = None, snapshot: Path | None = No
     """Build report.json + REPORT.md in ``run_dir``; returns the report. Writes nothing outside ``run_dir``."""
     from ideas import alert_review
     from ideas.paper_scores import _settings
-    from backtest.outcomes import load_costs
+    from option_charges import load_costs
     run_dir = Path(run_dir).resolve()
     run = load_run(run_dir)
     manifest = run["manifest"]

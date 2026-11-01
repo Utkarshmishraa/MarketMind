@@ -60,6 +60,12 @@ flowchart LR
 - **Live board** (T-2358, 30 Oct): no image carries `docs/BOARD.md`. The server mounts the checkout's `docs/` folder
   read-only at `/opt/mia/board` (`MARKETMIND_BOARD_DIR`, set by Run-Docker; store `board-docs` in owners.yaml) and
   reads `MIA_BOARD_FILE`, so a `tasks.py` write shows on the Development page within its 30 s re-read, with no deploy.
+- **Live releases** (T-2589, 1 Nov): the server also mounts the host's `local-data/deploy-smoke` read-only at
+  `/opt/mia/deploy-log` (`MARKETMIND_DEPLOY_LOG_DIR`, set and created by Run-Docker; store `deploy-log`) and reads
+  `MIA_DEPLOY_LOG_FILE`: GET /development/summary serves the newest releases (one row per deploy, rollback or hotfix)
+  and today's activity. Each `deploy-log.tsv` row carries `commits <sha8,...>` (column 9: the commits since the previous
+  passed release, from git on the host), so what shipped = the tickets whose notes name one of them; no git in a
+  container. The folder holds deploy records, smoke results and test logs only, no secret.
 - **One single-flight rule** (T-1967 / T-2396, 30 Oct): `core/single_flight.py` (shared, owners.yaml) is the one helper for
   "join a fetch already in flight that covers my misses, else start exactly one": market-data's contract-quote fetches
   (`market_data/chain.py`) and the ideas liquidity prefetch (`ideas/ideas/liquidity.py`) both use it; the
@@ -90,8 +96,7 @@ checkout `core/server/data`, `core/orchestrator/data`, `core/trade_tracker/data`
 secret file path (`SERVER_KITE_ENV_FILE`), every environment variable name (`ORCHESTRATOR_URL`, `SIGNAL_ENGINE_URL`, ...),
 the web routes (`/api/broker|orchestrator|tracker/...`, `/api/ideas/...`), and the values stored in logs
 and records: the telemetry `service` field (`ORCHESTRATOR`, `SERVER`, `SIGNAL_ENGINE`, `INSIGHT_DATA`, `TRACKER`,
-`BATCH_SCHEDULER`), logger names, Kite-limiter caller tags (`orchestrator`, `signal-engine`) and the
-`MARKETMIND_NEWS_WRITER=server` value. A stored row that says `orchestrator` / `server` / `signal_engine` means ideas /
+`BATCH_SCHEDULER`), logger names and Kite-limiter caller tags (`orchestrator`, `signal-engine`). A stored row that says `orchestrator` / `server` / `signal_engine` means ideas /
 broker / collector.
 
 ## 2. Source of truth: one owner per domain
@@ -119,7 +124,7 @@ The table is generated from `docs/architecture/owners.yaml` (the one ownership f
 | Market calendar and session schedule | `core/shared/session.py` + `config/session_schedule.yaml` | git | all | read in 15+ client files (T-904) |
 | Schedules (batch jobs) | jobs (`batches.yaml`, its `loop:` section is the only schedule, T-1162) | - | - | AIAD news clock runs in ai outside batches.yaml (listed exception; T-1178 superseded) |
 | Logs | `shared.observability` (one plain-text format) | central collector | System | - |
-| News ingestion, dedup and news store (T-1158/T-1159) | ai (AIAD `aiad.news`), the one writer; switch MARKETMIND_NEWS_WRITER (server = rollback) | AIAD `news.sqlite3` (aiad.news.v1, one dedup key) + RAG | server /news read adapter (`news_reader.py`); AIAD off = last stored server headlines, read-only, labelled STALE | stored-news copy check T-1257; market_events from AIAD news T-1259 |
+| News ingestion, dedup and news store (T-1158/T-1159) | ai (AIAD `aiad.news`), the one writer (T-1257: no switch, no server collector) | AIAD `news.sqlite3` (aiad.news.v1, one dedup key) + RAG | server /news read adapter (`news_reader.py`); AIAD off = last stored server headlines (news.db, `market_feed.py` read-only), labelled STALE; the local copy runs no writer and says so | market_events from AIAD news T-1259 |
 | AI analysis | ai (AIAD), optional | AIAD stores | server and ideas adapters (degrade when off) | AI-off wording: T-1195 |
 | Screens (every page a person opens; owner 22 Oct: one role per component, no page in two places) | web (core/web) only; AIAD is backend only (models, news ingestion, knowledge/RAG, AI APIs) | - | the owner (browser, phone over Tailscale) | - |
 | Service token on every write route (ideas, trades, server) | shared (`shared/observability/service_token.py`); web server side `lib/server/service-token.server.js` | token file (`MARKETMIND_SERVICE_TOKEN_FILE`, data root `secrets/`) | web, server, ideas, trades, market-data, collector, jobs (not ai) | - |
@@ -351,7 +356,12 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   in session; replay runs write their own sandbox database and every message starts with "TEST / HISTORICAL REPLAY".
 - **Candles and corporate actions** (T-820): Kite re-adjusts an equity's past candles on an ex-date; indices are not
   adjusted. Every kept candle store re-reads an overlap (ideas daily bars 10 sessions, the 1-minute archive 7 days,
-  the chart cache 7 sessions) and replaces its series when a past close moved.
+  the chart cache 7 sessions) and replaces its series when a past close moved. T-2636: market-data serves held days
+  without asking Kite, so an overlap re-read must use its `recheck=true` history read (fresh from Kite once per token,
+  interval and trading session, `shared.session.session_of`; a moved held close drops every held day of the token);
+  the chart check and the ideas daily check (T-2638: once per symbol and session; equities only; `readjusted` or a
+  moved close refetches the series and drops its held contexts) use it. When Kite applies an adjustment is
+  UNVERIFIED (not in the Kite Connect or Zerodha support docs, retrieved 2026-11-01).
 - **One market-data owner** (T-1520): every Kite call goes through market-data except the named exceptions in
   `owners.yaml` `kite_gateway` (guard `tests/ops/architecture/test_kite_gateway.py`). Stage 2 (one queue per endpoint
   class, single flight, day-piece history cache) is live. Stage 3 is built behind switches: live-signals leases
@@ -404,15 +414,15 @@ inventory test):
 | --- | ---: | ---: | --- |
 | Web Next.js pages | 15 | — | web client views |
 | Web Next.js API | 0 pages | 12 across 9 route modules | same-origin controllers |
-| Server FastAPI | — | 122 declarations | Server |
-| Orchestrator FastAPI | — | 153 declarations | Orchestrator |
-| Trade Tracker FastAPI | — | 26 declarations | Tracker |
-| Insight Data FastAPI | — | 33 declarations | Insight Data |
+| Server FastAPI | — | 116 declarations | Server |
+| Orchestrator FastAPI | — | 154 declarations | Orchestrator |
+| Trade Tracker FastAPI | — | 28 declarations | Tracker |
+| Insight Data FastAPI | — | 38 declarations | Insight Data |
 
 Waves: 1, the Settings credential save: Complete as part of the broker feature extraction.
 2, broker and account routes: All 10 route modules delegate to a shared controller and server service with response
 DTOs.
 The migration remains incomplete: waves 3–6 are still open (portfolio and trades, market insight and charts, the
 remaining pages, the Python routers).
-The migration is complete only when all 15 pages and all 347 declared HTTP handlers are accounted for in their target
+The migration is complete only when all 15 pages and all 348 declared HTTP handlers are accounted for in their target
 layers.

@@ -72,8 +72,9 @@ def cost_in_r(cost_rupees: float | None, risk_rupees: float | None) -> float | N
 
 
 def cost_rupees_from_model(entry: float, exit: float, lot_size: int, lots: int = 1, costs_cfg: dict | None = None) -> float:
-    """Round-trip cost in rupees from config/costs.yaml (charges plus slippage), via backtest.outcomes.costs_for."""
-    from backtest.outcomes import costs_for, load_costs
+    """Round-trip cost in rupees from config/costs.yaml (charges plus slippage), via option_charges.costs_for."""
+    from option_charges import costs_for
+    from option_charges import load_costs
     return float(costs_for(entry, exit, lot_size, lots, costs_cfg or load_costs())["total"])
 
 

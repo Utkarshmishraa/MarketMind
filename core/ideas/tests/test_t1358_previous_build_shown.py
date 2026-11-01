@@ -26,7 +26,7 @@ from ideas.tests.test_t1357_negative_expectancy_hold import by_key, negative_sto
 from ideas.tests.test_t1358_older_version_hold import LABEL, OLD, older_run  # noqa: F401
 
 
-@pytest.mark.parametrize("mode", ["shadow", "enforce_negative", "enforce"])
+@pytest.mark.parametrize("mode", ["advisory", "enforce_negative", "enforce"])
 def test_mismatch_verdict_reason_shows_the_previous_build_figure(tmp_path, older_run, monkeypatch, mode):
     set_mode(monkeypatch, mode, allow_override=True)
     created = by_key(negative_store(tmp_path / "live.sqlite3").save_ideas(scenario()))

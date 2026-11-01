@@ -42,6 +42,11 @@ def ideas(tmp_path):
         for event, (h, m), age in cards:
             c.execute("INSERT INTO idea_card_verdicts (event_id, idea_id, mode, session, recorded_at, quote_age_s) "
                       "VALUES (?,?,?,?,?,?)", (event, f"i-{event}", "LIVE", DAY.isoformat(), ist(h, m), age))
+        # T-2457: each card's inbox row; event_at is its trigger bar's close (e4 has none: an untimed card)
+        for event, close in (("e1", ist(9, 19, 30)), ("e2", ist(9, 35)), ("e3", ist(10, 4, 50)), ("e4", None)):
+            c.execute("INSERT INTO notification_inbox (event_id, received_at, event_at, source, category, test, title, "
+                      "message, payload_json, status) VALUES (?,?,?,'LIVE','OPTION_IDEA',0,'t','m','{}','PENDING_APPROVAL')",
+                      (event, ist(9, 0), close))
         c.execute("INSERT INTO idea_card_verdicts (event_id, idea_id, mode, session, recorded_at, quote_age_s) "
                   "VALUES ('r1','i-r1','REPLAY',?,?,999)", (DAY.isoformat(), ist(9, 50)))   # a replay: never counted
 
@@ -97,7 +102,16 @@ def test_freshness_counts_moments_with_a_quote_older_than_its_limit_by_hour(idea
     hours = {h["hour"]: h for h in out["by_hour"]}
     assert hours["09"]["moments"] == 4 and hours["09"]["old"] == 2 and hours["09"]["cards"] == 2
     assert hours["10"]["no_time"] == 1 and hours["11"]["moments"] == 1
-    assert out["limit_source"] == "ideas.yaml approval_quote.max_quote_age_seconds" and out["bars"]["status"] == "not_measured"
+    assert out["limit_source"] == "ideas.yaml approval_quote.max_quote_age_seconds"
+
+
+def test_t2457_bar_age_at_decision_from_each_cards_bar_close(ideas):
+    """T-2457 part 1: card first recorded minus its trigger bar's close (inbox event_at). Old code: 'not_measured'."""
+    with ideas.connect() as c:
+        bars = rd.freshness(c, DAY.isoformat(), LIMIT)["bars"]
+    # e1 30 s, e2 300 s, e3 10 s; e4 has no bar time; the replay card is left out
+    assert bars["status"] == "measured" and (bars["cards"], bars["no_bar_time"]) == (4, 1)
+    assert (bars["p50_s"], bars["p95_s"], bars["max_s"]) == (30.0, 300.0, 300.0)
 
 
 def test_alert_quality_withdrawn_within_60_s_and_repeats_of_one_setup(ideas):
@@ -128,7 +142,29 @@ def test_capture_minutes_per_dataset_and_labelled_gaps_against_the_session_so_fa
     assert named["NIFTY option chain"]["minutes"] == 220 and named["Index prices"]["share"] == round(221 / 225, 4)
     assert out["gap_minutes"] == 3
     assert out["gaps"][0] == {"from": "10:12", "to": "10:13", "minutes": 2, "reason": "market-data restarted"}
-    assert out["engine"]["status"] == "not_measured"
+    assert out["engine"]["status"] == "not_measured"   # no collector read given
+
+
+def test_t2457_engine_ticks_and_bars_per_session_minute():
+    """T-2457 part 2: the collector's per-minute counts over the F&O session minutes so far (09:15-13:00 = 225). Old
+    code: the engine line was always 'not_measured'."""
+    minutes = {}
+    t = datetime(2026, 10, 29, 9, 15, tzinfo=IST)
+    while t < NOW:
+        key = f"{t:%H:%M}"
+        if not ("10:00" <= key <= "10:02" or key == "11:30"):           # 4 minutes without a tick
+            minutes[key] = {"ticks": 40, "bars": 0 if key == "12:59" else 10}   # the last minute's bars not closed yet
+        t += timedelta(minutes=1)
+    minutes["09:10"] = {"ticks": 9, "bars": 0}                          # pre-open: outside the session minutes
+    out = rd.capture({"symbols": {}, "index_minutes": 225, "gaps": []}, None, DAY, NOW, SCHEDULE,
+                     ({"minutes": minutes}, None))["engine"]
+    assert out["status"] == "measured" and out["expected_minutes"] == 225
+    assert (out["tick_minutes"], out["bar_minutes"]) == (221, 220) and out["ticks"] == 221 * 40
+    assert out["quiet"] == [{"from": "10:00", "to": "10:02", "minutes": 3}, {"from": "11:30", "to": "11:30", "minutes": 1}]
+    down = rd.capture(None, "x", DAY, NOW, SCHEDULE, (None, "ConnectError"))["engine"]
+    assert down["status"] == "error" and "ConnectError" in down["why"]
+    empty = rd.capture(None, "x", DAY, NOW, SCHEDULE, ({"minutes": {}}, None))["engine"]
+    assert empty["status"] == "not_kept"
 
 
 def test_capture_on_a_holiday_and_when_market_data_does_not_answer():
@@ -158,7 +194,7 @@ def test_restart_latency_first_five_minutes_after_a_restart_vs_the_rest_of_the_d
         out, stack = rd.restart_latency(conn, lo, NOW.astimezone(timezone.utc), {"ORCHESTRATOR": 500.0})
     assert stack == 0 and out["restarts"] == 1 and out["level"] == "watch"
     svc = out["services"][0]
-    assert svc["service"] == "Decisions" and svc["after"]["reads"] == 6 and svc["after"]["first_ms"] == 2000.0
+    assert svc["service"] == "ideas" and svc["after"]["reads"] == 6 and svc["after"]["first_ms"] == 2000.0
     assert svc["steady"]["reads"] == 20 and svc["steady"]["p95_ms"] == 100.0 and svc["over_budget"] is True
 
 
@@ -179,7 +215,8 @@ def test_route_serves_the_day_cached_with_every_measure(tmp_path, ideas):
     client = TestClient(app)
     body = client.get("/api/operations/reliability").json()
     assert body["schema"] == rd.SCHEMA and body["day"] == "2026-10-29"
-    assert [m["id"] for m in body["measures"]] == ["freshness", "alerts", "capture", "deploys", "restart_latency"]
+    assert [m["id"] for m in body["measures"]] == ["freshness", "alerts", "capture", "deploys", "restart_latency",
+                                                     "memory"]
     assert body["measures"][2]["datasets"][0]["share"] == 1.0
     client.get("/api/operations/reliability")
     assert calls == ["2026-10-29"]                                   # cached: one build per TTL

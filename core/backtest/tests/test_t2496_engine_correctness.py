@@ -23,7 +23,8 @@ import option_charges
 from ideas.ideas.options import Contract
 from ideas.ideas.series import IST, Bar
 from backtest.core import engine, load_config
-from backtest.outcomes import label_managed_exit, label_option_trade, load_costs
+from backtest.outcomes import label_managed_exit, label_option_trade
+from option_charges import load_costs
 
 MODEL = engine.modelled_settings(load_config())
 STOP, MARKET = "STOP", "MARKET"   # backtest.outcomes entry orders (literal, so the old code fails per test)
@@ -186,6 +187,35 @@ def test_sebi_fee_halved_june_2020_to_march_2021_and_no_schedule_before_june_201
     ("NIFTY", date(2024, 5, 30), 25, "DATED_LOT"),
     ("NIFTY", date(2026, 1, 6), 65, "DATED_LOT"),
     ("BANKNIFTY", date(2025, 8, 28), 35, "DATED_LOT"),
+    # T-1192, NSE/FAOP/64625 annexure (old rows: 75 from 27 Dec 2024, 30 / 65 / 120 from Dec 2024, all inferred)
+    ("NIFTY", date(2024, 12, 26), 25, "DATED_LOT"),         # Dec 2024 monthly: existing lot
+    ("NIFTY", date(2025, 1, 2), 75, "DATED_LOT"),           # first weekly with the revised lot
+    ("NIFTY", date(2025, 1, 30), 25, "DATED_LOT"),          # Jan 2025 monthly, created before 20 Nov 2024: still 25
+    ("NIFTY", date(2025, 2, 27), 75, "DATED_LOT"),          # first revised monthly
+    ("BANKNIFTY", date(2025, 1, 29), 15, "DATED_LOT"),      # last monthly with the existing lot
+    ("BANKNIFTY", date(2025, 2, 26), 30, "DATED_LOT"),
+    ("FINNIFTY", date(2025, 1, 28), 25, "DATED_LOT"),
+    ("FINNIFTY", date(2025, 2, 25), 65, "DATED_LOT"),
+    ("MIDCPNIFTY", date(2025, 1, 27), 50, "DATED_LOT"),
+    ("MIDCPNIFTY", date(2025, 2, 24), 120, "DATED_LOT"),
+    # NSE/FAOP/67372 (28 Mar 2025): BANKNIFTY 30 -> 35, MIDCPNIFTY 120 -> 140; Apr-Jun 2025 monthlies keep the old lot
+    ("BANKNIFTY", date(2025, 6, 26), 30, "DATED_LOT"), ("BANKNIFTY", date(2025, 7, 31), 35, "DATED_LOT"),
+    ("MIDCPNIFTY", date(2025, 6, 26), 120, "DATED_LOT"), ("MIDCPNIFTY", date(2025, 7, 31), 140, "DATED_LOT"),
+    ("NIFTY", date(2025, 6, 26), 75, "DATED_LOT"), ("FINNIFTY", date(2025, 6, 24), 65, "DATED_LOT"),   # "unchanged"
+    # NSE/FAOP/70616 (3 Oct 2025) annexure: last expiries with the existing lot 23-Dec-2025 (NIFTY weekly) and
+    # 30-Dec-2025 (monthlies); first with the revised lot 06-Jan-2026 (NIFTY weekly) and 27-Jan-2026 (monthlies)
+    ("NIFTY", date(2025, 12, 23), 75, "DATED_LOT"), ("NIFTY", date(2025, 12, 30), 75, "DATED_LOT"),
+    ("NIFTY", date(2026, 1, 6), 65, "DATED_LOT"), ("NIFTY", date(2026, 1, 27), 65, "DATED_LOT"),
+    ("BANKNIFTY", date(2025, 12, 30), 35, "DATED_LOT"), ("BANKNIFTY", date(2026, 1, 27), 30, "DATED_LOT"),
+    ("FINNIFTY", date(2025, 12, 30), 65, "DATED_LOT"), ("FINNIFTY", date(2026, 1, 27), 60, "DATED_LOT"),
+    ("MIDCPNIFTY", date(2025, 12, 30), 140, "DATED_LOT"), ("MIDCPNIFTY", date(2026, 1, 27), 120, "DATED_LOT"),
+    # NSE/FAOP/32134 (31 Mar 2016) and NSE/FAOP/39012 (28 Sep 2018): BANKNIFTY 30 -> 40 from the Jul 2016 expiry,
+    # 40 -> 20 from 26 Oct 2018 (old rows: 25 for every expiry before Jul 2023)
+    ("BANKNIFTY", date(2016, 6, 30), 30, "DATED_LOT_UNVALIDATED"), ("BANKNIFTY", date(2016, 7, 28), 40, "DATED_LOT"),
+    ("BANKNIFTY", date(2018, 10, 25), 40, "DATED_LOT"), ("BANKNIFTY", date(2018, 11, 1), 20, "DATED_LOT"),
+    ("BANKNIFTY", date(2021, 6, 24), 25, "DATED_LOT_UNVALIDATED"),
+    # the live NIFTY chain (Kite instrument list, 1 Nov 2026) serves 65 for the 3 Nov 2026 expiry: the history agrees
+    ("NIFTY", date(2026, 11, 3), 65, "DATED_LOT"),
     ("RELIANCE", date(2019, 6, 27), 500, "CURRENT_CATALOGUE"),
 ])
 def test_index_lots_follow_the_contract_expiry(underlying, expiry, lot, basis):

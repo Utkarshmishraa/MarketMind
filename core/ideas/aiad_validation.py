@@ -256,7 +256,7 @@ def _call(cfg: dict[str, Any], payload: dict[str, Any], client: httpx.Client | N
             deadline = time.monotonic() + DEADLINE_SECONDS
             while time.monotonic() < deadline:
                 if _stop.wait(5):
-                    raise TimeoutError("Orchestrator shutting down")
+                    raise TimeoutError("ideas service shutting down")
                 response = client.get(f"/v1/intelligence/jobs/{job_id}", headers=headers)
                 response.raise_for_status()
                 if response.json().get("status") not in {"queued", "running"}:

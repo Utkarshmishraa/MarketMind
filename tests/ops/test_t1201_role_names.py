@@ -89,8 +89,8 @@ def test_data_folders_keep_their_names_so_no_data_moves():
                 assert mount["source"] in volumes
                 continue
             assert mount["type"] == "bind"
-            if mount["source"] == "${MARKETMIND_BOARD_DIR:?Run Run-Docker.ps1 first}":
-                continue   # T-2358: the checkout's docs folder (read-only board), not a data folder
+            if mount["source"] in ("${MARKETMIND_BOARD_DIR:?Run Run-Docker.ps1 first}", "${MARKETMIND_DEPLOY_LOG_DIR:?Run Run-Docker.ps1 first}"):
+                continue   # T-2358 / T-2589: the checkout's docs folder and the host deploy log folder (read-only), not data folders
             sources.add(mount["source"].split("}/", 1)[1].split("/", 1)[0])   # the top host folder (T-1200: server-candles/<sub>)
     assert sources == {"aiad-client", "server-state", "server-candles", "insight-session",
                        "orchestrator-state",   # T-946: only its host-written morning-check

@@ -1,14 +1,16 @@
-"""The server's news READ adapter (T-1159): AIAD owns news; /news keeps its shape and reads AIAD's store.
+"""The server's news READ adapter (T-1159): the AI app is the one news writer; /news keeps its shape and reads it.
 
-    writer = server (MARKETMIND_NEWS_WRITER=server, the rollback)  -> the old in-process feed (market_feed.list_news)
-    writer = aiad, AIAD answers OK / STALE                          -> AIAD's page (contract aiad.news.v1) mapped to the
-                                                                       legacy /news item shape the web already reads
-    writer = aiad, AIAD off / refused / UNAVAILABLE / malformed     -> the last headlines in this server's own store,
-                                                                       read-only, labelled STALE (never an error page)
+    the AI app answers OK / STALE                       -> its page (contract aiad.news.v1) mapped to the legacy /news
+                                                           item shape the web already reads
+    the AI app off / refused / UNAVAILABLE / malformed  -> the last headlines in this server's old store (news.db,
+                                                           market_feed), read-only, labelled STALE (never an error page)
 
-Every answer carries `freshness` {status, source, reason, asOf, contract}. The call to AIAD is bounded
-(NEWS_AIAD_TIMEOUT_SECONDS, default 2.5 s), so no MIA screen or decision ever waits on AIAD. The old store (news.db)
-is kept unchanged as evidence until the owner verifies the move; nothing here writes to it.
+T-1257 (lead decision 1 Nov 2026): the server's own collector and the writer switch MARKETMIND_NEWS_WRITER are deleted.
+The local copy (machine role dev) runs no news writer: its stored headlines say "stored news, not refreshed on the
+local copy", never live.
+
+Every answer carries `freshness` {status, source, reason, asOf, contract}. The call to the AI app is bounded
+(NEWS_AIAD_TIMEOUT_SECONDS, default 2.5 s), so no screen or decision ever waits on it. Nothing here writes news.db.
 """
 from __future__ import annotations
 
@@ -20,8 +22,7 @@ from typing import Any
 
 import ai_state   # T-1812: the one 'AI is off' answer (core/ai_state.py)
 from src.core.swr import SWRCache, SafeReason
-from src.services import ai_gateway, market_feed
-from src.services.news_writer import server_writes
+from src.services import ai_gateway, market_feed, market_state_service
 
 SCHEMA = "aiad.news.v1"
 MAX_PAGE = 60   # AIAD's largest page (aiad.news.contracts.MAX_PAGE)
@@ -175,7 +176,14 @@ PAGE_FRESH_SECONDS = 30.0
 # (AIAD_NEWS_INTERVAL_SECONDS, default 900 s: ai/src/aiad/news/job.py), so a page up to one run old is served at once
 # while one background read replaces it; it keeps AIAD's own freshness label (asOf = AIAD's fetch time).
 PAGE_STALE_SECONDS = 900.0
-_PAGES = SWRCache("aiad-news", _load_page, fresh_seconds=PAGE_FRESH_SECONDS, stale_seconds=PAGE_STALE_SECONDS)
+# T-2598 (live 1 Nov, Sunday: broker /news p95 962 ms, p50 145 ms; timed live, the first read after a 17-minute quiet
+# spell took 1075 ms, the next nine 8-12 ms): off-market a reader comes back after more than PAGE_STALE_SECONDS (the
+# half-hourly perf probe, an owner's occasional News view), so nearly every read waited for AIAD's answer. The one
+# time-aware rule (market_state_service.stale_limit, as /session/today, T-2298): inside the watched hours of a trading
+# day PAGE_STALE_SECONDS still applies; outside them the last page is served at once, keeping AIAD's own freshness label
+# (asOf = AIAD's fetch time), while one background read replaces it.
+_PAGES = SWRCache("aiad-news", _load_page, fresh_seconds=PAGE_FRESH_SECONDS,
+                  stale_seconds=market_state_service.stale_limit(PAGE_STALE_SECONDS))
 
 
 def _page(params: dict) -> tuple[dict | None, str]:
@@ -187,12 +195,20 @@ def _page(params: dict) -> tuple[dict | None, str]:
     return {**page, "items": list(page["items"])}, ""
 
 
+LOCAL_COPY_NEWS = "Stored news, not refreshed on the local copy"
+
+
 def _stored(reason: str, **kw: Any) -> dict:
-    """The last headlines in the server's own store, read-only, labelled STALE."""
+    """The last headlines in the server's own store, read-only, labelled STALE. T-1257: on the local copy (machine role
+    dev, where no news writer runs) the label says so instead of the AI app's reason."""
+    from shared.machine_role import machine_role
     payload = market_feed.list_news(**kw)
     payload["ingestion"] = {**(payload.get("ingestion") or {}), "refreshing": False}
-    payload["freshness"] = {"status": "STALE", "source": "server-store", "asOf": market_feed.stored_as_of(),
-                            "reason": f"{reason}; showing the last stored headlines (read-only)", "contract": None}
+    local = machine_role()[0] == "dev"
+    payload["freshness"] = {"status": "STALE", "source": "server-store",
+                            "asOf": market_feed.stored_as_of(),
+                            "reason": f"{LOCAL_COPY_NEWS} (read-only)" if local
+                            else f"{reason}; showing the last stored headlines (read-only)", "contract": None}
     return payload
 
 
@@ -201,10 +217,6 @@ def list_news(region: str, large_only: bool, include_us_macro: bool, min_sources
     """Same signature and payload as market_feed.list_news (the /news route and consolidation call it)."""
     kw = dict(region=region, large_only=large_only, include_us_macro=include_us_macro, min_sources=min_sources,
               offset=offset, limit=limit, force=False, window_hours=window_hours)
-    if server_writes():   # rollback: the server is the writer again, everything as before T-1159
-        payload = market_feed.list_news(**{**kw, "force": force})
-        payload["freshness"] = {"status": "OK", "source": "server", "asOf": payload.get("fetchedAt"), "reason": None, "contract": None}
-        return payload
     query = {"region": region, "large_only": str(bool(large_only)).lower(),
              "include_us_macro": str(bool(include_us_macro)).lower(), "min_sources": min_sources,
              "window_hours": window_hours}
@@ -222,8 +234,6 @@ def list_news(region: str, large_only: bool, include_us_macro: bool, min_sources
 
 def get_news_item(item_id: str, force: bool) -> dict | None:
     """One story's detail: AIAD's story by dedup key, else the stored legacy item (old ids are kept as evidence)."""
-    if server_writes():
-        return market_feed.get_news_item(item_id=item_id, force=force)
     if ai_gateway.configured() and len(item_id) == 32:
         try:
             response = ai_gateway.request("GET", f"/v1/news/items/{item_id}", timeout=_timeout())

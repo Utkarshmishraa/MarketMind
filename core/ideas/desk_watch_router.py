@@ -205,7 +205,7 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
             rows, loaded_at = wm.snapshot()
         contracts = _nifty_contracts(rows)
         if not contracts:
-            return {**base, "reason": "today's Kite instrument list is not loaded in the Orchestrator: no contract "
+            return {**base, "reason": "today's Kite instrument list is not loaded in the ideas service: no contract "
                                       "is named (not verified)"}
         prev = None
         try:

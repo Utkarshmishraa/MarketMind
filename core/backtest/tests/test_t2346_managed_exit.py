@@ -9,7 +9,9 @@ from ideas.ideas.options import Contract
 from ideas.ideas.params import plan_exit_spec
 from ideas.ideas.series import IST, Bar
 from backtest.core import engine, load_config, stats
-from backtest.outcomes import MANAGED_EXIT, costs_for, label_managed_exit, label_option_trade, load_costs
+from backtest.outcomes import MANAGED_EXIT, label_managed_exit, label_option_trade
+from option_charges import costs_for
+from option_charges import load_costs
 from backtest.splits import load_validation
 
 DAY, NEXT = date(2026, 10, 1), date(2026, 10, 5)

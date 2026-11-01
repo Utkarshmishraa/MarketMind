@@ -66,7 +66,7 @@ def test_switch_off_restores_option_alerts(monkeypatch):
 def test_option_idea_stored_tracked_and_approve_refused(tmp_path, cells, monkeypatch):   # noqa: F811
     from ideas.ideas import monitor
     monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 1, 10, 55, tzinfo=IST))
-    set_mode(monkeypatch, "shadow")
+    set_mode(monkeypatch, "advisory")
     store = negative_store(tmp_path / "live.sqlite3")
     good = by_key(store.save_ideas(scenario()))["good1:NEW_IDEA"]
     # still stored (and pending: the idea engine tracks its paper outcome), but never an alert
@@ -90,7 +90,7 @@ def test_every_desk_list_read_labels_option_ideas_paper_only(tmp_path, cells, mo
     care (only the approval read stamped it). Every list read the Desk uses now labels every option idea row."""
     from ideas.ideas import monitor
     monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 1, 10, 55, tzinfo=IST))
-    set_mode(monkeypatch, "shadow")
+    set_mode(monkeypatch, "advisory")
     store = negative_store(tmp_path / "live.sqlite3")
     store.save_ideas(scenario())
     with TestClient(create_app(make_settings(tmp_path / "live.sqlite3", insight=False))) as client:

@@ -8,6 +8,8 @@
 // it places, modifies or cancels no order.
 import {useQuery} from '@tanstack/react-query';
 import FactRows from '@/components/ui/FactRows';
+import ReadError from '@/components/ui/ReadError';
+import {lastGoodText} from '@/lib/read-failure';
 import {M, SIZE, deskApi} from './desk-core';
 import styles from './Desk.module.css';
 
@@ -45,8 +47,13 @@ function Drawn({v}) {
 function MarginSizeCard({request, sizing, budget, room}) {
   const q = useQuery({queryKey: ['orchestrator', SIZE_PATH, request], queryFn: () => readSizeMargin(request),
     staleTime: 60_000, retry: false, refetchOnWindowFocus: false});
-  const margin = {data: q.data ?? null, loading: q.isPending, error: q.error ? (q.error.message || 'unavailable') : ''};
-  return <Drawn v={SIZE.sizeView(sizing, {budget, room, margin})} />;
+  // T-2558: a failed margin read is the shared failed-read face with Retry for this read; the rows say "no answer"
+  // (never the raw reason, an HTTP code or an exception name)
+  const margin = {data: q.data ?? null, loading: q.isPending, error: q.error ? 'no answer' : ''};
+  return <>
+    {q.error ? <ReadError what="Kite's margin for this idea" lastGood={lastGoodText(q.dataUpdatedAt)} onRetry={() => q.refetch()} /> : null}
+    <Drawn v={SIZE.sizeView(sizing, {budget, room, margin})} />
+  </>;
 }
 
 export default function SizeCard({row, budget, room}) {

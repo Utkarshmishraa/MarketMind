@@ -43,13 +43,13 @@ def test_the_committed_switch_is_advisory_and_holds_nothing():
 
 def test_advisory_fails_closed_to_the_blocking_rule_when_the_config_is_unreadable():
     assert backtest_gate.advisory_mode({"gate": {}}) is False             # risk.yaml unreadable -> {} -> mode off
-    assert backtest_gate.advisory_mode({"gate": {"mode": "shadow"}}) is False
+    assert backtest_gate.advisory_mode({"gate": {"mode": "enforce"}}) is False
     assert backtest_gate.advisory_mode({}) is False                       # no gate block at all
 
 
 def test_switching_to_advisory_keeps_the_nightly_cache_valid():
-    """mode is routing policy: advisory hashes like shadow, so the flip does not invalidate the gate cache."""
-    base = {"mode": "shadow", "min_trades": 200}
+    """mode is routing policy: every routing mode hashes as one value, so the flip does not invalidate the gate cache."""
+    base = {"mode": "enforce_negative", "min_trades": 200}
     assert gate_store._verdict_inputs({**base, "mode": "advisory"}) == gate_store._verdict_inputs(base)
 
 

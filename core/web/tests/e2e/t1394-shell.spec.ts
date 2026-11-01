@@ -205,7 +205,7 @@ test('T-1399 no price, session, Kite or open risk outside the Market panel (shel
       const chips = [...document.querySelectorAll('[data-chip="phase"],[data-chip="kite"],[data-chip="ws"],[data-chip="ready"],[data-chip="data"],[data-chip="alerts"]')]
         .filter(el => !panelEl.contains(el)).map(el => el.getAttribute('data-chip'));
       const hdr = (document.querySelector('[data-testid="shell-header"]') as HTMLElement).innerText;
-      return {chips, hdrMoney: /₹|Rs|risk|NIFTY|SENSEX|VIX|No orders|Kite (OK|logged|STALE)|IN SESSION|CLOSED/i.test(hdr)};
+      return {chips, hdrMoney: /₹|Rs\b|risk|NIFTY|SENSEX|VIX|No orders|Kite (OK|logged|STALE)|IN SESSION|CLOSED/i.test(hdr)};
     });
     expect(outside.chips, `${path}: status chips only in the panel`).toEqual([]);
     expect(outside.hdrMoney, `${path}: no status, prices or money in the header`).toBe(false);

@@ -49,7 +49,7 @@ def set_mode(monkeypatch, mode: str, **over):
     return risk
 
 
-def committed_gate_mode(monkeypatch, mode: str = "shadow"):
+def committed_gate_mode(monkeypatch, mode: str = "advisory"):
     """The committed risk.yaml with only backtest_gate.mode changed, for tests of OTHER rules that save entry cards
     without a gate cache: in the committed enforce_negative such a card has no figure and is held (T-2077)."""
     configured, version = risk_gate.load_config()
@@ -82,7 +82,7 @@ def without_gate(text: str) -> dict:
 
 def test_committed_config_is_advisory_and_keeps_the_enforce_settings_ready():
     """T-2261 (owner, 29 Oct 2026, D-011; replaces the T-1357 enforce_negative of 22 Oct): advisory holds nothing and
-    never blocks Ready to take; the index plan stays as in shadow."""
+    never blocks Ready to take; the index plan stays as in mode off."""
     from ideas.tests.test_backtest_gate import RISK
     gate = RISK["backtest_gate"]
     assert gate["mode"] == "advisory" and gate["allow_override"] is True and gate["index_plan"] == "info_only"
@@ -114,7 +114,7 @@ def test_gate_config_version_is_unchanged_by_routing_policy(tmp_path):
         return digest.hexdigest()[:12]
 
     block = {k: v for k, v in RISK["backtest_gate"].items() if k != "index_plan"}   # the file, not the resolved gate
-    block["mode"] = "shadow"   # routing-only change: enforce hashes like the previously committed annotate mode
+    block["mode"] = "shadow"   # the Batch 2 hash input every routing mode maps to (gate_store.HASHED_MODE): the key stays
     block["allow_override"] = False   # routing-only too (T-1357 set it true for the enforce_negative holds)
     assert gate_store.gate_config_version() == batch2_version(block)
     for name in ("ideas.yaml", "strategies.yaml", "costs.yaml", "validation.yaml", "backtest.yaml"):
@@ -129,48 +129,48 @@ def test_gate_config_version_is_unchanged_by_routing_policy(tmp_path):
 
     assert version_with() == base
     assert version_with(mode="enforce", allow_override=True, index_plan="something") == base
-    assert version_with(mode="enforce_negative", allow_override=False) == base == version_with(mode="shadow")   # T-1357
+    assert version_with(mode="enforce_negative", allow_override=False) == base == version_with(mode="advisory")   # T-1357
     assert version_with(min_trades=31) != base
 
 
-def test_explicit_shadow_rows_equal_mode_off_byte_for_byte(tmp_path, gate_root, monkeypatch):
-    """Committed shadow config vs mode off over eligible, held (UNPROVEN) and lifecycle events across two passes:
+def test_explicit_advisory_rows_equal_mode_off_byte_for_byte(tmp_path, gate_root, monkeypatch):
+    """Committed advisory config vs mode off over eligible, held (UNPROVEN) and lifecycle events across two passes:
     every inbox and event row is identical except the stored verdict; every item stays PENDING_APPROVAL."""
     def run(name: str, patch_off: bool):
-        if patch_off:          # the shadow run goes first and reads gate_root's PROMOTING_RISK (shadow)
+        if patch_off:          # the advisory run goes first and reads gate_root's PROMOTING_RISK
             set_mode(monkeypatch, "off")
         else:
-            set_mode(monkeypatch, "shadow")
+            set_mode(monkeypatch, "advisory")
         store = live_store(tmp_path / f"{name}.sqlite3")
         first = scenario_ideas(1, held_stop=False)
         store.save_ideas(first)
         later = scenario_ideas(1, held_stop=True)             # second pass: the held idea's stop arrives
         store.save_ideas(later)
         return store
-    shadow = run("shadow", False)
+    advisory = run("advisory", False)
     off = run("off", True)
     drop = ("received_at",)
-    a, b = rows(tmp_path / "off.sqlite3", "notification_inbox", drop), rows(tmp_path / "shadow.sqlite3",
+    a, b = rows(tmp_path / "off.sqlite3", "notification_inbox", drop), rows(tmp_path / "advisory.sqlite3",
                                                                             "notification_inbox", drop)
     assert len(a) == len(b) == 3
     for x, y in zip(a, b):
         assert {k: v for k, v in x.items() if k != "payload_json"} == {k: v for k, v in y.items() if k != "payload_json"}
         assert json.loads(x["payload_json"]) == without_gate(y["payload_json"])
         assert x["status"] == y["status"] == "PENDING_APPROVAL"
-    ea, eb = rows(tmp_path / "off.sqlite3", "idea_events"), rows(tmp_path / "shadow.sqlite3", "idea_events")
+    ea, eb = rows(tmp_path / "off.sqlite3", "idea_events"), rows(tmp_path / "advisory.sqlite3", "idea_events")
     assert [{k: v for k, v in r.items() if k not in ("detail_json", "detected_at")} for r in ea] == \
            [{k: v for k, v in r.items() if k not in ("detail_json", "detected_at")} for r in eb]
     for x, y in zip(ea, eb):
         assert json.loads(x["detail_json"]) == without_gate(y["detail_json"])
         assert "backtest_hold" not in y["detail_json"]
-    verdicts = [json.loads(r["payload_json"]).get("backtest_gate") for r in rows(tmp_path / "shadow.sqlite3",
+    verdicts = [json.loads(r["payload_json"]).get("backtest_gate") for r in rows(tmp_path / "advisory.sqlite3",
                                                                                  "notification_inbox")]
     assert {v["verdict"] for v in verdicts if v} == {"ELIGIBLE", "HOLD"}
     assert {v["routing"] for v in verdicts if v} == {"UNCHANGED"}
-    assert shadow.inbox.counts() == off.inbox.counts() == {"PENDING_APPROVAL": 3}
+    assert advisory.inbox.counts() == off.inbox.counts() == {"PENDING_APPROVAL": 3}
 
 
-def test_shadow_budget_and_silencing_ignore_the_gate():
+def test_advisory_budget_and_silencing_ignore_the_gate():
     """The policy functions with no held set behave exactly as before (same notify / silenced events)."""
     def build():
         out = scenario_ideas(1) + scenario_ideas(2)
@@ -201,10 +201,10 @@ def stub_plan(monkeypatch):
     return plan, opening
 
 
-def test_shadow_index_plan_is_pending_exactly_as_before(tmp_path, stub_plan, monkeypatch):
+def test_advisory_index_plan_is_pending_exactly_as_before(tmp_path, stub_plan, monkeypatch):
     import asyncio
     plan, opening = stub_plan
-    set_mode(monkeypatch, "shadow")
+    set_mode(monkeypatch, "advisory")
     store = live_store(tmp_path / "live.sqlite3")
     for _ in range(2):   # idempotent re-accept every pass
         asyncio.run(plan_service(store)._post_index_plan(None, opening, date(2026, 10, 1), {"staged": {}}, []))
@@ -213,13 +213,13 @@ def test_shadow_index_plan_is_pending_exactly_as_before(tmp_path, stub_plan, mon
     assert item["payload"] == {**plan, "session": "2026-10-01"}
 
 
-def test_shadow_index_plan_recomputed_differently_later_never_fails_the_pass(tmp_path, stub_plan, monkeypatch):
+def test_advisory_index_plan_recomputed_differently_later_never_fails_the_pass(tmp_path, stub_plan, monkeypatch):
     """Live 23 Oct 13:27-14:10: after a restart the recomputed plan differed (ATR, opening bars from history), the inbox
     rejected the same id with different content and that ValueError ended every fast pass. The 09:30 card stays."""
     import asyncio
     from ideas.ideas import service as service_module
     plan, opening = stub_plan
-    set_mode(monkeypatch, "shadow")
+    set_mode(monkeypatch, "advisory")
     store = live_store(tmp_path / "live.sqlite3")
     asyncio.run(plan_service(store)._post_index_plan(None, opening, date(2026, 10, 1), {"staged": {}}, []))
     monkeypatch.setattr(service_module, "index_levels", lambda *_a, **_k: {**plan, "bearish_below": 22700.2})
@@ -247,13 +247,13 @@ def test_enforce_holds_a_hold_verdict_and_releases_an_eligible_one(tmp_path, gat
 
 
 def test_enforce_later_events_follow_the_stored_routing(tmp_path, gate_root, monkeypatch):
-    """A held entry keeps the idea held on later passes; an entry saved PENDING (e.g. in shadow, before the switch)
+    """A held entry keeps the idea held on later passes; an entry saved PENDING (e.g. in advisory, before the switch)
     keeps sending its lifecycle events for approval: the user always gets the stop of a trade they were offered."""
     store = live_store(tmp_path / "live.sqlite3")
-    set_mode(monkeypatch, "shadow")
-    store.save_ideas(scenario_ideas(1, held_stop=False))           # explicit shadow: both entries PENDING
+    set_mode(monkeypatch, "advisory")
+    store.save_ideas(scenario_ideas(1, held_stop=False))           # explicit advisory: both entries PENDING
     set_mode(monkeypatch, "enforce")
-    store.save_ideas(scenario_ideas(1, held_stop=True))            # enforce: the stop of the (shadow-offered) idea
+    store.save_ideas(scenario_ideas(1, held_stop=True))            # enforce: the stop of the (advisory-offered) idea
     stop = [i for i in store.inbox.items() if i["payload"]["event_type"] == "STOP_HIT"][0]
     assert stop["status"] == "PENDING_APPROVAL"
     other = live_store(tmp_path / "other.sqlite3")
@@ -367,7 +367,7 @@ def test_enforce_index_plan_is_information_only_and_idempotent(tmp_path, stub_pl
         assert refused.status_code == 409 and "Information only" in refused.json()["detail"]
     # a plan already accepted today (before a mode switch) is left alone, never re-accepted with new content
     other = live_store(tmp_path / "other.sqlite3")
-    set_mode(monkeypatch, "shadow")
+    set_mode(monkeypatch, "advisory")
     asyncio.run(plan_service(other)._post_index_plan(None, opening, date(2026, 10, 1), {"staged": {}}, []))
     set_mode(monkeypatch, "enforce")
     asyncio.run(plan_service(other)._post_index_plan(None, opening, date(2026, 10, 1), {"staged": {}}, []))

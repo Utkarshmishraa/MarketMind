@@ -99,6 +99,6 @@ def test_t613_budget_is_the_trackers_day_budget_and_the_route_skips_the_risk_day
     assert (s["risk_today"]["used"], s["risk_today"]["realised_net"]) == (0.0, 19493.0)
     assert "remaining" not in s["risk_today"]   # T-887: no personal daily budget
     assert "today's basis" in s["risk_today"]["source"]
-    assert "Orchestrator risk-day" in summarise(BODY, RISK)["risk_today"]["source"]   # fallback when missing
+    assert "ideas service risk-day" in summarise(BODY, RISK)["risk_today"]["source"]   # fallback when missing
     d = _client(body, risk=(None, "must not be read")).get("/api/ideas/personal/summary").json()
     assert d["risk_today"]["used"] == 0.0 and "must not be read" not in json.dumps(d)

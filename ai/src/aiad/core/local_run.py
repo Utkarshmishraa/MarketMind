@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import nullcontext
 from typing import Any
 
@@ -20,7 +20,7 @@ from aiad.hardware.planner import ResourcePlan, max_model_weight_for_gguf_probe,
 from aiad.hardware.sampler import GpuPeakSampler, PeakUsage
 from aiad.models.registry import ModelDefinition, build_registry
 from aiad.providers.ollama_discovery import DEFAULT_ENDPOINT, discover
-from aiad.providers.ollama_provider import ChatResult, ProviderError, chat
+from aiad.providers.ollama_provider import ChatResult, ProviderError, chat, chat_stream
 from aiad.storage.observations import Observation, record
 
 GIB = 1024**3
@@ -79,24 +79,18 @@ def validate_health(text: str) -> bool:
     return isinstance(data, dict) and data.get("status") == "ok"
 
 
-def run_task(
-    prompt: str,
-    conn: sqlite3.Connection,
-    *,
-    category: str = "adhoc",
-    model: str | None = None,
-    endpoint: str = DEFAULT_ENDPOINT,
-    validator: Callable[[str], bool] | None = None,
-    validator_name: str | None = None,
-    json_mode: bool = False,
-    max_tokens: int = 512,
-    timeout: float = 180.0,
-    runtime_options: Mapping[str, Any] | None = None,
-    think: bool = False,
-    sampler: Callable[[], GpuPeakSampler] | None = None,
-    transport: httpx.BaseTransport | None = None,
-    snap: HardwareSnapshot | None = None,
-) -> RunReport:
+class _Gate(BaseModel):
+    """What the one resource gate decided for a run (T-2458: shared by run_task and run_task_stream)."""
+    model_config = {"arbitrary_types_allowed": True}
+    chosen: ModelDefinition
+    rplan: ResourcePlan
+    base: dict[str, Any]
+    disc_running: list[Any]
+
+
+def _gate(endpoint: str, model: str | None, category: str, think: bool, transport: httpx.BaseTransport | None,
+          snap: HardwareSnapshot | None) -> _Gate | RunReport:
+    """snapshot -> discover -> choose model -> plan. A RunReport when the run must not start (the gate said no)."""
     snap = snap or snapshot()
     disc = discover(endpoint, transport=transport, include_gguf=should_probe_gguf(snap),
                     max_model_weight_bytes=max_model_weight_for_gguf_probe(snap),
@@ -122,24 +116,16 @@ def run_task(
         "num_ctx": rplan.num_ctx or chosen.resident_context, "strategy": rplan.strategy,
         "mode": "think" if think else "fast",
     }
-    before = next((r for r in disc.running if r.digest == chosen.digest), None)
+    return _Gate(chosen=chosen, rplan=rplan, base=base, disc_running=list(disc.running))
+
+
+def _finish(conn: sqlite3.Connection, gate: _Gate, res: ChatResult, *, endpoint: str,
+            transport: httpx.BaseTransport | None, validator: Callable[[str], bool] | None,
+            validator_name: str | None, peak: PeakUsage) -> RunReport:
+    """After the model answered: placement, truncation, validation, the observation record."""
+    chosen, base = gate.chosen, gate.base
+    before = next((r for r in gate.disc_running if r.digest == chosen.digest), None)
     fraction_before = _vram_fraction(before)
-    peak = PeakUsage()
-    try:
-        with (sampler() if sampler else nullcontext()) as samp:
-            res = chat(
-                chosen.id, [{"role": "user", "content": prompt}], endpoint=endpoint,
-                num_ctx=rplan.num_ctx, max_tokens=max_tokens, json_mode=json_mode,
-                timeout=timeout, runtime_options=runtime_options, think=think, transport=transport,
-            )
-        if samp is not None:
-            peak = samp.result()
-    except ProviderError as exc:
-        oid = record(conn, Observation(**base, outcome="error", failure_type=exc.failure_type))
-        return RunReport(
-            model_id=chosen.id, plan=rplan, outcome="error", failure_type=exc.failure_type,
-            message=str(exc), observation_id=oid,
-        )
     after = discover(endpoint, transport=transport)
     run = next((r for r in after.running if r.digest == chosen.digest), None)
     fraction = _vram_fraction(run)
@@ -169,9 +155,106 @@ def run_task(
         peak_vram_bytes=peak.peak_vram_used_bytes, peak_gpu_util_percent=peak.peak_gpu_util_percent,
     ))
     return RunReport(
-        model_id=chosen.id, plan=rplan, result=res, outcome=outcome, failure_type=ftype,
+        model_id=chosen.id, plan=gate.rplan, result=res, outcome=outcome, failure_type=ftype,
         validator=validator_name if validator else None, observation_id=oid, message=note,
     )
+
+
+def run_task(
+    prompt: str,
+    conn: sqlite3.Connection,
+    *,
+    category: str = "adhoc",
+    model: str | None = None,
+    endpoint: str = DEFAULT_ENDPOINT,
+    validator: Callable[[str], bool] | None = None,
+    validator_name: str | None = None,
+    json_mode: bool = False,
+    max_tokens: int = 512,
+    timeout: float = 180.0,
+    runtime_options: Mapping[str, Any] | None = None,
+    think: bool = False,
+    sampler: Callable[[], GpuPeakSampler] | None = None,
+    transport: httpx.BaseTransport | None = None,
+    snap: HardwareSnapshot | None = None,
+) -> RunReport:
+    gate = _gate(endpoint, model, category, think, transport, snap)
+    if isinstance(gate, RunReport):
+        return gate
+    chosen, rplan, base = gate.chosen, gate.rplan, gate.base
+    peak = PeakUsage()
+    try:
+        with (sampler() if sampler else nullcontext()) as samp:
+            res = chat(
+                chosen.id, [{"role": "user", "content": prompt}], endpoint=endpoint,
+                num_ctx=rplan.num_ctx, max_tokens=max_tokens, json_mode=json_mode,
+                timeout=timeout, runtime_options=runtime_options, think=think, transport=transport,
+            )
+        if samp is not None:
+            peak = samp.result()
+    except ProviderError as exc:
+        oid = record(conn, Observation(**base, outcome="error", failure_type=exc.failure_type))
+        return RunReport(
+            model_id=chosen.id, plan=rplan, outcome="error", failure_type=exc.failure_type,
+            message=str(exc), observation_id=oid,
+        )
+    return _finish(conn, gate, res, endpoint=endpoint, transport=transport, validator=validator,
+                   validator_name=validator_name, peak=peak)
+
+
+def run_task_stream(
+    prompt: str,
+    conn: sqlite3.Connection,
+    *,
+    category: str = "adhoc",
+    model: str | None = None,
+    endpoint: str = DEFAULT_ENDPOINT,
+    validator: Callable[[str], bool] | None = None,
+    validator_name: str | None = None,
+    max_tokens: int = 512,
+    timeout: float = 180.0,
+    runtime_options: Mapping[str, Any] | None = None,
+    transport: httpx.BaseTransport | None = None,
+    snap: HardwareSnapshot | None = None,
+) -> Iterator[tuple[str, Any]]:
+    """T-2458: run_task with the reply streamed. The SAME gate (snapshot, discovery, model choice, resource plan:
+    _gate) decides whether it may start, then ("token", text) pieces are yielded as the model writes them and finally
+    ("report", RunReport) with the same observation record as run_task (placement, truncation, validation of the
+    whole reply: _finish). A gate refusal yields only the report. A caller that stops early (it withheld a sentence)
+    closes this generator: the model request is closed (Ollama stops writing) and the observation is recorded as a
+    validation failure, never left out."""
+    gate = _gate(endpoint, model, category, False, transport, snap)
+    if isinstance(gate, RunReport):
+        yield "report", gate
+        return
+    chosen, rplan, base = gate.chosen, gate.rplan, gate.base
+    res: ChatResult | None = None
+    stream = chat_stream(chosen.id, [{"role": "user", "content": prompt}], endpoint=endpoint, num_ctx=rplan.num_ctx,
+                         max_tokens=max_tokens, timeout=timeout, runtime_options=runtime_options, transport=transport)
+    try:
+        for kind, value in stream:
+            if kind == "token":
+                yield "token", value
+            elif kind == "done":
+                res = value
+    except ProviderError as exc:
+        oid = record(conn, Observation(**base, outcome="error", failure_type=exc.failure_type))
+        yield "report", RunReport(model_id=chosen.id, plan=rplan, outcome="error", failure_type=exc.failure_type,
+                                  message=str(exc), observation_id=oid)
+        return
+    except GeneratorExit:
+        stream.close()
+        record(conn, Observation(**base, outcome="fail", failure_type=FailureType.VALIDATION_FAILURE,
+                                 validator=validator_name))
+        raise
+    if res is None:
+        oid = record(conn, Observation(**base, outcome="error", failure_type=FailureType.ENVIRONMENT_FAILURE))
+        yield "report", RunReport(model_id=chosen.id, plan=rplan, outcome="error",
+                                  failure_type=FailureType.ENVIRONMENT_FAILURE, message="the stream ended without a result",
+                                  observation_id=oid)
+        return
+    yield "report", _finish(conn, gate, res, endpoint=endpoint, transport=transport, validator=validator,
+                            validator_name=validator_name, peak=PeakUsage())
 
 
 def run_health(conn: sqlite3.Connection, **kw) -> RunReport:

@@ -34,7 +34,7 @@ def detail(n: int, kind: str) -> dict:
                          "risk_points": 2.0, "stop": 8.0, "targets": [11.0, 12.0, 13.0], "underlying_price": 1115.3},
             "level_inputs": {"atr": 32.85, "entry": 10.0, "entry_rule": "last_5m_high", "iv": 0.2871, "spot": 1115.3,
                              "stop_atr": 0.44, "strike": 1100.0 + n, "target_atr": [0.28, 0.52, 0.76], "tick": 0.05},
-            "backtest_gate": {"mode": "shadow", "verdict": "PASS", "reasons": ["SIMULATED gate record"] * 4,
+            "backtest_gate": {"mode": "advisory", "verdict": "PASS", "reasons": ["SIMULATED gate record"] * 4,
                               "family": "STAGED_BREAKOUT", "layers": {"MODELLED|5minute": {"n": 40, "t1_rate": 0.4}}}}
     if kind == "APPROACHING":
         base.update(level=1120.0, spot=1116.5, distance_atr=0.11)

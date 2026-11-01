@@ -3,8 +3,6 @@ import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
 
 const files = [
-  'StockAnalysisModal.jsx',
-  'StockDecisionPanel.jsx',
   'system/AccountsView.jsx',   // T-1198: the Accounts part of the retired legacy Settings page
   'portfolio/PortfolioPage.jsx',
 ];
