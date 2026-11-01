@@ -23,7 +23,7 @@ import {useDeskActions} from './useDeskActions';
 import {useAiCore} from './AiNote';
 import DeskList, {ListGrip, laneFoldKeys, useDeskFolds} from './DeskList';
 import DeskCase from './DeskCase';
-import {caseCards} from './deskCards';
+import {caseCards, pendingCaseCards} from './deskCards';
 import ReviewDrawer, {REVIEW_KEY} from './ReviewDrawer';
 import {DeskWatching} from './ReviewSections';
 import {useDeskLive} from './DeskLive';
@@ -308,7 +308,10 @@ export default function DeskApp() {
   const live = useMemo(() => ({desk, reads, src, now, select: setSelected, readOnly: env.readOnly, setTest: test.set, showTestRun: test.pick}), [desk, reads, src, now, env.readOnly, test.set, test.pick]);   // T-1601: what drawers read
   const boot = useBootHold(env.phone, reads, test.capAnswered);   // T-937: the phone shows the Desk once, settled
   const cards = row && T ? caseCards(row, {T, steps, head, glossary, isAcked, actions, monitor: reads.monitor, openIdea, aiCore, test: test.on, readOnly: env.readOnly, learn,
-    phone: env.phone, budget: reads.budget, riskDay: reads.riskDay, plan: reads.plan, indices: reads.indices, now, staleAfterS: reads.monitor?.config?.quote_stale_seconds ?? null}) : undefined;
+    phone: env.phone, budget: reads.budget, riskDay: reads.riskDay, plan: reads.plan, indices: reads.indices, now, staleAfterS: reads.monitor?.config?.quote_stale_seconds ?? null})
+    // T-2557: while the first monitor read is pending the case's cards show their titles and skeletons (not on a phone,
+    // where the list comes first and a case opens only from a tapped row)
+    : loading && !env.phone ? pendingCaseCards() : undefined;
   return (
     <div ref={rootRef} className={styles.root} data-testid="react-desk" data-boot={boot} data-case={row ? row.key : ''} data-test={test.on ? 'true' : undefined} data-phone={env.phone ? 'true' : undefined} data-pending={row?.src?._detail === 'loading' ? 'detail' : ''}>
       <BootMask state={boot} />
