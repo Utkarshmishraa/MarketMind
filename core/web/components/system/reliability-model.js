@@ -63,8 +63,21 @@ function alerts(m) {
   return line('alerts', 'info', text, null, notes);
 }
 
+/** T-2457: the collector's ticks and closed 1-minute bars per session minute, one plain line. */
+function engineLine(e) {
+  const run = q => `${q.from}${q.to !== q.from ? `–${q.to}` : ''}`;
+  if (e.status === 'measured' && e.expected_minutes) {
+    const quiet = list(e.quiet);
+    return `Live ticks in ${e.tick_minutes} of ${e.expected_minutes} session minutes, closed bars in ${e.bar_minutes}.`
+      + (quiet.length ? ` No tick: ${quiet.slice(0, 3).map(run).join(', ')}${e.quiet_runs > 3 ? ', …' : ''}.` : '');
+  }
+  if (e.status === 'error') return `Live ticks and bars per minute: could not check (${e.why || 'the collector did not answer'}).`;
+  if (e.status === 'not_kept') return 'Live ticks and bars per minute: not kept for this day (the collector kept no counts).';
+  return 'Live ticks and bars per minute: not recorded here.';
+}
+
 function capture(m) {
-  const engine = 'Tick tape and live bars per minute: not recorded yet (the engine keeps them per day; a per-minute count would measure it).';
+  const engine = engineLine(rec(m.engine));
   if (m.status === 'error') return {...couldNot('capture', m), notes: [engine]};
   if (m.status === 'no_session') return line('capture', 'info', `No market session on this day (${m.why}).`, null, [engine]);
   if (m.status !== 'measured') return line('capture', 'info', 'Not recorded yet: market data does not report minutes per dataset (it needs the newer market-data build).', null, [engine]);

@@ -191,10 +191,78 @@ def _last_seq_in(path: Path) -> int:
     return 0
 
 
+MINUTES_NAME = "minutes.json"
+MINUTES_WRITE_EVERY_S = 30.0
+
+
+def read_minutes(root: Path, day: date) -> dict:
+    """``{"HH:MM": {"ticks": n, "bars": m}}`` of ``day`` from its spool folder (empty when none was written)."""
+    try:
+        body = json.loads((day_dir(root, day) / MINUTES_NAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {str(k): {"ticks": int(v.get("ticks") or 0), "bars": int(v.get("bars") or 0)}
+            for k, v in (body.get("minutes") or {}).items() if isinstance(v, dict)} if isinstance(body, dict) else {}
+
+
+class MinuteCounts:
+    """T-2457 part 2: per IST minute of one day, the ticks the spool took (by receive time) and the 1-minute bars the
+    engine closed (by the bar's minute), kept in that day's spool folder (``minutes.json``, atomic replace, written at
+    most every MINUTES_WRITE_EVERY_S and on flush), so the daily reliability read can say which session minutes had no
+    tick or no bar. A restart continues the day's counts from the file. Counting only: nothing reads it on the tick
+    path, and a failed write is counted, never raised into capture."""
+
+    def __init__(self, root: Path, clock: Callable[[], float] = time.monotonic):
+        self.root = Path(root)
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._day: Optional[date] = None
+        self._minutes: dict = {}
+        self._dirty = False
+        self._written = clock()
+        self.write_errors = 0
+
+    def _switch(self, day: date) -> None:
+        if day != self._day:
+            self._write()
+            self._day, self._minutes = day, read_minutes(self.root, day)
+
+    def add(self, ts: datetime, kind: str, n: int = 1) -> None:
+        """Count ``n`` of ``kind`` ('ticks' or 'bars') in the IST minute of ``ts``."""
+        local = ts.astimezone(IST)
+        with self._lock:
+            self._switch(local.date())
+            row = self._minutes.setdefault(f"{local:%H:%M}", {"ticks": 0, "bars": 0})
+            row[kind] += n
+            self._dirty = True
+            if self._clock() - self._written >= MINUTES_WRITE_EVERY_S:
+                self._write()
+
+    def flush(self) -> None:
+        with self._lock:
+            self._write()
+
+    def _write(self) -> None:
+        self._written = self._clock()
+        if not self._dirty or self._day is None:
+            return
+        try:
+            d = day_dir(self.root, self._day)
+            d.mkdir(parents=True, exist_ok=True)
+            tmp = d / (MINUTES_NAME + ".tmp")
+            tmp.write_text(json.dumps({"day": self._day.isoformat(), "minutes": self._minutes}, separators=(",", ":")),
+                           encoding="utf-8")
+            os.replace(tmp, d / MINUTES_NAME)
+            self._dirty = False
+        except OSError:
+            self.write_errors += 1   # counting never stops capture; the next write tries again
+
+
 class SpoolWriter:
     """Append-only, thread-safe, one file per IST hour of receive time."""
 
-    def __init__(self, root: Path, fsync_every_s: float = 1.0, clock: Callable[[], float] = time.time):
+    def __init__(self, root: Path, fsync_every_s: float = 1.0, clock: Callable[[], float] = time.time,
+                 counts: Optional[MinuteCounts] = None):
         self.root = Path(root)
         self.fsync_every_s = float(fsync_every_s)
         self._clock = clock
@@ -207,6 +275,7 @@ class SpoolWriter:
         self._dirty = False
         self.appended = 0
         self.errors = 0
+        self.counts = counts   # T-2457: ticks per IST minute of the day (MinuteCounts), or None
 
     @property
     def last_seq(self) -> int:
@@ -243,6 +312,8 @@ class SpoolWriter:
                 self._fh.write(encode(self._seq, t).encode("utf-8") + b"\n")
                 self.appended += 1
                 self._dirty = True
+                if self.counts is not None:
+                    self.counts.add(t.ts_recv, "ticks")
             if self._fh is not None:
                 self._fh.flush()
                 self._maybe_fsync()
@@ -292,6 +363,8 @@ class SpoolWriter:
                 self._fh.close()
                 self._fh = None
                 self._path = None
+        if self.counts is not None:
+            self.counts.flush()
 
 
 # --- when ticks are spooled (T-1606) -----------------------------------------------------------------------------------

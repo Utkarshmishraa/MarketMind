@@ -142,7 +142,29 @@ def test_capture_minutes_per_dataset_and_labelled_gaps_against_the_session_so_fa
     assert named["NIFTY option chain"]["minutes"] == 220 and named["Index prices"]["share"] == round(221 / 225, 4)
     assert out["gap_minutes"] == 3
     assert out["gaps"][0] == {"from": "10:12", "to": "10:13", "minutes": 2, "reason": "market-data restarted"}
-    assert out["engine"]["status"] == "not_measured"
+    assert out["engine"]["status"] == "not_measured"   # no collector read given
+
+
+def test_t2457_engine_ticks_and_bars_per_session_minute():
+    """T-2457 part 2: the collector's per-minute counts over the F&O session minutes so far (09:15-13:00 = 225). Old
+    code: the engine line was always 'not_measured'."""
+    minutes = {}
+    t = datetime(2026, 10, 29, 9, 15, tzinfo=IST)
+    while t < NOW:
+        key = f"{t:%H:%M}"
+        if not ("10:00" <= key <= "10:02" or key == "11:30"):           # 4 minutes without a tick
+            minutes[key] = {"ticks": 40, "bars": 0 if key == "12:59" else 10}   # the last minute's bars not closed yet
+        t += timedelta(minutes=1)
+    minutes["09:10"] = {"ticks": 9, "bars": 0}                          # pre-open: outside the session minutes
+    out = rd.capture({"symbols": {}, "index_minutes": 225, "gaps": []}, None, DAY, NOW, SCHEDULE,
+                     ({"minutes": minutes}, None))["engine"]
+    assert out["status"] == "measured" and out["expected_minutes"] == 225
+    assert (out["tick_minutes"], out["bar_minutes"]) == (221, 220) and out["ticks"] == 221 * 40
+    assert out["quiet"] == [{"from": "10:00", "to": "10:02", "minutes": 3}, {"from": "11:30", "to": "11:30", "minutes": 1}]
+    down = rd.capture(None, "x", DAY, NOW, SCHEDULE, (None, "ConnectError"))["engine"]
+    assert down["status"] == "error" and "ConnectError" in down["why"]
+    empty = rd.capture(None, "x", DAY, NOW, SCHEDULE, ({"minutes": {}}, None))["engine"]
+    assert empty["status"] == "not_kept"
 
 
 def test_capture_on_a_holiday_and_when_market_data_does_not_answer():

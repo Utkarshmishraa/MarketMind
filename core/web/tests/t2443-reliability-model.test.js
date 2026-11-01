@@ -16,7 +16,9 @@ const measured = () => ({
       repeat_examples: [{kind: 'LIQUIDITY_WORSENED', symbol: 'TCS', firings: 2}]},
     {id: 'capture', status: 'measured', level: 'watch', expected_minutes: 225, gap_minutes: 2,
       datasets: [{name: 'NIFTY option chain', minutes: 220, expected: 225, share: 0.9778}, {name: 'Index prices', minutes: 223, expected: 225, share: 0.9911}],
-      gaps: [{from: '10:12', to: '10:13', minutes: 2, reason: 'market-data restarted'}], engine: {status: 'not_measured'}},
+      gaps: [{from: '10:12', to: '10:13', minutes: 2, reason: 'market-data restarted'}],
+      engine: {status: 'measured', expected_minutes: 225, tick_minutes: 221, bar_minutes: 220, quiet_runs: 2,
+        quiet: [{from: '10:00', to: '10:02', minutes: 3}, {from: '11:30', to: '11:30', minutes: 1}]}},
     {id: 'deploys', status: 'not_available', level: 'info', stack_restarts: 2, last_deploy: {kind: 'deploy', sha: 'd4127a602', at: '2026-10-29T10:41:54+00:00'}},
     {id: 'restart_latency', status: 'measured', level: 'watch', restarts: 1, after_seconds: 300, services: [
       {service: 'ideas', restarts: 1, after: {reads: 6, p50_ms: 2002, p95_ms: 2005, first_ms: 2000}, steady: {reads: 20, p50_ms: 100, p95_ms: 100}, budget_ms: 500, over_budget: true}]},
@@ -40,7 +42,8 @@ describe('T-2443 daily reliability card', () => {
     expect(l.alerts.notes).toContain('Withdrawn: PRESTIGE (entry) after 20 s.');
     expect(l.alerts.notes).toContain('Repeated: TCS liquidity worsened fired 2 times.');
     expect(l.capture.text).toBe('Lowest: NIFTY option chain, 220 of 225 session minutes (98%). 2 minutes not recorded, labelled: 10:12–10:13 (market-data restarted).');
-    expect(l.capture.notes.at(-1)).toMatch(/^Tick tape and live bars per minute: not recorded yet/);
+    // T-2457: the collector's ticks and bars per session minute (fails on the old 'not recorded yet' note)
+    expect(l.capture.notes.at(-1)).toBe('Live ticks in 221 of 225 session minutes, closed bars in 220. No tick: 10:00–10:02, 11:30.');
     expect(l.deploys.text).toMatch(/^Not available here: deploys, rollbacks, hotfixes and minutes off the last good build/);
     expect(l.deploys.notes[0]).toMatch(/the whole app restarted 2 times this day/);
     expect(l.deploys.notes[1]).toBe('The last deploy finished Thu 29 Oct at 16:11.');
