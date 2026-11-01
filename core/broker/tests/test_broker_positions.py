@@ -76,6 +76,31 @@ def test_positions_normalised_with_derived_contract_fields_and_get_only():
     assert len(body["open"]) == 2 and len(body["net"]) == 3  # quantity 0 = closed today, kept in net only
 
 
+def test_positions_on_exchanges_without_a_session_schedule_are_listed_apart():
+    """T-2434: MCX / CDS / BCD have no session in shared.session and never appeared in the owner's recorded trades; old
+    code counted an MCX row as an open position (and fetched the MCX instrument list for it)."""
+    mcx = {"tradingsymbol": "CRUDEOIL26NOVFUT", "exchange": "MCX", "instrument_token": 99, "product": "NRML",
+           "quantity": 100, "average_price": 5000, "last_price": 5010, "pnl": 1000}
+    body_in = {"net": [*POSITIONS["net"], mcx], "day": [mcx]}
+    calls = []
+
+    def respond(request):
+        calls.append(request.url.path)
+        if request.url.path == "/portfolio/positions":
+            return httpx.Response(200, json={"status": "success", "data": body_in})
+        if request.url.path == "/api/market/instruments/NFO":
+            return httpx.Response(200, json={"provider": "KITE", "exchange": "NFO", "instruments": []})
+        return httpx.Response(404)
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        body = bp.positions(client)
+    assert all(r["exchange"] != "MCX" for r in body["open"] + body["net"] + body["day"])
+    assert len(body["open"]) == 2 and len(body["net"]) == 3
+    assert body["other_exchanges"] == [{"exchange": "MCX", "tradingsymbol": "CRUDEOIL26NOVFUT", "quantity": 100}]
+    assert any("MCX" in line and "not counted" in line for line in body["limitations"])
+    assert not any("MCX" in path for path in calls)                 # no MCX instrument list is read
+    assert bp.SESSION_EXCHANGES == {"NSE", "BSE", "NFO", "BFO"}
+
+
 def test_unresolved_derivative_keeps_numbers_null():
     row = {"tradingsymbol": "TCS26OCT4000PE", "exchange": "NFO", "quantity": -150, "last_price": 12}
     out = bp.normalise_position(row, None)

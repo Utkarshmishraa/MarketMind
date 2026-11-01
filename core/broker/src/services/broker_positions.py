@@ -38,7 +38,13 @@ IST = ZoneInfo("Asia/Kolkata")
 log = logging.getLogger(__name__)
 
 SESSION_INVALID = "Kite session not valid on this machine today (T-207)"
-DERIVATIVE_EXCHANGES = {"NFO", "BFO", "MCX", "CDS", "BCD"}
+DERIVATIVE_EXCHANGES = {"NFO", "BFO"}
+# T-2434: the exchanges whose sessions the one session owner (shared.session) knows: NSE / BSE cash and their F&O.
+# MCX (commodities, trades to ~23:30 IST) and CDS / BCD (currency) have no session schedule here, and none appeared in
+# the owner's recorded positions or orders (tracker store backup of 30 Oct 2026, 15-30 Oct: positions NFO 171, NSE 1;
+# orders NFO 417, BFO 1, NSE 1). Their rows are not counted as positions; they are listed apart (``other_exchanges``),
+# never silently dropped.
+SESSION_EXCHANGES = frozenset({"NSE", "BSE", "NFO", "BFO"})
 CSV_REQUIRED = ("symbol", "trade_date", "exchange", "trade_type", "quantity", "price", "trade_id", "order_id",
                 "order_execution_time")
 
@@ -658,6 +664,11 @@ def positions(client: httpx.Client | None = None) -> dict:
     net, day = data.get("net") or [], data.get("day") or []
     if not isinstance(net, list) or not isinstance(day, list):
         raise KiteUnavailable("Kite positions body has an unexpected shape")
+    other = sorted({str(r.get("exchange")) for r in net + day} - SESSION_EXCHANGES)
+    other_rows = [{"exchange": r.get("exchange"), "tradingsymbol": r.get("tradingsymbol"), "quantity": r.get("quantity")}
+                  for r in net if str(r.get("exchange")) in other]
+    net = [r for r in net if str(r.get("exchange")) in SESSION_EXCHANGES]
+    day = [r for r in day if str(r.get("exchange")) in SESSION_EXCHANGES]
     _note_fills_change(net)
     catalogue: dict[int, dict] = {}
     for exchange in sorted({str(r.get("exchange")) for r in net + day} & DERIVATIVE_EXCHANGES):
@@ -667,7 +678,10 @@ def positions(client: httpx.Client | None = None) -> dict:
     return {"status": "AVAILABLE", "source": "KITE", "personal": True,
             "as_of": datetime.now(timezone.utc).isoformat(),
             "open": [r for r in net_rows if r["quantity"]], "net": net_rows, "day": day_rows,
+            "other_exchanges": other_rows,
             "limitations": ["Kite positions carry no opening time; opened_at is unknown here.",
+                            *([f"Positions on {', '.join(other)} are listed under other_exchanges, not counted: "
+                               "MarketMind tracks NSE / BSE sessions only (T-2434)."] if other else []),
                             "average_price for carried positions is Kite's net average, not a verified entry.",
                             "Unknown numbers are null, never 0."]}
 
