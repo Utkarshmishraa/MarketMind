@@ -62,11 +62,11 @@ describe('the one poll cadence (lib/poll-cadence)', () => {
     expect(periodOf('kiteStatus', undefined)).toBe(60_000);
     expect(periodOf('shellHealth', undefined)).toBe(60_000);
     expect(periodOf('shellStream', undefined)).toBe(OFF_MARKET_POLL_MS);
-    expect(periodOf('monitorAlerts', undefined)).toBe(120_000);
+    expect(periodOf('monitor', undefined)).toBe(120_000);   // T-2592: the tab's one /monitor read
     expect(alertsPollMs(false)).toBe(120_000);   // a hidden tab with the stream down polled every 15 s all night
     expect(alertsPollMs(false, LIVE)).toBe(ALERTS_POLL_MS);
     at(LIVE);
-    for (const name of ['sessionMode', 'kiteStatus', 'shellHealth', 'shellStream', 'monitorAlerts']) expect(periodOf(name, undefined)).toBe(15_000);
+    for (const name of ['sessionMode', 'kiteStatus', 'shellHealth', 'shellStream', 'monitor']) expect(periodOf(name, undefined)).toBe(15_000);
   });
 
   it('#10 market reads (Insight, Dashboard, Charts, Desk) slow off-market; other live reads keep their period', () => {

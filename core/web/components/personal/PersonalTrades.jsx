@@ -12,7 +12,7 @@
 // Decision support only: nothing here places, modifies or cancels an order.
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {useSearchParams} from 'next/navigation';
-import {defaultRange, fmtInt, isNum} from '@/lib/personal-trades';
+import {defaultRange, fmtInt, isNum, kiteDisplayName} from '@/lib/personal-trades';
 import {exactMoney, fixed} from '@/lib/ui-core/money.js';
 import {byRiskAtStop} from '@/lib/open-risk';
 import {markRefreshed, useMiaRefresh} from '@/lib/mia-refresh';
@@ -26,7 +26,8 @@ import {newestTime} from '@/lib/ui-core/viewer-prefs.js';
 import {readLearn} from '@/components/shell/learn';
 import {useNow} from '../ui/use-now';
 import {useMonitorFeed} from '../alerts-global/monitor-feed';
-import {tradeAlertsView} from './trade-alerts';
+import {needsYouTier, tradeAlertLines} from '@/lib/alert-view';   // T-2592: the one alert view-model
+import {plainLabel} from '@/lib/ui-core/plain-words.js';
 import {
   ageText, closedSummary, isHoldingsSale, istDay, istHM, istHMS, matchesFilter, readPlan, rowView, UNAVAILABLE,
 } from './model';
@@ -188,9 +189,11 @@ function ListFooter({strip, demo, positionsError, reconcile, breakdown}) {
   </footer>;
 }
 
+// T-2592: the Trades name and word formats of the alert lines (lib/alert-view.js tradeAlertLines applies the rule)
+const TRADE_ALERT_WORDS = {nameOf: tradingsymbol => kiteDisplayName({tradingsymbol}), wordOf: plainLabel};
 /** T-1184: today's alerts on your own trades (moved off the Desk). The shell's one alerts feed; acknowledge in the Alert box. */
 function TradeAlerts({now}) {
-  const v = tradeAlertsView(useMonitorFeed(), now);
+  const v = tradeAlertLines(useMonitorFeed(), now, TRADE_ALERT_WORDS);
   return <section className={styles.alerts} aria-label="Alerts on your trades" data-testid="pt-alerts" data-state={v.state}>
     <h3 className={styles.laneHead}>Alerts on your trades</h3>
     {v.state === 'loading' ? <p className={styles.dim}>Reading alerts…</p>
@@ -210,13 +213,11 @@ const CLOSED_TODAY_EMPTY = {state: 'none', title: 'No trades closed today', toda
 const openEmpty = strip => (strip?.lastSync ? {state: 'none', title: 'No open positions', reason: 'Kite reports nothing open right now.', today: true}
   : {state: 'waiting', what: 'your Kite positions', reason: 'The Trade Tracker has not read Kite fills yet.'});
 
-// the row chips that need the trader now (model.rowChip): a critical (stop reached, time exit) or action tier
-const NEEDS_YOU = new Set(['critical', 'action']);
 /** T-2507 C (design 8.2): Today's list. Needs you (stop reached, time exit, no stop, expires today, plan exit, early exit,
  * target hit) leads, then Open, Carried and Closed today. Open rows are by urgency then the biggest loss, or by the money
  * at risk at the stop with ?sort=risk (the header total's link; lib/open-risk.js byRiskAtStop). */
 export function todaySections(lanes, ctx, {sortByRisk = false} = {}) {
-  const urgent = r => NEEDS_YOU.has(rowView(r, ctx).chip.tier);
+  const urgent = r => needsYouTier(rowView(r, ctx).chip.tier);   // a critical or action chip (lib/alert-view.js)
   const order = rows => (sortByRisk ? byRiskAtStop(rows, r => r.p) : riskFirst(rows, ctx));
   const live = [...lanes.open, ...lanes.carried];
   return {needs: order(live.filter(urgent)), open: order(lanes.open.filter(r => !urgent(r))), carried: order(lanes.carried.filter(r => !urgent(r))),

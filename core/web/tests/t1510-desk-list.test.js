@@ -7,6 +7,7 @@ import {createRequire} from 'node:module';
 import {describe, expect, it} from 'vitest';
 import {HISTORY_LANE, deskSections} from '../components/chart/desk-list.js';
 import {DATASETS} from '../hooks/query-core';
+import {DESK_MONITOR_PATH} from '../components/alerts-global/monitor-paths.js';
 import {railModel} from '../components/chart/model.js';
 
 const require = createRequire(import.meta.url);
@@ -85,7 +86,7 @@ describe('T-1510 the Charts list is the Desk list', () => {
     const {SOURCES} = require('../lib/desk-logic/desk-sources.js');
     expect(DATASETS.deskIdeas.path).toBe(SOURCES.ideas.url);
     expect(DATASETS.deskInbox.path).toBe(SOURCES.history.url);
-    expect(DATASETS.monitorDesk.path).toBe(SOURCES.monitor.url);
+    expect(DESK_MONITOR_PATH).toBe(SOURCES.monitor.url);   // T-2592: the Desk view of the one monitor dataset
     const items = [{event_id: 'a', status: 'APPROVED', category: 'IDEA', decided_at: at('10:00'), payload: {event_type: 'ACTIVATED'}},
       {event_id: 'b', status: 'PENDING_APPROVAL', category: 'IDEA', decided_at: at('10:00'), payload: {event_type: 'ACTIVATED'}},
       {event_id: 'c', status: 'APPROVED', category: 'IDEA', decided_at: '2026-10-07T10:00:00+05:30', payload: {event_type: 'ACTIVATED'}}];

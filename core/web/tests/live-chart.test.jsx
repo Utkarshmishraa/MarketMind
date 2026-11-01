@@ -305,9 +305,9 @@ describe("the Premium view asks the server for the contract on its own exchange 
 });
 
 describe('the Charts ideas, legs and Desk list are the shared datasets (T-586 follow-up: one read per browser)', () => {
-  it('reads deskIdeas / personalPositions / monitorDesk / deskInbox and opens no event stream or poll of its own', () => {
+  it('reads deskIdeas / personalPositions / monitor (its Desk view) / deskInbox and opens no event stream or poll of its own', () => {
     const src = readFileSync(new URL('../components/chart/LiveChart.jsx', import.meta.url), 'utf8');
-    for (const name of ['deskIdeas', 'personalPositions', 'monitorDesk', 'deskInbox']) expect(src).toContain(`useDataset('${name}'`);
+    for (const name of ['deskIdeas', 'personalPositions', 'monitor', 'deskInbox']) expect(src).toContain(`useDataset('${name}'`);
     // the change events reach these reads through the tab's data hub (hooks/query-core useDataHubBridge), not a second stream
     expect(src).not.toMatch(/new\s+EventSource|EventSourceClass|startIdeasPoll|\/api\/trades\/personal\/positions/);
   });

@@ -18,7 +18,8 @@ const DeskApp = dynamic(() => import('@/components/desk/DeskApp'), {ssr: false,
 export default function OrchestratorPage() {
   const client = useQueryClient();
   const [mounted, setMounted] = useState(false);
-  useEffect(() => { startDeskReads(client); setMounted(true); }, [client]);
+  // T-2592: the Desk view of the tab's one /monitor read is claimed while this page is drawn (released on leaving)
+  useEffect(() => { const release = startDeskReads(client); setMounted(true); return release; }, [client]);
   return (
     <main className="insight-embed-page orchestrator-full-bleed" data-testid="orchestrator-desk-page" data-desk="new">
       <PageHeader title="Desk" />

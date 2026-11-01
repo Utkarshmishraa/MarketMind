@@ -1,6 +1,6 @@
 'use client';
-// T-1269: the shell publishes its compact ETag-backed view=alerts answer and acknowledgement state. The Dashboard's
-// full monitor read has its own React Query key; this feed is only for alerts and ack state shared with the top bar.
+// T-1269: the shell publishes its ETag-backed /monitor answer and acknowledgement state. T-2592: that answer is the tab's
+// one /monitor read (view=alerts, or view=desk on a Desk tab; hooks/query-core DATASETS.monitor is the same request).
 // Shape: {data, error, at} plus {acks} = {acks: [{key, acked}]} for the alert keys the shell looked up.
 import {useSyncExternalStore} from 'react';
 

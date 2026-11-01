@@ -10,7 +10,7 @@ import {QUERY_KEYS} from '@/hooks/query-core';
 import {sessionPeriod} from '@/lib/poll-cadence';
 import {checkCall, checkView, DEFAULT_OUTSIDE_SOURCE, fetchWatchlist, markCall, saveCall, searchContracts} from '../paper-ledger/outside-calls';
 import OutsideSourceField from '../paper-ledger/OutsideSourceField';
-import {WATCHLIST_LABEL, contractOptions, watchlistView} from './outside-watchlist-model';
+import {WATCHLIST_LABEL, actionConfirmed, contractOptions, watchlistView} from './outside-watchlist-model';
 import s from './DeskOutsideWatchlist.module.css';
 
 const EMPTY = {q: '', contract: null, entryKind: 'ABOVE', entry: '', entryLow: '', entryHigh: '', stop: '', targets: '', lot: '',
@@ -130,7 +130,10 @@ export default function DeskOutsideWatchlist({fetcher = fetch}) {
   const [adding, setAdding] = useState(false);
   const [said, setSaid] = useState('');
   const view = watchlistView(q.data);
-  async function onMark(id, mark) {
+  async function onMark(id, action) {
+    // T-2425: Withdraw asks once (the browser's confirm); nothing is sent when the trader says no
+    if (!actionConfirmed(action, q => typeof window !== 'undefined' && window.confirm(q))) return;
+    const {mark} = action;
     try { await markCall(fetcher, id, mark); setSaid(''); q.refetch(); }
     catch (error) { setSaid(`Not changed: ${error.message}`); }
   }
@@ -150,7 +153,7 @@ export default function DeskOutsideWatchlist({fetcher = fetch}) {
         <span className={s.muted}>{c.state} · from {c.source}{c.called ? ` · added ${c.called}` : ''}</span>
         {c.lines.map(([k, v]) => <span key={k}>{k}: {v}</span>)}
         <Verdict view={c.verdict} />
-        <div className={s.row}>{c.actions.map(a => <button key={a.mark} type="button" onClick={() => onMark(c.id, a.mark)} data-testid={`outside-mark-${a.mark}`}>{a.label}</button>)}</div>
+        <div className={s.row}>{c.actions.map(a => <button key={a.mark} type="button" onClick={() => onMark(c.id, a)} data-testid={`outside-mark-${a.mark}`}>{a.label}</button>)}</div>
       </li>)}</ul> : <p className={s.muted}>Nothing on your watchlist. Add a call you got from Liquide or Telegram.</p>}
     </> : null}
     {said ? <p role="status">{said}</p> : null}

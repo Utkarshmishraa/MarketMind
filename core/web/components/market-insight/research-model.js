@@ -15,6 +15,7 @@ import {signedNumber} from '@/lib/ui-core/money.js';
 import {numberText} from '@/lib/ui-core/fact-format.js';
 import {plainLabel} from '@/lib/ui-core/plain-words.js';
 import {orderedSections} from '@/lib/urgency';
+import {RELAY} from './lib/api';
 
 export const RESEARCH_PAGE = 'research';
 export const DEFAULT_SYMBOL = 'NIFTY';
@@ -137,4 +138,6 @@ export const contractChartHref = c => `/chart?${new URLSearchParams({symbol: c.t
 /** The symbol on the Charts page (an index by its name, a stock by its symbol: parseChartLink). */
 export const chartHref = symbol => `/chart?${new URLSearchParams({symbol: String(symbol || '')}).toString()}`;
 /** The symbol's stories on the News page (`/news?symbol=`, the News page's filter). */
+// T-2456 part 2: the stock's one quote read (market-data's NSE batch through the read-only relay, lib/relay-paths.js)
+export const stockQuoteUrl = symbol => `${RELAY}/market/quotes?${new URLSearchParams({symbols: `NSE:${String(symbol || '').toUpperCase()}`})}`;
 export const newsHref = symbol => `/news?${new URLSearchParams({symbol: String(symbol || '')}).toString()}`;

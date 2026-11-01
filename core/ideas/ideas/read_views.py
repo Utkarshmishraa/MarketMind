@@ -493,8 +493,12 @@ ALERTS_VIEW_DERIVED_DETAIL = ("quote_age_seconds", "level")
 # position_id / key / name / tradingsymbol / link.idea_id: alert to position match; current_stop / stop / ltp: the banner
 # line; closing / quote_stale / quote_age_seconds / avg_price / side / targets: alerts-fx's fallback checks, which run
 # only when alerts_derived is not a list (the alert service unreadable)
+# underlying / symbol (T-2592): the Dashboard's news match of your open trades (core/web/lib/story-match.js monitorSymbols)
 ALERTS_VIEW_ACTIVE_KEYS = ("position_id", "key", "name", "tradingsymbol", "current_stop", "stop", "ltp", "closing",
-                           "quote_stale", "quote_age_seconds", "avg_price", "side", "targets")
+                           "quote_stale", "quote_age_seconds", "avg_price", "side", "targets", "underlying", "symbol")
+# T-2592 (target architecture view 03, one /monitor read per tab): the Dashboard reads this view too (its own
+# view=dashboard is deleted); counts.queue is its "Ideas on the Desk" count (components/dashboard/model.js deskWaiting)
+ALERTS_VIEW_COUNT_KEYS = ("queue",)
 ALERTS_VIEW_EVIDENCE_KEYS = ("state", "reason")   # T-2513: the Trades evidence chip
 TRAIL_EVENT_TYPES = ("STOP_TRAILED", "TRAIL_MOVED", "STOP_TO_COST")   # alerts-fx trailHistory (T-1115 banner detail)
 TRAIL_EVENT_KEYS = ("event_type", "type", "kind", "event_at", "at", "created_at")
@@ -563,16 +567,18 @@ def _derived_row(row: dict) -> dict:
 
 
 def alerts_view(result: dict) -> dict:
-    """T-1267 / T-1269: the /monitor body for view=alerts, the app shell's global alerts poll on every page but the
-    Dashboard (which keeps the full read under its own query key). Same key names as the full body, rows trimmed to
-    the fields the shell reads (ALERTS_VIEW_* above): `alerts` and `alerts_derived` (null stays null: the alert service
-    was unreadable), `active` (null stays null: Tracker unreadable), `queue.items`, `alerts_policy` and
-    `alert_stats.flood`. Prices, P&L, closed_today, the other queue lanes and card evidence are left out, so its ETag
+    """T-1267 / T-1269: the /monitor body for view=alerts, the app shell's global alerts poll on every page; T-2592: the
+    Dashboard reads the same answer (one /monitor read per tab; the Desk and the Charts list read view=desk, which
+    carries every field below too). Same key names as the full body, rows trimmed to the fields the shell and the
+    Dashboard read (ALERTS_VIEW_* above): `alerts` and `alerts_derived` (null stays null: the alert service was
+    unreadable), `active` (null stays null: Tracker unreadable), `queue.items`, `alerts_policy`, `alert_stats.flood`
+    and `counts.queue`. Prices, P&L, closed_today, the other queue lanes and card evidence are left out, so its ETag
     changes only when one of these does (an open leg's ltp does change it). Same build."""
     queue = result.get("queue") or {}
     derived = result.get("alerts_derived")
     active = result.get("active")
     stats = result.get("alert_stats")
+    counts = _pick(result.get("counts"), ALERTS_VIEW_COUNT_KEYS)
     return {"mode": result.get("mode"), "as_of": result.get("as_of"), "view": "alerts",
             "alerts": [_pick(a, ALERTS_VIEW_ALERT_KEYS) for a in result.get("alerts") or [] if isinstance(a, dict)],
             "alerts_derived": [_derived_row(d) for d in derived if isinstance(d, dict)]
@@ -580,54 +586,14 @@ def alerts_view(result: dict) -> dict:
             "active": [_alerts_active_row(r) for r in active if isinstance(r, dict)] if isinstance(active, list) else active,
             "queue": {"items": [_alerts_queue_row(i) for i in queue.get("items") or [] if isinstance(i, dict)]},
             "alerts_policy": result.get("alerts_policy") or {},
-            "alert_stats": {"flood": bool(stats.get("flood")) if isinstance(stats, dict) else False}}
-
-
-# T-2128 contract: view=dashboard carries, under the FULL body's own key names, only what the Dashboard reads
-# (core/web/components/dashboard: model.js deskWaiting, template.js newsView through lib/story-match.js monitorSymbols):
-# the open positions' underlyings, every queue.items row's name and contract, counts and the reasons.
-# T-2509 F7 (design 8.2 Dashboard "Ideas on the Desk: 2 ready"): each queue row carries the Desk's one take-or-watch
-# verdict (ideas/ideas/desk_action.py, stamped on the build) as desk_action READY | NOT_TAKEABLE with its one reason, so
-# the Dashboard counts the ready ideas without a rule of its own. The fields no Dashboard reader uses any more are gone
-# (closed_today, the queue rows' liquidity quote, risk_gate premium_chase and payload.price). The default body stays
-# for its other readers (probe, smoke); the lanes are not changed.
-DASHBOARD_VIEW_TOP_KEYS = ("mode", "as_of", "counts", "active_reason")
-DASHBOARD_VIEW_ACTIVE_KEYS = ("position_id", "key", "underlying", "symbol", "tradingsymbol", "quote_age_seconds",
-                              "quote_state")   # quote age / state: the snapshot ages every view's active rows
-DASHBOARD_VIEW_QUEUE_KEYS = ("event_id", "symbol", "title", "segment")
-DASHBOARD_VIEW_CONTRACT_KEYS = ("display_name", "tradingsymbol", "underlying")
-DASHBOARD_ACTION = {"TAKE": "READY", "WATCH": "NOT_TAKEABLE"}
-
-
-def _dashboard_queue_row(item: dict) -> dict:
-    out = _pick(item, DASHBOARD_VIEW_QUEUE_KEYS)
-    pay = item.get("payload")
-    if isinstance(pay, dict) and isinstance(pay.get("contract"), dict):
-        out["payload"] = {"contract": _pick(pay["contract"], DASHBOARD_VIEW_CONTRACT_KEYS)}
-    action = DASHBOARD_ACTION.get(str(item.get("desk_action") or ""))
-    if action is not None:
-        out["desk_action"] = action
-        out["desk_reason"] = item.get("why_take") if action == "READY" else item.get("watch_reason")
-    return out
-
-
-def dashboard_view(result: dict) -> dict:
-    """T-2128: the /monitor body for view=dashboard (the Dashboard's monitorDashboard read): DASHBOARD_VIEW_* above.
-    `active` null stays null (Tracker unreadable); the other queue lanes and every card's evidence are left out. Same
-    build as every other view; nothing in the build is changed."""
-    queue = result.get("queue") or {}
-    active = result.get("active")
-    return {**_pick(result, DASHBOARD_VIEW_TOP_KEYS), "view": "dashboard",
-            "active": [_pick(r, DASHBOARD_VIEW_ACTIVE_KEYS) for r in active if isinstance(r, dict)]
-            if isinstance(active, list) else active,
-            "queue": {"items": [_dashboard_queue_row(i) for i in queue.get("items") or [] if isinstance(i, dict)]}}
+            "alert_stats": {"flood": bool(stats.get("flood")) if isinstance(stats, dict) else False},
+            **({"counts": counts} if counts else {})}
 
 
 def shape_monitor(result: dict, view: str | None) -> dict:
     """T-1380: one view of a /monitor build as the JSON-able dict FastAPI would encode (jsonable_encoder)."""
-    shaped = (desk_view(result) if view == "desk" else alerts_view(result) if view == "alerts"
-              else dashboard_view(result) if view == "dashboard" else result)
-    if view in ("alerts", "dashboard"):
+    shaped = desk_view(result) if view == "desk" else alerts_view(result) if view == "alerts" else result
+    if view == "alerts":
         return jsonable_encoder(shaped)
     return monitor_shared.share(   # T-2128 / T-2131: market-wide facts once per body (on the encoded copy)
         jsonable_encoder(shaped))
