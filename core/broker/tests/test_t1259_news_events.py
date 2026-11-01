@@ -49,10 +49,7 @@ def aiad_page(status="OK", age_minutes=10):
 @pytest.fixture
 def env(monkeypatch, tmp_path):
     monkeypatch.setenv("DB_PATH", str(tmp_path / "news.db"))
-    monkeypatch.delenv("MARKETMIND_NEWS_WRITER", raising=False)
-    monkeypatch.setattr(market_feed, "_ensure_db_done", False)
-    monkeypatch.setattr(market_feed, "_state", {**market_feed._state, "items": [], "items_by_id": {}, "fetched_at": None,
-                                                "source_stats": [], "fetch_errors": [], "is_refreshing": False})
+    monkeypatch.setattr(market_feed, "_state", {**market_feed._state, "items": [], "items_by_id": {}, "fetched_at": None})
     # only this module's thread runs inline (the adapter's own worker pool keeps real threads)
     monkeypatch.setattr(news_events, "threading", SimpleNamespace(Thread=InlineThread))
     InlineThread.started = 0
@@ -154,13 +151,6 @@ def test_an_old_projection_turns_stale(monkeypatch, env):
     later = datetime.fromisoformat(page["fetched_at"]) + timedelta(seconds=news_events.STALE_AFTER_SECONDS + 1)
     assert news_events.freshness(now=later)["status"] == "STALE"
     assert news_events.freshness(now=datetime.fromisoformat(page["fetched_at"]))["status"] == "OK"
-
-
-def test_rollback_writer_keeps_the_old_marketingested_path(monkeypatch, env):
-    monkeypatch.setenv("MARKETMIND_NEWS_WRITER", "server")
-    calls = aiad_answers(monkeypatch, FakeResponse(200, aiad_page()))
-    assert news_events.refresh() is False and calls == []
-    assert news_events.freshness()["source"] == "server"
 
 
 # ── T-1259 second fix (live 26 Oct: GET /wealth/sentiment/latest answered {"items": []} with no freshness) ──────────

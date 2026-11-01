@@ -231,20 +231,15 @@ def test_news_refresh_queues_background_refresh(monkeypatch):
             "fetchedAt": "2026-07-01T00:00:00+00:00",
         }
 
-    def fake_start_news_refresh():
-        captured["refresh_started"] = True
-        return True
-
     monkeypatch.setattr(news_controller, "list_news", fake_list_news)
-    monkeypatch.setattr(knowledge_controller, "start_news_refresh", fake_start_news_refresh)
 
     app = create_app()
     client = TestClient(app)
 
-    response = client.get("/news?refresh=true")
+    response = client.get("/news?refresh=true")   # T-1257: an old client's refresh=true starts nothing (no writer)
     assert response.status_code == 200
-    assert captured["refresh_started"] is True
     assert captured["force"] is False
+    assert not hasattr(knowledge_controller, "start_news_refresh")
 
 
 def test_news_detail_endpoint_contract(monkeypatch):

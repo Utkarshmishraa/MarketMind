@@ -238,9 +238,6 @@ services:
       CHROMA_DIR: /opt/mia/server/data/chroma
       AIAD_URL: http://ai:8766
       AIAD_CLIENT_TOKEN_FILE: /run/aiad/client-token
-      # T-1159/T-1258: the one news writer, set per host by Run-Docker.ps1 (deploy/docker/AiMode.ps1);
-      # the same value goes to the ai service, so exactly one of them runs the news clock
-      MARKETMIND_NEWS_WRITER: ${MARKETMIND_NEWS_WRITER:-aiad}
       MODELS_DIR: /opt/mia/server/data/models
       TICKERS_DIR: /opt/mia/server/data/tickers
       MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
@@ -813,7 +810,6 @@ services:
       AIAD_OLLAMA_DOCKER_HOST: "1"
       AIAD_OLLAMA_HOST: windows_host
       AIAD_ANALYSIS_PROVIDERS: local
-      MARKETMIND_NEWS_WRITER: ${MARKETMIND_NEWS_WRITER:-aiad}   # T-1258: same value as the server's
     volumes:
       - type: volume
         source: aiad-state

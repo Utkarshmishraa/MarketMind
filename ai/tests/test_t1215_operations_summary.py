@@ -80,9 +80,9 @@ def test_t2142_news_job_comes_from_aiads_own_runs_and_the_retired_reference_job_
     assert news["last_run_at"].startswith("2026-10-28T21:41") and news["interval_seconds"] == 900
     assert news["result"] == {"sources_ok": 24, "sources_total": 24, "stored": 60, "new": 7}
     assert not any("reference" in j["id"] or "Liquide" in j["name"] for j in jobs)
-    monkeypatch.setenv("MARKETMIND_NEWS_WRITER", "server")   # the server writes the news: AIAD lists no news job
+    monkeypatch.setenv("MARKETMIND_NEWS_WRITER", "server")   # T-1257: a leftover value changes nothing
     jobs = client.get("/v1/operations/jobs", headers={"Authorization": f"Bearer {token}"}).json()["jobs"]
-    assert [j["id"] for j in jobs] == ["aiad-knowledge-intake", "aiad-knowledge-refresh"]
+    assert [j["id"] for j in jobs] == ["aiad-news", "aiad-knowledge-intake", "aiad-knowledge-refresh"]
 
 
 def test_requests_are_counted_by_day_task_client_with_latency_and_errors(tmp_path):

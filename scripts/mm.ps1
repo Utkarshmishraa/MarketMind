@@ -277,7 +277,7 @@ function Deploy([string]$sha, [string]$service, [switch]$Reuse, [string]$HotfixE
     if ($bad) { Say "unhealthy after deploy: $($bad -join '; ')" }
 }
 function AiHostMode {
-    # T-1258: this host's ai-mode / news-writer (deploy/docker/AiMode.ps1; the same files Run-Docker.ps1 reads)
+    # T-1258: this host's ai-mode (deploy/docker/AiMode.ps1; the same file Run-Docker.ps1 reads)
     . (Join-Path $repo 'deploy\docker\AiMode.ps1')
     try { return Resolve-AiHostMode -DataRoot (AiDataRoot) } catch { Say "$_"; return $null }
 }
@@ -295,7 +295,7 @@ function AiStatus {
     # T-1258: on an ai-mode always host the container is required (it writes the news): missing or unhealthy = exit 1
     $aiHost = AiHostMode
     if (-not $aiHost) { return 1 }
-    Say "ai-mode $($aiHost.Mode), news writer $($aiHost.NewsWriter)"
+    Say "ai-mode $($aiHost.Mode)"
     $rows = @()
     foreach ($svc in @('ai')) {
         $rows += @(& docker ps -a --filter "label=com.docker.compose.project=$($ProdEnv.name)" --filter "label=com.docker.compose.service=$svc" --format '{{.Names}} {{.Status}}')

@@ -3,7 +3,8 @@ market_config.py — Dynamic market constants built from NSE public data.
 
 Fetches (and caches to disk) NSE's official instrument lists to auto-build:
   - KEYWORD_TICKER_MAP   — company keyword → NSE symbol
-  - INDIA_FEED_QUERIES   — Google RSS search queries covering all Nifty 500 stocks
+  - INDIA_FEED_QUERIES   — Google RSS search queries covering all Nifty 500 stocks (the AI app's news collector
+                           reads them from the cache file, AIAD_NEWS_UNIVERSE_FILE; T-1257)
   - SECTOR_BENCHMARKS    — sector → top benchmark stocks
 
 Cache: data/config/market_config.json  (refreshed when >24 h old)
@@ -390,11 +391,6 @@ def get_keyword_ticker_map() -> list[tuple[str, str]]:
     return _get_config().keyword_ticker_map
 
 
-def get_india_feed_queries() -> list[str]:
-    """Return Google RSS search queries for Indian stocks."""
-    return _get_config().india_feed_queries
-
-
 def get_sector_benchmarks() -> dict[str, list[dict]]:
     """Return sector → benchmark stock list, keyed by NSE industry name."""
     return _get_config().sector_benchmarks
@@ -407,51 +403,3 @@ def force_refresh() -> None:
 
 # Trigger a refresh at import time if cache is missing or stale
 _get_config()
-
-# ---------------------------------------------------------------------------
-# Static constants (linguistic rules — cannot be auto-generated from market data)
-# ---------------------------------------------------------------------------
-
-# Global macro search queries used to build RSS feeds
-GLOBAL_IMPACT_QUERIES: list[str] = [
-    "us federal reserve rates", "us inflation cpi pce", "us non farm payrolls",
-    "us gdp", "us treasury yield", "dollar index dxy", "us recession risk",
-    "brent crude oil", "opec production", "gold prices", "copper prices",
-    "china gdp", "china pmi", "yuan exchange rate", "bank of japan policy",
-    "yen usd", "ecb interest rates", "eurozone inflation", "uk inflation",
-    "middle east oil risk", "russia ukraine commodity impact",
-    "us china tariff war", "semiconductor supply chain",
-    "shipping freight rates", "global risk sentiment",
-]
-
-# Sentiment factor rules: (factor_id, trigger_keywords)
-FACTOR_RULES: list[tuple[str, list[str]]] = [
-    ("tariff-relaxation",    ["tariff", "trade deal", "import duty", "duty cut"]),
-    ("risk-aversion",        ["risk-off", "selloff", "flight to safety"]),
-    ("market-swing",         ["volatility", "swing", "whipsaw", "sharp move"]),
-    ("fed-path",             ["fed", "federal reserve", "rate cut", "rate hike"]),
-    ("rate-cycle",           ["rbi", "policy rate", "repo", "yield"]),
-    ("currency-move",        ["rupee", "dollar index", "forex", "fx"]),
-    ("oil-price-swing",      ["crude", "brent", "wti", "oil"]),
-    ("inflation-shock",      ["cpi", "inflation", "price pressure", "sticky inflation"]),
-    ("growth-surprise",      ["gdp", "pmi", "iip", "industrial output"]),
-    ("liquidity-shift",      ["liquidity", "open market operation", "omo", "cash reserve ratio"]),
-    ("fii-flow",             ["fii", "foreign inflows", "foreign outflows", "institutional flows"]),
-    ("dii-flow",             ["dii", "domestic inflows", "domestic funds"]),
-    ("earnings-momentum",    ["earnings beat", "profit growth", "guidance upgrade", "margin expansion"]),
-    ("earnings-risk",        ["earnings miss", "profit warning", "guidance cut", "margin pressure"]),
-    ("credit-risk",          ["npa", "slippage", "credit cost", "default"]),
-    ("policy-risk",          ["regulation", "compliance", "ban", "restriction", "policy uncertainty"]),
-    ("geopolitical-risk",    ["geopolitical", "conflict", "war", "sanctions"]),
-    ("commodity-cost",       ["input cost", "raw material", "commodity prices"]),
-    ("supply-chain",         ["shipment delay", "logistics", "freight", "container rates"]),
-    ("ipo-sentiment",        ["ipo", "listing", "anchor book", "subscription"]),
-    ("capex-cycle",          ["capex", "order inflow", "project pipeline", "infra spend"]),
-    ("consumption-trend",    ["demand recovery", "consumption", "urban demand", "rural demand"]),
-    ("banking-liquidity",    ["deposit growth", "credit growth", "loan growth", "net interest margin"]),
-    ("defensive-rotation",   ["defensive", "safe haven", "quality rotation"]),
-    ("risk-on-rotation",     ["risk-on", "cyclical rally", "beta trade"]),
-    ("global-yield-shock",   ["treasury yield", "bond selloff", "yield spike"]),
-    ("currency-intervention",["forex intervention", "currency support", "reserve bank intervention"]),
-]
-

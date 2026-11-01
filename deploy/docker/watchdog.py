@@ -68,13 +68,12 @@ ON_DEMAND = {s["name"] for s in SERVICES if s["tier"] != 1}
 FEED_PROJECT = f"{PROJECT}-feed"
 FEED = {s["name"] for s in SERVICES if s.get("project") == "feed"}
 AI_MODES = ("always", "on-demand")
-NEWS_WRITERS = ("aiad", "server")
 
 
 def ai_host_mode(data_root: Path = DATA_ROOT) -> dict:
-    """T-1258: this host's AI mode and news writer, the same files and rule as deploy/docker/AiMode.ps1 (read by
-    Run-Docker.ps1, mm.ps1 and the morning check). Unset = on-demand; writer unset = aiad when always, server when
-    on-demand. ``error`` names an unreadable value or the refused pair on-demand + aiad (news would stop when AI is off)."""
+    """T-1258: this host's AI mode, the same file and rule as deploy/docker/AiMode.ps1 (read by Run-Docker.ps1, mm.ps1
+    and the morning check). Unset = on-demand; ``error`` names an unreadable value. T-1257: the news-writer setting is
+    deleted (the AI app is the one news writer)."""
     def read(name: str) -> str:
         try:
             return (data_root / name).read_text(encoding="utf-8").strip().lower()
@@ -82,13 +81,8 @@ def ai_host_mode(data_root: Path = DATA_ROOT) -> dict:
             return ""
     mode = read("ai-mode") or "on-demand"
     if mode not in AI_MODES:
-        return {"mode": "on-demand", "news_writer": "server", "error": f"ai-mode holds {mode!r}: it must be always or on-demand"}
-    writer = read("news-writer") or ("aiad" if mode == "always" else "server")
-    if writer not in NEWS_WRITERS:
-        return {"mode": mode, "news_writer": writer, "error": f"news-writer holds {writer!r}: it must be aiad or server"}
-    error = ("ai-mode on-demand with news-writer aiad: news stops whenever AI is off"
-             if mode == "on-demand" and writer == "aiad" else "")
-    return {"mode": mode, "news_writer": writer, "error": error}
+        return {"mode": "on-demand", "error": f"ai-mode holds {mode!r}: it must be always or on-demand"}
+    return {"mode": mode, "error": ""}
 
 
 def on_demand_services(data_root: Path = DATA_ROOT) -> set[str]:
@@ -1579,7 +1573,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
             rest_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     report = {"at": stamp, "dry_run": dry_run, "perf": perf_note, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
               "resting": bool(resting), "rest": rest_note, "start": start_note, "deploying": deploying,
-              "ai_mode": ai_host["mode"], "news_writer": ai_host["news_writer"], "ai_mode_error": ai_host["error"],
+              "ai_mode": ai_host["mode"], "ai_mode_error": ai_host["error"],
               "ai_warm": model_load, "actions": actions,
               "disk": disk, "storage": storage, "kernel": kernel, "storage_survey": storage_note,
               "memory": memory}

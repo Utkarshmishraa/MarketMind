@@ -338,7 +338,6 @@ domains:
           - {path: core/backtest/tools/live_session_recorder.py, reason: "session recorder started by the jobs loop (batches.yaml loop.recorder); stops itself at the stop time", ticket: T-1162}
           - {path: core/broker/src/controllers/news_controller.py, reason: "WebSocket push loop per connected client", ticket: T-1162}
           - {path: core/broker/src/controllers/ticker_controller.py, reason: "SSE stream loop per connected client", ticket: T-1162}
-          - {path: core/broker/src/services/market_feed.py, reason: "reviewed T-1252, stays: the ROLLBACK news writer only (it runs when MARKETMIND_NEWS_WRITER=server; otherwise AIAD's news clock is the one writer, T-1159) and refreshes the server's in-memory news state that its own routes serve", ticket: T-1252}
           - {path: core/broker/src/services/ticker_intelligence_service.py, reason: "reviewed T-1252, stays: the ticker scanner refreshes the server's in-memory scan state (every TICKER_SCAN_INTERVAL_SECONDS in session, once after the close) that its SSE stream and routes serve; a batches.yaml subprocess cannot feed that stream", ticket: T-1252}
           - {path: core/collector/service.py, reason: *WORKER, ticket: T-1162}
           - {path: core/trades/api.py, reason: *WORKER, ticket: T-1162}
@@ -356,12 +355,12 @@ domains:
 
   - id: news
     domain: "News ingestion, dedup and news store (T-1158/T-1159)"
-    owner: {service: ai, label: "ai (AIAD `aiad.news`), the one writer; switch MARKETMIND_NEWS_WRITER (server = rollback)", modules: [ai/src/aiad/news/]}
+    owner: {service: ai, label: "ai (AIAD `aiad.news`), the one writer (T-1257: no switch, no server collector)", modules: [ai/src/aiad/news/]}
     store: "AIAD `news.sqlite3` (aiad.news.v1, one dedup key) + RAG"
     db_files: [news.sqlite3]
     writers: [ai/src/aiad/news/]
-    readers: "server /news read adapter (`news_reader.py`); AIAD off = last stored server headlines, read-only, labelled STALE"
-    gap: "stored-news copy check T-1257; market_events from AIAD news T-1259"
+    readers: "server /news read adapter (`news_reader.py`); AIAD off = last stored server headlines (news.db, `market_feed.py` read-only), labelled STALE; the local copy runs no writer and says so"
+    gap: "market_events from AIAD news T-1259"
     checks:
       - {fact: sqlite_store}
 

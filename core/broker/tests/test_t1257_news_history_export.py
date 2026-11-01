@@ -7,7 +7,8 @@ import sys
 
 import pytest
 
-from src.services import market_feed, news_history_export
+from src.services import news_history_export
+from tests.news_store_fixture import write_rows
 
 
 def _item(item_id: str, title: str) -> dict:
@@ -20,8 +21,7 @@ def _item(item_id: str, title: str) -> dict:
 def store(monkeypatch, tmp_path):
     path = tmp_path / "news.db"
     monkeypatch.setenv("DB_PATH", str(path))
-    monkeypatch.setattr(market_feed, "_ensure_db_done", False)
-    market_feed._persist_snapshot([_item("raw-1", "First story")], [], [])   # setup
+    write_rows(path, [_item("raw-1", "First story")])   # setup: the old store as the deleted collector left it
     # a second row left in the write-ahead log, as on the live server (a writer that exits without closing):
     # a plain reader's last close would checkpoint it into the store and change the store's bytes
     late = json.dumps(_item("raw-2", "Second story"))

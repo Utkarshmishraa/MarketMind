@@ -54,12 +54,10 @@ param(
     [switch]$ReseedReplay,
     # T-2440: dev stack only: start the Python API services under debugpy (compose.dev-debug.yaml; scripts\mm.ps1 dev up -Debug)
     [switch]$DebugPython,
-    # T-1258 (owner 22 Oct): this host's AI mode and news writer, saved under local-data and reused (AiMode.ps1).
+    # T-1258 (owner 22 Oct): this host's AI mode, saved under local-data and reused (AiMode.ps1).
     # always = ai runs with the stack (internet egress for news, required service); on-demand (default) = T-1172 profile.
     [ValidateSet('', 'always', 'on-demand')]
     [string]$AiMode = '',
-    [ValidateSet('', 'aiad', 'server')]
-    [string]$NewsWriter = '',
     # T-1416 (owner 22 Oct: instant rollback): when every image of this commit exists as marketmind/<service>:<sha8>,
     # retag them :prod and start them without a build (scripts/mm.ps1 rollback and the smoke rollback pass it);
     # any missing tag builds as usual. -DryRun only says whether this up would reuse or build, and changes nothing.
@@ -308,10 +306,9 @@ $env:MARKETMIND_ROLE = $resolvedRole
 # T-1258: the per-host AI mode and the one news writer (refuses on-demand + aiad); the dev stack has no AI, so the server
 # writes its news
 . (Join-Path $PSScriptRoot 'AiMode.ps1')
-$aiHost = if ($Stack -eq 'dev') { [pscustomobject]@{ Mode = 'on-demand'; NewsWriter = 'server' } } else { Resolve-AiHostMode -DataRoot $dataRoot -AiMode $AiMode -NewsWriter $NewsWriter }
+$aiHost = if ($Stack -eq 'dev') { [pscustomobject]@{ Mode = 'on-demand' } } else { Resolve-AiHostMode -DataRoot $dataRoot -AiMode $AiMode }
 $env:MARKETMIND_AI_MODE = $aiHost.Mode
-$env:MARKETMIND_NEWS_WRITER = $aiHost.NewsWriter
-Write-Host "AI mode: $($aiHost.Mode); news writer: $($aiHost.NewsWriter)." -ForegroundColor Cyan
+Write-Host "AI mode: $($aiHost.Mode) (the AI app writes the news while it runs)." -ForegroundColor Cyan
 # T-1137: the stack's identity: separate images, port, role and market-data source for the dev stack (T-1575: values
 # from deploy/docker/environments.json; T-972: containers <name>-web, -ideas, ...)
 $env:MARKETMIND_NAME_PREFIX = $StackEnv.name

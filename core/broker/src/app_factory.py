@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import logging
 import os
 import time
@@ -9,8 +8,6 @@ from pathlib import Path
 from shared.data_dirs import BROKER_ENV_FILE
 
 from fastapi import FastAPI
-
-from src.events import EventBus, MarketIngestedEvent
 
 from src.api.routes import router
 from src.api.wealth_routes import router as wealth_router
@@ -27,17 +24,8 @@ from src.core.settings import (
     get_settings,
 )
 
-from src.services import market_feed
-from src.services import news_writer
-
 from src.services.company_research_service import (
     ensure_research_schema,
-)
-
-from src.services.event_sinks import (
-    persist_market_ingested_event,
-    project_market_knowledge,
-    update_market_ingested_metrics,
 )
 
 from src.services.knowledge_repository import (
@@ -182,9 +170,6 @@ async def lifespan(app: FastAPI):
         environment=settings.environment,
         data_dir=str(settings.data_dir),
         scanner_enabled=settings.scanner_enabled,
-        news_ingestion_enabled=(
-            settings.news_ingestion_enabled
-        ),
         backtest_enabled=settings.backtest_enabled,
         backtest_years=settings.backtest_years,
     )
@@ -208,11 +193,6 @@ async def lifespan(app: FastAPI):
     log.event(
         "application_shutdown_completed",
     )
-
-
-def news_scheduler_enabled(settings) -> bool:
-    """T-1159: the server's news clock runs only as the rollback writer (MARKETMIND_NEWS_WRITER=server)."""
-    return bool(settings.news_ingestion_enabled) and news_writer.server_writes()
 
 
 def create_app() -> FastAPI:
@@ -241,177 +221,6 @@ def create_app() -> FastAPI:
     install_service_token_guard(app, 'broker')  # T-1190: every write needs the machine's service token
     from shared.observability.version import install_version_route
     install_version_route(app, 'server')
-
-    event_bus = EventBus()
-
-    app.state.event_bus = event_bus
-    app.state.last_market_ingestion_event = None
-
-    app.state.market_ingestion_metrics = {
-        "count": 0,
-        "lastEventAt": None,
-        "lastSourceCount": 0,
-        "lastReturned": 0,
-        "lastTotal": 0,
-        "lastDedupeMode": "unknown",
-    }
-
-    async def on_market_ingested(event) -> None:
-        app.state.last_market_ingestion_event = (
-            event.model_dump()
-        )
-
-    async def on_market_ingested_persist(event) -> None:
-        await persist_market_ingested_event(event)
-
-    async def on_market_ingested_metrics(event) -> None:
-        await update_market_ingested_metrics(
-            app,
-            event,
-        )
-
-    event_bus.subscribe(
-        "MarketIngested",
-        on_market_ingested,
-    )
-
-    event_bus.subscribe(
-        "MarketIngested",
-        on_market_ingested_persist,
-    )
-
-    event_bus.subscribe(
-        "MarketIngested",
-        project_market_knowledge,
-    )
-
-    event_bus.subscribe(
-        "MarketIngested",
-        on_market_ingested_metrics,
-    )
-
-    def _publish_market_ingested(
-        snapshot_payload: dict,
-    ) -> None:
-
-        items = (
-            snapshot_payload.get("items")
-            if isinstance(
-                snapshot_payload,
-                dict,
-            )
-            else []
-        )
-
-        ingestion = (
-            snapshot_payload.get("ingestion")
-            if isinstance(
-                snapshot_payload,
-                dict,
-            )
-            else {}
-        )
-
-        page = (
-            snapshot_payload.get("page")
-            if isinstance(
-                snapshot_payload,
-                dict,
-            )
-            else {}
-        )
-
-        event = MarketIngestedEvent(
-            sender="ai.scheduler.news",
-            payload={
-                "total": (
-                    snapshot_payload.get(
-                        "total",
-                        0,
-                    )
-                    if isinstance(
-                        snapshot_payload,
-                        dict,
-                    )
-                    else 0
-                ),
-                "returned": (
-                    page.get(
-                        "returned",
-                        len(items)
-                        if isinstance(
-                            items,
-                            list,
-                        )
-                        else 0,
-                    )
-                    if isinstance(
-                        page,
-                        dict,
-                    )
-                    else 0
-                ),
-                "sourceCount": (
-                    ingestion.get(
-                        "sourceCount",
-                        0,
-                    )
-                    if isinstance(
-                        ingestion,
-                        dict,
-                    )
-                    else 0
-                ),
-                "dedupeMode": (
-                    ingestion.get(
-                        "dedupeMode",
-                        "unknown",
-                    )
-                    if isinstance(
-                        ingestion,
-                        dict,
-                    )
-                    else "unknown"
-                ),
-                "snapshot": {
-                    "items": (
-                        items
-                        if isinstance(
-                            items,
-                            list,
-                        )
-                        else []
-                    ),
-                    "fetched_at": (
-                        snapshot_payload.get(
-                            "fetchedAt"
-                        )
-                        if isinstance(
-                            snapshot_payload,
-                            dict,
-                        )
-                        else None
-                    ),
-                },
-            },
-        )
-
-        try:
-            loop = asyncio.get_running_loop()
-
-        except RuntimeError:
-            asyncio.run(
-                event_bus.publish(event)
-            )
-
-        else:
-            loop.create_task(
-                event_bus.publish(event)
-            )
-
-    market_feed.configure_ingestion_event_publisher(
-        _publish_market_ingested
-    )
 
     # ------------------------------------------------------------------
     # Existing storage schemas
@@ -471,39 +280,6 @@ def create_app() -> FastAPI:
                 error=str(exc),
             )
 
-    # T-1159: AIAD is the news writer; this server registers its old clock only as the rollback
-    # (MARKETMIND_NEWS_WRITER=server), so exactly one writer is registered for any configuration.
-    log.event(
-        "news_writer",
-        component="NEWS",
-        writer=news_writer.news_writer(),
-    )
-
-    if (
-        news_scheduler_enabled(settings)
-        and "PYTEST_CURRENT_TEST" not in os.environ
-    ):
-        log.event(
-            "news_scheduler_starting",
-            component="NEWS",
-        )
-
-        try:
-            market_feed.start_news_ingestion_scheduler()
-
-            log.event(
-                "news_scheduler_started",
-                component="NEWS",
-            )
-
-        except Exception as exc:
-            log.exception_event(
-                "news_scheduler_start_failed",
-                component="NEWS",
-                error_type=type(exc).__name__,
-                error=str(exc),
-            )
-
     app.include_router(router)
     app.include_router(wealth_router)
     app.include_router(fno_router)
@@ -518,9 +294,6 @@ def create_app() -> FastAPI:
         routes_registered=True,
         background_scanner=(
             settings.scanner_enabled
-        ),
-        news_ingestion=(
-            news_scheduler_enabled(settings)
         ),
     )
 

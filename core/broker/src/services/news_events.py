@@ -11,7 +11,6 @@ background projection and returns at once (MIA never waits on AIAD), and `freshn
   OK     the last projection used an AIAD page that AIAD itself calls OK, younger than STALE_AFTER_SECONDS
   STALE  not projected since the server started, AIAD gave no page (off / refused), AIAD's page is STALE, or the
          last good projection is older than STALE_AFTER_SECONDS; `reason` says which
-With MARKETMIND_NEWS_WRITER=server (the rollback) the old MarketIngested path projects and this module does nothing.
 """
 from __future__ import annotations
 
@@ -22,7 +21,6 @@ from typing import Any
 
 from src.core.logging_config import get_logger
 from src.services import ai_gateway, knowledge_repository, news_reader, sentiment_collector
-from src.services.news_writer import server_writes
 
 _log = get_logger("broker.news_events", component="NEWS")   # shared.observability transport
 
@@ -74,8 +72,6 @@ def _run() -> None:
 
 def refresh(now: float | None = None) -> bool:
     """Start one background projection when due. Never blocks; True when one started."""
-    if server_writes():
-        return False
     if not ai_gateway.configured():   # no AIAD on this machine: nothing to project, and the label says so
         _state.update(status="STALE", reason="The AI service is not configured on this machine (no client token)", events=0)
         return False
@@ -96,8 +92,6 @@ def refresh(now: float | None = None) -> bool:
 
 def freshness(now: datetime | None = None) -> dict:
     """How current the news-derived events are: {status, source, asOf, reason}."""
-    if server_writes():
-        return {"status": "OK", "source": "server", "asOf": None, "reason": None}
     status, reason, as_of = _state.get("status"), _state.get("reason"), _state.get("as_of")
     if status is None:
         return {"status": "STALE", "source": "aiad", "asOf": None,

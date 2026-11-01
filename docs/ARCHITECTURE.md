@@ -96,8 +96,7 @@ checkout `core/server/data`, `core/orchestrator/data`, `core/trade_tracker/data`
 secret file path (`SERVER_KITE_ENV_FILE`), every environment variable name (`ORCHESTRATOR_URL`, `SIGNAL_ENGINE_URL`, ...),
 the web routes (`/api/broker|orchestrator|tracker/...`, `/api/ideas/...`), and the values stored in logs
 and records: the telemetry `service` field (`ORCHESTRATOR`, `SERVER`, `SIGNAL_ENGINE`, `INSIGHT_DATA`, `TRACKER`,
-`BATCH_SCHEDULER`), logger names, Kite-limiter caller tags (`orchestrator`, `signal-engine`) and the
-`MARKETMIND_NEWS_WRITER=server` value. A stored row that says `orchestrator` / `server` / `signal_engine` means ideas /
+`BATCH_SCHEDULER`), logger names and Kite-limiter caller tags (`orchestrator`, `signal-engine`). A stored row that says `orchestrator` / `server` / `signal_engine` means ideas /
 broker / collector.
 
 ## 2. Source of truth: one owner per domain
@@ -125,7 +124,7 @@ The table is generated from `docs/architecture/owners.yaml` (the one ownership f
 | Market calendar and session schedule | `core/shared/session.py` + `config/session_schedule.yaml` | git | all | read in 15+ client files (T-904) |
 | Schedules (batch jobs) | jobs (`batches.yaml`, its `loop:` section is the only schedule, T-1162) | - | - | AIAD news clock runs in ai outside batches.yaml (listed exception; T-1178 superseded) |
 | Logs | `shared.observability` (one plain-text format) | central collector | System | - |
-| News ingestion, dedup and news store (T-1158/T-1159) | ai (AIAD `aiad.news`), the one writer; switch MARKETMIND_NEWS_WRITER (server = rollback) | AIAD `news.sqlite3` (aiad.news.v1, one dedup key) + RAG | server /news read adapter (`news_reader.py`); AIAD off = last stored server headlines, read-only, labelled STALE | stored-news copy check T-1257; market_events from AIAD news T-1259 |
+| News ingestion, dedup and news store (T-1158/T-1159) | ai (AIAD `aiad.news`), the one writer (T-1257: no switch, no server collector) | AIAD `news.sqlite3` (aiad.news.v1, one dedup key) + RAG | server /news read adapter (`news_reader.py`); AIAD off = last stored server headlines (news.db, `market_feed.py` read-only), labelled STALE; the local copy runs no writer and says so | market_events from AIAD news T-1259 |
 | AI analysis | ai (AIAD), optional | AIAD stores | server and ideas adapters (degrade when off) | AI-off wording: T-1195 |
 | Screens (every page a person opens; owner 22 Oct: one role per component, no page in two places) | web (core/web) only; AIAD is backend only (models, news ingestion, knowledge/RAG, AI APIs) | - | the owner (browser, phone over Tailscale) | - |
 | Service token on every write route (ideas, trades, server) | shared (`shared/observability/service_token.py`); web server side `lib/server/service-token.server.js` | token file (`MARKETMIND_SERVICE_TOKEN_FILE`, data root `secrets/`) | web, server, ideas, trades, market-data, collector, jobs (not ai) | - |

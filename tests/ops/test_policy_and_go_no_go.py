@@ -72,7 +72,7 @@ class FakeEnv(go_no_go.Env):
         self.deployed, self.origin, self.disk, self.host, self.offset = deployed, origin, disk, hostname, clock_offset
         self.urls = []
         # T-1258: the host's ai-mode is a fixture too (the real Env reads local-data/docker/ai-mode)
-        self.ai_host = ai_host or {"mode": "on-demand", "news_writer": "server", "error": ""}
+        self.ai_host = ai_host or {"mode": "on-demand", "error": ""}
 
     def ai_host_mode(self):
         return self.ai_host
@@ -287,12 +287,12 @@ def test_scheduled_before_nine_on_weekdays_headless():
 
 
 # ---- T-1258: the per-host AI mode ----------------------------------------------------------------------------------
-ALWAYS = {"mode": "always", "news_writer": "aiad", "error": ""}
+ALWAYS = {"mode": "always", "error": ""}
 
 
 def test_ai_always_host_requires_the_ai_container_and_an_unloaded_model_is_normal(capsys):
     code, out = verdict(FakeEnv(ai=row("ai"), ai_host=ALWAYS), capsys)
-    assert code == 0 and "ai-mode always, news writer aiad" in out and "ai included" in out
+    assert code == 0 and "ai included" in out and "news writer" not in out   # T-1257: no writer row
     code, out = verdict(FakeEnv(ai_host=ALWAYS), capsys)                  # no ai container at all
     assert code == 1 and "ai missing" in out
     code, out = verdict(FakeEnv(ai=row("ai", status="exited", health=None), ai_host=ALWAYS), capsys)
@@ -302,12 +302,6 @@ def test_ai_always_host_requires_the_ai_container_and_an_unloaded_model_is_norma
 def test_ai_on_demand_host_treats_ai_off_as_normal(capsys):
     code, out = verdict(FakeEnv(), capsys)
     assert code == 0 and "AI is off" in out
-
-
-def test_an_inconsistent_ai_host_setting_is_no_go(capsys):
-    bad = {"mode": "on-demand", "news_writer": "aiad", "error": "ai-mode on-demand with news-writer aiad: news stops"}
-    code, out = verdict(FakeEnv(ai_host=bad), capsys)
-    assert code == 1 and "AI mode and news writer" in out
 
 
 # ---- T-1742: the backtest data line (never a NO-GO) ---------------------------------------------------------------

@@ -460,24 +460,10 @@ def board_summary(today: str | None = None) -> dict:
 
 
 def batch_snapshot() -> dict:
-    from src.services import market_feed, trade_journal
+    from src.services import trade_journal
     from src.services.knowledge_client import aiad_jobs
-    from src.services.news_writer import server_writes
     now = datetime.now(timezone.utc).isoformat()
-    news = market_feed.news_ingestion_scheduler_state()
-    # T-2142 (owner 29 Oct): since T-1159 AIAD writes the news; the server's scheduler never starts, so its row said
-    # IDLE with no run for days. The news job is listed by its writer: here only when the server writes the news,
-    # otherwise AIAD's own row (aiad-news, from its run records) below.
-    jobs = ([{
-        'id': 'news-ingestion', 'name': 'Market news collection', 'owner': 'MarketMind server / News',
-        'status': 'RUNNING' if news.get('running') else str(news.get('lastStatus', 'UNKNOWN')).upper(),
-        'enabled': news.get('enabled'), 'last_run_at': news.get('lastRunAt'),
-        'next_run_at': news.get('nextRunAt'), 'interval_seconds': news.get('intervalSeconds'),
-        'duration_ms': news.get('lastDurationMs'), 'run_count': news.get('runs'),
-        'has_error': bool(news.get('lastError')), 'error': 'See central Operations for sanitised failure details.' if news.get('lastError') else None,
-        'result': {'published_events': news.get('publishedEvents')}, 'history': [],
-        'coverage': 'Current process scheduler state; a durable per-run news history is not available.',
-        'source': 'market_feed.py:news_ingestion_scheduler_state', 'href': '/news'}] if server_writes() else [])
+    jobs = []   # T-1257: the AI app is the one news writer; its own row (aiad-news, from its run records) is below
     # Jobs that run in AIAD (news, evidence intake, knowledge refresh), shown here so one page covers all.
     # T-1277: they link the in-app AI page; the separate AIAD web app (:3100) is retired (T-1225).
     for job in aiad_jobs():

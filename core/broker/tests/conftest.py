@@ -1,17 +1,12 @@
 """Suite-wide isolation for the server tests (T-160, T-170).
 
-Root cause of both flakes: background threads and module-level news state outlived the test that created them.
+Root cause of both flakes: background threads and module-level state outlived the test that created them.
 
-* ``create_app()`` starts the ticker-intelligence scanner and the news ingestion scheduler unless
-  ``PYTEST_CURRENT_TEST`` is set. That variable does not exist while pytest *collects* modules, so a module-level
-  ``create_app()`` (test_data_explorer_endpoints.py) started both for the rest of the session. The scanner called
-  ``data_fetcher.fetch_candles`` from its own thread while test_market_data.py had patched ``_fetch_kite`` (T-170:
-  "kite" recorded twice); the scheduler ran real network refreshes and published into whichever app's EventBus was
-  registered last (T-160).
-* ``GET /news`` starts a ``market-news-refresh`` thread. When it finished during a later test it published through
-  the earlier app's EventBus, whose JSONL sink reads ``EVENT_LOG_PATH`` lazily, so another test's snapshot
-  (sourceCount 18) landed in test_event_sinks' log. ``market_feed`` also keeps ``_state``, the publisher and the DB
-  bootstrap flag at module scope, and some tests mutate them in place.
+* ``create_app()`` starts the ticker-intelligence scanner unless ``PYTEST_CURRENT_TEST`` is set. That variable does not
+  exist while pytest *collects* modules, so a module-level ``create_app()`` (test_data_explorer_endpoints.py) started it
+  for the rest of the session; it called ``data_fetcher.fetch_candles`` from its own thread while test_market_data.py
+  had patched ``_fetch_kite`` (T-170: "kite" recorded twice).
+* ``market_feed`` (the read-only stored headlines, T-1257) keeps ``_state`` at module scope, and some tests change it.
 
 Production behaviour is unchanged: these switches only apply to the test process.
 """
@@ -28,8 +23,6 @@ import pytest
 
 # Must run before test modules are imported (collection), so module-level create_app() calls cannot start them.
 os.environ["ENABLE_TICKER_SCANNER"] = "0"
-os.environ["ENABLE_NEWS_INGESTION"] = "0"
-os.environ["ENABLE_NEWS_INGESTION_SCHEDULER"] = "0"
 
 
 def pytest_configure(config):
@@ -48,11 +41,9 @@ import shared.observability.tests.service_token_setup  # noqa: E402,F401
 from src.services import broker_positions, market_feed  # noqa: E402
 
 _BASELINE_STATE = copy.deepcopy(market_feed._state)
-_BASELINE_SCHEDULER_STATE = copy.deepcopy(market_feed._ingestion_scheduler_state)
 
 # Long-running service threads that must never run inside the test process.
-_FORBIDDEN_THREADS = {"ticker-intelligence-scanner", "market-news-ingestion-scheduler"}
-_NEWS_REFRESH_THREAD = "market-news-refresh"
+_FORBIDDEN_THREADS = {"ticker-intelligence-scanner"}
 
 
 def _restore_in_place(target: dict, baseline: dict) -> None:
@@ -62,30 +53,17 @@ def _restore_in_place(target: dict, baseline: dict) -> None:
 
 @pytest.fixture(autouse=True)
 def _isolate_server_background_state(monkeypatch):
-    # Depending on monkeypatch makes this teardown run *before* monkeypatch undoes env/attribute patches, so a
-    # straggler is drained while the test's own EVENT_LOG_PATH / DB_PATH are still in place.
+    # Depending on monkeypatch makes this teardown run *before* monkeypatch undoes env/attribute patches.
     state = market_feed._state
-    scheduler_state = market_feed._ingestion_scheduler_state
-    _restore_in_place(state, _BASELINE_STATE)
-    _restore_in_place(scheduler_state, _BASELINE_SCHEDULER_STATE)
-    market_feed._ingestion_event_publisher = None
-    market_feed._ensure_db_done = False  # each test may point DB_PATH at its own tmp database
+    _restore_in_place(state, _BASELINE_STATE)   # each test may point DB_PATH at its own tmp database
     # T-963: the one per-IST-day instrument list is process state; each test starts with none cached.
     broker_positions._instrument_cache.clear()
     broker_positions._instrument_failures.clear()
 
     yield
 
-    # Drop the publisher first so a refresh this test started cannot publish anywhere, then wait for it to end.
-    market_feed._ingestion_event_publisher = None
-    for thread in threading.enumerate():
-        if thread.name == _NEWS_REFRESH_THREAD:
-            thread.join(timeout=60)
-    leaked = sorted(t.name for t in threading.enumerate() if t.name in _FORBIDDEN_THREADS | {_NEWS_REFRESH_THREAD})
+    leaked = sorted(t.name for t in threading.enumerate() if t.name in _FORBIDDEN_THREADS)
     _restore_in_place(state, _BASELINE_STATE)
-    _restore_in_place(scheduler_state, _BASELINE_SCHEDULER_STATE)
-    market_feed._ingestion_event_publisher = None
-    market_feed._ensure_db_done = False
     assert not leaked, f"background threads outlived the test: {leaked}"
 
 
