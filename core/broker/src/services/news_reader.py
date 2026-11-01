@@ -20,7 +20,7 @@ from typing import Any
 
 import ai_state   # T-1812: the one 'AI is off' answer (core/ai_state.py)
 from src.core.swr import SWRCache, SafeReason
-from src.services import ai_gateway, market_feed
+from src.services import ai_gateway, market_feed, market_state_service
 from src.services.news_writer import server_writes
 
 SCHEMA = "aiad.news.v1"
@@ -175,7 +175,14 @@ PAGE_FRESH_SECONDS = 30.0
 # (AIAD_NEWS_INTERVAL_SECONDS, default 900 s: ai/src/aiad/news/job.py), so a page up to one run old is served at once
 # while one background read replaces it; it keeps AIAD's own freshness label (asOf = AIAD's fetch time).
 PAGE_STALE_SECONDS = 900.0
-_PAGES = SWRCache("aiad-news", _load_page, fresh_seconds=PAGE_FRESH_SECONDS, stale_seconds=PAGE_STALE_SECONDS)
+# T-2598 (live 1 Nov, Sunday: broker /news p95 962 ms, p50 145 ms; timed live, the first read after a 17-minute quiet
+# spell took 1075 ms, the next nine 8-12 ms): off-market a reader comes back after more than PAGE_STALE_SECONDS (the
+# half-hourly perf probe, an owner's occasional News view), so nearly every read waited for AIAD's answer. The one
+# time-aware rule (market_state_service.stale_limit, as /session/today, T-2298): inside the watched hours of a trading
+# day PAGE_STALE_SECONDS still applies; outside them the last page is served at once, keeping AIAD's own freshness label
+# (asOf = AIAD's fetch time), while one background read replaces it.
+_PAGES = SWRCache("aiad-news", _load_page, fresh_seconds=PAGE_FRESH_SECONDS,
+                  stale_seconds=market_state_service.stale_limit(PAGE_STALE_SECONDS))
 
 
 def _page(params: dict) -> tuple[dict | None, str]:

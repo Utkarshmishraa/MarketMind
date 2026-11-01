@@ -20,8 +20,6 @@ from src.services.market_data.corporate_actions import CorporateAction, extract_
 from src.services.market_data.symbols import (
     base_symbol,
     clean_ticker,
-    has_exact_match,
-    is_ticker_shaped,
     resolve_name_to_bare,
     resolve_symbol,
     yahoo_symbol_candidates,
@@ -40,8 +38,6 @@ __all__ = [
     "extract_corporate_actions",
     "base_symbol",
     "clean_ticker",
-    "has_exact_match",
-    "is_ticker_shaped",
     "resolve_name_to_bare",
     "resolve_symbol",
     "yahoo_symbol_candidates",

@@ -226,8 +226,9 @@ def current(now: datetime | None = None, *, settings=None, state: dict | None = 
     latest_complete = latest_any = coverage = None
     cache_error = None
     try:
-        from backtest.core import data_root, gate_store, load_config
-        config = load_config()
+        from backtest.core import data_root, gate_store
+        from backtest.core.stale_check import read_config   # T-2598: parsed once per file content
+        config = read_config()
         root = data_root(config)
         path = gate_store.store_path(root, config) if root is not None else None
         if path is None or not path.is_file():

@@ -10,7 +10,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-import math
 import os
 import re
 import threading
@@ -88,31 +87,17 @@ def _last_record_type(path: Path) -> str | None:
         return None
 
 
-RECORDER_START = "CM_CAS.open-25m"   # the recorder's window as the batch loop runs it (08:50; Muhurat 13:55)
-RECORDER_STOP = "FO.close"           # ... to the F&O close of the day (15:40 in the CAS era; Muhurat 15:40)
-
-
-def _recorder_window(now_ist: datetime) -> tuple:
-    """(trading day? True/False/None, RECORDER_START, RECORDER_STOP) of ``now_ist``'s day from shared.session; the
-    times are None off a trading day or when the day has no schedule row."""
-    from src.services import market_state_service as ms
-
-    day = now_ist.date()
-    trading = ms.is_trading_day(day)
-    if trading is not True:
-        return trading, None, None
-    return trading, ms.resolve_time(RECORDER_START, day), ms.resolve_time(RECORDER_STOP, day)
-
-
 def _recorder_check(now_ist: datetime, recorder_age: float | None, last_type: str | None = None) -> dict:
-    """FT-24: the recorder runs only on a trading day, from RECORDER_START to RECORDER_STOP of that day's schedule
+    """FT-24: the recorder runs only on a trading day, from ms.WATCHED_START to ms.WATCHED_STOP of that day's schedule
     (shared.session anchors: a special session such as Muhurat has its own times). After the stop a stale log is
     expected and is not a failure; on a weekend or holiday no recording is expected; on an unverified day the answer is
     UNKNOWN. T-1103 (live 22 Oct: 'last write 08:50:29' read as FAIL on a quiet morning): the recorder appends a
     HEARTBEAT every 60 s poll, so a heartbeat older than three polls is a FAIL. A log whose last line is not a
     heartbeat comes from a recorder that writes only on new events: a quiet log then proves nothing either way and
     reads UNKNOWN, never FAIL."""
-    trading, start, stop = _recorder_window(now_ist)
+    from src.services import market_state_service as ms
+
+    trading, start, stop = ms.watched_window(now_ist)
     if trading is None:
         return _check("Session recorder", None, "Trading day not verified (no NSE holiday list for it): recorder not judged")
     if trading is False:
@@ -153,27 +138,16 @@ def _read_inputs(_key=None) -> dict:
         return {name: future.result() for name, future in futures.items()}
 
 
-def _checks_watched(now_ist: datetime) -> bool:
-    """True while the operator's session checks are watched: from RECORDER_START to RECORDER_STOP of a trading day
-    (shared.session anchors, so a special session has its own times). An unverified day or a day with no schedule
-    row counts as watched (fail closed: the freshness rule applies)."""
-    trading, start, stop = _recorder_window(now_ist)
-    if trading is False:
-        return False
-    if start is None or stop is None:
-        return True
-    return start <= now_ist.time().replace(tzinfo=None) < stop
-
-
 def _stale_seconds() -> float:
     """How old a measured answer may be served at once (one background read replaces it). T-2298 / T-2420 (perf probe
     29-30 Oct: the first /session/today of every half-hourly probe 0.45-1.19 s at 06:44, 16:08, 18:09 IST, every later
     read 20-120 ms): outside the watched hours nobody reads for longer than STALE_SECONDS, so every read after a quiet
     spell waited for the Kite profile check, the Orchestrator health and AIAD status again. Outside them the last
-    measured answer is served whatever its age, labelled ``checked_at``; inside them STALE_SECONDS still applies."""
+    measured answer is served whatever its age, labelled ``checked_at``; inside them STALE_SECONDS still applies
+    (the one rule: market_state_service.stale_limit)."""
     from src.services import market_state_service as ms
 
-    return STALE_SECONDS if _checks_watched(ms.ist_now()) else math.inf
+    return ms.stale_limit(STALE_SECONDS)()
 
 
 # T-1693 (24 Oct: /session/today 0.46-0.55 s on most Dashboard views): the inputs were reused for CACHE_SECONDS only, so

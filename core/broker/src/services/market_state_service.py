@@ -143,6 +143,42 @@ def resolve_time(value: str, day: date) -> dtime | None:
     return _schedule_module().resolve_time(value, day, _schedule())
 
 
+WATCHED_START = "CM_CAS.open-25m"   # the session recorder's window as the batch loop runs it (08:50; Muhurat 13:55)
+WATCHED_STOP = "FO.close"           # ... to the F&O close of the day (15:40 in the CAS era; Muhurat 15:40)
+
+
+def watched_window(now_ist: datetime) -> tuple:
+    """(trading day? True/False/None, WATCHED_START, WATCHED_STOP) of ``now_ist``'s day from shared.session; the times
+    are None off a trading day or when the day has no schedule row."""
+    day = now_ist.date()
+    trading = is_trading_day(day)
+    if trading is not True:
+        return trading, None, None
+    return trading, resolve_time(WATCHED_START, day), resolve_time(WATCHED_STOP, day)
+
+
+def watched(now_ist: datetime) -> bool:
+    """True while the server's answers are watched: WATCHED_START to WATCHED_STOP of a trading day (shared.session
+    anchors, so a special session has its own times). An unverified day or a day with no schedule row counts as
+    watched (fail closed: the freshness rules apply)."""
+    trading, start, stop = watched_window(now_ist)
+    if trading is False:
+        return False
+    if start is None or stop is None:
+        return True
+    return start <= now_ist.time().replace(tzinfo=None) < stop
+
+
+def stale_limit(seconds: float):
+    """T-2298 / T-2598: a stale-while-revalidate window (src/core/swr.py) that follows the market schedule: ``seconds``
+    while the answers are watched, no age limit outside (nobody reads often then, so every read after a quiet spell
+    would wait for the slow source; the last value is served at once, labelled with its own time, while one background
+    read replaces it)."""
+    import math
+
+    return lambda: seconds if watched(ist_now()) else math.inf
+
+
 def get_market_state(now: datetime | None = None) -> dict[str, Any]:
     """Return {"isOpen": bool, "session": str, "istTime": iso, "reason": str}."""
     ist_now = (now or datetime.now(timezone.utc)).astimezone(_IST)

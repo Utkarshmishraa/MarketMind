@@ -765,8 +765,9 @@ def verdicts_for(store, items: list[tuple[Any, Any]], now: datetime | None = Non
             out[event.event_id] = verdict
         except Exception as exc:
             out[event.event_id] = error_verdict(idea_d, event_d, exc, mode)
-        log_verdict(event.event_id, idea_d.get("family"), out[event.event_id]["verdict"],
-                    out[event.event_id]["code"], mode, now or clk.now())
+        done = out[event.event_id]
+        log_verdict(event.event_id, idea_d.get("family"), done["verdict"], done["code"], mode, now or clk.now(),
+                    reason=done.get("reason"), symbol=done.get("symbol"), policy_version=done.get("config_version"))
     return out
 
 
@@ -777,9 +778,16 @@ _verdict_log_lock = threading.Lock()
 _verdict_log: dict[str, Any] = {"session": None, "seen": {}}
 
 
-def log_verdict(event_id: str, family: str | None, verdict: str, code: str, mode: str, now: datetime) -> bool:
+GATE_OUTCOME = {ELIGIBLE: "PASS", HOLD: "BLOCK"}   # T-2593: the line's word; N/A stays N/A (the gate does not apply)
+
+
+def log_verdict(event_id: str, family: str | None, verdict: str, code: str, mode: str, now: datetime, *,
+                reason: str | None = None, symbol: str | None = None, policy_version: str | None = None) -> bool:
     """Log one backtest_gate_verdict unless this event already logged the same (verdict, code, mode) this session.
-    Returns whether a line was written."""
+    Returns whether a line was written. T-2593 (spec 16, target logs): the line says PASS or BLOCK (``outcome``; in the
+    shadow mode a BLOCK holds nothing, ``mode`` says which), why (``reason``, the verdict's own reason), the strategy
+    (``family``, ``symbol``) and the policy version it was judged with (``policy_version``: the live version of the
+    gate's versioned config, risk.yaml included)."""
     session = now.astimezone(IST).date()
     key = (verdict, code, mode)
     with _verdict_log_lock:
@@ -789,7 +797,8 @@ def log_verdict(event_id: str, family: str | None, verdict: str, code: str, mode
             return False
         _verdict_log["seen"][event_id] = key
     log.info("backtest_gate_verdict", extra={"log_event": "backtest_gate_verdict", "log_fields": {
-        "event_id": event_id, "family": family, "verdict": verdict, "code": code, "mode": mode}})
+        "event_id": event_id, "outcome": GATE_OUTCOME.get(verdict, verdict), "family": family, "symbol": symbol,
+        "verdict": verdict, "code": code, "reason": reason, "mode": mode, "policy_version": policy_version}})
     return True
 
 

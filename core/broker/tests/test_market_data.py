@@ -53,27 +53,12 @@ def test_base_symbol_strips_exchange():
     assert symbols.base_symbol("HAL.BO") == "HAL"
 
 
-def test_is_ticker_shaped():
-    assert symbols.is_ticker_shaped("TATAPOWER") is True
-    assert symbols.is_ticker_shaped("M&M") is True
-    assert symbols.is_ticker_shaped("RELIANCE POWER LTD") is False
-
-
 def test_resolve_symbol_prefers_nse():
     yf = _FakeYF([
         {"symbol": "TATAPOWER.BO"},
         {"symbol": "TATAPOWER.NS"},
     ])
     assert symbols.resolve_symbol("TATA POWER", yf) == "TATAPOWER.NS"
-
-
-def test_has_exact_match_gates_false_positive():
-    # HLV must NOT match HLVLTD.NS
-    yf = _FakeYF([{"symbol": "HLVLTD.NS"}])
-    assert symbols.has_exact_match("HLV", yf) is False
-    # exact ticker present -> match
-    yf2 = _FakeYF([{"symbol": "HAL.NS"}])
-    assert symbols.has_exact_match("HAL", yf2) is True
 
 
 def test_resolve_name_to_bare_caches(monkeypatch):

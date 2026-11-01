@@ -19,7 +19,7 @@ const measured = () => ({
       gaps: [{from: '10:12', to: '10:13', minutes: 2, reason: 'market-data restarted'}], engine: {status: 'not_measured'}},
     {id: 'deploys', status: 'not_available', level: 'info', stack_restarts: 2, last_deploy: {kind: 'deploy', sha: 'd4127a602', at: '2026-10-29T10:41:54+00:00'}},
     {id: 'restart_latency', status: 'measured', level: 'watch', restarts: 1, after_seconds: 300, services: [
-      {service: 'Decisions', restarts: 1, after: {reads: 6, p50_ms: 2002, p95_ms: 2005, first_ms: 2000}, steady: {reads: 20, p50_ms: 100, p95_ms: 100}, budget_ms: 500, over_budget: true}]},
+      {service: 'ideas', restarts: 1, after: {reads: 6, p50_ms: 2002, p95_ms: 2005, first_ms: 2000}, steady: {reads: 20, p50_ms: 100, p95_ms: 100}, budget_ms: 500, over_budget: true}]},
   ],
 });
 const byId = card => Object.fromEntries(card.lines.map(l => [l.id, l]));
@@ -43,9 +43,17 @@ describe('T-2443 daily reliability card', () => {
     expect(l.deploys.text).toMatch(/^Not available here: deploys, rollbacks, hotfixes and minutes off the last good build/);
     expect(l.deploys.notes[0]).toMatch(/the whole app restarted 2 times this day/);
     expect(l.deploys.notes[1]).toBe('The last deploy finished Thu 29 Oct at 16:11.');
-    expect(l.restart_latency.text).toBe('1 restart this day. Slow after a restart: Decisions.');
-    expect(l.restart_latency.notes[0]).toBe('Decisions: 95% of reads within 2.0 s just after a restart (6 reads, the first 2.0 s) vs 0.10 s the rest of the day; limit 0.50 s.');
+    expect(l.restart_latency.text).toBe('1 restart this day. Slow after a restart: ideas.');
+    expect(l.restart_latency.notes[0]).toBe('ideas: 95% of reads within 2.0 s just after a restart (6 reads, the first 2.0 s) vs 0.10 s the rest of the day; limit 0.50 s.');
     for (const x of card.lines.filter(x => x.level === 'watch')) expect(x.todo, x.id).toMatch(/\w/);
+  });
+
+  it('T-2599: the restarts tile says what it counts, and the slow services by their service names', () => {
+    const tile = reliabilityCard(measured()).tiles.find(t => t.id === 'restart_latency');
+    expect(tile).toMatchObject({value: '1', label: 'service restarts · 1 slow just after'});
+    const calm = measured();
+    calm.measures[4].services[0].over_budget = false;
+    expect(reliabilityCard(calm).tiles.find(t => t.id === 'restart_latency').label).toBe('service restarts');
   });
 
   it('shows no internal code, commit id or raw status word', () => {
