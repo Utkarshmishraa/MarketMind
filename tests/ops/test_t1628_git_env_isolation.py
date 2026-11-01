@@ -98,7 +98,9 @@ def test_git_writers_leave_an_inherited_git_dir_untouched(decoy, tmp_path):
     writers = [str(p) for p in _writers()]
     run = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-x", *writers],
                          cwd=tmp_path, env=decoy["env"], capture_output=True, text=True, timeout=900)
-    assert run.returncode == 0, run.stdout[-3000:] + run.stderr[-2000:]
+    # T-2579: the inner run's failure lines first (the gate log keeps the E lines of this assertion), then its tail
+    why = [x for x in run.stdout.splitlines() if x.startswith(("FAILED ", "ERROR ", "E  "))]
+    assert run.returncode == 0, "\n".join(why[:40]) + "\n--- inner run tail:\n" + run.stdout[-3000:] + run.stderr[-2000:]
     assert (decoy["git_dir"] / "config").read_bytes() == decoy["config"], "a git run wrote the inherited GIT_DIR's config"
     assert _digest(decoy["git_dir"]) == decoy["digest"], "a git run changed the inherited GIT_DIR"
 

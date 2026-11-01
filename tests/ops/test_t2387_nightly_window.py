@@ -111,6 +111,28 @@ wait
 """
 
 
+def _wait_for_pids(folder: Path, names: tuple[str, ...], seconds: float) -> list[int] | None:
+    """T-2579 (31 Oct: test_t1628, which runs this file inside, failed once in a parallel guard run): the stub's
+    `echo $! > file` creates the file before it writes the pid, so waiting for the file alone and reading it at once
+    raced (int('') under load). A pid counts only once its whole line is written; None when the time runs out."""
+    deadline = time.monotonic() + seconds
+    while True:
+        texts = [(folder / n).read_text() if (folder / n).is_file() else "" for n in names]
+        if all(t.endswith("\n") and t.strip().isdigit() for t in texts):
+            return [int(t) for t in texts]
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(0.05)
+
+
+def test_a_pid_file_counts_only_once_its_pid_is_written(tmp_path):
+    (tmp_path / "worker").write_text("")                         # created by the redirection, not written yet
+    (tmp_path / "runner").write_text("12\n")
+    assert _wait_for_pids(tmp_path, ("worker", "runner"), 0.2) is None
+    (tmp_path / "worker").write_text("34\n")
+    assert _wait_for_pids(tmp_path, ("worker", "runner"), 0.2) == [34, 12]
+
+
 def _alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -138,10 +160,10 @@ def test_stopping_run_gate_stops_its_whole_process_tree(tmp_path, git_sandbox):
                MM_GATE_NICED="1", MM_KEEP_CACHE="1")
     gate = subprocess.Popen(["bash", str(repo / "scripts" / "run-gate.sh")], cwd=repo, env=env,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    deadline = time.monotonic() + 30
-    while not ((pids / "worker").is_file() and (pids / "runner").is_file()) and time.monotonic() < deadline:
-        time.sleep(0.05)
-    started = [int((pids / n).read_text()) for n in ("worker", "runner")]
+    started = _wait_for_pids(pids, ("worker", "runner"), 120)
+    if started is None:
+        gate.kill()
+        pytest.fail("run-gate.sh never started the stub suite's processes within 120 s")
     try:
         assert all(_alive(p) for p in started)
         gate.send_signal(signal.SIGTERM)   # what `pkill run-gate.sh` sends

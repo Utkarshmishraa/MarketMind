@@ -225,10 +225,15 @@ for id in "${!LABEL[@]}"; do
   summary="$(grep -hE '[0-9]+ passed|Tests +[0-9]|^# pass|\[PASS\]' "$W/res/$id.log" 2>/dev/null | tail -1 | sed 's/\x1b\[[0-9;]*m//g')"
   if [ "$rc" = 0 ]; then echo "[PASS] ${LABEL[$id]} — $summary"
   elif [ "$rc" = 5 ]; then echo "[SKIP] ${LABEL[$id]} — no tests collected"
-  else echo "[FAIL] ${LABEL[$id]} (exit $rc)"; grep -hE '^(FAILED|ERROR)|^\[FAIL\]|✖|not ok' "$W/res/$id.log" | head -20; tail -15 "$W/res/$id.log"; failed+=("${LABEL[$id]}"); fi
+  else echo "[FAIL] ${LABEL[$id]} (exit $rc)"; fi
 done | sort
+# T-2579: each failed job's reason after the sorted verdict lines (sorting scrambled them, and a guard shard's assertion
+# text was cut): its FAILED / ERROR lines and every assertion (E) line, then the end of its log
 for id in "${!LABEL[@]}"; do
-  rc="$(cat "$W/res/$id.rc" 2>/dev/null || echo missing)"; [ "$rc" = 0 ] || [ "$rc" = 5 ] || failed+=("${LABEL[$id]}")
+  rc="$(cat "$W/res/$id.rc" 2>/dev/null || echo missing)"; [ "$rc" = 0 ] || [ "$rc" = 5 ] && continue
+  failed+=("${LABEL[$id]}")
+  echo "---- why ${LABEL[$id]} failed:"
+  "$MIA_PY" "$S/scripts/gate_shards.py" failure-detail "$W/res/$id.log"
 done
 secs=$(( $(date +%s) - T0 ))
 echo "Total wall time: $((secs / 60))m $((secs % 60))s ($n_jobs jobs)"
