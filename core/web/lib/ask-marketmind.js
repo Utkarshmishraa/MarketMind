@@ -37,7 +37,7 @@ export const initialAsk = {open: false, symbol: null, conversationId: null, turn
 /** One turn: question, facts ('loading' | 'ready' | 'failed'), answer ('waiting' | 'ready' | 'unavailable'). */
 function newTurn(question, symbol) {
   return {question, symbol, facts: null, factsState: 'loading', factsError: null,
-    sentences: [], sources: [], provider: null, withheld: null, answerState: 'waiting', reason: null};
+    sentences: [], citations: [], sources: [], provider: null, withheld: null, answerState: 'waiting', reason: null};
 }
 
 function updateLast(state, patch) {
@@ -62,6 +62,7 @@ export function askReducer(state, action) {
       const next = updateLast(state, (t) => ({
         ...(t.factsState !== 'ready' && action.facts ? {facts: action.facts, factsState: 'ready'} : {}),
         sources: Array.isArray(a.sources) ? a.sources : [], provider: a.provider || null, withheld: a.withheld || null,
+        citations: Array.isArray(a.citations) ? a.citations : [],   // T-2458: what each sentence rests on
         reason: a.available === false ? plainReason(a.reason) : null,
         answerState: Array.isArray(a.sentences) && a.sentences.length ? 'writing' : (a.available === false ? 'unavailable' : 'ready'),
       }));
@@ -118,6 +119,18 @@ export function factRows(facts) {
       stories: stories.map((s) => ({title: s.title, when: [istDay(s.published_at), istTime(s.published_at)].filter(Boolean).join(' '),
         source: s.source || null}))},
   ];
+}
+
+// T-2458: the fact names AIAD cites per sentence, in the facts card's own words
+const FACT_LABEL = Object.freeze({price: 'Price', levels: 'Levels', trend: 'Market trend', idea: 'Live idea',
+  backtest: 'Backtest', ban_list: 'Ban list', news: 'Newest stories'});
+
+/** What one sentence rests on, for its trailing mark: "[1] [2] · Price, Levels", or '' when it cites nothing. The
+ *  numbers are the Library sources list's numbers (AIAD numbers them in the same order). */
+export function citeMark(cite) {
+  const nums = (Array.isArray(cite?.sources) ? cite.sources : []).filter((n) => Number.isInteger(n) && n > 0).map((n) => `[${n}]`);
+  const facts = (Array.isArray(cite?.facts) ? cite.facts : []).map((f) => FACT_LABEL[f] || String(f).replace(/_/g, ' '));
+  return [nums.join(' '), facts.join(', ')].filter(Boolean).join(' · ');
 }
 
 /** "[1] Tata Motors sales up · 30 Oct · Economic Times" lines for the answer's library sources. */

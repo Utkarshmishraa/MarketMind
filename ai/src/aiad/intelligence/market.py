@@ -11,7 +11,7 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -61,7 +61,7 @@ class ProviderResult(BaseModel):
 
 class DecisionContext(BaseModel):
     """What the explain task reads: a recorded decision as MIA's history returns it, or MIA's NIFTY market context
-    in the same shape (nifty_context_input, kind NIFTY_MARKET_CONTEXT). A market context has no decision and none is
+    in the same shape (kind NIFTY_MARKET_CONTEXT). A market context has no decision and none is
     made up; a decision record must have one. Unknown extra fields are tolerated."""
     model_config = ConfigDict(extra="ignore")
     kind: str | None = None
@@ -87,49 +87,6 @@ class DecisionContext(BaseModel):
         if self.decision is None and self.kind != NIFTY_KIND:
             raise ValueError("decision is required")
         return self
-
-
-class NiftyContext(BaseModel):
-    """MIA's GET /api/ideas/nifty-context (T-2144). Before the first recorded context it answers
-    {available: false, reason}; fields with no source read "not available". Unknown extra fields are tolerated."""
-    model_config = ConfigDict(extra="ignore")
-    kind: Literal["NIFTY_MARKET_CONTEXT"]
-    available: bool = True
-    reason: str | None = None
-    as_of: datetime | None = None
-    summary: dict[str, Any] | None = None
-    levels: dict[str, Any] | None = None
-    source: dict[str, Any] | None = None
-    notes: list[str] = Field(default_factory=list)
-    stale: bool = False
-    market_closed: bool = False
-    closed_label: str | None = None
-
-
-def nifty_context_input(raw: dict[str, Any]) -> dict[str, Any]:
-    """MIA's NIFTY context as the explain task's input. Only what MIA sent is passed on; a field it marks not
-    available stays "not available" and nothing is filled in. Data quality is judged from MIA's own labels:
-    stale, market closed, and the live sources it reports (a single source reads as degraded)."""
-    ctx = NiftyContext.model_validate(raw)
-    summary = ctx.summary or {}
-    keys = [str(k) for k in (ctx.source or {}).get("keys", []) if isinstance(k, str)]
-    when = ctx.as_of.isoformat() if ctx.as_of else None
-    if not ctx.available or when is None:
-        return {"kind": NIFTY_KIND, "instrument": "NIFTY", "reasons": [f"The ideas service has no NIFTY context: {ctx.reason or 'not available'}"]}
-    bars = "LAST_SESSION" if ctx.market_closed else "LIVE"
-    close = summary.get("close")
-    return {
-        "kind": NIFTY_KIND, "instrument": "NIFTY", "mode": bars, "created_at": when, "independent_live_sources": keys,
-        "provider_results": [{"source": k, "status": "STALE" if ctx.stale else "VALID"} for k in keys],
-        "observations": [{"source": (ctx.source or {}).get("label") or "ideas service NIFTY context", "instrument": "NIFTY",
-                          "observed_at": when, "price": close, "mode": bars, "status": "VALID"}]
-        if isinstance(close, (int, float)) and not isinstance(close, bool) else [],
-        "reasons": [t for t in (summary.get("text"), ctx.closed_label, *ctx.notes[:6]) if isinstance(t, str) and t],
-        "regime": {k: v for k, v in {"regime": summary.get("regime"),
-                                     "confidence": summary.get("regime_confidence")}.items() if v is not None},
-        "direction": {"bias": summary.get("bias"), **(summary.get("not_available") or {})},
-        "levels": ctx.levels,
-    }
 
 
 MAX_DRIVERS = 6

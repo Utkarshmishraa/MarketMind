@@ -11,6 +11,7 @@
 // T-1655: this file (chart, reads) is downloaded only when a quick view opens; the provider, the hook, <ContractLink>
 // and the drawer entry (the app's one drawer, ui/Drawer, T-1666) live in ./quick-view-context.jsx.
 import {useMemo} from 'react';
+import AskAbout from '@/components/ask/AskAbout';
 import {useAgeNow} from '@/components/ui/use-now';
 import {QUICK_VIEW_RANGE, QUICK_VIEW_TIMEFRAME, useContractQuickViewData} from '@/hooks/useContractQuickView';
 import {useContractQuickView} from './quick-view-context';
@@ -90,6 +91,8 @@ export function ContractQuickView({contract}) {
         <p className={styles.dim}>Today · 5-minute candles{chart.count ? ` · ${chart.count} closed` : ''}</p>
       </div>
       {contract.note ? <p className={styles.dim} data-testid="quick-view-note">{contract.note}</p> : null}
+      {/* T-2458: ask about this contract's company or index (an option or future: its underlying) */}
+      <p className={styles.dim}><AskAbout symbol={contract.underlying || contract.symbol} /></p>
       <Levels levels={view.levels} />
       {view.facts.length ? (
         <dl className={styles.facts} data-testid="quick-view-facts">

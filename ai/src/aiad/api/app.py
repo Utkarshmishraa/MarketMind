@@ -13,29 +13,25 @@ import time
 from collections import defaultdict, deque
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from aiad.analytics.trades import analyze_trades
 from aiad.api.jobs import DEFAULT_DEADLINE_SECONDS, MAX_ANSWER_WAIT_SECONDS, JobManager, answer_budget
 from aiad.api.proposals import ProposalStore
 from aiad.api.propose_stream import propose_events
-from aiad.api import knowledge_routes, test_gate
+from aiad.api import knowledge_routes
 from aiad.api.sse import stream_sync_events
-from aiad.api.work_stream import thread_events
 from aiad.context.repository import RepositoryIndex
 from aiad.core.apply import apply_proposal
-from aiad.core.chat import ChatMessage, stream_chat, trim_history
 from aiad.core.doctor import run_doctor
 from aiad.core.router import PrivacyMode, Risk, TaskProfile
 from aiad.core.router import route as decide
 from aiad.hardware.detector import snapshot
 from aiad.hardware.planner import max_model_weight_for_gguf_probe, should_probe_gguf
-from aiad.intelligence import market, request_log, trade_desk
-from aiad.intelligence.connectors.mia import ConnectorError, MiaConnector, ist_day
+from aiad.intelligence import request_log
+from aiad.intelligence.connectors.mia import ConnectorError, MiaConnector
 from aiad.intelligence.contracts import IntelligenceRequest
 from aiad.intelligence.runner import run_intelligence
 from aiad.knowledge import store as knowledge
@@ -67,19 +63,9 @@ def _hostname(host_header: str) -> str:
     return host_header.split(":", 1)[0]
 
 
-class ChatRequest(BaseModel):
-    messages: list[ChatMessage] = Field(min_length=1, max_length=40)
-    max_tokens: int = Field(default=700, ge=16, le=1200)
-    model: str | None = Field(default=None, min_length=1, max_length=128)  # None = router decides
-
-
 class ApplyRequest(BaseModel):
     proposal_id: str = Field(min_length=8, max_length=128)
     confirm: bool
-
-
-class MarketExplainRequest(BaseModel):
-    decision_id: str | None = Field(default=None, min_length=1, max_length=80)
 
 
 class AskMarketMindRequest(BaseModel):
@@ -92,15 +78,6 @@ class AskMarketMindRequest(BaseModel):
 
 
 ASK_WAIT_SECONDS = 110.0      # under the web write proxy's 120 s; a slower answer says so instead of hanging
-
-
-class MarketAskRequest(BaseModel):
-    """T-178: a question about MIA's trades; optionally focused on one idea or decision."""
-    question: str = Field(min_length=3, max_length=500)
-    idea_id: str | None = Field(default=None, min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_.:-]+$")
-    decision_id: str | None = Field(default=None, min_length=1, max_length=80)
-    session: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
-    mode: Literal["live", "replay"] = "live"
 
 
 class RetentionRequest(BaseModel):
@@ -269,26 +246,6 @@ def create_app(
                 for r in rows
             ]
         }
-
-    @app.post("/v1/chat", dependencies=[Depends(guard)])
-    async def chat(req: ChatRequest, request: Request) -> StreamingResponse:
-        """Stream a reply from a local model chosen by the router. Local only."""
-        try:
-            trim_history(req.messages)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-        def make_events():
-            conn = open_db()
-            try:
-                yield from stream_chat(req.messages, conn, model=req.model, max_tokens=req.max_tokens)
-            finally:
-                conn.close()
-
-        return StreamingResponse(
-            stream_sync_events(request, inference, make_events),
-            media_type="text/event-stream", headers=STREAM_HEADERS,
-        )
 
     @app.post("/v1/propose", dependencies=[Depends(guard)])
     async def propose(req: ProposeRequest, request: Request) -> StreamingResponse:
@@ -843,231 +800,5 @@ def create_app(
             return MiaConnector(mia_url, transport=mia_transport)
         except ConnectorError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
-
-    def pull(fn):
-        try:
-            return fn()
-        except ConnectorError as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-    def decision_view(raw: dict) -> dict:
-        ctx = market.DecisionContext.model_validate(raw)
-        _evidence, quality = market.build_evidence(ctx, datetime.now(UTC))
-        return {
-            "decision_id": raw.get("decision_id"), "created_at": raw.get("created_at"),
-            "instrument": ctx.instrument, "decision": ctx.decision, "mode": ctx.mode,
-            "regime": (ctx.regime or {}).get("regime") or (ctx.setup or {}).get("regime"),
-            "setup_state": (ctx.setup or {}).get("state"), "risk_status": (ctx.risk or {}).get("status"),
-            "data_confidence": ctx.data_confidence, "data_quality": quality,
-            "reasons": [redact(str(r)) for r in ctx.reasons[:6]],
-        }
-
-    def nifty_context_view(raw: dict) -> dict:
-        """MIA's NIFTY context for the status card: what MIA sent, with its data quality judged here in code."""
-        ctx = market.DecisionContext.model_validate(market.nifty_context_input(raw))
-        _evidence, quality = market.build_evidence(ctx, datetime.now(UTC))
-        summary = raw.get("summary") or {}
-        return {
-            "available": raw.get("available", True), "reason": raw.get("reason"), "as_of": raw.get("as_of"),
-            "instrument": ctx.instrument, "bias": summary.get("bias"), "text": summary.get("text"),
-            "close": summary.get("close"), "regime": summary.get("regime"),
-            "not_available": summary.get("not_available") or {}, "levels": raw.get("levels"),
-            "stale": raw.get("stale"), "market_closed": raw.get("market_closed"),
-            "data_quality": quality, "reasons": [redact(str(r)) for r in ctx.reasons[:6]],
-        }
-
-    def run_ui_logged(req: IntelligenceRequest, cancel_flag: threading.Event):
-        """Analyses asked from AIAD's own UI are logged like service requests (client "aiad-ui", T-117)."""
-        conn = open_db()
-        row = request_log.start(conn, "aiad-ui", req, "normal")
-        try:
-            result = run_intelligence(req, conn, cancelled=cancel_flag.is_set)
-            request_log.finish(conn, row, result.model_dump(mode="json"))
-            return result
-        except Exception:
-            request_log.finish(conn, row, None, "the analysis failed unexpectedly")
-            raise
-        finally:
-            conn.close()
-
-    @app.get("/v1/market/status", dependencies=[Depends(guard)])
-    def market_status() -> dict:
-        connector = mia()
-        health = connector.health()
-        out: dict = {"mia_url": connector.base_url, **health, "nifty_context": None}
-        if health["reachable"]:
-            try:
-                out["nifty_context"] = nifty_context_view(connector.latest_nifty_context())
-            except ConnectorError as exc:
-                out["nifty_context_error"] = str(exc)
-        return out
-
-    @app.get("/v1/market/decisions", dependencies=[Depends(guard)])
-    def market_decisions(limit: int = 20) -> dict:
-        if not 1 <= limit <= 100:
-            raise HTTPException(status_code=422, detail="limit must be between 1 and 100")
-        return {"decisions": [decision_view(d) for d in pull(lambda: mia().decision_history(limit))]}
-
-    @app.get("/v1/market/analytics", dependencies=[Depends(guard)])
-    def market_analytics() -> dict:
-        """Deterministic statistics over MIA's paper trades. No model is involved."""
-        trades, skipped = pull(lambda: mia().paper_trades())
-        result = analyze_trades(trades).model_dump(mode="json")
-        result["records_pulled"] = len(trades)
-        result["records_unreadable"] = skipped
-        result["note"] = (
-            "Statistics describe past paper trades. They are not a prediction, and every figure "
-            "carries its sample size."
-        )
-        return result
-
-    def desk_material(session: str | None, mode: str) -> tuple[list[dict], list[dict], str, dict]:
-        """Every decision and idea of one IST session (review S3: paged, not the last 200), plus completeness flags."""
-        day = session or ist_day(datetime.now(UTC).isoformat())
-        connector = mia()
-        if mode == "replay":   # 8 Oct: replay / TEST ideas only outside market hours (MIA's /test-mode; fails closed)
-            gate = test_gate.status(connector)
-            if not gate["available"]:
-                raise HTTPException(status_code=409, detail=gate["reason"])
-        store = "test" if mode == "replay" else "live"
-        decisions, dec_complete = connector.session_decisions(day) if mode == "live" else ([], True)
-        ideas, ideas_complete = connector.session_ideas(store, day)
-        if mode == "live" and not decisions and not ideas:   # weekend/holiday: the latest session
-            recent = connector.decision_history(1)
-            last = ist_day(recent[0].get("created_at")) if recent else None
-            if last and last != day:
-                day = last
-                decisions, dec_complete = connector.session_decisions(day)
-                ideas, ideas_complete = connector.session_ideas("live", day)
-        return decisions, ideas, day, {"decisions_complete": dec_complete, "ideas_complete": ideas_complete}
-
-    def desk_personal(connector: MiaConnector, day: str, mode: str) -> dict:
-        """S6: the user's own trades today (MIA's compact, read-only summary). Today only; unknown says why."""
-        if mode != "live":
-            return {"available": False, "reason": "not included in replay mode"}
-        try:
-            summary = connector.personal_summary()
-        except ConnectorError as exc:
-            return {"available": False, "reason": f"Trade Tracker summary unavailable: {exc}"}
-        if summary.get("available") and summary.get("date") and summary.get("date") != day:
-            return {"available": False, "reason": f"the Trade Tracker summary covers {summary.get('date')} only, "
-                                                  f"not the session {day}"}
-        return summary
-
-    @app.get("/v1/market/test-mode", dependencies=[Depends(guard)])
-    def market_test_mode() -> dict:
-        """8 Oct: whether the Trade desk may offer Replay (TEST) now; closed during market hours or without MIA."""
-        try:
-            connector = MiaConnector(mia_url, transport=mia_transport)
-        except ConnectorError:
-            return test_gate.gate(None)
-        return test_gate.status(connector)
-
-    @app.get("/v1/market/desk", dependencies=[Depends(guard)])
-    def market_desk(session: str | None = None, mode: str = "live") -> dict:
-        """T-178: the trades, ideas and decisions of one session, compacted for the Trade desk panel."""
-        if mode not in ("live", "replay"):
-            raise HTTPException(status_code=422, detail="mode must be live or replay")
-        decisions, ideas, day, meta = pull(lambda: desk_material(session, mode))
-        compact = [trade_desk.compact_decision(d) for d in decisions]
-        no_trade = [d for d in compact if d["decision"] == "NO_TRADE"]
-        return {"session": day, "mode": mode, **meta,
-                "data_mode": trade_desk.REPLAY_LABEL if mode == "replay" else trade_desk.LIVE_LABEL,
-                "ideas_total": len(ideas), "decisions_total": len(decisions),
-                # the panel's table still reads `stop` (= the current stop); the evidence names both stops
-                # rehearsal 9 Oct: `levels` is what the table shows (no 0 levels; stop at entry + trailed stop; flags)
-                "ideas": [{**trade_desk.compact_idea(i), "stop": i.get("stop"), "notify": i.get("notify"),
-                           "levels": trade_desk.desk_levels(i)}
-                          for i in ideas][:100],
-                "decisions": [d for d in compact if d["decision"] not in trade_desk.NOT_A_TRADE][:50],
-                "no_trade_summary": {"count": len(no_trade), "most_common_blocks": trade_desk.block_histogram(no_trade, top=10),
-                                     "latest": no_trade[:3]},
-                "block_meanings": trade_desk.GLOSSARY}
-
-    @app.post("/v1/market/ask", dependencies=[Depends(guard)])
-    async def market_ask(req: MarketAskRequest, request: Request) -> StreamingResponse:
-        """T-178: answer a question about MIA's trades from MIA's own evidence with the local model (advisory)."""
-        if req.mode == "replay":   # 8 Oct: refuse before streaming; replay / TEST only outside market hours
-            gate = test_gate.status(mia())
-            if not gate["available"]:
-                raise HTTPException(status_code=409, detail=gate["reason"])
-        cancel = threading.Event()
-
-        def make_events():
-            def work(emit, cancel_flag):
-                emit({"type": "stage", "stage": "fetching"})
-                connector = mia()
-                decisions, ideas, day, meta = desk_material(req.session, req.mode)
-                focus = None
-                if req.idea_id:
-                    focus = {"idea_review": connector.idea_review(req.idea_id)} if req.mode == "live" else \
-                        {"idea": next((i for i in ideas if i.get("idea_id") == req.idea_id), None)}
-                elif req.decision_id:
-                    found = [d for d in decisions if d.get("decision_id") == req.decision_id] or \
-                        [d for d in connector.decision_history(200) if d.get("decision_id") == req.decision_id]
-                    focus = {"decision": trade_desk.compact_decision(found[0])} if found else None
-                evidence = trade_desk.gather(decisions, ideas, focus, day, mode=req.mode,
-                                             personal=desk_personal(connector, day, req.mode), **meta)
-                sizes, totals = evidence["sample_sizes"], evidence["session_totals"]
-                emit({"type": "evidence", "session": day, "mode": req.mode, "data_mode": evidence["data_mode"],
-                      # whole-session counts; *_shown = how many items the model sees as a sample
-                      "ideas": totals["ideas_total"], "ideas_shown": sizes["ideas_shown"],
-                      "decisions": sizes["entry_decisions_total"], "decisions_shown": sizes["entry_decisions_shown"],
-                      "no_trade": evidence["no_trade_summary"]["count"], "truncated": sizes["truncated"],
-                      "personal": bool(evidence["personal_trades"].get("available")), "focus": bool(focus)})
-                emit({"type": "stage", "stage": "analyzing"})
-                result = run_ui_logged(
-                    IntelligenceRequest(domain=trade_desk.DOMAIN, task=trade_desk.TASK_ANSWER,
-                                        context={"question": req.question, "evidence": evidence}),
-                    cancel_flag)
-                emit({"type": "result", **result.model_dump(mode="json"), "evidence_used": evidence})
-
-            def guarded(emit, cancel_flag):
-                try:
-                    work(emit, cancel_flag)
-                except ConnectorError as exc:
-                    emit({"type": "error", "code": "MIA", "message": str(exc)})
-
-            return thread_events(guarded, cancel)
-
-        return StreamingResponse(
-            stream_sync_events(request, inference, make_events, cancel=cancel),
-            media_type="text/event-stream", headers=STREAM_HEADERS,
-        )
-
-    @app.post("/v1/market/explain", dependencies=[Depends(guard)])
-    async def market_explain(req: MarketExplainRequest, request: Request) -> StreamingResponse:
-        """Explain a recorded MIA decision (decision_id) or, without one, MIA's current NIFTY context, with a local model."""
-        cancel = threading.Event()
-
-        def make_events():
-            def work(emit, cancel_flag):
-                emit({"type": "stage", "stage": "fetching"})
-                connector = mia()
-                if req.decision_id:
-                    found = [d for d in connector.decision_history(100) if d.get("decision_id") == req.decision_id]
-                    if not found:
-                        emit({"type": "error", "code": "NOT_FOUND", "message": "that decision was not found in the ideas service's recent history"})
-                        return
-                    context = found[0]
-                else:
-                    context = market.nifty_context_input(connector.latest_nifty_context())
-                emit({"type": "stage", "stage": "analyzing"})
-                result = run_ui_logged(
-                    IntelligenceRequest(domain="market", task="explain_decision", context=context), cancel_flag)
-                emit({"type": "result", **result.model_dump(mode="json")})
-
-            def guarded(emit, cancel_flag):
-                try:
-                    work(emit, cancel_flag)
-                except ConnectorError as exc:
-                    emit({"type": "error", "code": "MIA", "message": str(exc)})
-
-            return thread_events(guarded, cancel)
-
-        return StreamingResponse(
-            stream_sync_events(request, inference, make_events, cancel=cancel),
-            media_type="text/event-stream", headers=STREAM_HEADERS,
-        )
 
     return app

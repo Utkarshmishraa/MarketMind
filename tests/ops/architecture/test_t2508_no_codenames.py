@@ -27,8 +27,6 @@ ALLOWED = {
         "the stored `system` value of a labelled scoreboard trade (MIA vs REFERENCE); old reports and promotions read it",
     ("core/backtest/tools/scoreboard.py", r"MIA"):
         "the same stored `system` value, written into the scoreboard JSON and filtered on",
-    ("ai/src/aiad/api/app.py", r"MIA"):
-        "a machine error `code` of the streamed answer events (the connector failed), not text; clients key on it",
     ("ai/src/aiad/storage/db.py", r"AIAD"):
         "the AI service's data folder name on disk (LOCALAPPDATA/AIAD); renaming it would orphan the stored data",
     ("ai/src/aiad/news/store.py", r"(?s)\s*CREATE TABLE IF NOT EXISTS news_items.*"):

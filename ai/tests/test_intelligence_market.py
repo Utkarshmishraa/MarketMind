@@ -413,19 +413,4 @@ def test_t2179_a_replayed_long_think_attempt_is_no_longer_cut_off(tmp_path):
 
 # ---- T-2144: MIA's NIFTY context as the explain input ----
 
-def test_a_nifty_context_becomes_evidence_without_a_made_up_decision():
-    from tests.test_mia_connector import NIFTY_CONTEXT
-    ctx = market.DecisionContext.model_validate(market.nifty_context_input(NIFTY_CONTEXT))
-    ev, q = market.build_evidence(ctx, datetime(2026, 10, 30, 4, 30, 30, tzinfo=UTC))
-    assert "decision" not in ev and ev["direction"]["bias"] == "BULLISH" and ev["direction"]["forecast"] == "not available"
-    assert ev["levels"]["nearest_support"] == 24400.0 and ev["derived"]["latest_price"] == 24512.35
-    assert q["level"] == "DEGRADED"  # one source (Kite only): fewer than two independent live sources
 
-
-def test_a_nifty_context_that_is_stale_or_missing_is_judged_so():
-    from tests.test_mia_connector import NIFTY_CONTEXT
-    ctx = market.DecisionContext.model_validate(market.nifty_context_input({**NIFTY_CONTEXT, "stale": True}))
-    assert market.build_evidence(ctx, datetime(2026, 10, 30, 4, 30, 30, tzinfo=UTC))[1]["level"] == "STALE"
-    none_yet = market.nifty_context_input({"kind": "NIFTY_MARKET_CONTEXT", "available": False, "reason": "NO_CONTEXT_YET"})
-    ev, q = market.build_evidence(market.DecisionContext.model_validate(none_yet), NOW)
-    assert q["level"] == "UNKNOWN" and "NO_CONTEXT_YET" in ev["reasons"][0]

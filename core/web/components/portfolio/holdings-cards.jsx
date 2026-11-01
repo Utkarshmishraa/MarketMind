@@ -4,6 +4,7 @@ import {NEEDS_A_LOOK_RULE} from './holdings-view';
 import {safeHttpUrl} from '@/lib/safe-url';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
+import AskAbout from '@/components/ask/AskAbout';
 
 const share = (v) => (typeof v === 'number' ? `${fixed(v, 1)}%` : '—');
 
@@ -11,6 +12,7 @@ function HoldingLine({h, showRupees}) {
   return <li data-testid="holding-line" data-symbol={h.symbol}>
     <b>{h.symbol}</b> · {h.dayChangeText} today
     {showRupees && h.pnl != null ? ` · total ${exactMoney(h.pnl, {sign: true})}` : ''}{h.why ? ` · ${h.why}` : ''}
+    {' '}<AskAbout symbol={h.symbol} className="ui-chip" />{/* T-2458 */}
   </li>;
 }
 

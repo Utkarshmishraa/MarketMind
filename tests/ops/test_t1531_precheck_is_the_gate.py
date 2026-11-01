@@ -179,7 +179,7 @@ def test_the_full_gate_has_no_area_from_the_environment():
 # ---- every test file is run by a gate suite -----------------------------------------------------------------------
 # Not tests, despite the name: modules of the product (the TEST/REPLAY mode switch and AIAD's test-mode gate) and the
 # runner `mm test-js` uses for core/tests/*.js (the gate's nodetest job runs those files itself).
-NOT_TESTS = {"core/ideas/test_mode.py", "ai/src/aiad/api/test_gate.py", "scripts/test-js.sh"}
+NOT_TESTS = {"core/ideas/test_mode.py", "scripts/test-js.sh"}
 # docs/ holds audit and review records (one-off scripts kept as evidence; their checks are suite tests now:
 # market_data/tests/test_t372_definitions.py, trades/tests/test_t405_carried_legs.py). Nothing collects docs/.
 RECORDS = ("docs/",)
