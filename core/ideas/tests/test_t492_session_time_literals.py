@@ -124,7 +124,7 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "core/ideas/observed_signals.py": (1, "G4: DEFAULT_EXIT 14:30 mirrors signal_engine.yaml rules.window.end (audit G4 item 2 moves the window to anchors)"),
     "core/ideas/signal_router.py": (2, "G4: observe window 09:30-14:30 fallback of signal_engine.yaml rules.window (audit G4 item 2, coordinate with G7)"),
     "core/ideas/storage_view.py": (2, "G9: safety copy window 10:00-16:00 display default (audit consolidated list)"),
-    "core/backtest/core/engine.py": (2, "G8: offline replay / study defaults (audit G8; backtest is research, review with G8)"),
+    "core/backtest/core/engine.py": (1, "KEEP: (T-2613) the MODELLED weekly expiry test day.weekday() == expiry_weekday(...) is an expiry-day rule of backtest.yaml, not a session time; SESSION_OPEN is gone (shared.session.grid_open)"),
     "core/backtest/core/stale_check.py": (2, "G8: offline replay / study defaults (audit G8; backtest is research, review with G8)"),
     "core/backtest/replay_ideas.py": (4, "G8: replay cut-offs time(9, 15) (audit G8 item 5 / F5)"),
     "core/backtest/sandbox/run_day.py": (2, "G8: offline replay / study defaults (audit G8; backtest is research, review with G8)"),

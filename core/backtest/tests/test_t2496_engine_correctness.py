@@ -187,6 +187,17 @@ def test_sebi_fee_halved_june_2020_to_march_2021_and_no_schedule_before_june_201
     ("NIFTY", date(2024, 5, 30), 25, "DATED_LOT"),
     ("NIFTY", date(2026, 1, 6), 65, "DATED_LOT"),
     ("BANKNIFTY", date(2025, 8, 28), 35, "DATED_LOT"),
+    # T-1192, NSE/FAOP/64625 annexure (old rows: 75 from 27 Dec 2024, 30 / 65 / 120 from Dec 2024, all inferred)
+    ("NIFTY", date(2024, 12, 26), 25, "DATED_LOT"),         # Dec 2024 monthly: existing lot
+    ("NIFTY", date(2025, 1, 2), 75, "DATED_LOT"),           # first weekly with the revised lot
+    ("NIFTY", date(2025, 1, 30), 25, "DATED_LOT"),          # Jan 2025 monthly, created before 20 Nov 2024: still 25
+    ("NIFTY", date(2025, 2, 27), 75, "DATED_LOT"),          # first revised monthly
+    ("BANKNIFTY", date(2025, 1, 29), 15, "DATED_LOT"),      # last monthly with the existing lot
+    ("BANKNIFTY", date(2025, 2, 26), 30, "DATED_LOT"),
+    ("FINNIFTY", date(2025, 1, 28), 25, "DATED_LOT"),
+    ("FINNIFTY", date(2025, 2, 25), 65, "DATED_LOT"),
+    ("MIDCPNIFTY", date(2025, 1, 27), 50, "DATED_LOT"),
+    ("MIDCPNIFTY", date(2025, 2, 24), 120, "DATED_LOT"),
     ("RELIANCE", date(2019, 6, 27), 500, "CURRENT_CATALOGUE"),
 ])
 def test_index_lots_follow_the_contract_expiry(underlying, expiry, lot, basis):

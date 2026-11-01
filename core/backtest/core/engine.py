@@ -29,7 +29,7 @@ import json
 import math
 from bisect import bisect_left
 from dataclasses import replace
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -59,7 +59,6 @@ STAGED = {"CE": "STAGED_BREAKOUT", "PE": "STAGED_BREAKDOWN"}
 INTRADAY = {"CE": "INTRADAY_BREAKOUT", "PE": "INTRADAY_BREAKDOWN"}
 EQUITY_FAMILIES = ("BREAKOUT", "PULLBACK")
 EQUITY = "EQUITY"
-SESSION_OPEN = time(9, 15)   # T-906: the unused SESSION_CLOSE = 15:30 copy is removed (closes come from shared.session)
 DIRECTION = {"CE": 1, "BUY": 1, "PE": -1, "SELL": -1}
 
 
@@ -866,7 +865,7 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
         return bars[0] if bars else None
 
     for session in sessions:
-        cutoff = datetime.combine(session, SESSION_OPEN, IST)
+        cutoff = datetime.combine(session, shared.session.grid_open(session), IST)
         snapshot = cache.contracts(as_of=cutoff)
         catalogue = snapshot.get(underlying, [])
         basis[session] = CATALOGUE_SNAPSHOT
@@ -1106,7 +1105,7 @@ def record_unreplayed_members(ctx: "Context", stocks: list[str], sink: dict) -> 
         return
     replayed = set(stocks)
     used = [k for k, day in enumerate(liquid.days)
-            if liquid.defined(day) and not _universe_members(ctx, datetime.combine(day, SESSION_OPEN, IST))]
+            if liquid.defined(day) and not _universe_members(ctx, datetime.combine(day, shared.session.grid_open(day), IST))]
     used_set = set(used)
     for symbol, spans in liquid.runs.items():
         if symbol in replayed:
@@ -1166,7 +1165,7 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
         eligible_sessions = set()
         liquid = liquidity_universe(ctx.cache.root, ctx.config) if getattr(ctx.cache, "root", None) else None
         for session in run_sessions:
-            cutoff = datetime.combine(session, SESSION_OPEN, IST)
+            cutoff = datetime.combine(session, shared.session.grid_open(session), IST)
             members = _universe_members(ctx, cutoff)
             if members:
                 universe_basis[session] = "NIFTY_TOTAL_MARKET_SNAPSHOT"

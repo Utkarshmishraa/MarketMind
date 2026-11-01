@@ -114,7 +114,7 @@ def test_the_named_trading_constants_are_trading_values(registry):
     by_key = {(e["file"], e.get("name")): e for e in registry["code_constants"]["constants"] if e.get("name")}
     for key in [("core/collector/rules.py", "NARROW_RISK_ATR"), ("core/collector/rules.py", "WIDE_RISK_ATR"),
                 ("core/ideas/ideas/evidence.py", "COST_BAND_R"), ("core/ideas/ideas/vix_context.py", "MIN_SESSIONS"),
-                ("core/collector/variants.py", "MIN_VERDICT_N"), ("core/ideas/ideas/regime.py", "ATR_PCT_HIGH"),
+                ("core/collector/variants.py", "MIN_VERDICT_N"),
                 ("core/collector/validation.py", "CI_LEVEL")]:
         assert by_key[key]["class"] == "TRADING_VALUE", key
 

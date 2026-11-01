@@ -189,9 +189,6 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mn
 # when no full uncached gate passed in 7 days, or after a compose / Dockerfile / dependency-manifest change. Run
 # GATE_NO_CACHE=1 weekly and before a compose or dependency change: GATE_NO_CACHE=1 bash scripts/run-gate.sh
 wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mnt/d/MarketMind/scripts/run-gate.sh
-# T-375 mutation floor (informational, out of the gate since 24 Oct 2026): run by hand when the test suite's strength is
-# in question (~2 min, 2 workers; prints "mutation floor: <score>")
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python scripts/mutation_floor.py --mia mia --python /opt/marketmind/mia/.venv/bin/python --set semantic --floor 0.5 --workers 2'
 ```
 - **How a page looks** is checked live in Chrome with the `mm-live-check` skill; no test takes or compares screenshots
   (owner 24 Oct 2026; `tests/ops/test_client_e2e_runner.py` fails on a `toHaveScreenshot` or `.screenshot(` in a gate suite).
