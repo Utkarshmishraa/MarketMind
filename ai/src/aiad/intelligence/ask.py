@@ -204,10 +204,11 @@ def _prepare(conn: sqlite3.Connection, client: str, question: str, facts: Any, c
     earlier = history(conn, turn["conversation_id"], client)
     if turn["subject"] is None:
         turn["subject"] = next((t["subject"] for t in reversed(earlier) if t.get("subject")), None)
-    rows, sources, retrieval = [], [], {"used": False, "reason": "no share or index named"}
-    if turn["subject"] and search is not None:
-        rows, sources, retrieval = library.retrieve({"focus": {"symbol": turn["subject"]}}, search,
-                                                    now or datetime.now(UTC), history=library.asks_for_history(question))
+    rows, sources, retrieval = [], [], {"used": False, "reason": "no library search on this machine"}
+    if search is not None:   # T-2453: every share or index the question names, else the market's own stories
+        symbols, market = library.ask_symbols(turn["subject"], question)
+        rows, sources, retrieval = library.retrieve_for(symbols, search, now or datetime.now(UTC), market=market,
+                                                        history=library.asks_for_history(question))
     evidence = evidence_for(question, turn["subject"], facts, earlier, rows)
     req = IntelligenceRequest(domain=trade_desk.DOMAIN, task=trade_desk.TASK_ANSWER,
                               context={"question": question[:500], "evidence": evidence},
