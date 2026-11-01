@@ -1,7 +1,7 @@
 // T-2555 (the shared blocker of the six page loading tickets T-2555..T-2565): the card grid drew NO card until it knew the
 // browser width, so no page could show its cards' titles and loading skeletons on the first paint (server render and
 // hydration). Now the grid draws every card in the CSS flow before the width is known and, when the width arrives, keeps
-// each card where that flow drew it (breakpoint flowPlaces / keepFlow) until a card's height changes. Fails on the old
+// each card where that flow drew it and, as heights change, in its column (breakpoint flowPlaces / keepFlow). Fails on the old
 // code: the server HTML had no card and the first measured placement re-packed the cards (placeCards), moving card 4 up.
 // Behaviour only: the server render and mocked boxes, no pixels of a real browser.
 // @vitest-environment node
@@ -40,7 +40,7 @@ describe('T-2555 the card grid before the width is known', () => {
     });
   });
 
-  it('when the width arrives each card stays where the CSS flow drew it (same column and top), until a height changes', () => {
+  it('when the width arrives each card stays where the CSS flow drew it (same column and top); later it keeps its column', () => {
     const ids = Object.keys(FLOW);
     const boxes = ids.map((id) => FLOW[id]);
     const heights = boxes.map((b) => b.height);
@@ -52,6 +52,7 @@ describe('T-2555 the card grid before the width is known', () => {
     // the grid uses the kept places before placeCards, and records the flow while the width is unknown
     const src = readFileSync(path.join(__dirname, '..', 'components/ui/CardGrid.tsx'), 'utf8');
     expect(src).toMatch(/const kept = keepFlow\(flow\.current, cols,/);
+    expect(keepFlow(flow, 3, ids, heights.map((h) => h + 40), GAP)?.map((p) => p.col)).toEqual([0, 1, 2, 0]);   // never across
     expect(src).toMatch(/const places = kept \|\| placeCards\(heights,/);
     expect(src).toMatch(/if \(!cols\) \{[\s\S]*?flowPlaces\(/);
   });
@@ -65,7 +66,9 @@ describe('T-2555 flowPlaces / keepFlow', () => {
     expect(flowPlaces([{left: 0, top: 0}], [1], ['repeat(3, 1fr)' as unknown as number], GAP)).toBeNull();
     const kept = {cols: 3, ids: ['a', 'b'], heights: [100, 300], places: flow!.places.slice(0, 2)};
     expect(keepFlow(kept, 3, ['a', 'b'], [100, 300])).toBe(kept.places);
-    expect(keepFlow(kept, 3, ['a', 'b'], [100, 280])).toBeNull();   // data arrived: placeCards from now on
+    // data arrived (a height changed): each card stays in its flow column, one gap under the card above it there
+    expect(keepFlow(flow ? {cols: 3, ids: ['a', 'b', 'c', 'd'], heights: [100, 300, 150, 120], places: flow.places} : null, 3, ['a', 'b', 'c', 'd'], [100, 280, 150, 120], GAP))
+      .toEqual([{col: 0, top: 0, w: 1}, {col: 1, top: 0, w: 1}, {col: 2, top: 0, w: 1}, {col: 0, top: 288, w: 2}]);   // the wide card under the lower of its two columns
     expect(keepFlow(kept, 2, ['a', 'b'], [100, 300])).toBeNull();
     expect(keepFlow(kept, 3, ['b', 'a'], [100, 300])).toBeNull();
     // equal skeleton heights: the flow and placeCards agree (the usual first paint)

@@ -92,13 +92,22 @@ export function flowPlaces(boxes, wants, tracks, gap = 0) {
   return {cols: ws.length, places};
 }
 
-// The first measured placement keeps the flow's places (so no card moves when the width arrives) while it is the same
-// grid: the same column count, the same cards in the same order and every card the same height. Once any card's height
-// changes (its data arrived, a fold) the grid uses placeCards as always. Returns the places to keep, or null.
-export function keepFlow(flow, cols, ids, heights) {
+// The measured placement keeps the flow's columns (so no card moves when the width arrives) while it is the same grid:
+// the same column count and the same cards in the same order. With every card at its flow height it keeps the flow's
+// places exactly; once a height changes (its data arrived, a fold) each card stays in its column and sits one gap under
+// the card above it there (a wide card under the lowest of its columns), so a card only moves down or up its own
+// column, never across. A new column count or card set ends it (placeCards from then on). Returns the places or null.
+export function keepFlow(flow, cols, ids, heights, gap = 0) {
   if (!flow || flow.cols !== cols || flow.ids.length !== ids.length) return null;
-  for (let i = 0; i < ids.length; i += 1) if (flow.ids[i] !== ids[i] || flow.heights[i] !== heights[i]) return null;
-  return flow.places;
+  for (let i = 0; i < ids.length; i += 1) if (flow.ids[i] !== ids[i]) return null;
+  if (heights.every((h, i) => flow.heights[i] === h)) return flow.places;
+  const g = Math.max(0, Number(gap) || 0);
+  const ends = new Array(cols).fill(0);
+  return flow.places.map((p, i) => {
+    const top = Math.max(...ends.slice(p.col, p.col + p.w));
+    for (let k = p.col; k < p.col + p.w; k += 1) ends[k] = top + Math.max(0, Number(heights[i]) || 0) + g;
+    return {col: p.col, top, w: p.w};
+  });
 }
 
 export function fillRows(wants, cols) {

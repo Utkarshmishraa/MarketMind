@@ -116,8 +116,8 @@ function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, cols: numbe
       const gap = parseFloat(getComputedStyle(grid).columnGap) || LAYOUT.gap;
       const els = cards();
       const heights = heightsOf(els);
-      const kept = keepFlow(flow.current, cols, els.map((el) => el.dataset.card || ''), heights);
-      if (!kept) flow.current = null;   // a height changed: the one flow from now on
+      const kept = keepFlow(flow.current, cols, els.map((el) => el.dataset.card || ''), heights, gap);
+      if (!kept) flow.current = null;   // a new column count or card set: the one flow from now on
       const places = kept || placeCards(heights, els.map((el) => Number(el.dataset.cols) || 1), cols, gap).places;
       els.forEach((el, i) => {
         const p = places[i];
