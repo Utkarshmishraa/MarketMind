@@ -32,11 +32,15 @@ POSITIONS = {"net": [
     "day": []}
 
 
+IN_SESSION = __import__("datetime").datetime.fromisoformat("2026-10-30T11:00:00+05:30")   # T-2434: Kite is read
+
+
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(journal, "db_path", lambda: str(tmp_path / "journal.db"))
     monkeypatch.setattr(bp.kite_auth_service, "_read_env", lambda key: "fake")
     bp._instrument_cache.clear()
+    bp._kept.clear()   # T-2434: no kept positions answer from another test
 
 
 def kite(status=200, calls=None, user="AB1234"):
@@ -244,7 +248,7 @@ def test_a_position_change_shortens_the_trade_journal_cache(monkeypatch):
 
     assert journal.capture()["items"] == [] and len(trades_calls) == 1
     with kite() as client:
-        bp.positions(client)                      # first read after start: a baseline, nothing marked
+        bp.positions(client, now=IN_SESSION)                    # first read after start: a baseline, nothing marked
     assert journal.capture()["items"] == [] and len(trades_calls) == 1   # cached (15 s)
 
     fills.append({"trade_id": "t1", "order_id": "o1", "quantity": 500, "average_price": 31.5,
@@ -255,12 +259,12 @@ def test_a_position_change_shortens_the_trade_journal_cache(monkeypatch):
     changed["net"][0]["buy_quantity"] = 1000
     monkeypatch.setitem(POSITIONS, "net", changed["net"])
     with kite() as client:
-        bp.positions(client)                      # Kite shows a new fill
+        bp.positions(client, now=IN_SESSION)                    # Kite shows a new fill
     body = journal.capture()
     assert len(trades_calls) == 2 and [f["trade_id"] for f in body["items"]] == ["t1"]
 
     with kite() as client:
-        bp.positions(client)                      # unchanged: no new mark
+        bp.positions(client, now=IN_SESSION)                    # unchanged: no new mark
     monkeypatch.setattr(journal, "_changed_until", 0.0)
     journal.capture()
     assert len(trades_calls) == 2                 # back on the 15 s cache
@@ -274,3 +278,43 @@ def test_trade_journal_cache_seconds_defaults(monkeypatch):
     journal.mark_changed()
     assert journal.cache_seconds() == 1
     monkeypatch.setattr(journal, "_changed_until", 0.0)
+
+
+def _counting_kite(calls):
+    def respond(request):
+        calls.append(request.url.path)
+        if request.url.path == "/portfolio/positions":
+            return httpx.Response(200, json={"status": "success", "data": POSITIONS})
+        if request.url.path == "/api/market/instruments/NFO":
+            return httpx.Response(200, json={"provider": "KITE", "exchange": "NFO", "instruments": []})
+        return httpx.Response(404)
+    return httpx.Client(transport=httpx.MockTransport(respond))
+
+
+def _ist(text):
+    from datetime import datetime
+    return datetime.fromisoformat(text + "+05:30")
+
+
+def test_off_market_the_last_answer_read_since_the_close_is_served_without_kite():
+    """T-2434 step 2 (fixed clock, the real session schedule): Friday 30 Oct 2026 after the F&O close, then Sunday.
+    Old code: every call read Kite, also when no position can change."""
+    calls = []
+    with _counting_kite(calls) as client:
+        first = bp.positions(client, now=_ist("2026-10-30T16:30:00"))
+        reads = calls.count("/portfolio/positions")
+        again = bp.positions(client, now=_ist("2026-11-01T12:00:00"))
+    assert first["kept"] is False and reads == 1
+    assert calls.count("/portfolio/positions") == 1                     # no second Kite read
+    assert again["kept"] is True and again["as_of"] == first["as_of"] and "markets closed since" in again["kept_reason"]
+    assert again["open"] == first["open"]
+
+
+def test_a_read_from_before_the_close_is_not_served_after_it_and_in_session_every_call_reads():
+    calls = []
+    with _counting_kite(calls) as client:
+        bp.positions(client, now=_ist("2026-10-30T15:00:00"))            # in session
+        bp.positions(client, now=_ist("2026-10-30T15:10:00"))            # in session: read again
+        bp.positions(client, now=_ist("2026-10-30T16:00:00"))            # after the close: the 15:10 read is too old
+        kept = bp.positions(client, now=_ist("2026-10-30T20:00:00"))
+    assert calls.count("/portfolio/positions") == 3 and kept["kept"] is True
