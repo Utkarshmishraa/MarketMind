@@ -484,10 +484,11 @@ describe('T-608 question tabs, compact tables and liquidity visuals', () => {
     expect(gone).toContain('data-ui="error-state"');
     expect(gone).not.toMatch(/data-ladder=|data-collapsed=/);
     expect(text(gone)).toContain('Could not read option positions');
-    // T-1402: while the OI read is pending the grid is not placed yet (CLS 0) and the KPIs say "…"
+    // T-1402 / T-2561: while the OI read is pending the KPIs say "…" and every card shows its title and loading state
+    // (t2561-options-loading-cards.test.jsx)
     const pending = optionsScreen({ symbol: 'NIFTY', symbols: ['NIFTY'], pair: 'NIFTY_BANKNIFTY', q: 'q1', ui: UI, now: F.NOW, actions,
       renderers: FIXTURE_RENDERERS, data: { ...SCREEN_DATA, oi: { data: null, error: '', loading: true } } });
-    expect(pending.cards).toEqual([]);
+    expect(pending.cards.map(c => c.id)).toEqual(['ladder', 'change', 'signals', 'means', 'liquidity', 'find']);
     expect(pending.kpis.every(k => k.loading)).toBe(true);
     // once placed (an index switch reloads the reads), the grid stays
     expect(optionsScreen({ symbol: 'NIFTY', symbols: ['NIFTY'], pair: 'NIFTY_BANKNIFTY', q: 'q1', ui: UI, now: F.NOW, actions, placed: true,

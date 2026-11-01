@@ -1,7 +1,10 @@
 // T-2555..T-2565: the one check of a page's pending cards in a server render (the first paint): every card of the grid
 // with its title and a loading state (role="status" with aria-busy, the shared components/ui Loading, or a card's own
-// reading skeleton of its final height) in its body, never an empty body. Test support only; never shipped.
+// reading skeleton of its final height, or its final-shape facts marked LOADING) in its body, never an empty body. Test support only; never shipped.
 import {expect} from 'vitest';
+
+// a status (the shared Loading, a reading skeleton) or a card's own final-shape facts marked LOADING (Options' quotes card)
+const LOADING_STATE = /role="status"|data-state="LOADING"/;
 
 /** The grid cards of a server-rendered page: [{id, title, body}] in document order. */
 export function gridCards(html) {
@@ -22,7 +25,7 @@ export function expectPendingCards(html, ids, {ordered = true} = {}) {
   for (const c of cards) {
     expect(c.title.trim(), `${c.id}: a title`).not.toBe('');
     expect(c.body.replace(/<[^>]+>/g, '').trim() || c.body, `${c.id}: no empty body`).not.toBe('');
-    expect(c.body, `${c.id}: a loading state`).toMatch(/role="status"/);
+    expect(c.body, `${c.id}: a loading state`).toMatch(LOADING_STATE);
   }
   return cards;
 }
