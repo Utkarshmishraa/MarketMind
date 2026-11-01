@@ -13,7 +13,7 @@ import {
   freshness, movers, indexName, eventsView, deskWaiting,
 } from '../components/dashboard/model.js';
 import { ageText } from '../lib/ist-format.js';
-import { GLOSSARY } from '../components/dashboard/teaching.js';
+import { glossaryFor } from '../lib/glossary.js';
 import { DASHBOARD_KPI_HELP } from '../components/dashboard/template.js';
 import { buildView, DashboardView, dashboardCards } from '../components/dashboard/Dashboard.jsx';
 import { LAYOUT } from '../lib/ui-layout.js';
@@ -450,7 +450,7 @@ describe('teaching and phone', () => {
     expect(html).not.toContain('<b>Learn</b>');
     expect(html).toContain('Glossary');   // the heatmap card's Glossary button opens the drawer
     const glossary = text(renderToStaticMarkup(<GlossaryBody />));
-    for (const term of ['Breadth', 'Previous close', 'Opening gap', 'Day range', 'Frozen / auction']) expect(glossary).toContain(term);
+    for (const term of ['Stocks up / down', 'Previous close', 'Opening gap', 'Day range', 'Frozen (closing auction)']) expect(glossary).toContain(term);
     expect(glossary).not.toMatch(/max pain|PCR|OI build|CHASE|India VIX/i);
   });
   it('phone: section buttons Indices / Movers / Events jump to the stacked cards', () => {
@@ -481,7 +481,7 @@ describe('plain dashboard toolbar and session wording', () => {
     expect(text(html)).not.toMatch(/Learn OFF|Tour|\b[DT]-\d{3}\b/);
   });
   it('explains every why and glossary entry without internal IDs', () => {
-    for (const value of [...Object.values(DASHBOARD_KPI_HELP), ...GLOSSARY.flat()]) expect(value).not.toMatch(/\b[DT]-\d{3}\b/);
+    for (const value of [...Object.values(DASHBOARD_KPI_HELP), ...glossaryFor('dashboard').flatMap(g => [g.term, g.text])]) expect(value).not.toMatch(/\b[DT]-\d{3}\b/);
   });
 });
 

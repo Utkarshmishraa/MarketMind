@@ -1,7 +1,8 @@
 'use client';
 import { DrawerEntry } from '@/components/ui/Drawer';
 import s from './InsightScreen.module.css';
-import { GLOSSARY, TOUR } from './teach';
+import { TOUR } from './teach';
+import { glossaryEntry } from '@/lib/glossary';
 import { DRAWERS, freshChip } from './model';
 import { plainNode } from '@/components/ui/plain-node';
 import Popover from '@/components/ui/Popover';
@@ -44,9 +45,9 @@ export function Seg({ label, value, options, onChange }) {
 
 /** A dotted glossary term: opens the one glossary card. */
 export function Term({ id, onOpen, children }) {
-  const g = GLOSSARY[id];
+  const g = glossaryEntry(id);
   if (!g) return children || null;
-  return <button type="button" className={s.link} onClick={() => onOpen && onOpen(id)} data-term={id}>{children || g.label}</button>;
+  return <button type="button" className={s.link} onClick={() => onOpen && onOpen(id)} data-term={id}>{children || g.term}</button>;
 }
 
 /** The closed form of a chart drawer: a description and an "Open chart" button. Nothing is fetched here. */
@@ -94,14 +95,12 @@ export function ChartDrawer({ id, open, onClose, children }) {
 }
 
 export function GlossaryCard({ id, onClose }) {
-  const g = GLOSSARY[id];
+  const g = glossaryEntry(id);
   if (!g) return null;
   return (
-    <aside className={s.glossCard} role="dialog" aria-label={`Glossary: ${g.label}`}>
-      <h3>{g.label}</h3>
-      <p style={{ margin: 0 }}>{g.plain}</p>
-      <p style={{ margin: 0 }}><strong>In MarketMind:</strong> {g.product}</p>
-      <p className={s.caveat}>Source: {g.source}</p>
+    <aside className={s.glossCard} role="dialog" aria-label={`Glossary: ${g.term}`}>
+      <h3>{g.term}</h3>
+      <p style={{ margin: 0 }}>{g.text}</p>
       <button type="button" className={s.btn} onClick={onClose}>Close</button>
     </aside>
   );

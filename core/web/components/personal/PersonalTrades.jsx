@@ -35,7 +35,7 @@ import {historyKpis, ruleCounts, tradesKpis} from './trades-kpis';
 import {byUrgency, orderSections, urgencyOf} from '@/lib/urgency';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {useShellSession} from '@/lib/shell-session';
-import {GLOSSARY} from './teaching';
+import {glossaryFor} from '@/lib/glossary';
 import {EVENING_NOTES_ANCHOR} from './evening-notes';
 import {Tag, TradeHead, pendingTradeCards, tradeCards} from './TradeFile';
 import {useContractQuickView} from '@/components/chart/quick-view-context';
@@ -65,7 +65,6 @@ function HistoryView({views, children}) {
   if (views?.error) return <ErrorState title="This view could not be loaded" onRetry={views.onRetry} detail={views.error} />;
   return children || <Loading label="Loading this view" />;
 }
-import {plainText} from '@/lib/plain-words';   // T-1473: glossary sources and notes in words
 
 const rangeDay = d => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? istDateWeekday(`${d}T12:00:00+05:30`) : '—');
 // the two red chips of the list (T-1361: the filter row keeps only these); "all" is no chip pressed
@@ -299,7 +298,7 @@ export function PersonalTradesView(props) {
   const pending = Boolean(props.loading) && !selected;   // T-2559: the trade's cards with titles and skeletons while read
   const cards = useMemo(() => (pending ? pendingTradeCards() : tradeCards(selected, {...ctx, gridCols, tradeFileError: props.tradeFileError, tradeFileRetry: props.tradeFileRetry})),
     [pending, selected, ctx, gridCols, props.tradeFileError, props.tradeFileRetry]);
-  const glossary = <section data-testid="pt-glossary"><h3>Words on this page</h3><dl>{GLOSSARY.map(([term, what, why, src]) => <div key={term}><dt>{term}</dt><dd>{plainText(what)} {plainText(why)} <span className={styles.dim} title={plainText(src) !== src ? src : undefined}>{plainText(src)}</span></dd></div>)}</dl></section>;
+  const glossary = <section data-testid="pt-glossary"><h3>Words on this page</h3><dl>{glossaryFor('trades').map(g => <div key={g.id}><dt>{g.term}</dt><dd>{g.text}</dd></div>)}</dl></section>;
   const withGlossary = cards.map(c => (c.id === 'basis' ? {...c, detail: <>{c.detail}{glossary}</>} : c));
   const showTrade = tab === 'today' || view === 'trade';
   const top = <>
