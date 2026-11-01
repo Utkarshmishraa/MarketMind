@@ -869,7 +869,9 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
     # last-good.txt for every service (that is only the fallback while no record exists)
     good = last_good()
     recorded = desired_stack(smoke_dir)
-    desired = desired_stack(smoke_dir, services=APP_SERVICES, fallback=good)
+    # T-2587: only the app services of services.json; a record written before a rename (decisions, server) still names
+    # retired services, which are neither started nor shown
+    desired = {s: h for s, h in desired_stack(smoke_dir, services=APP_SERVICES, fallback=good).items() if s in APP_SERVICES}
     # review 30 Oct (LOW a): settings_overview --expect-sha compares ideas' /version, so ideas' recorded commit
     sha = desired.get("ideas") or good
     if not sha:
