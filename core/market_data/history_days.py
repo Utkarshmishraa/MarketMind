@@ -45,8 +45,7 @@ import time
 import zlib
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
-import functools
-from datetime import date, datetime, time as dtime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import shared.session
@@ -54,24 +53,6 @@ from shared.contracts.kite_history import HISTORY_COMPLETE_GRACE_SECONDS
 
 IST = timezone(timedelta(hours=5, minutes=30))
 ONE_S = timedelta(seconds=1)
-
-
-@functools.lru_cache(maxsize=4096)
-def grid_open(day: date) -> dtime:
-    """T-2607: the anchor of ``day``'s intraday bar grid (Kite stamps a bar with its open): the cash market's continuous
-    open from the one session owner (shared.session; the era's times for the date, a special session's own on its day),
-    never a literal of this module. A date no era covers takes the nearest era's open (a grid, not a session claim); no
-    schedule at all fails closed (ValueError)."""
-    sched = shared.session.load()
-    opened = sched.open_time(day, "CM_CAS", any_day=True)
-    if opened is not None:
-        return opened
-    eras = sorted(sched.eras, key=lambda e: abs((e.valid_from - day).days) if getattr(e, "valid_from", None) else 0)
-    for era in eras:
-        window = (era.segments.get("CM_CAS") or {}).get("continuous")
-        if window:
-            return window[0]
-    raise ValueError("no session schedule: the intraday bar grid of this day is unknown")
 
 
 # A bar fetched less than this long after its end is served for this long, then re-read from Kite: the one settle value
@@ -116,7 +97,7 @@ def last_bar_open(interval: str, at: datetime) -> datetime:
     at = naive_ist(at)
     if interval == "day":
         return at.replace(hour=0, minute=0, second=0, microsecond=0)
-    opened = grid_open(at.date())
+    opened = shared.session.grid_open(at.date())
     anchor = at.replace(hour=opened.hour, minute=opened.minute, second=0, microsecond=0)
     step = _step(interval)
     return anchor + step * ((at - anchor) // step)
@@ -136,7 +117,7 @@ def edges_are_clear(interval: str, start: datetime, end: datetime) -> bool:
     if interval == "day":
         return start.time() == datetime.min.time() and (end.hour, end.minute) == (23, 59)
     opened = last_bar_open(interval, start)
-    pre_open = start.time() < grid_open(start.date())
+    pre_open = start.time() < shared.session.grid_open(start.date())
     return (pre_open or opened == start) and last_bar_open(interval, end) != end
 
 
@@ -484,7 +465,7 @@ class HistoryDays:
         while span[0] <= top and d <= top.date():
             lo_d, hi_d = _day_bounds(d)
             lo, hi = max(span[0], lo_d), min(top, hi_d)
-            opened = grid_open(d)
+            opened = shared.session.grid_open(d)
             if interval != "day" and lo <= lo_d.replace(hour=opened.hour, minute=opened.minute):
                 lo = lo_d                           # no bar opens before the 09:15 grid: the piece holds the day's start
             if lo <= hi:
