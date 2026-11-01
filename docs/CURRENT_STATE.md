@@ -56,13 +56,12 @@
 - T-2139 P1 (in review): After T-2050: the Tracker's STOP_HIT / TRAILING_STOP_HIT price alert still fires on MIA's trailed stop, not t…
 - … and 54 more (Development page)
 
-**Waits on the owner** (3; the Development page's Needs you rule):
+**Waits on the owner** (2; the Development page's Needs you rule):
 
-- T-1939 (in review): Charts manual watch tools stay usable on a phone
 - T-2075 (in review): Phone: Desk Watching keeps price and state readable
 - T-1547 (in review): Verify by hand in a browser: market-rule sources the automated fetch could not read (BSE notices, SEBI PDF, C…
 
-**In-session checks pending** (150; open tickets whose notes say Monday or in session):
+**In-session checks pending** (151; open tickets whose notes say Monday or in session):
 
 - T-1002 (in review): A background loop that fails continuously raises one clear incident, and warnings show the error type
 - T-1005 (in review): One alert per trade: merge idea and own-position alerts for the same instrument
@@ -89,7 +88,7 @@
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
 - T-1514 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-1519 (in review): System: a failing service shows what to do and a safe Restart button
-- … and 125 more (Development page)
+- … and 126 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
