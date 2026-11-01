@@ -31,7 +31,7 @@ export function railCounts(items) {
 }
 
 /** What arrived since this viewer last looked: `times` = arrival times (epoch ms), `since` = the last look (ms, or null:
- *  never looked, so nothing is new). {count, at: the last look as "10:42" (IST), text: "2 new since 10:42" | ''}. */
+ *  never looked, so nothing is new). {count, at: the last look as HH:MM (IST), text: "2 new since HH:MM" | ''}. */
 export function newSince(times, since) {
   if (!Number.isFinite(since)) return {count: 0, at: '', text: ''};
   const count = (Array.isArray(times) ? times : []).filter(t => Number.isFinite(t) && t > since).length;
