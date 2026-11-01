@@ -111,8 +111,29 @@ def _first(item: dict, *keys):
     return None
 
 
+SECTOR_NOT_KNOWN = "Sector not known"
+
+
+def _official_industries() -> tuple[dict[str, str], str | None]:
+    """T-2454 item 3: the official NSE industry of each NIFTY 50 constituent (the 'Industry' column of NSE's index
+    constituent file ind_nifty50list.csv, through the one shared dated reader core/index_constituents.py, loaded the
+    way the dashboard loads it) and the label of that source. Kite holdings carry no sector; a stock outside the list,
+    or no readable list, is "Sector not known" (never a guess, never a name-based mapping)."""
+    try:
+        from src.services.market_data.dashboard_market import _constituents
+        listing = _constituents().load_nifty50()
+    except Exception as exc:  # noqa: BLE001 - no list: every sector is not known, the holdings still load
+        _log.warning("holdings sector: NIFTY 50 constituent list unreadable (%s)", type(exc).__name__)
+        return {}, None
+    if not listing.rows:
+        return {}, None
+    when = listing.fetched_on.isoformat() if listing.fetched_on else "date unknown"
+    return listing.industries, f"NSE NIFTY 50 constituent list, Industry ({listing.source_url}, {when}, {listing.status})"
+
+
 def _normalize_holdings(raw: list, broker: str) -> list[dict]:
     out = []
+    industries, industry_source = _official_industries()
     for item in raw:
         if not isinstance(item, dict):
             continue
@@ -173,7 +194,8 @@ def _normalize_holdings(raw: list, broker: str) -> list[dict]:
             "t1Quantity": t1,
             "soldQuantity": sold,
             "pledgedQuantity": pledged,
-            "sector": str(item.get("sector") or "Unknown"),
+            "sector": industries.get(symbol.upper()) or SECTOR_NOT_KNOWN,
+            "sectorSource": industry_source if symbol.upper() in industries else None,
             "exchange": str(item.get("exchange") or "NSE"),
             "isin": str(item.get("isin") or ""),
             "instrument_token": int(item.get("instrument_token") or 0),
