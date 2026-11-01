@@ -142,6 +142,7 @@ def hook_repo(tmp_path, git_sandbox):
     return repo, git
 
 
+@pytest.mark.usefixtures("git_sandbox")
 def test_every_commit_refreshes_the_block_from_the_deploy_record(hook_repo):
     repo, git = hook_repo
     (repo / "notes.txt").write_text("x\n", encoding="utf-8")
@@ -158,6 +159,7 @@ def test_every_commit_refreshes_the_block_from_the_deploy_record(hook_repo):
     assert git("status", "--porcelain").stdout == ""
 
 
+@pytest.mark.usefixtures("git_sandbox")
 def test_a_commit_by_explicit_path_leaves_a_clean_tree(hook_repo):
     """T-2601 (1 Nov, two merges blocked): `git commit <paths>` (how the board is committed) hands the hook a temporary
     index; the regenerated block went into the commit but not into the real index, so `git status` read
@@ -172,6 +174,7 @@ def test_a_commit_by_explicit_path_leaves_a_clean_tree(hook_repo):
     assert not (repo / ".git" / "regen-partial-commit").exists()
 
 
+@pytest.mark.usefixtures("git_sandbox")
 def test_a_commit_by_explicit_path_keeps_a_version_staged_by_hand(hook_repo):
     """The post-commit step moves only what nobody staged: a CURRENT_STATE.md staged by hand before a commit of other
     paths stays staged as it was."""
