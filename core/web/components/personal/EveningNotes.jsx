@@ -5,6 +5,7 @@
 import {useRef, useState} from 'react';
 import {useEveningNotes} from '@/hooks/usePersonalTrades';
 import {EVENING_NOTES_ANCHOR, NOTE_CATEGORIES, noteBody, notesOf, screenshotPayload, screenshotSaved} from './evening-notes';
+import EmptyState from '@/components/ui/EmptyState';
 import styles from './PersonalTrades.module.css';
 
 const readImage = file => new Promise((resolve, reject) => {
@@ -50,6 +51,7 @@ export function EveningNotesView({notes = [], notesError = '', screenshots = nul
     </form>
     {message ? <p className={styles.dim} role="status" data-testid="evening-notes-message">{message}</p> : null}
     <ul className={styles.noteList} data-testid="evening-notes-list">{notes.map((n, i) => <li key={i}><span className={styles.num}>{n.time || '—'}</span> · {n.category} · {n.text}</li>)}</ul>
+    {!notes.length && !notesError ? <EmptyState title="No evening notes today" reason="Write what you saw in the market above; each saved note shows here with its time." /> : null}
     <details className={styles.noteShots}>
       <summary>Add a screenshot · {screenshots ?? '–'} today</summary>
       <form className={styles.noteForm} onSubmit={saveShot}>

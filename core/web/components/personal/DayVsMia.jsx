@@ -5,6 +5,7 @@ import {getJson} from '@/lib/get-json';
 import {sessionPeriod} from '@/lib/poll-cadence';
 import FactRows from '@/components/ui/FactRows';
 import {F, M, deskApi} from '@/components/desk/desk-core';
+import EmptyState from '@/components/ui/EmptyState';
 import styles from './PersonalTrades.module.css';
 
 const kv = lines => lines.map((line, index) => ({key: `${line.k}-${index}`, label: line.k, value: line.v ?? '—', tone: line.tone || 'calm'}));
@@ -19,7 +20,7 @@ export default function DayVsMia() {
     <p className={styles.dim} role="status">Reading today’s review…</p></section>;
   const view = M.dayReviewView(query.data);
   if (!view.available) return <section className={styles.performanceCard} data-testid="trades-day-review"><h3 className={styles.sub}>Your day vs the ideas</h3>
-    <p className={styles.dim}>{view.text}</p></section>;
+    <EmptyState state="unavailable" title={view.text} reason="The review compares your trades with the ideas; it is read again on the next refresh." /></section>;
   return <section className={styles.performanceCard} data-testid="trades-day-review">
     <h3 className={styles.sub}>Your day vs the ideas</h3>
     {[view.yours, view.mia].map((part, index) => <section key={part.title} data-testid={index === 0 ? 'dayreview-yours' : 'dayreview-mia'}>

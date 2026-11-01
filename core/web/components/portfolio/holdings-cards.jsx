@@ -2,6 +2,7 @@
 import {exactMoney, fixed} from '@/lib/ui-core/money.js';
 import {NEEDS_A_LOOK_RULE} from './holdings-view';
 import {safeHttpUrl} from '@/lib/safe-url';
+import EmptyState from '@/components/ui/EmptyState';
 
 const share = (v) => (typeof v === 'number' ? `${fixed(v, 1)}%` : '—');
 
@@ -26,11 +27,13 @@ export function holdingsViewCards(view, {showRupees, kiteAt}) {
     body: view.withNews.length
       ? <ul className="ui-state" data-testid="holdings-news">{view.withNews.flatMap((h) => h.news.slice(0, 2).map((n, i) => <li key={`${h.symbol}-${i}`}>
         <b>{h.symbol}</b> · {safeHttpUrl(n.url) ? <a href={safeHttpUrl(n.url)} target="_blank" rel="noopener noreferrer">{n.title}</a> : n.title}{n.published ? ` · ${n.published}` : ''}</li>))}</ul>
-      : <p className="ui-state" data-testid="holdings-news-none">No recent story names a stock you hold.</p>});
+      : <div data-testid="holdings-news-none"><EmptyState title="No recent news on what you hold"
+        reason="No story of the last three days names a stock you hold. A story shows here as soon as the news feed reads one." /></div>});
   const {largest, topThreePct, perStock} = view.concentration;
   cards.push({id: 'concentration', title: 'Concentration and sectors', ...base,
     body: <div data-testid="holdings-concentration">
-      {largest ? <p className="ui-state">Largest: {largest.symbol}, {share(largest.pct)} of the portfolio · top three {share(topThreePct)}</p> : <p className="ui-state">Shares of the portfolio need Kite last prices.</p>}
+      {largest ? <p className="ui-state">Largest: {largest.symbol}, {share(largest.pct)} of the portfolio · top three {share(topThreePct)}</p>
+        : <EmptyState state="waiting" what="Kite last prices" reason="Each holding's share of the portfolio needs its last price from Kite." />}
       <ul className="ui-state">{perStock.slice(0, 8).map((s) => <li key={s.symbol}>{s.symbol} {share(s.pct)}</li>)}</ul>
       {view.sectorsKnown ? <ul className="ui-state" data-testid="holdings-sectors">{view.sectors.map((s) => <li key={s.sector}>{s.sector} {share(s.pct)}</li>)}</ul> : null}
       {view.sectorNote ? <p className="ui-state" data-testid="holdings-sector-note">{view.sectorNote}</p> : null}

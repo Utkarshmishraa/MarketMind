@@ -28,6 +28,7 @@ import {istEventTime} from '@/lib/ist-format';
 import {ContractLink} from '@/components/chart/quick-view-context';
 import styles from './PersonalTrades.module.css';
 import Loading from '@/components/ui/Loading';
+import EmptyState from '@/components/ui/EmptyState';
 import {exactMoney, fixed, signedNumber} from '@/lib/ui-core/money.js';
 
 const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'up' : 'down');
@@ -295,7 +296,7 @@ function EventsList({p, now}) {
   const events = eventsOf(p).length ? sortedEvents(eventsOf(p)) : null;
   if (events) return <ul className={styles.tl}>{events.map(e => <li key={`${e.type}-${e.at}`}><span className={styles.num}>{istEventTime(e.at, now) || DASH}</span><span title={e.message}>{eventLabel(e)}{isNum(e.price) ? ` · ${fixed(e.price)}` : ''}</span></li>)}</ul>;
   if (Array.isArray(p.events) && p.events.length) return <><ul className={styles.tl}>{p.events.map((e, i) => <li key={`${e}-${i}`}><span className={styles.num}>{DASH}</span><span>{eventLabel({type: e, retired: Array.isArray(p.retired_events) && p.retired_events.includes(e)})}</span></li>)}</ul><p className={styles.dim}>Event times are kept for today&apos;s legs only.</p></>;
-  return <p className={styles.dim}>No events recorded.</p>;
+  return <EmptyState title="No events recorded for this trade" reason="Stop moves, target hits and exits show here as the Trade Tracker records them." />;
 }
 
 function KeyFigures({p, ctx, open}) {

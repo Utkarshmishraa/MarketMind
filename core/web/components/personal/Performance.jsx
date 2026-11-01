@@ -7,6 +7,7 @@ import {DASH, fmtInt, isNum, metricText} from '@/lib/personal-trades';
 import {EquityChart, PERIODS} from './EquityChart';
 import {equityByDay, fmtTradeR, monthsBetween, rBuckets, ruleAdherence, tradingMonth, unavailableText, UNAVAILABLE} from './model';
 import AfterMount from '@/components/ui/AfterMount';
+import EmptyState from '@/components/ui/EmptyState';
 import DayVsMia from './DayVsMia';
 import IdeaTypeResults from './IdeaTypeResults';
 import LosingTypes from './LosingTypes';
@@ -69,7 +70,7 @@ export function FixList({fixes, findings}) {
       <details><summary>Show the {(f.trades || []).length} trades</summary>
         <ul>{(f.trades || []).map(t => <li key={t.id}>{(istDateTime(t.entry_at) || DASH)} · {t.name} · <span data-tone={tone(t.pnl)}>{exactMoney(t.pnl, {sign: true})}</span>{isNum(t.r) ? ` · ${fmtTradeR(t.r)} (gross)` : ''}</li>)}</ul>
       </details>
-    </li>)}</ol> : <p className={styles.empty}>Nothing to fix yet: no behaviour check has met its minimum sample with a negative impact.</p>}
+    </li>)}</ol> : <EmptyState title="Nothing to fix yet" reason="No behaviour check has enough closed trades with a cost to you yet. A finding shows here once a check has its minimum number of trades." />}
     {all.length ? <details><summary className={styles.dim}>All checks ({all.length})</summary>
       <ul>{all.map(f => <li key={f.id}><b>{f.title}</b>: {f.status === 'OK' ? `${f.n_flagged} flagged of ${f.n_base}` : f.status === 'LOW_SAMPLE' ? `not enough data (have ${f.have ?? 0} of ${f.need})` : `not measurable${f.reason ? `: ${f.reason}` : ''}`}<span className={styles.dim}> · {f.rule}</span></li>)}</ul>
     </details> : null}
@@ -170,7 +171,7 @@ export default function Performance({data, error, period, onPeriod, trades = [],
             <thead><tr><th scope="col">Date</th><th scope="col" className={styles.r}>Net</th><th scope="col" className={styles.r}>Cumulative</th><th scope="col" className={styles.r}>Drawdown ₹</th></tr></thead>
             <tbody>{days.map(d => <tr key={d.date}><td>{d.date}</td><td className={styles.r} data-tone={tone(d.net)}>{exactMoney(d.net, {sign: true})}</td><td className={styles.r} data-tone={tone(d.cumulative)}>{exactMoney(d.cumulative, {sign: true})}</td>
               <td className={styles.r}>{exactMoney(d.drawdown, {sign: true})}</td></tr>)}</tbody>
-          </table></details> : <p className={styles.empty}>No closed trades with a known P&amp;L in this period.</p>}</section>
+          </table></details> : <EmptyState title="No closed trades with a known P&L in this period" reason="Each closed trade with its charges adds a day here. Pick a longer period to see older days." />}</section>
           <section className={styles.performanceCard} data-content-card><h3 className={styles.sub}>Rule adherence</h3>
             <p className={styles.dim}>{adherence.filter(a => a.n > 0).length} checks measured</p>
       <details className={styles.performanceMore}><summary>Review all checks</summary><table className={styles.table} data-testid="adherence">

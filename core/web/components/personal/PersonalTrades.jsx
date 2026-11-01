@@ -195,7 +195,7 @@ function TradeAlerts({now}) {
     <h3 className={styles.laneHead}>Alerts on your trades</h3>
     {v.state === 'loading' ? <p className={styles.dim}>Reading alerts…</p>
       : v.state === 'unavailable' ? <p className={styles.crit} role="alert">Alerts on your trades: not available ({v.reason}). Never read this as "no alert".</p>
-        : !v.rows.length ? <p className={styles.dim} data-testid="pt-alerts-empty">No alert on your trades today.</p>
+        : !v.rows.length ? <div data-testid="pt-alerts-empty"><EmptyState {...TRADE_ALERTS_EMPTY} /></div>
           : <ul className={styles.alertList}>{v.rows.map(r => <li key={r.id} data-testid="pt-alert" data-tone={r.tone}>
             <span className="num">{r.time}</span><strong>{r.name}</strong><span>{r.what}</span></li>)}</ul>}
     {v.more ? <p className={styles.dim}>+{v.more} earlier today</p> : null}
@@ -206,7 +206,10 @@ function TradeAlerts({now}) {
 
 // T-1098: the list's empty states are the shared EmptyState (waiting / nothing today); its session words come from the
 // shell's session/mode answer. No Kite fills read yet = waiting for them, never "no positions".
-const CLOSED_TODAY_EMPTY = {state: 'none', title: 'No trades closed today', today: true};
+const CLOSED_TODAY_EMPTY = {state: 'none', title: 'No trades closed today', reason: 'A trade shows here once Kite reports its exit fill.', today: true};
+// T-2543: the alerts card's honest empty (what is missing, why, when it fills; the session words from the shell)
+const TRADE_ALERTS_EMPTY = {state: 'none', title: 'No alert on your trades today',
+  reason: 'An alert shows here when an open trade nears its stop or target, or its exit time comes.', today: true};
 const openEmpty = strip => (strip?.lastSync ? {state: 'none', title: 'No open positions', reason: 'Kite reports nothing open right now.', today: true}
   : {state: 'waiting', what: 'your Kite positions', reason: 'The Trade Tracker has not read Kite fills yet.'});
 
@@ -270,10 +273,10 @@ function TradesList(props) {
         <label>To <input type="date" value={range?.to || ''} min={range?.from || undefined} onChange={e => onRange({...range, to: e.target.value})} /></label>
       </div>
       {execPattern ? <p className={styles.note} data-testid="exec-patterns" title={execPattern.title}>Range · {execPattern.text}</p> : null}
-      <Section title="Closed today" testid="lane-closed-today" rows={pick(lanes.closedToday)} {...sel} />
+      <Section title="Closed today" testid="lane-closed-today" rows={pick(lanes.closedToday)} {...sel} empty={errors.trades ? null : CLOSED_TODAY_EMPTY} />
       <div className={styles.sec}><span>Earlier · range</span><span className={styles.num} data-tone={tone(earlierSum.net)} title={earlierSum.title}>{earlierSum.text}</span></div>
       {pick(lanes.earlier).map(row => <Row key={row.id} row={row} ctx={ctx} selected={selectedId === row.id} onSelect={onSelect} viewed={viewed} />)}
-      {!lanes.earlier.length && !errors.trades ? <EmptyState title="No earlier trades in this range" reason="A day with no rows had no trades recorded; it is not a zero result." /> : null}
+      {!lanes.earlier.length && !errors.trades ? <EmptyState title="No earlier trades in this range" reason="A day with no rows had no trades recorded; it is not a zero result. Widen the range to see older trades." /> : null}
     </>}
     <ListFooter strip={strip} demo={demo} positionsError={errors.positions} reconcile={ctx.kite} breakdown={ctx.kiteBreakdown} />
   </>;

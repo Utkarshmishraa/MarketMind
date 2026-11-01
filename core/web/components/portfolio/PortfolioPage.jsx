@@ -18,6 +18,7 @@ import { usePortfolio } from '@/hooks/usePortfolio';
 import QuoteAge from './QuoteAge';
 import { mapKiteHoldings, holdingValue } from './model';
 import {PageLayout} from '@/components/ui';
+import EmptyState from '@/components/ui/EmptyState';
 import {ContractLink} from '@/components/chart/quick-view-context';
 
 // T-913: the session state comes from the one client session check (lib/trading-window marketSession over the schedule +
@@ -124,7 +125,9 @@ export function KiteHoldingsBody({rows = [], broker = null, showRupees = false, 
     {broker ? <p className="ui-state" role="status" data-state={broker.state} title={broker.detail}>{broker.title}{showRupees ? '' : ' · P&L values hidden on this host'}</p> : null}
     {kite.valued.length ? <>
       <KiteHoldingsTable rows={kite.valued} showRupees={showRupees} checkedAt={checkedAt} />
-    </> : <p className="ui-state">Kite holdings are unavailable or empty. No substitute values are shown.</p>}
+    </> : rows.length ? <EmptyState state="unavailable" title="Kite sent holdings without values"
+        reason="No substitute values are shown. The table fills with Kite's next holdings read." />
+      : <EmptyState title="No holdings in Kite" reason="Kite reports no shares in your demat account. Shares show here once Kite lists them in your holdings." />}
     <p className="ui-state">Bought today (CNC) and F&amp;O positions: <a href="/personal-trades">Trades › Today</a></p>
   </section>;
 }
