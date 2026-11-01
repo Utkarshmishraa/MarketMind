@@ -44,7 +44,8 @@ describe('Evening notes card (Trades > History > Journal and evening notes)', ()
   });
   it('says notes are not available, never an empty day', () => {
     const html = render(<EveningNotesView notesError="server unreachable" onSaveNote={() => {}} onSaveShot={() => {}} />);
-    expect(html).toContain('Notes not available (server unreachable)');
+    expect(html).toContain("Could not read today&#x27;s notes");   // T-2560: plain words; the raw reason under Details
+    expect(html).toMatch(/<details[^>]*data-part="detail"><summary>Details<\/summary><p[^>]*>server unreachable<\/p>/);
     expect(html).not.toMatch(/0 today/);
   });
   it('is the Journal of History, with the import last and folded; the link opens it', () => {
