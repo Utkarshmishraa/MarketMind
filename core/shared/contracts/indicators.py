@@ -272,8 +272,9 @@ def supertrend(highs: Sequence[float], lows: Sequence[float], closes: Sequence[f
     """(line, direction, crossover) lists, None before bar 2 x period. direction 1 = line under price (bullish),
     -1 = over; crossover is True on the bar whose direction differs from the bar before (the recursion's direction
     runs from bar period-1, so the first exposed bar's crossover is still exact). T-880: no default period or
-    multiplier (the 16 Oct audit found an uncited 7 / 3 here): each caller names its own (the ideas snapshot from
-    config/indicators.yaml, the holdings page its documented 10 / 3, studies their grids)."""
+    multiplier (the 16 Oct audit found an uncited 7 / 3 here): each caller names its own (the ideas snapshot from the
+    indicator settings file, the holdings page its documented 10 / 3, studies their grids). This function reads no
+    configuration, so it adds no file to the backtest fingerprint."""
     period = _check(period)
     n = len(closes)
     line: list[Optional[float]] = [None] * n
