@@ -231,7 +231,9 @@ function SectionPage({section, page, query, filters, onOpen, onAnswer}) {
   const read = useLiveQuery({key: ['next', url], url, intervalMs: 30000});
   const now = useAgeNow();
   const rows = useMemo(() => read.data && now !== null ? filterRows(boardView(read.data.items, now).rows, {...filters, query: ''}) : [], [read.data, now, filters]);
-  useEffect(() => { if (read.data && onAnswer) onAnswer(read.data); }, [read.data, onAnswer]);
+  // the list's totals go up once per change of the answer's numbers or revision (never on every render)
+  const total = read.data?.total, matched = read.data?.matched, revision = read.data?.revision;
+  useEffect(() => { if (read.data && onAnswer) onAnswer(read.data); }, [total, matched, revision]);   // eslint-disable-line react-hooks/exhaustive-deps
   if (!read.data) return <p className={styles.empty}>{read.error ? 'This list could not be read. Refresh to retry.' : 'Reading the list…'}</p>;
   return <ul className={styles.rows} data-section-page={page}>{rows.map(row => <Item key={row.id} row={row} onOpen={onOpen}>
     <span className={styles.kind}>{stateWords(row)} · {row.owner}</span></Item>)}</ul>;

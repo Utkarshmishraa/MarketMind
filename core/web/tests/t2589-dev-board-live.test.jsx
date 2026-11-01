@@ -28,6 +28,7 @@ const SUMMARY = {
     changed: [{id: 'T-2584', title: 'P3 · Shell health', change: 'done'}]},
 };
 const reads = vi.hoisted(() => []);
+const answers = vi.hoisted(() => new Map());
 vi.mock('../components/ui/use-now', async (orig) => ({...(await orig()), useAgeNow: () => NOW}));
 vi.mock('@/lib/use-live-query', () => ({useLiveQuery: ({url, enabled = true}) => {
   if (!enabled) return {data: undefined, isFetching: false, updatedAt: NOW, error: null, refetch: () => {}};
@@ -37,7 +38,8 @@ vi.mock('@/lib/use-live-query', () => ({useLiveQuery: ({url, enabled = true}) =>
   const m = /section=(\w+)&offset=(\d+)&limit=(\d+)/.exec(url);
   if (m) {
     const rows = m[1] === 'todo' ? TODO : [];
-    data = {section: m[1], total: rows.length, matched: rows.length, offset: +m[2], limit: +m[3], items: rows.slice(+m[2], +m[2] + +m[3])};
+    if (!answers.has(url)) answers.set(url, {section: m[1], total: rows.length, matched: rows.length, offset: +m[2], limit: +m[3], items: rows.slice(+m[2], +m[2] + +m[3])});
+    data = answers.get(url);   // one answer per URL, as the query cache keeps it
   }
   return {data, isFetching: false, updatedAt: NOW, error: null, refetch: () => {}};
 }}));
