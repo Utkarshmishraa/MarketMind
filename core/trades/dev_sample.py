@@ -19,11 +19,11 @@ import argparse
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from shared.session import IST   # the one IST zone
 from trades import fills_basis
 from trades.personal_trades import PersonalTracker
 from trades.storage import TradeRepository
 
-IST = timezone(timedelta(hours=5, minutes=30))
 SESSION = "2026-10-23"
 NOTE = "SAMPLE: made-up trades for the local copy (SIMULATED), not a Kite record"
 TRADES = (   # (name, lot size, lots, entry, exit, entry minute after 09:15, exit minute)

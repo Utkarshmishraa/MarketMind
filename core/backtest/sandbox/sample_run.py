@@ -15,17 +15,15 @@ made up and say so. It is never run on the live stack (the production branch of 
 from __future__ import annotations
 
 import argparse
-import json
-import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from backtest.sandbox import day_runs
+from ideas.clock import IST   # the Test-a-day sandbox's one IST zone
 
 SESSION = "2026-10-23"   # a past, verified session day; the run is a made-up sample of it, not a replay of its data
 RUN_ID = f"{SESSION}_20261023T120000Z"
 SAMPLE_NOTE = "SAMPLE: made-up rows for the local copy, not a replay of recorded data"
-IST = timezone(timedelta(hours=5, minutes=30))
 ROWS = (   # (minutes after 09:15 IST, symbol, side, entry, stop, target)
     (35, "NIFTY", "CE", 112.0, 96.0, 140.0),
     (95, "BANKNIFTY", "PE", 248.0, 214.0, 300.0),
@@ -48,7 +46,7 @@ def _inbox(db: Path) -> int:
                      title=f"{symbol} {side} sample idea (SIMULATED)",
                      message=f"{SAMPLE_NOTE}: {symbol} {side} entry {entry}, stop {stop}, target {target}",
                      payload=payload, event_at=_at(minutes).isoformat())
-        with sqlite3.connect(db) as conn:   # received inside the simulated session, so the TEST slider shows it
+        with inbox.connect() as conn:   # received inside the simulated session, so the TEST slider shows it
             conn.execute("UPDATE notification_inbox SET received_at=? WHERE event_id=?",
                          (_at(minutes).astimezone(timezone.utc).isoformat(), event_id))
     return len(ROWS)
