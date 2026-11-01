@@ -57,7 +57,7 @@
  "computed_at": "2026-10-23T17:00:00+00:00",
  "disks": [
   {
-   "basis": "the growth of the stores below (the data volumes live on this disk); 3 of 5 stores have a measured growth so far",
+   "basis": "the growth of the stores below (the data volumes live on this disk); 3 of 6 stores have a measured growth so far",
    "free_bytes": 214748364800,
    "growth_bytes_per_day": 52179139,
    "headroom_days": 4115.6,
@@ -68,7 +68,7 @@
    "why": "200.0 GB free, about 4116 days at the current growth"
   },
   {
-   "basis": "6 copies on this drive (5 after-close days and 1 nightly snapshot) each grow with the data; 3 of 5 stores have a measured growth so far",
+   "basis": "6 copies on this drive (5 after-close days and 1 nightly snapshot) each grow with the data; 3 of 6 stores have a measured growth so far",
    "free_bytes": 322122547200,
    "growth_bytes_per_day": 313074834,
    "headroom_days": 1028.9,
@@ -96,6 +96,7 @@
    "growth_bytes_per_day": null,
    "holds": "news rows",
    "id": "news",
+   "in_nightly_snapshot": null,
    "kept_days": 30,
    "kept_forever": false,
    "last_cleanup": null,
@@ -105,6 +106,8 @@
    "paths": [],
    "retention": "stories not seen for 30 days are removed after each news run (code default)",
    "retention_setting": "AIAD_NEWS_RETENTION_DAYS (container setting, code default 30)",
+   "snapshot_note": null,
+   "snapshot_why": null,
    "span_days": 9,
    "state": "missing",
    "where": [
@@ -122,6 +125,7 @@
    "growth_bytes_per_day": 43441006,
    "holds": "spool rows",
    "id": "spool",
+   "in_nightly_snapshot": null,
    "kept_days": 3,
    "kept_forever": false,
    "last_cleanup": {
@@ -140,6 +144,8 @@
    "paths": [],
    "retention": "days older than 3 days are removed once their bars are verified",
    "retention_setting": "signal_engine.yaml data.spool_keep_days",
+   "snapshot_note": null,
+   "snapshot_why": null,
    "span_days": 7,
    "state": "ok",
    "where": [
@@ -157,6 +163,7 @@
    "growth_bytes_per_day": 3495253,
    "holds": "every decision, idea and alert",
    "id": "decisions",
+   "in_nightly_snapshot": null,
    "kept_days": null,
    "kept_forever": true,
    "last_cleanup": null,
@@ -166,6 +173,8 @@
    "paths": [],
    "retention": "kept forever: never pruned",
    "retention_setting": null,
+   "snapshot_note": null,
+   "snapshot_why": null,
    "span_days": 9,
    "state": "ok",
    "where": [
@@ -183,6 +192,7 @@
    "growth_bytes_per_day": 5242880,
    "holds": "tapes rows",
    "id": "tapes",
+   "in_nightly_snapshot": null,
    "kept_days": null,
    "kept_forever": true,
    "last_cleanup": null,
@@ -192,6 +202,8 @@
    "paths": [],
    "retention": "kept forever: never pruned",
    "retention_setting": null,
+   "snapshot_note": null,
+   "snapshot_why": null,
    "span_days": 9,
    "state": "ok",
    "where": [
@@ -209,6 +221,7 @@
    "growth_bytes_per_day": null,
    "holds": "backtest rows",
    "id": "backtest",
+   "in_nightly_snapshot": true,
    "kept_days": null,
    "kept_forever": true,
    "last_cleanup": null,
@@ -218,15 +231,46 @@
    "paths": [],
    "retention": "kept forever: never pruned",
    "retention_setting": null,
+   "snapshot_note": null,
+   "snapshot_why": null,
    "span_days": 3654,
    "state": "ok",
    "where": [
     "replay-data"
    ],
    "why": null
+  },
+  {
+   "bytes": 70254592,
+   "dates_from": "no dates are read from this store",
+   "days_with_data": null,
+   "files": 1,
+   "first_day": null,
+   "growth_basis": "needs two days of measurements",
+   "growth_bytes_per_day": null,
+   "holds": "history-days-cache rows",
+   "id": "history-days-cache",
+   "in_nightly_snapshot": false,
+   "kept_days": 256,
+   "kept_forever": false,
+   "last_cleanup": null,
+   "last_day": null,
+   "level": "ok",
+   "name": "Market-data history cache",
+   "paths": [],
+   "retention": "the least recently used day pieces are removed above 256 MB",
+   "retention_setting": "INSIGHT_HISTORY_DAYS_MAX_MB (container setting, code default 256)",
+   "snapshot_note": "Not in the nightly backup: it can be fetched again from Kite",
+   "snapshot_why": "T-1558: a cache refetched from Kite on demand",
+   "span_days": null,
+   "state": "ok",
+   "where": [
+    "insight-data-state"
+   ],
+   "why": null
   }
  ],
- "total_bytes": 4377804800,
+ "total_bytes": 4448059392,
  "volumes": {},
  "written_at": "2026-10-23T17:00:00+00:00"
 }

@@ -1,6 +1,7 @@
 // T-2446: the cards of the long-term Holdings view (act now, watch, news, concentration), drawn from buildHoldingsView.
 import {exactMoney, fixed} from '@/lib/ui-core/money.js';
 import {NEEDS_A_LOOK_RULE} from './holdings-view';
+import {holdingsAge} from './holdings-template';
 import {safeHttpUrl} from '@/lib/safe-url';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
@@ -16,10 +17,10 @@ function HoldingLine({h, showRupees}) {
   </li>;
 }
 
-export function holdingsViewCards(view, {showRupees, kiteAt, news = null}) {
+export function holdingsViewCards(view, {showRupees, kiteAt, closed = false, news = null}) {
   if (!view.holdings.length) return [];
   const cards = [];
-  const base = {asOf: kiteAt || undefined, staleAfterS: 300};
+  const base = holdingsAge(kiteAt, closed);   // T-1811: the same age as the KPI tiles (closed off-market, never STALE)
   if (view.actNow.length) cards.push({id: 'act-now', title: 'Needs a look', ...base,
     chip: <span className="ui-chip" data-tone="act">{view.actNow.length}</span>,
     body: <><p className="ui-state" data-testid="holdings-rule">{NEEDS_A_LOOK_RULE}</p>

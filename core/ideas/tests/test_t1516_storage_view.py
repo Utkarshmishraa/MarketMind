@@ -213,6 +213,30 @@ def test_storage_view_thresholds_come_from_the_catalogue():
 WEB_FIXTURE = sv.CATALOGUE.parents[1] / "web" / "tests" / "fixtures" / "t1516-storage-view.json"
 
 
+HISTORY_CACHE = dict(name="Market-data history cache", volumes=["insight-data-state"], bytes=67 * 2 ** 20, files=1,
+                     first_day=None, last_day=None, span_days=None, dates_from="no dates are read from this store",
+                     retention={"text": "the least recently used day pieces are removed above 256 MB",
+                                "setting": "INSIGHT_HISTORY_DAYS_MAX_MB (container setting, code default 256)",
+                                "value": 256, "forever": False},
+                     snapshot={"excluded": True, "why": "T-1558: a cache refetched from Kite on demand",
+                               "shown": "Not in the nightly backup: it can be fetched again from Kite"})
+
+
+def test_t1558_a_store_left_out_of_the_nightly_snapshot_says_so():
+    """T-1558 (live check 1 Nov 2026): the storage answer had no excluded flag for the history cache. The row carries
+    the survey's snapshot rule (from the store registry); an older survey without it is 'not known', never 'backed up'."""
+    view = sv.build_view(body(survey={"measured_at": "2026-10-23T16:00:00+00:00", "day": "2026-10-23", "volumes": {},
+                                      "stores": [store("history-days-cache", **HISTORY_CACHE), store("tapes"),
+                                                 store("decisions", snapshot={"excluded": False, "why": None, "shown": None})]}),
+                         NOW, th=sv.thresholds())
+    rows = {s["id"]: s for s in view["stores"]}
+    cache = rows["history-days-cache"]
+    assert (cache["in_nightly_snapshot"], cache["snapshot_note"]) == (False, "Not in the nightly backup: it can be fetched again from Kite")
+    assert cache["snapshot_why"].startswith("T-1558") and cache["level"] == "ok"
+    assert (rows["decisions"]["in_nightly_snapshot"], rows["decisions"]["snapshot_note"]) == (True, None)
+    assert (rows["tapes"]["in_nightly_snapshot"], rows["tapes"]["snapshot_note"]) == (None, None)
+
+
 def fixture_body() -> dict:
     raw = body()
     raw["backups"]["nightly"] = {"state": "failed", "at": "2026-10-22T23:00:01Z", "ok": False,
@@ -237,7 +261,8 @@ def fixture_body() -> dict:
         store("tapes", name="Quote tapes (live sessions)", bytes=175 * 2 ** 20, files=24, days_with_data=7,
               dates_from="the dates in the file names"),
         store("backtest", name="Backtest cache", bytes=2600 * 2 ** 20, files=16526, first_day="2016-10-21",
-              last_day="2026-10-22", span_days=3654),
+              last_day="2026-10-22", span_days=3654, snapshot={"excluded": False, "why": None, "shown": None}),
+        store("history-days-cache", **HISTORY_CACHE),   # T-1558: left out of the nightly snapshot
     ]
     raw["history"] = [{"day": "2026-10-20", "stores": {"tapes": 160 * 2 ** 20, "decisions": 80 * 2 ** 20}},
                       {"day": "2026-10-23", "stores": {"tapes": 175 * 2 ** 20, "decisions": 90 * 2 ** 20}}]

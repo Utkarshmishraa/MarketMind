@@ -35,8 +35,16 @@ export const HOLDINGS_KPI_HELP = Object.freeze({
   needs: `Holdings that are ${NEEDS_A_LOOK_RULE.toLowerCase()}, from Kite’s prices in session. Amber means at least one: the Needs a look card lists them; it is a fact, never advice.`,
 });
 
+/** T-1811 (live check Sun 1 Nov 2026: tiles "Closed · 11:43" but the cards "STALE · 1 h"): the ONE age of everything
+ *  drawn from the Kite holdings snapshot, for the KPI tiles and every card (holdings-cards.jsx, the Kite holdings card).
+ *  `closed` is the page's one session answer (PortfolioPage isIndiaMarketOpen over the served schedule): off-market the
+ *  snapshot is the last session's settled prices, labelled closed with its read time; in session the 5-minute rule. */
+export function holdingsAge(kiteAt, closed) {
+  return {asOf: kiteAt || undefined, staleAfterS: 300, closed: closed === true};
+}
+
 export function holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook = null, showRupees, closed}) {
-  const base = {asOf: kiteAt || null, staleAfterS: 300, closed};
+  const base = holdingsAge(kiteAt, closed);
   const shown = (v, opts) => (showRupees === false ? null : isNum(v) ? kpiMoney(v, opts) : null);
   const why = showRupees === false ? HIDDEN : kiteReason || null;
   const loading = showRupees === null || (!kite && !kiteReason);

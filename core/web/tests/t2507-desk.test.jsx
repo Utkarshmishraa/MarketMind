@@ -46,7 +46,7 @@ const room = (over = {}) => ({limit: null, used: 2350.4, left: null, losses_in_a
 const RISK_DAY = {realised_net: -2350.4, pattern: {facts: {losses_in_a_row: 1}}, account: {live_cash: 50000}, room_today: room()};
 
 describe('the KPI strip: Ready, Not takeable now, Alerts today, Favoured side, Room today', () => {
-  const k = deskKpis(desk, {monitor: src.monitor, riskDay: RISK_DAY, at: {monitor: NOW, riskDay: NOW}, err: {}}, NOW);
+  const k = deskKpis(desk, {monitor: src.monitor, riskDay: RISK_DAY, sessionDays, at: {monitor: NOW, riskDay: NOW}, err: {}}, NOW);
   it('has these five tiles and no day net, open trades or losses in a row', () => {
     expect(k.map(x => x.label)).toEqual(['Ready', 'Not takeable now', 'Alerts today', 'Favoured side', 'Room today']);
     expect(k.map(x => x.id)).not.toEqual(expect.arrayContaining(['daynet', 'open', 'losses']));

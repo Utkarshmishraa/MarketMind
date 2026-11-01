@@ -67,6 +67,11 @@ export function storeRows(view, now = Date.now()) {
       held: held || (s.state === 'ok' ? 'Not dated' : '—'), range, size: sizeText(s.bytes),
       growth: growth === null ? '—' : `${growth >= 0 ? '+' : ''}${sizeText(growth)}`,
       kept, why: s.why ? plainText(s.why) : '',
+      // T-1558: a store the nightly snapshot leaves out on purpose says so on its row: a glance word on the face (T-2532:
+      // a few words), the service's sentence (from the store registry) as its tooltip and in the row's detail; '' for a
+      // store that is backed up or whose survey did not say
+      backupNote: s.in_nightly_snapshot === false ? 'Not in nightly backup' : '',
+      backupWhy: s.in_nightly_snapshot === false ? plainText(s.snapshot_note || 'Not in the nightly backup') : '',
       detail: [
         ['Holds', s.holds || '—'],
         ['Where', list(s.where).map(v => `${VOLUME_WORDS[v] || plainText(v)} (${v})`).join(', ') || '—'],
@@ -76,6 +81,8 @@ export function storeRows(view, now = Date.now()) {
         ['Growth a day', growth === null ? `unknown (${plainText(s.growth_basis || 'no measurement yet')})` : `${sizeText(growth)} (${plainText(s.growth_basis || '')})`],
         ['Kept', plainText(s.retention || '—')],
         ['Set by', s.retention_setting ? plain(s.retention_setting).text : 'no setting: nothing removes it'],
+        ...(s.in_nightly_snapshot === false ? [['Nightly backup', plainText(s.snapshot_note || 'Not in the nightly backup')]]
+          : s.in_nightly_snapshot === true ? [['Nightly backup', 'Included']] : []),
         // T-1551: when the store's own clean-up last ran (the service words it and flags an old, failed or missing run)
         ...(s.last_cleanup ? [['Last clean-up', plainText(s.last_cleanup.text || 'never recorded')],
           ...(s.last_cleanup.by ? [['Cleaned by', plainText(s.last_cleanup.by)]] : [])] : []),
