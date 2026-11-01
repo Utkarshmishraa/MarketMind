@@ -42,6 +42,11 @@ def ideas(tmp_path):
         for event, (h, m), age in cards:
             c.execute("INSERT INTO idea_card_verdicts (event_id, idea_id, mode, session, recorded_at, quote_age_s) "
                       "VALUES (?,?,?,?,?,?)", (event, f"i-{event}", "LIVE", DAY.isoformat(), ist(h, m), age))
+        # T-2457: each card's inbox row; event_at is its trigger bar's close (e4 has none: an untimed card)
+        for event, close in (("e1", ist(9, 19, 30)), ("e2", ist(9, 35)), ("e3", ist(10, 4, 50)), ("e4", None)):
+            c.execute("INSERT INTO notification_inbox (event_id, received_at, event_at, source, category, test, title, "
+                      "message, payload_json, status) VALUES (?,?,?,'LIVE','OPTION_IDEA',0,'t','m','{}','PENDING_APPROVAL')",
+                      (event, ist(9, 0), close))
         c.execute("INSERT INTO idea_card_verdicts (event_id, idea_id, mode, session, recorded_at, quote_age_s) "
                   "VALUES ('r1','i-r1','REPLAY',?,?,999)", (DAY.isoformat(), ist(9, 50)))   # a replay: never counted
 
@@ -97,7 +102,16 @@ def test_freshness_counts_moments_with_a_quote_older_than_its_limit_by_hour(idea
     hours = {h["hour"]: h for h in out["by_hour"]}
     assert hours["09"]["moments"] == 4 and hours["09"]["old"] == 2 and hours["09"]["cards"] == 2
     assert hours["10"]["no_time"] == 1 and hours["11"]["moments"] == 1
-    assert out["limit_source"] == "ideas.yaml approval_quote.max_quote_age_seconds" and out["bars"]["status"] == "not_measured"
+    assert out["limit_source"] == "ideas.yaml approval_quote.max_quote_age_seconds"
+
+
+def test_t2457_bar_age_at_decision_from_each_cards_bar_close(ideas):
+    """T-2457 part 1: card first recorded minus its trigger bar's close (inbox event_at). Old code: 'not_measured'."""
+    with ideas.connect() as c:
+        bars = rd.freshness(c, DAY.isoformat(), LIMIT)["bars"]
+    # e1 30 s, e2 300 s, e3 10 s; e4 has no bar time; the replay card is left out
+    assert bars["status"] == "measured" and (bars["cards"], bars["no_bar_time"]) == (4, 1)
+    assert (bars["p50_s"], bars["p95_s"], bars["max_s"]) == (30.0, 300.0, 300.0)
 
 
 def test_alert_quality_withdrawn_within_60_s_and_repeats_of_one_setup(ideas):

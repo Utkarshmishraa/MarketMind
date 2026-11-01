@@ -31,7 +31,12 @@ const couldNot = (id, m) => line(id, 'watch', `Could not check: ${m.why || 'this
 
 function freshness(m) {
   if (m.status !== 'measured') return line('freshness', 'info', 'Not recorded yet: no record of the cards and alerts is kept on this machine.');
-  const bars = 'Bar age at decision time: not recorded yet (the card record keeps the quote’s age, not its bar’s; storing the bar’s close time with each card would measure it).';
+  // T-2457: the card's bar age when it was first shown (its trigger bar's close to the card record), information only
+  const b = rec(m.bars);
+  const bars = b.status === 'measured' && num(b.p50_s) !== null
+    ? `Bar age at decision time: half the cards within ${secs(b.p50_s * 1000)} of their bar’s close, 95% within ${secs(b.p95_s * 1000)}, the oldest ${secs(b.max_s * 1000)} (${plural(b.cards - (b.no_bar_time || 0), 'card')}).`
+    : b.status === 'measured' ? 'Bar age at decision time: no live card yet this session.'
+      : 'Bar age at decision time: not recorded on this machine (no card record).';
   const limit = `${num(m.limit_seconds) ?? 60} s`;
   if (!m.moments) return line('freshness', 'info', 'No Ready card or quote-based alert yet this session.', null, [bars]);
   const worst = list(m.by_hour).filter(h => h.old).sort((a, b) => b.old / b.moments - a.old / a.moments)[0];

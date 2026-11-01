@@ -8,8 +8,8 @@ belongs to), each computed only from what is ALREADY recorded. A measure that is
 1. ``freshness`` - decision moments whose quote was older than its limit, by IST hour. Moments: each live entry card
    when it was first shown (``idea_card_verdicts.quote_age_s``, T-1579) and each alert firing that rests on a quote
    (``alert_events`` FIRED / REFIRED with ``data_age_s``, alerts ``data_source = 'quote'``). Limit: the gate's own
-   live-quote limit IDEAS_QUOTE_MAX_AGE_SECONDS (ideas.liquidity). Bars: not recorded per decision (the card keeps
-   the quote's age, not its bar's close time), so said "not measured yet".
+   live-quote limit IDEAS_QUOTE_MAX_AGE_SECONDS (ideas.liquidity). Bars (T-2457): each live card's bar age when it
+   was first recorded (its trigger bar's close is the card's inbox ``event_at``), p50 / p95 / max, information only.
 2. ``alerts`` - firings, alerts withdrawn within WITHDRAWN_WITHIN_S of firing (ended RESOLVED / EXPIRED; a trader's
    dismissal and a stronger alert that superseded it are not withdrawals) and repeat firings of the same setup
    (same kind and symbol fired again that session), from the append-only ``alert_events`` (T-911). Test alerts out.
@@ -137,9 +137,33 @@ def freshness(conn: sqlite3.Connection, day: str, limit_s: float) -> dict[str, A
             "moments": total, "old": old, "no_time": no_time,
             "old_share": round(old / total, 4) if total else None,
             "by_hour": [{"hour": h, **hours[h]} for h in sorted(hours)],
-            "bars": {"status": "not_measured",
-                     "what_would_record": "the bar close time behind each card, stored with the card record "
-                                          "(idea_card_verdicts) next to the quote age"}}
+            "bars": bar_age(conn, day)}
+
+
+def bar_age(conn: sqlite3.Connection, day: str) -> dict[str, Any]:
+    """T-2457 part 1: how old each live entry card's bar was when the card was first recorded. The bar close time is
+    stored with every card: its inbox row's ``event_at`` IS the trigger bar's close for every family
+    (ideas/service._note_latency; store.py writes event.at), joined on the card's event id; the decision moment is
+    the card record's ``recorded_at``. Information only: no bar-age limit is configured."""
+    try:
+        rows = conn.execute(
+            "SELECT v.event_id, v.recorded_at, i.event_at FROM idea_card_verdicts v "
+            "LEFT JOIN notification_inbox i ON i.event_id = v.event_id WHERE v.mode='LIVE' AND v.session=?",
+            (day,)).fetchall()
+    except sqlite3.OperationalError as exc:
+        if not _missing_table(exc):
+            raise
+        return {"status": "not_measured", "what_would_record": "the card record (idea_card_verdicts) and its inbox row"}
+    ages, no_bar = [], 0
+    for _event_id, recorded_at, bar_close in rows:
+        seen, close = _parse(recorded_at), _parse(bar_close)
+        if seen is None or close is None:
+            no_bar += 1
+            continue
+        ages.append(max(0.0, (seen - close).total_seconds()))
+    return {"status": "measured", "cards": len(rows), "no_bar_time": no_bar,
+            "p50_s": _pct(ages, 0.5), "p95_s": _pct(ages, 0.95), "max_s": round(max(ages), 1) if ages else None,
+            "source": "card first recorded (idea_card_verdicts.recorded_at) minus its trigger bar's close (inbox event_at)"}
 
 
 # ── 2. alert quality ────────────────────────────────────────────────────────────────────────────────────────────
