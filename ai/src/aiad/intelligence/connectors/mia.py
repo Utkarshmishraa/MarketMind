@@ -204,7 +204,7 @@ class MiaConnector:
 
     def ideas(self, mode: str = "live", limit: int = 200, session: str | None = None,
               offset: int = 0) -> list[dict[str, Any]]:
-        """MIA's alert ideas with their events, for comparison with reference alerts. Read-only.
+        """MIA's alert ideas with their events (evidence intake, session reads). Read-only.
         `session` (YYYY-MM-DD, IST) asks for the ideas opened on that trading day. `mode="test"` reads MIA's replay
         store (MIA calls it `mode=replay`; `test` was sent before and MIA answered HTTP 422)."""
         if mode not in {"live", "test"}:

@@ -191,7 +191,7 @@ def _report_with_traffic(tmp_path):
                  (datetime.now(UTC).isoformat(), "mia", "r1", "text/generate", "normal", "ok",
                   '{"prompt": "SIMULATED"}' + " " * 7000, "{}", "qwen3:8b"))
     conn.commit()
-    return disk.report(tmp_path, conn, knowledge_db=tmp_path / "none.sqlite3", archive_dir=None)
+    return disk.report(tmp_path, conn, knowledge_db=tmp_path / "none.sqlite3")
 
 
 def test_projection_is_unknown_on_a_virtual_disk_without_host_path(tmp_path, monkeypatch):

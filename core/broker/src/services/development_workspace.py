@@ -260,7 +260,7 @@ def batch_snapshot() -> dict:
         'result': {'published_events': news.get('publishedEvents')}, 'history': [],
         'coverage': 'Current process scheduler state; a durable per-run news history is not available.',
         'source': 'market_feed.py:news_ingestion_scheduler_state', 'href': '/news'}] if server_writes() else [])
-    # Jobs that run in AIAD (evidence intake, daily reference comparison), shown here so one page covers all.
+    # Jobs that run in AIAD (news, evidence intake, knowledge refresh), shown here so one page covers all.
     # T-1277: they link the in-app AI page; the separate AIAD web app (:3100) is retired (T-1225).
     for job in aiad_jobs():
         jobs.append({**job, 'href': '/news' if job.get('id') == 'aiad-news' else '/ai', 'source': 'AI service /v1/operations/jobs'})
