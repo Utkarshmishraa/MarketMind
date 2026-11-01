@@ -88,10 +88,10 @@ function AnswerCard({ id, ctx, facts, chips = null, drawers = [], extra = null, 
   return (
     <MiCard name="answer" title={qTitle(id)} st={st} data={query?.data} staleAfter={ctx.staleAfter} className={s.answerCard}
       info={<>{teach.why} {teach.learn} <span className={s.terms}>Terms: {teach.terms.map(t => <Term key={t} id={t} onOpen={ctx.actions.openTerm} />)}</span> Readings are context, never a recommendation.</>}>
-      <Facts items={facts} tour={ctx.tourTarget === 'answer'} />
+      <Facts items={facts} />
       {delta || chips ? <p className={s.delta}>{chips}{chips && delta ? ' ' : ''}{delta ? `Δ ${delta}` : ''}</p> : null}
       {ctx.learn ? <p className={s.learnLine}><strong>Learn:</strong> {teach.learn}</p> : null}
-      <div className={`${s.tools} ${ctx.tourTarget === 'drawers' ? s.tourTarget : ''}`} data-tour="drawers">
+      <div className={s.tools}>
         {drawers.map(d => <DrawerLauncher key={d} id={d} onOpen={ctx.actions.openDrawer} />)}
         {extra}
       </div>

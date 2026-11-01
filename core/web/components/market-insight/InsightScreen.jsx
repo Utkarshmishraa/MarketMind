@@ -9,8 +9,7 @@ import { SIGNAL_LINES, crowdingWords, nearPriceSignals, optionsKpis } from './op
 import { DASH, isNum, lakhs, strike as fmtStrike } from './lib/format';
 import { fixed, signedNumber } from '@/lib/ui-core/money.js';
 import OiLadder from './OiLadder';
-import { ChartDrawer, DrawerLauncher, GlossaryCard, Term, TourBanner } from './parts';
-import { TOUR } from './teach';
+import { ChartDrawer, DrawerLauncher, GlossaryCard, Term } from './parts';
 import { DRAWERS, TOOLS, countsWords, lotsText, pcrWindows, requestPlan, shortDate } from './model';
 import { insightScreenModel } from './screen-model';
 import { OiSymbolBlock } from './OiAnalyticsTab';
@@ -79,7 +78,7 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   // stack decides: one opened from the page replaces the others (they are closed through onClose).
   const [drawers, setDrawers] = useState(initial.pvo ? ['pvo'] : []);   // T-1062: an alert link opens Price vs OI
   const [chartRequest, setChartRequest] = useState(null);
-  const [ui, setUi] = useState({ bandWhy: '', aWhy: false, term: '', tour: 0, learn: false });
+  const [ui, setUi] = useState({ bandWhy: '', aWhy: false, term: '', learn: false });
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, []);
   useEffect(() => { if (readLearn()) setUi(u => ({ ...u, learn: true })); }, []);
@@ -124,9 +123,6 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
     setBandWhy: id => setUi(u => ({ ...u, bandWhy: id })),
     toggleAWhy: () => setUi(u => ({ ...u, aWhy: !u.aWhy })),
     toggleLearn: () => setUi(u => { writeLearn(!u.learn); return { ...u, learn: !u.learn }; }),
-    startTour: () => setUi(u => ({ ...u, tour: 1 })),
-    tourNext: () => setUi(u => ({ ...u, tour: u.tour >= TOUR.length ? 0 : u.tour + 1 })),
-    tourSkip: () => setUi(u => ({ ...u, tour: 0 })),
     refresh: () => [config, catalogue, session, oi, atm, smartMoney, chain, decision].forEach(x => x.reload()),
   }), [pickSymbol, config, catalogue, session, oi, atm, smartMoney, chain, decision]);
 
@@ -173,10 +169,9 @@ export function OptionReadError({read, what}) {
 export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actions, renderers = DEFAULT_RENDERERS, data, staleAfter = null, testStatus = null, pvoLink = null, placed = false, find = null }) {
   const { sess, cfg, entry, lotSize, frozen, baselineText, useLastSessionOi, windowText, expiry, walls, source, demoView, optionDated } =
     insightScreenModel({ data, symbol, testStatus });
-  const tourTarget = ui.tour ? TOUR[ui.tour - 1].target : null;
   const mainQuery = id => ({ q1: data.oi, q2: data.atm, q3: data.chain, q4: data.atm, ref: data.decision }[id]);
   const ctx = { symbol, symbols, pair, session: sess, now, staleAfter, config: cfg, data, entry, lotSize, walls, pvoLink,
-    frozen, expiry, baselineText, useLastSessionOi, windowText, strike, learn: ui.learn, aWhy: ui.aWhy, tourTarget, actions, renderers, mainQuery };
+    frozen, expiry, baselineText, useLastSessionOi, windowText, strike, learn: ui.learn, aWhy: ui.aWhy, actions, renderers, mainQuery };
   const oi = data.oi?.data || null;
   const closed = Boolean(sess && sess.is_market_open === false);
   const withheld = demoView.show ? '' : demoView.empty || 'demo data is withheld in market hours';
@@ -297,7 +292,6 @@ export function InsightScreenView(props) {
       <h1 className="ui-sr">Options · {symbol}</h1>
       {layoutToggle}
       {demoView.label ? <span className="ui-sr">{demoView.label}</span> : null}
-      <TourBanner step={ui.tour} onNext={actions.tourNext} onSkip={actions.tourSkip} />
       {/* T-1666: the chart drawers are drawn in the page's one drawer: a chart opened from a card's drawer stacks on it */}
       <PageLayout label={`Options · ${symbol}`} kpis={kpis} cards={orderedCards} drawers={Object.keys(DRAWERS).map(id => (
         <ChartDrawer key={id} id={id} open={openDrawers.includes(id)} onClose={() => actions.closeDrawer(id)}>

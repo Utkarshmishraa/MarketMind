@@ -1,7 +1,6 @@
 'use client';
 import { DrawerEntry } from '@/components/ui/Drawer';
 import s from './InsightScreen.module.css';
-import { TOUR } from './teach';
 import { glossaryEntry } from '@/lib/glossary';
 import { DRAWERS, freshChip } from './model';
 import { plainNode } from '@/components/ui/plain-node';
@@ -65,9 +64,9 @@ export function DrawerLauncher({ id, onOpen, note }) {
 }
 
 /** T-895 key facts: one row of label / value / short line cells (64 px), the answer to the open question. */
-export function Facts({ items, tour }) {
+export function Facts({ items }) {
   return (
-    <dl className={`${s.facts} fit-grid ${tour ? s.tourTarget : ''}`} data-testid="mi-facts" data-tour="answer">
+    <dl className={`${s.facts} fit-grid`} data-testid="mi-facts">
       {items.filter(Boolean).map(f => (
         <div key={f.label} className={s.fact} title={f.title || (typeof f.sub === 'string' ? f.sub : undefined)} data-fact={f.id || undefined}>
           <dt>{f.label}</dt>
@@ -103,17 +102,5 @@ export function GlossaryCard({ id, onClose }) {
       <p style={{ margin: 0 }}>{g.text}</p>
       <button type="button" className={s.btn} onClick={onClose}>Close</button>
     </aside>
-  );
-}
-
-export function TourBanner({ step, onNext, onSkip }) {
-  if (!step) return null;
-  const t = TOUR[step - 1];
-  return (
-    <div className={s.banner} data-tone="learn" role="status">
-      <strong>Tour {step} of {TOUR.length}</strong><span className={s.grow}>{t.text}</span>
-      <button type="button" className={s.btn} onClick={onNext}>{step >= TOUR.length ? 'Done' : 'Next'}</button>
-      <button type="button" className={s.btn} onClick={onSkip}>Skip</button>
-    </div>
   );
 }
