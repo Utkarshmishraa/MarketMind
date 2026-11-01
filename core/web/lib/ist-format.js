@@ -96,14 +96,15 @@ export function istEventTime(value, now = Date.now()) {
   return day && day !== istDate(now) ? `${day} ${time}` : time;
 }
 
-/** T-2622: when an event happened, for a list row or a chip: "15:14" today, "Fri 15:14" in the last six days, "30 Oct
- *  15:14" before that (IST calendar days); '' for a missing or invalid value. */
+// T-2622: when an event happened, for a list row or a chip: the clock time today, the weekday and time in the last six
+// days, the date and time before that (IST calendar days); empty for a missing or invalid value.
 export function istRecentTime(value, now = Date.now()) {
   const time = istClock(value);
   if (!time) return '';
   const day = istDateKey(value), today = istDateKey(now);
   if (day === today) return time;
-  const days = (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86400000;
+  const dayNumber = key => { const [y, m, d] = String(key).split('-').map(Number); return Date.UTC(y, m - 1, d) / 86400000; };
+  const days = dayNumber(today) - dayNumber(day);
   if (days > 0 && days < 7) return `${formatDate(toDate(value), 'en-GB', {timeZone: TZ, weekday: 'short'})} ${time}`;
   return `${istDate(value)} ${time}`;
 }

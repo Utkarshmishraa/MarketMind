@@ -134,7 +134,7 @@ export function latestAdvisory(p = {}, now = Date.now()) {
     }
   }
   return {type: e.type, at: e.at, rank: spec.rank, why: spec.why, word,
-    title: `${word}: advice from MIA's rules (not your stop in force)${isNum(e.price) ? `, traded ${fixed(e.price)}` : ''}.`};
+    title: `${word}: advice from the rule levels (not your stop in force)${isNum(e.price) ? `, traded ${fixed(e.price)}` : ''}.`};
 }
 
 // ── Stops ──────────────────────────────────────────────────────────────────────────────────────────────────────
