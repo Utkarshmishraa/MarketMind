@@ -36,11 +36,29 @@ PROGRESS_STALE_MINUTES = 45
 _PROGRESS_LINE = re.compile(r"^(?P<equity>equity )?(?P<done>\d+)/(?P<total>\d+) \S")
 
 
+def read_config() -> dict:
+    """config/backtest.yaml exactly as ``backtest.core.load_config()`` returns it, parsed once per file content
+    (config_cache.parse_yaml: the bytes are read on every call, so an edit applies on the very next read; each caller
+    gets its own copy). T-2598 (live 1 Nov: ideas batch-health p95 787-878 ms, p50 190-270 ms; timed in the local
+    copy's ideas container, ~95 of its ~100 ms were three parses of this 29 KB file per read): the read-only status
+    readers (this module, ideas/backtest_freshness.py) use it. ``load_config`` itself is unchanged: its file is a
+    backtest implementation input (gate_store.IMPLEMENTATION_FILES), and editing it would mark every stored backtest
+    result as built for another version."""
+    from hashlib import sha256
+
+    from backtest.core import CONFIG_PATH
+    from config_cache import parse_yaml
+    raw = CONFIG_PATH.read_bytes()
+    config = parse_yaml(raw, str(CONFIG_PATH)) or {}
+    config["config_version"] = sha256(raw).hexdigest()[:12]
+    return config
+
+
 def status(now: datetime | None = None) -> dict:
     """CURRENT / STALE, and for STALE: which inputs changed since the stored run (``changed``; None when that run is
     older than the per-input record) and the progress of a rebuild running now (``rebuild``; None when none runs)."""
-    from backtest.core import data_root, gate_store, load_config
-    bt = load_config()
+    from backtest.core import data_root, gate_store
+    bt = read_config()
     root = data_root(bt)
     path = gate_store.store_path(root, bt) if root is not None else None
     version = gate_store.current_version()   # T-1686: hashed again only when an input file changed

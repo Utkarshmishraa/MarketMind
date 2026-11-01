@@ -441,10 +441,9 @@ def _night_blackout(value) -> dict:
     window."""
     value = value if value is not None else "config/backtest.yaml"
     if isinstance(value, str):
-        try:
-            with open(resolve(value), encoding="utf-8") as handle:
-                fetch = (yaml.safe_load(handle) or {}).get("fetch") or {}
-        except (OSError, yaml.YAMLError) as exc:
+        try:   # T-2598: parsed once per file content (config_cache), as load_settings: batch-health reads it per request
+            fetch = (load_yaml(resolve(value)) or {}).get("fetch") or {}
+        except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
             raise ConfigError(f"night_blackout_ist: {value} unreadable ({type(exc).__name__})") from exc
         window = dict(fetch.get("blackout_ist") or {})
     elif isinstance(value, dict):
