@@ -62,7 +62,8 @@ def test_t2315_one_10_gb_cap_everywhere_and_no_all_unused_prune():
     """Owner 29 Oct / 1 Nov: cap ~10 GB, never 'all unused' (keeps the pip/npm caches). The trim's dead 'all unused'
     branch and the manual command's old 6 GB figure went with it; a cap always applies."""
     cache = (ROOT / "deploy" / "docker" / "BuildCache.ps1").read_text(encoding="utf-8-sig")
-    assert "all unused" not in cache.replace("never 'all unused'", "")
+    code = "\n".join(line for line in cache.splitlines() if not line.lstrip().startswith("#"))
+    assert "all unused" not in code.replace("never 'all unused'", "")   # no branch and no step label for it
     assert "[int]$KeepGB = 10" in cache and "[int]$KeepCacheGB = 10," in SCRIPT
     commands = (ROOT / "docs" / "COMMANDS.md").read_text(encoding="utf-8")
     prunes = [line for line in commands.splitlines() if line.startswith("docker builder prune")]
