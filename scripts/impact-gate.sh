@@ -91,12 +91,17 @@ queue() {   # id label dir command...
 # first job of the queue and runs beside the syntax check, the plan and the tests (half the processes, at least 2); its
 # result counts like every job's, so a guard failure still fails the gate (fail closed: no result file = FAIL). The same
 # tree with the same branch record is checked once (scripts/guards.sh GUARDS_TREE_KEY: a stamp of its last pass).
+# T-2630 (gate 2e40b442: 50 s, set by the guards' half of the processes while every other job took 1-3 s): the guards'
+# process count is decided once the selection is known. They start at once and, after their collection, read
+# GUARDS_JOBS_FILE: all $JOBS when the selection's estimated seconds fit in one shard (SHARD_TARGET), the split (half the
+# processes, at least 2) otherwise; no file in time = the split (scripts/guards.sh).
+GUARDS_SPLIT=$(( JOBS / 2 > 2 ? JOBS / 2 : 2 ))
 "$MIA_PY" "$S/scripts/arch_docs_check.py" record --repo "$REPO" --commit "$SHA" --out "$W/arch-docs.json" >/dev/null 2>&1 \
   || echo "[INFO] no architecture docs record (the docs-follow-changes guard skips)"
 TREE="$("${G[@]}" rev-parse "$SHA^{tree}")"
 GKEY="$TREE-$( { [ -s "$W/arch-docs.json" ] && sha256sum "$W/arch-docs.json" || echo none; } | cut -c1-16)"
-queue guards "guards — tests/guards.txt" "$S" env MIA_PY="$MIA_PY" GUARDS_JOBS="$(( JOBS / 2 > 2 ? JOBS / 2 : 2 ))" \
-  GUARDS_TREE_KEY="$GKEY" MM_ARCH_DIFF="$([ -s "$W/arch-docs.json" ] && echo "$W/arch-docs.json")" \
+queue guards "guards — tests/guards.txt" "$S" env MIA_PY="$MIA_PY" GUARDS_JOBS="$GUARDS_SPLIT" \
+  GUARDS_JOBS_FILE="$W/guards-jobs" GUARDS_TREE_KEY="$GKEY" MM_ARCH_DIFF="$([ -s "$W/arch-docs.json" ] && echo "$W/arch-docs.json")" \
   bash "$S/scripts/guards.sh" "$S" "$sha8"
 # 2. syntax of the changed files
 MIA_PY="$MIA_PY" bash "$S/scripts/syntax-check.sh" "$S" "$W/changed.txt" || failed+=(syntax)
@@ -115,6 +120,10 @@ pycmd() {   # run dir -> CMD: the pytest command of that suite, as the full gate
     core/broker) CMD=("$MIA_PY" -m pytest -q -p no:cacheprovider -k "not native_windows") ;;
     *) CMD=("$MIA_PY" -m pytest -q -p no:cacheprovider) ;;
   esac
+  # T-2631 (as release-gate.sh, T-2379): the root pytest.ini made the repository root pytest's rootdir, so the junit
+  # names were 'core.ideas.tests...' and never matched the plan's 'ideas/tests/...': the core suites' seconds were never
+  # recorded. --rootdir keeps the names relative to the folder the suite runs in (the ini file is still the root one).
+  CMD+=(--rootdir "$S/$1")
 }
 GATE_CACHE="${GATE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/marketmind-gate}"
 mkdir -p "$GATE_CACHE" 2>/dev/null || true
@@ -145,6 +154,28 @@ job_est() {   # key default -> the last recorded wall seconds of that job kind
 try: print(float(json.load(open(sys.argv[1]))["files"][sys.argv[2]]))
 except Exception: print(sys.argv[3])' "$JOBS_DUR" "$1" "$2" 2>/dev/null || echo "$2"
 }
+selection_estimate() {   # -> the estimated seconds of every job the plan selected (not the guards), from the planner's
+  # own estimates: the per-file seconds of each Python suite (seed + this machine's), the last wall time of the others
+  local key run_dir files total=0 vit
+  while IFS=$'\t' read -r key run_dir files; do
+    case "$key" in PYTEST|TIMING) [ -n "$files" ] || continue ;; *) continue ;; esac
+    printf '%s\n' $files >"$W/est.files"
+    "$MIA_PY" "$S/scripts/gate_shards.py" plan --files "$W/est.files" --shards 1 --out-prefix "$W/est.part" \
+      --loads "$W/est.loads" --weights "$S/scripts/gate-shard-weights.json" --weights "$GATE_CACHE/durations-orch.json" \
+      --weights "$GATE_CACHE/durations-impact-${run_dir//\//_}.json" >/dev/null 2>&1 || { echo unknown; return; }
+    total="$(awk -v a="$total" -v b="$(head -1 "$W/est.loads")" 'BEGIN { print a + b }')"
+  done <"$W/plan.txt"
+  rm -f "$W/est."*
+  vit="$(get VITEST)"
+  if [ "$vit" = ALL ]; then total="$(awk -v a="$total" -v b="$(job_est vitest-all 120)" 'BEGIN { print a + b }')"
+  elif [ -n "$vit" ]; then total="$(awk -v a="$total" -v b="$(job_est vitest 20)" 'BEGIN { print a + b }')"; fi
+  [ -z "$(get NODE)" ] || total="$(awk -v a="$total" -v b="$(job_est node 10)" 'BEGIN { print a + b }')"
+  [ -z "$(get PS)" ] || total="$(awk -v a="$total" -v b="$(job_est winps 30)" 'BEGIN { print a + b }')"
+  echo "$total"
+}
+guards_jobs_for() {   # estimate -> the guards' processes: all $JOBS when the rest fits in one shard, else the split
+  awk -v e="$1" -v t="$SHARD_TARGET" 'BEGIN { exit !(e ~ /^[0-9.]+$/ && e + 0 <= t + 0) }' && echo "$JOBS" || echo "$GUARDS_SPLIT"
+}
 REC=()   # "<prefix>|<shards>|<cache>|<xml glob prefix>" per planned Python suite, for the durations after the run
 plan_suite() {   # k run_dir list-file kind(par|tim) ask-shards
   local k="$1" run_dir="$2" list="$3" kind="$4" ask="$5" slug durf p n est
@@ -170,6 +201,10 @@ plan_suite() {   # k run_dir list-file kind(par|tim) ask-shards
     fi
   done
 }
+# ---- end of the planner (the functions above; the run starts here)
+sel_est="$(selection_estimate)"; gj="$(guards_jobs_for "$sel_est")"
+echo "$gj" >"$W/guards-jobs.tmp" && mv "$W/guards-jobs.tmp" "$W/guards-jobs"
+echo "Guards: $gj processes (the selection's estimate: ${sel_est} s; one shard: ${SHARD_TARGET} s)"
 k=0
 while IFS=$'\t' read -r key run_dir files; do
   [ "$key" = PYTEST ] && [ -n "$files" ] || continue
@@ -223,9 +258,11 @@ done
 for id in "${!LABEL[@]}"; do
   rc="$(cat "$W/res/$id.rc" 2>/dev/null || echo missing)"
   summary="$(grep -hE '[0-9]+ passed|Tests +[0-9]|^# pass|\[PASS\]' "$W/res/$id.log" 2>/dev/null | tail -1 | sed 's/\x1b\[[0-9;]*m//g')"
-  if [ "$rc" = 0 ]; then echo "[PASS] ${LABEL[$id]} — $summary"
-  elif [ "$rc" = 5 ]; then echo "[SKIP] ${LABEL[$id]} — no tests collected"
-  else echo "[FAIL] ${LABEL[$id]} (exit $rc)"; fi
+  # T-2635: each job's own wall seconds (res/<id>.secs), so the log shows which job set the gate's floor
+  took="[$(cat "$W/res/$id.secs" 2>/dev/null || echo '?') s]"
+  if [ "$rc" = 0 ]; then echo "[PASS] ${LABEL[$id]} — $summary $took"
+  elif [ "$rc" = 5 ]; then echo "[SKIP] ${LABEL[$id]} — no tests collected $took"
+  else echo "[FAIL] ${LABEL[$id]} (exit $rc) $took"; fi
 done | sort
 # T-2579: each failed job's reason after the sorted verdict lines (sorting scrambled them, and a guard shard's assertion
 # text was cut): its FAILED / ERROR lines and every assertion (E) line, then the end of its log

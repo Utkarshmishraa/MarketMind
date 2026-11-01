@@ -95,9 +95,9 @@ def test_the_impact_gate_plans_every_suite_on_its_own_recorded_seconds():
 
 
 def _queue_code() -> str:
-    """The impact gate's job queue and planner (from the queue to the first suite loop), as it runs."""
+    """The impact gate's job queue and planner (from the queue to the end of the planner's functions), as it runs."""
     queue = IMPACT[IMPACT.index("# ---- the job queue"):IMPACT.index("# ---- end of the job queue")]
-    end = IMPACT.index("k=0\nwhile IFS=$'\\t' read -r key run_dir files; do\n  [ \"$key\" = PYTEST ]")
+    end = IMPACT.index("# ---- end of the planner")
     return queue + IMPACT[IMPACT.index("pycmd() {"):end]
 
 
