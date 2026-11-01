@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 01 Nov 2026 12:31 IST (after `757e2505e`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 01 Nov 2026 12:33 IST (after `9e4084138`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 18 | 432 | 13 | 27 | 986 |
+| Claude | 18 | 432 | 13 | 28 | 986 |
 | Codex |  | 139 |  |  | 251 |
 | User |  | 1 |  |  | 9 |
-| **All (1886)** | **18** | **572** | **13** | **27** | **1246** |
+| **All (1887)** | **18** | **572** | **13** | **28** | **1246** |
 
 **In Progress:** T-880 (Claude), T-1067 (Claude), T-1161 (Claude), T-1164 (Claude), T-1192 (Claude), T-2040 (Claude), T-2439 (Claude), T-2555 (Claude), T-2561 (Claude), T-2563 (Claude), T-2565 (Claude), T-2612 (Claude), T-2613 (Claude), T-2458 (Claude), T-2453 (Claude), T-2454 (Claude), T-2307 (Claude), T-586 (Claude)
 
@@ -1218,6 +1218,7 @@ history. MIA's **Development** page reads this file.
 | T-2611 | P3 S3 · Two more costs.yaml readers (collector/validation.py, ideas/risk_budget.py): read through option_charges.py | Claude | IN REVIEW; 85b9f8db6 | Found 1 Nov (T-1250): costs.yaml has one shared reader now except these two; collector change only off-market via mm deploy collector. Test: `test_t955 one-reader guard`. Merged 1 Nov (also shared/contracts/option_facts); collector part ships via mm deploy collector. |
 | T-2612 | P3 S3 · scripts/mutation_floor.py catalogue still points at mia/orchestrator paths (broken since the core/ rename): repoint or retire | Claude | IN PROGRESS | Found 1 Nov when docs/audit was removed (catalogue moved to scripts/mutation/mutants.py). Test: `mutation floor dry run`. 1 Nov: ops agent queue. |
 | T-2613 | P3 S3 · backtest/core/engine.py keeps its own SESSION_OPEN = time(9, 15) (allowed under G8 research replay): read the session open from shared.session | Claude | IN PROGRESS | Found 1 Nov (T-2607). Changing engine.py changes the backtest fingerprint: do it off-market with the nightly rebuild. Test: `test_t492 guard`. 1 Nov: ops agent queue. |
+| T-2614 | P2 S3 · Guard test_t2387 'stopping run-gate stops its whole process tree' timed out (120 s) under the dev gate's parallel load, passed alone and on retry | Claude | TODO | 1 Nov ~12:30 IST, pre-push dev gate for 9e408413 with 4 agents running tests (load ~6 on 12 cores): 'run-gate.sh never started the stub suite's processes within 120 s'. Passed alone (11/11) and on retry. Same family as T-2579 (fixed the pid-file race); find why the stub suite can take >120 s to start under load (WSL process spawn? the gate's own semaphore?) and fix the cause, never raise the limit blindly. Test: `tests/ops/test_t2387_nightly_window.py under load`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -3239,6 +3240,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-2611 | 2026-11-01 |  | 2026-11-01 |  |
 | T-2612 | 2026-11-01 | 2026-11-01 |  |  |
 | T-2613 | 2026-11-01 | 2026-11-01 |  |  |
+| T-2614 | 2026-11-01 |  |  |  |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  |  |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |
