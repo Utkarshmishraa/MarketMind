@@ -35,8 +35,14 @@ def _head(symbol: str, day: str | None, status: str, reason: str | None, heads=N
     now_open = market_session()["is_market_open"]
     last = heads[-1]["at"] if heads else None
     fresh = bool(last and now_open and (datetime.now(IST) - _stamp(last)).total_seconds() <= 120)
-    return {"symbol": symbol, "trade_date": day, "provider": "KITE", "computed": True,
-            "source": "KITE_LIVE" if fresh else "KITE_CLOSED", "status": status, "reason": reason,
+    # T-2585 (honest data): a recorded source that is not Kite (SIMULATED sample, a REPLAY copy) keeps its own label;
+    # only Kite snapshots are ever called KITE_LIVE / KITE_CLOSED, and nothing else is ever live
+    stored = {str(h.get("source") or "KITE").upper() for h in heads or []}
+    own = sorted(stored - {"KITE", "KITE_LIVE", "KITE_CLOSED"})   # SIMULATED wins over REPLAY by name order
+    provider, label = (("KITE", "KITE_LIVE" if fresh else "KITE_CLOSED") if not own else
+                       ("REPLAY" if "REPLAY" in own[-1] else own[-1].split("_")[0], own[-1]))
+    return {"symbol": symbol, "trade_date": day, "provider": provider, "computed": True,
+            "source": label, "status": status, "reason": reason,
             "snapshot_first": heads[0]["at"] if heads else None, "snapshot_last": last,
             "snapshots_used": len(heads or []), "timestamp": last, "definitions": DOC, **extra}
 
