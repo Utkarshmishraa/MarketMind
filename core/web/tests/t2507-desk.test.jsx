@@ -10,6 +10,7 @@ import {deskKpis} from '../components/desk/desk-kpis.js';
 import {PHONE_CARDS, caseCards} from '../components/desk/deskCards.jsx';
 import {OpenTradesLink} from '../components/desk/DeskList.jsx';
 import {readSizeMargin, sizeSubject} from '../components/desk/SizeCard.jsx';
+import {newSince} from '../lib/alert-view.js';
 
 const require = createRequire(import.meta.url);
 const M = require('../lib/desk-logic/desk-model.js');
@@ -151,9 +152,9 @@ describe('lanes and rows', () => {
     expect(M.rowView(desk.byKey.get('q:E-T1'), null, false).dte).toEqual({text: 'Expires in 4 sessions', today: false});
   });
   it('"new since HH:MM" counts the rows that arrived after your last look', () => {
-    expect(V.newSinceText(desk.lanes.find(l => l.id === 'watch').rows, NOW - 10 * 60000)).toBe('1 new since 10:20');
-    expect(V.newSinceText([], NOW)).toBe('');
-    expect(V.newSinceText(desk.lanes.find(l => l.id === 'watch').rows, null)).toBe('');
+    expect(newSince(desk.lanes.find(l => l.id === 'watch').rows.map(r => r.sortAt), NOW - 10 * 60000).text).toBe('1 new since 10:20');
+    expect(newSince([], NOW).text).toBe('');
+    expect(newSince(desk.lanes.find(l => l.id === 'watch').rows.map(r => r.sortAt), null).text).toBe('');
   });
 });
 

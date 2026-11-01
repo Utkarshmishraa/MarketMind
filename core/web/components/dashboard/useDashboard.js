@@ -23,9 +23,10 @@ export async function fetchStaged(load, {hasData = false, stages = STAGED_MS.len
   }
 }
 
-/** T-2128: the Dashboard reads view=dashboard (the monitorDashboard dataset: only the fields it shows); the shell reads view=alerts. */
+/** T-2592: the Dashboard reads the tab's one /monitor answer (the monitor dataset, view=alerts: the shell's rail polls the
+ *  same request; its counts.queue, open trades and waiting ideas are the fields the Dashboard shows). */
 export function useMonitor() {
-  const query = liveResult(useDataset('monitorDashboard'));
+  const query = liveResult(useDataset('monitor'));
   return {...query, at: query.updatedAt, loading: !query.data && !query.error, reload: query.refetch};
 }
 

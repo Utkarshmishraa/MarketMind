@@ -5,7 +5,7 @@
 // Watch only, Finished), their rows and their order are the Desk's. Only the row -> rail item mapping lives here. Pure.
 import deskRows from '../../lib/desk-logic/desk-rows.js';
 
-// the reads themselves are the query-core datasets monitorDesk, deskIdeas and deskInbox (the Desk's own URLs)
+// the reads themselves are the query-core datasets monitor (T-2592: its Desk view), deskIdeas and deskInbox (the Desk's own URLs)
 
 // T-1698 (live 24 Oct: Charts moved 651 KB in its first 10 s, 112 KB of it GET /inbox?limit=200): the /inbox history
 // (today's decided entries) makes only the rows of the Finished lane (desk-rows.js endedRows -> lane 'ended' -> section

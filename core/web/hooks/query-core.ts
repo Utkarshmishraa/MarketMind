@@ -16,7 +16,7 @@ import {CONFIG_CONTEXT_PATH} from '@/lib/config-context';
 import {SHELL_HEALTH_PATH} from '@/lib/shell-health';
 import {personalPollMs} from '@/lib/personal-poll';
 import {LIVE_PRICES_MS} from '@/components/personal/live-prices';
-import {DASHBOARD_MONITOR_PATH, DESK_MONITOR_PATH, MONITOR_PATH} from '@/components/alerts-global/monitor-paths';
+import {claimDeskMonitor, monitorPath} from '@/components/alerts-global/monitor-paths';
 
 export const SHELL_MACHINE_PATH = '/api/shell/machine';
 
@@ -91,12 +91,10 @@ export interface Dataset {
   rebuildRetry?: boolean;
 }
 export const DATASETS = {
-  // the Desk's own list read (desk-v2.js polls the same URL; the Charts Desk list shows it, T-1510)
-  monitorDesk: {base: 'orchestrator', path: DESK_MONITOR_PATH, intervalMs: 15_000},
-  // the Dashboard's own monitor read, view=dashboard (T-1269, T-2128)
-  monitorDashboard: {base: 'orchestrator', path: DASHBOARD_MONITOR_PATH, intervalMs: 15_000},
-  // the shell's compact alerts view (T-1267), every page
-  monitorAlerts: {base: 'orchestrator', path: MONITOR_PATH, intervalMs: 15_000, offMarketMs: PUSH_SAFETY_MS},
+  // T-2592 (target architecture view 03): the tab's ONE /monitor read, shared by the shell's alert rail, the Desk, the
+  // Charts Desk list and the Dashboard (each takes its own view of the same answer). Its path is the tab's view now
+  // (alerts-global/monitor-paths.js monitorPath: view=desk while the Desk or the Charts list is drawn, else view=alerts).
+  monitor: {base: 'orchestrator', get path() { return monitorPath(); }, intervalMs: 15_000, offMarketMs: PUSH_SAFETY_MS},
   // T-1510: the Desk's ideas and decided-entries lists (the same URLs desk-v2.js polls)
   deskIdeas: {base: 'orchestrator', path: '/api/ideas/ideas?mode=live&limit=400&notified_only=true&session=latest&carry=true', intervalMs: 60_000},
   deskInbox: {base: 'orchestrator', path: '/api/ideas/inbox?mode=live&limit=200&view=history', intervalMs: 60_000},
@@ -163,6 +161,27 @@ export function useServedSchedule(): any {
 export function readDataset<T = unknown>(name: DatasetName, {maxAgeMs, timeoutMs}: {maxAgeMs?: number; timeoutMs?: number} = {}): Promise<T> {
   const age = maxAgeMs ?? Math.floor((Number(basePeriod(name, undefined)) || 0) * SHARE_OF_PERIOD);
   return getJson(datasetUrl(name), {maxAgeMs: age, timeoutMs: timeoutMs || (DATASETS[name] as Dataset).timeoutMs || 8_000}) as Promise<T>;
+}
+
+/** T-2592: the shell rail's read of the tab's one /monitor answer: the same URL and sharing window as the pages' polls
+ *  (so one request serves both), the compact view while the tab is hidden. */
+export function readMonitor<T = unknown>(hidden = false): Promise<T> {
+  return getJson(`${orchestratorBaseUrl()}${monitorPath(hidden)}`,
+    {maxAgeMs: Math.floor((Number(basePeriod('monitor', undefined)) || 0) * SHARE_OF_PERIOD), timeoutMs: 8_000}) as Promise<T>;
+}
+
+/** T-2592: the Desk view of the tab's one /monitor read, claimed while the caller is drawn (the Desk page, the Charts
+ *  Desk list). A kept compact answer is marked stale, so the Desk's first read is its own view. Returns the release. */
+export function claimDeskView(client: QueryClient | null | undefined): () => void {
+  const release = claimDeskMonitor();
+  const kept = client?.getQueryData(datasetKey('monitor')) as {view?: string} | undefined;
+  if (client && (!kept || kept.view === 'alerts')) client.invalidateQueries({queryKey: datasetKey('monitor')});
+  return release;
+}
+/** The hook form of claimDeskView (call it before the component's own useDataset('monitor')). */
+export function useDeskView() {
+  const client = useContext(QueryClientContext);
+  useEffect(() => claimDeskView(client), [client]);
 }
 
 export interface DatasetOptions<T> {

@@ -1,5 +1,5 @@
 'use client';
-import {istClock} from '../../lib/ist-format';
+import {newSince} from '../../lib/alert-view.js';   // T-2592: the one alert view-model
 import tradeFocus from '../../lib/trade-focus.js';
 // T-1261 (owner 22 Oct: "when i click alerts i goto desk but nothing shows -- card should flash which has alert"): an
 // alert's "Open on Desk" opens the Desk on the alerted card. Pure helpers (tested in tests/alert-focus.test.jsx).
@@ -43,11 +43,10 @@ export function alertsChipView(summary, seenAt = null) {
   const open = Math.max(0, Number(summary?.open) || 0);
   const state = summary?.state || 'loading';
   const times = Array.isArray(summary?.times) ? summary.times.filter(Number.isFinite) : [];
-  const fresh = Number.isFinite(seenAt) ? times.filter(t => t > seenAt).length : 0;
-  const since = Number.isFinite(seenAt) ? istClock(seenAt) : '';
+  const news = newSince(times, seenAt), fresh = news.count;
   const text = state === 'loading' ? 'Alerts …' : state === 'unreadable' && !open ? 'Alerts not read' : open ? `${open} need${open === 1 ? 's' : ''} you` : 'No alerts';
-  return {text, open, tone: Number(summary?.critical) ? 'crit' : open ? 'act' : 'info', fresh: fresh ? `${fresh} new since ${since}` : '',
-    title: `${open ? `${open} alert${open === 1 ? '' : 's'} need${open === 1 ? 's' : ''} you` : 'No alert needs you'}${fresh ? `; ${fresh} arrived since you last looked (${since})` : ''}. Click to open the alerts.`};
+  return {text, open, tone: Number(summary?.critical) ? 'crit' : open ? 'act' : 'info', fresh: news.text,
+    title: `${open ? `${open} alert${open === 1 ? '' : 's'} need${open === 1 ? 's' : ''} you` : 'No alert needs you'}${fresh ? `; ${fresh} arrived since you last looked (${news.at})` : ''}. Click to open the alerts.`};
 }
 
 /** The Desk focus id of an Alert box list (critical first, then newest): the first item that has a Desk card, or null. */

@@ -11,7 +11,7 @@ import {installMiniDom} from './support/mini-dom.js';
 const reads = vi.hoisted(() => []);
 vi.mock('../components/alerts-global/LiveAlerts.jsx', () => ({default: () => 'LIVE ALERTS'}));
 vi.mock('@/hooks/query-core', async (actual) => ({...(await actual()),
-  readDataset: async (name) => { reads.push(name); return {view: 'alerts', queue: {items: []}, alerts: []}; }}));
+  readMonitor: async () => { reads.push('monitor'); return {view: 'alerts', queue: {items: []}, alerts: []}; }}));
 vi.mock('@/lib/get-json', () => ({getJson: async (url) => { reads.push(String(url)); return null; }}));
 
 let createRoot;
@@ -54,7 +54,7 @@ describe('T-1999 the shell alerts start with the page', () => {
     const root = createRoot(host);
     act(() => root.render(<Probe />));
     await tick();
-    expect(reads).toContain('monitorAlerts');
+    expect(reads).toContain('monitor');
     act(() => root.unmount());
   });
 });

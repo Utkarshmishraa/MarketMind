@@ -29,6 +29,7 @@ import {ContractLink} from '@/components/chart/quick-view-context';
 import styles from './PersonalTrades.module.css';
 import Loading from '@/components/ui/Loading';
 import {exactMoney, fixed, signedNumber} from '@/lib/ui-core/money.js';
+import {needsYouTier} from '@/lib/alert-view';
 
 const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'up' : 'down');
 
@@ -129,7 +130,7 @@ function OpenTrade({p, ctx}) {
   const verdict = verdictOf(p);
   const stale = ctx.strip?.stale;
   const priceStatus = positionPriceStatus(p, ctx.priceQuote, ctx.now);
-  const urgentTime = ts && (ts.tier === 'critical' || ts.tier === 'action');
+  const urgentTime = Boolean(ts) && needsYouTier(ts.tier);   // T-2592: lib/alert-view.js
   const timeLine = ts ? <p className={ts.tier === 'critical' ? styles.crit : ts.tier === 'action' ? styles.warn : styles.note} data-testid="time-state">
     {ts.word ? <b>{ts.word} · </b> : null}{ts.line}{ts.squareOffCharge ? ` · ${ts.squareOffCharge}` : ''}
   </p> : <p className={styles.note}>Time facts: {UNAVAILABLE} (the Tracker sent no entry or exit times for this trade)</p>;

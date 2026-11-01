@@ -15,6 +15,7 @@ import {layoutPhase} from '@/lib/poll-cadence';
 import {useShellSession} from '@/lib/shell-session';
 import {orderedSections, topUrgency, urgencyOf} from '@/lib/urgency';
 import {openRiskTotal} from '@/lib/open-risk';
+import {needsYou, newSince} from '@/lib/alert-view';   // T-2592: the one alert view-model
 import {M, V} from './desk-core';
 import styles from './Desk.module.css';
 
@@ -189,11 +190,11 @@ export default function DeskList({desk, selected, flash = null, glossary, onSele
     let rows = lane.rows;
     const ev = lane.id === 'watch' ? M.watchLaneView(rows, {bp, phone, all: entryAll}) : null;
     if (ev) rows = rows.slice(0, ev.shown);
-    const foldedAlerts = folded ? lane.rows.filter(r => (r.alerts || []).some(g => !isAcked(g) && (g.tier === 'critical' || g.tier === 'action'))).length : 0;
+    const foldedAlerts = folded ? lane.rows.filter(r => (r.alerts || []).some(g => needsYou(g, isAcked(g)))).length : 0;
     const title = folded ? M.FOOTER_SHORT[lane.id] || lane.title : lane.title;
     const count = `${lane.total}${lane.historyCapped ? ' · newest 200 shown' : ''}${foldedAlerts ? ` · ${foldedAlerts} alert${foldedAlerts === 1 ? '' : 's'}` : ''}`;
     const nBelow = below[`${sec.id}:${lane.id}`];
-    const fresh = V.newSinceText(lane.rows, since);   // T-2507: new since your last look
+    const fresh = newSince(lane.rows.map(r => r && r.sortAt), since).text;   // T-2507: new since your last look (lib/alert-view.js)
     return (
       // T-1645 (axe aria-required-children): one listbox per lane holding only its row options; heads and notes sit outside it
       <section key={lane.id} className={styles.lane} data-lane={lane.id} data-urgency={topUrgency(lane.rows.map(rowUrgency))} data-folded={folded || undefined} aria-label={`${sec.title} · ${lane.title}`}>

@@ -2,7 +2,7 @@
 // T-1574: the React Desk's reads. A THIN adapter over the app's ONE client data layer (T-586: lib/get-json -> the tab's
 // data hub: one leader tab per browser, ETag 304s, list deltas; push first: a change event of the Orchestrator stream
 // re-reads what it names at once, useDataHubBridge). T-1607: the sources the shell and the Charts list also read are the
-// shared datasets (hooks/query-core DATASETS: monitorDesk, deskIdeas, deskInbox, riskDay; one cache entry for every
+// shared datasets (hooks/query-core DATASETS: monitor, deskIdeas, deskInbox, riskDay; one cache entry for every
 // reader); the Desk's other sources keep their desk-sources.js SOURCES periods with the same hub keys. The shell's one
 // session/mode answer comes from lib/shell-session, so no URL is read twice. Like the old Desk's data object
 // (desk-v2.js sub), each source keeps its LAST answer through a failed refresh with its read time (`at`) and the failure
@@ -14,13 +14,14 @@ import {useEffect, useMemo, useRef, useState} from 'react';
 // has downloaded (startDeskReads); the same keys here, so those reads are joined, never repeated.
 import {useQueries, useQuery, useQueryClient} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
-import {datasetKey, datasetQuery, useServedSchedule} from '@/hooks/query-core';
+import {datasetKey, datasetQuery, useDeskView, useServedSchedule} from '@/hooks/query-core';
 import {useShellSession} from '@/lib/shell-session';
 import {useMarketIndices} from '@/hooks/useMarketIndices';
 import {M, deskApi} from './desk-core';
 import {DESK_DATASETS, DESK_KEY, DESK_READ_NAMES as NAMES, deskReadQuery} from './desk-reads';
 
 export function useDeskReads({outcomes = false} = {}) {
+  useDeskView();   // T-2592: the Desk view of the tab's one /monitor read while the Desk is drawn
   const queries = useQueries({queries: NAMES.map(name => deskReadQuery(name, {outcomes}))});
   const risk = useQuery(datasetQuery('riskDay'));
   // T-2394: the index watch row's live index price is the shell's ONE /api/market/indices read (a reader: no timer here)

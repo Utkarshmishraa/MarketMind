@@ -7,7 +7,8 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { serverBaseUrl } from '@/lib/backend-transport';
 import { getJson } from '@/lib/get-json';
-import { QUERY_KEYS, useDataset } from '@/hooks/query-core';
+import { QUERY_KEYS, useDataset, useDeskView } from '@/hooks/query-core';
+import { deskMonitorOf } from '@/components/alerts-global/monitor-paths';
 import { subscribeLivePricesStream } from '@/lib/api-client';
 import { istDateTimeLong, istTickFormatter } from '@/lib/ist-format';
 import { useAgeNow } from '@/components/ui/use-now';
@@ -45,7 +46,7 @@ const frozenEdge = () => chartColor('info');
 // T-1105: the candle reads pass HISTORY_TIMEOUT_MS as a time limit or the load's AbortSignal (lib/get-json takes either).
 // T-586 follow-up: the rail's legs, the ideas and the Desk list are the query-core datasets (one read per browser,
 // re-read on their change events): personalPositions (5 s while a session or position is open, else 15 s), deskIdeas,
-// monitorDesk and deskInbox.
+// monitor (T-2592: the tab's one /monitor read, its Desk view) and deskInbox.
 const NO_LINES = Object.freeze([]);   // a stable empty list (a memo dependency)
 const itemsOf = (body) => (Array.isArray(body) ? body : body?.ideas || body?.items || []);
 
@@ -184,7 +185,8 @@ export default function LiveChart({ config }) {
     return own?.mode === 'pair' ? { ...own, main: 'contract', source: view.trade ? 'trade' : selection?.ideaId ? 'idea' : 'symbol' } : null;
   }, [view, selection?.ideaId]);
   // T-1510: the Desk's list, from the Desk's reads and the Desk's row model (desk-list.js)
-  const deskMonitor = liveResult(useDataset('monitorDesk'));
+  useDeskView();   // T-2592: the Desk view of the tab's one /monitor read while the Charts Desk list is drawn
+  const deskMonitor = liveResult(useDataset('monitor', { select: deskMonitorOf }));
   const tickerUniverse = useDataset('tickerUniverse');
   // T-1698: today's decided entries (GET /inbox, ~110 KB gzip) feed only the folded Finished lane: read once it is opened
   // (an answer already in the cache, e.g. from the Desk, is used at once)

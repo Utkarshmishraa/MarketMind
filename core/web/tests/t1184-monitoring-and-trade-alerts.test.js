@@ -4,7 +4,11 @@
 // Trades listed no alert. SIMULATED data, fixed clock.
 import {describe, expect, it} from 'vitest';
 import {createRequire} from 'node:module';
-import {tradeAlertsView, TRADE_ALERTS_MAX} from '../components/personal/trade-alerts.js';
+import {tradeAlertLines, TRADE_ALERTS_MAX} from '../lib/alert-view.js';   // T-2592: moved from components/personal/trade-alerts.js
+import {kiteDisplayName} from '../lib/personal-trades.js';
+import {plainLabel} from '../lib/ui-core/plain-words.js';
+// the Trades page's own name and word formats (components/personal/PersonalTrades.jsx TRADE_ALERT_WORDS)
+const WORDS = {nameOf: tradingsymbol => kiteDisplayName({tradingsymbol}), wordOf: plainLabel};
 
 const require = createRequire(import.meta.url);
 const M = require('../lib/desk-logic/desk-model.js');
@@ -41,40 +45,40 @@ describe('approval reads Monitoring on the Desk', () => {
 describe('Personal Trades: alerts on your trades today', () => {
   const feed = alerts => ({data: {view: 'alerts', alerts}, error: ''});
   it('lists only alerts about your positions, today, newest first, in words', () => {
-    const v = tradeAlertsView(feed([
+    const v = tradeAlertLines(feed([
       {event_id: 'a1', event_type: 'STOP_HIT', tier: 'critical', category: 'PERSONAL_TRADE', position_id: 'P1', name: 'NIFTY 24500 CE', event_at: at(30)},
       {event_id: 'a2', event_type: 'TARGET_1_HIT', tier: 'action', category: 'PERSONAL_TRADE', position_id: 'P2', tradingsymbol: 'BANKNIFTY26OCT56500CE', event_at: at(5)},
       {event_id: 'a3', event_type: 'NEW_IDEA', tier: 'action', category: 'OPTION_IDEA', name: 'MIA idea', event_at: at(1)},   // a system alert: Desk only
       {event_id: 'a4', event_type: 'STOP_HIT', tier: 'critical', category: 'PERSONAL_TRADE', position_id: 'P3', event_at: '2026-10-23T05:00:00Z'},   // an earlier day
-    ]), NOW);
+    ]), NOW, WORDS);
     expect(v.state).toBe('ok');
     expect(v.rows.map(r => [r.id, r.time, r.name, r.tone])).toEqual([
       ['a2', '11:25', 'BANKNIFTY OCT 56500 CE', 'act'], ['a1', '11:00', 'NIFTY 24500 CE', 'crit']]);
     expect(v.rows[1].what).toMatch(/^Stop/);
   });
   it('formats a compact contract supplied as the alert name, preserving readable names', () => {
-    const v = tradeAlertsView(feed([
+    const v = tradeAlertLines(feed([
       {event_id: 'raw', category: 'PERSONAL_TRADE', name: 'HDFCBANK26NOV680PE', event_at: at(1)},
       {event_id: 'named', category: 'PERSONAL_TRADE', name: 'HDFCBANK NOV 680 PE (SIMULATED)', event_at: at(2)},
-    ]), NOW);
+    ]), NOW, WORDS);
     expect(v.rows.map(r => r.name)).toEqual(['HDFCBANK NOV 680 PE', 'HDFCBANK NOV 680 PE (SIMULATED)']);
   });
   // batch 2 review #7: category TRADE also carries the Orchestrator's own decision deliveries (orchestrator/api.py
   // deliver_outbox, source ORCHESTRATOR) and approved-idea monitoring events; old code counted every TRADE row as yours
   it('a TRADE row about an MIA idea is not your trade; one naming your position or held idea is', () => {
-    const v = tradeAlertsView(feed([
+    const v = tradeAlertLines(feed([
       {event_id: 'd1', event_type: 'APPROVED', tier: 'info', category: 'TRADE', idea_id: 'i9', name: 'MIA idea NIFTY 25300 CE', event_at: at(3)},
       {event_id: 't1', event_type: 'STOP_NEAR', tier: 'action', category: 'TRADE', position_id: 'P7', name: 'NIFTY 24600 PE', event_at: at(4)},
       {event_id: 'h1', event_type: 'TIME_EXIT', tier: 'action', category: 'TRADE', idea_id: 'i8', held_link_id: 'L1', name: 'NIFTY 24700 CE', event_at: at(6)},
-    ]), NOW);
+    ]), NOW, WORDS);
     expect(v.rows.map(r => r.id)).toEqual(['t1', 'h1']);
     expect(R.isPersonalAlert({latest: {category: 'TRADE', idea_id: 'i9'}})).toBe(false);
     expect(R.isPersonalAlert({latest: {category: 'PERSONAL_TRADE'}})).toBe(true);
   });
   it('never reads "no alert" from a missing or failed feed, and caps the list', () => {
-    expect(tradeAlertsView({data: null, error: ''}, NOW).state).toBe('loading');
-    expect(tradeAlertsView({data: null, error: 'HTTP 503'}, NOW)).toMatchObject({state: 'unavailable', reason: 'HTTP 503'});
+    expect(tradeAlertLines({data: null, error: ''}, NOW).state).toBe('loading');
+    expect(tradeAlertLines({data: null, error: 'HTTP 503'}, NOW)).toMatchObject({state: 'unavailable', reason: 'HTTP 503'});
     const many = Array.from({length: TRADE_ALERTS_MAX + 3}, (_, i) => ({event_id: `m${i}`, event_type: 'STOP_NEAR', tier: 'action', category: 'PERSONAL_TRADE', position_id: 'P', event_at: at(i)}));
-    expect(tradeAlertsView(feed(many), NOW)).toMatchObject({more: 3});
+    expect(tradeAlertLines(feed(many), NOW, WORDS)).toMatchObject({more: 3});
   });
 });

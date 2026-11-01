@@ -8,6 +8,7 @@ import {evaluate} from './model';
 import itemLevels from '../../lib/position-levels.js';
 import fmtCore from '../../lib/desk-logic/fmt-core.js';
 import {tradeLinkOf} from './alert-count';
+import {railCounts} from '../../lib/alert-view.js';   // T-2592: the one alert view-model
 
 const WORD = {
   STOP_HIT: 'YOUR STOP', PLAN_EXIT_REACHED: 'EXIT TIME', TIME_EXIT: 'EXIT TIME', EXPIRY_EXIT: 'EXIT TIME',
@@ -97,8 +98,7 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
   return {
     items, seen: seen.sort(newest), info: info.sort(newest),
     snoozed: snoozed.sort((a, b) => a.snoozedUntil - b.snoozedUntil),   // T-2037: back in the list when the snooze ends
-    needYou: items.length,   // every unacknowledged item in the list needs a look (INFO is folded, Seen is done)
-    critical: crit.length,
+    ...railCounts(items),   // T-2592 (lib/alert-view.js): every open item needs you (INFO folded, Seen done); critical apart
     checkedAt: feedAt, state: error ? (monitor ? 'stale' : 'unreadable') : monitor ? 'ok' : 'loading',
   };
 }
