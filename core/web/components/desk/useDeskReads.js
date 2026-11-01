@@ -64,6 +64,16 @@ export function useDeskReads({outcomes = false} = {}) {
   }, answers);
 }
 
+/**
+ * T-2558: a Desk read that failed, as the shared ErrorState's props ({what, lastGood, detail, onRetry}) or null: what
+ * could not be read in plain words, when its last good answer arrived, the raw reason only for Details, and a Retry that
+ * re-reads that one source (`refresh(name)`).
+ */
+export function readFailure(reads, refresh, name, what) {
+  const error = reads?.err?.[name];
+  return error ? {what, lastGood: reads.at?.[name] || null, detail: error, onRetry: () => refresh(name)} : null;
+}
+
 /** Re-read every Desk source now (the header's Refresh, and after a recorded decision). */
 export function useDeskRefresh() {
   const client = useQueryClient();
@@ -82,7 +92,9 @@ export function useCaseDetail(eventId) {
   const q = useQuery({queryKey: [DESK_KEY, 'detail', eventId], enabled: Boolean(eventId),
     queryFn: async () => { const r = await getJson(deskApi(`/inbox/${encodeURIComponent(eventId)}?mode=live`), {maxAgeMs: 12_000}); return r?.item && typeof r.item === 'object' ? r.item : r; },
     refetchInterval: query => (query.state.error ? 5000 : 15000), retry: false, refetchOnWindowFocus: false});
-  return eventId ? {state: q.data ? 'ok' : q.error ? 'error' : 'loading', body: q.data, reason: q.error?.message || null} : null;
+  // T-2558: the Decision card's failed-read state retries this read only (refetch) and names its last good answer (at)
+  return eventId ? {state: q.data ? 'ok' : q.error ? 'error' : 'loading', body: q.data, reason: q.error?.message || null,
+    at: q.dataUpdatedAt || null, refetch: () => q.refetch()} : null;
 }
 
 /** The Desk's clock: re-rendered every `ms` (the model's ages and phases read `now`); a fixed clock in a test stays fixed. */

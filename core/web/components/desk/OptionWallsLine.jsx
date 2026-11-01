@@ -8,6 +8,7 @@
 // the Options page uses (INSIGHT_QUERIES.oi, and .atm for the near-price build-up). Context only: it never changes a lane,
 // a step, a chip or an approval, and nothing reads it back.
 import {useQuery} from '@tanstack/react-query';
+import ErrorState from '@/components/ui/ErrorState';
 import {INSIGHT_QUERIES} from '@/hooks/useMarketInsight';
 import {CONTEXT_NOTE, OI_LEARN, OI_NO_CHAIN, chainContext, num, strikeSignalText, wallPlacement} from '@/lib/option-context';
 import {numberText} from '@/lib/ui-core/fact-format.js';
@@ -83,6 +84,9 @@ export default function OptionWallsLine({row, now, staleAfterS = null, learn = f
   const line = strikeContextLine(subject, sym ? read.data : null, sym ? atm.data : null, {nowMs: now, staleAfterS, loading: read.isLoading,
     error: read.error ? read.error.message || 'unavailable' : ''});
   if (!line) return null;
+  // T-2558: a failed chain read is the shared failed-read state with a Retry of this read only (never the raw error)
+  if (line.state === 'error') return <ErrorState what={`the ${sym} option chain`} lastGood={read.dataUpdatedAt || null}
+    detail={read.error?.message || 'unavailable'} onRetry={() => read.refetch()} />;
   return (
     <>
       <p className={styles.why} role="note" data-testid="option-walls-line" data-state={line.state} title={line.title || undefined}>{line.text}</p>

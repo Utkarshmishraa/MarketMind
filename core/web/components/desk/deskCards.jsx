@@ -7,6 +7,7 @@
 // Decision card's drawer. An ended idea or a closed trade keeps its own step cards (Outcome). On a phone the case
 // is Decision, Size and Trade levels only. Facts only from the model; this file draws them.
 import EmptyState from '@/components/ui/EmptyState';
+import ErrorState from '@/components/ui/ErrorState';
 import Loading from '@/components/ui/Loading';
 import FactRows from '@/components/ui/FactRows';
 import {factLabel, factValue} from '@/lib/ui-core/fact-format.js';
@@ -22,6 +23,8 @@ import {CardChartButton} from './DeskChart';
 import styles from './Desk.module.css';
 
 const text = s => (typeof s === 'string' ? factValue(s) : s);
+/** T-2558: a card's failed read (ctx.failed / ctx.detailFailure props) as the shared failed-read state, or nothing. */
+const failure = f => (f ? <ErrorState {...f} /> : null);
 const rows = list => list.map(r => ({key: r.key, label: factLabel(r.label), value: text(r.value), tone: r.tone || 'calm', hint: r.tip && r.tip !== r.value ? text(r.tip) : undefined}));
 
 /** The kinds whose case answers take / watch / reject (an idea on the list, an approved idea waiting for your entry). */
@@ -127,10 +130,10 @@ export function caseCards(row, ctx) {
     const dec = byId.get('decision');
     out.push({key: 'decision', actionable: false, card: {id: 'decision', title: V.CARD_NAMES.decision,
       chip: dec?.chip?.text ? <Chip text={text(dec.chip.text)} tone={dec.chip.tone} data-field="step-chip" /> : null,
-      body: decisionBody(row, plain, dec, ctx), full: groupsBody(['alert', 'idea', 'evidence', 'decision'].map(card).filter(Boolean), score)}});
+      body: <>{failure(ctx.detailFailure)}{decisionBody(row, plain, dec, ctx)}</>, full: groupsBody(['alert', 'idea', 'evidence', 'decision'].map(card).filter(Boolean), score)}});
     const risk = card('risk');
     out.push({key: 'size', card: {id: 'size', title: V.CARD_NAMES.size,
-      body: <SizeCard row={row} budget={ctx.budget || null} room={roomToday(ctx.riskDay)} />, full: risk ? groupsBody([risk]) : null}});
+      body: <>{failure(ctx.failed?.('budget', 'your Kite cash and risk budget'))}<SizeCard row={row} budget={ctx.budget || null} room={roomToday(ctx.riskDay)} /></>, full: risk ? groupsBody([risk]) : null}});
   }
   const L = T ? V.levelsCardOf(T) : null;
   if (L) out.push({key: 'levels', card: {id: 'levels', title: V.CARD_NAMES.levels, body: levelsBody(L, row, ctx.test)}});
@@ -139,8 +142,9 @@ export function caseCards(row, ctx) {
   }
   if (ideaCase) {
     const p = planLine(row, ctx);
+    const planFailed = ctx.failed?.('plan', 'today’s NIFTY plan');
     out.push({key: 'plan', card: {id: 'plan', title: V.CARD_NAMES.plan,
-      body: <p className={styles.notice} data-testid="against-plan" data-state={p.state}>{p.text}</p>}});
+      body: planFailed ? failure(planFailed) : <p className={styles.notice} data-testid="against-plan" data-state={p.state}>{p.text}</p>}});
     const head = ctx.head?.past;
     if (head) out.push({key: 'past', card: {id: 'past', title: V.CARD_NAMES.past,
       body: <Chip text={head.text} tone={head.tone} title={head.tip} testid="past-results" data-stale={head.stale || undefined} />}});
@@ -149,7 +153,8 @@ export function caseCards(row, ctx) {
   // the AI note (one sentence on the face, the whole note in the drawer)
   if (!ctx.test && optionSubjectOf(row)) out.push({key: 'strike', card: {id: 'strike', title: V.CARD_NAMES.strike,
     body: <OptionWallsLine row={row} now={ctx.now} staleAfterS={ctx.staleAfterS ?? null} learn={ctx.learn} />}});
-  out.push({key: 'events', card: {id: 'events', title: V.CARD_NAMES.events, body: eventsBody(M.caseEvents(row, ctx.isAcked))}});
+  out.push({key: 'events', card: {id: 'events', title: V.CARD_NAMES.events,
+    body: <>{failure(ctx.failed?.('alertHistory', 'today’s alert history'))}{eventsBody(M.caseEvents(row, ctx.isAcked))}</>}});
   out.push({key: 'ai', card: {id: 'ai', title: V.CARD_NAMES.ai, body: <AiNote core={ctx.aiCore} row={row} brief />, full: <AiNote core={ctx.aiCore} row={row} />}});
   // an ended idea's or a closed trade's own steps (Outcome, ...) stay cards of their own
   // (how it was ranked rides in the first one's drawer: drawer only, never a card face)

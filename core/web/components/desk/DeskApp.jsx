@@ -18,7 +18,7 @@ import {QUERY_KEYS} from '@/hooks/query-core';
 import {fetchShellMachine} from '@/lib/use-shell-status';
 import {deskKpis} from './desk-kpis';
 import {M, V, REVIEW, ackState, deskReadOnly} from './desk-core';
-import {useCaseDetail, useDeskNow, useDeskReads, useDeskRefresh} from './useDeskReads';
+import {readFailure, useCaseDetail, useDeskNow, useDeskReads, useDeskRefresh} from './useDeskReads';
 import {useDeskActions} from './useDeskActions';
 import {useAiCore} from './AiNote';
 import DeskList, {ListGrip, laneFoldKeys, useDeskFolds} from './DeskList';
@@ -302,13 +302,15 @@ export default function DeskApp() {
       {env.phone && !row ? <><PhoneTabs desk={desk} tab={phoneTab.tab} onTab={phoneTab.setTab} />{list}</> : null}
       {row && head ? <DeskCase row={row} head={head} steps={steps} readOnly={env.readOnly} actions={actions} test={test.on} onBack={env.phone ? back : null} />
         : env.phone ? null : <p className={styles.empty} data-testid="desk-case-empty">{loading ? 'Loading desk…' : 'Select a row'}</p>}
-      {row && row.src?._detail === 'error' ? <p className={styles.note} title={`GET /inbox/${row.src.event_id}: ${row.src._detail_reason || 'network'}`}>Evidence read failed · retrying</p> : null}
     </>
   );
   const live = useMemo(() => ({desk, reads, src, now, select: setSelected, readOnly: env.readOnly, setTest: test.set, showTestRun: test.pick}), [desk, reads, src, now, env.readOnly, test.set, test.pick]);   // T-1601: what drawers read
   const boot = useBootHold(env.phone, reads, test.capAnswered);   // T-937: the phone shows the Desk once, settled
   const cards = row && T ? caseCards(row, {T, steps, head, glossary, isAcked, actions, monitor: reads.monitor, openIdea, aiCore, test: test.on, readOnly: env.readOnly, learn,
-    phone: env.phone, budget: reads.budget, riskDay: reads.riskDay, plan: reads.plan, indices: reads.indices, now, staleAfterS: reads.monitor?.config?.quote_stale_seconds ?? null})
+    phone: env.phone, budget: reads.budget, riskDay: reads.riskDay, plan: reads.plan, indices: reads.indices, now, staleAfterS: reads.monitor?.config?.quote_stale_seconds ?? null,
+    // T-2558: each card's own failed read (plain words, last good time, Retry of that read only)
+    failed: (name, what) => readFailure(reads, refresh, name, what),
+    detailFailure: detail?.state === 'error' ? {what: 'this idea’s evidence', lastGood: detail.at, detail: detail.reason, onRetry: detail.refetch} : null})
     // T-2557: while the first monitor read is pending the case's cards show their titles and skeletons (not on a phone,
     // where the list comes first and a case opens only from a tapped row)
     : loading && !env.phone ? pendingCaseCards() : undefined;
