@@ -23,6 +23,10 @@ recommendations play out live (user, 6 Oct 2026).
   its n. Still UNPROVEN and observe-only: underlying R, no option premium, no costs; nothing here is approvable.
 * T-953 (17 Oct): the GET only computes and shows the bar outcomes; the supervised ``worker`` (``record_outcomes``)
   stores them, so a read never writes.
+* T-2616 (1 Nov): the LTP samples are taken by the supervised ``sample_worker`` (``sample_pass``) every ideas.yaml
+  monitoring.observed_sample_seconds while the session runs, never by a read (was one sample per read, so the Desk polled
+  every 10 s to keep them coming). A read builds from the samples with no price call; the worker publishes
+  ``observed_changed`` on the decision events stream only when a signal or an outcome changed.
 """
 from __future__ import annotations
 
@@ -68,6 +72,18 @@ FROZEN_AFTER_MINUTES = 5.0       # T-366 (X2b): a price that has not changed for
 OUTCOME_SETTLE = timedelta(minutes=1)   # T-560: the bar ending at the time exit has closed one minute after it
 FINAL_OUTCOME = ("COMPLETE", "INVALID_RISK")   # never rewritten; NO_DATA / OPEN are retried on the next pass
 OUTCOME_WORKER_S = 300           # T-953: the outcome worker's pass interval (the read never stores an outcome)
+
+
+def sample_seconds(params: dict | None = None) -> float:
+    """T-2616: ideas.yaml monitoring.observed_sample_seconds (settings registry engine.observed_sample, UNCALIBRATED):
+    the sample worker's period. Missing, not a number or not positive: ValueError (no sampling: fail closed)."""
+    if params is None:
+        from ideas.ideas.params import load_params
+        params = load_params()
+    value = (params.get("monitoring") or {}).get("observed_sample_seconds")
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        raise ValueError(f"ideas.yaml monitoring.observed_sample_seconds must be a positive number, got {value!r}")
+    return float(value)
 OUTCOME_SESSIONS = 5             # T-953: how many of the latest sessions with an unrecorded signal one pass looks at
 MIN_JUDGE_N = 20                 # below this many outcomes the hit rate carries "too few to judge" (as T-471)
 OUTCOME_STATUS = {"R1": "R1_HIT", "STOP": "STOP", "TIME": "TIME_EXIT"}
@@ -426,6 +442,10 @@ class ObservedSignals:
         self._memo = self._kept.kept
         self._today: str | None = None                   # T-1194: the session the sample cache belongs to
         self._computed: dict[str, dict] = {}       # T-953: final bar outcomes a read computed, until the worker stores them
+        # T-2616: the sample worker's last pass (session, per-symbol failure reasons, engine state); a read shows them
+        self._sampled: dict | None = None
+        self._fingerprint: tuple | None = None    # the rows' signals and outcomes after the last pass (not prices)
+        self.events = None                         # the decision events bus (api.py): observed_changed on a change
 
     def _base(self) -> str:
         from ideas.loopback_url import require_loopback
@@ -602,16 +622,94 @@ class ObservedSignals:
                 _log.warning("observed_outcomes_pass_failed", exc_info=True)
             await sleep(OUTCOME_WORKER_S)
 
+    def _roll(self, today: str) -> None:
+        if today != self._today:                 # T-1194: day roll -> only today's samples stay in memory
+            self.cache.evict_except(today)       # (under the lock: no build thread reads the cache meanwhile)
+            self._today, self._sampled, self._fingerprint = today, None, None
+
+    async def sample_pass(self, now: datetime | None = None) -> bool:
+        """T-2616: ONE price sample of every running observed signal of today's session (one engine call per distinct
+        symbol), only while prices can move (shared.session.quiet_since) and before the signals' time exit; nothing
+        off-market. Then, from the sampled state, whether a signal or an outcome changed since the last pass (never a
+        price alone): the decision events bus gets ``observed_changed`` only then. Returns that answer."""
+        now = now or self.clock()
+        today = to_ist(now).date().isoformat()
+        exit_at = _hhmm_on(date.fromisoformat(today), self.window_end())
+        sampled = None
+        if shared.session.quiet_since(now) is None and now < exit_at:
+            async with self._lock:   # the stop walks read the sample cache
+                self._roll(today)
+                recs = await asyncio.to_thread(lambda: self._recs(self._rows(today)))
+                wanted = await asyncio.to_thread(lambda: [r for r in recs if r["entry_at"] <= now and not self._stopped(r)])
+            got = await self._fetch(wanted)   # the engine calls hold no lock: a read never waits on them
+            sampled = (wanted, got)
+        async with self._lock:
+            self._roll(today)
+            if sampled is not None:
+                reasons, engine_state = self._apply(*sampled, today, now)
+                self._sampled = {"session": today, "reasons": reasons, "engine": engine_state, "at": now.isoformat()}
+            body = await self._build(today, today, now)
+        fingerprint = tuple((s["id"], s["status"], s["closed"], bool((s.get("tracking") or {}).get("stale")),
+                             (s.get("outcome") or {}).get("status"), (s.get("outcome") or {}).get("first_event"))
+                            for s in body["signals"])
+        changed = self._fingerprint is not None and fingerprint != self._fingerprint
+        first = self._fingerprint is None and bool(fingerprint)
+        self._fingerprint = fingerprint
+        if (changed or first) and self.events is not None:
+            self.events.change("observed_changed", [s[0] for s in fingerprint][:50])
+        return changed or first
+
+    async def _fetch(self, wanted: list[dict]) -> list[tuple[str, Any]]:
+        """One engine price read per distinct symbol of ``wanted``: [(symbol, answer or exception)]."""
+        need = sorted({r["row"]["symbol"] for r in wanted})
+        got = await asyncio.gather(*(self.ltp_fetch(s) for s in need), return_exceptions=True) if need else []
+        return list(zip(need, got))
+
+    def _apply(self, wanted: list[dict], got: list[tuple[str, Any]], session: str,
+               now: datetime) -> tuple[dict[str, str], str]:
+        """Each price answer added to the sample cache (under the lock); (per-symbol failure reasons, engine state)."""
+        reasons: dict[str, str] = {}
+        if not got:
+            return reasons, "OK"
+        ok = False
+        for sym, res in got:
+            if isinstance(res, BaseException):
+                reasons[sym] = "ENGINE_UNREACHABLE"
+            elif res[0] is not None:
+                ok = True
+                age = res[2] if len(res) > 2 and isinstance(res[2], (int, float)) and not isinstance(res[2], bool) else None
+                for r in wanted:
+                    if r["row"]["symbol"] == sym:
+                        self.cache.add(r["row"]["signal_id"], res[0], now, age, session=session)
+            else:
+                reasons[sym] = res[1] or "NO_LTP"
+        return reasons, "OK" if ok else "UNREACHABLE" if "ENGINE_UNREACHABLE" in reasons.values() else "NO_PRICE"
+
+    async def sample_worker(self, sleep=None) -> None:
+        """T-2616: supervised loop (api.py lifespan): sample_pass every ideas.yaml monitoring.observed_sample_seconds.
+        An unreadable value fails closed (no sampling; retried every minute, logged)."""
+        sleep = sleep or asyncio.sleep
+        while True:
+            try:
+                period = sample_seconds()
+            except ValueError:
+                _log.warning("observed_sample_seconds_invalid", exc_info=True)
+                period = None
+            if period:
+                try:
+                    await self.sample_pass()
+                except Exception:  # noqa: BLE001 - one failed pass never stops the loop; the next pass retries
+                    _log.warning("observed_sample_pass_failed", exc_info=True)
+            await sleep(period or 60.0)
+
     async def view(self, session: str | None = None) -> dict:
         now = self.clock()
         today = to_ist(now).date().isoformat()
         session = session or today
 
         async def build() -> dict:
-            async with self._lock:   # one build at a time (the sample cache is written by the build)
-                if today != self._today:                 # T-1194: day roll -> only today's samples stay in memory
-                    self.cache.evict_except(today)       # (under the lock: no build thread reads the cache meanwhile)
-                    self._today = today
+            async with self._lock:   # one build at a time (the sample cache is written by the sample worker)
+                self._roll(today)
                 return await self._build(session, today, self.clock())
         # T-1194: views of the MEMO_SESSIONS latest session dates are kept (ISO dates sort by day); an older session's
         # view is returned but not kept. A new IST day is never answered from the day before (hard version).
@@ -694,29 +792,11 @@ class ObservedSignals:
         exit_at = _hhmm_on(day, self.window_end())
         live_day = session == today and now < exit_at
         recs = await asyncio.to_thread(lambda: self._recs(self._rows(session)))
-        # one engine call per distinct symbol that still needs a price (open session, signal bar closed, not yet stopped)
-        reasons: dict[str, str] = {}
-        engine_state = "NOT_NEEDED"
-        if live_day and recs:
-            wanted = await asyncio.to_thread(lambda: [r for r in recs if r["entry_at"] <= now and not self._stopped(r)])
-            need = sorted({r["row"]["symbol"] for r in wanted})
-            if need:
-                got = await asyncio.gather(*(self.ltp_fetch(s) for s in need), return_exceptions=True)
-                ok = False
-                for sym, res in zip(need, got):
-                    if isinstance(res, BaseException):
-                        reasons[sym] = "ENGINE_UNREACHABLE"
-                    elif res[0] is not None:
-                        ok = True
-                        age = res[2] if len(res) > 2 and isinstance(res[2], (int, float)) and not isinstance(res[2], bool) else None
-                        for r in wanted:
-                            if r["row"]["symbol"] == sym:
-                                self.cache.add(r["row"]["signal_id"], res[0], now, age, session=session)
-                    else:
-                        reasons[sym] = res[1] or "NO_LTP"
-                engine_state = "OK" if ok else "UNREACHABLE" if "ENGINE_UNREACHABLE" in reasons.values() else "NO_PRICE"
-            else:
-                engine_state = "OK"
+        # T-2616: a read never asks for a price: the sample worker (sample_pass) samples every running signal on its
+        # cadence; the read shows those samples with the worker's last per-symbol failure reasons and engine state
+        sampled = self._sampled if self._sampled and self._sampled.get("session") == session else None
+        reasons: dict[str, str] = dict(sampled["reasons"]) if sampled and live_day else {}
+        engine_state = (sampled["engine"] if sampled else "NOT_SAMPLED_YET") if live_day and recs else "NOT_NEEDED"
         stored = {o["signal_id"]: o for o in await asyncio.to_thread(self._outcomes, session)}
         computed, bar_missing = await self._bar_outcomes(session, recs, exit_at, now, stored) if recs else ([], {})
         stored.update({row["signal_id"]: row for row in computed})   # shown now, stored by the worker (T-953)

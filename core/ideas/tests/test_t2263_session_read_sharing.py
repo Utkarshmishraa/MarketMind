@@ -197,6 +197,7 @@ def test_observed_signals_build_runs_off_the_loop_and_sends_the_same_bytes(live,
     router.observed_service.view = view
     first = run_app(app, "GET", "/api/ideas/observed-signals")
     feed.now += timedelta(minutes=1)
+    asyncio.run(router.observed_service.sample_pass(feed.now))   # T-2616: the sample worker's pass, not the read
     second = run_app(app, "GET", "/api/ideas/observed-signals")   # samples exist now: track() runs
     assert first.status_code == second.status_code == 200
     assert loop_threads and all(ran_on.values()), ran_on

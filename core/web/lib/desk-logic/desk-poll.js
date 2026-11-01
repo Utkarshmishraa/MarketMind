@@ -57,7 +57,9 @@
     alert_raised: [/\/api\/ideas\/alerts\/history(\?|$)/], alert_acked: [/\/api\/ideas\/alerts\/acks(\?|$)/],
     position_changed: [/\/api\/(trades|ideas)\/personal\/positions(\?|$)/],
     monitor_changed: [/\/api\/ideas\/monitor(\?|$)/],
-    nifty_context_recorded: [/\/api\/ideas\/nifty-context(\?|$)/]});   // T-2144: the NIFTY card
+    nifty_context_recorded: [/\/api\/ideas\/nifty-context(\?|$)/],   // T-2144: the NIFTY card
+    // T-2616: the server samples observed signals itself and says when a signal or outcome changed
+    observed_changed: [/\/api\/ideas\/observed-signals(\?|$)/]});
   const ALL_CHANGE = Object.values(CHANGE_PATHS).flat();
   const pushCovered = url => ALL_CHANGE.some(re => re.test(String(url)));
   function changeType(raw) {
