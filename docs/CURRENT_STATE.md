@@ -20,14 +20,14 @@
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 1 Nov 11:38 IST · `edd7df65` · deployed, check passed · T-1006, T-1035, T-1193, T-1245, T-1263, T-1432, T-1449, T-1465, T-1525, T-1532, T-1548, T-1579, T-1581, T-1584, T-1628, T-1668, T-1720, T-1748, T-1777, T-1780, T-1813, T-1816, T-1819, T-1836, T-1839, T-1858, T-1898, T-1923, T-1930, T-1986, T-2102, T-2103, T-2126, T-2144, T-2150, T-2221, T-2229, T-2234, T-2259, T-2262, T-2295, T-2310, T-2312, T-2314, T-2346, T-2354, T-2356, T-2415, T-2433, T-2445, T-2452, T-2460, T-2472, T-2492, T-2496, T-2523, T-2535, T-2546, T-2548, T-2550, T-2552, T-2588, T-2593, T-2598, T-2599, T-2602
-- 1 Nov 11:02 IST · `d560e6eb` · deployed, check passed · T-2590
+- 1 Nov 11:38 IST · `edd7df65` · deployed, check passed · T-1006, T-1035, T-1153, T-1160, T-1193, T-1245, T-1263, T-1432, T-1449, T-1465, T-1525, T-1529, T-1532, T-1548, T-1579, T-1581, T-1583, T-1584, T-1589, T-1597, T-1615, T-1628, T-1629, T-1643, T-1668, T-1708, T-1720, T-1735, T-1743, T-1748, T-1763, T-1777, T-1780, T-1813, T-1816, T-1819, T-1828, T-1836, T-1839, T-1858, T-1898, T-1916, T-1923, T-1930, T-1986, T-2071, T-2102, T-2103, T-2126, T-2135, T-2144, T-2150, T-2221, T-2229, T-2234, T-2235, T-2244, T-2259, T-2262, T-2272, T-2290, T-2295, T-2310, T-2311, T-2312, T-2314, T-2327, T-2335, T-2339, T-2346, T-2349, T-2354, T-2356, T-2377, T-2387, T-2415, T-2433, T-2441, T-2445, T-2452, T-2460, T-2472, T-2492, T-2495, T-2496, T-2523, T-2535, T-2546, T-2548, T-2550, T-2552, T-2588, T-2593, T-2598, T-2599, T-2602, T-942
+- 1 Nov 11:02 IST · `d560e6eb` · deployed, check passed · T-2315, T-2590
 - 1 Nov 10:52 IST · `96a9af85` · deployed, check passed · T-2557, T-2559, T-2597
 - 1 Nov 10:40 IST · `9ef71b14` · deployed, check passed · T-2589
 - 1 Nov 09:53 IST · `f31256a7` · deployed, check passed · T-2554
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (72):
+**Open P0/P1 tickets** (70):
 
 - T-1514 P0 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-2031 P0 (in review): A re-entered leg of the same contract gets levels from a stale anchor entry (NIFTY 22700PE leg 4: bought 79.2…
@@ -54,14 +54,14 @@
 - T-2158 P1 (in review): A Tracker read after midnight IST drops the last session's fills: every open leg's P&L unknown until the next…
 - T-2178 P1 (in review): Owner's OnePlus Open (698 x 616 CSS px, dpr 3.25) gets the one-column phone layout and feels bloated: phone r…
 - T-2180 P1 (in review): Session page / Settings teaching: show the cited Muhurat MIS square-off (broker_rules.yaml zerodha.special_se…
-- … and 47 more (Development page)
+- … and 45 more (Development page)
 
 **Waits on the owner** (2; the Development page's Needs you rule):
 
 - T-2075 (in review): Phone: Desk Watching keeps price and state readable
 - T-1547 (in review): Verify by hand in a browser: market-rule sources the automated fetch could not read (BSE notices, SEBI PDF, C…
 
-**In-session checks pending** (148; open tickets whose notes say Monday or in session):
+**In-session checks pending** (143; open tickets whose notes say Monday or in session):
 
 - T-1002 (in review): A background loop that fails continuously raises one clear incident, and warnings show the error type
 - T-1005 (in review): One alert per trade: merge idea and own-position alerts for the same instrument
@@ -87,8 +87,8 @@
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
 - T-1514 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-1519 (in review): System: a failing service shows what to do and a safe Restart button
-- T-1529 (in review): Delete the old levels fallbacks (broker_gtt when level_sources is missing, positionTargets wrapper, three per…
-- … and 123 more (Development page)
+- T-1552 (in review): Stage 3: lease idea/position option contracts into the stream so their minute bars come from the engine
+- … and 118 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
