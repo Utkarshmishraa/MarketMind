@@ -67,9 +67,9 @@ function docker {
 
 CALL = r"""
 $ErrorActionPreference = 'Stop'
-$r = Invoke-MmVolumeSnapshot -RunArgs @('run', '--rm', 'img', 'python', '-m', 'data_backup.snapshot') -Key 'server' -Dest '/out/server' -KeyArgs @()
+$r = Invoke-MmVolumeSnapshot -RunArgs @('run', '--rm', 'img', 'python', '-m', 'data_backup.snapshot') -Key 'server' -Dest '/out/server'
 $snapshotCalls = @($global:calls)
-$v = Invoke-MmVolumeVerify -RunArgs @('run', '--rm', 'img', 'python', '-m', 'data_backup.snapshot') -Backup '/out/server' -KeyArgs @()
+$v = Invoke-MmVolumeVerify -RunArgs @('run', '--rm', 'img', 'python', '-m', 'data_backup.snapshot') -Backup '/out/server'
 [pscustomobject]@{ code = $r.Code; out = @($r.Out); volume_arg = $r.VolumeArg; calls = $snapshotCalls; verify_call = $global:calls[-1]; why = (Format-MmToolFailure $r); verify_code = $v.Code; verify_why = (Format-MmToolFailure $v) } | ConvertTo-Json -Compress
 """
 
