@@ -44,3 +44,8 @@
 .text { margin: 0; color: var(--muted); font-size: var(--f12); overflow-wrap: break-word; }
 .label { color: var(--text); font-weight: 600; }
 .ai { display: grid; gap: 2px; justify-items: start; }
+/* T-2605 (tester phone: the NSE-linked only box was a 16x16 tap): on a touch phone the whole label is the touch area, 44 px
+   (layout.json touchTarget); the box and its words keep their look */
+@media (pointer: coarse) and (max-width: 599px), (pointer: coarse) and (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
+  .check { min-height: var(--touch-target, 44px); min-width: var(--touch-target, 44px); }
+}
