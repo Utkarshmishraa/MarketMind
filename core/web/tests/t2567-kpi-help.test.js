@@ -33,6 +33,7 @@ async function strips() {
   const {holdingsKpis, HOLDINGS_KPI_HELP} = await import('../components/portfolio/holdings-template.jsx');
   const {optionsKpis, OPTIONS_KPI_HELP} = await import('../components/market-insight/options-model.js');
   const {chartKpis, CHART_KPI_HELP} = await import('../components/chart/chart-kpis.js');
+  const {newsKpis, NEWS_KPI_HELP} = await import('../components/ai/news/news-screens.ts');
   const lanes = {open: [], carried: [], closedToday: [], earlier: []};
   return {
     'T-2567 Dashboard': {help: DASHBOARD_KPI_HELP, tiles: [dashboardKpis({})]},
@@ -42,6 +43,8 @@ async function strips() {
     'T-2569 Holdings': {help: HOLDINGS_KPI_HELP, tiles: [holdingsKpis({})]},
     'T-2570 Options': {help: OPTIONS_KPI_HELP, tiles: [optionsKpis({symbol: 'NIFTY', oiQuery: {}})]},
     'T-2571 Charts': {help: CHART_KPI_HELP, tiles: [chartKpis({d: {}, view: {}, staleSeconds: 60}), chartKpis({d: {}, view: {}, staleSeconds: 60, loading: true})]},
+    'T-2572 News': {help: NEWS_KPI_HELP, tiles: [newsKpis([], {stories: [], view: {mine: [], watch: [], market: []}, failed: true, now: NOW}),
+      newsKpis([], {stories: [], view: {mine: [], watch: [], market: []}, now: NOW})]},
   };
 }
 
