@@ -171,6 +171,7 @@ def evidence_for(question: str, subject: str | None, facts: dict[str, Any], earl
     items = facts.get("items") if isinstance(facts.get("items"), dict) else {k: v for k, v in facts.items()
                                                                               if k not in ("symbol",)}
     evidence: dict[str, Any] = {
+        "purpose": trade_desk.ASK_PURPOSE,   # T-2458: the runner answers with Ask's own prompt (trade_desk.ASK_SYSTEM)
         "note": NOTE, "data_mode": facts.get("data_mode") or trade_desk.LIVE_LABEL,
         "session": facts.get("session"), "subject": subject or "the market (no single share or index named)",
         "facts_as_of": facts.get("as_of"), "facts": items,
