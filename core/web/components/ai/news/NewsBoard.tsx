@@ -16,7 +16,7 @@
 // already make (one React Query key each), and one batched price read of your stocks in the news.
 import {useEffect, useState, type ReactNode} from 'react';
 import {useQueries, useQuery, useQueryClient} from '@tanstack/react-query';
-import {AiLabel, Loading, PageLayout, useDrawer, type GridCard} from '@/components/ui';
+import {AiLabel, PageLayout, useDrawer, type GridCard} from '@/components/ui';
 import {getKiteHoldingsResult, getMarketNews} from '@/lib/api-client';
 import {istDateTime, istDateTimeLong} from '@/lib/ist-format';
 import EmptyState from '@/components/ui/EmptyState';
@@ -170,7 +170,6 @@ export function toCard(plan: CardPlan, now: number, failures: NewsReadFailure[] 
 function plainNewsCard(plan: CardPlan, now: number): GridCard {
   const head = {id: plan.id, title: plan.title, urgency: plan.urgency, count: plan.count};
   if (plan.state === 'na') return {...head, state: 'na', reason: plan.line};
-  if (plan.loading) return {...head, body: <Loading label={`Loading ${plan.title}`} lines={3} />};
   const extra = plan.footer ? <span data-testid="news-unread">{plan.footer}</span> : undefined;
   if (plan.rows?.length) {
     return {...head, footer: extra, body: <SymbolRows rows={plan.rows.slice(0, ROWS_IN_CARD)} now={now} />,

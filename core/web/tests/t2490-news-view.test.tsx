@@ -166,9 +166,8 @@ describe('T-2490 cards', () => {
     expect(newsCardPlan(groupBySymbol(stories, {}), {...ok, mineState: 'loading'})[0].line).toBe('Reading your positions, holdings, watchlist and ideas…');
     expect(newsCardPlan(view, {...ok, unread: ['ideas']})[0].footer).toBe('Not read: ideas');
   });
-  it('error, empty feed, refreshing and no match are each one line; a pending feed draws the cards loading', () => {
-    // T-2565: the pending feed shows the cards in reading order, titled and loading (t2565-news-loading-cards.test.tsx)
-    expect(newsCardPlan(view, {status: 'loading', loaded: 0, matching: 0}).map(p => [p.id, p.loading])).toEqual([['mine', true], ['watch', true], ['market', true], ['other', true]]);
+  it('loading, error, empty feed, refreshing and no match are each one line', () => {
+    expect(newsCardPlan(view, {status: 'loading', loaded: 0, matching: 0})).toEqual([]);
     expect(newsCardPlan(view, {status: 'error', error: 'HTTP 502', loaded: 0, matching: 0})).toEqual([{id: 'none', title: 'Market news', urgency: 'info', state: 'na', line: 'HTTP 502'}]);
     expect(newsCardPlan(view, {status: 'ok', loaded: 0, matching: 0, noSources: 'No configured news sources responded.'})[0]).toMatchObject({title: 'No stories', line: 'No configured news sources responded.'});
     expect(newsCardPlan(view, {status: 'ok', loaded: 0, matching: 0, refreshing: true})[0].title).toBe('Checking the news feed');
