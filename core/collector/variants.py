@@ -387,7 +387,7 @@ def build_report(*, vcfg: dict, variants: Sequence[tuple], cells: dict, adj: dic
     out: list[str] = []
     w = out.append
     eq = costs_cfg["equity_intraday"]
-    w("# Signal engine variants: exits, selection, vehicle (T-316) - REPLAY, UNPROVEN, observe-only\n")
+    w("# data collector variants: exits, selection, vehicle (T-316) - REPLAY, UNPROVEN, observe-only\n")
     w("> **Status: REPLAY data on about two months of one market regime. Not live recommendations. Nothing here is promoted, enabled "
       "or changed: the engine stays in observe mode and the backtest gate stays shadow. Every variant and parameter was fixed in "
       f"`core/config/signal_variants.yaml` (sha256 `{vcfg_sha}`) before any result was read; nothing was tuned. The option leg is "

@@ -78,7 +78,7 @@ def test_storage_view_lists_stores_free_space_and_mia_managed(setup):
     aiad_db = next(s for s in body["stores"] if s["id"] == "aiad-db")
     assert aiad_db["bytes"] > 0 and aiad_db["details"]["rows"] == 4
     assert body["filesystems"] and body["filesystems"][0]["free"] > 0
-    assert body["retention"]["value"] == 30 and body["mia"]["evidence_retention"] == "managed by the Orchestrator"
+    assert body["retention"]["value"] == 30 and body["mia"]["evidence_retention"] == "managed by the ideas service"
     assert client.get("/v1/data/storage").status_code == 401
 
 

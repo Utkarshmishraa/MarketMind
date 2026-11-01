@@ -83,7 +83,7 @@ def get_market_evidence() -> dict | None:
     # D-005 / T-957: the Orchestrator's regime, information only; it never enters a health score.
     label = str(regime["regime"]).replace("_", " ").title()
     volatility = regime.get("volatilityCategory")
-    note = "Orchestrator NIFTY regime (information only, not a signal)"
+    note = "ideas service NIFTY regime (information only, not a signal)"
     if volatility:
         note += f"; volatility {str(volatility).lower()}"
     if regime.get("status") and regime.get("status") != "LIVE":

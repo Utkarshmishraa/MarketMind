@@ -708,9 +708,9 @@ def create_app(
         out = disk.report(database.parent, conn, knowledge_db=Path(knowledge._db_path()),
                           archive_dir=archive_dir(), models_bytes=models_bytes())
         out["retention"] = runtime_settings.request_detail_days(conn)
-        out["mia"] = {"evidence_retention": "managed by the Orchestrator",
-                      "detail": "The Orchestrator keeps its own decisions, ideas and paper trades; the AI service cannot read or "
-                                "change their retention (no Orchestrator API exposes it)."}
+        out["mia"] = {"evidence_retention": "managed by the ideas service",
+                      "detail": "The ideas service keeps its own decisions, ideas and paper trades; the AI service cannot read or "
+                                "change their retention (no ideas service API exposes it)."}
         return out
 
     @app.get("/v1/data/storage", dependencies=[Depends(guard)])
@@ -1106,7 +1106,7 @@ def create_app(
                 if req.decision_id:
                     found = [d for d in connector.decision_history(100) if d.get("decision_id") == req.decision_id]
                     if not found:
-                        emit({"type": "error", "code": "NOT_FOUND", "message": "that decision was not found in the Orchestrator's recent history"})
+                        emit({"type": "error", "code": "NOT_FOUND", "message": "that decision was not found in the ideas service's recent history"})
                         return
                     context = found[0]
                 else:

@@ -255,7 +255,7 @@ def create_app(
             await asyncio.to_thread(telemetry.close)
 
     app = FastAPI(
-        title="Market Orchestrator",
+        title="Market ideas service",
         version="0.1.0",
         description="Local-first, read-only market evidence orchestration.",
         lifespan=lifespan,

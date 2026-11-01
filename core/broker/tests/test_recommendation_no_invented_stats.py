@@ -36,7 +36,7 @@ def test_measured_row_is_labelled_and_never_sizes(monkeypatch):
     # T-1177: no size at all; the levels do not depend on the alert score or the win rate
     for rec in (a, b):
         assert "positionSize" not in rec and "positionValue" not in rec
-        assert "Desk" in rec["sizingBasis"] and "Orchestrator" in rec["sizingBasis"]
+        assert "Desk" in rec["sizingBasis"] and "ideas service" in rec["sizingBasis"]
     assert (a["stopLoss"], a["takeProfit"]) == (b["stopLoss"], b["takeProfit"])
     # independent expectation: 2 x ATR stop and 4 x ATR target around the entry
     assert (a["stopLoss"], a["takeProfit"]) == (96.0, 108.0)

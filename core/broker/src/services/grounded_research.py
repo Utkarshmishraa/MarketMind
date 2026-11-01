@@ -52,7 +52,7 @@ def ask(query, symbol=None, source_type=None, as_of=None, client=None):
         base = os.getenv('ORCHESTRATOR_API_BASE_URL','http://127.0.0.1:8001').rstrip('/')
         parsed = urlparse(base)
         if parsed.hostname not in {'127.0.0.1','localhost','::1'} or parsed.scheme not in {'http','https'}:
-            raise ValueError('Structured tools only use a configured local Orchestrator')
+            raise ValueError('Structured tools only use a configured local ideas service')
         path = '/api/ideas/history?limit=200' if category == 'setup' else '/api/ideas/batch/daily?limit=30'
         owned = client is None
         client = client or httpx.Client(timeout=4)
@@ -83,7 +83,7 @@ def ask(query, symbol=None, source_type=None, as_of=None, client=None):
             envelope['facts'] = [{'label':key.replace('_',' '),'value':item[key], 'source':path,'timestamp':observed.isoformat()} for key in fields if key in item]
             stale = (datetime.now(timezone.utc)-observed).total_seconds()>60 if not cutoff else False
             envelope['status'] = 'STALE' if stale and category == 'setup' else 'AVAILABLE'
-            envelope['answer'] = ('This is the recorded deterministic decision, not a new recommendation. Check Orchestrator for current readiness.' if category == 'setup' else 'This report counts recorded decisions. Win rate, net P&L and financial accuracy cannot be inferred from decision counts.')
+            envelope['answer'] = ('This is the recorded deterministic decision, not a new recommendation. Check ideas service for current readiness.' if category == 'setup' else 'This report counts recorded decisions. Win rate, net P&L and financial accuracy cannot be inferred from decision counts.')
             envelope['limitations'].append('Bounded evidence: latest 200 decisions or 30 daily reports. Earlier missing records are not inferred.')
             return envelope
         except (httpx.HTTPError,ValueError) as error:

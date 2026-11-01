@@ -299,7 +299,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     dl = sub.add_parser("download", help="download every enabled source")
     dl.add_argument("--source", action="append", choices=SOURCE_ORDER, help="limit to these sources")
-    dl.add_argument("--no-push", action="store_true", help="do not push the ban list to the Orchestrator")
+    dl.add_argument("--no-push", action="store_true", help="do not push the ban list to the ideas service")
     dl.add_argument("--no-cache", action="store_true", help="ignore cached HTTP bodies")
     dl.add_argument("--scheduled-retry", action="store_true",
                     help="scheduled mode (batches.yaml loop.ban_list_slots_ist): skip non-trading days and an already loaded list; exit 0 even "

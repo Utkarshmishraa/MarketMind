@@ -15,12 +15,14 @@ import sys
 
 from .index import ROOT
 
-WORD = re.compile(r"\b(?:MIA|AIAD)\b")
+WORD = re.compile(r"\b(?:MIA|AIAD|Orchestrator|Signal [Ee]ngine)\b")
 SCOPE = ("core", "ai/src")
 LOG_CALLS = {"debug", "info", "warning", "error", "exception", "critical", "log"}
 
 # (repo path, full-string pattern) -> why the value stays
 ALLOWED = {
+    ("ai/src/aiad/knowledge/intake.py", r"Orchestrator HTTP evidence"):
+        "the stored knowledge-source provenance label; changing it would split existing source records",
     ("core/backtest/tools/promote.py", r"MIA"):
         "the stored `system` value of a labelled scoreboard trade (MIA vs REFERENCE); old reports and promotions read it",
     ("core/backtest/tools/scoreboard.py", r"MIA"):
@@ -86,7 +88,7 @@ def scan():
 
 def test_no_codename_in_a_served_string():
     hits, _ = scan()
-    assert not hits, "MIA / AIAD in a string a service sends; say what it is in plain words:\n" + "\n".join(hits)
+    assert not hits, "Retired product or service name in a string a service sends; say what it is in plain words:\n" + "\n".join(hits)
 
 
 def test_allowed_entries_still_apply():
@@ -105,3 +107,14 @@ def test_the_scan_sees_a_codename(tmp_path, monkeypatch):
     monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
     hits, _ = scan()
     assert hits == ["core/x.py:4: 'MIA rule stop'"]
+
+
+def test_the_scan_sees_retired_service_names(tmp_path, monkeypatch):
+    mod = tmp_path / "core" / "x.py"
+    mod.parent.mkdir(parents=True)
+    mod.write_text('LABEL = "Orchestrator unavailable"\nOTHER = "Signal engine unavailable"\n'
+                   'TITLE = "Signal Engine unavailable"\nKEY = "orchestrator_evidence"\n', encoding="utf-8")
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
+    hits, _ = scan()
+    assert len(hits) == 3
+    assert all("unavailable" in hit for hit in hits)

@@ -600,7 +600,7 @@ class PersonalTracker(LivePriceMixin):
             signal_symbol = _signal_engine_symbol(symbol)
             response = await client.get(f"{self.cfg.signal_engine_base}/indicators/{quote(signal_symbol, safe='')}")
         except (httpx.HTTPError, ValueError) as exc:
-            return unavailable(f"Signal Engine request failed ({type(exc).__name__})")
+            return unavailable(f"data collector request failed ({type(exc).__name__})")
         if response.status_code != 200:
             try:
                 error = (response.json() or {}).get("error")
@@ -608,26 +608,26 @@ class PersonalTracker(LivePriceMixin):
                 error = None
             why = {"UNKNOWN_SYMBOL": f": {signal_symbol} is not in its universe",
                    "INVALID_SYMBOL": f": it refused the name {signal_symbol}"}.get(error, "")
-            return unavailable(f"Signal Engine returned HTTP {response.status_code}{why}")
+            return unavailable(f"data collector returned HTTP {response.status_code}{why}")
         try:
             body = response.json()
         except ValueError:
-            return unavailable("Signal Engine returned invalid JSON")
+            return unavailable("data collector returned invalid JSON")
         if not isinstance(body, dict):
-            return unavailable("Signal Engine response is not an object")
+            return unavailable("data collector response is not an object")
         # T-1319: the price's own tick time when the engine sends it (`as_of` is the response time, so a frozen feed
         # looked fresh: live 22 Oct, NIFTY 22,750.90 after its ticks stopped at 11:21 -> false STOP_HIT on two PEs)
         price_block = body.get("price") if isinstance(body.get("price"), dict) else {}
         stamp = price_block["ltp_at"] if "ltp_at" in price_block else body.get("as_of")
         as_of = _parse(stamp) if isinstance(stamp, str) else None
         if as_of is None:
-            return unavailable("Signal Engine quote timestamp is unavailable")
+            return unavailable("data collector quote timestamp is unavailable")
         age = abs((now - as_of).total_seconds())
         if age > self.cfg.quote_max_age_seconds:
-            return unavailable(f"Signal Engine quote is stale ({age:.1f}s old)")
+            return unavailable(f"data collector quote is stale ({age:.1f}s old)")
         ltp = _num((body.get("price") or {}).get("ltp"))
         if ltp is None or ltp <= 0:
-            return unavailable("Signal Engine underlying LTP is missing or not positive")
+            return unavailable("data collector underlying LTP is missing or not positive")
         tfs = body.get("tf") if isinstance(body.get("tf"), dict) else {}
         return {"ltp": ltp, "as_of": body.get("as_of"), "source": "SIGNAL_ENGINE", "reason": None,
                 "atr": {tf: _num((v or {}).get("atr14")) for tf, v in tfs.items() if isinstance(v, dict)},
@@ -653,7 +653,7 @@ class PersonalTracker(LivePriceMixin):
             response.raise_for_status()
             body = response.json()
         except (httpx.HTTPError, ValueError) as exc:
-            return {"status": "UNAVAILABLE", "reasons": [f"Orchestrator levels unreachable ({type(exc).__name__})"]}
+            return {"status": "UNAVAILABLE", "reasons": [f"ideas service levels unreachable ({type(exc).__name__})"]}
         if not isinstance(body, dict):
             return {"status": "UNAVAILABLE", "reasons": ["invalid levels body"]}
         problem = stop_side_problem(pos.get("side"), request["entry_price"], body.get("stop"))             if body.get("status") == "AVAILABLE" else None
@@ -2748,7 +2748,7 @@ class PersonalTracker(LivePriceMixin):
             view.update(underlying_ltp=quote.get("ltp"), underlying_as_of=quote.get("as_of"),
                         underlying_source=quote.get("source"),
                         underlying_reason=quote.get("reason") or
-                        (None if quote.get("ltp") is not None else "Signal Engine quote has not been captured"))
+                        (None if quote.get("ltp") is not None else "data collector quote has not been captured"))
         # R-083: ONE verdict (HOLD / BOOK / EXIT) from the technical stop, trail and targets only; the clients
         # render it. Sizing (risk at the rule stop, facts only, T-887) is separate information, never a stop.
         view["verdict"] = verdict_for({**view, "levels": view["levels"]}) if is_open else None

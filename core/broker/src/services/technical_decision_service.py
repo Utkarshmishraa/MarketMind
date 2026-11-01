@@ -391,7 +391,7 @@ def build_technical_decision_envelope(analysis: dict) -> dict:
         # T-1177: the Orchestrator (Desk) is the only risk and sizing authority; this envelope never sizes.
         "positionSizing": {
             "status": "desk",
-            "source": "Orchestrator (Desk)",
+            "source": "ideas service (Desk)",
             "reason": "Sizing comes from the Desk.",
         },
         "coverage": layer_coverage,
