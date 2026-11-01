@@ -217,9 +217,9 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   // T-2582: the Near-price signals card's box holds SIGNAL_LINES lines whatever fills it (skeleton, lines or a message)
   const signalsInner = near ? (near.lines.length
     ? <ul className={s.cardSignals} data-testid="near-price">{near.lines.slice(0, SIGNAL_LINES).map(l => <li key={l.key} data-leg={l.leg} title={l.text}>{l.text}</li>)}</ul>
-    : <p className="ui-state" data-testid="near-price">No new or closing positions near the price yet ({near.strikes} strikes read).</p>)
+    : <div data-testid="near-price"><EmptyState title={`No new or closing positions near the price yet (${near.strikes} strikes read).`} reason="Changes appear when the next recorded snapshot contains new or closing positions." today /></div>)
     : data.atm?.loading ? <Loading label={`Loading the ATM ±2 rows for ${symbol}…`} lines={SIGNAL_LINES} />
-    : <p className="ui-state" data-testid="near-price-pending">{data.atm?.error ? `Could not load the ATM ±2 rows for ${symbol}.` : `Not available: no ATM ±2 row for ${symbol} yet.`}</p>;
+    : <div data-testid="near-price-pending"><EmptyState state="unavailable" title={data.atm?.error ? `Could not load the ATM ±2 rows for ${symbol}.` : `No near-price option rows for ${symbol} yet.`} reason="This card fills when the selected index has a recorded option snapshot." today /></div>;
   const signalsBody = <div className={s.signalsBox} data-reserved-lines={SIGNAL_LINES}>{signalsInner}</div>;
   const cards = pending ? [] : !demoView.show ? [
     { id: 'nolive', title: 'No live data', w: 3, body: <div data-testid="no-live-data"><EmptyState state="unavailable" title="No live data" reason={String(demoView.empty || '').replace(/^No live data:\s*/i, '')} /></div> },
