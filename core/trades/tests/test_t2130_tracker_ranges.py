@@ -42,9 +42,9 @@ def test_paper_trade_day_reads_use_the_created_index_and_match_date(tmp_path):
               "2026-10-28T20:00:00-05:00",    # local 28 Oct, UTC 29 Oct 01:00: 29 Oct
               "2026-10-29 10:00:00", "garbage"]
     for n, at in enumerate(stamps):
-        repo.log_trade({"id": f"t{n}", "created_at": at, "state": "CLOSED" if n % 2 else "OPEN", "pnl_points": n})
+        repo.log_trade({"id": f"t{n}", "created_at": at, "state": "CLOSED" if n % 2 else "OPEN", "pnl_points": n, "lot_size": 65})
     for n in range(200):   # history around it
-        repo.log_trade({"id": f"h{n}", "created_at": f"2026-09-{1 + n % 28:02d}T05:00:00+00:00"})
+        repo.log_trade({"id": f"h{n}", "created_at": f"2026-09-{1 + n % 28:02d}T05:00:00+00:00", "lot_size": 65})
     with repo.connect() as conn:
         old = [json.loads(r[0])["id"] for r in conn.execute(
             "SELECT payload_json FROM paper_trades WHERE date(created_at) = ? ORDER BY created_at DESC", ("2026-10-29",))]

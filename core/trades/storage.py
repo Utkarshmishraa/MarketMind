@@ -385,6 +385,11 @@ class TradeRepository:
                 "failed": failed}
 
     def log_trade(self, trade: dict[str, Any]) -> None:
+        """A paper trade needs the contract's lot from the instrument list (T-146, the API refuses one without it);
+        the store refuses it too: never a default lot (it was 25, a stale NIFTY lot; NIFTY's lot is 65 now)."""
+        lot = trade.get("lot_size")
+        if type(lot) is not int or lot <= 0:
+            raise ValueError("lot_size (contract lot from the instrument list) is required")
         with self.connect() as conn:
             conn.execute(
                 """
@@ -407,7 +412,7 @@ class TradeRepository:
                     trade.get("entry_price"),
                     trade.get("exit_price"),
                     trade.get("pnl_points"),
-                    trade.get("lot_size", 25),
+                    lot,
                     _json(trade),
                 ),
             )
