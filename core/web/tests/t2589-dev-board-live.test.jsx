@@ -45,6 +45,13 @@ vi.mock('@/lib/use-live-query', () => ({useLiveQuery: ({url, enabled = true}) =>
 let createRoot;
 beforeAll(async () => {
   installMiniDom();
+  // the mini DOM has no <select>.options; React's select sets the chosen option through it (the section's filters)
+  const make = document.createElement;
+  document.createElement = tag => {
+    const node = make(tag);
+    if (String(tag).toLowerCase() === 'select') Object.defineProperty(node, 'options', {get: () => node.childNodes.filter(c => c.tagName === 'OPTION')});
+    return node;
+  };
   globalThis.window = globalThis;
   globalThis.location = {search: '', pathname: '/development', origin: 'http://localhost', href: 'http://localhost/development'};
   globalThis.history = {state: null, replaceState: () => {}};
