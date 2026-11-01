@@ -328,6 +328,8 @@ CREATE TRIGGER IF NOT EXISTS outside_call_marks_no_delete BEFORE DELETE ON outsi
 # T-2435: the watchlist state of a call is its NEWEST mark (append-only rows; a call with none is WATCHING). CLOSED /
 # WITHDRAWN take it off the watchlist; the call row itself never changes.
 MARKS = ("WATCHING", "BOUGHT", "CLOSED", "WITHDRAWN")
+# T-2425: a call pasted by mistake is WITHDRAWN (one append-only mark; the call row and its history stay)
+WITHDRAWN_NOTE = "withdrawn (pasted by mistake): kept in the history, not followed and left out of every score"
 OPEN_MARKS = ("WATCHING", "BOUGHT")
 DEFAULT_SOURCE = "Liquide"   # owner 30 Oct: the usual source; the field stays free (Telegram, any other name)
 
@@ -783,12 +785,14 @@ def tracked(ledger: PaperLedger) -> dict[str, dict]:
 def run(trading_db: "str | Path", ledger: PaperLedger, through: date, costs_cfg: dict | None, tape_roots=None, *,
         contracts=None, bars_of=None, quote_near=None) -> dict:
     """Follow every saved call of a session on or before ``through`` that is not CLOSED yet and store its row. A CLOSED
-    row is final. ``contracts(call, day) -> contract | None``, ``bars_of(contract, start, end)`` and ``quote_near``
+    row is final. T-2425: a WITHDRAWN call (pasted by mistake) is not followed any more; its rows are kept. ``contracts(call, day) -> contract | None``, ``bars_of(contract, start, end)`` and ``quote_near``
     are injected by tests; the defaults read the instrument list, market-data minute candles and the quote tape."""
     import shared.session
-    calls = CallStore(calls_path(trading_db)).calls(through.isoformat())
+    store = CallStore(calls_path(trading_db))
+    calls, marks = store.calls(through.isoformat()), store.marks()
     done = tracked(ledger)
-    todo = [c for c in calls if (done.get(c["call_id"]) or {}).get("status") != "CLOSED" and paper_ready(c["call"])]
+    todo = [c for c in calls if (done.get(c["call_id"]) or {}).get("status") != "CLOSED" and paper_ready(c["call"])
+            and state_of(marks.get(c["call_id"])) != "WITHDRAWN"]
     if not todo:
         return {"calls": len(calls), "tracked": 0, "closed": 0, "failed": 0}
     if contracts is None:
@@ -939,20 +943,24 @@ def compare_view(trading_db: "str | Path", ledger: PaperLedger, weeks: int = 4, 
     day of the earliest month and adds the per-month view. Never creates a file or a table."""
     since_day = month_start(clk.today(), months) if months else clk.today() - timedelta(days=7 * weeks)
     since = since_day.isoformat()
-    calls = [c for c in CallStore(calls_path(trading_db)).calls() if c["session"] >= since]
+    store = CallStore(calls_path(trading_db))
+    calls, marks = [c for c in store.calls() if c["session"] >= since], store.marks()
     rows = tracked(ledger)
     items = []
     for c in reversed(calls):
         row = rows.get(c["call_id"]) or {}
+        # T-2425: a withdrawn call (pasted by mistake) stays listed, labelled, and is left out of every score
+        withdrawn = state_of(marks.get(c["call_id"])) == "WITHDRAWN"
         items.append({"call_id": c["call_id"], "source": c["source"], "called_at": c["called_at"],
                       "session": c["session"], "summary": summary(c["call"]), "contract": c["call"]["contract"],
-                      "raw_text": c["raw_text"], "tracked": bool(row),
+                      "raw_text": c["raw_text"], "tracked": bool(row), "withdrawn": withdrawn,
                       "result": row or None,
-                      "waiting": None if row else ("followed after tonight's close (nightly paper ledger run)"
-                                                   if paper_ready(c["call"]) else WATCH_ONLY_NOTE)})
+                      "waiting": WITHDRAWN_NOTE if withdrawn else None if row else (
+                          "followed after tonight's close (nightly paper ledger run)" if paper_ready(c["call"])
+                          else WATCH_ONLY_NOTE)})
     by_source: dict[str, list[dict]] = {}
     for item in items:
-        if item["result"]:
+        if item["result"] and not item["withdrawn"]:
             by_source.setdefault(item["source"], []).append(item["result"])
     live = held = None
     if ledger.exists():
@@ -967,7 +975,7 @@ def compare_view(trading_db: "str | Path", ledger: PaperLedger, weeks: int = 4, 
              "gate_verdict": r.get("gate_verdict"), "family": r.get("family")}
             for track_name, src in (("LIVE", live_rows), ("HELD", held or [])) for r in src
             if sym and r.get("tradingsymbol") == sym and r["session"] >= item["session"]]
-    monthly = (monthly_view(calls, CallStore(calls_path(trading_db)).marks(), rows,
+    monthly = (monthly_view(calls, marks, rows,
                             live_rows if live is not None else None, held, since_day) if months else None)
     return _envelope(status="OK", weeks=weeks, months=months, monthly=monthly,
                      month_note=MONTH_NOTE if months else None, since=since, calls=items,

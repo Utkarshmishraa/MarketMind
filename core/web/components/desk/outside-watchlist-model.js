@@ -6,7 +6,13 @@ import {istStamp} from '../../lib/ist-format.js';
 import {verdictView} from '../paper-ledger/outside-calls.js';
 
 export const WATCHLIST_LABEL = 'OUTSIDE CALL — not a MarketMind idea, never an order';
-export const STATE_WORDS = {WATCHING: 'Watching', BOUGHT: 'Bought', CLOSED: 'Closed', WITHDRAWN: 'Removed'};
+export const STATE_WORDS = {WATCHING: 'Watching', BOUGHT: 'Bought', CLOSED: 'Closed', WITHDRAWN: 'Withdrawn'};
+// T-2425: a call pasted by mistake is withdrawn: one append-only mark (server outside_calls.mark), never a delete
+export const WITHDRAW_CONFIRM = 'Withdraw this call? Use this for a call pasted by mistake: it leaves your watchlist, is '
+  + 'no longer followed on paper and is left out of every score. It stays in the history, marked withdrawn.';
+const WITHDRAW = {mark: 'WITHDRAWN', label: 'Withdraw', confirm: WITHDRAW_CONFIRM};
+/** Whether a card action may be sent: an action with a `confirm` question is sent only when `ask(question)` says yes. */
+export const actionConfirmed = (action, ask) => !action?.confirm || Boolean(typeof ask === 'function' && ask(action.confirm));
 const LEVEL_WORDS = {ENTRY: 'entry', STOP: 'stop'};
 const levelWord = key => LEVEL_WORDS[key] || (/^T(\d)$/.test(key) ? `target ${key.slice(1)}` : String(key).toLowerCase());
 
@@ -42,8 +48,7 @@ export function watchCardView(card) {
   return {id: card.call_id, title: card.contract, summary: card.summary, state: STATE_WORDS[card.state] || card.state,
     source: card.source, called: istStamp(card.called_at) || '', lines, verdict: verdictView(card.verdict),
     label: card.label || WATCHLIST_LABEL, tone: card.alerted?.includes('STOP') ? 'bad' : card.alerted?.length ? 'good' : undefined,
-    actions: open ? [...(card.state === 'WATCHING' ? [{mark: 'BOUGHT', label: 'I bought it'}] : []),
-      {mark: card.state === 'BOUGHT' ? 'CLOSED' : 'WITHDRAWN', label: card.state === 'BOUGHT' ? 'Closed' : 'Remove'}] : []};
+    actions: open ? [card.state === 'WATCHING' ? {mark: 'BOUGHT', label: 'I bought it'} : {mark: 'CLOSED', label: 'Closed'}, WITHDRAW] : []};
 }
 
 /** The card list plus the cap note (plain words). */
