@@ -19,6 +19,7 @@ import {useQueries, useQuery, useQueryClient} from '@tanstack/react-query';
 import {AiLabel, PageLayout, useDrawer, type GridCard} from '@/components/ui';
 import {getKiteHoldingsResult, getMarketNews} from '@/lib/api-client';
 import {istDateTime} from '@/lib/ist-format';
+import EmptyState from '@/components/ui/EmptyState';
 import {newsQuery} from '@/hooks/useNews';
 import type {NewsPageBody} from '@/hooks/useNews';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
@@ -143,19 +144,22 @@ export function NewsToolbar({windowHours, onWindow, search, onSearch, linkedOnly
 }
 
 /** A card plan (./news-screens newsCardPlan) as a grid card: the first rows in the body, the rest under "more". */
-function toCard(plan: CardPlan, now: number): GridCard {
+export function toCard(plan: CardPlan, now: number): GridCard {
   const head = {id: plan.id, title: plan.title, urgency: plan.urgency, count: plan.count};
   if (plan.state === 'na') return {...head, state: 'na', reason: plan.line};
   const extra = plan.footer ? <span data-testid="news-unread">{plan.footer}</span> : undefined;
-  if (plan.rows) {
+  if (plan.rows?.length) {
     return {...head, footer: extra, body: <SymbolRows rows={plan.rows.slice(0, ROWS_IN_CARD)} now={now} />,
       full: plan.rows.length > ROWS_IN_CARD ? <SymbolRows rows={plan.rows.slice(ROWS_IN_CARD)} now={now} /> : undefined};
   }
-  if (plan.stories) {
+  if (plan.stories?.length) {
     return {...head, body: <StoryRows stories={plan.stories.slice(0, ROWS_IN_CARD)} now={now} />,
       full: plan.stories.length > ROWS_IN_CARD ? <StoryRows stories={plan.stories.slice(ROWS_IN_CARD)} now={now} /> : undefined};
   }
-  return {...head, footer: extra, body: <p className="ui-state" data-testid="news-line">{plan.line}</p>};
+  return {...head, footer: extra, body: <div data-testid="news-line"><EmptyState
+    state={plan.line?.startsWith('Reading ') ? 'waiting' : plan.line?.includes('could not be read') ? 'unavailable' : 'none'}
+    title={plan.line || 'No stories have been recorded yet.'}
+    reason={plan.id === 'yours' ? 'Matching stories appear when the feed names one of your stocks.' : 'Stories appear as news sources publish and the feed records them.'} today /></div>};
 }
 
 export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' | 'world'; symbol?: string}) {
