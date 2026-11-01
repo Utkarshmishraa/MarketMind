@@ -132,11 +132,11 @@ export function NewsToolbar({windowHours, onWindow, search, onSearch, linkedOnly
       {WINDOWS.map((w) => <option key={w.hours} value={w.hours}>{w.label}</option>)}
     </select>
     <input className={own.search} type="search" value={search} onChange={(e) => onSearch(e.target.value)} placeholder="Search headlines" aria-label="Search headlines" />
-    <label className={own.check}><input type="checkbox" checked={linkedOnly} onChange={(e) => onLinked(e.target.checked)} /> NSE-linked only</label>
+    <label className={own.check}><input type="checkbox" aria-label="Only stories linked to Indian stocks" checked={linkedOnly} onChange={(e) => onLinked(e.target.checked)} /> NSE-linked only</label>
     <span role="status" className={own.countLine} data-testid="news-count">{count}</span>
     <span className={own.actions}>
       <button type="button" className="ui-btn" disabled={refreshDisabled} onClick={onRefresh}>{refreshing ? 'Refreshing…' : 'Refresh'}</button>
-      <button type="button" className="ui-btn" disabled={moreDisabled} onClick={onMore}>{moreLabel}</button>
+      <button type="button" className="ui-btn" disabled={moreDisabled} onClick={onMore}>{moreLabel || 'Load more stories'}</button>
     </span>
     {error ? <p role="alert" className={own.error}>Refresh failed: {error}</p> : null}
   </div>;
