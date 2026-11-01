@@ -3,6 +3,7 @@ import {mockShell} from './support/shell-fixtures';
 import * as F from '../market-insight-fixtures.js';
 import {mockInsightContext} from './support/config-context';
 import {AT, MONITOR, PREMARKET_PLAN, mockBackends} from './support/dashboard-fixtures';
+import {mockBackends as mockChartBackends} from './support/chart-fixtures';
 
 // T-2555 / T-2561 / T-2563 / T-2565 (owner 31 Oct; reverted 1 Nov when the card set or heights moved as data landed):
 // while a page's first reads are pending it shows its FIXED card list, each card titled with a loading body in a box of
@@ -16,19 +17,20 @@ const slow = (body: unknown, ms: number) => async (r: {fulfill: (o: unknown) => 
 /** Counts this page's own layout shift (the shell's index prices excluded) and logs each shift's moved cards. */
 async function watchShift(page: Page) {
   await page.addInitScript(() => {
-    const w = window as unknown as {__cls: number; __shifts: string[]};
-    w.__cls = 0; w.__shifts = [];
+    const w = window as unknown as {__cls: number; __shifts: string[]; __ctx: number};
+    w.__cls = 0; w.__shifts = []; w.__ctx = 0;
     new PerformanceObserver(list => { for (const e of list.getEntries() as unknown as {value: number; hadRecentInput: boolean; sources?: {node?: Node}[]}[]) {
       const els = (e.sources || []).map(x => { const n = x.node; return n && n.nodeType === 3 ? n.parentElement : (n as Element | undefined); });
       const own = els.some(el => Boolean(el?.closest('[data-ui-page]')));
       if (e.hadRecentInput || !own) continue;
       w.__cls += e.value;
+      if (els.some(el => Boolean(el?.closest('[data-side="context"]')))) w.__ctx += e.value;   // Charts' context column
       const rects = (e.sources || []).map((x: {previousRect?: DOMRectReadOnly; currentRect?: DOMRectReadOnly}) => `x${Math.round(x.previousRect?.x ?? -1)}>${Math.round(x.currentRect?.x ?? -1)}w${Math.round(x.previousRect?.width ?? -1)}>${Math.round(x.currentRect?.width ?? -1)} ${Math.round(x.previousRect?.y ?? -1)}>${Math.round(x.currentRect?.y ?? -1)}h${Math.round(x.previousRect?.height ?? -1)}>${Math.round(x.currentRect?.height ?? -1)}`);
       w.__shifts.push(`${e.value.toFixed(4)}@${Math.round(performance.now())} ${els.map(el => `${el?.closest('[data-card]')?.getAttribute('data-card') || ''}:${el?.tagName}.${String(el?.className || '').slice(0, 24)}[${(el?.textContent || '').slice(0, 20)}]`).join(',')} ${rects.join(',')} cards=${document.querySelectorAll('[data-card]').length}`);
     } }).observe({type: 'layout-shift', buffered: true});
   });
 }
-const shift = (page: Page) => page.evaluate(() => { const w = window as unknown as {__cls: number; __shifts: string[]}; return {__cls: w.__cls, __shifts: w.__shifts}; });
+const shift = (page: Page) => page.evaluate(() => { const w = window as unknown as {__cls: number; __shifts: string[]; __ctx: number}; return {__cls: w.__cls, __shifts: w.__shifts, __ctx: w.__ctx}; });
 
 async function mockSlowOptions(page: Page) {
   await mockShell(page, {});
@@ -96,5 +98,37 @@ for (const size of SIZES) {
     const s = await shift(page);
     const finalCards = await page.locator('[data-card]').evaluateAll(els => els.map(e => e.getAttribute('data-card')));
     expect(s.__cls, `layout shift across the first open; pending ${pendingCards.join(',')}; final ${finalCards.join(',')}; shifts ${JSON.stringify(s.__shifts)}; parts ${pendingParts} -> ${await parts(page)}`).toBeLessThanOrEqual(0.005);
+  });
+}
+
+// T-2563: Charts' context cards during the chart's first candle read: from 1181 px the cards are laid out hidden (T-1648)
+// and their titles with loading lines show over that reserved column; on a phone the cards fold under the chart.
+for (const size of SIZES) {
+  test(`Charts at ${size.w} px: the context cards show titled loading boxes during the first candle read, no shift when it lands`, async ({page}) => {
+    await watchShift(page);
+    await page.clock.setFixedTime(new Date(AT));
+    await mockChartBackends(page);
+    const late = (ms: number) => async (route: {fallback: () => Promise<void>}) => { await sleep(ms); await route.fallback(); };
+    await page.route('**/api/broker/zerodha/candles/history*', late(1500));
+    await page.route('**/api/ideas/api/ideas/ideas*', late(1200));
+    await page.setViewportSize({width: size.w, height: size.h});
+    await page.goto('/chart');
+    if (size.w >= 1181) {
+      await expect(page.getByTestId('live-chart-context-loading')).toBeVisible({timeout: 40_000});
+      await expect(page.getByTestId('live-chart-context-loading')).toContainText('Trade levels');
+    }
+    await expect(page.getByTestId('live-chart-frame').getByRole('heading', {level: 2, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 40_000});
+    const pendingParts = await parts(page);
+    await expect(page.getByTestId('live-chart-context-loading')).toHaveCount(0, {timeout: 15_000});
+    await expect(page.getByTestId('live-chart-session-facts').locator('dl')).toHaveCount(1, {timeout: 15_000});
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(1500);
+    const s = await shift(page);
+    // the context cards never move; the page as a whole stays in T-1403's budget at 1366 (the chart's own second pane
+    // draws itself). On a phone the KPI strip itself re-lays out when the chart's subject is decided (0.22, before this
+    // change too: a separate ticket), so there only the context column is held to 0.
+    const msg = `shifts ${JSON.stringify(s.__shifts)}; parts ${pendingParts} -> ${await parts(page)}`;
+    expect(s.__ctx, `context-card shift; ${msg}`).toBe(0);
+    if (size.w >= 1181) expect(s.__cls, `layout shift across the first open; ${msg}`).toBeLessThanOrEqual(0.02);
   });
 }
