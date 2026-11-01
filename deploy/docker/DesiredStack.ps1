@@ -22,7 +22,12 @@
                             deploy_lock) and starts or rests nothing while it is held.
   last-good.txt stays the evidence of the last PASSED deploy; desired.json is what should run now. They differ only
   during a deploy, and after a one-service hotfix (desired.json then names two commits).
+  T-2587: the writer keeps only the services of deploy/docker/services.json (Get-MmServices: app for desired.json, feed
+  for desired-collector.json), so a retired or renamed service (decisions / server before the T-2508 rename) is dropped
+  at the next write instead of being carried forward for ever.
 #>
+
+. (Join-Path $PSScriptRoot 'Services.ps1')   # T-1495: the one service list (functions only)
 
 function Get-MmDesiredFile {
     param([Parameter(Mandatory)] [string]$LocalData, [ValidateSet('app', 'collector')] [string]$Record = 'app')
@@ -91,7 +96,8 @@ function Set-MmDesiredStack {
     # Get-MmDesiredMap), so a deploy that never finishes (Ctrl+C, a closed window, a reboot) leaves the record answering
     # the previous commit (Get-MmEffectiveSha). Any other write settles the record: every kept service is written with
     # its effective commit. -Restore writes a record read earlier back as it was ($null = remove the file: no record
-    # before). Atomic (temp + move), UTF-8 without BOM so Python reads it as plain JSON.
+    # before). T-2587: every write keeps only the record's own services (services.json: app or feed); a name no longer
+    # in the list is dropped. Atomic (temp + move), UTF-8 without BOM so Python reads it as plain JSON.
     param([Parameter(Mandatory)] [string]$LocalData, [ValidateSet('app', 'collector')] [string]$Record = 'app',
         [string[]]$Services = @(), [string]$Sha8 = '', [string]$By = '', [string]$Why = '', [string]$State = 'running',
         [switch]$Restore, $From = $null, [hashtable]$Base = $null)
@@ -100,9 +106,12 @@ function Set-MmDesiredStack {
     if ($Restore -and -not $From) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue; return }
     $now = (Get-Date).ToString('o')
     $clean = { param($t) ("$t" -replace '[\t\r\n]+', ' ').Trim() }
+    $known = @(Get-MmServices -Kind $(if ($Record -eq 'collector') { 'feed' } else { 'app' }))
+    $unknown = @($Services | Where-Object { $_ -notin $known })
+    if ($unknown) { throw "T-2587: $($unknown -join ', ') not in deploy/docker/services.json ($Record record)" }
     $svc = [ordered]@{}
     if ($Restore) {
-        foreach ($k in @($From.Services.Keys | Sort-Object)) { $e = $From.Services[$k]; $svc[$k] = [ordered]@{ sha8 = $e.sha8; prev = "$($e.prev)"; by = $e.by; at = $e.at; why = $e.why } }
+        foreach ($k in @($From.Services.Keys | Where-Object { $_ -in $known } | Sort-Object)) { $e = $From.Services[$k]; $svc[$k] = [ordered]@{ sha8 = $e.sha8; prev = "$($e.prev)"; by = $e.by; at = $e.at; why = $e.why } }
         $State = if ($From.State) { $From.State } else { 'running' }
         $updated = [ordered]@{ at = $now; by = 'restore'; why = & $clean $Why; sha8 = ''; services = '' }
     } else {
@@ -120,7 +129,7 @@ function Set-MmDesiredStack {
                 $meta[$k] = if ($old.State -eq 'deploying' -and $o.sha8 -ne $eff[$k]) { @{ by = 'unfinished deploy'; at = ''; why = "the deploy of $($o.sha8) never finished its check" } } else { $o }
             }
         }
-        foreach ($k in @($eff.Keys | Sort-Object)) { if ($k -notin $Services) { $m = $meta[$k]; $svc[$k] = [ordered]@{ sha8 = $eff[$k]; prev = $(if ($State -eq 'deploying') { $eff[$k] } else { '' }); by = "$($m.by)"; at = "$($m.at)"; why = "$($m.why)" } } }   # not changing: before = now
+        foreach ($k in @($eff.Keys | Where-Object { $_ -in $known } | Sort-Object)) { if ($k -notin $Services) { $m = $meta[$k]; $svc[$k] = [ordered]@{ sha8 = $eff[$k]; prev = $(if ($State -eq 'deploying') { $eff[$k] } else { '' }); by = "$($m.by)"; at = "$($m.at)"; why = "$($m.why)" } } }   # not changing: before = now
         foreach ($k in $Services) {
             $pv = if ($State -eq 'deploying' -and $eff.ContainsKey($k)) { $eff[$k] } else { '' }
             $svc[$k] = [ordered]@{ sha8 = $s8; prev = $pv; by = & $clean $By; at = $now; why = & $clean $Why }

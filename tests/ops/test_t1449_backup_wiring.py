@@ -1,6 +1,6 @@
-"""T-1449: encrypted backups, the host wiring. The encryption itself is tested in
-core/data_backup/tests/test_t1449_encrypted_backups.py; Get-MmBackupKey by deploy/docker/tests/Test-BackupKey.ps1 (the
-release gate runs every Test-*.ps1)."""
+"""T-1449 (owner 1 Nov 2026): backups stay unencrypted, verified plain copies; the unused encryption path is deleted.
+The host wiring: the secret lists of the two copy tools stay equal, no backup key is looked up, mounted or passed, and
+the after-close copy and the nightly snapshot still verify (verify step, restore drill)."""
 import ast
 import fnmatch
 import json
@@ -18,42 +18,30 @@ def _patterns(path: Path) -> tuple:
     raise AssertionError(f"no SECRET_PATTERNS in {path}")
 
 
-def test_the_two_secret_lists_are_equal_and_skip_the_service_token_and_the_backup_key():
+def test_the_two_secret_lists_are_equal_and_skip_the_service_token():
     snap = _patterns(ROOT / "core" / "data_backup" / "snapshot.py")
     copy = _patterns(DOCKER / "volume_copy.py")
     assert snap == copy
-    for name in ("service-token", "backup-key", ".env.local", "session.env", "client-token", "session_token"):
+    for name in ("service-token", ".env.local", "session.env", "client-token", "session_token"):
         assert any(fnmatch.fnmatch(name, p) for p in snap), name
 
 
-def test_the_backup_key_lives_in_a_kept_secret_bind_outside_every_backup():
-    spec = json.loads((DOCKER / "data-volumes.json").read_text(encoding="utf-8"))
-    key = spec["backup_key"]
-    folder, name = key["file"].split("/")
-    assert folder in {b["host_dir"] for b in spec["kept_binds"]}            # never inside a data volume
-    assert folder not in {v["host_dir"] for v in spec["volumes"]}
-    assert key["mount"].startswith("/run/") and not key["mount"].startswith(("/data", "/out", "/snapshots", "/src"))
-    assert name == "backup-key"
+def test_no_backup_key_is_looked_up_mounted_or_passed():
+    """Fails on the old wiring: data-volumes.json backup_key, Get-MmBackupKey, the key mount and --key-file."""
+    assert "backup_key" not in json.loads((DOCKER / "data-volumes.json").read_text(encoding="utf-8"))
+    for name in ("Run-Docker.ps1", "Volume-Copy.ps1", "DataVolumes.ps1"):
+        text = (DOCKER / name).read_text(encoding="utf-8-sig")
+        for word in ("BackupKey", "backup-key", "--key-file", "KeyArgs", "NOT encrypted", "encryption_deferred"):
+            assert word not in text, (name, word)
+    assert not (DOCKER / "tests" / "Test-BackupKey.ps1").exists()
 
 
-def test_the_after_close_copy_encrypts_and_verifies_with_the_key():
-    text = (DOCKER / "Volume-Copy.ps1").read_text(encoding="utf-8-sig")
-    after = text[text.index("# T-1449: encrypted at rest"):]
-    assert "Get-MmBackupKey -DataRoot $DataRoot" in after
-    assert '"${outMount}:/out") + $keyMount + @($image' in after                # the key mount, read-only (helper)
-    # the snapshot goes through Invoke-MmVolumeSnapshot (batch 2 review #9), which passes the key arguments on
-    assert 'Invoke-MmVolumeSnapshot -RunArgs $args1 -Key $v.Key -Dest "/out/$($v.Key)" -KeyArgs $keyArgs' in after
-    assert "'snapshot', '--source', '/src', '--volume', $Key, '--dest', $Dest) + @($KeyArgs)" in text
-    assert 'Invoke-MmVolumeVerify -RunArgs $args1 -Backup "/out/$($v.Key)" -KeyArgs $keyArgs' in after
-    assert "'verify', '--backup', $Backup) + @($KeyArgs)" in text
-    assert "$entry.encrypted = [bool]$key" in after and "NOT encrypted" in after  # never silent when unencrypted
-    # owner 24 Oct deferred the key: the record says so (encryption_deferred) and the daily incident is not raised
-    assert "$entry.encryption_deferred = [bool]$deferred" in after and "-not $key -and -not $deferred" in after
-    import json
-    spec = json.loads((DOCKER / "data-volumes.json").read_text(encoding="utf-8"))["backup_key"]
-    assert spec.get("deferred_by_owner")
-    helper = (DOCKER / "DataVolumes.ps1").read_text(encoding="utf-8-sig")
-    start = helper.index("function Get-MmBackupKey")
-    fn = helper[start:helper.index("\nfunction ", start + 1)]
-    assert ":${mount}:ro" in fn and "Get-Content" not in fn and "ReadAll" not in fn   # passes the path, never reads the key
-    assert (DOCKER / "tests" / "Test-BackupKey.ps1").is_file()
+def test_the_copies_still_verify_and_the_nightly_snapshot_still_drills():
+    copy = (DOCKER / "Volume-Copy.ps1").read_text(encoding="utf-8-sig")
+    assert "'snapshot', '--source', '/src', '--volume', $Key, '--dest', $Dest)" in copy
+    assert 'Invoke-MmVolumeVerify -RunArgs $args1 -Backup "/out/$($v.Key)"' in copy
+    assert "did not verify" in copy
+    run = (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8-sig")
+    assert '@run snapshot --source /data --dest "/snapshots/$stamp"' in run
+    assert '@run drill --backup "/snapshots/$stamp" --scratch "/snapshots/restore-drill-$stamp"' in run
+    assert "restore drill FAILED" in run and "DRILL_OK" in run

@@ -42,10 +42,6 @@ from aiad.knowledge import store as knowledge
 from aiad.models.registry import build_registry
 from aiad.models.trust import assess
 from aiad.providers.ollama_discovery import discover
-from aiad.reference import archive as reference_archive
-from aiad.reference import compare as reference_compare
-from aiad.reference import daily as reference_daily_job
-from aiad.reference import ledger as reference_ledger
 from aiad.security import clients as client_registry
 from aiad.security.clients import verify as verify_client
 from aiad.security.redact import redact
@@ -560,9 +556,9 @@ def create_app(
         finally:
             summaries_lock.release()
 
-    def _aiad_jobs(conn) -> list[dict]:
+    def _aiad_jobs() -> list[dict]:
         """The one job list (Jobs page and the operations summary): news (when AIAD writes the news), evidence intake,
-        the reference comparison. A locked store leaves a job without history, never fails the read."""
+        the knowledge index refresh. A locked store leaves a job without history, never fails the read."""
         import sqlite3
 
         from aiad.api import operations_summary
@@ -590,16 +586,12 @@ def create_app(
             except sqlite3.Error:
                 news_runs = []
             news = operations_summary.news_job(news_runs, news_job_module.interval_seconds())
-        return operations_summary.jobs_view(conn, runs, news=news, refresh_runs=refresh_runs)
+        return operations_summary.jobs_view(runs, news=news, refresh_runs=refresh_runs)
 
     @app.get("/v1/operations/jobs")
     def operations_jobs(client: str = Depends(client_guard)) -> dict:
         """AIAD's scheduled jobs for a host's batch page (T-2142: the news job too, when AIAD writes the news)."""
-        conn = open_db()
-        try:
-            return {"jobs": _aiad_jobs(conn)}
-        finally:
-            conn.close()
+        return {"jobs": _aiad_jobs()}
 
     # T-1221: the board's Start AI button (through MIA's server). Loads the local model in Ollama; never a container.
     if model_warmer is None:
@@ -671,7 +663,7 @@ def create_app(
         conn = open_db()
         try:
             return operations_summary.build(conn, queue=jobs.counts(), runtime=runtime, knowledge=know,
-                                            jobs=_aiad_jobs(conn), now=now)
+                                            jobs=_aiad_jobs(), now=now)
         finally:
             conn.close()
 
@@ -703,10 +695,7 @@ def create_app(
         return sum(m.size_bytes or 0 for m in installed) if installed else None
 
     def storage_view(conn) -> dict:
-        from aiad.reference.archive import archive_dir
-
-        out = disk.report(database.parent, conn, knowledge_db=Path(knowledge._db_path()),
-                          archive_dir=archive_dir(), models_bytes=models_bytes())
+        out = disk.report(database.parent, conn, knowledge_db=Path(knowledge._db_path()), models_bytes=models_bytes())
         out["retention"] = runtime_settings.request_detail_days(conn)
         out["mia"] = {"evidence_retention": "managed by the ideas service",
                       "detail": "The ideas service keeps its own decisions, ideas and paper trades; the AI service cannot read or "
@@ -936,53 +925,9 @@ def create_app(
         )
         return result
 
-    # ---- reference alerts (Liquide): kept as evidence, compared daily, never changing MIA ----
-
-    @app.get("/v1/reference/status", dependencies=[Depends(guard)])
-    def reference_status() -> dict:
-        conn = open_db()
-        try:
-            st = reference_archive.status()
-            return {
-                "alerts": reference_ledger.counts(conn),
-                "cumulative": reference_compare.cumulative(conn),
-                "archive": {"configured": st.configured, "available": st.available, "detail": st.detail,
-                            "free_gb": round(st.free_bytes / 1e9, 1) if st.free_bytes else None},
-            }
-        finally:
-            conn.close()
-
-    @app.post("/v1/reference/alerts", dependencies=[Depends(guard)])
-    def reference_add(alert: reference_ledger.ReferenceAlert) -> dict:
-        conn = open_db()
-        try:
-            try:
-                added = reference_ledger.add_alert(conn, alert)
-            except ValueError as exc:
-                raise HTTPException(status_code=422, detail=str(exc)) from exc
-            return {"recorded": added}
-        finally:
-            conn.close()
-
-    @app.post("/v1/reference/daily", dependencies=[Depends(guard)])
-    def reference_daily(session: str | None = None) -> dict:
-        try:
-            day = datetime.fromisoformat(session).date() if session else datetime.now(UTC).astimezone(reference_compare.IST).date()
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail="session must be YYYY-MM-DD") from exc
-        try:
-            connector = MiaConnector(mia_url, transport=mia_transport)
-        except ConnectorError:
-            connector = None
-        conn = open_db()
-        try:
-            return reference_daily_job.run_daily(conn, day, connector)
-        finally:
-            conn.close()
-
     def desk_material(session: str | None, mode: str) -> tuple[list[dict], list[dict], str, dict]:
         """Every decision and idea of one IST session (review S3: paged, not the last 200), plus completeness flags."""
-        day = session or datetime.now(UTC).astimezone(reference_compare.IST).date().isoformat()
+        day = session or ist_day(datetime.now(UTC).isoformat())
         connector = mia()
         if mode == "replay":   # 8 Oct: replay / TEST ideas only outside market hours (MIA's /test-mode; fails closed)
             gate = test_gate.status(connector)

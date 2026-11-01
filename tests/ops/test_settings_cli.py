@@ -134,6 +134,40 @@ def test_t1151_missing_reads_rows_or_wrong_commit_are_never_ok():
     assert cli.verify_policy({"overview": {"error": "URLError"}}, source)["ok"] is False
 
 
+class _Git:
+    """A fake `git diff --name-only` (no repository needed): the changed paths, or a failed run."""
+    def __init__(self, paths, code=0):
+        self.paths, self.code, self.calls = paths, code, []
+
+    def __call__(self, argv, **kw):
+        self.calls.append(argv)
+        return type("R", (), {"returncode": self.code, "stdout": "\n".join(self.paths) + "\n"})()
+
+
+@pytest.mark.parametrize("paths,code,result", [
+    (["core/web/components/desk/Desk.jsx", "docs/BOARD.md"], 0, "OK"),       # web-only deploy: same ideas code
+    (["core/web/app/page.jsx", "core/ideas/service.py"], 0, "DIFFERS"),      # ideas itself changed
+    (["core/shared/session.py"], 0, "DIFFERS"),                              # shared core code enters every image
+    (["deploy/docker/compose.yaml"], 0, "DIFFERS"),                          # unknown: counted as changed
+    ([], 128, "DIFFERS"),                                                    # git cannot tell: never assumed
+])
+def test_t2587_an_earlier_ideas_build_is_ok_only_when_its_code_did_not_change(paths, code, result):
+    """`mm start` printed running_commit DIFFERS after a web-only deploy: the T-1707 restart plan kept the ideas
+    container (same image content), whose /version names the build it was created from. The row now says "same code,
+    earlier build" when nothing entering the ideas image changed in between, and still DIFFERS on any real change."""
+    source = cli.overview(environ={})
+    live = _live_from(source)
+    live["version"] = {"commit": "aaaa1111deadbeef"}
+    git = _Git(paths, code)
+    same = lambda built, expected: cli.ideas_code_unchanged(built, expected, run=git)   # noqa: E731
+    report = cli.verify_policy(live, source, expect_sha="bbbb2222", same_code=same)
+    row = next(r for r in report["rows"] if r["id"] == "running_commit")
+    assert row["result"] == result and report["ok"] is (result == "OK")
+    assert git.calls[0][-2:] == ["aaaa1111deadbeef", "bbbb2222"]
+    assert ("same code, earlier build" in row.get("why", "")) is (result == "OK")
+    assert cli.ideas_code_unchanged("not-a-sha", "bbbb2222", run=git) is None
+
+
 # --- T-1915: the Tracker's own settings and the host ops.conf values are verified, not UNVERIFIED ----------------
 TRACKER_IDS = ("alerts.tracker_quote_age", "alerts.personal_quote_age")   # T-2122: personal_plan_exit deleted
 HOST_IDS = ("ops.owner_restart_budget", "ops.freeze_start", "ops.freeze_end")

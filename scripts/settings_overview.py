@@ -14,8 +14,11 @@ Also imported by scripts/go_no_go.py for the "Your limits at a glance" block at 
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
+import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -25,6 +28,9 @@ sys.path.insert(0, str(ROOT / "core"))
 
 from ideas import settings_overview as so  # noqa: E402
 from ideas.config import trading_db_path  # noqa: E402  T-1251: the ideas store's place, from its owner
+
+sys.path.insert(0, str(HERE))
+from git_env import strip_git_env  # noqa: E402  (T-1628: never inherit GIT_DIR / GIT_WORK_TREE)
 
 GROUPS = ("limits", "rules", "engine", "alerts", "data", "ops", "safety")
 # T-887: no 1R, daily budget, trades-per-day or opening-window tile (personal rules removed, T-882 / T-874)
@@ -149,13 +155,40 @@ def fetch_live(base_url: str, timeout: float = 20.0) -> dict:
     return out
 
 
-def verify_policy(live: dict, source: dict, expect_sha: str | None = None) -> dict:
+def ideas_code_unchanged(built: str, expected: str, *, repo: Path = ROOT, run=subprocess.run) -> bool | None:
+    """T-2587: True when no file that enters the ideas image changed between the commit ideas was built from and the
+    recorded commit (git diff, mapped by hotfix_plan.services_of: ideas' own paths, shared core code, or anything
+    unknown counts as changed); False when one did; None when git cannot tell (an unknown commit): never assumed."""
+    sha = re.compile(r"[0-9a-f]{7,40}")
+    if not (sha.fullmatch(built or "") and sha.fullmatch(expected or "")):
+        return None
+    try:
+        out = run(["git", "-C", str(repo), "diff", "--name-only", built, expected], capture_output=True, text=True,
+                  timeout=60, env=strip_git_env())
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    plan = _hotfix_plan()
+    return not any(plan.services_of(p) & {"ideas", "*shared", "*unknown"} for p in out.stdout.splitlines() if p.strip())
+
+
+def _hotfix_plan():
+    spec = importlib.util.spec_from_file_location("hotfix_plan_settings", HERE / "hotfix_plan.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def verify_policy(live: dict, source: dict, expect_sha: str | None = None, same_code=None) -> dict:
     """T-1151: compare the deployed EFFECTIVE policy with the repo source, read-only.
 
     Checked: every SAFETY_LIMIT setting (live value must equal its documented default, else DIFFERS with the live origin
     as the reason), every removed personal limit (NOT_ENFORCED with a null default must still be null) and the running
     commit (T-2122: no trading mode exists any more). A missing read or row is UNVERIFIED. ``ok`` is False on any
-    DIFFERS or UNVERIFIED (fail closed). Secrets are never read: the overview reports them as set / not set only."""
+    DIFFERS or UNVERIFIED (fail closed). Secrets are never read: the overview reports them as set / not set only.
+    ``same_code(built, expected)`` (T-2587, ideas_code_unchanged): a running commit that differs from the record is OK,
+    explained as "same code, earlier build", only when it answers True."""
     rows: list[dict] = []
     live_rows = {r["id"]: r for r in (live.get("overview") or {}).get("settings") or []}
     tracker = (live.get("tracker") or {}).get("settings") or {}
@@ -186,14 +219,22 @@ def verify_policy(live: dict, source: dict, expect_sha: str | None = None) -> di
                      "source_value": src.get("value"), "expected": expected, "live": got.get("value"),
                      "live_origin": got.get("origin"), "kind": "removed limit" if removed else "safety"})
     commit = (live.get("version") or {}).get("commit")
+    why = None
     if commit is None:
         sha_result = "UNVERIFIED"
     elif expect_sha:
         n = min(len(commit), len(expect_sha))
         sha_result = "OK" if n >= 7 and commit[:n] == expect_sha[:n] else "DIFFERS"
+        # T-2587: a deploy that did not change ideas keeps its running container (T-1707 restart plan), so /version names
+        # the earlier build. That is the same code only when nothing entering the ideas image changed in between.
+        if sha_result == "DIFFERS" and n >= 7 and same_code is not None and same_code(commit, expect_sha) is True:
+            sha_result = "OK"
+            why = (f"same code, earlier build: ideas runs the build of {commit[:8]}; nothing that enters the ideas image "
+                   f"changed up to {expect_sha[:8]}")
     else:
         sha_result = "OK"
-    rows.append({"id": "running_commit", "result": sha_result, "expected": expect_sha, "live": commit})
+    rows.append({"id": "running_commit", "result": sha_result, "expected": expect_sha, "live": commit,
+                 **({"why": why} if why else {})})
     return {"ok": all(r["result"] == "OK" for r in rows), "rows": rows,
             "versions": (live.get("overview") or {}).get("versions"), "read_only": True}
 
@@ -210,7 +251,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.verify_live:
         envs = json.loads((ROOT / "deploy" / "docker" / "environments.json").read_text(encoding="utf-8"))["environments"]
         base = envs[args.verify_live]["url"].rstrip("/")   # the web app; its read proxy reaches each service
-        report = verify_policy(fetch_live(base), overview(environ={}), args.expect_sha)
+        report = verify_policy(fetch_live(base), overview(environ={}), args.expect_sha, same_code=ideas_code_unchanged)
         if args.json:
             print(json.dumps(report, indent=1, default=str))
         else:

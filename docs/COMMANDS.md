@@ -312,10 +312,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Install-Volume
 #   cmd /c "docker exec marketmind-prod-broker python -m src.services.news_history_export | docker exec -i marketmind-prod-ai ai-router news archive-import -"
 #   cmd /c "docker exec marketmind-prod-broker python -m src.services.news_history_export | docker exec -i marketmind-prod-ai ai-router news archive-import --verify-only -"
 # Keep the verify JSON (per-date counts, both hashes, parity) as the owner's evidence before the server collector and news.db are retired.
-# T-1449 backup encryption: create the key ONCE (owner; prints only a key id, never the key; never overwrites), then keep
-# a second copy of local-data\docker\secrets\backup-key OFF this PC (without it no backup can be read if the PC dies).
-# Until it exists, snapshots and after-close copies stay unencrypted and say so (warning / incident).
-#   docker run --rm --network none -v D:/MarketMind/local-data/docker/secrets:/k marketmind/ideas:prod python -m data_backup.snapshot keygen --key-file /k/backup-key
 # The external-disk copy: the newest verified backup (nightly snapshot with DRILL_OK, or after-close copy) to another
 # drive, SHA-256 checked there, newest 2 kept (-Keep). Stops nothing. Exit 2 = drive not attached. Double-click
 # Backup-MarketMind-Data.cmd does the same. -Verify <folder> re-checks a copy
@@ -506,8 +502,9 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
 ## Cleanup
 
 ```powershell
-# Docker build cache down to 6 GB (keeps recent layers, so the next deploy stays quick)
-docker builder prune -f --max-used-space 6gb
+# Docker build cache down to the 10 GB cap (T-2315; keeps recent layers and the pip/npm caches, so the next deploy stays
+# quick). Never `docker builder prune -a` / without a limit: that drops the dependency caches too
+docker builder prune -f --max-used-space 10gb
 # Leftover gate folders in WSL
 wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/run-gate.sh --cleanup   # never touches a running gate (T-1561)
 ```

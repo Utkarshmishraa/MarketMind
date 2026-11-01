@@ -132,6 +132,20 @@ def test_no_record_yet_falls_back_to_last_good(tmp_path, monkeypatch):
     assert "every service dddd4444 (last-good.txt)" in "\n".join(host.lines)
 
 
+def test_t2587_the_morning_start_shows_only_services_of_the_list_not_retired_record_keys(tmp_path, monkeypatch):
+    """The live desired.json still named decisions and server (renamed by T-2508) and `mm start` printed them as if
+    they ran. Only services.json's app services are started and shown."""
+    smoke = tmp_path / "deploy-smoke"
+    record(smoke, {**{s: "aaaa1111" for s in APP}, "decisions": "0ld0ld00", "server": "0ld0ld00"})
+    record(smoke, {"collector": "cccc3333"}, name=rc.DESIRED_COLLECTOR_FILE)
+    monkeypatch.setattr(rc, "ai_always", lambda data_root=None: False)
+    host = Host(MON)
+    assert rc.do_start(host, state_dir=tmp_path / "watchdog", wait_login=False, smoke_dir=smoke) == 0
+    start = next(line for line in host.lines if "from the desired-stack record" in line)
+    assert "decisions" not in start and "server" not in start and "0ld0ld00" not in start
+    assert all(f"{s} aaaa1111" in start for s in APP)
+
+
 def held(_path) -> bool:
     return True
 
