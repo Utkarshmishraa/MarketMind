@@ -1344,59 +1344,6 @@ body {
   background: #0e1116;
 }
 
-.candle-chart-wrap {
-  width: 100%;
-}
-
-.chart-overlay-bar {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--border);
-  background: #151a21;
-}
-
-.overlay-btn {
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  padding: 4px 10px;
-  font-size: 12px;
-  font-family: var(--font-mono);
-  cursor: pointer;
-  transition: background 0.15s;
-}
-
-.overlay-btn.on {
-  background: rgba(255,255,255,0.06);
-}
-
-.indicator-panels-row {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 0;
-  border-top: 1px solid var(--border);
-}
-
-.indicator-panel {
-  padding: 8px 10px;
-  border-right: 1px solid var(--border);
-  background: #0e1116;
-}
-
-.indicator-panel:last-child { border-right: 0; }
-
-.indicator-label {
-  font-size: 12px;
-  color: var(--muted);
-  font-family: var(--font-mono);
-  margin-bottom: 4px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
 /* SR levels */
 .section-sub-title {
   font-size: 13px;
