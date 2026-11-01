@@ -10,7 +10,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 DOCKER = ROOT / "deploy" / "docker"
 DEBUG = DOCKER / "compose.dev-debug.yaml"
-PROD_COMPOSE = ["compose.yaml", "compose.feed.yaml", "compose.ai-always.yaml", "compose.tools.yaml"]
+PROD_COMPOSE = ["compose.yaml", "compose.feed.yaml", "compose.ai-always.yaml"]
 DEBUG_PORT = 5678
 
 
