@@ -47,7 +47,8 @@ from ideas.ideas.entries import IDEA_ENTRY_EVENTS, label_late_entries, log_late_
 from ideas.ideas.ranking import bias_level_distance, equity_shortfall
 from ideas.ideas.staged import (choose_staged_contract, find_breakout_at, find_watch, first_stage,  # noqa: F401
                                        index_levels, is_index_symbol, simulate_staged, special_session_skip,
-                                       NO_LIQUID_STRIKE, QUOTE_PENDING, QUOTE_PENDING_TEXT, StrikeLiquidity)
+                                       NO_LIQUID_STRIKE, QUOTE_PENDING, QUOTE_PENDING_TEXT, StrikeLiquidity,
+                                       watch_near_miss)
 from ideas.ideas.series import IST, Bar
 from ideas.ideas.simulate import contract_payload, session_close_at, simulate_equity, simulate_options
 from ideas.ideas.equity import set_instrument_ticks
@@ -1849,6 +1850,7 @@ class IdeasService:
                                              lane_deadline)
                 await self._prefetch_profiles(batch, ready, today, session_start, at, urgent, lane_deadline, params)
                 plans = []
+                near_misses: list[tuple[str, dict]] = []
                 for (symbol, token, root), ok in zip(batch, ready):
                     if not ok:
                         counts["skipped"] += 1
@@ -1872,10 +1874,15 @@ class IdeasService:
                             spot = setup.spot_at_watch if setup else signal[1] if signal else None
                             if spot is not None:
                                 spots.append((side, spot))
+                            if live and symbol in index_syms:   # T-2040: which watch condition held this side back
+                                closed = [b for b in bars if b.ts + timedelta(minutes=1) <= at]
+                                near_misses.append((symbol, watch_near_miss(symbol, prev, closed, side, params["staged"])))
                     except Exception as exc:   # noqa: BLE001 - P3: this symbol does nothing this pass
                         self._card_failed(symbol, "stage", exc, today)
                         continue
                     plans.append((symbol, root, prev, bars, spots, profile))
+                if near_misses:   # T-2040: recording only, off the event loop; a failed write never stops the pass
+                    await asyncio.to_thread(self._record_near_misses, near_misses, at, today)
                 # T-2013: one option-quote read for every candidate strike of this chunk; the chooser then takes only
                 # a liquid strike (none = no new idea, recorded NO_LIQUID_STRIKE in state.strike_liquidity)
                 strike_liq = await self._strike_liquidity(plans, contracts, today, params, ideas_today, index_syms)
@@ -1950,6 +1957,16 @@ class IdeasService:
             strike_quote_pending=sum(1 for v in refused.values()
                                      if v.get("session") == today.isoformat() and v.get("reason") == QUOTE_PENDING))
         return [] if commit is not None else armed_ideas + screen_ideas
+
+    def _record_near_misses(self, rows: list[tuple[str, dict]], at: datetime, today: date) -> None:
+        """T-2040: append each index side's watch-rule near miss to the idea journal (a row only when the blocking
+        condition changed). Recording only; a failed write is logged, never raised into the pass."""
+        from ideas.ideas import journal
+        for symbol, trace in rows:
+            try:
+                journal.record_near_miss(self.store, symbol, trace, at, today)
+            except Exception:  # noqa: BLE001 - research record only: the pass carries on
+                _log.warning("index_near_miss_record_failed symbol=%s side=%s", symbol, trace.get("side"), exc_info=True)
 
     def _card_failed(self, symbol: str, stage: str, exc: BaseException, today: date) -> None:
         """P3 (23 Oct 13:27-14:06: one NIFTY INDEX_PLAN ValueError aborted every fast pass for 39 minutes): one card's

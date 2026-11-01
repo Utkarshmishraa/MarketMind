@@ -97,6 +97,17 @@ _MIGRATIONS = [Migration(1, "journal and alert history", sql=(
         """CREATE TRIGGER IF NOT EXISTS trade_evidence_log_no_delete BEFORE DELETE ON trade_evidence_log
           BEGIN SELECT RAISE(ABORT, 'trade_evidence_log is append-only (T-2591)'); END""",
         "CREATE INDEX IF NOT EXISTS alerts_position ON alerts(position_id)",
+    )),
+    # T-2040: per-condition near misses of the index staged watch rule (journal.record_near_miss): one append-only row
+    # each time the condition that holds a side back changes in a session (previous-day level, hold, start / latest
+    # time, VWAP), with the trace of staged.watch_near_miss. Recording only: nothing decides on it.
+    Migration(8, "index near misses (T-2040)", sql=(
+        """CREATE TABLE IF NOT EXISTS index_near_misses (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, mode TEXT NOT NULL, session TEXT NOT NULL, symbol TEXT NOT NULL,
+          side TEXT NOT NULL CHECK (side IN ('CE','PE')), at TEXT NOT NULL, blocked_by TEXT, trace_json TEXT NOT NULL)""",
+        "CREATE INDEX IF NOT EXISTS index_near_misses_session ON index_near_misses(session, symbol, side, id)",
+        """CREATE TRIGGER IF NOT EXISTS index_near_misses_no_update BEFORE UPDATE ON index_near_misses
+          BEGIN SELECT RAISE(ABORT, 'index_near_misses is append-only (T-2040)'); END""",
     ))]
 
 
