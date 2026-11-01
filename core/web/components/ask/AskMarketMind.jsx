@@ -8,7 +8,7 @@
 // T-2524: loaded on first use by the shell's launcher (./AskLauncher.jsx), which hands over its first request (openWith).
 import {useCallback, useEffect, useReducer, useRef, useState} from 'react';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
-import {ASK_PATH, EVIDENCE_PATH, askBody, askReducer, factRows, initialAsk, providerLabel, sourceLines} from '@/lib/ask-marketmind';
+import {ASK_PATH, EVIDENCE_PATH, askBody, askReducer, citeMark, factRows, initialAsk, providerLabel, sourceLines} from '@/lib/ask-marketmind';
 import {ASK_EVENT, symbolFromSearch} from '@/lib/ask-open';
 import AskButton from './AskButton';
 import styles from './AskMarketMind.module.css';
@@ -57,7 +57,9 @@ function Answer({turn}) {
   return (
     <section className={styles.answer} aria-label="AI answer" aria-live="polite" data-testid="ask-answer">
       {turn.answerState === 'waiting' ? <p className={styles.dim} role="status">The local AI is writing (checked sentence by sentence)…</p> : null}
-      {turn.sentences.length ? <p>{turn.sentences.join(' ')}</p> : null}
+      {/* T-2458: each sentence with what it rests on (library source numbers, MarketMind fact names) */}
+      {turn.sentences.length ? <p>{turn.sentences.map((s, k) => { const mark = citeMark(turn.citations?.[k]);
+        return <span key={k} data-sentence={k}>{s}{mark ? <sup className={styles.dim} data-cite={k}> {mark}</sup> : null}{' '}</span>; })}</p> : null}
       {turn.withheld ? <p className={styles.withheld}>{turn.withheld}</p> : null}
       {turn.answerState === 'unavailable' && turn.reason ? <p className={styles.dim} data-testid="ask-ai-off">{turn.reason}</p> : null}
       {sources.length ? (

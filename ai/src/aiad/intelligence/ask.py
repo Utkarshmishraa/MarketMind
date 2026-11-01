@@ -88,6 +88,35 @@ def checked_sentences(text: str, evidence: Any) -> tuple[list[str], str | None]:
     return passed, None
 
 
+# T-2458: the words a sentence must share with a library row (besides a figure) for that row to be cited; a few
+# common words of every answer never count.
+_CITE_WORD = re.compile(r"[a-z][a-z0-9&-]{3,}")
+_CITE_STOP = frozenset({"this", "that", "with", "from", "have", "been", "were", "which", "their", "about", "there",
+                        "after", "than", "into", "over", "under", "more", "less", "also", "only", "what", "when",
+                        "where", "while", "said", "says", "will", "would", "could", "shows", "show", "data", "today",
+                        "market", "marketmind", "facts", "evidence", "available", "share", "shares", "stock", "index"})
+CITE_SHARED_WORDS = 2
+
+
+def _cite_words(text: str) -> set[str]:
+    return set(_CITE_WORD.findall(str(text or "").lower())) - _CITE_STOP
+
+
+def citations_for(sentence: str, facts_items: dict[str, Any], library_rows: list[dict]) -> dict[str, list]:
+    """T-2458: what one checked sentence rests on. ``sources``: the 1-based numbers of the library rows it cites (the
+    answer's ``sources`` list, same order); a row is cited when it holds a figure of the sentence or shares at least
+    CITE_SHARED_WORDS words with it. ``facts``: the names of MarketMind's facts (price, levels, trend, ...) that hold a
+    figure of the sentence or whose name the sentence uses. Deterministic: never the model's own claim."""
+    words = _cite_words(sentence)
+    sources = [k for k, row in enumerate(library_rows, 1)
+               if grounding.supported_figures(sentence, [row.get("title"), row.get("excerpt")])
+               or len(words & _cite_words(f"{row.get('title') or ''} {row.get('excerpt') or ''}")) >= CITE_SHARED_WORDS]
+    facts = [name for name, item in (facts_items or {}).items()
+             if isinstance(item, dict) and item.get("available") is not False
+             and (grounding.supported_figures(sentence, item) or set(name.lower().split("_")) & words)]
+    return {"sources": sources, "facts": facts}
+
+
 def subject_of(symbol: Any, facts: dict[str, Any]) -> str | None:
     raw = symbol if isinstance(symbol, str) and symbol.strip() else facts.get("symbol")
     value = str(raw or "").strip().upper()
@@ -167,7 +196,7 @@ def answer(conn: sqlite3.Connection, client: str, question: str, facts: dict[str
     facts = facts if isinstance(facts, dict) else {}
     subject = subject_of(symbol, facts)
     base: dict[str, Any] = {"conversation_id": conversation_id, "question": question, "subject": subject,
-                            "advisory": True, "sentences": [], "sources": [], "withheld": None}
+                            "advisory": True, "sentences": [], "citations": [], "sources": [], "withheld": None}
     try:
         check_context(facts)
     except ContextRejected as exc:
@@ -192,8 +221,12 @@ def answer(conn: sqlite3.Connection, client: str, question: str, facts: dict[str
     if not isinstance(text, str) or not text.strip():
         reason = (result.withheld or {}).get("reason") or "; ".join(result.warnings[:2]) or "the AI gave no answer"
         remember(conn, conversation_id, client, subject, question, [], reason, provider["name"], provider["model"])
-        return {**base, "available": False, "reason": reason, "sentences": lead}
+        return {**base, "available": False, "reason": reason, "sentences": lead,
+                "citations": [{"sources": [], "facts": []} for _ in lead]}
     sentences, withheld = checked_sentences(text, evidence)
     remember(conn, conversation_id, client, subject, question, sentences, withheld, provider["name"], provider["model"])
-    return {**base, "available": bool(sentences), "sentences": lead + sentences, "withheld": withheld,
-            **({} if sentences else {"reason": withheld})}
+    # T-2458: each sentence names what it rests on (library row numbers, fact names); the fixed advice line rests on none
+    citations = [{"sources": [], "facts": []} for _ in lead] + [citations_for(s, evidence["facts"], library_rows)
+                                                                for s in sentences]
+    return {**base, "available": bool(sentences), "sentences": lead + sentences, "citations": citations,
+            "withheld": withheld, **({} if sentences else {"reason": withheld})}

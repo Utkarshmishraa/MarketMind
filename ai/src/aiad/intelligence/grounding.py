@@ -99,6 +99,15 @@ def _matches(fig: Figure, candidates: list[float], strict: bool = False) -> bool
     return False
 
 
+def supported_figures(text: str, evidence: Any) -> list[str]:
+    """T-2458: the figures stated in ``text`` (trivial small integers left out) that ``evidence`` holds: what a
+    sentence's citation of that evidence rests on."""
+    candidates = context_numbers(evidence)
+    return [fig.raw for fig in figures_in(text)
+            if not (fig.decimals == 0 and not fig.percent and abs(fig.value) in TRIVIAL_INTEGERS)
+            and _matches(fig, candidates)]
+
+
 def ungrounded(texts: list[str], evidence: Any) -> list[str]:
     """Figures stated in `texts` that no evidence value supports. Empty list means fully grounded."""
     candidates = context_numbers(evidence)
