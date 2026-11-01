@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import sqlite3
 
-from src.api.routes import router
+from fastapi.routing import iter_route_contexts  # FastAPI >= 0.137 keeps included routers as a tree
+
+from src.app_factory import create_app
 from src.services import wealth_db
 
 
 def _paths() -> set[str]:
-    return {getattr(route, "path", "") for route in router.routes}
+    return {route.path for route in iter_route_contexts(create_app().routes)}
 
 
 def test_the_server_has_no_manual_holdings_route():

@@ -218,7 +218,7 @@ describe('T-2532 nothing is dropped: each moved sentence is one click away (the 
   const SENTENCES = {
     'System › Health': ['Kite login needed: the token has expired', 'Market closed: last update 23 h 49 min ago; nothing new until the next session',
       'No session today (weekend or exchange holiday): no recording expected'],
-    'System › Kite and accounts': ['Kite API use is under 80% of every limit', 'MCP not running? Paste your holdings JSON directly'],
+    'System › Kite and accounts': ['Kite API use is under 80% of every limit', 'MarketMind includes mutual fund holdings in portfolio analysis'],
     'System › Services and jobs': ['Backtest: Families answers in 7.1 s (budget 500 ms)', 'Ticks today: 0 accepted, 0 rejected',
       'Machine can close at ~18:10 IST once the backups finish.'],
     'System › Storage and settings': ['Sizes are measured by this machine’s watchdog every 6 hours'],
