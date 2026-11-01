@@ -137,6 +137,17 @@ def _cleanup(raw: dict | None, now: datetime) -> tuple[dict | None, str | None]:
     return {**out, "text": text}, None
 
 
+def _snapshot_fields(snap: Any) -> dict:
+    """T-1558: the survey's snapshot rule (storage_survey.snapshot_rule, from the store registry) as the row's
+    ``in_nightly_snapshot`` (False: left out on purpose; None: an older survey that did not say) and its words."""
+    if not isinstance(snap, dict) or not isinstance(snap.get("excluded"), bool):
+        return {"in_nightly_snapshot": None, "snapshot_note": None, "snapshot_why": None}
+    if not snap["excluded"]:
+        return {"in_nightly_snapshot": True, "snapshot_note": None, "snapshot_why": None}
+    return {"in_nightly_snapshot": False, "snapshot_note": snap.get("shown") or "Not in the nightly backup",
+            "snapshot_why": snap.get("why") or None}
+
+
 def _store_row(raw: dict, history: list[dict], today: str, now: datetime) -> dict:
     ret = raw.get("retention") or {}
     cleanup, cleanup_why = _cleanup(raw.get("cleanup"), now)
@@ -149,7 +160,7 @@ def _store_row(raw: dict, history: list[dict], today: str, now: datetime) -> dic
            "kept_forever": bool(ret.get("forever")),
            "kept_days": ret.get("value") if isinstance(ret.get("value"), int) and not isinstance(ret.get("value"), bool)
            and ret.get("value", 0) > 0 and not ret.get("forever") else None,
-           "last_cleanup": cleanup}
+           "last_cleanup": cleanup, **_snapshot_fields(raw.get("snapshot"))}
     growth, basis = store_growth(row["id"], history, raw.get("recent_bytes_by_day"), today) \
         if raw.get("state") == "ok" else (None, "unknown: the store was not read")
     row["growth_bytes_per_day"], row["growth_basis"] = (round(growth) if growth is not None else None), basis

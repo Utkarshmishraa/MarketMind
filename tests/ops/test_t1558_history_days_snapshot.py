@@ -127,3 +127,27 @@ def test_the_safety_cli_reads_the_one_list(monkeypatch):
     monkeypatch.delitem(sys.modules, "data_backup.snapshot", raising=False)
     assert VC.cache_skips() == frozenset(sn.SKIPPED_FILES)
     assert "skip_files=cache_skips()" in (ROOT / "deploy" / "docker" / "volume_copy.py").read_text(encoding="utf-8")
+
+
+# ---- T-1558 on screen (live check Sun 1 Nov 2026): System > Storage listed the cache with no word of the exclusion ------
+# Root cause: the storage survey carried each store's retention and clean-up but not its registry ``snapshot`` entry, so
+# GET /api/operations/storage had no excluded flag. The survey now carries it (storage_survey.snapshot_rule, the same
+# registry entry cache_exclusions reads), and the decisions service's row says it (ideas/storage_view.py).
+SS = _load("t1558_survey", ROOT / "core" / "data_backup" / "storage_survey.py")
+
+
+def test_the_survey_carries_the_registry_exclusion(tmp_path):
+    by_id = {s["id"]: s for s in STORES}
+    vol = tmp_path / "insight-data-state"
+    vol.mkdir()
+    (vol / "history_days.sqlite3").write_bytes(b"cache")
+    listing = {"insight-data-state": SS.walk_volume(vol)}
+    row = SS.measure_store(by_id["history-days-cache"], tmp_path, listing, None, "2026-11-01")
+    assert row["state"] == "ok"
+    assert row["snapshot"] == {"excluded": True, "why": by_id["history-days-cache"]["snapshot"]["why"],
+                               "shown": "Not in the nightly backup: it can be fetched again from Kite"}
+    # the stores the survey calls excluded are exactly the files the snapshot leaves out: the one list is the registry
+    excluded = {s["id"] for s in STORES if SS.snapshot_rule(s)["excluded"]}
+    assert {f"{s['volume']}/{p}" for s in STORES if s["id"] in excluded for p in s["paths"]} == set(sn.SKIPPED_FILES)
+    kept = next(s for s in STORES if s["id"] not in excluded)
+    assert SS.snapshot_rule(kept) == {"excluded": False, "why": None, "shown": None}

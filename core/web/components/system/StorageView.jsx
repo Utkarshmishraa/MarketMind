@@ -33,7 +33,8 @@ const COLUMNS = [
   {key: 'held', header: 'Days held', render: row => <span title={row.range || undefined}>{row.held}</span>},
   {key: 'size', header: 'Size', align: 'end'},
   {key: 'growth', header: 'Growth a day', align: 'end'},
-  {key: 'kept', header: 'Kept', render: row => <span title={row.settingTitle}>{row.kept}</span>},
+  {key: 'kept', header: 'Kept', render: row => <><span title={row.settingTitle}>{row.kept}</span>
+    {row.backupNote ? <small className={styles.muted} data-testid="storage-backup-note" title={row.backupWhy} style={{display: 'block'}}>{row.backupNote}</small> : null}</>},
 ];
 
 const EMPTY = 'No storage survey yet: the host measures the stores every 6 hours.';

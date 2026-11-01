@@ -17,7 +17,7 @@ describe('T-1516 storage model', () => {
 
   it('keeps the service order (act / check first) and says each row in words', () => {
     const rows = storeRows(STORAGE, NOW);
-    expect(rows.map(r => [r.id, r.word])).toEqual([['news', 'Check'], ['spool', 'Check'], ['decisions', 'OK'], ['tapes', 'OK'], ['backtest', 'OK']]);
+    expect(rows.map(r => [r.id, r.word])).toEqual([['news', 'Check'], ['spool', 'Check'], ['decisions', 'OK'], ['tapes', 'OK'], ['backtest', 'OK'], ['history-days-cache', 'OK']]);
     const spool = byId(rows).spool;
     expect([spool.held, spool.range, spool.size, spool.growth, spool.kept]).toEqual(['7 days', '17 Oct – 23 Oct', '1.3 GB', '+41.4 MB', '3 days']);
     const news = byId(rows).news;
@@ -37,7 +37,7 @@ describe('T-1516 storage model', () => {
     expect(storageKpis(STORAGE, {now: NOW}).map(x => x.id)).toEqual(['backups', 'docker', 'backupdrive', 'stored']);
     expect(k.backups).toMatchObject({value: 'Failed', change: 'Nightly snapshot', state: 'crit'});
     expect(k.docker).toMatchObject({value: '200 GB', state: 'ok', change: 'over a year left'});
-    expect(k.stored).toMatchObject({value: sizeText(STORAGE.total_bytes), change: '5 stores', state: 'act', asOf: STORAGE.measured_at});
+    expect(k.stored).toMatchObject({value: sizeText(STORAGE.total_bytes), change: '6 stores', state: 'act', asOf: STORAGE.measured_at});
     expect(headline(STORAGE)).toMatchObject({tone: 'crit', word: 'Act now'});
     expect(backupRows(STORAGE, NOW)[0]).toMatchObject({id: 'nightly', word: 'Failed', tone: 'crit', when: 'last good 22 Oct 04:30'});
     expect(diskRows(STORAGE).map(d => d.id)).toEqual(['docker', 'backup']);
@@ -49,5 +49,18 @@ describe('T-1516 storage model', () => {
     const empty = {...STORAGE, stores: [], total_bytes: null};
     expect(byId(storageKpis(empty, {now: NOW})).stored).toMatchObject({value: null, reason: 'no storage survey yet'});
     expect(storeRows(empty)).toEqual([]);
+  });
+
+  // T-1558 (live check 1 Nov 2026): the history cache is left out of the nightly snapshot, but its row said nothing
+  it('a store left out of the nightly backup says so in plain words; a backed-up or unsaid one does not', () => {
+    const rows = byId(storeRows(STORAGE, NOW));
+    const cache = rows['history-days-cache'];
+    expect(cache.backupNote).toBe('Not in nightly backup');   // the face (a glance, T-2532); the sentence is its tooltip
+    expect(cache.backupWhy).toBe('Not in the nightly backup: it can be fetched again from Kite');
+    expect(Object.fromEntries(cache.detail)['Nightly backup']).toBe('Not in the nightly backup: it can be fetched again from Kite');
+    expect(rows.backtest.backupNote).toBe('');
+    expect(Object.fromEntries(rows.backtest.detail)['Nightly backup']).toBe('Included');
+    expect(rows.tapes.backupNote).toBe('');
+    expect(Object.fromEntries(rows.tapes.detail)['Nightly backup']).toBeUndefined();   // an older survey: not said
   });
 });
