@@ -70,6 +70,46 @@ export function placeCards(heights, wants, cols, gap = 0) {
   return {places, ends};
 }
 
+// T-2555 (the shared blocker of T-2555..T-2565: the grid drew no card before it knew the browser width, so no page could
+// show its cards' titles and loading skeletons on the first paint): before the width is known the grid draws every card
+// in the CSS flow (ui.css .ui-grid[data-grid-flow]: the breakpoint's columns, fitted to the grid by auto-fill like
+// fitCols, rows as tall as their tallest card). flowPlaces reads where that flow drew each card: `boxes` = each card's
+// {left, top} inside the grid, `tracks` = the drawn column widths, `gap` = the column gap. Returns {col, top, w} per card
+// (placeCards' shape; `wants` as there) and the column count, or null when the tracks are not known.
+export function flowPlaces(boxes, wants, tracks, gap = 0) {
+  const ws = (tracks || []).map(Number);
+  if (!ws.length || ws.some(w => !(w >= 0))) return null;
+  const g = Math.max(0, Number(gap) || 0);
+  const starts = [];
+  ws.forEach((w, i) => starts.push(i ? starts[i - 1] + ws[i - 1] + g : 0));
+  const places = (boxes || []).map((box, i) => {
+    const left = Number(box?.left) || 0;
+    let col = 0;
+    starts.forEach((s, k) => { if (Math.abs(s - left) < Math.abs(starts[col] - left)) col = k; });
+    const w = Math.min(ws.length - col, Math.max(1, Math.floor(Number((wants || [])[i])) || 1));
+    return {col, top: Math.max(0, Math.round(Number(box?.top) || 0)), w};
+  });
+  return {cols: ws.length, places};
+}
+
+// The measured placement keeps the flow's columns (so no card moves when the width arrives) while it is the same grid:
+// the same column count and the same cards in the same order. With every card at its flow height it keeps the flow's
+// places exactly; once a height changes (its data arrived, a fold) each card stays in its column and sits one gap under
+// the card above it there (a wide card under the lowest of its columns), so a card only moves down or up its own
+// column, never across. A new column count or card set ends it (placeCards from then on). Returns the places or null.
+export function keepFlow(flow, cols, ids, heights, gap = 0) {
+  if (!flow || flow.cols !== cols || flow.ids.length !== ids.length) return null;
+  for (let i = 0; i < ids.length; i += 1) if (flow.ids[i] !== ids[i]) return null;
+  if (heights.every((h, i) => flow.heights[i] === h)) return flow.places;
+  const g = Math.max(0, Number(gap) || 0);
+  const ends = new Array(cols).fill(0);
+  return flow.places.map((p, i) => {
+    const top = Math.max(...ends.slice(p.col, p.col + p.w));
+    for (let k = p.col; k < p.col + p.w; k += 1) ends[k] = top + Math.max(0, Number(heights[i]) || 0) + g;
+    return {col: p.col, top, w: p.w};
+  });
+}
+
 export function fillRows(wants, cols) {
   const c = Math.max(1, Math.floor(Number(cols)) || 1);
   const ws = (wants || []).map(w => Math.min(c, Math.max(1, Math.floor(Number(w)) || 1)));

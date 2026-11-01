@@ -345,6 +345,14 @@ function Ladder({p, open}) {
  * The selected trade as template cards (T-1394 3.3: half-height; "more" grows a card or opens the drawer; the title
  * opens the drawer). Every fact of the old seven-step file is in one of them; nothing is computed here.
  */
+/** T-2559: while the trades and positions are being read (no trade to select yet) the trade's cards show their titles and
+ *  the shared loading skeleton (an open trade's cards, the usual first selection), never a blank box. */
+export const PENDING_TRADE_CARDS = Object.freeze([['targets', 'Targets & stop'], ['now', 'Now'], ['stop', 'At the stop'], ['plan', 'Your plan and GTT'],
+  ['trade', 'Fills and orders'], ['events', 'Events'], ['basis', 'How the money is counted']]);
+export function pendingTradeCards() {
+  return PENDING_TRADE_CARDS.map(([id, title]) => ({id, title, body: <Loading label={`Loading ${title}`} lines={2} />}));
+}
+
 export function tradeCards(row, ctx) {
   if (!row) return [];
   const p = row.p, open = row.kind === 'open';

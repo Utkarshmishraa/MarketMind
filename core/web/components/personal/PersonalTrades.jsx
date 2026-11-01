@@ -37,7 +37,7 @@ import {layoutPhase} from '@/lib/poll-cadence';
 import {useShellSession} from '@/lib/shell-session';
 import {GLOSSARY} from './teaching';
 import {EVENING_NOTES_ANCHOR} from './evening-notes';
-import {Tag, TradeHead, tradeCards} from './TradeFile';
+import {Tag, TradeHead, pendingTradeCards, tradeCards} from './TradeFile';
 import {useContractQuickView} from '@/components/chart/quick-view-context';
 import styles from './PersonalTrades.module.css';
 import Loading from '@/components/ui/Loading';
@@ -289,7 +289,9 @@ export function PersonalTradesView(props) {
   const selected = rows.find(r => r.id === selectedId) || null;
   // T-1472: the grid's column count (beside the list) sizes the Targets & stop card: 2 rows in 2 columns, 3 in 3
   const gridCols = useGridCols(true);
-  const cards = useMemo(() => tradeCards(selected, {...ctx, gridCols, tradeFileError: props.tradeFileError}), [selected, ctx, gridCols, props.tradeFileError]);
+  const pending = Boolean(props.loading) && !selected;   // T-2559: the trade's cards with titles and skeletons while read
+  const cards = useMemo(() => (pending ? pendingTradeCards() : tradeCards(selected, {...ctx, gridCols, tradeFileError: props.tradeFileError})),
+    [pending, selected, ctx, gridCols, props.tradeFileError]);
   const glossary = <section data-testid="pt-glossary"><h3>Words on this page</h3><dl>{GLOSSARY.map(([term, what, why, src]) => <div key={term}><dt>{term}</dt><dd>{plainText(what)} {plainText(why)} <span className={styles.dim} title={plainText(src) !== src ? src : undefined}>{plainText(src)}</span></dd></div>)}</dl></section>;
   const withGlossary = cards.map(c => (c.id === 'basis' ? {...c, detail: <>{c.detail}{glossary}</>} : c));
   const showTrade = tab === 'today' || view === 'trade';

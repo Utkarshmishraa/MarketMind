@@ -11,7 +11,7 @@
 // "more" shows a card's extra detail in place; the title opens the drawer. Presentation only.
 import {useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
 import {LAYOUT} from '@/lib/ui-layout.js';
-import {fillRows, fitCols, gridCols, placeCards} from '@/lib/ui-core/breakpoint.js';
+import {fillRows, fitCols, flowPlaces, gridCols, keepFlow, placeCards} from '@/lib/ui-core/breakpoint.js';
 import {ageChip} from '@/lib/ui-core/age.js';
 import {applyOrder, foldSummary, moveBy, moveTo} from '@/lib/ui-core/viewer-prefs.js';
 import {useDrawer} from './Drawer';
@@ -92,16 +92,33 @@ function useFittedCols(gridRef: React.RefObject<HTMLDivElement | null>, cols: nu
  * first row, spanning its height plus the gap). So a short column always takes the next card (no hole under it).
  * Writes straight to the cards' style, so a measure never re-renders the page.
  */
+interface Flow { cols: number; ids: string[]; heights: number[]; places: {col: number; top: number; w: number}[] }
+
 function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, cols: number | null, sig: string) {
+  // T-2555: where the CSS flow drew the cards before the width was known; the first placement keeps it (keepFlow)
+  const flow = useRef<Flow | null>(null);
   useIsoLayoutEffect(() => {
     const grid = gridRef.current;
-    if (!grid || !cols) return undefined;
+    if (!grid) return undefined;
     const cards = () => Array.from(grid.querySelectorAll<HTMLElement>(':scope > [data-card]'));
+    const heightsOf = (els: HTMLElement[]) => els.map((el) => Math.ceil(el.getBoundingClientRect().height));
+    if (!cols) {
+      const cs = getComputedStyle(grid);
+      const els = cards();
+      const box = grid.getBoundingClientRect();
+      const read = flowPlaces(els.map((el) => { const r = el.getBoundingClientRect(); return {left: r.left - box.left - grid.clientLeft, top: r.top - box.top - grid.clientTop}; }),
+        els.map((el) => Number(el.dataset.cols) || 1), String(cs.gridTemplateColumns || '').trim().split(/\s+/).filter(Boolean).map(parseFloat),
+        parseFloat(cs.columnGap) || LAYOUT.gap);
+      flow.current = read ? {cols: read.cols, ids: els.map((el) => el.dataset.card || ''), heights: heightsOf(els), places: read.places} : null;
+      return undefined;
+    }
     const place = () => {
       const gap = parseFloat(getComputedStyle(grid).columnGap) || LAYOUT.gap;
       const els = cards();
-      const heights = els.map((el) => Math.ceil(el.getBoundingClientRect().height));
-      const {places} = placeCards(heights, els.map((el) => Number(el.dataset.cols) || 1), cols, gap);
+      const heights = heightsOf(els);
+      const kept = keepFlow(flow.current, cols, els.map((el) => el.dataset.card || ''), heights, gap);
+      if (!kept) flow.current = null;   // a new column count or card set: the one flow from now on
+      const places = kept || placeCards(heights, els.map((el) => Number(el.dataset.cols) || 1), cols, gap).places;
       els.forEach((el, i) => {
         const p = places[i];
         const column = `${p.col + 1} / span ${p.w}`;
@@ -142,10 +159,10 @@ interface Drag { id: string; over: string | null }
  *  "more" part); without either the drawer only repeated the card, so the title is a plain heading (no chevron). */
 export const titleOpensDrawer = (c: Pick<GridCard, 'detail' | 'full'>) => Boolean(c.detail || c.full);
 
-function CardView({c, cols, now, open, onFold, grown, onMore, store, grip, drop}: {c: GridCard; cols: number; now: number | null; open: boolean; onFold: () => void;
+function CardView({c, cols, now, open, onFold, grown, onMore, store, grip, drop}: {c: GridCard; cols: number | null; now: number | null; open: boolean; onFold: () => void;
   grown: boolean; onMore: () => void; store: CardStore; grip: ReactNode; drop: boolean}) {
   const drawer = useDrawer();
-  const w = Math.min(Math.max(1, c.w || 1), cols);
+  const w = Math.min(Math.max(1, c.w || 1), cols ?? Infinity);   // before the width is known: its own width (CSS flow)
   // T-1445: a fresh card shows no age (its exact time is the title tooltip); stale / closed / no data show one coarse chip
   const age = c.asOf !== undefined && now !== null ? (ageChip as (o: object) => {chip: string; exact: string; state: string; tone: string})({asOf: c.asOf, now, staleAfterS: c.staleAfterS, closed: c.closed}) : null;
   const state = c.state === 'na' ? 'na' : c.state === 'stale' || age?.state === 'stale' ? 'stale' : 'ok';
@@ -201,6 +218,9 @@ export default function CardGrid({cards, hasList = false, label = 'Cards', fill 
   const [said, setSaid] = useState('');
   const focusGrip = useRef<string | null>(null);
   const canMove = Boolean(cols && cols > 1 && cards.length > 1);
+  // T-2555: before the width is known the grips are drawn too (the CSS flow hides them on a phone), so a title never
+  // moves sideways when the width arrives
+  const showGrip = cols ? canMove : cards.length > 1;
   const ordered = useMemo(() => applyOrder(cards, saved), [cards, saved]);
   const order = ordered.map((c) => c.id);
   const widths: number[] | null = fill && cols ? fillRows(ordered.map((c) => c.w || 1), cols) : null;
@@ -251,14 +271,18 @@ export default function CardGrid({cards, hasList = false, label = 'Cards', fill 
       {canMove && saved ? <div className="ui-grid-tools">
         <button type="button" className="ui-btn" data-grid-reset="" onClick={() => { resetOrder(); setSaid('Card order reset to the page order'); }}>Reset card order</button>
       </div> : null}
-      <div ref={gridRef} className="ui-grid" role="region" aria-label={label} data-grid-cols={cols ?? ''} data-dragging={drag ? drag.id : undefined}
-        style={cols ? {'--cols': String(cols)} as React.CSSProperties : undefined}>
-        {cols ? ordered.map((c, i) => (
+      {/* T-2555: before the width is known (server render, hydration) every card is drawn in the CSS flow
+          (data-grid-flow, ui.css): the breakpoint's columns fitted to the grid, so titles and loading skeletons show on
+          the first paint; useMasonry then keeps the places the flow drew (keepFlow), so nothing moves when it arrives */}
+      <div ref={gridRef} className="ui-grid" role="region" aria-label={label} data-grid-cols={cols ?? ''} data-grid-flow={cols ? undefined : 'css'}
+        data-dragging={drag ? drag.id : undefined}
+        style={cols ? {'--cols': String(cols)} as React.CSSProperties : hasList ? {'--cols': 'var(--cols-list)'} as React.CSSProperties : undefined}>
+        {ordered.map((c, i) => (
           <CardView key={c.id} c={widths ? {...c, w: widths[i]} : c} cols={cols} now={now} store={store.current as CardStore} drop={drag?.over === c.id}
             open={folds[c.id] !== false} onFold={() => setFold(c.id, folds[c.id] === false)}
             grown={Boolean(grown[c.id])} onMore={() => setGrown((g) => ({...g, [c.id]: !g[c.id]}))}
-            grip={canMove ? <button type="button" className="ui-card-grip" data-card-grip="" aria-label={`Move ${c.title} (drag, or arrow keys)`}
-              title="Drag to move this card (or focus it and use the arrow keys)" onPointerDown={pointerMove(c.id)} onKeyDown={keyMove(c.id)} /> : null} />)) : null}
+            grip={showGrip ? <button type="button" className="ui-card-grip" data-card-grip="" aria-label={`Move ${c.title} (drag, or arrow keys)`}
+              title="Drag to move this card (or focus it and use the arrow keys)" onPointerDown={pointerMove(c.id)} onKeyDown={keyMove(c.id)} /> : null} />))}
       </div>
       <p className="ui-sr" aria-live="polite">{said}</p>
     </>
