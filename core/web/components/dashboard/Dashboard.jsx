@@ -9,7 +9,7 @@
 // Decides nothing: no Approve/Reject, no buy/sell words; the research drawer opens on demand only.
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {LAYOUT} from '@/lib/ui-layout.js';
-import {PageLayout, useDrawer, AgeChip, useAgeNow, useNow, FactTiles, ErrorState} from '@/components/ui';
+import {PageLayout, useDrawer, AgeChip, useAgeNow, useNow, FactTiles, ErrorState, Loading} from '@/components/ui';
 import {istDateTimeLong} from '@/lib/ist-format';
 import {ageOf} from '@/components/ui/KpiStrip';
 import {useNews} from '@/hooks/useNews';
@@ -250,15 +250,37 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
   return where.narrowSides ? ordered.map(c => (c.id === 'heat' ? c : {...c, w: 1})) : ordered;
 }
 
+/**
+ * T-2555: while the reads that decide which cards exist are pending (and before mount) the page shows every card that
+ * always exists, in its place, with its title and a loading skeleton (the index cards their own reading skeleton of the
+ * final height; the others the shared Loading), never a blank box. The cards a read decides (Ideas on the Desk, the
+ * NIFTY plan, the phase card) join when it answers.
+ */
+export function dashboardPendingCards({phase = null, cols = null, pagePhase = 'session'} = {}) {
+  const loading = (id, title, urgency, label) => ({id, title, urgency, body: <Loading label={`Loading ${label}`} />});
+  const where = heatPlacement(cols);
+  const cards = [
+    {id: 'n50', title: 'NIFTY 50 today', urgency: 'watch', body: <IndexToday reading phase={phase} />},
+    {id: 'bank', title: 'Bank NIFTY today', urgency: 'watch', body: <IndexToday reading phase={phase} />},
+    loading('events', 'Events', 'watch', 'the events'),
+    loading('sectors', 'Sectors', 'info', 'the sectors'),
+    loading('moves', 'Biggest moves', 'info', 'the biggest moves'),
+    {...loading('heat', 'Heatmap', 'info', 'the heatmap'), w: where.w},
+  ];
+  const ordered = orderedSections('dashboard', pagePhase, cards, card => card.urgency, pageOrder('dashboard', pagePhase));
+  return where.narrowSides ? ordered.map(c => (c.id === 'heat' ? c : {...c, w: 1})) : ordered;
+}
+
 export function DashboardView({view, ui, set, universe, now, sparks = {}}) {
   // the news KPI opens its stories on the News page (the stories' one home)
   const kpis = dashboardKpis(view).map(k => (k.id === 'news' ? {...k, detail: <p><a href="/news">Stories on your trades and ideas ›</a></p>} : k));
   const phaseId = view.phase?.id;
   const pagePhase = phaseId === 'PREOPEN' || phaseId === 'EARLY' ? 'preopen' : ['CLOSED', 'HOLIDAY', 'WEEKEND'].includes(phaseId) ? 'closed' : 'session';
-  // CLS 0: the grid area is reserved and filled once, when the reads that decide which cards exist have answered
+  // the cards that always exist show their titles and skeletons until the reads that decide the rest have answered
   const mainRef = useRef(null);
   const cols = useDrawnGridCols(mainRef);
-  const cards = view.cardsPending ? [] : dashboardCards({view, ui, set, universe, sparks, cols, pagePhase, now: now ?? Date.now()});
+  const cards = view.cardsPending ? dashboardPendingCards({phase: view.phase, cols, pagePhase})
+    : dashboardCards({view, ui, set, universe, sparks, cols, pagePhase, now: now ?? Date.now()});
   return (
     <main ref={mainRef} className={`${styles.scope} ${styles.screen}`} data-page="dashboard" data-phase={view.phase.id}>
       <h1 className="ui-sr">Dashboard</h1>
@@ -276,6 +298,7 @@ export function DashboardView({view, ui, set, universe, now, sparks = {}}) {
 
 /** Before mount: the same template with every KPI loading (the clock-derived board renders after mount; CLS 0). */
 const PLACEHOLDER_KPIS = dashboardKpis({}).map(({id, label}) => ({id, label, value: null, loading: true}));
+const PLACEHOLDER_CARDS = dashboardPendingCards();
 
 export default function Dashboard({config}) {
   const [mounted, setMounted] = useState(false);
@@ -284,7 +307,7 @@ export default function Dashboard({config}) {
     return (
       <main className={`${styles.scope} ${styles.screen}`} data-page="dashboard" data-testid="dash-placeholder" aria-busy="true">
         <h1 className="ui-sr">Dashboard</h1>
-        <PageLayout label="Dashboard" kpis={PLACEHOLDER_KPIS} cards={[]} />
+        <PageLayout label="Dashboard" kpis={PLACEHOLDER_KPIS} cards={PLACEHOLDER_CARDS} />
       </main>
     );
   }
