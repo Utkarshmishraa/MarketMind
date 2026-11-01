@@ -1,5 +1,6 @@
-"""T-1159: AIAD owns news. The server registers no news writer (unless rolled back), /news reads AIAD through the
-adapter in the legacy shape, and with AIAD off it serves the last stored headlines read-only, labelled STALE."""
+"""T-1159 / T-1257: the AI app is the one news writer. The server registers no news writer (the switch and its old
+collector are deleted), /news reads the AI app through the adapter in the legacy shape, and with the AI app off it
+serves the last stored headlines read-only, labelled STALE (on the local copy: "stored news, not refreshed")."""
 import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
@@ -9,9 +10,10 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from src.app_factory import create_app, news_scheduler_enabled
+from src.app_factory import create_app
 from src.dto.news_dto import NewsDetailResponse, NewsListResponse
 from src.services import ai_gateway, market_feed, news_reader
+from tests.news_store_fixture import write_rows
 
 FIXTURE = Path(__file__).resolve().parents[3] / "ai" / "tests" / "fixtures" / "news" / "page_v1.json"
 
@@ -39,10 +41,8 @@ def stored(monkeypatch, tmp_path):
     """The server's old news store with one recent headline (the evidence kept until the owner verifies the move)."""
     db_path = tmp_path / "news.db"
     monkeypatch.setenv("DB_PATH", str(db_path))
-    monkeypatch.delenv("MARKETMIND_NEWS_WRITER", raising=False)
-    monkeypatch.setattr(market_feed, "_ensure_db_done", False)
-    monkeypatch.setattr(market_feed, "_state", {**market_feed._state, "items": [], "items_by_id": {}, "fetched_at": None,
-                                                "source_stats": [], "fetch_errors": [], "is_refreshing": False})
+    monkeypatch.setenv("MARKETMIND_ROLE", "live")   # the live app; the local copy's label has its own test
+    monkeypatch.setattr(market_feed, "_state", {**market_feed._state, "items": [], "items_by_id": {}, "fetched_at": None})
     published = (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat()
     item = {"id": "raw-old-1", "title": "HDFC Bank deposits grow in the quarter", "description": "Deposit growth",
             "source": "Mint Markets", "url": None, "publishedAt": published, "signal": "INFORMATION", "confidence": None,
@@ -50,12 +50,7 @@ def stored(monkeypatch, tmp_path):
             "macroFactors": ["banking-liquidity"], "verification": {"verified": False, "sources": ["Mint Markets"],
                                                                     "sourceCount": 1, "clusterSize": 1},
             "rankScore": 10.0, "whyThisCall": "x", "aiPreview": {"model": "NOT_RUN", "runId": "", "keyTakeaways": []}}
-    market_feed._persist_snapshot([item], [], [])   # fixture setup writes the old store directly
-
-    def no_network(_source):
-        raise AssertionError("the server must not fetch news while the AI service is the writer")
-
-    monkeypatch.setattr(market_feed, "_fetch_source", no_network)
+    write_rows(db_path, [item])   # the old store, as the deleted collector left it
     return db_path
 
 
@@ -78,39 +73,21 @@ def aiad_answers(monkeypatch, answer):
     return calls
 
 
-# ---- exactly one writer ----
+# ---- no writer on the server ----
 
-@pytest.mark.parametrize("value, server", [("", False), ("aiad", False), ("bogus", False), ("server", True), (" SERVER ", True)])
-def test_the_server_registers_its_news_clock_only_as_the_rollback_writer(monkeypatch, value, server):
-    monkeypatch.setenv("MARKETMIND_NEWS_WRITER", value)
-    monkeypatch.setattr(market_feed, "_ingestion_scheduler_started", False)
-    monkeypatch.setattr(market_feed, "_ingestion_scheduler_state", {**market_feed._ingestion_scheduler_state, "enabled": True})
-    monkeypatch.setattr(market_feed, "_state", {**market_feed._state, "is_refreshing": False})
-    started = []
-
-    class FakeThread:
-        def __init__(self, *a, **k):
-            pass
-
-        def start(self):
-            started.append(True)
-
-    monkeypatch.setattr(market_feed.threading, "Thread", FakeThread)
-    enabled = type("Settings", (), {"news_ingestion_enabled": True})()
-    assert news_scheduler_enabled(enabled) is server              # app_factory's registration condition
-    assert news_scheduler_enabled(type("Settings", (), {"news_ingestion_enabled": False})()) is False
-    assert market_feed.start_news_ingestion_scheduler() is server
-    assert market_feed.start_news_refresh() is server             # reads and refresh=true cannot start a writer either
-    assert bool(started) is server
-
-
-def test_with_aiad_writing_no_read_path_fetches_or_writes_the_old_store(stored, monkeypatch):
+def test_no_read_path_writes_the_old_store(stored, monkeypatch):
     aiad_answers(monkeypatch, httpx.ConnectError("refused"))
     before = rows(stored)
     market_feed.refresh_cache(force=True)
     news_reader.list_news("IN", False, True, 1, 0, 18, True)
     TestClient(create_app()).get("/news", params={"refresh": "true"})
-    assert rows(stored) == before and not market_feed._state["is_refreshing"]
+    assert rows(stored) == before
+
+
+def test_the_server_has_no_news_writer_left():
+    for gone in ("start_news_refresh", "start_news_ingestion_scheduler", "_run_refresh_cycle", "_fetch_source",
+                 "_persist_snapshot", "configure_ingestion_event_publisher"):
+        assert not hasattr(market_feed, gone), gone
 
 
 # ---- adapter parity ----
@@ -193,11 +170,14 @@ def test_no_client_token_is_stale_too(monkeypatch, stored):
     assert body["freshness"]["status"] == "STALE" and "not configured" in body["freshness"]["reason"]
 
 
-# ---- rollback ----
+# ---- the local copy: no writer, honest label ----
 
-def test_rollback_serves_the_server_feed_and_never_calls_aiad(monkeypatch, stored):
-    monkeypatch.setenv("MARKETMIND_NEWS_WRITER", "server")
-    calls = aiad_answers(monkeypatch, AssertionError("AI service must not be called"))
-    monkeypatch.setattr(market_feed, "list_news", lambda **kw: {"items": [], "total": 0, "fetchedAt": "t", "kw": kw})
-    out = news_reader.list_news("IN", False, True, 1, 0, 18, True)
-    assert out["freshness"]["source"] == "server" and out["kw"]["force"] is True and calls == []
+def test_the_local_copy_labels_its_stored_news_as_not_refreshed(monkeypatch, stored):
+    """T-1257: the local copy (machine role dev) runs no news writer. Old code: the rollback switch made the server
+    the writer there and labelled its own fetch OK; now the stored headlines say they are not refreshed."""
+    monkeypatch.setenv("MARKETMIND_ROLE", "dev")
+    aiad_answers(monkeypatch, httpx.ConnectError("connection refused"))
+    body = news_reader.list_news("IN", False, True, 1, 0, 18, False)
+    assert [i["id"] for i in body["items"]] == ["raw-old-1"]
+    assert body["freshness"]["status"] == "STALE" and body["freshness"]["source"] == "server-store"
+    assert body["freshness"]["reason"] == "Stored news, not refreshed on the local copy (read-only)"

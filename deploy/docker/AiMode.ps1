@@ -7,19 +7,14 @@
 #                          or unloads the model in Ollama, so news ingestion never stops.
 #               on-demand  (default when unset: safe for a new machine) `ai` stays behind the compose profile 'ai'
 #                          (T-1172): `mm ai on|off` starts/stops the container; AI off is a normal state.
-#   news-writer aiad | server  the one news writer (T-1159). Unset = aiad when always, server when on-demand.
-#                          on-demand + aiad is refused: news would stop whenever AI is off.
+# T-1257 (lead decision 1 Nov 2026): the AI app is the one news writer; the news-writer setting is deleted. On an
+# on-demand host news is written while AI runs; the local copy runs no writer (its stored news says so).
 function Resolve-AiHostMode {
-    param([Parameter(Mandatory)][string]$DataRoot, [string]$AiMode = '', [string]$NewsWriter = '')
+    param([Parameter(Mandatory)][string]$DataRoot, [string]$AiMode = '')
     $modeFile = Join-Path $DataRoot 'ai-mode'
-    $writerFile = Join-Path $DataRoot 'news-writer'
     if ($AiMode) {
         if ($AiMode -notin @('always', 'on-demand')) { throw "T-1258: -AiMode must be always or on-demand, got '$AiMode'" }
         Set-Content -LiteralPath $modeFile -Value $AiMode -NoNewline
-    }
-    if ($NewsWriter) {
-        if ($NewsWriter -notin @('aiad', 'server')) { throw "T-1258: -NewsWriter must be aiad or server, got '$NewsWriter'" }
-        Set-Content -LiteralPath $writerFile -Value $NewsWriter -NoNewline
     }
     $mode = 'on-demand'
     if (Test-Path -LiteralPath $modeFile) {
@@ -27,18 +22,7 @@ function Resolve-AiHostMode {
         if ($saved -notin @('always', 'on-demand')) { throw "T-1258: $modeFile holds '$saved'; it must be always or on-demand." }
         $mode = $saved
     }
-    $writer = if ($mode -eq 'always') { 'aiad' } else { 'server' }
-    if (Test-Path -LiteralPath $writerFile) {
-        $saved = (Get-Content -LiteralPath $writerFile -Raw).Trim().ToLowerInvariant()
-        if ($saved -notin @('aiad', 'server')) { throw "T-1258: $writerFile holds '$saved'; it must be aiad or server." }
-        $writer = $saved
-    }
-    if ($mode -eq 'on-demand' -and $writer -eq 'aiad') {
-        throw ("T-1258: refused: AI is on demand on this host (ai-mode=on-demand) but AIAD is set as the news writer " +
-            "(news-writer=aiad), so news would stop whenever AI is off. Either make AI always on here " +
-            "(Run-Docker.ps1 -AiMode always) or let the server write news (Run-Docker.ps1 -NewsWriter server).")
-    }
-    [pscustomobject]@{ Mode = $mode; NewsWriter = $writer }
+    [pscustomobject]@{ Mode = $mode }
 }
 
 # T-1271: `mm ai off` is respected for the rest of that IST day's AI window. The watchdog (deploy/docker/watchdog.py

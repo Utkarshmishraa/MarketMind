@@ -142,9 +142,8 @@ def test_batch_page_lists_aiad_jobs_and_survives_aiad_outage(monkeypatch):
     aiad = [job for job in development_workspace.batch_snapshot()['jobs'] if job['source'].startswith('AI service')]
     assert aiad and all(job['href'] == '/ai' for job in aiad)   # T-1277: never the retired :3100 web app
     monkeypatch.delenv('AIAD_CLIENT_TOKEN')
-    monkeypatch.setenv('MARKETMIND_NEWS_WRITER', 'server')
     jobs = {job['id']: job for job in development_workspace.batch_snapshot()['jobs']}
-    assert jobs['aiad-jobs']['status'] == 'UNAVAILABLE' and 'news-ingestion' in jobs
+    assert jobs['aiad-jobs']['status'] == 'UNAVAILABLE' and 'news-ingestion' not in jobs   # T-1257: no server writer
 
 
 def test_t2142_the_servers_idle_news_scheduler_is_not_listed_when_aiad_writes_the_news(monkeypatch):
@@ -152,7 +151,6 @@ def test_t2142_the_servers_idle_news_scheduler_is_not_listed_when_aiad_writes_th
     starts since AIAD writes the news (T-1159). The news job is listed by its writer (AIAD's aiad-news row)."""
     from src.services import development_workspace, knowledge_client
 
-    monkeypatch.delenv('MARKETMIND_NEWS_WRITER', raising=False)   # unset = AIAD writes the news
     monkeypatch.setattr(knowledge_client, 'aiad_jobs', lambda: [
         {'id': 'aiad-news', 'name': 'Market news collection', 'status': 'OK', 'last_run_at': '2026-10-28T21:41:00+00:00'}])
     jobs = {job['id']: job for job in development_workspace.batch_snapshot()['jobs']}

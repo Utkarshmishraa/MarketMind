@@ -501,7 +501,6 @@ def create_app(
 
         from aiad.news import contracts as news_contracts
         from aiad.news import store as news_store
-        from aiad.news.writer import news_writer
 
         require_capability(client, "news/read")
         offset, limit = max(0, offset), max(1, min(news_contracts.MAX_PAGE, limit))
@@ -515,7 +514,7 @@ def create_app(
                 conn.close()
         except sqlite3.Error as exc:
             return news_contracts.unavailable(f"the AI news store could not be read ({type(exc).__name__})", offset, limit)
-        return news_contracts.NewsPage.model_validate({**body, "writer": news_writer()}).model_dump(mode="json")
+        return news_contracts.NewsPage.model_validate(body).model_dump(mode="json")
 
     @app.get("/v1/news/items/{key}")
     def news_item(key: str, client: str = Depends(client_guard)) -> dict:
@@ -557,7 +556,7 @@ def create_app(
             summaries_lock.release()
 
     def _aiad_jobs() -> list[dict]:
-        """The one job list (Jobs page and the operations summary): news (when AIAD writes the news), evidence intake,
+        """The one job list (Jobs page and the operations summary): news (the AI app is the one writer), evidence intake,
         the knowledge index refresh. A locked store leaves a job without history, never fails the read."""
         import sqlite3
 
@@ -565,7 +564,6 @@ def create_app(
         from aiad.knowledge.intake import recent_runs
         from aiad.news import job as news_job_module
         from aiad.news import store as news_store
-        from aiad.news.writer import aiad_writes
 
         try:
             runs = recent_runs(20)
@@ -575,22 +573,20 @@ def create_app(
             refresh_runs = knowledge.index_runs(20)
         except sqlite3.Error:   # a locked store leaves the refresh job without history
             refresh_runs = []
-        news = None
-        if aiad_writes():
+        try:
+            nconn = news_store.connect()
             try:
-                nconn = news_store.connect()
-                try:
-                    news_runs = news_store.recent_runs(nconn, 20)
-                finally:
-                    nconn.close()
-            except sqlite3.Error:
-                news_runs = []
-            news = operations_summary.news_job(news_runs, news_job_module.interval_seconds())
+                news_runs = news_store.recent_runs(nconn, 20)
+            finally:
+                nconn.close()
+        except sqlite3.Error:
+            news_runs = []
+        news = operations_summary.news_job(news_runs, news_job_module.interval_seconds())
         return operations_summary.jobs_view(runs, news=news, refresh_runs=refresh_runs)
 
     @app.get("/v1/operations/jobs")
     def operations_jobs(client: str = Depends(client_guard)) -> dict:
-        """AIAD's scheduled jobs for a host's batch page (T-2142: the news job too, when AIAD writes the news)."""
+        """AIAD's scheduled jobs for a host's batch page (T-2142: the news job too)."""
         return {"jobs": _aiad_jobs()}
 
     # T-1221: the board's Start AI button (through MIA's server). Loads the local model in Ollama; never a container.

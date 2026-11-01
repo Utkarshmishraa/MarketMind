@@ -111,7 +111,7 @@ class Ingestion(BaseModel):
 
 
 class NewsFreshness(BaseModel):
-    """T-1159: where the page came from. status OK | STALE; source aiad | server-store | server (rollback)."""
+    """T-1159: where the page came from. status OK | STALE; source aiad | server-store (the old store, read-only)."""
     status: str
     source: str
     reason: str | None = None

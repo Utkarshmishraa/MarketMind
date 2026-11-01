@@ -472,8 +472,11 @@ def create_app(
     from ideas.data_collection import build_router as build_data_collection_router   # T-2124 System data collection, read-only
     app.include_router(data_collection_router := build_data_collection_router())
     app.state.data_collection_view = data_collection_router.data_collection_view   # T-2509: the board header's capture
-    from ideas.reliability_day import ReliabilityView, build_router as build_reliability_router   # T-2443 System › Health daily reliability numbers, read-only
-    app.include_router(build_reliability_router(ReliabilityView(idea_connect=idea_store.connect, ops_connect=operations.store.connect, insight_url=config.insight_data_url)))
+    from ideas.reliability_day import ReliabilityView, read_engine_minutes, build_router as build_reliability_router   # T-2443 System › Health daily reliability numbers, read-only
+    app.include_router(build_reliability_router(ReliabilityView(idea_connect=idea_store.connect, ops_connect=operations.store.connect, insight_url=config.insight_data_url,
+                                                                engine=read_engine_minutes)))   # T-2457: the collector's per-minute counts
+    from ideas.ideas.trade_evidence_log import build_router as build_trade_evidence_router   # T-2591: a trade's assessment record, read-only
+    app.include_router(build_trade_evidence_router(idea_store))
     from ideas.market_context import router as market_context_router   # R-089 / T-314: Insight analytics, information only
     app.include_router(market_context_router())
     from ideas.option_guide_router import build_router as option_guide_router; app.include_router(option_guide_router(config.insight_data_url))   # R-092 / T-316: information-only option guide

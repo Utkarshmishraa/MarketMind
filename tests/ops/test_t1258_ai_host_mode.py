@@ -1,12 +1,12 @@
 """T-1258 (owner 22 Oct 2026: "lets keep some ai active so it dont cause an issue for system"; "aiad can be turned on
 and off based on system but on this system let them have internet access as well").
 
-One per-host setting (local-data ai-mode / news-writer, deploy/docker/AiMode.ps1) read by Run-Docker.ps1,
-scripts/mm.ps1, the watchdog and the morning check:
+One per-host setting (local-data ai-mode, deploy/docker/AiMode.ps1) read by Run-Docker.ps1, scripts/mm.ps1, the
+watchdog and the morning check:
 * always: ai starts with the stack (compose.ai-always.yaml: internet egress, small limits) and is required; `mm ai
   on|off` only warms / unloads the model, never stops the container (it writes the news).
-* on-demand (default when unset): the T-1172 profile; the server writes the news.
-* on-demand + news writer aiad is refused (news would stop whenever AI is off)."""
+* on-demand (default when unset): the T-1172 profile; news is written while AI runs.
+T-1257: the AI app is the one news writer; the news-writer setting is deleted (a leftover file is ignored)."""
 from __future__ import annotations
 
 import importlib.util
@@ -31,17 +31,15 @@ def host(tmp_path, mode=None, writer=None):
 
 
 @pytest.mark.parametrize("mode,writer,want", [
-    (None, None, ("on-demand", "server", False)),        # a new machine: safe default
-    ("always", None, ("always", "aiad", False)),         # this PC
-    ("always", "server", ("always", "server", False)),   # always on, server still the writer (allowed)
-    ("on-demand", "server", ("on-demand", "server", False)),
-    ("on-demand", "aiad", ("on-demand", "aiad", True)),  # refused pair
-    ("sometimes", None, ("on-demand", "server", True)),
-    ("always", "both", ("always", "both", True)),
+    (None, None, ("on-demand", False)),        # a new machine: safe default
+    ("always", None, ("always", False)),       # this PC
+    ("on-demand", "aiad", ("on-demand", False)),   # a leftover news-writer file is ignored (T-1257)
+    ("always", "server", ("always", False)),
+    ("sometimes", None, ("on-demand", True)),
 ])
-def test_the_host_setting_and_the_consistency_rule(tmp_path, mode, writer, want):
+def test_the_host_setting(tmp_path, mode, writer, want):
     got = host(tmp_path, mode, writer)
-    assert (got["mode"], got["news_writer"], bool(got["error"])) == want
+    assert (got["mode"], bool(got["error"])) == want and "news_writer" not in got
 
 
 def rows(*services, status="running"):
@@ -75,20 +73,19 @@ def test_always_overlay_gives_ai_internet_egress_and_small_limits():
     base = yaml.safe_load((DOCKER / "compose.yaml").read_text(encoding="utf-8"))["services"]
     assert base["ai"]["profiles"] == ["ai"] and "ai-egress" not in base["ai"]["networks"]   # on-demand stays as T-1172
     assert base["ai"]["mem_limit"] and float(base["ai"]["cpus"]) <= 1.0   # small: the model runs in Ollama on Windows
-    for svc in ("broker", "ai"):   # one writer value for both
-        assert base[svc]["environment"]["MARKETMIND_NEWS_WRITER"] == "${MARKETMIND_NEWS_WRITER:-aiad}", svc
+    for svc in ("broker", "ai"):   # T-1257: no writer switch in either service's environment
+        assert "MARKETMIND_NEWS_WRITER" not in base[svc]["environment"], svc
 
 
 def test_run_docker_reads_the_setting_adds_the_overlay_and_never_stops_ai_on_an_always_host():
     ps1 = (DOCKER / "Run-Docker.ps1").read_text(encoding="utf-8")
     assert ". (Join-Path $PSScriptRoot 'AiMode.ps1')" in ps1 and "Resolve-AiHostMode -DataRoot $dataRoot" in ps1
-    assert "$env:MARKETMIND_NEWS_WRITER = $aiHost.NewsWriter" in ps1
     assert "if ($aiAlways) { $dockerArgs += @('--file', 'compose.ai-always.yaml') }" in ps1
     assert "if ($aiAlways) { $aiRunning = $true }" in ps1
     block = ps1.split("        if ($aiAlways) {\n            # T-1258", 1)[1].split("            return\n", 1)[0]
     assert "ai-router @warmArgs" in block and "rm --stop" not in block and " up " not in block
     rule = (DOCKER / "AiMode.ps1").read_text(encoding="utf-8")
-    assert "$mode -eq 'on-demand' -and $writer -eq 'aiad'" in rule and "throw" in rule
+    assert "news-writer" not in rule.split("function Resolve-AiHostMode", 1)[1].split("\n}", 1)[0]
 
 
 def test_mm_ai_status_reports_container_and_model_on_an_always_host():

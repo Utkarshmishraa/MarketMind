@@ -44,7 +44,7 @@ function PostDeployCheck([string]$sha, [string]$service, [string]$stamp, [bool]$
 }
 function WatchDecisions { return $null }
 function Test-MmAiRunning { return $false }
-function AiHostMode { return @{ Mode = 'on-demand'; NewsWriter = 'server' } }
+function AiHostMode { return @{ Mode = 'on-demand' } }
 function LatestSmoke { return '' }
 function Images([string]$sha8, [string[]]$services) { foreach ($s in $services) { $global:Images["marketmind/${s}:$sha8"] = 'x' } }
 function Desired { $d = Read-MmDesiredStack -LocalData $ld; if (-not $d) { return @{} }; $m = @{}; foreach ($k in $d.Services.Keys) { $m[$k] = $d.Services[$k].sha8 }; return $m }

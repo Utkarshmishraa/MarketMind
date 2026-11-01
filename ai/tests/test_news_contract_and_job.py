@@ -32,7 +32,6 @@ def rss(*items: tuple[str, str, datetime]) -> bytes:
 def news_env(tmp_path, monkeypatch):
     monkeypatch.setenv("AIAD_NEWS_DB", str(tmp_path / "news.sqlite3"))
     monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "knowledge.sqlite3"))
-    monkeypatch.delenv("MARKETMIND_NEWS_WRITER", raising=False)
     monkeypatch.setattr(sources, "build_sources", lambda: list(FEEDS))
     monkeypatch.setattr(job, "_rotation", job.collector.Rotation(active=2))
     now = datetime.now(UTC)
@@ -204,24 +203,19 @@ def test_the_writer_lease_blocks_a_second_writer_and_expires_after_a_crash(news_
         conn.close()
 
 
-@pytest.mark.parametrize("value, starts", [("", True), ("aiad", True), ("AIAD", True), ("server", False),
-                                           (" Server ", False), ("bogus", True)])
-def test_aiad_registers_its_news_clock_only_when_it_is_the_writer(monkeypatch, value, starts):
+def test_aiad_registers_its_news_clock_once_per_process(monkeypatch):
+    """T-1257: the AI app is the one news writer, whatever the environment says (the switch is deleted)."""
     monkeypatch.setattr(job, "_started", False)
     monkeypatch.setattr(job, "_loop", lambda: None)
-    assert job.register_writer({"MARKETMIND_NEWS_WRITER": value}) is starts
-    assert job.registered() is starts
-    assert job.register_writer({"MARKETMIND_NEWS_WRITER": value}) is False   # never a second clock in one process
+    monkeypatch.setenv("MARKETMIND_NEWS_WRITER", "server")   # an old host's leftover value changes nothing
+    assert job.register_writer() is True
+    assert job.registered() is True
+    assert job.register_writer() is False   # never a second clock in one process
 
 
-def test_serve_registers_the_news_writer_and_the_cli_refuses_when_the_server_writes(monkeypatch):
-    from typer.testing import CliRunner
-
+def test_serve_registers_the_news_writer():
     from aiad.cli import main as cli
 
     source = Path(cli.__file__).read_text(encoding="utf-8")
     serve = source[source.index("def serve("): source.index("knowledge_app = typer.Typer")]
     assert "news_job.register_writer()" in serve
-    monkeypatch.setenv("MARKETMIND_NEWS_WRITER", "server")
-    result = CliRunner().invoke(cli.app, ["news", "ingest"])
-    assert result.exit_code == 2 and "REFUSED" in result.output

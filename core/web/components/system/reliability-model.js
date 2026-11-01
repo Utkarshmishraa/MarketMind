@@ -31,7 +31,12 @@ const couldNot = (id, m) => line(id, 'watch', `Could not check: ${m.why || 'this
 
 function freshness(m) {
   if (m.status !== 'measured') return line('freshness', 'info', 'Not recorded yet: no record of the cards and alerts is kept on this machine.');
-  const bars = 'Bar age at decision time: not recorded yet (the card record keeps the quote’s age, not its bar’s; storing the bar’s close time with each card would measure it).';
+  // T-2457: the card's bar age when it was first shown (its trigger bar's close to the card record), information only
+  const b = rec(m.bars);
+  const bars = b.status === 'measured' && num(b.p50_s) !== null
+    ? `Bar age at decision time: half the cards within ${secs(b.p50_s * 1000)} of their bar’s close, 95% within ${secs(b.p95_s * 1000)}, the oldest ${secs(b.max_s * 1000)} (${plural(b.cards - (b.no_bar_time || 0), 'card')}).`
+    : b.status === 'measured' ? 'Bar age at decision time: no live card yet this session.'
+      : 'Bar age at decision time: not recorded on this machine (no card record).';
   const limit = `${num(m.limit_seconds) ?? 60} s`;
   if (!m.moments) return line('freshness', 'info', 'No Ready card or quote-based alert yet this session.', null, [bars]);
   const worst = list(m.by_hour).filter(h => h.old).sort((a, b) => b.old / b.moments - a.old / a.moments)[0];
@@ -58,8 +63,21 @@ function alerts(m) {
   return line('alerts', 'info', text, null, notes);
 }
 
+/** T-2457: the collector's ticks and closed 1-minute bars per session minute, one plain line. */
+function engineLine(e) {
+  const run = q => `${q.from}${q.to !== q.from ? `–${q.to}` : ''}`;
+  if (e.status === 'measured' && e.expected_minutes) {
+    const quiet = list(e.quiet);
+    return `Live ticks in ${e.tick_minutes} of ${e.expected_minutes} session minutes, closed bars in ${e.bar_minutes}.`
+      + (quiet.length ? ` No tick: ${quiet.slice(0, 3).map(run).join(', ')}${e.quiet_runs > 3 ? ', …' : ''}.` : '');
+  }
+  if (e.status === 'error') return `Live ticks and bars per minute: could not check (${e.why || 'the collector did not answer'}).`;
+  if (e.status === 'not_kept') return 'Live ticks and bars per minute: not kept for this day (the collector kept no counts).';
+  return 'Live ticks and bars per minute: not recorded here.';
+}
+
 function capture(m) {
-  const engine = 'Tick tape and live bars per minute: not recorded yet (the engine keeps them per day; a per-minute count would measure it).';
+  const engine = engineLine(rec(m.engine));
   if (m.status === 'error') return {...couldNot('capture', m), notes: [engine]};
   if (m.status === 'no_session') return line('capture', 'info', `No market session on this day (${m.why}).`, null, [engine]);
   if (m.status !== 'measured') return line('capture', 'info', 'Not recorded yet: market data does not report minutes per dataset (it needs the newer market-data build).', null, [engine]);

@@ -88,7 +88,6 @@ class ServerSettings:
     request_log_headers: bool
 
     scanner_enabled: bool
-    news_ingestion_enabled: bool
 
     chroma_path: Path
     chroma_collection: str
@@ -154,10 +153,6 @@ def load_settings() -> ServerSettings:
 
         scanner_enabled=_env_bool(
             "ENABLE_TICKER_SCANNER",
-            True,
-        ),
-        news_ingestion_enabled=_env_bool(
-            "ENABLE_NEWS_INGESTION",
             True,
         ),
 

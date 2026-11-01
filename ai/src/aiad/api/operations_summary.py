@@ -318,7 +318,7 @@ def retrieval_view(conn: sqlite3.Connection, now: datetime, latest: int = 3) -> 
 
 def jobs_view(intake_runs: list[dict], *, news: dict[str, Any] | None = None,
               refresh_runs: list[dict] | None = None) -> list[dict[str, Any]]:
-    """AIAD's scheduled jobs: news (when AIAD is the news writer), evidence intake and the index refresh (also
+    """AIAD's scheduled jobs: news (the one news writer), evidence intake and the index refresh (also
     GET /v1/operations/jobs). T-2150 (owner 1 Nov): the daily reference comparison is retired."""
     runs = intake_runs
     return ([news] if news else []) + [

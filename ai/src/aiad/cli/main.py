@@ -616,9 +616,9 @@ def serve(port: int = 8766) -> None:
     typer.echo(f"API on http://{bind_host}:{port}  (session token written to {token_file})")
     from aiad.news import job as news_job
 
-    # T-1159: AIAD is the news writer unless MARKETMIND_NEWS_WRITER=server (then MIA's server is, never both).
+    # T-1159 / T-1257: the AI service is the one news writer
     if news_job.register_writer():
-        typer.echo("News ingestion: the AI service is the news writer (MARKETMIND_NEWS_WRITER).")
+        typer.echo("News ingestion: the AI service is the news writer.")
     config = uvicorn.Config(create_app(token), log_level="warning")
     uvicorn.Server(config).run(sockets=[sock])
 
@@ -688,15 +688,10 @@ app.add_typer(news_app, name="news")
 
 @news_app.command("ingest")
 def news_ingest() -> None:
-    """Run one news batch now (refused when MARKETMIND_NEWS_WRITER=server: the server is the writer then)."""
+    """Run one news batch now (the store's writer lease keeps it apart from the clock's run)."""
     import json
 
     from aiad.news.job import run_once
-    from aiad.news.writer import aiad_writes
-
-    if not aiad_writes():
-        typer.echo(json.dumps({"status": "REFUSED", "reason": "MARKETMIND_NEWS_WRITER=server: the core server is the news writer"}))
-        raise typer.Exit(2)
     out = run_once()
     typer.echo(json.dumps(out))
     raise typer.Exit(0 if out["status"] in {"OK", "DEGRADED"} else 2)

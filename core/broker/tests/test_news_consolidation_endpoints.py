@@ -76,15 +76,7 @@ def test_news_consolidated_and_deep_dive_contracts(monkeypatch):
 def test_news_list_route_validates_without_ai_model_list(monkeypatch, tmp_path):
     """The News page calls GET /news; T-104 removed `supportedModels` from the payload but the response model
     still required it, so every request failed validation (HTTP 500 without CORS headers -> "Failed to fetch")."""
-    from src.controllers import knowledge_controller
-    from src.services import market_feed
-
     monkeypatch.setenv("DB_PATH", str(tmp_path / "news.db"))
-    # T-160: an empty cache makes GET /news start a real network refresh thread that outlived this test and
-    # published another test's snapshot into its event log. This contract test needs no refresh at all.
-    # knowledge_controller imported start_news_refresh by name, so patch both bindings.
-    monkeypatch.setattr(market_feed, "start_news_refresh", lambda: False)
-    monkeypatch.setattr(knowledge_controller, "start_news_refresh", lambda: False)
     with TestClient(create_app()) as client:
         response = client.get(
             "/news?window_hours=72&region=ALL&large_only=false&include_us_macro=true&min_sources=1&offset=0&limit=18")

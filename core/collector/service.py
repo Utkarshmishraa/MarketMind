@@ -194,6 +194,7 @@ class Engine:
         self._tick_loop_logged = -1e18
         self.parquet = None
         self.spool = None
+        self.minute_counts = None   # T-2457 (spool.MinuteCounts)
         self.warmup = {"state": "idle", "done": 0, "total": 0, "rest_calls": 0, "failed": 0}
         self.skews: deque = deque(maxlen=SKEW_SAMPLES)
         self.tasks: list[asyncio.Task] = []
@@ -247,8 +248,9 @@ class Engine:
         # Capture first (architecture review 26 Oct #1): the collector is built whenever a universe and the spool exist.
         # A store or research failure turns signals off (DISABLED / a degraded flag) but never stops tick capture; the
         # research init used to `return` before the collector was built, so capture silently never started.
-        try:
-            self.spool = spool.SpoolWriter(root)
+        try:   # T-2457: the day's ticks and closed 1-minute bars per minute, kept in the spool's day folder
+            self.minute_counts = spool.MinuteCounts(root)
+            self.spool = spool.SpoolWriter(root, counts=self.minute_counts)
         except Exception as exc:
             self.spool = None
             self._storage_failed(exc)
@@ -1082,6 +1084,8 @@ class Engine:
             return
         rt.today.append(bar)
         rt.last_close = bar.c
+        if self.minute_counts is not None:   # T-2457: one closed 1-minute bar in its minute (counting only)
+            self.minute_counts.add(bar.ts_open, "bars")
         if rt.scan is not None:
             rt.scan.on_1m(bar)
         self._dispatch(rt, rt.stack.add_1m(bar))
@@ -1430,6 +1434,19 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
         else:
             body = await asyncio.to_thread(engine.health)
         return JSONResponse(jsonable_encoder(body), status_code=200 if body["capture"]["healthy"] else 503)
+
+    @app.get("/capture/minutes")
+    async def capture_minutes(date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$")):
+        """T-2457 part 2: per IST minute of ``date``, the ticks the spool took and the 1-minute bars the engine closed
+        (the day's spool folder, minutes.json; today's counts flushed first). Read-only; empty when nothing was kept."""
+        from datetime import date as _date
+        from . import spool as spool_mod
+        if engine is not None and engine.minute_counts is not None:
+            await asyncio.to_thread(engine.minute_counts.flush)
+        root = engine.cfg.data_root if engine is not None else None
+        minutes = await asyncio.to_thread(spool_mod.read_minutes, root, _date.fromisoformat(date)) if root else {}
+        return {"day": date, "minutes": minutes, "kept": bool(minutes),
+                "source": "the collector's day spool (minutes.json: ticks by receive minute, bars by bar minute)"}
 
     @app.get("/state")
     async def state():

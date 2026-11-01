@@ -8,15 +8,16 @@ belongs to), each computed only from what is ALREADY recorded. A measure that is
 1. ``freshness`` - decision moments whose quote was older than its limit, by IST hour. Moments: each live entry card
    when it was first shown (``idea_card_verdicts.quote_age_s``, T-1579) and each alert firing that rests on a quote
    (``alert_events`` FIRED / REFIRED with ``data_age_s``, alerts ``data_source = 'quote'``). Limit: the gate's own
-   live-quote limit IDEAS_QUOTE_MAX_AGE_SECONDS (ideas.liquidity). Bars: not recorded per decision (the card keeps
-   the quote's age, not its bar's close time), so said "not measured yet".
+   live-quote limit IDEAS_QUOTE_MAX_AGE_SECONDS (ideas.liquidity). Bars (T-2457): each live card's bar age when it
+   was first recorded (its trigger bar's close is the card's inbox ``event_at``), p50 / p95 / max, information only.
 2. ``alerts`` - firings, alerts withdrawn within WITHDRAWN_WITHIN_S of firing (ended RESOLVED / EXPIRED; a trader's
    dismissal and a stronger alert that superseded it are not withdrawals) and repeat firings of the same setup
    (same kind and symbol fired again that session), from the append-only ``alert_events`` (T-911). Test alerts out.
 3. ``capture`` - session minutes captured per dataset by the market-data session recorder (option chains per index,
    the index strip) against the minutes of the F&O continuous session so far (shared.session), plus the labelled
-   gaps (T-2424 ``snapshot_gaps``), from market-data's GET /api/snapshots/status. The engine's ticks and live bars
-   are kept per day, not per minute: not measured yet.
+   gaps (T-2424 ``snapshot_gaps``), from market-data's GET /api/snapshots/status. T-2457: the engine's ticks and
+   closed 1-minute bars per minute (the collector's day spool, GET /capture/minutes): session minutes with a tick and
+   with a bar, and the first quiet runs (information only: a quiet minute can be a quiet market).
 4. ``deploys`` - the deploy record (local-data/deploy-smoke/deploy-log.tsv) is written on the host and no container
    mounts it: not available here. What the stack does see is said instead: whole-stack restarts that day (probe
    reports, ops_board.restart_events) and the watchdog folder's ``last-deploy`` line.
@@ -137,9 +138,33 @@ def freshness(conn: sqlite3.Connection, day: str, limit_s: float) -> dict[str, A
             "moments": total, "old": old, "no_time": no_time,
             "old_share": round(old / total, 4) if total else None,
             "by_hour": [{"hour": h, **hours[h]} for h in sorted(hours)],
-            "bars": {"status": "not_measured",
-                     "what_would_record": "the bar close time behind each card, stored with the card record "
-                                          "(idea_card_verdicts) next to the quote age"}}
+            "bars": bar_age(conn, day)}
+
+
+def bar_age(conn: sqlite3.Connection, day: str) -> dict[str, Any]:
+    """T-2457 part 1: how old each live entry card's bar was when the card was first recorded. The bar close time is
+    stored with every card: its inbox row's ``event_at`` IS the trigger bar's close for every family
+    (ideas/service._note_latency; store.py writes event.at), joined on the card's event id; the decision moment is
+    the card record's ``recorded_at``. Information only: no bar-age limit is configured."""
+    try:
+        rows = conn.execute(
+            "SELECT v.event_id, v.recorded_at, i.event_at FROM idea_card_verdicts v "
+            "LEFT JOIN notification_inbox i ON i.event_id = v.event_id WHERE v.mode='LIVE' AND v.session=?",
+            (day,)).fetchall()
+    except sqlite3.OperationalError as exc:
+        if not _missing_table(exc):
+            raise
+        return {"status": "not_measured", "what_would_record": "the card record (idea_card_verdicts) and its inbox row"}
+    ages, no_bar = [], 0
+    for _event_id, recorded_at, bar_close in rows:
+        seen, close = _parse(recorded_at), _parse(bar_close)
+        if seen is None or close is None:
+            no_bar += 1
+            continue
+        ages.append(max(0.0, (seen - close).total_seconds()))
+    return {"status": "measured", "cards": len(rows), "no_bar_time": no_bar,
+            "p50_s": _pct(ages, 0.5), "p95_s": _pct(ages, 0.95), "max_s": round(max(ages), 1) if ages else None,
+            "source": "card first recorded (idea_card_verdicts.recorded_at) minus its trigger bar's close (inbox event_at)"}
 
 
 # ── 2. alert quality ────────────────────────────────────────────────────────────────────────────────────────────
@@ -210,11 +235,52 @@ def _gap_runs(gaps: list[dict]) -> list[dict[str, Any]]:
     return [{k: v for k, v in r.items() if k != "_last"} for r in runs]
 
 
-def capture(status: dict | None, error: str | None, day: date, now: datetime, schedule) -> dict[str, Any]:
+def engine_minutes(engine: tuple[dict | None, str | None] | None, day: date, now: datetime, schedule) -> dict[str, Any]:
+    """T-2457 part 2: the collector's per-minute ticks and closed 1-minute bars (its day spool) over the F&O continuous
+    session minutes of ``day`` so far: how many minutes had a tick, how many a bar, and the first quiet runs."""
+    import shared.session
+    from ideas.clock import IST
+    if engine is None:
+        return {"status": "not_measured", "what_would_record": "the collector's per-minute counts (GET /capture/minutes)"}
+    body, error = engine
+    if body is None:
+        return {"status": "error", "why": f"the collector did not answer ({error or 'no reply'})"}
+    window = schedule.window(day, "FO") if schedule.day_state(day) == shared.session.OPEN else None
+    if not window:
+        return {"status": "no_session"}
+    start, end = schedule.at(day, window[0]), schedule.at(day, window[1])
+    counts = body.get("minutes") or {}
+    keys, cursor = [], start.astimezone(IST)
+    while cursor < min(now, end).astimezone(IST):
+        keys.append(f"{cursor:%H:%M}")
+        cursor += timedelta(minutes=1)
+    if not keys:
+        return {"status": "measured", "expected_minutes": 0, "tick_minutes": 0, "bar_minutes": 0, "quiet": []}
+    if not counts:
+        return {"status": "not_kept", "expected_minutes": len(keys),
+                "why": "the collector kept no per-minute counts for this day (a collector without T-2457, or no capture)"}
+    row = lambda k: counts.get(k) or {}   # noqa: E731
+    quiet: list[dict[str, Any]] = []
+    for key in keys:
+        if row(key).get("ticks"):
+            continue
+        if quiet and quiet[-1]["_next"] == key:
+            quiet[-1].update(to=key, minutes=quiet[-1]["minutes"] + 1)
+        else:
+            quiet.append({"from": key, "to": key, "minutes": 1})
+        quiet[-1]["_next"] = (datetime.strptime(key, "%H:%M") + timedelta(minutes=1)).strftime("%H:%M")
+    return {"status": "measured", "expected_minutes": len(keys),
+            "tick_minutes": sum(1 for k in keys if row(k).get("ticks")),
+            "bar_minutes": sum(1 for k in keys if row(k).get("bars")),
+            "ticks": sum(int(row(k).get("ticks") or 0) for k in keys),
+            "bars": sum(int(row(k).get("bars") or 0) for k in keys),
+            "quiet": [{k: v for k, v in q.items() if k != "_next"} for q in quiet[:5]], "quiet_runs": len(quiet)}
+
+
+def capture(status: dict | None, error: str | None, day: date, now: datetime, schedule,
+            engine: tuple[dict | None, str | None] | None = None) -> dict[str, Any]:
     expected, why = session_minutes(day, now, schedule)
-    base = {"id": "capture", "engine": {"status": "not_measured",
-                                        "what_would_record": "a per-minute count in the live-signals day spool (the "
-                                                             "engine stores ticks and live bars per day, not per minute)"}}
+    base = {"id": "capture", "engine": engine_minutes(engine, day, now, schedule)}
     if expected is None:
         return {**base, "status": "no_session", "level": "info", "why": why}
     if status is None:
@@ -348,7 +414,7 @@ def api_budgets() -> dict[str, float]:
 # ── the day ─────────────────────────────────────────────────────────────────────────────────────────────────────
 def build(day: date, now: datetime, *, schedule, idea_connect: Callable, ops_connect: Callable,
           snapshot: tuple[dict | None, str | None], state_dir: Path | None, quote_limit_s: float | None,
-          budgets: dict[str, float]) -> dict[str, Any]:
+          budgets: dict[str, float], engine: tuple[dict | None, str | None] | None = None) -> dict[str, Any]:
     """Every measure of ``day``; a part that cannot be read is that measure with the reason, never a failed answer."""
     key = day.isoformat()
     lo, hi = day_bounds(day)
@@ -377,7 +443,7 @@ def build(day: date, now: datetime, *, schedule, idea_connect: Callable, ops_con
             return measure
 
     restart = guarded("restart_latency", latency)
-    cap = guarded("capture", lambda: capture(snapshot[0], snapshot[1], day, now, schedule))
+    cap = guarded("capture", lambda: capture(snapshot[0], snapshot[1], day, now, schedule, engine))
     dep = guarded("deploys", lambda: deploys(state_dir, stack[0]))
     return {"schema": SCHEMA, "day": key, "computed_at": now.astimezone(timezone.utc).isoformat(), "read_only": True,
             "measures": [fresh, alerts, cap, dep, restart]}
@@ -402,6 +468,22 @@ async def _snapshot_status(base: str, day: str) -> tuple[dict | None, str | None
     return (body, None) if isinstance(body, dict) else (None, f"HTTP {code}")
 
 
+async def read_engine_minutes(day: str) -> tuple[dict | None, str | None]:
+    """T-2457: the collector's GET /capture/minutes for ``day`` (SIGNAL_ENGINE_URL), bounded like the snapshot read."""
+    from ideas.loopback_url import caller_headers, require_loopback, service_client, within
+    base = require_loopback(os.environ.get("SIGNAL_ENGINE_URL"), "http://127.0.0.1:8005", "SIGNAL_ENGINE_URL")
+
+    async def call():
+        async with service_client(SNAPSHOT_TIMEOUT_S, headers=caller_headers(CALLER)) as client:
+            response = await client.get(f"{base}/capture/minutes", params={"date": day})
+            return response.status_code, (response.json() if response.status_code == 200 else None)
+    try:
+        code, body = await within(call(), SNAPSHOT_TIMEOUT_S)
+    except Exception as exc:  # noqa: BLE001 - the collector down is the engine line's "did not answer"
+        return None, type(exc).__name__
+    return (body, None) if isinstance(body, dict) else (None, f"HTTP {code}")
+
+
 def default_day(now: datetime, schedule) -> date:
     """The session ``now`` belongs to (shared.session.session_of); on an unverified calendar the IST date (the
     capture measure then says the calendar is not verified)."""
@@ -414,6 +496,7 @@ class ReliabilityView:
 
     def __init__(self, *, idea_connect: Callable, ops_connect: Callable, insight_url: str,
                  snapshot: Callable[[str, str], Awaitable[tuple[dict | None, str | None]]] = _snapshot_status,
+                 engine: Callable[[str], Awaitable[tuple[dict | None, str | None]]] | None = None,
                  now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
                  monotonic: Callable[[], float] = time.monotonic, ttl: float = TTL_SECONDS,
                  schedule_load: Callable | None = None, state_dir: Callable[[], Path | None] = _state_dir,
@@ -421,6 +504,7 @@ class ReliabilityView:
         import shared.session
         self.idea_connect, self.ops_connect, self.insight_url = idea_connect, ops_connect, insight_url
         self._snapshot, self._now, self._monotonic, self.ttl = snapshot, now, monotonic, ttl
+        self._engine = engine   # T-2457: the collector's per-minute counts (None: not read)
         self._schedule = schedule_load or shared.session.load
         self._state_dir, self._budgets = state_dir, budgets
         if quote_limit is None:
@@ -439,6 +523,7 @@ class ReliabilityView:
 
             async def compute() -> dict:
                 snap = await self._snapshot(self.insight_url, key)
+                eng = await self._engine(key) if self._engine is not None else None
                 now, schedule = self._now(), self._schedule()
                 try:
                     limit = self._quote_limit()
@@ -446,7 +531,7 @@ class ReliabilityView:
                     limit = None
                 return await asyncio.to_thread(build, day, now, schedule=schedule, idea_connect=self.idea_connect,
                                                ops_connect=self.ops_connect, snapshot=snap, state_dir=self._state_dir(),
-                                               quote_limit_s=limit, budgets=self._budgets())
+                                               quote_limit_s=limit, budgets=self._budgets(), engine=eng)
             self._days[key] = _Timed(compute, self.ttl, self._monotonic)
         return self._days[key]
 

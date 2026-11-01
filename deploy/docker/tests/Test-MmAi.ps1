@@ -58,9 +58,9 @@ $global:AiRows = @{}
 & $mm ai status *> $null; Check 'always host: missing ai container = exit 1' ($LASTEXITCODE -eq 1)
 $global:AiRows = @{ 'ai' = 'marketmind-prod-ai Up 5 minutes (healthy)' }
 & $mm ai status *> $null; Check 'always host: healthy ai = exit 0 (model loaded or not)' ($LASTEXITCODE -eq 0)
-Set-Content -LiteralPath (Join-Path $env:MM_AI_DATA_ROOT 'ai-mode') -Value 'on-demand' -NoNewline
-Set-Content -LiteralPath (Join-Path $env:MM_AI_DATA_ROOT 'news-writer') -Value 'aiad' -NoNewline
-& $mm ai status *> $null; Check 'on-demand + aiad writer is refused (exit 1)' ($LASTEXITCODE -eq 1)
+# T-1257: no news-writer setting any more; an unreadable ai-mode is still refused
+Set-Content -LiteralPath (Join-Path $env:MM_AI_DATA_ROOT 'ai-mode') -Value 'sometimes' -NoNewline
+& $mm ai status *> $null; Check 'an invalid ai-mode is refused (exit 1)' ($LASTEXITCODE -eq 1)
 Remove-Item -Recurse -Force -LiteralPath $env:MM_AI_DATA_ROOT
 if ($bad) { Write-Output "T-1172 mm ai: $bad case(s) wrong"; exit 1 }
 Write-Output 'T-1172 mm ai: all cases right'
