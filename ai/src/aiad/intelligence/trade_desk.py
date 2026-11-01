@@ -629,9 +629,10 @@ def subject_card_state(evidence: Any) -> dict[str, Any] | None:
     return state if isinstance(state, dict) else None
 
 
-def card_state_check(answer: str, evidence: Any) -> tuple[ValidationCheck, list[str]]:
+def card_state_check(answer: str, evidence: Any, *, whole: bool = True) -> tuple[ValidationCheck, list[str]]:
     """The answer must not contradict the card: no entry claim when it has not entered; no 'live' claim, and the gap
-    named, when its quote is missing or stale."""
+    named, when its quote is missing or stale. ``whole=False`` (T-2458: one streamed sentence) keeps the contradiction
+    checks and leaves out "the gap must be named", which only the whole answer can meet."""
     state = subject_card_state(evidence)
     if state is None:
         return ValidationCheck(name="matches_card_state", passed=True, detail="no card state in the evidence"), []
@@ -648,15 +649,16 @@ def card_state_check(answer: str, evidence: Any) -> tuple[ValidationCheck, list[
         if hit:
             errors.append(f"the option's quote is {quote} ({words}), but the answer says '{hit.group(0)}'; "
                           "do not call the data live or say nothing is missing")
-    if quote == "missing" and not _NAMES_MISSING.search(text):
+    if whole and quote == "missing" and not _NAMES_MISSING.search(text):
         errors.append(f"the option has no live quote ({words}); say so in the data quality part")
-    if quote == "stale" and not _NAMES_STALE.search(text):
+    if whole and quote == "stale" and not _NAMES_STALE.search(text):
         errors.append(f"the option's quote is stale ({words}); say so in the data quality part")
     return ValidationCheck(name="matches_card_state", passed=not errors, detail="; ".join(errors)[:300] or None), errors
 
 
-def answer_checks(answer: str, ctx: DeskContext) -> tuple[list[ValidationCheck], list[str]]:
-    """Every Desk-specific check on an answer after AIAD's own text checks: grounding (figures, stops), card state."""
+def answer_checks(answer: str, ctx: DeskContext, *, whole: bool = True) -> tuple[list[ValidationCheck], list[str]]:
+    """Every Desk-specific check on an answer after AIAD's own text checks: grounding (figures, stops), card state.
+    ``whole=False``: the checks one sentence of a streamed answer must pass (T-2458)."""
     grounded, errors = grounding_check(answer, ctx)
-    card, more = card_state_check(answer, ctx.evidence)
+    card, more = card_state_check(answer, ctx.evidence, whole=whole)
     return [grounded, card], errors + more

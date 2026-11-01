@@ -5,11 +5,14 @@
 // reads "not available" with its reason; nothing is invented. The conversation id is kept in memory only (the history
 // itself is in AIAD's database on the PC, never in browser storage). The AI never approves, sizes or places a trade.
 // T-2524: the event, the page subject and openAsk are in lib/ask-open.js (the shell's launcher reads only that file).
+// T-2458: the answer is STREAMED (POST /api/ideas/ask/stream, server-sent events): each sentence is shown as soon as
+// AIAD has checked it, with what it rests on; readAskStream turns the stream into the panel's actions.
 import {numberText} from './ui-core/fact-format.js';   // T-2507: the one number format (was a local fmt)
 import {SYMBOL} from './ask-open.js';
 
 export const EVIDENCE_PATH = '/api/ideas/ask/evidence';
 export const ASK_PATH = '/api/ideas/ask';
+export const ASK_STREAM_PATH = '/api/ideas/ask/stream';
 export const NOT_AVAILABLE = 'not available';
 const NOT_A_SYMBOL = new Set(['I', 'A', 'AI', 'IS', 'IT', 'OI', 'PCR', 'NSE', 'BSE', 'F&O', 'FNO', 'ATM', 'CE', 'PE',
   'IST', 'TODAY', 'WHAT', 'WHY', 'HOW', 'THE', 'AND', 'NEWS', 'MY', 'SEBI', 'RBI', 'US', 'GDP', 'P&L', 'LTP', 'VIX']);
@@ -25,6 +28,7 @@ export function symbolFromQuestion(question) {
 
 export const AI_OFF_PLAIN = 'The AI model is off right now (it rests overnight and starts with the morning start). The facts above are complete.';
 export const AI_FAILED_PLAIN = 'The AI could not answer right now. The facts above are complete.';
+export const STREAM_CUT_PLAIN = 'The AI stopped answering part way. The sentences above passed their checks.';
 const AI_OFF_REASONS = /no installed local model|local_only|ai is off|not set up on this machine|client token|unreachable|connect/i;
 /** The ONE place that turns an AI failure reason (AIAD's or MIA's, technical) into plain words for the screen. The
  *  technical reason stays in the AIAD log. Unknown reasons read the generic line. */
@@ -37,7 +41,7 @@ export const initialAsk = {open: false, symbol: null, conversationId: null, turn
 /** One turn: question, facts ('loading' | 'ready' | 'failed'), answer ('waiting' | 'ready' | 'unavailable'). */
 function newTurn(question, symbol) {
   return {question, symbol, facts: null, factsState: 'loading', factsError: null,
-    sentences: [], citations: [], sources: [], provider: null, withheld: null, answerState: 'waiting', reason: null};
+    sentences: [], citations: [], sources: [], provider: null, withheld: null, answerState: 'waiting', reason: null, cut: null};
 }
 
 function updateLast(state, patch) {
@@ -55,7 +59,13 @@ export function askReducer(state, action) {
     case 'symbol': return {...state, symbol: action.symbol || null};
     case 'ask': return {...state, turns: [...state.turns, newTurn(action.question, action.symbol || null)]};
     case 'facts': return updateLast(state, {facts: action.facts, factsState: 'ready'});
-    case 'factsFailed': return updateLast(state, {factsState: 'failed', factsError: action.reason || 'the facts could not be read'});
+    // a card already read (from the answer stream) stays when the separate facts read fails late
+    case 'factsFailed': return updateLast(state, (t) => (t.factsState === 'ready' ? {}
+      : {factsState: 'failed', factsError: action.reason || 'the facts could not be read'}));
+    // T-2458: the stream's own facts fill the card only while it has none (the card read first stays as read)
+    case 'streamFacts': return updateLast(state, (t) => (t.factsState === 'ready' || !action.facts ? {} : {facts: action.facts, factsState: 'ready'}));
+    case 'streamStart': return {...updateLast(state, {sources: Array.isArray(action.sources) ? action.sources : [], answerState: 'writing'}),
+      conversationId: action.conversationId || state.conversationId};
     // the answer's facts replace the card only when the card had failed (the card shown first stays as read)
     case 'answer': {
       const a = action.answer || {};
@@ -68,7 +78,14 @@ export function askReducer(state, action) {
       }));
       return {...next, conversationId: a.conversation_id || state.conversationId};
     }
-    case 'sentence': return updateLast(state, (t) => ({sentences: [...t.sentences, action.sentence]}));
+    // a streamed sentence brings its own citation; the one-piece answer set them all at once ('answer')
+    case 'sentence': return updateLast(state, (t) => ({sentences: [...t.sentences, action.sentence],
+      ...(action.citation !== undefined ? {citations: [...t.citations, action.citation || {sources: [], facts: []}]} : {})}));
+    case 'streamDone': return updateLast(state, (t) => ({provider: action.provider || null, withheld: action.withheld || null,
+      reason: action.available === false && !t.sentences.length ? plainReason(action.reason) : null,
+      answerState: t.sentences.length ? 'ready' : 'unavailable'}));
+    case 'streamCut': return updateLast(state, (t) => (t.sentences.length
+      ? {answerState: 'ready', cut: STREAM_CUT_PLAIN} : {answerState: 'unavailable', reason: plainReason(action.reason)}));
     case 'done': return updateLast(state, (t) => ({answerState: t.reason && !t.sentences.length ? 'unavailable' : 'ready'}));
     case 'answerFailed': return updateLast(state, {answerState: 'unavailable', reason: plainReason(action.reason)});
     case 'reset': return {...initialAsk, open: state.open, symbol: state.symbol};
@@ -150,4 +167,58 @@ export function askBody(question, symbol, conversationId) {
   const subject = symbol || symbolFromQuestion(question);
   return {question: String(question || '').trim().slice(0, 500), ...(subject ? {symbol: subject} : {}),
     ...(conversationId ? {conversation_id: conversationId} : {})};
+}
+
+/** T-2458: server-sent events out of text chunks cut anywhere. feed(chunk) returns the events completed by it. An
+ *  event that is not JSON becomes an error event (the turn then ends as cut), never a silent skip. */
+export function sseParser() {
+  let buffer = '';
+  return {
+    feed(chunk) {
+      buffer += String(chunk || '').replace(/\r\n/g, '\n');
+      const out = [];
+      for (let cut = buffer.indexOf('\n\n'); cut >= 0; cut = buffer.indexOf('\n\n')) {
+        const data = buffer.slice(0, cut).split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).replace(/^ /, '')).join('\n');
+        buffer = buffer.slice(cut + 2);
+        if (!data) continue;
+        try { out.push(JSON.parse(data)); } catch { out.push({type: 'error', code: 'MALFORMED', message: 'an answer event could not be read'}); }
+      }
+      return out;
+    },
+  };
+}
+
+/** The panel action for one streamed event, or null (the one-piece 'answer' event is shown by the caller). */
+export function streamAction(event) {
+  switch (event?.type) {
+    case 'facts': return {type: 'streamFacts', facts: event.facts};
+    case 'start': return {type: 'streamStart', sources: event.sources, conversationId: event.conversation_id};
+    case 'sentence': return typeof event.text === 'string' ? {type: 'sentence', sentence: event.text, citation: event.citation} : null;
+    case 'done': return {type: 'streamDone', provider: event.provider, withheld: event.withheld, available: event.available, reason: event.reason};
+    case 'error': return {type: 'streamCut', reason: event.message || event.code};
+    default: return null;
+  }
+}
+
+/** Read one answer stream to its end: each event becomes a panel action as it arrives (a sentence is shown the moment
+ *  it passed its checks). The one-piece answer (the AI could not stream) goes to onWhole. A stream that ends without
+ *  its done event ends the turn as cut. Returns 'done' | 'whole' | 'cut'. */
+export async function readAskStream(response, dispatch, onWhole) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const parser = sseParser();
+  let end = null;
+  for (;;) {
+    const {value, done} = await reader.read();
+    for (const event of parser.feed(done ? decoder.decode() : decoder.decode(value, {stream: true}))) {
+      if (event?.type === 'answer') { end = 'whole'; await onWhole(event.answer); continue; }
+      const action = streamAction(event);
+      if (action) dispatch(action);
+      if (event?.type === 'done') end = 'done';
+      if (event?.type === 'error') end = 'cut';
+    }
+    if (done) break;
+  }
+  if (!end) { dispatch({type: 'streamCut', reason: 'the answer stream ended early'}); end = 'cut'; }
+  return end;
 }

@@ -6,9 +6,13 @@
 // with sources and the provider label. The panel is a non-modal dialog: Esc closes it and the focus returns to the
 // button; on a phone the button is small and the panel is a bottom sheet. The model is lib/ask-marketmind.js.
 // T-2524: loaded on first use by the shell's launcher (./AskLauncher.jsx), which hands over its first request (openWith).
+// T-2458: the answer is read as a stream (lib/ask-marketmind.js readAskStream): each sentence appears the moment AIAD
+// has checked it. When the AI could not stream, the one-piece answer is shown sentence by sentence as before; an older
+// ideas service without the stream route is asked the one-piece way.
 import {useCallback, useEffect, useReducer, useRef, useState} from 'react';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
-import {ASK_PATH, EVIDENCE_PATH, askBody, askReducer, citeMark, factRows, initialAsk, providerLabel, sourceLines} from '@/lib/ask-marketmind';
+import {ASK_PATH, ASK_STREAM_PATH, EVIDENCE_PATH, askBody, askReducer, citeMark, factRows, initialAsk, providerLabel, readAskStream,
+  sourceLines} from '@/lib/ask-marketmind';
 import {ASK_EVENT, symbolFromSearch} from '@/lib/ask-open';
 import AskButton from './AskButton';
 import styles from './AskMarketMind.module.css';
@@ -61,6 +65,7 @@ function Answer({turn}) {
       {turn.sentences.length ? <p>{turn.sentences.map((s, k) => { const mark = citeMark(turn.citations?.[k]);
         return <span key={k} data-sentence={k}>{s}{mark ? <sup className={styles.dim} data-cite={k}> {mark}</sup> : null}{' '}</span>; })}</p> : null}
       {turn.withheld ? <p className={styles.withheld}>{turn.withheld}</p> : null}
+      {turn.cut ? <p className={styles.dim} data-testid="ask-cut">{turn.cut}</p> : null}
       {turn.answerState === 'unavailable' && turn.reason ? <p className={styles.dim} data-testid="ask-ai-off">{turn.reason}</p> : null}
       {sources.length ? (
         <div className={styles.sources}><strong>Library sources</strong><ul>{sources.map((s) => <li key={s}>{s}</li>)}</ul></div>
@@ -104,16 +109,28 @@ export default function AskMarketMind({search = '', openWith = null}) {
     const facts = fetchJson(`${base}${EVIDENCE_PATH}${body.symbol ? `?symbol=${encodeURIComponent(body.symbol)}` : ''}`)
       .then((f) => dispatch({type: 'facts', facts: f}))
       .catch((e) => dispatch({type: 'factsFailed', reason: e.message}));
-    try {
-      const out = await fetchJson(`${base}${ASK_PATH}`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    const whole = async (answer, card) => {   // a one-piece answer: its checked sentences shown one by one
       await facts;
-      dispatch({type: 'answer', answer: out.answer, facts: out.facts});
-      const sentences = Array.isArray(out.answer?.sentences) ? out.answer.sentences : [];
+      dispatch({type: 'answer', answer, facts: card});
+      const sentences = Array.isArray(answer?.sentences) ? answer.sentences : [];
       sentences.forEach((sentence, k) => timers.current.push(setTimeout(() => dispatch({type: 'sentence', sentence}), k * SENTENCE_GAP_MS)));
       timers.current.push(setTimeout(() => dispatch({type: 'done'}), sentences.length * SENTENCE_GAP_MS));
+    };
+    const post = {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};
+    let streaming = false;
+    try {
+      const r = await fetch(`${base}${ASK_STREAM_PATH}`, {...post, cache: 'no-store', headers: {...post.headers, Accept: 'text/event-stream'}});
+      if (r.status === 404 || r.status === 405) {   // an ideas service from before the stream route
+        const out = await fetchJson(`${base}${ASK_PATH}`, post);
+        await whole(out.answer, out.facts);
+        return;
+      }
+      if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
+      streaming = true;
+      await readAskStream(r, dispatch, (answer) => whole(answer, null));
     } catch (e) {
       await facts;
-      dispatch({type: 'answerFailed', reason: e.message});
+      dispatch(streaming ? {type: 'streamCut', reason: e.message} : {type: 'answerFailed', reason: e.message});
     }
   }, []);
 

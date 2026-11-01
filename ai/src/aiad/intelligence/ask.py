@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 import sqlite3
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -184,37 +184,51 @@ def evidence_for(question: str, subject: str | None, facts: dict[str, Any], earl
     return evidence
 
 
-def answer(conn: sqlite3.Connection, client: str, question: str, facts: dict[str, Any], *, run: Run,
-           conversation_id: str | None = None, symbol: str | None = None,
-           search: library.Search | None = None, now: datetime | None = None) -> dict[str, Any]:
-    """One Ask turn: evidence in, checked sentences out (with sources and the provider label); the turn is stored."""
+def _prepare(conn: sqlite3.Connection, client: str, question: str, facts: Any, conversation_id: str | None,
+             symbol: str | None, search: library.Search | None, now: datetime | None) -> dict[str, Any]:
+    """The setup of one Ask turn, the same for the whole answer and the streamed one: the conversation, the subject (a
+    follow-up keeps the conversation's), the library rows, the evidence and the request. ``rejected`` holds the reason
+    when the facts are refused (then nothing else is set)."""
     from aiad.intelligence.safety import ContextRejected
 
     question = (question or "").strip()
     if conversation_id is not None and not _CONVERSATION.match(conversation_id):
         raise ValueError("conversation_id must be 32 lowercase hex characters")
-    conversation_id = conversation_id or uuid.uuid4().hex
+    turn: dict[str, Any] = {"question": question, "conversation_id": conversation_id or uuid.uuid4().hex}
     facts = facts if isinstance(facts, dict) else {}
-    subject = subject_of(symbol, facts)
-    base: dict[str, Any] = {"conversation_id": conversation_id, "question": question, "subject": subject,
-                            "advisory": True, "sentences": [], "citations": [], "sources": [], "withheld": None}
+    turn["subject"] = subject_of(symbol, facts)
     try:
         check_context(facts)
     except ContextRejected as exc:
-        return {**base, "available": False, "reason": str(exc)}
-    earlier = history(conn, conversation_id, client)
-    if subject is None:   # a follow-up keeps the subject of the conversation
-        subject = next((t["subject"] for t in reversed(earlier) if t.get("subject")), None)
-        base["subject"] = subject
-    library_rows, sources, retrieval = [], [], {"used": False, "reason": "no share or index named"}
-    if subject and search is not None:
-        library_rows, sources, retrieval = library.retrieve({"focus": {"symbol": subject}}, search, now or datetime.now(UTC),
-                                                            history=library.asks_for_history(question))
-    evidence = evidence_for(question, subject, facts, earlier, library_rows)
+        return {**turn, "rejected": str(exc)}
+    earlier = history(conn, turn["conversation_id"], client)
+    if turn["subject"] is None:
+        turn["subject"] = next((t["subject"] for t in reversed(earlier) if t.get("subject")), None)
+    rows, sources, retrieval = [], [], {"used": False, "reason": "no library search on this machine"}
+    if search is not None:   # T-2453: every share or index the question names, else the market's own stories
+        symbols, market = library.ask_symbols(turn["subject"], question)
+        rows, sources, retrieval = library.retrieve_for(symbols, search, now or datetime.now(UTC), market=market,
+                                                        history=library.asks_for_history(question))
+    evidence = evidence_for(question, turn["subject"], facts, earlier, rows)
     req = IntelligenceRequest(domain=trade_desk.DOMAIN, task=trade_desk.TASK_ANSWER,
                               context={"question": question[:500], "evidence": evidence},
                               constraints={"priority": "high"})
-    result = run(req)
+    return {**turn, "rejected": None, "library_rows": rows, "sources": sources, "retrieval": retrieval,
+            "evidence": evidence, "req": req}
+
+
+def answer(conn: sqlite3.Connection, client: str, question: str, facts: dict[str, Any], *, run: Run,
+           conversation_id: str | None = None, symbol: str | None = None,
+           search: library.Search | None = None, now: datetime | None = None) -> dict[str, Any]:
+    """One Ask turn: evidence in, checked sentences out (with sources and the provider label); the turn is stored."""
+    turn = _prepare(conn, client, question, facts, conversation_id, symbol, search, now)
+    question, conversation_id, subject = turn["question"], turn["conversation_id"], turn["subject"]
+    base: dict[str, Any] = {"conversation_id": conversation_id, "question": question, "subject": subject,
+                            "advisory": True, "sentences": [], "citations": [], "sources": [], "withheld": None}
+    if turn["rejected"]:
+        return {**base, "available": False, "reason": turn["rejected"]}
+    library_rows, sources, retrieval, evidence = turn["library_rows"], turn["sources"], turn["retrieval"], turn["evidence"]
+    result = run(turn["req"])
     provider = provider_of(result)
     base.update(sources=sources, retrieval=retrieval, provider=provider, seconds=result.usage.seconds)
     lead = [ADVICE_LINE] if asks_for_advice(question) else []
@@ -231,3 +245,116 @@ def answer(conn: sqlite3.Connection, client: str, question: str, facts: dict[str
                                                                 for s in sentences]
     return {**base, "available": bool(sentences), "sentences": lead + sentences, "citations": citations,
             "withheld": withheld, **({} if sentences else {"reason": withheld})}
+
+
+# ---- T-2458: the answer streamed sentence by sentence ----------------------------------------------------------------
+
+WITHHELD_CHECK = "The rest of the answer was withheld: it did not match the evidence."
+StreamRun = Callable[[IntelligenceRequest], Iterator[tuple[str, Any]]]
+
+
+def _local_provider(model_id: str | None) -> dict[str, Any]:
+    from aiad.intelligence.contracts import ModelExecution
+    result = IntelligenceResult(request_id="label", domain=trade_desk.DOMAIN, task=trade_desk.TASK_ANSWER, status="ok",
+                                provider="local", model_path=[ModelExecution(model_id=model_id or "local",
+                                                                             mode="fast", outcome="pass")])
+    return provider_of(result)
+
+
+def answer_stream(conn: sqlite3.Connection, client: str, question: str, facts: dict[str, Any], *, stream: StreamRun,
+                  run: Run, conversation_id: str | None = None, symbol: str | None = None,
+                  search: library.Search | None = None, now: datetime | None = None) -> Iterator[dict[str, Any]]:
+    """One Ask turn with the local model's reply streamed (POST /v1/ask/stream). Events, in order:
+        start     the conversation, subject, library sources and retrieval (before any model output)
+        sentence  {index, text, citation}: a sentence sent only once it is complete and has passed the per-sentence
+                  checks (the wording guard and figure check of sentence_problem, and every answer check of the desk
+                  task: runner.desk_problems); its citation is code-derived (citations_for). The fixed advice line
+                  comes first when the question asks for advice.
+        done      provider label, availability, reason, seconds, and ``withheld``: the plain line for the first
+                  sentence that failed (the model request was closed there; nothing after it was sent or kept). The
+                  turn is stored with only the sentences sent.
+    A machine whose provider order is not local first, or a request the stream path cannot run, is answered through
+    ``run`` (the job path of POST /v1/ask) and its checked sentences are sent the same way."""
+    from aiad.intelligence import runner
+
+    turn = _prepare(conn, client, question, facts, conversation_id, symbol, search, now)
+    question, conversation_id, subject = turn["question"], turn["conversation_id"], turn["subject"]
+    if turn["rejected"]:
+        yield {"type": "done", "conversation_id": conversation_id, "available": False, "reason": turn["rejected"],
+               "provider": None, "withheld": None}
+        return
+    library_rows, sources, retrieval, evidence, req = (turn["library_rows"], turn["sources"], turn["retrieval"],
+                                                       turn["evidence"], turn["req"])
+    yield {"type": "start", "conversation_id": conversation_id, "question": question, "subject": subject,
+           "sources": sources, "retrieval": retrieval, "advisory": True}
+    sent: list[str] = []
+    index = 0
+    if asks_for_advice(question):
+        yield {"type": "sentence", "index": index, "text": ADVICE_LINE, "citation": {"sources": [], "facts": []}}
+        index += 1
+
+    def problem_of(sentence: str, inputs) -> str | None:
+        line = sentence_problem(sentence, evidence)
+        if line:
+            return line
+        if inputs is not None and runner.desk_problems(sentence, *inputs, whole=False):
+            return WITHHELD_CHECK
+        return None
+
+    withheld, provider, result, inputs, seconds = None, None, None, None, None
+    gen = stream(req)
+    buffer, wrote = "", False
+    try:
+        for kind, value in gen:
+            if kind == "inputs":
+                inputs = value
+            elif kind == "model":
+                provider = _local_provider(value)
+            elif kind == "token":
+                buffer, wrote = buffer + value, True
+                parts = split_sentences(trade_desk.plain_field_names(buffer))
+                for sentence in parts[len(sent):-1]:          # every complete sentence not yet sent
+                    withheld = problem_of(sentence, inputs)
+                    if withheld:
+                        break
+                    sent.append(sentence)
+                    yield {"type": "sentence", "index": index, "text": sentence,
+                           "citation": citations_for(sentence, evidence["facts"], library_rows)}
+                    index += 1
+                if withheld:
+                    break                                       # closes the model request (finally)
+            elif kind == "result":
+                result = value
+    finally:
+        gen.close()
+    refused = inputs is None and result is not None   # the request itself was refused (bad context): no model at all
+    if withheld is None and not wrote and not refused:
+        # nothing streamed: no stream on this machine (cloud first), no local model now, or the local run wrote nothing
+        # (a refusal or an error before any text). The job path answers (its retries and any cloud after local), and
+        # its checked sentences are sent the same way.
+        result = run(req)
+        provider = provider_of(result)
+        text = (result.result or {}).get("text") if result.status == "ok" and isinstance(result.result, dict) else None
+        if isinstance(text, str) and text.strip():
+            buffer = text + " "
+    if withheld is None:
+        tail = split_sentences(trade_desk.plain_field_names(buffer))[len(sent):]
+        for sentence in tail:
+            withheld = problem_of(sentence, inputs)
+            if withheld:
+                break
+            sent.append(sentence)
+            yield {"type": "sentence", "index": index, "text": sentence,
+                   "citation": citations_for(sentence, evidence["facts"], library_rows)}
+            index += 1
+    if result is not None:
+        provider = provider or provider_of(result)
+        seconds = result.usage.seconds
+    reason = None
+    if not sent:
+        reason = withheld or ((result.withheld or {}).get("reason") if result is not None else None) \
+            or ("; ".join(result.warnings[:2]) if result is not None else None) or "the AI gave no answer"
+    remember(conn, conversation_id, client, subject, question, sent, withheld or (reason if not sent else None),
+             (provider or {}).get("name"), (provider or {}).get("model"))
+    yield {"type": "done", "conversation_id": conversation_id, "available": bool(sent), "reason": reason,
+           "withheld": withheld, "provider": provider, "seconds": seconds}
