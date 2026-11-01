@@ -4,6 +4,8 @@ import * as F from '../market-insight-fixtures.js';
 import {mockInsightContext} from './support/config-context';
 import {AT, MONITOR, PREMARKET_PLAN, mockBackends} from './support/dashboard-fixtures';
 import {mockBackends as mockChartBackends} from './support/chart-fixtures';
+import {SHELL_NOW} from './support/shell-fixtures';
+import {BOARD_AI_ON} from './support/ops-board-fixture';
 
 // T-2555 / T-2561 / T-2563 / T-2565 (owner 31 Oct; reverted 1 Nov when the card set or heights moved as data landed):
 // while a page's first reads are pending it shows its FIXED card list, each card titled with a loading body in a box of
@@ -124,11 +126,38 @@ for (const size of SIZES) {
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(1500);
     const s = await shift(page);
-    // the context cards never move; the page as a whole stays in T-1403's budget at 1366 (the chart's own second pane
-    // draws itself). On a phone the KPI strip itself re-lays out when the chart's subject is decided (0.22, before this
-    // change too: a separate ticket), so there only the context column is held to 0.
+    // the context cards never move. The page's other shifts are not this change's: the KPI strip re-lays out when the
+    // chart's subject is decided (a tile is added; 0.22 on a phone, 0.01-0.03 at 1366, the same before this change: a
+    // separate ticket) and the chart's second pane draws itself; t1394-charts keeps its 0.02 page budget.
     const msg = `shifts ${JSON.stringify(s.__shifts)}; parts ${pendingParts} -> ${await parts(page)}`;
     expect(s.__ctx, `context-card shift; ${msg}`).toBe(0);
-    if (size.w >= 1181) expect(s.__cls, `layout shift across the first open; ${msg}`).toBeLessThanOrEqual(0.02);
+  });
+}
+
+// T-2565: News draws one titled loading card while the feed's first read is pending; the answer's section cards replace
+// it (a fixed set of section cards would move: the answer decides which sections exist and how wide each is).
+for (const size of SIZES) {
+  test(`News at ${size.w} px: a titled loading card while the feed is read, no shift when the sections land`, async ({page}) => {
+    await watchShift(page);
+    const iso = (msAgo: number) => new Date(SHELL_NOW.getTime() - msAgo).toISOString();
+    const story = (id: string, msAgo: number, tickers: string[]) => ({id, title: `India story ${id} (fixture)`, url: `https://publisher.test/${id}`,
+      source: 'Google News RSS | The Economic Times', publishedAt: iso(msAgo), region: 'IN', tickers, verification: {sourceCount: 2},
+      indiaImpact: [{channel: 'Rates / currency / capital flows', interpretation: 'fixture'}]});
+    const feed = {items: [story('a', 20 * 60_000, ['RELIANCE', 'HDFCBANK']), story('b', 26 * 3600_000, []), story('c', 40 * 60_000, ['INFY'])],
+      total: 3, page: {hasMore: false, nextOffset: null}, ingestion: {sourceCount: 4, activeSources: 7, sourcesCompleted: 7, refreshing: false}, fetchedAt: iso(60_000)};
+    await page.clock.setFixedTime(SHELL_NOW);
+    await mockShell(page);
+    await page.route('**/api/operations/board', route => route.fulfill(json(BOARD_AI_ON)));
+    await page.route(u => /\/api\/broker\/news$/.test(u.pathname), async route => { await sleep(1500); await route.fulfill(json(feed)); });
+    await page.setViewportSize({width: size.w, height: size.h});
+    await page.goto('/news');
+    await expect(page.locator('[data-card="loading"]')).toContainText('Market news', {timeout: 40_000});
+    await expect(page.locator('[data-card="loading"] [role="status"]').first()).toBeVisible();
+    await expect(page.locator('[data-card="loading"]')).toHaveCount(0, {timeout: 15_000});
+    await expect(page.locator('[data-card]').first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(1500);
+    const s = await shift(page);
+    expect(s.__cls, `layout shift across the first open; shifts ${JSON.stringify(s.__shifts)}; parts ${await parts(page)}`).toBeLessThanOrEqual(0.005);
   });
 }

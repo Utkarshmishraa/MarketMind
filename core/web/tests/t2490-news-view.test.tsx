@@ -167,7 +167,8 @@ describe('T-2490 cards', () => {
     expect(newsCardPlan(view, {...ok, unread: ['ideas']})[0].footer).toBe('Not read: ideas');
   });
   it('loading, error, empty feed, refreshing and no match are each one line', () => {
-    expect(newsCardPlan(view, {status: 'loading', loaded: 0, matching: 0})).toEqual([]);
+    // T-2565: the feed's first read pending is one titled loading card (was no card: a blank grid)
+    expect(newsCardPlan(view, {status: 'loading', loaded: 0, matching: 0})).toEqual([{id: 'loading', title: 'Market news', urgency: 'info', line: 'Reading the news feed…'}]);
     expect(newsCardPlan(view, {status: 'error', error: 'HTTP 502', loaded: 0, matching: 0})).toEqual([{id: 'none', title: 'Market news', urgency: 'info', state: 'na', line: 'HTTP 502'}]);
     expect(newsCardPlan(view, {status: 'ok', loaded: 0, matching: 0, noSources: 'No configured news sources responded.'})[0]).toMatchObject({title: 'No stories', line: 'No configured news sources responded.'});
     expect(newsCardPlan(view, {status: 'ok', loaded: 0, matching: 0, refreshing: true})[0].title).toBe('Checking the news feed');

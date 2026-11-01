@@ -106,7 +106,7 @@ export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {storie
 export const ROWS_IN_CARD = 6;
 
 export interface CardPlan {
-  id: 'mine' | 'watch' | 'yours' | 'other' | 'market' | 'none';
+  id: 'mine' | 'watch' | 'yours' | 'other' | 'market' | 'none' | 'loading';
   title: string;
   urgency: 'act' | 'watch' | 'info';
   count?: number;
@@ -136,7 +136,11 @@ const titled = (t: string, n: number) => `${t} · ${n}`;
  *  stories (no stock named), then other stocks. Empty sections are left out; a feed that failed, is empty or matches
  *  nothing is ONE line. */
 export function newsCardPlan(view: NewsView, {status, error = '', loaded, matching, refreshing = false, noSources = '', mineState = 'ok', unread = []}: CardPlanInput): CardPlan[] {
-  if (status === 'loading') return [];
+  // T-2565 (owner 31 Oct): the feed's first read pending is one titled loading card, never a blank grid. The section
+  // cards are the answer's own (a section with no story is left out, Your trades and holdings changes form, the rows fill
+  // the width), so a fixed set of section cards would move when the feed lands; this one card is removed, not moved, and
+  // the answer's cards are drawn in its place with nothing below them to push
+  if (status === 'loading') return [{id: 'loading', title: 'Market news', urgency: 'info', line: 'Reading the news feed…'}];
   if (status === 'error') return [{id: 'none', title: 'Market news', urgency: 'info', state: 'na', line: error || 'Could not load market news'}];
   if (!loaded) {
     return [{id: 'none', title: refreshing ? 'Checking the news feed' : 'No stories', urgency: 'info',
