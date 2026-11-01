@@ -8,23 +8,23 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `d560e6eb` | 1 Nov 10:55 IST | deploy/gate of d560e6eb (record says deploying) |
-| broker | `d560e6eb` | 1 Nov 10:55 IST | deploy/gate of d560e6eb (record says deploying) |
+| ai | `d560e6eb` | 1 Nov 11:02 IST | deploy/gate of d560e6eb, check passed |
+| broker | `d560e6eb` | 1 Nov 11:02 IST | deploy/gate of d560e6eb, check passed |
 | collector | `42c97a93` | 1 Nov 07:50 IST | deploy collector 42c97a93, check passed |
-| ideas | `d560e6eb` | 1 Nov 10:55 IST | deploy/gate of d560e6eb (record says deploying) |
-| jobs | `d560e6eb` | 1 Nov 10:55 IST | deploy/gate of d560e6eb (record says deploying) |
+| ideas | `d560e6eb` | 1 Nov 11:02 IST | deploy/gate of d560e6eb, check passed |
+| jobs | `d560e6eb` | 1 Nov 11:02 IST | deploy/gate of d560e6eb, check passed |
 | live-signals | `6a0b6c3f` | 31 Oct 03:02 IST | deploy collector 6a0b6c3f, check passed |
-| market-data | `d560e6eb` | 1 Nov 10:55 IST | deploy/gate of d560e6eb (record says deploying) |
-| trades | `d560e6eb` | 1 Nov 10:55 IST | deploy/gate of d560e6eb (record says deploying) |
-| web | `d560e6eb` | 1 Nov 10:55 IST | deploy/gate of d560e6eb (record says deploying) |
+| market-data | `d560e6eb` | 1 Nov 11:02 IST | deploy/gate of d560e6eb, check passed |
+| trades | `d560e6eb` | 1 Nov 11:02 IST | deploy/gate of d560e6eb, check passed |
+| web | `d560e6eb` | 1 Nov 11:02 IST | deploy/gate of d560e6eb, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 1 Nov 11:02 IST · `d560e6eb` · deployed, check passed · T-2590
 - 1 Nov 10:52 IST · `96a9af85` · deployed, check passed · T-2557, T-2559, T-2597
 - 1 Nov 10:40 IST · `9ef71b14` · deployed, check passed · T-2554, T-2589
 - 1 Nov 09:53 IST · `f31256a7` · deployed, check passed · every service at f31256a7; no ticket names this commit
 - 1 Nov 09:44 IST · `45b061c4` · deployed, check passed · every service at 45b061c4; no ticket names this commit
-- 1 Nov 08:12 IST · `ed2c0aaf` · deployed, check passed · every service at ed2c0aaf; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (79):
