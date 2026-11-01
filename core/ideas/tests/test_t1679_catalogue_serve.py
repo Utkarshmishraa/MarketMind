@@ -63,8 +63,8 @@ def test_past_the_hour_today_s_rows_answer_at_once_and_one_reload_runs():
     with clk.use(manual):
         first, served, again, started, market = asyncio.run(run())
     assert served is first and again is first                  # today's rows, at once
-    assert started == 3                                        # 2 for the first load + ONE background reload began
-    assert insight.calls == 4 and market.loaded_at == 3601     # the reload finished and replaced them
+    assert started == 4                                        # 3 for the first load (NSE, NFO, BFO: T-2439) + ONE background reload began
+    assert insight.calls == 6 and market.loaded_at == 3601     # the reload finished and replaced them
 
 
 def test_rows_from_another_day_still_wait_for_the_reload():

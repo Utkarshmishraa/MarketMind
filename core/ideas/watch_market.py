@@ -3,10 +3,11 @@ import asyncio
 import csv
 import io
 import math
+import logging
 import os
 from datetime import date
 
-from shared.contracts.kite_names import INDEX_SPOT_NAMES
+from shared.contracts.kite_names import INDEX_EXCHANGE, INDEX_SPOT_NAMES
 from ideas import clock as clk
 
 
@@ -19,6 +20,12 @@ def _tick(value):
 
 
 OPTION_EXCHANGES = ('NFO', 'BFO')   # Kite F&O exchanges: NSE F&O (NFO) and BSE F&O (BFO)
+# T-2439: the instrument lists the watch catalogue reads. BFO (SENSEX / BANKEX options) is optional: when its list cannot
+# be read the NSE and NFO rows still answer (logged), so an NFO search never fails on BSE's list.
+CATALOGUE_EXCHANGES = ('NSE', 'NFO', 'BFO')
+OPTIONAL_EXCHANGES = frozenset({'BFO'})
+BSE_INDEX_NAMES = frozenset(name for name, ex in INDEX_EXCHANGE.items() if ex == 'BSE')
+_log = logging.getLogger(__name__)
 
 
 def parse_instruments(text, today=None):
@@ -78,7 +85,8 @@ class WatchMarket:
         self.lock = asyncio.Lock()
 
     async def catalogue(self):
-        """The watch catalogue (Kite NSE + NFO lists through Insight), reloaded hourly.
+        """The watch catalogue (Kite NSE + NFO + BFO lists through Insight; T-2439: BFO so SENSEX / BANKEX options are
+        searchable), reloaded hourly.
         T-1679 (perf probe 24 Oct: catalogue 989-1327 ms): each hourly reload made its reader wait for both instrument
         lists (~3.5 MB NFO) and their parse. Kite publishes one list per IST day, so rows loaded today are answered at
         once past the hour while ONE background reload replaces them; rows from another day (or none) wait as before."""
@@ -100,29 +108,38 @@ class WatchMarket:
             rows = []
             from ideas.ideas import ports
             port = ports.catalogue()   # T-1390: a sandbox run's recorded catalogue; None = the live Insight request
-            for exchange in ('NSE', 'NFO'):
-                if port is not None:
-                    rows.extend(await asyncio.to_thread(parse_instruments,
-                        _catalogue_csv(await port.instruments(exchange)), clk.now(ZoneInfo('Asia/Kolkata')).date()))
-                    continue
-                import httpx
+            for exchange in CATALOGUE_EXCHANGES:
                 try:
-                    response = await self.manager.client.get(
-                        f"{os.getenv('INSIGHT_DATA_BASE_URL', 'http://127.0.0.1:8004').rstrip('/')}/api/market/instruments/{exchange}")
-                except httpx.HTTPError as exc:
-                    raise ValueError(f'Insight catalogue network failure ({type(exc).__name__})') from exc
-                if response.status_code != 200:
-                    raise ValueError(f'Insight instrument catalogue unavailable ({response.status_code})')
-                payload = response.json()
-                if payload.get('provider') != 'KITE' or payload.get('exchange') != exchange:
-                    raise ValueError('Insight returned an invalid instrument catalogue')
-                rows.extend(await asyncio.to_thread(parse_instruments, _catalogue_csv(payload.get('instruments') or []),
-                    clk.now(ZoneInfo('Asia/Kolkata')).date()))
+                    got = await self._instruments(port, exchange, clk.now(ZoneInfo('Asia/Kolkata')).date())
+                    # BFO: the BSE index options only (SENSEX, BANKEX); a BSE stock option never joins an NSE stock's
+                    # contracts (the ideas build their contracts by underlying name)
+                    rows.extend([r for r in got if r.get('underlying') in BSE_INDEX_NAMES] if exchange == 'BFO' else got)
+                except Exception as exc:   # noqa: BLE001 - only an optional list is skipped; NSE / NFO failures raise
+                    if exchange not in OPTIONAL_EXCHANGES:
+                        raise
+                    _log.warning('watch_catalogue_optional_list_unavailable exchange=%s error=%s', exchange, type(exc).__name__)
             if not rows:
                 raise ValueError('Kite returned no supported instruments')
             self.rows, self.loaded_at = rows, clk.monotonic()
             self.loaded_day, self.loaded_wall = clk.now(ZoneInfo('Asia/Kolkata')).date(), clk.epoch()
             return rows
+
+    async def _instruments(self, port, exchange, today):
+        """One exchange's parsed rows: from the installed catalogue port (a sandbox run's recording), else Insight."""
+        if port is not None:
+            return await asyncio.to_thread(parse_instruments, _catalogue_csv(await port.instruments(exchange)), today)
+        import httpx
+        try:
+            response = await self.manager.client.get(
+                f"{os.getenv('INSIGHT_DATA_BASE_URL', 'http://127.0.0.1:8004').rstrip('/')}/api/market/instruments/{exchange}")
+        except httpx.HTTPError as exc:
+            raise ValueError(f'Insight catalogue network failure ({type(exc).__name__})') from exc
+        if response.status_code != 200:
+            raise ValueError(f'Insight instrument catalogue unavailable ({response.status_code})')
+        payload = response.json()
+        if payload.get('provider') != 'KITE' or payload.get('exchange') != exchange:
+            raise ValueError('Insight returned an invalid instrument catalogue')
+        return await asyncio.to_thread(parse_instruments, _catalogue_csv(payload.get('instruments') or []), today)
 
     def snapshot(self):
         """T-229: the catalogue already in memory, without any Kite call. Rows count only on the IST day they were
