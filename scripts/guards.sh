@@ -13,6 +13,9 @@
 # equal the collection's count (a dropped test fails). Ends "GUARDS PASSED <label>" (exit 0) or "GUARDS FAILED <label>"
 # (exit 1); a missing manifest or a manifest entry that matches nothing is exit 2 / a failure, never a silent pass.
 # env: MIA_PY, GUARDS_JOBS, GATE_CACHE (per-file seconds, balancing only)
+# T-2630: GUARDS_JOBS_FILE=<file> (the change-impact gate sets it): after the collection, the process count is read from
+# that file, which the gate writes once its selection is known (all its processes for a small selection); waited for at
+# most GUARDS_JOBS_WAIT seconds (default 60), then GUARDS_JOBS stays. Only a whole number from 1 to 64 counts.
 # T-2312: GUARDS_TREE_KEY=<git tree id>-<branch record digest> (the gates set it): the tree's guards run once. A pass
 # leaves a stamp $GATE_CACHE/guards-passed/<key>; the same key again answers from that stamp ("passed before on this
 # tree") without a run. Only a pass writes one, so a failed or never-run tree is always checked.
@@ -66,7 +69,16 @@ fi
 
 pyt() { (cd "$DIR" && PYTHONDONTWRITEBYTECODE=1 "$MIA_PY" -m pytest -q -p no:cacheprovider "$@"); }
 pyt "${entries[@]}" --collect-only >"$W/collect.log" 2>&1
-if [ $? != 0 ] || ! "$MIA_PY" "$SHARDS_PY" plan --collect-log "$W/collect.log" --shards "$JOBS" --out-prefix "$W/shard" \
+collected=$?
+if [ -n "${GUARDS_JOBS_FILE:-}" ]; then
+  deadline=$(( $(date +%s) + ${GUARDS_JOBS_WAIT:-60} ))
+  while [ ! -s "$GUARDS_JOBS_FILE" ] && [ "$(date +%s)" -lt "$deadline" ]; do sleep 0.2; done
+  asked="$(head -1 "$GUARDS_JOBS_FILE" 2>/dev/null | tr -d '[:space:]')"
+  case "$asked" in ''|*[!0-9]*) echo "[INFO] guards: no process count from the gate in time; $JOBS processes" ;;
+    *) [ "$asked" -ge 1 ] && [ "$asked" -le 64 ] && JOBS="$asked" ;; esac
+  unset GUARDS_JOBS_FILE   # the gate's own answer: never for a guard test that runs guards.sh inside
+fi
+if [ "$collected" != 0 ] || ! "$MIA_PY" "$SHARDS_PY" plan --collect-log "$W/collect.log" --shards "$JOBS" --out-prefix "$W/shard" \
      --weights "$CACHE/durations-guards.json" >>"$W/collect.log" 2>&1; then
   echo "[FAIL] guards — collection failed"; tail -30 "$W/collect.log"; echo "GUARDS FAILED $LABEL: collection"; exit 1
 fi

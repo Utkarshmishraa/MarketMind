@@ -63,7 +63,7 @@ function Read-MmPassedGateLog {
 }
 
 function Get-MmGateEvidence {
-    # the gate log that passed this commit, or '' (run-gate.sh keeps the last 5 runs: an older pass needs a new gate).
+    # the gate log that passed this commit, or '' (run-gate.sh keeps the last 5 change-impact runs and 3 full-suite runs: an older pass needs a new gate).
     # T-1707 (architect rec 4): the gate tests a commit's TREE, so a commit with the same tree is the same release: the
     # develop -> main merge commit of a gated develop needs no second gate. With -Repo, any passed gate log whose commit
     # has this commit's tree is accepted: the log's TREE=<git rev-parse <sha>^{tree}> line, or (a log written before

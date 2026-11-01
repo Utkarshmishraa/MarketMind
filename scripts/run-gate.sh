@@ -32,6 +32,21 @@ gate_alive() {   # work dir -> 0 when the release-gate.sh that made it still run
   local pid; pid="$(cat "$1/gate.pid" 2>/dev/null)" || return 1
   [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -q 'release-gate'
 }
+# T-2635: the evidence folders kept: the newest GATE_LOGS_KEEP (5) change-impact runs and, apart from them, the newest
+# GATE_LOGS_KEEP_FULL (3) full-suite runs (the nightly report; its log says "mode: full suite"), so a night's run no
+# longer pushes a release's gate evidence out, nor do five releases a nightly log.
+keep_gate_logs() {   # dir
+  local d full=0 impact=0
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    if grep -qs '^mode: full suite' "$d"gate-*.log; then
+      full=$((full + 1)); [ "$full" -le "${GATE_LOGS_KEEP_FULL:-3}" ] && continue
+    else
+      impact=$((impact + 1)); [ "$impact" -le "${GATE_LOGS_KEEP:-5}" ] && continue
+    fi
+    rm -rf "$d"
+  done < <(ls -dt "$1"/*/ 2>/dev/null)
+}
 if [ "${1:-}" = "--cleanup" ]; then
   kept=0; removed=0
   for d in "$GATE_RUNS"/run.* "${GATE_LEGACY_TMP:-/tmp}"/release-gate.*; do   # /tmp: dirs left by gates before T-1561
@@ -122,7 +137,7 @@ work="$(cat "$rootfile" 2>/dev/null)"; rm -f "$rootfile"
 case "$work" in "$GATE_RUNS"/run.*) ;; *) work="" ;; esac           # only this run's own work dir
 mkdir -p "$out" && cp "$log" "$out/" && { [ -z "$work" ] || cp -r "$work/logs/." "$out/" 2>/dev/null; }
 [ -z "$work" ] || rm -rf "$work"                                   # evidence copied; free the work dir
-ls -dt "$REPO"/local-data/gate-logs/*/ 2>/dev/null | tail -n +6 | xargs -r rm -rf   # keep the last 5 runs
+keep_gate_logs "$REPO/local-data/gate-logs"
 echo "logs kept in $out"
 # owner 24 Oct 2026 (a gate left the VM at 76 % memory, 7.3 GB of it page cache): hand the caches back with the one
 # reclaim step. Run through scripts/wsl-run.sh (mm gate, the pre-push hook) that step already runs after the script.
