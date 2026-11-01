@@ -131,7 +131,7 @@ describe('Charts', () => {
   it('T-1478: the Price now change names its basis (from the open), never a bare % beside the strip\'s prev-close %', () => {
     const v = byId(chartKpis({d: {closed, lastPrice: 103, age: {tone: 'LIVE', secs: 3}}, view: {option: true, trade}, staleSeconds: 60}));
     expect(v.price.change).toBe('+3.0 % from the open');
-    expect(v.price.help).toMatch(/Change: from the shown session's first candle open to the price now \(not the previous close the market strip uses\)\.$/);
+    expect(v.price.detail).toMatch(/Change: from the shown session's first candle open to the price now \(not the previous close the market strip uses\)\.$/);
   });
   it('no trade: the levels say so; an index has no price tile (the header has it) and no volume; a stop already passed is red', () => {
     const v = byId(chartKpis({d: {closed, lastPrice: 103, age: {}, indexSeries: true}, view: {option: false, trade: null}}));
