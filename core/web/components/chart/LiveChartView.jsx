@@ -1,5 +1,5 @@
 import {fixed, signedNumber} from '@/lib/ui-core/money.js';   // T-2507: the one price format (was chart/model.js fmtPrice)
-import {DrawerProvider, KpiStrip, Loading} from '@/components/ui';
+import {DrawerProvider, KpiStrip} from '@/components/ui';
 import {chartKpis} from './chart-kpis';
 import { candleSession } from '@/lib/market-day';
 // T-398 Live chart: the presentational layer (no effects, no network), so the server renderer and the tests can
@@ -217,16 +217,14 @@ function TimeframeWhy({ range }) {
   );
 }
 
-function LevelsCard({ groupsOn, show, onFocusLevel, lines, mineNotes, hasTrade, why, trendReason = '', loading = false }) {
+function LevelsCard({ groupsOn, show, onFocusLevel, lines, mineNotes, hasTrade, why, trendReason = '' }) {
   return (
     // T-1394 (t617 axe "scrollable-region-focusable"): in the context column this card scrolls (overflow-y auto) and,
     // with no level drawn, holds no button, so a keyboard user could not scroll it; the card itself takes focus
     <section className={styles.card} aria-labelledby="live-chart-lv" tabIndex={0}>
       <h2 id="live-chart-lv" className={styles.cardHead}>Trade levels <span className={styles.dim}>read-only · switch groups in the Lines menu</span></h2>
       <ul className={styles.levelList} aria-label="Trade levels">
-        {/* T-2563: while the chart's first candles are read the card says loading, never "no levels" */}
-        {loading ? <li><Loading label="Loading the trade levels" lines={2} /></li>
-          : lines.length === 0 && <li className={styles.dim}>No levels drawn. Switch a level group on in the Lines menu.</li>}
+        {lines.length === 0 && <li className={styles.dim}>No levels drawn. Switch a level group on in the Lines menu.</li>}
         {lines.map(l => (
           <li key={l.id} data-group={l.group}>
             <button type="button" className={styles.levelButton} data-testid="live-chart-level" aria-label={`Focus chart on ${l.title} at ${fixed(l.price)}`} onClick={() => onFocusLevel(l)}>
@@ -248,11 +246,11 @@ const styleWord = s => (s.lineStyle === 0 ? 'solid' : 'dashed');
 
 // T-1142 / T-2507 audit M13 and design 8.2: the chart's high and low from closed candles (lib/market-day.js candleSession;
 // never a signal). Volume is the KPI's; the index's whole-day range is the Dashboard's.
-function HighLowCard({ facts, timeframe, loading = false }) {
+function HighLowCard({ facts, timeframe }) {
   return (
     <section className={styles.card} aria-labelledby="live-chart-sess" data-testid="live-chart-session-facts">
       <h2 id="live-chart-sess" className={styles.cardHead}>Chart high-low <span className={styles.dim}>closed candles · not a signal</span></h2>
-      {!facts ? (loading ? <Loading label="Loading the chart high-low" lines={2} /> : <p className={styles.dim}>No closed candles yet.</p>) : (
+      {!facts ? <p className={styles.dim}>No closed candles yet.</p> : (
         <dl className={`${styles.kv} fit-grid`}>
           <div><dt>High / low</dt><dd className={styles.num}>{fixed(facts.high)} / {fixed(facts.low)}</dd></div>
           <div><dt>Range</dt><dd className={styles.num}>{fixed(facts.range)}</dd></div>
@@ -286,12 +284,11 @@ function YourTradeCard({ trade: t, nowMs }) {
   );
 }
 
-function PastIdeasCard({ ideas, loading = false }) {
+function PastIdeasCard({ ideas }) {
   return (
     <section className={styles.card} aria-labelledby="live-chart-ideas" data-testid="live-chart-ideas">
       <h2 id="live-chart-ideas" className={styles.cardHead}>Past ideas on this symbol</h2>
-      {/* T-2563: the Desk's ideas read pending is not "no idea"; one skeleton line, the height of the "no idea" line (CLS) */}
-      {loading && !ideas.length ? <Loading label="Loading the past ideas" lines={1} /> : ideas.length ? <ul className={styles.fillList}>
+      {ideas.length ? <ul className={styles.fillList}>
         {ideas.map(i => <li key={i.id ?? i.symbol}>{i.kind === 'OPTION' ? 'Option idea' : 'Stock idea'} · {String(i.status || '').toLowerCase()}{i.underlying_invalidation != null ? ` · invalidation ${fixed(i.underlying_invalidation)} (underlying)` : ''}</li>)}
       </ul> : <p className={styles.dim}>No MarketMind idea on this symbol today.</p>}
       <p><a href="/orchestrator">Open the Desk ›</a></p>
@@ -419,10 +416,9 @@ export function LiveChartView(p) {
           {/* T-2118: on a phone the context folds under the chart (the button shows only there; wider screens show the cards) */}
           <button type="button" className={styles.sideFold} aria-expanded={sideOpen} onClick={() => setSideOpen(v => !v)}>Trade levels, high-low and ideas</button>
           {/* T-2507 (design 8.2): watch, then information */}
-          <LevelsCard trendReason={d.trend?.reason || ''} groupsOn={p.groupsOn} show={show} onFocusLevel={p.onFocusLevel} lines={shownLines} mineNotes={d.mineNotes} hasTrade={!!view.trade} why={why}
-            loading={d.empty?.kind === 'loading'} />
-          <HighLowCard facts={session} timeframe={p.timeframe} loading={d.empty?.kind === 'loading'} />
-          <PastIdeasCard ideas={p.symbolIdeas || []} loading={Boolean(p.symbolIdeasLoading)} />
+          <LevelsCard trendReason={d.trend?.reason || ''} groupsOn={p.groupsOn} show={show} onFocusLevel={p.onFocusLevel} lines={shownLines} mineNotes={d.mineNotes} hasTrade={!!view.trade} why={why} />
+          <HighLowCard facts={session} timeframe={p.timeframe} />
+          <PastIdeasCard ideas={p.symbolIdeas || []} />
           <YourTradeCard trade={view.trade} nowMs={p.nowMs} />
           <OptionAlertDisclosure />
         </aside>
