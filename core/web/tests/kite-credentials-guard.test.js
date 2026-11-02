@@ -104,7 +104,7 @@ describe('T-147 Kite login route (server-side URL)', () => {
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toBe(location);
     expect(res.headers.get('cache-control')).toBe('no-store');
-    expect(fetchMock.mock.calls[0][0]).toMatch(/\/broker\/kite\/login$/);
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/kite\/login$/);
     expect(fetchMock.mock.calls[0][1]).toMatchObject({ redirect: 'manual', cache: 'no-store' });
   });
 
@@ -173,6 +173,6 @@ describe('T-083 server-side credentials route', () => {
     expect(text).not.toContain(FAKE_KEY);
     expect(text).not.toContain('fixture-secret');
     expect(JSON.parse(text)).toEqual({ saved: true, hasApiKey: true, apiKeyHint: 'fixt…' });
-    expect(fetchMock.mock.calls[0][0]).toBe('http://127.0.0.1:8000/broker/kite/credentials');
+    expect(fetchMock.mock.calls[0][0]).toBe('http://127.0.0.1:8000/kite/credentials');
   });
 });

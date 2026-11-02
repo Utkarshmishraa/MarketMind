@@ -46,7 +46,7 @@ class Upstream:
     def handler(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content) if request.content else None
         self.calls.append((request.method, request.url.path, body))
-        if request.url.path == "/broker/kite/positions":
+        if request.url.path == "/kite/positions":
             assert request.method == "GET"
             if self.server_status != 200:
                 return httpx.Response(self.server_status, json={"detail": "Kite session not valid on this machine today (T-207)"})
@@ -56,7 +56,7 @@ class Upstream:
             open_rows = [self.position()] if self.open else []
             return httpx.Response(200, json={"status": "AVAILABLE", "as_of": as_of, "open": open_rows,
                                              "net": open_rows or [self.position(0)], "day": []})
-        if request.url.path == "/broker/kite/trade-journal":
+        if request.url.path == "/kite/trade-journal":
             assert request.method == "GET"
             if self.fills is None:
                 return httpx.Response(404)
@@ -80,7 +80,7 @@ class Upstream:
                 return httpx.Response(404)
             as_of = (self.clock or datetime.now(timezone.utc)).astimezone(IST).isoformat()
             return httpx.Response(200, json={"as_of": as_of, "price": {"ltp": self.underlying["ltp"]},
-                                             "tf": {tf: {"atr14": v, "close": (self.underlying.get("close") or {}).get(tf)}
+                                             "tf": {tf: {"atr14": v, "close": (self.underlying.get("close") or {}).get(tf), **({"bar_at": self.underlying["bar_at"][tf]} if tf in (self.underlying.get("bar_at") or {}) else {})}
                                                     for tf, v in self.underlying["atr"].items()}})
         if request.url.path == "/api/ideas/inbox/personal-events":
             self.inbox.append(body)
@@ -144,7 +144,7 @@ def test_open_levels_once_events_deduped_and_delivered(setup):
     event = upstream.inbox[0]
     assert event["category"] == "PERSONAL_TRADE" and event["source"] == "PERSONAL" and event["mode"] != "SHADOW"
     assert event["message"].startswith(PREFIX)
-    assert {m for m, p, _ in upstream.calls if p == "/broker/kite/positions"} == {"GET"}
+    assert {m for m, p, _ in upstream.calls if p == "/kite/positions"} == {"GET"}
     # Personal trades never enter MIA's own risk-day state.
     day = repo.risk_day(NOW.date().isoformat())
     assert day["trades_taken"] == 0 and day["daily_loss_rupees"] == 0

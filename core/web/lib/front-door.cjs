@@ -27,10 +27,21 @@ function serverBackend(name, env = process.env) {
   return parsed.origin;
 }
 
-/** next.config.js rewrites of the proxy prefixes /api/<service> (destinations resolved at build time): the rest of the
- *  path is the service's own path (T-2508 R2). */
+/** T-2681 (owner 2 Nov 2026: no repeated service name in a path): a browser address is /api/<service>/<route>, once.
+ *  ideas and trades own their /api/<service> namespace (`keep_prefix`), so the address IS their own path and is
+ *  forwarded unchanged; the broker's routes are domain-rooted (/zerodha, /kite, ...), so its prefix is dropped. */
+const keepsPrefix = (name) => Boolean(PROXIES.find((p) => p.service === name)?.keep_prefix);
+
+/** The service's own path for the rest of a browser address after /api/<service>/ ('' for the prefix itself). */
+function servicePath(name, rest) {
+  const tail = String(rest || '').replace(/^\/+/, '');
+  return keepsPrefix(name) ? `${proxyPrefix(name)}${tail ? `/${tail}` : ''}` : `/${tail}`;
+}
+
+/** next.config.js rewrites of the proxy prefixes /api/<service> (destinations resolved at build time). */
 function proxyRewrites(env = process.env) {
-  return PROXIES.map(({prefix, service}) => ({source: `${prefix}/:path*`, destination: `${serverBackend(service, env)}/:path*`}));
+  return PROXIES.map(({prefix, service, keep_prefix: keep}) => (
+    {source: `${prefix}/:path*`, destination: `${serverBackend(service, env)}${keep ? prefix : ''}/:path*`}));
 }
 
 /** next.config.js redirects (old bookmarks). */
@@ -43,6 +54,12 @@ function proxyPrefix(name) {
   const proxy = PROXIES.find((p) => p.service === name);
   if (!proxy) throw new Error(`No proxy prefix for MarketMind backend: ${name}`);
   return proxy.prefix;
+}
+
+/** What browser code puts before a service's own path: '' for a keep_prefix service (its paths already start with the
+ *  prefix), else the prefix. */
+function browserBase(name) {
+  return keepsPrefix(name) ? '' : proxyPrefix(name);
 }
 
 /** /api/<service>[/<rest>] -> [service, rest] for a proxy prefix, else null. */
@@ -63,5 +80,5 @@ function isProxiedPath(pathname) {
 
 module.exports = {
   ROUTES, SERVICES, PROXIES, HANDLERS, REDIRECTS,
-  serverBackend, proxyPrefix, proxyRewrites, pageRedirects, proxyTarget, isProxiedPath,
+  serverBackend, proxyPrefix, browserBase, servicePath, proxyRewrites, pageRedirects, proxyTarget, isProxiedPath,
 };

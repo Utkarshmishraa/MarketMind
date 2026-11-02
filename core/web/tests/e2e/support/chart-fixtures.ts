@@ -111,16 +111,16 @@ export async function mockBackends(page: Page, requestedHistory: Array<{symbol: 
   // the shell's reads (Market & status panel, Alert box) are answered by the shell fixtures so the page and its baselines show
   // fixture data, not "not readable yet"; everything else not mocked below is refused (registered first, specific routes win)
   await mockShell(page, {});
-  await page.route('**/api/trades/api/trades/personal/positions*', route => route.fulfill(json({items: POSITIONS})));
-  await page.route('**/api/ideas/api/ideas/ideas*', route => {
+  await page.route('**/api/trades/personal/positions*', route => route.fulfill(json({items: POSITIONS})));
+  await page.route('**/api/ideas/ideas*', route => {
     const session = new URL(route.request().url()).searchParams.get('session');
     // T-1752: the Desk list reads session=latest&carry=true (the fixture's one session plus its open ideas: all of them)
     const items = session && session !== 'latest' ? IDEAS.filter(idea => idea.opened_session === session) : IDEAS;
     return route.fulfill(json({mode: 'LIVE', items}));
   });
-  await page.route('**/api/ideas/api/ideas/events', route => route.fulfill({status: 200, contentType: 'text/event-stream', body: ': connected\n\n'}));
+  await page.route('**/api/ideas/events', route => route.fulfill({status: 200, contentType: 'text/event-stream', body: ': connected\n\n'}));
   await mockDeskList(page, {positions: POSITIONS, ideas: IDEAS});
-  await page.route('**/api/broker/broker/kite/trade-journal*', route => route.fulfill(json(JOURNAL)));
+  await page.route('**/api/broker/kite/trade-journal*', route => route.fulfill(json(JOURNAL)));
   await page.route('**/api/broker/zerodha/candles/history*', route => {
     const query = new URL(route.request().url()).searchParams;
     const symbol = query.get('symbol') || 'NIFTY';

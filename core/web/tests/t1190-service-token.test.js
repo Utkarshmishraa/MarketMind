@@ -35,41 +35,41 @@ describe('service token file (server side only)', () => {
 
 describe('browser writes are routed to the token-attaching proxy', () => {
   it('maps every proxied backend write and leaves reads alone', () => {
-    expect(serviceWritePath('POST', '/api/ideas/api/ideas/ban-list')).toBe('/api/service-write/ideas/api/ideas/ban-list');
-    expect(serviceWritePath('PATCH', '/api/trades/api/trades/personal/positions/7')).toBe('/api/service-write/trades/api/trades/personal/positions/7');
+    expect(serviceWritePath('POST', '/api/ideas/ban-list')).toBe('/api/service-write/ideas/ban-list');
+    expect(serviceWritePath('PATCH', '/api/trades/personal/positions/7')).toBe('/api/service-write/trades/personal/positions/7');
     expect(serviceWritePath('DELETE', '/api/broker/zerodha/portfolio/p1')).toBe('/api/service-write/broker/zerodha/portfolio/p1');
-    expect(serviceWritePath('POST', '/api/ideas/api/ideas/inbox/1/approve')).toBe('/api/service-write/ideas/api/ideas/inbox/1/approve');
-    expect(serviceWritePath('POST', '/api/ideas/api/operations/events')).toBe('/api/service-write/ideas/api/operations/events');
+    expect(serviceWritePath('POST', '/api/ideas/inbox/1/approve')).toBe('/api/service-write/ideas/inbox/1/approve');
+    expect(serviceWritePath('POST', '/api/ideas/operations/events')).toBe('/api/service-write/ideas/operations/events');
     // T-1757: the bare same-origin API paths are no longer proxied, so they are not service writes either
     expect(serviceWritePath('POST', '/api/orchestrator/inbox/1/approve')).toBeNull();
     expect(serviceWritePath('POST', '/api/operations/events')).toBeNull();
-    expect(serviceWritePath('GET', '/api/ideas/api/ideas/status')).toBeNull();
+    expect(serviceWritePath('GET', '/api/ideas/status')).toBeNull();
     expect(serviceWritePath('POST', '/api/shell/machine')).toBeNull();
     expect(serviceWritePath('POST', '/api/kite/credentials')).toBeNull();
   });
 
   it.each([
     ['/api/broker/ai/model/warm', '/api/service-write/broker/ai/model/warm'],
-    ['/api/ideas/api/ideas/alerts/a1/ack', '/api/service-write/ideas/api/ideas/alerts/a1/ack'],
-    ['/api/trades/api/trades', '/api/service-write/trades/api/trades'],
-    ['/api/ideas/api/ideas/refresh', '/api/service-write/ideas/api/ideas/refresh'],
+    ['/api/ideas/alerts/a1/ack', '/api/service-write/ideas/alerts/a1/ack'],
+    ['/api/trades', '/api/service-write/trades'],
+    ['/api/ideas/refresh', '/api/service-write/ideas/refresh'],
   ])('T-1273 routes the browser write %s through the service proxy', (path, expected) => {
     expect(serviceWritePath('POST', path)).toBe(expected);
   });
 
   it('middleware rewrites a same-origin desk write to the Node proxy and strips a browser-sent token', async () => {
-    const response = await middleware(request('/api/ideas/api/ideas/inbox/1/approve', {
+    const response = await middleware(request('/api/ideas/inbox/1/approve', {
       method: 'POST', headers: { origin: 'http://localhost:3000', [SERVICE_TOKEN_HEADER]: 'forged' },
     }));
-    expect(response.headers.get('x-middleware-rewrite')).toBe('http://localhost:3000/api/service-write/ideas/api/ideas/inbox/1/approve');
+    expect(response.headers.get('x-middleware-rewrite')).toBe('http://localhost:3000/api/service-write/ideas/inbox/1/approve');
     expect(response.headers.get('x-middleware-override-headers')).not.toContain('x-marketmind-service-token');
-    const read = await middleware(request('/api/ideas/api/ideas/status'));
+    const read = await middleware(request('/api/ideas/status'));
     expect(read.headers.get('x-middleware-rewrite')).toBeNull();
     expect(read.headers.get('x-middleware-next')).toBe('1');
   });
 
   it('still refuses a cross-site write before any rewrite', async () => {
-    const response = await middleware(request('/api/ideas/api/ideas/ban-list', {
+    const response = await middleware(request('/api/ideas/ban-list', {
       method: 'POST', headers: { origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' },
     }));
     expect(response.status).toBe(403);
@@ -85,7 +85,7 @@ describe('the Node proxy attaches the token server-side', () => {
       tokenHeaders: () => serviceTokenHeaders({ MARKETMIND_SERVICE_TOKEN_FILE: tokenFile('srv-token') }),
     });
     const body = new TextEncoder().encode('{"symbols":[]}');
-    const reply = await service.forward('ideas', 'api/ideas/ban-list', '?x=1', 'POST',
+    const reply = await service.forward('ideas', 'ban-list', '?x=1', 'POST',
       new Headers({ 'content-type': 'application/json', [SERVICE_TOKEN_HEADER]: 'forged', host: 'localhost:3000' }), body.buffer);
     expect(reply.status).toBe(202);
     expect(await reply.json()).toEqual({ status: 'accepted' });
@@ -115,8 +115,8 @@ describe('the Node proxy attaches the token server-side', () => {
     expect(forward.mock.calls[0].slice(0, 2)).toEqual(['broker', 'ai/model/warm']);
   });
 
-  const failedWrite = (error) => writeProxyController.forward(request('/api/service-write/trades/api/trades', { method: 'POST' }),
-    { params: { backend: 'trades', path: ['api', 'trades'] } }, { forward: () => Promise.reject(error) });
+  const failedWrite = (error) => writeProxyController.forward(request('/api/service-write/trades', { method: 'POST' }),
+    { params: { backend: 'trades' } }, { forward: () => Promise.reject(error) });
   const fetchFailed = (code) => Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(code), { code }) });
 
   it.each(['ECONNREFUSED', 'ENOTFOUND'])('a write whose connection was never made (%s) answers 503 "not sent" (T-1627)', async (code) => {

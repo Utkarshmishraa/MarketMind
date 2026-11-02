@@ -59,8 +59,9 @@ describe('the one route table', () => {
       const proxies = rewrites.filter((r) => /^\/api\/(?:broker|ideas|trades)\//.test(r.source));
       expect(proxies).toEqual([
         { source: '/api/broker/:path*', destination: 'http://broker:8000/:path*' },
-        { source: '/api/ideas/:path*', destination: 'http://ideas:8001/:path*' },
-        { source: '/api/trades/:path*', destination: 'http://trades:8002/:path*' },
+        // T-2681: ideas and trades get the address unchanged (their routes live under /api/<service>)
+        { source: '/api/ideas/:path*', destination: 'http://ideas:8001/api/ideas/:path*' },
+        { source: '/api/trades/:path*', destination: 'http://trades:8002/api/trades/:path*' },
       ]);
       // T-1757: nothing else (the bare same-origin API rewrites to decisions are deleted)
       expect(rewrites).toEqual(proxies);
@@ -97,7 +98,7 @@ describe('removed routes stay removed', () => {
 
 describe('proxied paths and writes', () => {
   it('proxies exactly the table: the three prefixes', () => {
-    for (const p of ['/api/broker/news', '/api/ideas', '/api/trades/api/trades/status']) {
+    for (const p of ['/api/broker/news', '/api/ideas', '/api/trades/status']) {
       expect(isProxiedPath(p)).toBe(true);
     }
     // T-1645: the framed Desk's page and root files are not proxied any more; T-1757: nor the bare same-origin API paths
@@ -110,14 +111,14 @@ describe('proxied paths and writes', () => {
       expect(isProxiedPath(p)).toBe(false);
     }
     expect(proxyTarget('/api/broker')).toEqual(['broker', '']);
-    expect(proxyTarget('/api/ideas/api/ideas/monitor')).toEqual(['ideas', 'api/ideas/monitor']);
+    expect(proxyTarget('/api/ideas/monitor')).toEqual(['ideas', 'monitor']);
     expect(proxyTarget('/api/brokerx')).toBeNull();
   });
 
   it('sends every browser write to the token-attaching route, and reads nowhere', () => {
     expect(serviceWritePath('GET', '/api/broker/news')).toBeNull();
     expect(serviceWritePath('POST', '/api/broker/ai/model/warm')).toBe('/api/service-write/broker/ai/model/warm');
-    expect(serviceWritePath('POST', '/api/ideas/api/ideas/alerts/ack')).toBe('/api/service-write/ideas/api/ideas/alerts/ack');
+    expect(serviceWritePath('POST', '/api/ideas/alerts/ack')).toBe('/api/service-write/ideas/alerts/ack');
     expect(serviceWritePath('POST', '/api/operations/events')).toBeNull();   // T-1757: no bare same-origin API path
     expect(serviceWritePath('POST', '/mia-backend/orchestrator/api/orchestrator/alerts/ack')).toBeNull();   // T-2508 R2
     expect(serviceWritePath('PUT', '/orchestrator-ui/api/ideas/x')).toBeNull();   // T-1645: no framed Desk page

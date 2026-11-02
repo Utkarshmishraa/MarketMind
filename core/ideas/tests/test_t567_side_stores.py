@@ -306,6 +306,6 @@ def test_operations_http_readers_see_batched_rows_at_once(tmp_path):
     app = FastAPI()
     app.include_router(ops.router())
     with TestClient(app) as client:
-        assert client.post('/api/operations/events', json=[_event(i) for i in range(5)]).json()['accepted'] == 5
-        assert len(client.get('/api/operations/events').json()['items']) == 5
-        assert client.get('/api/operations/summary').json()['request_metrics']['CLIENT']['sample_size'] == 5
+        assert client.post('/api/ideas/operations/events', json=[_event(i) for i in range(5)]).json()['accepted'] == 5
+        assert len(client.get('/api/ideas/operations/events').json()['items']) == 5
+        assert client.get('/api/ideas/operations/summary').json()['request_metrics']['CLIENT']['sample_size'] == 5

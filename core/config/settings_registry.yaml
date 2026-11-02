@@ -54,7 +54,7 @@ settings:
     file: core/config/risk_budget.yaml
     path: risk_budget.equity
   default:
-    source_url: http://127.0.0.1:8000/broker/kite/margins
+    source_url: http://127.0.0.1:8000/kite/margins
     timeout_seconds: 3
     collateral_in_opening_balance: UNVERIFIED
   label: 'Capital base (Kite start-of-day cash)'
@@ -6162,7 +6162,7 @@ settings:
     path: risk_budget
   default:
     equity:
-      source_url: http://127.0.0.1:8000/broker/kite/margins
+      source_url: http://127.0.0.1:8000/kite/margins
       timeout_seconds: 3
       collateral_in_opening_balance: UNVERIFIED
     allowance:

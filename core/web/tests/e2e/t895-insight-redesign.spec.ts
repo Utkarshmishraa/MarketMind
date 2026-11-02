@@ -17,10 +17,10 @@ async function mockInsight(page: Page) {
   });
   await mockShell(page);
   await mockInsightContext(page, F.CONTEXT_CONFIG);
-  await page.route('**/api/ideas/api/ideas/ideas*', route => route.fulfill(json([])));
+  await page.route('**/api/ideas/ideas*', route => route.fulfill(json([])));
   await page.route('**/api/news*', route => route.fulfill(json({items: [], total: 0})));
   await page.route('**/api/market-data/market/session*', route => route.fulfill(json(F.OPEN)));
-  await page.route('**/api/ideas/api/market/indices*', route => route.fulfill(json(F.INDICES)));
+  await page.route('**/api/ideas/market/indices*', route => route.fulfill(json(F.INDICES)));
   await page.route('**/api/market-data/fyers/status*', route => route.fulfill(json(F.PROVIDER)));
   await page.route('**/api/market-data/oi/analytics/NIFTY*', route => route.fulfill(json(F.OI)));
   await page.route('**/api/market-data/signals/atm-signals*', route => route.fulfill(json(F.ATM)));
@@ -34,7 +34,7 @@ async function mockInsight(page: Page) {
 // marks Find a contract "act"), the ATM ±2 rows (Near-price signals "watch") and the past ideas. Each answer is held
 // until the layout-shift observer runs, so "data arrives late" is reproduced on every run, never left to the machine's
 // load (once, under a loaded combined run, the catalogue's late error moved every card: CLS 0.189).
-const LATE_READS = ['**/api/ideas/contract-facts*', '**/api/market-data/signals/atm-signals*', '**/api/ideas/api/ideas/ideas*'];
+const LATE_READS = ['**/api/ideas/contract-facts*', '**/api/market-data/signals/atm-signals*', '**/api/ideas/ideas*'];
 
 async function holdReads(page: Page, patterns: string[]) {
   let release = () => {};

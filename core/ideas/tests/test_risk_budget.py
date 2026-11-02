@@ -227,8 +227,8 @@ def test_docker_routes_validated_margins_request_to_private_server_service(monke
     import httpx
     monkeypatch.setattr(httpx, "AsyncClient", Client)
     monkeypatch.setenv("MARKETMIND_DOCKER_NETWORK", "1")
-    got, why = asyncio.run(rbr.fetch_margins({"equity": {"source_url": "http://127.0.0.1:8000/broker/kite/margins"}}))
-    assert requested == ["http://broker:8000/broker/kite/margins"]
+    got, why = asyncio.run(rbr.fetch_margins({"equity": {"source_url": "http://127.0.0.1:8000/kite/margins"}}))
+    assert requested == ["http://broker:8000/kite/margins"]
     assert got is not None and why is None
 
 

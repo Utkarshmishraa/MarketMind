@@ -207,7 +207,7 @@ export default function LiveChart({ config }) {
   // poll (120 s, paused in a hidden tab, re-read when it is shown again); a new fill (tradeFills) is a new key, read at once.
   const journalRead = useQuery({
     queryKey: ['chart', 'trade-journal', SERVER, tradeId, tradeFills],
-    queryFn: () => getJson(`${SERVER}/broker/kite/trade-journal`).catch(() => ({ status: 'UNAVAILABLE', items: [] })),
+    queryFn: () => getJson(`${SERVER}/kite/trade-journal`).catch(() => ({ status: 'UNAVAILABLE', items: [] })),
     enabled: Boolean(tradeId),
     placeholderData: keepPreviousData,
     refetchInterval: 120_000, refetchIntervalInBackground: false, refetchOnWindowFocus: true, retry: false,

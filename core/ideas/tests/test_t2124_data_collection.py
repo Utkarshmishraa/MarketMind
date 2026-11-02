@@ -1,7 +1,7 @@
 """T-2124 (owner 28 Oct 2026): System > Health "Data collection": per dataset sessions held, gaps in the last 20
 trading sessions (shared.session), today's ticks accepted / rejected with the reasons in words, one plain verdict.
 
-Before this there was no such read (GET /api/operations/data-collection did not exist), so a missing session of the
+Before this there was no such read (GET /api/ideas/operations/data-collection did not exist), so a missing session of the
 tick tape or of the Kite history was found only by a failed replay. Fixed clock; the session calendar is the real one
 (Dussehra Tue 20 Oct 2026 is a holiday, never a gap); a temporary data folder; no Kite, no network, no orders.
 """
@@ -141,9 +141,9 @@ def test_route_serves_the_cached_view_once_a_minute(tmp_path):
     app = FastAPI()
     app.include_router(dc.build_router(view))
     client = TestClient(app)
-    assert client.get("/api/operations/data-collection").json()["schema"] == dc.SCHEMA
+    assert client.get("/api/ideas/operations/data-collection").json()["schema"] == dc.SCHEMA
     clock["t"] = 30.0
-    assert client.get("/api/operations/data-collection").json()["cache_age_seconds"] == 30.0
+    assert client.get("/api/ideas/operations/data-collection").json()["cache_age_seconds"] == 30.0
     assert len(calls) == 1
 
 

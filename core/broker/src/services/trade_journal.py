@@ -326,7 +326,7 @@ def _journal(account, selected, today, captured_at):
 
 
 def stored(session_date=None):
-    """T-1770 (review MM-04): GET /broker/kite/trade-journal - the fills the capture stored, never a Kite call or a
+    """T-1770 (review MM-04): GET /kite/trade-journal - the fills the capture stored, never a Kite call or a
     write. Until this process has captured once it is NOT_CAPTURED_YET ("no data yet", never "no fills"); after a
     failed capture the last stored fills stay, with their captured_at and the failure (last_capture)."""
     account=_last.get('account')

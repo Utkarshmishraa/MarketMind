@@ -21,6 +21,7 @@ innermost Orchestrator frame), in ``inner_stack_1..n`` (each under the 500-char 
 from __future__ import annotations
 
 import asyncio
+import gc
 import logging
 import sys
 import threading
@@ -54,7 +55,12 @@ class LagCounter:
         self.over = {ms: 0 for ms in LAG_BUCKETS_MS}
         self.max_ms = 0
         self.last_over_2s_at: float | None = None
+        self.over_500ms_with_gc = 0   # live 2 Nov: late wake-ups over 500 ms with a long garbage collection inside
         self.started_at = time.time()
+
+    def record_gc_lag(self) -> None:
+        with self._lock:
+            self.over_500ms_with_gc += 1
 
     def record(self, lag_seconds: float) -> None:
         ms = max(0, int(lag_seconds * 1000))
@@ -71,6 +77,7 @@ class LagCounter:
         with self._lock:
             return {"samples": self.samples, "max_lag_ms": self.max_ms,
                     **{f"lag_over_{ms}ms": n for ms, n in self.over.items()},
+                    "lag_over_500ms_with_gc": self.over_500ms_with_gc,
                     "last_over_2000ms_at": self.last_over_2s_at, "since": self.started_at,
                     "interval_ms": int(INTERVAL_SECONDS * 1000)}
 
@@ -78,14 +85,79 @@ class LagCounter:
 COUNTER = LagCounter()
 
 
+# Live 2 Nov 2026 (10:21, 11:21, 13:22 IST perf-probe runs; a 2 s poll 13:42-13:47 IST): the ideas loop stops for
+# 0.3-0.85 s every 30-90 s while the handler itself takes ~1.4 ms, with no log line and no hourly task behind it (the
+# safety copy runs at :00 for ~20 s, the Operations prune at :49, the watchdog memory sample at :49). A stall that holds
+# the GIL (a full garbage collection of the ~1.4 GB heap, or one long C call) also stops the sentinel thread, so the
+# 2 s stack never fires. These counters say per collection how long the interpreter paused, and per late wake-up
+# whether a long collection ran inside it, so /api/ideas/status names or rules out the garbage collector. Observer only.
+class GcPauses:
+    """Duration of every garbage collection (gc.callbacks), any thread. ``paused_ms(start, end)``: the summed length
+    of the collections of at least ``slow_ms`` (technical observer bound, no trading value) that ended inside a loop wake-up window (monotonic seconds)."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic, slow_ms: int = 100) -> None:
+        self.clock, self.slow_ms = clock, slow_ms
+        self._lock = threading.Lock()
+        self._started: tuple[float, int] | None = None
+        self.collections = {0: 0, 1: 0, 2: 0}
+        self.max_ms = {0: 0, 1: 0, 2: 0}
+        self.slow = {0: 0, 1: 0, 2: 0}
+        self.over_500ms = 0
+        self.last_slow: list[tuple[float, float]] = []   # (ended monotonic, ms) of the newest slow collections
+        self.last_over_500ms_at: float | None = None
+
+    def callback(self, phase: str, info: dict) -> None:
+        now = self.clock()
+        if phase == "start":
+            self._started = (now, int(info.get("generation", 2)))
+            return
+        if self._started is None:
+            return
+        began, generation = self._started
+        self._started = None
+        ms = int((now - began) * 1000)
+        with self._lock:
+            self.collections[generation] = self.collections.get(generation, 0) + 1
+            self.max_ms[generation] = max(self.max_ms.get(generation, 0), ms)
+            if ms >= self.slow_ms:
+                self.slow[generation] = self.slow.get(generation, 0) + 1
+                self.last_slow = (self.last_slow + [(now, ms)])[-32:]
+            if ms > 500:
+                self.over_500ms += 1
+                self.last_over_500ms_at = time.time()
+
+    def paused_ms(self, start: float, end: float) -> int:
+        with self._lock:
+            return sum(ms for ended, ms in self.last_slow if start < ended <= end)
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            return {"collections": {f"gen{g}": n for g, n in self.collections.items()},
+                    "max_ms": {f"gen{g}": n for g, n in self.max_ms.items()},
+                    f"over_{self.slow_ms}ms": {f"gen{g}": n for g, n in self.slow.items()},
+                    "over_500ms": self.over_500ms, "last_over_500ms_at": self.last_over_500ms_at}
+
+
+GC = GcPauses()
+
+
+def install_gc_pauses(pauses: GcPauses | None = None) -> GcPauses:
+    """Register the collection timer once per process (the service start, beside the sentinel)."""
+    pauses = pauses or GC
+    if pauses.callback not in gc.callbacks:
+        gc.callbacks.append(pauses.callback)
+    return pauses
+
+
 def stats() -> dict:
-    """The lag counters of this process (T-1568)."""
-    return COUNTER.snapshot()
+    """The lag counters of this process (T-1568) and the garbage-collection pauses (live 2 Nov)."""
+    return {**COUNTER.snapshot(), "gc": GC.snapshot()}
 
 
 async def lag_monitor(threshold: float = THRESHOLD_SECONDS, interval: float = INTERVAL_SECONDS,
                       clock: Callable[[], float] = time.monotonic, sentinel: "StallSentinel | None" = None,
-                      beat: Callable[[], None] | None = None, counter: LagCounter | None = None) -> None:
+                      beat: Callable[[], None] | None = None, counter: LagCounter | None = None,
+                      pauses: "GcPauses | None" = None) -> None:
     """Forever: sleep ``interval`` and log ``event_loop_lag`` when the wake-up is more than ``threshold`` s late."""
     counter = counter or COUNTER
     while True:
@@ -98,9 +170,14 @@ async def lag_monitor(threshold: float = THRESHOLD_SECONDS, interval: float = IN
             beat()
         lag = now - started - interval
         counter.record(lag)
+        if lag > 0.5:   # live 2 Nov: was a long garbage collection inside this late wake-up?
+            gc_ms = (pauses or GC).paused_ms(started, now)
+            if gc_ms:
+                counter.record_gc_lag()
         if lag > threshold:
             _emit("event_loop_lag", logging.WARNING, {"event_loop_lag_ms": int(lag * 1000),
-                                                      "threshold_ms": int(threshold * 1000)})
+                                                      "threshold_ms": int(threshold * 1000),
+                                                      "gc_pause_ms": (pauses or GC).paused_ms(started, now)})
 
 
 def _interesting(frame) -> bool:

@@ -94,6 +94,6 @@ def test_t1328_dashboard_quotes_route_answers_200_when_the_market_data_service_i
     from src.controllers import broker_controller
     app=FastAPI();app.include_router(broker_controller.router)
     market._HELD.clear();monkeypatch.setattr(market,'_marketdata_base_url',lambda:'http://127.0.0.1:1')
-    response=TestClient(app).get('/broker/kite/dashboard/quotes',params=[('symbols','NSE:A')])
+    response=TestClient(app).get('/kite/dashboard/quotes',params=[('symbols','NSE:A')])
     assert response.status_code==200
     assert response.json()['quotes']==[{'instrument':'NSE:A','status':'PENDING'}] and response.json()['error']

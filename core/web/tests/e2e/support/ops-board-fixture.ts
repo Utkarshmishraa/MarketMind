@@ -1,4 +1,4 @@
-// SIMULATED fixture of GET /api/operations/board (schema mm.operations_board.v1, core/orchestrator/ops_board.py), shared
+// SIMULATED fixture of GET /api/ideas/operations/board (schema mm.operations_board.v1, core/orchestrator/ops_board.py), shared
 // by the vitest (tests/t1217-ai-board-model.test.ts) and the Playwright specs (t1217-ai-board, t1223-news-under-ai).
 // Every number is made up. The market-data card is DEGRADING (the server's verdict, with its reason); the AI section
 // comes in two forms: AI on (AIAD answered) and AI off (the T-1172 on-demand profile, UNAVAILABLE).

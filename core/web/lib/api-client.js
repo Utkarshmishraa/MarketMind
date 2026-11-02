@@ -2,7 +2,7 @@ import { serverBaseUrl, backendUrl, createReadTransport, orchestratorBaseUrl } f
 import { recordRequest } from './telemetry';
 
 export async function getDashboardMarket(path, params = '') {
-  const response = await tracedFetch(`/api/broker/broker/kite/dashboard/${path}${params ? `?${params}` : ''}`);
+  const response = await tracedFetch(`/api/broker/kite/dashboard/${path}${params ? `?${params}` : ''}`);
   if (!response.ok) throw new Error('Dashboard market source unavailable');
   return response.json();
 }
@@ -304,13 +304,13 @@ export async function getTickerAnalysis(symbol, exchange = '', force = false) {
 
 // ── Broker account management ─────────────────────────────────────────────────
 export async function getBrokerAccounts() {
-  const res = await tracedFetch('/api/broker/broker/accounts', { cache: 'no-store' });
+  const res = await tracedFetch('/api/broker/accounts', { cache: 'no-store' });
   if (!res.ok) throw new Error('Failed to fetch broker accounts');
   return res.json();
 }
 
 export async function addBrokerAccount(payload) {
-  const res = await tracedFetch('/api/broker/broker/accounts', {
+  const res = await tracedFetch('/api/broker/accounts', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(payload),
@@ -323,7 +323,7 @@ export async function addBrokerAccount(payload) {
 }
 
 export async function activateBrokerAccount(id) {
-  const res = await tracedFetch(`/api/broker/broker/accounts/${encodeURIComponent(id)}/activate`, {
+  const res = await tracedFetch(`/api/broker/accounts/${encodeURIComponent(id)}/activate`, {
     method: 'PUT',
   });
   if (!res.ok) throw new Error('Failed to activate broker account');
@@ -331,7 +331,7 @@ export async function activateBrokerAccount(id) {
 }
 
 export async function updateBrokerAccount(id, fields) {
-  const res = await tracedFetch(`/api/broker/broker/accounts/${encodeURIComponent(id)}`, {
+  const res = await tracedFetch(`/api/broker/accounts/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(fields),
@@ -341,7 +341,7 @@ export async function updateBrokerAccount(id, fields) {
 }
 
 export async function removeBrokerAccount(id) {
-  const res = await tracedFetch(`/api/broker/broker/accounts/${encodeURIComponent(id)}`, {
+  const res = await tracedFetch(`/api/broker/accounts/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   });
   if (!res.ok) throw new Error('Failed to remove broker account');
@@ -359,7 +359,7 @@ export async function syncHoldingsFromMcp(accountId) {
 // ---------------------------------------------------------------------------
 
 export async function getKiteStatus() {
-  const res = await tracedFetch('/api/broker/broker/kite/status', { cache: 'no-store' });
+  const res = await tracedFetch('/api/broker/kite/status', { cache: 'no-store' });
   if (!res.ok) return { connected: false, hasApiKey: false, hasAccessToken: false, apiKeyHint: '' };
   return res.json();
 }
@@ -367,14 +367,14 @@ export async function getKiteStatus() {
 // T-256: null when the status cannot be read, so "unreadable" is never shown as "not connected".
 export async function getKiteConnection() {
   try {
-    const res = await tracedFetch('/api/broker/broker/kite/status', { cache: 'no-store' });
+    const res = await tracedFetch('/api/broker/kite/status', { cache: 'no-store' });
     const body = await res.json().catch(() => null);
     return res.ok && body && typeof body.connected === 'boolean' ? { connected: body.connected } : null;
   } catch { return null; }
 }
 
 export async function getKiteDiagnostics() {
-  const res = await tracedFetch('/api/broker/broker/kite/diagnostics', { cache: 'no-store' });
+  const res = await tracedFetch('/api/broker/kite/diagnostics', { cache: 'no-store' });
   if (!res.ok) return { connected: false, checks: [], message: 'Diagnostics unavailable' };
   return res.json();
 }
@@ -398,7 +398,7 @@ export async function saveKiteAppCredentials({ api_key, api_secret }) {
 }
 
 export async function completeKiteWithSavedSecret(request_token) {
-  const res = await tracedFetch('/api/broker/broker/kite/complete', {
+  const res = await tracedFetch('/api/broker/kite/complete', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ request_token }),
@@ -409,7 +409,7 @@ export async function completeKiteWithSavedSecret(request_token) {
 }
 
 export async function disconnectKite() {
-  const res = await tracedFetch('/api/broker/broker/kite/disconnect', { method: 'POST' });
+  const res = await tracedFetch('/api/broker/kite/disconnect', { method: 'POST' });
   if (!res.ok) throw new Error('Disconnect failed');
   return res.json();
 }

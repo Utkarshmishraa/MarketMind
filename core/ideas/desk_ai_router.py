@@ -64,6 +64,7 @@ EXPLAIN_IDEA_Q = (
     "card_state.entered is true. For data quality use card_state.quote and quote_words and every field marked "
     "UNAVAILABLE: call the price live only when card_state.quote is 'live'; when it is 'missing' or 'stale' say so "
     "in those words (no live quote / stale quote); never say nothing is missing unless card_state.quote is 'live'. "
+    "Name the option's price only as card_state.quote_prices gives it, with its time card_state.quote_as_of. "
     "Describe; no instructions. Under 120 words.")
 DEBRIEF_Q = (
     "Debrief today's session from the evidence only, in four short parts with these headings - 'Session:', "
@@ -356,7 +357,7 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         return ("idea", mode, idea["idea_id"], idea_fingerprint(idea))   # T-1790: a changed card, a new explanation
 
     async def explain_idea(idea: dict, mode: str) -> dict:
-        from ideas.explain import idea_evidence
+        from ideas.explain import idea_evidence, quote_basis
         # T-1292: the option's price state now, which goes into the idea's card_state (29 Oct: plain quote state + age,
         # checked by AIAD against the answer). T-2502: never the owner's trades - an explanation is about the idea, and
         # it is cached per idea and shown to every viewer (the owner's trades are private, T-1981).
@@ -366,7 +367,9 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         out = await _answer(EXPLAIN_IDEA_Q, ev, "desk_explain")
         if contradicts_direction(out.get("answer", ""), ev["idea"].get("direction")):
             return unavailable("the AI answer named the opposite market view of this card, so it is not shown")
-        return finish(out.get("answer", ""), out, {"subject": {"idea_id": idea["idea_id"]}})
+        # T-2671: the quote this answer was written from, so a cached read can tell when the card moved on
+        return finish(out.get("answer", ""), out, {"subject": {"idea_id": idea["idea_id"]},
+                                                   "quote_basis": quote_basis(ev["idea"]["card_state"])})
 
     async def explain_decision(decision: dict) -> dict:
         out = await _explain(decision)
@@ -501,6 +504,15 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
             key = ("decision", decision_id)
             make = lambda: explain_decision(decision)   # noqa: E731
         hit = cached(key)
+        if hit and idea_id and isinstance(hit.get("quote_basis"), dict):
+            # T-2671 (live 2 Nov): the cached answer was written from an earlier quote; once the card's quote state or
+            # a premium figure it states changed, it is written again (an answer naming no price stays cached)
+            from ideas.explain import explanation_outdated, quote_state
+            why = explanation_outdated(hit.get("text") or "", hit["quote_basis"], quote_state(await quote_now(idea)))
+            if why:
+                log.info("desk_ai_explain_outdated idea=%s why=%s", idea_id, why)
+                cache.pop(key, None)
+                hit = None
         if hit:
             return hit
         failed = failures.pop(key, None)
@@ -593,7 +605,7 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
             from ideas.ideas import liquidity
             answers = await liquidity.prefetch_contract_quotes([contract], wait=False)
             block = liquidity.display_quote((answers or {}).get(ts) or (None, "no quote read"), _dt.now(_tz.utc))
-            return {k: block.get(k) for k in ("state", "bid", "ask", "ltp", "age_s", "reason")}
+            return {k: block.get(k) for k in ("state", "bid", "ask", "ltp", "as_of", "age_s", "reason")}
         except Exception as exc:   # noqa: BLE001 - the gap is stated, never hidden
             return {"state": "UNAVAILABLE", "reason": f"quote read failed ({type(exc).__name__})"}
 

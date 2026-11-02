@@ -14,7 +14,7 @@ async function mockPortfolio(page: Page) {
     if (route.request().method() !== 'GET') return route.abort();
     return route.fulfill(json({detail: 'T-1095 fixture: endpoint not mocked'}, 503));
   });
-  await page.route('**/broker/kite/status', route => route.fulfill(json({connected: true})));
+  await page.route('**/kite/status', route => route.fulfill(json({connected: true})));
   await page.route('**/zerodha/holdings?*', route => route.fulfill(json(HOLDINGS)));
 }
 

@@ -1,4 +1,4 @@
-"""T-2124 (owner 28 Oct 2026): GET /api/operations/data-collection, the read behind System > Health "Data collection".
+"""T-2124 (owner 28 Oct 2026): GET /api/ideas/operations/data-collection, the read behind System > Health "Data collection".
 
 Per dataset (ticks, 1-minute bars built live, index 1-minute, index and stock 5-minute, stock 15-minute, stock and
 index daily bars, the live option-quote tape, option 1-minute prices, INDIA VIX): how many sessions are held (first and
@@ -332,7 +332,7 @@ def build_router(view: DataCollectionView | None = None) -> APIRouter:
     router = APIRouter()
     reader = view or DataCollectionView()
 
-    @router.get("/api/operations/data-collection")
+    @router.get("/api/ideas/operations/data-collection")
     async def get_data_collection() -> dict[str, Any]:
         """T-2124: per dataset sessions held, gaps in the last 20 sessions, today's ticks and a plain verdict."""
         return await reader.get()

@@ -1,9 +1,9 @@
-"""T-1216: ``GET /api/operations/board``, the AI admin board's one read model (decisions owns operations telemetry).
+"""T-1216: ``GET /api/ideas/operations/board``, the AI admin board's one read model (decisions owns operations telemetry).
 
 One cached (``OPS_BOARD_CACHE_SECONDS``, default 10 s; an older board is served while one background compute replaces
 it, T-1678), single-flight aggregation of what the Orchestrator already
-holds: the platform-health model (``/api/system/status``), the Operations collector's last-hour summary
-(``/api/operations/summary``), the 60 s probe reports and the raw ``operational_events`` (7-day same-hour baseline,
+holds: the platform-health model (``/api/ideas/system/status``), the Operations collector's last-hour summary
+(``/api/ideas/operations/summary``), the 60 s probe reports and the raw ``operational_events`` (7-day same-hour baseline,
 24 h sparkline through ``shared.observability.ops_minutes.minute_stats``). Functions are called directly, never over
 HTTP; the only network reads are AIAD's ``/v1/operations/summary`` (decisions' existing AIAD client token) and the
 server's ``/ai/status`` usage counts, each with a bounded timeout and its own cache refreshed in the background, so
@@ -90,7 +90,7 @@ CARDS: tuple[tuple[str, str, str, str | None], ...] = (
     ("web", "Web", "CLIENT", "CLIENT"),
 )
 PROBE_HEALTH = {"UP": OK, "DEGRADED": WARN, "UNAVAILABLE": FAULT}
-# T-1623: what each /api/system/status source is, in words, so header.causes names the part behind header.overall
+# T-1623: what each /api/ideas/system/status source is, in words, so header.causes names the part behind header.overall
 # (live 24 Oct: overall FAULT came from the expired Kite login, which no card shows, and the tile blamed Market data)
 SOURCE_LABELS = {"kite": "Kite login", "data": "Market data feed", "workers": "Background workers",
                  "services": "Service checks", "incidents": "Incidents", "watchdog": "Watchdog",
@@ -583,7 +583,7 @@ def startup_grace_seconds() -> float:
 
 def start_windows(conn: sqlite3.Connection, since: datetime, now: datetime, grace_seconds: float,
                   signal: dict | None = None) -> list[tuple[datetime, datetime]]:
-    """Every start window from ``since`` to ``now`` for the slow list (GET /api/operations/slow): each restart the
+    """Every start window from ``since`` to ``now`` for the slow list (GET /api/ideas/operations/slow): each restart the
     probe reports show (restart_events, the one restart rule; the process started between the report before and the
     report that saw it, so the window runs from ``previous_at`` to ``at`` + ``grace_seconds``) and the newest restart
     ``signal`` (restart_signal: this process's own start or a deploy mark) + ``grace_seconds``, the same length as
@@ -897,7 +897,7 @@ class OpsBoard:
                            "history_cache_seconds": HISTORY_CACHE_SECONDS, "ai_timeout_seconds": AI_TIMEOUT_SECONDS,
                            "startup_grace_seconds": grace,
                            **({"startup_grace_error": grace_error} if grace_error else {})},
-            "sources": {"status": "/api/system/status", "summary": "/api/operations/summary",
+            "sources": {"status": "/api/ideas/system/status", "summary": "/api/ideas/operations/summary",
                         "history": "operational_events + operational_minutes + operational_reports",
                         "ai": "AI service /v1/operations/summary"},
         }
@@ -955,7 +955,7 @@ def wire(*, status_model: Any, operations: Any, collection: Callable[[], Awaitab
 def build_router(get_board: Callable[[Any], OpsBoard]) -> APIRouter:
     router = APIRouter()
 
-    @router.get("/api/operations/board")
+    @router.get("/api/ideas/operations/board")
     async def operations_board(request: Request) -> dict[str, Any]:
         """T-1216: the AI admin board's cards (cached 10 s, single flight). Read-only."""
         return await get_board(request).get()

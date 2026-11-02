@@ -10,7 +10,7 @@ from src.dto.broker_dto import BrokerAccountCreateDTO
 
 router = APIRouter()
 
-@router.get('/broker/kite/dashboard/indices')
+@router.get('/kite/dashboard/indices')
 def dashboard_indices():
     """T-965: the index CATALOGUE (which NSE indices exist and which have a verified member list), returned as
     dashboard_market.catalogue builds it from Insight's instrument master. Not index levels: those come only from
@@ -21,7 +21,7 @@ def dashboard_indices():
     except Exception as error: raise HTTPException(503, 'Index catalogue unavailable; check broker connection') from error
 
 
-@router.get('/broker/kite/dashboard/members')
+@router.get('/kite/dashboard/members')
 def dashboard_members(symbol: str = Query(min_length=1,max_length=80)):
     from src.services.market_data.dashboard_market import MembersUnavailable, members
     try: return members(symbol)
@@ -29,7 +29,7 @@ def dashboard_members(symbol: str = Query(min_length=1,max_length=80)):
     except Exception as error: raise HTTPException(503, 'Index members unavailable from source') from error
 
 
-@router.get('/broker/kite/dashboard/quotes')
+@router.get('/kite/dashboard/quotes')
 def dashboard_quotes(symbols: list[str] = Query()):
     from src.services.market_data.dashboard_market import quotes
     try: return quotes(symbols)
@@ -38,7 +38,7 @@ def dashboard_quotes(symbols: list[str] = Query()):
         raise HTTPException(503, 'Quotes unavailable; check broker connection') from error
     except Exception as error: raise HTTPException(503, 'Quotes unavailable; check broker connection') from error
 
-@router.get('/broker/kite/trade-journal')
+@router.get('/kite/trade-journal')
 def trade_journal(session_date: date | None = None):
     # T-1770 (review MM-04): a read serves the stored fills (with captured_at); it never calls Kite or writes
     from src.services.trade_journal import stored
@@ -47,7 +47,7 @@ def trade_journal(session_date: date | None = None):
     return result
 
 
-@router.post('/broker/kite/trade-journal/capture')
+@router.post('/kite/trade-journal/capture')
 def trade_journal_capture(session_date: date | None = None):
     """T-1770: the explicit capture (Kite /trades + order book -> broker_fills); the trade_journal loop runs it too."""
     from src.services.trade_journal import capture
@@ -65,7 +65,7 @@ class TradeReview(BaseModel):
     lesson: str = Field(default='', max_length=1000)
 
 
-@router.post('/broker/kite/trade-journal/{trade_id}/review')
+@router.post('/kite/trade-journal/{trade_id}/review')
 def trade_review(trade_id: str, body: TradeReview):
     from src.services.trade_journal import save_note
     try:
@@ -101,12 +101,12 @@ def _live_machine_only() -> None:
 _LIVE_ONLY = [Depends(_live_machine_only)]
 
 
-@router.get("/broker/accounts")
+@router.get("/accounts")
 def broker_list() -> list[dict]:
     return _facade().broker_config_service.list_accounts()
 
 
-@router.post("/broker/accounts")
+@router.post("/accounts")
 def broker_add(payload: BrokerAccountCreateDTO) -> dict:
     try:
         return _facade().broker_config_service.add_account(payload.nickname, payload.broker, payload.mcpServer)
@@ -114,7 +114,7 @@ def broker_add(payload: BrokerAccountCreateDTO) -> dict:
         raise HTTPException(status_code=422 if "mcpServer" in str(exc) else 400, detail=str(exc)) from exc
 
 
-@router.put("/broker/accounts/{account_id}/activate")
+@router.put("/accounts/{account_id}/activate")
 def broker_activate(account_id: str) -> dict:
     result = _facade().broker_config_service.set_active(account_id)
     if result is None:
@@ -122,7 +122,7 @@ def broker_activate(account_id: str) -> dict:
     return result
 
 
-@router.patch("/broker/accounts/{account_id}")
+@router.patch("/accounts/{account_id}")
 def broker_update(account_id: str, payload: dict) -> dict:
     try:
         result = _facade().broker_config_service.update_account(account_id, payload)
@@ -133,14 +133,14 @@ def broker_update(account_id: str, payload: dict) -> dict:
     return result
 
 
-@router.delete("/broker/accounts/{account_id}")
+@router.delete("/accounts/{account_id}")
 def broker_remove(account_id: str) -> dict:
     if not _facade().broker_config_service.remove_account(account_id):
         raise HTTPException(status_code=404, detail=f"Account '{account_id}' not found")
     return {"removed": account_id}
 
 
-@router.get("/broker/active")
+@router.get("/active")
 def broker_active() -> dict:
     facade = _facade()
     acc = facade.broker_config_service.get_active_account()
@@ -154,12 +154,12 @@ def broker_active() -> dict:
     }
 
 
-@router.get("/broker/kite/status")
+@router.get("/kite/status")
 def kite_status() -> dict:
     return _facade().kite_auth_service.get_status()
 
 
-@router.post("/broker/kite/credentials", dependencies=_LIVE_ONLY)
+@router.post("/kite/credentials", dependencies=_LIVE_ONLY)
 def kite_save_credentials(payload: dict) -> dict:
     """T-083: store the Kite app key + secret server-side before the OAuth redirect (never echoed)."""
     try:
@@ -170,7 +170,7 @@ def kite_save_credentials(payload: dict) -> dict:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.get("/broker/kite/login", dependencies=_LIVE_ONLY)
+@router.get("/kite/login", dependencies=_LIVE_ONLY)
 def kite_login() -> RedirectResponse:
     """T-147: redirect the user-navigated browser to Kite login; the key never appears in a JSON body."""
     url = _facade().kite_auth_service.saved_login_url()
@@ -179,7 +179,7 @@ def kite_login() -> RedirectResponse:
     return RedirectResponse(url, status_code=302, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
 
-@router.post("/broker/kite/connect", dependencies=_LIVE_ONLY)
+@router.post("/kite/connect", dependencies=_LIVE_ONLY)
 def kite_connect(payload: dict) -> dict:
     facade = _facade()
     api_key = str(payload.get("api_key", "")).strip()
@@ -203,7 +203,7 @@ def kite_connect(payload: dict) -> dict:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@router.post("/broker/kite/complete", dependencies=_LIVE_ONLY)
+@router.post("/kite/complete", dependencies=_LIVE_ONLY)
 def kite_complete(payload: dict) -> dict:
     facade = _facade()
     request_token = str(payload.get("request_token", "")).strip()
@@ -225,13 +225,13 @@ def kite_complete(payload: dict) -> dict:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@router.post("/broker/kite/disconnect")
+@router.post("/kite/disconnect")
 def kite_disconnect() -> dict:
     _facade().kite_auth_service.disconnect()
     return {"disconnected": True}
 
 
-@router.get("/broker/kite/diagnostics")
+@router.get("/kite/diagnostics")
 def kite_diagnostics() -> dict:
     facade = _facade()
     api_key = (
@@ -341,7 +341,7 @@ def _personal_error(error: Exception) -> HTTPException:
     return HTTPException(503, f"Broker positions unavailable ({error})")
 
 
-@router.get('/broker/kite/positions')
+@router.get('/kite/positions')
 def personal_positions():
     """Normalised open (net) and today's day positions; GET /portfolio/positions only."""
     from src.services import broker_positions as bp
@@ -351,7 +351,7 @@ def personal_positions():
         raise _personal_error(error) from error
 
 
-@router.get('/broker/kite/gtts')
+@router.get('/kite/gtts')
 def personal_gtts():
     """Read-only broker exit-trigger evidence; never create or change GTTs."""
     from src.services import broker_positions as bp
@@ -361,7 +361,7 @@ def personal_gtts():
         raise _personal_error(error) from error
 
 
-@router.get('/broker/kite/orders')
+@router.get('/kite/orders')
 def personal_orders():
     """T-977: the day's order book, normalised (GET /orders only). Read by the Trade Tracker, never placed/changed."""
     from src.services import broker_positions as bp
@@ -371,7 +371,7 @@ def personal_orders():
         raise _personal_error(error) from error
 
 
-@router.get('/broker/kite/orders/history')
+@router.get('/kite/orders/history')
 def personal_order_history(order_id: str = Query(min_length=1, max_length=32)):
     """T-977: one order's state changes, normalised (GET /orders/:order_id only). The id is a query parameter, not a
     path segment, so the request log (shared.observability RequestTelemetry records the path) never carries it."""
@@ -384,7 +384,7 @@ def personal_order_history(order_id: str = Query(min_length=1, max_length=32)):
         raise _personal_error(error) from error
 
 
-@router.get('/broker/kite/margins')
+@router.get('/kite/margins')
 def kite_margins():
     """T-400.1: opening_balance, live_balance, collateral from GET /user/margins/equity; nothing else (M6).
     The application is reached through loopback or the authenticated private Tailscale Serve endpoint."""
@@ -400,7 +400,7 @@ def kite_margins():
         return JSONResponse({'detail': error.code}, status_code=503, headers={**no_store, **login})
 
 
-@router.get('/broker/kite/trades/history')
+@router.get('/kite/trades/history')
 def personal_trade_history(from_: date = Query(alias='from'), to: date = Query()):
     """Stored fills (daily capture + Console imports) with same-day FIFO closed pairs."""
     from src.services import broker_positions as bp
@@ -416,7 +416,7 @@ def personal_trade_history(from_: date = Query(alias='from'), to: date = Query()
 from fastapi import File, UploadFile
 
 
-@router.post('/broker/kite/tradebook/import')
+@router.post('/kite/tradebook/import')
 async def personal_tradebook_import(file: UploadFile = File(...)):
     """Zerodha Console tradebook CSV -> broker_fills (dedup by trade_id). Cross-site guard applies (POST)."""
     import asyncio

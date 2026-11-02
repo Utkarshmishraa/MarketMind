@@ -1,4 +1,4 @@
-"""T-1519: POST /api/system/restart only records ONE validated request file for the host watchdog.
+"""T-1519: POST /api/ideas/system/restart only records ONE validated request file for the host watchdog.
 
 The app-wide service-token guard (T-1190) refuses it without the token; the name must be in the allow-list the watchdog
 published (restarts.json, from deploy/docker/services.json); one request waits at a time; the hourly budget holds.
@@ -50,7 +50,7 @@ def env(tmp_path, monkeypatch):
 
 def post(env, body, token=TOKEN):
     headers = {HEADER: token} if token else {}
-    return env["client"].post("/api/system/restart", json=body, headers=headers)
+    return env["client"].post("/api/ideas/system/restart", json=body, headers=headers)
 
 
 def test_missing_or_wrong_token_is_refused_before_anything_is_written(env):
@@ -67,7 +67,7 @@ def test_a_valid_request_writes_one_pending_file_and_reads_back(env):
     assert set(body) == {"id", "service", "reason", "confirm_in_session", "requested_at"}
     assert body["service"] == "trades" and body["reason"] == "card shows FAULT since 18:50" and len(body["id"]) == 16
     assert body["requested_at"] == NOW.isoformat() and r.json()["request"]["id"] == body["id"]
-    view = env["client"].get("/api/system/restart").json()
+    view = env["client"].get("/api/ideas/system/restart").json()
     assert view["available"] is True and view["pending"]["service"] == "trades"
     assert [s["name"] for s in view["services"]][:2] == ["web", "broker"]
     assert list(env["requests"].iterdir()) == [env["requests"] / "pending.json"]   # no temp file left
@@ -111,7 +111,7 @@ def test_no_or_stale_watchdog_means_no_request(env):
     publish(env["state"], checked=NOW - timedelta(minutes=11))
     r = post(env, {"service": "trades", "reason": "card FAULT"})
     assert r.status_code == 503 and "run the command by hand" in r.json()["detail"]
-    view = env["client"].get("/api/system/restart").json()
+    view = env["client"].get("/api/ideas/system/restart").json()
     assert view["available"] is False and view["services"]       # the commands are still shown
     assert not (env["requests"] / "pending.json").exists()
 
@@ -125,6 +125,6 @@ def test_the_decisions_app_serves_it_behind_the_token_guard(tmp_path, monkeypatc
     monkeypatch.delenv("MARKETMIND_SERVICE_TOKEN_FILE", raising=False)
     app = api.create_app(make_settings(tmp_path / "o.sqlite3"))
     paths = {(path, m) for methods, path in _walk(app.routes) for m in methods}
-    assert ("/api/system/restart", "POST") in paths and ("/api/system/restart", "GET") in paths
+    assert ("/api/ideas/system/restart", "POST") in paths and ("/api/ideas/system/restart", "GET") in paths
     client = TestClient(app)   # no lifespan: the guard is middleware and refuses before any route code runs
-    assert client.post("/api/system/restart", json={"service": "trades", "reason": "x"}).status_code == 401
+    assert client.post("/api/ideas/system/restart", json={"service": "trades", "reason": "x"}).status_code == 401

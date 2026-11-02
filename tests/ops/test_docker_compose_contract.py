@@ -483,7 +483,7 @@ def test_python_services_send_telemetry_to_the_orchestrator_collector():
     for name, service in services.items():
         if name in NOT_MIA_PYTHON:
             continue
-        assert service["environment"]["MARKET_TELEMETRY_URL"] == "http://ideas:8001/api/operations/events", name
+        assert service["environment"]["MARKET_TELEMETRY_URL"] == "http://ideas:8001/api/ideas/operations/events", name
 
 
 def test_python_services_receive_the_build_commit_for_provenance():

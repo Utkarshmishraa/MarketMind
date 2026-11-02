@@ -8,7 +8,7 @@ import {OUTCOME_WORDS, OUTSIDE_LABEL, callBody, callCard, checkCall, checkView, 
   saveCall, sideView} from '../components/paper-ledger/outside-calls.js';
 import {useOutsideCallCards} from '../components/paper-ledger/OutsideCalls.jsx';
 
-const BASE = '/api/ideas/api/ideas/outside-calls';
+const BASE = '/api/ideas/outside-calls';
 const TEXT = 'NIFTY 3 NOV 22750 CE above 219, T 250/270/300, SL 180, lot 65';
 const ok = body => ({ok: true, json: async () => body});
 

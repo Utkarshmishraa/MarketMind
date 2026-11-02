@@ -1,6 +1,6 @@
 // T-2509 W (design 8.1: "Data freshness covers prices and capture in one header chip"): the web READER of the one
 // data-freshness answer. The server computes it once (core/ideas/header_facts.py data_freshness, served on
-// GET /api/operations/board as header.data: {prices_age_seconds, budget_seconds, capture OK|GAP|RESTING|DOWN,
+// GET /api/ideas/operations/board as header.data: {prices_age_seconds, budget_seconds, capture OK|GAP|RESTING|DOWN,
 // capture_reason, as_of, market_open}); this file only words it: "Prices 2 s · capture OK". The tone follows the served
 // capture verdict (the server folds a tick older than its limit in session into GAP). A board without header.data (an
 // older decisions service during a rolling deploy) is "Data: not checked" with that reason, never an answer of our own.

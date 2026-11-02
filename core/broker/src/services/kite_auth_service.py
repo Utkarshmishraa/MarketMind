@@ -131,7 +131,7 @@ def verify_token() -> bool:
     if same and (_TOKEN_VALIDITY_CACHE["valid"] is False or age < _TOKEN_VALIDITY_TTL):
         _VERIFY_STATE["unreachable"] = False
         return bool(_TOKEN_VALIDITY_CACHE["valid"])
-    # T-2317 (live 29 Oct: /broker/kite/status 0.52 s): every 5 minutes one status read waited for the live Kite
+    # T-2317 (live 29 Oct: /kite/status 0.52 s): every 5 minutes one status read waited for the live Kite
     # profile check. A VALID answer for these same credentials up to _TOKEN_VALIDITY_STALE old is now answered at once
     # while ONE background check replaces it (SWR, as src.core.swr): a rejection lands on the next read; a token never
     # checked, a new login, or an answer older than that still waits for the check.

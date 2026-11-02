@@ -1,6 +1,6 @@
 """Personal trades (source PERSONAL): track the user's own broker positions against MIA rule levels.
 
-Evidence and decision support only. The Tracker reads positions from the server (`GET /broker/kite/positions`,
+Evidence and decision support only. The Tracker reads positions from the server (`GET /kite/positions`,
 which itself only reads Kite), asks the Orchestrator for MIA rule levels (`POST /api/ideas/levels`), and
 records events. It never places, modifies or cancels anything, never approves anything and makes no trading
 decision: every event goes to the Orchestrator approval inbox as category PERSONAL_TRADE. Personal trades are
@@ -236,6 +236,21 @@ def quiet_since(now: datetime, cfg: PersonalConfig) -> datetime | None:
     return shared.session.quiet_since(now, sched) if sched is not None else None
 
 
+def quote_quiet_since(now: datetime, cfg: PersonalConfig) -> datetime | None:
+    """T-2665 (live 2 Nov: 451 HTTP 503 from ideas, 09:00-09:15 IST): the quote monitor's hold. quiet_since, and also
+    the pre-open of a trading day (before the CM continuous open, shared.session.session_open_at): the ideas quote routes
+    answer only in an active session, so a pre-open read is a 503 that marks the item DATA_DEGRADED every 2 s. In the
+    pre-open the hold is ``now`` (no quote read, the last observation stands); None while quotes are served."""
+    quiet = quiet_since(now, cfg)
+    if quiet is not None:
+        return quiet
+    sched = tracker_schedule(cfg)
+    if sched is None:
+        return None
+    opens = shared.session.session_open_at(now.astimezone(IST).date(), "CM_CAS", sched)
+    return now if opens is not None and now < opens else None
+
+
 def session_day(at: datetime, cfg: PersonalConfig) -> str:
     """T-2158: the trading session (ISO date) an instant belongs to, shared.session.session_of on the Tracker's
     calendar: a fill at 10:54 IST is that day's, a read at 00:20 / 06:30 IST is the previous session's. An unverified
@@ -243,6 +258,33 @@ def session_day(at: datetime, cfg: PersonalConfig) -> str:
     sched = tracker_schedule(cfg)
     found = shared.session.session_of(at, sched) if sched is not None else None
     return (found or at.astimezone(IST).date()).isoformat()
+
+
+def _bar_closed_since(opened_at: Any, timeframe: str, bar_at: Any, now: datetime) -> bool:
+    """T-2663: has a bar of ``timeframe`` ("5m", "15m", "60m") closed at or after ``opened_at``? With the engine's bar
+    open time (``bar_at``): that bar's end >= the open. Without it: the first bar end of the day's grid
+    (shared.session.grid_open) at or after the open has passed. An unknown open or timeframe is False (fails closed:
+    no invalidation stop hit on a bar that may predate the position; the premium stop still alerts)."""
+    try:
+        opened = _parse(opened_at) if isinstance(opened_at, str) else opened_at
+        started = _parse(bar_at) if isinstance(bar_at, str) else None
+        minutes = int(str(timeframe).rstrip("m"))
+    except ValueError:
+        return False
+    if not isinstance(opened, datetime) or opened.tzinfo is None or minutes <= 0:
+        return False
+    if started is not None and started.tzinfo is None:
+        started = None
+    step = timedelta(minutes=minutes)
+    if started is not None:
+        return started + step >= opened
+    local = opened.astimezone(IST)
+    try:
+        anchor = datetime.combine(local.date(), shared.session.grid_open(local.date()), IST)
+    except ValueError:
+        return False
+    first_end = anchor + step if local <= anchor else anchor + step * math.ceil((local - anchor) / step)
+    return now >= first_end
 
 
 def _closed_words(session: str) -> str:
@@ -571,7 +613,7 @@ class PersonalTracker(LivePriceMixin):
 
     async def _fetch_positions(self, client: httpx.AsyncClient) -> dict:
         _local(self.cfg.server_base)
-        response = await client.get(self.cfg.server_base + "/broker/kite/positions")
+        response = await client.get(self.cfg.server_base + "/kite/positions")
         if response.status_code != 200:
             try:
                 detail = response.json().get("detail")
@@ -632,7 +674,9 @@ class PersonalTracker(LivePriceMixin):
         return {"ltp": ltp, "as_of": body.get("as_of"), "source": "SIGNAL_ENGINE", "reason": None,
                 "atr": {tf: _num((v or {}).get("atr14")) for tf, v in tfs.items() if isinstance(v, dict)},
                 # T-2005: the last CLOSED bar's close per timeframe (the engine's indicators are closed-bar values)
-                "close": {tf: _num((v or {}).get("close")) for tf, v in tfs.items() if isinstance(v, dict)}}
+                "close": {tf: _num((v or {}).get("close")) for tf, v in tfs.items() if isinstance(v, dict)},
+                # T-2663: that bar's open time when the engine sends it (absent from older engines)
+                "bar_at": {tf: v.get("bar_at") for tf, v in tfs.items() if isinstance(v, dict) and v.get("bar_at")}}
 
     async def _levels(self, client: httpx.AsyncClient, pos: dict, trail_state: dict | None = None,
                       plan_check: bool = False) -> dict:
@@ -667,7 +711,7 @@ class PersonalTracker(LivePriceMixin):
     async def _fetch_gtts(self, client) -> dict:
         _local(self.cfg.server_base)
         try:
-            response = await client.get(self.cfg.server_base + "/broker/kite/gtts")
+            response = await client.get(self.cfg.server_base + "/kite/gtts")
             response.raise_for_status()
             body = response.json()
             if isinstance(body, dict) and body.get("status") == "AVAILABLE" and isinstance(body.get("items"), list):
@@ -850,11 +894,11 @@ class PersonalTracker(LivePriceMixin):
         return converted
 
     async def _stored_fills(self, client: httpx.AsyncClient, session: str) -> list[dict | None] | None:
-        """The server's stored broker fills of ``session`` (read-only GET /broker/kite/trade-journal?session_date=),
+        """The server's stored broker fills of ``session`` (read-only GET /kite/trade-journal?session_date=),
         parsed (fills_basis.parse_fill: an unusable fill is None); None when the store could not be read."""
         try:
             _local(self.cfg.server_base)
-            response = await client.get(self.cfg.server_base + "/broker/kite/trade-journal",
+            response = await client.get(self.cfg.server_base + "/kite/trade-journal",
                                         params={"session_date": session})
             body = response.json() if response.status_code == 200 else None
         except (httpx.HTTPError, ValueError):
@@ -880,7 +924,7 @@ class PersonalTracker(LivePriceMixin):
         Tracker then keeps Kite's position figures and every fills-derived number is unknown (never 0)."""
         try:
             _local(self.cfg.server_base)
-            response = await client.get(self.cfg.server_base + "/broker/kite/trade-journal")
+            response = await client.get(self.cfg.server_base + "/kite/trade-journal")
             if response.status_code != 200:
                 return None
             body = response.json()
@@ -1162,7 +1206,7 @@ class PersonalTracker(LivePriceMixin):
     async def _repair_carry_in(self, client: httpx.AsyncClient, stored: dict[str, dict], now: datetime,
                                today: str) -> None:
         """T-2168 (b): a leg carried into ``today`` whose realised part from earlier sessions is unknown gets it from
-        the server's stored broker fills of those sessions (read-only GET /broker/kite/trade-journal?session_date=),
+        the server's stored broker fills of those sessions (read-only GET /kite/trade-journal?session_date=),
         FIFO from the leg's first fill (fills_basis.build_legs), once, audited in ``repair_history`` (the T-407 way:
         the previous value is kept; nothing is hand-edited). Only when the fills identify the leg: one OPEN leg on the
         record's side whose open quantity is Kite's overnight quantity and which started in the record's session at or
@@ -1766,6 +1810,12 @@ class PersonalTracker(LivePriceMixin):
         # close": underlying.close beyond underlying_invalidation; config/ideas.yaml exits.underlying_invalidation).
         # A last-trade touch without that close is a warning (STOP_NEAR), never the critical stop hit.
         close = _num((data.get("close") or {}).get(str(timeframe)))
+        # T-2663 (2 Nov NTPC 322.5CE: STOP_HIT at the open instant 09:17:36, "closed a 5m bar at 315.55" = the previous
+        # session's last bar, before today's first 5m bar had closed; premium 7.20 far above the stop 4.95): only a bar
+        # that closed at or after the position opened can break its invalidation.
+        if close is not None and not _bar_closed_since(pos.get("opened_at"), str(timeframe),
+                                                       (data.get("bar_at") or {}).get(str(timeframe)), now):
+            close = None
         broken = close is not None and direction * (close - level) <= 0
         return {"path": "UNDERLYING", "symbol": pos.get("underlying"), "spot": spot, "level": level,
                 "timeframe": timeframe, "atr": atr, "distance": distance, "distance_atr": distance / atr,
@@ -2143,7 +2193,7 @@ class PersonalTracker(LivePriceMixin):
 
         Design: The server pushes a body-less "read now" after a new Kite token is saved, and the read itself stays in this
         worker, so the Tracker remains the only positions reader (R-110) and every Kite call still goes through the server
-        and its shared kite_limiter. Chosen over the Tracker polling the server's /broker/kite/status for connectedSince,
+        and its shared kite_limiter. Chosen over the Tracker polling the server's /kite/status for connectedSince,
         which would add a status read every 3 s (and a live Kite profile check whenever its 5 min cache expires).
         Debounced by PERSONAL_SYNC_MIN_SECONDS: repeated logins inside that window add no read."""
         import time as _time

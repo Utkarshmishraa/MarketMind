@@ -93,8 +93,8 @@ def test_source_down_with_nothing_stored_answers_503_quickly_with_the_reason(sto
         real = market.members
         monkeypatch.setattr(market, 'members', lambda symbol: real(symbol, client))
         broker = TestClient(app)
-        response = broker.get('/broker/kite/dashboard/members', params={'symbol': 'NIFTY IT'})
-        again = broker.get('/broker/kite/dashboard/members', params={'symbol': 'NIFTY IT'})
+        response = broker.get('/kite/dashboard/members', params={'symbol': 'NIFTY IT'})
+        again = broker.get('/kite/dashboard/members', params={'symbol': 'NIFTY IT'})
     assert response.status_code == 503
     assert 'ind_niftyitlist.csv failed (ConnectError' in response.json()['detail']
     assert 'no stored list yet' in response.json()['detail']

@@ -8,7 +8,7 @@ for (const input of ['wheel', 'keyboard']) {
     await page.route('**/api/{broker,ideas,trades}/**', route => route.fulfill({json: {
       mode: 'SIMULATED', status: 'UNKNOWN', items: [], checks: [], jobs: [], settings: [],
     }}));
-    await page.route('**/api/operations/board', route => route.fulfill({json: BOARD_AI_ON}));
+    await page.route('**/api/ideas/operations/board', route => route.fulfill({json: BOARD_AI_ON}));
     await page.route('**/api/ideas/health', route => route.fulfill({json: {
       platform: 'UP', orchestrator: 'UP', server: 'UP', insight: 'UP', tracker: 'UP', zerodha: 'UP',
     }}));

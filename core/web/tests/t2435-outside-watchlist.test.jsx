@@ -12,7 +12,7 @@ import DeskOutsideWatchlist, {AddCallForm} from '../components/desk/DeskOutsideW
 
 const require = createRequire(import.meta.url);
 const fx = require('../lib/desk-logic/alerts-fx.js');
-const BASE = '/api/ideas/api/ideas/outside-calls';
+const BASE = '/api/ideas/outside-calls';
 const ok = body => ({ok: true, json: async () => body});
 const HIT = {instrument_token: 12345, tradingsymbol: 'NIFTY26N0322750CE', label: 'NIFTY 3 Nov 2026 22750 CE', lot_size: 65};
 const VERDICT = {label: "MarketMind's rule checks — not advice, you decide", passes: false, text: 'Skip: chasing: buy price 250 is 14% past the entry 219',

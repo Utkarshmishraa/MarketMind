@@ -231,9 +231,9 @@ def test_equity_idea_routes(tmp_path):
     repo = repo_with(tmp_path)
     client = TestClient(create_app(repo))  # no `with`: lifespan workers are not started
     body = idea().model_dump(mode="json")
-    assert client.post("/api/equity-ideas", json=body).json() == {"status": "accepted", "idea_id": "eq-1"}
-    assert client.post("/api/equity-ideas", json=body).json()["status"] == "already_tracked"
-    assert client.post("/api/equity-ideas", json={**body, "stop": 120.0}).status_code == 422
-    assert [row["idea_id"] for row in client.get("/api/equity-ideas/active").json()["items"]] == ["eq-1"]
+    assert client.post("/api/trades/equity-ideas", json=body).json() == {"status": "accepted", "idea_id": "eq-1"}
+    assert client.post("/api/trades/equity-ideas", json=body).json()["status"] == "already_tracked"
+    assert client.post("/api/trades/equity-ideas", json={**body, "stop": 120.0}).status_code == 422
+    assert [row["idea_id"] for row in client.get("/api/trades/equity-ideas/active").json()["items"]] == ["eq-1"]
     repo.observe_equity("eq-1", 111.0, "q", NOW, NOW)
-    assert client.get("/api/equity-ideas/active").json()["items"] == []
+    assert client.get("/api/trades/equity-ideas/active").json()["items"] == []

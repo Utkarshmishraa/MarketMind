@@ -41,9 +41,9 @@ describe('the busy period of a view', () => {
 // 1 s, so each repeat started inside the 1 s quiet gap of the last answer and the view "loaded" until a timer slipped.
 describe('a path polling again after its first answer is not loading', () => {
   const read = (path, start, end) => ({path, start, end});
-  const prices = Array.from({length: 30}, (_, i) => read('/api/trades/api/trades/personal/prices', 600 + i * 1000, 615 + i * 1000));
-  const page = [read('/api/trades/api/trades/personal/positions', 20, 290), ...prices,
-    read('/api/broker/broker/kite/positions', 30, 250)];
+  const prices = Array.from({length: 30}, (_, i) => read('/api/trades/personal/prices', 600 + i * 1000, 615 + i * 1000));
+  const page = [read('/api/trades/personal/positions', 20, 290), ...prices,
+    read('/api/broker/kite/positions', 30, 250)];
   it('a 1 s poll settles at its first answer (old code: the last of 30 answers, 29 615 ms)', () => {
     expect(busyEnd(page, 0, Q)).toBe(29_615);   // what the beacon measured before (every read joined)
     expect(busyEnd(loadingReads(page), 0, Q)).toBe(615);
@@ -88,7 +88,7 @@ describe('the hub tells the beacon about answers it served without a request', (
     const seen = {leader: [], follower: []};
     leader.onServed((key, from, to) => seen.leader.push([key, to - from]));
     follower.onServed((key, from, to) => seen.follower.push([key, to - from >= 0]));
-    const URL = '/api/ideas/api/ideas/monitor?mode=live';
+    const URL = '/api/ideas/monitor?mode=live';
     await leader.read(URL, {maxAgeMs: 10_000});                 // the leader's own request
     expect(seen.leader).toEqual([]);
     await leader.read(URL, {maxAgeMs: 10_000});                 // a kept answer

@@ -33,7 +33,7 @@ class GttUpstream(Upstream):
         self.gtts = gtts
 
     def handler(self, request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/broker/kite/gtts":
+        if request.url.path == "/kite/gtts":
             stamp = (self.clock or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
             return httpx.Response(200, json={"status": "AVAILABLE", "as_of": stamp, "items": self.gtts})
         return super().handler(request)
@@ -150,7 +150,7 @@ class ShortUp(Up):
                 "method": "test", "config_version": "t", "entry_price": 120.0,
                 "trailing": {"mode": "off", "trailing_stop": 130.0, "moved": False, "state": {}},
                 "risk": {"rupees_to_stop": 650.0, "reward_risk_t1": 1.0}})
-        if request.url.path == "/broker/kite/trade-journal":
+        if request.url.path == "/kite/trade-journal":
             return httpx.Response(200, json={"status": "AVAILABLE", "items": self.fills})
         return super().handler(request)
 

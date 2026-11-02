@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from shared.observability.service_token import ENV, HEADER, install_service_token_guard
 from ideas.alert_acks_router import build_router
 
-PROBE_PATH = "/api/ideas/alerts/ack"   # = scripts/smoke-write-probe.cjs PROBE_PATH after /api/ideas
+PROBE_PATH = "/api/ideas/alerts/ack"   # = scripts/smoke-write-probe.cjs PROBE_PATH (T-2681: the browser address is ideas' own path)
 
 
 class NoWrites:
@@ -39,4 +39,4 @@ def test_without_the_token_it_is_401_not_404(tmp_path, monkeypatch):
 def test_the_probe_path_in_the_smoke_matches_this_route():
     from pathlib import Path
     probe = (Path(__file__).resolve().parents[3] / "scripts" / "smoke-write-probe.cjs").read_text(encoding="utf-8")
-    assert f"'/api/ideas{PROBE_PATH}'" in probe and "PROBE_BODY = '[]'" in probe
+    assert f"'{PROBE_PATH}'" in probe and "PROBE_BODY = '[]'" in probe

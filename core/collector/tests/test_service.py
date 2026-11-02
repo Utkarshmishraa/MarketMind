@@ -282,6 +282,8 @@ def test_unvalidated_rule_engine_is_off_but_data_collection_stays_live(tmp_path,
     assert ready["reason"] == "UNVALIDATED_STRATEGY_DISABLED"
     assert state["reason"] == "UNVALIDATED_STRATEGY_DISABLED"
     assert all(indicators["rules"][side] == {"state": "DISABLED", "conditions": []} for side in ("ce", "pe"))
+    # T-2663: the closed bar's open time beside its close, so a reader can tell a bar from before its position opened
+    assert indicators["tf"]["5m"]["bar_at"] == at(10, 0).isoformat()
 
 
 def test_no_emission_while_gap_open_or_stale_or_disk_low(tmp_path):

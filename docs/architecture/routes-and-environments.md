@@ -59,50 +59,79 @@ CORS and no service address ever appears in a page. The web server also checks t
 | ai | 8766 | no (reaches Ollama on the PC, :11434, through its own egress network) |
 | jobs | none | no |
 
-## The address scheme: `/api/<service>/<the service's own path>` (T-2508 R2, owner 31 Oct 2026)
+## The address scheme: `/api/<service>/<route>`, the service named once (T-2508 R2, 31 Oct; T-2681, owner 2 Nov 2026)
 
-Every browser address names the service it reaches, by its compose name. A proxy prefix is `/api/<service>`, and the rest
-of the path is the service's own path, unchanged: `GET /api/ideas/api/ideas/monitor` is ideas' `GET /api/ideas/monitor`,
-`GET /api/broker/zerodha/holdings` is broker's `GET /zerodha/holdings`, `GET /api/trades/health/ready` is trades'
-`GET /health/ready`. The services' own route prefixes carry the same names (ideas `/api/ideas/*`, was
-`/api/orchestrator/*`; trades `/api/trades/*`, was `/api/tracker/*`), so no old name is left in any URL. The old
-addresses are removed, not aliased.
+Every browser address names the service it reaches, by its compose name, **once**. Before T-2681 the front door dropped
+`/api/<service>` and ideas and trades mounted their routes under `/api/<service>` again, so the browser called
+`/api/ideas/api/ideas/status`, `/api/ideas/api/operations/slow`, `/api/trades/api/trades/personal/positions` and
+`/api/broker/broker/kite/positions`. Now (route table `proxies[].keep_prefix`, read by `lib/front-door.cjs`):
+
+- **ideas and trades own their namespace** (`keep_prefix: true`): every route lives under `/api/ideas/*` or
+  `/api/trades/*` and the front door forwards the browser address unchanged, so the browser address IS the service's
+  own path (`GET /api/ideas/monitor` is ideas' `GET /api/ideas/monitor`). ideas' other roots moved in:
+  `/api/operations/*` -> `/api/ideas/operations/*`, `/api/system/*` -> `/api/ideas/system/*`, ideas' market relay
+  `/api/market/{indices,quotes}` -> `/api/ideas/market/{indices,quotes}`, `/api/providers/*` -> `/api/ideas/providers/*`;
+  trades' `/api/equity-ideas/*` -> `/api/trades/equity-ideas/*`. Their root `/health/*` stays for Docker and the
+  watchdog inside the stack; the front door reaches the same probes at `/api/{ideas,trades}/health/{live,ready}`
+  (and ideas' aggregate at `/api/ideas/health`).
+- **the broker's routes are domain-rooted** (`/zerodha`, `/news`, `/kite`, ...): the front door drops `/api/broker`
+  (`GET /api/broker/zerodha/holdings` is broker's `GET /zerodha/holdings`). Its `/broker/{kite,accounts,active}` routes
+  lost the repeated `/broker`: `/kite/*`, `/accounts/*`, `/active`.
+- **browser code** puts `browserBase(service)` before a service path (`lib/backend-transport.js`
+  `orchestratorBaseUrl()` / `trackerBaseUrl()` = `''`, `serverBaseUrl()` = `/api/broker`; on the server each is the
+  internal origin), and the write proxy forwards `servicePath(service, rest)`; `/api/service-write/<service>/<rest>` is
+  the browser address without its `/api/<service>` (`/api/service-write/ideas/inbox/1/approve`,
+  `/api/service-write/trades` for `POST /api/trades`, hence the optional catch-all `[[...path]]`).
+- **kept on purpose:** a resource named like its service, `/api/ideas/ideas/*` (the idea list; flattening collides with
+  `/api/ideas/status` and every `/api/ideas/<segment>/...`) and `/api/trades/trades` (the paper-trade log; flattening
+  collides with `POST /api/trades`).
+
+The old addresses are removed, not aliased. The access rules moved with them, endpoint for endpoint:
+`tests/ops/test_t2681_one_service_name.py` maps every route of broker, ideas and trades back to its old address and
+checks its class is unchanged (refused to anyone but the owner, served stripped, or open; for a write, whether a viewer
+may send it), and that no address repeats its service name.
 
 **No clash with the web's own handlers.** The first segment after `/api/` is either a service name (`broker`, `ideas`,
 `trades`, `market-data`, `collector`) or a web handler, never both: `/api/broker/*`, `/api/ideas/*` and `/api/trades/*`
 are whole-service proxies; `/api/market-data/*` is market-data's front door as an allow-list handler (no whole-service
 proxy); `collector` has no browser route (its state comes through `/api/shell/stream`). Every other handler lives under
 a segment that is not a service name (`service-write`, `private-read`, `kite`, `development`, `shell`). The web's two Kite
-handlers moved from `/api/broker/kite/{credentials,login}` to `/api/kite/{credentials,login}` because `/api/broker/*` is
-the broker's proxy, and the broker's `/api/<domain>` shortcut (`server_api`, T-1598) is deleted: the browser calls
-`/api/broker/<domain>/*`. Guards: `core/web/tests/t1575-front-door.test.js` (no `app/api` folder is named after a proxied
-service) and `tests/ops/test_t2508_front_door_privacy.py` (every GET route of broker, ideas and trades, as the browser
-reaches it, is matched by a private pattern of the route table or listed public in
-`tests/ops/t2508_front_door_public_reads.json`, so a renamed private read can never become public).
+handlers are `/api/kite/{credentials,login}` (`/api/broker/*` is the broker's proxy; since T-2681
+`/api/broker/kite/login` is the broker's own read of its login URL, as `/api/broker/broker/kite/login` was), and the
+broker's `/api/<domain>` shortcut (`server_api`, T-1598) is deleted: the browser calls `/api/broker/<domain>/*`. Guards:
+`core/web/tests/t1575-front-door.test.js` (no `app/api` folder is named after a proxied service),
+`tests/ops/test_t2508_front_door_privacy.py` (every GET route of broker, ideas and trades, as the browser reaches it, is
+matched by a private pattern of the route table or listed public in `tests/ops/t2508_front_door_public_reads.json`, so a
+renamed private read can never become public) and `tests/ops/test_t2681_one_service_name.py`.
 
 | Old address (browser) | New address |
 |---|---|
 | `/mia-backend/server/<path>` | `/api/broker/<path>` |
 | `/mia-backend/orchestrator/<path>` | `/api/ideas/<path>` |
 | `/mia-backend/tracker/<path>` | `/api/trades/<path>` |
-| `/mia-backend/orchestrator/api/orchestrator/<path>` | `/api/ideas/api/ideas/<path>` |
-| `/mia-backend/tracker/api/tracker/<path>` | `/api/trades/api/trades/<path>` |
-| `/mia-backend/tracker/api/trades/<path>` | `/api/trades/api/trades/<path>` (trades' own `/api/trades/*` routes, unchanged in the service) |
+| `/mia-backend/orchestrator/api/orchestrator/<path>`, then `/api/ideas/api/ideas/<path>` | `/api/ideas/<path>` (T-2681) |
+| `/mia-backend/tracker/api/{tracker,trades}/<path>`, then `/api/trades/api/trades/<path>` | `/api/trades/<path>` (T-2681) |
+| `/api/ideas/api/{operations,system,market,providers}/<path>` | `/api/ideas/{operations,system,market,providers}/<path>` (T-2681) |
+| `/api/trades/api/equity-ideas/<path>` | `/api/trades/equity-ideas/<path>` (T-2681) |
+| `/api/broker/broker/{kite,accounts,active}/<path>` | `/api/broker/{kite,accounts,active}/<path>` (T-2681) |
 | `/api/<domain>/<path>` (`news`, `zerodha`, `tickers`, `broker`, `knowledge`, ... : the old `server_api`) | `/api/broker/<domain>/<path>` |
 | `/api/broker/kite/credentials`, `/api/broker/kite/login` (web handlers) | `/api/kite/credentials`, `/api/kite/login` |
 | `/api/market-insight/<path>` (market-data allow-list) | `/api/market-data/<path>` |
-| `/api/service-write/{server,orchestrator,tracker}/<path>` | `/api/service-write/{broker,ideas,trades}/<path>` |
+| `/api/service-write/{server,orchestrator,tracker}/<path>`, then `/api/service-write/<service>/<service's own path>` | `/api/service-write/{broker,ideas,trades}/<the browser address after /api/<service>/>` (T-2681) |
 | service route `/api/orchestrator/*` (ideas) | `/api/ideas/*` |
 | service route `/api/tracker/*` (trades) | `/api/trades/*` |
+| service routes `/api/operations/*`, `/api/system/*`, `/api/market/{indices,quotes}`, `/api/providers/*` (ideas) | `/api/ideas/operations/*`, `/api/ideas/system/*`, `/api/ideas/market/{indices,quotes}`, `/api/ideas/providers/*` (T-2681) |
+| service route `/api/equity-ideas/*` (trades) | `/api/trades/equity-ideas/*` (T-2681) |
+| service routes `/broker/{kite,accounts,active}/*` (broker) | `/kite/*`, `/accounts/*`, `/active` (T-2681) |
 
 ## Routes: every way a browser request reaches a service
 
 | Route | Goes to | Status and why |
 |---|---|---|
-| `/api/broker/*` | broker :8000 | NEEDED: every page's broker reads (rewrite) |
-| `/api/ideas/*` | ideas :8001 | NEEDED: every page's ideas reads (rewrite) |
-| `/api/trades/*` | trades :8002 | NEEDED: every page's trades reads (rewrite) |
-| `/api/service-write/[backend]/[...path]` | broker, ideas, trades | NEEDED: every browser write; middleware.js sends it here and the web server adds the service token |
+| `/api/broker/*` | broker :8000 | NEEDED: every page's broker reads (rewrite, prefix dropped) |
+| `/api/ideas/*` | ideas :8001 | NEEDED: every page's ideas reads (rewrite, address unchanged: T-2681) |
+| `/api/trades/*` | trades :8002 | NEEDED: every page's trades reads (rewrite, address unchanged: T-2681) |
+| `/api/service-write/[backend]/[[...path]]` | broker, ideas, trades | NEEDED: every browser write; middleware.js sends it here and the web server adds the service token |
 | `/api/kite/credentials` | broker | NEEDED: saves the Kite key/secret with the token; the reply is filtered |
 | `/api/kite/login` | broker | NEEDED: redirect to Kite with a login URL the server builds |
 | `/api/development/board` (GET) | broker :8000 | NEEDED (T-1283): the Development page's board with lean rows; a ticket's details (`?ticket=`) and the search (`?q=`) on demand |
@@ -110,7 +139,7 @@ reaches it, is matched by a private pattern of the route table or listed public 
 | `/api/market-data/[...path]` | market-data | NEEDED: an allow-list of read paths only |
 | `/api/market-insight/context`, `/api/shell/context` | none (core/config) | DUPLICATE of the Orchestrator's config readers, **removed** (T-1208): every page reads ideas' `GET /api/ideas/config-context` through `/api/ideas` (server-rendered pages through the internal origin); the web parses no core/config file |
 | `/api/shell/machine` | none (this web server's environment) | NEEDED: the status bar's machine role (live / dev) and read-only flag; the role is the environment (`MARKETMIND_ROLE`, `/etc/mia/mia.conf`, `deploy/live-machines.txt`), not core/config, so it stays in the web |
-| `/api/shell/health` (GET) | ideas :8001 | NEEDED (T-1697): the System pill's lean view of `/api/operations/board` (overall, incidents today, computed at) on every page; System and News read the full board |
+| `/api/shell/health` (GET) | ideas :8001 | NEEDED (T-1697): the System pill's lean view of `/api/ideas/operations/board` (overall, incidents today, computed at) on every page; System and News read the full board |
 | `/api/private-read/[...path]` (GET) | ideas :8001 | NEEDED (T-1981, owner 26 Oct: testers never see the owner's trades or P&L): middleware.js refuses every personal read (403 "Your trades are private to the account owner.") and sends the mixed ideas reads (monitor, inbox, alerts, outcomes, day review) of anyone who is not the owner here, served with the owner's positions, personal alerts and P&L stripped (`core/web/lib/owner-private.mjs`; the patterns are the route table's `private` section) |
 | `/api/shell/stream` | collector :8005 | NEEDED: the status bar's WS state (the collector has no proxy prefix) |
 | `/api/zerodha/prices/stream` | broker | DUPLICATE of the `/api/broker` rewrite, **removed** (T-1209): the browser opens `/api/broker/zerodha/prices/stream`; the server answers `Cache-Control: no-transform`, so each message passes as sent |

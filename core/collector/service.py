@@ -1351,12 +1351,14 @@ class Engine:
         now = self.now()
         rnd = lambda x, d=4: None if x is None else round(float(x), d)
         snap = lambda series: (series.snapshots(1) or (None,))[-1] if series is not None else None
+        bar_at = lambda s: s.ts_open.isoformat() if s is not None and getattr(s.ts_open, "tzinfo", None) else None
         s5, s15, s60 = (snap(getattr(rt, n, None)) for n in ("ind5", "ind15", "ind60"))
         v = rt.scan.view(self.cfg.scanner, now.timestamp()) if rt.scan is not None else {}
         tf5 = {"close": rnd(s5.close) if s5 else None, "ema9": rnd(s5.ema9) if s5 else None, "ema21": rnd(s5.ema21) if s5 else None,
                "ema44": rnd(s5.ema44) if s5 else None, "ema200": rnd(s5.ema200) if s5 else None,
                "rsi14": rnd(s5.rsi14) if s5 else None, "atr14": rnd(s5.atr14) if s5 else None,
-               "vol_ma20": rnd(s5.vol_ma20_prev, 1) if s5 else None, "vwap": rnd(scanner_mod.vwap_from_bars(rt.today))}
+               "vol_ma20": rnd(s5.vol_ma20_prev, 1) if s5 else None, "vwap": rnd(scanner_mod.vwap_from_bars(rt.today)),
+               "bar_at": bar_at(s5)}   # T-2663: the open time of the closed bar these values are of
         ctx = self._current_ctx(rt)
         st = rt.state
         rules_out = {}
@@ -1380,8 +1382,8 @@ class Engine:
             "price": self._display_price(rt, v),
             "tf": {"5m": tf5,
                    "15m": {"close": rnd(s15.close) if s15 else None, "ema200": rnd(s15.ema200) if s15 else None,
-                           "rsi14": rnd(s15.rsi14) if s15 else None, "atr14": rnd(s15.atr14) if s15 else None},
-                   "60m": {"close": rnd(s60.close) if s60 else None, "rsi14": rnd(s60.rsi14) if s60 else None}},
+                           "rsi14": rnd(s15.rsi14) if s15 else None, "atr14": rnd(s15.atr14) if s15 else None, "bar_at": bar_at(s15)},
+                   "60m": {"close": rnd(s60.close) if s60 else None, "rsi14": rnd(s60.rsi14) if s60 else None, "bar_at": bar_at(s60)}},
             "rules": rules_out,
             "prefilter": {"enabled": bool(self.cfg.scanner.prefilter.enabled),
                           "ce": (pf or pfv).get("ce"), "pe": (pf or pfv).get("pe")},

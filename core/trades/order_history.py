@@ -3,8 +3,8 @@
 Why (docs/reviews/2026-10/exit-fills-2026-10-16.md): the Tracker kept fills only, so a cancelled exit attempt left no
 trace and "placed" times were inferred from order ids. Now, in session, every ORDER_HISTORY_POLL_SECONDS:
 
-* the order book is read through the server's ``GET /broker/kite/orders`` (Kite GET /orders) and, for an order whose state
-  changed since the last read, its history through ``GET /broker/kite/orders/history?order_id=`` (Kite GET /orders/:id).
+* the order book is read through the server's ``GET /kite/orders`` (Kite GET /orders) and, for an order whose state
+  changed since the last read, its history through ``GET /kite/orders/history?order_id=`` (Kite GET /orders/:id).
   The server holds the Kite session and the shared kite_limiter; the Tracker handles no credential. Never outside the
   session, and never any other Kite endpoint: nothing here places, modifies or cancels an order (guard:
   tests/test_t977_order_history.py).
@@ -37,9 +37,9 @@ log = logging.getLogger(__name__)
 FINAL = {"COMPLETE", "CANCELLED", "REJECTED"}
 WAKE_MIN_SECONDS = 2.0   # T-1556: an order update's book read waits this long (a load control, not a market number)
 # The only upstream paths this module may request (all GET). The guard test greps this module for any other.
-ORDERS_PATH = "/broker/kite/orders"
+ORDERS_PATH = "/kite/orders"
 # the id goes in the query string: request logs record the path only, so the order id never reaches a log line
-ORDER_HISTORY_PATH = "/broker/kite/orders/history?order_id={order_id}"
+ORDER_HISTORY_PATH = "/kite/orders/history?order_id={order_id}"
 TAPE_BOOK = "/api/ideas/quote-tape/book"
 # Owner 17 Oct 2026 (T-977): the pattern summary counts exits that waited more than 30 s. A display cut named by the
 # owner, not a market rule and not a gate.

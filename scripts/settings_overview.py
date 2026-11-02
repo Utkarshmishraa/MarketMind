@@ -136,8 +136,8 @@ def render(data: dict, only_changed: bool) -> str:
 
 # web app read-proxy paths (core/web/lib/front-door-routes.json); T-1915: the Tracker's own effective settings
 LIVE_READS = {"version": "/api/ideas/version",
-              "overview": "/api/ideas/api/ideas/settings-overview",
-              "tracker": "/api/trades/api/trades/settings-effective"}
+              "overview": "/api/ideas/settings-overview",
+              "tracker": "/api/trades/settings-effective"}
 HOST_FILE = "deploy/ops.conf"   # T-1915: read by the host scripts (freeze, restart budget), not by any container
 
 

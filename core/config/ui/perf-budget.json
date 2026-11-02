@@ -46,15 +46,15 @@
     {"service": "market-data", "route": "/api/signals/atm-signals", "path": "/api/market-data/signals/atm-signals"},
     {"service": "market-data", "route": "/api/market/indices", "path": "/api/market-data/market/indices"},
     {"service": "market-data", "route": "/api/oi/analytics/{symbol}", "path": "/api/market-data/oi/analytics/NIFTY"},
-    {"service": "ideas", "route": "/api/ideas/risk-day", "path": "/api/ideas/api/ideas/risk-day"},
-    {"service": "ideas", "route": "/api/ideas/inbox", "path": "/api/ideas/api/ideas/inbox?mode=live&limit=200&view=history", "maxBytesPerRow": 2600, "_about": "T-1964: the read the Desk and Charts make (desk-model / query-core history); no screen reads the default list. maxBytesPerRow: the history body budget per row (live 29 Oct ~2.2 KB)"},
-    {"service": "ideas", "route": "/api/ideas/monitor", "path": "/api/ideas/api/ideas/monitor", "budgetMs": 1000},
-    {"service": "ideas", "route": "/api/ideas/market-context", "path": "/api/ideas/api/ideas/market-context", "budgetMs": 1500},
-    {"service": "ideas", "route": "/api/ideas/session/mode", "path": "/api/ideas/api/ideas/session/mode"},
+    {"service": "ideas", "route": "/api/ideas/risk-day", "path": "/api/ideas/risk-day"},
+    {"service": "ideas", "route": "/api/ideas/inbox", "path": "/api/ideas/inbox?mode=live&limit=200&view=history", "maxBytesPerRow": 2600, "_about": "T-1964: the read the Desk and Charts make (desk-model / query-core history); no screen reads the default list. maxBytesPerRow: the history body budget per row (live 29 Oct ~2.2 KB)"},
+    {"service": "ideas", "route": "/api/ideas/monitor", "path": "/api/ideas/monitor", "budgetMs": 1000},
+    {"service": "ideas", "route": "/api/ideas/market-context", "path": "/api/ideas/market-context", "budgetMs": 1500},
+    {"service": "ideas", "route": "/api/ideas/session/mode", "path": "/api/ideas/session/mode"},
     {"service": "broker", "route": "/news", "path": "/api/broker/news?limit=20"}
   ],
   "capture": {
-    "_about": "T-1661 part A, the in-app timing (on only while deploy/ops.conf PERF_CAPTURE_ENABLED=1; retire: docs/ARCHITECTURE.md section 11 'Retire the dev perf capture'): the rule numbers of the browser beacon (core/web/lib/page-timing.js) and of GET /api/operations/slow. Budgets are the shared names above: a page's settled time pages[name].settledMs / defaults.settledMs (null = not budgeted), a browser read reads[name] / reads.default / defaults.readMs, a service route its apiReads budgetMs / apiP95Ms[service] (else defaults.readMs). A view is settled when its last data read finished and no read started for settleQuietMs. Over budget = the sample-weighted nearest-rank p95 of a window above the budget with at least minSamples page views / reads (apiMinSamples requests for a route); INCIDENT = over budget over the last windowMinutes with at least incidentMinSamples (apiIncidentMinSamples). Computed in memory over windowMinutes and windowHours (at most 7 days), never stored; the raw rows stay in the operations log under its own retention.",
+    "_about": "T-1661 part A, the in-app timing (on only while deploy/ops.conf PERF_CAPTURE_ENABLED=1; retire: docs/ARCHITECTURE.md section 11 'Retire the dev perf capture'): the rule numbers of the browser beacon (core/web/lib/page-timing.js) and of GET /api/ideas/operations/slow. Budgets are the shared names above: a page's settled time pages[name].settledMs / defaults.settledMs (null = not budgeted), a browser read reads[name] / reads.default / defaults.readMs, a service route its apiReads budgetMs / apiP95Ms[service] (else defaults.readMs). A view is settled when its last data read finished and no read started for settleQuietMs. Over budget = the sample-weighted nearest-rank p95 of a window above the budget with at least minSamples page views / reads (apiMinSamples requests for a route); INCIDENT = over budget over the last windowMinutes with at least incidentMinSamples (apiIncidentMinSamples). Computed in memory over windowMinutes and windowHours (at most 7 days), never stored; the raw rows stay in the operations log under its own retention.",
     "settleQuietMs": 1000,
     "minObserveMs": 10000,
     "maxObserveMs": 60000,
@@ -66,7 +66,7 @@
     "apiMinSamples": 20,
     "apiIncidentMinSamples": 20,
     "streams": {
-      "_about": "T-2110 (live 28 Oct: 'Stream read takes 15.4 s (budget 500 ms)', 'Charts takes 60.6 s to finish'): the long-lived streams, the ONE rule (core/web/lib/stream-paths.cjs for the beacon and the smoke/probe, shared.observability.page_timing for GET /api/operations/slow). A request whose path ends with one of pathSuffixes (the price stream behind /api/broker, the ideas event stream behind /api/ideas: core/web/lib/front-door-routes.json proxies), an EventSource / WebSocket, or an answer of contentType is a stream: never a read, never part of a page's settled time; reported as connection health (time to first event).",
+      "_about": "T-2110 (live 28 Oct: 'Stream read takes 15.4 s (budget 500 ms)', 'Charts takes 60.6 s to finish'): the long-lived streams, the ONE rule (core/web/lib/stream-paths.cjs for the beacon and the smoke/probe, shared.observability.page_timing for GET /api/ideas/operations/slow). A request whose path ends with one of pathSuffixes (the price stream behind /api/broker, the ideas event stream behind /api/ideas: core/web/lib/front-door-routes.json proxies), an EventSource / WebSocket, or an answer of contentType is a stream: never a read, never part of a page's settled time; reported as connection health (time to first event).",
       "pathSuffixes": ["/zerodha/prices/stream", "/api/ideas/events"],
       "contentType": "text/event-stream"
     }

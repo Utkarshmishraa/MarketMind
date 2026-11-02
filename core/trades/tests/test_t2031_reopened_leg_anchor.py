@@ -68,12 +68,12 @@ class Upstream:
     def handler(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content) if request.content else None
         path = request.url.path
-        if path == "/broker/kite/positions":
+        if path == "/kite/positions":
             as_of = self.clock.astimezone(timezone.utc).isoformat()
             open_rows = [self.row] if self.row and self.row["quantity"] else []
             return httpx.Response(200, json={"status": "AVAILABLE", "as_of": as_of, "open": open_rows,
                                              "net": [self.row] if self.row else [], "day": []})
-        if path == "/broker/kite/trade-journal":
+        if path == "/kite/trade-journal":
             return httpx.Response(200, json={"status": "AVAILABLE", "items": self.fills})
         if path == "/api/ideas/levels":
             entry = body["entry_price"]

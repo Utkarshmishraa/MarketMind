@@ -18,7 +18,7 @@ Two halves, one module:
 * ``backups`` / ``host_body`` run on the HOST (the watchdog loads this file by path): the last after-close copy,
   hourly safety copy, nightly snapshot and external-drive copy from local-data/volume-backup/copies.jsonl and
   local-data/snapshots/nightly.jsonl, the host disk, and one size sample per IST day (the growth history). The result is
-  local-data/docker/watchdog/storage.json, which the decisions service reads read-only (GET /api/operations/storage).
+  local-data/docker/watchdog/storage.json, which the decisions service reads read-only (GET /api/ideas/operations/storage).
 
 Paths in the output are volume keys and paths inside a volume, never a host path. Secret file names are skipped.
 """

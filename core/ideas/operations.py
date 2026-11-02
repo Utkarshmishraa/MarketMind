@@ -35,7 +35,7 @@ SERVICES = frozenset({'SERVER', 'ORCHESTRATOR', 'TRACKER', 'CLIENT', 'INSIGHT', 
                       'BATCH_SCHEDULER', 'MARKET_EVENTS', 'INSIGHT_ARCHIVE', 'BACKTEST', 'SIGNAL_ENGINE'})
 # Batch events that surface as incidents (ERROR) or warnings on the Batch page / Operations tab.
 BATCH_MAX_BYTES, BATCH_MAX_EVENTS = 262144, 100
-SLOW_CACHE_SECONDS = 30.0   # T-1661: GET /api/operations/slow and the board share one computation per 30 s
+SLOW_CACHE_SECONDS = 30.0   # T-1661: GET /api/ideas/operations/slow and the board share one computation per 30 s
 BATCH_ALERT_EVENTS = ('batch_job_failed', 'market_events_source_unavailable', 'market_events_ban_push_failed')
 
 
@@ -385,7 +385,7 @@ class Operations:
         return result
 
     def slow(self, now=None):
-        """T-1661: pages and data reads over their budget (GET /api/operations/slow; contract docs/ARCHITECTURE.md section 11).
+        """T-1661: pages and data reads over their budget (GET /api/ideas/operations/slow; contract docs/ARCHITECTURE.md section 11).
         Cached SLOW_CACHE_SECONDS; reads the raw page_timing rows without flushing the writer (at most one flush late).
         An item that becomes an INCIDENT logs one warning; one info line when it is back within budget."""
         now = now or datetime.now(timezone.utc)
@@ -567,7 +567,7 @@ class Operations:
             await asyncio.sleep(60)
 
     def router(self):
-        router = APIRouter(prefix='/api/operations')
+        router = APIRouter(prefix='/api/ideas/operations')
         @router.post('/events')
         async def accept(request: Request):
             if request.client and not telemetry_peer_allowed(request.client.host):
@@ -638,7 +638,7 @@ class Operations:
                 state.system_status = model
             return model
 
-        @outer.get('/api/system/status')
+        @outer.get('/api/ideas/system/status')
         async def system_status(request: Request):
             """Cached platform health for the shell strip (contract: docs/ARCHITECTURE.md section 11)."""
             return await status_model(request).get()

@@ -131,7 +131,7 @@ def test_the_safety_cli_reads_the_one_list(monkeypatch):
 
 # ---- T-1558 on screen (live check Sun 1 Nov 2026): System > Storage listed the cache with no word of the exclusion ------
 # Root cause: the storage survey carried each store's retention and clean-up but not its registry ``snapshot`` entry, so
-# GET /api/operations/storage had no excluded flag. The survey now carries it (storage_survey.snapshot_rule, the same
+# GET /api/ideas/operations/storage had no excluded flag. The survey now carries it (storage_survey.snapshot_rule, the same
 # registry entry cache_exclusions reads), and the decisions service's row says it (ideas/storage_view.py).
 SS = _load("t1558_survey", ROOT / "core" / "data_backup" / "storage_survey.py")
 

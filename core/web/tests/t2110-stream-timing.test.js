@@ -55,7 +55,7 @@ describe('streams in the page timing', () => {
     emit('resource', [
       {name: 'http://localhost/api/market-data/market/indices', startTime: 50, duration: 150, responseEnd: 200, initiatorType: 'fetch', transferSize: 900},
       {name: 'http://localhost/api/broker/zerodha/prices/stream?symbols=NSE%3ANIFTY', startTime: 100, duration: 15_400, responseEnd: 15_500, initiatorType: 'other'},
-      {name: 'http://localhost/api/ideas/api/ideas/events', startTime: 120, duration: 9_000, responseEnd: 9_120, initiatorType: 'other'},
+      {name: 'http://localhost/api/ideas/events', startTime: 120, duration: 9_000, responseEnd: 9_120, initiatorType: 'other'},
     ]);
     at(20_000);
     const [row] = timings();
@@ -69,7 +69,7 @@ describe('streams in the page timing', () => {
     const es = new window.EventSource('/api/broker/zerodha/prices/stream?symbols=INFY');
     expect(es).toBeInstanceOf(FakeEventSource);
     expect(window.EventSource.CLOSED).toBe(2);          // callers comparing readyState keep the statics
-    window.fetch('/api/ideas/api/ideas/events');   // a stream read with fetch, never answered
+    window.fetch('/api/ideas/events');   // a stream read with fetch, never answered
     clock = 300; es.dispatch('message');
     clock = 900; es.dispatch('message');                 // only the first event counts
     at(12_000);
@@ -78,7 +78,7 @@ describe('streams in the page timing', () => {
     expect(row.pending).toBeUndefined();
     expect(row.streams).toEqual([
       {path: '/api/broker/zerodha/prices/stream', first_event_ms: 300, errors: 0},
-      {path: '/api/ideas/api/ideas/events', first_event_ms: null, errors: 0},
+      {path: '/api/ideas/events', first_event_ms: null, errors: 0},
     ]);
   });
 
@@ -109,7 +109,7 @@ describe('the one stream rule', () => {
     const {entryKind} = await beacon();
     const kind = (name, extra = {}) => entryKind({name, ...extra}, new Set(), 'http://localhost')?.kind;
     expect(kind('http://localhost/api/broker/zerodha/prices/stream?symbols=A')).toBe('stream');
-    expect(kind('http://localhost/api/ideas/api/ideas/events')).toBe('stream');
+    expect(kind('http://localhost/api/ideas/events')).toBe('stream');
     expect(kind('http://localhost/api/anything', {contentType: 'text/event-stream'})).toBe('stream');
     expect(kind('http://localhost/api/shell/stream')).toBe('read');
     expect(kind('http://localhost/_next/static/chunk.js', {initiatorType: 'script'})).toBe('chunk');

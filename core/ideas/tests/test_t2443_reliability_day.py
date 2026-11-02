@@ -1,4 +1,4 @@
-"""T-2443 (reliability review 30 Oct, section 3): GET /api/operations/reliability, the trader's daily reliability
+"""T-2443 (reliability review 30 Oct, section 3): GET /api/ideas/operations/reliability, the trader's daily reliability
 numbers on System > Health. Before this nothing reported them (the route did not exist; T-1247 withdrawn alerts and
 T-1339 repeats were found by hand). Each measure from fixture data with a fixed clock (Thu 29 Oct 2026, 13:00 IST, the
 real session calendar): a temporary ideas database built by the real IdeaStore migrations, a temporary operations
@@ -213,15 +213,15 @@ def test_route_serves_the_day_cached_with_every_measure(tmp_path, ideas):
     app = FastAPI()
     app.include_router(rd.build_router(view))
     client = TestClient(app)
-    body = client.get("/api/operations/reliability").json()
+    body = client.get("/api/ideas/operations/reliability").json()
     assert body["schema"] == rd.SCHEMA and body["day"] == "2026-10-29"
     assert [m["id"] for m in body["measures"]] == ["freshness", "alerts", "capture", "deploys", "restart_latency",
                                                      "memory"]
     assert body["measures"][2]["datasets"][0]["share"] == 1.0
-    client.get("/api/operations/reliability")
+    client.get("/api/ideas/operations/reliability")
     assert calls == ["2026-10-29"]                                   # cached: one build per TTL
-    assert client.get("/api/operations/reliability?day=2026-10-28").json()["day"] == "2026-10-28"
-    assert client.get("/api/operations/reliability?day=29-10-2026").status_code == 422
+    assert client.get("/api/ideas/operations/reliability?day=2026-10-28").json()["day"] == "2026-10-28"
+    assert client.get("/api/ideas/operations/reliability?day=29-10-2026").status_code == 422
 
 
 def test_one_unreadable_store_is_that_measures_error_never_the_answer(ideas):

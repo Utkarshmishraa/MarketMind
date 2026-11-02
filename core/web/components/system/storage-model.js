@@ -1,6 +1,6 @@
 // T-1516 (owner 23 Oct 22:50: "we are not getting any details on how data storage is working, how many days of data is
 // being stored, all those details are missing on System"): System › Storage, the pure view model of
-// GET /api/operations/storage (core/orchestrator/storage_view.py). The service decides every state (act now / check / ok),
+// GET /api/ideas/operations/storage (core/orchestrator/storage_view.py). The service decides every state (act now / check / ok),
 // the order (most urgent first), the growth and the headroom; this file only formats them in words (lib/plain-words); the
 // measured time goes to the KPI strip as asOf, so the one age rule applies (T-1445: a fresh value shows no age). Unit-tested in
 // tests/t1516-storage-model.test.js; the page is StorageView.jsx.

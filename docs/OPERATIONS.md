@@ -48,7 +48,7 @@ describe the retired WSL layout and are kept as history until each section is re
   header of `core/config/batches.yaml` (office hours replaced by the owner's 26 Oct decision; one job at a time, so no
   shared Kite history budget; the Kite token is safest the same evening).
 - **The summary.** `chain_summary` checks every job's result and writes one summary (System > Jobs: GET
-  `/api/ideas/api/ideas/batch-health` field `chain`; file `chain/latest.json` next to the
+  `/api/ideas/batch-health` field `chain`; file `chain/latest.json` next to the
   scheduler state): ok / failed / waiting / not run, when it ended, and "Machine can close at ~HH:MM IST (typical),
   ~HH:MM at the worst" from the measured run times of the last 10 sessions.
 - **The rest.** The host watchdog (every minute) reads that summary from the jobs container; once the newest closed
@@ -252,14 +252,14 @@ add a note on a trade for anything MIA cannot see.
 | `PROVIDER_DISAGREEMENT` | fewer than two independent fresh price sources agree; Kite-derived data never counts twice (T-148) |
 | `EXPIRY_DAY_EARLY_BLOCK` / `EXPIRY_DAY_CAUTION` | the contract expires today (Kite's real expiry, T-157) |
 
-AI failures (`/api/ideas/api/ideas/ai-validations` `error_code`; MIA keeps running): `AIAD_UNAVAILABLE` -> `mm ai status`
+AI failures (`/api/ideas/ai-validations` `error_code`; MIA keeps running): `AIAD_UNAVAILABLE` -> `mm ai status`
 and `docker logs --tail 50 marketmind-prod-ai`; `MODEL_UNAVAILABLE` -> Ollama / the model (`ollama list`); `TIMEOUT` /
 `INVALID_RESPONSE` -> model overloaded or answer failed validation; `AUTH_FAILED` -> the AIAD client token (section
 6a); `RESOURCE_EXHAUSTED` -> more than 3 queued.
 
 Where the session's record is: decisions and their immutable evidence, `ai_validations` and `delivery_outbox` in the
 orchestrator database (volume `orchestrator-state`); minute chain snapshots in market-data's `snapshots.db`; risk-day
-state at `/api/trades/api/trades/risk-day`; evidence of one decision at `GET /api/ideas/evidence/{decision_id}/image`.
+state at `/api/trades/risk-day`; evidence of one decision at `GET /api/ideas/evidence/{decision_id}/image`.
 
 | What you see | Do this |
 |---|---|
@@ -281,7 +281,7 @@ backups, stops the stack in the freeze or flips a trading switch; record what ha
 | Release gate (every release) | `scripts/mm.ps1 gate` ([`COMMANDS.md`](COMMANDS.md)) ends with RELEASE GATE PASSED | Do not push; the FAIL lines name the suite and test |
 | Risk gate on approval cards (T-181) | Each pending card shows PASS / BLOCK / UNAVAILABLE with reasons; reward:risk 1.5 comes from `core/config/risk.yaml`; the per-trade and daily rupee checks are removed from the gate (T-400: size is shown against 1R = your `risk_pct` x Kite start-of-day cash, advisory) | UNAVAILABLE "needs a live quote" is normal in phase 1; BLOCK means a limit is broken — the card is still shown |
 | Trailing-stop notices | STOP_TRAILED cards give the new stop, current premium and next/final target (`exits.trailing` in `core/config/ideas.yaml`) | Set `mode: "off"` there and deploy to stop them |
-| Kite contract facts (T-189) | `curl.exe -s http://127.0.0.1:4000/api/ideas/api/ideas/contract-facts` (through the web app: no service publishes a port) — NIFTY FRESH after 08:35 IST | CONTRACT_FACTS_MISSING/EARLY blocks NIFTY ideas on purpose: check the market-data service is healthy (System > Health, `docker ps`) |
+| Kite contract facts (T-189) | `curl.exe -s http://127.0.0.1:4000/api/ideas/contract-facts` (through the web app: no service publishes a port) — NIFTY FRESH after 08:35 IST | CONTRACT_FACTS_MISSING/EARLY blocks NIFTY ideas on purpose: check the market-data service is healthy (System > Health, `docker ps`) |
 | After-close batches (T-024) | `docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli status"`; `docker logs --tail 50 marketmind-prod-jobs` | It retries missed days on the next run; exit 75 (busy) is normal |
 | Historical backtest (T-190) | Approval cards show a Backtest row (REAL_OPTION or MODELLED); `docs/ARCHITECTURE.md` section 11 | "UNAVAILABLE" until the nightly fetch/run has data for that symbol; fetches never run 08:45-15:45 IST |
 | Manual trade journal (T-166) | MIA Session control → Manual trades; records are evidence only | Never changes MIA's risk or notifications |
@@ -349,7 +349,7 @@ jobs batch: `jobs-state/budget_reports/budget-<date>.json` (T-1640), weighted p9
 Older days of both are archived first (`ops-events-<day>`, `decision-evidence-<day>.jsonl.gz` + `.sha256`, kept
 indefinitely) and only then deleted, hourly, by the Orchestrator (off the event loop). Telemetry is queued in memory and
 written every 5 s or 500 rows in one transaction (`telemetry_writer`); a full queue (20,000) drops new events and logs
-`telemetry_queue_overflow` with the count - a request is never blocked. `GET /api/operations/summary` shows the
+`telemetry_queue_overflow` with the count - a request is never blocked. `GET /api/ideas/operations/summary` shows the
 writer's `queued / dropped / commits / written`.
 
 *First start after the update:* the Orchestrator moves the old rows out of `orchestrator.sqlite3` in a background
@@ -454,7 +454,7 @@ watchdog (`deploy/docker/perf_capture.py`, called once per run; no other schedul
   `PERF_PROBE_KEEP` (48 = one day) itself (the one trim; `tests/e2e/perf-probe.test.cjs` guards it).
 - Budgets: `perf-budget.json` (page `settledMs`, else 3000 ms; read `reads[name]` / `reads.default` /
   `defaults.readMs`, else 500 ms; API `budgetMs`, else `apiP95Ms[service]`).
-- A page, read or API over budget in 2 probes in a row, or a row of `GET /api/ideas/api/operations/slow`
+- A page, read or API over budget in 2 probes in a row, or a row of `GET /api/ideas/operations/slow`
   (part A, when built; kinds page / read / api) over budget for 15 minutes, gets ONE board ticket owned by Claude, with a
   stable key at the start of its title: `[perf] /market-insight settled`, `[perf] read atm-signals`,
   `[perf] api market-data /api/market/option-chain/{symbol}` (+ " over budget"). It runs
@@ -532,7 +532,7 @@ breakdown (a closed 5m bar beyond PDH/PDL when `confirm_on_close`), opening-rang
   `stale: true`, a `reason` and empty lists. Unknown values are `null`, never 0.
 - Check on a session day: the `scanner` block of the engine's `/health` (read inside collector, see "CPU only" above; stocks with
   PDC / PDH+PDL / volume profile / formed opening range, `stale_prev_session`, refreshes), and the scanner through the Orchestrator relay
-  `curl.exe -s http://127.0.0.1:4000/api/ideas/api/ideas/scanner` (`universe`, `ticking`, `counts`).
+  `curl.exe -s http://127.0.0.1:4000/api/ideas/scanner` (`universe`, `ticking`, `counts`).
   `with_pdh_pdl` far below the stock count means the stored history lacks the previous trading day (PDH/PDL stay null on purpose; the
   engine falls back to its own stored bars of that day); run the nightly minute-history update.
 - Pre-filter (`scanner.prefilter`, default on, `require_tag: false`): the CE rules run only while the 5m close is >= `min_move_pct` above
@@ -652,7 +652,7 @@ Design and score rationale: `543472879:docs/designs/T-324-picks.md`.
 
 ## T-323 risk budget (display only)
 
-GET /api/ideas/risk-budget shows `one_r`, `daily_budget_rupees`, `equity`, `equity_source`, `live_cash`, `your_setting`, `recommended` and `unavailable` (T-400: there are no rupee ceilings and no `ceilings` / `effective_per_trade` keys). 1R = `risk_pct` x the capital base; the base is Kite start-of-day cash (`opening_balance` at the first successful read at or after the 09:00 pre-open, frozen for the day), read through the server's same-origin GET /broker/kite/margins route. Until the live machine shows whether `opening_balance` includes pledged collateral, base = opening_balance - collateral, labelled "KITE_MARGINS (collateral relation unverified)". The optional `risk_budget.equity.trading_capital_cap_rupees` (was `manual_rupees`) caps it: the lower wins. Margins not read -> 1R and the daily budget are UNAVAILABLE (never a typed fallback). GET /api/ideas/risk-day gives the daily budget block (used = realised net loss after charges + each open leg from its average entry to its current stop, charges included). Nothing is enforced (D-006). See 543472879:docs/designs/T-323-risk-budget.md.
+GET /api/ideas/risk-budget shows `one_r`, `daily_budget_rupees`, `equity`, `equity_source`, `live_cash`, `your_setting`, `recommended` and `unavailable` (T-400: there are no rupee ceilings and no `ceilings` / `effective_per_trade` keys). 1R = `risk_pct` x the capital base; the base is Kite start-of-day cash (`opening_balance` at the first successful read at or after the 09:00 pre-open, frozen for the day), read through the server's same-origin GET /kite/margins route. Until the live machine shows whether `opening_balance` includes pledged collateral, base = opening_balance - collateral, labelled "KITE_MARGINS (collateral relation unverified)". The optional `risk_budget.equity.trading_capital_cap_rupees` (was `manual_rupees`) caps it: the lower wins. Margins not read -> 1R and the daily budget are UNAVAILABLE (never a typed fallback). GET /api/ideas/risk-day gives the daily budget block (used = realised net loss after charges + each open leg from its average entry to its current stop, charges included). Nothing is enforced (D-006). See 543472879:docs/designs/T-323-risk-budget.md.
 
 ## T-300 signal engine shadow outcomes (observe-only evidence)
 
