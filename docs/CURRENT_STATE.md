@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `c30f936d` | 1 Nov 14:38 IST | deploy/gate of c30f936d, check passed |
-| broker | `c30f936d` | 1 Nov 14:38 IST | deploy/gate of c30f936d, check passed |
+| ai | `c0ef779e` | 2 Nov 15:55 IST | deploy/gate of c0ef779e, check passed |
+| broker | `c0ef779e` | 2 Nov 15:55 IST | deploy/gate of c0ef779e, check passed |
 | collector | `c30f936d` | 1 Nov 14:39 IST | deploy collector c30f936d, check passed |
-| ideas | `9a7774f4` | 2 Nov 14:00 IST | hotfix of 9a7774f4, check passed |
-| jobs | `c30f936d` | 1 Nov 14:38 IST | deploy/gate of c30f936d, check passed |
-| market-data | `c30f936d` | 1 Nov 14:38 IST | deploy/gate of c30f936d, check passed |
-| trades | `3650362d` | 2 Nov 12:01 IST | hotfix of 3650362d, check passed |
-| web | `07bf9cbf` | 2 Nov 12:00 IST | hotfix of 07bf9cbf, check passed |
+| ideas | `c0ef779e` | 2 Nov 15:55 IST | deploy/gate of c0ef779e, check passed |
+| jobs | `c0ef779e` | 2 Nov 15:55 IST | deploy/gate of c0ef779e, check passed |
+| market-data | `c0ef779e` | 2 Nov 15:55 IST | deploy/gate of c0ef779e, check passed |
+| trades | `c0ef779e` | 2 Nov 15:55 IST | deploy/gate of c0ef779e, check passed |
+| web | `c0ef779e` | 2 Nov 15:55 IST | deploy/gate of c0ef779e, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 2 Nov 15:55 IST · `c0ef779e` · deployed, check passed · T-2428, T-2681
 - 2 Nov 14:00 IST · `9a7774f4` · hotfix: ideas, check passed · T-2676
 - 2 Nov 12:01 IST · `3650362d` · hotfix: trades, check passed · trades at 3650362d; no ticket names this commit
 - 2 Nov 12:00 IST · `07bf9cbf` · hotfix: web, check passed · web at 07bf9cbf; no ticket names this commit
 - 2 Nov 10:41 IST · `a362c9ad` · hotfix: trades, check passed · trades at a362c9ad; no ticket names this commit
-- 1 Nov 14:39 IST · `c30f936d` · collector deployed, check passed · collector at c30f936d; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (79):
@@ -60,7 +60,7 @@
 - T-2075 (in review): Phone: Desk Watching keeps price and state readable
 - T-1547 (in review): Verify by hand in a browser: market-rule sources the automated fetch could not read (BSE notices, SEBI PDF, C…
 
-**In-session checks pending** (148; open tickets whose notes say Monday or in session):
+**In-session checks pending** (147; open tickets whose notes say Monday or in session):
 
 - T-1002 (in review): A background loop that fails continuously raises one clear incident, and warnings show the error type
 - T-1005 (in review): One alert per trade: merge idea and own-position alerts for the same instrument
@@ -87,7 +87,7 @@
 - T-1514 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-1519 (in review): System: a failing service shows what to do and a safe Restart button
 - T-1552 (in review): Stage 3: lease idea/position option contracts into the stream so their minute bars come from the engine
-- … and 123 more (Development page)
+- … and 122 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
