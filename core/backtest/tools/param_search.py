@@ -50,10 +50,10 @@ from typing import Callable, Iterable
 
 from backtest.core import manifest
 from backtest.trial_ledger import append_jsonl, read_rows
+from shared.contracts.session_date import IST
 
 RUNNER_VERSION = "param_search/1"
 LAYER = ("MODELLED", "5minute")
-IST = timezone(timedelta(hours=5, minutes=30))
 PremiumBar = namedtuple("PremiumBar", "ts open high low close volume")
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
 

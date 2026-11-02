@@ -2,14 +2,14 @@
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 
 import pytest
 
 from backtest.tools import param_search as ps
 from backtest.trial_ledger import read_rows
+from shared.contracts.session_date import IST
 
-IST = timezone(timedelta(hours=5, minutes=30))
 FIXED_NOW = datetime(2026, 11, 2, 20, 0, tzinfo=IST)          # after the close: no change freeze
 VALIDATION = {"split": {"holdout_fraction": 0.25, "calibration_sessions": [], "embargo_sessions": 1},
               "labelling": {"horizon_sessions": 1, "ambiguous_bar_rule": "stop_first"},
