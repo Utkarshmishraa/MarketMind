@@ -420,7 +420,7 @@ def readiness_reason(item: dict) -> tuple[str, str] | None:
     """(plain reason, why group) when an entry card may not be Ready to take for a reason of the 2 Nov review, first
     in this order: rules unreadable (fails closed), target already hit (T-2690), against the market now or market
     direction unknown (T-2689: the entry's ``detail.market_now``, stamped at its bar close), missed - arrived late
-    (T-2692). None when none applies (or the card carries none of these facts). Too close to the plan exit is
+    (T-2692), idea type not proven on paper (T-2688). None when none applies (or the card carries none of these facts). Too close to the plan exit is
     ``near_exit_reason``, judged after the risk gate's own time checks (a closed entry window names itself first)."""
     from ideas.ideas import card_readiness, market_now
     pay = _pay(item)
@@ -435,6 +435,8 @@ def readiness_reason(item: dict) -> tuple[str, str] | None:
         return str(market.get("label") or "Against the market now"), "against_market"
     if now.get("missed"):
         return str(now["missed"]), "missed"
+    if now.get("unproven"):   # T-2688: the idea type is watch only until its paper record is positive
+        return str(now["unproven"]), "unproven"
     return None
 
 
@@ -465,7 +467,8 @@ def chase_reason(item: dict, lv: dict) -> str | None:
 # T-2690: the card's plain marker when it must look non-actionable on the Desk (greyed, no take wording)
 NOT_ACTIONABLE = {"target_hit": "Target already hit", "against_market": "Against the market now", "missed": "Missed",
                   "near_exit": "Too close to the plan exit", "chased": "Premium already ran",
-                  "watch_card": "Watch card - no entry yet", "unreadable": "Not takeable"}
+                  "watch_card": "Watch card - no entry yet", "unreadable": "Not takeable",
+                  "unproven": "Watch only - type not proven"}
 
 
 def verdict(item: dict, lane: str, advisory: bool | None = None) -> dict:
@@ -611,7 +614,7 @@ NOT_READY_WORDS = {
     "stopped": "already through the stop", "waiting": "entry not reached yet",
     "against_market": "against the market now", "missed": "missed (arrived late)", "chased": "premium already ran",
     "target_hit": "target already hit", "near_exit": "too close to the plan exit",
-    "unreadable": "readiness rules unreadable",
+    "unreadable": "readiness rules unreadable", "unproven": "idea type not proven on paper",
 }
 
 

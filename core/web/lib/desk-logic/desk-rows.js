@@ -1130,7 +1130,10 @@
       if (def.id === 'active' && trackerDown) empty = `Positions UNKNOWN: Trade Tracker unavailable (${m.active_reason || 'no reason given'}). Never read this as "no positions".`;
       // T-2689 (2 Nov 2026: 99 of 104 activations bullish): the book's direction count under Ready ("Book today: 99 bullish / 5 bearish")
       const book = def.id === 'decide' && !o.test && m.queue && m.queue.book && typeof m.queue.book.text === 'string' ? `Book ${m.queue.book.text}` : '';
-      const note = book ? [def.note, book].filter(Boolean).join(' · ') : def.note;
+      // T-2688 (owner 2 Nov 2026 night): which idea types are proven on paper (the server's queue.proven_types.text);
+      // every other type's cards are watch only
+      const proven = def.id === 'decide' && !o.test && m.queue && m.queue.proven_types && typeof m.queue.proven_types.text === 'string' ? m.queue.proven_types.text : '';
+      const note = book || proven ? [def.note, book, proven].filter(Boolean).join(' · ') : def.note;
       if ((def.id === 'decide' || def.id === 'watch') && phase.id === 'pre') empty = 'Ideas start after the opening window.';
       if ((def.id === 'decide' || def.id === 'watch') && !src.monitor) empty = 'Approval queue unavailable. No approval status is inferred.';
       if (def.id === 'decide' && capped.length && !visible.length) empty = 'Every idea today is past your daily cap: see the line below.';

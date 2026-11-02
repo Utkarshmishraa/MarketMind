@@ -265,9 +265,14 @@ market_now:
 # exit (early_exit.yaml time_stop.last_exit_ist); an activation whose levels were computed more than
 # levels_max_age_minutes before it says "levels are N min old". The lateness limit is monitoring.max_entry_age_minutes
 # (one value). UNCALIBRATED house values, no primary source.
+# T-2688 (owner decision 2 Nov 2026 night): an idea type (family + side + segment) is watch only, never "Ready to take",
+# until its paper record (the one paper ledger, LIVE priced ideas) has at least type_proof_min_ideas ideas whose mean net
+# per lot after costs is above type_proof_min_mean_net_rupees (0: positive). UNCALIBRATED owner values.
 card_readiness:
   plan_exit_buffer_minutes: 30
   levels_max_age_minutes: 30
+  type_proof_min_ideas: 30
+  type_proof_min_mean_net_rupees: 0
 
 # T-2014 (expert review 26 Oct 2026 #6: 10 PE ideas at 09:xx then 21 CE at 10:xx were one market bet): at most
 # max_open_same_side OPTION ideas of one direction raised and live at a time across all underlyings; the next one is

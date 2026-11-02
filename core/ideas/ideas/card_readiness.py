@@ -14,6 +14,12 @@ at +5.2% and lost. CGPOWER's activation reached the inbox 34 min after its bar, 
   plan exit time (schedule unknown) fails closed.
 * ``levels_age``: the levels were computed at ``detail.level_inputs.at``; older than
   ``card_readiness.levels_max_age_minutes`` at the card's activation, the card says "levels are N min old".
+* ``unproven`` (T-2688, owner decision 2 Nov 2026 night): an idea type (family + side + segment kind) is WATCH ONLY
+  until its paper record (the ONE paper ledger, ideas/paper_ledger.py, read by paper_scores.type_records) holds at least
+  ``card_readiness.type_proof_min_ideas`` priced paper ideas whose mean net per lot after costs is above
+  ``card_readiness.type_proof_min_mean_net_rupees``. Cards keep their full details and stay paper-traded; a type that
+  becomes proven is ready again after the next ledger build. A ledger that cannot be read proves nothing (fails
+  closed). Not the backtest gate (D-006): the gate mode is unchanged.
 
 The thresholds are UNCALIBRATED house values (no exchange or broker source defines them), registered in
 core/config/settings_registry.yaml. Pure: the caller passes ``now`` (ideas.clock) and the settings."""
@@ -28,8 +34,9 @@ SETTINGS_KEY = "card_readiness"
 
 
 def settings(params: dict | None) -> dict:
-    """{max_age_s, plan_exit_buffer_minutes, levels_max_age_minutes, params}. Raises (KeyError / TypeError /
-    ValueError) when a value is missing or not a positive number: the caller fails closed."""
+    """{max_age_s, plan_exit_buffer_minutes, levels_max_age_minutes, type_proof_min_ideas,
+    type_proof_min_mean_net_rupees, params}. Raises (KeyError / TypeError / ValueError) when a value is missing or out
+    of range: the caller fails closed."""
     from ideas.ideas.entries import max_entry_age_s
     params = params or {}
     block = params[SETTINGS_KEY]
@@ -39,7 +46,83 @@ def settings(params: dict | None) -> dict:
         if not value > 0:
             raise ValueError(f"config/ideas.yaml {SETTINGS_KEY}.{key} must be > 0, got {block[key]!r}")
         out[key] = value
+    need = int(block["type_proof_min_ideas"])
+    if need < 1:
+        raise ValueError(f"config/ideas.yaml {SETTINGS_KEY}.type_proof_min_ideas must be >= 1, got {need!r}")
+    out["type_proof_min_ideas"] = need
+    out["type_proof_min_mean_net_rupees"] = float(block["type_proof_min_mean_net_rupees"])
     return out
+
+
+def type_records(trading_db) -> dict | None:
+    """T-2688: the paper record of every idea type (paper_scores.type_records_of the trading database's ledger); None
+    when the ledger is not built or cannot be read (nothing is proven: every type stays watch only)."""
+    import logging
+    import sqlite3
+
+    from ideas.paper_ledger import PaperLedger, ledger_path
+    from ideas.paper_scores import type_records_of
+    if trading_db is None:
+        return None
+    try:
+        return type_records_of(PaperLedger(ledger_path(trading_db)))
+    except FileNotFoundError:   # not built yet (a new machine, a test store): nothing is proven
+        return None
+    except sqlite3.Error:
+        logging.getLogger(__name__).warning("idea_type_record_unreadable", exc_info=True)
+        return None
+
+
+def idea_type(idea: dict | None, pay: dict | None) -> tuple[str, str, str]:
+    """The card's idea type as the paper ledger keys it (paper_scores.type_key), from its idea, else its payload."""
+    from ideas.paper_scores import type_key
+    idea, pay = idea or {}, pay or {}
+    return type_key(idea.get("family") or pay.get("family"), idea.get("side") or pay.get("side"),
+                    idea.get("kind") or pay.get("kind"))
+
+
+def _rupees(value: float) -> str:
+    return f"{'-' if value < 0 else ''}Rs {abs(value):,.0f}"
+
+
+def unproven(key: tuple, records: dict | None, cfg: dict) -> str | None:
+    """'Watch only: this idea type is not proven yet (paper: N ideas, ...; needs a positive record over 30+)', or None
+    when the type's paper record is proven (n >= type_proof_min_ideas and mean net after costs above the floor)."""
+    need = cfg["type_proof_min_ideas"]
+    tail = f"needs a positive record over {need}+"
+    if records is None:
+        return f"Watch only: this idea type is not proven yet (its paper record could not be read; {tail})"
+    rec = records.get(tuple(key)) or {"n": 0, "mean_net_rupees": None}
+    n, mean = int(rec["n"]), rec.get("mean_net_rupees")
+    ideas = f"{n} idea{'' if n == 1 else 's'}"
+    if n < need or mean is None:
+        return f"Watch only: this idea type is not proven yet (paper: {ideas}, too few to judge; {tail})"
+    if float(mean) > cfg["type_proof_min_mean_net_rupees"]:
+        return None
+    return (f"Watch only: this idea type is not proven yet (paper: {ideas}, {_rupees(float(mean))} average after "
+            f"costs; {tail})")
+
+
+def type_label(key: tuple) -> str:
+    """'Staged breakout (option buy)': an idea type in plain words."""
+    family, side, kind = key
+    words = str(family).replace("_", " ").lower().capitalize()
+    seg = " ".join(w for w in (str(kind).lower(), str(side).lower()) if w)
+    return f"{words} ({seg})" if seg else words
+
+
+def proven_types(records: dict | None, cfg: dict | None) -> dict:
+    """{proven: [{type, label, n, mean_net_rupees}], text}: the Desk's line naming the proven idea types (T-2688)."""
+    if cfg is None or records is None:
+        return {"proven": [], "text": "Proven idea types: unknown (the paper record could not be read); every card is "
+                                      "watch only"}
+    proven = [{"type": list(key), "label": type_label(key), "n": rec["n"], "mean_net_rupees": rec["mean_net_rupees"]}
+              for key, rec in sorted(records.items()) if unproven(key, records, cfg) is None]
+    if not proven:
+        return {"proven": [], "text": f"Proven idea types: none yet (each needs {cfg['type_proof_min_ideas']}+ paper "
+                                      "ideas with a positive average after costs); every card is watch only"}
+    return {"proven": proven, "text": "Proven idea types: " + ", ".join(
+        f"{p['label']} {p['n']} ideas, {_rupees(float(p['mean_net_rupees']))} avg" for p in proven)}
 
 
 def _when(value) -> datetime | None:
@@ -121,10 +204,12 @@ def _target_hit(idea: dict | None) -> str | None:
 _UNSET = object()
 
 
-def annotate(item: dict, idea: dict | None, now: datetime, cfg: dict | None, near=_UNSET) -> dict | None:
+def annotate(item: dict, idea: dict | None, now: datetime, cfg: dict | None, near=_UNSET,
+             records=_UNSET) -> dict | None:
     """The read-time readiness facts of one entry card (None for any other row): {target_hit, missed, near_plan_exit,
-    levels} (absent keys pass). ``cfg`` None (rules unreadable): {"unreadable": why}, which desk_action holds.
-    ``near``: near_plan_exit(now, cfg) when the caller already worked it out for many cards (one schedule read)."""
+    levels, unproven} (absent keys pass). ``cfg`` None (rules unreadable): {"unreadable": why}, which desk_action holds.
+    ``near``: near_plan_exit(now, cfg) when the caller already worked it out for many cards (one schedule read).
+    ``records``: type_records (None = unreadable: every type unproven); not passed = the type proof is not judged."""
     pay = item.get("payload") if isinstance(item.get("payload"), dict) else {}
     if str(pay.get("event_type") or "").upper() not in ENTRY_EVENTS:
         return None
@@ -145,6 +230,8 @@ def annotate(item: dict, idea: dict | None, now: datetime, cfg: dict | None, nea
     detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else None
     if (lv := levels_age(detail, item.get("event_at"), cfg)) is not None:
         out["levels"] = lv
+    if records is not _UNSET and (why := unproven(idea_type(idea, pay), records, cfg)) is not None:
+        out["unproven"] = why   # T-2688
     return out
 
 

@@ -354,7 +354,8 @@ def build(ctx: SimpleNamespace) -> None:
 
     def mark_readiness(store: IdeaStore, items: list[dict], now=None) -> None:
         """T-2690 / T-2692: item[card_readiness.NOW_KEY] = the card's read-time readiness facts (target already hit,
-        missed - arrived late, too close to the plan exit, levels age; ideas/ideas/card_readiness.annotate) on every
+        missed - arrived late, too close to the plan exit, levels age, T-2688 idea type not proven on paper;
+        ideas/ideas/card_readiness.annotate) on every
         entry card, at ``now`` (monitor.clock: ideas.clock). The Desk's take-or-watch rule reads them, so the approve route refuses
         the same cards. Rules or ideas that cannot be read hold every entry card (fail closed)."""
         import sqlite3
@@ -379,8 +380,10 @@ def build(ctx: SimpleNamespace) -> None:
             ideas, cfg = {}, None
         now = now or monitor.clock()   # the read path's one clock (as monitor.held_window_passed)
         near = card_readiness.near_plan_exit(now, cfg) if cfg is not None else None   # one schedule read per call
+        records = card_readiness.type_records(store.database_path)   # T-2688: one paper-record read per call
         for item in entries:
-            fact = card_readiness.annotate(item, ideas.get((item.get("payload") or {}).get("idea_id")), now, cfg, near)
+            fact = card_readiness.annotate(item, ideas.get((item.get("payload") or {}).get("idea_id")), now, cfg, near,
+                                           records)
             if fact:
                 item[card_readiness.NOW_KEY] = fact
 

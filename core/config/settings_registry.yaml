@@ -977,16 +977,18 @@ settings:
   default:
     plan_exit_buffer_minutes: 30
     levels_max_age_minutes: 30
-  label: Entry cards near the plan exit or on old levels
-  meaning: 'T-2690 (2 Nov 2026: KEI re-offered as decidable at 15:00, 15 min before the 15:15 plan exit, on levels computed 142 min earlier). No entry card is Ready to take within plan_exit_buffer_minutes of the plan exit (early_exit.yaml time_stop.last_exit_ist), and a side-capped card is not re-offered then; a card whose levels were computed more than levels_max_age_minutes before its activation says "Levels are N min old". Alert-quality rule, fails closed (an unreadable plan exit or rule holds the card).'
+    type_proof_min_ideas: 30
+    type_proof_min_mean_net_rupees: 0
+  label: Entry cards near the plan exit, on old levels, or of an unproven idea type
+  meaning: 'T-2690 (2 Nov 2026: KEI re-offered as decidable at 15:00, 15 min before the 15:15 plan exit, on levels computed 142 min earlier). No entry card is Ready to take within plan_exit_buffer_minutes of the plan exit (early_exit.yaml time_stop.last_exit_ist), and a side-capped card is not re-offered then; a card whose levels were computed more than levels_max_age_minutes before its activation says "Levels are N min old". Alert-quality rule, fails closed (an unreadable plan exit or rule holds the card). T-2688 (owner decision 2 Nov 2026 night): an idea type (family + side + segment) is watch only until its paper record (the one paper ledger, LIVE priced ideas) has at least type_proof_min_ideas ideas with a mean net per lot after costs above type_proof_min_mean_net_rupees; an unreadable ledger proves nothing. Not the backtest gate (D-006).'
   unit: block
-  range: 'plan_exit_buffer_minutes > 0; levels_max_age_minutes > 0'
+  range: 'plan_exit_buffer_minutes > 0; levels_max_age_minutes > 0; type_proof_min_ideas >= 1; type_proof_min_mean_net_rupees any rupee value (0 = positive)'
   risk_class: TRADING_RULE
   status: UNCALIBRATED
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
-  note: 'Owner request 2 Nov 2026 (30 min each). House values, no exchange or broker source, not calibrated.'
+  note: 'Owner request 2 Nov 2026 (30 min each; type proof 30 ideas, positive after costs). House values, no exchange or broker source, not calibrated.'
 - id: rules.side_cap
   group: rules
   source:
