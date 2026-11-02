@@ -1,5 +1,5 @@
 // T-1574: the React Desk's spec helpers on the Desk's SIMULATED backend (tests/e2e/desk-fixture.cjs). The React Desk runs
-// inside the app shell with every read and write through the app's orchestrator proxy (/api/ideas/api/...)
+// inside the app shell with every read and write through the app's orchestrator proxy (/api/ideas/...)
 // sent to the fixture (T-1645). Its /monitor moves prices on every read (a tick per request), so the Desk gets ONE frozen
 // /monitor answer (`snapshot`, which a spec may edit). Fixed clock: the fixture's T0 (11:30 IST).
 import path from 'node:path';
@@ -36,7 +36,7 @@ type Override = (u: URL) => unknown | undefined | Promise<unknown | undefined>; 
 /** The React Desk inside the app shell (T-1645: the default /orchestrator). `override(url)` may answer a read itself (a JSON body), else the fixture does; `shell` = the shell's mocks (e.g. its machine answer). */
 export async function openNew(page: Page, fx: DeskFixture, {query = '', override, fixedTime, shell}: {query?: string; override?: Override; fixedTime?: Date; shell?: ShellMockOptions} = {}) {
   await mockShell(page, shell);
-  // T-1645: the app reads and writes the Orchestrator only through its proxy prefix (/api/ideas/api/...);
+  // T-1645: the app reads and writes the Orchestrator only through its proxy prefix (/api/ideas/...);
   // the retired addresses (the framed old Desk's bare /api/orchestrator/..., the old /mia-backend/...) answer 404 and are
   // recorded in fx.stray. No exception:
   // the app-wide data hub's event stream goes through the proxy too (T-1651)

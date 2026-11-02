@@ -24,7 +24,7 @@ describe('app access through localhost and private Tailscale Serve', () => {
   // T-1768: only the PC itself writes; the tailnet host (the phone) is view only
   it.each([
     ['POST', '/api/ideas/inbox/1/approve'],
-    ['POST', '/api/trades/api/personal-trades/1/close'],
+    ['POST', '/api/trades/personal-trades/1/close'],
     ['DELETE', '/api/broker/kite/session'],
     ['PATCH', '/api/ideas/alerts/ack'],
     ['POST', '/api/service-write/ideas/inbox/1/approve'],

@@ -47,7 +47,7 @@
   ],
   "removed": [
     {"path": "/api/zerodha/prices/stream", "why": "T-1209: one live-price stream path; the browser opens /api/broker/zerodha/prices/stream (the broker answers no-transform, so the rewrite passes each message as sent)"},
-    {"path": "/api/shell/context", "why": "T-1208: core/config is read by ideas only (GET /api/ideas/api/ideas/config-context); the machine role moved to /api/shell/machine"},
+    {"path": "/api/shell/context", "why": "T-1208: core/config is read by ideas only (GET /api/ideas/config-context); the machine role moved to /api/shell/machine"},
     {"path": "/api/market-insight/context", "why": "T-1208: the Market insight context is part of ideas' config/context answer"},
     {"path": "/documentation/:id", "why": "T-1575: no page or Desk file ever linked it (the Orchestrator's README endpoint went with it)"},
     {"path": "/api/data-sources", "why": "T-1166: Kite is the one market-data provider, so the data-source selector (this relay and market-data's /api/sources) is deleted; payloads still name their provider and source"},

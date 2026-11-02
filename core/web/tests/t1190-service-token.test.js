@@ -115,8 +115,8 @@ describe('the Node proxy attaches the token server-side', () => {
     expect(forward.mock.calls[0].slice(0, 2)).toEqual(['broker', 'ai/model/warm']);
   });
 
-  const failedWrite = (error) => writeProxyController.forward(request('/api/service-write/trades/api/trades', { method: 'POST' }),
-    { params: { backend: 'trades', path: ['api', 'trades'] } }, { forward: () => Promise.reject(error) });
+  const failedWrite = (error) => writeProxyController.forward(request('/api/service-write/trades', { method: 'POST' }),
+    { params: { backend: 'trades' } }, { forward: () => Promise.reject(error) });
   const fetchFailed = (code) => Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(code), { code }) });
 
   it.each(['ECONNREFUSED', 'ENOTFOUND'])('a write whose connection was never made (%s) answers 503 "not sent" (T-1627)', async (code) => {
