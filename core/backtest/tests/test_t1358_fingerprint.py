@@ -107,7 +107,9 @@ def test_threshold_rule_and_exit_rule_edits_change_the_version(tmp_path):
     for name in ("ideas/ideas/lifecycle.py", "backtest/core/gate_rules.py", "config/selection.yaml"):
         target = source / name
         original = target.read_bytes()
-        target.write_bytes(original + b"\n# SYNTHETIC rule revision\n")
+        # T-2641: a comment no longer counts; a new value does
+        target.write_bytes(original + (b"\nsynthetic_rule_revision: 1\n" if name.endswith(".yaml")
+                                       else b"\nSYNTHETIC_RULE_REVISION = 1\n"))
         assert gate_store.gate_config_version(source_root=source) != before, name
         target.write_bytes(original)
     assert gate_store.gate_config_version(source_root=source) == before

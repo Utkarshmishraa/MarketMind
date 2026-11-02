@@ -74,6 +74,9 @@ def test_gate_config_version_tracks_the_library_not_unrelated_keys(tmp_path):
     assert gate_store.gate_config_version(tmp_path) == base
     with open(tmp_path / "strategies.yaml", "a", encoding="utf-8") as handle:
         handle.write("\n# changed\n")
+    assert gate_store.gate_config_version(tmp_path) == base   # T-2641: a comment is not a library change
+    with open(tmp_path / "strategies.yaml", "a", encoding="utf-8") as handle:
+        handle.write("\nsynthetic_library_revision: 1\n")
     assert gate_store.gate_config_version(tmp_path) != base
 
 
