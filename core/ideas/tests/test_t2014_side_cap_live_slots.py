@@ -47,12 +47,13 @@ def test_a_held_idea_is_decided_again_when_a_slot_frees(store, monkeypatch):
     fourth = ces[3].idea_id
     assert _card(store, fourth, "IDEA")["status"] == "ALERT_ONLY"
     store.inbox.lapse(_card(store, ces[0].idea_id, "IDEA")["event_id"], "simulated lapse")
-    _save(store, when="10:20")                                               # the next pass, no new event
+    # the next pass, no new event; T-2692: inside the 5-min entry-age limit of the 10:05 bar (later: test_t2690)
+    _save(store, when="10:09")
     card = _card(store, fourth, "IDEA")
     assert card["status"] == "PENDING_APPROVAL"                               # old: ALERT_ONLY all day (sticky)
     assert "SIDE CAP" not in card["title"]
     fact = card["payload"][direction_arbiter.SIDE_CAP_KEY]
-    assert fact["capped"] is False and fact["held_from"]["capped"] is True and "slot freed at 10:20" in fact["label"]
+    assert fact["capped"] is False and fact["held_from"]["capped"] is True and "slot freed at 10:09" in fact["label"]
     assert card["history"][-1]["from"] == "ALERT_ONLY" and card["history"][-1]["by"] == "side cap"
     assert card["payload"]["price"] == 10.0 and card["payload"]["detail"]["stop"] == 8.0   # the levels it was shown
     assert store.last_save["side_cap_reopened"] == [fourth]

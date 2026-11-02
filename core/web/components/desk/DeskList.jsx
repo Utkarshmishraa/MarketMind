@@ -100,7 +100,9 @@ export function DeskRow({row, asset = null, selected, flash = false, glossary, o
       <span className={styles.rsub}>
         <span title={v.subTitle} data-field="line2">{v.line2}</span>
         {v.dist ? <span className={styles.rdist} data-tone={v.distTone || undefined} data-testid="row-dist">{v.dist}</span> : null}
+        {v.alertNow ? <span className={styles.rpaper} data-testid="alert-vs-now">{v.alertNow}</span> : null}
         {v.watch ? <span className={styles.rwait} data-testid="watch-only">{v.watch}</span> : null}
+        {v.levelsAge ? <span className={styles.rpaper} data-testid="levels-age">{v.levelsAge}</span> : null}
         {v.paper ? <span className={styles.rpaper} data-testid="paper-result">{v.paper}</span> : null}
         {v.take ? <span className={styles.rtake} data-testid="why-take">{[v.take.why, v.take.risk, v.take.since].filter(Boolean).join(' · ')}</span> : null}
         {v.backtest ? <span className={styles.rbt} data-tone={v.backtest.tone} data-testid="backtest-advisory">{v.backtest.text}</span> : null}

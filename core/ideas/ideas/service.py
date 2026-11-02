@@ -960,6 +960,9 @@ class IdeasService:
             # T-1339: beyond monitoring.max_entry_age_minutes it is MISSED: stored, shown once as information, no entry
             # T-2007: an entry whose live price is already past its entry by more than the one chase limit (risk.yaml
             # entry.max_premium_chase_percent) is LATE too, with the price now against the entry in its reason
+            # T-2689: every new entry carries which way NIFTY is going now (slope, side of its average, 5-min swing
+            # structure); against it, or unknown, the store keeps the card as information only (fails closed)
+            self._stamp_market_now(fresh, known, detected, params)
             chase_limit = (risk_gate.load_config()[0].get("entry") or {}).get("max_premium_chase_percent")
             self.last_late = label_late_entries(fresh, known, detected, self.tuning.latency_target_s,
                                                 max_entry_age_s(params), self._live_price,
@@ -973,6 +976,23 @@ class IdeasService:
             self._note_latency(self.store.last_save, detected)
             await asyncio.to_thread(self._record_outcomes, fresh, bars_for)
         return created
+
+    def _stamp_market_now(self, fresh: list[Idea], known: set, detected: datetime, params: dict) -> None:
+        """T-2689: stamp ideas/ideas/market_now on this pass's new entry events from the session's NIFTY 50 1-minute
+        bars this process already holds (the fast pass reads NIFTY 50 every minute as an index target and as the loss
+        filter's market index; no read of its own here, so a pass's Kite requests are unchanged). An unreadable config,
+        or no NIFTY bar closed within market_now.max_bar_age_minutes of the entry's bar, makes the entry UNKNOWN: held
+        as information only (alert-quality, fails closed)."""
+        from ideas.ideas import market_now
+        try:
+            cfg, unreadable = market_now.settings(params), None
+        except (KeyError, TypeError, ValueError) as exc:
+            cfg, unreadable = None, f"the market-now settings could not be read ({type(exc).__name__})"
+        if cfg is None and unreadable is None:
+            return
+        start = shared.session.fetch_start(detected.astimezone(IST).date())
+        bars = self.cache.bars(NIFTY_TARGET.token, "1m", start) if cfg is not None else []
+        market_now.stamp(fresh, known, bars, cfg, unreadable)
 
     def _live_price(self, idea: Idea) -> float | None:
         """T-1339: the live price a 'missed' row quotes, read from what this process already holds (no request): an
