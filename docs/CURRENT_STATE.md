@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `ff4e48a8` | 2 Nov 18:34 IST | deploy/gate of ff4e48a8, check passed |
-| broker | `ff4e48a8` | 2 Nov 18:34 IST | deploy/gate of ff4e48a8, check passed |
+| ai | `2be6745b` | 2 Nov 20:05 IST | deploy/gate of 2be6745b, check passed |
+| broker | `2be6745b` | 2 Nov 20:05 IST | deploy/gate of 2be6745b, check passed |
 | collector | `49de133f` | 2 Nov 18:19 IST | deploy collector 49de133f, check passed |
-| ideas | `ff4e48a8` | 2 Nov 18:34 IST | deploy/gate of ff4e48a8, check passed |
-| jobs | `ff4e48a8` | 2 Nov 18:34 IST | deploy/gate of ff4e48a8, check passed |
-| market-data | `ff4e48a8` | 2 Nov 18:34 IST | deploy/gate of ff4e48a8, check passed |
-| trades | `ff4e48a8` | 2 Nov 18:34 IST | deploy/gate of ff4e48a8, check passed |
-| web | `ff4e48a8` | 2 Nov 18:34 IST | deploy/gate of ff4e48a8, check passed |
+| ideas | `2be6745b` | 2 Nov 20:05 IST | deploy/gate of 2be6745b, check passed |
+| jobs | `2be6745b` | 2 Nov 20:05 IST | deploy/gate of 2be6745b, check passed |
+| market-data | `2be6745b` | 2 Nov 20:05 IST | deploy/gate of 2be6745b, check passed |
+| trades | `2be6745b` | 2 Nov 20:05 IST | deploy/gate of 2be6745b, check passed |
+| web | `2be6745b` | 2 Nov 20:05 IST | deploy/gate of 2be6745b, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 2 Nov 20:05 IST · `2be6745b` · deployed, check passed · T-2688
 - 2 Nov 18:34 IST · `ff4e48a8` · deployed, check passed · T-2689, T-2690, T-2692, T-2694
 - 2 Nov 18:19 IST · `49de133f` · collector deployed, check passed · collector at 49de133f; no ticket names this commit
 - 2 Nov 18:15 IST · `49de133f` · deployed, check passed · T-2641, T-2669, T-2685, T-2686, T-2687
 - 2 Nov 16:06 IST · `c0ef779e` · collector deployed, check passed · collector at c0ef779e; no ticket names this commit
-- 2 Nov 15:55 IST · `c0ef779e` · deployed, check passed · T-2037, T-2132, T-2195, T-2204, T-2213, T-2246, T-2252, T-2269, T-2274, T-2300, T-2308, T-2309, T-2316, T-2324, T-2342, T-2348, T-2399, T-2421, T-2428, T-2493, T-2504, T-2514, T-2681
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (62):
@@ -60,7 +60,7 @@
 - T-2075 (in review): Phone: Desk Watching keeps price and state readable
 - T-1547 (in review): Verify by hand in a browser: market-rule sources the automated fetch could not read (BSE notices, SEBI PDF, C…
 
-**In-session checks pending** (145; open tickets whose notes say Monday or in session):
+**In-session checks pending** (144; open tickets whose notes say Monday or in session):
 
 - T-1002 (in review): A background loop that fails continuously raises one clear incident, and warnings show the error type
 - T-1005 (in review): One alert per trade: merge idea and own-position alerts for the same instrument
@@ -87,7 +87,7 @@
 - T-1514 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-1519 (in review): System: a failing service shows what to do and a safe Restart button
 - T-1552 (in review): Stage 3: lease idea/position option contracts into the stream so their minute bars come from the engine
-- … and 120 more (Development page)
+- … and 119 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
