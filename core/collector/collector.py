@@ -11,6 +11,7 @@ import json
 import logging
 import math
 import queue
+import random
 import re
 import threading
 import time
@@ -73,6 +74,20 @@ ORDER_UPDATES_KEPT = 500
 # T-2067: restart recovery reads the spool off the event loop in batches of this many ticks and applies each batch on the
 # loop between yields (a few microseconds per tick: tens of ms per batch), so HTTP reads and the live drain keep running.
 RECOVER_BATCH = 5000
+# T-2669: the reconnect back-off doubles per failed attempt: ws.reconnect_interval_s, x2, ... up to ws.reconnect_max_s,
+# each delay shortened by a random share of up to ws.reconnect_jitter (so restarts never line up). A connect that has
+# neither opened nor failed after CONNECT_TIMEOUT_S is treated as failed (pykiteconnect's own TCP connect timeout is 30 s,
+# kiteconnect/ticker.py CONNECT_TIMEOUT; this is a safety net in case the library reports nothing).
+BACKOFF_FACTOR = 2.0
+CONNECT_TIMEOUT_S = 45.0
+GAP_SAMPLE = 5                            # T-2669: gap-open symbols named in stats / the /health reason
+
+
+def reconnect_delay(attempt: int, base_s: float, cap_s: float, jitter: float, u: float) -> float:
+    """T-2669 (pure): seconds before reconnect ``attempt`` (1 = the first retry). ``u`` in [0, 1) is the random draw:
+    min(cap, base * 2^(attempt-1)) * (1 - jitter * u). The cap is a ceiling; jitter only ever shortens a delay."""
+    raw = min(float(cap_s), float(base_s) * BACKOFF_FACTOR ** max(0, int(attempt) - 1))
+    return raw * (1.0 - max(0.0, min(1.0, float(jitter))) * max(0.0, min(1.0, float(u))))
 
 
 def order_update_view(data) -> Optional[dict]:
@@ -316,17 +331,19 @@ _QUIET_CLOSE = _OwnCloseFilter()
 #   | session_invalid (403/token problem) | error
 class KiteTickerAdapter:
     """Real port over ``kiteconnect.KiteTicker`` (Twisted, threaded). One instance = one connection.
-    Credentials are re-read on every ``start`` so a fresh the server login is picked up; they are never logged."""
+    Credentials are re-read on every ``start`` so a fresh the server login is picked up; they are never logged.
+    T-2669: the library's own reconnect is OFF (``reconnect=False``, pykiteconnect KiteTicker parameter "reconnect:
+    Enable/disable auto reconnect", https://kite.trade/docs/pykiteconnect/v4/, retrieved 2 Nov 2026). With it on, its
+    retries were capped at 5 s and hammered Kite with 19 handshakes in 2 minutes (2 Nov 11:03-11:05 IST); a closed
+    connection is now reported once and the Collector reconnects with its jittered, capped back-off."""
 
     def __init__(self, credentials: Callable[[], Tuple[Optional[str], Optional[str]]] = read_session_credentials,
-                 mode: str = "full", reconnect_interval_s: float = 5, reconnect_tries: int = 50,
-                 ticker_factory: Optional[Callable[..., object]] = None):
+                 mode: str = "full", ticker_factory: Optional[Callable[..., object]] = None):
         self._credentials = credentials
         self._mode = mode
-        self._delay = max(5, int(reconnect_interval_s))        # KiteTicker minimum is 5 s
-        self._tries = int(reconnect_tries)
         self._factory = ticker_factory
         self._kt = None
+        self._closing = None             # T-2669: the connection ``stop`` is closing; its close is still reported
         self._on_state: Callable[[str, str], None] = lambda *_: None
         # Price watch (live position prices): extra tokens on the SAME connection, re-subscribed on every connect.
         self._extra: Set[int] = set()
@@ -341,6 +358,7 @@ class KiteTickerAdapter:
     def start(self, tokens, on_tick, on_state) -> None:
         _QUIET_CLOSE.disarm()  # a close on the new connection is not ours: the library's ERROR line stays
         self._on_state = on_state
+        self._closing = None
         api_key, token = self._credentials()
         if not api_key or not token:
             on_state("session_invalid", "no access token in the session file")
@@ -349,15 +367,21 @@ class KiteTickerAdapter:
         if factory is None:
             from kiteconnect import KiteTicker               # lazy: only the live machine needs it
             factory = KiteTicker
-        kt = factory(api_key, token, reconnect=True, reconnect_max_tries=self._tries, reconnect_max_delay=self._delay)
+        kt = factory(api_key, token, reconnect=False)
         del api_key, token
         tokens = [int(t) for t in tokens]
         self._core = set(tokens)
+
+        def mine() -> bool:
+            # T-2669: a late callback of an earlier connection (closed and replaced) must never move the new one's state
+            return self._kt is kt or self._closing is kt
 
         def on_ticks(_ws, ticks):
             on_tick(list(ticks))
 
         def on_connect(ws, _response):
+            if not mine():
+                return
             every = tokens + sorted(t for t in self._extra if t not in set(tokens))
             ws.subscribe(every)
             ws.set_mode(getattr(ws, "MODE_" + self._mode.upper(), self._mode), every)
@@ -365,6 +389,8 @@ class KiteTickerAdapter:
             on_state("connected", "")
 
         def on_close(_ws, code, reason):
+            if not mine():
+                return
             self._connected = False
             text = redact(reason)
             if "403" in text or "Forbidden" in text or "TokenException" in text:
@@ -373,6 +399,8 @@ class KiteTickerAdapter:
                 on_state("disconnected", f"{code} {text}")
 
         def on_error(_ws, code, reason):
+            if not mine():
+                return
             text = redact(reason)
             if "403" in text or "TokenException" in text:
                 on_state("session_invalid", f"{code} {text}")
@@ -384,10 +412,13 @@ class KiteTickerAdapter:
             if listener is not None:
                 listener(data)
 
+        def on_noreconnect(_ws):
+            if mine():
+                on_state("noreconnect", "connection failed")
+
         kt.on_ticks, kt.on_connect, kt.on_close, kt.on_error = on_ticks, on_connect, on_close, on_error
         kt.on_order_update = on_order_update
-        kt.on_reconnect = lambda _ws, attempts: on_state("reconnecting", str(attempts))
-        kt.on_noreconnect = lambda _ws: on_state("noreconnect", "reconnect attempts exhausted")
+        kt.on_noreconnect = on_noreconnect   # a failed connect (no socket opened, so no on_close) ends here
         self._kt = kt
         self._connect(kt)
 
@@ -440,7 +471,8 @@ class KiteTickerAdapter:
         kt, self._kt = self._kt, None
         if kt is None:
             return
-        _QUIET_CLOSE.arm()     # T-2065: our own close is not a library ERROR (ws_disconnected still says it, as INFO)
+        self._closing = kt
+        _QUIET_CLOSE.arm()    # T-2065: our own close is not a library ERROR (ws_disconnected still says it, as INFO)
         try:
             kt.close()                                       # never reactor.stop(): it cannot be restarted
         except Exception as exc:                             # noqa: BLE001
@@ -615,18 +647,25 @@ class Collector:
                  on_gap: Optional[Callable[[GapEvent], None]] = None,
                  in_session: Callable[[float], bool] = market_open,
                  max_queue: int = 50_000, poll_s: float = 0.05,
-                 session_retry_s: float = 60.0, backoff_max_s: float = 60.0,
+                 session_retry_s: float = 60.0,
                  idle_retry_s: Optional[float] = None,
                  retry_window: Optional[Callable[[float], bool]] = None,
                  tape_open: Callable[[float], bool] = tape_open,
-                 stream_due: Optional[Callable[[float], bool]] = None):
+                 stream_due: Optional[Callable[[float], bool]] = None,
+                 rand: Callable[[], float] = random.random):
         if int(cfg.ws.connections) > 1:
             raise ValueError("signal engine uses exactly one WebSocket connection (ws.connections <= 1)")
         self.cfg, self.port, self.spool, self.universe = cfg, port, spool, universe
         self._clock, self._credentials, self._sleep = clock, credentials, sleep
         self._on_gap, self._in_session = on_gap, in_session
         self._max_queue, self._poll = max_queue, poll_s
-        self._session_retry, self._backoff_max = session_retry_s, backoff_max_s
+        self._session_retry = session_retry_s
+        # T-2669: the one reconnect back-off (the library's own retries are off): settings registry engine.ws
+        self._backoff_max = float(cfg.ws.reconnect_max_s)
+        self._jitter = float(cfg.ws.reconnect_jitter)
+        self._rand = rand
+        self._attempt = 0                  # failed connects since data last flowed (0: none)
+        self._port_started_at: Optional[float] = None
         # R-095: with no valid Kite session the 60 s retry only matters near a trading session. Outside
         # `retry_window` (pre-open .. just after close on a trading day) retry every `idle_retry_s` instead of
         # hammering all night / on holidays. None keeps the single fixed interval.
@@ -647,7 +686,7 @@ class Collector:
         self._reason = "OK"
         self._port_started = False
         self._next_start = 0.0
-        self._backoff = self._base_backoff
+        self._retry_reason = ""
         self._connected_at: Optional[float] = None
         self._ever_connected = False
         self._last_tick_at: Optional[float] = None          # epoch of the last received batch
@@ -906,7 +945,7 @@ class Collector:
                 self._ever_connected = True
                 _emit("ws_connected", subscribed=len(self.universe.tokens), watch=len(self._watch_on),
                       reconnects=self.reconnects, pinned=len(self._pinned))   # T-1188: once per connect, never per tick
-                ev = self._gaps.mark_restored(now, sorted(self._seen))
+                ev = self._gaps.mark_restored(now, self._gap_symbols())
                 if ev is not None:
                     self.gaps.append(ev)
                     _emit("ws_reconnected", gap_seconds=round(ev.seconds, 1), minutes=len(ev.minutes),
@@ -915,9 +954,10 @@ class Collector:
                         self._on_gap(ev)
                     else:
                         _emit("gap_detected", symbols=len(ev.symbols), minutes=len(ev.minutes))
-            elif state in ("disconnected", "reconnecting", "error"):
+            elif state in ("disconnected", "error"):
                 self._state = state if state != "error" else self._state
                 self._gaps.mark_lost(self._last_tick_at or now)
+                self._retry_reason = detail or state
                 self._emit_limited("ws_disconnected", 60, state=state, detail=redact(detail))
             elif state in ("noreconnect", "session_invalid"):
                 self._state = state
@@ -926,7 +966,15 @@ class Collector:
                     self._reason = SESSION_INVALID
                     self._emit_limited("kite_session_invalid", 600)
                 else:
+                    self._retry_reason = detail or state
                     self._emit_limited("ws_disconnected", 60, state=state, detail=redact(detail))
+
+    def _gap_symbols(self) -> List[str]:
+        """T-2669: the symbols a socket outage leaves gap-open: every symbol seen, with an index FUT ("NIFTY 50::FUT")
+        folded into its index (the index refill also fetches the FUT's minutes, as ``_flush_overflow`` does). The FUT
+        used to be gap-open on its own; no refill ever cleared it, so /health stayed DEGRADED "DATA_GAP: 3 symbols"
+        for the rest of the session after a multi-minute outage (2 Nov 2026 11:03-11:05 IST)."""
+        return sorted({s[:-len(FUT_SUFFIX)] if s.endswith(FUT_SUFFIX) else s for s in self._seen})
 
     def _stop_port(self) -> None:
         try:
@@ -934,6 +982,15 @@ class Collector:
         except Exception as exc:                                # noqa: BLE001
             _emit("ws_stop_error", error=type(exc).__name__)
         self._port_started = False
+        self._port_started_at = None
+
+    def _schedule_retry(self, now: float, reason: str) -> None:
+        """T-2669: the one reconnect timer. The port is already stopped; the next start waits ``reconnect_delay`` and
+        each attempt is logged once with why the previous connection ended (never a secret: ``redact``)."""
+        self._attempt += 1
+        delay = reconnect_delay(self._attempt, self._base_backoff, self._backoff_max, self._jitter, self._rand())
+        self._next_start = now + delay
+        _emit("ws_reconnect_scheduled", attempt=self._attempt, delay_s=round(delay, 1), reason=redact(reason)[:200])
 
     def _invalid_retry_delay(self, now: float) -> float:
         if self._idle_retry is None or self._retry_window is None or self._retry_window(now):
@@ -949,12 +1006,19 @@ class Collector:
             self._state, self._reason = "idle", MARKET_QUIET     # /health: idle by design, not broken
             self._next_start = 0.0                             # connect at once when the pre-open lead begins
             return
-        if self._port_started and self._state in ("noreconnect", "session_invalid"):
-            delay = self._invalid_retry_delay(now) if self._state == "session_invalid" else self._backoff
+        if self._port_started and self._state == "session_invalid":
             self._stop_port()
-            self._next_start = now + delay
-            if self._state == "noreconnect":
-                self._backoff = min(self._backoff * 2, self._backoff_max)
+            self._next_start = now + self._invalid_retry_delay(now)
+        elif self._port_started and self._state in ("noreconnect", "disconnected"):
+            # T-2669: the library no longer retries by itself; a closed or failed connection is re-created here
+            self._stop_port()
+            self._schedule_retry(now, self._retry_reason or self._state)
+        elif (self._port_started and self._state == "connecting" and self._port_started_at is not None
+              and now - self._port_started_at > CONNECT_TIMEOUT_S):
+            self._stop_port()
+            self._state = "disconnected"
+            self._gaps.mark_lost(self._last_tick_at or now)
+            self._schedule_retry(now, f"no connection after {CONNECT_TIMEOUT_S:.0f} s")
         # tick-age watchdog: connected but silent during the session -> treat as lost, re-create the port
         if self._port_started and self._state == "connected" and self._in_session(now):
             ref = max(self._last_tick_at or 0.0, self._connected_at or 0.0)
@@ -963,8 +1027,7 @@ class Collector:
                 self._gaps.mark_lost(self._last_tick_at or self._connected_at or now)
                 self._stop_port()
                 self._state = "stale"
-                self._next_start = now + self._backoff
-                self._backoff = min(self._backoff * 2, self._backoff_max)
+                self._schedule_retry(now, f"no ticks for {now - ref:.0f} s")
         if not self._port_started and now >= self._next_start and not self._stopping:
             api_key, token = self._credentials()               # re-read on every (re)connect
             ok = bool(api_key and token)
@@ -976,6 +1039,7 @@ class Collector:
                 return
             self._state, self._reason = "connecting", "OK"
             self._port_started = True
+            self._port_started_at = now
             self.port.start(self.universe.subscribe_tokens(), self._on_tick, self._on_state)
 
     # -- price watch -------------------------------------------------------------------------------
@@ -1330,7 +1394,7 @@ class Collector:
         if seq is not None and held is None:
             self.spool.ack(seq)                                  # only now: processed
             self.acked_seq = seq
-        self._backoff = self._base_backoff                       # data flows: reset the back-off
+        self._attempt = 0                                        # data flows: reset the back-off (T-2669)
         return len(ticks)
 
     async def run(self, sink: Callable[[Tick], None]) -> None:
@@ -1426,7 +1490,8 @@ class Collector:
                 "symbols": {"subscribed": len(self.universe.tokens),
                             "ticking": sum(instruments[s]["state"] == "LIVE" for s in self.universe.tokens),
                             "seen": len(self._seen),
-                            "gap_open": len(self._gaps.open_symbols)},
+                            "gap_open": len(self._gaps.open_symbols),
+                            "gap_sample": sorted(self._gaps.open_symbols)[:GAP_SAMPLE]},   # T-2669: /health names them
                 "instruments": instruments,
                 "queue": {"depth": self._depth, "dropped": self.dropped, "spilled": self.spilled,
                           "overflow_gaps": self.overflow_gaps},

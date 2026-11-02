@@ -5900,20 +5900,21 @@ settings:
     connections: 1
     mode: full
     reconnect_interval_s: 5
-    reconnect_tries: 50
+    reconnect_max_s: 60
+    reconnect_jitter: 0.2
     stale_after_s: 10
     symbol_live_after_s: 180
     watch_max: 1000
   label: Engine feed connection
-  meaning: 'One Kite websocket connection (hard limit), reconnect and staleness settings. watch_max (T-1314) is how many extra instruments (open positions, Desk contracts, chart prices) may be leased on that connection on top of the engine universe, which is always subscribed and never counted or dropped.'
+  meaning: 'One Kite websocket connection (hard limit), reconnect and staleness settings. Reconnect (T-2669): the collector alone reconnects (the Kite library retries are off); the delay starts at reconnect_interval_s, doubles per failed attempt up to reconnect_max_s, and each delay is shortened by a random share of up to reconnect_jitter. watch_max (T-1314) is how many extra instruments (open positions, Desk contracts, chart prices) may be leased on that connection on top of the engine universe, which is always subscribed and never counted or dropped.'
   unit: block
-  range: 'see keys; watch_max 0-3000, clamped in the collector to 3000 minus the universe size'
+  range: 'see keys; watch_max 0-3000, clamped in the collector to 3000 minus the universe size; reconnect_max_s 5-600; reconnect_jitter 0-0.99'
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-1314 (22 Oct 2026): watch_max was a hard-coded 50 and refused 82 017 option/futures leases in one session (T-1305), sending option quotes to Kite REST. Kite allows 3000 instruments per WebSocket connection and 3 connections per API key; 1000 leases plus the universe (at most 300 symbols plus 3 index futures) stays under half of one connection. A load control, not a market value. symbol_live_after_s (review 23 Oct 2026): a symbol whose own last tick is younger than this still counts as subscribed and ticking, so a minute with no trade in it is complete (T-1317); stale_after_s (10 s) was used before and made every idle minute look like a dead subscription. UNCALIBRATED first guess (3 minutes), an engine bookkeeping value, not a market rule.'
+  note: 'T-1314 (22 Oct 2026): watch_max was a hard-coded 50 and refused 82 017 option/futures leases in one session (T-1305), sending option quotes to Kite REST. Kite allows 3000 instruments per WebSocket connection and 3 connections per API key; 1000 leases plus the universe (at most 300 symbols plus 3 index futures) stays under half of one connection. A load control, not a market value. symbol_live_after_s (review 23 Oct 2026): a symbol whose own last tick is younger than this still counts as subscribed and ticking, so a minute with no trade in it is complete (T-1317); stale_after_s (10 s) was used before and made every idle minute look like a dead subscription. UNCALIBRATED first guess (3 minutes), an engine bookkeeping value, not a market rule. T-2669 (2 Nov 2026): reconnect_max_s 60 and reconnect_jitter 0.2 are UNCALIBRATED load controls (2 Nov 11:03-11:05 IST the library 5 s retry cap made 19 handshakes in 2 minutes), not market values; reconnect_tries retired with the library retries.'
   evidence:
   - url: https://kite.trade/docs/connect/v3/websocket/
     title: 'Kite Connect v3 WebSocket streaming: "You can subscribe for up to 3000 instruments on a single WebSocket connection"; "Single API key can have upto 3 websocket connections"'
@@ -7701,7 +7702,7 @@ code_constants:
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
   - {file: core/collector/bars_read.py, class: OPERATIONS, names: ["BARS_READ_MAX", "HOLES_KEPT", "IDLE_FINAL_MARGIN_S", "IDLE_MAX_TICK_AGE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/collector/collector.py, class: OPERATIONS, names: ["BAR_LEASE_MAX_DEFAULT", "BAR_LEASE_MAX_TTL_S", "BAR_LEASE_TTL_S", "ORDER_UPDATES_KEPT", "RECOVER_BATCH", "STREAM_LEAD_S", "WATCH_LEASE_S"],
+  - {file: core/collector/collector.py, class: OPERATIONS, names: ["BACKOFF_FACTOR", "BAR_LEASE_MAX_DEFAULT", "BAR_LEASE_MAX_TTL_S", "BAR_LEASE_TTL_S", "CONNECT_TIMEOUT_S", "GAP_SAMPLE", "ORDER_UPDATES_KEPT", "RECOVER_BATCH", "STREAM_LEAD_S", "WATCH_LEASE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/gateway.py, class: OPERATIONS, names: ["RETRY_BACKOFF_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
