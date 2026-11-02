@@ -7547,6 +7547,8 @@ code_constants:
      reason: "T-2514: how many days ahead the Health calendar item lists exchange holidays (the old web's two weeks); it changes no verdict"}
   - {file: core/ideas/option_charts.py, class: DISPLAY, names: ["EMA_PERIODS"],
      reason: "what a chart or report shows; it changes no idea, level or verdict"}
+  - {file: core/ideas/monitored.py, class: DISPLAY, names: ["MAX_DAYS", "WINDOW_DAYS"],
+     reason: "T-2687: how many days back the Monitored list reads approved ideas (default and most); it changes no idea, level or verdict"}
   - {file: core/ideas/paper_ledger.py, class: OPERATIONS, names: ["REFRESH_OPEN_SESSIONS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/paper_ledger.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"],
