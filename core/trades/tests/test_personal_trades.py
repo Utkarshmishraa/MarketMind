@@ -80,7 +80,7 @@ class Upstream:
                 return httpx.Response(404)
             as_of = (self.clock or datetime.now(timezone.utc)).astimezone(IST).isoformat()
             return httpx.Response(200, json={"as_of": as_of, "price": {"ltp": self.underlying["ltp"]},
-                                             "tf": {tf: {"atr14": v, "close": (self.underlying.get("close") or {}).get(tf)}
+                                             "tf": {tf: {"atr14": v, "close": (self.underlying.get("close") or {}).get(tf), **({"bar_at": self.underlying["bar_at"][tf]} if tf in (self.underlying.get("bar_at") or {}) else {})}
                                                     for tf, v in self.underlying["atr"].items()}})
         if request.url.path == "/api/ideas/inbox/personal-events":
             self.inbox.append(body)
