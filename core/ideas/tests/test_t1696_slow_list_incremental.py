@@ -1,4 +1,4 @@
-"""T-1696 (live 24 Oct on c899f2c4: GET /api/operations/slow first read 3.41 s, then 12 ms from its 30 s cache).
+"""T-1696 (live 24 Oct on c899f2c4: GET /api/ideas/operations/slow first read 3.41 s, then 12 ms from its 30 s cache).
 
 Root cause: the services' request rows of the whole 24 h window (44 000 rows live, each row's JSON decoded by SQLite) were
 read again on the first read after a start and every 300 s after it, on the request path. They are now kept
@@ -32,7 +32,7 @@ def _request(i: int, minutes_ago: float, ms: float, route: str = "/api/market/qu
 
 
 def _post(ops, client, events):
-    assert client.post("/api/operations/events", json=events).json()["accepted"] == len(events)
+    assert client.post("/api/ideas/operations/events", json=events).json()["accepted"] == len(events)
     ops.writer.flush()
 
 
@@ -51,7 +51,7 @@ def test_after_the_start_up_warm_no_read_fetches_the_whole_day(tmp_path, monkeyp
     since = _spy(monkeypatch)
     for _ in range(3):
         ops._slow_cache = None                                              # each read after the 30 s cache
-        body = client.get("/api/operations/slow").json()
+        body = client.get("/api/ideas/operations/slow").json()
     assert [i["id"] for i in body["items"]] == ["INSIGHT_DATA /api/market/quotes"]
     oldest = datetime.now(timezone.utc) - timedelta(minutes=20)
     assert since and all(s >= oldest for s in since), f"a read fetched rows since {min(since)} (the whole day)"

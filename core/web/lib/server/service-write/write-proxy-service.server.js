@@ -1,4 +1,4 @@
-import { PROXIES, serverBackend } from '@/lib/front-door.cjs';
+import { PROXIES, serverBackend, servicePath } from '@/lib/front-door.cjs';
 import { SERVICE_TOKEN_HEADER, serviceTokenHeaders } from '@/lib/server/service-token.server.js';
 import { trustedWriter, LOOPBACK_WRITE_HEADER } from '@/lib/host-guard.mjs';
 
@@ -26,7 +26,8 @@ export function createWriteProxyService({
       for (const [key, value] of Object.entries(tokenHeaders())) headers.set(key, value);
       // T-1768: decisions' approve/reject act only on a write from this PC; only this server sets the marker
       if (trustedWriter(incomingHeaders)) headers.set(LOOPBACK_WRITE_HEADER, '1');
-      const upstream = await request(`${backendUrl(name)}/${path}${search || ''}`, {
+      // T-2681: the service's own path (ideas and trades keep their /api/<service> prefix, the broker's is dropped)
+      const upstream = await request(`${backendUrl(name)}${servicePath(name, path)}${search || ''}`, {
         method, headers, body: body && body.byteLength ? body : undefined,
         cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(timeoutMs()),
       });

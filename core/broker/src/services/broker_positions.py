@@ -138,7 +138,7 @@ def _shared_error(error: Exception) -> Exception:
     return KiteUnavailable(f"Kite unreachable ({type(error).__name__})")
 
 
-# T-2391 / T-2317 (live 30 Oct: /broker/kite/gtts 0.68 s in session): every read built a new httpx.Client, which loads
+# T-2391 / T-2317 (live 30 Oct: /kite/gtts 0.68 s in session): every read built a new httpx.Client, which loads
 # the CA bundle (~35 ms of CPU holding the GIL, in the shared route thread pool) and opens a new TLS connection to Kite.
 # The server's Kite REST reads now share ONE long-lived client (thread-safe; keep-alive connections are reused).
 _kite_client: httpx.Client | None = None

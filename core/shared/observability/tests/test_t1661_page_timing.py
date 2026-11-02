@@ -77,9 +77,9 @@ def test_within_budget_and_older_than_the_window_are_not_listed():
 def test_paths_lose_query_and_ids_and_labels_are_plain_words():
     assert pt.normalise_path("/api/trades/123?token=x#y") == "/api/trades/:id"
     assert pt.normalise_path("https://evil/x") is None
-    assert pt.read_label("/api/ideas/api/ideas/picks") == "Picks"
+    assert pt.read_label("/api/ideas/picks") == "Picks"
     assert pt.read_label("/api/market-insight/{symbol}") == "Market insight"
-    assert pt.read_name("/api/ideas/api/ideas/monitor") == "monitor"
+    assert pt.read_name("/api/ideas/monitor") == "monitor"
     assert pt.read_name("/api/market-insight/chain") == "chain" and pt.read_name("/api/trades/:id") == "trades"
     assert pt.read_budget("/api/market-insight/chain", CAPTURE) == 800
     assert pt.read_budget("/api/market-insight/atm-signals", CAPTURE) == 500
@@ -161,5 +161,5 @@ def test_t2110_a_stream_is_never_a_slow_read_and_is_reported_as_connection_healt
     assert all("Stream" not in i["text"] for i in model["items"])
     assert model["streams"] == [{"id": stream, "label": "Stream", "opened": 2, "no_event": 1, "errors": 2,
                                  "first_event_p50_ms": 40.0, "first_event_p95_ms": 40.0}]
-    assert pt.is_stream_path("/api/ideas/api/ideas/events?x=1", capture)
+    assert pt.is_stream_path("/api/ideas/events?x=1", capture)
     assert not pt.is_stream_path("/api/shell/stream", capture)

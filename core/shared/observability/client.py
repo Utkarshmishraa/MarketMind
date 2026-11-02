@@ -58,7 +58,7 @@ class TelemetryClient:
         self.poisoned = 0     # M-001: events dropped as undeliverable (serialisation / 4xx / retries exhausted)
         self.closed = False
         self.started = time.monotonic()
-        self.url = os.getenv('MARKET_TELEMETRY_URL', 'http://127.0.0.1:8001/api/operations/events')
+        self.url = os.getenv('MARKET_TELEMETRY_URL', 'http://127.0.0.1:8001/api/ideas/operations/events')
         self.thread = threading.Thread(target=self._work, name=f'{service}-telemetry', daemon=True)
         self.thread.start()
 
@@ -303,7 +303,7 @@ class RequestTelemetry:
                 'telemetry_queue_depth': self.client.queue.qsize(), 'telemetry_dropped': self.client.dropped,
                 'telemetry_poisoned': getattr(self.client, 'poisoned', 0)})
             return await response(scope, receive, send)
-        if scope['type'] != 'http' or scope['path'].startswith('/api/operations'):
+        if scope['type'] != 'http' or scope['path'].startswith('/api/ideas/operations'):
             return await self.app(scope, receive, send)
         started, status, received, sent = time.perf_counter(), 500, 0, 0
         response_started = False

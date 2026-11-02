@@ -1,4 +1,4 @@
-"""T-1661 dev perf capture: GET /api/operations/slow end to end (telemetry in -> the answer out), the switch, the board's
+"""T-1661 dev perf capture: GET /api/ideas/operations/slow end to end (telemetry in -> the answer out), the switch, the board's
 INCIDENT cause, and the request telemetry's route template + caller class. SIMULATED rows, fixed figures."""
 from __future__ import annotations
 
@@ -46,9 +46,9 @@ def test_slow_answers_pages_reads_and_service_routes_worst_first(tmp_path, monke
     events += [{**_request(200 + i, 9000), "data": {**_request(0, 9000)["data"], "path": "/api/market/candles",
                                                      "route": "/api/market/candles", "status": 503,
                                                      "unavailable": "KITE_LOGIN"}} for i in range(25)]
-    assert client.post("/api/operations/events", json=events).json()["accepted"] == len(events)
+    assert client.post("/api/ideas/operations/events", json=events).json()["accepted"] == len(events)
     ops.writer.flush()
-    body = client.get("/api/operations/slow").json()
+    body = client.get("/api/ideas/operations/slow").json()
     assert body["schema"] == "mm.operations_slow.v1" and body["enabled"] is True
     kinds = {(i["kind"], i["id"]) for i in body["items"]}
     assert kinds == {("page", "/market-insight"), ("read", "/api/market-insight/atm-signals"),
@@ -68,10 +68,10 @@ def test_slow_answers_pages_reads_and_service_routes_worst_first(tmp_path, monke
 def test_switch_off_keeps_no_rows_and_answers_disabled(tmp_path, monkeypatch):
     ops, client = _ops(tmp_path)
     monkeypatch.delenv("PERF_CAPTURE_ENABLED", raising=False)      # deploy/ops.conf without the key = off
-    client.post("/api/operations/events", json=[_view(i, 6500) for i in range(5)])
+    client.post("/api/ideas/operations/events", json=[_view(i, 6500) for i in range(5)])
     ops.writer.flush()
     assert ops.events(["page_timing"]) == []
-    body = client.get("/api/operations/slow").json()
+    body = client.get("/api/ideas/operations/slow").json()
     assert body["enabled"] is False and body["items"] == [] and body["incidents"] == 0
 
 

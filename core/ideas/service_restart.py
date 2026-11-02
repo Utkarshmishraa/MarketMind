@@ -1,12 +1,12 @@
 """T-1519: the owner's Restart button on System › Health (owner 23 Oct: "if any service is failing user should get
 details on how to restart it or just a button for it").
 
-decisions owns platform health (``/api/system/status``, ``/api/operations/board``), so it owns the request too. It never
+decisions owns platform health (``/api/ideas/system/status``, ``/api/ideas/operations/board``), so it owns the request too. It never
 runs anything: this container has no Docker socket and no shell path. It only
 
-* ``GET  /api/system/restart``: the host watchdog's published allow-list, rules and results (``restarts.json`` in the
+* ``GET  /api/ideas/system/restart``: the host watchdog's published allow-list, rules and results (``restarts.json`` in the
   read-only watchdog folder, MARKETMIND_STATE_DIR), plus the request still waiting, if any;
-* ``POST /api/system/restart`` ``{service, reason, confirm_in_session}``: a write, so the app-wide service-token guard
+* ``POST /api/ideas/system/restart`` ``{service, reason, confirm_in_session}``: a write, so the app-wide service-token guard
   (T-1190) refuses it without the machine's token before this code runs; then the name must be in the allow-list the
   watchdog published from deploy/docker/services.json, the reason is required, one request may wait at a time, and the
   hourly budget must not be used up. It writes ONE file, ``pending.json`` in MARKETMIND_RESTART_REQUESTS_DIR.
@@ -163,12 +163,12 @@ def build_router(model: RestartRequests | None = None) -> APIRouter:
             state["m"] = RestartRequests.from_env()
         return state["m"]
 
-    @router.get("/api/system/restart")
+    @router.get("/api/ideas/system/restart")
     def restart_view() -> dict[str, Any]:
         """T-1519: what the watchdog allows, its rules, the waiting request and the latest results. Read-only."""
         return get_model().view()
 
-    @router.post("/api/system/restart", status_code=202)
+    @router.post("/api/ideas/system/restart", status_code=202)
     async def restart_request(request: Request):
         """T-1519: record ONE restart request for the host watchdog (the service-token guard runs first)."""
         try:

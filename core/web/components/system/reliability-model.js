@@ -1,6 +1,6 @@
 // T-2443 (reliability review 30 Oct): System › Health "Daily reliability", the trader's numbers of one session in plain
 // words. Pure (unit-tested in tests/t2443-reliability-model.test.js). The numbers come from GET
-// /api/operations/reliability (core/orchestrator/reliability_day.py), computed from what the stack already records; a
+// /api/ideas/operations/reliability (core/orchestrator/reliability_day.py), computed from what the stack already records; a
 // measure the stack does not record says "not recorded yet" (or "not available here") with what would record it, never
 // a guess. Watch only where a configured limit exists (the quote age limit, the API budgets, a labelled recorder gap);
 // everything else is information.

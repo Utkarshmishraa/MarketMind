@@ -11,7 +11,8 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 // only works with Kite's one-time request token, so it cannot change a trade or a decision.
 // T-2450: Ask MarketMind (POST /api/ideas/ask) is asking the AI too: facts and a checked explanation, no write.
 // T-2458: and its streamed form (POST /api/ideas/ask/stream), the same answer sentence by sentence.
-const VIEW_ONLY_ALLOWED = /\/(?:api\/ideas\/desk\/ai\/ask|api\/ideas\/ask(?:\/stream)?|knowledge\/ask|broker\/kite\/complete)$/;
+// T-2681: the browser address (/api/ideas/ask) or its write-proxy form (/api/service-write/ideas/ask), the same endpoints.
+const VIEW_ONLY_ALLOWED = /\/(?:(?:api|service-write)\/ideas\/(?:desk\/ai\/ask|ask(?:\/stream)?)|knowledge\/ask|broker\/kite\/complete)$/;
 const SERVICE_WRITE_ROUTE = /^\/api\/service-write(?:\/|$)/;
 
 /** T-1768: a write a viewer may not send (any service write, also straight to /api/service-write, except asking the AI). */
@@ -26,5 +27,6 @@ export function serviceWritePath(method, pathname) {
   if (SAFE_METHODS.has(String(method || 'GET').toUpperCase())) return null;
   const path = String(pathname || '');
   const proxied = proxyTarget(path);
-  return proxied ? `/api/service-write/${proxied[0]}/${proxied[1]}` : null;
+  // T-2681: POST /api/trades (the service's own root route) has no rest: /api/service-write/trades ([[...path]] route)
+  return proxied ? `/api/service-write/${proxied[0]}${proxied[1] ? `/${proxied[1]}` : ''}` : null;
 }

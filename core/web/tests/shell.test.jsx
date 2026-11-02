@@ -96,7 +96,7 @@ describe('T-1266 / T-1399 shared shell reads', () => {
     expect(OFF_MARKET_POLL_MS).toBe(15 * 60_000);
     expect(QUERY_KEYS.configContext).toEqual(['orchestrator', '/api/ideas/config-context']);   // T-1208
     expect(QUERY_KEYS.shellMachine).toEqual(['next', '/api/shell/machine']);
-    expect(QUERY_KEYS.marketIndices).toEqual(['orchestrator', '/api/market/indices']);
+    expect(QUERY_KEYS.marketIndices).toEqual(['orchestrator', '/api/ideas/market/indices']);
     expect(QUERY_KEYS.settingsOverview).toEqual(['orchestrator', '/api/ideas/settings-overview']);
   });
 });
@@ -307,7 +307,7 @@ describe('T-2507 / T-2514 the Kite chip (the server\'s kite item; the quote age 
   });
 
   it('T-2514: one Kite reading: a broker status the board does not agree with never changes the chip', () => {
-    // old code: the chip read the shell's own /broker/kite/status booleans and said "Kite OK" beside a Health "to fix"
+    // old code: the chip read the shell's own /kite/status booleans and said "Kite OK" beside a Health "to fix"
     const status = {kite: {connected: true, hasCredentials: true}, machine: {role: 'live'},
       ...withKite({state: 'expired', level: 'act', words: 'Kite login needed: the token has expired'})};
     expect(kiteChip(status, now, {id: 'SESSION'}).text).toBe('Kite logged out');

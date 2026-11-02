@@ -1,4 +1,4 @@
-"""T-1216: GET /api/operations/board: 7-day same-hour baseline, DEGRADING flag, AI down, cache + single flight."""
+"""T-1216: GET /api/ideas/operations/board: 7-day same-hour baseline, DEGRADING flag, AI down, cache + single flight."""
 import asyncio
 import json
 from datetime import datetime, timedelta, timezone
@@ -233,7 +233,7 @@ async def test_cache_and_single_flight(store):
 
 @pytest.mark.asyncio
 async def test_t1678_an_expired_board_never_waits_for_its_recompute(store):
-    """T-1678 (live 24 Oct: GET /api/operations/board 0.36-2 s). Root cause: the System page polls every 15 s and the
+    """T-1678 (live 24 Oct: GET /api/ideas/operations/board 0.36-2 s). Root cause: the System page polls every 15 s and the
     board cache is 10 s, so every poll found the board expired and waited for a full recompute (status model, summary,
     probe, history, jobs). Old code: the read after the TTL awaited _compute. Now only the very first read waits; an
     expired board is served at once, marked refreshing, while ONE background compute replaces it."""

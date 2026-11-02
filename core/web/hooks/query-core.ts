@@ -26,10 +26,10 @@ export const QUERY_KEYS = {
   configContext: ['orchestrator', CONFIG_CONTEXT_PATH] as const,
   shellMachine: ['next', SHELL_MACHINE_PATH] as const,   // this web server's machine role and read-only flag
   settingsOverview: ['orchestrator', '/api/ideas/settings-overview'] as const,
-  marketIndices: ['orchestrator', '/api/market/indices'] as const,
-  dashboardMarket: (resource: string, params = '') => ['server', `/broker/kite/dashboard/${resource}`, params] as const,
+  marketIndices: ['orchestrator', '/api/ideas/market/indices'] as const,
+  dashboardMarket: (resource: string, params = '') => ['server', `/kite/dashboard/${resource}`, params] as const,
   opsBoard: ['ops-board'] as const,
-  serviceRestart: ['orchestrator', '/api/system/restart'] as const,   // T-1519: System › Health Restart (hooks/useServiceRestart.ts)
+  serviceRestart: ['orchestrator', '/api/ideas/system/restart'] as const,   // T-1519: System › Health Restart (hooks/useServiceRestart.ts)
   paperLedger: (kind: 'LIVE' | 'REPLAY') => ['orchestrator', '/api/ideas/paper-ledger', kind] as const,
   outsideCalls: (weeks: number, months = 0) => ['orchestrator', '/api/ideas/outside-calls', weeks, months] as const,   // T-2218
   outsideWatchlist: () => ['orchestrator', '/api/ideas/outside-calls/watchlist'] as const,   // T-2435
@@ -111,7 +111,7 @@ export const DATASETS = {
   sessionMode: {base: 'orchestrator', path: '/api/ideas/session/mode', intervalMs: 15_000, timeoutMs: 4_000, offMarketMs: 60_000},
   sessionToday: {base: 'server', path: '/session/today', intervalMs: 60_000, timeoutMs: 6_000},
   // the shell strip (lib/use-shell-status.js) and System: the server's Kite booleans, the WS line
-  kiteStatus: {base: 'server', path: '/broker/kite/status', intervalMs: 15_000, timeoutMs: 10_000, offMarketMs: 60_000},
+  kiteStatus: {base: 'server', path: '/kite/status', intervalMs: 15_000, timeoutMs: 10_000, offMarketMs: 60_000},
   shellStream: {base: 'next', path: '/api/shell/stream', intervalMs: 15_000, timeoutMs: 4_000},
   // T-1697: the System pill's lean view of the operations board (app/api/shell/health; System and News read the full board)
   shellHealth: {base: 'next', path: SHELL_HEALTH_PATH, intervalMs: 15_000, timeoutMs: 8_000, offMarketMs: 60_000},

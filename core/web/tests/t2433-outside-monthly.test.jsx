@@ -8,7 +8,7 @@ import {useOutsideCallCards} from '../components/paper-ledger/OutsideCalls.jsx';
 // T-2491: the outside calls are grid cards of the Paper page; their bodies render here
 const OutsideCalls = () => <>{useOutsideCallCards().map(c => <section key={c.id}>{c.chip}{c.body}</section>)}</>;
 
-const BASE = '/api/ideas/api/ideas/outside-calls';
+const BASE = '/api/ideas/outside-calls';
 const ok = body => ({ok: true, json: async () => body});
 const side = (over = {}) => ({calls: 2, entered: 2, not_entered: 0, no_data: 0, t1_first: 1, stop_first: 1, expired: 0, open: 0,
   net_rupees_1_lot_total: 950.5, net_rupees_1_lot_average: 475.25, priced: 2, withdrawn: 0, watch_only: 0, not_followed_yet: 0,

@@ -1,5 +1,5 @@
 // T-2124 (owner 28 Oct 2026): System › Health "Data collection" card model. Pure: it turns GET
-// /api/operations/data-collection (core/orchestrator/data_collection.py, which decides every verdict, gap and word) into
+// /api/ideas/operations/data-collection (core/orchestrator/data_collection.py, which decides every verdict, gap and word) into
 // the card's chip, lines and rows. The service's tones (act / check / ok) map onto the card tones (crit / act / ok), so
 // a stale dataset is act now and a gap is watch. Nothing here decides a state or prints a raw code.
 import {istDateWeekday} from '@/lib/ist-format';

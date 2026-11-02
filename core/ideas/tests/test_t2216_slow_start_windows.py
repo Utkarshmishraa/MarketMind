@@ -58,9 +58,9 @@ def test_reads_inside_a_start_window_are_shown_apart_never_judged(tmp_path, monk
     cold = [_request(i, RESTART + timedelta(seconds=20 + i), 9000.0, "service") for i in range(10)]
     cold += [_request(10 + i, RESTART + timedelta(seconds=40 + i), 2500.0, "browser") for i in range(5)]
     warm = [_request(100 + i, RESTART + timedelta(minutes=30, seconds=i), 40.0, "browser") for i in range(40)]
-    assert client.post("/api/operations/events", json=cold + warm).json()["accepted"] == 55
+    assert client.post("/api/ideas/operations/events", json=cold + warm).json()["accepted"] == 55
     ops.writer.flush()
-    body = client.get("/api/operations/slow").json()
+    body = client.get("/api/ideas/operations/slow").json()
     # old code: 15 of 55 rows at 2.5-9 s put the p95 at 9 s, 18x the 500 ms budget
     assert [i["id"] for i in body["items"]] == []
     start = body["startup"]
@@ -76,9 +76,9 @@ def test_a_slow_route_outside_any_start_window_is_still_over_budget(tmp_path, mo
     """The start window never hides a steady slow read: the same route slow half an hour after the start is listed."""
     ops, client = _ops(tmp_path, monkeypatch)
     slow = [_request(i, RESTART + timedelta(minutes=30, seconds=i), 900.0, "browser") for i in range(25)]
-    client.post("/api/operations/events", json=slow)
+    client.post("/api/ideas/operations/events", json=slow)
     ops.writer.flush()
-    (item,) = client.get("/api/operations/slow").json()["items"]
+    (item,) = client.get("/api/ideas/operations/slow").json()["items"]
     assert item["id"] == f"ORCHESTRATOR {ROUTE}" and item["p95_ms"] == 900.0 and item["budget_ms"] == 500.0
 
 

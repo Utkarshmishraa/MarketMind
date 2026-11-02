@@ -1,4 +1,4 @@
-"""T-2509 F4 / F5: GET /api/operations/board serves header.readiness {state READY|FIX, count, worst {id, words,
+"""T-2509 F4 / F5: GET /api/ideas/operations/board serves header.readiness {state READY|FIX, count, worst {id, words,
 fix_href}, items[]} and header.data {prices_age_seconds, budget_seconds, capture OK|GAP|RESTING|DOWN, capture_reason,
 as_of}, computed once on the server (ideas/header_facts.py) from the same facts as System > Health.
 

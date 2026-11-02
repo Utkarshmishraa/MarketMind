@@ -1,5 +1,5 @@
 {
- "_note": "T-1623: GET /api/operations/board from production 387f5b60 on Sat 24 Oct 2026 01:03Z (off-market, Kite login expired). header.causes is added as the T-1623 server computes it from that moment's /api/system/status sources (kite FAULT, incidents WARN, http_5xx WARN); incident titles shortened.",
+ "_note": "T-1623: GET /api/ideas/operations/board from production 387f5b60 on Sat 24 Oct 2026 01:03Z (off-market, Kite login expired). header.causes is added as the T-1623 server computes it from that moment's /api/ideas/system/status sources (kite FAULT, incidents WARN, http_5xx WARN); incident titles shortened.",
  "schema": "mm.operations_board.v1",
  "computed_at": "2026-10-24T01:03:06.009943+00:00",
  "read_only": true,
@@ -1506,8 +1506,8 @@
   "ai_timeout_seconds": 8.0
  },
  "sources": {
-  "status": "/api/system/status",
-  "summary": "/api/operations/summary",
+  "status": "/api/ideas/system/status",
+  "summary": "/api/ideas/operations/summary",
   "history": "operational_events + operational_minutes + operational_reports",
   "ai": "AIAD /v1/operations/summary",
   "helped": "server /ai/status usage"

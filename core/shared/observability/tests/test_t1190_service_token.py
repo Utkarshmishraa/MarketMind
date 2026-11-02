@@ -83,7 +83,7 @@ def test_token_written_after_start_is_picked_up_and_never_logged(tmp_path, monke
 
 
 def test_telemetry_posts_carry_the_token(token_file, monkeypatch):
-    """The Operations collector (decisions /api/operations/events) is a write route: every service's telemetry
+    """The Operations collector (decisions /api/ideas/operations/events) is a write route: every service's telemetry
     client must attach the token or all central logs would be refused."""
     import threading
     from shared.observability import client as telemetry

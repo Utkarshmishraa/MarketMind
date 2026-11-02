@@ -15,7 +15,7 @@ import asyncio
 from ideas import risk_budget_router as rbr
 from ideas.ideas import monitor
 
-CFG = {"equity": {"source_url": "http://127.0.0.1:8000/broker/kite/margins"}}
+CFG = {"equity": {"source_url": "http://127.0.0.1:8000/kite/margins"}}
 TRACKER = "http://127.0.0.1:8002"
 
 

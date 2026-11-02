@@ -1,5 +1,5 @@
 """T-2509 F4 / F5 (design docs/designs/T-2507-one-job-per-page.md 8.1 "Readiness" and "Data freshness covers prices and
-capture in one header chip"): the header's two server-built facts, served on ``GET /api/operations/board`` as
+capture in one header chip"): the header's two server-built facts, served on ``GET /api/ideas/operations/board`` as
 ``header.readiness`` and ``header.data``. ONE computation (here, on the server): the header chips (Ready, Kite) and
 System > Health read these, never a second copy in the browser.
 

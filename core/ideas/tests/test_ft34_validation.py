@@ -34,5 +34,5 @@ def test_daily_batch_rejects_a_malformed_date(client):
 
 
 def test_operations_events_limit_is_validated(client):
-    assert client.get("/api/operations/events?limit=-1").status_code == 422
-    assert client.get("/api/operations/events?limit=5").status_code == 200
+    assert client.get("/api/ideas/operations/events?limit=-1").status_code == 422
+    assert client.get("/api/ideas/operations/events?limit=5").status_code == 200

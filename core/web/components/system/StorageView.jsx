@@ -6,7 +6,7 @@
 // external drive) and the days of disk left at the current growth. Urgency first: the KPI strip (copies, the two disks,
 // what is stored) and the one line under it say "Act now" for a failed or old copy or a disk running out, and the table
 // lists the stores most urgent first (the service's order). One compact table; a store's details open in the drawer.
-// Read-only: GET /api/operations/storage (useStorage), nothing here writes, places, modifies or cancels anything.
+// Read-only: GET /api/ideas/operations/storage (useStorage), nothing here writes, places, modifies or cancels anything.
 import {PageLayout, DataTable, useAgeNow, useDrawer} from '@/components/ui';
 import {useSettingsOverview, useStorage} from '@/hooks/useSystem';
 import {backupRows, diskRows, headline, storageKpis, storeRows} from './storage-model';

@@ -1,0 +1,149 @@
+"""T-2681 (owner 2 Nov 2026: "check all such apis where there is repetition and remove them"): a browser address names
+its service once, /api/<service>/<route>.
+
+Before, the front door dropped /api/<service> and ideas and trades mounted their routes under /api/<service> again, so
+the browser called /api/ideas/api/ideas/status, /api/ideas/api/operations/slow, /api/trades/api/trades/personal/positions
+and /api/broker/broker/kite/positions. Now ideas and trades get the address unchanged (`keep_prefix` in
+core/web/lib/front-door-routes.json) and their other roots moved into their namespace (/api/operations,
+/api/system, /api/market, /api/providers -> /api/ideas/...; /api/equity-ideas -> /api/trades/equity-ideas); the broker's
+/broker/{kite,accounts,active} routes lost their repeated /broker.
+
+This test maps every route of broker, ideas and trades back to the address the browser used before the change and
+checks that its access class is unchanged: refused to anyone but the owner, served stripped, or neither (reads), and
+whether a viewer may send it (writes). The old rules are frozen here as they stood on develop 468d1069b; the new ones
+are read from the live route table and core/web/lib/service-write-routes.js.
+"""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import test_t2508_front_door_privacy as guard
+
+ROOT = Path(__file__).resolve().parents[2]
+ROUTES = json.loads((ROOT / "core" / "web" / "lib" / "front-door-routes.json").read_text(encoding="utf-8"))
+WRITE_METHODS = {"post", "put", "patch", "delete"}
+
+# the rules before T-2681 (develop 468d1069b): front-door-routes.json "private" and service-write-routes.js
+OLD_REFUSED = [re.compile(p) for p in (
+    r"^/api/trades/api/trades/(?:personal|analytics|manual-trades|risk-day)(?:/|$)",
+    r"^/api/ideas/api/ideas/(?:personal|risk-day|risk-budget)(?:/|$)",
+    r"^/api/ideas/api/ideas/desk/ai/debrief(?:/|$)",
+    r"^/api/broker/(?:portfolio|orders)(?:/|$)",
+    r"^/api/broker/zerodha/(?:positions|holdings|orders|trades|margins|funds|profile|portfolio-analysis|portfolios)(?:/|$)",
+    r"^/api/broker/broker/kite/(?:positions|orders|trades|trade-journal|margins|gtts)(?:/|$)",
+    r"^/api/broker/(?:finance|wealth/portfolio|ws/portfolio)(?:/|$)",
+)]
+OLD_STRIPPED = re.compile(r"^/api/ideas/api/ideas/((?:monitor|inbox|alerts|alerts/history|session-outcomes|day-review)"
+                          r"(?:/[^/]+)?)$")
+OLD_VIEW_ONLY = re.compile(r"/(?:api/ideas/desk/ai/ask|api/ideas/ask(?:/stream)?|knowledge/ask|broker/kite/complete)$")
+OLD_PREFIX = {"broker": "/api/broker", "ideas": "/api/ideas", "trades": "/api/trades"}
+
+# T-2681's moves inside the services: new own path -> the own path before
+MOVED = {
+    "ideas": [(r"^/api/ideas/(operations|system|providers)(/|$)", r"/api/\1\2"),
+              (r"^/api/ideas/market/(indices|quotes)$", r"/api/market/\1"),
+              (r"^/api/ideas/health/(live|ready)$", r"/health/\1")],
+    "trades": [(r"^/api/trades/equity-ideas(/|$)", r"/api/equity-ideas\1"),
+               (r"^/api/trades/health/(live|ready)$", r"/health/\1")],
+    "broker": [(r"^/(kite|accounts|active)(/|$)", r"/broker/\1\2")],
+}
+
+
+# A resource that shares its service's name, kept on purpose (the service is named after it): ideas' idea list
+# /api/ideas/ideas[/...] - flattening it collides (/api/ideas/ideas/status vs the existing /api/ideas/status, and
+# /api/ideas/ideas/{idea_id}/... would match every other /api/ideas/<segment>/... route); trades' paper-trade log
+# /api/trades/trades - flattening it collides with POST /api/trades (accept a tracked setup).
+RESOURCE_NAMED_LIKE_SERVICE = {("ideas", "ideas"), ("trades", "trades")}
+
+
+def old_route(service: str, route: str) -> str:
+    for new, old in MOVED[service]:
+        if re.search(new, route):
+            return re.sub(new, old, route)
+    return route
+
+
+def old_address(service: str, route: str) -> str:
+    """Before T-2681 the front door dropped the prefix for every service: address = prefix + own path."""
+    return OLD_PREFIX[service] + old_route(service, route)
+
+
+def old_read_class(address: str) -> str:
+    if any(rx.search(address) for rx in OLD_REFUSED):
+        return "refused"
+    return "stripped" if OLD_STRIPPED.match(address) else "open"
+
+
+def new_read_class(address: str) -> str:
+    return guard.classify(address) or "open"
+
+
+def new_view_only_rule() -> re.Pattern:
+    source = (ROOT / "core" / "web" / "lib" / "service-write-routes.js").read_text(encoding="utf-8")
+    regex = re.search(r"const VIEW_ONLY_ALLOWED = /(.+)/;", source).group(1)
+    return re.compile(regex.replace(r"\/", "/"))
+
+
+def test_no_address_repeats_its_service_name():
+    for service, routes in guard.service_routes(guard.READ_METHODS | WRITE_METHODS).items():
+        for route, _method in routes:
+            address = guard.browser_address(service, route)
+            if address is None:
+                continue
+            rest = address[len(OLD_PREFIX[service]):]
+            assert not rest.startswith("/api/"), address
+            if (service, rest.split("/")[1] if rest else "") in RESOURCE_NAMED_LIKE_SERVICE:
+                continue
+            assert not re.match(rf"^/{service}(?:/|$)", rest), address
+
+
+def test_every_read_keeps_its_access_class():
+    checked = 0
+    for service, routes in guard.service_routes().items():
+        for route, _method in routes:
+            new = guard.browser_address(service, route)
+            if new is None:
+                continue
+            old = old_address(service, route)
+            assert old_read_class(guard.sample(old)) == new_read_class(guard.sample(new)), (old, new)
+            checked += 1
+    assert checked > 180, checked
+
+
+def test_the_personal_reads_moved_with_their_rule():
+    pairs = {"/api/trades/api/trades/personal/positions": "/api/trades/personal/positions",
+             "/api/ideas/api/ideas/risk-budget": "/api/ideas/risk-budget",
+             "/api/ideas/api/ideas/desk/ai/debrief": "/api/ideas/desk/ai/debrief",
+             "/api/broker/broker/kite/positions": "/api/broker/kite/positions",
+             "/api/broker/broker/kite/margins": "/api/broker/kite/margins",
+             "/api/ideas/api/ideas/monitor": "/api/ideas/monitor"}
+    for old, new in pairs.items():
+        assert old_read_class(old) == new_read_class(new) != "open", (old, new)
+        assert new_read_class(old) == "open"   # the old spelling is not a route any more (no alias)
+
+
+def test_every_write_keeps_its_viewer_rule():
+    view_only = new_view_only_rule()
+    checked = 0
+    for service, routes in guard.service_routes(WRITE_METHODS).items():
+        for route, _method in routes:
+            new = guard.browser_address(service, route)
+            if new is None:
+                continue
+            old_own = old_route(service, route)
+            old_forms = [OLD_PREFIX[service] + old_own, f"/api/service-write/{service}{old_own}"]
+            rest = new[len(OLD_PREFIX[service]):]
+            new_forms = [new, f"/api/service-write/{service}{rest}"]
+            allowed_before = {bool(OLD_VIEW_ONLY.search(p)) for p in old_forms}
+            allowed_now = {bool(view_only.search(p)) for p in new_forms}
+            assert len(allowed_before) == 1 and allowed_before == allowed_now, (old_forms, new_forms)
+            checked += 1
+    assert checked > 50, checked
+
+
+def test_the_front_door_forwards_each_service_its_own_path():
+    proxies = {p["service"]: p for p in ROUTES["proxies"]}
+    assert proxies["ideas"].get("keep_prefix") is True and proxies["trades"].get("keep_prefix") is True
+    assert not proxies["broker"].get("keep_prefix")

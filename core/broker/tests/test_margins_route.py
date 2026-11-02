@@ -63,7 +63,7 @@ def route(monkeypatch, client=None, headers=None):
         monkeypatch.setattr(ms, "_new_client", lambda: client)
     app = FastAPI()
     app.include_router(broker_controller.router)
-    return TestClient(app).get("/broker/kite/margins", headers=headers or {})
+    return TestClient(app).get("/kite/margins", headers=headers or {})
 
 
 def with_available(**fields):

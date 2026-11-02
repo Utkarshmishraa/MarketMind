@@ -57,11 +57,11 @@ test('Trades: the orders-at-placement table shows every column in the drawer, no
     if (isConfigContext(u)) return route.fallback();
     return route.fulfill(json({detail: 'fixture: not mocked'}, 503));
   });
-  await page.route('**/api/trades/api/trades/personal/positions*', route => route.fulfill(json({as_of: at('16:05:00'), items: [],
+  await page.route('**/api/trades/personal/positions*', route => route.fulfill(json({as_of: at('16:05:00'), items: [],
     day: {realised: -1131, closed_gross: -1131, costs: 49, unrealised: 0, open_legs: 0, entries_today: 1},
     sync: {last_ok_sync_at: at('16:05:00'), last_sync_at: at('16:05:00'), last_sync_status: 'OK', market: 'OUTSIDE_SESSION_HOURS'}})));
-  await page.route('**/api/trades/api/trades/personal/trades*', route => route.fulfill(json({items: [LEG], totals: null})));
-  await page.route('**/api/trades/api/trades/personal/prices*', route => route.fulfill(json({items: [], quote: {state: 'MARKET_CLOSED', label: 'market closed (simulated)'}})));
+  await page.route('**/api/trades/personal/trades*', route => route.fulfill(json({items: [LEG], totals: null})));
+  await page.route('**/api/trades/personal/prices*', route => route.fulfill(json({items: [], quote: {state: 'MARKET_CLOSED', label: 'market closed (simulated)'}})));
   await page.goto('/personal-trades');
   await page.getByTestId('trade-row').filter({hasText: 'IEX OCT 107 PE'}).click({timeout: 30_000});
   await page.locator('[data-card="now"] .ui-card-title').click();
@@ -81,7 +81,7 @@ test('Trades: the orders-at-placement table shows every column in the drawer, no
 test('Trades: the reconcile summary (T-2507: a <summary> in the Trades list footer) never cuts its figure; both totals are in its tooltip', async ({page}) => {
   const items = POSITIONS.items as Array<Record<string, unknown>>;
   await mockTrades(page);
-  await page.route('**/broker/kite/positions', r => r.fulfill(json({net: items.filter(p => p.status !== 'CLOSED').map(p => ({tradingsymbol: p.tradingsymbol, quantity: 0, pnl: 3990,
+  await page.route('**/kite/positions', r => r.fulfill(json({net: items.filter(p => p.status !== 'CLOSED').map(p => ({tradingsymbol: p.tradingsymbol, quantity: 0, pnl: 3990,
     last_price: p.ltp, average_price: p.avg_price, buy_quantity: p.quantity, sell_quantity: p.quantity})), day: []})));
   for (const w of [1366, 851]) {
     await page.clock.setFixedTime(NOW);
@@ -152,7 +152,7 @@ test('News: every symbol row shows its whole time, even with chips beside the mo
     ingestion: {sourceCount: 4, activeSources: 7, sourcesCompleted: 7, refreshing: false}, fetchedAt: iso(60_000)};
   await page.clock.setFixedTime(SHELL_NOW);
   await mockShell(page);
-  await page.route('**/api/operations/board', route => route.fulfill(json(BOARD_AI_ON)));
+  await page.route('**/api/ideas/operations/board', route => route.fulfill(json(BOARD_AI_ON)));
   await page.route(u => /\/api\/broker\/news$/.test(u.pathname), route => route.fulfill(json(feed)));
   for (const w of [1366, 851]) {
     await page.setViewportSize({width: w, height: 768});
@@ -176,7 +176,7 @@ test('System › AI: the GPU name is readable (vendor words dropped, wraps inste
     gpus: [{name: 'NVIDIA GeForce RTX 2060 SUPER Laptop GPU', vram_total: 8 * 1024 ** 3, vram_free: 3.2 * 1024 ** 3, utilization_percent: 41}]}}};
   await page.clock.setFixedTime(SHELL_NOW);
   await mockShell(page);
-  await page.route('**/api/operations/board', r => r.fulfill(json(board)));
+  await page.route('**/api/ideas/operations/board', r => r.fulfill(json(board)));
   await page.route('**/ai/model', r => r.fulfill(json({state: 'loaded', models: [{name: 'qwen2.5:7b-instruct'}]})));
   for (const w of [1366, 851]) {
     await page.setViewportSize({width: w, height: 768});
@@ -195,7 +195,7 @@ async function openSystem(page: Page, w: number) {
   await page.setViewportSize({width: w, height: 768});
   await page.clock.setFixedTime(SHELL_NOW);
   await mockShell(page);
-  await page.route('**/api/operations/board', r => r.fulfill(json({...BOARD_AI_ON, computed_at: SHELL_NOW.toISOString()})));
+  await page.route('**/api/ideas/operations/board', r => r.fulfill(json({...BOARD_AI_ON, computed_at: SHELL_NOW.toISOString()})));
   await page.goto('/system?view=services');   // T-2445: the six service KPIs are System › Services
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
 }

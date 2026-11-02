@@ -2190,7 +2190,7 @@ class IdeasService:
 
     def fast_pass_degraded(self, now: datetime | None = None) -> dict | None:
         """P4: None when the fast pass is healthy, else why it is DEGRADED (the supervisor's ``ideas_fast_pass``
-        check, read by /health/ready, /api/system/status and the watchdog): ``degraded_after`` failed passes in a
+        check, read by /health/ready, /api/ideas/system/status and the watchdog): ``degraded_after`` failed passes in a
         row, or in session no pass completed for ``stall_s`` (counted from the last completed pass, or from the
         worker start when none has completed yet). Health only; nothing here changes an idea or a gate."""
         now = now or self.clock()

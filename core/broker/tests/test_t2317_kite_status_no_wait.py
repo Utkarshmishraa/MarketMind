@@ -1,4 +1,4 @@
-"""T-2317: /broker/kite/status (0.52 s): every 5 minutes one status read waited for the live Kite profile check.
+"""T-2317: /kite/status (0.52 s): every 5 minutes one status read waited for the live Kite profile check.
 Fake credentials and SIMULATED Kite answers only; no network."""
 from __future__ import annotations
 

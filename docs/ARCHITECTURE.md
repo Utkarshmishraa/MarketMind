@@ -167,7 +167,7 @@ flowchart LR
 - **Kite limiter** (T-1976, T-1973, *merged, not yet live*): priority lanes per caller tag in `kite_limits.yaml` (urgent
   capture repair and open-position quotes before bulk candle refreshes, same budget); every Kite-backed market-data read
   writes one `market_data_upstream` record (caller, key, cache outcome, queue wait, data age).
-- **Data collection** (T-2124, *merged, not yet live*): `GET /api/operations/data-collection` (ideas) gives per
+- **Data collection** (T-2124, *merged, not yet live*): `GET /api/ideas/operations/data-collection` (ideas) gives per
   dataset (ticks, 1m/5m/15m bars, daily, option quotes, VIX and more) the sessions held, gaps in the last 20 sessions,
   today's ticks and reject reasons (from collector `/health`) and a plain verdict; shown on System > Services (T-2445; System > Health says it in one plain line).
 - **Trading mode and house rules removed** (T-2122, *merged, not yet live*): the SHADOW / PAPER / ALERT mode, the NIFTY
@@ -311,14 +311,14 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   what changed, never what it now is: polling stays the fallback and the data source. In the browser one leader tab
   holds the stream (`core/web/lib/data-hub.js`); `desk-poll.js` maps types to reads; covered reads poll every 120 s
   while the stream is open. Alert ids (T-911): `sha256(kind|subject|IST session)[:24]`, repeats `<alert_id>#n`.
-- **Platform health** (T-491, `core/ideas/system_status.py`): `GET /api/system/status`, schema `mm.system_status.v1`,
+- **Platform health** (T-491, `core/ideas/system_status.py`): `GET /api/ideas/system/status`, schema `mm.system_status.v1`,
   always HTTP 200, read-only, cached `SYSTEM_STATUS_CACHE_SECONDS` (5 s; callers never wait, a refresh serves the old
   snapshot with `refreshing: true`), each source in a worker thread with its own timeout (2 s). Sources `workers`,
   `services`, `kite`, `data`, `incidents`, `watchdog`, `http_5xx`, each `OK | WARN | FAULT | UNAVAILABLE` with
   `observed_at`, `age_seconds`, `reason`; `overall` is FAULT if any source is, else DEGRADED on any WARN or UNAVAILABLE.
   Nothing reads OK without evidence; UNAVAILABLE shows as unknown, never green. Alarm codes: `WORKER_NOT_READY`,
   `WORKER_DEGRADED`, `SERVICE_DOWN`, `KITE_EXPIRED`, `INCIDENT_NEEDS_HUMAN`, `WATCHDOG_STALE`.
-- **Slow pages and APIs** (T-1661, `shared/observability/page_timing.py`): `GET /api/operations/slow`, schema
+- **Slow pages and APIs** (T-1661, `shared/observability/page_timing.py`): `GET /api/ideas/operations/slow`, schema
   `mm.operations_slow.v1`, cached 30 s. Items: `page` (settled time from the web beacon `core/web/lib/page-timing.js`),
   `read` (a browser `/api/*` read), `api` (a service route from `http_request` rows); streams are never items. Over
   budget = sample-weighted p95 above the budget in `core/config/ui/perf-budget.json` with enough samples; INCIDENT =
@@ -415,8 +415,8 @@ inventory test):
 | Web Next.js pages | 15 | — | web client views |
 | Web Next.js API | 0 pages | 12 across 9 route modules | same-origin controllers |
 | Server FastAPI | — | 116 declarations | Server |
-| Orchestrator FastAPI | — | 154 declarations | Orchestrator |
-| Trade Tracker FastAPI | — | 28 declarations | Tracker |
+| Orchestrator FastAPI | — | 156 declarations | Orchestrator |
+| Trade Tracker FastAPI | — | 30 declarations | Tracker |
 | Insight Data FastAPI | — | 38 declarations | Insight Data |
 
 Waves: 1, the Settings credential save: Complete as part of the broker feature extraction.
@@ -424,5 +424,5 @@ Waves: 1, the Settings credential save: Complete as part of the broker feature e
 DTOs.
 The migration remains incomplete: waves 3–6 are still open (portfolio and trades, market insight and charts, the
 remaining pages, the Python routers).
-The migration is complete only when all 15 pages and all 348 declared HTTP handlers are accounted for in their target
+The migration is complete only when all 15 pages and all 352 declared HTTP handlers are accounted for in their target
 layers.

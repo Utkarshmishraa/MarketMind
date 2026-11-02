@@ -1,5 +1,5 @@
 """T-965 (T-912 #12): index data has one source, Insight (market_data/api.py GET /api/market/indices), and one proxy,
-the Orchestrator's /api/market/indices (which adds its verdict and age). The server's /broker/kite/dashboard/indices is
+the Orchestrator's /api/market/indices (which adds its verdict and age). The server's /kite/dashboard/indices is
 NOT a second copy of the index levels: it is the index catalogue (instrument list + verified member lists) the
 dashboard's index picker reads. This contract keeps it that way."""
 import re
@@ -32,11 +32,11 @@ def test_server_serves_and_reads_no_index_levels():
 def test_insight_is_the_source_and_the_orchestrator_the_one_proxy():
     assert '@app.get("/api/market/indices")' in _text(MIA_ROOT / "market_data" / "api.py")
     orchestrator = _text(MIA_ROOT / "ideas" / "api.py")
-    assert '@app.get("/api/market/indices")' in orchestrator and "market.fetch_kite_indices()" in orchestrator   # T-2144: the one market client
+    assert '@app.get("/api/ideas/market/indices")' in orchestrator and "market.fetch_kite_indices()" in orchestrator   # T-2144: the one market client
     # the browser reads the index levels from the Orchestrator relay, never through the server
     # T-1266: one shared reader (hooks/useMarketIndices.ts, one React Query key); the shell and the Dashboard use it
     reader = _text(WEB_ROOT / "hooks" / "useMarketIndices.ts")
-    assert re.search(r"(orchestratorBaseUrl\(\)|ORCHESTRATOR_URL)\}?/api/market/indices", reader)
+    assert re.search(r"(orchestratorBaseUrl\(\)|ORCHESTRATOR_URL)\}?/api/ideas/market/indices", reader)
     for user in ("lib/use-shell-status.js", "components/dashboard/useDashboardData.js"):
         assert "useMarketIndices" in _text(WEB_ROOT / user), user
 
@@ -54,12 +54,12 @@ def test_server_catalogue_route_passes_the_catalogue_through_unchanged(monkeypat
     app = FastAPI()
     app.include_router(broker_controller.router)
     client = TestClient(app)
-    assert client.get("/broker/kite/dashboard/indices").json() == body
+    assert client.get("/kite/dashboard/indices").json() == body
 
     def down():
         raise ValueError("Market data service returned an invalid NSE instrument catalogue")
     monkeypatch.setattr(dashboard_market, "catalogue", down)
-    assert client.get("/broker/kite/dashboard/indices").status_code == 503
+    assert client.get("/kite/dashboard/indices").status_code == 503
 
     hook = _text(WEB_ROOT / "components" / "dashboard" / "useDashboardData.js")   # useIndexCatalogue
     assert "getDashboardMarket('indices')" in hook and "data?.indices" in hook

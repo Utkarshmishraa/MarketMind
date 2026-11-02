@@ -5,7 +5,7 @@
 // Decisions' token guard answers 401 before any route code when the token is missing; with the token, FastAPI rejects
 // the array at body validation with 422 (detail = a list of errors) before the handler runs. So 422 proves the proxy
 // reached ideas AND the token was accepted, and no acknowledgement can be written. Every other answer fails.
-const PROBE_PATH = '/api/ideas/api/ideas/alerts/ack';
+const PROBE_PATH = '/api/ideas/alerts/ack';
 const PROBE_BODY = '[]';
 
 function classifyWriteProbe(status, body) {

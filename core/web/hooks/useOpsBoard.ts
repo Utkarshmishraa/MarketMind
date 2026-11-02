@@ -1,5 +1,5 @@
 'use client';
-// T-1214: the AI admin board's one read, GET /api/operations/board on the Orchestrator (T-1216, core/orchestrator/
+// T-1214: the AI admin board's one read, GET /api/ideas/operations/board on the Orchestrator (T-1216, core/orchestrator/
 // ops_board.py: one cached single-flight aggregation). Typed from that response (schema mm.operations_board.v1): a
 // header (overall, degrading ids, Kite usage, watchdog, incidents), one card per system (the AI card included) and the
 // AI section. The server decides every state, including DEGRADING and UNAVAILABLE; pages only show them. A body with
@@ -91,7 +91,7 @@ export interface OpsBoard {
 export const OPS_BOARD_POLL_MS = 15_000;
 
 export async function fetchOpsBoard(): Promise<OpsBoard> {
-  const body = await getJson<OpsBoard>(`${orchestratorBaseUrl()}/api/operations/board`, {maxAgeMs: OPS_BOARD_POLL_MS * 0.8});
+  const body = await getJson<OpsBoard>(`${orchestratorBaseUrl()}/api/ideas/operations/board`, {maxAgeMs: OPS_BOARD_POLL_MS * 0.8});
   if (!body || body.schema !== OPS_BOARD_SCHEMA) throw new Error('Operations board answered an unknown schema');
   return body;
 }

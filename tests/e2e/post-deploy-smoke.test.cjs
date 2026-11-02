@@ -110,7 +110,7 @@ fetch('/api/broken').catch(() => {});
 function fakeApp(monitor) {
   let n = 0;
   const server = http.createServer((req, res) => {
-    if (req.method === 'POST' && req.url === '/api/ideas/api/ideas/alerts/ack') {
+    if (req.method === 'POST' && req.url === '/api/ideas/alerts/ack') {
       res.writeHead(422, {'Content-Type': 'application/json'}); res.end('{"detail":[]}'); return;
     }
     if (req.url === '/dashboard') { res.writeHead(200, {'Content-Type': 'text/html'}); res.end(PAGE); return; }

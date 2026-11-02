@@ -75,12 +75,12 @@ def test_browser_telemetry_batch_is_accepted_and_bad_rows_are_counted(tmp_path):
              'data': {'status': 200, 'duration_ms': 5}} for i in range(3)]
     rows.append({'event_id': 'bad', 'service': 'NOPE', 'event': 'x', 'timestamp': now})
     with TestClient(app) as client:
-        done = client.post('/api/operations/events', json=rows)
+        done = client.post('/api/ideas/operations/events', json=rows)
         assert done.status_code == 200 and done.json() == {'status': 'accepted', 'accepted': 3, 'rejected': 1}
-        assert client.post('/api/operations/events', json=rows[0]).status_code == 200      # single object still fine
-        assert client.post('/api/operations/events', json=[rows[3]]).status_code == 422     # nothing valid in the batch
-        assert client.post('/api/operations/events', json=[]).status_code == 422
-        assert client.post('/api/operations/events', json=rows * 40).status_code == 422     # more than the batch cap
+        assert client.post('/api/ideas/operations/events', json=rows[0]).status_code == 200      # single object still fine
+        assert client.post('/api/ideas/operations/events', json=[rows[3]]).status_code == 422     # nothing valid in the batch
+        assert client.post('/api/ideas/operations/events', json=[]).status_code == 422
+        assert client.post('/api/ideas/operations/events', json=rows * 40).status_code == 422     # more than the batch cap
     assert len(ops.events()) == 3
 
 

@@ -1,4 +1,4 @@
-// T-1217 / T-1219: the AI board's mapper. It turns GET /api/operations/board (mm.operations_board.v1, typed in
+// T-1217 / T-1219: the AI board's mapper. It turns GET /api/ideas/operations/board (mm.operations_board.v1, typed in
 // hooks/useOpsBoard.ts, built by core/orchestrator/ops_board.py) into the words and formatted numbers the dumb
 // primitives show. Formatting only: every state (health, DEGRADING, freshness over budget, AI UNAVAILABLE) is decided
 // by the server and passed through; nothing here compares, sums or thresholds a number.

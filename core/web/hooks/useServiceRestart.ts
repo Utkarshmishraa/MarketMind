@@ -1,6 +1,6 @@
 'use client';
 // T-1519 (owner 23 Oct: "if any service is failing user should get details on how to restart it or just a button for
-// it"): System › Health's Restart button. GET /api/system/restart on decisions = what the host watchdog allows (its
+// it"): System › Health's Restart button. GET /api/ideas/system/restart on decisions = what the host watchdog allows (its
 // restarts.json: each service's cost and exact command, the rules, the latest results) and the request still waiting.
 // POST asks for ONE restart: the web write proxy (T-1190) adds the service token server-side; decisions validates and
 // writes one request file; only the host watchdog runs `docker restart`. The browser never runs anything itself.
@@ -46,7 +46,7 @@ export interface RestartState {
 export const RESTART_POLL_MS = 15_000;
 export const RESTART_PENDING_POLL_MS = 5_000;   // while a request waits, re-read until the watchdog has decided it
 
-const url = () => `${orchestratorBaseUrl()}/api/system/restart`;
+const url = () => `${orchestratorBaseUrl()}/api/ideas/system/restart`;
 
 async function readBody(response: Response): Promise<unknown> {
   try { return await response.json(); } catch { return null; }

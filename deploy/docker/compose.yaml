@@ -65,7 +65,7 @@ x-python-defaults: &python-defaults
     MIA_LOG_FORMAT: text   # T-1138: docker logs read as plain sentences; structured events go to the central collector
     MIA_KITE_LIMITER_DIR: /var/lib/mia/kite-limiter
     # T-770: the Operations collector, not each container's own loopback.
-    MARKET_TELEMETRY_URL: http://ideas:8001/api/operations/events
+    MARKET_TELEMETRY_URL: http://ideas:8001/api/ideas/operations/events
     # Provenance: the commit the image was built from (images carry no git), stamped on every decision.
     MARKETMIND_BUILD_SHA: ${MARKETMIND_BUILD_SHA:-}
   logging: &bounded-logging
@@ -394,7 +394,7 @@ services:
       MARKETMIND_RESTART_REQUESTS_DIR: /var/lib/mia/restart-requests   # T-1519: the one file ideas writes for the watchdog
       MARKETMIND_AI_MODE: ${MARKETMIND_AI_MODE:-on-demand}
       MARKETMIND_WEB_PORT: ${MARKETMIND_WEB_PORT:-4000}   # T-1603: the published web port, for the Desk redirect (api.py web_desk_url)
-      PERF_CAPTURE_ENABLED: ${PERF_CAPTURE_ENABLED:-0}   # T-1661: deploy/ops.conf's dev perf capture switch (/api/operations/slow)
+      PERF_CAPTURE_ENABLED: ${PERF_CAPTURE_ENABLED:-0}   # T-1661: deploy/ops.conf's dev perf capture switch (/api/ideas/operations/slow)
       # T-1392 Test a day: the run requests ideas writes (its own volume) and the run folders jobs writes (jobs-state,
       # read-only here); the change freeze from deploy/ops.conf FREEZE_START / FREEZE_END (Run-Docker.ps1; unset = the
       # whole trading day is held)

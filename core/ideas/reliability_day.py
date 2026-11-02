@@ -1,4 +1,4 @@
-"""T-2443 (reliability review 30 Oct, section 3): GET /api/operations/reliability, the daily reliability numbers for
+"""T-2443 (reliability review 30 Oct, section 3): GET /api/ideas/operations/reliability, the daily reliability numbers for
 the trader on System > Health ("Daily reliability").
 
 Six measures of one trading session (``?day=YYYY-MM-DD``, default the session ``shared.session.session_of(now)``
@@ -627,7 +627,7 @@ class ReliabilityView:
 def build_router(view: ReliabilityView) -> APIRouter:
     router = APIRouter()
 
-    @router.get("/api/operations/reliability")
+    @router.get("/api/ideas/operations/reliability")
     async def get_reliability(day: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")) -> dict[str, Any]:
         """T-2443: the day's reliability numbers (freshness at decision time, alert quality, capture, deploys, first
         reads after a restart), from recorded data only. Read-only."""

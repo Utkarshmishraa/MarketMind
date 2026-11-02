@@ -20,7 +20,7 @@ export function recordRequest({path,method,status,duration_ms,request_id}) {
   if(typeof window==='undefined')return;
   let safePath;
   try{safePath=new URL(path,window.location.origin).pathname;}catch{return;}
-  if(safePath.includes('/api/operations'))return;
+  if(safePath.includes('/api/ideas/operations'))return;
   const id=request_id||randomId();
   const kept=keepRate({method,status,duration_ms,request_id:id});
   if(kept===null)return;
@@ -35,7 +35,7 @@ export function recordEvent(event,data){
   pending.push({event_id:randomId(),timestamp:new Date().toISOString(),service:'CLIENT',event,request_id:randomId(),data});
 }
 async function post(base,body,keepalive=false){
-  return fetch(`${base}/api/operations/events`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),...(keepalive?{keepalive:true}:{})});
+  return fetch(`${base}/api/ideas/operations/events`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),...(keepalive?{keepalive:true}:{})});
 }
 export async function flush({keepalive=false}={}){
   if(flushing||!pending.length)return;flushing=true;

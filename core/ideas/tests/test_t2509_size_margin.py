@@ -4,7 +4,7 @@ option selling, futures and shorts; option buying keeps cash per lot. The app ne
 Old code: idea_sizing had no ``margin`` input, every non-option-buy card read "margin: outside the read-only
 allowlist", POST /risk-budget/size served no margin_per_lot / margin_as_of / margin_source, and it served kelly_full /
 kelly_fractional / alternatives. T-2518: the calculation is asked of market-data (the one Kite caller), no longer of the
-server's /broker/kite/order-margin. Mocked market-data (httpx.MockTransport), no Kite, no network, no orders."""
+server's /kite/order-margin. Mocked market-data (httpx.MockTransport), no Kite, no network, no orders."""
 from __future__ import annotations
 
 import asyncio
@@ -16,7 +16,7 @@ from ideas import risk_budget as rb
 from ideas import risk_budget_router as rbr
 
 CFG = {"allowance": {"include_costs": True, "include_slippage": True}, "expectancy": {"wilson_z": 1.96},
-       "equity": {"source_url": "http://127.0.0.1:8000/broker/kite/margins", "timeout_seconds": 3}}
+       "equity": {"source_url": "http://127.0.0.1:8000/kite/margins", "timeout_seconds": 3}}
 CAP = {"base": 500000.0, "source": "KITE_MARGINS", "live_cash": 400000.0, "unavailable": {}, "notes": []}
 MARGIN = {"per_lot": 119000.5, "as_of": "2026-10-30T10:00:00+05:30", "source": "KITE_ORDER_MARGINS"}
 
@@ -95,7 +95,7 @@ def test_fetch_asks_market_data_for_one_lot_with_the_segment_product(monkeypatch
     _server(monkeypatch, calls=calls)
     got = _fetch()
     assert got == {"per_lot": 119000.5, "as_of": MARGIN["as_of"], "source": "KITE_ORDER_MARGINS", "product": "NRML"}
-    # T-2518 (old code: the server's http://127.0.0.1:8000/broker/kite/order-margin): market-data, caller-tagged
+    # T-2518 (old code: the server's http://127.0.0.1:8000/kite/order-margin): market-data, caller-tagged
     assert len(calls) == 1 and calls[0].method == "GET"
     assert str(calls[0].url).startswith(MARKET_DATA + "/api/kite/order-margin?")
     assert calls[0].headers.get("x-marketmind-caller") == "orchestrator"

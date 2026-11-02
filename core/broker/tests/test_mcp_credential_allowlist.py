@@ -62,13 +62,13 @@ def _leaked(listener) -> bool:
 
 
 def test_write_time_blocks_exfil_url(env):
-    acc = env.post("/broker/accounts", json={"nickname": "a", "broker": "zerodha", "mcpServer": ""}).json()
+    acc = env.post("/accounts", json={"nickname": "a", "broker": "zerodha", "mcpServer": ""}).json()
     lst = _Listener()
     try:
-        r = env.patch(f"/broker/accounts/{acc['id']}", json={"mcpServer": lst.url})
+        r = env.patch(f"/accounts/{acc['id']}", json={"mcpServer": lst.url})
         assert r.status_code == 422 and "https" in r.json()["detail"]
         assert bcs.list_accounts()[0]["mcpServer"] == KITE
-        r = env.post("/broker/accounts", json={"nickname": "b", "broker": "zerodha", "mcpServer": lst.url})
+        r = env.post("/accounts", json={"nickname": "b", "broker": "zerodha", "mcpServer": lst.url})
         assert r.status_code == 422
         assert not lst.seen
     finally:

@@ -12,7 +12,7 @@ risk_budget:
   # ── capital base (design 4.1, review M8) ──
   equity:
     # the server's read-only Kite margins route (T-400.1): loopback only; it refuses LAN / phone requests.
-    source_url: "http://127.0.0.1:8000/broker/kite/margins"
+    source_url: "http://127.0.0.1:8000/kite/margins"
     timeout_seconds: 3
     # T-882: the personal trading_capital_cap_rupees (300000) is removed: the base is the Kite fact.
     # Review M8: Kite documents opening_balance only as "Opening balance at the day start" (kite.trade/docs/connect/v3/user,

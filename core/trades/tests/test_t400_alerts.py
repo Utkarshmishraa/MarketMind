@@ -43,17 +43,17 @@ class Up:
         self.atr = {"15m": 38.0}
         self.bar_close: dict = {}                 # last CLOSED bar's close per timeframe (T-2005)
         self.inbox: list[dict] = []
-        self.gtts: list[dict] | None = None      # /broker/kite/gtts items (None = endpoint absent, 404)
+        self.gtts: list[dict] | None = None      # /kite/gtts items (None = endpoint absent, 404)
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
         stamp = self.clock.astimezone(timezone.utc).isoformat()
-        if path == "/broker/kite/positions":
+        if path == "/kite/positions":
             if self.server_down:
                 return httpx.Response(503, json={"detail": "Kite session not valid on this machine today (T-207)"})
             return httpx.Response(200, json={"status": "AVAILABLE", "as_of": stamp, "day": [],
                                              "open": [r for r in self.rows if r["quantity"]], "net": self.rows})
-        if path == "/broker/kite/trade-journal":
+        if path == "/kite/trade-journal":
             return httpx.Response(200, json={"status": "AVAILABLE", "items": self.fills})
         if path == "/api/ideas/risk-budget":
             return httpx.Response(200, json=self.budget)
@@ -70,7 +70,7 @@ class Up:
                 "method": "test", "config_version": "t", "entry_price": 120.0,
                 "trailing": {"mode": "off", "trailing_stop": 96.0, "moved": False, "state": {}},
                 "risk": {"rupees_to_stop": 1560.0, "reward_risk_t1": 1.25}})
-        if path == "/broker/kite/gtts" and self.gtts is not None:
+        if path == "/kite/gtts" and self.gtts is not None:
             return httpx.Response(200, json={"status": "AVAILABLE", "as_of": stamp, "items": self.gtts})
         if path == "/api/ideas/inbox/personal-events":
             self.inbox.append(json.loads(request.content))

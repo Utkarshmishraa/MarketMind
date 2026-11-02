@@ -49,7 +49,7 @@ test('settled = no app data read in flight for 1 s; a slow image or font never h
   const timing = trackQuiet(page, {quietMs: smoke.SETTLED_QUIET_MS, capMs: 20000, now: clock.now, setTimer: clock.setTimer,
     counts: r => smoke.isApiRead(r.url(), base)});
   const font = req(`${base}/_next/static/font.woff2`, 'font');
-  const read = req(`${base}/api/ideas/api/ideas/atm-signals`);
+  const read = req(`${base}/api/ideas/atm-signals`);
   page.emit('request', font);
   page.emit('request', read);
   const done = timing.wait();
@@ -70,7 +70,7 @@ test('settled = no app data read in flight for 1 s; a slow image or font never h
 });
 
 test('a read is named by its route (service prefix, ids dropped, ?view kept) and budgeted from the one config', () => {
-  assert.equal(smoke.readName('http://x/api/ideas/api/ideas/atm-signals?limit=5'), 'atm-signals');
+  assert.equal(smoke.readName('http://x/api/ideas/atm-signals?limit=5'), 'atm-signals');
   assert.equal(smoke.readName('http://x/api/ideas/monitor?view=alerts'), 'monitor?view=alerts');
   assert.equal(smoke.readName('http://x/api/trades/123'), 'trades');
   assert.equal(smoke.readName('http://x/api/market/indices'), 'indices');

@@ -1,7 +1,7 @@
 """T-2443: the recorder's day summary says how many session MINUTES each dataset holds. Before, it counted chain
 snapshots only, and the recorder stores the two nearest expiries every minute, so 'snapshots' was about twice the
 minutes captured and the index strip had no count at all. The daily reliability numbers (decisions'
-GET /api/operations/reliability) read these through GET /api/snapshots/status. Temporary database, no Kite."""
+GET /api/ideas/operations/reliability) read these through GET /api/snapshots/status. Temporary database, no Kite."""
 from datetime import datetime, timedelta
 
 from market_data.options import IST

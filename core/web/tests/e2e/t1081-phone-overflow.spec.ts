@@ -40,10 +40,10 @@ async function mockBackends(page: import('@playwright/test').Page) {
   });
 
   // Trades: the long order and trade identifiers reproduce the narrow fills-table case.
-  await page.route('**/api/trades/api/trades/personal/positions*', route => route.fulfill(json({as_of: AT, items: [POSITION], day: {realised: 0, unrealised: 87.5, open_legs: 1}, sync: {last_ok_sync_at: AT, last_sync_status: 'OK', market: 'OPEN'}})));
-  await page.route('**/api/trades/api/trades/personal/trades*', route => route.fulfill(json({items: [], totals: null})));
-  await page.route('**/api/trades/api/trades/personal/prices*', route => route.fulfill(json({items: [], quote: {state: 'SIMULATED', label: 'simulated fixture'}})));
-  await page.route('**/api/ideas/api/ideas/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, realised_net: 0, open_risk: 0, used: 0, legs: []})));
+  await page.route('**/api/trades/personal/positions*', route => route.fulfill(json({as_of: AT, items: [POSITION], day: {realised: 0, unrealised: 87.5, open_legs: 1}, sync: {last_ok_sync_at: AT, last_sync_status: 'OK', market: 'OPEN'}})));
+  await page.route('**/api/trades/personal/trades*', route => route.fulfill(json({items: [], totals: null})));
+  await page.route('**/api/trades/personal/prices*', route => route.fulfill(json({items: [], quote: {state: 'SIMULATED', label: 'simulated fixture'}})));
+  await page.route('**/api/ideas/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, realised_net: 0, open_risk: 0, used: 0, legs: []})));
   await page.route('**/api/trades/analytics*', route => route.fulfill(json({period: {}, coverage: {}, overview: {}, equity: [], calendar: [], fixes: [], behaviour: [], limitations: ['Simulated fixture.']})));
 
   // Insight: use the repository's deterministic mock fixture set; no service or market connection is used.
@@ -62,7 +62,7 @@ async function mockBackends(page: import('@playwright/test').Page) {
   await page.route('**/api/ideas/backtest/families*', route => route.fulfill(json(FAMILIES)));
 
   // Charts: static group labels plus a deliberately long idea label, with empty simulated candles.
-  await page.route('**/api/ideas/api/ideas/ideas*', route => route.fulfill(json({items: [{idea_id: 'phone-idea',
+  await page.route('**/api/ideas/ideas*', route => route.fulfill(json({items: [{idea_id: 'phone-idea',
     status: 'ACTIVE', underlying: 'NIFTY', kind: 'OPTION',
     opened_session: '2026-10-19', entry_at: AT,
     contract: {display_name: 'NIFTY OCT CONTRACT NAME THAT STAYS LONG ON A PHONE WIDTH', tradingsymbol: 'NIFTY26OCT25200CE', exchange: 'NFO'}}]})));
@@ -70,7 +70,7 @@ async function mockBackends(page: import('@playwright/test').Page) {
   // T-1510: the Charts list is the Desk list (the idea is a Decide now card, the leg a My trades row)
   await mockDeskList(page, {positions: [POSITION], ideas: [{idea_id: 'phone-idea', status: 'ACTIVE', underlying: 'NIFTY', symbol: 'NIFTY', kind: 'OPTION', entry_at: AT,
     contract: {display_name: 'NIFTY OCT CONTRACT NAME THAT STAYS LONG ON A PHONE WIDTH', tradingsymbol: 'NIFTY26OCT25200CE', exchange: 'NFO'}}]});
-  await page.route('**/broker/kite/trade-journal*', route => route.fulfill(json({status: 'SIMULATED', as_of: AT, items: []})));
+  await page.route('**/kite/trade-journal*', route => route.fulfill(json({status: 'SIMULATED', as_of: AT, items: []})));
   await page.route('**/zerodha/candles/history*', route => route.fulfill(json({source: 'SIMULATED', candles: []})));
 }
 

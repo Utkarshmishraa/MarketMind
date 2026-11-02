@@ -20,7 +20,7 @@
 //               long as the connection did). Each stream opened during the view is reported here as connection health:
 //               {path, first_event_ms (from opening to its first event, null while none came), errors}, never judged
 //               against a read budget.
-// and queues ONE page_timing event through lib/telemetry.js (POST /api/operations/events, its T-586 rule: nothing is
+// and queues ONE page_timing event through lib/telemetry.js (POST /api/ideas/operations/events, its T-586 rule: nothing is
 // sent while the tab is hidden). Every view is kept (one trader: a few hundred small events a day). A view the tab spent
 // hidden is dropped (background timers make its timing meaningless). No cookie, token, query value or body is read or
 // sent. The Desk (/orchestrator) is a framed page: its reads happen inside the frame and are not seen here.
@@ -42,7 +42,7 @@ const TICK_MS = 250;
 export function readPath(url, origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost') {
   let u;
   try { u = new URL(String(url), origin); } catch { return null; }
-  if (u.origin !== origin || !READ.test(u.pathname) || u.pathname.includes('/api/operations')) return null;
+  if (u.origin !== origin || !READ.test(u.pathname) || u.pathname.includes('/api/ideas/operations')) return null;
   return u.pathname;
 }
 

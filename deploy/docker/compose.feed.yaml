@@ -59,7 +59,7 @@ services:
       MARKETMIND_DOCKER_NETWORK: "1"
       MIA_LOG_FORMAT: text
       MIA_KITE_LIMITER_DIR: /var/lib/mia/kite-limiter
-      MARKET_TELEMETRY_URL: http://ideas:8001/api/operations/events
+      MARKET_TELEMETRY_URL: http://ideas:8001/api/ideas/operations/events
       MARKETMIND_BUILD_SHA: ${MARKETMIND_BUILD_SHA:-}
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
       SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env

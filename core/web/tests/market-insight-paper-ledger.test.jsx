@@ -36,11 +36,10 @@ describe('paper ledger view contract', () => {
       await fetchLedgerSession(fetcher, '2026-10-16', 'REPLAY');
     } finally { vi.unstubAllGlobals(); }
     // T-1757: through the decisions proxy prefix, never the deleted bare same-origin /api/ideas rewrite
-    const base = '/api/ideas';
     expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
-      `${base}/api/ideas/paper-ledger?kind=LIVE`,
-      `${base}/api/ideas/paper-ledger?kind=REPLAY`,
-      `${base}/api/ideas/paper-ledger/sessions/2026-10-16?kind=REPLAY`,
+      '/api/ideas/paper-ledger?kind=LIVE',
+      '/api/ideas/paper-ledger?kind=REPLAY',
+      '/api/ideas/paper-ledger/sessions/2026-10-16?kind=REPLAY',
     ]);
     for (const [, init] of fetcher.mock.calls) expect(init).toMatchObject({method: 'GET', cache: 'no-store'});
   });

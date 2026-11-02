@@ -3,10 +3,12 @@
 // lib/front-door.cjs). The browser always uses this origin's proxy prefixes /api/<service> (T-129, T-771; T-1575: the web
 // app is the only published port; T-2508 R2: the prefix names the service); server-side code (SSR, route handlers) uses
 // the internal service origin.
-import { proxyPrefix, proxyTarget, serverBackend } from './front-door.cjs';
+import { browserBase, proxyTarget, serverBackend, servicePath } from './front-door.cjs';
 
 const isServer = () => typeof window === 'undefined';
-const baseUrl = (name) => (isServer() ? serverBackend(name) : proxyPrefix(name));
+// T-2681: what a caller puts before a service's own path: in the browser '' for ideas and trades (their own paths are
+// /api/ideas/..., /api/trades/...) and /api/broker for the broker; on the server the internal origin
+const baseUrl = (name) => (isServer() ? serverBackend(name) : browserBase(name));
 
 export const serverBaseUrl = () => baseUrl('broker');
 export const orchestratorBaseUrl = () => baseUrl('ideas');
@@ -20,14 +22,16 @@ export const isLoopbackHostname = (name) => ['localhost', '127.0.0.1', '[::1]', 
 export const isTailnetHostname = (name) => /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+ts\.net$/i.test(String(name || '').trim());
 export const isTrustedAppHostname = (name) => isLoopbackHostname(name) || isTailnetHostname(name);
 
-// A /api/<service>/<path> call: unchanged in the browser (the proxy prefix), the service's internal origin + /<path> on the
-// server (SSR); anything else is unchanged.
+// A /api/<service>/<route> call: unchanged in the browser, the service's internal origin + its own path on the server
+// (SSR); anything else is unchanged.
 export function backendUrl(input) {
-  if (typeof input !== 'string') return input;
-  const target = proxyTarget(input.split('?')[0]);
+  if (typeof input !== 'string' || !isServer()) return input;
+  const cut = input.indexOf('?');
+  const pathname = cut < 0 ? input : input.slice(0, cut);
+  const target = proxyTarget(pathname);
   if (!target) return input;
-  const [service] = target;
-  return `${baseUrl(service)}${input.slice(proxyPrefix(service).length)}`;
+  const [service, rest] = target;
+  return `${serverBackend(service)}${servicePath(service, rest)}${cut < 0 ? '' : input.slice(cut)}`;
 }
 
 export function createReadTransport(fetcher, maxEntries = 100) {
@@ -40,8 +44,8 @@ export function createReadTransport(fetcher, maxEntries = 100) {
     }
     // Streaming, caller-cancellable requests, and live market snapshots do not share a transport response cache.
     // React Query owns the market/indices cache so its refresh and polling requests reach the source.
-    // T-2508 R2: the broker's own /broker/* reads (accounts, Kite status), not every read through the /api/broker proxy
-    if (init.signal || /stream|live-prices|market-state|\/broker\/broker\/|:\d+\/broker\/|market\/indices/.test(String(url))) return fetcher(url, init);
+    // T-2508 R2 / T-2681: the broker's account and Kite reads (accounts, active, Kite status), not every broker read
+    if (init.signal || /stream|live-prices|market-state|(?:\/api\/broker|:\d+)\/(?:kite|accounts|active)(?:[/?]|$)|market\/indices/.test(String(url))) return fetcher(url, init);
     const key = String(url);
     const hit = cache.get(key);
     if (hit && Date.now() - hit.at < 15000) return hit.response.clone();
