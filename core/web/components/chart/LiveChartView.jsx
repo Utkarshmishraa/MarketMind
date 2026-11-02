@@ -414,7 +414,7 @@ export function LiveChartView(p) {
                 <TimeframeWhy range={p.range} />
                 <p className={styles.disclaimer} data-testid="live-chart-disclaimer">
                   Research and monitoring only; not a buy or sell signal. Kite candles via the MarketMind server (forming candle from
-                  WebSocket ticks); indicators and levels use closed candles; all lines are read-only. Your trades: Trade Tracker fills, first in first out; P&amp;L before charges.
+                  WebSocket ticks); indicators and levels use closed candles; all lines are read-only. Your trades: recorded fills, first in first out; P&amp;L before charges.
                 </p>
               </details>
             </div>

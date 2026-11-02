@@ -260,8 +260,8 @@ export function indicatorRules({ indexSeries, timeframe }) {
   const rule = (ok, reason = '') => ({ ok, reason });
   const weeklyReason = 'Weekly candles are built from daily: indicators are drawn on 1D only.';
   return {
-    volume: indexSeries ? rule(false, 'Volume: an index has no traded volume (T-364).') : rule(true),
-    vwap: indexSeries ? rule(false, 'VWAP: UNAVAILABLE for an index (no traded volume, T-364), also in an index option’s underlying view.')
+    volume: indexSeries ? rule(false, 'Volume: an index has no traded volume.') : rule(true),
+    vwap: indexSeries ? rule(false, 'VWAP: UNAVAILABLE for an index (no traded volume), also in an index option’s underlying view.')
       : !intraday ? rule(false, 'VWAP is intraday only (it restarts each IST session); not drawn on day or week candles.') : rule(true),
     other: weekly ? rule(false, weeklyReason) : rule(true),
   };
@@ -341,7 +341,7 @@ export function tradeLines(trade, fills, { basis = 'premium', journalOk = true }
   if (basis === 'underlying') {
     const inv = num(lv.underlying_invalidation);
     if (inv !== null) add('inv', `RULE INVALIDATION ${fixed(inv)} (underlying points)`, inv, MINE.inv);
-    else notes.push('No underlying invalidation in the Tracker data for this trade: not drawn.');
+    else notes.push('No underlying invalidation in your trade record for this trade: not drawn.');
     notes.push('Entry, stop and target lines are premium prices: they are drawn on the contract chart.');
     return { lines, notes };
   }
@@ -359,13 +359,13 @@ export function tradeLines(trade, fills, { basis = 'premium', journalOk = true }
     if (num(trade.exit_price) !== null) add('exit', `YOUR EXIT AVG ${fixed(trade.exit_price)}`, trade.exit_price, MINE.exit);
   }
   if (first !== null && first !== avg) add('first', `YOUR FIRST ENTRY ${fixed(first)}${carriedTag}`, first, MINE.first);
-  else if (first === null) notes.push('First entry price not in the Tracker data: anchor not drawn.');
+  else if (first === null) notes.push('First entry price not in your trade record: anchor not drawn.');
   // T-1311 (owner 22 Oct: "system should keep its own sl and mine for reference"): the rule's stop and targets are MIA's;
   // the broker GTT triggers and your own stop are YOUR. T-1529: ONE source, the Tracker's level_sources (every leg, open
   // or closed, carries it); without it the levels are UNAVAILABLE and nothing is drawn, never a guess from other fields.
   const src = trade.level_sources && typeof trade.level_sources === 'object' ? trade.level_sources : null;
   if (!src) {
-    notes.push('Levels UNAVAILABLE (no level block from the Tracker): stop and target lines not drawn.');
+    notes.push('Levels UNAVAILABLE (no level block in your trade record): stop and target lines not drawn.');
     return { lines, notes };
   }
   const mia = src.mia || {}, yours = src.yours || {};
@@ -376,13 +376,13 @@ export function tradeLines(trade, fills, { basis = 'premium', journalOk = true }
   const tag = (source, v) => (force && force.stop !== null && force.source === source && force.stop === v ? ' · IN FORCE' : '');
   const stopEntry = num(mia.initial_stop);
   if (stopEntry !== null) add('stopEntry', `${owner} STOP AT ENTRY ${fixed(stopEntry)}${tag('MIA_RULE', stopEntry)}`, stopEntry, MINE.stopEntry);
-  else notes.push('No stop recorded at entry in the Tracker data: not drawn.');
+  else notes.push('No stop recorded at entry in your trade record: not drawn.');
   const stopNow = num(mia.stop);
   if (stopNow !== null && stopNow !== stopEntry) {
     add('stopNow', force?.trail && force.trail.stop === stopNow ? `${force.trail.word.toUpperCase()} ${fixed(stopNow)} (not in force)`
       : `${owner} STOP NOW ${fixed(stopNow)}${mia.trailed ? ' (trailed)' : ''}${tag('MIA_RULE', stopNow)}`, stopNow, MINE.stopNow);
   }
-  else if (stopNow === null && trade.status === 'OPEN') notes.push('No current stop in the Tracker data: not drawn.');
+  else if (stopNow === null && trade.status === 'OPEN') notes.push('No current stop in your trade record: not drawn.');
   const own = num(yours.own_stop);
   if (own !== null) add('own', `YOUR OWN STOP ${fixed(own)} (your plan)${tag('USER_PLAN', own)}`, own, MINE.ownStop);
   (Array.isArray(mia.targets) ? mia.targets : []).slice(0, 3).forEach((t, i) => add(`t${i}`, `${owner} T${i + 1} ${fixed(t)}`, t, MINE.target));
