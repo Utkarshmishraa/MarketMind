@@ -102,6 +102,7 @@
   "/api/ideas/market/indices",
   "/api/ideas/market/quotes",
   "/api/ideas/market/regime",
+  "/api/ideas/monitored",
   "/api/ideas/nifty-context",
   "/api/ideas/observed-signals",
   "/api/ideas/operations/board",

@@ -44,6 +44,7 @@ import {DeskHelp, DeskTour, TourChip, useDeskKeys, useDeskTour} from './DeskKeys
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import {readLearn, writeLearn} from '@/components/shell/learn';
 import DeskOutsideWatchlist from './DeskOutsideWatchlist';   // T-2435 your watchlist of outside calls
+import DeskMonitored from './Monitored';   // T-2687 the ideas you chose to monitor and what happened after
 import AfterExitCard from './AfterExitCard';
 
 /** T-2507 (design 8.4.6): when this viewer last looked at the Desk (per-viewer convenience, this browser only): read once
@@ -282,6 +283,7 @@ export default function DeskApp() {
     isAcked={isAcked} laneFoot={lane => <CapLine lane={lane} test={test} />} since={lastLook} riskDay={reads.riskDay} />;
   const top = (
     <>
+      <DeskMonitored notAdded={actions.notAdded} />
       <DeskOutsideWatchlist />
       <div className={styles.switchbar} data-testid="desk-switch">
         <ReviewButton src={src} now={now} />

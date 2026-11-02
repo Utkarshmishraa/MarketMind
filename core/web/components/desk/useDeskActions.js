@@ -5,9 +5,24 @@
 // own review record (T-1657). Every write is one click (one
 // request per item at a time: a double click never sends a second POST). Nothing here places, modifies or cancels an
 // order; the server records and refuses remote writes on its own.
-import {useCallback, useRef, useState} from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
+import {useQueryClient} from '@tanstack/react-query';
+import {QUERY_KEYS} from '@/hooks/query-core';
 import {M, F, deskApi} from './desk-core';
 import {useDeskRefresh} from './useDeskReads';
+import {decisionFeedback} from './monitored-model';
+
+const NOT_ADDED_KEY = 'mm.desk.notAdded';   // this tab only (sessionStorage): what the owner saw refused today
+const NOT_ADDED_MAX = 20;
+function readNotAdded() {
+  try { const v = JSON.parse(globalThis.sessionStorage?.getItem(NOT_ADDED_KEY) || '[]'); return Array.isArray(v) ? v : []; }
+  catch { return []; }
+}
+function keepNotAdded(list) {
+  const kept = list.slice(0, NOT_ADDED_MAX);
+  try { globalThis.sessionStorage?.setItem(NOT_ADDED_KEY, JSON.stringify(kept)); } catch { /* storage blocked: kept in memory */ }
+  return kept;
+}
 
 async function post(url, body) {
   const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
@@ -22,6 +37,7 @@ async function post(url, body) {
 /** `readOnly`: a phone or a remote screen acts on nothing. Returns {feedback: Map key -> text, run(act, row, extra)}. */
 export function useDeskActions(readOnly) {
   const refresh = useDeskRefresh();
+  const client = useQueryClient();
   const busy = useRef(new Set());
   const [feedback, setFeedback] = useState(() => new Map());
   const [localAcks, setLocalAcks] = useState(() => new Set());
@@ -32,18 +48,26 @@ export function useDeskActions(readOnly) {
     try { await fn(); } finally { busy.current.delete(key); }
   };
   const API = deskApi();
+  // T-2687: a Monitor click that was NOT recorded (lapsed, refused, failed) stays listed with why until the page is
+  // closed (the row itself leaves the Desk at the next refresh); the Monitored card shows this list
+  const [notAdded, setNotAdded] = useState([]);
+  useEffect(() => { const kept = readNotAdded(); if (kept.length) setNotAdded(kept); }, []);   // after hydration
   const decide = (item, action) => once(`decide:${item.event_id}`, async () => {
     const key = `decide:${item.event_id}`;
     if (readOnly || item.test) return;
     say(key, '…');
+    let answer;
     try {
       const d = await post(`${API}/inbox/${encodeURIComponent(item.event_id)}/${action}?mode=live`, {note: ''});
-      say(key, `✓ ${d.status || action.toUpperCase()} · recorded only, nothing is ordered${d.link ? ' · now in Approved · waiting' : ''}`);
-      setTimeout(() => refresh('monitor'), 800);
-    } catch (e) {
-      const m = /^Already (APPROVED|REJECTED|LAPSED)\b/.exec(e.message || '');
-      say(key, m ? `ℹ Already ${m[1]} (decided earlier; nothing changed) · nothing is ordered` : `✗ ${e.message}`);
-      if (m) setTimeout(() => refresh('monitor'), 300);
+      answer = decisionFeedback(action, d, null);
+    } catch (e) { answer = decisionFeedback(action, null, e); }
+    say(key, answer.text);
+    if (answer.notAdded) {
+      const entry = {event_id: item.event_id, title: item.title || item.symbol || item.event_id, text: answer.text, at: new Date().toISOString()};
+      setNotAdded(list => keepNotAdded([entry, ...list.filter(x => x.event_id !== item.event_id)]));
+    } else {
+      setNotAdded(list => (list.some(x => x.event_id === item.event_id) ? keepNotAdded(list.filter(x => x.event_id !== item.event_id)) : list));
+      setTimeout(() => { refresh('monitor'); client.invalidateQueries({queryKey: QUERY_KEYS.monitored()}); }, 800);
     }
   });
   const ack = (g, row) => once(`ack:${g.id}`, async () => {
@@ -88,7 +112,7 @@ export function useDeskActions(readOnly) {
     try { return await post(`${API}/ideas/${encodeURIComponent(ideaId)}/process?mode=live`, body); }
     finally { processBusy.current.delete(ideaId); }
   };
-  return {feedback, localAcks, decide, ack, snooze, link, saveProcess};
+  return {feedback, localAcks, decide, ack, snooze, link, saveProcess, notAdded};
 }
 
 /** The feedback key of one step action (the text shown beside its buttons). */
