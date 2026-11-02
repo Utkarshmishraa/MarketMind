@@ -370,7 +370,7 @@ function DashboardLive({config}) {
   if (showLastClose) view.heatFresh = {...view.heatFresh, stale: false, closed: true,
     text: `last close · ${dayLabel(closeSnapshot.date)}`, title: `Company values from the last session close · ${dayLabel(closeSnapshot.date)}`};
   // T-1412: the day lines load after the page (their own read), drawn into a reserved box, so nothing shifts
-  const sparks = useIndexSparks(['NIFTY', 'BANKNIFTY'], LIVE_PHASES.includes(view.phase?.id));
+  const sparks = useIndexSparks(['NIFTY', 'BANKNIFTY'], LIVE_PHASES.includes(view.phase?.id), view.phase?.date || null);
   return <DashboardView view={view} ui={ui} set={set} universe={displayUniverse} now={now} sparks={sparks} aiHidden={aiHidden} drawPending={drawPending} />;
 }
 

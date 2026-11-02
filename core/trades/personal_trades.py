@@ -236,6 +236,21 @@ def quiet_since(now: datetime, cfg: PersonalConfig) -> datetime | None:
     return shared.session.quiet_since(now, sched) if sched is not None else None
 
 
+def quote_quiet_since(now: datetime, cfg: PersonalConfig) -> datetime | None:
+    """T-2665 (live 2 Nov: 451 HTTP 503 from ideas, 09:00-09:15 IST): the quote monitor's hold. quiet_since, and also
+    the pre-open of a trading day (before the CM continuous open, shared.session.session_open_at): the ideas quote routes
+    answer only in an active session, so a pre-open read is a 503 that marks the item DATA_DEGRADED every 2 s. In the
+    pre-open the hold is ``now`` (no quote read, the last observation stands); None while quotes are served."""
+    quiet = quiet_since(now, cfg)
+    if quiet is not None:
+        return quiet
+    sched = tracker_schedule(cfg)
+    if sched is None:
+        return None
+    opens = shared.session.session_open_at(now.astimezone(IST).date(), "CM_CAS", sched)
+    return now if opens is not None and now < opens else None
+
+
 def session_day(at: datetime, cfg: PersonalConfig) -> str:
     """T-2158: the trading session (ISO date) an instant belongs to, shared.session.session_of on the Tracker's
     calendar: a fill at 10:54 IST is that day's, a read at 00:20 / 06:30 IST is the previous session's. An unverified

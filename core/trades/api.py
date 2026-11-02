@@ -111,15 +111,16 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
 
     async def monitor_quotes():
         from trades.monitor import poll_once, poll_equity_once, QuoteCache
-        from trades.personal_trades import quiet_since
+        from trades.personal_trades import quote_quiet_since
         cache = QuoteCache()   # T-374 (M-005): one quote per key per TTL, shared by every tracked item
         base=os.getenv('ORCHESTRATOR_API_BASE_URL','http://127.0.0.1:8001').rstrip('/')
         async with httpx.AsyncClient(timeout=4) as client:
             while True:
                 supervisor.beat("monitor_quotes")   # T-261 heartbeat
-                # time-awareness audit G5 #5: while the market is quiet no quote is read (the last observation stands)
+                # time-awareness audit G5 #5: while the market is quiet no quote is read (the last observation stands);
+                # T-2665: nor in the pre-open, where the ideas quote routes answer 503 (not an active session)
                 now = datetime.now(timezone.utc)
-                quiet = quiet_since(now, _personal.cfg)
+                quiet = quote_quiet_since(now, _personal.cfg)
                 # T-1002: each half reports its pass, so days of failures raise one incident instead of only warnings.
                 try:
                     await poll_once(_repo,client,base,now=now,cache=cache,quiet=quiet)

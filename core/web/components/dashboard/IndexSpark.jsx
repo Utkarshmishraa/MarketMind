@@ -3,6 +3,7 @@
 // history the Charts page reads; one source), with the previous close as a dashed reference. The tile part is pure
 // (props in, markup out, like parts.jsx); useIndexSparks does the reading at the page level. Overlaid beside the price (no
 // layout height), so the tile never shifts when the line arrives; no data draws nothing, never a flat line.
+import {useQueryClient} from '@tanstack/react-query';
 import {useLiveQuery} from '@/lib/use-live-query';
 import { serverBaseUrl } from '@/lib/backend-transport';
 import styles from './Dashboard.module.css';
@@ -13,17 +14,38 @@ export const LIVE_PHASES = ['SESSION', 'AUCTION', 'POSTAUCTION'];
 /** {SYMBOL: closes[] | null(loading)} for the index tiles; refreshed every 5 min in session, read once when closed. */
 // T-1145: the lines are kept for SPARK_TTL_MS across mounts, so re-opening a page or tab draws them at once instead of
 // fetching and redrawing every time (the late redraw was the visible 'reload'). A live refresh still replaces them.
+// T-2667 (live 2 Nov): before today's first bar the broker's 1D read answers the LAST session (by design, for pre-open
+// and closed days), and a page that read it then kept that line in session: the end label showed the previous close
+// (23,053.1) while NIFTY traded at 23,296. In session only today's bars count (sparkCloses), the read is keyed by the
+// live day (the step from pre-open into the session reads at once) and re-read every minute while today's line is missing.
 const SPARK_TTL_MS = 5 * 60_000;
-export function useIndexSparks(symbols, live) {
+export const SPARK_WAIT_MS = 60_000;
+
+/** The closes the day line draws: in session only the bars of `day` (IST yyyy-mm-dd), otherwise the last session's. */
+export function sparkCloses(candles, {live = false, day = null} = {}) {
+  const rows = Array.isArray(candles) ? candles : [];
+  const shown = live && day ? rows.filter(c => String(c?.date || '').slice(0, 10) === day) : rows;
+  return shown.map(c => Number(c?.close)).filter(Number.isFinite);
+}
+
+/** The read's options (pure, tested): its key, and how often it re-reads given the lines it holds now. */
+export function sparkReadPlan(list, live, day, held) {
+  const waiting = live && list.some(s => !Array.isArray(held?.[s]) || held[s].length < 2);
+  return {key: ['index-sparks', list, live ? day : 'closed'], intervalMs: live ? (waiting ? SPARK_WAIT_MS : SPARK_TTL_MS) : 0};
+}
+
+export function useIndexSparks(symbols, live, day = null) {
   const list = (symbols || []).filter(Boolean);
-  const read = useLiveQuery({key: ['index-sparks', list], enabled: list.length > 0,
-    intervalMs: live ? SPARK_TTL_MS : 0, staleTime: SPARK_TTL_MS,
+  const client = useQueryClient();
+  const plan = sparkReadPlan(list, live, day, client.getQueryData(['index-sparks', list, live ? day : 'closed']));
+  const read = useLiveQuery({key: plan.key, enabled: list.length > 0,
+    intervalMs: plan.intervalMs, staleTime: SPARK_TTL_MS,
     queryFn: async () => Object.fromEntries(await Promise.all(list.map(async symbol => {
       const q = new URLSearchParams({symbol, interval: '5minute', range: '1D'}).toString();
       const res = await fetch(`${serverBaseUrl()}/zerodha/candles/history?${q}`, {cache: 'no-store'});
       if (!res.ok) throw new Error(`Index history HTTP ${res.status}`);
       const body = await res.json();
-      return [symbol, (Array.isArray(body?.candles) ? body.candles : []).map(c => Number(c?.close)).filter(Number.isFinite)];
+      return [symbol, sparkCloses(body?.candles, {live, day})];
     }))) });
   return read.data || {};
 }
