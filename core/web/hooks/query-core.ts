@@ -33,6 +33,7 @@ export const QUERY_KEYS = {
   paperLedger: (kind: 'LIVE' | 'REPLAY') => ['orchestrator', '/api/ideas/paper-ledger', kind] as const,
   outsideCalls: (weeks: number, months = 0) => ['orchestrator', '/api/ideas/outside-calls', weeks, months] as const,   // T-2218
   outsideWatchlist: () => ['orchestrator', '/api/ideas/outside-calls/watchlist'] as const,   // T-2435
+  monitored: () => ['orchestrator', '/api/ideas/monitored'] as const,   // T-2687 ideas you chose to monitor
   aiModel: ['ai-model'] as const,   // T-1221: GET /ai/model on the server (hooks/useAiModel.ts)
   news: (params: Record<string, string | number | boolean>) => ['news', params] as const,
   // T-1227: Personal trades (hooks/usePersonalTrades.ts) and Market insight (hooks/useMarketInsight.ts); the positions and

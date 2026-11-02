@@ -7,7 +7,9 @@ export function wsView(stream, rest = null) {
   if (!stream || stream.state === 'unreadable') return {text: 'WS ?', short: 'WS ?', tone: 'action', title: `Kite stream unreadable${stream?.reason ? `: ${stream.reason}` : ''}`};
   if (stream.connected) {
     const age = Number.isFinite(stream.lastTickAgeS) ? ` · last tick ${stream.lastTickAgeS} s ago` : '';
-    return {text: 'WS', short: 'WS', tone: 'ok', title: `Kite stream connected · ${stream.subscribed ?? '?'} symbols${age}`};
+    // T-2669: a connected stream whose engine is not READY says why (2 Nov: DEGRADED all afternoon, reason unseen)
+    const why = stream.engineReason ? ` · engine ${String(stream.engine || '').toLowerCase()}: ${stream.engineReason}` : '';
+    return {text: 'WS', short: 'WS', tone: 'ok', title: `Kite stream connected · ${stream.subscribed ?? '?'} symbols${age}${why}`};
   }
   return {text: 'WS down', short: 'WS down', tone: 'critical', title: `Kite stream ${stream.state || 'not connected'}`};
 }

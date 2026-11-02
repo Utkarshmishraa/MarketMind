@@ -156,6 +156,13 @@ class PassTuning:
     # UNCALIBRATED (settings_registry ops.ideas_fast_pass_degraded_after / ops.ideas_fast_pass_stall_seconds).
     degraded_after: int = 3
     stall_s: float = 180.0
+    # T-2686 (user review 2 Nov 2026): the scanner shortlist (stage 1, ideas/scanner_shortlist.py) ranks the universe on
+    # the fast pass's batch quote each minute; its top scanner_top_n go first in the screen lane every cycle. ORDER
+    # only, never a gate. UNCALIBRATED (settings registry ops.ideas_scanner_*).
+    scanner_top_n: int = 20
+    scanner_gap_pct: float = 1.0
+    scanner_volume_x: float = 1.5
+    scanner_rs_pct: float = 1.0
 
     @classmethod
     def from_env(cls, environ=None) -> "PassTuning":
@@ -181,4 +188,8 @@ class PassTuning:
                    first_yield_s=number("IDEAS_OPTION_FIRST_YIELD_SECONDS", cls.first_yield_s, 0),
                    stop_watch=str(env.get("IDEAS_STOP_WATCH", "true")).lower() in {"1", "true", "yes"},
                    degraded_after=int(number("IDEAS_FAST_PASS_DEGRADED_AFTER", cls.degraded_after, 1)),
-                   stall_s=number("IDEAS_FAST_PASS_STALL_SECONDS", cls.stall_s, 60))
+                   stall_s=number("IDEAS_FAST_PASS_STALL_SECONDS", cls.stall_s, 60),
+                   scanner_top_n=int(number("IDEAS_SCANNER_TOP_N", cls.scanner_top_n, 0)),
+                   scanner_gap_pct=number("IDEAS_SCANNER_GAP_PCT", cls.scanner_gap_pct, 0.1),
+                   scanner_volume_x=number("IDEAS_SCANNER_VOLUME_X", cls.scanner_volume_x, 0.5),
+                   scanner_rs_pct=number("IDEAS_SCANNER_RS_PCT", cls.scanner_rs_pct, 0.1))

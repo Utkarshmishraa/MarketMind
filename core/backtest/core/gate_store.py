@@ -81,7 +81,8 @@ STATUSES = ("PUBLISHED_PRIOR", "UNPROVEN", "DISABLED")
 # trades and the run bookkeeping change no result.
 VERSIONED_HERE = ("IMPLEMENTATION_FILES", "VERSIONED_CONFIG", "STATUSES", "VERSIONED_HERE", "load_strategies",
                   "_verdict_inputs", "implementation_version", "gate_config_version", "_versioned_source",
-                  "_versioned_source_of", "_blocks_source")   # T-1669: the AST walk and the risk/backtest parse
+                  "_meaning_of", "_ast_text", "_canonical_json", "_config_source",   # T-2641: hashing by meaning
+                  "_blocks_source")   # T-1669: the risk/backtest parse
 
 CELL_COLUMNS = ("scope", "symbol", "family", "side", "regime_key", "layer", "config_version", "n", "t1_rate",
                 "expectancy", "ci_low", "ci_high", "p_value", "stressed_expectancy", "max_dd", "max_dd_r",
@@ -209,49 +210,101 @@ def implementation_version(source_root: Path | None = None) -> str:
     """Relocatable fingerprint of executable strategy, outcome and gate rules.
 
     Missing required source is an error, never a legacy-compatible version.
-    Read exact bytes rather than trusting file timestamps or a stale Git HEAD.
+    Read the files themselves rather than trusting file timestamps or a stale Git HEAD; T-2641: each file enters by
+    its meaning (``_versioned_source``), so a comment, docstring or formatting edit keeps the version.
     """
     root = Path(source_root or Path(__file__).resolve().parents[2])
-    digest = sha256(b"marketmind-implementation-v1\n")
+    digest = sha256(b"marketmind-implementation-v2\n")   # T-2641: v2 = hashed by meaning, not bytes
     for name in IMPLEMENTATION_FILES:
         digest.update(name.encode() + b"\n")
-        raw = (root / name).read_bytes()
-        if name == "backtest/core/gate_store.py":   # T-1063: only the result-changing parts of this file
-            raw = _versioned_source(raw)
-        digest.update(sha256(raw).digest())
+        digest.update(sha256(_versioned_source(name, (root / name).read_bytes())).digest())
     return digest.hexdigest()
 
 
-_VERSIONED_SOURCE: dict[bytes, bytes] = {}   # T-1669: sha256 of gate_store.py's bytes -> its versioned source
+_VERSIONED_SOURCE: dict[str, tuple[bytes, bytes]] = {}   # T-1669: file name -> (sha256 of its bytes, its meaning)
 
 
-def _versioned_source(raw: bytes) -> bytes:
-    """The source of the VERSIONED_HERE top-level definitions of gate_store.py, in VERSIONED_HERE order (comments
-    outside them, the store class and the example-trade picker are left out). A definition that disappears is an error.
-    T-1669: the AST walk (~40-55 ms) runs once per distinct content; the bytes are still read and hashed every call."""
+def _versioned_source(name: str, raw: bytes) -> bytes:
+    """T-2641 (1 Nov: a docstring edit in shared/contracts/indicators.py threw away every backtest result and rebuilt
+    them for ~70 min): what of one input file enters the version. Python: its syntax tree without docstrings (comments,
+    blank lines and formatting never reach the tree); of gate_store.py only the VERSIONED_HERE definitions (T-1063).
+    YAML / JSON: the parsed data. A definition that disappears is an error. T-1669: the parse runs once per content."""
     key = sha256(raw).digest()
-    hit = _VERSIONED_SOURCE.get(key)
-    if hit is None:
-        hit = _versioned_source_of(raw)
-        _VERSIONED_SOURCE.clear()          # one content is current; an edited file replaces it
-        _VERSIONED_SOURCE[key] = hit
-    return hit
+    hit = _VERSIONED_SOURCE.get(name)
+    if hit is None or hit[0] != key:
+        hit = (key, _meaning_of(name, raw))
+        _VERSIONED_SOURCE[name] = hit
+    return hit[1]
 
 
-def _versioned_source_of(raw: bytes) -> bytes:
+def _meaning_of(name: str, raw: bytes) -> bytes:
     import ast
-    text = raw.decode("utf-8").replace("\r\n", "\n")   # a Windows checkout and the image hash the same
-    found: dict[str, str] = {}
-    for node in ast.parse(text).body:
+    if name.endswith((".yaml", ".yml")):
+        return _canonical_json(yaml.safe_load(raw))
+    if name.endswith(".json"):
+        return _canonical_json(json.loads(raw.decode("utf-8")))
+    if not name.endswith(".py"):
+        return raw
+    tree = ast.parse(raw.decode("utf-8"))
+    if name != "backtest/core/gate_store.py":
+        return _ast_text(tree).encode("utf-8")
+    found: dict[str, str] = {}   # T-1063: only the result-changing parts of this file, in VERSIONED_HERE order
+    for node in tree.body:
         names = ([node.name] if isinstance(node, (ast.FunctionDef, ast.ClassDef)) else
                  [t.id for t in getattr(node, "targets", []) if isinstance(t, ast.Name)])
-        for name in names:
-            if name in VERSIONED_HERE:
-                found[name] = ast.get_source_segment(text, node) or ""
+        for defined in names:
+            if defined in VERSIONED_HERE:
+                found[defined] = _ast_text(node)
     missing = [n for n in VERSIONED_HERE if n not in found]
     if missing:
         raise OSError(f"gate_store.py is missing versioned definitions: {missing}")
     return "\n".join(found[n] for n in VERSIONED_HERE).encode("utf-8")
+
+
+def _ast_text(node) -> str:
+    """A syntax tree as text: node type and fields, no positions, docstrings dropped. Written here instead of
+    ast.dump because ast.dump's output differs between Python versions (3.13 hides empty fields; 3.12 adds
+    type_params); fields that are None or empty are skipped, so a new empty field keeps the text. The text is the same
+    on every Python 3.11.x (the images run python:3.11-slim); a Python minor that renames AST nodes changes it once."""
+    import ast
+    if isinstance(node, list):
+        return "[" + ",".join(_ast_text(n) for n in node) + "]"
+    if not isinstance(node, ast.AST):
+        return repr(node)
+    parts = [type(node).__name__]
+    for field, value in ast.iter_fields(node):
+        if field == "body" and isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) \
+                and value and isinstance(value[0], ast.Expr) and isinstance(value[0].value, ast.Constant) \
+                and isinstance(value[0].value.value, str):
+            value = value[1:]   # the docstring changes no behaviour
+        if value is None or value == []:
+            continue
+        parts.append(f"{field}={_ast_text(value)}")
+    return "(" + " ".join(parts) + ")"
+
+
+def _canonical_json(data) -> bytes:
+    """Parsed YAML / JSON as one canonical text: key order, comments and whitespace do not count; a non-text key keeps
+    its type (``1`` and ``"1"`` differ)."""
+    def norm(value):
+        if isinstance(value, dict):
+            return {(k if isinstance(k, str) else f"<{type(k).__name__}>{k!r}"): norm(v) for k, v in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [norm(v) for v in value]
+        return value
+    return json.dumps(norm(data), sort_keys=True, default=str, separators=(",", ":")).encode("utf-8")
+
+
+def _config_source(name: str, path: Path) -> bytes:
+    """T-2641: a VERSIONED_CONFIG file as it enters the version: its parsed data (ideas.yaml without the monitoring and
+    routing-only blocks, T-229 / T-1353 / T-1354), so a comment or formatting edit keeps the version."""
+    if not path.is_file():
+        return b"<missing>"
+    data = parse_yaml(path.read_bytes(), str(path))
+    if name == "ideas.yaml" and isinstance(data, dict):
+        from ideas.ideas.params import ROUTING_ONLY_BLOCKS, UNVERSIONED_BLOCKS
+        data = {k: v for k, v in data.items() if k not in UNVERSIONED_BLOCKS + ROUTING_ONLY_BLOCKS}
+    return _canonical_json(data)
 
 
 def _blocks_source(folder: Path) -> tuple[dict, dict]:
@@ -268,13 +321,8 @@ def gate_config_version(config_dir: Path | None = None, source_root: Path | None
     folder = Path(config_dir or CONFIG_DIR)
     digest = sha256()
     for name in VERSIONED_CONFIG[:4]:   # whole files; risk.yaml and backtest.yaml enter as the blocks below
-        path = folder / name
         digest.update(f"{name}\n".encode())
-        raw = path.read_bytes() if path.is_file() else b"<missing>"
-        if name == "ideas.yaml" and path.is_file():   # T-229: monitoring timings change no cell or verdict
-            from ideas.ideas.params import ROUTING_ONLY_BLOCKS, UNVERSIONED_BLOCKS, versioned_bytes
-            raw = versioned_bytes(raw, UNVERSIONED_BLOCKS + ROUTING_ONLY_BLOCKS)   # T-1353 / T-1354: routing only
-        digest.update(raw)
+        digest.update(_config_source(name, folder / name))
     risk, backtest = _blocks_source(folder)
     blocks = {"risk.backtest_gate": _verdict_inputs(risk.get("backtest_gate")), "backtest.engine": backtest.get("engine"),
               "backtest.gate_cache": backtest.get("gate_cache")}
@@ -287,16 +335,11 @@ def version_inputs(config_dir: Path | None = None, source_root: Path | None = No
     """T-1659 (owner 24 Oct: "backtest version mismatch (no further reason recorded)"): per input of
     gate_config_version, a short hash of exactly the bytes that enter it, so a stored run can say WHICH files changed
     since it was built. Not part of the version itself (this function is not in VERSIONED_HERE)."""
-    from ideas.ideas.params import ROUTING_ONLY_BLOCKS, UNVERSIONED_BLOCKS, versioned_bytes
     folder, root = Path(config_dir or CONFIG_DIR), Path(source_root or Path(__file__).resolve().parents[2])
     short = lambda raw: sha256(raw).hexdigest()[:12]  # noqa: E731
     out: dict[str, str] = {}
     for name in VERSIONED_CONFIG[:4]:
-        path = folder / name
-        raw = path.read_bytes() if path.is_file() else b"<missing>"
-        if name == "ideas.yaml" and path.is_file():
-            raw = versioned_bytes(raw, UNVERSIONED_BLOCKS + ROUTING_ONLY_BLOCKS)
-        out[f"config/{name}"] = short(raw)
+        out[f"config/{name}"] = short(_config_source(name, folder / name))
     risk, backtest = _blocks_source(folder)
     out["config/risk.yaml (backtest_gate)"] = short(json.dumps(_verdict_inputs(risk.get("backtest_gate")),
                                                                sort_keys=True, default=str).encode())
@@ -304,7 +347,7 @@ def version_inputs(config_dir: Path | None = None, source_root: Path | None = No
         {"engine": backtest.get("engine"), "gate_cache": backtest.get("gate_cache")}, sort_keys=True, default=str).encode())
     for name in IMPLEMENTATION_FILES:
         raw = (root / name).read_bytes()
-        out[name] = short(_versioned_source(raw) if name == "backtest/core/gate_store.py" else raw)
+        out[name] = short(_versioned_source(name, raw))
     return out
 
 

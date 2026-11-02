@@ -74,8 +74,9 @@ def build_health(*, cfg, packages: dict, universe_error: str | None, config_erro
                 reasons.append("INSTRUMENT_DATA: " + ", ".join(affected))
         if queue.get("dropped"):
             reasons.append("QUEUE_OVERFLOW")
-        if syms.get("gap_open"):
-            reasons.append(f"DATA_GAP: {syms['gap_open']} symbols")
+        if syms.get("gap_open"):   # T-2669: name the first few, so a gap that never clears says which symbols hold it
+            named = ", ".join(syms.get("gap_sample") or [])
+            reasons.append(f"DATA_GAP: {syms['gap_open']} symbols" + (f" ({named})" if named else ""))
         if not cpu_guard.get("ok"):
             reasons.append("CPU_GUARD_NOT_OK")
         if disk.get("low"):

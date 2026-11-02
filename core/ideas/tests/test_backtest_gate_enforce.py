@@ -100,13 +100,10 @@ def test_gate_config_version_is_unchanged_by_routing_policy(tmp_path):
 
     def batch2_version(block):
         digest = sha256()
-        from ideas.ideas.params import ROUTING_ONLY_BLOCKS, UNVERSIONED_BLOCKS, versioned_bytes
         for name in ("ideas.yaml", "strategies.yaml", "costs.yaml", "validation.yaml"):
             digest.update(f"{name}\n".encode())
-            raw = (folder / name).read_bytes()
-            # T-229: the ideas.yaml monitoring: block is left out, so the hash equals the pre-T-229 file's
-            # T-1353 / T-1354: the routing-only direction_arbiter / intraday_regime blocks are left out as well
-            digest.update(versioned_bytes(raw, UNVERSIONED_BLOCKS + ROUTING_ONLY_BLOCKS) if name == "ideas.yaml" else raw)
+            # T-2641: each file enters as its parsed data (ideas.yaml without the monitoring / routing-only blocks)
+            digest.update(gate_store._config_source(name, folder / name))
         backtest = yaml.safe_load((folder / "backtest.yaml").read_bytes())
         digest.update(json.dumps({"risk.backtest_gate": block, "backtest.engine": backtest.get("engine"),
                                   "backtest.gate_cache": backtest.get("gate_cache")}, sort_keys=True).encode())

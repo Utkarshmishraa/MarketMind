@@ -87,6 +87,11 @@ STAGED_TRACKING_ENDED_REASON = ("tracking ended at its session close: the live s
                                 "the session that opened it, so no later stop, target or exit is known")
 OPTION_TRACKING_ENDED_REASON = ("tracking ended at the {last} close: later live passes no longer re-derive this idea from "
                                 "its opening session's 5-minute bars, so no later stop, target or exit is known")
+# T-2694: the label of a plan exit the bar engine did not record in time (ideas still ACTIVE past the plan exit)
+PLAN_EXIT_LATE_REASON = ("recorded late by the plan-exit sweep: the idea was still open after its plan exit, so the "
+                         "exit is stated at the plan exit time and price, not when it was seen")
+PLAN_EXIT_NO_PRICE_REASON = ("the plan exit passed while the idea was still open and no premium bar by the plan exit is "
+                             "held, so the exit price is not known")
 # T-1429: which pass a history read belongs to (set at the start of each pass; the tasks it starts inherit it), so each
 # pass reports its own history calls (the engine reader's counters are process-wide)
 _PASS_LANE: contextvars.ContextVar[str] = contextvars.ContextVar("ideas_pass_lane", default="other")
@@ -211,8 +216,56 @@ def _last_tracked_session(opened: date, session: date, schedule: shared.session.
     return last
 
 
+def _plan_exit_price(bars: list[Bar], minutes: int, after: datetime, cut: datetime) -> float | None:
+    """T-2694: the premium at the plan exit, as the bar engine takes it (lifecycle.plan_exit): the close of the last
+    bar that ended by ``cut`` and after the entry ``after``. None when no such bar is held (never invented)."""
+    held = [b for b in bars if after < b.ts + timedelta(minutes=minutes) <= cut]
+    return float(max(held, key=lambda b: b.ts).close) if held else None
+
+
+def overdue_plan_exit(row: dict, now: datetime, params: dict, premium_bars) -> Idea | None:
+    """T-2694 (live 2 Nov: 5 staged ideas, 4 of them 'levels corrected' replacements, still ACTIVE at 16:20 while 32
+    others closed at 15:15): an ACTIVE option idea whose plan is flat by the close and whose entry session's plan exit
+    has passed, once that session's exit window is over (F&O close + UNTRACKED_SWEEP_S), is closed here with a
+    LABELLED LATE TIME_EXIT (reason PLAN_EXIT, ``late_close``) at the plan exit, at the close of the last premium bar
+    that ended by it. The bar engine never appends it to a stored idea whose re-derivations the store keeps frozen
+    (IdeaStore.save_ideas: a replacement's later conflict, or a pass without the volume profile, is only logged), so
+    without this the idea stayed ACTIVE. No premium bar held: TRACKING_ENDED at the plan exit, no price invented.
+    None when the rule does not apply (yet)."""
+    from ideas.ideas.lifecycle import PLAN_EXIT_REASON, plan_exit_time
+    from ideas.ideas.simulate import fo_close_at
+    if row.get("kind") != "OPTION" or row.get("family") not in STAGED_FAMILIES | INTRADAY_OPTION_FAMILIES:
+        return None
+    try:
+        idea = idea_from_stored(row)
+        day = idea.entry_at.astimezone(IST).date()
+        cut_t = plan_exit_time(params, day)
+        window_end = fo_close_at(day) + timedelta(seconds=UNTRACKED_SWEEP_S)
+    except (KeyError, TypeError, ValueError):
+        return None   # unknown schedule or record: nothing is ended on a guess
+    if cut_t is None or now.astimezone(IST) < window_end:
+        return None
+    cut = datetime.combine(day, cut_t, IST)
+    if idea.events and cut < idea.events[-1].at:
+        return None   # never end an idea before its own last event
+    bars, minutes = premium_bars(row) if premium_bars else ([], 1)
+    price = _plan_exit_price(bars, minutes, idea.entry_at, cut)
+    idea.status = "CLOSED"
+    late = {"reason": PLAN_EXIT_LATE_REASON, "closed_at": now.astimezone(IST).isoformat()}
+    if price is None:
+        idea.emit(TRACKING_ENDED, cut, None, reason=PLAN_EXIT_NO_PRICE_REASON, plan_exit_at=cut.isoformat(),
+                  late_close=late)
+    else:
+        idea.emit("TIME_EXIT", cut, price, return_pct=idea.move_pct(price), horizon=idea.horizon,
+                  reason=PLAN_EXIT_REASON, targets_hit=idea.targets_hit, plan_exit_at=cut.isoformat(),
+                  basis="the close of the last premium bar that ended by the plan exit (late: plan-exit sweep)",
+                  late_close=late)
+    return idea
+
+
 def ended_untracked_ideas(store: IdeaStore, now: datetime,
-                          schedule: shared.session.Schedule | None = None) -> list[Idea]:
+                          schedule: shared.session.Schedule | None = None, params: dict | None = None,
+                          premium_bars=None) -> list[Idea]:
     """The stored ideas no live pass will ever simulate again, made terminal with an honest reason (T-1113, T-1886).
 
     * A staged idea still waiting for its entry expires (IDEA_EXPIRED) at the close of the session that created it.
@@ -223,6 +276,8 @@ def ended_untracked_ideas(store: IdeaStore, now: datetime,
       whose slow pass still re-derived it (``option_lane_tracks``: OPTION_CARRY_MAX_SESSIONS sessions, T-1887; D-001
       lets it be carried, but after that session no exit could be seen: live 25 Oct, TITAN of 19 Oct had no event
       after 19 Oct 13:20).
+    * T-2694: with ``params`` (the live worker passes them), an ACTIVE option idea past its plan exit gets a labelled
+      late TIME_EXIT first (``overdue_plan_exit``; ``premium_bars(row) -> (bars, minutes)`` gives its premium bars).
     Nothing is ended when the schedule cannot answer for a day (fail closed). No exit price is invented: the result
     stays unknown, and the trader's own position is never touched."""
     schedule = schedule or shared.session.load()
@@ -246,6 +301,11 @@ def ended_untracked_ideas(store: IdeaStore, now: datetime,
             family = row.get("family")
             if family not in STAGED_FAMILIES and (status != "ACTIVE" or family not in INTRADAY_OPTION_FAMILIES):
                 continue
+            if status == "ACTIVE" and params is not None:
+                closed = overdue_plan_exit(row, now, params, premium_bars)
+                if closed is not None:
+                    ended.append(closed)
+                    continue
             try:
                 opened = date.fromisoformat(row["opened_session"])
                 close = session_close_at(opened)
@@ -325,6 +385,8 @@ class IdeasService:
         self._equity_triggers: dict[str, list[tuple[str, float, float]]] = {}   # symbol -> (side, trigger, ATR), today
         self._screen_prices: dict[str, float] = {}   # T-1312: last prices of this slow pass's equity quote screen
         self._staged_seen: dict[str, float] = {}
+        self._screen_quotes: dict[str, dict] = {}   # T-2686: this fast pass's batch quote rows (symbol -> row)
+        self._shortlist: tuple[str, ...] = ()       # T-2686: the scanner shortlist of the last fast pass, best first
         self._stop_crossed: dict[str, str] = {}   # T-939: ACTIVE idea id -> time of the fresh quote that crossed its stop
         # T-1464 / T-1834: one stop-watch incident (one WARN, a summary every STOP_WATCH_REPORT_S, one recovery line)
         self._stop_watch_incidents = stop_watch_incidents()
@@ -1429,12 +1491,14 @@ class IdeasService:
         # a restart (the in-memory timeliness block resets; the slow pass already logs idea_slow_pass)
         _log.info("idea_fast_pass seconds=%.1f armed=%d armed_seconds=%s screen=%s screen_skipped=%s"
                   " screen_oldest_wait_s=%s checked=%s skipped=%s history_calls=%d no_liquid_strike=%s"
-                  " strike_quote_pending=%s option_series=%s history_reads_per_cycle=%s",
+                  " strike_quote_pending=%s option_series=%s history_reads_per_cycle=%s"
+                  " scanner_listed=%s scanner_checked=%s scanner_oldest_wait_s=%s",
                   view["last_fast_pass_seconds"], view.get("fast_armed", 0), view.get("armed_lane_seconds"),
                   view.get("fast_screen"), view.get("fast_screen_skipped"), view.get("screen_oldest_wait_s"),
                   view.get("fast_checked"), view.get("fast_skipped"), view["fast_history_calls"],
                   view.get("no_liquid_strike"), view.get("strike_quote_pending"), view.get("fast_option_series"),
-                  view.get("history_reads_per_cycle"))
+                  view.get("history_reads_per_cycle"), view.get("scanner_listed"), view.get("scanner_checked"),
+                  view.get("scanner_oldest_wait_s"))
         return created
 
     async def _renew_stream_leases(self, today: date, params: dict) -> None:
@@ -1554,6 +1618,7 @@ class IdeasService:
         ``quotes`` (T-591): Kite quote names of symbols that are not NSE cash names (e.g. BANKNIFTY -> NSE:NIFTY BANK)."""
         distances: dict[str, float | None] = {}
         prices = None
+        self._screen_quotes = {}
         if self.tuning.quote_screen:
             port = ports.quotes()   # T-1389: a sandbox run's recorded screen; None = the live Kite batch quote
             key, access = (None, None) if port is not None else self.manager.zerodha_credentials()
@@ -1561,9 +1626,13 @@ class IdeasService:
             try:
                 rows = await (port.batch_quotes(list(names.values())) if port is not None else fetch_zerodha_batch_quotes(
                     self.manager.client, self.settings.zerodha_api_base_url, key, access, list(names.values())))
-                quoted = {r["symbol"]: r["last_price"] for r in rows if r.get("last_price")}
+                by_name = {r["symbol"]: r for r in rows if r.get("last_price")}
+                quoted = {n: r["last_price"] for n, r in by_name.items()}
                 prices = {s: quoted[n.split(":", 1)[-1]] for s, n in names.items()
                           if n.split(":", 1)[-1] in quoted} or None
+                # T-2686: the scanner shortlist ranks on these same rows (no second quote read)
+                self._screen_quotes = {s: by_name[n.split(":", 1)[-1]] for s, n in names.items()
+                                       if n.split(":", 1)[-1] in by_name}
             except Exception as exc:
                 _log.warning("idea_quote_screen_failed error=%s", type(exc).__name__)
         await self._warm_prev([s for s, _, _ in targets], today)   # T-564: the staged lanes read the same cache
@@ -1576,6 +1645,71 @@ class IdeasService:
             to_high, to_low = (prev.high - price) / prev.atr, (price - prev.low) / prev.atr
             distances[symbol] = max(0.0, min(to_high, to_low))
         return distances
+
+    async def _collector_scanner(self) -> tuple[str, dict | None]:
+        """T-2686: the collector's live scanner answer for the shortlist (its tick tags and relative volume); ("OFF",
+        None) with the quote screen off, in a sandbox run (no live collector) or with engine reads off."""
+        if not self.tuning.quote_screen or ports.quotes() is not None or self.engine_bars is None:
+            return "OFF", None
+        return await self.engine_bars.scanner(self.manager.client)
+
+    def _session_elapsed(self, at: datetime) -> float | None:
+        """Share of today's continuous cash session gone at ``at`` (shared.session; at least 5 minutes, so the first
+        minutes' volume is not divided by ~0); None outside a verified session day or before the open."""
+        day = at.astimezone(IST).date()
+        sched = getattr(self.sessions, "schedule", None) or shared.session.load()
+        window = sched.window(day, "CM_CAS")
+        if not window:
+            return None
+        opened = datetime.combine(day, window[0], IST)
+        total = (datetime.combine(day, window[1], IST) - opened).total_seconds() / 60.0
+        gone = (at - opened).total_seconds() / 60.0
+        if gone < 0 or total <= 0:
+            return None
+        return min(1.0, max(5.0, gone) / total)
+
+    def _scanner_shortlist(self, today: date, at: datetime, targets: list[tuple[str, int, str]],
+                           index_syms: frozenset, distance: dict[str, float | None],
+                           collector: tuple[str, dict | None]) -> tuple[str, ...]:
+        """T-2686 stage 1: rank the F&O stocks of this pass on the batch quote just read (gap, volume vs average,
+        previous-day high / low break, strength vs NIFTY, VWAP side) and the collector's tags; keep the top
+        tuning.scanner_top_n with their reasons in ``state.scanner``. No quote this minute: an empty shortlist (the screen
+        lane keeps its old order). A failure here is logged and never stops the pass (the shortlist only orders work)."""
+        from ideas.ideas import scanner_shortlist as sl
+        try:
+            quotes = self._screen_quotes
+            session_start = shared.session.fetch_start(today)
+            stocks = [(s, token) for s, token, _ in targets if s not in index_syms]
+            vwaps: dict[str, float | None] = {}
+            for symbol, token in stocks:
+                avg = (quotes.get(symbol) or {}).get("average_price")
+                vwaps[symbol] = float(avg) if isinstance(avg, (int, float)) and avg > 0 \
+                    else sl.vwap_of(self.cache.bars(token, "1m", session_start))
+            nifty = quotes.get(NIFTY_TARGET.symbol) or {}
+            cfg = sl.ShortlistSettings(top_n=self.tuning.scanner_top_n, gap_pct=self.tuning.scanner_gap_pct,
+                                       volume_x=self.tuning.scanner_volume_x, rs_pct=self.tuning.scanner_rs_pct)
+            block = sl.rank([s for s, _ in stocks], quotes, {s: self._prev_context(s, today) for s, _ in stocks},
+                            nifty_change=sl.change_pct(nifty), collector=sl.collector_index(collector[1]),
+                            near=distance, hot_atr=self.tuning.hot_atr, vwaps=vwaps,
+                            elapsed=self._session_elapsed(at), cfg=cfg, as_of=at, collector_state=collector[0])
+        except Exception as exc:  # noqa: BLE001 - ordering only: the pass runs in the old order
+            _log.warning("idea_scanner_shortlist_failed error=%s", type(exc).__name__, exc_info=True)
+            self._shortlist = ()
+            return ()
+        if not quotes:
+            block["note"] = "no batch quote this minute: nothing ranked (the screen lane keeps its old order)"
+        self.state["scanner"] = block
+        self._shortlist = tuple(p["symbol"] for p in block["picked"])
+        return self._shortlist
+
+    def scanner_view(self, now: datetime | None = None) -> dict:
+        """T-2686: the shortlist as the reads show it (GET /api/ideas/ideas/status ``scanner``, GET
+        /api/ideas/desk/watch ``scanner``): the last pass's block plus whether the cash market is in continuous trading
+        now (shared.session), so a closed market reads 'Closed - last scan 15:29'."""
+        from ideas.ideas import scanner_shortlist as sl
+        now = now or self.clock()
+        sched = getattr(self.sessions, "schedule", None) or shared.session.load()
+        return sl.view(self.state.get("scanner"), session_open=bool(sched.in_continuous(now, "CM_CAS")), now=now)
 
     async def _strike_liquidity(self, plans: list, contracts: dict[str, list[Contract]], today: date, params: dict,
                                 ideas_today: list[dict], index_syms: frozenset) -> dict[str, StrikeLiquidity]:
@@ -1740,15 +1874,21 @@ class IdeasService:
     def _fast_lanes(self, targets: list[tuple[str, int, str]], ideas_today: list[dict],
                     distance: dict[str, float | None], screened: bool,
                     watch_open: bool = True, index_symbols: frozenset[str] = frozenset({"NIFTY 50"}),
-                    stop_first: frozenset[str] = frozenset()) -> tuple[list, list]:
+                    stop_first: frozenset[str] = frozenset(),
+                    shortlist: tuple[str, ...] = ()) -> tuple[list, list]:
         """(armed lane, screen lane) of (symbol, token, root), each in processing order. T-267: the old single order
         (rank, distance, symbol) skipped the same alphabetical tail of armed symbols every time a pass ran out of
         budget (8 Oct: P..S underlyings 300-484 s late); now the least recently checked symbol goes first.
         ``index_symbols`` (T-591): the staged index targets, always in the armed lane like NIFTY 50.
         ``stop_first`` (T-939): underlyings (idea symbol / root) whose ACTIVE idea a fresh live quote showed at or
         through its stop (``_stop_watch``); they go before everything else, so the pass after the stop bar closes
-        re-simulates them first (16 Oct: ACTIVE-only underlyings came after ~30-36 entry-pending ones)."""
+        re-simulates them first (16 Oct: ACTIVE-only underlyings came after ~30-36 entry-pending ones).
+        ``shortlist`` (T-2686, stage 2 of the funnel): the scanner shortlist (best first) leads the screen lane every
+        cycle, whether or not the quote screen calls it hot; then the near-trigger symbols, then the rest of the universe
+        (the background: reached with the budget left, never dropped). Live 2 Nov: the screen lane's oldest symbol
+        waited 2.3 h while it worked through the wide universe in staleness order."""
         entry_pending = ENTRY_PENDING_STATUSES if watch_open else ENTRY_PENDING_STATUSES - {"WATCH_ONLY"}
+        rank_of = {symbol: i for i, symbol in enumerate(shortlist)}
         armed: dict[str, int] = {}
         for item in ideas_today:
             if item["status"] not in ARMED_STATUSES | entry_pending:
@@ -1769,9 +1909,11 @@ class IdeasService:
                 lane_armed.append(((0 if symbol in index_symbols else armed[symbol], seen, symbol), target))
                 continue
             close = near is not None and near <= self.tuning.hot_atr
-            if not screened or near is None or close \
+            if symbol in rank_of:   # T-2686: the shortlist, in its own (seen, score rank) order, first
+                lane_screen.append(((0, seen, rank_of[symbol], symbol), target))
+            elif not screened or near is None or close \
                     or clock - self._staged_seen.get(symbol, self._started_at) > stale:
-                lane_screen.append(((0 if close else 1, seen, near if near is not None else 99.0, symbol), target))
+                lane_screen.append(((1 if close else 2, seen, near if near is not None else 99.0, symbol), target))
         lane_armed.sort(key=lambda item: item[0])
         lane_screen.sort(key=lambda item: item[0])
         return [t for _, t in lane_armed], [t for _, t in lane_screen]
@@ -1781,7 +1923,8 @@ class IdeasService:
         a pass."""
         schedule = getattr(self.sessions, "schedule", None)
         async with self.save_lock:
-            ended = await asyncio.to_thread(ended_untracked_ideas, self.store, now, schedule)
+            ended = await asyncio.to_thread(ended_untracked_ideas, self.store, now, schedule, self.params(),
+                                            self._outcome_bars)
             if not ended:
                 return 0
             today = now.astimezone(IST).date()
@@ -1844,22 +1987,29 @@ class IdeasService:
         if open_ids is not None:
             targets = [t for t in targets if t[0] in monitored]
         # T-939: the stop watch's one option-quote read overlaps the underlying quote screen (different services)
-        distance, stop_first = await asyncio.gather(
+        distance, stop_first, collector = await asyncio.gather(
             self._hot_symbols(today, targets, {t.symbol: t.quote for t in index_list}),
-            self._stop_watch(ideas_today, clock()))
+            self._stop_watch(ideas_today, clock()), self._collector_scanner())
         screened = any(d is not None for d in distance.values())
+        # T-2686 stage 1: the scanner shortlist from the quote rows just read (+ the collector's tags); stage 2 below
+        shortlist = self._scanner_shortlist(today, clock(), targets, index_syms, distance, collector) \
+            if open_ids is None else ()
         try:   # a WATCH_ONLY idea can post its IDEA only until staged.idea_expiry (config, read here, never changed)
             cutoff = datetime.combine(today, staged_time(params["staged"], "idea_expiry", today), IST)
         except (KeyError, TypeError, ValueError):
             cutoff = None
         lane_armed, lane_screen = self._fast_lanes(targets, ideas_today, distance, screened,
                                                    watch_open=cutoff is None or now < cutoff, index_symbols=index_syms,
-                                                   stop_first=stop_first)
+                                                   stop_first=stop_first, shortlist=shortlist)
         head = sum(1 for symbol, _, root in lane_armed if symbol in stop_first or root in stop_first)
         # T-2007: a symbol's first sight (WATCHLIST / immediate entry) waits for the screen lane to reach it; this is
         # how long its least recently checked symbol has waited at the start of this pass (29 Oct: up to 10 min)
         mono = clk.monotonic()
         screen_waits = [mono - self._staged_seen.get(symbol, self._started_at) for symbol, _, _ in lane_screen]
+        # T-2686: the shortlist's own wait (the funnel's promise: under one cycle) and whether this pass reached it
+        listed = set(shortlist)
+        scanner_waits = [mono - self._staged_seen.get(s, self._started_at) for s, _, _ in lane_screen + lane_armed
+                         if s in listed]
         began = clk.monotonic()
         deadline = began + self.tuning.fast_budget_s
         counts = {"processed": 0, "skipped": 0, "option_series": 0}
@@ -1979,6 +2129,10 @@ class IdeasService:
             armed_lane_seconds=round(armed_seconds, 1), fast_screen=len(lane_screen),
             fast_screen_skipped=counts["skipped"] - armed_skipped,
             screen_oldest_wait_s=round(max(screen_waits), 1) if screen_waits else None,
+            # T-2686: the scanner shortlist this pass: its size, how many it deep-analysed, the longest wait at its start
+            scanner_listed=len(shortlist),
+            scanner_checked=sum(1 for s in listed if self._staged_seen.get(s, -1.0) >= began),
+            scanner_oldest_wait_s=round(max(scanner_waits), 1) if scanner_waits else None,
             # T-2402: why a pass overruns, as arithmetic: the option series this pass asked for (each a Kite history
             # read while option_bars_source is kite_history / measure) against the history reads one 60 s cycle allows
             fast_option_series=counts["option_series"],

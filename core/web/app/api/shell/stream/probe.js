@@ -47,6 +47,8 @@ async function probe(resolve4) {
       state: ws.state || 'unknown', connected: ws.state === 'connected', connections: ws.connections ?? null,
       subscribed: h.symbols?.subscribed ?? null, ticking: h.symbols?.ticking ?? null,
       lastTickAgeS: Number.isFinite(h.last_tick_age_s) ? Math.round(h.last_tick_age_s) : null, engine: h.status || null,
+      // T-2669: why the engine is not READY (2 Nov it said DEGRADED all afternoon and nobody could see why)
+      engineReason: h.status && h.status !== 'READY' ? String(h.reason || '') || null : null,
     };
   } catch (error) {
     return {state: 'unreadable', reason: error?.name === 'TimeoutError' ? 'signal engine did not answer in 3 s' : 'signal engine unreachable'};

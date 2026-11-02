@@ -200,7 +200,7 @@ async def fetch_zerodha_batch_quotes(
     """Fetch batch LTP quotes for NSE:SYMBOL strings through the shared Insight service.
 
     Returns a list of normalized dicts compatible with compute_breadth().
-    Each dict has: symbol, last_price, close (prev), open, net_change, status.
+    Each dict has: symbol, last_price, close (prev), open, high, low, volume, average_price, net_change, status.
     """
     if not symbols:
         return []
@@ -222,8 +222,12 @@ async def fetch_zerodha_batch_quotes(
             last_price = raw.get("last_price") or 0
             ohlc = raw.get("ohlc") or {}
             symbol = key.split(":", 1)[-1]
+            # T-2686: the scanner shortlist ranks on the same read (day volume, day high / low, Kite's average_price =
+            # the day's VWAP when the REST body carries it; a stream-answered quote has no average_price: None)
             result.append({"symbol": symbol, "last_price": float(last_price) if last_price else None,
                            "close": ohlc.get("close"), "open": ohlc.get("open"),
+                           "high": ohlc.get("high"), "low": ohlc.get("low"), "volume": raw.get("volume"),
+                           "average_price": raw.get("average_price"),
                            "net_change": raw.get("net_change"),
                            "status": "VALID" if last_price and float(last_price) > 0 else "INVALID"})
     return result

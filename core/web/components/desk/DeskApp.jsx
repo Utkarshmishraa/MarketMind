@@ -44,7 +44,9 @@ import {DeskHelp, DeskTour, TourChip, useDeskKeys, useDeskTour} from './DeskKeys
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import {readLearn, writeLearn} from '@/components/shell/learn';
 import DeskOutsideWatchlist from './DeskOutsideWatchlist';   // T-2435 your watchlist of outside calls
+import DeskMonitored from './Monitored';   // T-2687 the ideas you chose to monitor and what happened after
 import AfterExitCard from './AfterExitCard';
+import ScannerLine from './ScannerLine';
 
 /** T-2507 (design 8.4.6): when this viewer last looked at the Desk (per-viewer convenience, this browser only): read once
  *  on arrival, written when the page is hidden or left. null = no earlier look known. */
@@ -282,6 +284,7 @@ export default function DeskApp() {
     isAcked={isAcked} laneFoot={lane => <CapLine lane={lane} test={test} />} since={lastLook} riskDay={reads.riskDay} />;
   const top = (
     <>
+      <DeskMonitored notAdded={actions.notAdded} />
       <DeskOutsideWatchlist />
       <div className={styles.switchbar} data-testid="desk-switch">
         <ReviewButton src={src} now={now} />
@@ -302,6 +305,8 @@ export default function DeskApp() {
       {focusMark?.none ? <p className={styles.stateline} role="status" data-testid="desk-focus-none">{NO_ACTIVE_ALERTS}</p> : null}
       {/* T-993: for the window after a personal exit, his own re-entry record on the same underlying (advisory) */}
       <AfterExitCard afterExit={reads.monitor?.closed_today?.day?.after_exit} now={now} />
+      {/* T-2686: the scanner shortlist (stage 1 of the ideas funnel): the stocks analysed first, and why */}
+      <ScannerLine scanner={reads.watch?.scanner} />
       <DeskTour tour={tour} />
       <DeskKeys ctx={keyCtx} tour={tour} src={src} now={now} />
       <ReviewFromUrl src={src} now={now} />

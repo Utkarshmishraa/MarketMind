@@ -3628,6 +3628,74 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf; the watchdog reads it on its next pass.
+- id: ops.live_checks_enabled
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: LIVE_CHECKS_ENABLED
+  default: '1'
+  label: Automatic live checks of tickets in review
+  meaning: 'T-2685 (owner 2 Nov 2026: IN REVIEW tickets close on recorded evidence without manual sweeps). When on, the host watchdog starts scripts/live_checks.py run --record inside the live-check window of a verified session day: read-only GETs on the live app and local evidence files, one evidence row per ticket check in local-data/live-checks, and a PASS ticket that is IN REVIEW with its commit in the live build moves to DONE. A FAIL never closes or reopens a ticket. 0 = off.'
+  unit: on/off
+  range: 0 | 1
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/watchdog.py live_checks_step; tests/ops/test_t2685_live_checks.py
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf; the watchdog reads it on its next pass.
+- id: ops.live_checks_start
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: LIVE_CHECKS_START
+  default: FO.open
+  label: Live checks start
+  meaning: T-2685. The start of the live-check window on a verified session day (a schedule anchor resolved by core/shared/session.py through the one hold rule; 09:15 IST on a regular day). Read by the watchdog and by scripts/live_checks.py itself.
+  unit: schedule anchor (SEGMENT.open|close-Nm) or IST HH:MM
+  range: FO.open-30m to FO.close
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/watchdog.py live_checks_step; scripts/live_checks.py phase_at; tests/ops/test_t2685_live_checks.py
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
+- id: ops.live_checks_end
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: LIVE_CHECKS_END
+  default: FO.close+50m
+  label: Live checks end
+  meaning: T-2685. The end of the live-check window (50 min after the F&O close = 16:30 IST on a regular day, so after-close checks run too); never during the night rest.
+  unit: schedule anchor (SEGMENT.open|close-Nm) or IST HH:MM
+  range: FO.close to FO.close+120m
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/watchdog.py live_checks_step; scripts/live_checks.py phase_at; tests/ops/test_t2685_live_checks.py
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
+- id: ops.live_checks_every_minutes
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: LIVE_CHECKS_EVERY_MINUTES
+  default: '10'
+  label: Minutes between live-check runs
+  meaning: T-2685. How often the watchdog starts the live checks inside their window (one run reads every open ticket's check once, one read at a time, within 5 minutes).
+  unit: minutes
+  range: 5-60
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/watchdog.py live_checks_step; tests/ops/test_t2685_live_checks.py
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf; the watchdog reads it on its next pass.
 - id: ops.perf_probe_keep
   group: ops
   source:
@@ -4559,6 +4627,74 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
   note: 'Engineering review 23 Oct 2026 P4: 3 minutes = three missed 1-minute bars. No source or measurement fixes it, so UNCALIBRATED.'
+- id: ops.ideas_scanner_top_n
+  group: engine
+  source:
+    kind: env
+    name: IDEAS_SCANNER_TOP_N
+    service: orchestrator
+  default: 20
+  label: Scanner shortlist size
+  meaning: 'Stage 1 of the ideas funnel (T-2686, user review 2 Nov 2026): each minute in session the fast pass ranks the F&O stocks on its one batch quote (gap, volume vs average, previous-day high / low break, strength vs NIFTY, VWAP side, plus the collector scanner tags) and keeps this many as the shortlist; the deep analysis checks the shortlist first, every cycle, and the rest of the universe with the time left. Order only: it never creates, approves or blocks an idea. 0 = no shortlist (the old order).'
+  unit: stocks
+  range: 0-100
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+  note: 'Chosen so the shortlist plus the armed lane fit one 60 s cycle at the 2/s Kite history budget (live 2 Nov 2026: 144 hot of 218, screen lane oldest wait 8,461 s). No source or measurement fixes it yet: measure scanner_oldest_wait_s and alert latency per family in session, so UNCALIBRATED.'
+- id: ops.ideas_scanner_gap_pct
+  group: engine
+  source:
+    kind: env
+    name: IDEAS_SCANNER_GAP_PCT
+    service: orchestrator
+  default: 1.0
+  label: Scanner gap reason
+  meaning: The scanner shortlist names "opened N% higher / lower" when today's open is at least this far from the previous close; a bigger gap scores more (capped at 3 x this value).
+  unit: percent
+  range: 0.1-5
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+  note: 'T-2686. Common screener value, not measured on this system: UNCALIBRATED.'
+- id: ops.ideas_scanner_volume_x
+  group: engine
+  source:
+    kind: env
+    name: IDEAS_SCANNER_VOLUME_X
+    service: orchestrator
+  default: 1.5
+  label: Scanner volume reason
+  meaning: The scanner shortlist names "volume Nx its usual" at this ratio or more (the collector's time-of-day relative volume, else today's volume against the 20-session average paced by the share of the session gone).
+  unit: ratio
+  range: 0.5-10
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+  note: 'T-2686. Common screener value, not measured on this system: UNCALIBRATED.'
+- id: ops.ideas_scanner_rs_pct
+  group: engine
+  source:
+    kind: env
+    name: IDEAS_SCANNER_RS_PCT
+    service: orchestrator
+  default: 1.0
+  label: Scanner strength-vs-NIFTY reason
+  meaning: The scanner shortlist names "N% stronger / weaker than NIFTY" when the stock's change since the previous close differs from NIFTY 50's by at least this much.
+  unit: percent
+  range: 0.1-5
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+  note: 'T-2686. Common screener value, not measured on this system: UNCALIBRATED.'
 - id: ops.replay_defaults
   group: ops
   source:
@@ -5764,20 +5900,21 @@ settings:
     connections: 1
     mode: full
     reconnect_interval_s: 5
-    reconnect_tries: 50
+    reconnect_max_s: 60
+    reconnect_jitter: 0.2
     stale_after_s: 10
     symbol_live_after_s: 180
     watch_max: 1000
   label: Engine feed connection
-  meaning: 'One Kite websocket connection (hard limit), reconnect and staleness settings. watch_max (T-1314) is how many extra instruments (open positions, Desk contracts, chart prices) may be leased on that connection on top of the engine universe, which is always subscribed and never counted or dropped.'
+  meaning: 'One Kite websocket connection (hard limit), reconnect and staleness settings. Reconnect (T-2669): the collector alone reconnects (the Kite library retries are off); the delay starts at reconnect_interval_s, doubles per failed attempt up to reconnect_max_s, and each delay is shortened by a random share of up to reconnect_jitter. watch_max (T-1314) is how many extra instruments (open positions, Desk contracts, chart prices) may be leased on that connection on top of the engine universe, which is always subscribed and never counted or dropped.'
   unit: block
-  range: 'see keys; watch_max 0-3000, clamped in the collector to 3000 minus the universe size'
+  range: 'see keys; watch_max 0-3000, clamped in the collector to 3000 minus the universe size; reconnect_max_s 5-600; reconnect_jitter 0-0.99'
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-1314 (22 Oct 2026): watch_max was a hard-coded 50 and refused 82 017 option/futures leases in one session (T-1305), sending option quotes to Kite REST. Kite allows 3000 instruments per WebSocket connection and 3 connections per API key; 1000 leases plus the universe (at most 300 symbols plus 3 index futures) stays under half of one connection. A load control, not a market value. symbol_live_after_s (review 23 Oct 2026): a symbol whose own last tick is younger than this still counts as subscribed and ticking, so a minute with no trade in it is complete (T-1317); stale_after_s (10 s) was used before and made every idle minute look like a dead subscription. UNCALIBRATED first guess (3 minutes), an engine bookkeeping value, not a market rule.'
+  note: 'T-1314 (22 Oct 2026): watch_max was a hard-coded 50 and refused 82 017 option/futures leases in one session (T-1305), sending option quotes to Kite REST. Kite allows 3000 instruments per WebSocket connection and 3 connections per API key; 1000 leases plus the universe (at most 300 symbols plus 3 index futures) stays under half of one connection. A load control, not a market value. symbol_live_after_s (review 23 Oct 2026): a symbol whose own last tick is younger than this still counts as subscribed and ticking, so a minute with no trade in it is complete (T-1317); stale_after_s (10 s) was used before and made every idle minute look like a dead subscription. UNCALIBRATED first guess (3 minutes), an engine bookkeeping value, not a market rule. T-2669 (2 Nov 2026): reconnect_max_s 60 and reconnect_jitter 0.2 are UNCALIBRATED load controls (2 Nov 11:03-11:05 IST the library 5 s retry cap made 19 handshakes in 2 minutes), not market values; reconnect_tries retired with the library retries.'
   evidence:
   - url: https://kite.trade/docs/connect/v3/websocket/
     title: 'Kite Connect v3 WebSocket streaming: "You can subscribe for up to 3000 instruments on a single WebSocket connection"; "Single API key can have upto 3 websocket connections"'
@@ -7233,6 +7370,16 @@ code_constants:
      meaning: "T-1040: minutes after a tracked trade's plan ended before PLAN_EXIT_OVERDUE re-fires once, when alerts.yaml omits or cannot be read"}
   - {file: core/ideas/ideas/service.py, name: OPTION_CARRY_MAX_SESSIONS, class: TRADING_VALUE, value: 10, status: UNCALIBRATED,
      meaning: "T-1887: sessions (opening incl.) the live option lane keeps following a carried intraday option idea before TRACKING_ENDED"}
+  - {file: core/ideas/ideas/scanner_shortlist.py, name: COMPONENT_CAP, class: TRADING_VALUE, value: 3.0, status: UNCALIBRATED,
+     meaning: "T-2686: the most one scanner filter (gap, volume, strength vs NIFTY) adds to a stock's shortlist score, in multiples of its threshold; orders the deep analysis only, never decides an idea"}
+  - {file: core/ideas/ideas/scanner_shortlist.py, name: BREAK_SCORE, class: TRADING_VALUE, value: 2.0, status: UNCALIBRATED,
+     meaning: "T-2686: shortlist score of a live price beyond yesterday's high / low (ordering only)"}
+  - {file: core/ideas/ideas/scanner_shortlist.py, name: CONFIRMED_BREAK_SCORE, class: TRADING_VALUE, value: 2.5, status: UNCALIBRATED,
+     meaning: "T-2686: shortlist score of the collector's closed 5-minute bar beyond yesterday's high / low (ordering only)"}
+  - {file: core/ideas/ideas/scanner_shortlist.py, name: NEAR_SCORE, class: TRADING_VALUE, value: 1.0, status: UNCALIBRATED,
+     meaning: "T-2686: shortlist score of a stock within the quote screen's hot_atr of yesterday's high / low (ordering only)"}
+  - {file: core/ideas/ideas/scanner_shortlist.py, name: VWAP_SCORE, class: TRADING_VALUE, value: 0.5, status: UNCALIBRATED,
+     meaning: "T-2686: shortlist score of a price on the day's-move side of VWAP, a supporting reason (ordering only)"}
   - {file: core/ideas/data_integrity.py, name: OPTION_TICK, class: MARKET_FACT, value: 0.05, status: UNVALIDATED,
      meaning: "NSE index option tick size; a sane two-sided book is at least one tick wide (comment cites Kite quote depth; citation not recorded here)"}
   - {file: core/ideas/desk_watch.py, name: NIFTY_TOKEN, class: MARKET_FACT, value: 256265, status: UNVALIDATED,
@@ -7399,7 +7546,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/bar_source.py, class: MATH, names: ["RESAMPLE_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
-  - {file: core/ideas/bar_source.py, class: OPERATIONS, names: ["ENDPOINT_BACKOFF_S", "ENGINE_TIMEOUT_S", "LEASED_UNKNOWN_BACKOFF_S", "METER_HOURS_KEPT", "METER_SAMPLES_KEPT", "UNKNOWN_TOKEN_BACKOFF_S"],
+  - {file: core/ideas/bar_source.py, class: OPERATIONS, names: ["ENDPOINT_BACKOFF_S", "ENGINE_TIMEOUT_S", "LEASED_UNKNOWN_BACKOFF_S", "METER_HOURS_KEPT", "METER_SAMPLES_KEPT", "SCANNER_BACKOFF_S", "UNKNOWN_TOKEN_BACKOFF_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/candles.py, class: MATH, names: ["_INTERVAL_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
@@ -7479,6 +7626,8 @@ code_constants:
      reason: "T-2514: how many days ahead the Health calendar item lists exchange holidays (the old web's two weeks); it changes no verdict"}
   - {file: core/ideas/option_charts.py, class: DISPLAY, names: ["EMA_PERIODS"],
      reason: "what a chart or report shows; it changes no idea, level or verdict"}
+  - {file: core/ideas/monitored.py, class: DISPLAY, names: ["MAX_DAYS", "WINDOW_DAYS"],
+     reason: "T-2687: how many days back the Monitored list reads approved ideas (default and most); it changes no idea, level or verdict"}
   - {file: core/ideas/paper_ledger.py, class: OPERATIONS, names: ["REFRESH_OPEN_SESSIONS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/paper_ledger.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"],
@@ -7553,7 +7702,7 @@ code_constants:
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
   - {file: core/collector/bars_read.py, class: OPERATIONS, names: ["BARS_READ_MAX", "HOLES_KEPT", "IDLE_FINAL_MARGIN_S", "IDLE_MAX_TICK_AGE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/collector/collector.py, class: OPERATIONS, names: ["BAR_LEASE_MAX_DEFAULT", "BAR_LEASE_MAX_TTL_S", "BAR_LEASE_TTL_S", "ORDER_UPDATES_KEPT", "RECOVER_BATCH", "STREAM_LEAD_S", "WATCH_LEASE_S"],
+  - {file: core/collector/collector.py, class: OPERATIONS, names: ["BACKOFF_FACTOR", "BAR_LEASE_MAX_DEFAULT", "BAR_LEASE_MAX_TTL_S", "BAR_LEASE_TTL_S", "CONNECT_TIMEOUT_S", "GAP_SAMPLE", "ORDER_UPDATES_KEPT", "RECOVER_BATCH", "STREAM_LEAD_S", "WATCH_LEASE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/gateway.py, class: OPERATIONS, names: ["RETRY_BACKOFF_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}

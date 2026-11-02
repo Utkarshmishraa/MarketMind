@@ -23,8 +23,9 @@ universe:
 ws:
   connections: 1              # hard-asserted <= 1 (Kite allows 3 per key)
   mode: full
-  reconnect_interval_s: 5
-  reconnect_tries: 50
+  reconnect_interval_s: 5    # T-2669: first reconnect delay; doubles per failed attempt up to reconnect_max_s
+  reconnect_max_s: 60         # T-2669: back-off cap (2 Nov: a 5 s retry cap made 19 handshakes in 2 minutes). UNCALIBRATED
+  reconnect_jitter: 0.2       # T-2669: each delay shortened by a random 0-20% so restarts never line up. UNCALIBRATED
   stale_after_s: 10
   symbol_live_after_s: 180   # review 23 Oct: one symbol counts as still ticking when it ticked this recently (idle minutes)
   watch_max: 1000            # T-1314: leased contracts on top of the universe; Kite allows 3000 per connection

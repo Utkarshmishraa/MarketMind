@@ -74,6 +74,7 @@ UNKNOWN_TOKEN_BACKOFF_S = 900.0  # the engine does not hold this token: do not a
 ENGINE_MAX_LAG = timedelta(seconds=30)   # UNCALIBRATED: engine flush grace (2 s) plus loop jitter, with margin
 RESAMPLE_MINUTES = {"1m": 1, "5m": 5, "15m": 15}
 LEASED_UNKNOWN_BACKOFF_S = 60.0  # a contract not (yet) leased: ask again soon (a lease starts within a pass)
+SCANNER_BACKOFF_S = 60.0         # T-2686: the collector's /scanner unreadable: the shortlist asks again after a minute
 KITE_HISTORY, STREAM = "kite_history", "stream"
 MEASURE, ENGINE = "measure", "engine"
 OPTION_BARS_SOURCES = (KITE_HISTORY, MEASURE, STREAM)
@@ -303,6 +304,7 @@ class EngineBars:
         self._base = base
         self._clock = clock
         self._down_until = 0.0
+        self._scanner_down_until = 0.0   # T-2686: GET /scanner's own back-off
         self._unknown: dict[int, float] = {}
         self.counters = {"engine_reads": 0, "engine_served": 0, "engine_unavailable": 0, "history_reads": 0,
                          "engine_shadow": 0, "option_engine_reads": 0, "option_engine_served": 0,
@@ -361,6 +363,26 @@ class EngineBars:
             self._back_off(ENDPOINT_BACKOFF_S, "malformed")
             return None
         return parsed
+
+    async def scanner(self, client) -> tuple[str, dict | None]:
+        """T-2686: the collector's live scanner (GET /scanner: tick tags such as BREAKOUT_PDH, relative volume) for the
+        ideas scanner shortlist; ("OK" | "STALE", body) or ("UNREACHABLE", None). Its own back-off (a missing scanner
+        never holds the bar reads), at most one read per fast pass."""
+        now = self._clock()
+        if client is None or now < self._scanner_down_until:
+            return "UNREACHABLE", None
+        try:
+            response = await client.get(f"{self.base()}/scanner", timeout=ENGINE_TIMEOUT_S)
+            body = response.json() if getattr(response, "status_code", 0) == 200 else None
+        except Exception as exc:   # noqa: BLE001 - the shortlist then ranks on the batch quote alone
+            body, why = None, type(exc).__name__
+        else:
+            why = None if isinstance(body, dict) else f"HTTP {getattr(response, 'status_code', 0)}"
+        if not isinstance(body, dict):
+            self._scanner_down_until = now + SCANNER_BACKOFF_S
+            _log.info("engine_scanner_unavailable reason=%s retry_s=%.0f", why or "malformed", SCANNER_BACKOFF_S)
+            return "UNREACHABLE", None
+        return ("STALE" if body.get("stale") else "OK"), body
 
 
 _DEFAULT: list[EngineBars] = []

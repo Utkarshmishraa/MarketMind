@@ -70,6 +70,22 @@
   }
   // T-531 D7: the chip shows the checks without the failed names (they stay in the title and the details popover)
   const chipChecksText = s => str(s).replace(/ failed \([^)]*\)/, ' failed');
+  // T-2686 (user review 2 Nov 2026): the scanner shortlist line (GET /desk/watch `scanner`, the ideas service's stage 1).
+  // In session: "Scanner: 12 stocks picked" with each stock's reasons in plain words; outside it the server's
+  // "Closed - last scan 15:29" and the last list muted (never shown as live). null = nothing read yet (no line).
+  function scannerView(s) {
+    if (!s || typeof s !== 'object') return null;
+    const picked = Array.isArray(s.picked) ? s.picked : [];
+    const n = picked.length;
+    const live = s.state === 'LIVE';
+    const text = live ? `Scanner: ${n} stock${n === 1 ? '' : 's'} picked`
+      : s.state === 'CLOSED' ? `Scanner: ${str(s.label) || 'Closed'}` : `Scanner: ${str(s.label) || 'no scan yet'}`;
+    const items = picked.map(p => ({symbol: str(p && p.symbol), why: (Array.isArray(p && p.reasons) ? p.reasons : []).map(str).filter(Boolean).join(', ')}))
+      .filter(i => i.symbol);
+    const universe = fin(s.universe) ? s.universe : null;
+    const title = universe ? `Picked from ${universe} F&O stocks each minute in session by cheap filters (gap, volume, yesterday's high / low, strength vs NIFTY, VWAP side); these are analysed first. Information only: nothing here is an alert or an order.` : '';
+    return {text, live, tone: live ? '' : 'mute', items, title};
+  }
   // T-1601: the bias block of the NIFTY drawer for a failed read with no earlier answer (both Desks say the same)
   const errorView = error => ({bias: {text: `NIFTY bias unavailable (${error})`, tone: 'mute', state: 'ERROR', why: 'The Desk watch could not be read; nothing is inferred.', sub: ''}, contract: null, checks: ''});
   // T-1607: a failed refresh after an earlier answer keeps that answer, marked (both Desks say the same); no earlier answer
@@ -77,6 +93,6 @@
   const afterFailure = (payload, error) => (payload && typeof payload === 'object'
     ? {...payload, bias: {...(payload.bias || {}), state: 'STALE', text: 'NIFTY bias: last answer (refresh failed)', reason: error || 'unavailable'}} : null);
   const WATCH_NOTE = 'Read-only: the NIFTY bias from the Desk watch. Nothing here places an order, raises an alert or changes an idea.';
-  const api = {view, errorView, afterFailure, biasView, contractView, insightView, checksLine, chipChecksText, indexNoneView, WATCH_NOTE};
+  const api = {view, errorView, afterFailure, biasView, contractView, insightView, checksLine, chipChecksText, indexNoneView, scannerView, WATCH_NOTE};
   module.exports = api;
 })();

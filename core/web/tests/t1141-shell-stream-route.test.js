@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GET } from '../app/api/shell/stream/route.js';
 import { STREAM_MEMO_MS, streamReader } from '../app/api/shell/stream/probe.js';
+import { wsView } from '../components/shell/ws-view.js';
 
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
@@ -21,7 +22,8 @@ describe('/api/shell/stream', () => {
     vi.stubGlobal('fetch', fetchMock);
     const body = await (await GET()).json();
     expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/health$/);
-    expect(body).toEqual({ state: 'connected', connected: true, connections: 1, subscribed: 212, ticking: 198, lastTickAgeS: 2, engine: 'ok' });
+    expect(body).toEqual({ state: 'connected', connected: true, connections: 1, subscribed: 212, ticking: 198, lastTickAgeS: 2, engine: 'ok',
+      engineReason: null });
     // T-2523: the answer is kept briefly: a second GET right after reads nothing new (old code: a second fetch)
     expect(await (await GET()).json()).toEqual(body);
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -37,6 +39,17 @@ describe('/api/shell/stream', () => {
     r.clock.t += STREAM_MEMO_MS;
     vi.stubGlobal('fetch', engine({ ws: { state: 'reconnecting' } }));
     expect((await r.read()).connected).toBe(false);
+  });
+
+  it('T-2669: a DEGRADED engine says why; a READY one carries no reason', async () => {
+    const r = reader();
+    vi.stubGlobal('fetch', engine({ status: 'DEGRADED', reason: 'DATA_GAP: 1 symbols (NIFTY 50)', ws: { state: 'connected' } }));
+    expect((await r.read()).engineReason).toBe('DATA_GAP: 1 symbols (NIFTY 50)');   // old code: no reason at all
+    r.clock.t += STREAM_MEMO_MS;
+    vi.stubGlobal('fetch', engine({ status: 'READY', reason: 'OK', ws: { state: 'connected' } }));
+    expect((await r.read()).engineReason).toBeNull();
+    const view = wsView({ state: 'connected', connected: true, subscribed: 223, engine: 'DEGRADED', engineReason: 'DATA_GAP: 1 symbols (NIFTY 50)' });
+    expect(view.title).toContain('engine degraded: DATA_GAP: 1 symbols (NIFTY 50)');
   });
 
   it('T-2123: a 503 with the engine capture body (ticker down, e.g. before the Kite login) is a state, not unreadable', async () => {
