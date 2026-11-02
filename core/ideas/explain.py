@@ -162,7 +162,51 @@ def quote_state(quote: dict[str, Any] | None) -> dict[str, Any]:
     if why and state in ("stale", "missing"):
         words += f": {why}"
     prices = {k: quote.get(k) for k in ("bid", "ask", "ltp") if quote.get(k) is not None}
-    return {"quote": state, "quote_age_s": age, "quote_words": words, **({"quote_prices": prices} if prices else {})}
+    # T-2671 (live 2 Nov, MAZDOCK 1760 CE: the explanation said "live, last price 40.95" while the card showed 49.8):
+    # the premium carries the time the card's own read stamped it, so a figure is never stated without its as-of.
+    as_of = quote_as_of(quote.get("as_of"))
+    if prices and as_of:
+        words += f"; its prices are as of {as_of}"
+    return {"quote": state, "quote_age_s": age, "quote_words": words, **({"quote_prices": prices} if prices else {}),
+            **({"quote_as_of": as_of} if as_of else {})}
+
+
+def quote_as_of(stamp: Any) -> str | None:
+    """An ISO quote timestamp as 'HH:MM:SS IST' (None when absent or unreadable)."""
+    if not isinstance(stamp, str) or not stamp:
+        return None
+    from datetime import datetime
+    from ideas.clock import IST
+    try:
+        at = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (at.astimezone(IST) if at.tzinfo else at).strftime("%H:%M:%S IST")
+
+
+_FIGURE = re.compile(r"(?<![\d.])\d+(?:\.\d+)?(?![\d.])")
+
+
+def quote_basis(state: dict[str, Any]) -> dict[str, Any]:
+    """The quote an explanation was written from: its card_state quote word and prices."""
+    return {"quote": state.get("quote"), "prices": dict(state.get("quote_prices") or {})}
+
+
+def explanation_outdated(text: str, basis: dict[str, Any] | None, now: dict[str, Any]) -> str | None:
+    """T-2671: why a cached explanation no longer matches the card (None: it still does). Explanations are cached per
+    card for 20 minutes (T-1790, quote ticks excluded), so one written from an earlier quote is out of date once the
+    card's quote state changed or a premium figure it states is no longer the card's price."""
+    if not isinstance(basis, dict):
+        return None
+    if basis.get("quote") != now.get("quote"):
+        return f"the option's quote changed from {basis.get('quote')} to {now.get('quote')}"
+    then, current = basis.get("prices") or {}, now.get("quote_prices") or {}
+    stated = {float(m) for m in _FIGURE.findall(text or "")}
+    for key, value in then.items():
+        if isinstance(value, (int, float)) and any(abs(value - f) < 0.005 for f in stated) \
+                and current.get(key) != value:
+            return f"the answer states the option's {key} {value}, the card now shows {current.get(key)}"
+    return None
 
 
 def card_state(idea: dict[str, Any], quote: dict[str, Any] | None = None) -> dict[str, Any]:

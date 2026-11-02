@@ -537,3 +537,53 @@ def test_idea_explain_reads_the_option_quote_and_not_the_owners_trades(monkeypat
     assert body["available"], body
     assert quoted and "personal_trades" not in seen[0]
     assert "quote read failed" not in seen[0]["idea"]["card_state"]["quote_words"]
+
+
+def _quoted_option_app(monkeypatch, quote: dict, answer_of):
+    """An option idea whose card quote is ``quote`` (mutable: a later tick), the model answering ``answer_of(card)``."""
+    from ideas.ideas import liquidity
+
+    async def prefetch(contracts, wait=False):
+        return {}
+
+    monkeypatch.setattr(liquidity, "prefetch_contract_quotes", prefetch)
+    monkeypatch.setattr(liquidity, "display_quote", lambda answer, now, max_age_s=None: dict(quote))
+    option = {**IDEA, "contract": {"tradingsymbol": "MAZDOCK26NOV1760CE"}}
+    monkeypatch.setattr(Store, "idea", lambda self, idea_id, events="full": dict(option))
+    seen = []
+
+    async def answer_fn(question, evidence, purpose):
+        seen.append(evidence["idea"]["card_state"])
+        return {"answer": answer_of(evidence["idea"]["card_state"]), "provider": {"label": "qwen"}}
+
+    app = FastAPI()
+    app.include_router(desk_ai_router.build_router(Repo(), Store(), None, answer_fn=answer_fn, inline_wait_s=2.0,
+                                                   clock=lambda: 100.0))
+    return TestClient(app), seen
+
+
+def test_t2671_a_cached_explanation_naming_an_old_premium_is_written_again(monkeypatch):
+    """Live 2 Nov (MAZDOCK 1760 CE): the explanation said 'live, last price 40.95' while the card showed 49.8. The
+    explanation is cached per card for 20 minutes and a quote tick is not a new card, so the old code served the answer
+    written from the earlier quote. Now the evidence carries the card's as-of and a stated figure that moved is
+    written again from the card's quote."""
+    quote = {"state": "LIVE", "ltp": 40.95, "bid": 40.9, "ask": 41.0, "as_of": "2026-11-02T07:50:05+00:00", "age_s": 1}
+    c, seen = _quoted_option_app(monkeypatch, quote, lambda card: (
+        f"Data quality: live quote, last price {card['quote_prices']['ltp']} as of {card['quote_as_of']}."))
+    first = c.get("/api/ideas/desk/ai/explain", params={"idea_id": "i-1"}).json()
+    assert "40.95 as of 13:20:05 IST" in first["text"] and seen[0]["quote_as_of"] == "13:20:05 IST"
+    quote.update(ltp=49.8, bid=49.7, ask=49.9, as_of="2026-11-02T08:05:00+00:00")
+    second = c.get("/api/ideas/desk/ai/explain", params={"idea_id": "i-1"}).json()
+    assert "cached" not in second and "49.8" in second["text"] and "40.95" not in second["text"]
+    assert len(seen) == 2
+
+
+def test_t2671_an_explanation_naming_no_premium_survives_a_quote_tick_but_not_a_state_change(monkeypatch):
+    quote = {"state": "LIVE", "ltp": 40.95, "as_of": "2026-11-02T07:50:05+00:00", "age_s": 1}
+    c, seen = _quoted_option_app(monkeypatch, quote, lambda card: f"Data quality: the option quote is {card['quote']}.")
+    c.get("/api/ideas/desk/ai/explain", params={"idea_id": "i-1"})
+    quote.update(ltp=49.8)
+    assert c.get("/api/ideas/desk/ai/explain", params={"idea_id": "i-1"}).json()["cached"] is True
+    quote.update(state="STALE", age_s=400)
+    again = c.get("/api/ideas/desk/ai/explain", params={"idea_id": "i-1"}).json()
+    assert "cached" not in again and "stale" in again["text"] and len(seen) == 2
