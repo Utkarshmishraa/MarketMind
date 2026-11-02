@@ -27,9 +27,8 @@ from statistics import median
 import shared.session
 from backtest.core import data_root, engine, load_config
 from backtest.core.data import Cache, by_session, nse_symbol
-from ideas.ideas.options import Contract
-from ideas.ideas.params import plan_exit_spec
-from ideas.ideas.series import IST
+
+Contract, IST = engine.Contract, engine.IST   # the engine's own contract / time zone (no direct ideas import here)
 
 
 def _stats(values: list[float]) -> dict:
@@ -67,7 +66,7 @@ def benchmark(rows: list[dict], cache: Cache, config: dict) -> dict:
             continue
         contract = Contract(row["contract"], 1, underlying, date.fromisoformat(row["expiry"]), float(row["strike"]),
                             row["side"], int(row.get("lot_size") or 1))
-        cut_at = shared.session.resolve_time(plan_exit_spec(), session)
+        cut_at = shared.session.resolve_time(ctx.labelling["plan_exit_spec"], session)
         entry_at = datetime.fromisoformat(row["entry_at"])
         stop = datetime.combine(session, cut_at, IST) if cut_at else None
         recorded = {b.ts: b.close for b in option if b.ts >= entry_at and (stop is None or b.ts < stop)}
