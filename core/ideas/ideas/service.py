@@ -87,6 +87,11 @@ STAGED_TRACKING_ENDED_REASON = ("tracking ended at its session close: the live s
                                 "the session that opened it, so no later stop, target or exit is known")
 OPTION_TRACKING_ENDED_REASON = ("tracking ended at the {last} close: later live passes no longer re-derive this idea from "
                                 "its opening session's 5-minute bars, so no later stop, target or exit is known")
+# T-2694: the label of a plan exit the bar engine did not record in time (ideas still ACTIVE past the plan exit)
+PLAN_EXIT_LATE_REASON = ("recorded late by the plan-exit sweep: the idea was still open after its plan exit, so the "
+                         "exit is stated at the plan exit time and price, not when it was seen")
+PLAN_EXIT_NO_PRICE_REASON = ("the plan exit passed while the idea was still open and no premium bar by the plan exit is "
+                             "held, so the exit price is not known")
 # T-1429: which pass a history read belongs to (set at the start of each pass; the tasks it starts inherit it), so each
 # pass reports its own history calls (the engine reader's counters are process-wide)
 _PASS_LANE: contextvars.ContextVar[str] = contextvars.ContextVar("ideas_pass_lane", default="other")
@@ -211,8 +216,56 @@ def _last_tracked_session(opened: date, session: date, schedule: shared.session.
     return last
 
 
+def _plan_exit_price(bars: list[Bar], minutes: int, after: datetime, cut: datetime) -> float | None:
+    """T-2694: the premium at the plan exit, as the bar engine takes it (lifecycle.plan_exit): the close of the last
+    bar that ended by ``cut`` and after the entry ``after``. None when no such bar is held (never invented)."""
+    held = [b for b in bars if after < b.ts + timedelta(minutes=minutes) <= cut]
+    return float(max(held, key=lambda b: b.ts).close) if held else None
+
+
+def overdue_plan_exit(row: dict, now: datetime, params: dict, premium_bars) -> Idea | None:
+    """T-2694 (live 2 Nov: 5 staged ideas, 4 of them 'levels corrected' replacements, still ACTIVE at 16:20 while 32
+    others closed at 15:15): an ACTIVE option idea whose plan is flat by the close and whose entry session's plan exit
+    has passed, once that session's exit window is over (F&O close + UNTRACKED_SWEEP_S), is closed here with a
+    LABELLED LATE TIME_EXIT (reason PLAN_EXIT, ``late_close``) at the plan exit, at the close of the last premium bar
+    that ended by it. The bar engine never appends it to a stored idea whose re-derivations the store keeps frozen
+    (IdeaStore.save_ideas: a replacement's later conflict, or a pass without the volume profile, is only logged), so
+    without this the idea stayed ACTIVE. No premium bar held: TRACKING_ENDED at the plan exit, no price invented.
+    None when the rule does not apply (yet)."""
+    from ideas.ideas.lifecycle import PLAN_EXIT_REASON, plan_exit_time
+    from ideas.ideas.simulate import fo_close_at
+    if row.get("kind") != "OPTION" or row.get("family") not in STAGED_FAMILIES | INTRADAY_OPTION_FAMILIES:
+        return None
+    try:
+        idea = idea_from_stored(row)
+        day = idea.entry_at.astimezone(IST).date()
+        cut_t = plan_exit_time(params, day)
+        window_end = fo_close_at(day) + timedelta(seconds=UNTRACKED_SWEEP_S)
+    except (KeyError, TypeError, ValueError):
+        return None   # unknown schedule or record: nothing is ended on a guess
+    if cut_t is None or now.astimezone(IST) < window_end:
+        return None
+    cut = datetime.combine(day, cut_t, IST)
+    if idea.events and cut < idea.events[-1].at:
+        return None   # never end an idea before its own last event
+    bars, minutes = premium_bars(row) if premium_bars else ([], 1)
+    price = _plan_exit_price(bars, minutes, idea.entry_at, cut)
+    idea.status = "CLOSED"
+    late = {"reason": PLAN_EXIT_LATE_REASON, "closed_at": now.astimezone(IST).isoformat()}
+    if price is None:
+        idea.emit(TRACKING_ENDED, cut, None, reason=PLAN_EXIT_NO_PRICE_REASON, plan_exit_at=cut.isoformat(),
+                  late_close=late)
+    else:
+        idea.emit("TIME_EXIT", cut, price, return_pct=idea.move_pct(price), horizon=idea.horizon,
+                  reason=PLAN_EXIT_REASON, targets_hit=idea.targets_hit, plan_exit_at=cut.isoformat(),
+                  basis="the close of the last premium bar that ended by the plan exit (late: plan-exit sweep)",
+                  late_close=late)
+    return idea
+
+
 def ended_untracked_ideas(store: IdeaStore, now: datetime,
-                          schedule: shared.session.Schedule | None = None) -> list[Idea]:
+                          schedule: shared.session.Schedule | None = None, params: dict | None = None,
+                          premium_bars=None) -> list[Idea]:
     """The stored ideas no live pass will ever simulate again, made terminal with an honest reason (T-1113, T-1886).
 
     * A staged idea still waiting for its entry expires (IDEA_EXPIRED) at the close of the session that created it.
@@ -223,6 +276,8 @@ def ended_untracked_ideas(store: IdeaStore, now: datetime,
       whose slow pass still re-derived it (``option_lane_tracks``: OPTION_CARRY_MAX_SESSIONS sessions, T-1887; D-001
       lets it be carried, but after that session no exit could be seen: live 25 Oct, TITAN of 19 Oct had no event
       after 19 Oct 13:20).
+    * T-2694: with ``params`` (the live worker passes them), an ACTIVE option idea past its plan exit gets a labelled
+      late TIME_EXIT first (``overdue_plan_exit``; ``premium_bars(row) -> (bars, minutes)`` gives its premium bars).
     Nothing is ended when the schedule cannot answer for a day (fail closed). No exit price is invented: the result
     stays unknown, and the trader's own position is never touched."""
     schedule = schedule or shared.session.load()
@@ -246,6 +301,11 @@ def ended_untracked_ideas(store: IdeaStore, now: datetime,
             family = row.get("family")
             if family not in STAGED_FAMILIES and (status != "ACTIVE" or family not in INTRADAY_OPTION_FAMILIES):
                 continue
+            if status == "ACTIVE" and params is not None:
+                closed = overdue_plan_exit(row, now, params, premium_bars)
+                if closed is not None:
+                    ended.append(closed)
+                    continue
             try:
                 opened = date.fromisoformat(row["opened_session"])
                 close = session_close_at(opened)
@@ -1863,7 +1923,8 @@ class IdeasService:
         a pass."""
         schedule = getattr(self.sessions, "schedule", None)
         async with self.save_lock:
-            ended = await asyncio.to_thread(ended_untracked_ideas, self.store, now, schedule)
+            ended = await asyncio.to_thread(ended_untracked_ideas, self.store, now, schedule, self.params(),
+                                            self._outcome_bars)
             if not ended:
                 return 0
             today = now.astimezone(IST).date()
