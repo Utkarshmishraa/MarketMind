@@ -703,7 +703,7 @@ describe('trade file reads in one look (key figures, summary tooltip, Details cl
     expect(html).not.toMatch(/<details[^>]* open/);   // closed by default
     const details = html.match(/<details[\s\S]*?<\/details>/g) || [];
     expect(details.length).toBeGreaterThanOrEqual(2);
-    expect(html).toMatch(/Alert · none: this is your trade, not a MarketMind alert \(Not available: the Tracker sends no alert or idea link for personal legs\)/);   // the reason is kept, the ticket id is not (T-1506)
+    expect(html).toMatch(/Alert · none: this is your trade, not a MarketMind alert \(Not available: your trade record sends no alert or idea link for personal legs\)/);   // the reason is kept, the ticket id is not (T-1506)
     expect(details.join(' ')).toMatch(/Kite fills table: Not available/);
     const t3 = renderToStaticMarkup(<TradeFile row={{ id: 'T3', kind: 'open', p: T3 }} ctx={ctxFor()} />);
     const outside = t3.replace(/<details[\s\S]*?<\/details>/g, '');
