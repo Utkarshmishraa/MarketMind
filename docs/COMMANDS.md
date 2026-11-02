@@ -229,7 +229,17 @@ python scripts/tasks.py update T-123 --status "IN REVIEW; <sha> ..."
 python -X utf8 scripts/tasks.py show T-123
 python -X utf8 scripts/tasks.py list --owner Codex
 python scripts/tasks.py export --check
+python scripts/tasks.py update T-123 --check '{"kind":"http","path":"/api/ideas/status","json":"status","expect":"== ready"}'
+python -X utf8 scripts/live_checks.py run [--record] [--any-time]
 ```
+- T-2685 live checks: `--check '<json>'` (add/update; `none` removes) stores one validated check per ticket in the
+  database and `docs/board.json` (not BOARD.md); kinds http / log / event, format in `scripts/live_checks.py`
+  (`python scripts/live_checks.py validate '<json>'`). `live_checks.py run` GETs the live app read-only (one read at a
+  time, skips while it is down), writes `local-data/live-checks/<IST day>.jsonl` + `latest.json` (FAILs listed for the
+  lead); `--record` moves a PASS ticket that is IN REVIEW to DONE only when its commit is in the live build
+  (`local-data/deploy-smoke/desired*.json`). It runs only 09:15-16:30 IST of a verified session day (`--any-time` to
+  look now). The host watchdog starts `run --record` every 10 min in that window (deploy/ops.conf `LIVE_CHECKS_*`),
+  never during the night rest. Test: `tests/ops/test_t2685_live_checks.py`.
 - Commit `docs/board.json` and `docs/BOARD.md` with every change; never edit them by hand.
 - Add a ticket before mentioning its ID in another row (a mention bumps the next ID; the next id also counts
   `docs/board-archive/2026-10.md`, the closed rows of early October).
