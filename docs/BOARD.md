@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 02 Nov 2026 18:57 IST (after `1c5df76aa`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 02 Nov 2026 19:20 IST (after `81939660e`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 3 | 345 | 17 | 64 | 1131 |
+| Claude | 3 | 345 | 17 | 65 | 1131 |
 | Codex |  | 111 |  | 32 | 282 |
 | User |  | 1 |  |  | 9 |
-| **All (2005)** | **3** | **457** | **17** | **96** | **1422** |
+| **All (2006)** | **3** | **457** | **17** | **97** | **1422** |
 
 **In Progress:** T-2439 (Claude), T-2677 (Claude), T-2307 (Claude)
 
@@ -1337,6 +1337,7 @@ history. MIA's **Development** page reads this file.
 | T-2730 | R11-36 P3 · test_market_context waits on wall time (sleep 0.35/0.5/1.1 vs a 0.3 s cache): clock/event or timing mark | Codex | TODO | Codex round 11 (2-4 Nov). Files: core/ideas/tests/test_market_context.py. Acceptance: no bare wall-clock waits, or marked pytest.mark.timing; 5 runs green. Test: `PY core ideas/tests/test_market_context.py`. |
 | T-2731 | R11-37 P3 · test_premarket_plan T-966 test sleeps for the background build: await it | Codex | TODO | Codex round 11 (2-4 Nov). Files: core/ideas/tests/test_premarket_plan.py. Acceptance: no sleep waiting for the build. Test: `PY core ideas/tests/test_premarket_plan.py`. |
 | T-2732 | R11-38 P3 · Docs name files that no longer exist (COMMANDS t1601 spec, DECISIONS order_margin_service.py, ARCHITECTURE knowledge_routes.py) | Codex | TODO | Codex round 11 (2-4 Nov). Files: docs/COMMANDS.md, docs/DECISIONS.md, docs/ARCHITECTURE.md (not section 2). Acceptance: each names the current file or the sentence is deleted. Test: `PY . tests/ops/test_commands_doc.py + guards`. |
+| T-2733 | P1 · Self-improving research loop: the system backtests, paper-trades, tunes and reports by itself every night - the owner only reviews and approves | Claude | TODO | Owner 2 Nov night: 'I don't want to backtest myself - the system we made must be smart enough to do all this for the user.' Already automatic: nightly backtest (after-close chain backtest_fetch/run/certify), paper trading of every idea (paper ledger), certification with FDR + holdout. Build: (1) nightly bounded parameter search on walk-forward dev folds (T-1154 runner, being built tonight), never the holdout, multiple-testing controlled; (2) live-vs-backtest drift per family/side/regime (paper ledger vs replay of the same days) with plain alerts when a family's live record diverges; (3) a morning Research report on the Backtest page: what was tried, best candidates with fold stability, families getting better/worse, what the system recommends changing and the expected effect; (4) one-click owner approval applies a candidate as a versioned config change (labelled CANDIDATE -> APPROVED, reversible), then the loop measures it live; (5) AI (local Qwen) writes the plain-words summary from the evidence only. Ties T-1154, T-1023, T-1155, T-2688, mandate W3/W4/W6. Test: `after-close chain test on fixed data: search runs resumably on dev folds, compares live paper vs backtest per family, writes the morning research report; nothing reaches live config without owner approval`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. Recovered: within budget for 24 h (last over budget 31 Oct 17:36 IST); not closed automatically, the lead closes after a live check. |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -3477,6 +3478,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-2730 | 2026-11-02 |  |  |  |
 | T-2731 | 2026-11-02 |  |  |  |
 | T-2732 | 2026-11-02 |  |  |  |
+| T-2733 | 2026-11-02 |  |  |  |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  |  |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |
