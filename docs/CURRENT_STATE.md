@@ -10,7 +10,7 @@
 |---|---|---|---|
 | ai | `c0ef779e` | 2 Nov 15:55 IST | deploy/gate of c0ef779e, check passed |
 | broker | `c0ef779e` | 2 Nov 15:55 IST | deploy/gate of c0ef779e, check passed |
-| collector | `c30f936d` | 1 Nov 14:39 IST | deploy collector c30f936d, check passed |
+| collector | `c0ef779e` | 2 Nov 16:06 IST | deploy collector c0ef779e, check passed |
 | ideas | `c0ef779e` | 2 Nov 15:55 IST | deploy/gate of c0ef779e, check passed |
 | jobs | `c0ef779e` | 2 Nov 15:55 IST | deploy/gate of c0ef779e, check passed |
 | market-data | `c0ef779e` | 2 Nov 15:55 IST | deploy/gate of c0ef779e, check passed |
@@ -19,19 +19,18 @@
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 2 Nov 16:06 IST · `c0ef779e` · collector deployed, check passed · collector at c0ef779e; no ticket names this commit
 - 2 Nov 15:55 IST · `c0ef779e` · deployed, check passed · T-2428, T-2681
 - 2 Nov 14:00 IST · `9a7774f4` · hotfix: ideas, check passed · T-2676
 - 2 Nov 12:01 IST · `3650362d` · hotfix: trades, check passed · trades at 3650362d; no ticket names this commit
 - 2 Nov 12:00 IST · `07bf9cbf` · hotfix: web, check passed · web at 07bf9cbf; no ticket names this commit
-- 2 Nov 10:41 IST · `a362c9ad` · hotfix: trades, check passed · trades at a362c9ad; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (79):
+**Open P0/P1 tickets** (78):
 
 - T-1514 P0 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-2031 P0 (in review): A re-entered leg of the same contract gets levels from a stale anchor entry (NIFTY 22700PE leg 4: bought 79.2…
 - T-2494 P0 (in review): Market-data ingestion audit and fixes: data loss, duplicates, gaps, timestamps, races, blocking, retries, rec…
-- T-2663 P0 (in review): False STOP_HIT the moment a personal trade opens: NTPC26NOV322.5CE 'Stop hit 09:17' while premium 7.20 > stop…
 - T-1121 P1 (in review): a MarketMind page leaks memory in Chrome: one tab grew to 14.9 GB over a trading day (RAM 29.3/31.4 GB, the w…
 - T-1429 P1 (in review): 5-minute option ideas fall behind through the day (slow pass can't reach all candidates)
 - T-1581 P1 (blocked): Bug: stock ideas are backtested over 2 sessions though they hold up to 10 (Flash) and 63 (Short Term)
@@ -53,14 +52,15 @@
 - T-2139 P1 (in review): After T-2050: the Tracker's STOP_HIT / TRAILING_STOP_HIT price alert still fires on MIA's trailed stop, not t…
 - T-2158 P1 (in review): A Tracker read after midnight IST drops the last session's fills: every open leg's P&L unknown until the next…
 - T-2178 P1 (in review): Owner's OnePlus Open (698 x 616 CSS px, dpr 3.25) gets the one-column phone layout and feels bloated: phone r…
-- … and 54 more (Development page)
+- T-2180 P1 (in review): Session page / Settings teaching: show the cited Muhurat MIS square-off (broker_rules.yaml zerodha.special_se…
+- … and 53 more (Development page)
 
 **Waits on the owner** (2; the Development page's Needs you rule):
 
 - T-2075 (in review): Phone: Desk Watching keeps price and state readable
 - T-1547 (in review): Verify by hand in a browser: market-rule sources the automated fetch could not read (BSE notices, SEBI PDF, C…
 
-**In-session checks pending** (147; open tickets whose notes say Monday or in session):
+**In-session checks pending** (146; open tickets whose notes say Monday or in session):
 
 - T-1002 (in review): A background loop that fails continuously raises one clear incident, and warnings show the error type
 - T-1005 (in review): One alert per trade: merge idea and own-position alerts for the same instrument
@@ -87,7 +87,7 @@
 - T-1514 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-1519 (in review): System: a failing service shows what to do and a safe Restart button
 - T-1552 (in review): Stage 3: lease idea/position option contracts into the stream so their minute bars come from the engine
-- … and 122 more (Development page)
+- … and 121 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
