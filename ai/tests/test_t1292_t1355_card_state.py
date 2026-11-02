@@ -82,3 +82,24 @@ def test_the_desk_runner_asks_again_with_the_reason_and_never_returns_a_contradi
     assert fixed.status == "ok", fixed.warnings
     assert fixed.result["text"] == good
     assert any(c.name == "matches_card_state" and c.passed for c in fixed.validation.checks)
+
+
+def priced(prices: dict | None) -> dict:
+    ev = evidence(False, "live", "the option has a live quote (1 seconds old)")
+    if prices is not None:
+        ev["idea"]["card_state"].update(quote_prices=prices, quote_as_of="13:35:00 IST")
+    return ev
+
+
+def test_t2671_a_premium_figure_other_than_the_cards_fails():
+    """Live 2 Nov (MAZDOCK 1760 CE): 'the data is live with last price 40.95' while the card showed 49.8 passed."""
+    card = priced({"bid": 49.7, "ask": 49.9, "ltp": 49.8})
+    errors = check("Data quality: The data is live with last price 40.95.", card)
+    assert errors and "ltp 49.8" in errors[0] and "13:35:00 IST" in errors[0]
+    assert check("Data quality: live quote, LTP Rs 41 and bid 40.9.", card)
+    assert check("Data quality: live quote, last price 49.8 (bid 49.7, ask 49.9) as of 13:35:00 IST.", card) == []
+    assert check("What to check: entry 120.5, stop 100. Data quality: live quote.", card) == []   # plan levels
+
+
+def test_t2671_no_premium_figure_may_be_stated_when_the_card_has_no_price():
+    assert check("Data quality: live quote, last price 40.95.", priced(None))
