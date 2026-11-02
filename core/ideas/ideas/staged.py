@@ -224,7 +224,25 @@ def index_levels(symbol: str, prev: DailyContext, opening: list[Bar], params: di
         plan["contracts"] = watch
     if reasons:   # FT-06: a side without a named contract always says why (the card shows this, never "rerun replay")
         plan["contract_reasons"] = reasons
+    crossed = band_crossed(plan)
+    if crossed:
+        plan["band"], plan["band_reason"] = "CROSSED", crossed
     return plan
+
+
+def band_crossed(plan: dict) -> str | None:
+    """T-2664 (2 Nov 2026: "bullish above 23,118; bearish below 23,213"): the plan's band is bullish above the
+    previous-day high and bearish below the opening-range low, so an open above the previous-day high puts the
+    bearish trigger ABOVE the bullish one and the downside targets above the bullish trigger. Such a plan is not
+    clear: the reason in words, else None. Reads a built plan or a stored one (numbers or numeric strings)."""
+    try:
+        up, down = float(plan.get("bullish_above")), float(plan.get("bearish_below"))
+    except (TypeError, ValueError):
+        return None
+    if down <= up:
+        return None
+    return (f"not clear today: NIFTY opened above the previous-day high {up:,.0f}, so the opening-range low "
+            f"{down:,.0f} is above it and the bullish and bearish levels cross; no bias from this plan")
 
 
 def index_min_sessions(params: dict) -> int:

@@ -303,6 +303,13 @@ def _staged(idea: Idea, event: IdeaEvent) -> list[str] | None:
 
 
 def render_index_levels(levels: dict, at, test: bool = False) -> str:
+    if levels.get("band") == "CROSSED":   # T-2664: crossed levels are no band, no targets, no watch contracts
+        lines = [f"📊 {levels['symbol']} — Intraday levels", f"Plan {levels['band_reason']}.",
+                 f"🕒 {at.astimezone(IST):%d %b %Y %H:%M IST}"]
+        if test:
+            lines.insert(0, TEST_LABEL)
+        lines.append(FOOTER)
+        return "\n".join(lines)
     lines = [f"📊 {levels['symbol']} — Intraday levels",
              f"Above {levels['bullish_above']:,.0f}: sustained trade can open "
              + " → ".join(f"{v:,.0f}" for v in levels["upside"]) + ".",
