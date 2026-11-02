@@ -35,6 +35,9 @@ Usage (from the repository root, any Python 3.10+):
 Severity (T-2360): the impact, next to the priority (order of work) as the title marker "P2 · S2 · ...": S1 wrong
 trading data, money or safety; S2 a page or feature broken; S3 slow, cosmetic or tooling. Optional; shown when set.
 No schema change: the marker is part of the title cell, so board.json schema 2 and every existing row stay as they are.
+Live check (T-2685): `add|update ... --check '<json>'` stores one machine check per ticket (the format and its validation
+are scripts/live_checks.py validate_check; `--check none` removes it). It lives in the database and docs/board.json
+only (key "check"), not in BOARD.md; scripts/live_checks.py runs it against the live app and closes a deployed PASS.
     python scripts/tasks.py export [--check]        regenerate docs/board.json + docs/BOARD.md (--check: exit 1 if stale)
     python scripts/tasks.py import [--force]        one-time lossless import of docs/BOARD.md (the T-908 switch)
 """
@@ -84,7 +87,8 @@ CREATE TABLE IF NOT EXISTS board_items(
     cell_count INTEGER,  -- cells the row had when fewer than the table's columns
     id_cell TEXT,        -- the ID cell when it carries more than the id
     raw TEXT,            -- the row's exact line when the regular rendering would differ; dropped on the next edit
-    dates TEXT           -- T-1625: JSON object, created/started/built/done as YYYY-MM-DD (IST); unknown = absent
+    dates TEXT,          -- T-1625: JSON object, created/started/built/done as YYYY-MM-DD (IST); unknown = absent
+    live_check TEXT      -- T-2685: JSON object, the ticket's live check (scripts/live_checks.py); none = absent
 );
 CREATE TABLE IF NOT EXISTS board_lines(
     seq INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('line', 'heading', 'status', 'item')),
@@ -427,7 +431,8 @@ def fresh_stamp(root: Path, now: datetime | None = None) -> dict:
 
 # --------------------------------------------------------------------------------------------- JSON snapshot
 
-_ITEM_KEYS = ("id", "kind", "id_cell", *FIELDS, "extra", "cell_count", "raw", "dates")
+_ITEM_KEYS = ("id", "kind", "id_cell", *FIELDS, "extra", "cell_count", "raw", "dates", "check")
+NOT_RENDERED = ("check",)   # T-2685: kept in the database and docs/board.json only; BOARD.md does not show it
 
 
 def _canon(e: dict) -> dict:
@@ -477,10 +482,11 @@ class Board:
                 it = e["item"]
                 dates = clean_dates(it.get("dates"))
                 conn.execute("INSERT INTO board_items (id, kind, title, owner, reviewer, status, details, extra, "
-                             "cell_count, id_cell, raw, dates) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", (
+                             "cell_count, id_cell, raw, dates, live_check) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", (
                     it["id"], it["kind"], it.get("title"), it.get("owner"), it.get("reviewer"), it.get("status"),
                     it.get("details"), json.dumps(it["extra"], ensure_ascii=False) if it.get("extra") else None,
-                    it.get("cell_count"), it.get("id_cell"), it.get("raw"), json.dumps(dates) if dates else None))
+                    it.get("cell_count"), it.get("id_cell"), it.get("raw"), json.dumps(dates) if dates else None,
+                    json.dumps(it["check"], ensure_ascii=False) if it.get("check") else None))
                 conn.execute("INSERT INTO board_lines VALUES (?,?,?,?)", (seq, "item", None, it["id"]))
             elif "status" in e:
                 conn.execute("INSERT INTO board_lines VALUES (?,?,?,?)", (seq, "status", None, None))
@@ -494,14 +500,15 @@ class Board:
     def _read_db(conn) -> list[dict]:
         meta = dict(conn.execute("SELECT key, value FROM board_meta").fetchall())
         items = {r[0]: r for r in conn.execute("SELECT id, kind, title, owner, reviewer, status, details, extra, "
-                                               "cell_count, id_cell, raw, dates FROM board_items")}
+                                               "cell_count, id_cell, raw, dates, live_check FROM board_items")}
         out = []
         for seq, kind, text, item_id in conn.execute("SELECT seq, kind, text, item_id FROM board_lines ORDER BY seq"):
             if kind == "item":
                 r = items[item_id]
                 it = {"id": r[0], "kind": r[1], "title": r[2], "owner": r[3], "reviewer": r[4], "status": r[5],
                       "details": r[6], "extra": json.loads(r[7]) if r[7] else None, "cell_count": r[8],
-                      "id_cell": r[9], "raw": r[10], "dates": json.loads(r[11]) if r[11] else None}
+                      "id_cell": r[9], "raw": r[10], "dates": json.loads(r[11]) if r[11] else None,
+                      "check": json.loads(r[12]) if r[12] else None}
                 out.append({"item": {k: v for k, v in it.items() if v is not None}})
             elif kind == "status":
                 out.append({"status": {k[7:]: v for k, v in meta.items() if k.startswith("status_")}})
@@ -587,7 +594,9 @@ class Board:
             conn.execute("BEGIN IMMEDIATE")
             _ensure_schema(conn)
             if self.json.exists():      # adopting a hand edit: a status it changed is stamped like any write (T-1625)
-                stamp_dates(_states(load_json(self.json.read_text(encoding="utf-8"))), elements, ist_day())
+                old = load_json(self.json.read_text(encoding="utf-8"))
+                stamp_dates(_states(old), elements, ist_day())
+                keep_unrendered(old, elements)
             self._publish(conn, elements)
         return elements
 
@@ -646,15 +655,34 @@ def _canon_all(reparsed: list[dict], elements: list[dict]) -> bool:
     for e in reparsed:      # the stamp parse keeps the generator's stamp; compare structure, not the stamp origin
         if "status" in e and "verbatim" not in e:
             e["status"] = {k: e["status"][k] for k in ("generated", "after", "by")}
-    return [_canon(e) for e in reparsed] == [_canon(e) for e in elements]
+    return [_canon(e) for e in reparsed] == [_rendered_part(_canon(e)) for e in elements]
+
+
+def _rendered_part(e: dict) -> dict:
+    """An element as BOARD.md carries it: without the fields the board does not show (T-2685 check)."""
+    if "item" not in e:
+        return e
+    return {"item": {k: v for k, v in e["item"].items() if k not in NOT_RENDERED}}
+
+
+def keep_unrendered(old: list[dict], elements: list[dict]) -> None:
+    """import --force adopts BOARD.md, which does not carry a ticket's check: keep each one from the board before."""
+    before = {it["id"]: it for it in _items(old)}
+    for it in _items(elements):
+        for k in NOT_RENDERED:
+            if before.get(it["id"], {}).get(k) is not None and k not in it:
+                it[k] = before[it["id"]][k]
 
 
 def _ensure_schema(conn) -> None:
     for statement in re.sub(r"--[^\n]*", "", SCHEMA).split(";"):
         if statement.strip():
             conn.execute(statement)
-    if "dates" not in {r[1] for r in conn.execute("PRAGMA table_info(board_items)")}:    # T-1625 migration
+    columns = {r[1] for r in conn.execute("PRAGMA table_info(board_items)")}
+    if "dates" not in columns:    # T-1625 migration
         conn.execute("ALTER TABLE board_items ADD COLUMN dates TEXT")
+    if "live_check" not in columns:    # T-2685 migration
+        conn.execute("ALTER TABLE board_items ADD COLUMN live_check TEXT")
 
 
 REPLACE_TRIES = 6   # T-2358: about 1.5 s in all
@@ -730,8 +758,30 @@ def task_owner(owner: str) -> str:
     raise SystemExit(f"--owner {owner!r}: a task owner is one of {', '.join(TASK_OWNERS)}")
 
 
+NO_CHECK = "none"
+_CHECKS: list = []
+
+
+def parse_check(text: str | None):
+    """--check: None = unchanged, NO_CHECK = remove (returns ""), else the validated check (scripts/live_checks.py
+    validate_check, the one owner of the format) or SystemExit naming the problem."""
+    if text is None:
+        return None
+    if text.strip().lower() == NO_CHECK:
+        return ""
+    if not _CHECKS:
+        spec = importlib.util.spec_from_file_location("live_checks_tasks", REPO / "scripts" / "live_checks.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _CHECKS.append(module)
+    try:
+        return _CHECKS[0].validate_check(text)
+    except ValueError as exc:
+        raise SystemExit(f"--check: {exc}") from exc
+
+
 def add_item(root: Path, elements, *, kind="T", title, owner="Claude", status="TODO", details="", reviewer=None,
-             test=None, after=None, severity=None) -> str:
+             test=None, after=None, severity=None, check=None) -> str:
     if kind in TASK_KINDS:
         owner = task_owner(owner)
     same = [it for it in _items(elements) if it["kind"] == kind]
@@ -754,6 +804,8 @@ def add_item(root: Path, elements, *, kind="T", title, owner="Claude", status="T
             "status": cell_text(status, "--status"), "details": text}
     if "reviewer" in layout:
         item["reviewer"] = cell_text(reviewer or "—", "--reviewer")
+    if check:
+        item["check"] = check
     elements.insert(pos + 1, {"item": item})
     return new_id
 
@@ -788,7 +840,7 @@ def with_severity(title: str, severity: str | None) -> str:
 
 
 def update_item(elements, item_id: str, *, status=None, sha=None, owner=None, reviewer=None, title=None,
-                details=None, note=None, severity=None) -> dict:
+                details=None, note=None, severity=None, check=None) -> dict:
     it = find(elements, item_id)
     if owner is not None and it["kind"] in TASK_KINDS:
         owner = task_owner(owner)
@@ -808,6 +860,10 @@ def update_item(elements, item_id: str, *, status=None, sha=None, owner=None, re
         it["status"] = f"{it.get('status', '').rstrip()}; {sha}".lstrip("; ")
     if note:
         it["details"] = (it.get("details", "").rstrip() + " " + cell_text(note, "--note")).strip()
+    if check == "":
+        it.pop("check", None)
+    elif check is not None:
+        it["check"] = check
     it.pop("raw", None)          # an edited row is rendered regularly from its fields
     return it
 
@@ -837,10 +893,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--owner", default="Claude"); p.add_argument("--status", default="TODO")
     p.add_argument("--details", default=""); p.add_argument("--test"); p.add_argument("--reviewer")
     p.add_argument("--after"); p.add_argument("--severity", help=SEVERITY_HELP)
+    p.add_argument("--check", help="T-2685: the ticket's live check as JSON (scripts/live_checks.py)")
     p = sub.add_parser("update"); p.add_argument("id")
     for flag in ("status", "sha", "owner", "reviewer", "title", "details", "note"):
         p.add_argument(f"--{flag}")
     p.add_argument("--severity", help=SEVERITY_HELP + f"; {NO_SEVERITY} removes it")
+    p.add_argument("--check", help=f"T-2685: the ticket's live check as JSON (scripts/live_checks.py); {NO_CHECK} removes it")
     p = sub.add_parser("export"); p.add_argument("--check", action="store_true")
     p.add_argument("--discard-hand-edits", action="store_true")
     p = sub.add_parser("import"); p.add_argument("--force", action="store_true")
@@ -860,7 +918,7 @@ def main(argv: list[str] | None = None) -> int:
             it = find(elements, a.id)
             for k in _ITEM_KEYS:
                 if it.get(k) not in (None, ""):
-                    print(f"{k:10} {it[k]}")
+                    print(f"{k:10} {json.dumps(it[k], ensure_ascii=False) if k == 'check' else it[k]}")
             return 0
         rows = _items(elements)
         if a.kind:
@@ -875,15 +933,17 @@ def main(argv: list[str] | None = None) -> int:
             print(_short(r))
         print(f"{len(rows)} rows")
         return 0
+    check = parse_check(a.check) if a.cmd in ("add", "update") else None   # validated before the board is opened
     if a.cmd == "add":
         new_id = board.mutate(lambda els: add_item(board.root, els, kind=a.kind, title=a.title, owner=a.owner,
                                                    status=a.status, details=a.details, reviewer=a.reviewer,
-                                                   test=a.test, after=a.after, severity=a.severity))
+                                                   test=a.test, after=a.after, severity=a.severity,
+                                                   check=check or None))
         print(f"added {new_id}; {MD_REL} regenerated")
     else:
         board.mutate(lambda els: update_item(els, a.id, status=a.status, sha=a.sha, owner=a.owner,
                                              reviewer=a.reviewer, title=a.title, details=a.details, note=a.note,
-                                             severity=a.severity))
+                                             severity=a.severity, check=check))
         print(f"updated {a.id}; {MD_REL} regenerated")
     for line in wip_warnings(counted_tickets(board.md.read_text(encoding="utf-8"))):
         print(line)

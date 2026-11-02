@@ -29,6 +29,8 @@ container gets the Docker socket. Each run:
    "resting" row instead of a stack that is not answering, and heals nothing until ``scripts/mm.ps1 start``.
 9. T-2603: the memory series. Every hour and once after each container start, `docker stats` memory used + limit per
    running container of both projects into <state>/memory.jsonl (14 days), for System > Services' memory line.
+10. T-2685: the live checks. Every LIVE_CHECKS_EVERY_MINUTES inside LIVE_CHECKS_START-END of a verified session day it
+   starts `scripts/live_checks.py run --record` (read-only GETs; closes deployed PASS tickets); never while resting.
 
 Never deletes data, never touches Kite, orders, credentials or trading rules. A maintenance flag
 (<state>/maintenance, written by a deploy, expires after 2 hours) pauses healing.
@@ -1553,6 +1555,62 @@ def stale_lock_actions(lock: dict) -> list[dict]:
                        "waits for it. Check that process; its lock goes when it ends (local-data\deploy-smoke\deploy.lock)"}]
 
 
+# ── T-2685 (owner 2 Nov 2026): live checks run by themselves in the session ─────────────────────────────────────────
+# Every LIVE_CHECKS_EVERY_MINUTES between LIVE_CHECKS_START and LIVE_CHECKS_END (deploy/ops.conf anchors: 09:15-16:30 on
+# a regular day) of a VERIFIED session day the watchdog starts `python scripts/live_checks.py run --record` from this
+# checkout, detached and hidden (output to local-data/live-checks/run.log). Never while the stack rests for the night,
+# while Docker does not answer, inside a deploy, in a dry run; an unknown day fails closed. LIVE_CHECKS_ENABLED=0 = off.
+LIVE_CHECKS_SCRIPT = ROOT / "scripts" / "live_checks.py"
+LIVE_CHECKS_LOG = ROOT / "local-data" / "live-checks" / "run.log"
+LIVE_CHECKS_DEFAULTS = {"LIVE_CHECKS_START": "FO.open", "LIVE_CHECKS_END": "FO.close+50m",
+                        "LIVE_CHECKS_EVERY_MINUTES": "10"}
+
+
+def launch_live_checks(log: Path = LIVE_CHECKS_LOG) -> str:   # pragma: no cover - a process start on Windows
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with open(log, "ab") as out:
+        subprocess.Popen([sys.executable, str(LIVE_CHECKS_SCRIPT), "run", "--record"], cwd=ROOT, stdout=out,
+                         stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
+    return "started"
+
+
+def live_checks_step(conf: dict, state: dict, new_state: dict, now: float, *, blocked: str, dry_run: bool,
+                     schedule_fn=_load_schedule, launch=launch_live_checks) -> dict:
+    """One watchdog run's live-check start: {"action": "run" | "none", "reason", "result"?}. ``blocked``: why the stack
+    cannot be read now (resting, Docker not answering, a deploy); ``new_state['live_checks_at']`` keeps the last start."""
+    last = state.get("live_checks_at")
+    if last is not None:
+        new_state["live_checks_at"] = last
+    if str(conf.get("LIVE_CHECKS_ENABLED", "1")).strip() == "0":
+        return {"action": "none", "reason": "off (deploy/ops.conf LIVE_CHECKS_ENABLED=0)"}
+    if blocked:
+        return {"action": "none", "reason": blocked}
+    cfg = {k: conf.get(k) or v for k, v in LIVE_CHECKS_DEFAULTS.items()}
+    try:
+        window = POLICY.hold_at(datetime.fromtimestamp(now, timezone.utc), cfg["LIVE_CHECKS_START"],
+                                cfg["LIVE_CHECKS_END"], conf, schedule=schedule_fn())
+    except Exception:   # noqa: BLE001 - a reader that cannot answer means no run (fail closed)
+        return {"action": "none", "reason": "market calendar could not answer (core/shared/session.py)"}
+    if not window.get("verified"):
+        return {"action": "none", "reason": f"not a verified session day ({window.get('state')})"}
+    if not window.get("held"):
+        return {"action": "none", "reason": f"outside {window.get('start')}-{window.get('end')} IST"}
+    try:
+        every = 60 * max(1, int(str(cfg["LIVE_CHECKS_EVERY_MINUTES"]).strip()))
+    except ValueError:
+        every = 600
+    if last is not None and now - float(last) < every:
+        return {"action": "none", "reason": f"next in {int((every - (now - float(last))) // 60) + 1} min"}
+    if dry_run:
+        return {"action": "run", "reason": "due", "skipped": "dry run"}
+    new_state["live_checks_at"] = now
+    try:
+        result = launch()
+    except OSError as exc:
+        result = f"start failed: {type(exc).__name__}"
+    return {"action": "run", "reason": "due", "result": result}
+
+
 def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, stream_reader=None) -> dict:
     conf = POLICY.load_conf()   # T-1532: the one ops.conf parser (scripts/mm_policy.py)
     now = time.time()
@@ -1698,6 +1756,13 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                                       port=PUBLISHED["web"])
     except Exception as exc:   # noqa: BLE001
         perf_note = {"error": f"{type(exc).__name__}: {exc}"[:200]}
+    try:   # T-2685: never breaks a watchdog run; tests (another data root) only decide, nothing starts
+        live_checks_note = live_checks_step(
+            conf, state, new_state, now, dry_run=dry_run or data_root != DATA_ROOT,
+            blocked=("the stack is resting for the night" if resting else f"Docker is not answering ({stalled})" if stalled
+                     else "a deploy is running" if (paused or deploying) else ""))
+    except Exception as exc:   # noqa: BLE001
+        live_checks_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     if resting or stalled or data_root != DATA_ROOT:   # tests: another data root, never Docker or a real rest
         rest_note = {"action": "none", "reason": "resting" if resting else "docker not answering" if stalled
                      else "not the production data root"}
@@ -1714,7 +1779,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                     schedule=_load_schedule(), docker=_docker, launch=REST.launch_hidden, state_dir=state_dir)
         except Exception as exc:   # noqa: BLE001
             rest_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
-    report = {"at": stamp, "dry_run": dry_run, "perf": perf_note, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
+    report = {"at": stamp, "dry_run": dry_run, "perf": perf_note, "live_checks": live_checks_note, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
               "resting": bool(resting), "rest": rest_note, "start": start_note, "deploying": deploying,
               "ai_mode": ai_host["mode"], "ai_mode_error": ai_host["error"],
               "ai_warm": model_load, "actions": actions,
@@ -1787,6 +1852,9 @@ def main(argv: list[str] | None = None) -> int:
         pf = report.get("perf") or {}
         if pf.get("enabled") or pf.get("error"):   # T-1661
             print(f"  perf probe: {pf.get('probe', pf.get('error', ''))}{'; ' + '; '.join(pf['tickets']) if pf.get('tickets') else ''}")
+        lc = report.get("live_checks") or {}   # T-2685
+        print(f"  live checks: {lc.get('action')} - {lc.get('reason', lc.get('error', ''))}"
+              f"{' -> ' + str(lc.get('result', lc.get('skipped', ''))) if lc.get('action') == 'run' else ''}")
         for a in report["actions"]:
             print(f"  {a['service']}:{a['action']} - {a['reason']}{' -> ' + a.get('result', a.get('skipped', '')) if a['action'] == 'restart' else ''}")
     return exit_code(report)
