@@ -24,6 +24,17 @@ def option_paper_only_off(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def idea_types_proven_unless_testing_it(request, monkeypatch):
+    """T-2688 (owner 2 Nov 2026 night): an idea type is watch only until its paper record is proven. Test stores have
+    no paper ledger, so the older suites, which test approvals and the other readiness steps, read every type as
+    proven; test_t2688_idea_type_proof.py runs the real rule."""
+    if request.module.__name__.endswith("test_t2688_idea_type_proof"):
+        return
+    from ideas.ideas import card_readiness
+    monkeypatch.setattr(card_readiness, "unproven", lambda *a, **k: None)
+
+
+@pytest.fixture(autouse=True)
 def no_background_idea_scans(monkeypatch):
     """Test apps use fake credentials; the live idea worker must never reach real data sources."""
     monkeypatch.setenv("IDEAS_WORKER_ENABLED", "false")
