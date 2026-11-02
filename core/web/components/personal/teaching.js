@@ -13,14 +13,14 @@ export const WHY = {
   timeExit: 'The plan exit time (early_exit.yaml time_stop.last_exit_ist) has passed with the position still open. An intraday option still open after it is a classic avoidable loss. MIS positions are squared off by Zerodha at its MIS time.',
   planExit: 'The plan exit time is within the reminder window (early_exit.yaml time_stop.minutes_before).',
   expires: 'This contract expires today. Time value is zero at expiry; a stock option held in the money is physically settled.',
-  earlyExit: 'An early-exit warning from the Tracker fired on this position (see the events).',
-  planExitReached: 'The plan exit time passed with the position still open (the Tracker\'s latest advice on this leg, with its time). Advice from the rule levels: your stop in force is what is watched.',
+  earlyExit: 'An early-exit warning from your trade record fired on this position (see the events).',
+  planExitReached: 'The plan exit time passed with the position still open (your trade record\'s latest advice on this leg, with its time). Advice from the rule levels: your stop in force is what is watched.',
   trailHit: 'The price traded at or through the rule trailing stop (the latest advice on this leg, with its time). Advice only: your stop in force is what is watched.',
   targetHit: 'The price reached a rule target (the latest advice on this leg, with its time and the level it was recorded against). Advice only, not an order.',
-  stopSet: 'A stop is recorded and nothing needs attention now. This is the Tracker\'s state, not advice to hold.',
+  stopSet: 'A stop is recorded and nothing needs attention now. This is your trade record\'s state, not advice to hold.',
   ruleBroken: 'At least one rule the product can measure from your fills and config was broken. The review names each rule and its cost.',
   keptRules: 'Every rule the product could measure held. Rules it cannot measure yet are listed as not checked.',
-  notReviewed: 'The Tracker sent no rule review for this trade (an older Tracker), so no rule is judged here.',
+  notReviewed: 'Your trade record sent no rule review for this trade (an older record), so no rule is judged here.',
   reviewReady: 'This trade closed today and its review is ready. It never opens by itself.',
 };
 

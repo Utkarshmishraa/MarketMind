@@ -135,7 +135,7 @@ function OpenTrade({p, ctx}) {
   const urgentTime = Boolean(ts) && needsYouTier(ts.tier);   // T-2592: lib/alert-view.js
   const timeLine = ts ? <p className={ts.tier === 'critical' ? styles.crit : ts.tier === 'action' ? styles.warn : styles.note} data-testid="time-state">
     {ts.word ? <b>{ts.word} · </b> : null}{ts.line}{ts.squareOffCharge ? ` · ${ts.squareOffCharge}` : ''}
-  </p> : <p className={styles.note}>Time facts: {UNAVAILABLE} (the Tracker sent no entry or exit times for this trade)</p>;
+  </p> : <p className={styles.note}>Time facts: {UNAVAILABLE} (your trade record sent no entry or exit times for this trade)</p>;
   return <>
     {stale ? <p className={styles.warn}>Prices are STALE (last Kite read {istHM(ctx.strip.lastSync)}): P&amp;L is as of then and stop alerts are paused.</p> : null}
     {reached ? <p className={styles.crit} data-testid="stop-reached">STOP REACHED: {stopReachedText(reached)}</p> : null}
@@ -147,7 +147,7 @@ function OpenTrade({p, ctx}) {
       ['Side · qty', `${p.side || DASH} ${qty != null ? fmtInt(qty) : DASH}${qty != null && lot ? ` (${fmtInt(qty / lot)} × ${fmtInt(lot)})` : ''}`],
       ['Average entry', `${fixed(p.avg_price)}`, undefined, `Basis ${p.avg_basis || DASH}`],
       [isOption(p) ? 'LTP (premium)' : 'LTP', `${fixed(p.ltp)}${stale ? ' (STALE)' : ''} · ${priceStatus.text}`, undefined, priceStatus.title || (ctx.strip?.lastSync ? `Kite read ${istHM(ctx.strip.lastSync)}` : undefined)],
-      ['Open P&L (Tracker gross since entry)', `${exactMoney(p.gross_since_entry, {sign: true})} · ${signedNumber(p.pnl_pct, 2, '%')}`, stale ? undefined : tone(p.gross_since_entry), p.gross_since_entry_basis || p.gross_since_entry_reason],
+      ['Open P&L (gross since entry)', `${exactMoney(p.gross_since_entry, {sign: true})} · ${signedNumber(p.pnl_pct, 2, '%')}`, stale ? undefined : tone(p.gross_since_entry), p.gross_since_entry_basis || p.gross_since_entry_reason],
       ['Now', isNum(p.risk_now?.r_multiple_now) ? fmtTradeR(p.risk_now.r_multiple_now) : `trade R ${UNKNOWN} (no stop recorded at entry)`],
       ['Current stop', isNum(lv.stop) ? `${fixed(lv.stop)} · ${stopSourceWord(lv.source)}` : `${UNKNOWN_VALUE}: no stop set`],
       t[0] != null ? ['T1', `${fixed(t[0])}${qty != null && isNum(p.avg_price) ? ` · ${exactMoney((Number(t[0]) - Number(p.avg_price)) * qty * (p.side === 'SELL' ? -1 : 1), {sign: true})}` : ''}`] : null,
@@ -155,7 +155,7 @@ function OpenTrade({p, ctx}) {
     ]} />
     {urgentTime ? null : timeLine}
     <CarryFacts ts={ts} />
-    {verdict ? <p className={styles.note} title={`Tracker rule state ${verdict.reason || verdict.action}: from the rule stop, trail and targets only (R-083)`}>Rule levels state: {verdict.headline} <span className={styles.dim}>(why: {String(verdict.reason || verdict.action).replace(/_/g, ' ').toLowerCase()}; decision support, not advice)</span></p> : null}
+    {verdict ? <p className={styles.note} title={`Rule level state ${verdict.reason || verdict.action}: from the rule stop, trail and targets only`}>Rule levels state: {verdict.headline} <span className={styles.dim}>(why: {String(verdict.reason || verdict.action).replace(/_/g, ' ').toLowerCase()}; decision support, not advice)</span></p> : null}
     <Facts p={p} day={ctx.day} />
     <FillsTable p={p} />
     </Details>
@@ -169,7 +169,7 @@ function ClosedTrade({p}) {
       ['Exit', `${shortIstDay(p.exit_at) || DASH} ${istHM(p.exit_at) || DASH} @ ${fixed(p.exit_price)}`, undefined, p.exit_price_basis || undefined],
       ['Qty', `${fmtInt(p.quantity)}${isNum(p.lots) ? ` (${fmtInt(p.lots)} lot${Number(p.lots) === 1 ? '' : 's'})` : ''}`],
       ['Hold', fmtHold(p.hold_minutes)],
-      ['P&L (Tracker gross since entry)', exactMoney(p.gross_since_entry, {sign: true}), tone(p.gross_since_entry), p.gross_since_entry_basis || p.gross_since_entry_reason || undefined],
+      ['P&L (gross since entry)', exactMoney(p.gross_since_entry, {sign: true}), tone(p.gross_since_entry), p.gross_since_entry_basis || p.gross_since_entry_reason || undefined],
       exitSourceOf(p) ? ['Exit source', exitSourceOf(p).text, undefined, p.exit_source_basis || undefined] : null,
     ]} />
     {stopMoves(p).length ? <ul className={styles.facts}>{stopMoves(p).map(m => <li key={`${m.at}-${m.to}`}>Stop moved{m.from != null ? ` ${fixed(m.from)} →` : ' to'} {fixed(m.to)} at {istHM(m.at) || DASH} ({m.who}); trade R stays measured from the stop recorded at entry</li>)}</ul> : null}
@@ -224,7 +224,7 @@ function Review({p, ctx}) {
       ['MAE / MFE', unavailableText('not recorded')],
       ['After the exit', unavailableText('price after the exit not recorded')],
     ]} />
-    <p className={styles.dim} data-testid="pnl-contract-basis">Tracker P&amp;L contract · since entry and today; basis and unknown reasons are attached to each figure.</p>
+    <p className={styles.dim} data-testid="pnl-contract-basis">Trade figures · since entry and today; basis and unknown reasons are attached to each figure.</p>
     {after ? <p className={styles.note}>{after}</p> : null}
     <table className={styles.table} aria-label="Rule checks">
       <thead><tr><th scope="col">Rule</th><th scope="col">Result</th><th scope="col">From</th></tr></thead>
@@ -252,13 +252,13 @@ function Risk({p, ctx, open}) {
       open ? ['Risk per lot (entry stop, gross)', sizing && isNum(sizing.oneLotRisk) ? exactMoney(sizing.oneLotRisk) : `${UNKNOWN_VALUE}: no stop recorded at entry`, undefined, sizing?.text || undefined] : null,
       open ? ['Lots held', qty != null && lot ? fmtInt(qty / lot) : DASH] : null,
     ]} />
-    <p className={styles.note}>When both existed at entry, trade R uses the rule stop (as the Tracker does); otherwise your first stop. Risk now uses the farther stop from price, with entry and exit charges and exit slippage.</p>
+    <p className={styles.note}>When both existed at entry, trade R uses the rule stop; otherwise your first stop. Risk now uses the farther stop from price, with entry and exit charges and exit slippage.</p>
     </Details>
   </>;
 }
 
 const NA_STEPS = (open, learn, p) => [
-  `Alert · none: this is your trade, not a MarketMind alert (${unavailableText('the Tracker sends no alert or idea link for personal legs')}). ${learn.alert || ''}`,
+  `Alert · none: this is your trade, not a MarketMind alert (${unavailableText('your trade record sends no alert or idea link for personal legs')}). ${learn.alert || ''}`,
   `Evidence · not an idea. ${learn.evidence || ''}`,
   `Approval · your own trade. ${learn.approval || ''}`,
   ...(open && !p.user_plan ? ['Plan · none set. Add your stop to start plan alerts.'] : []),
@@ -298,7 +298,7 @@ function EventsList({p, now}) {
   const events = eventsOf(p).length ? sortedEvents(eventsOf(p)) : null;
   if (events) return <ul className={styles.tl}>{events.map(e => <li key={`${e.type}-${e.at}`}><span className={styles.num}>{istEventTime(e.at, now) || DASH}</span><span title={e.message}>{eventLabel(e)}{isNum(e.price) ? ` · ${fixed(e.price)}` : ''}</span></li>)}</ul>;
   if (Array.isArray(p.events) && p.events.length) return <><ul className={styles.tl}>{p.events.map((e, i) => <li key={`${e}-${i}`}><span className={styles.num}>{DASH}</span><span>{eventLabel({type: e, retired: Array.isArray(p.retired_events) && p.retired_events.includes(e)})}</span></li>)}</ul><p className={styles.dim}>Event times are kept for today&apos;s legs only.</p></>;
-  return <EmptyState title="No events recorded for this trade" reason="Stop moves, target hits and exits show here as the Trade Tracker records them." />;
+  return <EmptyState title="No events recorded for this trade" reason="Stop moves, target hits and exits show here as your trade record records them." />;
 }
 
 function KeyFigures({p, ctx, open}) {
@@ -424,14 +424,14 @@ export function tradeCards(row, ctx) {
           ? gtt.triggers.map(t => `${String(t.label).replaceAll('_', ' ')} ${fixed(t.trigger)} · limit ${fixed(t.price)} · qty ${t.quantity}${t.covers_position ? '' : ' (partial quantity)'}`).join(' / ')
           : String(gtt.status).replaceAll('_', ' ')}. Separate from rule risk; execution is not guaranteed.</p> : null}
         {ts ? <p className={ts.tier === 'critical' ? styles.crit : ts.tier === 'action' ? styles.warn : styles.note} data-testid="time-state">{ts.word ? <b>{ts.word} · </b> : null}{ts.line}{ts.squareOffCharge ? ` · ${ts.squareOffCharge}` : ''}</p>
-          : open ? <p className={styles.note}>Time facts: {UNAVAILABLE} (the Tracker sent no entry or exit times for this trade)</p> : null}
+          : open ? <p className={styles.note}>Time facts: {UNAVAILABLE} (your trade record sent no entry or exit times for this trade)</p> : null}
         <CarryFacts ts={ts} />
         {ts?.expiresToday ? <p className={styles.warn} data-testid="expires-today">EXPIRES TODAY{ts.expiryNote ? `: ${ts.expiryNote.replace(/^EXPIRES TODAY:\s*/, '')}` : ''}{physicalSettlementNote(p, ctx.config) ? ` · ${physicalSettlementNote(p, ctx.config)}` : ''}</p> : null}
         {partial ? <p className={styles.note} data-testid="partial-exit">{partial.text}{partial.chargesNote ? ` · ${partial.chargesNote}` : ''}</p> : null}
         {p.product_reconciliation ? <p className={styles.note} data-testid="product-reconciliation">Product reconciled: {p.product_reconciliation.from_product} → {p.product_reconciliation.to_product}. Average and P&amp;L use the original executed fills; the execution records are unchanged.</p> : null}
         {!open ? <p className={styles.note}>{entryStop.stop != null ? `Stop at entry ₹${fixed(entryStop.stop)} (${stopSourceWord(entryStop.source)}).` : `No stop was recorded at entry, so trade R is ${UNKNOWN}.`}</p> : null}
       </>,
-      full: verdict ? <p className={styles.note} title={`Tracker rule state ${verdict.reason || verdict.action}: from the rule stop, trail and targets only (R-083)`}>Rule levels state: {verdict.headline} <span className={styles.dim}>(why: {String(verdict.reason || verdict.action).replace(/_/g, ' ').toLowerCase()}; decision support, not advice)</span></p> : null}] : []),
+      full: verdict ? <p className={styles.note} title={`Rule level state ${verdict.reason || verdict.action}: from the rule stop, trail and targets only`}>Rule levels state: {verdict.headline} <span className={styles.dim}>(why: {String(verdict.reason || verdict.action).replace(/_/g, ' ').toLowerCase()}; decision support, not advice)</span></p> : null}] : []),
     {id: 'trade', title: 'Fills and orders',
       body: <p className={styles.lead} data-testid="trade-lead">{open ? `Open lots (from your fills, oldest lots sold first): ${p.side || DASH} ${qtyAbs != null ? fmtInt(qtyAbs) : DASH}${qtyAbs != null && lot ? ` (${fmtInt(qtyAbs / lot)} × ${fmtInt(lot)})` : ''} at an average ₹${fixed(p.avg_price)}${openedWords(p, ctx.now) ? `, ${openedWords(p, ctx.now)}` : ''}.${kiteLine ? ` ${kiteLine}` : ''}`
         : `In at ${istHM(p.entry_at) || DASH}, out at ${istHM(p.exit_at) || DASH}${isNum(p.hold_minutes) ? ` (held ${fmtHold(p.hold_minutes)})` : ''}${exitSourceOf(p) ? ` · ${exitSourceOf(p).text}` : ''}.`}</p>,
@@ -451,7 +451,7 @@ export function tradeCards(row, ctx) {
         <Details label="More">
           <PnlContractFigures items={p} testid="pnl-contract" />
           <PnlContractFigures items={p} scope="today" testid="pnl-contract-today" />
-          {!open ? <p className={styles.note} data-testid="charges-line" title={plainBasis(p.charges_since_entry_basis).title}>Charges: {exactMoney(p.charges_since_entry)} · {plainBasis(p.charges_since_entry_basis).text || `${UNAVAILABLE_VALUE}: ${plainBasis(p.charges_since_entry_reason).text || 'Tracker did not send charges_since_entry'}`}</p> : null}
+          {!open ? <p className={styles.note} data-testid="charges-line" title={plainBasis(p.charges_since_entry_basis).title}>Charges: {exactMoney(p.charges_since_entry)} · {plainBasis(p.charges_since_entry_basis).text || `${UNAVAILABLE_VALUE}: ${plainBasis(p.charges_since_entry_reason).text || 'Your trade record did not send charges_since_entry'}`}</p> : null}
           <dl className={styles.terms} aria-label="What these words mean">{termsFor(p, {open}).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
           <ul className={styles.naRow} data-testid="na-steps" aria-label="Steps that do not apply to this trade">{NA_STEPS(open, learn, p).map(t => <li key={t} className={styles.naChip}>{t}</li>)}</ul>
         </Details>
