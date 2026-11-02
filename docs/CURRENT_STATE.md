@@ -10,7 +10,7 @@
 |---|---|---|---|
 | ai | `49de133f` | 2 Nov 18:15 IST | deploy/gate of 49de133f, check passed |
 | broker | `49de133f` | 2 Nov 18:15 IST | deploy/gate of 49de133f, check passed |
-| collector | `c0ef779e` | 2 Nov 16:06 IST | deploy collector c0ef779e, check passed |
+| collector | `49de133f` | 2 Nov 18:19 IST | deploy collector 49de133f, check passed |
 | ideas | `49de133f` | 2 Nov 18:15 IST | deploy/gate of 49de133f, check passed |
 | jobs | `49de133f` | 2 Nov 18:15 IST | deploy/gate of 49de133f, check passed |
 | market-data | `49de133f` | 2 Nov 18:15 IST | deploy/gate of 49de133f, check passed |
@@ -19,11 +19,11 @@
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 2 Nov 18:19 IST · `49de133f` · collector deployed, check passed · collector at 49de133f; no ticket names this commit
 - 2 Nov 18:15 IST · `49de133f` · deployed, check passed · T-2641, T-2669, T-2685, T-2686, T-2687
 - 2 Nov 16:06 IST · `c0ef779e` · collector deployed, check passed · collector at c0ef779e; no ticket names this commit
 - 2 Nov 15:55 IST · `c0ef779e` · deployed, check passed · T-2037, T-2132, T-2195, T-2204, T-2213, T-2246, T-2252, T-2269, T-2274, T-2300, T-2308, T-2309, T-2316, T-2324, T-2342, T-2348, T-2399, T-2421, T-2428, T-2493, T-2504, T-2514, T-2681
 - 2 Nov 14:00 IST · `9a7774f4` · hotfix: ideas, check passed · T-2676
-- 2 Nov 12:01 IST · `3650362d` · hotfix: trades, check passed · trades at 3650362d; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (61):
@@ -60,7 +60,7 @@
 - T-2075 (in review): Phone: Desk Watching keeps price and state readable
 - T-1547 (in review): Verify by hand in a browser: market-rule sources the automated fetch could not read (BSE notices, SEBI PDF, C…
 
-**In-session checks pending** (143; open tickets whose notes say Monday or in session):
+**In-session checks pending** (144; open tickets whose notes say Monday or in session):
 
 - T-1002 (in review): A background loop that fails continuously raises one clear incident, and warnings show the error type
 - T-1005 (in review): One alert per trade: merge idea and own-position alerts for the same instrument
@@ -87,7 +87,7 @@
 - T-1514 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-1519 (in review): System: a failing service shows what to do and a safe Restart button
 - T-1552 (in review): Stage 3: lease idea/position option contracts into the stream so their minute bars come from the engine
-- … and 118 more (Development page)
+- … and 119 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
