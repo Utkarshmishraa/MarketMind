@@ -23,7 +23,7 @@ validated on write by ``validate_check`` here, the one owner of the format). Thr
   (only after the F&O close of a session day); "service": "ideas" or ["ideas", "web"] (the services whose live build
   must contain the ticket's commit before --record closes it; default every app service); "note": free text.
 
-  python scripts/live_checks.py run [--record] [--any-time] [--base http://127.0.0.1:4000]
+  python scripts/live_checks.py run [--record] [--any-time] [--base <app url>]
   python scripts/live_checks.py validate '<json>'
 
 `run` is read-only on the app (GET only, one read at a time, a timeout per read, the whole run within RUN_BUDGET_S) and
@@ -51,7 +51,15 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-BASE_URL = "http://127.0.0.1:4000"
+
+
+def _app_url() -> str:
+    """The live app's address from the one environments file (deploy/docker/environments.json prod port)."""
+    env = json.loads((REPO / "deploy" / "docker" / "environments.json").read_text(encoding="utf-8"))
+    return f"http://127.0.0.1:{int(env['environments']['prod']['port'])}"
+
+
+BASE_URL = _app_url()
 OUT_REL = Path("local-data") / "live-checks"
 SMOKE_REL = Path("local-data") / "deploy-smoke"
 UP_PATH = "/api/ideas/status"           # the app answers at all (the read the post-deploy check uses)
