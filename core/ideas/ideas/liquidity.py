@@ -247,6 +247,35 @@ def quote_coming(answer) -> bool:
     return isinstance(answer, tuple) and len(answer) == 2 and answer[0] is None and answer[1] == QUOTE_COMING
 
 
+def stale_copy(answer) -> bool:
+    """T-2402 (live 2 Nov: first sights 25-178 min after their bar, contracts flipping strike between passes): True for
+    a no-wait read's expired copy of an earlier read (cache_read STALE_CACHE / LAST_LIVE / STREAM_*: NOT_FRESH_READS)
+    while a fresh read is fetched in the background. Such a copy says nothing about the strike's liquidity NOW: judged
+    on it, a screen symbol revisited a minute after its quote landed read 'option chain is stale (61s old)', so the walk
+    refused the rule strike and chose a farther one, or no strike at all, pass after pass."""
+    if not (isinstance(answer, tuple) and len(answer) == 2 and isinstance(answer[0], dict)):
+        return False
+    read = answer[0].get("cache_read")
+    return isinstance(read, dict) and read.get("read") in NOT_FRESH_READS
+
+
+async def await_background(tradingsymbols, timeout: float) -> int:
+    """T-2402: wait at most ``timeout`` seconds for the background option-quote batches ALREADY in flight that cover
+    ``tradingsymbols`` (the strike probe's no-wait read sent them); never starts a batch, never raises. Returns how many
+    batches were awaited. The fast pass's second look calls it once per lane, after every other symbol of the lane was
+    worked, so no symbol waits behind it.
+    """
+    wanted = {str(s).upper() for s in tradingsymbols or [] if isinstance(s, str)}
+    if not wanted or timeout <= 0:
+        return 0
+    tasks = [f.task for f in _FLIGHTS.running() if f.task is not None and wanted & set(f.names)]
+    if not tasks:
+        return 0
+    # asyncio.wait never raises for a batch that failed (_load_batch never raises; its backoff is the next read's answer)
+    await asyncio.wait(set(tasks), timeout=timeout)
+    return len(tasks)
+
+
 def _quote_key(tradingsymbol: str) -> str:
     return f"{_base()}|quote|{tradingsymbol}"
 

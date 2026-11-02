@@ -9,6 +9,7 @@ import json
 import logging
 import sqlite3
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterable, Iterator
 from ideas import clock as clk
@@ -51,6 +52,67 @@ ALERT_CATEGORIES = ("TRADE", "PERSONAL_TRADE")   # T-586 (T-911: the alert servi
 # by idea uses this exact text, so SQLite matches it to the index instead of decoding every row's payload. json_valid
 # first: a malformed payload (none is written by accept_in) must never make an insert or the index build fail.
 IDEA_ID_EXPR = "(CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.idea_id') END)"
+
+# T-2402 (owner 2 Nov 2026: "alerts reach half an hour or an hour later"): every row carries ``latency_s`` = received_at
+# - event_at in seconds. For an idea event event_at is its signal bar's CLOSE (ideas.service._note_latency), so this is
+# the end-to-end delay bar close -> on the Desk. ``latency_summary`` reads it per group over one session's idea rows:
+# the live check is its all.p90_seconds against the 90 s target. Bookkeeping rows whose event_at is not a bar (sweeps,
+# withdrawals, level corrections) are left out of the summary; they still carry the field.
+LATENCY_SKIP_EVENTS = frozenset({"TRACKING_ENDED", "IDEA_EXPIRED", "IDEA_WITHDRAWN", "LEVELS_CORRECTED"})
+LATENCY_ENTRY_EVENTS = frozenset({"IDEA", "ACTIVATED", "NEW_IDEA"})
+LATENCY_NOTICE_EVENTS = frozenset({"WATCHLIST", "APPROACHING", "ENTRY_MISSED", "IDEA_CANCELLED"})
+LATENCY_IDEA_CATEGORIES = ("OPTION_IDEA", "STOCK_IDEA", "WATCHLIST")
+
+
+def latency_seconds(received_at: Any, event_at: Any) -> float | None:
+    """received_at - event_at in seconds (one decimal); None when either is missing, unreadable or naive."""
+    try:
+        got = datetime.fromisoformat(str(received_at).replace("Z", "+00:00"))
+        when = datetime.fromisoformat(str(event_at).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    if got.tzinfo is None or when.tzinfo is None:
+        return None
+    return round((got - when).total_seconds(), 1)
+
+
+def _pct(values: list[float], fraction: float) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    return ordered[min(len(ordered) - 1, int(fraction * len(ordered)))]
+
+
+def latency_summary(rows: Iterable[dict], target_s: float, worst: int = 5) -> dict:
+    """T-2402 (pure): ``rows`` = idea inbox rows (event_id, symbol, category, event_type, family, received_at,
+    event_at). Per group (entries / early notices / exits, and by lane: staged = the 1-minute fast pass, intraday =
+    the 5-minute slow option lane, equity) and over all: n, p50 / p90 / max seconds, share within ``target_s``, and the
+    ``worst`` latest rows. Rows of LATENCY_SKIP_EVENTS or without both times are not counted."""
+    groups: dict[str, list[float]] = {}
+    late: list[dict] = []
+    for row in rows:
+        kind = str(row.get("event_type") or "").upper()
+        seconds = latency_seconds(row.get("received_at"), row.get("event_at"))
+        if not kind or kind in LATENCY_SKIP_EVENTS or seconds is None:
+            continue
+        family = str(row.get("family") or "")
+        lane = ("equity" if row.get("category") == "STOCK_IDEA" else "staged" if family.startswith("STAGED")
+                or row.get("category") == "WATCHLIST" else "intraday" if family.startswith("INTRADAY") else "other")
+        what = ("entry" if kind in LATENCY_ENTRY_EVENTS else "notice" if kind in LATENCY_NOTICE_EVENTS else "exit")
+        for key in ("all", what, f"{lane} {what}"):
+            groups.setdefault(key, []).append(seconds)
+        late.append({"symbol": row.get("symbol"), "event_type": kind, "family": family or None,
+                     "event_at": row.get("event_at"), "received_at": row.get("received_at"), "latency_s": seconds})
+
+    def block(values: list[float]) -> dict:
+        return {"events": len(values), "p50_seconds": _pct(values, 0.5), "p90_seconds": _pct(values, 0.9),
+                "max_seconds": max(values) if values else None,
+                "within_target_pct": round(100 * sum(v <= target_s for v in values) / len(values), 1)
+                if values else None}
+    late.sort(key=lambda r: -r["latency_s"])
+    return {"target_seconds": target_s, "reference": "received_at - event_at; event_at is the signal bar's CLOSE",
+            "all": block(groups.get("all", [])),
+            "groups": {k: block(v) for k, v in sorted(groups.items()) if k != "all"}, "worst": late[:worst]}
 
 
 class Inbox:
@@ -231,6 +293,23 @@ class Inbox:
         from ideas.alerts import service as alert_service
         alert_service.report_inbox_row(conn, row, bus=self.change_bus)
         return row
+
+    def latency_rows(self, since: str) -> list[dict]:
+        """T-2402: the idea rows (LATENCY_IDEA_CATEGORIES, not test) received at or after ``since`` (UTC ISO, the
+        format received_at is written in) with their event type and idea family, for ``latency_summary``."""
+        marks = ",".join("?" * len(LATENCY_IDEA_CATEGORIES))
+        base = (f"SELECT n.event_id, n.symbol, n.category, n.received_at, n.event_at,"
+                f" json_extract(n.payload_json,'$.event_type') AS event_type{{family}} FROM notification_inbox n{{join}}"
+                f" WHERE n.received_at >= ? AND n.test = 0 AND n.category IN ({marks}) AND json_valid(n.payload_json)")
+        idea_of_row = IDEA_ID_EXPR.replace("payload_json", "n.payload_json")
+        with self.connect() as conn:
+            try:   # the family comes from the idea row (same database); a store without it still reads its rows
+                rows = conn.execute(base.format(family=", i.family AS family",
+                                                join=f" LEFT JOIN ideas i ON i.idea_id = {idea_of_row}"),
+                                    (since, *LATENCY_IDEA_CATEGORIES)).fetchall()
+            except sqlite3.OperationalError:
+                rows = conn.execute(base.format(family="", join=""), (since, *LATENCY_IDEA_CATEGORIES)).fetchall()
+        return [dict(r) for r in rows]
 
     def conflict_record(self, event_id: str, payload: dict) -> dict:
         """T-446 (01 F10, D10): an outbox event whose event_id already exists with different content is recorded as

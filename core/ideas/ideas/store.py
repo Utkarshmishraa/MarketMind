@@ -637,6 +637,7 @@ class IdeaStore:
 
     # Event types whose arrival is an entry decision: they carry the entry evidence stamp (T-252 / R-082 section 6).
     EVIDENCE_EVENT_TYPES = ("IDEA", "ACTIVATED", "NEW_IDEA")
+    EARLY_NOTICE_TYPES = ("WATCHLIST", "APPROACHING")   # T-2402: heads-ups before an entry (a late one = information)
     regime_source = None   # () -> JSON-able dict | None, wired by the Orchestrator (market regime at detection time)
 
     def _stored_state(self, conn: sqlite3.Connection, idea_ids: list[str]) -> dict[str, dict]:
@@ -1038,6 +1039,17 @@ class IdeaStore:
                     note = f" · {idea.annotations[event.event_id]}" if event.event_id in idea.annotations else ""
                     if (event.detail or {}).get(LATE_DETAIL_KEY):   # T-1249: labelled LATE, still routed as before
                         note = f" · LATE{note}"
+                    late_notice = None
+                    if event.type in self.EARLY_NOTICE_TYPES and not test and ready_cfg is not None:
+                        # T-2402 (live 2 Nov: WATCHLIST / APPROACHING shown 44-178 min after their bar, replayed when a
+                        # symbol was first worked): an early notice past the entry-age limit says so (LATE N min), never
+                        # passing as a fresh heads-up; its routing is unchanged (a notice is never an entry)
+                        from ideas.ideas import card_readiness
+                        minutes = card_readiness.lateness_minutes(event.at, detected)
+                        if minutes is not None and minutes > ready_cfg["max_age_s"] / 60:
+                            late_notice = {"minutes": round(minutes, 1), "limit_minutes": ready_cfg["max_age_s"] / 60,
+                                           "bar_time": event.at.isoformat(), "detected_at": detected.isoformat()}
+                            note = f" · LATE {minutes:.0f} min{note}"
                     again = (reentry if event.type in self.EVIDENCE_EVENT_TYPES and reentry is not self._UNSET
                              else None)
                     if again is not None:   # T-1351
@@ -1067,6 +1079,8 @@ class IdeaStore:
                     extra = {}
                     if event.type == "IDEA_CANCELLED":   # T-361: a cancellation notice is shown, never approvable
                         extra["status"] = ALERT_ONLY
+                    if late_notice is not None:          # T-2402: a late early notice says how late, in its title too
+                        payload["late_notice"] = late_notice
                     if hold is not None:      # enforce: recorded and listed as held, never pending
                         payload["backtest_hold"] = hold
                         extra["status"] = HELD_BACKTEST
