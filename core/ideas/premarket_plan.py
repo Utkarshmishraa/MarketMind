@@ -398,7 +398,11 @@ def nifty_ladder(daily_bars: Any, today: date, plan_row: dict | None, staged: di
             out.append(_source_level(how, v, source, as_of))
         return out
 
+    from ideas.ideas.staged import band_crossed
     p = (plan_row or {}).get("payload") or {}
+    crossed = band_crossed(p) if plan_row else None
+    if crossed:   # T-2664: today's plan has crossed levels: no ladder from it (and not the rule's guess instead)
+        return {"above": None, "below": None, "reason": f"today's NIFTY plan is {crossed}"}
     if plan_row and _num(p.get("bullish_above")) is not None and _num(p.get("bearish_below")) is not None:
         set_at = plan_row.get("event_at")
         source = f"NIFTY plan set {_ist_hhmm(set_at) or '?'} IST (ideas service inbox)"
@@ -542,7 +546,9 @@ def _ist_hhmm(value: Any) -> str | None:
 
 
 def _plan_entry(row: dict, now: datetime) -> dict:
+    from ideas.ideas.staged import band_crossed
     p = row.get("payload") or {}
+    crossed = band_crossed(p)   # T-2664: a stored plan whose levels cross shows no levels, it says it is not clear
     closes = row.get("window_closes_at")
     stored = str(row.get("status") or "")
     lapsed_at = next((h.get("at") for h in reversed(row.get("history") or []) if h.get("to") == "LAPSED"), None)
@@ -561,12 +567,15 @@ def _plan_entry(row: dict, now: datetime) -> dict:
             "window_closes_at": closes, "window_closes_ist": _ist_hhmm(closes),
             "lapsed_at": (lapsed_at or closes) if status == "LAPSED" else None,
             "lapsed_at_ist": _ist_hhmm(lapsed_at or closes) if status == "LAPSED" else None,
-            "levels": {"bullish_above": _num(p.get("bullish_above")), "bearish_below": _num(p.get("bearish_below")),
-                       "upside": [v for v in (p.get("upside") or []) if _num(v) is not None],
-                       "downside": [v for v in (p.get("downside") or []) if _num(v) is not None],
-                       "previous_close": _num(p.get("previous_close")), "atr": _num(p.get("atr"))},
-            "contracts": contracts, "contract_reasons": dict(p.get("contract_reasons") or {}),
-            "text": (f"Bias: bullish above {_fmt(p.get('bullish_above'))}; bearish below {_fmt(p.get('bearish_below'))}."
+            "levels": ({"bullish_above": None, "bearish_below": None, "upside": [], "downside": [],
+                        "previous_close": _num(p.get("previous_close")), "atr": _num(p.get("atr"))} if crossed else
+                       {"bullish_above": _num(p.get("bullish_above")), "bearish_below": _num(p.get("bearish_below")),
+                        "upside": [v for v in (p.get("upside") or []) if _num(v) is not None],
+                        "downside": [v for v in (p.get("downside") or []) if _num(v) is not None],
+                        "previous_close": _num(p.get("previous_close")), "atr": _num(p.get("atr"))}),
+            "band": "CROSSED" if crossed else "CLEAR",
+            "contracts": {} if crossed else contracts, "contract_reasons": dict(p.get("contract_reasons") or {}),
+            "text": f"Plan {crossed}." if crossed else (f"Bias: bullish above {_fmt(p.get('bullish_above'))}; bearish below {_fmt(p.get('bearish_below'))}."
                      if _num(p.get("bullish_above")) is not None and _num(p.get("bearish_below")) is not None else None)}
 
 
