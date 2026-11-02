@@ -56,7 +56,7 @@ test('the poller sends the last ETag and a 304 hands subscribers the same body a
 test('after a write the server answers 200 and the new body replaces the kept one', async () => {
   const s = server();
   const got = [];
-  s.poll.subscribe('/api/ideas/ideas?limit=400', 60000, d => got.push(d));
+  s.poll.subscribe('/api/ideas/list?limit=400', 60000, d => got.push(d));
   await s.advance(0);
   s.write();
   await s.advance(60000);

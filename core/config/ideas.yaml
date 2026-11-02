@@ -246,6 +246,34 @@ intraday_regime:
   max_age_minutes: 15
   hold_against: true
 
+# T-2689 (2 Nov 2026 alerts-vs-trades review: 99 of 104 activations bullish; "with the trend, up" while NIFTY fell from
+# its 12:15 high; 13 of 26 stops 13:00-13:36): which way NIFTY 50 goes NOW (ideas/ideas/market_now.py), stamped on every
+# new entry card at its bar close. AGAINST (NIFTY broke its 5-min swing low for a bullish card / high for a bearish one,
+# or its slope over slope_window_minutes AND its side of the session average are both against) or UNKNOWN (no closed
+# bar within max_bar_age_minutes) = an alert-quality rule, fails closed: the card stays visible as Watch only with the
+# reason, never Ready to take. Not the backtest gate (D-006); the staged loss filter market_agrees is unchanged.
+# UNCALIBRATED house values (no exchange or broker source; replay on 2 Nov only).
+market_now:
+  enabled: true
+  index: NIFTY 50
+  slope_window_minutes: 45
+  swing_bar_minutes: 5
+  max_bar_age_minutes: 5
+
+# T-2690 / T-2692 (same review: KEI re-offered as decidable at 15:00, 15 min before the 15:15 plan exit, on levels
+# computed at 12:24): ideas/ideas/card_readiness.py. No card is Ready to take within plan_exit_buffer_minutes of the plan
+# exit (early_exit.yaml time_stop.last_exit_ist); an activation whose levels were computed more than
+# levels_max_age_minutes before it says "levels are N min old". The lateness limit is monitoring.max_entry_age_minutes
+# (one value). UNCALIBRATED house values, no primary source.
+# T-2688 (owner decision 2 Nov 2026 night): an idea type (family + side + segment) is watch only, never "Ready to take",
+# until its paper record (the one paper ledger, LIVE priced ideas) has at least type_proof_min_ideas ideas whose mean net
+# per lot after costs is above type_proof_min_mean_net_rupees (0: positive). UNCALIBRATED owner values.
+card_readiness:
+  plan_exit_buffer_minutes: 30
+  levels_max_age_minutes: 30
+  type_proof_min_ideas: 30
+  type_proof_min_mean_net_rupees: 0
+
 # T-2014 (expert review 26 Oct 2026 #6: 10 PE ideas at 09:xx then 21 CE at 10:xx were one market bet): at most
 # max_open_same_side OPTION ideas of one direction raised and live at a time across all underlyings; the next one is
 # recorded with reason SIDE_CAP and shown as information only. UNCALIBRATED (risk reduction, no replay yet).
@@ -364,8 +392,10 @@ monitoring:
   tracker_timeout_seconds: 5
   # T-1339 alert-quality gate (fails closed): an entry (IDEA / NEW_IDEA / ACTIVATED) detected more than this long after
   # its bar CLOSED is stored as evidence and shown once as a "missed" information row, never as an approvable entry;
-  # an unreadable bar or detection time counts as too old. UNCALIBRATED lead decision: 3 x 5-minute bar, no source.
-  max_entry_age_minutes: 15
+  # an unreadable bar or detection time counts as too old. UNCALIBRATED, no source. T-2692 (2 Nov 2026: CGPOWER shown
+  # 34 min, NTPC 16, UPL 14 after their bar): 5 (was 15); the same limit stops a side-capped card being re-offered
+  # later and makes the Desk say "Missed - arrived N min late" (ideas/ideas/card_readiness.py).
+  max_entry_age_minutes: 5
 
 # T-362 (audit Q-002 / B-004 / I-008, 6 Oct 2026): the live option quote fetched when the user presses Approve is
 # COMPARED with the card (ideas/ideas/risk_gate.py quote_vs_levels; premium chase uses risk.yaml

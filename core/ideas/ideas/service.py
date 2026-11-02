@@ -104,6 +104,20 @@ HISTORY_SENT: contextvars.ContextVar[datetime | None] = contextvars.ContextVar("
 # (and a past-session event is never routed as a live alert). An EXITS-ONLY pass now runs then: this pass's open idea
 # ids (picks.OPEN_STATUSES); _commit saves nothing else, so no new entry is ever made outside LIVE_SESSIONS.
 _EXITS_ONLY: contextvars.ContextVar[frozenset | None] = contextvars.ContextVar("ideas_exits_only", default=None)
+# T-2402: longest a fast-pass lane's second look waits for the strike probe's background quote batch. Technical bound, no
+# trading value: the ideas client's option-quote timeout (liquidity._load_batch, at most 3 s) plus a margin.
+SECOND_LOOK_WAIT_S = 3.5
+
+
+def quote_pending_strike(strike_liq: StrikeLiquidity | None, chain: list[Contract] | None, side: str) -> str | None:
+    """T-2402: the contract whose quote is still coming when ``side`` of this underlying got no strike in this chunk
+    (its StrikeLiquidity refusal is QUOTE_PENDING: choose_staged_contract wrote or kept it in this call), else None."""
+    if strike_liq is None or not chain:
+        return None
+    row = strike_liq.refused.get(f"{chain[0].underlying} {side}")
+    if not isinstance(row, dict) or row.get("reason") != QUOTE_PENDING or not row.get("tried"):
+        return None
+    return str(row["tried"][-1].get("tradingsymbol") or "") or None
 
 
 def exits_only(fresh: list[Idea], open_ids: frozenset | None) -> list[Idea]:
@@ -960,6 +974,9 @@ class IdeasService:
             # T-1339: beyond monitoring.max_entry_age_minutes it is MISSED: stored, shown once as information, no entry
             # T-2007: an entry whose live price is already past its entry by more than the one chase limit (risk.yaml
             # entry.max_premium_chase_percent) is LATE too, with the price now against the entry in its reason
+            # T-2689: every new entry carries which way NIFTY is going now (slope, side of its average, 5-min swing
+            # structure); against it, or unknown, the store keeps the card as information only (fails closed)
+            self._stamp_market_now(fresh, known, detected, params)
             chase_limit = (risk_gate.load_config()[0].get("entry") or {}).get("max_premium_chase_percent")
             self.last_late = label_late_entries(fresh, known, detected, self.tuning.latency_target_s,
                                                 max_entry_age_s(params), self._live_price,
@@ -973,6 +990,23 @@ class IdeasService:
             self._note_latency(self.store.last_save, detected)
             await asyncio.to_thread(self._record_outcomes, fresh, bars_for)
         return created
+
+    def _stamp_market_now(self, fresh: list[Idea], known: set, detected: datetime, params: dict) -> None:
+        """T-2689: stamp ideas/ideas/market_now on this pass's new entry events from the session's NIFTY 50 1-minute
+        bars this process already holds (the fast pass reads NIFTY 50 every minute as an index target and as the loss
+        filter's market index; no read of its own here, so a pass's Kite requests are unchanged). An unreadable config,
+        or no NIFTY bar closed within market_now.max_bar_age_minutes of the entry's bar, makes the entry UNKNOWN: held
+        as information only (alert-quality, fails closed)."""
+        from ideas.ideas import market_now
+        try:
+            cfg, unreadable = market_now.settings(params), None
+        except (KeyError, TypeError, ValueError) as exc:
+            cfg, unreadable = None, f"the market-now settings could not be read ({type(exc).__name__})"
+        if cfg is None and unreadable is None:
+            return
+        start = shared.session.fetch_start(detected.astimezone(IST).date())
+        bars = self.cache.bars(NIFTY_TARGET.token, "1m", start) if cfg is not None else []
+        market_now.stamp(fresh, known, bars, cfg, unreadable)
 
     def _live_price(self, idea: Idea) -> float | None:
         """T-1339: the live price a 'missed' row quotes, read from what this process already holds (no request): an
@@ -1492,13 +1526,15 @@ class IdeasService:
         _log.info("idea_fast_pass seconds=%.1f armed=%d armed_seconds=%s screen=%s screen_skipped=%s"
                   " screen_oldest_wait_s=%s checked=%s skipped=%s history_calls=%d no_liquid_strike=%s"
                   " strike_quote_pending=%s option_series=%s history_reads_per_cycle=%s"
-                  " scanner_listed=%s scanner_checked=%s scanner_oldest_wait_s=%s",
+                  " scanner_listed=%s scanner_checked=%s scanner_oldest_wait_s=%s second_look=%s"
+                  " second_look_resolved=%s",
                   view["last_fast_pass_seconds"], view.get("fast_armed", 0), view.get("armed_lane_seconds"),
                   view.get("fast_screen"), view.get("fast_screen_skipped"), view.get("screen_oldest_wait_s"),
                   view.get("fast_checked"), view.get("fast_skipped"), view["fast_history_calls"],
                   view.get("no_liquid_strike"), view.get("strike_quote_pending"), view.get("fast_option_series"),
                   view.get("history_reads_per_cycle"), view.get("scanner_listed"), view.get("scanner_checked"),
-                  view.get("scanner_oldest_wait_s"))
+                  view.get("scanner_oldest_wait_s"), view.get("strike_second_look"),
+                  view.get("strike_second_look_resolved"))
         return created
 
     async def _renew_stream_leases(self, today: date, params: dict) -> None:
@@ -1703,13 +1739,31 @@ class IdeasService:
         return self._shortlist
 
     def scanner_view(self, now: datetime | None = None) -> dict:
-        """T-2686: the shortlist as the reads show it (GET /api/ideas/ideas/status ``scanner``, GET
+        """T-2686: the shortlist as the reads show it (GET /api/ideas/list/status ``scanner``, GET
         /api/ideas/desk/watch ``scanner``): the last pass's block plus whether the cash market is in continuous trading
         now (shared.session), so a closed market reads 'Closed - last scan 15:29'."""
         from ideas.ideas import scanner_shortlist as sl
         now = now or self.clock()
         sched = getattr(self.sessions, "schedule", None) or shared.session.load()
         return sl.view(self.state.get("scanner"), session_open=bool(sched.in_continuous(now, "CM_CAS")), now=now)
+
+    def alert_latency_view(self, now: datetime | None = None) -> dict:
+        """T-2402 (owner 2 Nov 2026: "alerts reach half an hour or an hour later"): bar close -> on the Desk, per group,
+        over the idea rows of the trading session ``now`` belongs to (shared.session.session_of: off-market and at
+        night the last session's numbers, labelled with ``in_session`` false). Read from the inbox rows themselves, so
+        a restart does not reset it (the in-memory timeliness block does). An unverified day: state UNKNOWN, no
+        numbers (fails closed). The lead's live check: ``all.p90_seconds`` < target in session."""
+        from ideas.inbox import latency_summary
+        now = now or self.clock()
+        sched = getattr(self.sessions, "schedule", None) or shared.session.load()
+        session = shared.session.session_of(now, sched)
+        if session is None:
+            return {"state": "UNKNOWN", "session": None, "in_session": False,
+                    "note": "the trading calendar cannot say which session this is"}
+        since = datetime.combine(session, datetime.min.time(), IST).astimezone(timezone.utc).isoformat()
+        out = latency_summary(self.store.inbox.latency_rows(since), self.tuning.latency_target_s)
+        out.update(state="OK", session=session.isoformat(), in_session=bool(sched.in_continuous(now, "CM_CAS")))
+        return out
 
     async def _strike_liquidity(self, plans: list, contracts: dict[str, list[Contract]], today: date, params: dict,
                                 ideas_today: list[dict], index_syms: frozenset) -> dict[str, StrikeLiquidity]:
@@ -1753,7 +1807,9 @@ class IdeasService:
                 if contract.option_type in stored[root]:
                     return None   # a stored idea's side: the strike rule alone (as before)
                 answer = answers.get(contract.tradingsymbol.upper())
-                if liquidity.quote_coming(answer):
+                # T-2402: an expired copy (a fresh read is on its way) is pending like a quote not yet seen, never a
+                # verdict on the strike (it refused liquid rule strikes as 'stale' and flipped the contract)
+                if liquidity.quote_coming(answer) or liquidity.stale_copy(answer):
                     return QUOTE_PENDING_TEXT
                 return liquidity.strike_liquidity_reason(answer,
                                                          contract_payload(contract), limits, cfg)
@@ -1909,11 +1965,15 @@ class IdeasService:
                 lane_armed.append(((0 if symbol in index_symbols else armed[symbol], seen, symbol), target))
                 continue
             close = near is not None and near <= self.tuning.hot_atr
+            overdue = clock - self._staged_seen.get(symbol, self._started_at) > stale
             if symbol in rank_of:   # T-2686: the shortlist, in its own (seen, score rank) order, first
                 lane_screen.append(((0, seen, rank_of[symbol], symbol), target))
-            elif not screened or near is None or close \
-                    or clock - self._staged_seen.get(symbol, self._started_at) > stale:
-                lane_screen.append(((1 if close else 2, seen, near if near is not None else 99.0, symbol), target))
+            elif not screened or near is None or close or overdue:
+                # T-2402: an overdue symbol (unchecked for cold_refresh_s) ranks with the near ones, least recently
+                # checked first, so its wait is bounded; it used to sort after every near symbol and on a busy day the
+                # near ones filled every pass (live 2 Nov: the screen lane's oldest symbol waited 2.3 h)
+                lane_screen.append(((1 if close or overdue else 2, seen, near if near is not None else 99.0, symbol),
+                                    target))
         lane_armed.sort(key=lambda item: item[0])
         lane_screen.sort(key=lambda item: item[0])
         return [t for _, t in lane_armed], [t for _, t in lane_screen]
@@ -2012,14 +2072,21 @@ class IdeasService:
                          if s in listed]
         began = clk.monotonic()
         deadline = began + self.tuning.fast_budget_s
-        counts = {"processed": 0, "skipped": 0, "option_series": 0}
+        counts = {"processed": 0, "skipped": 0, "option_series": 0, "second_look": 0, "second_look_resolved": 0}
         chunk = max(2, self.tuning.concurrency * 3)
 
         async def run_lane(lane: list, urgent: bool, lane_deadline: float, save_each_chunk: bool,
                            head: int = 0) -> list[Idea]:
             """``head`` (T-939): the first ``head`` entries (stop-watch underlyings) are a chunk of their own, so their
-            exits are simulated and saved before the first ordinary chunk's requests are even sent."""
+            exits are simulated and saved before the first ordinary chunk's requests are even sent.
+            T-2402 second look (live 2 Nov: first sights p90 25-109 min after their bar): a symbol whose strike quote
+            was still coming (QUOTE_PENDING) is worked once more at the end of the lane, after waiting at most
+            SECOND_LOOK_WAIT_S (and never past the lane deadline) for the background batch its probe sent, so its
+            contract is chosen on a quote fetched seconds ago in THIS pass. Before, it waited for its next visit, and a
+            visit a minute or more later found the quote expired again (pending / stale) - for hours on a busy day."""
             lane_ideas: list[Idea] = []
+            pending: dict[str, tuple] = {}
+            pending_quotes: set[str] = set()
             starts = ([0] if head else []) + list(range(head, len(lane), chunk))
             for position, start in enumerate(starts):
                 if clk.monotonic() > lane_deadline:
@@ -2027,88 +2094,111 @@ class IdeasService:
                     break
                 at = clock()       # T-267: this chunk decides on the bars closed by this time (live: the real clock)
                 batch = lane[start:starts[position + 1] if position + 1 < len(starts) else len(lane)]
-                ready = await self._prefetch([(token, "1m", session_start) for _, token, _ in batch], at, urgent,
-                                             lane_deadline)
-                await self._prefetch_profiles(batch, ready, today, session_start, at, urgent, lane_deadline, params)
-                plans = []
-                near_misses: list[tuple[str, dict]] = []
-                for (symbol, token, root), ok in zip(batch, ready):
-                    if not ok:
-                        counts["skipped"] += 1
-                        continue
-                    prev = self._prev_context(symbol, today)
-                    bars = self.cache.bars(token, "1m", session_start)
-                    if prev is None or not bars:
-                        continue
-                    self._staged_seen[symbol] = clk.monotonic()
-                    if symbol == "NIFTY 50" and open_ids is None:   # the 09:30 INDEX_PLAN card stays NIFTY-only (T-591 adds ideas, not plans)
-                        try:   # P3: a failing plan card is that card's failure, never the whole pass's
-                            await self._post_index_plan(prev, bars, today, params, contracts.get(root, []))
-                        except Exception as exc:   # noqa: BLE001 - isolated, counted and logged once
-                            self._card_failed(symbol, "index_plan", exc, today)
-                    try:
-                        profile = self._volume_profile(token, today, params)   # T-876: None = no immediate "at" entry
-                        spots = []
-                        for side in ("CE", "PE"):
-                            # T-361: the same causal, closed-bucket first stage as simulate_staged (never a forming bucket)
-                            setup, signal = first_stage(symbol, prev, bars, side, params["staged"], at, profile)
-                            spot = setup.spot_at_watch if setup else signal[1] if signal else None
-                            if spot is not None:
-                                spots.append((side, spot))
-                            if live and symbol in index_syms:   # T-2040: which watch condition held this side back
-                                closed = [b for b in bars if b.ts + timedelta(minutes=1) <= at]
-                                near_misses.append((symbol, watch_near_miss(symbol, prev, closed, side, params["staged"])))
-                    except Exception as exc:   # noqa: BLE001 - P3: this symbol does nothing this pass
-                        self._card_failed(symbol, "stage", exc, today)
-                        continue
-                    plans.append((symbol, root, prev, bars, spots, profile))
-                if near_misses:   # T-2040: recording only, off the event loop; a failed write never stops the pass
-                    await asyncio.to_thread(self._record_near_misses, near_misses, at, today)
-                # T-2013: one option-quote read for every candidate strike of this chunk; the chooser then takes only
-                # a liquid strike (none = no new idea, recorded NO_LIQUID_STRIKE in state.strike_liquidity)
-                strike_liq = await self._strike_liquidity(plans, contracts, today, params, ideas_today, index_syms)
-                picked = []
-                for symbol, root, prev, bars, spots, profile in plans:
-                    try:
-                        picks = [p for side, spot in spots
-                                 if (p := choose_staged_contract(contracts.get(root, []), spot, side, today, prev.atr,
-                                                                 params["staged"], symbol in index_syms,
-                                                                 strike_liq.get(root)))]
-                    except Exception as exc:   # noqa: BLE001 - P3: this symbol does nothing this pass
-                        self._card_failed(symbol, "stage", exc, today)
-                        continue
-                    picked.append((symbol, root, prev, bars, picks, profile))
-                plans = picked
-                option_series = [(p.instrument_token, "1m", session_start) for _, _, _, _, ps, _ in plans for p in ps]
-                counts["option_series"] += len(option_series)   # T-2402: the pass's option-bar demand
-                await self._lease_picks({p.instrument_token: p.tradingsymbol for *_, ps, _ in plans for p in ps},
-                                        params)   # T-2430: on the stream before their bars are read
-                await self._prefetch(option_series + ([(market_token, "1m", session_start)]
-                                                      if market_token is not None and plans else []),
-                                     at, urgent, lane_deadline)
-                market = self.cache.bars(market_token, "1m", session_start) if market_token is not None else None
-                derived_by: dict[str, tuple[list[Idea], list[str]]] = {}
-                for symbol, root, prev, bars, _, profile in plans:
-                    try:
-                        derived = simulate_staged(symbol, prev, bars, contracts.get(root, []),
-                                                  lambda c: self.cache.bars(c.instrument_token, "1m", session_start),
-                                                  params["staged"], now=at, volume_profile=profile,
-                                                  stored_approaching=approached, strike_liquidity=strike_liq.get(root),
-                                                  market_bars=market, costs=costs)
-                        if symbol in ban_blocked:   # exits of a stored idea only; never a new entry (see above)
-                            derived = [i for i in derived if i.idea_id in stored_today]
-                        vanished = [] if open_ids is not None else self._vanished_triggers(
-                            symbol, root, prev, bars, params["staged"], at, ideas_today, profile)
-                    except Exception as exc:   # noqa: BLE001 - P3: nothing of this symbol is saved or withdrawn
-                        self._card_failed(symbol, "derive", exc, today)
-                        continue
-                    derived_by[symbol] = (derived, vanished)
-                    counts["processed"] += 1
-                fresh = await self._isolated(derived_by, 1, "withdraw", lambda gone: self._withdraw(gone, at), today)
-                if save_each_chunk and commit is not None:
-                    await self._isolated(derived_by, 0, "commit", lambda ideas: commit(ideas, at), today)
-                else:
-                    lane_ideas += fresh
+                lane_ideas += await work(batch, at, urgent, lane_deadline, save_each_chunk, pending, pending_quotes)
+            if pending and clk.monotonic() < lane_deadline:
+                wait = min(SECOND_LOOK_WAIT_S, max(0.0, lane_deadline - clk.monotonic()))
+                await liquidity.await_background(sorted(pending_quotes), wait)
+                again = list(pending.values())
+                counts["second_look"] += len(again)
+                still: dict[str, tuple] = {}
+                lane_ideas += await work(again, clock(), urgent, lane_deadline, save_each_chunk, still, set())
+                counts["second_look_resolved"] += len(again) - len(still)
+            return lane_ideas
+
+        async def work(batch: list, at: datetime, urgent: bool, lane_deadline: float, save_each_chunk: bool,
+                       pending: dict[str, tuple], pending_quotes: set[str]) -> list[Idea]:
+            """One chunk of a lane: bars, first stage, strike choice, option bars, simulation, save. The chunk's
+            targets with a side whose strike quote is still coming are added to ``pending`` (their contracts to
+            ``pending_quotes``) for the lane's second look."""
+            lane_ideas: list[Idea] = []
+            ready = await self._prefetch([(token, "1m", session_start) for _, token, _ in batch], at, urgent,
+                                         lane_deadline)
+            await self._prefetch_profiles(batch, ready, today, session_start, at, urgent, lane_deadline, params)
+            plans = []
+            near_misses: list[tuple[str, dict]] = []
+            for (symbol, token, root), ok in zip(batch, ready):
+                if not ok:
+                    counts["skipped"] += 1
+                    continue
+                prev = self._prev_context(symbol, today)
+                bars = self.cache.bars(token, "1m", session_start)
+                if prev is None or not bars:
+                    continue
+                self._staged_seen[symbol] = clk.monotonic()
+                if symbol == "NIFTY 50" and open_ids is None:   # the 09:30 INDEX_PLAN card stays NIFTY-only (T-591 adds ideas, not plans)
+                    try:   # P3: a failing plan card is that card's failure, never the whole pass's
+                        await self._post_index_plan(prev, bars, today, params, contracts.get(root, []))
+                    except Exception as exc:   # noqa: BLE001 - isolated, counted and logged once
+                        self._card_failed(symbol, "index_plan", exc, today)
+                try:
+                    profile = self._volume_profile(token, today, params)   # T-876: None = no immediate "at" entry
+                    spots = []
+                    for side in ("CE", "PE"):
+                        # T-361: the same causal, closed-bucket first stage as simulate_staged (never a forming bucket)
+                        setup, signal = first_stage(symbol, prev, bars, side, params["staged"], at, profile)
+                        spot = setup.spot_at_watch if setup else signal[1] if signal else None
+                        if spot is not None:
+                            spots.append((side, spot))
+                        if live and symbol in index_syms:   # T-2040: which watch condition held this side back
+                            closed = [b for b in bars if b.ts + timedelta(minutes=1) <= at]
+                            near_misses.append((symbol, watch_near_miss(symbol, prev, closed, side, params["staged"])))
+                except Exception as exc:   # noqa: BLE001 - P3: this symbol does nothing this pass
+                    self._card_failed(symbol, "stage", exc, today)
+                    continue
+                plans.append((symbol, root, prev, bars, spots, profile))
+            if near_misses:   # T-2040: recording only, off the event loop; a failed write never stops the pass
+                await asyncio.to_thread(self._record_near_misses, near_misses, at, today)
+            # T-2013: one option-quote read for every candidate strike of this chunk; the chooser then takes only
+            # a liquid strike (none = no new idea, recorded NO_LIQUID_STRIKE in state.strike_liquidity)
+            strike_liq = await self._strike_liquidity(plans, contracts, today, params, ideas_today, index_syms)
+            picked = []
+            target_of = {t[0]: t for t in batch}
+            for symbol, root, prev, bars, spots, profile in plans:
+                try:
+                    picks = []
+                    for side, spot in spots:
+                        pick = choose_staged_contract(contracts.get(root, []), spot, side, today, prev.atr,
+                                                      params["staged"], symbol in index_syms, strike_liq.get(root))
+                        if pick is not None:
+                            picks.append(pick)
+                        elif (coming := quote_pending_strike(strike_liq.get(root), contracts.get(root), side)):
+                            pending[symbol] = target_of[symbol]   # T-2402: the lane's second look works it again
+                            pending_quotes.add(coming)
+                except Exception as exc:   # noqa: BLE001 - P3: this symbol does nothing this pass
+                    self._card_failed(symbol, "stage", exc, today)
+                    continue
+                picked.append((symbol, root, prev, bars, picks, profile))
+            plans = picked
+            option_series = [(p.instrument_token, "1m", session_start) for _, _, _, _, ps, _ in plans for p in ps]
+            counts["option_series"] += len(option_series)   # T-2402: the pass's option-bar demand
+            await self._lease_picks({p.instrument_token: p.tradingsymbol for *_, ps, _ in plans for p in ps},
+                                    params)   # T-2430: on the stream before their bars are read
+            await self._prefetch(option_series + ([(market_token, "1m", session_start)]
+                                                  if market_token is not None and plans else []),
+                                 at, urgent, lane_deadline)
+            market = self.cache.bars(market_token, "1m", session_start) if market_token is not None else None
+            derived_by: dict[str, tuple[list[Idea], list[str]]] = {}
+            for symbol, root, prev, bars, _, profile in plans:
+                try:
+                    derived = simulate_staged(symbol, prev, bars, contracts.get(root, []),
+                                              lambda c: self.cache.bars(c.instrument_token, "1m", session_start),
+                                              params["staged"], now=at, volume_profile=profile,
+                                              stored_approaching=approached, strike_liquidity=strike_liq.get(root),
+                                              market_bars=market, costs=costs)
+                    if symbol in ban_blocked:   # exits of a stored idea only; never a new entry (see above)
+                        derived = [i for i in derived if i.idea_id in stored_today]
+                    vanished = [] if open_ids is not None else self._vanished_triggers(
+                        symbol, root, prev, bars, params["staged"], at, ideas_today, profile)
+                except Exception as exc:   # noqa: BLE001 - P3: nothing of this symbol is saved or withdrawn
+                    self._card_failed(symbol, "derive", exc, today)
+                    continue
+                derived_by[symbol] = (derived, vanished)
+                counts["processed"] += 1
+            fresh = await self._isolated(derived_by, 1, "withdraw", lambda gone: self._withdraw(gone, at), today)
+            if save_each_chunk and commit is not None:
+                await self._isolated(derived_by, 0, "commit", lambda ideas: commit(ideas, at), today)
+            else:
+                lane_ideas += fresh
             return lane_ideas
 
         # T-2029 fix 2: the hold keeps the slow sweep out, but while the slow pass's open intraday option lane runs
@@ -2140,7 +2230,9 @@ class IdeasService:
             no_liquid_strike=sum(1 for v in refused.values()
                                  if v.get("session") == today.isoformat() and v.get("reason") == NO_LIQUID_STRIKE),
             strike_quote_pending=sum(1 for v in refused.values()
-                                     if v.get("session") == today.isoformat() and v.get("reason") == QUOTE_PENDING))
+                                     if v.get("session") == today.isoformat() and v.get("reason") == QUOTE_PENDING),
+            # T-2402: symbols worked again at a lane end once their strike quote was fetched; how many were then decided
+            strike_second_look=counts["second_look"], strike_second_look_resolved=counts["second_look_resolved"])
         return [] if commit is not None else armed_ideas + screen_ideas
 
     def _record_near_misses(self, rows: list[tuple[str, dict]], at: datetime, today: date) -> None:

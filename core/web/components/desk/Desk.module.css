@@ -120,6 +120,11 @@ button.lanehead { cursor: pointer; }
   color: var(--text); border: 1px solid var(--focus); border-radius: var(--radius); font-size: var(--f12); box-shadow: 0 4px 16px rgba(0, 0, 0, .35); }
 .tour p { margin: 6px 0; }
 .touracts { display: flex; gap: var(--space); }
+/* The tour is the first actionable surface on a phone, so its controls retain a
+   touch-sized target even though the shared compact button style is smaller. */
+@media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
+  .touracts :global(.ui-btn) { min-width: 44px; min-height: 44px; }
+}
 /* T-937 / T-1607: the phone boot hold: the Desk is laid out hidden under its mask until every load-time source answered */
 /* T-1607 (desk-chase-warning port: the chase note sat 1,091 px above the screen): the React Desk is the page's main
    column's flex child; without a height of its own it grew to its whole list, the page column (overflow hidden) was

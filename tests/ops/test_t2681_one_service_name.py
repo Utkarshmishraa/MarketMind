@@ -42,20 +42,22 @@ OLD_PREFIX = {"broker": "/api/broker", "ideas": "/api/ideas", "trades": "/api/tr
 
 # T-2681's moves inside the services: new own path -> the own path before
 MOVED = {
-    "ideas": [(r"^/api/ideas/(operations|system|providers)(/|$)", r"/api/\1\2"),
+    # owner 2 Nov ("still /api/ideas/api/ideas/ideas - find similar duplication and fix"): the last repeats went too
+    "ideas": [(r"^/api/ideas/list(/|$)", r"/api/ideas/ideas\1"),
+              (r"^/api/ideas/(operations|system|providers)(/|$)", r"/api/\1\2"),
               (r"^/api/ideas/market/(indices|quotes)$", r"/api/market/\1"),
               (r"^/api/ideas/health/(live|ready)$", r"/health/\1")],
-    "trades": [(r"^/api/trades/equity-ideas(/|$)", r"/api/equity-ideas\1"),
+    "trades": [(r"^/api/trades/paper-log$", r"/api/trades/trades"),
+               (r"^/api/trades/personal/closed(/|$)", r"/api/trades/personal/trades\1"),
+               (r"^/api/trades/equity-ideas(/|$)", r"/api/equity-ideas\1"),
                (r"^/api/trades/health/(live|ready)$", r"/health/\1")],
     "broker": [(r"^/(kite|accounts|active)(/|$)", r"/broker/\1\2")],
 }
 
 
-# A resource that shares its service's name, kept on purpose (the service is named after it): ideas' idea list
-# /api/ideas/ideas[/...] - flattening it collides (/api/ideas/ideas/status vs the existing /api/ideas/status, and
-# /api/ideas/ideas/{idea_id}/... would match every other /api/ideas/<segment>/... route); trades' paper-trade log
-# /api/trades/trades - flattening it collides with POST /api/trades (accept a tracked setup).
-RESOURCE_NAMED_LIKE_SERVICE = {("ideas", "ideas"), ("trades", "trades")}
+def repeats(service: str, address: str) -> bool:
+    """True when the address after /api/<service> has a segment `api` or the service's own name, at any depth."""
+    return bool({"api", service} & set(address[len(OLD_PREFIX[service]):].split("/")))
 
 
 def old_route(service: str, route: str) -> str:
@@ -87,16 +89,27 @@ def new_view_only_rule() -> re.Pattern:
 
 
 def test_no_address_repeats_its_service_name():
+    """No exceptions: the idea list is /api/ideas/list/*, the paper-trade log /api/trades/paper-log and the closed
+    personal legs /api/trades/personal/closed (they were /api/ideas/ideas/*, /api/trades/trades and
+    /api/trades/personal/trades)."""
+    checked = 0
     for service, routes in guard.service_routes(guard.READ_METHODS | WRITE_METHODS).items():
         for route, _method in routes:
             address = guard.browser_address(service, route)
             if address is None:
                 continue
-            rest = address[len(OLD_PREFIX[service]):]
-            assert not rest.startswith("/api/"), address
-            if (service, rest.split("/")[1] if rest else "") in RESOURCE_NAMED_LIKE_SERVICE:
-                continue
-            assert not re.match(rf"^/{service}(?:/|$)", rest), address
+            assert address.startswith(OLD_PREFIX[service] + "/") and not repeats(service, address), address
+            checked += 1
+    assert checked > 250, checked
+
+
+def test_the_repeat_rule_catches_a_repeat_at_any_depth():
+    for service, address in (("ideas", "/api/ideas/ideas"), ("ideas", "/api/ideas/x/api/y"),
+                             ("trades", "/api/trades/personal/trades/{position_id}"),
+                             ("broker", "/api/broker/kite/broker")):
+        assert repeats(service, address), address
+    assert not repeats("ideas", "/api/ideas/list/{idea_id}/review")
+    assert not repeats("trades", "/api/trades/equity-ideas/x")
 
 
 def test_every_read_keeps_its_access_class():
@@ -118,7 +131,8 @@ def test_the_personal_reads_moved_with_their_rule():
              "/api/ideas/api/ideas/desk/ai/debrief": "/api/ideas/desk/ai/debrief",
              "/api/broker/broker/kite/positions": "/api/broker/kite/positions",
              "/api/broker/broker/kite/margins": "/api/broker/kite/margins",
-             "/api/ideas/api/ideas/monitor": "/api/ideas/monitor"}
+             "/api/ideas/api/ideas/monitor": "/api/ideas/monitor",
+             "/api/trades/api/trades/personal/trades": "/api/trades/personal/closed"}
     for old, new in pairs.items():
         assert old_read_class(old) == new_read_class(new) != "open", (old, new)
         assert new_read_class(old) == "open"   # the old spelling is not a route any more (no alias)

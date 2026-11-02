@@ -84,7 +84,7 @@ describe('T-2558 each Desk card with its own read', () => {
   });
   it('the idea\'s process notes', async () => {
     const {default: ProcessNote} = await import('../components/desk/ProcessNote.jsx');
-    await failedCard(<ProcessNote ideaId="I-1" readOnly save={() => {}} />, 'your notes on this idea', '/ideas/I-1/process');
+    await failedCard(<ProcessNote ideaId="I-1" readOnly save={() => {}} />, 'your notes on this idea', '/list/I-1/process');
   });
   it('the option strike context line', async () => {
     const {default: OptionWallsLine} = await import('../components/desk/OptionWallsLine.jsx');

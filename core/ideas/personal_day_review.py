@@ -6,7 +6,7 @@ anything, no AI reads or writes it, and no figure is recomputed where an owner a
 
 Readers reused (no second engine):
 * Your trades: the Trade Tracker. Today: `/api/trades/personal/positions?status=all` (personal_closed_router.
-  fetch_tracker, the read the Review card and risk-day use); a past session: `/api/trades/personal/trades?from=&to=`
+  fetch_tracker, the read the Review card and risk-day use); a past session: `/api/trades/personal/closed?from=&to=`
   (personal_summary_router.fetch_past_day). The net of a leg is the Tracker's own P&L contract (pnl_contract,
   net since entry after charges, T-620); the reward:risk FAIL is the levels' own `risk_reward` check when the Tracker
   sends it (levels.risk.checks); the linked idea is the Tracker's own idea link (T-1044: linking is not working, so

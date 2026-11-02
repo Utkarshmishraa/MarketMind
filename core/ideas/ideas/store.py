@@ -637,6 +637,7 @@ class IdeaStore:
 
     # Event types whose arrival is an entry decision: they carry the entry evidence stamp (T-252 / R-082 section 6).
     EVIDENCE_EVENT_TYPES = ("IDEA", "ACTIVATED", "NEW_IDEA")
+    EARLY_NOTICE_TYPES = ("WATCHLIST", "APPROACHING")   # T-2402: heads-ups before an entry (a late one = information)
     regime_source = None   # () -> JSON-able dict | None, wired by the Orchestrator (market regime at detection time)
 
     def _stored_state(self, conn: sqlite3.Connection, idea_ids: list[str]) -> dict[str, dict]:
@@ -795,11 +796,12 @@ class IdeaStore:
             costs = risk_budget.load_costs()
         except Exception:  # noqa: BLE001 - unreadable: the close line says "not computed"
             costs = None
-        from ideas.ideas import direction_arbiter, intraday_regime
+        from ideas.ideas import direction_arbiter, intraday_regime, market_now
         if test:
             arbiter, regime_cfg = dict(direction_arbiter.DEFAULTS), dict(intraday_regime.DEFAULTS)
             cap_cfg = {**direction_arbiter.SIDE_CAP_DEFAULTS, "enabled": False}
             window_cfg = None
+            ready_cfg = None
         else:   # T-1353 / T-1354: files only, before the transaction; unreadable -> rules off, labels on
             try:
                 from ideas.ideas.params import load_params
@@ -814,6 +816,12 @@ class IdeaStore:
             except monitor.MonitoringConfigError:
                 _log.warning("side_cap_window_rules_unreadable", exc_info=True)
                 window_cfg = None
+            from ideas.ideas import card_readiness
+            try:   # T-2690 / T-2692: a capped card is never re-offered late or near the plan exit; unreadable -> never
+                ready_cfg = card_readiness.settings(params)
+            except (KeyError, TypeError, ValueError):
+                _log.warning("card_readiness_rules_unreadable", exc_info=True)
+                ready_cfg = None
         self._arbiter_out_now: set[str] = set()   # T-1353: ids the arbiter withdrew in this call
         # T-1725: when an idea of this call ends (its last event); an older side that ended at or before the newer
         # side's post is not live at that post, whichever of the two this call writes first
@@ -938,7 +946,8 @@ class IdeaStore:
                                                              detected, regime_cfg)
                         if side_cap is self._UNSET:
                             other_hold = (hold is not None or regime_fact["held"]
-                                          or bool(conflict and conflict.get("holds_newer")))
+                                          or bool(conflict and conflict.get("holds_newer"))
+                                          or bool(((event.detail or {}).get(market_now.KEY) or {}).get("held")))
                             side_cap = self._side_cap(conn, idea, cap_cfg, other_hold, now)
                         detail = {**detail, "evidence": {**(detail.get("evidence") or {}), **stamp,
                                                          REENTRY_KEY: reentry,
@@ -1007,6 +1016,15 @@ class IdeaStore:
                         # shown once as information, never as an approvable entry
                         missed = (event.detail or {}).get(MISSED_DETAIL_KEY)
                         earlier = None if missed else self._shown_entry_idea(conn, replaced)
+                        if not missed and not earlier and guard is not None and ready_cfg is not None:
+                            # T-2692 root cause (live 2 Nov: CGPOWER 830 CE shown 34 min after its 12:20 bar): the pass
+                            # labels only events it has not stored, so a history conflict's successor (same event ids,
+                            # re-keyed above by _chain) skipped entries.label_late_entries. A live pass ages every
+                            # entry reaching this point, whichever path derived it.
+                            from ideas.ideas import card_readiness
+                            if (why := card_readiness.missed(event.at, detected, ready_cfg)) is not None:
+                                missed = {"message": f"{why}; not an entry.", "reason": why,
+                                          "bar_time": event.at.isoformat(), "detected_at": detected.isoformat()}
                         if missed or earlier:
                             notice = self._entry_notice(conn, idea, event, subject, missed, earlier)
                             if notice is not None:
@@ -1021,6 +1039,17 @@ class IdeaStore:
                     note = f" · {idea.annotations[event.event_id]}" if event.event_id in idea.annotations else ""
                     if (event.detail or {}).get(LATE_DETAIL_KEY):   # T-1249: labelled LATE, still routed as before
                         note = f" · LATE{note}"
+                    late_notice = None
+                    if event.type in self.EARLY_NOTICE_TYPES and not test and ready_cfg is not None:
+                        # T-2402 (live 2 Nov: WATCHLIST / APPROACHING shown 44-178 min after their bar, replayed when a
+                        # symbol was first worked): an early notice past the entry-age limit says so (LATE N min), never
+                        # passing as a fresh heads-up; its routing is unchanged (a notice is never an entry)
+                        from ideas.ideas import card_readiness
+                        minutes = card_readiness.lateness_minutes(event.at, detected)
+                        if minutes is not None and minutes > ready_cfg["max_age_s"] / 60:
+                            late_notice = {"minutes": round(minutes, 1), "limit_minutes": ready_cfg["max_age_s"] / 60,
+                                           "bar_time": event.at.isoformat(), "detected_at": detected.isoformat()}
+                            note = f" · LATE {minutes:.0f} min{note}"
                     again = (reentry if event.type in self.EVIDENCE_EVENT_TYPES and reentry is not self._UNSET
                              else None)
                     if again is not None:   # T-1351
@@ -1031,6 +1060,11 @@ class IdeaStore:
                         note = f" · CONFLICT with {clash['other_word']}{note}"
                     if regime_fact is not None and regime_fact["alignment"] == intraday_regime.AGAINST:   # T-1354
                         note = f" · AGAINST MARKET{' (held)' if regime_fact['held'] else ''}{note}"
+                    market = (event.detail or {}).get(market_now.KEY) if event.type in ENTRY_TYPES else None
+                    if isinstance(market, dict) and market.get("held"):   # T-2689: against the market now / unknown
+                        word = "AGAINST MARKET NOW" if market.get("alignment") == market_now.AGAINST else "MARKET UNKNOWN"
+                        note = f" · {word}{note}"
+                        message = f"{market.get('label')}\n{message}"
                     capped = (side_cap if event.type in self.EVIDENCE_EVENT_TYPES and side_cap is not self._UNSET
                               and side_cap is not None and side_cap["capped"] else None)
                     if capped is not None:   # T-2014
@@ -1045,6 +1079,8 @@ class IdeaStore:
                     extra = {}
                     if event.type == "IDEA_CANCELLED":   # T-361: a cancellation notice is shown, never approvable
                         extra["status"] = ALERT_ONLY
+                    if late_notice is not None:          # T-2402: a late early notice says how late, in its title too
+                        payload["late_notice"] = late_notice
                     if hold is not None:      # enforce: recorded and listed as held, never pending
                         payload["backtest_hold"] = hold
                         extra["status"] = HELD_BACKTEST
@@ -1056,6 +1092,8 @@ class IdeaStore:
                         payload[intraday_regime.INTRADAY_KEY] = regime_fact
                         if regime_fact["held"] and event.type in ENTRY_TYPES and "status" not in extra:
                             extra["status"] = ALERT_ONLY   # T-1354 rule hold_against: information only
+                    if isinstance(market, dict) and market.get("held") and "status" not in extra:
+                        extra["status"] = ALERT_ONLY   # T-2689 alert-quality rule (fails closed): information only
                     if capped is not None:
                         payload[direction_arbiter.SIDE_CAP_KEY] = capped
                         if event.type in ENTRY_TYPES and "status" not in extra:
@@ -1066,7 +1104,7 @@ class IdeaStore:
                         title=f"{prefix}{event.type.replace('_', ' ')} · {subject}{note}", message=message,
                         payload=payload, symbol=idea.symbol, event_at=event.at.isoformat(), **extra))
             if not test:   # T-2014: a slot freed in this pass (an idea ended, a card lapsed) re-decides a held idea
-                self._reopen_side_capped(conn, cap_cfg, window_cfg, detected, now)
+                self._reopen_side_capped(conn, cap_cfg, window_cfg, detected, now, ready_cfg)
         if triggered:
             from ideas import aiad_validation  # advisory only; never affects the idea or its alert
             for payload, event in triggered:
@@ -1495,14 +1533,19 @@ class IdeaStore:
             (self.mode, session, dirn, exclude, *live, *slot, *ENTRY_TYPES)).fetchone()[0]
 
     def _reopen_side_capped(self, conn: sqlite3.Connection, cfg: dict, window_cfg: dict | None,
-                            detected: datetime, now: str) -> None:
+                            detected: datetime, now: str, ready_cfg: dict | None = None) -> None:
         """T-2014 (owner 30 Oct 2026: the cap is no longer sticky): a live idea held by the cap alone is decided again
         when a slot of its side frees (an idea ends, or its card lapses), oldest held first. Its latest entry card - the
         card the trader was shown, same levels - becomes approvable (ALERT_ONLY -> PENDING_APPROVAL, recorded in the
         card's history) inside that card's own approval window, never a fresh one. Fails closed: with the window rules
-        unreadable (``window_cfg`` None), the card past its window, or held by another rule, it stays as it is."""
-        from ideas.ideas import direction_arbiter as da, monitor
-        if window_cfg is None or not cfg.get("enabled"):
+        unreadable (``window_cfg`` None), the card past its window, or held by another rule, it stays as it is.
+        T-2690 / T-2692 (live 2 Nov: KEI re-offered at 15:00 for its 14:46 bar, 15 min before the 15:15 plan exit): a
+        card is never re-offered more than the entry-age limit after its bar, nor inside the plan-exit buffer
+        (card_readiness); with those rules unreadable (``ready_cfg`` None) nothing is re-offered."""
+        from ideas.ideas import card_readiness, direction_arbiter as da, monitor
+        if window_cfg is None or ready_cfg is None or not cfg.get("enabled"):
+            return
+        if card_readiness.near_plan_exit(detected, ready_cfg) is not None:
             return
         limit = int(cfg["max_open_same_side"])
         live = sorted(da.LIVE_STATUSES)
@@ -1524,6 +1567,8 @@ class IdeaStore:
                 (row["idea_id"],))]
             if monitor.window_reason(card, {"status": row["status"], "events": events}, detected, window_cfg):
                 continue
+            if card_readiness.missed(card.get("event_at"), detected, ready_cfg) is not None:
+                continue   # stays information only; the Desk names it "Missed - arrived N min late"
             hhmm = clk.ist_hhmm(detected)
             fact = da.side_cap_fact(False, open_count, limit, row["direction"])
             fact.update(reopened_at=now, held_from=card["payload"][da.SIDE_CAP_KEY],
@@ -1556,6 +1601,10 @@ class IdeaStore:
         if not (isinstance(cap, dict) and cap.get("capped")) or pay.get("backtest_hold") is not None:
             return None
         if (isinstance(regime, dict) and regime.get("held")) or (isinstance(clash, dict) and clash.get("holds_newer")):
+            return None
+        from ideas.ideas import market_now
+        market = (pay.get("detail") or {}).get(market_now.KEY) if isinstance(pay.get("detail"), dict) else None
+        if isinstance(market, dict) and market.get("held"):   # T-2689: against the market at its activation
             return None
         return card
 
@@ -2375,6 +2424,17 @@ class IdeaStore:
                 found.update((row["idea_id"], row["status"]) for row in conn.execute(
                     f"SELECT idea_id, status FROM ideas WHERE idea_id IN ({','.join('?' * len(chunk))})", chunk))
         return found
+
+    def triggered_today(self, session) -> list[tuple[str, str, dict]]:
+        """T-2689: (kind, side, {"option_type"}) of every idea of ``session`` (a date) of this store's mode that
+        triggered (a non-voided ACTIVATED / NEW_IDEA event), withdrawn ideas excluded: the book's direction count."""
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT i.kind, i.side, json_extract(i.payload_json, '$.contract.option_type') AS option_type FROM ideas i"
+                " WHERE i.mode=? AND i.opened_session=? AND i.status != ? AND EXISTS (SELECT 1 FROM idea_events e"
+                " WHERE e.idea_id = i.idea_id AND e.type IN ('ACTIVATED', 'NEW_IDEA') AND e.void_reason IS NULL)",
+                (self.mode, str(session), WITHDRAWN)).fetchall()
+        return [(r["kind"], r["side"], {"option_type": r["option_type"]}) for r in rows]
 
     def ideas_by_id(self, idea_ids) -> dict[str, dict]:
         """{idea_id: idea} with non-voided events, for the T-229 lapse sweep and monitor (no session scan)."""

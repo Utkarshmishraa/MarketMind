@@ -51,7 +51,7 @@
   // hub and the Charts list all use it). T-1380: /monitor is re-read on monitor_changed only. T-2144: a recorded
   // NIFTY context re-reads the NIFTY card; position_changed re-reads the personal positions (the monitor follows with
   // its own monitor_changed). Unknown types name nothing.
-  const IDEAS = /\/api\/ideas\/ideas(\/top)?(\?|$)/;
+  const IDEAS = /\/api\/ideas\/list(\/top)?(\?|$)/;
   const CHANGE_PATHS = Object.freeze({
     new_idea: [IDEAS], idea_state_changed: [IDEAS], inbox_changed: [/\/api\/ideas\/inbox(\?|$)/],
     alert_raised: [/\/api\/ideas\/alerts\/history(\?|$)/], alert_acked: [/\/api\/ideas\/alerts\/acks(\?|$)/],

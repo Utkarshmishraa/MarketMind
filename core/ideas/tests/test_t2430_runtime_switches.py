@@ -1,6 +1,6 @@
 """T-2430 (owner 31 Oct 2026): the live option-bar switches (option_bars_source, option_bars_lease_picks) are flipped by
 the owner in session with no deploy: the newest ui_prefs row wins over core/config/ideas.yaml, every pass re-reads it,
-only the owner writes (service token + the web proxy's owner marker), and /api/ideas/ideas/status shows the effective
+only the owner writes (service token + the web proxy's owner marker), and /api/ideas/list/status shows the effective
 value with its source. Fails on the old code: no runtime_switches module, no route, the passes read the yaml only.
 Fake Kite and a temporary database only; nothing reaches a service, no order path."""
 from __future__ import annotations
@@ -97,7 +97,7 @@ def test_only_the_owner_writes_and_the_status_shows_the_effective_value():
                 assert refused.status_code == 403 and refused.json()["detail"] == "View only from this device"
                 client.headers.pop(HEADER)
                 assert client.post(path, json={"value": "measure"}).status_code == 401   # no service token
-                status = client.get("/api/ideas/ideas/status").json()
+                status = client.get("/api/ideas/list/status").json()
                 assert status["timeliness"]["bar_source"]["switches"]["option_bars_source"]["source"] \
                     == runtime_switches.FILE                                          # the refused writes stored nothing
                 saved = client.post(path, json={"value": "measure"}, headers=owner)
@@ -107,7 +107,7 @@ def test_only_the_owner_writes_and_the_status_shows_the_effective_value():
                 assert client.post(path, json={"value": "fast"}, headers=owner).status_code == 422
                 assert client.post("/api/ideas/ui-prefs/switches/anything", json={"value": "on"},
                                    headers=owner).status_code == 404
-                shown = client.get("/api/ideas/ideas/status").json()["timeliness"]["bar_source"]["switches"]
+                shown = client.get("/api/ideas/list/status").json()["timeliness"]["bar_source"]["switches"]
                 assert shown["option_bars_source"]["value"] == "measure"              # old code: KeyError
                 assert shown["option_bars_source"]["source"].startswith("owner")
                 assert shown["option_bars_lease_picks"]["source"] == runtime_switches.FILE

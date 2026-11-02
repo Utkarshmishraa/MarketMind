@@ -65,7 +65,7 @@ describe('one reader per browser', () => {
   });
 
   it("the Desk's path and the web's proxy path of one read are the same key", () => {
-    expect(canonicalKey('/api/ideas/ideas?mode=live')).toBe('/api/ideas/ideas?mode=live');
+    expect(canonicalKey('/api/ideas/list?mode=live')).toBe('/api/ideas/list?mode=live');
     expect(canonicalKey('http://app.test/api/ideas/inbox', 'http://app.test')).toBe('/api/ideas/inbox');
     expect(canonicalKey('/api/trades/personal/prices')).toBe('/api/trades/personal/prices');
   });

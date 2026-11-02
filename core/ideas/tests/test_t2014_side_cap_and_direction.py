@@ -97,7 +97,9 @@ def test_side_cap_is_decided_again_on_a_later_entry_event(store, monkeypatch):
     fourth.emit("ACTIVATED", at("10:30"), 10.0, stop=8.0, targets=[11.0, 12.0, 13.0])   # the IDEA card's levels
     _save(store, fourth, when="10:31")
     rows = {etype: status for etype, status, _, _ in _inbox(store, fourth.idea_id)}
-    assert rows == {"IDEA": "PENDING_APPROVAL", "ACTIVATED": "PENDING_APPROVAL"}   # the freed slot re-decided it
+    # the freed slot re-decided the new ACTIVATED; T-2692: the 10:05 IDEA card is not re-offered at 10:20 (15 min after
+    # its bar, past the 5-min entry-age limit), it stays information only
+    assert rows == {"IDEA": "ALERT_ONLY", "ACTIVATED": "PENDING_APPROVAL"}
 
 
 def test_side_cap_off_changes_nothing(store, monkeypatch):

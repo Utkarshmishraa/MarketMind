@@ -352,6 +352,41 @@ def build(ctx: SimpleNamespace) -> None:
             if item.get("event_id") in passed:
                 item[HELD_WINDOW] = passed[item["event_id"]]
 
+    def mark_readiness(store: IdeaStore, items: list[dict], now=None) -> None:
+        """T-2690 / T-2692: item[card_readiness.NOW_KEY] = the card's read-time readiness facts (target already hit,
+        missed - arrived late, too close to the plan exit, levels age, T-2688 idea type not proven on paper;
+        ideas/ideas/card_readiness.annotate) on every
+        entry card, at ``now`` (monitor.clock: ideas.clock). The Desk's take-or-watch rule reads them, so the approve route refuses
+        the same cards. Rules or ideas that cannot be read hold every entry card (fail closed)."""
+        import sqlite3
+
+        from ideas.ideas import card_readiness, monitor
+        from ideas.ideas.params import load_params
+        for item in items:
+            item.pop(card_readiness.NOW_KEY, None)
+        entries = [i for i in items if str((i.get("payload") or {}).get("event_type") or "").upper()
+                   in card_readiness.ENTRY_EVENTS]
+        if not entries:
+            return
+        try:
+            cfg = card_readiness.settings(load_params())
+        except Exception:  # noqa: BLE001 - unreadable rules: every entry card is held (annotate(cfg=None))
+            logging.getLogger(__name__).warning("card_readiness_rules_unreadable", exc_info=True)
+            cfg = None
+        try:
+            ideas = store.ideas_by_id((i.get("payload") or {}).get("idea_id") for i in entries)
+        except sqlite3.Error:
+            logging.getLogger(__name__).warning("card_readiness_ideas_unreadable", exc_info=True)
+            ideas, cfg = {}, None
+        now = now or monitor.clock()   # the read path's one clock (as monitor.held_window_passed)
+        near = card_readiness.near_plan_exit(now, cfg) if cfg is not None else None   # one schedule read per call
+        records = card_readiness.type_records(store.database_path)   # T-2688: one paper-record read per call
+        for item in entries:
+            fact = card_readiness.annotate(item, ideas.get((item.get("payload") or {}).get("idea_id")), now, cfg, near,
+                                           records)
+            if fact:
+                item[card_readiness.NOW_KEY] = fact
+
     def mark_side_capped(store: IdeaStore, items: list[dict]) -> None:
         """T-2014: item[desk_action.SIDE_CAP_NOW] = the same-side cap decision in force for the card's idea, when the
         cap holds it now (IdeaStore.side_cap_now): the Desk's take-or-watch rule then says "Information only" and the
@@ -385,6 +420,7 @@ def build(ctx: SimpleNamespace) -> None:
         if mode == "live" and store is live:   # T-1731: before the row keys and the full / light split read it
             await asyncio.to_thread(mark_held_windows, items, catalogue_snapshot()[0])
             await asyncio.to_thread(mark_side_capped, store, items)
+            await asyncio.to_thread(mark_readiness, store, items)
         is_full = full or actionable_row
         if use_cache and mode == "live" and store is live:
             await _shared_rows(store, items, mode, is_full)

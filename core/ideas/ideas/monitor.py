@@ -14,6 +14,7 @@ import contextvars
 import hashlib
 import json
 import logging
+import sqlite3
 import threading
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Awaitable, Callable
@@ -1493,6 +1494,32 @@ def _desk_actions(store, lanes: dict[str, list[dict]], now: datetime, writes: bo
     return desk_action.why_none(seen, now)
 
 
+def _book(store, today) -> dict | None:
+    """T-2689 (2 Nov 2026: 99 of 104 activations bullish, one NIFTY dip stopped half the book): today's triggered ideas
+    by direction, {bullish, bearish, unknown, text "today: 99 bullish / 5 bearish"} (market_now.book_count over
+    IdeaStore.triggered_today). None when the store cannot be read (the Desk then shows no count, never zero)."""
+    from ideas.ideas import market_now
+    try:
+        return market_now.book_count(store.triggered_today(today))
+    except (sqlite3.Error, AttributeError):
+        _log.warning("book_count_unreadable", exc_info=True)
+        return None
+
+
+def _proven_types(store) -> dict:
+    """T-2688 (owner 2 Nov night: idea types are watch only until proven on paper): {proven, text} naming the idea
+    types whose paper record is proven (card_readiness.proven_types over the one paper ledger). Unreadable rules or
+    ledger: 'unknown', every card watch only (the card rule fails closed the same way)."""
+    from ideas.ideas import card_readiness
+    from ideas.ideas.params import load_params
+    try:
+        cfg = card_readiness.settings(load_params())
+    except Exception:  # noqa: BLE001 - unreadable rules: every entry card is held (card_annotation.mark_readiness)
+        _log.warning("card_readiness_rules_unreadable", exc_info=True)
+        cfg = None
+    return card_readiness.proven_types(card_readiness.type_records(getattr(store, "database_path", None)), cfg)
+
+
 def _outside_items(store, rows, now: datetime) -> list[dict]:
     """T-2435: the open outside-call watchlist (ideas/outside_watchlist.py) of the store's trading database;
     [] when unreadable (logged; ideas and positions are never affected)."""
@@ -2115,6 +2142,8 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
         "waiting": waiting,
         "queue": {"items": items, "blocked": blocked, "hard_to_exit": hard_to_exit, "held": held, "notices": notices,
                   "watch": watch, "why_none": why_none,   # T-2431: before the segment filter, every segment
+                  "book": stage_timing.timed("build.finish.book", _book, store, today),   # T-2689
+                  "proven_types": stage_timing.timed("build.finish.proven_types", _proven_types, store),   # T-2688
                   "counts": {"pending_by_segment": by_segment, "blocked": len(blocked), "hard_to_exit": len(hard_to_exit),
                              "held": len(held), "notices": len(notices), "watch": len(watch)}},
         "alerts": alerts, "alerts_derived": alerts_derived, "alerts_policy": alerts_policy, "alert_stats": alert_stats, "closed_today": closed_today,

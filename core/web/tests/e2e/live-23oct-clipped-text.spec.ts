@@ -60,7 +60,7 @@ test('Trades: the orders-at-placement table shows every column in the drawer, no
   await page.route('**/api/trades/personal/positions*', route => route.fulfill(json({as_of: at('16:05:00'), items: [],
     day: {realised: -1131, closed_gross: -1131, costs: 49, unrealised: 0, open_legs: 0, entries_today: 1},
     sync: {last_ok_sync_at: at('16:05:00'), last_sync_at: at('16:05:00'), last_sync_status: 'OK', market: 'OUTSIDE_SESSION_HOURS'}})));
-  await page.route('**/api/trades/personal/trades*', route => route.fulfill(json({items: [LEG], totals: null})));
+  await page.route('**/api/trades/personal/closed*', route => route.fulfill(json({items: [LEG], totals: null})));
   await page.route('**/api/trades/personal/prices*', route => route.fulfill(json({items: [], quote: {state: 'MARKET_CLOSED', label: 'market closed (simulated)'}})));
   await page.goto('/personal-trades');
   await page.getByTestId('trade-row').filter({hasText: 'IEX OCT 107 PE'}).click({timeout: 30_000});

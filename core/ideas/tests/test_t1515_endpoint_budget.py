@@ -27,7 +27,7 @@ API = "/api/ideas"
 DESK_READS = [
     f"{API}/monitor?mode=live&view=desk", f"{API}/monitor?mode=live&view=alerts", f"{API}/picks",
     f"{API}/observed-signals", f"{API}/premarket-plan", f"{API}/session/mode", f"{API}/risk-budget",
-    f"{API}/risk-day", f"{API}/ideas?mode=live&limit=400&notified_only=true", f"{API}/ideas/config",
+    f"{API}/risk-day", f"{API}/list?mode=live&limit=400&notified_only=true", f"{API}/list/config",
     f"{API}/inbox?mode=live&limit=200", f"{API}/test-mode", f"{API}/alerts/history", f"{API}/desk/day-policy",
     f"{API}/desk/watch", f"{API}/alerts/acks",
 ]
@@ -63,7 +63,7 @@ def test_desk_load_reads_answer_inside_the_endpoint_budget(realistic):
     assert not over, f"over the {API_P95_MS} ms endpoint budget:\n{report}"
 
 
-HEAVY_LIST_READS = [f"{API}/inbox?mode=live&limit=200", f"{API}/ideas?mode=live&limit=400&notified_only=true",
+HEAVY_LIST_READS = [f"{API}/inbox?mode=live&limit=200", f"{API}/list?mode=live&limit=400&notified_only=true",
                     f"{API}/session-outcomes"]
 
 

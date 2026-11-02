@@ -18,7 +18,9 @@ entry:
   rr_basis: t2                    # t1 | t2 | blended
   # T-362 (B-004): ENFORCED at approval from the live quote: the ask (what a buyer pays now) may be at most this many
   # percent above the card's entry premium. Practitioner convention, no exchange standard exists (docs/designs/T-362.md).
-  max_premium_chase_percent: 10.0 # UNVALIDATED
+  # T-2690 (2 Nov 2026 review: KEI bought +5.2% over the alert price, DABUR at the 5-min high; nothing warned at 10 %):
+  # 5 %, the one chase limit: past it the Desk card is greyed "Premium already ran" and is never Ready to take.
+  max_premium_chase_percent: 5.0 # UNCALIBRATED
   # T-874 (owner 16 Oct: "there should be no such personal rules, this is a market standard application"): the owner's
   # 14:45 was a personal rule. An option idea's levels are built from the underlying's spot, which is frozen from the
   # index / CAS-stock continuous close until the official close (NSE/CMTR/73362 s.6.5; config/session_schedule.yaml), so

@@ -30,7 +30,7 @@ from ideas.tests import test_t927_ideas_desk_list as t927
 from ideas.tests.test_t1680_list_reads import replace_settings
 from ideas.tests.test_t566_inbox_diet import client, seed  # noqa: F401  (pytest fixture)
 
-IDEAS = "/api/ideas/ideas"
+IDEAS = "/api/ideas/list"
 INBOX = "/api/ideas/inbox"
 
 

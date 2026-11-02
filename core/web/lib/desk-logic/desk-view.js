@@ -435,7 +435,7 @@
     const spec=CHART_TFS.find(t=>t[0]===tfLabel)||CHART_TFS[1];
     if(src.kind==='watch')return {url:`${apiBase}/watch/chart?instrument_token=${src.token}&timeframe=${spec[1]}`,tf:spec[0],note:''};
     const tf=spec[2]||'5m',note=spec[2]?'':' · 1m is not stored for this idea, showing 5m';
-    return {url:`${apiBase}/ideas/${encodeURIComponent(src.ideaId)}/chart?mode=live&instrument=${src.instrument}&timeframe=${tf}`,tf:spec[0],note};
+    return {url:`${apiBase}/list/${encodeURIComponent(src.ideaId)}/chart?mode=live&instrument=${src.instrument}&timeframe=${tf}`,tf:spec[0],note};
   }
   // the chart's one status line: reference only, closed candles, the last candle's time, and TEST DATA on a replayed row
   function chartStatus(row,tf,lastSec,note){

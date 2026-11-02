@@ -24,14 +24,14 @@ async function load() {
 describe('request telemetry in a hidden tab', () => {
   it('sends nothing while the tab is hidden, then flushes once it is visible again', async () => {
     const {t, fetch, hide} = await load();
-    t.recordRequest({path: '/api/ideas/ideas', method: 'POST', status: 200, duration_ms: 12, request_id: 'sim-1'});
+    t.recordRequest({path: '/api/ideas/list', method: 'POST', status: 200, duration_ms: 12, request_id: 'sim-1'});
     hide(true);
     await vi.advanceTimersByTimeAsync(t.FLUSH_MS * 4);
     expect(fetch).not.toHaveBeenCalled();
     hide(false);
     await vi.advanceTimersByTimeAsync(t.FLUSH_MS);
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(fetch.mock.calls[0][1].body)[0].data.path).toBe('/api/ideas/ideas');
+    expect(JSON.parse(fetch.mock.calls[0][1].body)[0].data.path).toBe('/api/ideas/list');
   });
 
   it('sends the kept rows with the page when it is closed (pagehide, keepalive)', async () => {

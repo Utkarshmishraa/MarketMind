@@ -49,7 +49,7 @@ IDEAS_LIST_CACHE_SECONDS = 300.0
 
 # T-2623 (in-app timing: GET /ideas p95 820 ms while a cold build alone takes 55-75 ms): a list build or a read slower
 # than SLOW_BUILD_MS keeps its step timings, so a slow cold build names the step that took the time. A build over it is
-# kept in memory (the newest SLOW_BUILDS_KEPT, background rebuilds included) and shown on GET /api/ideas/ideas/status
+# kept in memory (the newest SLOW_BUILDS_KEPT, background rebuilds included) and shown on GET /api/ideas/list/status
 # (timeliness.ideas_list); a read over it sends them as Server-Timing, which RequestTelemetry records as steps_ms on the
 # read's http_request event. A faster build or read records and sends nothing. Measurement only: nothing is decided
 # from it. Half the ideas service's read budget (core/config/ui/perf-budget.json apiP95Ms.ideas 500 ms).
@@ -107,7 +107,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
     async def test_mode_status():
         return test_mode.status()
 
-    @router.get("/api/ideas/ideas/top")
+    @router.get("/api/ideas/list/top")
     def top(n: int = Query(default=5, ge=1, le=20)):   # T-250 V2: sync def = Starlette threadpool, not the event loop
         scan = live.latest_scan()
         view = top_view(scan, live.ideas(limit=300), n)
@@ -117,35 +117,39 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
                                                   "algorithm_version", "all_candidates")} if scan else None,
                 "state": service.state, "test_mode": test_mode.status(), "disclaimer": DISCLAIMER}
 
-    @router.post("/api/ideas/ideas/scan")
+    @router.post("/api/ideas/list/scan")
     async def scan_now():
         if service.state["state"] != "RUNNING":
             asyncio.create_task(service.scan())
             await asyncio.sleep(0)
         return service.state
 
-    @router.get("/api/ideas/ideas/status")
+    @router.get("/api/ideas/list/status")
     async def scan_status():
         # T-2430: timeliness.bar_source.switches = the live option-bar switches as the next pass reads them (the owner's
         # value or the yaml default, with its source), shown off-market too, when no pass runs
         timeliness = service.state.get("timeliness") or {}
         switches = await asyncio.to_thread(runtime_switches.view)
+        try:   # T-2402: bar close -> on the Desk from the session's inbox rows (survives a restart); never fails the read
+            latency = await asyncio.to_thread(service.alert_latency_view)
+        except Exception as exc:  # noqa: BLE001 - shown as unavailable, the rest of the status still answers
+            logging.getLogger(__name__).warning("idea_alert_latency_view_failed error=%s", type(exc).__name__)
+            latency = {"state": "UNAVAILABLE", "error": type(exc).__name__}
         # T-2686: scanner = the stage-1 shortlist with whether the market is in session now ('Closed - last scan 15:29')
         return {**service.state, "scanner": service.scanner_view(),
-                "timeliness": {**timeliness, "bar_source": {**(timeliness.get("bar_source") or {}),
-                                                                             "switches": switches},
-                                                 # T-2623: the idea list builds slower than slow_build_ms, newest last
-                                                 "ideas_list": {"slow_build_ms": SLOW_BUILD_MS,
-                                                                "slow_builds": list(slow_builds)}}}
+                "timeliness": {**timeliness, "alert_latency": latency,
+                               "bar_source": {**(timeliness.get("bar_source") or {}), "switches": switches},
+                               # T-2623: the idea list builds slower than slow_build_ms, newest last
+                               "ideas_list": {"slow_build_ms": SLOW_BUILD_MS, "slow_builds": list(slow_builds)}}}
 
-    @router.get("/api/ideas/ideas/stock-profiles")
+    @router.get("/api/ideas/list/stock-profiles")
     async def stock_profiles(symbols: str = Query(default="", max_length=4000)):
         # T-018: sector + market-cap bucket for stock cards (display only; cached niftyindices lists, no network).
         from ideas.ideas.stock_profile import stock_profiles as profiles
         wanted = [s for s in symbols.split(",") if s.strip()][:200]
         return await asyncio.to_thread(profiles, wanted)
 
-    @router.get("/api/ideas/ideas")
+    @router.get("/api/ideas/list")
     async def ideas(request: Request, mode: str = "live", status: str | None = None, limit: int = Query(default=100, ge=1, le=500),
                     notified_only: bool = False, segment: str | None = None,
                     session: str | None = Query(default=None, pattern=SESSION_PATTERN),

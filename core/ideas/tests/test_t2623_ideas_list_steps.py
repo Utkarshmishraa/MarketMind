@@ -1,6 +1,6 @@
-"""T-2623 (in-app timing 1 Nov: GET /api/ideas/ideas p95 820 ms while a cold build alone takes 55-75 ms; the cause is
+"""T-2623 (in-app timing 1 Nov: GET /api/ideas/list p95 820 ms while a cold build alone takes 55-75 ms; the cause is
 inside the live process and could not be named without per-step timings): a list build at or over SLOW_BUILD_MS keeps
-its steps (queue, rows, levels, contracts, inbox, links, annotate, shape, encode) on GET /api/ideas/ideas/status
+its steps (queue, rows, levels, contracts, inbox, links, annotate, shape, encode) on GET /api/ideas/list/status
 (timeliness.ideas_list.slow_builds) and the slow read sends them as Server-Timing (RequestTelemetry records them as
 steps_ms on its http_request event). A fast build records and sends nothing. Old code: no steps anywhere.
 
@@ -19,8 +19,8 @@ from ideas.ideas.store import IdeaStore
 from ideas.tests.test_runtime import make_settings
 from shared.observability.step_timing import StepTimer, parse_server_timing
 
-URL = "/api/ideas/ideas"
-STATUS = "/api/ideas/ideas/status"
+URL = "/api/ideas/list"
+STATUS = "/api/ideas/list/status"
 
 
 def seed(db) -> None:

@@ -503,6 +503,11 @@
       const feed = chip.text === 'NO QUOTE · KITE SESSION' ? ` No live option quote because ${ctx.quoteFeed.detail}; nothing is wrong with this idea itself.` : '';
       approval = {mode: 'none', reason: `${WATCH_ONLY}: ${paper ? paper.reason : desk.reason}.${feed}`, short: `watch only: ${desk.reason}`};
     }
+    // T-2690 (2 Nov 2026: ETERNAL bought from a watch card, HINDZINC after its target alert, KEI after its premium ran):
+    // the server's not_actionable marker (desk_action.py: target hit, against the market now, missed, too close to the
+    // plan exit, premium already ran, watch card) greys the card and names it in its chip; no take wording
+    const na = !test && approval.mode === 'none' && typeof item.not_actionable === 'string' && item.not_actionable ? item.not_actionable : '';
+    if (na) chip = {text: na.toUpperCase(), tone: 'mute'};
     const prem = premiumFacts(item, ctx.now, ctx.quoteLimit);
     const flags = [];
     if (prem.chase) flags.push(num(prem.vsEntry) ? `Price ran ${distText(Math.abs(prem.vsEntry))}% past entry` : 'Price ran past entry');   // T-2507: was CHASE
@@ -525,7 +530,11 @@
     const pastSl = !notice && pastStopBeforeEntry(prem.live, lv.entry, lv.stop);
     if (pastSl) flags.unshift(PAST_SL);
     // T-1348: where the live premium is against the entry (the CHASE flag above already says "past" beyond the limit)
-    else if (!notice && !prem.chase && num(prem.vsEntry)) flags.unshift(prem.vsEntry < 0 ? `WAITING ${distText(Math.abs(prem.vsEntry))}% away` : 'ENTRY REACHED');
+    else if (!notice && !na && !prem.chase && num(prem.vsEntry)) flags.unshift(prem.vsEntry < 0 ? `WAITING ${distText(Math.abs(prem.vsEntry))}% away` : 'ENTRY REACHED');
+    if (!test && typeof item.levels_age === 'string' && item.levels_age) flags.push(item.levels_age.split(' (')[0].toUpperCase());   // T-2690: LEVELS ARE 142 MIN OLD
+    // T-2690: the alert price against the price now, on every entry card with both ("alert price 110.55, now 116.33 (+5.2%)")
+    const alertNow = !notice && !prem.closed && num(lv.entry) && num(prem.live) && num(prem.vsEntry)
+      ? `alert price ${price(lv.entry)}, now ${price(prem.live)} (${prem.vsEntry > 0 ? '+' : prem.vsEntry < 0 ? '−' : ''}${Math.abs(prem.vsEntry).toFixed(1)}%)` : '';
     const side = ideaSideOf(item, idea);
     const sideText = desk && desk.action !== 'TAKE' ? watchSide(side.label) : side.label;
     const held = kind === 'held';
@@ -533,7 +542,7 @@
       : timeOf(/^APPROACHING$/i.test(String(item.payload?.event_type || '')) ? 'approaching at' : ENTRY_EVENT.test(String(item.payload?.event_type || '')) ? 'triggered' : 'updated', itemTimeIso(item));
     const when = ideaTimeText(whenAt.label, whenAt.at);
     return baseRow({soundNote, desk, key: `q:${item.event_id}`, lane: notice ? 'entrywait' : held ? 'held' : entryAlert ? 'hardexit' : 'approve', group: notice ? 'approaching' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null, hardToExit: thin ? hardToExitLine(item) : '', hardToExitFacts: thin ? hardToExitFacts(item) : [],
-      side: sideText, pastSl, dist: notice ? approachDist(lv.trigger, lv.spot) : toEntryText(prem.vsEntry), distPct: notice ? approachPct(lv.trigger, lv.spot) : (num(prem.vsEntry) ? Math.abs(prem.vsEntry) : null),
+      side: sideText, pastSl, alertNow, dim: Boolean(na), notActionable: na, levelsAge: !test && typeof item.levels_age === 'string' ? item.levels_age : '', dist: notice ? approachDist(lv.trigger, lv.spot) : toEntryText(prem.vsEntry), distPct: notice ? approachPct(lv.trigger, lv.spot) : (num(prem.vsEntry) ? Math.abs(prem.vsEntry) : null),
       holdLine: held ? backtestHoldLine(item) : '',
       ideaStatus: item.idea_status && typeof item.idea_status === 'object' ? item.idea_status : null,   // T-1586 (display only)
       exchange: lv.c?.exchange || (lv.c ? 'NFO' : 'NSE'), ideaId: item.payload?.idea_id || null, token: lv.c?.instrument_token, segment: item.segment || (item.category === 'STOCK_IDEA' ? 'STOCK' : 'FNO'),
@@ -1119,7 +1128,12 @@
       const whyNone = m.queue && m.queue.why_none && typeof m.queue.why_none.text === 'string' ? m.queue.why_none.text : '';
       if (def.id === 'decide' && !o.test && whyNone) empty = `${NOTHING_READY} ${whyNone}`;
       if (def.id === 'active' && trackerDown) empty = `Positions UNKNOWN: Trade Tracker unavailable (${m.active_reason || 'no reason given'}). Never read this as "no positions".`;
-      const note = def.note;
+      // T-2689 (2 Nov 2026: 99 of 104 activations bullish): the book's direction count under Ready ("Book today: 99 bullish / 5 bearish")
+      const book = def.id === 'decide' && !o.test && m.queue && m.queue.book && typeof m.queue.book.text === 'string' ? `Book ${m.queue.book.text}` : '';
+      // T-2688 (owner 2 Nov 2026 night): which idea types are proven on paper (the server's queue.proven_types.text);
+      // every other type's cards are watch only
+      const proven = def.id === 'decide' && !o.test && m.queue && m.queue.proven_types && typeof m.queue.proven_types.text === 'string' ? m.queue.proven_types.text : '';
+      const note = book || proven ? [def.note, book, proven].filter(Boolean).join(' · ') : def.note;
       if ((def.id === 'decide' || def.id === 'watch') && phase.id === 'pre') empty = 'Ideas start after the opening window.';
       if ((def.id === 'decide' || def.id === 'watch') && !src.monitor) empty = 'Approval queue unavailable. No approval status is inferred.';
       if (def.id === 'decide' && capped.length && !visible.length) empty = 'Every idea today is past your daily cap: see the line below.';

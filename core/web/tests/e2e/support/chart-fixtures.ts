@@ -112,7 +112,7 @@ export async function mockBackends(page: Page, requestedHistory: Array<{symbol: 
   // fixture data, not "not readable yet"; everything else not mocked below is refused (registered first, specific routes win)
   await mockShell(page, {});
   await page.route('**/api/trades/personal/positions*', route => route.fulfill(json({items: POSITIONS})));
-  await page.route('**/api/ideas/ideas*', route => {
+  await page.route('**/api/ideas/list*', route => {
     const session = new URL(route.request().url()).searchParams.get('session');
     // T-1752: the Desk list reads session=latest&carry=true (the fixture's one session plus its open ideas: all of them)
     const items = session && session !== 'latest' ? IDEAS.filter(idea => idea.opened_session === session) : IDEAS;

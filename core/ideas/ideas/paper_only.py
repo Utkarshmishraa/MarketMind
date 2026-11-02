@@ -31,7 +31,7 @@ def is_option_idea(item: dict) -> bool:
     pay = item.get("payload") if isinstance(item.get("payload"), dict) else {}
     if item.get("category") == "OPTION_IDEA":
         return True
-    # an inbox row carries the idea in its payload; an idea row (GET /api/ideas/ideas) is the idea itself
+    # an inbox row carries the idea in its payload; an idea row (GET /api/ideas/list) is the idea itself
     return any(str(row.get("kind") or "").upper() == "OPTION" and bool(row.get("idea_id")) for row in (pay, item))
 
 

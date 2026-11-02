@@ -39,13 +39,24 @@ export function MonitoredList({data, error, now}) {
   </div>;
 }
 
+/** Owner 2 Nov: on the Desk the list stays folded to one line (count + today's outcomes) so it never pushes the queue
+ *  down; a click that was NOT added is always shown. Backtest › Paper keeps the full card. */
+export function monitoredSummary(data, now) {
+  const view = monitoredView(data, now);
+  if (!view) return 'Monitored';
+  const today = view.rows.filter(r => r.urgency === 'act').length;
+  return `Monitored · ${view.rows.length} in the last ${view.days} days${today ? ` · ${today} hit a target or stop today` : ''}`;
+}
+
 export default function DeskMonitored({notAdded = [], fetcher = fetch}) {
   const q = useMonitored(fetcher);
-  return <section className={s.wrap} data-testid="desk-monitored" aria-labelledby="desk-monitored-h">
-    <header className={s.head}><h2 id="desk-monitored-h">Monitored</h2></header>
-    <p className={s.label}><strong>{MONITORED_LABEL}</strong></p>
+  return <section className={s.wrap} data-testid="desk-monitored" aria-label="Monitored">
     <NotAddedList items={notAdded} />
-    <MonitoredList data={q.data} error={q.error} />
+    <details data-testid="desk-monitored-fold">
+      <summary className={s.head}><strong>{monitoredSummary(q.data)}</strong></summary>
+      <p className={s.label}><strong>{MONITORED_LABEL}</strong></p>
+      <MonitoredList data={q.data} error={q.error} />
+    </details>
   </section>;
 }
 

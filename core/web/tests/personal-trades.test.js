@@ -65,7 +65,7 @@ describe('fetchers', () => {
   it('passes the date range for closed trades', async () => {
     const f = vi.fn(async () => json({ items: [] }));
     await getPersonalTrades({ from: '2026-09-05', to: '2026-10-05' }, f);
-    expect(f.mock.calls[0][0]).toBe('/api/trades/personal/trades?from=2026-09-05&to=2026-10-05');
+    expect(f.mock.calls[0][0]).toBe('/api/trades/personal/closed?from=2026-09-05&to=2026-10-05');
   });
   it('surfaces the 503 detail text', async () => {
     const f = async () => json({ detail: 'Kite not logged in on this machine' }, 503);

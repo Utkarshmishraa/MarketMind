@@ -325,7 +325,7 @@ def test_new_entry_event_carries_a_frozen_verdict(tmp_path, gate_root, enforce_p
         assert client.get("/api/ideas/inbox").json()["items"][0]["payload"]["backtest_gate"]["verdict"] == "ELIGIBLE"
         item = client.get("/api/ideas/inbox", params={"view": "full"}).json()["items"][0]
         assert item["payload"]["backtest_gate"] == stored
-        config = client.get("/api/ideas/ideas/config").json()
+        config = client.get("/api/ideas/list/config").json()
         assert config["backtest_gate"]["mode"] == "enforce" and config["backtest_gate"]["min_trades"] == GATE["min_trades"]
 
 

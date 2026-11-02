@@ -169,7 +169,7 @@ def test_the_public_list_names_only_live_non_private_reads():
 def test_the_personal_reads_are_private_at_their_new_addresses():
     """The reads T-1981 / T-2498 made private, at their T-2508 R2 addresses (never weaker than before the rename)."""
     reads = {t for v in service_reads().values() for t in v}
-    must_refuse = ["/api/trades/personal/positions", "/api/trades/personal/trades",
+    must_refuse = ["/api/trades/personal/positions", "/api/trades/personal/closed",
                    "/api/trades/personal/day", "/api/trades/personal/prices",
                    "/api/trades/analytics", "/api/trades/manual-trades",
                    "/api/trades/risk-day", "/api/ideas/risk-day", "/api/ideas/risk-budget",

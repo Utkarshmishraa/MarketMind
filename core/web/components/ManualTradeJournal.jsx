@@ -17,8 +17,8 @@ import {NO_VALUE, exactMoney, fixed} from '@/lib/ui-core/money.js';
 
 // T-166 manual trade journal. Records what the user traded by hand, as evidence for the post-market review.
 // It never places, sizes, approves or rejects anything; MIA stays in SHADOW. Records carry source "MANUAL".
-// The Trade Tracker owns the data (SQLite, /api/trades/manual-trades), reached through the T-129 same-origin proxy.
-// User 5 Oct 2026: trades already in the Kite account fill the top section automatically (Tracker personal endpoints,
+// The trade record owns the data (SQLite, /api/trades/manual-trades), reached through the T-129 same-origin proxy.
+// User 5 Oct 2026: trades already in the Kite account fill the top section automatically (personal endpoints,
 // read-only); the manual form is only for trades outside this Kite account and stays collapsed by default.
 const TRACKER_URL = trackerBaseUrl();
 
@@ -37,7 +37,7 @@ function problem(data, status) {
   const detail = data?.detail;
   if (typeof detail === 'string') return detail;
   if (Array.isArray(detail)) return detail.map(d => `${(d.loc || []).slice(1).join('.') || 'input'}: ${String(d.msg || '').replace(/^Value error, /, '')}`).join('; ');
-  return `Trade Tracker request failed (${status || 'unreachable'})`;
+  return `Trade record request failed (${status || 'unreachable'})`;
 }
 
 async function tracker(path, init) {
@@ -45,7 +45,7 @@ async function tracker(path, init) {
   try {
     response = await backendFetch(`${TRACKER_URL}${path}`, { cache: 'no-store', ...init,
       headers: init?.body ? { 'Content-Type': 'application/json' } : undefined });
-  } catch { throw new Error('Trade Tracker unreachable'); }
+  } catch { throw new Error('Trade record unavailable'); }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(problem(data, response.status));
   return data;
@@ -80,7 +80,7 @@ export function KiteTodayBody({ view }) {
     <DaySummary day={view.day} title="Kite day summary" />
     {openRows.length === 0
       ? <p className={styles.empty}>{closedRows.length === 0 ? KITE_EMPTY : 'No open positions in the Kite account'}</p>
-      : tableFor(openRows, `Open ${PERSONAL_LABEL.toLowerCase()}s from the Kite account, via the Trade Tracker.`)}
+      : tableFor(openRows, `Open ${PERSONAL_LABEL.toLowerCase()}s from the Kite account, in your trade record.`)}
     {closedRows.length > 0 && <details className={styles.closedFold}>
       <summary className={styles.closedSummary}>Closed today ({fmtInt(view.totals.closed)})</summary>
       {tableFor(closedRows, 'Closed legs today from the Kite account. P&L per completed leg, gross.')}
@@ -88,7 +88,7 @@ export function KiteTodayBody({ view }) {
   </>;
 }
 
-// Today's personal positions and closed trades from the Kite account (Trade Tracker personal ledger). Read-only.
+// Today's personal positions and closed trades from the Kite account (personal ledger). Read-only.
 function KiteToday({ onView }) {
   const read = useLiveQuery(kiteTodayRead(backendFetch));
   const view = read.data;
@@ -112,7 +112,7 @@ function KiteToday({ onView }) {
       <h3 id="kite-today-title" className={styles.subtitle}>From your Kite account (automatic)</h3>
       <span className={styles.meta}>{view?.asOf ? `as of ${(istClock(view.asOf) || NO_VALUE)} IST · ` : ''}refreshes every 30 s</span>
       <button type="button" className={styles.small} onClick={sync} disabled={syncing}
-        title="Ask the Trade Tracker to read Kite positions now (read-only; places nothing)">{syncing ? 'Syncing…' : 'Sync from Kite'}</button>
+        title="Ask MarketMind to read Kite positions now (read-only; places nothing)">{syncing ? 'Syncing…' : 'Sync from Kite'}</button>
     </div>
     {error && <p role="alert" className={styles.error}>{error}</p>}
     {view?.syncNote && !error && <p role="alert" className={styles.error}>{view.syncNote}</p>}
@@ -123,9 +123,9 @@ function KiteToday({ onView }) {
 
 const EMPTY = { ideaId: '', contract: '', lots: '1', lotSize: '', entryTime: '', entryPrice: '', exitTime: '', exitPrice: '', reason: '', note: '' };
 
-// T-906 (SSOT-06): the valid fill window is the session schedule's (the span the Trade Tracker checks with
+// T-906 (SSOT-06): the valid fill window is the session schedule's (the span the trade record checks with
 // market_schedule.trading_window: F&O trades to its own close after the closing auction), never a 15:30 literal. Without
-// the schedule only the format is checked here and the Trade Tracker, which reads the same schedule, decides.
+// the schedule only the format is checked here and the trade record, which reads the same schedule, decides.
 function validTime(hhmm, window) {
   if (!/^\d{2}:\d{2}$/.test(hhmm)) return false;
   return window ? inTradingWindow(hhmm, window) : true;
@@ -133,7 +133,7 @@ function validTime(hhmm, window) {
 
 export function timeProblem(label, window) {
   return window ? `${label} time must be within ${window.openText}-${window.closeText} IST`
-    : `${label} time must be HH:MM IST (session schedule is unavailable; the Trade Tracker checks market hours)`;
+    : `${label} time must be HH:MM IST (session schedule is unavailable; the trade record checks market hours)`;
 }
 
 // T-385: `kite={false}` when mounted on Personal trades, which already lists the Kite positions and closed trades: the
@@ -301,7 +301,7 @@ export default function ManualTradeJournal({ session: sessionProp, kite: showKit
       <label className={styles.span2}>Reason<input required maxLength={500} value={form.reason} onChange={set('reason')} placeholder="Why you took it" /></label>
       <label className={styles.span2}>Note<input maxLength={1000} placeholder="optional" value={form.note} onChange={set('note')} /></label>
       <div className={styles.submit}>
-        <WarningTooltip className={styles.warned} tooltipClassName={styles.tooltip} warning="Saves a record of a trade you already placed yourself, in the Trade Tracker, as evidence for the after-market review. It places nothing, and MarketMind stays in SHADOW. Do not enter account numbers or passwords.">
+        <WarningTooltip className={styles.warned} tooltipClassName={styles.tooltip} warning="Saves a record of a trade you already placed yourself in your trade record, as evidence for the after-market review. It places nothing, and MarketMind stays in SHADOW. Do not enter account numbers or passwords.">
           <button type="submit" className={styles.primary} disabled={saving}>{saving ? 'Saving…' : 'Record trade'}</button>
         </WarningTooltip>
       </div>

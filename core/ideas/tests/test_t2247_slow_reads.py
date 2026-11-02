@@ -96,8 +96,8 @@ def test_review_asks_history_from_the_entry_not_20_days_and_not_twice(client):  
         asked.append((start, end))
         return [Bar(ts=start + timedelta(minutes=5 * i), open=5, high=5.2, low=4.1, close=5, volume=1) for i in range(3)]
     c.app.state.ideas_service._history = history
-    first = c.get("/api/ideas/ideas/REV/review")
-    again = c.get("/api/ideas/ideas/REV/review")
+    first = c.get("/api/ideas/list/REV/review")
+    again = c.get("/api/ideas/list/REV/review")
     assert first.status_code == again.status_code == 200, first.text
     assert first.json() == again.json() and first.json()["idea_id"] == "REV"
     assert len(asked) == 1, "the same idea in the same bar is reviewed from memory"
@@ -117,5 +117,5 @@ def test_review_of_an_idea_closed_on_an_earlier_day_is_final(client):  # noqa: F
         return []
     c.app.state.ideas_service._history = history
     for _ in range(3):
-        assert c.get("/api/ideas/ideas/REV/review").status_code == 200
+        assert c.get("/api/ideas/list/REV/review").status_code == 200
     assert len(asked) == 1

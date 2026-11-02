@@ -51,8 +51,8 @@ def app_workers(client) -> set[str]:
 def test_ideas_endpoints_without_a_scan(tmp_path):
     settings = make_settings(tmp_path / "orchestrator.sqlite3", insight=False)
     with TestClient(create_app(settings)) as client:
-        top = client.get("/api/ideas/ideas/top").json()
+        top = client.get("/api/ideas/list/top").json()
         assert top["buy"] == [] and top["sell"] == [] and top["mode"] == "LIVE"
-        assert client.get("/api/ideas/ideas").json()["items"] == []
-        assert client.get("/api/ideas/ideas", params={"mode": "bogus"}).status_code == 422
+        assert client.get("/api/ideas/list").json()["items"] == []
+        assert client.get("/api/ideas/list", params={"mode": "bogus"}).status_code == 422
         assert "active" in client.get("/api/ideas/test-mode").json()

@@ -86,6 +86,7 @@ test('the tab title counts the unacknowledged CRITICAL alerts, a trade\'s too; t
 });
 
 test('? opens the help sheet (keys, glossary, the tour); the tour waits as a chip in session, runs Next / Back / Skip', async ({page}) => {
+  await page.setViewportSize({width: 360, height: 780});
   await openNew(page, fx);
   await readyNew(page);
   // in session (11:30 IST) the tour never starts by itself: a Tour chip offers it
@@ -99,6 +100,13 @@ test('? opens the help sheet (keys, glossary, the tour); the tour waits as a chi
   await help.getByTestId('desk-tour-start').click();
   const tour = page.getByTestId('desk-tour');
   await expect(tour).toContainText('Tour 1 of 6 · Key figures');
+  for (const name of ['Back', 'Next', 'Skip']) {
+    const button = tour.getByRole('button', {name});
+    const box = await button.boundingBox();
+    expect(box, `${name} should have a measurable hit target`).not.toBeNull();
+    expect(box!.width, `${name} width`).toBeGreaterThanOrEqual(44);
+    expect(box!.height, `${name} height`).toBeGreaterThanOrEqual(44);
+  }
   await expect(page.locator('[data-testid="react-desk"] .ui-kpis')).toHaveAttribute('data-tour-target', 'true');
   await tour.getByRole('button', {name: 'Next'}).click();
   await expect(tour).toContainText('Tour 2 of 6 · Every idea at its stage');

@@ -189,7 +189,7 @@ def _cards(conn, mode: str, day: str) -> tuple[list[dict], dict[str, str | None]
 def build_router(store) -> APIRouter:
     router = APIRouter()
 
-    @router.get("/api/ideas/ideas/why-quiet")
+    @router.get("/api/ideas/list/why-quiet")
     def why_quiet(session: date | None = Query(default=None)) -> Any:   # sync def: threadpool (SQLite reads)
         try:
             return build(store, session or datetime.now(IST).date())

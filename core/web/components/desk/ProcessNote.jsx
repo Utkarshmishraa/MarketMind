@@ -32,7 +32,7 @@ export default function ProcessNote({ideaId, readOnly, save, lessonOnly = false,
   const [status, setStatus] = useState({text: '', tone: ''});
   const load = useCallback(async () => {
     try {
-      const r = await fetch(deskApi(`/ideas/${encodeURIComponent(ideaId)}/process?mode=live`));
+      const r = await fetch(deskApi(`/list/${encodeURIComponent(ideaId)}/process?mode=live`));
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : `HTTP ${r.status}`);
       setRead({state: 'ok', ...d, readAt: Date.now()});

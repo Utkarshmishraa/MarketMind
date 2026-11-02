@@ -59,7 +59,7 @@ def score_cell(rows: list[dict], cfg: dict | None = None) -> dict:
     # T-1522: the one helper; T1 by definition (a hit here is T1 before the stop, so the no-skill rate needs the T1 R)
     rr = [v for v in (reward_risk.value(r.get("card_entry"), r.get("stop"), [r.get("target_1")], "t1")
                       for r in decided if r.get("risk_points")) if v is not None]
-    priced = [r for r in rows if r["status"] == "CLOSED" and r.get("net_r") is not None]
+    priced = priced_rows(rows)
     cost_r = [(r["gross_r"] - r["net_r"]) for r in priced if r.get("gross_r") is not None]
     days: dict[str, float] = {}
     for r in priced:
@@ -92,6 +92,52 @@ def score_cell(rows: list[dict], cfg: dict | None = None) -> dict:
         block["worst_day_r"] = {"session": worst[0], "net_r": round(worst[1], 4)}
     block["note"] = None
     return block
+
+
+def priced_rows(rows: list[dict]) -> list[dict]:
+    """The ledger's priced rows: CLOSED with an after-costs result (the one definition: score_cell, type_records)."""
+    return [r for r in rows if r["status"] == "CLOSED" and r.get("net_r") is not None]
+
+
+TYPE_KEYS = ("family", "side", "kind")
+
+
+def type_key(family, side, kind) -> tuple[str, str, str]:
+    """An idea type as the ledger keys it: family, side (BUY when absent, as paper_row) and segment kind."""
+    return (str(family or "UNKNOWN"), str(side or "BUY").upper(), str(kind or "").upper())
+
+
+def type_records(rows: list[dict]) -> dict[tuple[str, str, str], dict]:
+    """T-2688: {(family, side, kind): {n, mean_net_rupees}} over the LIVE priced rows of the ledger: n priced paper
+    ideas and their mean net rupees per lot after costs (the ledger's own net_rupees_1_lot; no outcome recomputed)."""
+    groups: dict[tuple[str, str, str], list[float]] = {}
+    for r in priced_rows([r for r in rows if r["provenance"] == LIVE]):
+        if r.get("net_rupees_1_lot") is None:
+            continue
+        groups.setdefault(type_key(r.get("family"), r.get("side"), r.get("kind")), []).append(float(r["net_rupees_1_lot"]))
+    return {key: {"n": len(nets), "mean_net_rupees": round(sum(nets) / len(nets), 2)} for key, nets in groups.items()}
+
+
+_TYPE_CACHE: dict = {}
+
+
+def type_records_of(ledger: PaperLedger) -> dict[tuple[str, str, str], dict]:
+    """type_records of the built ledger, read once per ledger build (key: the runs table's count and newest built_at).
+    Raises FileNotFoundError when the ledger has not been built, sqlite3.Error when it cannot be read: the caller fails
+    closed. Read only."""
+    if not ledger.exists():
+        raise FileNotFoundError(str(ledger.database_path))
+    with ledger.read() as conn:
+        built = tuple(conn.execute("SELECT COUNT(*), MAX(built_at) FROM paper_ledger_runs").fetchone())
+        key = (str(ledger.database_path), built)
+        if _TYPE_CACHE.get("key") == key:
+            return _TYPE_CACHE["records"]
+        rows = [dict(r) for r in conn.execute(
+            "SELECT provenance, status, family, side, kind, net_r, net_rupees_1_lot FROM paper_ledger "
+            "WHERE provenance=? AND status='CLOSED'", (LIVE,))]
+    records = type_records(rows)
+    _TYPE_CACHE.update(key=key, records=records)
+    return records
 
 
 def _count(rows: list[dict], key: str) -> dict:

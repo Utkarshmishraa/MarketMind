@@ -1,5 +1,5 @@
 """T-1525: a closed leg's rule review (KEPT / BROKEN / N/A / UNAVAILABLE) is built ONCE, by the Tracker, and rides on
-every closed record it serves (/personal/trades for Trades, /personal/positions for the Desk's monitor and Review).
+every closed record it serves (/personal/closed for Trades, /personal/positions for the Desk's monitor and Review).
 Before, the Desk (desk-rows.js closedReview, desk-review.js closedTrackerReview) and Trades (personal/model.js
 closedReview) each judged the rules and already disagreed: only Trades marked an overnight hold N/A, and the Desk's
 review called an entry AT the last-entry time kept on one card and broken on the other."""
@@ -85,7 +85,8 @@ def test_unreadable_settings_leave_the_checks_unavailable_never_kept():
 
 def test_the_settings_come_from_the_config_files():
     limits = advisory_limits()
-    assert "market_open" not in limits and limits["chase_pct"] == 10.0 and "opening_minutes" not in limits
+    # T-2690 (2 Nov 2026): the one chase limit (risk.yaml entry.max_premium_chase_percent) is 5 % (was 10)
+    assert "market_open" not in limits and limits["chase_pct"] == 5.0 and "opening_minutes" not in limits
     r = _review(_leg(), limits=limits)   # the anchors resolve per trade day through the session schedule
     assert _check(r, "window")["label"] == "Entry inside 09:15–15:15" and _check(r, "plan")["label"] == "Exit before the plan time 15:15"
 

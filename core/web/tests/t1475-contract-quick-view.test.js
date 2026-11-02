@@ -151,7 +151,7 @@ describe('useContractQuickView reads (QueryObserver, mocked fetch, fixed clock)'
     const off2 = ideas.subscribe(() => {});
     await vi.advanceTimersByTimeAsync(10);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/api\/ideas\/ideas\?mode=live&limit=100&session=2026-10-23$/);
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/api\/ideas\/list\?mode=live&limit=100&session=2026-10-23$/);
     expect(ideas.getCurrentResult().data).toEqual([{idea_id: 'I9', status: 'ACTIVE'}]);
     off1(); off2();
   });

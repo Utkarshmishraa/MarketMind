@@ -364,7 +364,7 @@ def _ideas_endpoint_reports_contract_state_and_approval(client):
     old.opened_session, old.contract = past, {**old.contract, "expiry": "2026-09-29"}   # valid on its own session
     store.save_ideas([old])
     approve(store, make_idea("a", "X26OCT100CE", 1), "10:05")
-    items = {i["idea_id"]: i for i in c.get("/api/ideas/ideas").json()["items"]}
+    items = {i["idea_id"]: i for i in c.get("/api/ideas/list").json()["items"]}
     assert items["old"]["status"] == "EXPIRED" and items["old"]["stored_status"] == "ACTIVE"   # display only
     assert items["old"]["contract_state"] == "EXPIRED"
     assert items["a"]["contract_state"] == "UNVERIFIED" and items["a"]["status"] == "ACTIVE"   # no list: not "valid"

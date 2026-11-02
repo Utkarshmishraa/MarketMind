@@ -160,7 +160,7 @@ export function historyKpis({lanes, ctx, range, loading, error}) {
       reason: why || (f.count && f.net === null ? 'no trade in this range has a net after charges yet' : undefined),
       change: [period, f.unknown ? `${f.unknown} without a net yet (not added)` : ''].filter(Boolean).join(' · '),
       rules: [{op: '<', value: 0, state: 'crit'}, {op: '>', value: 0, state: 'ok'}],
-      help: TRADES_KPI_HELP.periodnet, source: 'Tracker personal/trades net_since_entry'},
+      help: TRADES_KPI_HELP.periodnet, source: 'Tracker personal/closed net_since_entry'},
     {id: 'winrate', label: 'Win rate', loading, value: decided ? percentOf(f.wins / decided) : none, numeric: decided ? f.wins / decided : null,
       reason: why || (f.count && !decided ? 'no trade with a net yet' : undefined), change: decided ? `${f.wins} won of ${decided}` : '',
       rules: [{op: '<', value: 0.5, state: 'act'}], help: TRADES_KPI_HELP.winrate},

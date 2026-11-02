@@ -78,12 +78,12 @@ def test_a_cached_review_makes_no_history_call_and_matches_a_fresh_read(client, 
     cache_as_a_pass_would(service, now, "10:55")
     asked: list = []
     recorder(service, asked)
-    cached = c.get("/api/ideas/ideas/CACHED/review")
+    cached = c.get("/api/ideas/list/CACHED/review")
     assert cached.status_code == 200, cached.text
     assert asked == [], "old code: every review read asked Kite history (queued behind the passes)"
     assert "bars_as_of" not in cached.json() and "cached_bars;dur=" in cached.headers["Server-Timing"]
     service.cache.clear()
-    fresh = c.get("/api/ideas/ideas/FRESH/review")
+    fresh = c.get("/api/ideas/list/FRESH/review")
     assert fresh.status_code == 200 and len(asked) == 1, "nothing cached: exactly one history read"
     assert asked[0][0] == TOKEN and asked[0][1] == "5m"
     assert without_id(cached.json()) == without_id(fresh.json())
@@ -98,12 +98,12 @@ def test_a_cache_one_or_two_bars_behind_is_labelled_and_not_kept(client, fixed):
     asked: list = []
     recorder(service, asked)
     fixed(at("11:12:30"))      # bars 11:00 and 11:05 have closed; the pass has not read them yet
-    lagging = c.get("/api/ideas/ideas/LAG/review").json()
+    lagging = c.get("/api/ideas/list/LAG/review").json()
     assert asked == []
     assert lagging["bars_as_of"] == "11:00"
     assert any(f.startswith("Bars as of 11:00 IST: the 2 newest closed bars are not in yet") for f in lagging["flags"])
     cache_as_a_pass_would(service, at("11:12:30"), "11:05")   # the pass catches up: the next read is current
-    current = c.get("/api/ideas/ideas/LAG/review").json()
+    current = c.get("/api/ideas/list/LAG/review").json()
     assert asked == [] and "bars_as_of" not in current
     assert not any(f.startswith("Bars as of") for f in current["flags"])
 
@@ -116,7 +116,7 @@ def test_a_cache_too_far_behind_reads_history_once(client, fixed):  # noqa: F811
     asked: list = []
     recorder(service, asked)
     fixed(at("11:17:30"))      # three closed bars missing: more than REVIEW_CACHE_MAX_LAG_BARS
-    body = c.get("/api/ideas/ideas/OLD/review").json()
+    body = c.get("/api/ideas/list/OLD/review").json()
     assert len(asked) == 1 and "bars_as_of" not in body
 
 

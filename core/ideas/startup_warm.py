@@ -31,7 +31,7 @@ from typing import Awaitable, Callable
 # cache key). alerts/history is left out: its loader adds today's IST date, which the page computes.
 DESK_READS: tuple[tuple[str, str], ...] = (
     ("monitor", "/api/ideas/monitor?mode=live&view=desk"),
-    ("ideas", "/api/ideas/ideas?mode=live&limit=400&notified_only=true&session=latest&carry=true"),
+    ("ideas", "/api/ideas/list?mode=live&limit=400&notified_only=true&session=latest&carry=true"),
     ("history", "/api/ideas/inbox?mode=live&limit=200&view=history"),
     ("watch", "/api/ideas/desk/watch"),
     ("observed", "/api/ideas/observed-signals"),
@@ -41,7 +41,7 @@ DESK_READS: tuple[tuple[str, str], ...] = (
     ("picks", "/api/ideas/picks"),
     # slow list 31 Oct (browser p95 1.4 s, 11-58 ms warm): the Desk's config read was the one Desk source left cold,
     # its first read after a start loading the params, risk and guardrail config and the risk budget on the request path
-    ("config", "/api/ideas/ideas/config"),
+    ("config", "/api/ideas/list/config"),
 )
 # T-2361 (perf probe 30 Oct 06:01: /backtesting settled 4.1 s; backtest/families 3.5-8.3 s on the first read after a
 # start, 23 ms kept): other pages' slow first reads, exactly as their client asks (core/web/lib/api-client.js). The

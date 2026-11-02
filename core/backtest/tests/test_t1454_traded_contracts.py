@@ -124,7 +124,7 @@ class TrackerClient:
 
     async def get(self, url, params=None):
         self.urls.append((url, params))
-        body = TRADES if url.endswith("/personal/trades") else POSITIONS
+        body = TRADES if url.endswith("/personal/closed") else POSITIONS
         return httpx.Response(self.status, json=body, request=httpx.Request("GET", url))
 
     async def __aenter__(self):
@@ -138,7 +138,7 @@ def test_the_tracker_is_read_through_its_http_read_api_only():
     client = TrackerClient()
     trades, positions, why = asyncio.run(tool.read_tracker("http://trades:8002/", SESSION, lambda: client))
     assert why is None and trades == TRADES and positions == POSITIONS
-    assert client.urls == [("http://trades:8002/api/trades/personal/trades", {"from": "2026-10-23", "to": "2026-10-23"}),
+    assert client.urls == [("http://trades:8002/api/trades/personal/closed", {"from": "2026-10-23", "to": "2026-10-23"}),
                            ("http://trades:8002/api/trades/personal/positions", {"status": "all"})]
     down = asyncio.run(tool.read_tracker("http://trades:8002", SESSION, lambda: TrackerClient(503)))
     assert down[:2] == (None, None) and "HTTPStatusError" in down[2]
