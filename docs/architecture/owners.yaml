@@ -432,9 +432,7 @@ domains:
     owner: {service: all, modules: []}
     checks:
       - fact: foreign_route
-        exceptions:
-          - {path: core/ideas/api.py, route: /api/ideas/market/indices, reason: "ideas serves a market-data path for the Desk instead of proxying the market-data API", ticket: T-1251}
-          - {path: core/ideas/api.py, route: /api/ideas/market/quotes, reason: "ideas serves a market-data path for the Desk instead of proxying the market-data API", ticket: T-1251}
+        exceptions: []
 
   - id: monitor_poll
     table: false
