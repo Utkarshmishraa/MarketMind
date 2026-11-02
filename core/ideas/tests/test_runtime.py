@@ -106,15 +106,15 @@ class ApiTests(unittest.TestCase):
             app = create_app(settings, repository, market=market)
             with TestClient(app) as test_client:
                 response = test_client.get(
-                    "/api/market/quotes",
+                    "/api/ideas/market/quotes",
                     params=[("symbols", "NSE:INFY"), ("symbols", "NSE:SBIN")],
                 )
                 invalid_symbol = test_client.get(
-                    "/api/market/quotes",
+                    "/api/ideas/market/quotes",
                     params={"symbols": "NSE:INFY,https://example.com"},
                 )
                 oversized_batch = test_client.get(
-                    "/api/market/quotes",
+                    "/api/ideas/market/quotes",
                     params=[("symbols", "NSE:INFY")] * 51,
                 )
             asyncio.run(client.aclose())
