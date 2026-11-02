@@ -26,11 +26,12 @@
 - 1 Nov 10:52 IST · `96a9af85` · deployed, check passed · T-2557, T-2559, T-2597, T-2630
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (72):
+**Open P0/P1 tickets** (75):
 
 - T-1514 P0 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-2031 P0 (in review): A re-entered leg of the same contract gets levels from a stale anchor entry (NIFTY 22700PE leg 4: bought 79.2…
 - T-2494 P0 (in review): Market-data ingestion audit and fixes: data loss, duplicates, gaps, timestamps, races, blocking, retries, rec…
+- T-2663 P0 (todo): False STOP_HIT the moment a personal trade opens: NTPC26NOV322.5CE 'Stop hit 09:17' while premium 7.20 > stop…
 - T-1121 P1 (in review): a MarketMind page leaks memory in Chrome: one tab grew to 14.9 GB over a trading day (RAM 29.3/31.4 GB, the w…
 - T-1429 P1 (in review): 5-minute option ideas fall behind through the day (slow pass can't reach all candidates)
 - T-1581 P1 (blocked): Bug: stock ideas are backtested over 2 sessions though they hold up to 10 (Flash) and 63 (Short Term)
@@ -52,15 +53,14 @@
 - T-2139 P1 (in review): After T-2050: the Tracker's STOP_HIT / TRAILING_STOP_HIT price alert still fires on MIA's trailed stop, not t…
 - T-2158 P1 (in review): A Tracker read after midnight IST drops the last session's fills: every open leg's P&L unknown until the next…
 - T-2178 P1 (in review): Owner's OnePlus Open (698 x 616 CSS px, dpr 3.25) gets the one-column phone layout and feels bloated: phone r…
-- T-2180 P1 (in review): Session page / Settings teaching: show the cited Muhurat MIS square-off (broker_rules.yaml zerodha.special_se…
-- … and 47 more (Development page)
+- … and 50 more (Development page)
 
 **Waits on the owner** (2; the Development page's Needs you rule):
 
 - T-2075 (in review): Phone: Desk Watching keeps price and state readable
 - T-1547 (in review): Verify by hand in a browser: market-rule sources the automated fetch could not read (BSE notices, SEBI PDF, C…
 
-**In-session checks pending** (143; open tickets whose notes say Monday or in session):
+**In-session checks pending** (148; open tickets whose notes say Monday or in session):
 
 - T-1002 (in review): A background loop that fails continuously raises one clear incident, and warnings show the error type
 - T-1005 (in review): One alert per trade: merge idea and own-position alerts for the same instrument
@@ -87,7 +87,7 @@
 - T-1514 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-1519 (in review): System: a failing service shows what to do and a safe Restart button
 - T-1552 (in review): Stage 3: lease idea/position option contracts into the stream so their minute bars come from the engine
-- … and 118 more (Development page)
+- … and 123 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
