@@ -424,5 +424,5 @@ Waves: 1, the Settings credential save: Complete as part of the broker feature e
 DTOs.
 The migration remains incomplete: waves 3–6 are still open (portfolio and trades, market insight and charts, the
 remaining pages, the Python routers).
-The migration is complete only when all 15 pages and all 352 declared HTTP handlers are accounted for in their target
+The migration is complete only when all 15 pages and all 353 declared HTTP handlers are accounted for in their target
 layers.
