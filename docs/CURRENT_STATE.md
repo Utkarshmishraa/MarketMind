@@ -14,16 +14,16 @@
 | ideas | `c30f936d` | 1 Nov 14:38 IST | deploy/gate of c30f936d, check passed |
 | jobs | `c30f936d` | 1 Nov 14:38 IST | deploy/gate of c30f936d, check passed |
 | market-data | `c30f936d` | 1 Nov 14:38 IST | deploy/gate of c30f936d, check passed |
-| trades | `a362c9ad` | 2 Nov 10:41 IST | hotfix of a362c9ad, check passed |
-| web | `c30f936d` | 1 Nov 14:38 IST | deploy/gate of c30f936d, check passed |
+| trades | `3650362d` | 2 Nov 12:01 IST | hotfix of 3650362d, check passed |
+| web | `07bf9cbf` | 2 Nov 12:00 IST | hotfix of 07bf9cbf, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 2 Nov 12:01 IST · `3650362d` · hotfix: trades, check passed · trades at 3650362d; no ticket names this commit
+- 2 Nov 12:00 IST · `07bf9cbf` · hotfix: web, check passed · web at 07bf9cbf; no ticket names this commit
 - 2 Nov 10:41 IST · `a362c9ad` · hotfix: trades, check passed · trades at a362c9ad; no ticket names this commit
 - 1 Nov 14:39 IST · `c30f936d` · collector deployed, check passed · collector at c30f936d; no ticket names this commit
-- 1 Nov 14:38 IST · `c30f936d` · deployed, check passed · T-1067, T-1082, T-1161, T-1192, T-1250, T-1257, T-1832, T-2040, T-2345, T-2351, T-2384, T-2425, T-2434, T-2454, T-2457, T-2458, T-2543, T-2555, T-2558, T-2560, T-2561, T-2567, T-2568, T-2569, T-2570, T-2571, T-2572, T-2579, T-2585, T-2591, T-2592, T-2594, T-2595, T-2596, T-2601, T-2603, T-2604, T-2605, T-2606, T-2607, T-2609, T-2610, T-2611, T-2612, T-2613, T-2614, T-2615, T-2616, T-2617, T-2618, T-2619, T-2620, T-2621, T-2622, T-2623, T-2624, T-2625, T-2626, T-2628, T-2629, T-2631, T-2632, T-2635, T-2636, T-2637, T-2638, T-2663, T-2664, T-586, T-880
-- 1 Nov 11:38 IST · `edd7df65` · deployed, check passed · T-1006, T-1035, T-1153, T-1160, T-1193, T-1245, T-1263, T-1392, T-1432, T-1449, T-1465, T-1525, T-1529, T-1532, T-1548, T-1558, T-1579, T-1583, T-1584, T-1589, T-1597, T-1615, T-1628, T-1629, T-1643, T-1668, T-1708, T-1720, T-1735, T-1743, T-1748, T-1763, T-1777, T-1780, T-1813, T-1816, T-1819, T-1828, T-1836, T-1839, T-1858, T-1898, T-1905, T-1916, T-1923, T-1930, T-1986, T-2071, T-2102, T-2103, T-2126, T-2135, T-2144, T-2150, T-2218, T-2221, T-2229, T-2234, T-2235, T-2244, T-2259, T-2262, T-2272, T-2290, T-2295, T-2310, T-2311, T-2312, T-2314, T-2327, T-2335, T-2339, T-2344, T-2346, T-2349, T-2354, T-2356, T-2360, T-2377, T-2387, T-2389, T-2415, T-2431, T-2432, T-2433, T-2441, T-2445, T-2452, T-2460, T-2472, T-2492, T-2495, T-2496, T-2523, T-2535, T-2546, T-2548, T-2550, T-2552, T-2588, T-2593, T-2598, T-2599, T-2602, T-2608, T-942
-- 1 Nov 11:02 IST · `d560e6eb` · deployed, check passed · T-2315, T-2590
+- 1 Nov 14:38 IST · `c30f936d` · deployed, check passed · T-1067, T-1082, T-1161, T-1192, T-1250, T-1257, T-1832, T-2040, T-2345, T-2351, T-2384, T-2425, T-2434, T-2454, T-2457, T-2458, T-2543, T-2555, T-2558, T-2560, T-2561, T-2567, T-2568, T-2569, T-2570, T-2571, T-2572, T-2579, T-2585, T-2591, T-2592, T-2594, T-2595, T-2596, T-2601, T-2603, T-2604, T-2605, T-2606, T-2607, T-2609, T-2610, T-2611, T-2612, T-2613, T-2614, T-2615, T-2616, T-2617, T-2618, T-2619, T-2620, T-2621, T-2622, T-2623, T-2624, T-2625, T-2626, T-2628, T-2629, T-2631, T-2632, T-2635, T-2636, T-2637, T-2638, T-2663, T-2664, T-2665, T-2666, T-2667, T-586, T-880
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (76):
