@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 02 Nov 2026 10:41 IST (after `72491f669`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 02 Nov 2026 11:01 IST (after `453d171fe`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 2 | 368 | 17 | 49 | 1094 |
+| Claude | 2 | 368 | 17 | 50 | 1094 |
 | Codex |  | 109 |  |  | 281 |
 | User |  | 1 |  |  | 9 |
-| **All (1940)** | **2** | **478** | **17** | **49** | **1384** |
+| **All (1941)** | **2** | **478** | **17** | **50** | **1384** |
 
 **In Progress:** T-2439 (Claude), T-2307 (Claude)
 
@@ -1272,6 +1272,7 @@ history. MIA's **Development** page reads this file.
 | T-2665 | P1 S2 · Ideas answered 451 HTTP 5xx between 08:30 and 09:30 IST (17.8% of requests); none since 09:30 | Claude | TODO | Found 2 Nov in-session sweep (live build c30f936d3). Board marks overall DEGRADED from it. Likely the morning start (reads before ideas was ready, or a start-up failure); read the ideas operations log for 08:30-09:30 after close. Test: `morning start reads test / ideas start-up readiness`. |
 | T-2666 | P2 S3 · The planned night rest is counted as 108 incidents ('docker not answering: 0 containers') 05:46-07:48 IST | Claude | TODO | Found 2 Nov in-session sweep (live build c30f936d3). The watchdog's report should read the rest/awake markers and say 'resting (planned)'. Test: `incident rule test: rested window from rest-log is not an incident`. |
 | T-2667 | P2 S2 · Dashboard 'NIFTY 50 today' chart end label shows the previous close (23,053.1) while NIFTY trades ~23,296; same on Bank NIFTY | Claude | TODO | Found 2 Nov in-session sweep (live build c30f936d3). No current value on the card; the strip is right. Test: `dashboard index card test: end label = latest price in session`. |
+| T-2668 | P2 S2 · Local AI model stays loaded all session: Ollama llama-server holds 7.8 GB RAM from 09:30 (host 24.7 of 31.4 GB used) | Claude | TODO | Found 2 Nov 10:50 IST (owner: 'why is my memory being consumed so much'). Breakdown: llama-server (Ollama, Qwen, -c 4096) 7.8 GB; WSL VM 4.9 GB (8 containers ~3.1 GB: ideas 1.1 GB, broker 445 MB, market-data 455 of 640 MB, collector 413 MB); Claude/Chrome/WebView ~2 GB. Analyse: Ollama keep_alive / OLLAMA_KEEP_ALIVE (unload after N min idle), a smaller quantisation or context, how often the AI is actually used in session (aiad-lock, Desk explain), GPU offload on the RTX 5070 Ti 12 GB (VRAM instead of RAM). Owner decides the trade-off (first answer slower vs RAM). Test: `measured RAM before/after; Ask/Desk explain still answer (cold-start time recorded)`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. Recovered: within budget for 24 h (last over budget 31 Oct 17:36 IST); not closed automatically, the lead closes after a live check. |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -3347,6 +3348,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-2665 | 2026-11-02 |  |  |  |
 | T-2666 | 2026-11-02 |  |  |  |
 | T-2667 | 2026-11-02 |  |  |  |
+| T-2668 | 2026-11-02 |  |  |  |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  |  |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |
