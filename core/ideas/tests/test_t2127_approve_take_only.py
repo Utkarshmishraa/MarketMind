@@ -26,7 +26,8 @@ def test_a_blocked_card_is_refused_with_its_watch_reason_even_with_a_written_rea
     for body in (None, OVERRIDE):
         r = approve(client, "blocked", body)
         assert r.status_code == 409, r.text
-        assert r.json()["detail"].startswith("Not approvable: Watch only - do not trade: Risk check fails"), r.text
+        # T-2690: the premium chase names itself ("Premium already ran: alert price X, now Y (+z%)")
+        assert r.json()["detail"].startswith("Not approvable: Watch only - do not trade: Premium already ran"), r.text
     assert store.inbox.get("blocked")["status"] == "PENDING_APPROVAL"
 
 

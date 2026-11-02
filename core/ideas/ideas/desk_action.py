@@ -416,6 +416,58 @@ def side_cap_reason(item: dict) -> str | None:
     return f"Information only: {limit}-per-side limit full" if limit else "Information only: per-side limit full"
 
 
+def readiness_reason(item: dict) -> tuple[str, str] | None:
+    """(plain reason, why group) when an entry card may not be Ready to take for a reason of the 2 Nov review, first
+    in this order: rules unreadable (fails closed), target already hit (T-2690), against the market now or market
+    direction unknown (T-2689: the entry's ``detail.market_now``, stamped at its bar close), missed - arrived late
+    (T-2692). None when none applies (or the card carries none of these facts). Too close to the plan exit is
+    ``near_exit_reason``, judged after the risk gate's own time checks (a closed entry window names itself first)."""
+    from ideas.ideas import card_readiness, market_now
+    pay = _pay(item)
+    now = item.get(card_readiness.NOW_KEY) if isinstance(item.get(card_readiness.NOW_KEY), dict) else {}
+    if now.get("unreadable"):
+        return str(now["unreadable"]), "unreadable"
+    if now.get("target_hit"):
+        return str(now["target_hit"]), "target_hit"
+    detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else {}
+    market = detail.get(market_now.KEY)
+    if isinstance(market, dict) and market.get("held"):
+        return str(market.get("label") or "Against the market now"), "against_market"
+    if now.get("missed"):
+        return str(now["missed"]), "missed"
+    return None
+
+
+def near_exit_reason(item: dict) -> str | None:
+    """T-2690 (live 2 Nov: KEI re-offered at 15:00, 15 min before the 15:15 plan exit): the card annotation's 'Too close
+    to the plan exit ...' (card_readiness.near_plan_exit at read time), else None."""
+    from ideas.ideas.card_readiness import NOW_KEY
+    now = item.get(NOW_KEY) if isinstance(item.get(NOW_KEY), dict) else {}
+    return str(now["near_plan_exit"]) if now.get("near_plan_exit") else None
+
+
+def chase_reason(item: dict, lv: dict) -> str | None:
+    """T-2690 (live 2 Nov: the chase check read N/A on every card; KEI bought +5.2% over its alert price): 'Premium
+    already ran: alert price X, now Y (+z%; chase limit L%)' when the risk gate's premium_chase check FAILs (risk.yaml
+    entry.max_premium_chase_percent, the one chase limit, judged on the live ask at read / approve time)."""
+    check = _check(item, "premium_chase")
+    if not check or check.get("status") != "FAIL":
+        return None
+    now_in, _ = live_prices(item)
+    pct, limit = _num(check.get("value")), _num(check.get("limit"))
+    parts = [f"alert price {_price(lv['entry'])}" if lv.get("entry") is not None else "alert price unknown"]
+    if now_in is not None:
+        parts.append(f"now {_price(now_in)}" + (f" ({pct:+.1f}%)" if pct is not None else ""))
+    tail = f"; chase limit {limit:g}%" if limit is not None else ""
+    return f"Premium already ran: {', '.join(parts)}{tail}"
+
+
+# T-2690: the card's plain marker when it must look non-actionable on the Desk (greyed, no take wording)
+NOT_ACTIONABLE = {"target_hit": "Target already hit", "against_market": "Against the market now", "missed": "Missed",
+                  "near_exit": "Too close to the plan exit", "chased": "Premium already ran",
+                  "watch_card": "Watch card - no entry yet", "unreadable": "Not takeable"}
+
+
 def verdict(item: dict, lane: str, advisory: bool | None = None) -> dict:
     """{desk_action, watch_reason | why_take, risk_1_lot} for one queue row in ``lane`` (a monitor queue lane).
     ``advisory`` (T-2261): the backtest gate's mode is advisory (None = read the one switch,
@@ -430,6 +482,14 @@ def _judge(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
     """(verdict, why group): the group (a NOT_READY_WORDS key, "take", or None for a row that is no setup) is the step
     of the one rule that decided the row; it is never sent with the row (T-2431: why_none counts it)."""
     out, group = _verdict(item, lane, advisory)
+    if group in NOT_ACTIONABLE:   # T-2690: the Desk greys the card and names why in a few words
+        out["not_actionable"] = NOT_ACTIONABLE[group]
+    if group == "watch_card":
+        group = None   # a watch row is no setup (why_none)
+    from ideas.ideas.card_readiness import NOW_KEY
+    now = item.get(NOW_KEY) if isinstance(item.get(NOW_KEY), dict) else {}
+    if isinstance(now.get("levels"), dict) and now["levels"].get("stale"):   # T-2690: "levels are N min old"
+        out["levels_age"] = now["levels"]["text"]
     status = str(item.get("status") or "").upper()
     if advisory and not item.get("test") and lane != "held" and status != "HELD_BACKTEST":
         out["backtest_advisory"] = backtest_advisory(item)
@@ -449,8 +509,8 @@ def _verdict(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
         return watch(paper_only.REASON, "paper_only")
     if (why := side_cap_reason(item)) is not None:
         return watch(why, "side_cap")
-    if lane == "watch":
-        return watch("Plan levels only: no entry yet", None)   # an index plan / watchlist row: information, no setup
+    if lane == "watch":   # an index plan / watchlist row: information, no setup (never counted by why_none)
+        return watch("Plan levels only: no entry yet", "watch_card")
     if lane == "notices":
         level = _num((pay.get("detail") or {}).get("level")) if isinstance(pay.get("detail"), dict) else None
         return watch(f"Entry not set yet: approaching its trigger{f' {_price(level)}' if level else ''}", "waiting")
@@ -459,6 +519,8 @@ def _verdict(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
         return watch(f"Already approved{f' at {at}' if at else ''}: this is its update, not a second trade", "approved")
     if lane == "held" and isinstance(item.get("after_close"), dict) and item["after_close"].get("text"):
         return watch(str(item["after_close"]["text"]), "market_closed")   # T-2049: after the close, held idea on paper
+    if (late := readiness_reason(item)) is not None:   # T-2689 / T-2690 / T-2692 alert-quality rules (fail closed)
+        return watch(*late)
     passes, bt_words = backtest_figure(item)
     # T-2261: a card stored HELD_BACKTEST stays Watch only (history); in advisory mode the figure itself never blocks
     if lane == "held" or status == "HELD_BACKTEST" or (not passes and not advisory):
@@ -469,9 +531,13 @@ def _verdict(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
         return watch(str(item["held_window_passed"]), "too_late")
     if (why := _window(item)) is not None:
         return watch(why, _window_group(item))
+    if (why := near_exit_reason(item)) is not None:
+        return watch(why, "near_exit")
     liquid, liq_words = liquidity_check(item)
     if not liquid:
         return watch(liq_words, "liquidity")
+    if (why := chase_reason(item, lv)) is not None:   # T-2690: the premium already ran past the chase limit
+        return watch(why, "chased")
     if (why := _gate(item)) is not None:
         return watch(why, "risk")
     if (why := _refused(item)) is not None:
@@ -502,7 +568,7 @@ def stamp(lanes: dict[str, list[dict]], ready: dict[str, dict] | None = None, ad
             if not isinstance(item, dict):
                 continue
             for key in ("desk_action", "watch_reason", "why_take", "risk_1_lot", "ready_since", "ready_alert_key", "paper",
-                        "backtest_advisory"):
+                        "backtest_advisory", "not_actionable", "levels_age"):
                 item.pop(key, None)
             out, group = _judge(item, lane, advisory)
             item.update(out)
@@ -543,6 +609,9 @@ NOT_READY_WORDS = {
     "too_late": "too late to enter", "market_closed": "market closed", "expiry": "contract expiring",
     "liquidity": "failed liquidity", "risk": "failed a risk check", "no_price": "no live price",
     "stopped": "already through the stop", "waiting": "entry not reached yet",
+    "against_market": "against the market now", "missed": "missed (arrived late)", "chased": "premium already ran",
+    "target_hit": "target already hit", "near_exit": "too close to the plan exit",
+    "unreadable": "readiness rules unreadable",
 }
 
 

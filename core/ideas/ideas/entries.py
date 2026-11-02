@@ -16,7 +16,7 @@ _log = logging.getLogger(__name__)
 IDEA_ENTRY_EVENTS = {"IDEA", "ACTIVATED", "NEW_IDEA"}
 
 
-DEFAULT_MAX_ENTRY_AGE_MINUTES = 15.0   # T-1339: = settings_registry rules.max_entry_age default (UNCALIBRATED)
+DEFAULT_MAX_ENTRY_AGE_MINUTES = 5.0   # T-1339 / T-2692: = settings_registry alerts.max_entry_age default (UNCALIBRATED)
 
 
 def max_entry_age_s(params: dict) -> float:
@@ -31,6 +31,11 @@ def max_entry_age_s(params: dict) -> float:
         _log.warning("idea_max_entry_age_invalid value=%r default_minutes=%s", raw, DEFAULT_MAX_ENTRY_AGE_MINUTES)
         minutes = DEFAULT_MAX_ENTRY_AGE_MINUTES
     return minutes * 60
+
+
+def _missed_head(seconds: float | None) -> str:
+    """T-2692: the plain head of a missed entry: 'Missed - arrived N min late' ('Missed' when the age is unreadable)."""
+    return f"Missed - arrived {seconds / 60:.0f} min late" if seconds is not None else "Missed"
 
 
 def _age_text(seconds: float) -> str:
@@ -103,7 +108,8 @@ def label_late_entries(ideas: list[Idea], known: set[str], detected: datetime, t
                 now_text = f"now Rs {now_price:g} (live quote)" if now_price else "no live quote now"
                 event.detail[MISSED_DETAIL_KEY] = {
                     **row, "max_seconds": max_age_s, "now_price": now_price,
-                    "message": f"Missed: the setup triggered at {when} at Rs {event.price}; {now_text}; not an entry "
+                    "message": f"{_missed_head(seconds)}: the setup triggered at {when} at Rs {event.price}; "
+                               f"{now_text}; not an entry "
                                f"({row['reason']}; entries older than {max_age_s / 60:.0f} min are not offered)."}
             out.append({"idea_id": idea.idea_id, "symbol": idea.symbol, "kind": idea.kind, "type": event.type,
                         "missed": missed, **row})

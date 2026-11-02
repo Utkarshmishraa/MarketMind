@@ -12,6 +12,8 @@ from __future__ import annotations
 import asyncio
 from datetime import date, datetime, timedelta, timezone
 
+import pytest
+
 from ideas.ideas import service as service_module
 from ideas.ideas import entries as entries_module
 from ideas.ideas import pacing as pacing_module
@@ -29,6 +31,25 @@ CONTRACT = {"tradingsymbol": "S00026OCT100PE", "instrument_token": 1100120, "und
             "label": "S000 OCT 100 PE", "strike_display": "100", "expiry_display": "27 Oct 2026"}
 LEVELS = dict(stop=40.0, targets=[60.0, 65.0, 70.0], reasons=["test"], underlying_invalidation=101.0)
 BASE = "t1339-prestige-cycle1"
+
+
+@pytest.fixture(autouse=True)
+def _chain_rules_only(monkeypatch, request):
+    """These scenarios test the successor chain on times chosen under the 15-min entry-age limit, with no NIFTY bars:
+    the T-2692 5-min limit and the T-2689 market-now hold (test_t2689_card_readiness) are pinned off here, so each
+    test still judges only the chain. The config-reading test below reads the real files."""
+    if request.node.name == "test_t1339_max_entry_age_reads_config_and_fails_closed_to_the_default":
+        return
+    from ideas.ideas import params as params_module
+    real = params_module.load_params
+
+    def pinned(path=None):
+        out = real(path) if path is not None else real()
+        out["monitoring"] = {**out.get("monitoring", {}), "max_entry_age_minutes": 15}
+        out["market_now"] = {**out.get("market_now", {}), "enabled": False}
+        return out
+    monkeypatch.setattr(params_module, "load_params", pinned)
+    monkeypatch.setattr(service_module, "load_params", pinned)
 
 
 def staged(steps, status: str, profile: str | None = None, idea_id: str = BASE) -> Idea:
@@ -157,9 +178,10 @@ def test_t1339_late_band_and_unreadable_times():
 
 def test_t1339_max_entry_age_reads_config_and_fails_closed_to_the_default():
     assert entries_module.max_entry_age_s({"monitoring": {"max_entry_age_minutes": 15}}) == 900
-    assert entries_module.max_entry_age_s({"monitoring": {"max_entry_age_minutes": "x"}}) == 900
-    assert entries_module.max_entry_age_s({}) == 900
-    assert entries_module.max_entry_age_s(service_module.load_params()) == 900   # config/ideas.yaml
+    # T-2692 (2 Nov 2026): the limit and its registry default are 5 min (was 15)
+    assert entries_module.max_entry_age_s({"monitoring": {"max_entry_age_minutes": "x"}}) == 300
+    assert entries_module.max_entry_age_s({}) == 300
+    assert entries_module.max_entry_age_s(service_module.load_params()) == 300   # config/ideas.yaml
 
 
 # ── part 3: the same input on a cold and a warm bar cache (PRESTIGE-like bars through the real fast pass) ─────────

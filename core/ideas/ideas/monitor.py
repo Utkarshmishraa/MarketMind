@@ -14,6 +14,7 @@ import contextvars
 import hashlib
 import json
 import logging
+import sqlite3
 import threading
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Awaitable, Callable
@@ -1493,6 +1494,18 @@ def _desk_actions(store, lanes: dict[str, list[dict]], now: datetime, writes: bo
     return desk_action.why_none(seen, now)
 
 
+def _book(store, today) -> dict | None:
+    """T-2689 (2 Nov 2026: 99 of 104 activations bullish, one NIFTY dip stopped half the book): today's triggered ideas
+    by direction, {bullish, bearish, unknown, text "today: 99 bullish / 5 bearish"} (market_now.book_count over
+    IdeaStore.triggered_today). None when the store cannot be read (the Desk then shows no count, never zero)."""
+    from ideas.ideas import market_now
+    try:
+        return market_now.book_count(store.triggered_today(today))
+    except (sqlite3.Error, AttributeError):
+        _log.warning("book_count_unreadable", exc_info=True)
+        return None
+
+
 def _outside_items(store, rows, now: datetime) -> list[dict]:
     """T-2435: the open outside-call watchlist (ideas/outside_watchlist.py) of the store's trading database;
     [] when unreadable (logged; ideas and positions are never affected)."""
@@ -2115,6 +2128,7 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
         "waiting": waiting,
         "queue": {"items": items, "blocked": blocked, "hard_to_exit": hard_to_exit, "held": held, "notices": notices,
                   "watch": watch, "why_none": why_none,   # T-2431: before the segment filter, every segment
+                  "book": stage_timing.timed("build.finish.book", _book, store, today),   # T-2689
                   "counts": {"pending_by_segment": by_segment, "blocked": len(blocked), "hard_to_exit": len(hard_to_exit),
                              "held": len(held), "notices": len(notices), "watch": len(watch)}},
         "alerts": alerts, "alerts_derived": alerts_derived, "alerts_policy": alerts_policy, "alert_stats": alert_stats, "closed_today": closed_today,

@@ -336,13 +336,14 @@ settings:
     kind: yaml
     file: core/config/risk.yaml
     path: entry.max_premium_chase_percent
-  default: 10.0
+  default: 5.0
   label: Premium chase limit
-  meaning: At approval, the live ask (what a buyer pays now) may be at most this many percent above the card's entry premium; above it the card cannot be approved without a written reason (T-362, B-004).
+  meaning: At approval, the live ask (what a buyer pays now) may be at most this many percent above the card's entry premium; above it the card cannot be approved (T-362, B-004) and the Desk greys it "Premium already ran - alert price X, now Y (+z%)" (T-2690).
   unit: percent
   range: 5-20
   risk_class: TRADING_RULE
-  status: UNVALIDATED
+  status: UNCALIBRATED
+  note: 'T-2690 (owner request 2 Nov 2026, from the alerts-vs-trades review: KEI bought +5.2% over its alert price; nothing warned at 10 %): 5 (was 10). Practitioner convention, no exchange standard; not calibrated.'
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -945,6 +946,47 @@ settings:
   decided_by: USER
   how_to_change: 'Owner decision after the replay comparison (docs/reviews/2026-10/t1354-intraday-regime.md): ask your developer or assistant to make the change.'
   note: 'max_age_minutes (15) is a house value with no primary source (the snapshot is rebuilt every 5-minute pass). Replay covers the staged lane only.'
+- id: rules.market_now
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: market_now
+  default:
+    enabled: true
+    index: NIFTY 50
+    slope_window_minutes: 45
+    swing_bar_minutes: 5
+    max_bar_age_minutes: 5
+  label: Market direction now on every new entry (against = watch only)
+  meaning: 'T-2689 (2 Nov 2026 review: 99 of 104 activations bullish; cards read "with the trend" while NIFTY fell from its 12:15 high). Every new entry card is stamped at its bar close with which way NIFTY 50 is going now: its move over the last slope_window_minutes, its side of the session average (VWAP; the index has no volume, so an equal-weight average of each minute''s typical price) and its 5-minute swing structure. A card against it (NIFTY broke its 5-minute swing low for a bullish card / high for a bearish one, or slope and side of the average both against) or with no NIFTY bar within max_bar_age_minutes is information only: shown as Watch only with the reason, never Ready to take (alert-quality rule, fails closed). Not the backtest gate; the staged loss filter market_agrees (since the open) is unchanged.'
+  unit: block
+  range: 'enabled true | false; slope_window_minutes 30-60; swing_bar_minutes > 0; max_bar_age_minutes > 0'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Ask your developer or assistant to make the change.'
+  note: 'Owner request 2 Nov 2026 (window 30-60 min). House values with no exchange or broker source; replayed on the 2 Nov NIFTY bars only (core/ideas/tests/test_t2689_market_now.py), not calibrated.'
+- id: rules.card_readiness
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: card_readiness
+  default:
+    plan_exit_buffer_minutes: 30
+    levels_max_age_minutes: 30
+  label: Entry cards near the plan exit or on old levels
+  meaning: 'T-2690 (2 Nov 2026: KEI re-offered as decidable at 15:00, 15 min before the 15:15 plan exit, on levels computed 142 min earlier). No entry card is Ready to take within plan_exit_buffer_minutes of the plan exit (early_exit.yaml time_stop.last_exit_ist), and a side-capped card is not re-offered then; a card whose levels were computed more than levels_max_age_minutes before its activation says "Levels are N min old". Alert-quality rule, fails closed (an unreadable plan exit or rule holds the card).'
+  unit: block
+  range: 'plan_exit_buffer_minutes > 0; levels_max_age_minutes > 0'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Ask your developer or assistant to make the change.'
+  note: 'Owner request 2 Nov 2026 (30 min each). House values, no exchange or broker source, not calibrated.'
 - id: rules.side_cap
   group: rules
   source:
@@ -2257,9 +2299,9 @@ settings:
     kind: yaml
     file: core/config/ideas.yaml
     path: monitoring.max_entry_age_minutes
-  default: 15
+  default: 5
   label: Oldest entry still offered
-  meaning: An entry alert (IDEA, NEW_IDEA, ACTIVATED) found more than this long after its bar closed is never offered as an entry; it is kept as evidence and shown once as a "missed" information row with the live price. An unreadable bar or detection time counts as too old (fails closed). Entries under 90 s are unchanged; 90 s up to this limit keep the LATE label.
+  meaning: An entry alert (IDEA, NEW_IDEA, ACTIVATED) found more than this long after its bar closed is never offered as an entry; it is kept as evidence and shown once as a "Missed - arrived N min late" information row with the live price. An unreadable bar or detection time counts as too old (fails closed). Entries under 90 s are unchanged; 90 s up to this limit keep the LATE label. T-2692 (2 Nov 2026) the same limit stops a side-capped card being re-offered later than this after its bar, and every live-pass entry is aged when it is saved (a history-conflict successor too).
   unit: minutes
   range: 5-60
   risk_class: TRADING_RULE
@@ -2267,7 +2309,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-1339 (22 Oct 2026, lead decision): 15 min = 3 x 5-minute bar, chosen after live PRESTIGE entries reached the owner 150-230 min after their bar. No exchange, SEBI or broker source defines it and no replay has calibrated it, so it is UNCALIBRATED.'
+  note: 'T-1339 (22 Oct 2026, lead decision): 15 min = 3 x 5-minute bar, chosen after live PRESTIGE entries reached the owner 150-230 min after their bar. T-2692 (owner request 2 Nov 2026: CGPOWER 34 min, NTPC 16, UPL 14 late): 5 min. No exchange, SEBI or broker source defines it and no replay has calibrated it, so it is UNCALIBRATED.'
 - id: alerts.personal_poll
   group: alerts
   source:
@@ -7413,8 +7455,8 @@ code_constants:
      evidence: [{"url": "https://nsearchives.nseindia.com/content/circulars/CMPT43262.pdf", "title": "NSE Clearing circular 009/2020 (NCL/CMPT/43262, 17 Jan 2020), Delivery margins for Delivery Settlement in Equity Derivatives: delivery margins from Expiry-4 EOD (10 %, 25 % at E-3, 45 % at E-2, 70 % at E-1 of delivery margins computed), modifying item 10.2.11 of consolidated circular 001/2020", "retrieved": "2026-10-29"}, {"url": "https://support.zerodha.com/category/trading-and-markets/margin-leverage-and-product-and-order-types/articles/policy-on-physical-settlement", "title": "Zerodha policy on physical settlement: exchanges ask physical delivery margin on ITM longs from 4 days before expiry; Zerodha blocks it at BOD E-4/E-3/E-2 (10/25/45 % of VaR+ELM+adhoc), 25 % of contract value E-1, 50 % expiry day", "retrieved": "2026-10-29"}]}
   - {file: core/ideas/ideas/options.py, name: OPTION_TICK_FALLBACK, class: MARKET_FACT, value: 0.05, status: UNVALIDATED,
      meaning: "option tick used only when a contract carries no tick_size (= staged.OPTION_TICK)"}
-  - {file: core/ideas/ideas/entries.py, name: DEFAULT_MAX_ENTRY_AGE_MINUTES, class: TRADING_VALUE, value: 15.0, status: UNCALIBRATED,
-     meaning: "max entry age default; mirrors settings registry rules.max_entry_age"}
+  - {file: core/ideas/ideas/entries.py, name: DEFAULT_MAX_ENTRY_AGE_MINUTES, class: TRADING_VALUE, value: 5.0, status: UNCALIBRATED,
+     meaning: "max entry age default; mirrors settings registry alerts.max_entry_age"}
   - {file: core/ideas/ideas/staged.py, name: OPTION_TICK, class: MARKET_FACT, value: 0.05, status: UNVALIDATED,
      meaning: "NSE option tick used to round staged option levels (the instrument master refines it)"}
   - {file: core/ideas/ideas/staged.py, name: OPENING_RANGE_MINUTES, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,

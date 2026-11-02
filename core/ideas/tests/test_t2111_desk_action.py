@@ -76,7 +76,9 @@ def test_take_only_when_every_check_passes_with_why_take_and_risk_for_one_lot():
 ])
 def test_watch_carries_the_one_blocking_reason(over, lane, reason):
     out = desk_action.verdict(take_card(**over), lane, advisory=False)
-    assert out == {"desk_action": "WATCH", "watch_reason": reason}
+    # T-2690: a watch card is marked visibly non-actionable for the Desk
+    marker = {"not_actionable": "Watch card - no entry yet"} if lane == "watch" else {}
+    assert out == {"desk_action": "WATCH", "watch_reason": reason, **marker}
 
 
 def test_a_held_by_backtest_card_is_watch_with_the_backtest_loss_never_take():
