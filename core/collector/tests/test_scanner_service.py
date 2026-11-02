@@ -196,8 +196,8 @@ def test_indicators_contract_values_and_no_state_mutation(tmp_path):
     # T-1319: the scanner price carries its own last tick time (None when no tick yet)
     assert list(d["price"]) == ["ltp", "pdc", "pdh", "pdl", "change_pct", "gap_pct", "tag", "tags", "ltp_at"]
     assert d["price"]["pdc"] == 99.5 and d["price"]["tag"] == "BREAKOUT_PDH"
-    assert list(d["tf"]["5m"]) == ["close", "ema9", "ema21", "ema44", "ema200", "rsi14", "atr14", "vol_ma20", "vwap"]
-    assert list(d["tf"]["15m"]) == ["close", "ema200", "rsi14", "atr14"] and list(d["tf"]["60m"]) == ["close", "rsi14"]
+    assert list(d["tf"]["5m"]) == ["close", "ema9", "ema21", "ema44", "ema200", "rsi14", "atr14", "vol_ma20", "vwap", "bar_at"]
+    assert list(d["tf"]["15m"]) == ["close", "ema200", "rsi14", "atr14", "bar_at"] and list(d["tf"]["60m"]) == ["close", "rsi14", "bar_at"]   # T-2663: + each bar's open time
     assert d["tf"]["5m"]["close"] is not None and d["tf"]["5m"]["ema44"] is not None and d["tf"]["5m"]["rsi14"] is not None
     assert d["tf"]["5m"]["vwap"] is not None and 99.0 < d["tf"]["5m"]["vwap"] < 103.0
     expected_vwap = sum((b.h + b.l + b.c) / 3 * b.v for b in rt.today if b.v) / sum(b.v for b in rt.today if b.v)
