@@ -14,7 +14,7 @@ describe('Session research tools', () => {
     expect(trigger).toHaveBeenCalledTimes(1);
     expect(trigger).toHaveBeenCalledWith({forceUniverseRefresh: false, maxSymbols: 50});
     expect(post).toHaveBeenCalledTimes(1);
-    expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/api\/ideas\/ideas\/scan$/), {method: 'POST'});
+    expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/api\/ideas\/list\/scan$/), {method: 'POST'});
   });
   it('reports a rejected idea scan', async () => {
     await expect(runResearchScan(vi.fn().mockResolvedValue({}), vi.fn().mockResolvedValue({ok: false}))).rejects.toThrow('Research scan rejected');

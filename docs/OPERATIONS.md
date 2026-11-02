@@ -875,7 +875,7 @@ Every new switch below defaults to the old behaviour. Config: `core/config/signa
 ## T-335 (6 Oct 2026): idea level coherence
 
 `stop >= entry` on option ideas seen on 6 Oct was the trailed (current) stop after target 1 / 2, not a creation bug (initial
-stops were all below entry); WATCH_ONLY 0.0/0.0 rows are unpriced watches. `/api/ideas/ideas` now carries
+stops were all below entry); WATCH_ONLY 0.0/0.0 rows are unpriced watches. `/api/ideas/list` now carries
 `levels_valid`, `levels_issue`, `initial_stop`, `stop_trailed`; an entry card with incoherent initial levels is
 `blocked_by INVALID_LEVELS` and cannot be approved (409, no override); `session_outcomes` drops R/rupees for such rows
 (`summary.levels_invalid`). Stored rows are not rewritten. See `543472879:docs/designs/T-335-invalid-levels.md`.

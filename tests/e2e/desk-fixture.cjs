@@ -10,7 +10,7 @@ const iso = minAgo => new Date(T0 - minAgo * 60000).toISOString();
 
 function createServer() {
 const posts = [], requests = [];
-// T-1657: GET/POST /api/ideas/ideas/{idea_id}/process (journal.process_vocabulary + add_process_entry), SIMULATED
+// T-1657: GET/POST /api/ideas/list/{idea_id}/process (journal.process_vocabulary + add_process_entry), SIMULATED
 const PROCESS_VOCAB = {failure_codes: ['NO_FOLLOW_THROUGH', 'LATE_ENTRY_CHASE', 'IV_CRUSH'], limits: {rule_broken: 128, note: 500, mood: 32}, rule_needed_when_not_followed: true};
 const processNotes = new Map();
 let entries = false;   // T-1607: /history/latest lists its SIMULATED entry alerts only when a spec asks (/__fixture/entries?on=1)
@@ -396,14 +396,14 @@ function handle(req, res) {
   if (p === '/api/ideas/scanner') return json(res, {as_of: iso(0.1), session_open: true, ticking: 2, universe: 2, counts: {rising: 1, falling: 1}, thresholds: {min_move_pct: 1, strong_move_pct: 3, gap_min_pct: 0.5, orb_minutes: 15, top_n: 10},
     rising: [{symbol: 'SIMSTK1', ltp: 101, change_pct: 1.2, gap_pct: 0.3, pdh: 100.5, pdl: 98, tag: 'BREAKOUT_PDH', tags: ['BREAKOUT_PDH'], rel_volume: 1.4}], falling: [{symbol: 'SIMSTK2', ltp: 95, change_pct: -1.5, pdh: 99, pdl: 96, tag: 'BREAKDOWN_PDL'}]});
   if (p.startsWith('/api/ideas/indicators/')) return json(res, {symbol: 'SIMSTK1', as_of: iso(0.1), price: {ltp: 101}, tf: {'5m': {close: 101, rsi14: 61.2}}, rules: {ce: {state: 'WATCH', conditions: [{id: 'x', label: 'SIMULATED', ok: false}]}}});
-  if (p === '/api/ideas/ideas/top') return json(res, {stocks: {buy: [], sell: []}});
-  if (p === '/api/ideas/ideas') return json(res, {items: t612 ? [paperIdea(),
+  if (p === '/api/ideas/list/top') return json(res, {stocks: {buy: [], sell: []}});
+  if (p === '/api/ideas/list') return json(res, {items: t612 ? [paperIdea(),
     {idea_id: 'i-link', status: 'ACTIVE', symbol: 'NIFTY', kind: 'OPTION', entry_at: iso(34), events: [{type: 'NEW_IDEA', at: iso(35)}]},
     {idea_id: 'i-w1', status: 'ACTIVE', symbol: 'NIFTY', kind: 'OPTION', entry_at: iso(39), events: [{type: 'ACTIVATED', at: iso(40)}]},
     // T-863: as staged.py stores an APPROACHING idea: entry and stop 0.0, the trigger level in the event detail
     {idea_id: 'i-approach', status: 'APPROACHING', symbol: 'SBILIFE', entry: 0, stop: 0, events: [{type: 'APPROACHING', at: iso(12), detail: {level: 1840, spot: 1850.5}}]},
     {idea_id: 'i-watch', status: 'WATCHLIST', symbol: 'DABUR', events: [{type: 'WATCHLIST', at: iso(22)}]}] : []});
-  if (p === '/api/ideas/ideas/config') return json(res, {risk_limits: {idea_gate: {mode: 'enforce', min_override_chars: 10, non_overridable_checks: ['fo_ban']}}, backtest_gate: {mode: 'shadow', allow_override: false}});
+  if (p === '/api/ideas/list/config') return json(res, {risk_limits: {idea_gate: {mode: 'enforce', min_override_chars: 10, non_overridable_checks: ['fo_ban']}}, backtest_gate: {mode: 'shadow', allow_override: false}});
   if (p === '/api/ideas/inbox') return json(res, u.searchParams.get('view') === 'queue' ? {items: []} : history());
   if (p === '/api/ideas/test-mode') return json(res, {enabled: true, active: true, label: 'TEST / HISTORICAL REPLAY (SIMULATED)', replay: {default_sessions: ['2026-10-05']}});
   if (p === '/api/ideas/alerts/acks') return json(res, {as_of: iso(0), snooze_minutes: [5, 15], acks: [...acks.values()]});
@@ -412,7 +412,7 @@ function handle(req, res) {
     req.on('end', () => { const b = JSON.parse(body || '{}'); posts.push({path: p, ...b}); if (p.endsWith('/ack')) acks.set(b.key, {key: b.key, kind: b.kind, acked: true, snoozed: false}); json(res, {ok: true, status: 'APPROVED'}); });
     return;
   }
-  const processMatch = /^\/api\/ideas\/ideas\/([^/]+)\/process$/.exec(p);
+  const processMatch = /^\/api\/ideas\/list\/([^/]+)\/process$/.exec(p);
   if (processMatch) {
     const id = decodeURIComponent(processMatch[1]);
     if (req.method === 'GET') return json(res, {idea_id: id, mode: 'LIVE', notes: processNotes.get(id) || [], ...PROCESS_VOCAB});

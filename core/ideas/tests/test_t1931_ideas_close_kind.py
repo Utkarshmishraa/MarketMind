@@ -1,4 +1,4 @@
-"""T-1931: GET /api/ideas/ideas carries the stored close_kind (T-1038) in each idea's approval projection, so
+"""T-1931: GET /api/ideas/list carries the stored close_kind (T-1038) in each idea's approval projection, so
 the Desk's 'ended today' row can say how a tracked trade ended. Old code: the projection had inbox_status, approved,
 link_state and link_id only. SIMULATED ideas and links on a fixed clock; nothing reaches Kite."""
 from __future__ import annotations
@@ -14,7 +14,7 @@ def test_ideas_api_returns_the_close_kind_of_a_closed_link_and_none_otherwise(cl
         approve(store, make_idea("b", "Y26OCT100CE", 2), "10:05")
         store.transition_link(closed["link_id"], "CLOSED", only_from=("WAITING_ENTRY",), reason="SIMULATED close",
                               at=at("12:00").isoformat(), close_kind="PLAN_STOP")
-        items = {i["idea_id"]: i for i in c.get("/api/ideas/ideas").json()["items"]}
+        items = {i["idea_id"]: i for i in c.get("/api/ideas/list").json()["items"]}
     assert items["a"]["approval"]["link_state"] == "CLOSED"
     assert items["a"]["approval"]["close_kind"] == "PLAN_STOP"
     assert items["b"]["approval"]["link_state"] == "WAITING_ENTRY" and items["b"]["approval"]["close_kind"] is None

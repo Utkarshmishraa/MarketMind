@@ -60,12 +60,12 @@ test('coalescer: a burst of change hints gives ONE re-read per source, 250 ms af
 test('changedUrls: the documented types name their reads by URL (desk and web forms); unknown or broken hints name nothing', () => {
   // T-1380: a raw hint never re-reads /monitor (the server rebuilds its snapshot once, then sends monitor_changed)
   const urls = ['/api/ideas/monitor?mode=live&view=desk', '/api/ideas/monitor?mode=live&view=alerts',
-    '/api/ideas/ideas?mode=live&limit=400&notified_only=true', '/api/ideas/ideas/top?n=10', '/api/ideas/ideas/config',
+    '/api/ideas/list?mode=live&limit=400&notified_only=true', '/api/ideas/list/top?n=10', '/api/ideas/list/config',
     '/api/ideas/inbox?mode=live&limit=200', '/api/ideas/inbox?mode=replay&view=queue&limit=500', '/api/ideas/inbox/E1',
     '/api/ideas/alerts/history', '/api/ideas/alerts/acks?keys=a', '/api/trades/personal/positions?status=all',
     '/api/ideas/risk-day'];
   assert.deepEqual(changedUrls(JSON.stringify({type: 'new_idea', ids: ['I1'], seq: 4, epoch: 'aa', schema: 1}), urls),
-    ['/api/ideas/ideas?mode=live&limit=400&notified_only=true', '/api/ideas/ideas/top?n=10']);
+    ['/api/ideas/list?mode=live&limit=400&notified_only=true', '/api/ideas/list/top?n=10']);
   assert.deepEqual(changedUrls({type: 'idea_state_changed'}, urls), changedUrls({type: 'new_idea'}, urls));
   assert.deepEqual(changedUrls({type: 'inbox_changed'}, urls), ['/api/ideas/inbox?mode=live&limit=200', '/api/ideas/inbox?mode=replay&view=queue&limit=500']);
   assert.deepEqual(changedUrls({type: 'alert_raised'}, urls), ['/api/ideas/alerts/history']);

@@ -608,7 +608,7 @@ settings:
     path: option_bars_source
   default: stream
   label: Option contract bars from
-  meaning: 'Where decisions read option contracts'' intraday (1m / 5m / 15m) bars. kite_history = the market-data history endpoint only (the behaviour before stage 3). stream = the signal engine''s 1-minute bars of the leased contract, built from its WebSocket ticks, for every minute the engine proves complete; T-2430: only the minutes it cannot prove (lease just started, back-fill pending, a gap, the engine behind) come from one Kite history read of just that span, and every bar is labelled stream or history_fallback (counts in timeliness.bar_source: option_stream_bars, option_fallback_bars, option_engine_partial, option_history_reads). measure (T-2028, the shadow step) = exactly kite_history, plus the engine''s bars of the leased contract read alongside and compared bar by bar on the minutes the engine proves complete (open, high, low, close within one tick of 0.05; volume counted apart) in GET /api/ideas/ideas/status, timeliness.bar_source.option_measure (compare, shares: within_share_pct and missing_share_pct, the inputs of the after-close option_bar_shadow verdict) and once an hour in the log line bar_source_compare kind=option; changes no idea. With measure or stream and data.option_bars_lease_picks on, the fast pass also leases the contracts it picks.'
+  meaning: 'Where decisions read option contracts'' intraday (1m / 5m / 15m) bars. kite_history = the market-data history endpoint only (the behaviour before stage 3). stream = the signal engine''s 1-minute bars of the leased contract, built from its WebSocket ticks, for every minute the engine proves complete; T-2430: only the minutes it cannot prove (lease just started, back-fill pending, a gap, the engine behind) come from one Kite history read of just that span, and every bar is labelled stream or history_fallback (counts in timeliness.bar_source: option_stream_bars, option_fallback_bars, option_engine_partial, option_history_reads). measure (T-2028, the shadow step) = exactly kite_history, plus the engine''s bars of the leased contract read alongside and compared bar by bar on the minutes the engine proves complete (open, high, low, close within one tick of 0.05; volume counted apart) in GET /api/ideas/list/status, timeliness.bar_source.option_measure (compare, shares: within_share_pct and missing_share_pct, the inputs of the after-close option_bar_shadow verdict) and once an hour in the log line bar_source_compare kind=option; changes no idea. With measure or stream and data.option_bars_lease_picks on, the fast pass also leases the contracts it picks.'
   unit: choice
   range: kite_history | measure | stream
   risk_class: OPERATIONS
@@ -620,7 +620,7 @@ settings:
     by: owner
     store: ui_prefs switch.option_bars_source (core/ideas/runtime_switches.py; the newest row wins over the file)
     route: POST /api/ideas/ui-prefs/switches/option_bars_source (service token + the web proxy's owner marker; viewers read only)
-    applies: on the next pass (fast and slow), no restart; effective value in GET /api/ideas/ideas/status timeliness.bar_source.switches
+    applies: on the next pass (fast and slow), no restart; effective value in GET /api/ideas/list/status timeliness.bar_source.switches
   note: 'T-1552 (owner 24 Oct 2026): default stays kite_history; the switch to stream needs the replay proof first (stream-built and Kite history bars differ in known ways: docs/architecture/market-data-owner.md section 3). Expected saving when switched: about 24,000 of 41,271 daily Kite history calls (23 Oct call table). UNCALIBRATED: no recorded option tick tape before 26 Oct 2026.'
 - id: data.underlying_bars_source
   group: data
@@ -630,7 +630,7 @@ settings:
     service: orchestrator
   default: kite_history
   label: Index and stock bars from (one candle owner)
-  meaning: 'Where decisions read the intraday (1m / 5m / 15m) bars of NIFTY and the stocks (the ideas passes and the NIFTY pipeline). kite_history = the market-data history endpoint only (the code default when unset). The live stack sets engine in deploy/docker/compose.yaml (since 21 Oct, T-1176): index and stock bars come from the signal engine first; option bars still come from Kite history (ideas.option_bars_source, T-2204). measure = the same answers, plus the signal engine''s bars of each window read alongside and compared, with history calls per hour and how many the engine could have answered (GET /api/ideas/ideas/status, timeliness.bar_source; log line bar_source_hour). engine = the signal engine''s completed 1-minute bars first; any window the engine cannot prove complete and current falls through to history. Unset or unknown means kite_history.'
+  meaning: 'Where decisions read the intraday (1m / 5m / 15m) bars of NIFTY and the stocks (the ideas passes and the NIFTY pipeline). kite_history = the market-data history endpoint only (the code default when unset). The live stack sets engine in deploy/docker/compose.yaml (since 21 Oct, T-1176): index and stock bars come from the signal engine first; option bars still come from Kite history (ideas.option_bars_source, T-2204). measure = the same answers, plus the signal engine''s bars of each window read alongside and compared, with history calls per hour and how many the engine could have answered (GET /api/ideas/list/status, timeliness.bar_source; log line bar_source_hour). engine = the signal engine''s completed 1-minute bars first; any window the engine cannot prove complete and current falls through to history. Unset or unknown means kite_history.'
   unit: choice
   range: kite_history | measure | engine
   risk_class: OPERATIONS
@@ -676,7 +676,7 @@ settings:
     by: owner
     store: ui_prefs switch.option_bars_lease_picks (core/ideas/runtime_switches.py; the newest row wins over the file)
     route: POST /api/ideas/ui-prefs/switches/option_bars_lease_picks (service token + the web proxy's owner marker; viewers read only)
-    applies: on the next fast pass, no restart; effective value in GET /api/ideas/ideas/status timeliness.bar_source.switches
+    applies: on the next fast pass, no restart; effective value in GET /api/ideas/list/status timeliness.bar_source.switches
   note: 'T-2430 (lead 31 Oct 2026): a live load change (more WebSocket subscriptions, one market-data back-fill read per new lease), so its own default-off switch. A load control, not a market value.'
 - id: ops.ai_hidden
   group: ops

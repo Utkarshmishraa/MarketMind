@@ -154,7 +154,7 @@ def test_two_identical_review_reads_at_once_make_one_history_read(client):  # no
     async def run():
         gate["open"] = asyncio.Event()
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=c.app), base_url="http://test") as ac:
-            reads = [asyncio.ensure_future(ac.get("/api/ideas/ideas/REV/review")) for _ in range(2)]
+            reads = [asyncio.ensure_future(ac.get("/api/ideas/list/REV/review")) for _ in range(2)]
             async def first_history_read():
                 while not asked:
                     await asyncio.sleep(0.01)

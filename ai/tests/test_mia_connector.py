@@ -61,7 +61,7 @@ def test_only_get_and_only_allowlisted_paths():
         with pytest.raises(ConnectorError):
             c._get(path)
     c.ideas("live", 5)
-    assert methods == [("GET", "/api/ideas/ideas")]  # nothing else ever left the process
+    assert methods == [("GET", "/api/ideas/list")]  # nothing else ever left the process
 
 
 def test_the_reads_of_the_deleted_market_routes_are_no_longer_allowed():
@@ -125,7 +125,7 @@ def test_redirects_are_not_followed():
 
     with pytest.raises(ConnectorError, match="HTTP 302"):
         connector(handler).ideas()
-    assert calls == ["http://127.0.0.1:8001/api/ideas/ideas"]
+    assert calls == ["http://127.0.0.1:8001/api/ideas/list"]
 
 
 def test_oversized_responses_are_cut_off():
@@ -160,4 +160,4 @@ def test_an_idea_review_is_read_from_its_own_path():
         return ok({"idea_id": "i-1", "review": {}})
 
     assert connector(handler).idea_review("i-1")["idea_id"] == "i-1"
-    assert seen == ["/api/ideas/ideas/i-1/review"]
+    assert seen == ["/api/ideas/list/i-1/review"]

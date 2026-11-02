@@ -28,9 +28,9 @@ def mia(monkeypatch, tmp_path):
                                                        {**DECISION, "decision_id": "leak", "access_token": "x" * 24}]})
         if path == "/api/ideas/batch/daily":
             return httpx.Response(200, json={"items": [{"date": "2026-10-05", "mode": "SHADOW", "total_decisions": 3}]})
-        if path == "/api/ideas/ideas":
+        if path == "/api/ideas/list":
             return httpx.Response(200, json={"items": [IDEA]})
-        if path == "/api/ideas/ideas/i1/review":
+        if path == "/api/ideas/list/i1/review":
             return httpx.Response(200, json={"idea_id": "i1", "instrument": "NIFTY", "outcome": "TARGET", "result_pct": 1.2})
         return httpx.Response(404)
     return MiaConnector("http://127.0.0.1:8001", transport=httpx.MockTransport(handler)), calls
@@ -43,7 +43,7 @@ def test_intake_indexes_closed_idea_reviews_once_and_never_the_retired_engines_r
     first = intake.run_once(connector)
     assert first["status"] == "OK" and first["observed"] == 1 and first["indexed"] == 1
     second = intake.run_once(connector)
-    assert second["indexed"] == 0 and calls.count("/api/ideas/ideas/i1/review") == 1  # checkpointed
+    assert second["indexed"] == 0 and calls.count("/api/ideas/list/i1/review") == 1  # checkpointed
     assert "/api/ideas/history" not in calls and "/api/ideas/batch/daily" not in calls
     docs = store.list_documents(limit=20)
     assert {d["sourceType"] for d in docs["items"]} == {"orchestrator_review"}

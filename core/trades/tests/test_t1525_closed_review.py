@@ -1,5 +1,5 @@
 """T-1525: a closed leg's rule review (KEPT / BROKEN / N/A / UNAVAILABLE) is built ONCE, by the Tracker, and rides on
-every closed record it serves (/personal/trades for Trades, /personal/positions for the Desk's monitor and Review).
+every closed record it serves (/personal/closed for Trades, /personal/positions for the Desk's monitor and Review).
 Before, the Desk (desk-rows.js closedReview, desk-review.js closedTrackerReview) and Trades (personal/model.js
 closedReview) each judged the rules and already disagreed: only Trades marked an overnight hold N/A, and the Desk's
 review called an entry AT the last-entry time kept on one card and broken on the other."""

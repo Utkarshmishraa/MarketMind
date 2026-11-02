@@ -27,7 +27,7 @@ from ideas.tests.test_runtime import make_settings
 from ideas.tests.test_t566_inbox_diet import client, seed  # noqa: F401  (pytest fixture)
 from ideas.tests.test_monitor_links import DAY
 
-IDEAS = "/api/ideas/ideas"
+IDEAS = "/api/ideas/list"
 INBOX = "/api/ideas/inbox"
 
 

@@ -1104,7 +1104,7 @@ def create_app(
             async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
                 async with service_client(5.0) as _c:
                     resp = await _c.get(
-                        f"{tracker_url}/api/trades/trades",
+                        f"{tracker_url}/api/trades/paper-log",
                         params={"limit": limit, "offset": offset},
                     )
                     resp.raise_for_status()

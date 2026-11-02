@@ -2,7 +2,7 @@
 charges or net itself.
 
 The Tracker builds the contract once per leg (trades/fills_basis.py `pnl_contract`) and sends it on every
-item of `/api/trades/personal/positions` and `/api/trades/personal/trades`. Readers here copy these named keys
+item of `/api/trades/personal/positions` and `/api/trades/personal/closed`. Readers here copy these named keys
 through unchanged. Older field names that desk or Next.js views still read (`pnl`, `gross_pnl`, `net_pnl`,
 `net_pnl_reason`, `charges`) are aliases of contract values, never a second calculation. An older Tracker without the
 contract gives None with a reason, never 0.

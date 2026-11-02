@@ -80,7 +80,7 @@ describe('T-1510 the Charts list is the Desk list', () => {
     expect(rail.find(s => s.lane === 'active').items.every(i => !i.verdict)).toBe(true);   // your own trade has no verdict line
   });
   it("the ideas read is the Desk's (same filters), and today's history uses the Desk's one rule", () => {
-    expect(DATASETS.deskIdeas.path).toBe('/api/ideas/ideas?mode=live&limit=400&notified_only=true&session=latest&carry=true');
+    expect(DATASETS.deskIdeas.path).toBe('/api/ideas/list?mode=live&limit=400&notified_only=true&session=latest&carry=true');
     expect(DATASETS.deskInbox.path).toBe('/api/ideas/inbox?mode=live&limit=200&view=history');
     // the Desk's own URLs (desk-sources.js SOURCES, T-1574 / T-2524): the Charts list reads exactly what the Desk reads
     const {SOURCES} = require('../lib/desk-logic/desk-sources.js');

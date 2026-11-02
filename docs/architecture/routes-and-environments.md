@@ -82,14 +82,17 @@ Every browser address names the service it reaches, by its compose name, **once*
   internal origin), and the write proxy forwards `servicePath(service, rest)`; `/api/service-write/<service>/<rest>` is
   the browser address without its `/api/<service>` (`/api/service-write/ideas/inbox/1/approve`,
   `/api/service-write/trades` for `POST /api/trades`, hence the optional catch-all `[[...path]]`).
-- **kept on purpose:** a resource named like its service, `/api/ideas/ideas/*` (the idea list; flattening collides with
-  `/api/ideas/status` and every `/api/ideas/<segment>/...`) and `/api/trades/trades` (the paper-trade log; flattening
-  collides with `POST /api/trades`).
+- **no resource is named like its service** (owner 2 Nov: "find similar duplication and fix"): the idea list
+  `/api/ideas/ideas/*` is `/api/ideas/list/*` (`/api/ideas/list`, `/api/ideas/list/{status,config,top,scan,
+  stock-profiles,why-quiet}`, `/api/ideas/list/{idea_id}/{review,chart,process}`; `list` is no other ideas route), the
+  paper-trade log `/api/trades/trades` is `/api/trades/paper-log` (GET and POST; `POST /api/trades` stays the accept of
+  a tracked setup) and the closed personal legs `/api/trades/personal/trades[/{id}]` are
+  `/api/trades/personal/closed[/{id}]`. No path segment after `/api/<service>` is `api` or the service's name.
 
 The old addresses are removed, not aliased. The access rules moved with them, endpoint for endpoint:
 `tests/ops/test_t2681_one_service_name.py` maps every route of broker, ideas and trades back to its old address and
 checks its class is unchanged (refused to anyone but the owner, served stripped, or open; for a write, whether a viewer
-may send it), and that no address repeats its service name.
+may send it), and that no address has `api` or its service name as a segment after `/api/<service>`, at any depth.
 
 **No clash with the web's own handlers.** The first segment after `/api/` is either a service name (`broker`, `ideas`,
 `trades`, `market-data`, `collector`) or a web handler, never both: `/api/broker/*`, `/api/ideas/*` and `/api/trades/*`
@@ -123,6 +126,9 @@ renamed private read can never become public) and `tests/ops/test_t2681_one_serv
 | service routes `/api/operations/*`, `/api/system/*`, `/api/market/{indices,quotes}`, `/api/providers/*` (ideas) | `/api/ideas/operations/*`, `/api/ideas/system/*`, `/api/ideas/market/{indices,quotes}`, `/api/ideas/providers/*` (T-2681) |
 | service route `/api/equity-ideas/*` (trades) | `/api/trades/equity-ideas/*` (T-2681) |
 | service routes `/broker/{kite,accounts,active}/*` (broker) | `/kite/*`, `/accounts/*`, `/active` (T-2681) |
+| `/api/ideas/ideas`, `/api/ideas/ideas/<path>` (the idea list and its sub-routes) | `/api/ideas/list`, `/api/ideas/list/<path>` (T-2681, 2 Nov) |
+| `/api/trades/trades` (the paper-trade log, GET and POST) | `/api/trades/paper-log` (T-2681, 2 Nov) |
+| `/api/trades/personal/trades[/{id}]` (closed personal legs) | `/api/trades/personal/closed[/{id}]` (T-2681, 2 Nov) |
 
 ## Routes: every way a browser request reaches a service
 
