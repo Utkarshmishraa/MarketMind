@@ -143,5 +143,10 @@ button.lanehead { cursor: pointer; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stateline[data-tone="bad"] { border-color: var(--crit); color: var(--crit); }
 .stateline[data-tone="warn"] { border-color: var(--act); color: var(--act); }
+/* T-2686: the scanner shortlist line (ScannerLine.jsx): a state line that unfolds to the picked stocks and their reasons */
+.scanline { flex: none; margin: 0 0 4px; padding: 3px 8px; border: 1px solid var(--line); border-radius: var(--radius); font-size: var(--f12); color: var(--text); }
+.scanline[data-tone="mute"] { color: var(--muted); }
+.scanline summary { cursor: pointer; }
+.scanlist { margin: 4px 0 2px; padding-left: 16px; overflow-wrap: break-word; }
 /* T-1645: a case step's Learn line (the header's Learn mode), as the old Desk's .dv-learn */
 .learn { margin: 6px 0 0; max-width: 72ch; color: var(--text); background: color-mix(in srgb, var(--ok) 12%, transparent); border: 1px solid color-mix(in srgb, var(--ok) 40%, transparent); border-radius: 6px; padding: 5px 9px; }

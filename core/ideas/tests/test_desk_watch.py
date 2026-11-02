@@ -362,6 +362,9 @@ def test_t540_route_adds_index_why_none_from_the_rule_levels(monkeypatch):
             assert symbol == "NIFTY 50"
             return _prev()
 
+        def scanner_view(self, now):   # T-2686: the Desk's scanner line (its own test: test_t2686_scanner_shortlist)
+            return {"state": "NONE", "picked": []}
+
     def body(ideas):
         app = FastAPI()
         app.include_router(build_router(Repo(), Store(ideas), Settings(), Service(), Insight()))

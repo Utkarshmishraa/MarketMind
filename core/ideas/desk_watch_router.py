@@ -6,6 +6,7 @@ ideas/desk_watch.py. T-1348 (owner 22 Oct ~15:00): the morning watchlist and "Op
 Reads only what the Orchestrator already has: the recorded NIFTY contexts (T-2144: nifty_contexts), the idea store, the Kite
 instrument list in memory (WatchMarket.snapshot, no Kite call), Insight on loopback (:8004, Kite-derived), the signal
 engine's indicators on loopback and the existing 1R budget. It never approves, orders, alerts or changes anything.
+T-2686: ``scanner`` = the ideas service's scanner shortlist (IdeasService.scanner_view), the Desk's scanner line.
 """
 from __future__ import annotations
 
@@ -166,6 +167,9 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
             out["rule_contract"]["reason"] = f"no contract: the bias is {bias.get('state', 'UNAVAILABLE').lower()}"
         # 3. T-540: why there is no index idea today (the staged rule's own levels; read-only; shown in the bias details)
         out["index_why_none"] = await _index_why_none(staged, now, today)
+        # 4. T-2686: the scanner shortlist (stage 1 of the ideas funnel): the Desk's 'Scanner: N stocks picked' line;
+        # the ideas service's last fast pass, labelled closed outside the session (in memory, no I/O)
+        out["scanner"] = ideas_service.scanner_view(now) if ideas_service is not None else None
         return out
 
     async def _index_why_none(staged, now, today) -> dict:

@@ -130,7 +130,9 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         # value or the yaml default, with its source), shown off-market too, when no pass runs
         timeliness = service.state.get("timeliness") or {}
         switches = await asyncio.to_thread(runtime_switches.view)
-        return {**service.state, "timeliness": {**timeliness, "bar_source": {**(timeliness.get("bar_source") or {}),
+        # T-2686: scanner = the stage-1 shortlist with whether the market is in session now ('Closed - last scan 15:29')
+        return {**service.state, "scanner": service.scanner_view(),
+                "timeliness": {**timeliness, "bar_source": {**(timeliness.get("bar_source") or {}),
                                                                              "switches": switches},
                                                  # T-2623: the idea list builds slower than slow_build_ms, newest last
                                                  "ideas_list": {"slow_build_ms": SLOW_BUILD_MS,
