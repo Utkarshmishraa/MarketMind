@@ -22,7 +22,7 @@ import {usePersonalActions, usePersonalTrades} from '@/hooks/usePersonalTrades';
 import {PageLayout, useGridCols} from '@/components/ui';
 import FoldHead from '@/components/ui/FoldHead';
 import {useFold} from '@/components/ui/use-viewer-prefs';
-import {newestTime} from '@/lib/ui-core/viewer-prefs.js';
+import {newestTime, readSeen, writeSeen} from '@/lib/ui-core/viewer-prefs.js';
 import {readLearn} from '@/components/shell/learn';
 import {useNow} from '../ui/use-now';
 import {useMonitorFeed} from '../alerts-global/monitor-feed';
@@ -341,7 +341,9 @@ function OwnerPersonalTrades({config}) {
   const sortByRisk = params?.get('sort') === 'risk';
   const [selectedId, setSelectedId] = useState(null);
   const [picked, setPicked] = useState(false);   // true once the user (or a ?trade= link) chose a row
-  const [viewed, setViewed] = useState(() => new Set());
+  // owner 2 Nov: the trades opened today survive a reload (REVIEW READY no longer comes back on every closed trade)
+  const seenStore = () => { try { return typeof window === 'undefined' ? null : window.localStorage; } catch { return null; } };
+  const [viewed, setViewed] = useState(() => readSeen(seenStore(), 'trades-review', istDay(new Date())));
   const [learn, setLearn] = useState(false);   // the shell's Learn mode (header ? menu), read once on mount
   useEffect(() => setLearn(readLearn()), []);
   const [period, setPeriod] = useState('month');
@@ -402,7 +404,7 @@ function OwnerPersonalTrades({config}) {
     const first = tab === 'today' ? riskFirst([...lanes.open, ...lanes.carried], ctx)[0] || lanes.closedToday[0] || null : lanes.closedToday[0] || lanes.earlier[0] || null;
     if (first && first.id !== selectedId) setSelectedId(first.id);
   }, [lanes, selectedId, picked, tab]);
-  const select = id => { setSelectedId(id); setPicked(true); setView('trade'); setViewed(v => new Set(v).add(id)); };
+  const select = id => { setSelectedId(id); setPicked(true); setView('trade'); setViewed(v => { const next = new Set(v).add(id); writeSeen(seenStore(), 'trades-review', istDay(new Date()), next); return next; }); };
 
   async function sync() {
     setSyncMsg('');
