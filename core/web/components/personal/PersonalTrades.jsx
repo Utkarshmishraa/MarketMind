@@ -174,7 +174,7 @@ function ListFooter({strip, demo, positionsError, reconcile, breakdown}) {
       <summary data-testid="reconcile-state" data-state={reconcile?.state || 'unavailable'} data-tone={tone}
         title={reconcile?.short ? `${reconcile.text}. ${reconcile.title}` : reconcile?.title || 'Kite positions not read yet.'}>Check against Kite: {reconcile?.short?.replace(/^Reconcile: /, '') || UNAVAILABLE}</summary>
       <p>{breakdown?.note || reconcile?.title || 'Kite positions not read yet.'}</p>
-      <div className={styles.breakdownScroll}><table aria-label="Kite versus the Trade Tracker by contract"><thead><tr><th>Contract</th><th>Kite</th><th>Tracker trade legs (oldest lots sold first)</th><th>Difference</th></tr></thead>
+      <div className={styles.breakdownScroll}><table aria-label="Kite versus your trade record by contract"><thead><tr><th>Contract</th><th>Kite</th><th>Your trade record legs (oldest lots sold first)</th><th>Difference</th></tr></thead>
         <tbody>{(breakdown?.rows || []).map(row => <tr key={row.symbol} data-contract={row.symbol}>
           <th scope="row">{row.name || row.symbol}</th>
           <td>{row.kite || row.symbol === 'Unallocated day P&L' ? exactMoney(row.kitePnl, {sign: true}) : 'not returned'}{row.kite ? <small> Qty {row.kite.qty ?? 'unknown'} · Avg {row.kite.avg == null ? 'not reported' : fixed(row.kite.avg)}</small> : null}</td>
@@ -215,7 +215,7 @@ const CLOSED_TODAY_EMPTY = {state: 'none', title: 'No trades closed today', reas
 const TRADE_ALERTS_EMPTY = {state: 'none', title: 'No alert on your trades today',
   reason: 'An alert shows here when an open trade nears its stop or target, or its exit time comes.', today: true};
 const openEmpty = strip => (strip?.lastSync ? {state: 'none', title: 'No open positions', reason: 'Kite reports nothing open right now.', today: true}
-  : {state: 'waiting', what: 'your Kite positions', reason: 'The Trade Tracker has not read Kite fills yet.'});
+  : {state: 'waiting', what: 'your Kite positions', reason: 'Your trade record has not read Kite fills yet.'});
 
 /** T-2507 C (design 8.2): Today's list. Needs you (stop reached, time exit, no stop, expires today, plan exit, early exit,
  * target hit) leads, then Open, Carried and Closed today. Open rows are by urgency then the biggest loss, or by the money
@@ -249,7 +249,7 @@ function TradesList(props) {
     {/* one fixed line (CLS 0): Sync now and the two red chips */}
     <div className={styles.lhead} role="group" aria-label="Status and filters" data-testid="pt-status" data-fixed-height="">
       <div className={`${styles.lline} ${styles.lactions}`}>
-        <button type="button" className={styles.pill} onClick={onSync} disabled={syncing} data-control="sync" title="Ask the Trade Tracker to read your Kite fills now">{syncing ? 'Syncing…' : 'Sync now'}</button>
+        <button type="button" className={styles.pill} onClick={onSync} disabled={syncing} data-control="sync" title="Ask MarketMind to read your Kite fills now">{syncing ? 'Syncing…' : 'Sync now'}</button>
         {RED_CHIPS.map(([k, label]) => <button key={k} type="button" className={styles.chip} data-tone="crit" data-filter={k} aria-pressed={filter === k}
           onClick={() => onFilter(filter === k ? 'all' : k)}>{label} {counts[k]}</button>)}
       </div>

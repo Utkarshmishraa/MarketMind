@@ -37,7 +37,7 @@ export function closedSentence(p = {}) {
   const money = isNum(p.net_since_entry) ? pnlWords(p.net_since_entry, 'after charges') : pnlWords(p.gross_since_entry, `before charges · ${plainText(p.gross_since_entry_basis) || 'basis unavailable'}`);
   const r = isNum(p.r_net) ? fmtTradeR(p.r_net) : isNum(p.r_gross) ? `${fmtTradeR(p.r_gross)} before charges` : `trade R ${UNKNOWN}: no stop recorded at entry`;
   const charges = isNum(p.charges_since_entry) ? `${exactMoney(p.charges_since_entry)} charges (${plainText(p.charges_since_entry_basis) || 'basis unavailable'})`
-    : `charges ${UNAVAILABLE}: ${plainText(p.charges_since_entry_reason) || 'Trade Tracker did not provide a charges reason'}`;
+    : `charges ${UNAVAILABLE}: ${plainText(p.charges_since_entry_reason) || 'Your trade record did not provide a charges reason'}`;
   return `${did} — ${money} (${charges}; ${r}).`;
 }
 
