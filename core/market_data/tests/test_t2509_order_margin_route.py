@@ -2,7 +2,7 @@
 one contract.
 
 Old code: market-data had no such route (404) and no market_data.order_margin; the calculation ran in the broker
-service (GET /broker/kite/order-margin) under its T-1520 gateway exception. Now it goes through market-data's Kite
+service (GET /kite/order-margin) under its T-1520 gateway exception. Now it goes through market-data's Kite
 client: the session file, the rejected-token memory, the endpoint-class queue and the shared limiter. SIMULATED Kite
 (a fake async client), no network, no credentials beyond fixture strings. The safety part: the only Kite request the
 route can make is one POST to /margins/orders (the approved calculation); no order path is reachable and nothing of

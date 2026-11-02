@@ -118,7 +118,7 @@ def test_403_maps_to_503_session_message(monkeypatch):
     app.include_router(broker_controller.router)
     real = bp.positions
     monkeypatch.setattr(bp, "positions", lambda: real(kite(status=403)))
-    response = TestClient(app).get("/broker/kite/positions")
+    response = TestClient(app).get("/kite/positions")
     assert response.status_code == 503
     assert response.json()["detail"] == "Kite session not valid on this machine today (T-207)"
 
@@ -127,7 +127,7 @@ def test_unconfigured_is_503(monkeypatch):
     monkeypatch.setattr(bp.kite_auth_service, "_read_env", lambda key: "")
     app = FastAPI()
     app.include_router(broker_controller.router)
-    assert TestClient(app).get("/broker/kite/positions").status_code == 503
+    assert TestClient(app).get("/kite/positions").status_code == 503
 
 
 CSV = ("symbol,isin,trade_date,exchange,segment,series,trade_type,auction,quantity,price,trade_id,order_id,"
@@ -159,16 +159,16 @@ def test_import_route_cross_site_guard_and_account_fallback(monkeypatch):
     install_cross_site_guard(app)
     client = TestClient(app)
     files = {"file": ("tradebook.csv", CSV.encode(), "text/csv")}
-    refused = client.post("/broker/kite/tradebook/import", files=files, headers={"Origin": "https://evil.example"})
+    refused = client.post("/kite/tradebook/import", files=files, headers={"Origin": "https://evil.example"})
     assert refused.status_code == 403
     # Kite session invalid and nothing stored yet -> no account to attach the import to -> 503, never a guess.
     monkeypatch.setattr(bp, "_timeout", lambda: 1)
     monkeypatch.setattr(bp, "_account_from_profile", lambda c, h: (_ for _ in ()).throw(bp.KiteSessionInvalid("x")))
-    assert client.post("/broker/kite/tradebook/import", files=files).status_code == 503
+    assert client.post("/kite/tradebook/import", files=files).status_code == 503
     bp.import_tradebook(CSV.encode(), "only-account")
-    ok = client.post("/broker/kite/tradebook/import", files=files)
+    ok = client.post("/kite/tradebook/import", files=files)
     assert ok.status_code == 200 and ok.json()["duplicates"] == 2
-    hist = client.get("/broker/kite/trades/history", params={"from": "2026-10-01", "to": "2026-10-02"})
+    hist = client.get("/kite/trades/history", params={"from": "2026-10-01", "to": "2026-10-02"})
     assert hist.status_code == 200 and len(hist.json()["pairs"]) == 1
 
 

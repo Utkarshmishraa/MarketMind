@@ -31,7 +31,7 @@ from trades.storage import TradeRepository
 BASE = "http://localhost:8001"
 FRI = date(2026, 10, 23)            # a trading day (CAS era)
 SAT = date(2026, 10, 24)
-ACCOUNT = ("/broker/kite/positions", "/broker/kite/gtts", "/broker/kite/trade-journal")
+ACCOUNT = ("/kite/positions", "/kite/gtts", "/kite/trade-journal")
 
 
 def ist(day: date, hhmm: str) -> datetime:
@@ -119,7 +119,7 @@ def test_active_routes_label_the_last_price(tmp_path, monkeypatch):
     monkeypatch.setattr(pt, "quiet_since", lambda now, cfg: ist(FRI, "15:40"))
     client = TestClient(create_app(repo))
     assert [i["price_state"] for i in client.get("/api/trades/active").json()["items"]] == ["market closed"]
-    assert [i["price_state"] for i in client.get("/api/equity-ideas/active").json()["items"]] == ["market closed"]
+    assert [i["price_state"] for i in client.get("/api/trades/equity-ideas/active").json()["items"]] == ["market closed"]
 
 
 # ── #4 INTRADAY ends at the close ─────────────────────────────────────────────────────────────────────────────
@@ -149,12 +149,12 @@ class Account:
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
         self.calls.append(path)
-        if path == "/broker/kite/positions":
+        if path == "/kite/positions":
             if self.down:
                 return httpx.Response(503, json={"detail": "Kite session not valid"})
             return httpx.Response(200, json={"status": "AVAILABLE", "as_of": self.clock.isoformat(),
                                              "open": [], "net": [], "day": []})
-        if path in ("/broker/kite/gtts", "/broker/kite/trade-journal"):
+        if path in ("/kite/gtts", "/kite/trade-journal"):
             return httpx.Response(200, json={"status": "AVAILABLE", "items": [], "as_of": self.clock.isoformat()})
         return httpx.Response(404)
 
@@ -207,7 +207,7 @@ def test_after_the_close_reads_until_positions_are_final_then_stops(tracker):
     _worker_passes(tr, account, ist(FRI, "15:41"), 4)   # 15:41 to 19:41
     final = pt.positions_final_at(ist(FRI, "17:00"), tr.cfg)
     assert final == ist(FRI, "16:05")
-    reads = [c for c in account.calls if c == "/broker/kite/positions"]
+    reads = [c for c in account.calls if c == "/kite/positions"]
     assert len(reads) == 3                              # 15:41, 15:56, 16:11 (the first read after final)
     assert personal_rules._parse(tr.state["last_ok_sync_at"]) >= final
 

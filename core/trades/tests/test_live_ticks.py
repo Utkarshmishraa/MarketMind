@@ -65,7 +65,7 @@ def test_a_tick_through_the_stop_raises_stop_hit_on_the_tick_without_a_rest_read
     tracker, upstream, _ = setup
     run(sync(upstream, tracker, NOW))                                  # position open, levels (stop 42) known
     tracker.feed = connected_feed()
-    reads = upstream.count("/broker/kite/positions")
+    reads = upstream.count("/kite/positions")
     at = NOW + timedelta(seconds=30)
     fresh = tracker.feed.apply(tick_payload(1, 41.5, at))              # through the stop on the stream
     checked = run(tracker.on_ticks(fresh, now=at + timedelta(milliseconds=300)))
@@ -73,7 +73,7 @@ def test_a_tick_through_the_stop_raises_stop_hit_on_the_tick_without_a_rest_read
     hit = [e for e in upstream.inbox if e["event_type"] == "STOP_HIT"][0]          # delivered at once
     assert hit["price"] == 41.5 and hit["price_source"] == WS_SOURCE and hit["quote_basis"] == "KITE_TICK_TIME"
     assert hit["latency_seconds"] == 0.3                                # Kite tick time -> emitted, not the server's
-    assert upstream.count("/broker/kite/positions") == reads           # no extra REST call on the tick path
+    assert upstream.count("/kite/positions") == reads           # no extra REST call on the tick path
     view = tracker.positions(NOW)["items"][0]
     assert view["ltp"] == 41.5 and view["price_source"] == WS_SOURCE
 
@@ -213,7 +213,7 @@ def test_tick_to_inbox_within_one_second_through_the_worker(setup, monkeypatch):
     asyncio.run(drive())
     assert "at" in inbox_at, "STOP_HIT never reached the inbox"
     assert inbox_at["at"] - sent["at"] < 1.0
-    assert upstream.count("/broker/kite/positions") == 1                # only the initial REST read
+    assert upstream.count("/kite/positions") == 1                # only the initial REST read
 
 
 def test_live_tick_respects_the_quote_age_limit():

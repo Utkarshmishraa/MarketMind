@@ -1,9 +1,9 @@
 """T-1661 dev perf capture: page, browser-read and service API timings against their budgets (one system, one rule).
 
-Three kinds of item, one answer (GET /api/operations/slow, contract docs/ARCHITECTURE.md section 11):
+Three kinds of item, one answer (GET /api/ideas/operations/slow, contract docs/ARCHITECTURE.md section 11):
 
 * ``page``  the settled time of a page view (from the web app's beacon, core/web/lib/page-timing.js: one
-            ``page_timing`` event per view, service CLIENT, through POST /api/operations/events):
+            ``page_timing`` event per view, service CLIENT, through POST /api/ideas/operations/events):
                 data = {page: '/market-insight', view: load | route, settled, settled_ms, reads_total,
                         reads: [{path, duration_ms, size_bytes, count}]}   (slowest first, at most maxReadsPerView)
 * ``read``  one /api/* read as the browser saw it (the same events' reads); never a long-lived
@@ -280,7 +280,7 @@ def _samples(rows: list[dict], api_rows: list[tuple], capture: dict | None = Non
 def slow_model(rows: list[dict[str, Any]], capture: dict, now: datetime,
                api_rows: list[tuple] | None = None, over_since: dict[str, str] | None = None,
                start: dict[str, Any] | None = None) -> dict[str, Any]:
-    """GET /api/operations/slow: every page, browser read and service route over budget in either window, INCIDENTs
+    """GET /api/ideas/operations/slow: every page, browser read and service route over budget in either window, INCIDENTs
     first, then by p95 / budget (contract: docs/ARCHITECTURE.md section 11). ``over_since`` (kept by the caller between calls,
     updated here): when each INCIDENT began, the start of the short window in which it was first seen, so ``over_s`` grows
     while it lasts; an item that is no longer an INCIDENT is dropped from it.

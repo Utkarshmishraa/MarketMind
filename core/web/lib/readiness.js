@@ -1,5 +1,5 @@
 // T-2509 W (design 8.1 Readiness): the web READER of the one readiness answer. The server computes it once
-// (core/ideas/header_facts.py readiness, served on GET /api/operations/board as header.readiness: {state READY|FIX,
+// (core/ideas/header_facts.py readiness, served on GET /api/ideas/operations/board as header.readiness: {state READY|FIX,
 // count, watch_count, worst {id, words, fix_href}, items[{id, title, level act|watch|info, words, fix_href,
 // valid_until?}]}); the header's Ready chip and System › Health only turn it into words and tones here. No check is
 // computed in the browser: a board without header.readiness (an older decisions service answering during a rolling

@@ -183,7 +183,7 @@ function Get-MmWatchVerdict {
 
 # T-2629: the ideas status through the web front door (front-door-routes.json: /api/ideas -> the ideas service, whose
 # route is /api/ideas/ideas/status). Test-DeployEvidence.ps1 checks it is a read the front door serves (T-2508 list).
-$MmIdeasStatusPath = '/api/ideas/api/ideas/ideas/status'
+$MmIdeasStatusPath = '/api/ideas/ideas/status'
 
 function Read-MmDecisionsSample {
     # T-1493: one read-only sample for Get-MmWatchVerdict: GET <base>$MmIdeasStatusPath through the web front

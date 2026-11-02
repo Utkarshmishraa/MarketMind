@@ -23,7 +23,7 @@ RETIRED = {
     ("GET", "/api/ideas/market/nifty"),
     ("GET", "/api/ideas/breadth"),
     ("GET", "/api/ideas/providers"),
-    ("GET", "/api/providers/insight/market/indices"),
+    ("GET", "/api/ideas/providers/insight/market/indices"),
 }
 KEPT = {
     ("GET", "/api/ideas/history"),

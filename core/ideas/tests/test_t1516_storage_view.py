@@ -1,4 +1,4 @@
-"""T-1516 System > Storage, the read model: GET /api/operations/storage from the host's storage.json (fixture body):
+"""T-1516 System > Storage, the read model: GET /api/ideas/operations/storage from the host's storage.json (fixture body):
 urgency (a failed or old copy and low disk headroom = act now, first), growth per day from the daily samples, a store
 holding more days than its rule, a missing store, the survey file missing, the cache and the route."""
 from __future__ import annotations
@@ -197,7 +197,7 @@ def test_storage_view_cached_off_loop_and_served(tmp_path):
     assert view.builds == 2
     app = FastAPI()
     app.include_router(sv.build_router(sv.StorageView(tmp_path / "absent.json", now=lambda: NOW)))
-    got = TestClient(app).get("/api/operations/storage").json()
+    got = TestClient(app).get("/api/ideas/operations/storage").json()
     assert got["schema"] == "mm.storage_view.v1" and got["level"] == "check" and got["problems"]
 
 

@@ -40,14 +40,12 @@ export const PEER_TTL_MS = 3500;     // a tab silent this long has gone
 export const JOIN_MS = 150;          // a new tab listens this long for older tabs before it opens the event stream
 export const LEADER_WAIT_MS = 10000; // a follower whose leader has not answered by then fetches itself
 const MAX_CACHED = 96;               // answers kept per tab (the oldest go first; a page reads a few dozen URLs)
-const PROXY_API = /^\/api\/ideas(\/api\/(ideas|operations|market|providers)\/)/;
 
-/** The browser-wide key of a GET: same-origin path + query; the web's proxy path and the Desk's path of one Orchestrator
- * read are the same key (both reach the same backend through this origin). */
+/** The browser-wide key of a GET: same-origin path + query (T-2681: every page and the Desk spell one ideas read the same
+ * way, /api/ideas/<route>, so no second spelling is folded in). */
 export function canonicalKey(url, origin = '') {
-  let u = String(url);
-  if (origin && u.startsWith(origin)) u = u.slice(origin.length);
-  return u.replace(PROXY_API, '$1');
+  const u = String(url);
+  return origin && u.startsWith(origin) ? u.slice(origin.length) : u;
 }
 
 /** T-1651: the browser's ONE Orchestrator event stream URL: the orchestrator proxy + desk-poll.js EVENTS_PATH. */

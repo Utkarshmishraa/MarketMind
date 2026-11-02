@@ -1,6 +1,6 @@
 """Personal trades (source PERSONAL): track the user's own broker positions against MIA rule levels.
 
-Evidence and decision support only. The Tracker reads positions from the server (`GET /broker/kite/positions`,
+Evidence and decision support only. The Tracker reads positions from the server (`GET /kite/positions`,
 which itself only reads Kite), asks the Orchestrator for MIA rule levels (`POST /api/ideas/levels`), and
 records events. It never places, modifies or cancels anything, never approves anything and makes no trading
 decision: every event goes to the Orchestrator approval inbox as category PERSONAL_TRADE. Personal trades are
@@ -613,7 +613,7 @@ class PersonalTracker(LivePriceMixin):
 
     async def _fetch_positions(self, client: httpx.AsyncClient) -> dict:
         _local(self.cfg.server_base)
-        response = await client.get(self.cfg.server_base + "/broker/kite/positions")
+        response = await client.get(self.cfg.server_base + "/kite/positions")
         if response.status_code != 200:
             try:
                 detail = response.json().get("detail")
@@ -711,7 +711,7 @@ class PersonalTracker(LivePriceMixin):
     async def _fetch_gtts(self, client) -> dict:
         _local(self.cfg.server_base)
         try:
-            response = await client.get(self.cfg.server_base + "/broker/kite/gtts")
+            response = await client.get(self.cfg.server_base + "/kite/gtts")
             response.raise_for_status()
             body = response.json()
             if isinstance(body, dict) and body.get("status") == "AVAILABLE" and isinstance(body.get("items"), list):
@@ -894,11 +894,11 @@ class PersonalTracker(LivePriceMixin):
         return converted
 
     async def _stored_fills(self, client: httpx.AsyncClient, session: str) -> list[dict | None] | None:
-        """The server's stored broker fills of ``session`` (read-only GET /broker/kite/trade-journal?session_date=),
+        """The server's stored broker fills of ``session`` (read-only GET /kite/trade-journal?session_date=),
         parsed (fills_basis.parse_fill: an unusable fill is None); None when the store could not be read."""
         try:
             _local(self.cfg.server_base)
-            response = await client.get(self.cfg.server_base + "/broker/kite/trade-journal",
+            response = await client.get(self.cfg.server_base + "/kite/trade-journal",
                                         params={"session_date": session})
             body = response.json() if response.status_code == 200 else None
         except (httpx.HTTPError, ValueError):
@@ -924,7 +924,7 @@ class PersonalTracker(LivePriceMixin):
         Tracker then keeps Kite's position figures and every fills-derived number is unknown (never 0)."""
         try:
             _local(self.cfg.server_base)
-            response = await client.get(self.cfg.server_base + "/broker/kite/trade-journal")
+            response = await client.get(self.cfg.server_base + "/kite/trade-journal")
             if response.status_code != 200:
                 return None
             body = response.json()
@@ -1206,7 +1206,7 @@ class PersonalTracker(LivePriceMixin):
     async def _repair_carry_in(self, client: httpx.AsyncClient, stored: dict[str, dict], now: datetime,
                                today: str) -> None:
         """T-2168 (b): a leg carried into ``today`` whose realised part from earlier sessions is unknown gets it from
-        the server's stored broker fills of those sessions (read-only GET /broker/kite/trade-journal?session_date=),
+        the server's stored broker fills of those sessions (read-only GET /kite/trade-journal?session_date=),
         FIFO from the leg's first fill (fills_basis.build_legs), once, audited in ``repair_history`` (the T-407 way:
         the previous value is kept; nothing is hand-edited). Only when the fills identify the leg: one OPEN leg on the
         record's side whose open quantity is Kite's overnight quantity and which started in the record's session at or
@@ -2193,7 +2193,7 @@ class PersonalTracker(LivePriceMixin):
 
         Design: The server pushes a body-less "read now" after a new Kite token is saved, and the read itself stays in this
         worker, so the Tracker remains the only positions reader (R-110) and every Kite call still goes through the server
-        and its shared kite_limiter. Chosen over the Tracker polling the server's /broker/kite/status for connectedSince,
+        and its shared kite_limiter. Chosen over the Tracker polling the server's /kite/status for connectedSince,
         which would add a status read every 3 s (and a live Kite profile check whenever its 5 min cache expires).
         Debounced by PERSONAL_SYNC_MIN_SECONDS: repeated logins inside that window add no read."""
         import time as _time

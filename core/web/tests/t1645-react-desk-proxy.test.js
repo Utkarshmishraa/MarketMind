@@ -22,13 +22,13 @@ describe('T-1645 React Desk URL rule', () => {
     beforeEach(() => { globalThis.window = {}; });
     afterEach(() => { delete globalThis.window; });
     it('reads through the orchestrator proxy prefix', () => {
-      expect(deskApi('/picks')).toBe('/api/ideas/api/ideas/picks');
-      expect(deskApi()).toBe('/api/ideas/api/ideas');
-      expect(deskSource('monitor')).toBe(`/api/ideas${DESK_SOURCES.monitor.url}`);
-      expect(deskUrl('/api/operations/summary')).toBe('/api/ideas/api/operations/summary');
+      expect(deskApi('/picks')).toBe('/api/ideas/picks');
+      expect(deskApi()).toBe('/api/ideas');
+      expect(deskSource('monitor')).toBe(DESK_SOURCES.monitor.url);   // T-2681: the Desk's path is the browser's
+      expect(deskUrl('/api/ideas/operations/summary')).toBe('/api/ideas/operations/summary');
     });
     it('writes go to the service-write proxy by the proxy prefix, not the framed Desk rule', () => {
-      expect(serviceWritePath('POST', deskApi('/inbox/25100/approve'))).toBe('/api/service-write/ideas/api/ideas/inbox/25100/approve');
+      expect(serviceWritePath('POST', deskApi('/inbox/25100/approve'))).toBe('/api/service-write/ideas/inbox/25100/approve');
       expect(serviceWritePath('GET', deskApi('/picks'))).toBeNull();
     });
   });

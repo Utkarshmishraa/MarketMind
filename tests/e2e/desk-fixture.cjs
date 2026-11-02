@@ -353,10 +353,10 @@ function handle(req, res) {
     {decision_id: 'SIM-e0', created_at: iso(40), decision: 'CONTEXT', risk: {status: 'ALLOWED'}, trade_setup: null}]});   // T-1607
   if (p === '/api/ideas/health') return json(res, {orchestrator: 'healthy', server: 'healthy', insight: 'disabled', tracker: 'unavailable'});
   if (p === '/api/ideas/batch-health') return json(res, {alerts: [{severity: 'WARNING', job: 'SIMULATED bhavcopy', at: iso(600), attempts: 2, message: 'SIMULATED source late'}]});
-  if (p === '/api/operations/summary') return json(res, {latest_batch: {services: [{service: 'ideas', status: 'UP', probe_ms: 12, runtime: {working_set_bytes: 104857600}, cpu_percent_one_core: 3}, {service: 'notifier', status: 'NOT_DEPLOYED'}]},
+  if (p === '/api/ideas/operations/summary') return json(res, {latest_batch: {services: [{service: 'ideas', status: 'UP', probe_ms: 12, runtime: {working_set_bytes: 104857600}, cpu_percent_one_core: 3}, {service: 'notifier', status: 'NOT_DEPLOYED'}]},
     request_metrics: {ideas: {sample_size: 40, p50_ms: 5, p95_ms: 30, p99_ms: 60, errors: 0}}});
-  if (p === '/api/operations/events') return json(res, {items: [{at: iso(1), service: 'ideas', path: '/monitor', ms: 6, status: 200}]});
-  if (p === '/api/operations/batch' && req.method === 'POST') { posts.push({path: p}); return json(res, {ok: true}); }   // T-1607 (SIMULATED)
+  if (p === '/api/ideas/operations/events') return json(res, {items: [{at: iso(1), service: 'ideas', path: '/monitor', ms: 6, status: 200}]});
+  if (p === '/api/ideas/operations/batch' && req.method === 'POST') { posts.push({path: p}); return json(res, {ok: true}); }   // T-1607 (SIMULATED)
   // T-1850: one OPEN alert candidate (REPLAY / SIMULATED) whose Approve is refused until the forward paper track exists;
   // a decision POST is recorded in posts
   if (p === '/api/ideas/alert-review/candidates') return json(res, {label: 'REPLAY / SIMULATED', ideas: [],

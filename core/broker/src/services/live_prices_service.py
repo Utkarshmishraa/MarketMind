@@ -122,7 +122,7 @@ def _orchestrator_quote(instruments: list[str], session_end: datetime | None = N
         batch = instruments[offset : offset + 50]
         try:
             response = httpx.get(
-                f"{_ORCHESTRATOR_BASE}/api/market/quotes",
+                f"{_ORCHESTRATOR_BASE}/api/ideas/market/quotes",
                 params=[("symbols", instrument) for instrument in batch],
                 timeout=8,
             )

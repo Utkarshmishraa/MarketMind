@@ -141,7 +141,7 @@ def test_t2584_the_operations_board_is_warmed_as_the_shell_route_asks():
     """T-2584: the header strip's /api/shell/health (web server) forwards ideas' operations board; the warm asks for
     the same path."""
     route = (DESK_SOURCES.parents[2] / "app" / "api" / "shell" / "health" / "route.js").read_text(encoding="utf-8")
-    assert ("ops_board", "/api/operations/board") in startup_warm.WARM_READS
+    assert ("ops_board", "/api/ideas/operations/board") in startup_warm.WARM_READS
     for name, path in startup_warm.SHELL_READS:
         assert f"${{serverBackend('ideas')}}{path}`" in route, f"{name}: {path} is not the shell route's read"
 
@@ -157,7 +157,7 @@ def test_t2584_after_the_start_up_warm_the_first_board_read_computes_nothing(war
         assert ready["startup_warm"]["reads"]["ops_board"]["status"] == 200
         board = c.app.state.ops_board
         assert board is not None and board.computations == 1
-        first = c.get("/api/operations/board")
+        first = c.get("/api/ideas/operations/board")
         assert first.status_code == 200 and first.json()["schema"] == "mm.operations_board.v1"
         assert board.computations == 1                    # answered from the warm build
 

@@ -93,7 +93,7 @@ def test_operations_accepts_batch_services_and_filters_alerts(tmp_path):
     assert len(ops.events()) == 4
     app = FastAPI()
     app.include_router(ops.router())
-    body = TestClient(app).get("/api/operations/events", params={"event": "batch_job_failed"}).json()
+    body = TestClient(app).get("/api/ideas/operations/events", params={"event": "batch_job_failed"}).json()
     assert [i["event_id"] for i in body["items"]] == ["a"]
 
 

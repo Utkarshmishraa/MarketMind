@@ -47,14 +47,14 @@ export async function openNew(page: Page, fx: DeskFixture, {query = '', override
     if (own && typeof own === 'object' && '__fulfill' in own) return route.fulfill((own as {__fulfill: Parameters<typeof route.fulfill>[0]}).__fulfill);
     if (own !== undefined) return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(own)});
     if (isDeskMonitor(u)) return route.fulfill(frozen(fx));
-    return route.fulfill({response: await route.fetch({url: `${fx.base}${u.pathname.slice(PROXY.length)}${u.search}`})});
+    return route.fulfill({response: await route.fetch({url: `${fx.base}${u.pathname}${u.search}`})});
   };
   const fixtureOrigin = new URL(fx.base).origin;
   await page.route(u => u.origin !== fixtureOrigin && /^\/(?:api\/orchestrator|mia-backend)\//.test(u.pathname), route => {
     fx.stray.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
     return route.fulfill({status: 404, contentType: 'application/json', body: '{"detail":"framed Desk path"}'});
   });
-  await page.route(u => /^\/api\/ideas\/api\/(ideas|operations)\//.test(u.pathname), toFixture);
+  await page.route(u => u.origin !== fixtureOrigin && u.pathname.startsWith(`${PROXY}/`), toFixture);
   await page.clock.setFixedTime(fixedTime ?? new Date(T0));
   await page.goto(`/orchestrator${query}`);
 }

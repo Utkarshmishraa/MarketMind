@@ -25,11 +25,11 @@ afterEach(() => {
 describe('host guard is on by default (DNS rebinding)', () => {
   it('refuses a rebinding page whose Origin equals its own foreign Host, for reads and writes', async () => {
     vi.stubEnv('MIA_HOST_GUARD', '');
-    const write = await middleware(request('/api/broker/broker/kite/credentials', {
+    const write = await middleware(request('/api/broker/kite/credentials', {
       method: 'POST', host: 'rebind.example:3300', origin: 'http://rebind.example:3300', site: 'same-origin',
     }));
     expect(write.status).toBe(403);
-    const read = await middleware(request('/api/broker/broker/kite/margins', {
+    const read = await middleware(request('/api/broker/kite/margins', {
       host: 'rebind.example:3300', site: 'same-origin',
     }));
     expect(read.status).toBe(403);
@@ -53,7 +53,7 @@ describe('host guard is on by default (DNS rebinding)', () => {
 
 describe('proxied backend writes are checked before the Origin rewrite', () => {
   it('refuses a foreign Origin on a service proxy even without Sec-Fetch-Site (older browsers)', async () => {
-    const response = await middleware(request('/api/broker/broker/kite/complete', {
+    const response = await middleware(request('/api/broker/kite/complete', {
       method: 'POST', origin: 'http://evil.example',
     }));
     expect(response.status).toBe(403);
@@ -62,11 +62,11 @@ describe('proxied backend writes are checked before the Origin rewrite', () => {
 
   it('still rewrites a same-origin write for the backend', async () => {
     // T-1768: only the PC itself writes, so the same-origin write comes from the loopback host (the tailnet host is view only)
-    const response = await middleware(request('/api/ideas/api/ideas/inbox', {
+    const response = await middleware(request('/api/ideas/inbox', {
       method: 'POST', host: 'localhost:3300', origin: 'http://localhost:3300', site: 'same-origin',
     }));
     // T-1190: a write is rewritten to the Node proxy that attaches the service token, with the loopback Origin
-    expect(response.headers.get('x-middleware-rewrite')).toBe('http://localhost:3300/api/service-write/ideas/api/ideas/inbox');
+    expect(response.headers.get('x-middleware-rewrite')).toBe('http://localhost:3300/api/service-write/ideas/inbox');
     expect(response.headers.get('x-middleware-request-origin')).toBe('http://127.0.0.1:3000');
   });
 });

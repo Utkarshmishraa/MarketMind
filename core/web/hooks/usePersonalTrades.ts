@@ -35,7 +35,7 @@ type Range = {from?: string; to?: string};
 const PERSONAL_POLL = {refetchIntervalInBackground: false, refetchOnWindowFocus: true, retry: false, staleTime: 0} as const;
 
 // T-796: Kite's own Positions view (read-only), to show its figures beside MIA's legs and reconcile the day total
-export const loadKitePositions = () => getJson(`${serverBaseUrl()}/broker/kite/positions`, {maxAgeMs: 12_000});
+export const loadKitePositions = () => getJson(`${serverBaseUrl()}/kite/positions`, {maxAgeMs: 12_000});
 export function kitePositionsQuery() {
   return {queryKey: QUERY_KEYS.kitePositions, queryFn: loadKitePositions, ...PERSONAL_POLL,
     refetchInterval: () => sessionPeriod(15_000)};

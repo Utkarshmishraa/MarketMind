@@ -37,7 +37,7 @@ async def fetch_margins(cfg: dict) -> tuple[dict | None, str | None]:
     # In the isolated Compose network, 127.0.0.1 refers to this container.
     # Validate the configured value above, then use the server's private service DNS.
     if os.getenv("MARKETMIND_DOCKER_NETWORK") == "1":
-        url = "http://broker:8000/broker/kite/margins"
+        url = "http://broker:8000/kite/margins"
     async def call(timeout: float):   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
         async with service_client(timeout) as client:
             return await client.get(url)

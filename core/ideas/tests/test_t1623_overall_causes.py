@@ -1,6 +1,6 @@
 """T-1623: the board header names the part behind header.overall (header.causes).
 
-Live 24 Oct (Saturday, 387f5b60): /api/system/status said overall FAULT because the Kite login had expired (source
+Live 24 Oct (Saturday, 387f5b60): /api/ideas/system/status said overall FAULT because the Kite login had expired (source
 "kite"), every service card said OK and the System tile read "Fault · Market data" (the slowing card), so the tile and
 the Market data card disagreed. The sources below are copied from that live answer (statuses, Kite alarm text).
 Fails on the old board: header had no "causes".

@@ -61,7 +61,7 @@ PAGE_READS: tuple[tuple[str, str], ...] = (
 # AI summary up to OPS_BOARD_AI_TIMEOUT_SECONDS); with no page open in the start window that first read landed on a
 # browser outside it. The warm builds it, exactly as the web server asks.
 SHELL_READS: tuple[tuple[str, str], ...] = (
-    ("ops_board", "/api/operations/board"),
+    ("ops_board", "/api/ideas/operations/board"),
 )
 WARM_READS: tuple[tuple[str, str], ...] = DESK_READS + PAGE_READS + SHELL_READS
 Getter = Callable[[str, str], Awaitable[int]]

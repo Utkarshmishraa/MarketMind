@@ -167,7 +167,7 @@ class ApiTests(unittest.TestCase):
             app = create_app(settings, repository, market=market)
             with TestClient(app) as test_client:
                 status = test_client.get(
-                    "/api/providers/insight/status",
+                    "/api/ideas/providers/insight/status",
                 )
             asyncio.run(client.aclose())
 

@@ -1,5 +1,5 @@
 """T-1516 (owner 23 Oct 2026: "we are not getting any details on how data storage is working, how many days of data is
-being stored, all those details are missing on System"): GET /api/operations/storage, the read model of System > Storage.
+being stored, all those details are missing on System"): GET /api/ideas/operations/storage, the read model of System > Storage.
 
 Where the facts come from (read-only, nothing here writes):
   * the host watchdog (deploy/docker/watchdog.py storage_step) runs core/data_backup/storage_survey.py in a throwaway
@@ -399,7 +399,7 @@ def build_router(view: StorageView | None = None) -> APIRouter:
     state_dir = Path(os.getenv("MARKETMIND_STATE_DIR", "/var/lib/marketmind"))
     storage = view or StorageView(state_dir / "storage.json")
 
-    @router.get("/api/operations/storage")
+    @router.get("/api/ideas/operations/storage")
     async def get_storage() -> dict[str, Any]:
         """T-1516: what each data store holds, how many days, size, growth, retention, the copies and disk headroom."""
         return await storage.get()

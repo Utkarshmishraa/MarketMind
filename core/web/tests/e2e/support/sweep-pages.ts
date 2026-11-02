@@ -44,7 +44,7 @@ const FAMILIES = {state: 'OK', config_version: 'e19781d65813', run: {run_id: 'r1
 const PAPER = (kind: string) => ({status: 'OK', kind, live_rows: 198, min_n: 30, freshness: {stale: false}, sessions: ['2026-10-21', '2026-10-22'], runs: [{built_at: iso(3600_000)}],
   cells: [{family: kind === 'LIVE' ? 'STAGED_BREAKOUT' : 'REPLAY_BREAKOUT', rule_version: 'r3', gate_verdict: 'PASS', split: kind === 'LIVE' ? 'HOLDOUT' : 'REPLAY', status: 'INSUFFICIENT_SAMPLE', n: 3, hits: 2, min_n: 30}]});
 
-// T-2124: GET /api/operations/data-collection in the service's shape (fixture: off-market, one gap, a stale layer)
+// T-2124: GET /api/ideas/operations/data-collection in the service's shape (fixture: off-market, one gap, a stale layer)
 const DATA_COLLECTION = {schema: 'mm.data_collection.v1', computed_at: iso(20_000), phase: 'closed', phase_text: 'Market closed: the last good data',
   level: 'act', headline: 'Act now: INDIA VIX (daily)', window: {sessions: 20, from: '2026-09-29', to: '2026-10-22', history_to: '2026-10-22'},
   datasets: [
@@ -56,14 +56,14 @@ const DATA_COLLECTION = {schema: 'mm.data_collection.v1', computed_at: iso(20_00
 
 export async function mockSystem(page: Page) {
   await mockShell(page);
-  await page.route('**/api/operations/board', r => r.fulfill(json({...BOARD_AI_ON, computed_at: iso(5_000)})));
+  await page.route('**/api/ideas/operations/board', r => r.fulfill(json({...BOARD_AI_ON, computed_at: iso(5_000)})));
   await page.route('**/api/ideas/batch-health', r => r.fulfill(json(BATCH)));
   await page.route('**/operations/batches', r => r.fulfill(json(OPS_BATCHES)));
   await page.route('**/batch/daily', r => r.fulfill(json({items: []})));
   await page.route('**/system/links', r => r.fulfill(json({items: [{name: 'Orchestrator', status: 'UP', ms: 12}], observed_at: iso(20_000)})));
   await page.route('**/api/ideas/strategy-register*', r => r.fulfill(json(REGISTER)));
-  await page.route('**/api/operations/storage', r => r.fulfill(json(STORAGE)));   // T-1516: the service's real answer (fixture)
-  await page.route('**/api/operations/data-collection', r => r.fulfill(json(DATA_COLLECTION)));   // T-2124 (fixture)
+  await page.route('**/api/ideas/operations/storage', r => r.fulfill(json(STORAGE)));   // T-1516: the service's real answer (fixture)
+  await page.route('**/api/ideas/operations/data-collection', r => r.fulfill(json(DATA_COLLECTION)));   // T-2124 (fixture)
   await page.route('**/ai/model', r => r.fulfill(json({state: 'loaded', checked_at: iso(30_000), models: [{name: 'qwen2.5:7b-instruct'}]})));
   await page.route('**/api/ideas/settings-overview', r => r.fulfill(json({generated_at: iso(1000), settings: [
     {key: 'engine.mode', label: 'Signal engine mode', value: 'observe', group: 'Safety'},
@@ -78,12 +78,12 @@ export const PAGES: {name: string; path: string; when: Date | string | number; m
   {name: 'Charts', path: '/chart', when: CHART_AT, mock: page => mockChart(page)},
   {name: 'News › India', path: '/news', when: SHELL_NOW, mock: async page => {
     await mockShell(page);
-    await page.route('**/api/operations/board', r => r.fulfill(json(BOARD_AI_ON)));
+    await page.route('**/api/ideas/operations/board', r => r.fulfill(json(BOARD_AI_ON)));
     await page.route(u => /\/api\/broker\/news$/.test(u.pathname), r => r.fulfill(json(NEWS)));
   }},
   {name: 'News › World', path: '/news?tab=world', when: SHELL_NOW, mock: async page => {
     await mockShell(page);
-    await page.route('**/api/operations/board', r => r.fulfill(json(BOARD_AI_ON)));
+    await page.route('**/api/ideas/operations/board', r => r.fulfill(json(BOARD_AI_ON)));
     await page.route(u => /\/api\/broker\/news$/.test(u.pathname), r => r.fulfill(json(NEWS)));
   }},
   ...['/backtesting', '/backtesting?tab=alert-review', '/backtesting?tab=test-day', '/backtesting?tab=my-strategies', '/paper-ledger'].map(path => ({name: `Backtest ${path}`, path, when: SHELL_NOW, mock: async (page: Page) => {

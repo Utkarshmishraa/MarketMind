@@ -61,7 +61,7 @@ class FakeEnv(go_no_go.Env):
         self.routes = {
             "/dashboard": (200, None),
             "/api/ideas/health": (200, GOOD_HEALTH),
-            "/api/trades/api/trades/status": (200, {}),
+            "/api/trades/status": (200, {}),
             "/api/ideas/contract-facts": (200, {"symbols": {"NIFTY": {"state": "FRESH"}}}),
             "/api/ideas/batch-health": (200, GOOD_BATCH),
             "/api/ideas/test-mode": (200, {"active": False}), "/api/ideas/status": (200, {"service": "market-orchestrator"}),

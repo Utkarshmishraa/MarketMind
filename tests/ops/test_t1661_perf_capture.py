@@ -3,7 +3,7 @@
 Before: nothing measured the live app between deploys and nobody was told when a page or read got slow. Now the host
 watchdog (deploy/docker/watchdog.py -> deploy/docker/perf_capture.py), only while ops.conf PERF_CAPTURE_ENABLED=1,
 starts the read-only perf probe every 30 minutes, prunes local-data/perf-probe to one day, and keeps ONE board ticket per
-slow page / read / API (2 probes in a row, or part A's /api/operations/slow for 15 min), updated instead of duplicated,
+slow page / read / API (2 probes in a row, or part A's /api/ideas/operations/slow for 15 min), updated instead of duplicated,
 with one "recovered" note after 24 h (never closed). The board is a FIXTURE repo with its own task database, through
 the real scripts/tasks.py; the real board is never touched. No Docker, no WSL, no browser.
 """

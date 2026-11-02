@@ -1,4 +1,4 @@
-"""T-491 (01 ADR-13, P1-2): cached `/api/system/status` - one cheap platform-health answer for the shell strip.
+"""T-491 (01 ADR-13, P1-2): cached `/api/ideas/system/status` - one cheap platform-health answer for the shell strip.
 
 Cache at most every N s with single flight, never block the event loop, fail per source (UNAVAILABLE with a
 reason), never fake OK, label every source with its evidence age, never expose a Kite key or token."""
@@ -373,8 +373,8 @@ def test_route_is_served_by_the_orchestrator_and_never_reports_ok_without_eviden
         transport=httpx.MockTransport(lambda r: httpx.Response(404, json={}))))
     app = create_app(settings, repo, market=market)
     with TestClient(app) as client:
-        response = client.get("/api/system/status")
-        again = client.get("/api/system/status")
+        response = client.get("/api/ideas/system/status")
+        again = client.get("/api/ideas/system/status")
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["schema"] == "mm.system_status.v1" and body["read_only"] is True

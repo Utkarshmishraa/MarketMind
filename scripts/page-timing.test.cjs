@@ -32,10 +32,10 @@ test('the ideas event stream, the price stream and EventSource requests are stre
   assert.equal(isStream(req('http://x/anything', 'eventsource')), true);
   // T-2110: the browser's front-door paths, the one rule shared with the in-app beacon (core/web/lib/stream-paths.cjs)
   assert.equal(isStream(req('http://x/api/broker/zerodha/prices/stream?symbols=NSE%3ANIFTY')), true);
-  assert.equal(isStream(req('http://x/api/ideas/api/ideas/events')), true);
+  assert.equal(isStream(req('http://x/api/ideas/events')), true);
   assert.equal(isStream(req('http://x/api/market-data/stream-health')), false);
   assert.equal(isStream(req('http://x/api/ideas/monitor?view=desk')), false);
-  assert.equal(isStream(req('http://x/api/ideas/api/operations/events')), false);   // a POST beacon, it ends
+  assert.equal(isStream(req('http://x/api/ideas/operations/events')), false);   // a POST beacon, it ends
   assert.equal(isStream(req('http://x/api/shell/stream')), false);   // a plain GET of the WebSocket's health
 });
 
@@ -107,12 +107,12 @@ test('a path polling every 1 s after its first answer does not keep the page loa
   const page = new EventEmitter();
   const clock = fakeClock();
   const timing = trackQuiet(page, {now: clock.now, setTimer: clock.setTimer, capMs: 15000});
-  const positions = req('http://x/api/trades/api/trades/personal/positions?status=all');
+  const positions = req('http://x/api/trades/personal/positions?status=all');
   page.emit('request', positions);
   const done = timing.wait();
   clock.at(250); page.emit('requestfinished', positions);
   for (let i = 0; i < 14; i += 1) {
-    const prices = req('http://x/api/trades/api/trades/personal/prices');
+    const prices = req('http://x/api/trades/personal/prices');
     clock.at(300 + i * 450); page.emit('request', prices);
     clock.at(330 + i * 450); page.emit('requestfinished', prices);
   }

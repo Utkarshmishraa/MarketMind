@@ -2,7 +2,7 @@ import {describe, expect, it} from 'vitest';
 import {MEASURES, kindWords, reliabilityCard, secs} from '../components/system/reliability-model';
 import {internalTokens} from '../lib/ui-core/plain-words.js';
 
-// T-2443 System › Health "Daily reliability": the card model turns GET /api/operations/reliability (SIMULATED bodies
+// T-2443 System › Health "Daily reliability": the card model turns GET /api/ideas/operations/reliability (SIMULATED bodies
 // shaped like core/orchestrator/reliability_day.py's answer, Thu 29 Oct 2026) into plain lines. Before T-2443 the card
 // only said "Not recorded yet" whatever the stack recorded.
 const measured = () => ({

@@ -46,7 +46,7 @@ def test_tick_stream_stub_routes_are_retired():
     """F8 / orphan sweep 22 Oct: the tick-stream module never existed; the stub ws-status/ws-start routes are gone."""
     from src.controllers import broker_controller as bc
     paths = {getattr(r, "path", "") for r in bc.router.routes}
-    assert not {"/broker/kite/ws-status", "/broker/kite/ws-start"} & paths
+    assert not {"/kite/ws-status", "/kite/ws-start"} & paths
     assert "kite_ws_client" not in Path(bc.__file__).read_text(encoding="utf-8")
 
 

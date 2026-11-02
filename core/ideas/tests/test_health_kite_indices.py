@@ -114,7 +114,7 @@ def test_health_uses_the_insight_witness_when_the_orchestrator_has_not_called_ki
 def test_market_indices_come_from_the_kite_insight_with_source_time(app_factory):
     app, _ = app_factory(_upstreams())
     with TestClient(app) as client:
-        body = client.get("/api/market/indices").json()
+        body = client.get("/api/ideas/market/indices").json()
     verdict = body["orchestrator"]
     assert body["breadth"] == {"advances": 13, "declines": 35, "ratio": 0.37, "constituents_quoted": 50}
     assert body["source"] == "KITE_CLOSED" and verdict["status"] == "DELAYED"
@@ -131,7 +131,7 @@ def test_market_indices_relay_last_session_unchanged(app_factory):
     payload["indices"][1].update(last_session=None, last_session_reason="Kite daily candles unavailable: x")
     app, _ = app_factory(_upstreams(indices=payload))
     with TestClient(app) as client:
-        rows = client.get("/api/market/indices").json()["indices"]
+        rows = client.get("/api/ideas/market/indices").json()["indices"]
     assert rows[0]["last_session"] == move and rows[0]["last_session_reason"] is None
     assert rows[1]["last_session"] is None and rows[1]["last_session_reason"] == "Kite daily candles unavailable: x"
 
@@ -140,7 +140,7 @@ def test_live_label_without_timestamp_is_not_valid(app_factory):
     payload = _kite_indices(source="KITE_LIVE", stamp="")
     app, _ = app_factory(_upstreams(indices=payload))
     with TestClient(app) as client:
-        verdict = client.get("/api/market/indices").json()["orchestrator"]
+        verdict = client.get("/api/ideas/market/indices").json()["orchestrator"]
     assert verdict["status"] == "MISSING" and verdict["observed_at"] is None
 
 
@@ -148,13 +148,13 @@ def test_live_and_fresh_kite_indices_are_valid(app_factory):
     stamp = datetime.now(timezone.utc).astimezone(IST).isoformat()
     app, _ = app_factory(_upstreams(indices=_kite_indices(source="KITE_LIVE", stamp=stamp)))
     with TestClient(app) as client:
-        assert client.get("/api/market/indices").json()["orchestrator"]["status"] == "VALID"
+        assert client.get("/api/ideas/market/indices").json()["orchestrator"]["status"] == "VALID"
 
 
 def test_market_indices_name_an_expired_session(app_factory):
     app, _ = app_factory(_upstreams(indices_status=503))
     with TestClient(app) as client:
-        response = client.get("/api/market/indices")
+        response = client.get("/api/ideas/market/indices")
     # 7 Oct: an unavailable provider answers 200 with status UNAVAILABLE (a browser must not count a failed request).
     body = response.json()
     assert response.status_code == 200 and body["status"] == "UNAVAILABLE" and body["indices"] == []
@@ -170,7 +170,7 @@ def test_market_indices_never_use_a_non_local_address(app_factory):
         return _upstreams()(request)
     app, _ = app_factory(handler, insight_url="http://137.23.42.11:8000")
     with TestClient(app) as client:
-        assert client.get("/api/market/indices").status_code == 200
+        assert client.get("/api/ideas/market/indices").status_code == 200
     assert seen and all(u.startswith("http://127.0.0.1:8004/") for u in seen if "/api/market/indices" in u)
 
 

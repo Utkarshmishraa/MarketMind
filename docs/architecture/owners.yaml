@@ -32,7 +32,7 @@ services:   # role name (docs/ARCHITECTURE.md section 1) -> code paths, top-leve
   web: {paths: [core/web/], packages: [], routes: []}
   broker: {paths: [core/broker/], packages: [src], routes: [/broker/, /zerodha/]}
   ideas: {paths: [core/ideas/], packages: [ideas], routes: [/api/ideas/]}
-  trades: {paths: [core/trades/], packages: [trades], routes: [/api/trades/, /api/trades, /api/equity-ideas]}
+  trades: {paths: [core/trades/], packages: [trades], routes: [/api/trades/, /api/trades, /api/trades/equity-ideas]}
   market-data:
     paths: [core/market_data/]
     packages: [market_data]
@@ -433,8 +433,8 @@ domains:
     checks:
       - fact: foreign_route
         exceptions:
-          - {path: core/ideas/api.py, route: /api/market/indices, reason: "ideas serves a market-data path for the Desk instead of proxying the market-data API", ticket: T-1251}
-          - {path: core/ideas/api.py, route: /api/market/quotes, reason: "ideas serves a market-data path for the Desk instead of proxying the market-data API", ticket: T-1251}
+          - {path: core/ideas/api.py, route: /api/ideas/market/indices, reason: "ideas serves a market-data path for the Desk instead of proxying the market-data API", ticket: T-1251}
+          - {path: core/ideas/api.py, route: /api/ideas/market/quotes, reason: "ideas serves a market-data path for the Desk instead of proxying the market-data API", ticket: T-1251}
 
   - id: monitor_poll
     table: false
@@ -549,7 +549,7 @@ kite_gateway:
   owner: [core/market_data/, core/kite_limiter.py]
   exceptions:
     - {path: core/ideas/operations.py, ticket: T-1554, reason: "reads the shared limiter's per-minute usage counts for the System 'Kite API use' card; makes no Kite call", replacement: "market-data /health kite_limiter_usage, built behind MIA_KITE_GATEWAY_READS (default off); delete the limiter read once switched"}
-    - {path: core/broker/src/controllers/broker_controller.py, ticket: T-1554, reason: "user-run Kite permission probe (/broker/kite/diagnostics: profile, margins, quote, ltp, historical)", replacement: "market-data /api/diagnostics/kite (gateway queues), built behind MIA_KITE_GATEWAY_READS (default off); delete the direct probe once switched"}
+    - {path: core/broker/src/controllers/broker_controller.py, ticket: T-1554, reason: "user-run Kite permission probe (/kite/diagnostics: profile, margins, quote, ltp, historical)", replacement: "market-data /api/diagnostics/kite (gateway queues), built behind MIA_KITE_GATEWAY_READS (default off); delete the direct probe once switched"}
     - {path: core/broker/src/services/broker_config_service.py, ticket: T-1554, reason: "names the Kite MCP endpoint of a broker account (MCP holdings / candle fallback)", replacement: "removed with the MCP fallbacks (history and holdings come from the gateway)"}
     - {path: core/broker/src/services/candle_sync.py, ticket: T-1554, reason: "Kite MCP get_historical_data day-candle fallback after the market-data history read (kept 25 Oct: use unproven, each use now logs kite_mcp_fallback_used)", replacement: "market-data history only (day pieces); delete the MCP branch when no use is logged for 7 days"}
     - {path: core/broker/src/services/mcp_sse_client.py, ticket: T-1554, reason: "Kite MCP SSE transport (read-only tool allowlist) used by the candle and holdings fallbacks", replacement: "deleted with the MCP fallbacks"}

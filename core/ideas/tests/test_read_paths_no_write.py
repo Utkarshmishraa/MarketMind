@@ -37,7 +37,7 @@ from ideas.watch_market import WatchMarket
 SESSION = date(2026, 10, 15)
 FRESH = {"tradingsymbol": "NIFTY26O2125000CE", "instrument_token": 111, "exchange": "NFO", "expiry": "2026-10-21"}
 HELD = {"tradingsymbol": "NIFTY26O2124900PE", "instrument_token": 222, "exchange": "NFO", "expiry": "2026-10-21"}
-STREAMS = {"/api/ideas/events", "/api/operations/events"}
+STREAMS = {"/api/ideas/events", "/api/ideas/operations/events"}
 EXCLUDED = STREAMS
 # T-948: these made their own (empty) bookkeeping tables on first use; startup makes them now, so a first GET finds them.
 FIRST_USE_TABLES = ("/api/ideas/ai-validations", "/api/ideas/alerts/acks",

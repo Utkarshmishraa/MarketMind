@@ -121,11 +121,11 @@ def summary(plan: dict) -> list[str]:
 
 
 def _session_fills(server_base: str, session: str) -> list[dict]:
-    """The server's stored broker fills of ``session`` (read-only GET /broker/kite/trade-journal?session_date=, inside
+    """The server's stored broker fills of ``session`` (read-only GET /kite/trade-journal?session_date=, inside
     the stack). Every fill must parse."""
     if urlparse(server_base).hostname not in {"broker", "127.0.0.1", "localhost"}:
         raise SystemExit(f"refusing a non-local server base {server_base}")
-    with urlopen(f"{server_base}/broker/kite/trade-journal?{urlencode({'session_date': session})}",
+    with urlopen(f"{server_base}/kite/trade-journal?{urlencode({'session_date': session})}",
                  timeout=30) as response:   # noqa: S310 - the stack's own server
         body = json.loads(response.read().decode("utf-8"))
     if not isinstance(body, dict) or not isinstance(body.get("items"), list):

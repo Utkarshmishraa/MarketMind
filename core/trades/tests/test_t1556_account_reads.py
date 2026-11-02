@@ -30,7 +30,7 @@ UTC = timezone.utc
 START = datetime(2026, 10, 5, 9, 15, tzinfo=IST)   # a trading day of the committed calendar
 EVENTS = replace(AccountReadsConfig(), mode="events", source="test")
 POLL = AccountReadsConfig()
-SERVER_PATHS = ("/broker/kite/positions", "/broker/kite/gtts", "/broker/kite/trade-journal")
+SERVER_PATHS = ("/kite/positions", "/kite/gtts", "/kite/trade-journal")
 
 
 # ── the fake account (server routes) and a fake Kite cost model ──────────────────────────────────────────────────
@@ -102,7 +102,7 @@ class SimUpstream(Upstream):
         self.calls.append((request.method, path, None))
         assert request.method == "GET"
         as_of = (START + timedelta(seconds=self.t)).astimezone(UTC).isoformat()
-        if path == "/broker/kite/positions":
+        if path == "/kite/positions":
             self.kite["positions"] += 1
             net = [self.row(tr) for tr in self.trades if self.t >= tr.opened]
             sig = tuple((r["tradingsymbol"], r["quantity"], r["sell_quantity"]) for r in net)
@@ -111,7 +111,7 @@ class SimUpstream(Upstream):
             self._sig = sig
             return httpx.Response(200, json={"status": "AVAILABLE", "as_of": as_of,
                                              "open": [r for r in net if r["quantity"]], "net": net, "day": []})
-        if path == "/broker/kite/gtts":
+        if path == "/kite/gtts":
             self.kite["gtts"] += 1
             return httpx.Response(200, json={"status": "AVAILABLE", "as_of": as_of, "items": []})
         cache = 1 if self.t < self._changed_until else 15
@@ -244,9 +244,9 @@ async def _simulate(tracker, upstream, clock, trades, seconds, outage=(), update
         woken = tracker._account_wake.is_set() and (last_pos is None or t - last_pos >= 2)
         if t >= next_pass or woken:
             tracker._account_wake.clear()
-            before = upstream.count("/broker/kite/positions")
+            before = upstream.count("/kite/positions")
             await tracker.session_pass(now)
-            if upstream.count("/broker/kite/positions") > before:
+            if upstream.count("/kite/positions") > before:
                 gap = max(gap, t - last_pos) if last_pos is not None else gap
                 last_pos = t
             passes += 1
@@ -546,7 +546,7 @@ def test_underlying_invalidation_is_checked_every_pass_without_an_account_read(t
                 "ltp": 52.0, "exchange_ts": clock.now().astimezone(UTC).isoformat(),
                 "recv_ts": clock.now().astimezone(UTC).isoformat(), "recv_epoch": t}}})
             await tracker.session_pass(clock.now())
-        before = upstream.count("/broker/kite/positions")
+        before = upstream.count("/kite/positions")
         clock.t = upstream.t = 21.0
         upstream.underlying = {"ltp": 2180.0, "atr": {"5m": 10.0},   # through the invalidation 2178 (long PE)
                                "close": {"5m": 2179.0},             # T-2005: on a closed 5m bar
@@ -560,6 +560,6 @@ def test_underlying_invalidation_is_checked_every_pass_without_an_account_read(t
         return before
 
     before = asyncio.run(scenario())
-    assert upstream.count("/broker/kite/positions") == before            # no account read on this pass ...
+    assert upstream.count("/kite/positions") == before            # no account read on this pass ...
     hits = [e for e in upstream.inbox if e["event_type"] == "STOP_HIT"]
     assert len(hits) == 1 and "invalidation" in hits[0]["message"]       # ... and the stop still fired at once

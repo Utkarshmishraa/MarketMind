@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   let response;
   try {
-    response = await fetch(`${serverBackend('ideas')}/api/operations/board`, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    response = await fetch(`${serverBackend('ideas')}/api/ideas/operations/board`, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
   } catch {
     return backendUnavailable('ideas');   // T-1627: 503 + Retry-After while decisions restarts
   }

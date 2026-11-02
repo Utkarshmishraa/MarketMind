@@ -52,7 +52,7 @@ def test_status_returns_only_a_hint(client):
         f"ZERODHA_API_KEY={FAKE_KEY}\nZERODHA_API_SECRET={FAKE_SECRET}\nZERODHA_ACCESS_TOKEN={FAKE_TOKEN}\n",
         encoding="utf-8",
     )
-    resp = http.get("/broker/kite/status")
+    resp = http.get("/kite/status")
     assert resp.status_code == 200
     body = resp.json()
     assert "apiKey" not in body
@@ -74,7 +74,7 @@ def test_already_connected_exchange_does_not_echo_key(client):
 
 def test_save_credentials_stores_server_side_and_never_echoes(client):
     http, env_local = client
-    resp = http.post("/broker/kite/credentials", json={"api_key": FAKE_KEY, "api_secret": FAKE_SECRET})
+    resp = http.post("/kite/credentials", json={"api_key": FAKE_KEY, "api_secret": FAKE_SECRET})
     assert resp.status_code == 200
     _no_credentials(resp.text)
     assert resp.json()["saved"] is True
@@ -91,7 +91,7 @@ def test_changed_key_drops_previous_access_token(client):
         f"ZERODHA_API_KEY=oldfixturekey0000\nZERODHA_API_SECRET=oldsecret\nZERODHA_ACCESS_TOKEN={FAKE_TOKEN}\n",
         encoding="utf-8",
     )
-    assert http.post("/broker/kite/credentials", json={"api_key": FAKE_KEY, "api_secret": FAKE_SECRET}).status_code == 200
+    assert http.post("/kite/credentials", json={"api_key": FAKE_KEY, "api_secret": FAKE_SECRET}).status_code == 200
     assert kas._read_env("ZERODHA_ACCESS_TOKEN") == ""
 
 
@@ -103,7 +103,7 @@ def test_changed_key_drops_previous_access_token(client):
 ])
 def test_save_credentials_rejects_invalid_values(client, payload):
     http, env_local = client
-    resp = http.post("/broker/kite/credentials", json=payload)
+    resp = http.post("/kite/credentials", json=payload)
     assert resp.status_code == 400
     assert not env_local.exists()
 
@@ -111,7 +111,7 @@ def test_save_credentials_rejects_invalid_values(client, payload):
 def test_login_redirects_server_side(client):
     http, env_local = client
     env_local.write_text(f"ZERODHA_API_KEY={FAKE_KEY}\nZERODHA_API_SECRET={FAKE_SECRET}\n", encoding="utf-8")
-    resp = http.get("/broker/kite/login", follow_redirects=False)
+    resp = http.get("/kite/login", follow_redirects=False)
     assert resp.status_code == 302
     assert resp.headers["location"] == f"https://kite.zerodha.com/connect/login?api_key={FAKE_KEY}&v=3"
     assert resp.headers["cache-control"] == "no-store"
@@ -120,7 +120,7 @@ def test_login_redirects_server_side(client):
 
 def test_login_without_saved_key_is_409(client):
     http, _env_local = client
-    resp = http.get("/broker/kite/login", follow_redirects=False)
+    resp = http.get("/kite/login", follow_redirects=False)
     assert resp.status_code == 409
 
 
@@ -139,11 +139,11 @@ def test_t839_status_gives_the_recorded_login_time_not_the_file_time(client, mon
         f"ZERODHA_API_KEY={FAKE_KEY}\nZERODHA_API_SECRET={FAKE_SECRET}\nZERODHA_ACCESS_TOKEN={FAKE_TOKEN}\n",
         encoding="utf-8",
     )
-    assert http.get("/broker/kite/status").json()["connectedSince"] is None   # not recorded: unknown, never the mtime
+    assert http.get("/kite/status").json()["connectedSince"] is None   # not recorded: unknown, never the mtime
     session = tmp_path / "insight" / "session.env"
     monkeypatch.setenv("INSIGHT_KITE_SESSION_FILE", str(session))
     kas._save_credentials(FAKE_KEY, "fixture-new-token", FAKE_SECRET)   # a new token: the login time is recorded
-    body = http.get("/broker/kite/status")
+    body = http.get("/kite/status")
     since = body.json()["connectedSince"]
     assert since and abs(__import__("datetime").datetime.fromisoformat(since).timestamp() - __import__("time").time()) < 60
     assert f"ZERODHA_LOGIN_AT={since}" in session.read_text(encoding="utf-8")   # Insight gets the same time
@@ -152,5 +152,5 @@ def test_t839_status_gives_the_recorded_login_time_not_the_file_time(client, mon
     kas.sync_insight_kite_session()   # a restart re-syncs: unchanged content is not rewritten
     assert session.stat().st_mtime_ns == before - 10**9
     kas._save_credentials(FAKE_KEY, "fixture-new-token", FAKE_SECRET)   # the same token again: same login time
-    assert http.get("/broker/kite/status").json()["connectedSince"] == since
+    assert http.get("/kite/status").json()["connectedSince"] == since
     _no_credentials(body.text)

@@ -24,15 +24,15 @@ export const SYSTEM_KEYS = {
   batchHealth: ['orchestrator', '/api/ideas/batch-health'],
   batchOverview: ['ai', '/operations/batches'],
   settingsOverview: QUERY_KEYS.settingsOverview,
-  brokerAccounts: ['next', '/api/broker/broker/accounts'],
+  brokerAccounts: ['next', '/api/broker/accounts'],
   testMode: ['orchestrator', '/api/ideas/test-mode'],
   signalEngine: ['orchestrator', '/api/ideas/signal-engine'],
   alertCap: ['orchestrator', ALERT_CAP_PATH],
   dayLoss: ['orchestrator', DAY_LOSS_PATH],
   switches: ['orchestrator', SWITCHES_PATH],
-  storage: ['orchestrator', '/api/operations/storage'],
-  dataCollection: ['orchestrator', '/api/operations/data-collection'],
-  reliability: ['orchestrator', '/api/operations/reliability'],
+  storage: ['orchestrator', '/api/ideas/operations/storage'],
+  dataCollection: ['orchestrator', '/api/ideas/operations/data-collection'],
+  reliability: ['orchestrator', '/api/ideas/operations/reliability'],
 } as const;
 
 const orch = (path: string, timeoutMs = 8000) => getJson(`${orchestratorBaseUrl()}${path}`, timeoutMs);
@@ -61,14 +61,14 @@ export const useSettingsOverview = (o?: ReadOptions) => useQuery<Json>({queryKey
 export const useKiteStatus = (o: ReadOptions = {}) => useQuery<Json>({...datasetQuery('kiteStatus', {enabled: o.enabled ?? true}), retryOnMount: false} as any);
 export const useBrokerAccounts = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.brokerAccounts, queryFn: getBrokerAccounts, ...opts(o)});
 /** T-1516 System › Storage: every data store's size, days held, growth, retention, the copies and disk headroom
- *  (GET /api/operations/storage; the service caches it for 60 s, the sizes are measured by the host every 6 h). */
-export const useStorage = (o: ReadOptions = {pollMs: 60_000}) => useQuery<Json>({queryKey: SYSTEM_KEYS.storage, queryFn: () => orch('/api/operations/storage', 10_000), ...opts(o)});
+ *  (GET /api/ideas/operations/storage; the service caches it for 60 s, the sizes are measured by the host every 6 h). */
+export const useStorage = (o: ReadOptions = {pollMs: 60_000}) => useQuery<Json>({queryKey: SYSTEM_KEYS.storage, queryFn: () => orch('/api/ideas/operations/storage', 10_000), ...opts(o)});
 /** T-2124 System › Health "Data collection": per dataset sessions held, gaps in the last 20 sessions, today's ticks
- *  (GET /api/operations/data-collection; the service caches it for 60 s). */
-export const useDataCollection = (o: ReadOptions = {pollMs: 60_000}) => useQuery<Json>({queryKey: SYSTEM_KEYS.dataCollection, queryFn: () => orch('/api/operations/data-collection', 10_000), ...opts(o)});
+ *  (GET /api/ideas/operations/data-collection; the service caches it for 60 s). */
+export const useDataCollection = (o: ReadOptions = {pollMs: 60_000}) => useQuery<Json>({queryKey: SYSTEM_KEYS.dataCollection, queryFn: () => orch('/api/ideas/operations/data-collection', 10_000), ...opts(o)});
 /** T-2443 System › Health "Daily reliability": the session's reliability numbers from recorded data
- *  (GET /api/operations/reliability; the service caches it for 60 s per day). */
-export const useReliability = (o: ReadOptions = {pollMs: 60_000}) => useQuery<Json>({queryKey: SYSTEM_KEYS.reliability, queryFn: () => orch('/api/operations/reliability', 15_000), ...opts(o)});
+ *  (GET /api/ideas/operations/reliability; the service caches it for 60 s per day). */
+export const useReliability = (o: ReadOptions = {pollMs: 60_000}) => useQuery<Json>({queryKey: SYSTEM_KEYS.reliability, queryFn: () => orch('/api/ideas/operations/reliability', 15_000), ...opts(o)});
 
 /** {data, error, at, loading, reload}: the read shape the session and settings models take (null data, '' error). */
 export interface Read<T = Json> { data: T | null; error: string; at: number | null; loading: boolean; reload: () => Promise<unknown> }

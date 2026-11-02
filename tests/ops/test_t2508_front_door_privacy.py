@@ -2,9 +2,11 @@
 classified public, so a renamed or new private read can never become public by accident.
 
 The browser reaches broker, ideas and trades through the whole-service proxies of core/web/lib/front-door-routes.json
-(`/api/<service>/<the service's own path>`). This walks every GET route those services define (FastAPI decorators in
-their source, with an APIRouter prefix and module string constants resolved), turns each into the address the browser
-uses, and requires exactly one of:
+(T-2681: `/api/<service>/<route>`, the service named once; ideas and trades own their /api/<service> namespace and get
+the address unchanged, the broker gets it without the prefix). This walks every GET route those services define (FastAPI
+decorators in their source, with an APIRouter prefix and module string constants resolved), turns each into the address
+the browser uses (a keep_prefix service's routes outside its namespace, such as Docker's root /health, are not reachable
+from the browser), and requires exactly one of:
   - a `private.refused` pattern of the route table matches it (lib/owner-private.mjs answers 403 for anyone but the
     owner), or
   - it is a stripped mixed read (`private.stripped` under `private.stripped_base`: served through /api/private-read), or
@@ -40,8 +42,9 @@ def _const(node, names: dict[str, str]) -> str | None:
     return None
 
 
-def _routes_of(path: Path) -> list[tuple[str, int, str | None]]:
-    """(route path or None when not static, line, method) for every GET-like route decorator in one file."""
+def _routes_of(path: Path, methods: set[str] = READ_METHODS) -> list[tuple[str, int, str | None]]:
+    """(route path or None when not static, line, method) for every route decorator of `methods` in one file (GET-like
+    by default)."""
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     names: dict[str, str] = {}
     prefixes: dict[str, str] = {}
@@ -64,7 +67,7 @@ def _routes_of(path: Path) -> list[tuple[str, int, str | None]]:
             if not (isinstance(deco, ast.Call) and isinstance(deco.func, ast.Attribute)):
                 continue
             method = deco.func.attr
-            if method not in READ_METHODS or not isinstance(deco.func.value, ast.Name):
+            if method not in methods or not isinstance(deco.func.value, ast.Name):
                 continue
             if method == "api_route":
                 methods = next((kw.value for kw in deco.keywords if kw.arg == "methods"), None)
@@ -79,22 +82,40 @@ def _routes_of(path: Path) -> list[tuple[str, int, str | None]]:
     return out
 
 
-def service_reads() -> dict[str, list[str]]:
-    """service -> sorted browser addresses of its GET routes (`/api/<service><route>`)."""
-    reads: dict[str, set[str]] = {}
+def browser_address(service: str, route: str) -> str | None:
+    """The address the browser uses for one service route (T-2681), or None when the front door cannot reach it."""
+    proxy = next(p for p in ROUTES["proxies"] if p["service"] == service)
+    if proxy.get("keep_prefix"):
+        return route if route.startswith(proxy["prefix"] + "/") else None
+    return proxy["prefix"] + route
+
+
+def service_routes(methods: set[str] = READ_METHODS) -> dict[str, list[tuple[str, str]]]:
+    """service -> sorted (route, method) of its routes of `methods`, as the service mounts them."""
+    found: dict[str, set[tuple[str, str]]] = {}
     unresolved = []
-    prefix = {p["service"]: p["prefix"] for p in ROUTES["proxies"]}
     for service, base in SOURCES.items():
         for path in sorted(base.rglob("*.py")):
             rel = path.relative_to(ROOT).as_posix()
             if "/tests/" in rel or "/node_modules/" in rel:
                 continue
-            for route, line, _method in _routes_of(path):
+            for route, line, method in _routes_of(path, methods):
                 if route is None:
                     unresolved.append(f"{rel}:{line}")
                     continue
-                reads.setdefault(service, set()).add(prefix[service] + route)
+                found.setdefault(service, set()).add((route, method))
     assert not unresolved, f"route paths this guard cannot read (use a literal or a module constant): {unresolved}"
+    return {k: sorted(v) for k, v in found.items()}
+
+
+def service_reads() -> dict[str, list[str]]:
+    """service -> sorted browser addresses of its GET routes (only the ones the front door reaches)."""
+    reads: dict[str, set[str]] = {}
+    for service, routes in service_routes().items():
+        for route, _method in routes:
+            address = browser_address(service, route)
+            if address is not None:
+                reads.setdefault(service, set()).add(address)
     return {k: sorted(v) for k, v in reads.items()}
 
 
@@ -148,25 +169,25 @@ def test_the_public_list_names_only_live_non_private_reads():
 def test_the_personal_reads_are_private_at_their_new_addresses():
     """The reads T-1981 / T-2498 made private, at their T-2508 R2 addresses (never weaker than before the rename)."""
     reads = {t for v in service_reads().values() for t in v}
-    must_refuse = ["/api/trades/api/trades/personal/positions", "/api/trades/api/trades/personal/trades",
-                   "/api/trades/api/trades/personal/day", "/api/trades/api/trades/personal/prices",
-                   "/api/trades/api/trades/analytics", "/api/trades/api/trades/manual-trades",
-                   "/api/trades/api/trades/risk-day", "/api/ideas/api/ideas/risk-day", "/api/ideas/api/ideas/risk-budget",
-                   "/api/ideas/api/ideas/desk/ai/debrief"]
+    must_refuse = ["/api/trades/personal/positions", "/api/trades/personal/trades",
+                   "/api/trades/personal/day", "/api/trades/personal/prices",
+                   "/api/trades/analytics", "/api/trades/manual-trades",
+                   "/api/trades/risk-day", "/api/ideas/risk-day", "/api/ideas/risk-budget",
+                   "/api/ideas/desk/ai/debrief"]
     for address in must_refuse:
         assert address in reads, address   # still a route at this address
         assert classify(address) == "refused", address
     for address in ["/api/broker/portfolio/holdings", "/api/broker/orders", "/api/broker/zerodha/positions",
                     "/api/broker/zerodha/holdings", "/api/broker/zerodha/orders", "/api/broker/zerodha/margins",
-                    "/api/broker/zerodha/profile", "/api/ideas/api/ideas/personal/summary"]:
+                    "/api/broker/zerodha/profile", "/api/ideas/personal/summary"]:
         assert classify(address) == "refused", address
-    for address in ["/api/ideas/api/ideas/monitor", "/api/ideas/api/ideas/inbox", "/api/ideas/api/ideas/alerts",
-                    "/api/ideas/api/ideas/alerts/history", "/api/ideas/api/ideas/session-outcomes",
-                    "/api/ideas/api/ideas/day-review"]:
+    for address in ["/api/ideas/monitor", "/api/ideas/inbox", "/api/ideas/alerts",
+                    "/api/ideas/alerts/history", "/api/ideas/session-outcomes",
+                    "/api/ideas/day-review"]:
         assert classify(address) == "stripped", address
     # no old spelling is left in the rule (an old prefix would match nothing and hide a gap)
     blob = json.dumps(ROUTES["private"])
-    for old in ("mia-backend", "/api/orchestrator", "/api/tracker"):
+    for old in ("mia-backend", "/api/orchestrator", "/api/tracker", "/api/ideas/api/", "/api/trades/api/", "/api/broker/broker/"):
         assert old not in blob, old
 
 

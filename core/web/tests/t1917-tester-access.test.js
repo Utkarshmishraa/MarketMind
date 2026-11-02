@@ -78,13 +78,13 @@ describe('middleware for a tester', () => {
       expect(await response.text()).toContain('Not available on this screen');
     }
     for (const path of ['/dashboard', '/orchestrator', '/system?tab=ai', '/icon.svg', '/api/shell/machine',
-      '/api/ideas/api/ideas/inbox']) expect((await middleware(request(path, tester))).status, path).toBe(200);
+      '/api/ideas/inbox']) expect((await middleware(request(path, tester))).status, path).toBe(200);
   });
 
   it('refuses every write (asking the AI too) and the Development board / Kite login APIs', async () => {
     process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
-    for (const path of ['/api/ideas/api/ideas/inbox/1/approve', '/api/ideas/desk/ai/ask',
-      '/api/broker/broker/kite/complete']) {
+    for (const path of ['/api/ideas/inbox/1/approve', '/api/ideas/desk/ai/ask',
+      '/api/broker/kite/complete']) {
       const response = await middleware(request(path, { ...tester, method: 'POST' }));
       expect(response.status, path).toBe(403);
       expect(await response.json()).toEqual({ detail: 'View only from this device' });
@@ -96,9 +96,9 @@ describe('middleware for a tester', () => {
   it('the owner login keeps every page and writes; unset list keeps today', async () => {
     process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
     expect((await middleware(request('/system', { login: OWNER }))).status).toBe(200);
-    expect((await middleware(request('/api/ideas/api/ideas/inbox/1/approve', { login: OWNER, method: 'POST' }))).status).toBe(200);
+    expect((await middleware(request('/api/ideas/inbox/1/approve', { login: OWNER, method: 'POST' }))).status).toBe(200);
     delete process.env.MIA_OWNER_TAILSCALE_LOGINS;
     expect((await middleware(request('/system', tester))).status).toBe(200);
-    expect((await middleware(request('/api/ideas/api/ideas/inbox/1/approve', { ...tester, method: 'POST' }))).status).toBe(200);
+    expect((await middleware(request('/api/ideas/inbox/1/approve', { ...tester, method: 'POST' }))).status).toBe(200);
   });
 });

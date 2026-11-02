@@ -57,10 +57,10 @@ def test_history_route_takes_the_id_as_a_query_so_request_logs_never_carry_it(mo
     app = FastAPI()
     app.include_router(broker_controller.router)
     client = TestClient(app)
-    assert client.get("/broker/kite/orders/history", params={"order_id": "1234"}).status_code == 200
+    assert client.get("/kite/orders/history", params={"order_id": "1234"}).status_code == 200
     assert seen == ["1234"]
     paths = {getattr(r, "path", "") for r in broker_controller.router.routes}
-    assert "/broker/kite/orders/history" in paths and not any("{order_id}" in p for p in paths)
+    assert "/kite/orders/history" in paths and not any("{order_id}" in p for p in paths)
 
 
 def test_malformed_order_book_fails_closed(monkeypatch):

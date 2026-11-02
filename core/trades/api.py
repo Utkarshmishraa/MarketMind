@@ -240,7 +240,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
             raise HTTPException(409, str(exc)) from exc
         return {"status": "accepted", "trade_id": body.trade_id}
 
-    @app.post("/api/equity-ideas")
+    @app.post("/api/trades/equity-ideas")
     async def accept_equity_idea(body: dict[str, Any]):
         """Receive an approved equity idea from the Orchestrator for lifecycle monitoring."""
         from shared.contracts.trades import EquityIdea
@@ -259,7 +259,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         quiet = quiet_since(now, _personal.cfg)
         return [{**row, "price_state": price_state(row, now, quiet)} for row in rows]
 
-    @app.get("/api/equity-ideas/active")
+    @app.get("/api/trades/equity-ideas/active")
     async def active_equity_ideas():
         terminal = {"TARGET_HIT", "STOP_HIT", "CLOSED", "EXPIRED"}
         return {"items": _with_price_state([row for row in _repo.tracked_equity_setups() if row["state"] not in terminal])}
@@ -291,11 +291,16 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         from trades.outbox import max_attempts
         return {**_repo.outbox_status(limit), "max_attempts": max_attempts()}
 
+    # T-2681: the front door forwards /api/trades/<route> unchanged to this service, so the browser and the post-deploy
+    # check (deploy/docker/services.json health_reads) read the probe at /api/trades/health/*; Docker and the watchdog
+    # read the root /health/* inside the stack.
+    @app.get("/api/trades/health/live")
     @app.get("/health/live")
     async def health_live() -> dict[str, Any]:
         """T-261 liveness: the process is up and serving (always 200 while it answers)."""
         return {"status": "live", "service": "trade-tracker", "as_of": datetime.now(timezone.utc).isoformat()}
 
+    @app.get("/api/trades/health/ready")
     @app.get("/health/ready")
     async def health_ready():
         """T-261 readiness: 200 when ready, 503 naming the failing loops / database error otherwise."""

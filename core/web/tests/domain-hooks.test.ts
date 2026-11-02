@@ -49,7 +49,7 @@ describe('domain hooks (React Query)', () => {
     const b = watch(opsBoardQuery((board) => board.header.overall));
     await vi.advanceTimersByTimeAsync(10);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/api\/operations\/board$/);
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/api\/ideas\/operations\/board$/);
     expect(client.getQueryCache().findAll({queryKey: QUERY_KEYS.opsBoard})).toHaveLength(1);
     expect(a.observer.getCurrentResult().data).toMatchObject({header: {overall: 'DEGRADED'}});
     expect(b.observer.getCurrentResult().data).toBe('DEGRADED');   // select hands over only the slice
@@ -94,7 +94,7 @@ describe('domain hooks (React Query)', () => {
     watch(opsBoardQuery());
     await vi.advanceTimersByTimeAsync(10);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/api\/operations\/board$/);
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/api\/ideas\/operations\/board$/);
     expect(ai.observer.getCurrentResult().data).toMatchObject({state: 'UNAVAILABLE', message: 'AI off'});
   });
 

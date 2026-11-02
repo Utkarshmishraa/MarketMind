@@ -39,7 +39,7 @@ FILLS_28 = [fill("BUY", 1000, 30.0, at(D28, 9, 30), "b1", SYMBOL), fill("SELL", 
 
 
 class StoreUpstream(Upstream):
-    """The server's trade journal also serves a stored session: GET /broker/kite/trade-journal?session_date=."""
+    """The server's trade journal also serves a stored session: GET /kite/trade-journal?session_date=."""
 
     def __init__(self):
         super().__init__()
@@ -48,7 +48,7 @@ class StoreUpstream(Upstream):
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         session = request.url.params.get("session_date")
-        if request.url.path != "/broker/kite/trade-journal" or not session:
+        if request.url.path != "/kite/trade-journal" or not session:
             return super().handler(request)
         assert request.method == "GET"
         self.calls.append((request.method, request.url.path, None))

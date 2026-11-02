@@ -13,21 +13,21 @@ const request = (pathname, {method = 'GET', host = 'localhost:3000', origin, sit
 describe('app access through localhost and private Tailscale Serve', () => {
   it('allows same-origin writes from this PC (live :4000, local :3000) and sends them to the token proxy', async () => {
     for (const host of ['127.0.0.1:4000', 'localhost:3000']) {
-      const response = await middleware(request('/api/ideas/api/ideas/inbox/1/approve', {
+      const response = await middleware(request('/api/ideas/inbox/1/approve', {
         method: 'POST', host, origin: `http://${host}`,
       }));
       expect(response.status).toBe(200);
-      expect(new URL(response.headers.get('x-middleware-rewrite')).pathname).toBe('/api/service-write/ideas/api/ideas/inbox/1/approve');
+      expect(new URL(response.headers.get('x-middleware-rewrite')).pathname).toBe('/api/service-write/ideas/inbox/1/approve');
     }
   });
 
   // T-1768: only the PC itself writes; the tailnet host (the phone) is view only
   it.each([
-    ['POST', '/api/ideas/api/ideas/inbox/1/approve'],
+    ['POST', '/api/ideas/inbox/1/approve'],
     ['POST', '/api/trades/api/personal-trades/1/close'],
-    ['DELETE', '/api/broker/broker/kite/session'],
-    ['PATCH', '/api/ideas/api/ideas/alerts/ack'],
-    ['POST', '/api/service-write/ideas/api/ideas/inbox/1/approve'],
+    ['DELETE', '/api/broker/kite/session'],
+    ['PATCH', '/api/ideas/alerts/ack'],
+    ['POST', '/api/service-write/ideas/inbox/1/approve'],
   ])('refuses %s %s from the Tailscale host with a clear view-only answer', async (method, path) => {
     const response = await middleware(request(path, {method, host: 'utkarsh-1.tailfa041a.ts.net', origin: 'https://utkarsh-1.tailfa041a.ts.net'}));
     expect(response.status).toBe(403);
@@ -36,27 +36,27 @@ describe('app access through localhost and private Tailscale Serve', () => {
 
   it('lets the owner write through the Tailscale link (Serve adds the signed-in login; owner 25 Oct)', async () => {
     const host = 'utkarsh-1.tailfa041a.ts.net';
-    const req = request('/api/ideas/api/ideas/inbox/1/approve', {method: 'POST', host, origin: `https://${host}`});
+    const req = request('/api/ideas/inbox/1/approve', {method: 'POST', host, origin: `https://${host}`});
     req.headers.set('tailscale-user-login', 'owner@example.com');
     expect((await middleware(req)).status).not.toBe(403);
   });
 
   it('refuses a loopback Host that came through Tailscale Serve', async () => {
-    const req = request('/api/ideas/api/ideas/inbox/1/approve', {method: 'POST', host: '127.0.0.1:4000', origin: 'http://127.0.0.1:4000'});
+    const req = request('/api/ideas/inbox/1/approve', {method: 'POST', host: '127.0.0.1:4000', origin: 'http://127.0.0.1:4000'});
     req.headers.set('tailscale-user-login', 'owner@example.com');
     expect((await middleware(req)).status).toBe(403);
   });
 
   it('lets the phone read and ask the AI (not a trading write)', async () => {
     const host = 'utkarsh-1.tailfa041a.ts.net';
-    expect((await middleware(request('/api/ideas/api/ideas/inbox', {host}))).status).toBe(200);
-    for (const path of ['/api/ideas/desk/ai/ask', '/api/ideas/api/ideas/ask', '/api/ideas/api/ideas/ask/stream', '/api/broker/knowledge/ask', '/api/broker/broker/kite/complete']) {
+    expect((await middleware(request('/api/ideas/inbox', {host}))).status).toBe(200);
+    for (const path of ['/api/ideas/desk/ai/ask', '/api/ideas/ask', '/api/ideas/ask/stream', '/api/broker/knowledge/ask', '/api/broker/kite/complete']) {
       expect((await middleware(request(path, {method: 'POST', host, origin: `https://${host}`}))).status).toBe(200);
     }
   });
 
   it('strips a browser-supplied loopback marker on every path', async () => {
-    for (const path of ['/api/ideas/api/ideas/inbox/1/approve', '/api/service-write/ideas/x']) {
+    for (const path of ['/api/ideas/inbox/1/approve', '/api/service-write/ideas/x']) {
       const req = request(path, {method: 'POST', host: '127.0.0.1:4000', origin: 'http://127.0.0.1:4000'});
       req.headers.set(LOOPBACK_WRITE_HEADER, '1');
       const response = await middleware(req);
@@ -90,7 +90,7 @@ describe('app access through localhost and private Tailscale Serve', () => {
   });
 
   it('rewrites the same-origin browser Origin for the loopback backend proxy', async () => {
-    const response = await middleware(request('/api/ideas/api/ideas/session/mode', {
+    const response = await middleware(request('/api/ideas/session/mode', {
       host: 'laptop.ts.net', origin: 'https://laptop.ts.net',
     }));
     expect(response.headers.get('x-middleware-override-headers')).toContain('origin');

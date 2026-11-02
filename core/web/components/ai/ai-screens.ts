@@ -1,5 +1,5 @@
 // T-1403 (T-1394 section 6.9; owner 23 Oct ~04:00 "do the AI screens next"): the KPI strips and cards of System › AI
-// and News › Knowledge, from the operations board's AI slice (GET /api/operations/board `ai`, built by
+// and News › Knowledge, from the operations board's AI slice (GET /api/ideas/operations/board `ai`, built by
 // core/orchestrator/ops_board.py). Pure (unit-tested in tests/t1403-ai-screens.test.ts). Formatting and colour rules only:
 // every state (runtime ready, AI off, validation) comes from the server; nothing here approves, sizes or places a trade.
 import type {OpsBoardAi} from '@/hooks/useOpsBoard';

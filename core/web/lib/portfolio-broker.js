@@ -1,12 +1,12 @@
 // T-256 / FT-14: the Portfolio page must say what is actually true about the broker, not "No broker account" while
 // Kite is connected. Two independent facts are combined: is a Kite session connected on this machine (the server
-// /broker/kite/status), and did the holdings read succeed (the server /zerodha/holdings, via the same-origin proxy).
+// /kite/status), and did the holdings read succeed (the server /zerodha/holdings, via the same-origin proxy).
 // Verified cause of the old message: the server's holdings sync (`holdings_sync_service.sync_holdings`) still requires an
 // entry in the legacy broker-accounts list and returns "No broker account configured" before it looks at the Kite
 // session, so holdings fail with 503 even though the session is connected. The state below shows both facts plainly.
 // No numbers are invented: "unavailable" never becomes an empty portfolio.
 
-// result = { ok, status, detail, rows } from getKiteHoldingsResult; kite = /broker/kite/status body or null when unreadable.
+// result = { ok, status, detail, rows } from getKiteHoldingsResult; kite = /kite/status body or null when unreadable.
 export function brokerHoldingsState(kite, result) {
   const connected = kite ? kite.connected === true : null;
   if (result?.ok) {

@@ -1183,7 +1183,7 @@
    },
    {
     "path": "core/broker/src/controllers/broker_controller.py",
-    "reason": "user-run Kite permission probe (/broker/kite/diagnostics: profile, margins, quote, ltp, historical)",
+    "reason": "user-run Kite permission probe (/kite/diagnostics: profile, margins, quote, ltp, historical)",
     "ticket": "T-1554"
    },
    {

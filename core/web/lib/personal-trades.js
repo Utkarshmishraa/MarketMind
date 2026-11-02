@@ -330,7 +330,7 @@ export async function importTradebook(file, fetcher) {
   const body = new FormData();
   body.append('file', file, file.name || 'tradebook.csv');
   // No Content-Type header: the browser sets the multipart boundary.
-  return call(fetcher, `${serverBaseUrl()}/broker/kite/tradebook/import`, { method: 'POST', body }, 'MarketMind server');
+  return call(fetcher, `${serverBaseUrl()}/kite/tradebook/import`, { method: 'POST', body }, 'MarketMind server');
 }
 
 // R-083 / T-253: there is NO client-side verdict. The Trade Tracker computes ONE verdict (HOLD / BOOK / EXIT from the

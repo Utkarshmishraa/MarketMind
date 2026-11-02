@@ -76,10 +76,10 @@ for (const size of SIZES) {
 async function mockSlowDashboard(page: Page) {
   await mockBackends(page, MONITOR, PREMARKET_PLAN, AT);
   const late = (ms: number) => async (route: {fallback: () => Promise<void>}) => { await sleep(ms); await route.fallback(); };
-  await page.route('**/api/ideas/api/ideas/monitor*', late(1200));
-  await page.route('**/api/ideas/api/ideas/premarket-plan*', late(1800));
-  await page.route('**/api/broker/broker/kite/dashboard/**', late(1500));
-  await page.route('**/api/ideas/api/market/indices*', late(700));
+  await page.route('**/api/ideas/monitor*', late(1200));
+  await page.route('**/api/ideas/premarket-plan*', late(1800));
+  await page.route('**/api/broker/kite/dashboard/**', late(1500));
+  await page.route('**/api/ideas/market/indices*', late(700));
 }
 
 for (const size of SIZES) {
@@ -112,7 +112,7 @@ for (const size of SIZES) {
     await mockChartBackends(page);
     const late = (ms: number) => async (route: {fallback: () => Promise<void>}) => { await sleep(ms); await route.fallback(); };
     await page.route('**/api/broker/zerodha/candles/history*', late(1500));
-    await page.route('**/api/ideas/api/ideas/ideas*', late(1200));
+    await page.route('**/api/ideas/ideas*', late(1200));
     await page.setViewportSize({width: size.w, height: size.h});
     await page.goto('/chart');
     if (size.w >= 1181) {
@@ -147,7 +147,7 @@ for (const size of SIZES) {
       total: 3, page: {hasMore: false, nextOffset: null}, ingestion: {sourceCount: 4, activeSources: 7, sourcesCompleted: 7, refreshing: false}, fetchedAt: iso(60_000)};
     await page.clock.setFixedTime(SHELL_NOW);
     await mockShell(page);
-    await page.route('**/api/operations/board', route => route.fulfill(json(BOARD_AI_ON)));
+    await page.route('**/api/ideas/operations/board', route => route.fulfill(json(BOARD_AI_ON)));
     await page.route(u => /\/api\/broker\/news$/.test(u.pathname), async route => { await sleep(1500); await route.fulfill(json(feed)); });
     await page.setViewportSize({width: size.w, height: size.h});
     await page.goto('/news');

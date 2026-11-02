@@ -1,6 +1,6 @@
 // T-1403 P5 (T-1394 section 6.8): System › Services and jobs (T-2507: Jobs joined Services; T-2445: this was System ›
 // Health) on the one-layout template. Pure (unit-tested in tests/t1403-page-screens.test.js). Inputs are the read bodies as
-// they arrive: the operations board (GET /api/operations/board: header + one card per service). The jobs' KPIs and rows
+// they arrive: the operations board (GET /api/ideas/operations/board: header + one card per service). The jobs' KPIs and rows
 // are components/system/jobs-model.js; Kite API use is System › Kite and accounts; incidents are Health's. Formatting and
 // colour rules only: every state comes from the server.
 import {mapSystemCard} from '@/components/ai/model';

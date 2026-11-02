@@ -27,7 +27,7 @@ class Down(Up):
         self.refused = False
 
     def handler(self, request: httpx.Request) -> httpx.Response:
-        if self.refused and request.url.path.startswith("/broker/kite/"):
+        if self.refused and request.url.path.startswith("/kite/"):
             raise httpx.ConnectError("connection refused", request=request)
         return super().handler(request)
 

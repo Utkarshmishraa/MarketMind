@@ -9,7 +9,7 @@ export function createBrokerService({
 } = {}) {
   return {
     saveKiteCredentials: async (body) => {
-      const response = await request(`${backendUrl()}/broker/kite/credentials`, {
+      const response = await request(`${backendUrl()}/kite/credentials`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', ...tokenHeaders() }, body: JSON.stringify(body),
         cache: 'no-store', signal: timeout(10000),
       });
@@ -17,7 +17,7 @@ export function createBrokerService({
       return { status: response.status, ok: response.ok, data };
     },
     getKiteLogin: async () => {
-      const response = await request(`${backendUrl()}/broker/kite/login`, {
+      const response = await request(`${backendUrl()}/kite/login`, {
         cache: 'no-store', redirect: 'manual', signal: timeout(10000),
       });
       return { status: response.status, location: response.headers.get('location') || '' };

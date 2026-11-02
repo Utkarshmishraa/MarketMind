@@ -217,5 +217,5 @@ def test_t1915_the_live_check_reads_the_tracker_through_the_web_proxy(monkeypatc
     monkeypatch.setattr(urllib.request, "urlopen",
                         lambda url, timeout=0: seen.append(url) or contextlib.nullcontext(io.BytesIO(b"{}")))
     out = cli.fetch_live("http://127.0.0.1:4000")
-    assert "http://127.0.0.1:4000/api/trades/api/trades/settings-effective" in seen
+    assert "http://127.0.0.1:4000/api/trades/settings-effective" in seen
     assert "http://127.0.0.1:4000/api/ideas/version" in seen and set(out) == set(cli.LIVE_READS)

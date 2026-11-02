@@ -35,7 +35,7 @@ export const underlyingOf = (tradingsymbol: unknown): string => {
 const symbolSet = (list: ReadonlyArray<unknown>, derive = false) => new Set(list
   .map((s) => (derive ? underlyingOf(s) : String(s ?? '').trim().toUpperCase())).filter(Boolean));
 
-/** Symbols of the open Kite positions (GET /broker/kite/positions net rows with a quantity): the underlying of each contract. */
+/** Symbols of the open Kite positions (GET /kite/positions net rows with a quantity): the underlying of each contract. */
 export function positionSymbols(kiteBody: unknown): string[] {
   const net = (kiteBody as {net?: unknown[]} | null | undefined)?.net;
   return [...symbolSet((Array.isArray(net) ? net : [])

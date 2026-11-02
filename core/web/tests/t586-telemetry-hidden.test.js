@@ -1,5 +1,5 @@
 // Gate aaab946c (t586 "a hidden tab makes no request"): the request telemetry sent its batch the moment the tab was
-// hidden (a POST /api/operations/events from every tab the trader switched away from). A hidden tab now sends nothing;
+// hidden (a POST /api/ideas/operations/events from every tab the trader switched away from). A hidden tab now sends nothing;
 // the kept rows go out with the next visible flush, or with the page when it is closed (pagehide, keepalive).
 // Fails on the old code (it posted on visibilitychange -> hidden). Fake window and fetch; SIMULATED rows only.
 import {afterEach, describe, expect, it, vi} from 'vitest';

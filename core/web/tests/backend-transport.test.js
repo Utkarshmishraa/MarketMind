@@ -19,14 +19,14 @@ describe('direct backend transport',()=>{
     try {
       expect(backendUrl('/api/broker/news?region=ALL')).toBe('http://backend:8000/news?region=ALL');
       expect(backendUrl('/api/broker/research/company/INFY')).toBe('http://backend:8000/research/company/INFY');
-      expect(backendUrl('/api/broker/broker/accounts/1/activate')).toBe('http://backend:8000/broker/accounts/1/activate');
-      expect(backendUrl('/api/ideas/api/ideas/monitor?view=desk')).toBe('http://ideas:8001/api/ideas/monitor?view=desk');
+      expect(backendUrl('/api/broker/accounts/1/activate')).toBe('http://backend:8000/accounts/1/activate');
+      expect(backendUrl('/api/ideas/monitor?view=desk')).toBe('http://ideas:8001/api/ideas/monitor?view=desk');
     } finally { vi.unstubAllEnvs(); }
   });
   it('in the browser an /api/<service> path stays as written (the proxy prefix)',()=>{
     vi.stubGlobal('window',{location:{origin:'http://127.0.0.1:4000'}});
     try {
-      for (const p of ['/api/broker/news?region=ALL','/api/ideas/api/ideas/monitor','/api/trades/api/trades/status']) expect(backendUrl(p)).toBe(p);
+      for (const p of ['/api/broker/news?region=ALL','/api/ideas/monitor','/api/trades/status']) expect(backendUrl(p)).toBe(p);
     } finally { vi.unstubAllGlobals(); }
   });
   it('coalesces concurrent JSON reads and invalidates after mutation',async()=>{
@@ -49,15 +49,15 @@ describe('direct backend transport',()=>{
     const read=createReadTransport(fetcher);
     await read('/api/broker/news?limit=5');await read('/api/broker/news?limit=5');
     expect(fetcher).toHaveBeenCalledTimes(1);
-    await read('/api/broker/broker/accounts');await read('/api/broker/broker/accounts');
-    await read('http://broker:8000/broker/kite/status');await read('http://broker:8000/broker/kite/status');
+    await read('/api/broker/accounts');await read('/api/broker/accounts');
+    await read('http://broker:8000/kite/status');await read('http://broker:8000/kite/status');
     expect(fetcher).toHaveBeenCalledTimes(5);
   });
   it('leaves live market index snapshots to the React Query cache',async()=>{
     const fetcher=vi.fn(async()=>new Response('{"indices":[]}',{headers:{'content-type':'application/json'}}));
     const read=createReadTransport(fetcher);
-    await read('http://127.0.0.1/api/ideas/api/market/indices');
-    await read('http://127.0.0.1/api/ideas/api/market/indices');
+    await read('http://127.0.0.1/api/ideas/market/indices');
+    await read('http://127.0.0.1/api/ideas/market/indices');
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 });
@@ -70,7 +70,9 @@ describe('T-1598 one route table: the transport keeps no copy of it',()=>{
     vi.stubEnv('NEXT_PUBLIC_ORCHESTRATOR_URL','http://127.0.0.1:8001');
     vi.stubEnv('NEXT_PUBLIC_TRACKER_URL','http://127.0.0.1:8002');
     try {
-      expect([serverBaseUrl(),orchestratorBaseUrl(),trackerBaseUrl()]).toEqual(PROXIES.map(p=>p.prefix));
+      // T-2681: ideas' and trades' own paths already start with their prefix (keep_prefix), so their browser base is ''
+      expect([serverBaseUrl(),orchestratorBaseUrl(),trackerBaseUrl()]).toEqual(PROXIES.map(p=>(p.keep_prefix?'':p.prefix)));
+      expect(orchestratorBaseUrl()+'/api/ideas/monitor').toBe('/api/ideas/monitor');
     } finally { vi.unstubAllGlobals(); vi.unstubAllEnvs(); }
   });
   it('server-side code uses the table\'s service URL settings and ignores the retired aliases',()=>{

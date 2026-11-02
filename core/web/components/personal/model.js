@@ -693,7 +693,7 @@ export function readPlan({view}) {
  * averaged over every buy of the day and with P&L that includes lots already sold; MIA shows legs (FIFO), so an open leg's
  * average and P&L differ from Kite's on purpose. This puts Kite's own figures next to MIA's, labelled with their basis,
  * and compares the day totals. Read-only; nothing is corrected or hidden.
- * kiteBody: server GET /broker/kite/positions ({net: [...]}); positionsBody: Tracker personal positions ({day, items}).
+ * kiteBody: server GET /kite/positions ({net: [...]}); positionsBody: Tracker personal positions ({day, items}).
  */
 export function kiteReconcile(kiteBody, positionsBody, read = {}) {
   const rows = Array.isArray(kiteBody?.net) ? kiteBody.net.filter(r => r && typeof r.tradingsymbol === 'string') : null;

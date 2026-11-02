@@ -130,7 +130,7 @@ def create_app(
                     for handoff in await asyncio.to_thread(idea_store.pending_equity_handoffs):
                         try:
                             response = await within(client.post(
-                                f"{config.trade_tracker_url.rstrip('/')}/api/equity-ideas", json=handoff,
+                                f"{config.trade_tracker_url.rstrip('/')}/api/trades/equity-ideas", json=handoff,
                                 headers=service_headers()), 3)   # T-1190
                             response.raise_for_status()
                             if response.json().get("status") == "accepted":
@@ -583,11 +583,16 @@ def create_app(
 
     health_probe_cache: dict[str, Any] = {}   # T-374 (M-008): outbound probe results shared for a few seconds
 
+    # T-2681: the front door forwards /api/ideas/<route> unchanged to this service, so the browser and the post-deploy
+    # check (deploy/docker/services.json health_reads) read the probe at /api/ideas/health/*; Docker and the watchdog
+    # read the root /health/* inside the stack.
+    @app.get("/api/ideas/health/live")
     @app.get("/health/live")
     async def health_live() -> dict[str, Any]:
         """T-261 liveness: the process is up and serving. Always 200 while it answers; no I/O."""
         return {"status": "live", "service": "orchestrator", "as_of": datetime.now(timezone.utc).isoformat()}
 
+    @app.get("/api/ideas/health/ready")
     @app.get("/health/ready")
     async def health_ready():
         """T-261 readiness: 200 only when every REQUIRED supervised worker is alive with a fresh heartbeat and the
@@ -793,7 +798,7 @@ def create_app(
         state (FRESH / CONTRACT_FACTS_MISSING / _STALE / _EARLY), last error and config drift."""
         return get_contract_facts().status(get_registry().option_roots())
 
-    @app.get("/api/providers/insight/status")
+    @app.get("/api/ideas/providers/insight/status")
     async def insight_status() -> dict[str, Any]:
         try:
             return await market.fetch_insight_status()
@@ -803,7 +808,7 @@ def create_app(
             )
             raise HTTPException(status_code=status_code, detail=str(exc)) from exc
 
-    @app.get("/api/market/indices")
+    @app.get("/api/ideas/market/indices")
     async def market_indices() -> dict[str, Any]:
         """T-213: index levels, India VIX and breadth from MIA's Kite-built Insight data service (:8004), with the
         Orchestrator's verdict (status, source timestamp, age). The dashboard index strip reads this.
@@ -823,7 +828,7 @@ def create_app(
                                  "label": "Kite via Insight data (unavailable)", "note": str(exc)},
             }
 
-    @app.get("/api/market/quotes")
+    @app.get("/api/ideas/market/quotes")
     async def market_quotes(
         symbols: Annotated[list[str], Query()],
     ) -> dict[str, Any]:

@@ -46,7 +46,7 @@ describe('T-1627 the front door when a service is not answering', () => {
 
   it('a proxied read of a stopped service answers 503 + Retry-After with plain words, not 500', async () => {
     installProxyUnavailable(HttpProxy);
-    const res = await get(frontPort, '/api/ideas/api/ideas/monitor?mode=live');
+    const res = await get(frontPort, '/api/ideas/monitor?mode=live');
     expect(res.status).toBe(503);
     expect(res.headers['retry-after']).toBe(String(RETRY_AFTER_S));
     expect(res.headers['content-type']).toMatch(/application\/json/);
@@ -59,7 +59,7 @@ describe('T-1627 the front door when a service is not answering', () => {
   it('a proxy prefix names its service; a running service is passed through unchanged', async () => {
     // T-1757: the bare same-origin API paths are not proxied any more, so they name no service
     for (const path of ['/api/operations/board', '/api/market/indices', '/api/ideasx/monitor']) expect(serviceOfPath(path)).toBeNull();
-    expect(serviceOfPath('/api/trades/api/trades?x=1')).toBe('trades');
+    expect(serviceOfPath('/api/trades?x=1')).toBe('trades');
     expect(serviceOfPath('/dashboard')).toBeNull();
     const res = await get(frontPort, '/api/ideas/up/x');
     expect(res.status).toBe(200);

@@ -20,46 +20,46 @@ const VIEWER = {};   // a ts.net request with no signed-in login: not the owner
 // every personal read the pages make (lib/personal-trades.js, lib/day-summary.js, components/personal, the alert bar's
 // risk-day, Session's risk-budget, chart trades, Holdings / orders / broker account)
 const REFUSED = [
-  '/api/trades/api/trades/personal/positions?status=open',
-  '/api/trades/api/trades/personal/positions?status=all',
-  '/api/trades/api/trades/personal/trades?from=2026-10-01&to=2026-10-26',
-  '/api/trades/api/trades/personal/prices',
-  '/api/trades/api/trades/personal/day',
-  '/api/trades/api/trades/analytics?period=month',
-  '/api/trades/api/trades/manual-trades?session=2026-10-26',
-  '/api/trades/api/trades/risk-day',
-  '/api/ideas/api/ideas/personal/positions',
-  '/api/ideas/api/ideas/personal/closed-trades',
-  '/api/ideas/api/ideas/personal/day-review?date=2026-10-26',
-  '/api/ideas/api/ideas/personal/summary',
-  '/api/ideas/api/ideas/risk-day',
-  '/api/ideas/api/ideas/risk-budget',
-  '/api/ideas/api/ideas/desk/ai/debrief?date=2026-10-30',   // T-2498: written from the owner's trades
+  '/api/trades/personal/positions?status=open',
+  '/api/trades/personal/positions?status=all',
+  '/api/trades/personal/trades?from=2026-10-01&to=2026-10-26',
+  '/api/trades/personal/prices',
+  '/api/trades/personal/day',
+  '/api/trades/analytics?period=month',
+  '/api/trades/manual-trades?session=2026-10-26',
+  '/api/trades/risk-day',
+  '/api/ideas/personal/positions',
+  '/api/ideas/personal/closed-trades',
+  '/api/ideas/personal/day-review?date=2026-10-26',
+  '/api/ideas/personal/summary',
+  '/api/ideas/risk-day',
+  '/api/ideas/risk-budget',
+  '/api/ideas/desk/ai/debrief?date=2026-10-30',   // T-2498: written from the owner's trades
   '/api/broker/portfolio/holdings',
   '/api/broker/orders',
   '/api/broker/zerodha/positions',
   '/api/broker/zerodha/holdings',
   '/api/broker/zerodha/portfolio-analysis',
   // T-2508 R2: the broker's own personal Kite reads and the finance reads (found by tests/ops/test_t2508_front_door_privacy.py)
-  '/api/broker/broker/kite/positions',
-  '/api/broker/broker/kite/orders',
-  '/api/broker/broker/kite/orders/history?order_id=1',
-  '/api/broker/broker/kite/trades/history?from=2026-10-01&to=2026-10-31',
-  '/api/broker/broker/kite/trade-journal',
-  '/api/broker/broker/kite/margins',
-  '/api/broker/broker/kite/gtts',
+  '/api/broker/kite/positions',
+  '/api/broker/kite/orders',
+  '/api/broker/kite/orders/history?order_id=1',
+  '/api/broker/kite/trades/history?from=2026-10-01&to=2026-10-31',
+  '/api/broker/kite/trade-journal',
+  '/api/broker/kite/margins',
+  '/api/broker/kite/gtts',
   '/api/broker/finance/transactions',
   '/api/broker/ws/portfolio',
 ];
 const STRIPPED = {
-  '/api/ideas/api/ideas/monitor?mode=live&view=desk': '/api/private-read/monitor',
-  '/api/ideas/api/ideas/monitor?mode=live&view=alerts': '/api/private-read/monitor',
-  '/api/ideas/api/ideas/inbox': '/api/private-read/inbox',
-  '/api/ideas/api/ideas/inbox/ev-1?mode=live': '/api/private-read/inbox/ev-1',
-  '/api/ideas/api/ideas/alerts': '/api/private-read/alerts',
-  '/api/ideas/api/ideas/alerts/history?date=2026-10-26': '/api/private-read/alerts/history',
-  '/api/ideas/api/ideas/session-outcomes': '/api/private-read/session-outcomes',
-  '/api/ideas/api/ideas/day-review': '/api/private-read/day-review',
+  '/api/ideas/monitor?mode=live&view=desk': '/api/private-read/monitor',
+  '/api/ideas/monitor?mode=live&view=alerts': '/api/private-read/monitor',
+  '/api/ideas/inbox': '/api/private-read/inbox',
+  '/api/ideas/inbox/ev-1?mode=live': '/api/private-read/inbox/ev-1',
+  '/api/ideas/alerts': '/api/private-read/alerts',
+  '/api/ideas/alerts/history?date=2026-10-26': '/api/private-read/alerts/history',
+  '/api/ideas/session-outcomes': '/api/private-read/session-outcomes',
+  '/api/ideas/day-review': '/api/private-read/day-review',
 };
 const rewriteOf = (response) => {
   const to = response.headers.get('x-middleware-rewrite');
@@ -102,17 +102,17 @@ describe('the front door keeps the owner trades private', () => {
   it('T-2498: refuses or strips any spelling of a private read (percent-encoded, repeated or trailing slashes)', async () => {
     process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
     const ENCODED = [
-      '/api/ideas/api/ideas/%70ersonal/summary',
-      '/api/ideas/api/ideas/personal%2Fsummary',
-      '/api/ideas/api/ideas/%2570ersonal/summary',
-      '/api/trades/api/trades/%70ersonal/positions?status=open',
-      '/api/ideas/api/ideas/risk-day/',
+      '/api/ideas/%70ersonal/summary',
+      '/api/ideas/personal%2Fsummary',
+      '/api/ideas/%2570ersonal/summary',
+      '/api/trades/%70ersonal/positions?status=open',
+      '/api/ideas/risk-day/',
       '/api/broker/%7Aerodha/holdings',
       '/api/broker/%70ortfolio/holdings',
-      '/api/%62roker/broker/kite/positions',
-      '/api/broker//broker/kite/%70ositions/',
+      '/api/%62roker/kite/positions',
+      '/api/broker//kite/%70ositions/',
     ];
-    const MALFORMED = '/api/ideas/api/ideas/%E0%A4%A/summary';   // cannot be decoded: fail closed
+    const MALFORMED = '/api/ideas/%E0%A4%A/summary';   // cannot be decoded: fail closed
     for (const who of [TESTER, VIEWER]) {
       for (const path of ENCODED) {
         const response = await middleware(request(path, who));
@@ -120,9 +120,9 @@ describe('the front door keeps the owner trades private', () => {
         expect(await response.json(), path).toEqual({ detail: PRIVATE_LINE, private: true });
       }
       expect((await middleware(request(MALFORMED, who))).status).toBe(403);
-      for (const [path, to] of [['/api/ideas/api/ideas/%6Donitor?mode=live&view=desk', '/api/private-read/monitor'],
-        ['/api/ideas/api/ideas/alerts%2Fhistory?date=2026-10-30', '/api/private-read/alerts/history'],
-        ['/api/ideas/api/ideas/monitor/', '/api/private-read/monitor']]) {
+      for (const [path, to] of [['/api/ideas/%6Donitor?mode=live&view=desk', '/api/private-read/monitor'],
+        ['/api/ideas/alerts%2Fhistory?date=2026-10-30', '/api/private-read/alerts/history'],
+        ['/api/ideas/monitor/', '/api/private-read/monitor']]) {
         expect(rewriteOf(await middleware(request(path, who)))?.replace(/\/$/, ''), path).toBe(to);   // Next keeps a trailing slash
       }
     }
@@ -130,7 +130,7 @@ describe('the front door keeps the owner trades private', () => {
 
   it('passes the shared market reads a tester page needs', async () => {
     process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
-    for (const path of ['/api/ideas/api/ideas/ideas', '/api/ideas/api/ideas/backtest/families',
+    for (const path of ['/api/ideas/ideas', '/api/ideas/backtest/families',
       '/api/broker/zerodha/prices/stream', '/api/market-data/status']) {
       expect(privateReadRefused(new URL(path, 'https://x').pathname), path).toBe(false);
       expect(privateStripPath(new URL(path, 'https://x').pathname), path).toBe(null);

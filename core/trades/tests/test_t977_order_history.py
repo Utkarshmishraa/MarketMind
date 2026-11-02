@@ -67,7 +67,7 @@ HISTORY = {
 # SIMULATED quote tape answers (bid, ask, recorded): the 16 Oct tape at those moments
 TAPE = {"11:18:57": (2.39, 2.45, "11:18:40"), "12:04:10": (2.00, 2.07, "12:04:00"), "12:06:58": (1.99, 2.05, "12:06:30")}
 DAY_UNITS_SO_FAR, DAY_UNITS_FINAL = 21750, 56550   # 5 lots by midday, 13 lots all day
-ALLOWED = {("GET", "/broker/kite/orders"), ("GET", "/broker/kite/orders/history"),
+ALLOWED = {("GET", "/kite/orders"), ("GET", "/kite/orders/history"),
            ("GET", "/api/ideas/quote-tape/book")}
 
 
@@ -81,9 +81,9 @@ class Fake:
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.calls.append((request.method, request.url.path))
         path = request.url.path
-        if path == "/broker/kite/orders":
+        if path == "/kite/orders":
             return httpx.Response(200, json={"status": "AVAILABLE", "items": BOOK})
-        if path == "/broker/kite/orders/history":
+        if path == "/kite/orders/history":
             oid = parse_qs(request.url.query.decode())["order_id"][0]
             return httpx.Response(200, json={"status": "AVAILABLE", "items": HISTORY[oid]})
         if path == "/api/ideas/quote-tape/book":
@@ -251,7 +251,7 @@ def test_runtime_guard_every_request_is_a_get_to_an_allowed_path(world):
     asyncio.run(recorder.poll_once(ist("16:05:00")))
     assert fake.calls and set(fake.calls) <= ALLOWED, sorted(set(fake.calls) - ALLOWED)
     # an order id in a request PATH would reach the request log (RequestTelemetry records paths): query only
-    assert ("GET", "/broker/kite/orders/history") in fake.calls
+    assert ("GET", "/kite/orders/history") in fake.calls
     assert not any(oid in path for _, path in fake.calls for oid in HISTORY)
 
 

@@ -133,7 +133,7 @@ describe('T-1697 the shell loads only what every page needs', () => {
     let res = await GET();
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual(shellHealth(BOARD_AI_ON));
-    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/api\/operations\/board$/);
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/api\/ideas\/operations\/board$/);
     vi.stubGlobal('fetch', vi.fn(async () => { throw Object.assign(new TypeError('fetch failed'), {cause: {code: 'ECONNREFUSED'}}); }));
     res = await GET();
     expect(res.status).toBe(503);

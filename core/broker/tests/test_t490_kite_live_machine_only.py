@@ -20,10 +20,10 @@ from shared import machine_role as mr  # noqa: E402
 FAKE_KEY = "fixturekey123456"
 FAKE_SECRET = "fixturesecret987654321"
 GATED = [
-    ("post", "/broker/kite/credentials", {"api_key": FAKE_KEY, "api_secret": FAKE_SECRET}),
-    ("get", "/broker/kite/login", None),
-    ("post", "/broker/kite/connect", {"api_key": FAKE_KEY, "api_secret": FAKE_SECRET, "request_token": "rt-fixture"}),
-    ("post", "/broker/kite/complete", {"request_token": "rt-fixture"}),
+    ("post", "/kite/credentials", {"api_key": FAKE_KEY, "api_secret": FAKE_SECRET}),
+    ("get", "/kite/login", None),
+    ("post", "/kite/connect", {"api_key": FAKE_KEY, "api_secret": FAKE_SECRET, "request_token": "rt-fixture"}),
+    ("post", "/kite/complete", {"request_token": "rt-fixture"}),
 ]
 
 
@@ -77,16 +77,16 @@ def test_dev_or_unknown_machine_is_refused_with_a_plain_reason(app_client, monke
 def test_live_machine_still_logs_in(app_client, monkeypatch):
     http, _env_local, _calls = app_client
     monkeypatch.setenv("MARKETMIND_ROLE", "live")
-    resp = http.get("/broker/kite/login", follow_redirects=False)
+    resp = http.get("/kite/login", follow_redirects=False)
     assert resp.status_code == 302 and resp.headers["location"].startswith("https://kite.zerodha.com/connect/login?")
-    assert http.post("/broker/kite/credentials", json={"api_key": FAKE_KEY, "api_secret": FAKE_SECRET}).status_code == 200
+    assert http.post("/kite/credentials", json={"api_key": FAKE_KEY, "api_secret": FAKE_SECRET}).status_code == 200
 
 
 def test_status_and_disconnect_stay_available_on_a_dev_machine(app_client, monkeypatch):
     http, _env_local, _calls = app_client
     monkeypatch.setenv("MARKETMIND_ROLE", "dev")
-    assert http.get("/broker/kite/status").status_code == 200
-    assert http.post("/broker/kite/disconnect").json() == {"disconnected": True}
+    assert http.get("/kite/status").status_code == 200
+    assert http.post("/kite/disconnect").json() == {"disconnected": True}
 
 
 def test_role_order_matches_mm_policy(tmp_path):
