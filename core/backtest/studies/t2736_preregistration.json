@@ -1,0 +1,33 @@
+{
+  "id": "T-2736 staged targets at 1.5 R / 2 R under the T-2735 realism fixes",
+  "written": "2026-11-02 IST, before any holdout row of these rule sets was read",
+  "owner_direction": "owner 2 Nov 2026 night: fix all the backtest points (market standard, as per the review); increase the slippage; fix 4 (2-session label vs same-day cards); set justified targets: target 1 at 1.5-2 times the risk",
+  "code": "the commit that adds this file (its parent carries the engine changes); engine = backtest.core.engine.run, MODELLED layer, 5minute underlying bars, families STAGED_BREAKOUT and STAGED_BREAKDOWN only, no incremental store",
+  "families": [["STAGED_BREAKOUT", "CE"], ["STAGED_BREAKDOWN", "PE"]],
+  "layer": "MODELLED|5minute",
+  "common_rules": {
+    "slippage": "paper ledger newest base, 0.9 % of premium per side (option_charges.backtest_costs)",
+    "iv": "backtest.yaml engine.modelled.iv_model VIX_PATH, spot_elasticity 2.47, ratio clip [0.8, 2.5]",
+    "fills": "staged buy-stop: next bar open after the activation bar, never below the trigger (STOP_NEXT_OPEN); ambiguous bars stop first",
+    "label_horizon": "same day, every bar ending by the plan exit (validation.yaml labelling.family_horizon same_day)",
+    "costs": "dated statutory schedules (costs.yaml), 1 lot"
+  },
+  "rule_sets": {
+    "A_pit_t1_1.5R": {"label": "PRIMARY: targets_r [1.5, 2.0, 2.5]; point-in-time F&O list, sessions without one excluded (fo_membership missing_history exclude)"},
+    "B_currentlist_t1_1.5R": {"label": "SENSITIVITY (survivorship-biased, labelled): targets_r [1.5, 2.0, 2.5]; today's F&O list where no point-in-time list exists (missing_history current_list)"},
+    "C_pit_t1_2R": {"label": "SECONDARY: targets_r [2.0, 2.5, 3.0]; point-in-time F&O list (exclude)"},
+    "D_currentlist_t1_2R": {"label": "SENSITIVITY (survivorship-biased, labelled): targets_r [2.0, 2.5, 3.0]; today's F&O list where none (current_list)"}
+  },
+  "references_not_trials": {
+    "before": "the nightly trades file of 2 Nov 2026 12:19 UTC (old rules: T1 0.28 ATR, 0.5 % slippage, constant IV, trigger fills, 2-session label, today's F&O list); development only, never the holdout"
+  },
+  "development": ["2016-10-18", "2024-04-24"],
+  "holdout_from": "2024-04-29",
+  "folds": {"fold_sessions": 245, "embargo_sessions": 2, "rule": "splits.walk_forward over development sessions: expanding train, purged gap, about-yearly test blocks"},
+  "objective": {"exit_policy": "managed_exit", "unit": "mean net R per SESSION after costs (each session's trades averaged first); per-trade R reported next to it"},
+  "prior_trials": 120,
+  "prior_trials_note": "per family: the T-1154 search (local-data/tune-2026-11-03/out, 120 trials per family, rule in force included); this study adds its 4 registered rule sets, so the DSR counts 124",
+  "prior_sharpe_variance": {"STAGED_BREAKDOWN|PE": 0.008753, "STAGED_BREAKOUT|CE": 0.004281},
+  "success_bar": "a family is SUPPORTED only if, for the PRIMARY rule set: holdout mean net R per session > 0 and per trade > 0 with holdout session t >= 2.0; development: per-session walk-forward folds positive in >= 50 % and DSR >= 0.95. Anything else is NOT PROVEN. The result changes no live value: targets_r is the owner's decision and the family stays watch-only until its paper record is positive over >= 30 ideas (T-2688).",
+  "holdout_policy": "scored ONCE for all four registered rule sets together (backtest.tools.preregistered_study --holdout; a second call is REFUSED_SPENT_HOLDOUT)"
+}
