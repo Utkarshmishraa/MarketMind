@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Iterable, Mapping
 
-from ideas.clock import IST
+from ideas.clock import IST, ist_hhmm
 
 COMPONENT_CAP = 3.0      # one filter alone can add at most this much to a score (a 9 % gap is not 9 reasons)
 BREAK_SCORE = 2.0        # live price beyond the previous-day level
@@ -203,10 +203,10 @@ def view(block: Mapping | None, *, session_open: bool, now: datetime) -> dict:
         out["state"] = "CLOSED"
         try:
             at = datetime.fromisoformat(str(block["as_of"]))
-            stamp = at.astimezone(IST).strftime("%H:%M")
+            stamp = ist_hhmm(at)
             same_day = at.astimezone(IST).date() == now.astimezone(IST).date()
             out["label"] = f"Closed - last scan {stamp}" if same_day else \
-                f"Closed - last scan {at.astimezone(IST).strftime('%d %b %H:%M')}"
+                f"Closed - last scan {at.astimezone(IST).strftime('%d %b')} {stamp}"
         except (TypeError, ValueError):
             out["label"] = "Closed - last scan time unknown"
     return out
