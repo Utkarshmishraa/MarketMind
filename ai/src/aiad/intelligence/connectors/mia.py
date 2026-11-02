@@ -24,9 +24,9 @@ DEFAULT_URL = "http://127.0.0.1:8001"
 # summary, test mode) are gone with them; the evidence intake reads ideas and an idea's review.
 ALLOWED_GET = frozenset({
     "/health",
-    "/api/ideas/ideas",
+    "/api/ideas/list",
 })
-_REVIEW_PATH = re.compile(r"^/api/ideas/ideas/[A-Za-z0-9_.:-]{1,120}/review$")
+_REVIEW_PATH = re.compile(r"^/api/ideas/list/[A-Za-z0-9_.:-]{1,120}/review$")
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 PAGE = 200
 
@@ -121,7 +121,7 @@ class MiaConnector:
             if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", session):
                 raise ConnectorError("session must be YYYY-MM-DD")
             params["session"] = session
-        data = self._get("/api/ideas/ideas", params)
+        data = self._get("/api/ideas/list", params)
         items = data.get("items") if isinstance(data, dict) else None
         if not isinstance(items, list):
             raise ConnectorError("ideas service ideas have an unexpected shape")
@@ -138,7 +138,7 @@ class MiaConnector:
 
     def idea_review(self, idea_id: str) -> dict[str, Any]:
         """Deterministic review of a closed idea (no narrative). Read-only."""
-        data = self._get(f"/api/ideas/ideas/{idea_id}/review", {"mode": "live", "narrative": "false"})
+        data = self._get(f"/api/ideas/list/{idea_id}/review", {"mode": "live", "narrative": "false"})
         if not isinstance(data, dict):
             raise ConnectorError("ideas service review has an unexpected shape")
         return data

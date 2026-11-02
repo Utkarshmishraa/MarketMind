@@ -97,15 +97,15 @@ export const DATASETS = {
   // (alerts-global/monitor-paths.js monitorPath: view=desk while the Desk or the Charts list is drawn, else view=alerts).
   monitor: {base: 'orchestrator', get path() { return monitorPath(); }, intervalMs: 15_000, offMarketMs: PUSH_SAFETY_MS},
   // T-1510: the Desk's ideas and decided-entries lists (the same URLs desk-v2.js polls)
-  deskIdeas: {base: 'orchestrator', path: '/api/ideas/ideas?mode=live&limit=400&notified_only=true&session=latest&carry=true', intervalMs: 60_000},
+  deskIdeas: {base: 'orchestrator', path: '/api/ideas/list?mode=live&limit=400&notified_only=true&session=latest&carry=true', intervalMs: 60_000},
   deskInbox: {base: 'orchestrator', path: '/api/ideas/inbox?mode=live&limit=200&view=history', intervalMs: 60_000},
   // T-1919: Charts reuses the server's read-only ticker universe; no stock catalogue endpoint of its own. T-1941: the
   // server route is /tickers/universe (no /api prefix, like /session/today); /api/... 404s through /api/broker.
   tickerUniverse: {base: 'server', path: '/tickers/universe', intervalMs: 300_000},
-  topIdeas: {base: 'orchestrator', path: '/api/ideas/ideas/top?n=10', intervalMs: 60_000},
+  topIdeas: {base: 'orchestrator', path: '/api/ideas/list/top?n=10', intervalMs: 60_000},
   // T-2449: Market insight's "our past ideas" on a symbol: the newest notified ideas of every session (no events), filtered
   // on the page; the same ideas list the Desk reads, without its session filter
-  ideasHistory: {base: 'orchestrator', path: '/api/ideas/ideas?mode=live&limit=300&notified_only=true&events=none', intervalMs: 300_000},
+  ideasHistory: {base: 'orchestrator', path: '/api/ideas/list?mode=live&limit=300&notified_only=true&events=none', intervalMs: 300_000},
   // T-1399: the one /risk-day read (the shell's open-risk line, Trades, Dashboard, System)
   riskDay: {base: 'orchestrator', path: '/api/ideas/risk-day', intervalMs: 60_000},
   // the phase source of every cadence (lib/poll-cadence): off-market once a minute, so the 08:00 pre-open is seen at once

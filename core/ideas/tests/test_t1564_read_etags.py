@@ -16,7 +16,7 @@ import pytest
 from ideas import http_perf
 from ideas.tests.test_t566_inbox_diet import client, seed  # noqa: F401  (fixture)
 
-IDEAS = "/api/ideas/ideas"
+IDEAS = "/api/ideas/list"
 INBOX = "/api/ideas/inbox"
 OUTCOMES = "/api/ideas/session-outcomes"
 ALERTS = "/api/ideas/alerts/history"

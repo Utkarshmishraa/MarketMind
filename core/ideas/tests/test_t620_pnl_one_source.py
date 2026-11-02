@@ -42,7 +42,7 @@ def test_one_closed_leg_has_the_same_gross_charges_and_net_on_every_surface(setu
     client = TestClient(_app(tracker))
     # the positions route reads the wall clock; the same body at the test clock, through JSON as on the wire
     positions = json.loads(json.dumps(tracker.positions(at, "all")))
-    trades = client.get("/api/trades/personal/trades",
+    trades = client.get("/api/trades/personal/closed",
                         params={"from": NOW.date().isoformat(), "to": NOW.date().isoformat()}).json()
     [leg] = positions["items"]
     [trade] = trades["items"]

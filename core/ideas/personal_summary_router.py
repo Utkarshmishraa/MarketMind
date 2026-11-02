@@ -143,7 +143,7 @@ async def fetch_past_day(tracker_url: str | None, day: str) -> tuple[dict | None
 
     async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
         async with service_client(5) as client:
-            return await client.get(f"{tracker_url.rstrip('/')}/api/trades/personal/trades",
+            return await client.get(f"{tracker_url.rstrip('/')}/api/trades/personal/closed",
                                     params={"from": day, "to": day})
     try:
         response = await within(call(), 5)

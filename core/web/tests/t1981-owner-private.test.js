@@ -22,7 +22,7 @@ const VIEWER = {};   // a ts.net request with no signed-in login: not the owner
 const REFUSED = [
   '/api/trades/personal/positions?status=open',
   '/api/trades/personal/positions?status=all',
-  '/api/trades/personal/trades?from=2026-10-01&to=2026-10-26',
+  '/api/trades/personal/closed?from=2026-10-01&to=2026-10-26',
   '/api/trades/personal/prices',
   '/api/trades/personal/day',
   '/api/trades/analytics?period=month',
@@ -130,7 +130,7 @@ describe('the front door keeps the owner trades private', () => {
 
   it('passes the shared market reads a tester page needs', async () => {
     process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
-    for (const path of ['/api/ideas/ideas', '/api/ideas/backtest/families',
+    for (const path of ['/api/ideas/list', '/api/ideas/backtest/families',
       '/api/broker/zerodha/prices/stream', '/api/market-data/status']) {
       expect(privateReadRefused(new URL(path, 'https://x').pathname), path).toBe(false);
       expect(privateStripPath(new URL(path, 'https://x').pathname), path).toBe(null);

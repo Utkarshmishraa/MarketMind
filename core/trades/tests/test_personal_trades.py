@@ -481,8 +481,8 @@ def test_routes_and_sync_guard(setup):
     assert client.post("/api/trades/personal/sync").json()["last_sync_status"] == "OK"
     body = client.get("/api/trades/personal/positions").json()
     assert body["source"] == "PERSONAL" and len(body["items"]) == 1
-    assert client.get("/api/trades/personal/trades", params={"from": "2026-10-01", "to": "2026-10-05"}).json()["items"] == []
-    assert client.get("/api/trades/personal/trades", params={"from": "2026-10-05", "to": "2026-10-01"}).status_code == 422
+    assert client.get("/api/trades/personal/closed", params={"from": "2026-10-01", "to": "2026-10-05"}).json()["items"] == []
+    assert client.get("/api/trades/personal/closed", params={"from": "2026-10-05", "to": "2026-10-01"}).status_code == 422
 
 
 def test_tracker_app_registers_personal_routes(tmp_path):
@@ -491,7 +491,7 @@ def test_tracker_app_registers_personal_routes(tmp_path):
     repo.initialize()
     from fastapi.routing import iter_route_contexts   # T-823: FastAPI >= 0.137 keeps included routers as a tree
     paths = {r.path for r in iter_route_contexts(create_app(repo).routes)}
-    assert {"/api/trades/personal/positions", "/api/trades/personal/trades", "/api/trades/personal/sync"} <= paths
+    assert {"/api/trades/personal/positions", "/api/trades/personal/closed", "/api/trades/personal/sync"} <= paths
 
 
 def test_outside_session_positions_and_levels_load_without_price_alerts(setup):

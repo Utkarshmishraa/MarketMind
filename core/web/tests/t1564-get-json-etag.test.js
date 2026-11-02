@@ -30,7 +30,7 @@ describe('T-1564 conditional getJson', () => {
   it('takes a changed body and its new ETag after a write', async () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
-    const url = '/api/ideas/ideas?limit=400&case=write';
+    const url = '/api/ideas/list?limit=400&case=write';
     fetch.mockResolvedValueOnce(answer(200, {v: 1}, '"ideas-1"'));
     await getJson(url);
     fetch.mockResolvedValueOnce(answer(200, {v: 2}, '"ideas-2"'));

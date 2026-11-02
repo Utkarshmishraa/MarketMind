@@ -41,7 +41,7 @@ STREAMS = {"/api/ideas/events", "/api/ideas/operations/events"}
 EXCLUDED = STREAMS
 # T-948: these made their own (empty) bookkeeping tables on first use; startup makes them now, so a first GET finds them.
 FIRST_USE_TABLES = ("/api/ideas/ai-validations", "/api/ideas/alerts/acks",
-                    "/api/ideas/alerts/history", "/api/ideas/ideas/config",
+                    "/api/ideas/alerts/history", "/api/ideas/list/config",
                     "/api/ideas/observed-signals", "/api/ideas/signal-engine",
                     "/api/ideas/picks", "/api/ideas/premarket-plan", "/api/ideas/risk-budget")
 MARGINS = {"opening_balance": 300000.0, "live_balance": 286000.0, "collateral": 0.0,

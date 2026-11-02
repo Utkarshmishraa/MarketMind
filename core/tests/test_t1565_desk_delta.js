@@ -33,7 +33,7 @@ test('the reader asks since=<cursor> after a cursor was named and merges the del
     return response(304, null, {etag: '"ideas-k2"'});
   };
   const r = createReader({fetch});
-  const url = '/api/ideas/ideas?mode=live&limit=400';
+  const url = '/api/ideas/list?mode=live&limit=400';
   const first = await r.getJson(url);
   const second = await r.getJson(url);
   assert.equal(sent[0].url, url);

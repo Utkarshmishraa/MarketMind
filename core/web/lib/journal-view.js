@@ -35,7 +35,7 @@ export function positionRow(p = {}) {
   };
 }
 
-// One table row for a closed personal trade (Tracker /api/trades/personal/trades item = one completed leg). The shown P&L
+// One table row for a closed personal trade (Tracker /api/trades/personal/closed item = one completed leg). The shown P&L
 // is the leg's GROSS fills-basis figure so the rows add up to the day's realised total; the net figure (when costs are
 // known) is carried separately. Closed rows never get a verdict: BOOK / EXIT only apply to a position that is open.
 export function closedRow(t = {}) {

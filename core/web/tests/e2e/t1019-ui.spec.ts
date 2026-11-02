@@ -74,7 +74,7 @@ async function mockBackends(page: Page, status: Status = 'calm') {
   });
   const warn = status === 'warnings';
   await page.route('**/api/trades/personal/positions*', route => route.fulfill(json(POSITIONS)));
-  await page.route('**/api/trades/personal/trades*', route => route.fulfill(json(TRADES)));
+  await page.route('**/api/trades/personal/closed*', route => route.fulfill(json(TRADES)));
   await page.route('**/api/trades/personal/prices*', route => route.fulfill(json({items: [], quote: {state: 'LIVE', label: 'live (simulated)'}})));
   await page.route('**/api/ideas/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, one_r: null, daily_budget: null, realised_net: 2930.5, open_risk: 1000, used: null, used_pct: null, legs: [],
     account: {live_cash: 152340.5, live_cash_as_of: new Date(NOW.getTime() - 60_000).toISOString(), opening_balance: 150000, unavailable: null}})));   // T-837

@@ -1723,7 +1723,7 @@ class IdeasService:
         return self._shortlist
 
     def scanner_view(self, now: datetime | None = None) -> dict:
-        """T-2686: the shortlist as the reads show it (GET /api/ideas/ideas/status ``scanner``, GET
+        """T-2686: the shortlist as the reads show it (GET /api/ideas/list/status ``scanner``, GET
         /api/ideas/desk/watch ``scanner``): the last pass's block plus whether the cash market is in continuous trading
         now (shared.session), so a closed market reads 'Closed - last scan 15:29'."""
         from ideas.ideas import scanner_shortlist as sl

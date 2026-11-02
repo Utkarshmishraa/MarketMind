@@ -44,7 +44,7 @@ function Today() {
 
 function Quiet() {
   const [day, setDay] = useState(F.todayIst());
-  const q = useQuery(poll('quiet', `${deskApi()}/ideas/why-quiet?session=${encodeURIComponent(day || F.todayIst())}`, 60000));
+  const q = useQuery(poll('quiet', `${deskApi()}/list/why-quiet?session=${encodeURIComponent(day || F.todayIst())}`, 60000));
   const view = q.data ? REVIEW.quietView(q.data, day) : null;
   return <><DateTools value={day} onChange={setDay} onRefresh={() => q.refetch()} />
     {q.error ? <Failed q={q} what="why no alert came" /> : <Status text={view ? view.status : ''} />}{view ? <ReviewBlocks blocks={view.blocks} /> : null}</>;

@@ -17,9 +17,9 @@ IDEA = {"idea_id": "i1", "events": [{"type": "OPENED", "at": "2026-10-05T04:00:0
 
 
 def _mia(request: httpx.Request) -> httpx.Response:
-    if request.url.path == "/api/ideas/ideas":
+    if request.url.path == "/api/ideas/list":
         return httpx.Response(200, json={"items": [IDEA]})
-    if request.url.path == "/api/ideas/ideas/i1/review":
+    if request.url.path == "/api/ideas/list/i1/review":
         return httpx.Response(200, json={"idea_id": "i1", "instrument": "SIMULATED", "outcome": "STOP"})
     return httpx.Response(404)
 

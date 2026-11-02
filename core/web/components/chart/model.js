@@ -4,7 +4,7 @@ import {ageLabel, ageReading, istClock, istDateKey} from '@/lib/ist-format';
 // Sources: candles  GET {server}/zerodha/candles/history (Kite, cached by the server)
 //          trades   GET {tracker}/api/trades/personal/positions?status=all (legs on the FILLS_FIFO_V1 basis)
 //          fills    GET {server}/kite/trade-journal (the Kite fills the Tracker builds those legs from)
-//          ideas    GET {orchestrator}/api/ideas/ideas?mode=live
+//          ideas    GET {orchestrator}/api/ideas/list?mode=live
 //          session  config/session_schedule.yaml + market_calendar.json (read on the server, never hard-coded here)
 // Read-only research display: nothing here places, changes or suggests an order.
 import { RANGE_TIMEFRAMES, TIMEFRAMES, RANGES, aggregateWeeks, serverInterval } from '@/lib/chart-history';

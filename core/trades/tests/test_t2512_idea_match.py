@@ -113,7 +113,7 @@ def _store_leg(tracker, leg_id: str, entered: datetime, **kw) -> None:
 
 def _tracker(tmp_path, ideas_by_day: dict, fail: set | None = None, calls: list | None = None) -> PersonalTracker:
     def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.path == "/api/ideas/ideas" and request.method == "GET"
+        assert request.url.path == "/api/ideas/list" and request.method == "GET"
         day = request.url.params["session"]
         assert request.url.params["notified_only"] == "true" and request.url.params["mode"] == "live"
         if calls is not None:

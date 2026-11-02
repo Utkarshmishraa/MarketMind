@@ -20,7 +20,7 @@ def test_kite_iso_candles_exclude_all_future_bars():
 @pytest.mark.parametrize("direction", ["CE", "PE"])
 def test_bought_option_premium_profit_has_same_sign(tmp_path, direction):
     with TestClient(tracker_app(TradeRepository(tmp_path / "tracker.db"))) as client:
-        response = client.post("/api/trades/trades", json={"direction": direction, "lot_size": 65,
+        response = client.post("/api/trades/paper-log", json={"direction": direction, "lot_size": 65,
             "state": "CLOSED", "entry_price": 100, "exit_price": 120})
     assert response.json()["trade"]["pnl_points"] == 20
 
@@ -28,9 +28,9 @@ def test_bought_option_premium_profit_has_same_sign(tmp_path, direction):
 def test_paper_trade_log_requires_the_contract_lot(tmp_path):
     """T-146: no silent 25-lot default (NIFTY's lot is 65), so rupee P&L cannot be understated."""
     with TestClient(tracker_app(TradeRepository(tmp_path / "tracker.db"))) as client:
-        assert client.post("/api/trades/trades", json={"direction": "CE", "state": "OPEN"}).status_code == 422
-        assert client.post("/api/trades/trades", json={"direction": "CE", "lot_size": 0}).status_code == 422
-        assert client.post("/api/trades/trades", json={"direction": "CE", "lot_size": True}).status_code == 422
+        assert client.post("/api/trades/paper-log", json={"direction": "CE", "state": "OPEN"}).status_code == 422
+        assert client.post("/api/trades/paper-log", json={"direction": "CE", "lot_size": 0}).status_code == 422
+        assert client.post("/api/trades/paper-log", json={"direction": "CE", "lot_size": True}).status_code == 422
 
 
 @pytest.mark.parametrize("token", ["WATCH_CE", "ARMED_PE", "ALERT_CE"])

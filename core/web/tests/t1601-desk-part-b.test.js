@@ -29,7 +29,7 @@ describe('desk-view.js: the chart of a row (shared by both Desks)', () => {
     const tsrc = V.chartSourceOf(testRow);
     expect(tsrc).toBeNull();
     const r = V.chartRequest('/api/ideas', {kind: 'idea', ideaId: 'i-L1', instrument: 'contract'}, '1m');
-    expect(r.url).toBe('/api/ideas/ideas/i-L1/chart?mode=live&instrument=contract&timeframe=5m');
+    expect(r.url).toBe('/api/ideas/list/i-L1/chart?mode=live&instrument=contract&timeframe=5m');
     expect(r.note).toMatch(/1m is not stored/);
     expect(V.chartStatus(testRow, '5m', null, '')).toBe('Reference only · 5m closed candles · none yet · TEST DATA');
     expect(V.chartSourceOf({key: 'x'})).toBeNull();

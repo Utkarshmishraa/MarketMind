@@ -17,7 +17,7 @@ from ideas.inbox import ALERT_ONLY
 def register(router: APIRouter, ctx: SimpleNamespace) -> None:
     config, service, live = ctx.config, ctx.service, ctx.live
 
-    @router.get("/api/ideas/ideas/config")
+    @router.get("/api/ideas/list/config")
     async def ideas_config():
         params = load_params()
         from ideas.ideas.risk_gate import load_config

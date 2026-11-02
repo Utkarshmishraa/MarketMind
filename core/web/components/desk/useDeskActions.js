@@ -109,7 +109,7 @@ export function useDeskActions(readOnly) {
     if (readOnly || !ideaId) throw new Error('this screen is read-only');
     if (processBusy.current.has(ideaId)) throw new Error('still saving the last note');
     processBusy.current.add(ideaId);
-    try { return await post(`${API}/ideas/${encodeURIComponent(ideaId)}/process?mode=live`, body); }
+    try { return await post(`${API}/list/${encodeURIComponent(ideaId)}/process?mode=live`, body); }
     finally { processBusy.current.delete(ideaId); }
   };
   return {feedback, localAcks, decide, ack, snooze, link, saveProcess, notAdded};

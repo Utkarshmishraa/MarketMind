@@ -1,7 +1,7 @@
 """T-2512 (the T-391.3 gap): which MarketMind idea a personal leg came from, recorded on the leg.
 
 The rule (one rule for new legs and for past legs; segment-generic: option buy or sell, futures, equity):
-  * the idea was shown on the Desk (a notified live idea of the ideas service, ``GET /api/ideas/ideas?notified_only``)
+  * the idea was shown on the Desk (a notified live idea of the ideas service, ``GET /api/ideas/list?notified_only``)
     and its shown time is its first alert event (IDEA / NEW_IDEA / ACTIVATED, not voided);
   * same contract: the idea's ``contract.tradingsymbol`` (option, future) or its ``symbol`` (a stock idea) equals the
     leg's tradingsymbol, and the exchanges agree when both are stated;
@@ -34,7 +34,7 @@ WINDOW_KEY = "idea_match_window_minutes"
 ALERT_EVENTS = frozenset({"IDEA", "NEW_IDEA", "ACTIVATED"})
 IDEA, OWN_CALL = "IDEA", "OWN_CALL"
 RULE = "same contract and side, first fill within the window after the idea was shown; closest earlier idea"
-PAGE = 500                 # the ideas list's largest page (GET /api/ideas/ideas limit le=500)
+PAGE = 500                 # the ideas list's largest page (GET /api/ideas/list limit le=500)
 MAX_DAYS_PER_PASS = 5      # the backfill reads at most this many IST days per pass (one read each)
 RETRY_SECONDS = 60         # a day whose ideas read failed is not asked again sooner
 
@@ -189,7 +189,7 @@ async def shown_ideas(client, base: str, day: str, headers: dict | None = None) 
     items: list[dict] = []
     offset = 0
     while True:
-        response = await client.get(base + "/api/ideas/ideas", headers=headers or {}, params={
+        response = await client.get(base + "/api/ideas/list", headers=headers or {}, params={
             "mode": "live", "session": day, "notified_only": "true", "events": "compact", "limit": PAGE,
             "offset": offset})
         response.raise_for_status()

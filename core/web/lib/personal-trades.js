@@ -295,7 +295,7 @@ export async function getPersonalTrades({ from, to, view } = {}, fetcher) {
   if (from) q.set('from', from);
   if (to) q.set('to', to);
   if (view === 'list') q.set('view', 'list');
-  const url = `${trackerBaseUrl()}/api/trades/personal/trades${q.toString() ? `?${q}` : ''}`;
+  const url = `${trackerBaseUrl()}/api/trades/personal/closed${q.toString() ? `?${q}` : ''}`;
   const data = view === 'list' ? await conditionalCall(fetcher, url, 'Trade Tracker') : await call(fetcher, url, undefined, 'Trade Tracker');
   // T-977: execution_summary = how often exits waited, by contract liquidity, over this range (Tracker, facts only)
   return { items: withCheckLabels(Array.isArray(data.items) ? data.items : [], data.check_labels), totals: data.totals || null,
@@ -304,7 +304,7 @@ export async function getPersonalTrades({ from, to, view } = {}, fetcher) {
 
 /** T-2241: one closed leg's whole file from the Tracker (the same leg the full closed-trades read sends). */
 export async function getPersonalTrade(id, fetcher) {
-  const data = await conditionalCall(fetcher, `${trackerBaseUrl()}/api/trades/personal/trades/${encodeURIComponent(id)}`, 'Trade Tracker');
+  const data = await conditionalCall(fetcher, `${trackerBaseUrl()}/api/trades/personal/closed/${encodeURIComponent(id)}`, 'Trade Tracker');
   return data?.item || null;
 }
 

@@ -112,7 +112,7 @@ for (const size of SIZES) {
     await mockChartBackends(page);
     const late = (ms: number) => async (route: {fallback: () => Promise<void>}) => { await sleep(ms); await route.fallback(); };
     await page.route('**/api/broker/zerodha/candles/history*', late(1500));
-    await page.route('**/api/ideas/ideas*', late(1200));
+    await page.route('**/api/ideas/list*', late(1200));
     await page.setViewportSize({width: size.w, height: size.h});
     await page.goto('/chart');
     if (size.w >= 1181) {

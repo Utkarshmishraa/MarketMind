@@ -320,7 +320,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         body = await asyncio.to_thread(readiness)
         return {**body, "status": "ok" if body["ready"] else "degraded"}
 
-    @app.post("/api/trades/trades")
+    @app.post("/api/trades/paper-log")
     async def log_trade(body: dict[str, Any]) -> dict[str, Any]:
         """Log a paper trade from a decision token.
 
@@ -353,7 +353,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         _repo.log_trade(trade)
         return {"status": "logged", "trade": trade}
 
-    @app.get("/api/trades/trades")
+    @app.get("/api/trades/paper-log")
     async def list_trades(
         limit: int = Query(default=50, ge=1, le=200),
         offset: int = Query(default=0, ge=0),

@@ -1,6 +1,6 @@
 """T-2241: the Trades page's closed-trades read is a lean list (`view=list`: each leg's list facts, the review as its
 checks' id / status, each check label once), the whole leg (execution facts, fills, full review) is the per-trade read
-GET /api/trades/personal/trades/{id}, and both answer 304 to an unchanged re-read (ETag). Live 29 Oct: 140 legs were
+GET /api/trades/personal/closed/{id}, and both answer 304 to an unchanged re-read (ETag). Live 29 Oct: 140 legs were
 1.14 MB / 87 KB gzip, re-read every 30 s in session.
 
 Fail on the code before T-2241: `view=list` was ignored (whole legs, ~8 KB each here, execution included), there was no
@@ -67,20 +67,20 @@ def test_unchanged_reads_answer_304(world, monkeypatch):  # noqa: F811
         monkeypatch.setenv(name, "http://127.0.0.1:9")
     from trades.api import create_app
     client = TestClient(create_app(repo))   # no lifespan: no worker writes between the reads
-    url = "/api/trades/personal/trades?from=2026-10-16&to=2026-10-16&view=list"
+    url = "/api/trades/personal/closed?from=2026-10-16&to=2026-10-16&view=list"
     first = client.get(url)
     assert first.status_code == 200 and first.headers["etag"] and first.json()["items"][0]["view"] == "list"
     again = client.get(url, headers={"If-None-Match": first.headers["etag"]})
     assert again.status_code == 304 and again.content == b"" and again.headers["etag"] == first.headers["etag"]
     assert client.get(url, headers={"If-None-Match": '"trades-list-other"'}).status_code == 200
-    one = client.get("/api/trades/personal/trades/iex")
+    one = client.get("/api/trades/personal/closed/iex")
     assert one.status_code == 200 and one.json()["item"]["execution"]["status"] == "AVAILABLE"
-    assert client.get("/api/trades/personal/trades/iex", headers={"If-None-Match": one.headers["etag"]}).status_code == 304
-    assert client.get("/api/trades/personal/trades/nope").status_code == 404
+    assert client.get("/api/trades/personal/closed/iex", headers={"If-None-Match": one.headers["etag"]}).status_code == 304
+    assert client.get("/api/trades/personal/closed/nope").status_code == 404
     # the default (server-side readers: risk budget, day review, traded-contracts archive) stays the whole leg
-    whole = client.get("/api/trades/personal/trades?from=2026-10-16&to=2026-10-16").json()
+    whole = client.get("/api/trades/personal/closed?from=2026-10-16&to=2026-10-16").json()
     assert whole["items"][0]["execution"]["status"] == "AVAILABLE"
-    assert client.get("/api/trades/personal/trades?from=2026-10-16&to=2026-10-16&view=x").status_code == 422
+    assert client.get("/api/trades/personal/closed?from=2026-10-16&to=2026-10-16&view=x").status_code == 422
     assert date.fromisoformat(whole["from"]) == DAY
 
 

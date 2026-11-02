@@ -338,8 +338,8 @@ def test_every_tracker_get_route_leaves_the_database_unchanged(world, monkeypatc
     client = TestClient(app)   # no lifespan: the workers (the only writers besides POST routes) do not start
     tracker_app_paths = sorted({r.path for r in iter_route_contexts(app.routes)
                                 if r.path and "GET" in (r.methods or set())})
-    assert "/api/trades/personal/trades" in tracker_app_paths and len(tracker_app_paths) >= 15
-    queries = {"/api/trades/personal/trades": "?from=2026-10-16&to=2026-10-16"}
+    assert "/api/trades/personal/closed" in tracker_app_paths and len(tracker_app_paths) >= 15
+    queries = {"/api/trades/personal/closed": "?from=2026-10-16&to=2026-10-16"}
     # Known before T-977 (reported as a follow-up, not changed here): GET /api/trades/manual-trades makes its own empty
     # table on first use (ManualTradeStore._ensure). Its first call may add that empty table and nothing else.
     for url in FIRST_USE_TABLES:
@@ -351,5 +351,5 @@ def test_every_tracker_get_route_leaves_the_database_unchanged(world, monkeypatc
         url = re.sub(r"\{[^}]+\}", "x", path) + queries.get(path, "")
         client.get(url)
         assert database_state(repo.database_path) == before, f"GET {url} changed the Tracker database"
-    trades = client.get("/api/trades/personal/trades?from=2026-10-16&to=2026-10-16").json()
+    trades = client.get("/api/trades/personal/closed?from=2026-10-16&to=2026-10-16").json()
     assert trades["items"][0]["execution"]["status"] == "AVAILABLE"

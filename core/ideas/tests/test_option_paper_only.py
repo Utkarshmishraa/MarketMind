@@ -98,7 +98,7 @@ def test_every_desk_list_read_labels_option_ideas_paper_only(tmp_path, cells, mo
             rows = [i for i in client.get("/api/ideas/inbox", params=params).json()["items"]
                     if i.get("category") == "OPTION_IDEA"]
             assert rows and all((i.get("paper_only") or {}).get("label") == "PAPER ONLY" for i in rows), params
-        ideas = [i for i in client.get("/api/ideas/ideas", params={"mode": "live", "limit": 400}).json()["items"]
+        ideas = [i for i in client.get("/api/ideas/list", params={"mode": "live", "limit": 400}).json()["items"]
                  if i.get("kind") == "OPTION"]
         assert ideas and all((i.get("paper_only") or {}).get("label") == "PAPER ONLY" for i in ideas)
         queue = client.get("/api/ideas/monitor", params={"mode": "live", "view": "desk"}).json()["queue"]
