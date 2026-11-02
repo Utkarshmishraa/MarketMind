@@ -245,6 +245,33 @@ def session_day(at: datetime, cfg: PersonalConfig) -> str:
     return (found or at.astimezone(IST).date()).isoformat()
 
 
+def _bar_closed_since(opened_at: Any, timeframe: str, bar_at: Any, now: datetime) -> bool:
+    """T-2663: has a bar of ``timeframe`` ("5m", "15m", "60m") closed at or after ``opened_at``? With the engine's bar
+    open time (``bar_at``): that bar's end >= the open. Without it: the first bar end of the day's grid
+    (shared.session.grid_open) at or after the open has passed. An unknown open or timeframe is False (fails closed:
+    no invalidation stop hit on a bar that may predate the position; the premium stop still alerts)."""
+    try:
+        opened = _parse(opened_at) if isinstance(opened_at, str) else opened_at
+        started = _parse(bar_at) if isinstance(bar_at, str) else None
+        minutes = int(str(timeframe).rstrip("m"))
+    except ValueError:
+        return False
+    if not isinstance(opened, datetime) or opened.tzinfo is None or minutes <= 0:
+        return False
+    if started is not None and started.tzinfo is None:
+        started = None
+    step = timedelta(minutes=minutes)
+    if started is not None:
+        return started + step >= opened
+    local = opened.astimezone(IST)
+    try:
+        anchor = datetime.combine(local.date(), shared.session.grid_open(local.date()), IST)
+    except ValueError:
+        return False
+    first_end = anchor + step if local <= anchor else anchor + step * math.ceil((local - anchor) / step)
+    return now >= first_end
+
+
 def _closed_words(session: str) -> str:
     """T-2113: "Closed · 28 Oct", the one off-market label of a session's day net."""
     return f"Closed · {date.fromisoformat(session).strftime('%d %b').lstrip('0')}"
@@ -632,7 +659,9 @@ class PersonalTracker(LivePriceMixin):
         return {"ltp": ltp, "as_of": body.get("as_of"), "source": "SIGNAL_ENGINE", "reason": None,
                 "atr": {tf: _num((v or {}).get("atr14")) for tf, v in tfs.items() if isinstance(v, dict)},
                 # T-2005: the last CLOSED bar's close per timeframe (the engine's indicators are closed-bar values)
-                "close": {tf: _num((v or {}).get("close")) for tf, v in tfs.items() if isinstance(v, dict)}}
+                "close": {tf: _num((v or {}).get("close")) for tf, v in tfs.items() if isinstance(v, dict)},
+                # T-2663: that bar's open time when the engine sends it (absent from older engines)
+                "bar_at": {tf: v.get("bar_at") for tf, v in tfs.items() if isinstance(v, dict) and v.get("bar_at")}}
 
     async def _levels(self, client: httpx.AsyncClient, pos: dict, trail_state: dict | None = None,
                       plan_check: bool = False) -> dict:
@@ -1766,6 +1795,12 @@ class PersonalTracker(LivePriceMixin):
         # close": underlying.close beyond underlying_invalidation; config/ideas.yaml exits.underlying_invalidation).
         # A last-trade touch without that close is a warning (STOP_NEAR), never the critical stop hit.
         close = _num((data.get("close") or {}).get(str(timeframe)))
+        # T-2663 (2 Nov NTPC 322.5CE: STOP_HIT at the open instant 09:17:36, "closed a 5m bar at 315.55" = the previous
+        # session's last bar, before today's first 5m bar had closed; premium 7.20 far above the stop 4.95): only a bar
+        # that closed at or after the position opened can break its invalidation.
+        if close is not None and not _bar_closed_since(pos.get("opened_at"), str(timeframe),
+                                                       (data.get("bar_at") or {}).get(str(timeframe)), now):
+            close = None
         broken = close is not None and direction * (close - level) <= 0
         return {"path": "UNDERLYING", "symbol": pos.get("underlying"), "spot": spot, "level": level,
                 "timeframe": timeframe, "atr": atr, "distance": distance, "distance_atr": distance / atr,
