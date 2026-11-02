@@ -26,7 +26,7 @@
 - 2 Nov 18:15 IST · `49de133f` · deployed, check passed · T-2641, T-2669, T-2685, T-2686, T-2687
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (64):
+**Open P0/P1 tickets** (65):
 
 - T-1514 P0 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-2494 P0 (in review): Market-data ingestion audit and fixes: data loss, duplicates, gaps, timestamps, races, blocking, retries, rec…
@@ -53,7 +53,7 @@
 - T-2302 P1 (blocked): KT-1 Handover (owner 29 Oct, end-of-project task): the owner runs MarketMind independently - one guided walkt…
 - T-2303 P1 (in review): KT-3 System walkthrough for a developer: architecture, services, data flow, one ticket end to end
 - T-2304 P1 (in review): KT-4 Operator runbook: daily routine, deploy/hotfix/rollback, collector deploy, incidents, Kite login, night…
-- … and 39 more (Development page)
+- … and 40 more (Development page)
 
 **Waits on the owner** (2; the Development page's Needs you rule):
 
