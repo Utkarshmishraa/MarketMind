@@ -65,7 +65,8 @@ SCHEMA: dict[str, Any] = {
         "connections": _leaf("int", lambda x: x == 1),
         "mode": _leaf("str", choices=("ltp", "quote", "full")),
         "reconnect_interval_s": _leaf("float", _pos),
-        "reconnect_tries": _leaf("int", _pos),
+        "reconnect_max_s": _leaf("float", lambda x: 5 <= x <= 600),    # T-2669: back-off cap
+        "reconnect_jitter": _leaf("float", lambda x: 0 <= x < 1),     # T-2669: share a delay may be shortened by
         "stale_after_s": _leaf("float", _pos),
         "symbol_live_after_s": _leaf("float", _pos),   # review 23 Oct: per-symbol liveness for idle-minute completion
         "watch_max": _leaf("int", lambda x: 0 <= x <= 3000),   # T-1314: Kite 3000 instruments / connection

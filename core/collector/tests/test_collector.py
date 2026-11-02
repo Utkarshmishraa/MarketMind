@@ -27,7 +27,7 @@ TOKEN_VALUE = "SECRET-ACCESS-TOKEN-123"
 
 
 def make_cfg(**ws):
-    w = dict(connections=1, reconnect_interval_s=0.05, stale_after_s=5.0, mode="full", reconnect_tries=50, watch_max=1000,
+    w = dict(connections=1, reconnect_interval_s=0.05, stale_after_s=5.0, mode="full", reconnect_max_s=0.2, reconnect_jitter=0.0, watch_max=1000,
              symbol_live_after_s=180.0)
     w.update(ws)
     return SimpleNamespace(ws=SimpleNamespace(**w))
@@ -43,7 +43,6 @@ def make(tmp_path, port=None, cfg=None, universe=None, **kw):
     kw.setdefault("tape_open", lambda epoch: True)        # T-1606: tests run on any day; the gate has its own tests
     kw.setdefault("poll_s", 0.01)
     kw.setdefault("session_retry_s", 0.1)
-    kw.setdefault("backoff_max_s", 0.2)
     spool = SpoolWriter(tmp_path, fsync_every_s=0)
     return Collector(cfg or make_cfg(), port, spool, universe or UNI, **kw), port, spool
 
@@ -253,10 +252,12 @@ def test_drop_and_reconnect_records_gap_without_duplicate_bars(tmp_path):
         assert await until(lambda: fake.running)
         fake.push(first)
         assert await until(lambda: len(got) == len(first))
+        fake.autoconnect = False
         fake.drop()
         await asyncio.sleep(0.2)
         ages["during"] = c.stats()["last_tick_age_s"]
-        assert c.stats()["ws"]["state"] == "disconnected"
+        # T-2669: the library no longer retries; the Collector re-creates the connection after its back-off
+        assert await until(lambda: fake.started == 2) and c.stats()["ws"]["state"] == "connecting"
         fake.reconnect()
         assert await until(lambda: c.stats()["ws"]["state"] == "connected")
         fake.push(second)
@@ -265,7 +266,7 @@ def test_drop_and_reconnect_records_gap_without_duplicate_bars(tmp_path):
 
     asyncio.run(run_with(c, got.append, drive))
     assert ages["during"] >= 0.15 and ages["after"] < ages["during"]            # age rises, then resets
-    assert fake.started == 1 and c.stats()["ws"]["reconnects_today"] == 1
+    assert fake.started == 2 and fake.max_concurrent == 1 and c.stats()["ws"]["reconnects_today"] == 1
     (ev,) = events
     assert ev.seconds >= 0.15 and ev.symbols == ("AAA",)
     assert c.gap_open_symbols == {"AAA"}
@@ -408,7 +409,7 @@ def test_adapter_rereads_the_token_file_on_every_connect_and_never_logs_it(tmp_p
     env.write_text("ZERODHA_API_KEY=k1\nZERODHA_ACCESS_TOKEN=tok-one\n")
     FakeKT.instances.clear()
     states = []
-    ad = KiteTickerAdapter(credentials=lambda: read_session_credentials(env), ticker_factory=FakeKT, reconnect_interval_s=5)
+    ad = KiteTickerAdapter(credentials=lambda: read_session_credentials(env), ticker_factory=FakeKT)
     with caplog.at_level(logging.DEBUG):
         ad.start([1, 2], lambda t: None, lambda s, d: states.append((s, d)))
         kt1 = FakeKT.instances[-1]
@@ -420,7 +421,7 @@ def test_adapter_rereads_the_token_file_on_every_connect_and_never_logs_it(tmp_p
         ad.start([1, 2], lambda t: None, lambda s, d: states.append((s, d)))
     kt2 = FakeKT.instances[-1]
     assert kt1.args[:2] == ("k1", "tok-one") and kt2.args[:2] == ("k1", "tok-two")
-    assert kt1.args[2]["reconnect"] is True and kt1.args[2]["reconnect_max_tries"] == 50
+    assert kt1.args[2] == {"reconnect": False}            # T-2669: the Collector owns reconnects
     assert "close" in kt1.calls
     text = " ".join(f"{s} {d}" for s, d in states) + caplog.text
     assert "tok-one" not in text and "tok-two" not in text
@@ -511,7 +512,7 @@ def test_renamed_stock_keeps_one_symbol_per_token_and_health_does_not_crash(tmp_
     assert u.tokens == {"NIFTY 50": 256265, "ICICILIFE": 4774913}
     assert set(u.token_symbols().values()) == set(u.tokens)
     c, _fake, _ = make(tmp_path, universe=u)
-    assert c.stats()["symbols"] == {"subscribed": 2, "ticking": 0, "seen": 0, "gap_open": 0}
+    assert c.stats()["symbols"] == {"subscribed": 2, "ticking": 0, "seen": 0, "gap_open": 0, "gap_sample": []}
 
 
 # ------------------------------------------------------------------ package rules

@@ -270,9 +270,7 @@ class Engine:
             from .gateway import Gateway
             self.gateway = Gateway(self.cfg, store=self.state_store)
         if self.port is None:
-            self.port = collector.KiteTickerAdapter(mode=self.cfg.ws.mode,
-                                                    reconnect_interval_s=self.cfg.ws.reconnect_interval_s,
-                                                    reconnect_tries=self.cfg.ws.reconnect_tries)
+            self.port = collector.KiteTickerAdapter(mode=self.cfg.ws.mode)   # T-2669: the Collector owns reconnects
         kwargs = {"on_gap": self._on_gap, "in_session": lambda epoch: session_open(
             datetime.fromtimestamp(epoch, timezone.utc), self.calendar),
             "idle_retry_s": float(os.environ.get(IDLE_RETRY_ENV) or IDLE_RETRY_DEFAULT_S),
@@ -799,12 +797,15 @@ class Engine:
             if rt.has_fut:
                 history = await self._overlay_index_volume(rt, history, day, limiter)
             extra = await asyncio.to_thread(self._prev_extra, sym, history, day)
-            series = await asyncio.to_thread(self._build_series, sym, history, [*rt.today, *rec.backfill], day, rt.pdc, extra)
+            # T-2669: Kite's corrected minutes replace the partial live ones in memory too (later wins in the series).
+            # They used to reach only the stored file, and the next flush_bars rewrote that file from the in-memory
+            # partial bars: on 2 Nov every 11:03 / 11:04 bar stayed a partial TICKS bar (11:04: 2-5 ticks).
+            series = await asyncio.to_thread(self._build_series, sym, history,
+                                             [*rt.today, *rec.backfill, *rec.replace], day, rt.pdc, extra)
             self._install(rt, series)
             rt.hist_sessions = _session_count(history)
-            if not rec.replace:          # T-1176: the in-memory minutes of this range now agree with Kite
-                from . import bars_read
-                bars_read.heal_holes(rt, start, end + timedelta(minutes=1))
+            from . import bars_read
+            bars_read.heal_holes(rt, start, end + timedelta(minutes=1))   # T-1176: this range now agrees with Kite
             if self._gap_seq.get(sym, 0) == seq and sym not in self._refill_due:   # T-2494: no newer gap waiting
                 rt.gap_pending = False
                 if self.collector is not None:
