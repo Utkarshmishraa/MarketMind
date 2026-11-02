@@ -15,18 +15,18 @@
 | jobs | `2be6745b` | 2 Nov 20:05 IST | deploy/gate of 2be6745b, check passed |
 | market-data | `2be6745b` | 2 Nov 20:05 IST | deploy/gate of 2be6745b, check passed |
 | trades | `2be6745b` | 2 Nov 20:05 IST | deploy/gate of 2be6745b, check passed |
-| web | `2be6745b` | 2 Nov 20:05 IST | deploy/gate of 2be6745b, check passed |
+| web | `3cf73672` | 2 Nov 20:39 IST | deploy/gate of 3cf73672, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 2 Nov 20:39 IST · `3cf73672` · deployed (web), check passed · T-2734
 - 2 Nov 20:05 IST · `2be6745b` · deployed, check passed · T-2688
 - 2 Nov 18:34 IST · `ff4e48a8` · deployed, check passed · T-2689, T-2690, T-2692, T-2694
 - 2 Nov 18:19 IST · `49de133f` · collector deployed, check passed · collector at 49de133f; no ticket names this commit
 - 2 Nov 18:15 IST · `49de133f` · deployed, check passed · T-2641, T-2669, T-2685, T-2686, T-2687
-- 2 Nov 16:06 IST · `c0ef779e` · collector deployed, check passed · collector at c0ef779e; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (62):
+**Open P0/P1 tickets** (64):
 
 - T-1514 P0 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-2494 P0 (in review): Market-data ingestion audit and fixes: data loss, duplicates, gaps, timestamps, races, blocking, retries, rec…
@@ -53,7 +53,7 @@
 - T-2302 P1 (blocked): KT-1 Handover (owner 29 Oct, end-of-project task): the owner runs MarketMind independently - one guided walkt…
 - T-2303 P1 (in review): KT-3 System walkthrough for a developer: architecture, services, data flow, one ticket end to end
 - T-2304 P1 (in review): KT-4 Operator runbook: daily routine, deploy/hotfix/rollback, collector deploy, incidents, Kite login, night…
-- … and 37 more (Development page)
+- … and 39 more (Development page)
 
 **Waits on the owner** (2; the Development page's Needs you rule):
 
