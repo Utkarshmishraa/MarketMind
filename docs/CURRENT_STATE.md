@@ -26,7 +26,7 @@
 - 2 Nov 12:00 IST · `07bf9cbf` · hotfix: web, check passed · web at 07bf9cbf; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (84):
+**Open P0/P1 tickets** (83):
 
 - T-1514 P0 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-2031 P0 (in review): A re-entered leg of the same contract gets levels from a stale anchor entry (NIFTY 22700PE leg 4: bought 79.2…
@@ -53,7 +53,7 @@
 - T-2158 P1 (in review): A Tracker read after midnight IST drops the last session's fills: every open leg's P&L unknown until the next…
 - T-2178 P1 (in review): Owner's OnePlus Open (698 x 616 CSS px, dpr 3.25) gets the one-column phone layout and feels bloated: phone r…
 - T-2180 P1 (in review): Session page / Settings teaching: show the cited Muhurat MIS square-off (broker_rules.yaml zerodha.special_se…
-- … and 59 more (Development page)
+- … and 58 more (Development page)
 
 **Waits on the owner** (2; the Development page's Needs you rule):
 
