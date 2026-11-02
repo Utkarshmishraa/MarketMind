@@ -153,6 +153,9 @@ def backtest_for(symbol: str | None, family: str | None, side: str | None, kind:
                 "symbol": symbol, "family": family, "side": side, "primary": primary, "layers": layers,
                 "generated_at": generated, "config_version": stats.get("config_version"),
                 "costs_version": stats.get("costs_version"), "horizon_sessions": stats.get("horizon_sessions"),
+                # T-2735: the family's own label horizon (SAME_DAY_PLAN_EXIT for option cards) and the slippage basis
+                "label_horizon": (stats.get("label_horizons") or {}).get(family),
+                "slippage_source": stats.get("slippage_source"),
                 "lots": stats.get("lots"), "not_evaluated": gaps}
     except Exception as exc:  # never break the caller (the inbox)
         return _unavailable(f"backtest lookup failed ({type(exc).__name__})")

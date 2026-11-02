@@ -51,8 +51,9 @@ from ideas.ideas.staged import simulate_staged
 from backtest.core import MODELLED, REAL_OPTION, data_root, load_config
 from backtest.core.data import (INTERVAL_MINUTES, Cache, by_session, intraday_bars, liquidity_universe,
                                      nse_symbol, resample, total_market_symbols)
-from backtest.outcomes import MANAGED_EXIT, MARKET, STOP, label_managed_exit, label_option_trade
-from option_charges import load_costs
+from backtest.outcomes import (MANAGED_EXIT, MARKET, STOP, STOP_NEXT_OPEN, label_managed_exit,
+                               label_option_trade)
+from option_charges import backtest_costs, load_costs
 from backtest.splits import load_validation
 
 STAGED = {"CE": "STAGED_BREAKOUT", "PE": "STAGED_BREAKDOWN"}
@@ -240,15 +241,72 @@ def realised_vol(daily_before: list[Bar], model: dict) -> float | None:
     return min(max(vol, float(model.get("iv_floor", 0.1))), float(model.get("iv_cap", 1.2)))
 
 
-def premium_bars(underlying: list[Bar], contract: Contract, vol: float, rate: float, minutes: int) -> list[Bar]:
+class IvPath:
+    """T-2735 (diagnosis stage 4: a constant IV over the holding cannot show the IV fall after an up-move or the rise in
+    a sell-off): the MODELLED implied volatility as a function of the underlying price, sigma(S) = sigma0 x
+    (S / ref)^(-elasticity), clipped to [floor, cap]. ``sigma0`` is the session's level (``modelled_iv``), ``ref`` the
+    previous close it was set at. Deterministic and point in time: the level uses only closes before the session, the
+    path only the bar's own price."""
+    __slots__ = ("sigma0", "ref", "elasticity", "floor", "cap")
+
+    def __init__(self, sigma0: float, ref: float, elasticity: float, floor: float, cap: float) -> None:
+        self.sigma0, self.ref, self.elasticity, self.floor, self.cap = sigma0, ref, elasticity, floor, cap
+
+    def __call__(self, spot: float) -> float:
+        raw = self.sigma0 * (spot / self.ref) ** (-self.elasticity) if spot > 0 and self.ref > 0 else self.sigma0
+        return min(max(raw, self.floor), self.cap)
+
+
+def _annual_vol(closes: list[float], per_year: float) -> float | None:
+    rets = [math.log(b / a) for a, b in zip(closes, closes[1:]) if a > 0 and b > 0]
+    if len(rets) < 2:
+        return None
+    mean = sum(rets) / len(rets)
+    return math.sqrt(sum((r - mean) ** 2 for r in rets) / (len(rets) - 1) * per_year)
+
+
+def modelled_iv(daily_before: list[Bar], market_before: list[Bar], vix_before: list[Bar],
+                model: dict) -> tuple[float | IvPath, str] | None:
+    """T-2735: the MODELLED IV of a session and its basis label. ``iv_model.kind`` VIX_PATH (backtest.yaml
+    engine.modelled.iv_model): level = the underlying's realised vol x the market's implied / realised ratio as of the
+    previous close (INDIA VIX close / NIFTY 50 realised vol, clipped to [ratio_floor, ratio_cap]; for NIFTY itself the
+    level is the VIX), path = ``IvPath`` with ``spot_elasticity``. Basis VIX_PATH. Without a VIX or market close
+    before the session (or kind REALISED_PROXY) the old constant realised_vol x multiplier, basis REALISED_PROXY.
+    None = no IV (too little history)."""
+    flat = realised_vol(daily_before, model)
+    if flat is None:
+        return None
+    spec = model.get("iv_model") or {}
+    if spec.get("kind") != "VIX_PATH" or not vix_before or not market_before:
+        return flat, "REALISED_PROXY"
+    n = int(model.get("realised_vol_lookback_sessions", 20))
+    per_year = float(model.get("sessions_per_year", 252))
+    own = _annual_vol([b.close for b in daily_before[-(n + 1):]], per_year)
+    market = _annual_vol([b.close for b in market_before[-(n + 1):]], per_year)
+    vix = vix_before[-1].close / 100.0
+    if not own or not market or vix <= 0:
+        return flat, "REALISED_PROXY"
+    ratio = min(max(vix / market, float(spec.get("ratio_floor", 0.8))), float(spec.get("ratio_cap", 2.5)))
+    floor, cap = float(model.get("iv_floor", 0.1)), float(model.get("iv_cap", 1.2))
+    sigma0 = min(max(own * ratio, floor), cap)
+    return IvPath(sigma0, daily_before[-1].close, float(spec.get("spot_elasticity", 0.0)), floor, cap), "VIX_PATH"
+
+
+def iv_level(vol: float | IvPath) -> float:
+    return vol.sigma0 if isinstance(vol, IvPath) else vol
+
+
+def premium_bars(underlying: list[Bar], contract: Contract, vol: float | IvPath, rate: float, minutes: int) -> list[Bar]:
     """Black-Scholes premium bars from underlying bars (CE high from the underlying high, PE high from its low).
-    Time to expiry is measured at each bar's close; volume is the underlying's (activity proxy)."""
+    Time to expiry is measured at each bar's close; volume is the underlying's (activity proxy). ``vol``: a constant
+    IV, or (T-2735) an ``IvPath`` priced at each price's own IV."""
     expiry = shared.session.option_expiry_at(contract.expiry).astimezone(IST)   # T-492: schedule (15:30, XD-007)
     ce = contract.option_type == "CE"
+    sigma = vol if callable(vol) else (lambda s: vol)
     out = []
     for b in underlying:
         years = max((expiry - (b.ts + timedelta(minutes=minutes))).total_seconds() / (365 * 86400), 1e-6)
-        price = lambda s: bs_price(s, contract.strike, years, vol, rate, contract.option_type)
+        price = lambda s: bs_price(s, contract.strike, years, sigma(s), rate, contract.option_type)
         hi, lo = (price(b.high), price(b.low)) if ce else (price(b.low), price(b.high))
         out.append(Bar(b.ts, round(price(b.open), 2), round(hi, 2), round(lo, 2), round(price(b.close), 2), b.volume))
     return out
@@ -282,7 +340,10 @@ def _trade(layer: str, interval: str, symbol: str, family: str, side: str, sessi
     """One labelled trade. ``entry`` is the planned price; T-2496 the fill is the first price available at or after
     the order (``entry_order``: STOP = a buy-stop trigger, filled at the activation bar's open when that bar gapped
     through it; MARKET = an order placed at the signal bar's close, filled at the next bar's open). The row's ``entry``
-    is that fill (``planned_entry`` the plan's price, ``fill_basis`` how it was filled); risk and R use the fill."""
+    is that fill (``planned_entry`` the plan's price, ``fill_basis`` how it was filled); risk and R use the fill.
+    T-2735: a STOP becomes STOP_NEXT_OPEN under engine.fills.stop_entry next_bar_open (``fill_order``); every row names
+    its ``label_horizon``."""
+    entry_order = fill_order(entry_order, labelling)
     rules = {"ambiguous_bar_rule": labelling.get("ambiguous_bar_rule", "stop_first"), "bar_interval_minutes": minutes,
              "symbol": contract.tradingsymbol, "entry_order": entry_order}   # T-955: SENSEX/BANKEX -> BSE fee
     label = label_option_trade(entry, stop, targets, contract.lot_size, bars, entry_at, costs, rules, lots=lots)
@@ -302,7 +363,7 @@ def _trade(layer: str, interval: str, symbol: str, family: str, side: str, sessi
             "outcome": label["outcome"], "net_rupees": label["net_rupees"], "gross_rupees": label["gross_rupees"],
             "cost_rupees": label["cost_rupees"], "time_to_t1_minutes": label["time_to_t1_minutes"],
             "ambiguous": label["ambiguous"], "exit_reason": label.get("exit_reason"),
-            "first_touch_at": label.get("first_touch_at"), **extra,
+            "first_touch_at": label.get("first_touch_at"), "label_horizon": label_horizon(family, labelling), **extra,
             **managed_fields(entry, stop, targets, contract, bars, entry_at, session, minutes, costs, labelling,
                              entry_order)}
 
@@ -346,6 +407,43 @@ def horizon_sessions(sessions: list[date], session: date, count: int) -> list[da
     return sessions[i:i + max(1, count)]
 
 
+SAME_DAY = "same_day"
+
+
+def family_window(ctx, family: str, sessions: list[date], session: date) -> tuple[list[date], int, datetime | None]:
+    """T-2735 point 4: (labelling sessions, horizon count, cut) of one family's trade entered on ``session``. A family
+    whose validation.yaml ``labelling.family_horizon`` is ``same_day`` is labelled on its entry session only, every
+    bar ending by the plan exit ``cut`` (early_exit.yaml through shared.session, the time its cards are flat by);
+    any other family over ``labelling.horizon_sessions`` sessions, cut None. A day without a plan exit anchor keeps
+    the session's close (cut None, one session)."""
+    if ((getattr(ctx, "labelling", None) or {}).get("family_horizon") or {}).get(family) == SAME_DAY:
+        spec = ctx.labelling.get("plan_exit_spec")
+        at = shared.session.resolve_time(spec, session) if spec else None
+        return [session], 1, (datetime.combine(session, at, IST) if at is not None else None)
+    return horizon_sessions(sessions, session, ctx.horizon), ctx.horizon, None
+
+
+def cut_bars(bars: list[Bar], cut: datetime | None, minutes: int) -> list[Bar]:
+    """The bars ending by ``cut`` (all when None)."""
+    if cut is None:
+        return bars
+    step = timedelta(minutes=minutes)
+    return [b for b in bars if b.ts + step <= cut]
+
+
+def label_horizon(family: str, labelling: dict) -> str:
+    """The label horizon a trade row and the stats name: SAME_DAY_PLAN_EXIT or '<n>_SESSIONS'."""
+    if ((labelling or {}).get("family_horizon") or {}).get(family) == SAME_DAY:
+        return "SAME_DAY_PLAN_EXIT"
+    return f"{int((labelling or {}).get('horizon_sessions', 2))}_SESSIONS"
+
+
+def fill_order(order: str, labelling: dict) -> str:
+    """T-2735: a staged buy-stop enters at the next bar's open after its activation bar (``STOP_NEXT_OPEN``) when
+    backtest.yaml engine.fills.stop_entry is next_bar_open (carried in the labelling as ``stop_entry``)."""
+    return STOP_NEXT_OPEN if order == STOP and (labelling or {}).get("stop_entry") == "next_bar_open" else order
+
+
 # ── one underlying ────────────────────────────────────────────────────────────────────────────────────────────
 
 class Context:
@@ -355,19 +453,67 @@ class Context:
         self.config, self.cache = config, cache
         self.params = params or load_params()
         self.staged = dict(self.params["staged"])
-        self.costs = load_costs()
+        # T-2735: trades are labelled with the paper ledger's slippage (option_charges.backtest_costs, one value);
+        # the staged engine's own loss filter keeps the live costs (replay == live card logic)
+        self.engine_costs = load_costs()
+        self.costs = backtest_costs(self.engine_costs)
         validation = load_validation()
         # T-2346: the managed exit is flat by the one plan exit (params.load_params injects early_exit.yaml's spec)
-        self.labelling = {**(validation.get("labelling") or {}),
-                          "plan_exit_spec": (self.params.get("plan_exit") or {}).get("spec")}
-        self.horizon = int(self.labelling.get("horizon_sessions", 2))
         engine = config.get("engine") or {}
+        # T-2735: the staged buy-stop fill rule (backtest.yaml engine.fills.stop_entry) travels with the labelling
+        self.labelling = {**(validation.get("labelling") or {}),
+                          "plan_exit_spec": (self.params.get("plan_exit") or {}).get("spec"),
+                          "stop_entry": (engine.get("fills") or {}).get("stop_entry", "at_trigger")}
+        self.horizon = int(self.labelling.get("horizon_sessions", 2))
         self.lots = int(engine.get("lots", 1))
         self.model = modelled_settings(config)
         self.equity = engine.get("equity") or {}
         self.families = set(engine.get("families") or list(STAGED.values()) + list(INTRADAY.values()))
         self.rate = float(self.model.get("risk_free_rate", market_rates.risk_free_rate()))   # T-377: dated config value
         self.members_memo: dict = {}   # T-971: point-in-time universe per session cutoff (shared by every stock)
+
+
+def iv_inputs(ctx, session: date) -> tuple[list[Bar], list[Bar]]:
+    """T-2735: (NIFTY 50 daily bars, INDIA VIX daily bars) before ``session``, for ``modelled_iv`` (memoised on ctx)."""
+    memo = ctx.__dict__.setdefault("iv_memo", {})
+    if "series" not in memo:
+        cache, fetch = getattr(ctx, "cache", None), (getattr(ctx, "config", None) or {}).get("fetch") or {}
+        market = cache.daily(nse_symbol("NIFTY", ctx.config)) if cache is not None else []
+        vix = cache.daily(fetch["vix_symbol"]) if cache is not None and fetch.get("vix_symbol") else []
+        memo["series"] = (market, [b.session for b in market], vix, [b.session for b in vix])
+    market, m_days, vix, v_days = memo["series"]
+    return market[:bisect_left(m_days, session)], vix[:bisect_left(v_days, session)]
+
+
+NO_POINT_IN_TIME_FO_LIST = "NO_POINT_IN_TIME_FO_LIST"
+FO_SNAPSHOT, FO_INDEX, FO_CURRENT = "NFO_CATALOGUE_SNAPSHOT", "INDEX_FO_SINCE", "CURRENT_LIST_SURVIVORSHIP"
+
+
+def fo_member(ctx, underlying: str, session: date) -> tuple[bool | None, str | None]:
+    """T-2735 point 5 (diagnosis stage 1: the MODELLED layer used TODAY's F&O list for every year back to 2016):
+    (was ``underlying`` derivatives-eligible at ``session``'s open, basis), point in time, from backtest.yaml
+    engine.modelled.fo_membership:
+    - an index with an ``index_since`` row: a member from that date (INDEX_FO_SINCE);
+    - otherwise the NFO catalogue snapshot in force at the open (``Cache.contracts(as_of)``; NFO_CATALOGUE_SNAPSHOT);
+    - no snapshot that early: ``missing_history`` exclude -> (None, None), the session is NOT_EVALUATED
+      (NO_POINT_IN_TIME_FO_LIST); current_list -> today's list, labelled CURRENT_LIST_SURVIVORSHIP (a sensitivity
+      run only, never the default). No membership block = the old behaviour (today's list, labelled)."""
+    spec = (getattr(ctx, "model", None) or {}).get("fo_membership")
+    if not spec:
+        return True, FO_CURRENT
+    since = (spec.get("index_since") or {}).get(underlying)
+    if since is not None:
+        return session >= date.fromisoformat(str(since["from"])), FO_INDEX
+    memo = ctx.__dict__.setdefault("fo_memo", {})
+    if session not in memo:
+        cutoff = datetime.combine(session, shared.session.grid_open(session), IST)
+        memo[session] = ctx.cache.contracts(as_of=cutoff)
+    snapshot = memo[session]
+    if snapshot:
+        return underlying in snapshot, FO_SNAPSHOT
+    if spec.get("missing_history", "exclude") == "current_list":
+        return True, FO_CURRENT
+    return None, None
 
 
 def market_bars(ctx, interval: str, session: date) -> list[Bar] | None:
@@ -405,7 +551,8 @@ def _staged_ideas(ctx: Context, underlying: str, prev: DailyContext, bars: list[
                   market_bars: list[Bar] | None = None) -> list:
     symbol = "NIFTY 50" if underlying == "NIFTY" else underlying
     return simulate_staged(symbol, prev, bars, contracts, option_bars, staged_params_for_bars(ctx.staged, minutes),
-                           volume_profile=profile, market_bars=market_bars, costs=ctx.costs)
+                           volume_profile=profile, market_bars=market_bars,
+                           costs=getattr(ctx, "engine_costs", None) or ctx.costs)
 
 
 def _loss_filtered(idea):
@@ -503,6 +650,9 @@ NOT_EVALUATED_REASONS = {
                            "captured; another strike is never substituted, so the session is not evaluated",
     NO_REPLAY_BARS: "in the point-in-time liquidity universe that session, but no replay bars are cached for the stock "
                     "(delisted or never fetched); counted so the universe is not survivors only",
+    NO_POINT_IN_TIME_FO_LIST: "no point-in-time F&O list covers the session (NFO catalogue snapshots start 14 Oct 2026; "
+                              "no NSE F&O bhavcopy history is held), so whether the stock was derivatives-eligible is "
+                              "unknown; today's list is never used, so the session is not evaluated",
 }
 
 
@@ -638,18 +788,24 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
         catalogue = cache.contracts().get(underlying, [])
         if not catalogue:
             raise ValueError(f"No current NFO catalogue entry for {underlying}; cannot scale modelled rupee results")
+        # T-2735 point 5: only sessions on which the underlying was derivatives-eligible, point in time
+        member, fo_basis = fo_member(ctx, underlying, session)
+        if not member:
+            if not_evaluated is not None:
+                _record_not_evaluated(not_evaluated, MODELLED, underlying, session,
+                                      NOT_LISTED_AT_SESSION if member is False else NO_POINT_IN_TIME_FO_LIST)
+            continue
         lot = catalogue[0].lot_size
         ref_spot = daily_before[-1].close
-        vol = realised_vol(daily_before, model)
-        if vol is None or prev.atr is None or prev.atr <= 0:   # T-369: ATR None = fewer than 14 sessions
+        found = modelled_iv(daily_before, *iv_inputs(ctx, session), model)   # T-2735: VIX level + spot path
+        if found is None or prev.atr is None or prev.atr <= 0:   # T-369: ATR None = fewer than 14 sessions
             continue
+        vol, iv_source = found
         bars = sessions_bars[session]
         spot0 = bars[0].open
         step, strike_basis = strike_step(underlying, session, ref_spot, spot0, model)   # T-2496: NSE interval
         contracts = modelled_contracts(underlying, session, spot0, step, lot, model)
         lot_basis = lambda c: dated_lot(underlying, c.expiry, model, lot)[1]   # T-2496
-        window = horizon_sessions(sessions, session, ctx.horizon)
-        horizon_bars = [b for s in window for b in sessions_bars[s]]
         memo: dict[str, list[Bar]] = {}
 
         def session_premium(contract: Contract) -> list[Bar]:
@@ -657,11 +813,16 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
                 memo[contract.tradingsymbol] = premium_bars(bars, contract, vol, ctx.rate, minutes)
             return memo[contract.tradingsymbol]
 
-        extra = {"iv": round(vol, 4), "iv_source": "REALISED_PROXY", "regime": regime(session),
+        def family_bars(family: str) -> tuple[list[Bar], dict, list[date]]:
+            """T-2735 point 4: the underlying bars a ``family`` trade is labelled on and its horizon fields."""
+            win, count, plan_cut = family_window(ctx, family, sessions, session)
+            return (cut_bars([b for s in win for b in sessions_bars[s]], plan_cut, minutes),
+                    {**_horizon_fields(win, count), **bar_fill(filled, win)}, win)
+
+        extra = {"iv": round(iv_level(vol), 4), "iv_source": iv_source, "regime": regime(session),
                  "data_basis": f"underlying {interval} bars, Black-Scholes premium; synthetic strike grid"
                               + ("" if minutes <= 1 else f"; pullback entry above the last completed {minutes}-minute bar high"),
-                 "strike_basis": strike_basis, "strike_step": step,
-                 **_horizon_fields(window, ctx.horizon), **bar_fill(filled, window)}
+                 "strike_basis": strike_basis, "strike_step": step, "fo_membership_basis": fo_basis}
         profile = _volume_profile(sessions_bars, sessions, session, ctx.params, profiles)   # T-876
         if ctx.families & set(STAGED.values()):
             engine_bars = as_last_minute(bars, minutes)
@@ -673,14 +834,15 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
                 if cut is not None and idea.family in ctx.families:
                     at, plan, ev = cut
                     contract = next(c for c in contracts if c.tradingsymbol == idea.contract["tradingsymbol"])
+                    horizon_bars, fields, _ = family_bars(idea.family)
                     labelled = premium_bars(horizon_bars, contract, vol, ctx.rate, minutes)
                     _record_rejection(rejected_candidates, MODELLED, interval, underlying, idea, loss_filters.REASON,
                                       ev.detail.get("why") or "loss filter", at, counterfactual=_trade(
                                           MODELLED, interval, underlying, idea.family, contract.option_type, session,
                                           at, plan.price, plan.detail["stop"], list(plan.detail["targets"]), contract,
                                           labelled, minutes, ctx.costs, ctx.labelling, ctx.lots,
-                                          {**extra, **_loss_filter_fields(ev)}, entry_order=staged_order(plan),
-                                          lot_basis=lot_basis(contract)))
+                                          {**extra, **fields, **_loss_filter_fields(ev)},
+                                          entry_order=staged_order(plan), lot_basis=lot_basis(contract)))
                     continue
                 if hit is None:
                     _record_rejection(rejected_candidates, MODELLED, interval, underlying, idea,
@@ -692,12 +854,13 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
                     continue
                 at, plan = hit
                 contract = next(c for c in contracts if c.tradingsymbol == idea.contract["tradingsymbol"])
+                horizon_bars, fields, _ = family_bars(idea.family)
                 labelled = premium_bars(horizon_bars, contract, vol, ctx.rate, minutes)
                 act = next(e for e in idea.events if e.type == "ACTIVATED")
                 trades.append(_trade(MODELLED, interval, underlying, idea.family, contract.option_type, session, at,
                                      plan.price, plan.detail["stop"], list(plan.detail["targets"]), contract,
                                      labelled, minutes, ctx.costs, ctx.labelling, ctx.lots,
-                                     {**extra, **_loss_filter_fields(act)}, entry_order=staged_order(plan),
+                                     {**extra, **fields, **_loss_filter_fields(act)}, entry_order=staged_order(plan),
                                      lot_basis=lot_basis(contract)))
         if ctx.families & set(INTRADAY.values()):
             untestable = intraday_untestable(bars, session)   # T-2496: recorded, never silently 0 rows
@@ -736,11 +899,12 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
                                   {**candidate, "entry": entry_premium, "contract": _contract_inputs(contract)},
                                   "NO_LEVELS", "premium level builder returned no levels", at)
                 continue
+            horizon_bars, fields, window = family_bars(family)
             labelled, cut = expiry_week_cut(premium_bars(horizon_bars, contract, vol, ctx.rate, minutes), contract,
                                             session, minutes)   # T-1610: same-day exit from E-4, as live
             trade = _trade(MODELLED, interval, underlying, INTRADAY[signal.side], signal.side, session, at,
                            levels.entry, levels.stop, list(levels.targets), contract, labelled, minutes, ctx.costs,
-                           ctx.labelling, ctx.lots, {**extra, **cut}, entry_order=MARKET,
+                           ctx.labelling, ctx.lots, {**extra, **fields, **cut}, entry_order=MARKET,
                            lot_basis=lot_basis(contract))
             trades.append(trade)
             busy_until = (datetime.fromisoformat(trade["first_touch_at"]) if trade.get("first_touch_at")
@@ -899,11 +1063,16 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
             continue
         prev = ctx_by_session[prior[-1]]
         bars = sessions_bars[session]
-        window = horizon_sessions(sessions, session, ctx.horizon)
-        last_day = window[-1]
         current["session"] = session   # a placeholder asked for from here on makes this session CONTRACT_NOT_CAPTURED
         base = {"iv_source": "MARKET", "regime": regime(session), "data_basis": "real Kite option 1-minute bars",
-                "catalogue_basis": basis[session], **_horizon_fields(window, ctx.horizon)}
+                "catalogue_basis": basis[session]}
+
+        def family_premium(contract: Contract, family: str, day: date = session) -> tuple[list[Bar], dict, date]:
+            """T-2735 point 4: the recorded premium bars a ``family`` trade is labelled on, its horizon fields and
+            its last labelling session."""
+            win, count, plan_cut = family_window(ctx, family, sessions, day)
+            series = cut_bars([b for b in option_bars(contract) if day <= b.session <= win[-1]], plan_cut, 1)
+            return series, _horizon_fields(win, count), win[-1]
         profile = _volume_profile(sessions_bars, sessions, session, ctx.params, profiles)   # T-876
         if ctx.families & set(STAGED.values()):
             for idea in _staged_ideas(ctx, underlying, prev, bars, contracts, option_bars, profile,
@@ -913,13 +1082,13 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
                 if cut is not None and idea.family in ctx.families:
                     at, plan, ev = cut
                     contract = next(c for c in contracts if c.tradingsymbol == idea.contract["tradingsymbol"])
-                    premium = [b for b in option_bars(contract) if session <= b.session <= last_day]
+                    premium, fields, _ = family_premium(contract, idea.family)
                     _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying, idea, loss_filters.REASON,
                                       ev.detail.get("why") or "loss filter", at, counterfactual=_trade(
                                           REAL_OPTION, "minute", underlying, idea.family, contract.option_type,
                                           session, at, plan.price, plan.detail["stop"], list(plan.detail["targets"]),
                                           contract, premium, 1, ctx.costs, ctx.labelling, ctx.lots,
-                                          {**base, **_loss_filter_fields(ev)}, entry_order=staged_order(plan)))
+                                          {**base, **fields, **_loss_filter_fields(ev)}, entry_order=staged_order(plan)))
                     continue
                 if hit is None:
                     _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying, idea,
@@ -936,12 +1105,13 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
                     _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying, idea,
                                       CONTRACT_NOT_CAPTURED, NOT_EVALUATED_REASONS[CONTRACT_NOT_CAPTURED], at)
                     continue
-                premium = [b for b in option_bars(contract) if session <= b.session <= last_day]
+                premium, fields, _ = family_premium(contract, idea.family)
                 act = next(e for e in idea.events if e.type == "ACTIVATED")
                 trades.append(_trade(REAL_OPTION, "minute", underlying, idea.family, contract.option_type, session,
                                      at, plan.price, plan.detail["stop"], list(plan.detail["targets"]), contract,
                                      premium, 1, ctx.costs, ctx.labelling, ctx.lots,
-                                     {**base, "months_to_expiry": round((contract.expiry - session).days / 30, 1),
+                                     {**base, **fields,
+                                      "months_to_expiry": round((contract.expiry - session).days / 30, 1),
                                       **_loss_filter_fields(act)}, entry_order=staged_order(plan)))
         if ctx.families & set(INTRADAY.values()):
             untestable = intraday_untestable(bars, session)   # T-2496: recorded, never silently 0 rows
@@ -978,7 +1148,7 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
                                   {**candidate, "contract": _contract_inputs(contract)}, CONTRACT_NOT_CAPTURED,
                                   NOT_EVALUATED_REASONS[CONTRACT_NOT_CAPTURED], at)
                 continue
-            series = [b for b in option_bars(contract) if session <= b.session <= last_day]
+            series, fields, last_day = family_premium(contract, family)
             known = [b for b in series if b.ts + timedelta(minutes=1) <= at]
             if not known or at - (known[-1].ts + timedelta(minutes=1)) > timedelta(minutes=15):
                 _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying,
@@ -998,7 +1168,8 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
             trade = _trade(REAL_OPTION, "minute", underlying, INTRADAY[signal.side], signal.side, session, at,
                            levels.entry, levels.stop, list(levels.targets), contract, series, 1, ctx.costs,
                            ctx.labelling, ctx.lots,
-                           {**base, "months_to_expiry": round((contract.expiry - session).days / 30, 1), **cut},
+                           {**base, **fields, "months_to_expiry": round((contract.expiry - session).days / 30, 1),
+                            **cut},
                            entry_order=MARKET)
             trades.append(trade)
             busy_until = (datetime.fromisoformat(trade["first_touch_at"]) if trade.get("first_touch_at")

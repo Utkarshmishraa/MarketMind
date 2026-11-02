@@ -173,7 +173,14 @@ staged:
   # nearest-expiry rule above picks its monthly contract. Backtest: UNPROVEN
   # (docs/reviews/2026-10/postsession-2026-10-09/T-591-banknifty.md).
   index_targets: [NIFTY, BANKNIFTY]
-  target_atr: [0.28, 0.52, 0.76]   # underlying moves priced with entry IV; fitted, leave-one-out error 5.9 %
+  target_atr: [0.28, 0.52, 0.76]   # underlying moves priced with entry IV; fitted, leave-one-out error 5.9 %. Not used
+                                   # while targets_r is set (stored level inputs without targets_r still reprice with it)
+  # T-2736, OWNER DECISION 2 Nov 2026 ("set justified targets: target 1 at 1.5-2 times the risk"): the targets are these
+  # multiples of the premium risk (entry - stop) above the entry. T1 1.5 R, T2 2 R, T3 2.5 R (the same 0.5 R step
+  # beyond T2). Was target_atr (T1 ~0.71 R: a no-skill trade reaches it first ~61 % of the time, break-even ~63 %,
+  # local-data/reviews/2026-11-03-backtest-diagnosis.txt section 1B). Live cards and the backtest price levels with
+  # this one value (staged.levels_from_inputs). The intraday option lane has its own builder (options.targets_r).
+  targets_r: [1.5, 2.0, 2.5]
   stop_atr: 0.44
   min_risk_pct: 12.0
   gap_level: prev_day

@@ -768,6 +768,10 @@ settings:
     - 0.28
     - 0.52
     - 0.76
+    targets_r:
+    - 1.5
+    - 2.0
+    - 2.5
     stop_atr: 0.44
     min_risk_pct: 12.0
     gap_level: prev_day
@@ -811,6 +815,27 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Fitted to 15 external reference events: a hypothesis, not validated. min_days_to_expiry (6) is a house CONVENTION (T-878): no primary source and not calibrated; changed only through a recorded replay study. T-1450: the volume ratio at_volume_ratio (3.0, time-of-day relative volume since T-876) is UNCALIBRATED: carried over from the old prior-bar ratio, no past-data calibration on the new baseline yet; changed only through a recorded replay study.'
+- id: rules.staged_targets_r
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: staged.targets_r
+  default:
+  - 1.5
+  - 2.0
+  - 2.5
+  label: Staged option targets (times the risk)
+  meaning: 'The three targets of a staged option card, as multiples of the premium risk (entry minus stop) above the entry: target 1 at 1.5 times the risk, target 2 at 2 times, target 3 at 2.5 times (the same half-risk step beyond target 2). The stop is unchanged (staged.stop_atr priced with the entry implied volatility, at least min_risk_pct below the entry). Live cards and the backtest use this one value (ideas/ideas/staged.py levels_from_inputs); target_atr is not used while this is set. The intraday option lane has its own level builder (options.targets_r) and is not changed by this row.'
+  unit: R multiples
+  range: 'target 1 from 1.5 to 2 (owner), each next target higher'
+  risk_class: TRADING_RULE
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: 'staged.staged_levels prices every staged card (ideas/ideas/levels.py, desk_watch_router) and the backtest replay (simulate_staged) from staged_level_inputs, which carries targets_r (test core/backtest/tests/test_t2735_t2736_backtest_realism.py).'
+  decided_by: USER
+  how_to_change: 'Owner decision: a new value is chosen by the owner; the pre-registered study (T-2736) reports its result before and after.'
+  note: 'OWNER DECISION 2 Nov 2026 (night): "set justified targets: target 1 at 1.5-2 times the risk". A payoff shape the owner chose, not a market fact, so validation does not apply (NOT_APPLICABLE); its evidence is reported by the pre-registered study T-2736 (local-data/reviews/2026-11-03-backtest-after-fixes.txt). Why: the old levels (target_atr 0.28/0.52/0.76 ATR, T1 about 0.71 R) were fitted to 15 external reference events; a no-skill trade reaches a 0.71 R target before the stop about 61 % of the time while the after-cost break-even is about 63 % (local-data/reviews/2026-11-03-backtest-diagnosis.txt section 1B); the T-1154 search found T1 at 1.5-2 R the one change that helped both staged families on most yearly folds.'
 - id: rules.staged_stock_min_sessions_to_expiry
   group: rules
   source:
@@ -1366,7 +1391,7 @@ settings:
   - url: https://nsearchives.nseindia.com/content/circulars/FAOP70382.pdf
     title: 'NSE/FAOP/70382 (23 Sep 2025) Revision in tick size of Stock Options in F&O Segment: underlying below Rs 250 tick 0.01, Rs 250 or above 0.05, from 3 Nov 2025, reviewed monthly'
     retrieved: '2026-10-24'
-  note: 'T-1614 (24 Oct 2026): the floor is one tick of the contract (option_charges.slippage_floor): the contract''s own Kite tick_size when known, else min_rupees_per_unit_per_side 0.05 (index options and stock options at Rs 250 or above, per the circular). The fallback percent stays UNCALIBRATED.'
+  note: 'T-1614 (24 Oct 2026): the floor is one tick of the contract (option_charges.slippage_floor): the contract''s own Kite tick_size when known, else min_rupees_per_unit_per_side 0.05 (index options and stock options at Rs 250 or above, per the circular). The fallback percent stays UNCALIBRATED. T-2735 (2 Nov 2026): the backtest no longer labels with this fallback; it uses the paper ledger''s newest cost base (rules.paper_cost_bases, 0.9 %). This 0.5 % remains for live planning (risk budget, option guide) and paper sessions before 26 Oct 2026.'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.paper_cost_bases
   group: rules
@@ -1379,7 +1404,7 @@ settings:
     from_session: '2026-10-26'
     fallback_pct_of_premium_per_side: 0.9
   label: 'Paper trades: spread fallback per side'
-  meaning: 'The slippage a paper trade pays on a side with no recorded quote (card-entry fill or candle exit), as % of the premium, chosen by the trade''s session. From 26 Oct 2026 (paper_costs/2) it is the measured half-spread of stock-option entry cards, 0.9 % per side; earlier sessions keep costs.yaml''s 0.5 % (paper_costs/1), so past paper P&L is not rewritten. Each paper row names its version in cost_basis. The backtest library still uses costs.yaml.'
+  meaning: 'The slippage a paper trade pays on a side with no recorded quote (card-entry fill or candle exit), as % of the premium, chosen by the trade''s session. From 26 Oct 2026 (paper_costs/2) it is the measured half-spread of stock-option entry cards, 0.9 % per side; earlier sessions keep costs.yaml''s 0.5 % (paper_costs/1), so past paper P&L is not rewritten. Each paper row names its version in cost_basis. T-2735 (owner 2 Nov 2026, "increase the slippage"): the backtest labels every replayed trade with the NEWEST base here (one shared value, option_charges.backtest_costs; trade rows and stats name it in slippage_source), so the backtest and the paper ledger charge the same 0.9 %.'
   unit: list
   range: 'percent of premium per side, 0.1-3'
   risk_class: TRADING_RULE
