@@ -4972,6 +4972,11 @@ settings:
     ambiguous_bar_rule: stop_first
     noise_mfe_r: 0.5
     horizon_sessions: 2
+    family_horizon:
+      STAGED_BREAKOUT: same_day
+      STAGED_BREAKDOWN: same_day
+      INTRADAY_BREAKOUT: same_day
+      INTRADAY_BREAKDOWN: same_day
     exit_policy: t1_or_stop
     managed_exit:
       enabled: true
@@ -4979,7 +4984,7 @@ settings:
       runner_t1_multiple: 2.0
     certify_exit: managed_exit
   label: Outcome labelling
-  meaning: 'How outcomes are labelled: a bar touching both stop and target counts as a stop; two-session horizon. managed_exit (T-2346): the exit the trader is shown (half at T1, the rest stop at entry and a 2 x T1-distance target, flat by the plan exit) scored in its own backtest cells. certify_exit (T-2421, owner 30 Oct): the exit the backtest verdict and the certification judge, the managed exit; the t1_or_stop figures stay as information. Research setting: no need to change it for trading.'
+  meaning: 'How outcomes are labelled: a bar touching both stop and target counts as a stop; two-session horizon for a family not in family_horizon. family_horizon (T-2735, owner 2 Nov 2026 "fix 4"): the four option families are labelled the way their cards are traded, the entry session only, flat by the plan exit (same_day). managed_exit (T-2346): the exit the trader is shown (half at T1, the rest stop at entry and a 2 x T1-distance target, flat by the plan exit) scored in its own backtest cells. certify_exit (T-2421, owner 30 Oct): the exit the backtest verdict and the certification judge, the managed exit; the t1_or_stop figures stay as information. Research setting: no need to change it for trading.'
   unit: block
   range: see keys
   risk_class: TRADING_RULE
@@ -5088,10 +5093,37 @@ settings:
         to: '2024-11-18'
     fallback_strike_step_pct: 1.0
     strikes_each_side: 15
+    iv_model:
+      kind: VIX_PATH
+      spot_elasticity: 2.47
+      ratio_floor: 0.8
+      ratio_cap: 2.5
+    fo_membership:
+      missing_history: exclude
+      index_since:
+        NIFTY:
+          from: '2001-06-04'
+          status: UNVALIDATED
+        BANKNIFTY:
+          from: '2005-06-13'
+          status: UNVALIDATED
+        FINNIFTY:
+          from: '2021-01-11'
+          status: UNVALIDATED
+        MIDCPNIFTY:
+          from: '2022-01-24'
+          status: UNVALIDATED
+        NIFTYNXT50:
+          from: '2024-04-24'
+          status: UNVALIDATED
   label: Backtest modelled options
   meaning: 'Volatility and strike assumptions for modelled option premiums. T-2496: the dated NSE per-index expiry
     weekdays, strike intervals and lot sizes are in backtest.yaml engine.contract_history, each row with its NSE circular
-    (URL, title, retrieved date) or UNVALIDATED with the reason; the last weeklies are from NSE/FAOP/64506.'
+    (URL, title, retrieved date) or UNVALIDATED with the reason; the last weeklies are from NSE/FAOP/64506. T-2735
+    (owner 2 Nov 2026): iv_model VIX_PATH = the IV level from the INDIA VIX / NIFTY realised-vol ratio at the previous
+    close and an IV that falls as the underlying rises (spot_elasticity fitted on development daily data, UNCALIBRATED);
+    fo_membership = only sessions on which the underlying was derivatives-eligible (index launch dates UNVALIDATED, NFO
+    catalogue snapshots for stocks; sessions without a point-in-time list are not evaluated).'
   evidence:
   - url: https://archives.nseindia.com/content/circulars/FAOP64506.pdf
     title: 'NSE/FAOP/64506, 10 Oct 2024: weekly index options other than NIFTY discontinued; last weeklies BANKNIFTY 13 Nov, MIDCPNIFTY 18 Nov, FINNIFTY 19 Nov 2024'
