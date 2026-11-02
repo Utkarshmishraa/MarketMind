@@ -82,6 +82,9 @@ describe('Monitor click: the answer stays and says whether it was added', () => 
     expect(html).toContain(MONITORED_LABEL);
     expect(html.indexOf('HINDUNILVR')).toBeLessThan(html.indexOf('COFORGE'));
     expect(renderToStaticMarkup(<NotAddedList items={[]} />)).toBe('');
+    // owner 2 Nov: on the Desk the list is folded to one summary line (closed by default), the not-added clicks stay outside it
+    expect(html).toMatch(/<details data-testid="desk-monitored-fold"><summary[^>]*><strong>Monitored · \d+ in the last \d+ days/);
+    expect(html.indexOf('NOT added to Monitored')).toBeLessThan(html.indexOf('desk-monitored-fold'));
     expect(renderToStaticMarkup(<MonitoredList data={{items: [], days: 30}} />)).toContain('No idea monitored in the last 30 days');
   });
 });
