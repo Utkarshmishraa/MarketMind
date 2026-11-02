@@ -130,13 +130,17 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         # value or the yaml default, with its source), shown off-market too, when no pass runs
         timeliness = service.state.get("timeliness") or {}
         switches = await asyncio.to_thread(runtime_switches.view)
+        try:   # T-2402: bar close -> on the Desk from the session's inbox rows (survives a restart); never fails the read
+            latency = await asyncio.to_thread(service.alert_latency_view)
+        except Exception as exc:  # noqa: BLE001 - shown as unavailable, the rest of the status still answers
+            logging.getLogger(__name__).warning("idea_alert_latency_view_failed error=%s", type(exc).__name__)
+            latency = {"state": "UNAVAILABLE", "error": type(exc).__name__}
         # T-2686: scanner = the stage-1 shortlist with whether the market is in session now ('Closed - last scan 15:29')
         return {**service.state, "scanner": service.scanner_view(),
-                "timeliness": {**timeliness, "bar_source": {**(timeliness.get("bar_source") or {}),
-                                                                             "switches": switches},
-                                                 # T-2623: the idea list builds slower than slow_build_ms, newest last
-                                                 "ideas_list": {"slow_build_ms": SLOW_BUILD_MS,
-                                                                "slow_builds": list(slow_builds)}}}
+                "timeliness": {**timeliness, "alert_latency": latency,
+                               "bar_source": {**(timeliness.get("bar_source") or {}), "switches": switches},
+                               # T-2623: the idea list builds slower than slow_build_ms, newest last
+                               "ideas_list": {"slow_build_ms": SLOW_BUILD_MS, "slow_builds": list(slow_builds)}}}
 
     @router.get("/api/ideas/list/stock-profiles")
     async def stock_profiles(symbols: str = Query(default="", max_length=4000)):

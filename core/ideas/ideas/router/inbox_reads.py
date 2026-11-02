@@ -117,6 +117,9 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
                          and (include_quarantined or row.get("provenance") != "REPLAYED_INTO_LIVE")]
                 items = sorted(items + extra, key=lambda i: str(i.get("event_at") or i.get("received_at") or ""),
                                reverse=True)[:limit]
+        from ideas.inbox import latency_seconds
+        for item in items:   # T-2402: bar close -> on the Desk, seconds, on every row this read returns
+            item["latency_s"] = latency_seconds(item.get("received_at"), item.get("event_at"))
         steps.lap("rows")
         full = view == "full"
         if view == "events":   # T-1964: identity fields only (EVENTS_VIEW); no annotation, no quote, no gate
