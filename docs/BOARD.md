@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 02 Nov 2026 18:29 IST (after `ad3db5480`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 02 Nov 2026 18:35 IST (after `ff4e48a86`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 3 | 344 | 17 | 62 | 1132 |
+| Claude | 3 | 344 | 17 | 63 | 1132 |
 | Codex |  | 108 |  |  | 282 |
 | User |  | 1 |  |  | 9 |
-| **All (1968)** | **3** | **453** | **17** | **62** | **1423** |
+| **All (1969)** | **3** | **453** | **17** | **63** | **1423** |
 
 **In Progress:** T-2439 (Claude), T-2677 (Claude), T-2307 (Claude)
 
@@ -1300,6 +1300,7 @@ history. MIA's **Development** page reads this file.
 | T-2693 | P2 · [perf] api ideas /api/ideas/batch-health over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: API read ideas /api/ideas/batch-health 1763.798 ms against its budget 500.0 ms (in-app timing, over budget for 19 min, 02 Nov 17:09 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 | T-2694 | P1 S2 · The 15:15 flat-by-close exit missed 5 'levels corrected' replacement ideas (ABCAPITAL 385 CE, CGPOWER 830 CE, ADANIGREEN 1340 CE, SONACOMS 910 CE, NESTLEIND 1190 CE still ACTIVE at 16:20, no TIME_EXIT) | Claude | IN REVIEW | Found 2 Nov P0/P1 sweep. 32 other ideas got TIME_EXIT at 15:15; 4 of the 5 missed ones are levels-corrected replacements - the time exit likely keys on the original idea id. Test: `time-exit test: a replacement (levels corrected) idea gets TIME_EXIT at the plan exit like its original`. 2 Nov night: agent working. Merged 2 Nov night (GUARDS PASSED 928921f6). Cause: save_ideas freezes a 'levels corrected' replacement (T-1293) or a no-volume-profile idea (T-1339), so the 15:15 exit never reached it; the untracked sweep only ended staged ideas next session. Fix: overdue_plan_exit in the ideas worker's 15-min sweep closes them with TIME_EXIT PLAN_EXIT at 15:15 (late_close label), no fingerprinted file. Ships next release. |
 | T-2695 | P2 S2 · Alert history lists 336 of 2 Nov's 354 alerts as FIRING while the day's alert list has every one EXPIRED or RESOLVED | Claude | TODO | Found 2 Nov P0/P1 sweep: /api/ideas/alerts/history vs /api/ideas/alerts?day=2026-11-02 disagree; history must show the final state. Test: `alert history state = the alert's final state`. |
+| T-2696 | P2 S2 · 5 of 60 decision moments on 2 Nov had no quote time at all (data age check) | Claude | TODO | From the System 'Data age at decision time' card 2 Nov: 1 of 60 used a quote older than 60 s, 5 had no quote time. Find which path writes a decision without the quote's as-of. Test: `every decision moment records its quote time; missing time is labelled`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. Recovered: within budget for 24 h (last over budget 31 Oct 17:36 IST); not closed automatically, the lead closes after a live check. |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -3403,6 +3404,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-2693 | 2026-11-02 |  |  |  |
 | T-2694 | 2026-11-02 | 2026-11-02 | 2026-11-02 |  |
 | T-2695 | 2026-11-02 |  |  |  |
+| T-2696 | 2026-11-02 |  |  |  |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  |  |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |
