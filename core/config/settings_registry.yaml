@@ -4559,6 +4559,74 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
   note: 'Engineering review 23 Oct 2026 P4: 3 minutes = three missed 1-minute bars. No source or measurement fixes it, so UNCALIBRATED.'
+- id: ops.ideas_scanner_top_n
+  group: engine
+  source:
+    kind: env
+    name: IDEAS_SCANNER_TOP_N
+    service: orchestrator
+  default: 20
+  label: Scanner shortlist size
+  meaning: 'Stage 1 of the ideas funnel (T-2686, user review 2 Nov 2026): each minute in session the fast pass ranks the F&O stocks on its one batch quote (gap, volume vs average, previous-day high / low break, strength vs NIFTY, VWAP side, plus the collector scanner tags) and keeps this many as the shortlist; the deep analysis checks the shortlist first, every cycle, and the rest of the universe with the time left. Order only: it never creates, approves or blocks an idea. 0 = no shortlist (the old order).'
+  unit: stocks
+  range: 0-100
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+  note: 'Chosen so the shortlist plus the armed lane fit one 60 s cycle at the 2/s Kite history budget (live 2 Nov 2026: 144 hot of 218, screen lane oldest wait 8,461 s). No source or measurement fixes it yet: measure scanner_oldest_wait_s and alert latency per family in session, so UNCALIBRATED.'
+- id: ops.ideas_scanner_gap_pct
+  group: engine
+  source:
+    kind: env
+    name: IDEAS_SCANNER_GAP_PCT
+    service: orchestrator
+  default: 1.0
+  label: Scanner gap reason
+  meaning: The scanner shortlist names "opened N% higher / lower" when today's open is at least this far from the previous close; a bigger gap scores more (capped at 3 x this value).
+  unit: percent
+  range: 0.1-5
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+  note: 'T-2686. Common screener value, not measured on this system: UNCALIBRATED.'
+- id: ops.ideas_scanner_volume_x
+  group: engine
+  source:
+    kind: env
+    name: IDEAS_SCANNER_VOLUME_X
+    service: orchestrator
+  default: 1.5
+  label: Scanner volume reason
+  meaning: The scanner shortlist names "volume Nx its usual" at this ratio or more (the collector's time-of-day relative volume, else today's volume against the 20-session average paced by the share of the session gone).
+  unit: ratio
+  range: 0.5-10
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+  note: 'T-2686. Common screener value, not measured on this system: UNCALIBRATED.'
+- id: ops.ideas_scanner_rs_pct
+  group: engine
+  source:
+    kind: env
+    name: IDEAS_SCANNER_RS_PCT
+    service: orchestrator
+  default: 1.0
+  label: Scanner strength-vs-NIFTY reason
+  meaning: The scanner shortlist names "N% stronger / weaker than NIFTY" when the stock's change since the previous close differs from NIFTY 50's by at least this much.
+  unit: percent
+  range: 0.1-5
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+  note: 'T-2686. Common screener value, not measured on this system: UNCALIBRATED.'
 - id: ops.replay_defaults
   group: ops
   source:
@@ -7233,6 +7301,16 @@ code_constants:
      meaning: "T-1040: minutes after a tracked trade's plan ended before PLAN_EXIT_OVERDUE re-fires once, when alerts.yaml omits or cannot be read"}
   - {file: core/ideas/ideas/service.py, name: OPTION_CARRY_MAX_SESSIONS, class: TRADING_VALUE, value: 10, status: UNCALIBRATED,
      meaning: "T-1887: sessions (opening incl.) the live option lane keeps following a carried intraday option idea before TRACKING_ENDED"}
+  - {file: core/ideas/ideas/scanner_shortlist.py, name: COMPONENT_CAP, class: TRADING_VALUE, value: 3.0, status: UNCALIBRATED,
+     meaning: "T-2686: the most one scanner filter (gap, volume, strength vs NIFTY) adds to a stock's shortlist score, in multiples of its threshold; orders the deep analysis only, never decides an idea"}
+  - {file: core/ideas/ideas/scanner_shortlist.py, name: BREAK_SCORE, class: TRADING_VALUE, value: 2.0, status: UNCALIBRATED,
+     meaning: "T-2686: shortlist score of a live price beyond yesterday's high / low (ordering only)"}
+  - {file: core/ideas/ideas/scanner_shortlist.py, name: CONFIRMED_BREAK_SCORE, class: TRADING_VALUE, value: 2.5, status: UNCALIBRATED,
+     meaning: "T-2686: shortlist score of the collector's closed 5-minute bar beyond yesterday's high / low (ordering only)"}
+  - {file: core/ideas/ideas/scanner_shortlist.py, name: NEAR_SCORE, class: TRADING_VALUE, value: 1.0, status: UNCALIBRATED,
+     meaning: "T-2686: shortlist score of a stock within the quote screen's hot_atr of yesterday's high / low (ordering only)"}
+  - {file: core/ideas/ideas/scanner_shortlist.py, name: VWAP_SCORE, class: TRADING_VALUE, value: 0.5, status: UNCALIBRATED,
+     meaning: "T-2686: shortlist score of a price on the day's-move side of VWAP, a supporting reason (ordering only)"}
   - {file: core/ideas/data_integrity.py, name: OPTION_TICK, class: MARKET_FACT, value: 0.05, status: UNVALIDATED,
      meaning: "NSE index option tick size; a sane two-sided book is at least one tick wide (comment cites Kite quote depth; citation not recorded here)"}
   - {file: core/ideas/desk_watch.py, name: NIFTY_TOKEN, class: MARKET_FACT, value: 256265, status: UNVALIDATED,
@@ -7399,7 +7477,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/bar_source.py, class: MATH, names: ["RESAMPLE_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
-  - {file: core/ideas/bar_source.py, class: OPERATIONS, names: ["ENDPOINT_BACKOFF_S", "ENGINE_TIMEOUT_S", "LEASED_UNKNOWN_BACKOFF_S", "METER_HOURS_KEPT", "METER_SAMPLES_KEPT", "UNKNOWN_TOKEN_BACKOFF_S"],
+  - {file: core/ideas/bar_source.py, class: OPERATIONS, names: ["ENDPOINT_BACKOFF_S", "ENGINE_TIMEOUT_S", "LEASED_UNKNOWN_BACKOFF_S", "METER_HOURS_KEPT", "METER_SAMPLES_KEPT", "SCANNER_BACKOFF_S", "UNKNOWN_TOKEN_BACKOFF_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/candles.py, class: MATH, names: ["_INTERVAL_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
