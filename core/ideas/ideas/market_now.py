@@ -138,8 +138,9 @@ def snapshot(bars: Iterable[Bar] | None, at: datetime, cfg: dict) -> dict:
 
 
 def _hhmm(iso: str | None) -> str:
+    from ideas.clock import ist_hhmm   # the one HH:MM IST formatter (T-1530)
     try:
-        return datetime.fromisoformat(str(iso)).astimezone(IST).strftime("%H:%M")
+        return ist_hhmm(datetime.fromisoformat(str(iso))) or "?"
     except (TypeError, ValueError):
         return "?"
 
