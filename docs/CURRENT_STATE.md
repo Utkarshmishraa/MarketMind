@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `c0ef779e` | 2 Nov 15:55 IST | deploy/gate of c0ef779e, check passed |
-| broker | `c0ef779e` | 2 Nov 15:55 IST | deploy/gate of c0ef779e, check passed |
+| ai | `49de133f` | 2 Nov 18:15 IST | deploy/gate of 49de133f, check passed |
+| broker | `49de133f` | 2 Nov 18:15 IST | deploy/gate of 49de133f, check passed |
 | collector | `c0ef779e` | 2 Nov 16:06 IST | deploy collector c0ef779e, check passed |
-| ideas | `c0ef779e` | 2 Nov 15:55 IST | deploy/gate of c0ef779e, check passed |
-| jobs | `c0ef779e` | 2 Nov 15:55 IST | deploy/gate of c0ef779e, check passed |
-| market-data | `c0ef779e` | 2 Nov 15:55 IST | deploy/gate of c0ef779e, check passed |
-| trades | `c0ef779e` | 2 Nov 15:55 IST | deploy/gate of c0ef779e, check passed |
-| web | `c0ef779e` | 2 Nov 15:55 IST | deploy/gate of c0ef779e, check passed |
+| ideas | `49de133f` | 2 Nov 18:15 IST | deploy/gate of 49de133f, check passed |
+| jobs | `49de133f` | 2 Nov 18:15 IST | deploy/gate of 49de133f, check passed |
+| market-data | `49de133f` | 2 Nov 18:15 IST | deploy/gate of 49de133f, check passed |
+| trades | `49de133f` | 2 Nov 18:15 IST | deploy/gate of 49de133f, check passed |
+| web | `49de133f` | 2 Nov 18:15 IST | deploy/gate of 49de133f, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 2 Nov 18:15 IST · `49de133f` · deployed, check passed · T-2641, T-2669, T-2685, T-2686, T-2687
 - 2 Nov 16:06 IST · `c0ef779e` · collector deployed, check passed · collector at c0ef779e; no ticket names this commit
 - 2 Nov 15:55 IST · `c0ef779e` · deployed, check passed · T-2037, T-2132, T-2195, T-2204, T-2213, T-2246, T-2252, T-2269, T-2274, T-2300, T-2308, T-2309, T-2316, T-2324, T-2342, T-2348, T-2399, T-2421, T-2428, T-2493, T-2504, T-2514, T-2681
 - 2 Nov 14:00 IST · `9a7774f4` · hotfix: ideas, check passed · T-2676
 - 2 Nov 12:01 IST · `3650362d` · hotfix: trades, check passed · trades at 3650362d; no ticket names this commit
-- 2 Nov 12:00 IST · `07bf9cbf` · hotfix: web, check passed · web at 07bf9cbf; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (62):
+**Open P0/P1 tickets** (61):
 
 - T-1514 P0 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-2494 P0 (in review): Market-data ingestion audit and fixes: data loss, duplicates, gaps, timestamps, races, blocking, retries, rec…
@@ -53,14 +53,14 @@
 - T-2302 P1 (blocked): KT-1 Handover (owner 29 Oct, end-of-project task): the owner runs MarketMind independently - one guided walkt…
 - T-2303 P1 (in review): KT-3 System walkthrough for a developer: architecture, services, data flow, one ticket end to end
 - T-2304 P1 (in review): KT-4 Operator runbook: daily routine, deploy/hotfix/rollback, collector deploy, incidents, Kite login, night…
-- … and 37 more (Development page)
+- … and 36 more (Development page)
 
 **Waits on the owner** (2; the Development page's Needs you rule):
 
 - T-2075 (in review): Phone: Desk Watching keeps price and state readable
 - T-1547 (in review): Verify by hand in a browser: market-rule sources the automated fetch could not read (BSE notices, SEBI PDF, C…
 
-**In-session checks pending** (144; open tickets whose notes say Monday or in session):
+**In-session checks pending** (143; open tickets whose notes say Monday or in session):
 
 - T-1002 (in review): A background loop that fails continuously raises one clear incident, and warnings show the error type
 - T-1005 (in review): One alert per trade: merge idea and own-position alerts for the same instrument
@@ -87,7 +87,7 @@
 - T-1514 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-1519 (in review): System: a failing service shows what to do and a safe Restart button
 - T-1552 (in review): Stage 3: lease idea/position option contracts into the stream so their minute bars come from the engine
-- … and 119 more (Development page)
+- … and 118 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
