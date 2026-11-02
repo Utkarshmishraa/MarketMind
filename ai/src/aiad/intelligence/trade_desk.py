@@ -255,6 +255,27 @@ _NAMES_STALE = re.compile(r"\b(?:stale|delayed|outdated|not\s+fresh|old)\b", re.
 NOT_LIVE_QUOTES = {"stale", "missing", "market closed", "not read"}
 
 
+# T-2671 (live 2 Nov, MAZDOCK 1760 CE: "the data is live with last price 40.95" while the card showed 49.8, and this
+# check passed): a premium figure the answer states (last / live / current price, LTP, bid, ask) must be one of the
+# card's own quote_prices; with no price on the card no premium figure may be stated. Entry, stop and target levels
+# are plan levels, checked by grounding_check, not here.
+_STATED_PREMIUM = re.compile(
+    r"\b(?:last\s+(?:traded\s+)?price|ltp|bid|ask|(?:live|current|latest|option(?:'s)?)\s+(?:price|premium|quote))"
+    r"(?:\s+(?:is|was|of|at|=|:))*\s*(?:rs\.?\s*|₹\s*|inr\s*)?(\d+(?:\.\d+)?)", re.IGNORECASE)
+
+
+def premium_figure_errors(text: str, state: dict[str, Any]) -> list[str]:
+    prices = [float(v) for v in (state.get("quote_prices") or {}).values()
+              if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    shown = ", ".join(f"{k} {v}" for k, v in (state.get("quote_prices") or {}).items()) or "no price"
+    as_of = f" as of {state['quote_as_of']}" if state.get("quote_as_of") else ""
+    for m in _STATED_PREMIUM.finditer(text or ""):
+        if not any(abs(float(m.group(1)) - p) < 0.005 for p in prices):
+            return [f"the answer states '{m.group(0)}', but the card shows {shown}{as_of}; state the option's price "
+                    "only as card_state.quote_prices gives it"]
+    return []
+
+
 def subject_card_state(evidence: Any) -> dict[str, Any] | None:
     """The explained idea's card state (evidence.idea.card_state), else None."""
     idea = evidence.get("idea") if isinstance(evidence, dict) else None
@@ -286,6 +307,7 @@ def card_state_check(answer: str, evidence: Any, *, whole: bool = True) -> tuple
         errors.append(f"the option has no live quote ({words}); say so in the data quality part")
     if whole and quote == "stale" and not _NAMES_STALE.search(text):
         errors.append(f"the option's quote is stale ({words}); say so in the data quality part")
+    errors += premium_figure_errors(text, state)
     return ValidationCheck(name="matches_card_state", passed=not errors, detail="; ".join(errors)[:300] or None), errors
 
 
