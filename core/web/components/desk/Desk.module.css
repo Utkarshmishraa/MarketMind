@@ -122,7 +122,7 @@ button.lanehead { cursor: pointer; }
 .touracts { display: flex; gap: var(--space); }
 /* The tour is the first actionable surface on a phone, so its controls retain a
    touch-sized target even though the shared compact button style is smaller. */
-@media (max-width: 600px) {
+@media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   .touracts :global(.ui-btn) { min-width: 44px; min-height: 44px; }
 }
 /* T-937 / T-1607: the phone boot hold: the Desk is laid out hidden under its mask until every load-time source answered */
