@@ -12,6 +12,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 const used = {paper: 0, outside: 0};
 vi.mock('@/hooks/useBacktest', () => ({useBacktestFamilies: () => globalThis.__families}));
 vi.mock('@/hooks/usePaperLedger', () => ({usePaperLedger: kind => { used.paper += 1; return globalThis.__paper?.[kind] || {data: undefined, isError: false, isPending: true}; }}));
+vi.mock('@/components/desk/Monitored', () => ({useMonitoredCard: () => ({id: 'monitored', title: 'Monitored ideas', urgency: 'info'})}));   // T-2687 (own test)
 vi.mock('@/hooks/useOutsideCalls', () => ({useOutsideCalls: () => { used.outside += 1; return globalThis.__outside || {data: undefined, isError: false, isPending: true}; }}));
 vi.mock('@/hooks/useDayReview', () => ({useDayReview: () => ({data: globalThis.__day, isLoading: false, isError: false}),
   useSaveFeedback: () => ({mutateAsync: async () => ({}), isPending: false})}));
@@ -222,12 +223,12 @@ describe('Paper: one row per family, numbers first', () => {
     expect(bestPerCall(month)).toEqual({value: 'Outside: A · may be luck', text: 'More per call after costs: Outside: A (+₹75); under 30 decided on a side, may be luck.'});
     expect(bestPerCall({sources: [], marketmind: {live: {net_rupees_1_lot_average: 3}}})).toEqual({value: 'Not enough yet', text: 'Not enough priced calls on both sides to compare yet.'});
   });
-  it('the page: KPIs, the score source and Day review in the bar, five cards, no Idea families figure', () => {
+  it('the page: KPIs, the score source and Day review in the bar, six cards (T-2687: + Monitored), no Idea families figure', () => {
     globalThis.__paper = {LIVE: {data: LIVE, isError: false, isPending: false}, REPLAY: {data: {status: 'OK', cells: []}, isError: false, isPending: false}};
     globalThis.__outside = {data: OUTSIDE, isError: false, isPending: false};
     const html = renderToStaticMarkup(<BacktestPaper />);
     expect([...html.matchAll(/data-kpi="([^"]+)"/g)].map(m => m[1])).toEqual(['paper', 'net', 'hit', 'replay']);
-    expect([...html.matchAll(/data-card="([^"]+)"/g)].map(m => m[1])).toEqual(['scores', 'sessions', 'outside-compare', 'outside-add', 'outside-list']);
+    expect([...html.matchAll(/data-card="([^"]+)"/g)].map(m => m[1])).toEqual(['scores', 'sessions', 'outside-compare', 'outside-add', 'outside-list', 'monitored']);
     expect(html).toContain('role="group" aria-label="Score source"');
     expect(html).toContain('data-testid="day-review-link"');
     expect(html).toContain('PAPER / SIMULATED');
