@@ -204,6 +204,7 @@ def create_app(
         from ideas import loop_watchdog
         sentinel = loop_watchdog.StallSentinel()
         sentinel.start()
+        loop_watchdog.install_gc_pauses()   # live 2 Nov: each garbage collection's pause, in /status event_loop.gc
         sv.spawn("loop_watchdog", lambda: loop_watchdog.lag_monitor(sentinel=sentinel), required=False)
         if os.getenv("IDEAS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
             # T-261: the fast loop beats per pass and every 30 s while it waits; 900 s covers a stale-day scan (~235
