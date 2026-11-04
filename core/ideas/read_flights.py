@@ -42,7 +42,6 @@ class ReadFlights:
 
 def file_stamp(*paths) -> tuple:
     """(size, mtime_ns) per file, None for a missing one: the ``hard`` version of an answer built from files."""
-    import os
     out = []
     for p in paths:
         try:
