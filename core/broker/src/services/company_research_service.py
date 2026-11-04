@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import html
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -13,6 +14,8 @@ import httpx
 
 from src.services.knowledge_client import ingest_document, search_knowledge
 from src.services.wealth_db import connect_db, db_path as _shared_db_path
+
+_log = logging.getLogger(__name__)
 
 
 _DOC_FETCH_TIMEOUT_SECONDS = float(os.environ.get("RESEARCH_DOC_FETCH_TIMEOUT_SECONDS", "12"))
@@ -845,8 +848,8 @@ def get_evidence_coverage(symbol: str, fundamentals: dict | None = None) -> list
             yf_ownership = get_ownership_evidence(fundamentals)
             if yf_ownership:
                 ownership_score = int(yf_ownership.get("completion") or 100)
-        except Exception:
-            pass
+        except Exception as exc:   # R11-20: said, not swallowed; the layer stays at its research score
+            _log.warning("evidence coverage: ownership evidence failed: %s", type(exc).__name__)
 
     # ── Governance (from research company profile) ─────────────────────────
     governance_score = 0
@@ -864,8 +867,8 @@ def get_evidence_coverage(symbol: str, fundamentals: dict | None = None) -> list
             yf_governance = get_governance_evidence(fundamentals)
             if yf_governance:
                 governance_score = int(yf_governance.get("completion") or 100)
-        except Exception:
-            pass
+        except Exception as exc:   # R11-20: said, not swallowed; the layer stays at its research score
+            _log.warning("evidence coverage: governance evidence failed: %s", type(exc).__name__)
 
     # ── News + Management commentary (from market_events / decision_evidence) ──
     # These use the live news scanner's output — once any news has been indexed
@@ -892,8 +895,8 @@ def get_evidence_coverage(symbol: str, fundamentals: dict | None = None) -> list
             mgmt_evidence = pipeline_mgmt
         else:
             mgmt_evidence = get_management_commentary_evidence(news_evidence)
-    except Exception:
-        pass
+    except Exception as exc:   # R11-20: said, not swallowed; the layers without evidence read "Pending data"
+        _log.warning("evidence coverage: news / market / management evidence failed: %s", type(exc).__name__)
 
     def _from_evidence(evidence: dict[str, Any] | None, layer_name: str) -> dict[str, Any]:
         if not evidence:
