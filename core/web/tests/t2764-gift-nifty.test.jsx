@@ -35,6 +35,21 @@ describe('the strip GIFT NIFTY row and implied open', () => {
     expect(giftView(undefined)).toEqual({row: null, implied: null});
   });
 
+  it('owner 5 Nov: the live value leads the row (price, change since the NSE close, its live time)', () => {
+    const live = {ltp: 24344, change: 394, change_pct: 1.64, reference: 'NSE_CLOSE', tradingsymbol: 'GIFT NIFTY',
+      quote_time: '2026-11-05T00:30:00+05:30', state: 'LIVE'};
+    const v = giftView({...OK, live});
+    expect(v.row).toMatchObject({last: '24,344.00', change: '▲ +1.64%'});
+    expect(v.row.title).toContain('live 00:30 IST');
+    expect(v.row.title).toContain('change since the last NSE close');
+    // no read at the NSE close: Kite's own change, said so; outside NSE IX hours: its last trade time
+    const k = giftView({status: 'NO_BASIS', reason: 'x', live: {...live, reference: 'KITE_PREVIOUS_CLOSE', state: 'STALE'}});
+    expect(k.row.change).toBe('▲ +1.64%');
+    expect(k.row.title).toContain('change since its previous close (Kite)');
+    expect(k.row.title).toContain('last trade 00:30 IST');
+    expect(giftView({...OK, live: null}).row.last).toBe('25,200.00');   // no live value: the last recorded read
+  });
+
   it('the row joins the index list after India VIX, outside the shared price age', () => {
     const view = indicesView({indices: {indices: [], vix: {current: 12.5, percent_change: 1}, gift_nifty: OK}}, Date.parse('2026-11-05T03:00:00Z'), null);
     expect(view.rows.at(-1).name).toBe('GIFT NIFTY');

@@ -161,23 +161,31 @@ export function indicesView(status, now, phase) {
 /**
  * T-2764 (owner 4 Nov): the strip's GIFT NIFTY row and its implied-open line, from market-data's ONE estimate riding on
  * the index poll (body.gift_nifty; no maths here: every figure and the words of the line are the server's). The row is
- * the newest recorded GIFT quote, its time in its title (recorded every few minutes off-market, so it never joins the
- * shared price age); its change is GIFT's move since the last NSE close. The line shows only while an open is ahead
+ * GIFT's live value (owner 5 Nov: live like the other indices, all hours it trades; else the newest recorded read), its
+ * time in its title (NSE IX hours differ, so it never joins the shared price age); its change is GIFT's move since the
+ * last NSE close (or Kite's change vs its previous close, when no read at that close exists). The line shows only while an open is ahead
  * (status OK), with its label (RESEARCH until proven); otherwise nothing, the reason in the row's title.
  */
 export function giftView(g) {
   if (!g || typeof g !== 'object') return {row: null, implied: null};
-  const q = g.last_quote || null;
+  // owner 5 Nov: the live value (market-data's GIFT quote, refreshed with the index poll at all hours GIFT trades)
+  // first; the last recorded read only when no live value is held
+  const live = g.live && Number.isFinite(num(g.live.ltp)) ? g.live : null;
+  const q = live ? {ltp: live.ltp, at: live.quote_time || live.read_at, tradingsymbol: live.tradingsymbol}
+    : (g.last_quote || null);
   const ltp = num(q?.ltp);
-  const pct = g.status === 'OK' ? num(g.gift_change_pct) : NaN;
+  const pct = live ? num(live.change_pct) : g.status === 'OK' ? num(g.gift_change_pct) : NaN;
   const at = q?.at ? istClock(q.at) : '';
   const why = g.status === 'OK' ? '' : (g.reason || '');
+  const since = live?.reference === 'KITE_PREVIOUS_CLOSE' ? 'change since its previous close (Kite)'
+    : 'change since the last NSE close';
+  const when = live ? (live.state === 'LIVE' ? `live ${at} IST` : `last trade ${at} IST`) : `recorded ${at} IST`;
   const row = Number.isFinite(ltp) ? {
     name: 'GIFT NIFTY', short: shortIndexName('GIFTNIFTY', 'GIFT NIFTY'), last: PRICE.format(ltp), lastValue: ltp,
     change: Number.isFinite(pct) ? `${pct > 0 ? '▲' : pct < 0 ? '▼' : '•'} ${pct > 0 ? '+' : pct < 0 ? '−' : ''}${Math.abs(pct).toFixed(2)}%` : '—',
     tone: changeTone(pct, 'price'), age: '', ageState: 'gift', marked: false,
-    title: [`GIFT NIFTY ${q.tradingsymbol || ''} (NSE IX)`.trim(), at ? `recorded ${at} IST` : '',
-      Number.isFinite(pct) ? 'change since the last NSE close' : '', why].filter(Boolean).join(' · '),
+    title: [`GIFT NIFTY ${q.tradingsymbol || ''} (NSE IX)`.trim(), at ? when : '',
+      Number.isFinite(pct) ? since : '', why].filter(Boolean).join(' · '),
   } : null;
   const implied = g.status === 'OK' && g.short_line ? {text: g.short_line, label: g.label || 'RESEARCH',
     title: [g.line, g.advisory].filter(Boolean).join(' · ')} : null;

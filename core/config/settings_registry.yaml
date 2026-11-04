@@ -3468,13 +3468,17 @@ settings:
       session_every_minutes: 2
       other_every_minutes: 30
     gift_nifty:
-      evening_from_ist: INDEX.close
-      evening_to_ist: '23:45'
-      morning_from_ist: 06:30
-      morning_to_ist: CM_CAS.open
-      every_minutes: 5
+      basis_read_ist: INDEX.close+10m
+      night_read_ist: '21:30'
+      morning_read_ist: CM_CAS.open-45m
+      morning_retry_ist:
+      - CM_CAS.open-30m
+      - CM_CAS.open-15m
+      preopen_read_ist: CM_CAS.open-10m
+      grace_minutes: 10
+      startup_retry_minutes: 5
   label: Jobs container schedule
-  meaning: When the jobs container starts each action on session days (IST; a trading day, a special session such as Muhurat, or a weekday the calendar cannot verify yet). Times tied to the market are schedule anchors worked out for each day (regular days, the after-close chain at 16:00 (T-2063, one pass, no night passes); hold from 08:45; retry hold from 08:15; recorder 08:50-15:40). Batch passes run at the batch slots (the runner decides what is due) and once a few minutes after the container starts, but not from the day-hold start until the first slot; no back-off retry pass from the retry-hold start until the first slot. A job waiting for a Kite login runs again as soon as the login changes. The F&O ban list is downloaded at its slots. (T-2284) NSE Clearing's combined OI (MWPL) file of the previous session is fetched at the morning combined-OI slots (schedule anchors before the day hold, 08:10 and 08:35 on a regular day), skipped once stored. The live-session recorder runs only on verified trading days, inside its window up to the F&O close, and is restarted after a crash at most max_starts times a day. (T-1206) AIAD's knowledge intake is asked every session_every_minutes inside its session window on a session day and every other_every_minutes otherwise; with AI off it is skipped. (T-2764) GIFT NIFTY is recorded every every_minutes on verified trading days only, in the evening from the index close to evening_to_ist and in the morning from morning_from_ist to the continuous open, while the stack runs (market-data makes one read-only Kite quote call each time).
+  meaning: When the jobs container starts each action on session days (IST; a trading day, a special session such as Muhurat, or a weekday the calendar cannot verify yet). Times tied to the market are schedule anchors worked out for each day (regular days, the after-close chain at 16:00 (T-2063, one pass, no night passes); hold from 08:45; retry hold from 08:15; recorder 08:50-15:40). Batch passes run at the batch slots (the runner decides what is due) and once a few minutes after the container starts, but not from the day-hold start until the first slot; no back-off retry pass from the retry-hold start until the first slot. A job waiting for a Kite login runs again as soon as the login changes. The F&O ban list is downloaded at its slots. (T-2284) NSE Clearing's combined OI (MWPL) file of the previous session is fetched at the morning combined-OI slots (schedule anchors before the day hold, 08:10 and 08:35 on a regular day), skipped once stored. The live-session recorder runs only on verified trading days, inside its window up to the F&O close, and is restarted after a crash at most max_starts times a day. (T-1206) AIAD's knowledge intake is asked every session_every_minutes inside its session window on a session day and every other_every_minutes otherwise; with AI off it is skipped. (T-2764, owner 5 Nov 2026) GIFT NIFTY is read a few times on verified trading days only: basis_read_ist (about 15:25, the basis just before the close), night_read_ist (21:30), morning_read_ist (about 08:30; if Kite is not logged in it is skipped and tried again at morning_retry_ist, about 08:45 and 09:00) and preopen_read_ist (about 09:05), each within grace_minutes of its time; when the stack starts on a trading day before the open and no read exists for the coming open, one read is taken at once (after the Kite login, tried every startup_retry_minutes); market-data makes one read-only Kite quote call each time.
   unit: IST times
   range: HH:MM or a schedule anchor such as CM_CAS.open-30m (invalid values stop the container from starting)
   risk_class: OPERATIONS
@@ -7309,26 +7313,35 @@ settings:
     path: instrument
   default:
     exchange: NSEIX
-    names:
-    - GIFT NIFTY
-    - NIFTY
-    instrument_type: FUT
+    index:
+      segment: INDICES
+      names:
+      - GIFT NIFTY
+    future:
+      instrument_type: FUT
+      names:
+      - GIFT NIFTY
+      - NIFTY
     max_gap_vs_nifty_pct: 10.0
+    max_quote_age_minutes: 120
   label: GIFT NIFTY contract (implied open estimate)
-  meaning: 'T-2764. The near-month GIFT NIFTY future is found in Kite''s NSEIX instrument list by exchange, name and type (no fixed token); a row or quote that does not look like GIFT NIFTY (another token, a 1970 time, a price more than max_gap_vs_nifty_pct from NIFTY) is refused. The names are not yet checked against a live NSEIX list.'
-  unit: names / percent
-  range: 'names: the NSEIX list''s name column; percent > 0'
+  meaning: 'T-2764 (owner 5 Nov 2026: read what Kite shows). GIFT NIFTY is the index row of Kite''s NSEIX instrument list (segment INDICES, found by exchange, segment and name; no fixed token); only when the list holds no such row, the near-month future by name and type. A row or quote that does not look like GIFT NIFTY (another token, a 1970 time, a quote time more than max_quote_age_minutes old, a price more than max_gap_vs_nifty_pct from NIFTY) is refused. The names are not yet checked against a live NSEIX list.'
+  unit: names / percent / minutes
+  range: 'names: the NSEIX list''s name column; percent > 0; minutes > 0'
   risk_class: DISPLAY
   status: UNVALIDATED
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/market_data/gift_nifty.py resolve_contract / validate_quote; it only decides whether a GIFT quote is recorded for the RESEARCH estimate, nothing is blocked.'
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Sources: Kite Connect market quotes and instruments https://kite.trade/docs/connect/v3/market-quotes/ (instrument dump columns, exchange:tradingsymbol quotes; retrieved 2026-11-04); Kite forum https://kite.trade/forum/discussion/13705 and https://tradingqna.com/t/160386 (NSEIX GIFT NIFTY answered with another contract, Feb-Apr 2024; retrieved 2026-11-04).'
+  note: 'Sources: Kite Connect market quotes and instruments https://kite.trade/docs/connect/v3/market-quotes/ (instrument dump columns incl. segment, exchange:tradingsymbol quotes; retrieved 2026-11-05); Kite forum https://kite.trade/forum/discussion/14294 (the instruments file lists GIFT Nifty on NSEIX as EQ, segment INDICES, a non-tradeable index; Aug 2024; retrieved 2026-11-05); Kite forum https://kite.trade/forum/discussion/13705 and https://tradingqna.com/t/160386 (NSEIX GIFT NIFTY answered with another contract, Feb-Apr 2024; retrieved 2026-11-04).'
   evidence:
   - url: https://kite.trade/docs/connect/v3/market-quotes/
     title: Kite Connect v3 - Market quotes and instruments
-    retrieved: '2026-11-04'
+    retrieved: '2026-11-05'
+  - url: https://kite.trade/forum/discussion/14294/gift-nifty-segregation-in-instruments-file-seems-wrong
+    title: Kite forum - gift nifty segregation in instruments file seems wrong
+    retrieved: '2026-11-05'
 - id: data.gift_nifty_basis
   group: data
   source:
@@ -7336,15 +7349,33 @@ settings:
     file: core/config/gift_nifty.yaml
     path: basis
   default:
-    max_minutes_from_close: 10
+    max_minutes_from_close: 15
   label: GIFT NIFTY basis window
-  meaning: 'T-2764. The basis of a session is the GIFT price nearest the index close minus NIFTY''s close; a GIFT quote further than this from the close gives no basis (no estimate instead of a stale one).'
+  meaning: 'T-2764. The basis of a session is the GIFT price nearest the index close (the read just before the close, about 15:25) minus NIFTY''s close; a GIFT quote further than this from the close gives no basis (no estimate instead of a stale one).'
   unit: minutes
   range: '> 0'
   risk_class: DISPLAY
   status: UNCALIBRATED
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/market_data/gift_nifty.py take_basis; it only decides whether an estimate is shown.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.gift_nifty_live
+  group: data
+  source:
+    kind: yaml
+    file: core/config/gift_nifty.yaml
+    path: live
+  default:
+    refresh_seconds: 10
+  label: GIFT NIFTY live value refresh
+  meaning: 'T-2764 (owner 5 Nov 2026). The top strip shows GIFT NIFTY live like the other indices, at all hours it trades: market-data reads it with at most one read-only Kite quote call per refresh_seconds, started by the index poll in the background; its change is since the last NSE close (GIFT at the read nearest that close), or Kite''s change vs its previous close when no such read exists.'
+  unit: seconds
+  range: '>= 1'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/market_data/gift_nifty.py GiftLive.read; display only, never a gate or an order.'
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.gift_nifty_estimate
@@ -7356,9 +7387,9 @@ settings:
   default:
     proven_after_sessions: 30
     range_after_sessions: 5
-    quote_max_age_minutes: 30
+    quote_max_age_minutes: 720
   label: GIFT NIFTY estimate proof and range
-  meaning: 'T-2764 (owner 4 Nov 2026). The implied open is labelled RESEARCH until proven_after_sessions sessions are scored (estimate vs actual open, error and direction hit); its range (gap +/- mean absolute error) is shown from range_after_sessions scored sessions; a GIFT quote older than quote_max_age_minutes is not used.'
+  meaning: 'T-2764 (owner 4 Nov 2026). The implied open is labelled RESEARCH until proven_after_sessions sessions are scored (the latest read before the open vs the actual open, error and direction hit); its range (gap +/- mean absolute error) is shown from range_after_sessions scored sessions; a GIFT read older than quote_max_age_minutes is not used (owner 5 Nov: a few fixed reads a day, so the night read still counts early in the morning).'
   unit: sessions / minutes
   range: '>= 1'
   risk_class: DISPLAY

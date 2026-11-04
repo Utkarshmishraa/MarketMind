@@ -30,8 +30,9 @@ invalid schedule refuses startup). On any host (the Windows laptop and the Linux
   ``RECORDER_SILENT_AFTER_SECONDS`` (dead, hung, or out of restarts) fails the supervised pass ``session_recorder``; the
   shared supervisor turns the streak into ONE Operations incident (``worker_failing``) and clears it at the next write
   or at the window's end. Off-market, on a holiday or an UNKNOWN day it says nothing;
-- T-2764 GIFT NIFTY: ``python -m jobs.gift_nifty`` (one market-data recording: a read-only Kite /quote) every
-  ``loop.gift_nifty.every_minutes`` inside its evening and morning windows, on verified trading days only;
+- T-2764 GIFT NIFTY: ``python -m jobs.gift_nifty --slot <name>`` (one market-data read: a read-only Kite /quote) at the
+  fixed ``loop.gift_nifty`` reads on verified trading days only (basis before the close, night, morning with retries
+  while Kite is not logged in, pre-open) and once at start-up before the open (``gift_due``);
 - T-1392 Test a day: ``backtest.sandbox.day_runs work`` while a run request waits in the decisions-owned spool (read
   only here), outside the change freeze (shared.session.change_freeze), one run at a time.
 
@@ -50,7 +51,7 @@ import subprocess
 import sys
 import time as time_mod
 from dataclasses import dataclass, field
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -76,7 +77,7 @@ AIAD_INTAKE = ("aiad_intake", [sys.executable, "-m", "jobs.aiad_intake"])
 # T-2284: NSE Clearing's combined OI (MWPL) file of the previous session, at the morning slots (skips once stored)
 COMBINED_OI = ("combined_oi", [sys.executable, "-m", "market_events.combined_oi", "--previous-session"])
 TEST_DAY = ("test_day", [sys.executable, "-m", "backtest.sandbox.day_runs", "work"])
-# T-2764: one GIFT NIFTY recording (market-data's read-only /quote) at the loop.gift_nifty cadence
+# T-2764: one GIFT NIFTY read (market-data's read-only /quote) at a loop.gift_nifty slot (gift_command adds --slot)
 GIFT_NIFTY = ("gift_nifty", [sys.executable, "-m", "jobs.gift_nifty"])
 
 
@@ -140,7 +141,13 @@ class LoopState:
     login_stamp: int | None = None                          # G8: the login file's mtime when last seen
     aiad_intake_at: datetime | None = None                  # T-1206: the last intake request started
     aiad_off: bool = False                                  # T-1206: the last intake found AI off (logged once)
-    gift_at: datetime | None = None                         # T-2764: the last GIFT NIFTY recording started
+    # T-2764: GIFT NIFTY reads: slots started, the day a morning read succeeded, the start-up read (None = not decided
+    # yet, True = still to do), its last try, and the read running now (slot, started)
+    gift_slots_done: set[tuple[date, time]] = field(default_factory=set)
+    gift_morning_done: date | None = None
+    gift_startup: bool | None = None
+    gift_startup_at: datetime | None = None
+    gift_running: tuple[str, datetime] | None = None
 
 
 def session_day(day: date) -> bool:
@@ -189,13 +196,66 @@ def earliest_retry(state_file: Path) -> datetime | None:
     return min(times) if times else None
 
 
-def gift_window_open(now: datetime) -> bool:
-    """T-2764: inside a GIFT NIFTY recording window (loop.gift_nifty: the trading-day evening from the index close, the
-    morning until the continuous open) on a VERIFIED trading day only (a holiday, weekend or UNKNOWN day: no recording)."""
+GIFT_STARTUP = "startup"
+GIFT_MORNING = ("morning", "morning_retry", GIFT_STARTUP)
+GIFT_STUCK_MINUTES = 10     # a read that never reported back (its process could not start) frees the slot after this
+
+
+def gift_due(now: datetime, state: "LoopState") -> str | None:
+    """T-2764 (owner 5 Nov 2026): the GIFT NIFTY read to start now, or None. On a VERIFIED trading day only (a holiday,
+    weekend or UNKNOWN day: no read): each loop.gift_nifty slot once, inside its grace after its time (basis ~15:25,
+    night ~21:30, morning ~08:30, pre-open ~09:05); a morning_retry slot (08:45, 09:00) only while no morning read has
+    succeeded (Kite not logged in at 08:30). Start-up read: when the loop starts on a trading day before the open, one
+    read (market-data skips it when a read for the coming open exists), tried again every startup_retry_minutes while
+    it fails (Kite not logged in, market-data still starting) until the open. Records the choice in ``state``."""
     local = now.astimezone(IST)
-    if not recording_day(local.date()):
-        return False
-    return any(a <= local.time() < b for a, b in SCHEDULE.gift_on(local.date()))
+    today = local.date()
+    if state.gift_running is not None:
+        if (local - state.gift_running[1]).total_seconds() < GIFT_STUCK_MINUTES * 60:
+            return None
+        state.gift_running = None
+    if not recording_day(today) or not SCHEDULE.gift_slots:
+        state.gift_startup = False
+        return None
+    opens = shared.session.session_open_at(today, "CM_CAS")
+    grace = timedelta(minutes=SCHEDULE.gift_grace_minutes)
+    if state.gift_startup is None:           # the loop's first look: a start-up read is due before the open
+        state.gift_startup = opens is not None and local < opens
+    due = None
+    for name, slot in SCHEDULE.gift_on(today):
+        at = datetime.combine(today, slot, IST)
+        if at <= local < at + grace and (today, slot) not in state.gift_slots_done:
+            state.gift_slots_done.add((today, slot))
+            if not (name == "morning_retry" and state.gift_morning_done == today):
+                due = name
+    if due is None and state.gift_startup:
+        if opens is None or local >= opens:
+            state.gift_startup = False
+        elif state.gift_startup_at is None or \
+                (local - state.gift_startup_at).total_seconds() >= SCHEDULE.gift_startup_retry_minutes * 60:
+            state.gift_startup_at, due = local, GIFT_STARTUP
+    if due is not None:
+        state.gift_running = (due, local)
+    return due
+
+
+def gift_finished(state: "LoopState", code: int, now: datetime) -> None:
+    """T-2764: a GIFT read ended. Exit 0 (recorded, refused, or nothing to read) ends the morning retries when it was a
+    morning read at or after the morning slot, and ends the start-up read; any other exit (Kite not logged in,
+    market-data down, a failure) leaves them armed."""
+    slot = state.gift_running[0] if state.gift_running else None
+    state.gift_running = None
+    if code != 0 or slot not in GIFT_MORNING:
+        return
+    local = now.astimezone(IST)
+    state.gift_startup = False                # a morning read worked: the start-up read is not needed any more
+    morning = next((t for n, t in SCHEDULE.gift_on(local.date()) if n == "morning"), None)
+    if morning is not None and local.time() >= morning:
+        state.gift_morning_done = local.date()
+
+
+def gift_command(slot: str) -> list[str]:
+    return [*GIFT_NIFTY[1], "--slot", slot]
 
 
 def day_held(now: datetime) -> bool:
@@ -259,10 +319,8 @@ def due_actions(now: datetime, state: LoopState, retry_at: datetime | None = Non
     if state.aiad_intake_at is None or (now - state.aiad_intake_at).total_seconds() >= every * 60:
         actions.append("aiad_intake")            # T-1206: AIAD's knowledge intake at its cadence
         state.aiad_intake_at = now
-    if gift_window_open(now) and (state.gift_at is None
-                                  or (now - state.gift_at).total_seconds() >= SCHEDULE.gift_every_minutes * 60):
-        actions.append("gift_nifty")             # T-2764: GIFT NIFTY recording at its off-market cadence
-        state.gift_at = now
+    if gift_due(now, state) is not None:
+        actions.append("gift_nifty")             # T-2764: a fixed GIFT NIFTY read (state.gift_running names it)
     if recording_day(today) and times.recorder is not None:
         starts = state.recorder_starts.get(today, 0)
         start, stop = times.recorder
@@ -352,6 +410,8 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
                 if event:
                     _emit(event[0], **event[1])
                 continue
+            if name == "gift_nifty":
+                gift_finished(state, code, datetime.now(IST))
             _emit("scheduler_action_finished", action=name, exit=code)
             if name == "recorder":
                 state.recorder_running = False   # restarted next tick while inside its window
@@ -362,7 +422,9 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
         if name in running:                  # a long batch is still going: the next tick catches up
             _emit("scheduler_action_skipped", action=name, reason="still_running")
             continue
-        command = recorder_command(now.date()) if name == "recorder" else commands[name]
+        command = (recorder_command(now.date()) if name == "recorder"
+                   else gift_command(state.gift_running[0]) if name == "gift_nifty" and state.gift_running
+                   else commands[name])
         if command is None:
             continue
         _emit("scheduler_action_started", action=name)
