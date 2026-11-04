@@ -554,7 +554,7 @@ describe('the page: owner controls, strip, lanes', () => {
     const closed = Date.parse('2026-10-08T15:45:00+05:30');
     const market = marketSession(config, closed);
     expect(market).toMatchObject({ state: 'closed', closed: true, phase: 'CLOSED' });
-    expect(market.title).toMatch(/^F&O closed at 15:40 today; next session Fri, 9 Oct/);
+    expect(market.title).toMatch(/^F&O closed at 15:40 today; next session Fri 9 Oct/);
     const strip = stripFigures({day: DAY, positions: [], sync: {last_sync_at: at('15:39:56')}, phone: false, now: closed, staleSeconds: 30, market});
     expect(strip.stale).toBe(false);
     const kpis = tradesKpis({day: DAY, strip, lanes: base.lanes, ctx: ctxFor({strip, now: closed}), loading: true});
@@ -568,7 +568,7 @@ describe('the page: owner controls, strip, lanes', () => {
     const saturday = Date.parse('2026-10-17T11:12:00+05:30');
     const market = marketSession(config, saturday);
     expect(market).toMatchObject({ state: 'closed', closed: true, phase: 'WEEKEND' });
-    expect(market.title).toMatch(/^Weekend: no NSE session today; next session Mon, 19 Oct/);
+    expect(market.title).toMatch(/^Weekend: no NSE session today; next session Mon 19 Oct/);
     const sync = { last_ok_sync_at: new Date(Date.parse('2026-10-17T11:08:00+05:30')).toISOString() };
     const strip = stripFigures({ day: DAY, positions: [T2], sync, now: saturday, staleSeconds: 30, market });
     expect(strip).toMatchObject({ stale: false, marketClosed: true });

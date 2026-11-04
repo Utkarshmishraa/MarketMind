@@ -22,6 +22,7 @@
 // Pure: no DOM, no fetch.
 import {ageOf, durationText, ist} from './ui-core/age.js';
 import {numberText} from './ui-core/fact-format.js';
+import {istDate as dayText} from './ist-format.js';   // R11-30: the one IST day ("4 Nov")
 
 // T-2323 (30 Oct study, docs/reviews/2026-10-30-oi-wall-study.md): on our first 10 recorded sessions a wall held no more
 // often than an ordinary strike at the same distance (42% vs 46%), so no page calls a wall support or resistance
@@ -74,7 +75,6 @@ export function strikeSignalText(leg, buildup, strike) {
 
 const CLOSED_SOURCES = new Set(['KITE_CLOSED', 'KITE_LAST_SESSION']);
 export const num = v => (v === null || v === undefined || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null);
-const dayText = ms => new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short'}).format(ms);
 const level = v => numberText(Math.round(v));
 
 /**

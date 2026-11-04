@@ -15,6 +15,9 @@ const TARGETS = [
   '../components/settings/model.js',
   '../components/system/storage-model.js',
   '../components/system/SystemStatus.jsx',
+  '../lib/ask-marketmind.js',
+  '../lib/option-context.js',
+  '../lib/trading-window.js',
 ];
 
 describe('T-960 client time formatting has one source', () => {

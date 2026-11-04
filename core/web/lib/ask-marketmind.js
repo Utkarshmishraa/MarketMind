@@ -9,6 +9,7 @@
 // AIAD has checked it, with what it rests on; readAskStream turns the stream into the panel's actions.
 import {numberText} from './ui-core/fact-format.js';   // T-2507: the one number format (was a local fmt)
 import {SYMBOL} from './ask-open.js';
+import {istClockLabel, istDate} from './ist-format.js';   // R11-30: the one IST format
 
 export const EVIDENCE_PATH = '/api/ideas/ask/evidence';
 export const ASK_PATH = '/api/ideas/ask';
@@ -94,13 +95,11 @@ export function askReducer(state, action) {
 }
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-const IST_TIME = new Intl.DateTimeFormat('en-IN', {hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata'});
-const IST_DAY = new Intl.DateTimeFormat('en-IN', {day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata'});
 export function istTime(iso) {
   const at = Date.parse(iso);
-  return Number.isFinite(at) ? `${IST_TIME.format(at)} IST` : null;
+  return Number.isFinite(at) ? istClockLabel(at) : null;
 }
-const istDay = (iso) => { const at = Date.parse(iso); return Number.isFinite(at) ? IST_DAY.format(at) : null; };
+const istDay = (iso) => { const at = Date.parse(iso); return Number.isFinite(at) ? istDate(at) : null; };
 const missing = (part) => String(part?.reason || NOT_AVAILABLE).replace(/^not available:\s*/i, '');
 const PLAIN = {NOT_MEASURED: 'not measured yet', ABOVE: 'above chance', BELOW: 'below chance', AT: 'no edge shown',
   BULLISH: 'rising', BEARISH: 'falling', NEUTRAL: 'sideways'};
