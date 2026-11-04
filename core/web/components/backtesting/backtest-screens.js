@@ -65,7 +65,7 @@ export function familyKpis({families, errors = {}}) {
       state: made ? 'ok' : 'info', ...base, help: 'Idea types (each side counted) whose average modelled trade made money after modelled costs, over the long run.', source: 'families[].expectancy_rs > 0'},
     {id: 'lost', label: 'Lose money', value: String(lost), unit: of, change: 'advisory', changeValue: lost ? -1 : undefined, changeKind: 'money',
       // T-1535: a historical loss is a calm fact (advisory, D-011), never the red "act now" state
-      state: 'info', ...base, help: 'Idea types whose average modelled trade lost money after costs; the backtest verdict is advisory (D-011) and never holds a card.', source: 'families[].expectancy_rs < 0'},
+      state: 'info', ...base, help: 'Idea types whose average modelled trade lost money after costs; the backtest verdict is advisory (an owner decision) and never holds a card.', source: 'families[].expectancy_rs < 0'},
     {id: 'passed', label: 'Passed all tests', value: String(certified), unit: `of ${rows.length}`, change: near, state: certified ? 'ok' : 'info', ...base,
       help: 'Idea types that passed every test (enough trades and sessions, the t-score, the false-discovery test and one holdout test).', source: 'families[].certification; closest_to_certified.cells[0].failing'},
     {id: 'trades', label: 'Trades tested', value: trades.toLocaleString('en-IN'), change: years.length ? `${years[0]}-${years[years.length - 1]}` : undefined, state: 'info', ...base,

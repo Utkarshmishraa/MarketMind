@@ -96,7 +96,7 @@ describe('T-2341 Backtest families page model', () => {
 
   it('keeps the replay and advisory labels; missing recent rows fall back to the long run and say why', () => {
     const how = howToRead({...BODY, recent: {state: 'UNAVAILABLE', reason: 'recent sessions unreadable (FileNotFoundError)'}}, {basis: BODY.basis});
-    expect(how.lines.join(' ')).toContain('advisory (D-011)');
+    expect(how.lines.join(' ')).toContain('advisory (an owner decision)');
     expect(how.lines.join(' ')).toContain('Replay data, not live results');
     expect(how.recentNote).toBe('Recent sessions unavailable: recent sessions unreadable (FileNotFoundError).');
     const old = familyCards({...BODY, recent: {state: 'UNAVAILABLE'}}, () => '').cards[0];
