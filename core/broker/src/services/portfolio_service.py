@@ -59,8 +59,8 @@ def _load_meta() -> list[dict]:
             raw = json.loads(p.read_text(encoding="utf-8"))
             if isinstance(raw, list):
                 return raw
-        except Exception:
-            pass
+        except Exception as exc:   # R11-22: said, not swallowed; an unreadable list reads as no portfolios
+            logger.warning("portfolio list unreadable: %s", type(exc).__name__)
     return []
 
 
@@ -434,8 +434,8 @@ def parse_csv_holdings(csv_text: str) -> list[dict]:
                 result = _isin_lookup(isin)
                 if result:
                     symbol, exchange_hint = result
-            except Exception:
-                pass
+            except Exception as exc:   # R11-22: said, not swallowed; the name lookup below is tried next
+                logger.warning("holdings import: ISIN lookup failed: %s", type(exc).__name__)
 
         # Still no symbol — resolve by fuzzy-matching the company name against
         # the local NSE/BSE instrument cache (works for any broker's CSV/XLSX
@@ -446,8 +446,8 @@ def parse_csv_holdings(csv_text: str) -> list[dict]:
                 result = _name_lookup(company_name)
                 if result:
                     symbol, exchange_hint = result
-            except Exception:
-                pass
+            except Exception as exc:   # R11-22: said, not swallowed; the company name is used as the identifier
+                logger.warning("holdings import: company-name lookup failed: %s", type(exc).__name__)
 
         # Still nothing resolved — use company name as the best available identifier.
         # data_fetcher.fetch_candles handles company-name → NSE ticker resolution.
