@@ -48,3 +48,7 @@ estimate:
   # A GIFT read older than this is not used for the estimate (labelled stale instead). Owner 5 Nov 2026: a few fixed
   # reads a day (night ~21:30, morning ~08:30), so the night read still counts in the early morning. UNCALIBRATED.
   quote_max_age_minutes: 720
+  # Owner 5 Nov 2026: with no basis recorded at the previous NSE close, the live estimate uses GIFT's previous close as
+  # Kite reports it minus NIFTY's official close (labelled APPROXIMATE, never scored). Its range half-width =
+  # range_factor x max(the scored mean absolute error, base_range_pct). UNCALIBRATED (no scored approximate session).
+  approximate_basis: {range_factor: 2.0, base_range_pct: 0.5}

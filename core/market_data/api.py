@@ -224,12 +224,13 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     gift_live = gift_nifty.GiftLive(data.kite, gift_store, nifty_instrument)
     app.state.gift_store, app.state.gift_last, app.state.gift_live = gift_store, None, gift_live
 
-    def gift_view(live: dict | None = None) -> dict:
-        """T-2764: the one GIFT NIFTY estimate (RESEARCH until proven) with the strip's live value; a config or store
-        fault is its reason."""
+    def gift_view(live: dict | None = None, nifty_last: dict | None = None) -> dict:
+        """T-2764: the one GIFT NIFTY estimate (RESEARCH until proven) with the strip's live value; ``nifty_last`` (NIFTY's
+        last-session close) gives the labelled approximate basis when none was recorded; a config or store fault is its
+        reason."""
         try:
             return gift_nifty.status_view(gift_store, gift_nifty.load_config(), datetime.now(IST), app.state.gift_last,
-                                          live)
+                                          live, nifty_last)
         except Exception as exc:  # noqa: BLE001 - the index list never fails for the estimate
             return {"status": "UNAVAILABLE", "reason": f"{type(exc).__name__}: {exc}"[:200], "label": gift_nifty.RESEARCH,
                     **(live or {})}
@@ -241,7 +242,11 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
             live = await gift_live.read(gift_nifty.load_config())
         except Exception as exc:  # noqa: BLE001 - the index list never fails for the GIFT row
             live = {"live": None, "live_error": f"{type(exc).__name__}: {exc}"[:200]}
-        return await asyncio.to_thread(gift_view, live)
+        try:   # owner 5 Nov 2026: NIFTY's official last-session close (the same once-a-day read the index rows carry)
+            nifty_last = ((await data.last_sessions()).get("NIFTY") or {}).get("last_session")
+        except Exception:  # noqa: BLE001 - no close held = no approximate basis (the estimate says NO_BASIS)
+            nifty_last = None
+        return await asyncio.to_thread(gift_view, live, nifty_last)
 
     @app.get("/api/market/gift-nifty")
     async def gift_nifty_estimate():
