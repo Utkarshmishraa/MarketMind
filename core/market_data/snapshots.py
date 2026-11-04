@@ -671,16 +671,30 @@ class Recorder:
         minute = now.replace(second=0, microsecond=0)
         await self._note_missing_minutes(minute)
         saved, failed = 0, 0
-        for symbol in SYMBOLS:
+
+        async def chains_of(symbol: str) -> list[dict]:
+            chain = await self.data.option_chain(symbol, recorded=True)
+            chains = [chain]
+            expiries = sorted({str(expiry) for expiry in chain.get("expiry_list", []) if expiry})
+            if chain.get("expiry") and len(expiries) > 1:
+                second = await self.data.option_chain(symbol, expiries[1], recorded=True)
+                if second.get("expiry") != expiries[1]:
+                    raise ValueError(f"{symbol} returned an unexpected second expiry")
+                chains.append(second)
+            return chains
+        # T-2600 (live 2 Nov: option-quotes p95 = its 2.0 s wait cap, option-context p95 1.3-3.8 s, the quote budget
+        # NEAR_LIMIT): the chains were built one symbol after another, so each build's index and option quotes were
+        # separate Kite /quote calls (about 16 a minute through the 0.8/s quote budget: ~20 s of it every minute, the
+        # readers' quotes queued behind them). Built together, their quote reads meet in the shared T-1716 batches
+        # (kite.quote): the same quotes in ~4 calls. The index list joins the same batch. Saves stay in symbol order.
+        built = await asyncio.gather(*(chains_of(s) for s in SYMBOLS), self.data.indices(), return_exceptions=True)
+        for result in built:
+            if isinstance(result, BaseException) and not isinstance(result, Exception):
+                raise result                        # cancelled: the pass stops as before
+        for symbol, chains in zip(SYMBOLS, built):
             try:
-                chain = await self.data.option_chain(symbol, recorded=True)
-                chains = [chain]
-                expiries = sorted({str(expiry) for expiry in chain.get("expiry_list", []) if expiry})
-                if chain.get("expiry") and len(expiries) > 1:
-                    second = await self.data.option_chain(symbol, expiries[1], recorded=True)
-                    if second.get("expiry") != expiries[1]:
-                        raise ValueError(f"{symbol} returned an unexpected second expiry")
-                    chains.append(second)
+                if isinstance(chains, Exception):
+                    raise chains
                 for item in chains:
                     saved += await asyncio.to_thread(self.store.save_chain, minute, item)
                 self._incident.recovered(symbol)
@@ -696,7 +710,10 @@ class Recorder:
             self._missed(minute, GAP_CHAINS_FAILED)
             await asyncio.to_thread(self.store.record_gaps, [minute], GAP_CHAINS_FAILED)
         try:
-            await asyncio.to_thread(self.store.save_indices, minute, await self.data.indices())
+            indices = built[-1]
+            if isinstance(indices, Exception):
+                raise indices
+            await asyncio.to_thread(self.store.save_indices, minute, indices)
         except Exception as exc:  # noqa: BLE001 - T-2494: the minute's bookkeeping below must always run
             self.last_error = f"indices: {type(exc).__name__}"
         self.last_minute = minute.isoformat()
