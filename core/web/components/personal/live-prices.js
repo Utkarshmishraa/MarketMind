@@ -30,7 +30,11 @@ export function positionPriceStatus(position, quote, now = Date.now()) {
   const title = [label, raw === null ? '' : sourceClockSkewTitle(raw)].filter(Boolean).join(' · ') || undefined;
   const withTitle = out => (title ? {...out, title} : out);
   if (word === 'market closed' || quote?.state === 'MARKET_CLOSED') {
-    return withTitle({text: `market closed · last price ${Number.isFinite(at) ? istClock(at) : 'time unknown'}`, delayed: false, closed: true});
+    // owner 5 Nov 03:08: a stream tick's time is when it traded; a REST snapshot's time is when it was READ (options do
+    // not trade at night), so it is never called the last price time
+    const source = String(position?.price_source || block.source || '');
+    const when = !Number.isFinite(at) ? 'time unknown' : /^KITE_WS_TICK/.test(source) ? `traded ${istClock(at)}` : `read ${istClock(at)}`;
+    return withTitle({text: `market closed · ${when}`, delayed: false, closed: true});
   }
   const stale = typeof position?.price_stale === 'boolean' ? position.price_stale : block.stale === true;   // the newest answer wins
   const old = age === null ? 'age unknown' : `${durationText(age)} old`;

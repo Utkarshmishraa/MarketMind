@@ -34,10 +34,11 @@ export default function PnlContractFigures({items, scope = 'since_entry', testid
   });
   return <div className={styles.pnlContract} data-testid={testid} aria-label={`Your trade record P&L contract ${scope === 'today' ? 'today' : 'since entry'}`}>
     <div className={styles.pnlFigures}>
-      {values.map(item => <span key={item.field} data-contract-field={item.field} title={item.value == null ? item.reason : item.basis || undefined}>
+      {/* owner 5 Nov 03:08: tooltips in words (never the raw field or basis codes); a missing figure's reason is already the text */}
+      {values.map(item => <span key={item.field} data-contract-field={item.field} title={item.value == null ? undefined : item.plainBasis || undefined}>
         <b>{item.label}</b> {item.value == null ? `${UNAVAILABLE_VALUE}${item.reason ? ` · ${item.plainReason}` : ''}` : exactMoney(item.value, {sign: true})}
       </span>)}
     </div>
-    <small title={values.map(item => item.basis || item.reason).filter(Boolean).join(' · ') || undefined}>{values.map(item => `${item.label}: ${item.plainBasis || (item.reason ? `${UNAVAILABLE_VALUE} (${item.plainReason})` : 'basis unavailable')}`).join(' · ')}</small>
+    <small>{values.map(item => `${item.label}: ${item.plainBasis || (item.reason ? `${UNAVAILABLE_VALUE} (${item.plainReason})` : 'basis unavailable')}`).join(' · ')}</small>
   </div>;
 }

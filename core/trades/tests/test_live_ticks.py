@@ -372,7 +372,23 @@ def test_code_review_1_after_the_close_the_label_is_the_last_price_never_live():
     evening = datetime(2026, 10, 5, 17, 7, tzinfo=personal_trades.IST)
     price = t.position_price({"instrument_token": 5, "ltp": 9.3, "price_source": WS_SOURCE,
                               "price_at": close.isoformat()}, evening)
-    assert price["label"] == "Closed · 5 Oct · last price 15:29" and price["stale"] is False and price["ltp"] == 9.3
+    assert price["label"] == "Last traded price · Mon 5 Oct close · traded 15:29" and price["stale"] is False
+    assert price["ltp"] == 9.3
+
+
+def test_owner_5_nov_a_rest_price_after_the_close_says_read_never_last_price_at_the_read_time():
+    """Owner 5 Nov 03:08 ("Now ₹621.75 · ... last price 02:56"): options do not trade at night; 02:56 was when the
+    positions were READ. Old label: "Closed · 4 Nov · last price 02:56" (the read time called the last price time)."""
+    class T(live_ticks.LivePriceMixin):
+        cfg = personal_trades.PersonalConfig()
+        _quote_at = None
+    t = T()
+    t.feed = None
+    read = datetime(2026, 11, 5, 2, 56, 34, tzinfo=personal_trades.IST)
+    price = t.position_price({"instrument_token": 5, "ltp": 621.75, "price_source": live_ticks.REST_SOURCE,
+                              "price_at": read.isoformat()}, read + timedelta(minutes=10))
+    assert price["label"] == "Last traded price · Wed 4 Nov close · read 02:56"
+    assert "last price 02:56" not in price["label"] and price["state"] == "market closed"
 
 
 def test_code_review_2_a_held_old_tick_never_hides_a_rest_price_through_the_stop(setup):

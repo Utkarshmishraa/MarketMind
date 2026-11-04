@@ -44,7 +44,7 @@ def test_a_read_at_00_20_ist_keeps_the_28th_fills_and_every_open_legs_pnl_labell
     assert_legs_keep_their_pnl(closing, by)
     assert by[A]["carried"] is True and by[C]["carried"] is False         # still the 28th's legs
     price = tracker.position_price(by[C], NEXT.replace(hour=0, minute=20, second=30))
-    assert price["label"].startswith("Closed · 28 Oct · last price") and price["stale"] is False
+    assert price["label"].startswith("Last traded price · Wed 28 Oct close · ") and price["stale"] is False
     net = body["day"]["day_net"]   # the T-2113 store is unchanged: the 28th's kept closing figure
     assert (net["date"], net["value"], net["state"], net["label"]) == ("2026-10-28", -11030.89, "MARKET_CLOSED",
                                                                        "Closed · 28 Oct")

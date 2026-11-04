@@ -104,7 +104,8 @@ class SpotReader:
             row = rows.get(root) or {}
             last = row.get("last_session") if isinstance(row.get("last_session"), dict) else {}
             close = _num(last.get("close"))
-            out[root] = ({"price": close, "source": f"{root} last-session close {last.get('date')} (market-data)"}
+            out[root] = ({"price": close, "source": f"{root} last-session close {last.get('date')} (market-data)",
+                          "kind": "close", "date": last.get("date")}
                          if close and close > 0 else
                          {"reason": row.get("last_session_reason") or f"market-data has no last close for {root}"})
         return out
@@ -124,7 +125,7 @@ class SpotReader:
         for name, key in wanted.items():
             price = _num((quotes.get(key) or {}).get("last_price"))
             if price and price > 0:
-                out[name] = {"price": price, "source": f"{name} last traded price (market-data quote)"}
+                out[name] = {"price": price, "source": f"{name} last traded price (market-data quote)", "kind": "last_trade"}
             elif key in pending:
                 out[name] = {"reason": f"market-data is still fetching the {name} quote"}
                 waiting.add(name)
@@ -201,19 +202,22 @@ def leg_change(view: dict, gap_pct: float, now: datetime, rate: float,
 
 
 def option_inputs(item: dict, entry_vol, spots: dict, now: datetime, rate: float) -> tuple[dict, dict]:
-    """(the leg with its spot filled, the inputs block {spot, spot_source, iv, iv_source, ...}) for an option leg: the
+    """(the leg with its spot filled, the inputs block {spot, spot_source, spot_kind live / close / last_trade, spot_date
+    of a close, iv, iv_source, ...}) for an option leg (owner 5 Nov 03:08: the page says "from its 4 Nov close" from
+    these fields, never by reading the source sentence): the
     collector's live underlying price, else market-data's last price (``spots``); the entry IV, else the IV solved from
     the leg's own last option price at that spot. Missing pieces keep their reason."""
     leg, inputs = dict(item), {}
     spot = _num(item.get("underlying_ltp"))
     if spot and spot > 0:
-        inputs.update(spot=spot, spot_source="live underlying quote (data collector)")
+        inputs.update(spot=spot, spot_source="live underlying quote (data collector)", spot_kind="live")
     else:
         answer = spots.get(str(item.get("underlying") or "").strip().upper()) or {}
         spot = _num(answer.get("price"))
         if spot and spot > 0:
             leg["underlying_ltp"] = spot
-            inputs.update(spot=spot, spot_source=answer.get("source"))
+            inputs.update(spot=spot, spot_source=answer.get("source"),
+                          **{f"spot_{k}": answer[k] for k in ("kind", "date") if answer.get(k)})
         else:
             inputs["spot_reason"] = answer.get("reason") or item.get("underlying_reason") or "underlying price unknown"
     vol = _num(entry_vol)

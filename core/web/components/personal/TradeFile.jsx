@@ -4,7 +4,7 @@
 // head (name, state, why, chart link F, Copy Kite symbol). Pure render from the Tracker payload, risk-day and config; the only write control is "Set my stop"
 // (PC only), which records a stop for R and the outcome and places no order.
 import Popover from '../ui/Popover';
-import {DASH, IN, LEVELS_LABEL, displayNameOf, eventLabel, fmtHold, fmtInt, isNum, kiteExpiryLabel, outcomeLabel, sizingOf, sortedEvents, verdictOf} from '@/lib/personal-trades';
+import {DASH, IN, LEVELS_LABEL, displayNameOf, eventLabel, eventMessage, fmtHold, fmtInt, isNum, kiteExpiryLabel, outcomeLabel, sizingOf, sortedEvents, verdictOf} from '@/lib/personal-trades';
 import {tradeRisk} from '@/lib/open-risk';
 import {formatNumber} from '@/lib/ui-core/intl-cache.js';
 import CopyKiteSymbol from './CopyKiteSymbol';
@@ -18,7 +18,7 @@ import {
   closedReview, entryStopOf, eventsOf, exitAfterStop, exitSourceOf, fillsTable, fmtTradeR, istDay, istHM, partialExit,
   physicalSettlementNote, rowChip, ruleLevels, shortIstDay, squareOffFact, stopMoves, stopReached, stopReachedText, stopSourceWord,
   isOption, timeState, unavailableText, checkWord, UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE,
-  kitePositionLine, openedWords, atOpenText,
+  kitePositionLine, openedWords, atOpenText, atOpenBookTitle,
 } from './model';
 import {atStopWords, closedSentence, keyCards, openSentence, priceLadder, riskSentence, ruleTally, termsFor} from './plain';
 import {LEARN, WHY} from './teaching';
@@ -125,13 +125,13 @@ function CarryFacts({ts}) {
 /** T-2764: the expected change at the GIFT NIFTY implied open (the Tracker's at_open), in few words (owner 5 Nov): a leg
  * (the Now card) or, with `total`, the book's block led by the implied open ("open ~+1.7% · approx · At open ≈ +₹X").
  * The basis, inputs and reasons are the tooltip; a leg that is not valued shows a muted "At open —". Advisory only. */
-export function AtOpenLine({a, testId = 'at-open', total = false}) {
-  const v = atOpenText(a);
+export function AtOpenLine({a, p, testId = 'at-open', total = false}) {
+  const v = atOpenText(a, p);
   const lead = total ? openWords(a) : null;
   if (!v && !lead) return null;
   const text = [lead, v?.text && !(lead && !v.valued) ? v.text : null].filter(Boolean).join(' · ');
   return <p className={styles.note} data-testid={testId} data-tone={v?.valued ? v.tone : undefined} data-muted={v && !v.valued ? 'true' : undefined}
-    title={[v?.title, total ? a?.line : null].filter(Boolean).join(' · ') || undefined}>
+    title={(total ? atOpenBookTitle(a) : v?.title) || undefined}>
     {text} <Tag tier="info">RESEARCH</Tag></p>;
 }
 
@@ -159,9 +159,9 @@ function OpenTrade({p, ctx}) {
     <Details>
     <KV items={[
       ['Side · qty', `${p.side || DASH} ${qty != null ? fmtInt(qty) : DASH}${qty != null && lot ? ` (${fmtInt(qty / lot)} × ${fmtInt(lot)})` : ''}`],
-      ['Average entry', `${fixed(p.avg_price)}`, undefined, `Basis ${p.avg_basis || DASH}`],
+      ['Average entry', `${fixed(p.avg_price)}`, undefined, p.avg_basis ? `Basis: ${plainBasis(p.avg_basis).text}` : undefined],
       [isOption(p) ? 'LTP (premium)' : 'LTP', `${fixed(p.ltp)}${stale ? ' (STALE)' : ''} · ${priceStatus.text}`, undefined, priceStatus.title || (ctx.strip?.lastSync ? `Kite read ${istHM(ctx.strip.lastSync)}` : undefined)],
-      ['Open P&L (gross since entry)', `${exactMoney(p.gross_since_entry, {sign: true})} · ${signedNumber(p.pnl_pct, 2, '%')}`, stale ? undefined : tone(p.gross_since_entry), p.gross_since_entry_basis || p.gross_since_entry_reason],
+      ['Open P&L (gross since entry)', `${exactMoney(p.gross_since_entry, {sign: true})} · ${signedNumber(p.pnl_pct, 2, '%')}`, stale ? undefined : tone(p.gross_since_entry), plainBasis(p.gross_since_entry_basis || p.gross_since_entry_reason).text || undefined],
       ['Now', isNum(p.risk_now?.r_multiple_now) ? fmtTradeR(p.risk_now.r_multiple_now) : `trade R ${UNKNOWN} (no stop recorded at entry)`],
       ['Current stop', isNum(lv.stop) ? `${fixed(lv.stop)} · ${stopSourceWord(lv.source)}` : `${UNKNOWN_VALUE}: no stop set`],
       t[0] != null ? ['T1', `${fixed(t[0])}${qty != null && isNum(p.avg_price) ? ` · ${exactMoney((Number(t[0]) - Number(p.avg_price)) * qty * (p.side === 'SELL' ? -1 : 1), {sign: true})}` : ''}`] : null,
@@ -310,7 +310,7 @@ export function TradeHead({row, ctx}) {
 
 function EventsList({p, now}) {
   const events = eventsOf(p).length ? sortedEvents(eventsOf(p)) : null;
-  if (events) return <ul className={styles.tl}>{events.map(e => <li key={`${e.type}-${e.at}`}><span className={styles.num}>{istEventTime(e.at, now) || DASH}</span><span title={e.message}>{eventLabel(e)}{isNum(e.price) ? ` · ${fixed(e.price)}` : ''}</span></li>)}</ul>;
+  if (events) return <ul className={styles.tl}>{events.map(e => <li key={`${e.type}-${e.at}`}><span className={styles.num}>{istEventTime(e.at, now) || DASH}</span><span title={eventMessage(e)}>{eventLabel(e)}{isNum(e.price) ? ` · ${fixed(e.price)}` : ''}</span></li>)}</ul>;
   if (Array.isArray(p.events) && p.events.length) return <><ul className={styles.tl}>{p.events.map((e, i) => <li key={`${e}-${i}`}><span className={styles.num}>{DASH}</span><span>{eventLabel({type: e, retired: Array.isArray(p.retired_events) && p.retired_events.includes(e)})}</span></li>)}</ul><p className={styles.dim}>Event times are kept for today&apos;s legs only.</p></>;
   return <EmptyState title="No events recorded for this trade" reason="Stop moves, target hits and exits show here as your trade record records them." />;
 }
@@ -410,7 +410,7 @@ export function tradeCards(row, ctx) {
   const resultBody = <div data-testid="trade-summary">
     {/* owner 5 Nov: the open card's sentence repeated the price and average the tables show: it is the tooltip now */}
     <p className={styles.big} data-tone={stale ? undefined : tone(money)} title={open ? sentence : undefined}>{sentenceMoney(money, {sign: true})}<small> {open ? 'before charges' : isNum(p.net_since_entry) ? 'net after charges' : 'gross'}</small></p>
-    {open ? <AtOpenLine a={p.at_open} /> : <p className={`${styles.lead} ${styles.clamp2}`} title={sentence} data-testid="trade-sentence">{sentence}</p>}
+    {open ? <AtOpenLine a={p.at_open} p={p} /> : <p className={`${styles.lead} ${styles.clamp2}`} title={sentence} data-testid="trade-sentence">{sentence}</p>}
     {stale ? <p className={styles.warn}>Prices are STALE (last Kite read {istHM(at)}): P&amp;L is as of then and stop alerts are paused.</p> : null}
     {reached ? <p className={styles.crit} data-testid="stop-reached">STOP REACHED: {stopReachedText(reached)}</p> : null}
     {/* a closed trade's outcome (rule tally) is part of its result card; the full review is that card's drawer */}

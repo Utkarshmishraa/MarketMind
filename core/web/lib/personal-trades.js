@@ -366,6 +366,13 @@ export function eventLabel(e = {}) {
   return e.retired === true ? `${name} (retired rule)` : name;
 }
 
+/** Owner 5 Nov 03:08: an event's tooltip is what happened; the Tracker's lead sentence that every personal event repeats
+ * ("Your position (personal trade) — rule levels, decision support only, no orders placed.") is dropped (the page says
+ * it once). */
+export function eventMessage(e = {}) {
+  return String(e.message || '').replace(/^Your position \(personal trade\)[^.]*\.\s*/, '') || undefined;
+}
+
 // FT-40: event types are enum names; show words ("Personal opened"), never the raw constant.
 export function eventName(type) {
   if (!type) return DASH;
