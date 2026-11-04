@@ -634,7 +634,10 @@ CONTRACT_NOT_CAPTURED = "CONTRACT_NOT_CAPTURED"
 NO_REPLAY_BARS = "NO_REPLAY_BARS"
 NO_VOLUME_HISTORY = "NO_VOLUME_HISTORY"
 UNVERIFIED_CALENDAR = "UNVERIFIED_CALENDAR"
+PREVIOUS_SESSION_MISSING = "PREVIOUS_SESSION_MISSING"
 NOT_EVALUATED_REASONS = {
+    PREVIOUS_SESSION_MISSING: "the daily bars lack the exchange's previous session (a hole in the history), so the "
+                              "previous close, ATR and levels are unknown; an older session is never used instead",
     NO_VOLUME_HISTORY: "INTRADAY families not testable: no volume history. The underlying's historical bars carry no "
                        "volume (NSE index candles), so session VWAP and relative volume do not exist, while the live "
                        "scanner uses the near-month future's volume. Needs near-month futures 1-/5-minute history "
@@ -712,6 +715,19 @@ def _non_decreasing(values: list) -> bool:
     return all(a <= b for a, b in zip(values, values[1:]))
 
 
+_PREVIOUS: dict[date, date] = {}
+
+
+def previous_held(held: date, session: date) -> bool:
+    """T-2797: the newest daily bar held before ``session`` (``held``) is the exchange's previous session
+    (shared.session.previous_session); False when a session in between is missing from the daily series (a hole:
+    2025-07-22 was missing in 680 of 750 daily series), so the day after it never takes an older session's close,
+    ATR or levels as "the previous session". A bar on a day the calendar calls closed (a special session) is fine."""
+    if session not in _PREVIOUS:
+        _PREVIOUS[session] = shared.session.previous_session(session)
+    return held >= _PREVIOUS[session]
+
+
 def _mark(marks: list | None, day: date, trades: list, rejected: list | None) -> None:
     """T-971: output offsets per producing day, so the incremental store can keep exactly the outputs of the days
     before its resume point (the row fields themselves are never relied on for that)."""
@@ -781,6 +797,10 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
                 continue
             prev = ctx_by_session[prior[-1]]
             daily_before = [b for b in daily if b.session < session]
+        if not previous_held(prev.session, session):   # T-2797: a hole before this session
+            if not_evaluated is not None:
+                _record_not_evaluated(not_evaluated, MODELLED, underlying, session, PREVIOUS_SESSION_MISSING)
+            continue
         # MODELLED is a synthetic premium estimate from the underlying bars. It does not
         # claim that these exact contracts were listed at the historical date, so it must
         # not require a point-in-time NFO catalogue. Use today's lot only for the explicitly
@@ -1062,6 +1082,10 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
         if not prior:
             continue
         prev = ctx_by_session[prior[-1]]
+        if not previous_held(prev.session, session):   # T-2797: a hole before this session
+            if not_evaluated is not None:
+                _record_not_evaluated(not_evaluated, REAL_OPTION, underlying, session, PREVIOUS_SESSION_MISSING)
+            continue
         bars = sessions_bars[session]
         current["session"] = session   # a placeholder asked for from here on makes this session CONTRACT_NOT_CAPTURED
         base = {"iv_source": "MARKET", "regime": regime(session), "data_basis": "real Kite option 1-minute bars",
@@ -1358,6 +1382,17 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
                 continue
             # never a later universe: the session is NOT_EVALUATED, recorded, not eligible
             _record_not_evaluated(not_evaluated, EQUITY, symbol, session, NO_POINT_IN_TIME_UNIVERSE)
+    # T-2797: no idea opens on the session after a hole in the daily bars (its "previous session" would be older)
+    daily_days = sorted({b.session for b in daily})
+    after_hole = set()
+    for session in run_sessions:
+        k = bisect_left(daily_days, session)
+        if k and not previous_held(daily_days[k - 1], session):
+            after_hole.add(session)
+            if not_evaluated is not None:
+                _record_not_evaluated(not_evaluated, EQUITY, symbol, session, PREVIOUS_SESSION_MISSING)
+    if after_hole:
+        eligible_sessions = (set(run_sessions) if eligible_sessions is None else eligible_sessions) - after_hole
     notional = float(eq["notional_rupees"])
     trades: list[dict] = []
     # T-871: the backtest keeps measuring bearish (SELL) setups as RESEARCH; the live Equity section is BUY only

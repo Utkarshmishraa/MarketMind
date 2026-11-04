@@ -44,6 +44,7 @@ NOT_RESULT_INPUTS = (   # reached by an import, but no cell or certification dep
                                              # mismatched approval; it changes no cell or certification result
     "backtest/core/coverage.py",       # T-1738: the record of which session each data layer holds (read only)
     "shared/contracts/market_data_client.py",  # HTTP client of the fetch step; the backtest reads the cached files
+    "shared/contracts/kite_history.py",      # T-2797/T-2798: the fetch step's request cap and re-adjust detector
     "shared/observability/",                 # logging
     "jobs/",                                 # the job result line
     "backtest/trial_ledger.py",            # T-1585: trial counts feed the report-only DSR / PBO / budget, no verdict
