@@ -69,7 +69,6 @@ def timeframe_rows(bodies: list[dict], studies: list[dict], top: int = 8) -> dic
     pre-registered ranking (status, then selection mean net R; out of sample never chooses) plus every live-family row
     (the live families' signal re-sampled on that timeframe); ``top`` = the matrix rows per timeframe on the card.
     MODELLED / RESEARCH: the live cards keep their own 5-minute evidence."""
-    from backtest.tools.strategy_matrix_study import STATUS_ORDER   # the pre-registered ranking
     picked: dict[str, tuple[str, list]] = {}
     for body in bodies:   # newest first
         for s in ((body.get("matrix") or {}).get("timeframes") or []):
@@ -87,7 +86,7 @@ def timeframe_rows(bodies: list[dict], studies: list[dict], top: int = 8) -> dic
         if tf not in picked:
             continue
         source, mine = picked[tf]
-        ranked = sorted(mine, key=lambda r: (STATUS_ORDER.get(r.get("status"), len(STATUS_ORDER)),
+        ranked = sorted(mine, key=lambda r: (r.get("status") != "SUPPORTED", r.get("status") != "PROMISING",
                                              -((r.get("selection") or {}).get("mean_net_r") or -9)))
         keep = [r for r in ranked if not r.get("live_family")][:top] + [r for r in ranked
                                                                                      if r.get("live_family")]
