@@ -61,7 +61,6 @@ CONFIG_PREF = "research_config."      # + FAMILY.SIDE: the versioned config rows
 DECISION_PREF = "research_candidate."  # + candidate id: a rejection
 LIVE_CARDS = ("Live cards still use the config files: an approved version is what the research loop measures and the "
               "next card change reads; nothing on a live card changes by approving it here.")
-TUNING_NIGHTS = 120   # the stored nights "Tuning so far" counts (newest first)
 ORDERS = "none: nothing here places, modifies or cancels an order, and nothing approves, sizes or gates an idea"
 TABLE = """CREATE TABLE IF NOT EXISTS research_loop (
   session TEXT PRIMARY KEY, built_at TEXT NOT NULL, body_json TEXT NOT NULL);"""
@@ -671,7 +670,7 @@ def measure_live(units: list[dict], since: str, min_n: int) -> dict:
 def view(repo, ledger: PaperLedger, cfg: dict | None = None) -> dict:
     base = {"schema": SCHEMA, "label": LABEL, "orders": ORDERS, "live_cards": LIVE_CARDS,
             "owner_only": "Approve, reject and roll back work only for the owner on this PC; every other device reads."}
-    bodies = read_bodies(ledger, TUNING_NIGHTS)
+    bodies = read_bodies(ledger, 120)   # the stored nights "Tuning so far" counts (newest first)
     cfgs, decided = configs(repo), decisions(repo)
     latest = bodies[0] if bodies else None
     # owner 4 Nov: Backtest > Tuning's "Tuning so far" (ideas/tuning_progress.py; the committed studies are
