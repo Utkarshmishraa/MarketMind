@@ -94,13 +94,13 @@ describe('T-1720 the position price word is the Tracker word', () => {
     expect(positionPriceStatus({price: {source: 'KITE_WS_TICK', state: 'live', price_at: ago(90), stale: true, label: 'live · Kite stream'}}, connected, now).text)
       .toBe('STALE · 1 min old');   // T-2507 C: the shared age format floors (lib/ui-core/age.js durationText)
   });
-  it('after the close the word is market closed with the last price time', async () => {
+  it('after the close the word is market closed with the time the stream tick traded', async () => {
     const {positionPriceStatus} = await import('../components/personal/live-prices.js');
     const closedAt = '2026-10-23T09:59:58Z';   // 15:29:58 IST
     const later = Date.parse('2026-10-23T14:00:00Z');
     const out = positionPriceStatus({price_source: 'KITE_WS_TICK_OLD', price_state: 'market closed', price_at: closedAt,
       price_label: 'last price 15:29 (market closed)'}, {state: 'LIVE', stream: {connected: true}}, later);
-    expect(out).toMatchObject({text: expect.stringMatching(/^market closed · last price 15:29/), delayed: false, closed: true});
+    expect(out).toMatchObject({text: 'market closed · traded 15:29', delayed: false, closed: true});
   });
   it('merges the Tracker word with the live price', () => {
     const body1 = {items: [{id: 'p1', status: 'OPEN', quantity: 75, ltp: 160}], quote: {state: 'LIVE'}};

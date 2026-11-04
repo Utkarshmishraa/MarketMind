@@ -155,7 +155,7 @@ def test_entry_iv_wins_over_the_solved_one_and_a_live_spot_over_the_close():
     item = held(underlying_ltp=23800.0)
     at_open.attach([item], APPROX, OFF, {"n1": 0.12}, {"NIFTY": {"price": 23700.0, "source": "close"}})
     assert item["at_open"]["inputs"] == {"spot": 23800.0, "spot_source": "live underlying quote (data collector)",
-                                         "iv": 0.12, "iv_source": at_open.IV_ENTRY}
+                                         "spot_kind": "live", "iv": 0.12, "iv_source": at_open.IV_ENTRY}
 
 
 def test_stock_and_bank_index_legs_carry_the_beta_one_assumption():
@@ -187,6 +187,18 @@ def test_spot_reader_reads_index_closes_and_stock_prices_from_market_data_once_a
     assert [symbols for path, symbols in calls if path == at_open.QUOTES_PATH] == [["NSE:M&M"]]
     reader.get({"NIFTY", "M&M"})
     assert len(calls) == 2                                   # kept for CACHE_SECONDS
+
+
+def test_owner_5_nov_the_spot_says_what_kind_of_price_it_is_and_the_close_its_date():
+    """Owner 5 Nov 03:08: the leg tooltip says "from its 4 Nov close (23,700.00)". Old: only the source sentence, so the
+    page would have had to parse "last-session close 2026-11-04 (market-data)" for the date."""
+    transport, _ = market_data(nifty_rows(), {"NSE:M&M": {"last_price": 3050.0}})
+    got = at_open.SpotReader("http://market-data:8004", transport, clock=lambda: 0.0).get({"NIFTY", "M&M"})
+    assert (got["NIFTY"]["kind"], got["NIFTY"]["date"]) == ("close", "2026-11-04")
+    assert got["M&M"]["kind"] == "last_trade" and "date" not in got["M&M"]
+    item = held()
+    at_open.attach([item], APPROX, OFF, {"n1": 0.14}, {"NIFTY": got["NIFTY"]})
+    assert item["at_open"]["inputs"]["spot_kind"] == "close" and item["at_open"]["inputs"]["spot_date"] == "2026-11-04"
 
 
 def nifty_rows():

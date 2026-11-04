@@ -46,9 +46,9 @@ describe('T-2622 the Trades row and trade file show the latest advice with its t
 
   it('ranks plan exit > trailing stop > target, the most recent within a rank wins', () => {
     const noPlan = {...LEG, events: EVENTS.filter(e => e.type !== 'PLAN_EXIT_REACHED')};
-    expect(latestAdvisory(noPlan, SUN).word).toBe('Trailing stop hit · Fri 14:45');
+    expect(latestAdvisory(noPlan, SUN).word).toBe('Rule exit hit · Fri 14:45');
     const twoTrails = {...LEG, events: [...noPlan.events, ev('TRAILING_STOP_HIT', '2026-10-30T09:30:00Z', 139)]};
-    expect(latestAdvisory(twoTrails, SUN).word).toBe('Trailing stop hit · Fri 15:00');
+    expect(latestAdvisory(twoTrails, SUN).word).toBe('Rule exit hit · Fri 15:00');
   });
 
   it('a target hit recorded against another level than today\'s Target 1 says so', () => {

@@ -29,6 +29,12 @@ export function PageAbout({pathname}){
   return <><strong>What it means for you</strong><p>{meaning}</p><strong>Where it comes from</strong><p>{owner}</p></>;
 }
 
+/** Owner 5 Nov 03:08 (a list card's tooltip ended in the generic "stop" glossary entry): a node inside an area whose
+ * elements carry their own tooltips (data-own-tooltip), a dialog or a node holding whole sections gets no glossary. */
+export function wantsGuide(node){
+  return !(node.closest('.workspace-modal,[data-own-tooltip]') || node.querySelector('section,article'));
+}
+
 /** The card tooltips of the page (term-specific explanations on cards, table heads and terms); draws nothing itself. */
 export default function CardGuide({pathname}){
   useEffect(()=>{
@@ -39,7 +45,7 @@ export default function CardGuide({pathname}){
       // client boundary and produce a hydration warning, so keep card hints on data/readout elements only.
       const nodes=[...document.querySelectorAll('.content-wrap article, .content-wrap section, .content-wrap [class*="card"], .content-wrap [class*="panel"], .content-wrap th, .content-wrap dt')];
       for(const node of nodes){
-        if(node.closest('.workspace-modal') || node.querySelector('section,article'))continue;
+        if(!wantsGuide(node))continue;
         if(!original.has(node))original.set(node,node.getAttribute('title') || '');
         const label=node.querySelector('h2,h3,[class*="cardLabel"]')?.textContent || node.textContent?.slice(0,120) || '';
         // F6-08: only a term-specific explanation goes into a card tooltip; the generic page text and internal

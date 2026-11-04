@@ -88,6 +88,14 @@ export function machineText(s, now) {
     .replace(/\[truncated (\d+) chars?\]/g, (_, n) => `(${NF_WHOLE.format(Number(n))} more characters not shown)`)
     .replace(/\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{12,64}\b/g, 'a container');
 }
+/** Owner 5 Nov 03:08 ("Premium now · market closed · last price 02:56 · Closed · 4 Nov · last price 02:56"): ONE
+ * tooltip from parts, each said once. Empty parts go, and a part already inside another part goes ("live" beside
+ * "live · Kite stream"); joined with " · ". '' when nothing is left. */
+export function titleJoin(...parts) {
+  const list = parts.flat().map(x => (x == null ? '' : String(x).trim())).filter(Boolean);
+  const kept = list.filter((x, i) => !list.some((y, j) => j !== i && y.length > x.length && y.includes(x)) && list.indexOf(x) === i);
+  return kept.join(' · ');
+}
 /** A sentence for a '·'-joined dump: the parts become one phrase list ("a · b · c" -> "a, b, c"). */
 export function joinParts(s) {
   return String(s ?? '').replace(/\s*·\s*/g, ', ').replace(/,\s*,/g, ',').replace(/^,\s*|,\s*$/g, '');

@@ -326,8 +326,8 @@ describe('owner 5 Nov: the open card and the one Open list', () => {
       assumption: "NIFTY's gap applied at an assumed beta of 1 (no beta is measured)"}};
     const c = openCardView(valued, {now: NOW, config});
     expect(c.atOpen).toMatchObject({valued: true, text: 'At open ≈ +₹4,200', tone: 'up'});
-    expect(c.atOpen.title).toContain('IV 14.1% (IV from last option price)');
-    expect(c.atOpen.title).toContain('assumed beta of 1');
+    expect(c.atOpen.title).toContain("IV 14.1% (from the option's last price)");
+    expect(c.atOpen.title).toContain('Assumes BANKNIFTY moves like NIFTY');
     const html = renderToStaticMarkup(<PersonalTradesView lanes={buildLanes({positions: {items: [valued, {...T3, at_open: {unavailable: 'underlying price, strike or expiry unknown', label: 'RESEARCH'}}]}, trades: {items: []}, now: NOW})}
       range={{from: D, to: D}} viewed={new Set()} errors={{}} strip={{}} ctx={ctxFor()} />);
     expect((html.match(/data-testid="card-at-open"/g) || []).length).toBe(1);

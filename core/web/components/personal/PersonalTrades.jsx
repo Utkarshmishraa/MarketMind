@@ -139,7 +139,7 @@ function Row({row, ctx, selected, onSelect, viewed}) {
 function OpenCard({v, p, selected, onClick}) {
   const c = v.card;
   return <button type="button" className={`ui-side-item ${styles.lrow} ${styles.ocard}`} {...sideActive(selected)} data-tier={v.chip.tier} data-urgency={urgencyOf(v.chip.tier)} onClick={onClick}
-    data-testid="trade-row" data-row-kind="open" title={[v.name, v.sub].filter(Boolean).join(' · ')}>
+    data-testid="trade-row" data-row-kind="open" title={v.title}>
     <span className={styles.ohead}>
       <span className={styles.lname} data-quick-view="name">{v.name}</span>
       {c.urgent ? <span data-testid="card-urgent" title={c.urgent.title || undefined}><Tag tier={c.urgent.tier}>{c.urgent.word}</Tag></span> : null}
@@ -327,7 +327,9 @@ export function PersonalTradesView(props) {
     </div> : null}
     {showTrade ? <TradeHead key={selected?.id || 'none'} row={selected} ctx={ctx} /> : null}
   </>;
-  return <main className={styles.scope} data-testid="pt-page" data-tab={tab} data-view={showTrade ? 'trades' : view}>
+  // owner 5 Nov 03:08: every element here has its own tooltip (CardGuide adds no generic glossary text; the page's
+  // words are the "How the money is counted" card's glossary)
+  return <main className={styles.scope} data-testid="pt-page" data-tab={tab} data-view={showTrade ? 'trades' : view} data-own-tooltip="true">
     <h1 className="ui-sr">Trades · {tab === 'today' ? 'Today' : 'History'}</h1>
     <PageLayout label={`Trades · ${tab === 'today' ? 'Today' : 'History'}`} kpis={props.kpis} list={<TradesList {...props} tab={tab} />} top={top}
       cards={showTrade ? withGlossary : undefined}>

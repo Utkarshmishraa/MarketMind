@@ -103,7 +103,7 @@ describe('Trades expected-open words', () => {
     expect(atOpenText({rupees: -350.4, range_rupees: null, label: 'RESEARCH · APPROXIMATE'}).text).toBe('At open ≈ −₹350');
     // owner 5 Nov 03:00: three figures on a card read as a sum: ONE figure on the card, the band in the tooltip
     expect(atOpenText({rupees: 4200, range_rupees: [2100, 6300], label: 'RESEARCH · APPROXIMATE'}).title)
-      .toContain('likely between +₹2,100 and +₹6,300');
+      .toContain('likely changes by about +₹4,200 (between +₹2,100 and +₹6,300)');
     const no = atOpenText({unavailable: 'no implied volatility for this leg', label: 'RESEARCH'});
     expect(no).toMatchObject({valued: false, text: 'At open —'});          // old: "At the expected open: not estimated (...)"
     expect(no.title).toContain('no implied volatility for this leg');
