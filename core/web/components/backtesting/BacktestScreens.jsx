@@ -19,6 +19,7 @@ import {useEffect, useRef, useState} from 'react';
 import {PageLayout, Chip, useDrawer} from '@/components/ui';
 import {useBacktestFamilies} from '@/hooks/useBacktest';
 import {istStamp} from '@/lib/ist-format';
+import {sentenceMoney} from '@/lib/ui-core/money.js';
 import {readLearn} from '@/components/shell/learn';
 import {familyCards, familyKpis, howToRead} from './backtest-screens';
 import {attention, barPos, certChecklist, familyRows, rangeScale, statusLine} from './families-board';
@@ -66,7 +67,7 @@ export function Fig({text, tone, big = false, title}) {
 export function RangeBar({row, max}) {
   if (!row.points.length || !max) return <span className={own.track} aria-hidden="true" />;
   const lo = barPos(row.low, max), hi = barPos(row.high, max);
-  const label = row.points.map(p => `${p.label} ${p.v > 0 ? '+' : p.v < 0 ? '−' : ''}₹${Math.abs(Math.round(p.v)).toLocaleString('en-IN')}`).join(' · ');
+  const label = row.points.map(p => `${p.label} ${sentenceMoney(p.v, {sign: true})}`).join(' · ');
   return <span className={own.track} role="img" aria-label={`Range: ${label}`} title={label} data-testid="family-range">
     <span className={own.band} data-tone={row.high < 0 ? 'loss' : row.low > 0 ? 'gain' : 'none'} style={{left: `${lo}%`, width: `${Math.max(hi - lo, 1)}%`}} />
     {row.points.map(p => <span key={p.id} className={own.dot} data-point={p.id} style={{left: `${barPos(p.v, max)}%`}} />)}
