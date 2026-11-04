@@ -14,7 +14,7 @@ import socket
 import threading
 from datetime import UTC, datetime
 
-from aiad.news import collector, sources, store
+from aiad.news import collector, sources, store, universe
 
 _run_lock = threading.Lock()
 _rotation = collector.Rotation(active=int(os.environ.get("AIAD_NEWS_ACTIVE_SOURCES", "24") or 24))
@@ -66,6 +66,7 @@ def run_once(*, fetch: collector.Fetch | None = None, now: datetime | None = Non
             if not store.acquire_lease(conn, holder, now):
                 return {"status": "BUSY", "reason": "another AI process holds the news writer lease"}
             try:
+                names = universe.refresh(now)   # T-2775: the tagger's stock names, at most once a day; never raises
                 batch = _rotation.select(sources.build_sources())
                 got = collector.collect(batch, **({"fetch": fetch} if fetch else {}),
                                         workers=int(os.environ.get("AIAD_NEWS_FETCH_WORKERS", "6") or 6),
@@ -77,7 +78,8 @@ def run_once(*, fetch: collector.Fetch | None = None, now: datetime | None = Non
                 errors = got["errors"] + ([{"source": "knowledge", "error": index_error}] if index_error else [])
                 result = {"status": "OK" if ok and not got["errors"] else "DEGRADED" if ok else "ERROR",
                           "source_ok": ok, "source_total": len(got["stats"]), "raw": got["raw_count"],
-                          "stored": len(stories), "new": len(new_keys), "indexed": indexed, "errors": errors}
+                          "stored": len(stories), "new": len(new_keys), "indexed": indexed, "errors": errors,
+                          "universe": names}
                 # A partly failed batch still counts as fresh data: OK in the run table means "stories arrived".
                 store.record_run(conn, now, {**result, "status": "OK" if ok else "ERROR"})
                 retention = store.prune(conn, now)   # T-1067: counted, never silent

@@ -341,7 +341,8 @@
    "kite_egress": false,
    "ollama_egress": true,
    "calls": [
-    "ideas"
+    "ideas",
+    "market-data"
    ],
    "volumes": [
     {

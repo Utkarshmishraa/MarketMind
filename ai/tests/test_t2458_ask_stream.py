@@ -21,7 +21,7 @@ from tests.test_chat import ndjson, ollama
 from tests.test_phase2 import snap
 from tests.test_t2450_ask import DOC, FACTS, answer_with, auth, svc  # noqa: F401 - fixture
 
-SAY = ("TATAMOTORS last traded at 812.5 at 14:32 (Kite). Support is 801 and resistance is 826. "
+SAY = ("TATASTEEL last traded at 812.5 at 14:32 (Kite). Support is 801 and resistance is 826. "
        "September sales rose 9 per cent in the latest report. The trend is not available.")
 
 
@@ -51,7 +51,7 @@ def library_search(q, limit=8, **kw):
     return {"results": [DOC]}
 
 
-def stream_turn(conn, text, chats, question="How is TATAMOTORS doing today?", **kw):
+def stream_turn(conn, text, chats, question="How is TATASTEEL doing today?", **kw):
     transport = streaming_model(text, chats)
     stream = partial(runner.stream_desk, conn=conn, transport=transport, snap=snap(8))
     return list(ask.answer_stream(conn, "mia", question, FACTS, stream=lambda req: stream(req),
@@ -99,7 +99,7 @@ def test_a_fake_streaming_model_gives_checked_sentences_in_order_with_citations(
     kinds = [e["type"] for e in events]
     assert kinds[0] == "start" and kinds[-1] == "done" and set(kinds[1:-1]) == {"sentence"}
     sentences = [e for e in events if e["type"] == "sentence"]
-    assert [s["text"] for s in sentences] == ["TATAMOTORS last traded at 812.5 at 14:32 (Kite).",
+    assert [s["text"] for s in sentences] == ["TATASTEEL last traded at 812.5 at 14:32 (Kite).",
                                               "Support is 801 and resistance is 826.",
                                               "September sales rose 9 per cent in the latest report.",
                                               "The trend is not available."]
@@ -121,11 +121,11 @@ def test_a_fake_streaming_model_gives_checked_sentences_in_order_with_citations(
 
 def test_a_sentence_that_fails_its_check_stops_the_stream_and_nothing_after_it_is_sent(conn):
     chats: list = []
-    bad = ("TATAMOTORS last traded at 812.5 at 14:32 (Kite). It could reach 990 by Friday. "
+    bad = ("TATASTEEL last traded at 812.5 at 14:32 (Kite). It could reach 990 by Friday. "
            "Support is 801 and resistance is 826.")
     events = stream_turn(conn, bad, chats)
     sentences = [e["text"] for e in events if e["type"] == "sentence"]
-    assert sentences == ["TATAMOTORS last traded at 812.5 at 14:32 (Kite)."]
+    assert sentences == ["TATASTEEL last traded at 812.5 at 14:32 (Kite)."]
     done = events[-1]
     assert done["type"] == "done" and done["withheld"] == ask.WITHHELD_FIGURES and done["available"] is True
     rows = recent(conn)
@@ -144,13 +144,13 @@ def test_the_desk_answer_checks_run_on_each_sentence(conn, monkeypatch):
     monkeypatch.setattr(runner, "desk_problems", spy)
     stream_turn(conn, SAY, [])
     per_sentence = [a for a, whole in calls if not whole]
-    assert per_sentence == ["TATAMOTORS last traded at 812.5 at 14:32 (Kite).", "Support is 801 and resistance is 826.",
+    assert per_sentence == ["TATASTEEL last traded at 812.5 at 14:32 (Kite).", "Support is 801 and resistance is 826.",
                             "September sales rose 9 per cent in the latest report.", "The trend is not available."]
     assert any(whole for _a, whole in calls)              # and the whole reply once, for the observation record
 
 
 def test_an_advice_question_gets_the_fixed_line_first(conn):
-    events = stream_turn(conn, SAY, [], question="Should I buy TATAMOTORS now?")
+    events = stream_turn(conn, SAY, [], question="Should I buy TATASTEEL now?")
     first = next(e for e in events if e["type"] == "sentence")
     assert first == {"type": "sentence", "index": 0, "text": ask.ADVICE_LINE, "citation": {"sources": [], "facts": []}}
 
@@ -158,10 +158,10 @@ def test_an_advice_question_gets_the_fixed_line_first(conn):
 def test_no_local_stream_uses_the_job_function(conn, monkeypatch):
     monkeypatch.setenv("AIAD_ANALYSIS_PROVIDERS", "claude,local")       # cloud first: nothing is streamed
     seen: list = []
-    events = list(ask.answer_stream(conn, "mia", "How is TATAMOTORS doing today?", FACTS,
+    events = list(ask.answer_stream(conn, "mia", "How is TATASTEEL doing today?", FACTS,
                                     stream=lambda req: runner.stream_desk(req, conn), run=lambda req: answer_with(
                                         SAY, seen)(req, conn), search=library_search))
-    assert len(seen) == 1 and [e["text"] for e in events if e["type"] == "sentence"][0].startswith("TATAMOTORS")
+    assert len(seen) == 1 and [e["text"] for e in events if e["type"] == "sentence"][0].startswith("TATASTEEL")
     assert events[-1]["provider"]["name"] == "local"
 
 
@@ -176,7 +176,7 @@ def test_the_stream_route_sends_events_and_logs_the_request(svc, monkeypatch):  
     chats: list = []
     monkeypatch.setattr(runner, "stream_desk", partial(runner.stream_desk, transport=streaming_model(SAY, chats),
                                                        snap=snap(8)))
-    with client.stream("POST", "/v1/ask/stream", json={"question": "How is TATAMOTORS doing today?", "facts": FACTS},
+    with client.stream("POST", "/v1/ask/stream", json={"question": "How is TATASTEEL doing today?", "facts": FACTS},
                        headers=auth(token)) as r:
         assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
         events = sse_events(r)

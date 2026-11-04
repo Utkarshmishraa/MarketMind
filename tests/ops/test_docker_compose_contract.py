@@ -508,6 +508,8 @@ def test_t795_aiad_is_private_reaches_only_host_ollama_and_its_token_is_a_read_o
     # T-1881: the evidence intake and market explain reach MIA's ideas service over backend (the default
     # 127.0.0.1:8001 is the ai container itself: every intake run was DEGRADED, "MIA is not reachable")
     assert env["AIAD_MIA_URL"] == "http://ideas:8001" and "backend" in services["ideas"]["networks"]
+    # T-2775: the news tagger's stock names come from market-data's Kite instrument list (read-only GET, backend)
+    assert env["AIAD_MARKET_DATA_URL"] == "http://market-data:8004" and "backend" in services["market-data"]["networks"]
     assert aiad["read_only"] is True and aiad["cap_drop"] == ["ALL"] and aiad["user"] == "10001:10001"
     assert {m["target"]: m["source"] for m in aiad["volumes"]}["/var/lib/aiad"] == "aiad-state"   # T-946: a volume
     gpu = aiad["deploy"]["resources"]["reservations"]["devices"]
