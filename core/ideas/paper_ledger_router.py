@@ -78,9 +78,10 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None) ->
     # T-2642 Part 8: every idea type's lifecycle stage (ideas/ideas/type_lifecycle.py), read only
     @router.get("/api/ideas/idea-types/stages")
     async def idea_type_stages():
+        from ideas.backtest_summary import page_summary
         from ideas.ideas import type_lifecycle
         try:
-            return await asyncio.to_thread(type_lifecycle.view, trading_db)
+            return await asyncio.to_thread(type_lifecycle.view, trading_db, page_summary)
         except Exception as exc:
             _log.warning("idea_type_stages_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Idea type stages unavailable; check Operations.") from exc

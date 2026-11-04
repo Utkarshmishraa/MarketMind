@@ -71,14 +71,6 @@ def memo_by_stat(key, paths, compute: Callable[[], Any]) -> Any:
     return value
 
 
-def peek_by_stat(key) -> Any:
-    """The last value ``memo_by_stat`` kept under ``key`` (whatever its files' state now), or None; never computes.
-    For a hot read that must not wait on a build (T-2642 Part 8: the Desk's idea-type stages)."""
-    with _LOCK:
-        hit = _BY_STAT.get(key)
-    return None if hit is None else hit[1]
-
-
 def clear() -> None:
     with _LOCK:
         _PARSED.clear()

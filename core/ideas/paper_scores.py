@@ -109,10 +109,9 @@ def type_key(family, side, kind) -> tuple[str, str, str]:
 
 def proof_provenance(row: dict):
     """T-2642 Part 8: the vocabulary member of one ledger row (shared.contracts.provenance, context paper) from the ONE
-    record rule (outcome_records.record_provenance: an option without a recorded quote fill is MODELLED)."""
-    from ideas.outcome_records import record_provenance
+    record rule (provenance.record_label, as ideas/outcome_records: an option without a recorded quote fill is MODELLED)."""
     from shared.contracts import provenance
-    return provenance.of(record_provenance(row, row, None), "paper")
+    return provenance.of(provenance.record_label(row, row, None), "paper")
 
 
 def type_records(rows: list[dict]) -> dict[tuple[str, str, str], dict]:

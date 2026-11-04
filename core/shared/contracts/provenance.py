@@ -11,7 +11,9 @@ live session's idea priced on paper from real quotes (LIVE-DATA PAPER OUTCOME). 
 MARKET DATA; on a paper ledger row it is a LIVE-DATA PAPER OUTCOME. Every other raw label means one thing anywhere.
 
 Paper proof (T-2688's proven rule) counts LIVE-DATA PAPER OUTCOME only: MODELLED / SYNTHETIC (a modelled option
-price, a backtest), HISTORICAL REPLAY and TEST FIXTURE / DEMO never count. Pure: no I/O, no service import.
+price, a backtest), HISTORICAL REPLAY and TEST FIXTURE / DEMO never count. ``record_label`` is the one rule that
+labels an idea's paper result (moved here from ideas/outcome_records so the paper proof and the outcome records read
+the same rule). Pure: no I/O, no service import.
 """
 from __future__ import annotations
 
@@ -74,6 +76,25 @@ def of(raw, context: str) -> Provenance:
 def label_of(raw, context: str) -> str:
     """The plain label shown on screen for a stored label."""
     return of(raw, context).value
+
+
+def record_label(row: dict, paper: dict | None, quote: dict | None) -> str:
+    """The stored label of one idea's paper result (ideas/outcome_records, paper_scores.type_records): REAL_OPTION /
+    MODELLED / EQUITY / REPLAY / TEST. An option is REAL_OPTION when a recorded quote priced it (the paper entry fill
+    ALERT_QUOTE / TAPE, else a bid / ask stored with the alert), MODELLED otherwise."""
+    store = str(row.get("provenance") or "").upper()
+    if store == "REPLAY":
+        return "REPLAY"
+    if store in ("SIMULATED", "DEMO", "TEST", "MOCK"):
+        return "TEST"
+    if str(row.get("kind") or "").upper() != "OPTION":
+        return "EQUITY"
+    basis = (paper or {}).get("entry_fill_basis")
+    if basis in ("ALERT_QUOTE", "TAPE"):
+        return "REAL_OPTION"
+    if basis is None and quote and (quote.get("bid") or quote.get("ask")):
+        return "REAL_OPTION"
+    return "MODELLED"
 
 
 def counts_as_paper_proof(provenance: Provenance) -> bool:

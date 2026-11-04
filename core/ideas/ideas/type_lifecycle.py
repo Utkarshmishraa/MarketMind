@@ -124,12 +124,11 @@ RULE_TEXT = ("Each stage needs the one before it: an idea type without backtest 
              "modelled, replayed and test numbers never count as paper proof.")
 
 
-def view(trading_db, backtest_source=None) -> dict:
-    """GET /api/ideas/idea-types/stages: every idea type's stage (the backtest page answer, the paper ledger's type
-    records, the T-2688 rule). Read only."""
+def view(trading_db, backtest_source) -> dict:
+    """GET /api/ideas/idea-types/stages: every idea type's stage (``backtest_source``: the backtest page read,
+    ideas/backtest_summary.page_summary, passed by the route so this module never imports the backtest reads; the
+    paper ledger's type records; the T-2688 rule). Read only."""
     from ideas.ideas import card_readiness
-    if backtest_source is None:
-        from ideas.backtest_summary import page_summary as backtest_source
     try:
         families = families_of(backtest_source())
     except Exception:  # noqa: BLE001 - unreadable backtest: stated in every row
@@ -139,9 +138,16 @@ def view(trading_db, backtest_source=None) -> dict:
             "types": stages(families, card_readiness.type_records(trading_db), rule())}
 
 
+_KEPT: dict = {"families": None}
+
+
+def remember_families(families: list[dict]) -> None:
+    """The Backtest page's last kept family rows (ideas/backtest_summary._kept_page hands them here), so the Desk's
+    monitor reads backtest evidence without ever building a backtest answer (or importing the backtest reads)."""
+    _KEPT["families"] = list(families)
+
+
 def desk_stages(records: dict | None, cfg: dict | None) -> dict:
-    """{'FAMILY|SIDE|KIND': stage} for the Desk's card evidence, from the backtest answer the page route already keeps
-    (backtest_summary.kept_families: never a backtest build inside the monitor). No kept answer yet: every stage says
-    the backtest evidence could not be read."""
-    from ideas.backtest_summary import kept_families
-    return {"|".join(s["type"]): s for s in stages(kept_families(), records, cfg)}
+    """{'FAMILY|SIDE|KIND': stage} for the Desk's card evidence, from the backtest answer the page route last kept.
+    None kept yet (before the start-up warm): every stage says the backtest evidence could not be read."""
+    return {"|".join(s["type"]): s for s in stages(_KEPT["families"], records, cfg)}

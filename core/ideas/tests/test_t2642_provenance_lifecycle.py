@@ -149,20 +149,17 @@ def test_the_route_and_the_desk_read(tmp_path, monkeypatch):
     failed = L.view(tmp_path / "none.sqlite3", backtest_source=lambda: {"state": "UNAVAILABLE", "families": []})
     assert failed["types"] == []
     # the Desk never builds a backtest answer: none kept yet = stated as unreadable
-    from ideas import backtest_summary
-    monkeypatch.setattr(backtest_summary, "kept_families", lambda: None)
+    monkeypatch.setitem(L._KEPT, "families", None)
     desk = L.desk_stages({STAGED: {"n": 23, "mean_net_rupees": -180.0}}, CFG)
     assert desk["STAGED_BREAKOUT|BUY|OPTION"]["text"] == "Stage unknown: the backtest evidence could not be read"
-    monkeypatch.setattr(backtest_summary, "kept_families", lambda: [_bt("CE")])
+
+
+def test_the_desk_reads_the_backtest_answer_the_page_kept(tmp_path, monkeypatch):
+    from ideas import backtest_summary
+    monkeypatch.setitem(L._KEPT, "families", None)
+    monkeypatch.setattr(backtest_summary, "_page_build", lambda: {"state": "OK", "families": [_bt("CE")]})
+    f = tmp_path / "gate.sqlite3"
+    f.write_text("x")
+    backtest_summary._kept_page(f, "t2642-v1", [f])   # the page route's kept read hands its rows to the lifecycle
     desk = L.desk_stages({STAGED: {"n": 23, "mean_net_rupees": -180.0}}, CFG)
     assert desk["STAGED_BREAKOUT|BUY|OPTION"]["text"] == "Paper testing: 23 of 30 ideas, -Rs 180 avg"
-
-
-def test_peek_by_stat_never_computes(tmp_path):
-    import config_cache
-    f = tmp_path / "a.txt"
-    f.write_text("1")
-    assert config_cache.peek_by_stat(("t2642-peek", str(f))) is None
-    assert config_cache.memo_by_stat(("t2642-peek", str(f)), [f], lambda: {"v": 1}) == {"v": 1}
-    f.write_text("22")
-    assert config_cache.peek_by_stat(("t2642-peek", str(f))) == {"v": 1}   # the last kept value, no rebuild

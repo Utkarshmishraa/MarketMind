@@ -43,6 +43,7 @@ from pathlib import Path
 import yaml
 
 from shared.contracts.event_kinds import STOP_HIT_KINDS, closes_idea
+from shared.contracts.provenance import record_label   # T-2642 Part 8: the one record rule, beside the vocabulary
 from ideas import clock as clk
 from ideas.paper_ledger import PaperLedger, ledger_path
 
@@ -253,23 +254,6 @@ def quote_at_signal(card: dict | None) -> dict | None:
             "source": pick("quote_source"), "missing_reason": pick("quote_missing_reason"),
             "volume_lots": _num(queued.get("volume_lots")), "oi_lots": _num(queued.get("oi_lots"))}
 
-
-def record_provenance(row: dict, paper: dict | None, quote: dict | None) -> str:
-    """REAL_OPTION / MODELLED / EQUITY / REPLAY / TEST. An option is REAL_OPTION when a recorded quote priced it (the
-    paper entry fill ALERT_QUOTE / TAPE, else a bid / ask stored with the alert), MODELLED otherwise."""
-    store = str(row.get("provenance") or "").upper()
-    if store == "REPLAY":
-        return "REPLAY"
-    if store in ("SIMULATED", "DEMO", "TEST", "MOCK"):
-        return "TEST"
-    if str(row.get("kind") or "").upper() != "OPTION":
-        return "EQUITY"
-    basis = (paper or {}).get("entry_fill_basis")
-    if basis in ("ALERT_QUOTE", "TAPE"):
-        return "REAL_OPTION"
-    if basis is None and quote and (quote.get("bid") or quote.get("ask")):
-        return "REAL_OPTION"
-    return "MODELLED"
 
 
 # ── lifecycle ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -520,7 +504,7 @@ def build_record(idea: dict, row: dict, paper: dict | None, notify: dict[str, di
     paper = paper or {}
     rec = {
         "idea_id": row.get("idea_id"), "session": session,
-        "provenance": record_provenance(row, paper or None, quote), "store_provenance": row.get("provenance"),
+        "provenance": record_label(row, paper or None, quote), "store_provenance": row.get("provenance"),
         "family": row.get("family") or "UNKNOWN", "side": str(row.get("side") or "BUY").upper(),
         "kind": str(row.get("kind") or "").upper(), "horizon": row.get("horizon"), "symbol": row.get("symbol"),
         "tradingsymbol": row.get("tradingsymbol"), "timeframe_minutes": bar_minutes(row.get("family"), row.get("kind")),
