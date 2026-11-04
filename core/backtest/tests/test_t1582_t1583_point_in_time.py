@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from ideas.ideas.options import Contract, choose_contract
 from ideas.ideas.series import IST, Bar
 from backtest.core import data, engine
+from backtest.tests.test_nightly_reports_and_catalogue_gaps import with_previous_sessions
 from backtest.tools import cm_bhavcopy as cm
 
 UDIFF = ("TradDt,BizDt,Sgmt,Src,FinInstrmTp,FinInstrmId,ISIN,TckrSymb,SctySrs,XpryDt,FininstrmActlXpryDt,StrkPric,"
@@ -115,6 +116,7 @@ def _equity_ctx(monkeypatch, universe, sessions):
     bars = [Bar(datetime.combine(s, time(9, 15), IST), 100, 101, 99, 100, 10) for s in sessions]
     daily = [Bar(datetime.combine(sessions[0] - timedelta(days=i), time(15, 30), IST), 100, 101, 99, 100, 1)
              for i in range(70, 0, -1)]
+    daily = with_previous_sessions(daily, sessions)
 
     class Cache:
         root = Path(".")
@@ -216,7 +218,8 @@ def _real_option_ctx(monkeypatch, captured, pick):
     minutes = [_minute(s) for s in sessions]
     daily = [Bar(datetime.combine(D0 - timedelta(days=1), time(15, 30), IST), 100, 101, 99, 100, 1)] + \
             [Bar(datetime.combine(s, time(15, 30), IST), 100, 101, 99, 100, 1) for s in sessions]
-    premium = {c.tradingsymbol: [_minute(s) for s in (D1, D2)] for c in captured}
+    daily = with_previous_sessions(daily, sessions)
+    premium ={c.tradingsymbol: [_minute(s) for s in (D1, D2)] for c in captured}
 
     class Cache:
         def bars(self, interval, symbol):

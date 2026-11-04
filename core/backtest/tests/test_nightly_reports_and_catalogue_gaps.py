@@ -92,11 +92,22 @@ FIRST_SNAPSHOT = datetime(2026, 10, 14, 9, 0, tzinfo=IST)
 CONTRACT = Contract("TEST26OCT100CE", 1, "TEST", date(2026, 10, 27), 100, "CE", 50)
 
 
+def with_previous_sessions(daily: list[Bar], sessions) -> list[Bar]:
+    """T-2797: a daily series without holes before ``sessions``: each session and its exchange previous session
+    (shared.session) get a flat SIMULATED day bar when missing (the replay refuses a session after a hole)."""
+    import shared.session
+    have = {b.session for b in daily}
+    extra = {d for s in sessions for d in (s, shared.session.previous_session(s))} - have
+    return sorted(daily + [Bar(datetime.combine(d, time(15, 30), IST), 100, 101, 99, 100, 1) for d in extra],
+                  key=lambda b: b.ts)
+
+
 def _option_fixture(monkeypatch):
     sessions = [D1, D2, D3]
     minutes = [Bar(datetime.combine(s, time(9, 15), IST), 100, 101, 99, 100, 10) for s in sessions]
     daily = [Bar(datetime.combine(D1 - timedelta(days=1), time(15, 30), IST), 100, 101, 99, 100, 1)] + \
             [Bar(datetime.combine(s, time(15, 30), IST), 100, 101, 99, 100, 1) for s in sessions]
+    daily = with_previous_sessions(daily, sessions)
     requested = []
 
     class Cache:
@@ -159,6 +170,7 @@ def test_equity_replay_records_sessions_without_a_point_in_time_universe(monkeyp
     bars = [Bar(datetime.combine(s, time(9, 15), IST), 100, 101, 99, 100, 10) for s in (D1, D2)]
     daily = [Bar(datetime.combine(D1 - timedelta(days=i), time(15, 30), IST), 100, 101, 99, 100, 1)
              for i in range(70, 0, -1)]
+    daily = with_previous_sessions(daily, (D1, D2))
 
     class Cache:
         root = Path(".")

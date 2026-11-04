@@ -63,3 +63,25 @@ def close_moved(old, new, tol: float = READJUST_TOLERANCE) -> bool:
     except (TypeError, ValueError):
         return False
     return bool(new) and abs(new - old) > tol * abs(new)
+
+
+# T-820 / T-2798: how far back a history fetcher re-reads candles it already stores, so a re-adjustment shows up as a
+# moved close on a completed stored session. Calendar days (a technical choice, no trading value). Shared by the
+# backtest's night fetch (backtest/core/data.py) and the minute archive (backtest/tools/fetch_minute_history.py).
+READJUST_OVERLAP_DAYS = 7
+
+
+def moved_closes(stored: list, fresh: list, tol: float = READJUST_TOLERANCE) -> list[str]:
+    """T-2798: the one re-adjust detector for Kite candle rows ``[ts, open, high, low, close, ...]``: every candle in
+    both lists whose close moved (``close_moved``), as "<ts> <old>-><new>". The stored list's newest session is
+    excluded: it may be a partial or provisional day legitimately read again. [] = consistent."""
+    if not stored:
+        return []
+    last_day = max(str(r[0])[:10] for r in stored)
+    old = {str(r[0]): r[4] for r in stored if str(r[0])[:10] < last_day and len(r) > 4}
+    out = []
+    for r in fresh:
+        o, c = old.get(str(r[0])), (r[4] if len(r) > 4 else None)
+        if o is not None and c is not None and close_moved(o, c, tol):
+            out.append(f"{r[0]} {o:g}->{c:g}")
+    return out

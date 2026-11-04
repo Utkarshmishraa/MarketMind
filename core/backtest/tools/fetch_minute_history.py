@@ -21,6 +21,7 @@ from backtest.kite_session import KiteSessionInvalid, exit_session_invalid, rais
 from backtest.tools.catalogue import option_underlyings
 from backtest.tools.fetch_universe import IST
 from shared.contracts.market_data_client import historical, instruments
+from shared.contracts.kite_history import READJUST_OVERLAP_DAYS, moved_closes
 from shared.contracts.minute_universe import SECTOR_INDICES  # T-2262: the one universe (minute_history_symbols)
 
 OUT = BACKTEST_DATA_DIR / "minute_history"
@@ -74,25 +75,9 @@ def incomplete_sessions(meta: dict, first: date, last: date, kind: str) -> list[
 # T-820 (corporate actions): Kite adjusts past candles for splits / bonuses / rights / spin-offs / extraordinary
 # dividends on the ex-date, retroactively (Zerodha support + Kite Connect forum staff, read 15 Oct 2026). Merging a
 # fresh range into an older file would then mix unadjusted old candles with adjusted new ones. Each stock refresh
-# re-reads OVERLAP_DAYS before the file's last stored day; a moved close on a completed stored session means the
-# history was re-adjusted, and the whole span is refetched and REPLACED (header records it).
-OVERLAP_DAYS = 7
-READJUST_TOLERANCE = 1e-4
-
-
-def moved_closes(existing: list, fresh: list, tol: float = READJUST_TOLERANCE) -> list[str]:
-    """Candles present in both whose close moved (relative > tol). The stored file's LAST session is excluded: it may
-    be a partial day legitimately re-fetched (see merge_candles)."""
-    if not existing:
-        return []
-    last_day = max(str(r[0])[:10] for r in existing)
-    old = {r[0]: r[4] for r in existing if str(r[0])[:10] < last_day and len(r) > 4}
-    out = []
-    for r in fresh:
-        o, c = old.get(r[0]), (r[4] if len(r) > 4 else None)
-        if isinstance(o, (int, float)) and isinstance(c, (int, float)) and c and abs(c - o) > tol * abs(c):
-            out.append(f"{r[0]} {o:g}->{c:g}")
-    return out
+# re-reads READJUST_OVERLAP_DAYS before the file's last stored day; a moved close on a completed stored session means
+# the history was re-adjusted, and the whole span is refetched and REPLACED (header records it). T-2798: the detector
+# is the shared one (shared.contracts.kite_history.moved_closes), also used by the backtest's night fetch.
 
 
 # T-1741 (24 Oct audit, docs/designs/backtest-data-freshness.md 1.3): Kite serves index minutes 09:15-15:29 and the
@@ -171,7 +156,7 @@ async def main(first: date, last: date, daily_days: int, *, settings=None, clien
             fetch_start = start
             if kind == "STOCK" and old_candles:   # T-820: always overlap stored completed days to detect re-adjustment
                 last_stored = date.fromisoformat(max(str(r[0])[:10] for r in old_candles))
-                fetch_start = min(start, datetime.combine(last_stored - timedelta(days=OVERLAP_DAYS), datetime.min.time(), IST))
+                fetch_start = min(start, datetime.combine(last_stored - timedelta(days=READJUST_OVERLAP_DAYS), datetime.min.time(), IST))
             readjusted = None
             try:
                 minute = await fetch(client, settings, None, None, token, "minute", fetch_start, end)

@@ -7,6 +7,7 @@ import json
 from datetime import date, datetime, timedelta
 
 from backtest.tools import fetch_minute_history as fmh
+from shared.contracts.kite_history import READJUST_OVERLAP_DAYS, moved_closes
 
 
 def candles(day: date, price: float, n: int = 375) -> list:
@@ -29,11 +30,11 @@ def sessions(first: date, n: int) -> list[date]:
 def test_moved_closes_ignores_the_last_stored_session_and_noise():
     old = candles(date(2026, 10, 12), 100.0, 3) + candles(date(2026, 10, 13), 101.0, 3)
     same = [r[:4] + [r[4] + 1e-9, r[5]] for r in old]
-    assert fmh.moved_closes(old, same) == []
+    assert moved_closes(old, same) == []
     partial_day_moved = candles(date(2026, 10, 13), 105.0, 3)                 # the last stored day may be partial
-    assert fmh.moved_closes(old, partial_day_moved) == []
+    assert moved_closes(old, partial_day_moved) == []
     halved = [r[:4] + [r[4] / 2, r[5]] for r in candles(date(2026, 10, 12), 100.0, 3)]
-    assert len(fmh.moved_closes(old, halved)) == 3
+    assert len(moved_closes(old, halved)) == 3
 
 
 def test_a_split_replaces_the_archive_instead_of_mixing(tmp_path, monkeypatch):
@@ -79,5 +80,5 @@ def test_a_split_replaces_the_archive_instead_of_mixing(tmp_path, monkeypatch):
     closes = {r[0][:10]: r[4] for r in data["candles"]}
     assert all(closes[d.isoformat()] == 500.0 for d in days), "one consistent adjusted series, no fake 50 % gap"
     assert data["readjusted"]["moved"] and data["from"] == stored_days[0].isoformat()
-    assert calls[0][1] <= stored_days[-1] - timedelta(days=fmh.OVERLAP_DAYS) + timedelta(days=0)   # overlap read
+    assert calls[0][1] <= stored_days[-1] - timedelta(days=READJUST_OVERLAP_DAYS) + timedelta(days=0)   # overlap read
     assert calls[1][1] == stored_days[0]                                                           # whole-span refetch
