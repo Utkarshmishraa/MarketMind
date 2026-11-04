@@ -314,3 +314,116 @@ def for_card(*, underlying: str | None, kind: str | None, expiry: date | None, h
                 "events": [], "coverage": [], "unavailable": [detail], "notes": [],
                 "checklist_item": {"id": "event_window", "label": CHECKLIST_LABEL, "state": STATE_UNAVAILABLE,
                                    "detail": detail, "blocks": False}}
+
+
+# -- T-2684: the market's dated events for the Dashboard Events card ---------------------------------------------------
+# The premarket plan read only config/event_calendar.yaml, so the card stayed empty on every day without an RBI date.
+# The card now lists, each with its source: the official calendar entries (config/event_calendar.yaml: RBI, MoSPI,
+# FOMC with URL + retrieved date), what the market_events downloads hold (Kite-listed F&O expiries, NSE results /
+# board meetings of F&O stocks, the RBI schedule) and the exchange calendar (NSE holidays and served special sessions
+# such as Muhurat, shared.session). Nothing is inferred: an expiry is a date Kite lists, a holiday one NSE lists.
+DAY_EVENTS_STORE_DAYS = 60     # calendar days of downloads read ahead (covers a whole month for weekly / monthly words)
+DAY_EVENTS_COMPANIES = 6       # company names spelt out on one results row (display only)
+STORE_SOURCE_WORDS = {"kite_expiries": "Kite instrument list", "nse_event_calendar": "NSE event calendar",
+                      "nse_board_meetings": "NSE board meetings", "rbi_mpc": "RBI MPC schedule (press release)"}
+
+
+def read_day_store(start: date, now: datetime, events_dir: Path | None = None) -> tuple[list[dict] | None, str | None]:
+    """The market_events downloads dated from ``start`` for DAY_EVENTS_STORE_DAYS, as known at ``now`` (no look-ahead).
+    (None, reason) when the store cannot be read or holds no download."""
+    try:
+        from market_events import store as me_store
+        directory = Path(events_dir) if events_dir else me_store.data_dir()
+        if not me_store.EventStore(directory).sources():
+            return None, "no market event downloads are stored (the nightly market_events download has not run here)"
+        return me_store.events_between(start, start + timedelta(days=DAY_EVENTS_STORE_DAYS), as_of=now,
+                                       directory=directory), None
+    except Exception as exc:   # noqa: BLE001 - display input: unreadable is said, never "no event"
+        return None, f"market event downloads unreadable ({type(exc).__name__})"
+
+
+def _host(url: str) -> str:
+    from urllib.parse import urlsplit
+    return (urlsplit(url).hostname or "").removeprefix("www.")
+
+
+def _expiry_words(event: dict, expiries: dict[str, list[date]], day: date) -> str:
+    """'NIFTY weekly options expiry' / 'NIFTY monthly options expiry': monthly = the last expiry Kite lists for that
+    underlying in its calendar month (the store is read a whole month ahead, so the month is complete)."""
+    sym = str(event.get("symbol") or "")
+    if not sym:
+        return str(event.get("title") or "Stock options expiry")
+    month = [d for d in expiries.get(sym, []) if (d.year, d.month) == (day.year, day.month)]
+    kind = "monthly" if month and day == max(month) else "weekly"
+    at = f" (trading stops {event['time']} IST)" if event.get("time") else ""
+    return f"{sym} {kind} options expiry{at}"
+
+
+def day_events(start: date, end: date, *, calendar: list[dict] | None, store_rows: list[dict] | None,
+               schedule: Any = None, exchange: bool = True) -> list[dict]:
+    """Every dated event from ``start`` to ``end`` (inclusive), sorted, each {date, kind, label, symbols, source,
+    source_url}. Pure apart from the default session schedule (``exchange=False``: no holiday / special-session rows,
+    the schedule is not read). F&O ban rows are not events here (the plan shows the ban list on its own row); an RBI
+    decision in both the calendar and the RBI download is listed once."""
+    sched = (schedule or shared.session.load()) if exchange else None
+    out: list[dict] = []
+
+    def in_window(d: date) -> bool:
+        return start <= d <= end
+
+    for e in calendar or []:
+        if not isinstance(e.get("date"), date) or not in_window(e["date"]):
+            continue
+        url = str(e.get("source") or "")
+        unverified = e.get("verified") is False
+        words = (_host(url) or "config/event_calendar.yaml") + (f", read {e['retrieved']}" if e.get("retrieved") else "")
+        out.append({"date": e["date"], "kind": e.get("kind") or "OTHER",
+                    "label": str(e.get("label") or "") + (" (UNVERIFIED: the official page could not be opened)" if unverified else ""),
+                    "symbols": list(e.get("symbols") or []), "source": f"official calendar ({words})",
+                    "source_url": url if url.startswith("https://") else None})
+    rbi_days = {e["date"] for e in out if e["kind"] == "RBI_POLICY"}
+    rows = store_rows or []
+    expiries: dict[str, list[date]] = {}
+    for r in rows:
+        if r.get("event_type") == "EXPIRY" and r.get("symbol"):
+            expiries.setdefault(str(r["symbol"]), []).append(date.fromisoformat(str(r["date"])[:10]))
+    companies: dict[tuple[date, str], list[dict]] = {}
+    for r in rows:
+        try:
+            day = date.fromisoformat(str(r.get("date"))[:10])
+        except ValueError:
+            continue
+        if not in_window(day):
+            continue
+        kind, source = r.get("event_type"), str(r.get("source") or "")
+        words = STORE_SOURCE_WORDS.get(source, source)
+        if kind == "EXPIRY":
+            out.append({"date": day, "kind": "EXPIRY", "label": _expiry_words(r, expiries, day),
+                        "symbols": [], "source": words, "source_url": r.get("source_url") or None})
+        elif kind == "RBI_MPC_DECISION" and day not in rbi_days:
+            out.append({"date": day, "kind": "RBI_POLICY", "label": str(r.get("title") or "RBI MPC policy decision"),
+                        "symbols": [], "source": words, "source_url": r.get("source_url") or None})
+        elif kind in ("RESULTS", "BOARD_MEETING") and r.get("symbol"):
+            companies.setdefault((day, kind), []).append(r)
+    for (day, kind), group in companies.items():
+        names = sorted({str(r["symbol"]).upper() for r in group})
+        more = len(names) - DAY_EVENTS_COMPANIES
+        shown = ", ".join(names[:DAY_EVENTS_COMPANIES]) + (f" +{more} more" if more > 0 else "")
+        title = "Results" if kind == "RESULTS" else "Board meetings"
+        srcs = sorted({STORE_SOURCE_WORDS.get(str(s), str(s)) for r in group for s in (r.get("sources") or [r.get("source")])})
+        out.append({"date": day, "kind": kind, "label": f"{title} (F&O stocks): {shown}", "symbols": [],
+                    "companies": names, "source": ", ".join(srcs), "source_url": group[0].get("source_url") or None})
+    day = start
+    while sched is not None and day <= end:
+        special = sched.special_session(day)
+        if special is not None:
+            span = f" {special.span[0]:%H:%M}-{special.span[1]:%H:%M} IST" if special.span else ""
+            out.append({"date": day, "kind": "SPECIAL_SESSION", "label": f"{special.name}: special trading session{span}",
+                        "symbols": [], "source": "NSE circular (session schedule)",
+                        "source_url": (special.sources or (None,))[0]})
+        elif shared.session.is_holiday(day, schedule=sched):   # a weekday that is not a session (never a weekend)
+            out.append({"date": day, "kind": "HOLIDAY", "label": "NSE trading holiday (market closed)", "symbols": [],
+                        "source": "NSE holiday circular (exchange calendar)",
+                        "source_url": (sched.holiday_sources or (None,))[0]})
+        day += timedelta(days=1)
+    return sorted(out, key=lambda e: (e["date"], e["kind"] != "SPECIAL_SESSION", e["label"]))

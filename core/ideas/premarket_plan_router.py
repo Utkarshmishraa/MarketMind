@@ -135,7 +135,12 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
 
     async def static():
         risk, _ = risk_gate.load_config()
-        return {"risk": risk, "alerts": _yaml(ALERTS_CONFIG), "events": option_facts.load_events(), "holidays": option_facts.holidays()}
+        from ideas.ideas.event_check import read_day_store
+        now = clk.now(IST)
+        # T-2684: the market event downloads (Kite-listed expiries, NSE results / board meetings, RBI) for the Events card
+        rows, why = await asyncio.to_thread(read_day_store, now.date(), now)
+        return {"risk": risk, "alerts": _yaml(ALERTS_CONFIG), "events": option_facts.load_events(), "holidays": option_facts.holidays(),
+                "store_events": rows, "store_events_reason": why}
 
     async def daily():   # T-772: the stored closed daily candles of the indices (no network, no Kite call)
         return {s: await asyncio.to_thread(idea_store.daily_bars, name) for s, name in pp.DAILY_SYMBOLS.items()}

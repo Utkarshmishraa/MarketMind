@@ -6854,16 +6854,72 @@ settings:
     kind: RBI_POLICY
     label: RBI MPC policy decision (meeting 2-4 Dec 2026)
     symbols: []
-    source: https://www.rbi.org.in/scripts/BS_PressReleaseDisplay.aspx?prid=62422 (read 9 Oct 2026)
+    source: https://www.rbi.org.in/scripts/BS_PressReleaseDisplay.aspx?prid=62422
+    retrieved: '2026-11-04'
   - date: '2027-02-05'
     kind: RBI_POLICY
     label: RBI MPC policy decision (meeting 3-5 Feb 2027)
     symbols: []
-    source: https://www.rbi.org.in/scripts/BS_PressReleaseDisplay.aspx?prid=62422 (read 9 Oct 2026)
+    source: https://www.rbi.org.in/scripts/BS_PressReleaseDisplay.aspx?prid=62422
+    retrieved: '2026-11-04'
+  - date: '2026-11-12'
+    kind: OTHER
+    label: India CPI inflation release (MoSPI, planned date)
+    symbols: []
+    source: https://www.mospi.gov.in/uploads/documents/releaseCalender/1779709510470-ADVANCE%20RELEASE%20CALENDAR%202026-27%20Updated%2025.05.2026.pdf
+    retrieved: '2026-11-04'
+  - date: '2026-11-30'
+    kind: OTHER
+    label: India GDP Q2 FY2026-27 estimates (MoSPI, planned date)
+    symbols: []
+    source: https://www.mospi.gov.in/uploads/documents/releaseCalender/1779709510470-ADVANCE%20RELEASE%20CALENDAR%202026-27%20Updated%2025.05.2026.pdf
+    retrieved: '2026-11-04'
+  - date: '2026-12-12'
+    kind: OTHER
+    label: India CPI inflation release (MoSPI, planned date; moves to the next working day if a holiday)
+    symbols: []
+    source: https://www.mospi.gov.in/uploads/documents/releaseCalender/1779709510470-ADVANCE%20RELEASE%20CALENDAR%202026-27%20Updated%2025.05.2026.pdf
+    retrieved: '2026-11-04'
+  - date: '2027-01-07'
+    kind: OTHER
+    label: India GDP first advance estimates FY2026-27 (MoSPI, planned date)
+    symbols: []
+    source: https://www.mospi.gov.in/uploads/documents/releaseCalender/1779709510470-ADVANCE%20RELEASE%20CALENDAR%202026-27%20Updated%2025.05.2026.pdf
+    retrieved: '2026-11-04'
+  - date: '2027-01-12'
+    kind: OTHER
+    label: India CPI inflation release (MoSPI, planned date)
+    symbols: []
+    source: https://www.mospi.gov.in/uploads/documents/releaseCalender/1779709510470-ADVANCE%20RELEASE%20CALENDAR%202026-27%20Updated%2025.05.2026.pdf
+    retrieved: '2026-11-04'
+  - date: '2027-02-12'
+    kind: OTHER
+    label: India CPI inflation release (MoSPI, planned date)
+    symbols: []
+    source: https://www.mospi.gov.in/uploads/documents/releaseCalender/1779709510470-ADVANCE%20RELEASE%20CALENDAR%202026-27%20Updated%2025.05.2026.pdf
+    retrieved: '2026-11-04'
+  - date: '2027-02-26'
+    kind: OTHER
+    label: India GDP Q3 FY2026-27 and second advance estimates (MoSPI, planned date)
+    symbols: []
+    source: https://www.mospi.gov.in/uploads/documents/releaseCalender/1779709510470-ADVANCE%20RELEASE%20CALENDAR%202026-27%20Updated%2025.05.2026.pdf
+    retrieved: '2026-11-04'
+  - date: '2026-12-09'
+    kind: OTHER
+    label: US FOMC rate decision (meeting 8-9 Dec 2026, announced after the Indian close)
+    symbols: []
+    source: https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+    retrieved: '2026-11-04'
+  - date: '2027-01-27'
+    kind: OTHER
+    label: US FOMC rate decision (meeting 26-27 Jan 2027, tentative; announced after the Indian close)
+    symbols: []
+    source: https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+    retrieved: '2026-11-04'
   label: 'Event calendar (RBI policy, Budget, results)'
-  meaning: Dated events the option guide flags as EVENT_IN_WINDOW. Entries only from a primary source (T-483, 9 Oct 2026, RBI MPC 2026-27 schedule). Annotates, never blocks.
+  meaning: Dated events the option guide flags as EVENT_IN_WINDOW and the Dashboard Events card shows. Entries only from an official page with its URL and retrieved date (T-483 RBI MPC 2026-27; T-2684, 4 Nov 2026, MoSPI release calendar and US FOMC calendar). Annotates, never blocks.
   unit: list
-  range: date, kind, label, symbols, source per entry
+  range: date, kind, label, symbols, source, retrieved (verified optional) per entry
   risk_class: DISPLAY
   status: NOT_APPLICABLE
   enforcement: ADVISORY
@@ -7795,6 +7851,8 @@ code_constants:
      evidence: [{"url": "https://nsearchives.nseindia.com/content/circulars/CMTR67133.pdf", "title": "NSE/CMTR/67133 Revision in tick size of securities in CM segment - Update", "retrieved": "2026-10-24"}]}
   - {file: core/ideas/ideas/equity.py, name: VOLUME_PACE_EXPONENT_DEFAULT, class: TRADING_VALUE, value: 0.7, status: UNCALIBRATED,
      meaning: "volume pace exponent default; mirrors ideas.yaml equity.volume_pace_exponent (callers pass the yaml value)"}
+  - {file: core/ideas/ideas/event_check.py, class: OPERATIONS, names: ["DAY_EVENTS_COMPANIES", "DAY_EVENTS_STORE_DAYS"],
+     reason: "T-2684 Events card display: how far ahead the event downloads are read and how many company names one row spells out; no trading value"}
   - {file: core/ideas/ideas/evidence.py, name: COST_BAND_R, class: TRADING_VALUE, value: 0.05, status: UNCALIBRATED,
      meaning: "|realised R| at or below this after a target counts as 'at cost'"}
   - {file: core/ideas/ideas/index_plan.py, name: MIN_OPENING_BARS, class: TRADING_VALUE, value: 15, status: UNCALIBRATED,
@@ -8039,7 +8097,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/nifty_context_source.py, class: OPERATIONS, names: ["REFILL_BACKOFF_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/premarket_plan.py, class: OPERATIONS, names: ["PLAN_HISTORY_SESSIONS", "PLAN_LOOKBACK_DAYS"],
+  - {file: core/ideas/premarket_plan.py, class: OPERATIONS, names: ["EVENTS_LOOKAHEAD_DAYS", "PLAN_HISTORY_SESSIONS", "PLAN_LOOKBACK_DAYS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/premarket_plan_router.py, class: OPERATIONS, names: ["OUTCOMES_CACHE_S", "PLAN_SERVE_STALE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}

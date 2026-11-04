@@ -210,7 +210,8 @@ def download(config: dict, *, only: list[str] | None = None, http: src.PoliteHtt
                     except (OSError, ValueError) as exc:
                         raise src.SourceUnavailable("Kite NFO catalogue not cached (run backtest.tools.catalogue)") from exc
                     events = src.kite_expiry_events(catalogue, cfg.get("underlyings") or [], fetched_at=attempted,
-                                                    source_url=cfg.get("source_url") or "")
+                                                    source_url=cfg.get("source_url") or "",
+                                                    stocks=bool(cfg.get("stock_expiries")))
                     meta = {"catalogue_fetched_at": catalogue.get("fetched_at")}
                 else:  # pragma: no cover - SOURCE_ORDER is closed
                     continue

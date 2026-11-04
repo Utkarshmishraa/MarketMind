@@ -405,22 +405,34 @@ def rbi_mpc_events(config: dict, *, fetched_at: datetime) -> list[dict]:
 
 
 def kite_expiry_events(catalogue: dict, underlyings: Iterable[str], *, source_url: str,
-                       fetched_at: datetime) -> list[dict]:
-    """Distinct option expiries per underlying straight from Kite's NFO catalogue rows (never inferred)."""
+                       fetched_at: datetime, stocks: bool = False) -> list[dict]:
+    """Distinct option expiries per underlying straight from Kite's NFO catalogue rows (never inferred).
+    T-2684 ``stocks``: also one market-wide event per distinct expiry of the stock options in the same catalogue
+    (every row whose name is not an index), so the Events card can show the stock F&O expiry day."""
+    from shared.contracts.kite_names import INDEX_ALIASES
     wanted = {u.upper() for u in underlyings}
     try:
         known = datetime.fromisoformat(catalogue["fetched_at"])
     except (KeyError, TypeError, ValueError) as exc:
         raise SourceUnavailable("catalogue has no fetched_at") from exc
     seen: set[tuple[str, str]] = set()
+    stock_days: set[str] = set()
     for row in catalogue.get("rows") or []:
         name = str(row.get("name") or "").upper()
-        if name in wanted and row.get("expiry"):
+        if not name or not row.get("expiry"):
+            continue
+        if name in wanted:
             seen.add((name, str(row["expiry"])[:10]))
-    return [{"event_type": "EXPIRY", "symbol": name, "date": day, "time": _expiry_hhmm(day), "title": f"{name} options expiry",
-             "source_url": source_url, "known_at": known.isoformat(), "fetched_at": fetched_at.isoformat(),
-             "source": "kite_expiries", "details": {"segment": "NFO-OPT"}}
-            for name, day in sorted(seen, key=lambda item: (item[1], item[0]))]
+        elif stocks and name not in INDEX_ALIASES:
+            stock_days.add(str(row["expiry"])[:10])
+    common = {"event_type": "EXPIRY", "source_url": source_url, "known_at": known.isoformat(),
+              "fetched_at": fetched_at.isoformat(), "source": "kite_expiries"}
+    out = [{**common, "symbol": name, "date": day, "time": _expiry_hhmm(day), "title": f"{name} options expiry",
+            "details": {"segment": "NFO-OPT"}}
+           for name, day in sorted(seen, key=lambda item: (item[1], item[0]))]
+    out += [{**common, "symbol": None, "date": day, "time": None, "title": "Stock options expiry (F&O stocks)",
+             "details": {"segment": "NFO-OPT", "scope": "STOCKS"}} for day in sorted(stock_days)]
+    return sorted(out, key=lambda e: (e["date"], e["symbol"] or ""))
 
 
 def load_universe(catalogue_path: Path) -> set[str] | None:
