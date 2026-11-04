@@ -24,6 +24,14 @@ OUTCOMES_CACHE_S = 120.0   # T-1194: how long one session-outcomes report serves
 PLAN_SERVE_STALE_S = 1800.0
 
 
+def jobs_written_stamp(trading_db) -> tuple:
+    """The version of the jobs-written file the plan reads (the paper ledger: Tomorrow's watchlist), main file and
+    -wal (premarket_plan.PremarketPlanService ``stamp``)."""
+    from ideas.paper_ledger import ledger_path
+    from ideas.read_flights import sqlite_stamp
+    return sqlite_stamp(ledger_path(trading_db))
+
+
 def _yaml(path) -> dict:
     try:
         data = load_yaml(path) or {}   # T-1515: parsed once per file content
@@ -155,7 +163,8 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
     service = pp.PremarketPlanService({"watchlist": watchlist, "contexts": contexts, "index_plans": index_plans, "daily": daily, "scanner": scanner, "picks": picks, "indices": indices, "budget": budget,
                                       "mode": mode, "kite_state": kite_state, "go_no_go": go_no_go, "regime": regime, "ban": ban,
                                       "outcomes": outcomes, "static": static},
-                                     serve_while_rebuilding_seconds=PLAN_SERVE_STALE_S)   # T-966 / T-1677
+                                     serve_while_rebuilding_seconds=PLAN_SERVE_STALE_S,   # T-966 / T-1677
+                                     stamp=lambda: jobs_written_stamp(idea_store.database_path))
     router = APIRouter()
 
     @router.get("/api/ideas/premarket-plan")
