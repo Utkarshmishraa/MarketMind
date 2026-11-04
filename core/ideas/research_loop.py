@@ -320,13 +320,17 @@ def matrix_trial_rows(names: list[str], session: str, version: str) -> list[dict
 
 
 def register_matrix_trials(rows: list[dict], ledger: Path, register: Path | None = None) -> int:
-    """Append to ``ledger`` the rows neither it nor the committed study register holds yet (one count per variant and
-    pre-registration version, never one per night); returns how many were added."""
+    """Append to ``ledger`` the variants neither it nor the committed study register holds yet: a pre-registered variant
+    counts once however often it is re-run (the T-2642 grid is registered already; the live-family rows are new), never
+    once per night; returns how many were added."""
     from backtest import trial_ledger as tl
     register = register or tl.STUDY_REGISTER
-    seen = {tuple(r.get(k) for k in tl.STUDY_KEY) for r in tl.read_rows(register)}
-    fresh = [r for r in rows if tuple(r.get(k) for k in tl.STUDY_KEY) not in seen]
-    return tl.register(fresh, ledger) if fresh else 0
+    key = lambda r: (r.get("study"), r.get("layer"), r.get("variant"))   # noqa: E731
+    seen = {key(r) for r in tl.read_rows(register) + tl.read_rows(ledger)}
+    fresh = [r for r in rows if key(r) not in seen]
+    if fresh:
+        tl.append_jsonl(ledger, fresh)
+    return len(fresh)
 
 
 def matrix_rows(card: dict) -> list[dict]:

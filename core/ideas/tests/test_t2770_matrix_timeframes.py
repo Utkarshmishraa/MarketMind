@@ -93,6 +93,7 @@ def test_slice_rows_carry_the_timeframe_and_variants_are_registered_once(tmp_pat
     assert [r["variant"] for r in rows] == names[1:]                   # the reference is not a trial
     assert rl.register_matrix_trials(rows, ledger, register) == 1      # only the live row is new
     assert rl.register_matrix_trials(rows, ledger, register) == 0      # a later night adds nothing
+    assert rl.register_matrix_trials(rl.matrix_trial_rows(names, "2026-11-06", "v2"), ledger, register) == 0   # a re-run
     assert trial_ledger.read_rows(ledger)[0]["variant"] == "LIVE|STAGED_BREAKOUT CE|30m"
 
     clock, got = Clock(), []
