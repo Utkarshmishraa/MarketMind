@@ -57,6 +57,8 @@ describe('T-2642 performance model', () => {
     expect(view.lines.find(l => l.key === 'stages').text).toBe('stop hit 3');
     expect(view.lines.find(l => l.key === 'failures').text).toBe('false breakout (2)');
     expect(view.face.map(l => l.text)).toEqual(['0 ideas · 0 closed', 'top reason: false breakout']);
+    const drift = summaryLines({status: 'OK', drift: [{family: 'F', side: 'BUY', drift_rupees: -1250}, {family: 'G', side: 'SELL', drift_rupees: 40}]});
+    expect(drift.lines.find(l => l.key === 'drift').text).toBe('f buy −₹1,250 · g sell +₹40');   // the rupee sign, never "Rs"
     expect(summaryLines({status: 'UNAVAILABLE', reason: 'none yet'})).toMatchObject({empty: 'No summary yet', why: 'none yet'});
   });
 
@@ -64,7 +66,8 @@ describe('T-2642 performance model', () => {
     const [item] = recordItems({items: [{idea_id: 'A', symbol: 'INFY', tradingsymbol: 'INFY', state: 'STOP_HIT', net_r: -1.1,
       failures: ['FALSE_BREAKOUT'], provenance: 'EQUITY', signal_at: '2026-11-04T10:00:00+05:30',
       chart: {symbol: 'INFY', tradingsymbol: 'INFY', entry_at: '2026-11-04T10:00:00+05:30', entry: 1500, stop: 1490, targets: [1520]}}]});
-    expect(item.chartHref).toMatch(/^\/chart\?symbol=INFY&kind=stock&at=/);
+    // the shared link (lib/alert-chart-link.js via desk-review momentHref): timeframe, signal day, entry time and levels
+    expect(item.chartHref).toBe('/chart?symbol=INFY&kind=stock&tf=5minute&date=2026-11-04&at=2026-11-04T04%3A30%3A00.000Z&replay=entry&entry=1500&stop=1490&t1=1520');
     expect(item.reasons).toBe('false breakout');
   });
 
