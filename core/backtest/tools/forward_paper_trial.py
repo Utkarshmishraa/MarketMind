@@ -61,7 +61,7 @@ TRIALS = {
     # +0.18 R, out of sample +0.05 R per trade, interval spans 0): a forward PAPER-only research idea type, ATM, exit on
     # the opposite flip or at the plan exit (15:15, shared.session). Never a card, never "ready to take" (T-2688).
     "T-2770": {"start": "2026-11-05", "kind": "matrix", "study": "backtest.tools.strategy_matrix_study",
-               "instrument": "NIFTY BANK", "variant": ("ST", "30m", (7, 4)),
+               "root": "BANKNIFTY", "variant": ("ST", "30m", (7, 4)),
                "variants": ["NIFTY BANK|ST(7,4)|30m"]},
 }
 # The staged-rule variants (staged_activation_study.run_variant ``overrides`` / ``managed``). LIVE_RULE = ideas.yaml as
@@ -130,13 +130,13 @@ def from_matrix(root: Path, session: str, spec: dict) -> dict[str, list[float]] 
     config = load_config()
     cache = Cache(Path(root), config)
     ctx = engine.Context(config, cache)
-    symbol = spec["instrument"]
+    symbol = INDEX_SPOT_NAMES[spec["root"]]
     bars = cache.bars("5minute", symbol)
     keep = {b.ts.date().isoformat() for b in bars if spec["start"] <= b.ts.date().isoformat() <= session}
     d = sm.build_data(bars, keep, pre["data"]["min_session_bars"])
     if not d.ts:
         return None
-    underlying = {v: k for k, v in INDEX_SPOT_NAMES.items()}[symbol]
+    underlying = spec["root"]
     entry_from, entry_until, exit_by = sm.session_times()
     times = {"from": sm.hm(entry_from), "until": sm.hm(entry_until), "exit_by": sm.hm(exit_by),
              "cut": sm.hm(p["owner"]["last_entry"])}
