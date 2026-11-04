@@ -308,9 +308,17 @@ export function TradeHead({row, ctx}) {
   </div>;
 }
 
+// owner 5 Nov 2026 ("Trail moved 656.00" for a stop moved to 594.30, "Target 1 hit 585.05" for a target of 576.65): an
+// event shows the LEVEL it is about (the target, the stop moved to, the stop hit) and, when different, what traded
+export function eventLine(e) {
+  if (e.type === 'TRAIL_MOVED' && isNum(e.level)) return `Stop trailed to ₹${fixed(e.level)}${isNum(e.price) ? ` (peak ₹${fixed(e.price)})` : ''}`;
+  if (isNum(e.level)) return `${eventLabel(e)} · ${fixed(e.level)}${isNum(e.price) && Math.abs(Number(e.price) - Number(e.level)) > 1e-6 ? ` (traded ${fixed(e.price)})` : ''}`;
+  return `${eventLabel(e)}${isNum(e.price) ? ` · ${fixed(e.price)}` : ''}`;
+}
+
 function EventsList({p, now}) {
   const events = eventsOf(p).length ? sortedEvents(eventsOf(p)) : null;
-  if (events) return <ul className={styles.tl}>{events.map(e => <li key={`${e.type}-${e.at}`}><span className={styles.num}>{istEventTime(e.at, now) || DASH}</span><span title={eventMessage(e)}>{eventLabel(e)}{isNum(e.price) ? ` · ${fixed(e.price)}` : ''}</span></li>)}</ul>;
+  if (events) return <ul className={styles.tl}>{events.map(e => <li key={`${e.type}-${e.at}`}><span className={styles.num}>{istEventTime(e.at, now) || DASH}</span><span title={eventMessage(e)}>{eventLine(e)}</span></li>)}</ul>;
   if (Array.isArray(p.events) && p.events.length) return <><ul className={styles.tl}>{p.events.map((e, i) => <li key={`${e}-${i}`}><span className={styles.num}>{DASH}</span><span>{eventLabel({type: e, retired: Array.isArray(p.retired_events) && p.retired_events.includes(e)})}</span></li>)}</ul><p className={styles.dim}>Event times are kept for today&apos;s legs only.</p></>;
   return <EmptyState title="No events recorded for this trade" reason="Stop moves, target hits and exits show here as your trade record records them." />;
 }
@@ -334,8 +342,11 @@ function KeyFigures({p, ctx, open}) {
 // level is one short line in the narrow card (T-1472)
 const wholeRupees = v => (isNum(v) ? `${Number(v) > 0 ? '+' : Number(v) < 0 ? '−' : ''}${formatNumber(Math.round(Math.abs(Number(v))), 'en-IN')}` : '');
 
-function Ladder({p, open}) {
-  const ladder = priceLadder(p, {open});
+function Ladder({p, open, now}) {
+  const ladder = priceLadder(p, {open, now});
+  // owner 5 Nov 2026: the underlying level at which the premium reaches each level (modelled), its own column named
+  // after the leg's underlying (NIFTY, BANKNIFTY, a stock); absent when it could not be modelled
+  const under = open && isOption(p) && Array.isArray(p.underlying_at?.levels) && p.underlying_at.levels.length ? p.underlying_at : null;
   if (!ladder) return <p className={styles.note}>Price ladder: fewer than three prices of this trade are known.</p>;
   // T-1472 (owner 23 Oct: "no scroll in targets card"): one line per level (its note is the tooltip), with the rupees
   // from your entry for the whole position and for one lot. T-1537: one unit per column; the invalidation is an
@@ -343,16 +354,17 @@ function Ladder({p, open}) {
   // the premium header
   const rung = r => <li key={r.key} data-kind={r.kind} data-missing={r.missing ? 'true' : undefined} data-testid={`ladder-${r.key}`} title={`${r.label}: ${r.note}`}>
     <span className={styles.rung} aria-hidden="true" />
-    <span className={styles.rLabel}>{r.label}</span>
+    <span className={styles.rLabel}>{r.label}{r.hit ? <small className={styles.dim} data-testid={`ladder-${r.key}-hit`}> · {r.hit}</small> : null}</span>
     {r.kind === 'invalid' ? <span className={`${styles.num} ${styles.spanNums}`}>{r.value}</span> : <>
       <span className={styles.num}>{r.value}</span>
+      {under ? <span className={styles.num} data-testid={`ladder-${r.key}-under`}>{isNum(r.underlyingAt) ? fixed(r.underlyingAt) : ''}</span> : null}
       <span className={styles.num} data-tone={r.tone}>{wholeRupees(r.rupeesN)}</span>
       <span className={styles.num} data-tone={r.tone} data-testid={`ladder-${r.key}-lot`}>{wholeRupees(r.perLotN)}</span>
     </>}
   </li>;
   const invalid = ladder.find(r => r.kind === 'invalid');
-  return <div className={styles.ladder} aria-label="Price ladder, highest first" data-testid="price-ladder">
-    <div className={styles.ladderHead}><span>{isOption(p) ? 'Level · premium ₹' : 'Level · ₹'}</span><span title={isOption(p) ? 'The option premium, per unit' : 'Price per unit'}>Price</span><span title="The whole position, from your entry, before charges">Position</span><span title="Rupees per lot (one exchange lot), from your entry, before charges">Per lot</span></div>
+  return <div className={styles.ladder} aria-label="Price ladder, highest first" data-testid="price-ladder" data-under={under ? 'true' : undefined}>
+    <div className={styles.ladderHead}><span>{isOption(p) ? 'Level · premium ₹' : 'Level · ₹'}</span><span title={isOption(p) ? 'The option premium, per unit' : 'Price per unit'}>Price</span>{under ? <span title={`${under.name} level at which the premium reaches this level: ${under.label}, ${under.basis || ''}`} data-testid="ladder-under-head">{`${under.name} at`}</span> : null}<span title="The whole position, from your entry, before charges and slippage">Position · before charges</span><span title="Rupees per lot (one exchange lot), from your entry, before charges">Per lot</span></div>
     <ol data-testid="ladder-premium">{ladder.filter(r => r.kind !== 'invalid').map(rung)}</ol>
     {invalid ? <>
       <div className={`${styles.ladderHead} ${styles.ladderUnder}`} data-testid="ladder-underlying-head"><span title={invalid.note}>{`${invalid.underlying} level · ${invalid.unit}`}</span></div>
@@ -397,7 +409,9 @@ export function tradeCards(row, ctx) {
   const risk = open ? riskSentence(p) : null;
   const entryStop = entryStopOf(open ? p : {...p, exit_at: p.exit_at ?? null});
   const lv = ruleLevels(p);
-  const lvT1 = lv.rows.find(r => r.key === 't1');
+  // owner 5 Nov 2026: the lead names the next target not yet reached (a recorded TARGET_n_HIT is reached)
+  const reachedN = open ? Number(p.level_hits?.targets_hit) || 0 : 0;
+  const lvNext = lv.rows.find(r => /^t\d$/.test(r.key) && Number(r.key.slice(1)) > reachedN);
   const kiteLine = open ? kitePositionLine(ctx?.kite, p) : null;
   const sentence = open ? openSentence(p, {stale, lastSync: at}) : closedSentence(p);
   const money = open ? p.gross_since_entry : isNum(p.net_since_entry) ? p.net_since_entry : p.gross_since_entry;
@@ -405,8 +419,8 @@ export function tradeCards(row, ctx) {
   const gttOn = open && gtt && (gtt.triggers || []).length;
   // T-1472 (owner 23 Oct): "Targets & stop" and the result card share the first row (the first two cards; targets
   // declares the two rows its levels need), and the targets card never scrolls: every level is in its body; the rule detail is the drawer
-  const targetsBody = <div className={styles.levels}><p className={styles.note} data-testid="levels-lead">{lv.available ? `${lv.stopText}${lvT1 ? `, first target ₹${fixed(lvT1.value)}` : ''} (decision support, not advice).`
-    : `Rule levels are ${UNAVAILABLE} for this trade.`}</p><Ladder p={p} open={open} /></div>;
+  const targetsBody = <div className={styles.levels}><p className={styles.note} data-testid="levels-lead">{lv.available ? `${lv.stopText}${lvNext ? `, ${reachedN ? 'next' : 'first'} target ₹${fixed(lvNext.value)}` : reachedN ? `, targets reached up to T${reachedN}` : ''} (decision support, not advice).`
+    : `Rule levels are ${UNAVAILABLE} for this trade.`}</p><Ladder p={p} open={open} now={ctx.now} /></div>;
   const resultBody = <div data-testid="trade-summary">
     {/* owner 5 Nov: the open card's sentence repeated the price and average the tables show: it is the tooltip now */}
     <p className={styles.big} data-tone={stale ? undefined : tone(money)} title={open ? sentence : undefined}>{sentenceMoney(money, {sign: true})}<small> {open ? 'before charges' : isNum(p.net_since_entry) ? 'net after charges' : 'gross'}</small></p>

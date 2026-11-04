@@ -110,6 +110,15 @@ def trailing_step(entry: float, initial_stop: float, targets: list[float], param
     rules.pop("time_stop", None)
     trail = rules.get("trailing") or {}
     state = dict(state or {})
+    # owner 5 Nov 2026 (NIFTY NOV 23450 CE: the table's stop at entry 436.10 but the trail was measured from 437.35, a
+    # stop recomputed at each trail call from that moment's inputs): R is entry - the stop the trade is TRACKED on.
+    # The caller sends the levels it tracks (``initial_stop`` / ``targets``) and those win over a fresh recompute.
+    tracked_stop = _num(state.get("initial_stop"))
+    tracked_targets = [t for t in (_num(v) for v in state.get("targets") or []) if t is not None]
+    if tracked_stop is not None and tracked_stop > 0:
+        initial_stop = tracked_stop
+    if tracked_targets:
+        targets = tracked_targets
     peak = _num(state.get("peak"))
     current = _num(state.get("stop")) or initial_stop
     out = {"mode": trail.get("mode", "off"), "step_r": trail.get("step_r"), "lock_r": trail.get("lock_r"),

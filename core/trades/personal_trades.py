@@ -42,8 +42,8 @@ from trades.live_ticks import LivePriceMixin   # 8 Oct 2026: live position price
 from trades.personal_rules import (
     PLAN_BASES, _fmt_rupees, _iso, _num, _parse, _plan_exit_at, _plan_source, _superseded_carry_close,
     advisory_limits, advisory_rules, closed_r, closed_rule_review, entries_advisory, entries_history, entry_stop_of,
-    exit_slip, exits_today_of, level_sources, lots_of, no_stop_reason_of, own_plan, set_leg_anchor, sizing_for,
-    stop_in_force, stop_side_problem, verdict_for,
+    event_level, exit_slip, exits_today_of, level_sources, lots_of, no_stop_reason_of, own_plan, set_leg_anchor, sizing_for,
+    recorded_hits, stop_in_force, stop_side_problem, verdict_for,
 )
 
 SOURCE = "PERSONAL"
@@ -1650,7 +1650,8 @@ class PersonalTracker(LivePriceMixin):
                 if n > pos.get("targets_hit", 0) and sign * (ltp - target) >= 0 and not stop_hit:
                     pos["targets_hit"] = n
                     if self._emit(conn, pos, f"TARGET_{n}_HIT", str(target), ltp, now,
-                                  f"{name} traded {ltp} — rule target {n} ({target}) reached."):
+                                  f"{name} traded {ltp} — rule target {n} ({target}) reached.",
+                                  {"level": target, "plan_basis": levels.get("basis") or "RULE_LEVELS"}):
                         pos["events_seen"].append(f"TARGET_{n}_HIT")
             loss = self._loss_text(pos, stop)
             if not stop_hit and sign * (ltp - stop) <= 0:
@@ -1661,7 +1662,7 @@ class PersonalTracker(LivePriceMixin):
                     kind, what, key = "TRAILING_STOP_HIT", f"the rule trailing stop {stop} ({trail['text']})", ""
                 else:
                     kind, what, key = "STOP_HIT", f"the rule stop {stop}", ""
-                extra = {"stop_source": force["source"]}
+                extra = {"stop_source": force["source"], "level": stop}
                 if trail:
                     extra["detail"] = {"trail": trail}
                 if self._emit(conn, pos, kind, key, ltp, now,
@@ -1731,8 +1732,11 @@ class PersonalTracker(LivePriceMixin):
             pos["peak"] = max(_num(pos.get("peak")) or entry, peak)
             return
         pos["peak"] = peak
+        # owner 5 Nov 2026: the trail is measured on the levels this leg is tracked on (its stop at entry and its
+        # targets, the table's), never on levels the ideas service recomputes at the moment of the trail call
         answer = await self._levels(client, pos, {**state, "peak": peak, "stop": stop,
-                                                  "targets_hit": pos.get("targets_hit", 0)})
+                                                  "targets_hit": pos.get("targets_hit", 0),
+                                                  "initial_stop": initial, "targets": list(targets)})
         moved = (answer.get("trailing") or {}) if answer.get("status") == "AVAILABLE" else {}
         new_stop = _num(moved.get("trailing_stop"))
         with self.repo.connect() as conn:
@@ -1741,7 +1745,7 @@ class PersonalTracker(LivePriceMixin):
                 pos["levels"]["trailing"] = moved
                 self._emit(conn, pos, "TRAIL_MOVED", str(new_stop), ltp, now,
                            f"{name}: the trailing rule moves the stop from {stop} to {new_stop} (peak {peak}).",
-                           {"previous_stop": stop, "new_stop": new_stop, "peak": peak})
+                           {"previous_stop": stop, "new_stop": new_stop, "peak": peak, "level": new_stop})
             self._save(conn, pos, now)
 
     @staticmethod
@@ -1965,13 +1969,13 @@ class PersonalTracker(LivePriceMixin):
                     hits["targets_hit"] = n
                     if self._emit(conn, pos, f"TARGET_{n}_HIT", f"USER_PLAN|{target}", ltp, now,
                                   f"{name} traded {ltp} — your target {n} ({target}) reached{src}.",
-                                  {"plan_basis": "USER_PLAN"}):
+                                  {"plan_basis": "USER_PLAN", "level": target}):
                         seen.append(f"TARGET_{n}_HIT")
             if not hits.get("stop_hit") and sign * (ltp - stop) <= 0:
                 hits["stop_hit"] = True
                 if self._emit(conn, pos, "STOP_HIT", f"USER_PLAN|{stop}", ltp, now,
                               f"{name} traded {ltp} — at or through your stop {stop}{src}.{self._loss_text(pos, stop)} "
-                              f"No SL-M on options: exit with a limit order.", {"plan_basis": "USER_PLAN"}):
+                              f"No SL-M on options: exit with a limit order.", {"plan_basis": "USER_PLAN", "level": stop}):
                     seen.append("STOP_HIT")
             self._save(conn, pos, now)
 
@@ -2448,8 +2452,10 @@ class PersonalTracker(LivePriceMixin):
                 PersonalTracker._at_open_spots = at_open.SpotReader()
             estimate = PersonalTracker._at_open_reader.get()
             # off-market the collector has no underlying LTP: market-data's last close / last price stands in (labelled)
-            wanted = at_open.needed_spots(items) if estimate.get("status") == "OK" else set()
+            wanted = at_open.needed_spots(items)
             spots = PersonalTracker._at_open_spots.get(wanted) if wanted else {}
+            # owner 5 Nov 2026: the underlying level at each level of the Targets & stop table (same inputs)
+            at_open.attach_underlying_at(items, now, vols, spots)
             return at_open.attach(items, estimate, now, vols, spots)
         except Exception:  # noqa: BLE001 - logged; the rows stay without the line
             log.warning("at_open_failed", exc_info=True)
@@ -2817,7 +2823,10 @@ class PersonalTracker(LivePriceMixin):
                 "risk": {"rupees_to_stop": risk.get("rupees_to_stop"), "reward_risk": risk.get("reward_risk"),
                          "rr_used": risk.get("rr_used"),
                          "checks": [dict(c) for c in risk.get("checks") or [] if isinstance(c, dict)]},
+                # owner 5 Nov 2026: `price` is what traded when the event fired; `level` is the level the event is
+                # about (the target reached, the stop moved TO, the stop hit), as the levels were at that moment
                 "events": [{"type": e["event_type"], "at": e["event_timestamp"], "price": e["price"],
+                            "traded": e["price"], "level": event_level(e),
                             "message": e["message"], "latency_seconds": e.get("latency_seconds"),
                             "retired": e["event_type"] in retired,
                             "retired_label": "retired rule" if e["event_type"] in retired else None}
@@ -2825,6 +2834,8 @@ class PersonalTracker(LivePriceMixin):
                 "carry_outcomes": self.carry_outcomes_for(pos["id"]),
                 "idea_link": self.idea_link_for(pos["id"])}
         view["user_plan"] = pos.get("user_plan")
+        # owner 5 Nov 2026: the levels reached so far (with time and traded price) for the Targets & stop table
+        view["level_hits"] = recorded_hits(view["events"])
         view["level_sources"] = level_sources(pos)   # T-1311: one level source, MIA vs yours (T-1529: closed legs too)
         view["price_source"], view["price_at"] = pos.get("price_source"), pos.get("price_at")   # live tick vs REST
         if price is not None:   # T-1327: the price block every reader shows: source, its own time, age, label

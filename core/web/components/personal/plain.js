@@ -11,6 +11,7 @@ import {entryStopOf, fmtTradeR, isOption, istHM, stopSourceWord, underlyingLine,
 const {moneyFromEntry} = fmtCore;
 import {isIndexSymbol} from '@/components/chart/quick-contract';   // T-1697: the light module, not the Charts model
 import {exactMoney, fixed, sentenceMoney, signedNumber} from '@/lib/ui-core/money.js';
+import {istRecentTime} from '@/lib/ist-format';
 
 const n = v => (isNum(v) ? Number(v) : null);
 const abs = v => exactMoney(Math.abs(Number(v)));
@@ -139,7 +140,7 @@ export function keyCards(p = {}, {open, stale, lastSync, now = Date.now()} = {})
  * an UNDERLYING level (spot), not a premium, so it sits apart at the bottom with its own unit (T-1537) and no ₹ for the position. Returned only
  * when at least three prices of the trade itself are known.
  */
-export function priceLadder(p = {}, {open} = {}) {
+export function priceLadder(p = {}, {open, now = Date.now()} = {}) {
   const entry = n(open ? p.avg_price : p.entry_price);
   const qty = n(p.quantity) == null ? null : Math.abs(n(p.quantity));
   const sign = sideOf(p) === 'SELL' ? -1 : 1;
@@ -167,6 +168,19 @@ export function priceLadder(p = {}, {open} = {}) {
   if (cur != null && force.trail) rungs.push({key: 'trail', label: force.trail.word, price: force.trail.stop, kind: 'stop', note: 'not the stop in force'});
   if (entryStop.stop != null && entryStop.stop !== cur) rungs.push({key: 'stop0', label: 'Stop at entry', price: entryStop.stop, kind: 'stop', note: '−1 trade R here'});
   if (rungs.length < 3) return null;
+  // owner 5 Nov 2026 (T1 576.65 listed as a target to come under a stop in force of 594.30, after T1, T2 and the trail
+  // stop were all recorded): a level the trade already reached says so, with its time and the price that traded
+  // (the Tracker's level_hits, from the events); and each premium level's underlying level (underlying_at, modelled)
+  const hits = open ? p.level_hits || {} : {};
+  const hitWords = h => `hit ${istRecentTime(h.at, now)}${isNum(h.traded) ? ` (traded ${fixed(h.traded)})` : ''}`;
+  rungs.forEach(r => {
+    const t = r.kind === 'target' ? (hits.targets || []).find(h => `t${h.n}` === r.key) : null;
+    const s = r.key === 'stop' && hits.stop && (!isNum(hits.stop.level) || Math.abs(Number(hits.stop.level) - r.price) < 1e-6) ? hits.stop : null;
+    const h = t || s;
+    if (h) Object.assign(r, {hit: hitWords(h), note: `${r.note.replace('if reached', 'reached')} · ${hitWords(h)}`});
+    const under = (p.underlying_at?.levels || []).find(u => Math.abs(Number(u.premium) - r.price) < 0.005);
+    if (under) r.underlyingAt = Number(under.underlying);
+  });
   rungs.sort((a, b) => b.price - a.price);
   const priced = rungs.map(r => {
     const rupees = r.kind === 'entry' ? null : fromEntry(r.price);

@@ -132,8 +132,9 @@ export function latestAdvisory(p = {}, now = Date.now()) {
   if (spec.why === 'targetHit') {
     // the level the hit was recorded against, said beside today's when they differ (the row shows today's)
     const today = m[1] === '1' ? target1Today(p).value : null;
-    if (isNum(e.price) && isNum(today) && Math.abs(Number(e.price) - Number(today)) > 1e-6) {
-      word = `Target ${m[1]} ${fixed(e.price)} hit ${when}; today's Target ${m[1]} ${fixed(today)}`;
+    // owner 5 Nov 2026: e.level is the target the hit was against; e.price is what traded (never the target)
+    if (isNum(e.level) && isNum(today) && Math.abs(Number(e.level) - Number(today)) > 1e-6) {
+      word = `Target ${m[1]} ${fixed(e.level)} hit ${when}; today's Target ${m[1]} ${fixed(today)}`;
     }
   }
   const traded = isNum(e.price) ? ` at ₹${fixed(e.price)}` : '';
@@ -168,7 +169,8 @@ export const stopSourceWord = s => (s === 'MIA_RULE' ? 'the rule stop' : s === '
 /** Stop moves as facts: your moves (user_plan.moves, USER_STOP_MOVED) and the MIA trail (TRAIL_MOVED). Never change R. */
 export function stopMoves(p = {}) {
   const mine = (p.user_plan?.moves || (Array.isArray(p.user_stop_moves) ? p.user_stop_moves : [])).map(m => ({who: 'you', from: num(m.from), to: num(m.to), at: m.at}));
-  const trail = eventsOf(p).filter(e => e.type === 'TRAIL_MOVED').map(e => ({who: 'rule trail', from: null, to: num(e.price), at: e.at, message: e.message}));
+  // owner 5 Nov 2026: the stop the trail moved TO is the event's level (its price is the peak that traded)
+  const trail = eventsOf(p).filter(e => e.type === 'TRAIL_MOVED').map(e => ({who: 'rule trail', from: null, to: num(e.level), at: e.at, message: e.message}));
   return [...mine, ...trail].sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
 }
 
