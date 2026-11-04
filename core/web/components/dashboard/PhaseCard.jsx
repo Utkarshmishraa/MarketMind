@@ -19,8 +19,22 @@ export const PHASE_LINKS = Object.freeze({
   notes: {href: EVENING_NOTES_HREF, text: 'Add evening notes ›'},
 });
 
+/**
+ * T-2764 (owner 4 Nov): the GIFT NIFTY implied-open line, market-data's ONE estimate as served (its words, label RESEARCH
+ * until proven); only while an open is ahead (status OK), else no line. Display only, never a signal.
+ */
+export function giftLine(gift) {
+  return gift && gift.status === 'OK' && typeof gift.line === 'string' && gift.line ? gift.line : null;
+}
+
 /** The phase card for the market phase (lib/session-phase.js ids): {title, lines, links, asOf} or null. */
-export function phaseCardView(phase, plan) {
+export function phaseCardView(phase, plan, gift = null) {
+  const view = phaseCardBase(phase, plan);
+  const line = giftLine(gift);
+  return view && line ? {...view, lines: [line, ...view.lines]} : view;
+}
+
+function phaseCardBase(phase, plan) {
   const id = phase?.id;
   if (id === 'WEEKEND' || id === 'HOLIDAY') {
     return {title: 'Last session', lines: [phase.last ? `Last session: ${dayLabel(phase.last)}` : 'Last session not known (calendar unread)'],

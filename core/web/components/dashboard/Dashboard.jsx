@@ -124,7 +124,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
     news: newsView(news, monitor?.data), gap: gapFor(nifty, phase), closedUntil: closedUntil(config, phase), prevRanges,
     events: eventsView(plan?.data, plan?.error, phase, phase.next || (isAfterClose(phase.id) ? nearestSession(config?.schedule, phase.date, 1) : null)), trend: marketTrend(plan?.data, now),
     planCard: plan?.data?.session_plan ? niftyPlanView(plan.data.session_plan, nifty?.last ?? null) : null,
-    phaseCard: phaseCardView(phase, plan?.data || (plan?.error ? {} : null)),
+    phaseCard: phaseCardView(phase, plan?.data || (plan?.error ? {} : null), insight?.data?.gift_nifty),
     plan: plan?.data, planError: plan?.error || '', planAsOf: plan?.data?.as_of || null, planLoading,
     dashboardAsOf: heatStamp, moverLists,
     readFailures: {

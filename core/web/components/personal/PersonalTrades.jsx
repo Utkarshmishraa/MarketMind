@@ -38,7 +38,7 @@ import {layoutPhase} from '@/lib/poll-cadence';
 import {useShellSession} from '@/lib/shell-session';
 import {glossaryFor} from '@/lib/glossary';
 import {EVENING_NOTES_ANCHOR} from './evening-notes';
-import {Tag, TradeHead, pendingTradeCards, tradeCards} from './TradeFile';
+import {AtOpenLine, Tag, TradeHead, pendingTradeCards, tradeCards} from './TradeFile';
 import {useContractQuickView} from '@/components/chart/quick-view-context';
 import styles from './PersonalTrades.module.css';
 import Loading from '@/components/ui/Loading';
@@ -135,6 +135,7 @@ function Row({row, ctx, selected, onSelect, viewed}) {
       {v.facts.squareOff ? <span data-testid="row-square-off" title={v.facts.squareOff.title}> · {v.facts.squareOff.text}</span> : null}
       {v.facts.expiry ? <span data-testid="row-expiry" data-today={v.facts.expiresToday || undefined}> · {v.facts.expiry}</span> : null}
     </span> : null}
+    {v.atOpen ? <span className={styles.lfacts} data-testid="row-at-open" title={v.atOpen.title || undefined}>{v.atOpen.text} <Tag tier="info">{v.atOpen.label}</Tag></span> : null}
     {v.levels ? <span className={styles.llevels} role="list" aria-label="Levels" data-testid="row-levels">
       {v.levels.map((l, i) => <span key={l.key} role="listitem" title={l.title}>{i ? ' · ' : ''}{l.label} {l.value}{l.secondary ? <span title={l.secondaryTitle}> ({l.secondary})</span> : null}</span>)}
     </span> : null}
@@ -261,6 +262,8 @@ function TradesList(props) {
     {tab === 'today' ? <>
       {/* T-2604: on a phone the loading line holds the screen (styles.listLoading): the arriving list moves nothing in view */}
       {loading ? <p className={`${styles.empty} ${styles.listLoading}`} aria-busy="true" data-testid="personal-list-skeleton">Reading your trades…</p> : <>
+      {/* T-2764: the book's expected change at the GIFT NIFTY implied open (the Tracker's at_open; RESEARCH, advisory) */}
+      <AtOpenLine a={ctx.atOpen} testId="at-open-total" />
       <div data-testid="pt-today-sections" data-phase={phase}>
         {s.needs.length ? <Section key="needs" title="Needs you" testid="lane-needs" rows={s.needs} {...sel} /> : null}
         {todayOrder.map(id => sections[id])}
@@ -388,7 +391,7 @@ function OwnerPersonalTrades({config}) {
   const lanes = useMemo(() => personalLanes({posData: base.posData, trades: trades.data, now}), [base.posData, trades.data, today]);
   const screen = personalScreen({base, positions, live, kitePositions, trades, config, now});
   const feed = useMonitorFeed();   // T-2513: the shell's alerts feed (the selected trade's evidence and "Track with this plan")
-  const ctx = {kiteBreakdown: screen.kiteBreakdown, config, now, day: base.posData?.day, priceQuote: base.posData?.quote, learn, strip: screen.strip, kite: screen.kite,
+  const ctx = {kiteBreakdown: screen.kiteBreakdown, config, now, day: base.posData?.day, priceQuote: base.posData?.quote, atOpen: base.posData?.at_open, learn, strip: screen.strip, kite: screen.kite,
     onSetPlan: acts.setPlan, onAdoptPlan: acts.adoptPlan, feed};
   const shellSession = useShellSession();
   const kpis = tab === 'history' ? historyKpis({lanes, ctx, range, loading: trades.loading && !trades.data, error: screen.errors.trades})

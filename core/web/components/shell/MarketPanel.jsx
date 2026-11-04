@@ -5,6 +5,8 @@
 // from the shell's ONE /api/market/indices poll: a static row when it fits, else it moves by itself
 // (lib/ui-core/ticker.js), and at most one prices warning. Owner 4 Nov 2026: the status chips (session, Kite, data,
 // ready, open risk) left this strip for the header, next to the clock (StatusChips.jsx); the alert count is the bell.
+// T-2764 (owner 4 Nov): GIFT NIFTY (price, change since the NSE close) follows India VIX, with market-data's implied-open
+// line labelled RESEARCH; every item keeps its full words and the row wraps to another line where they do not fit.
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {marketPanelView} from './market-panel';
 import LiveValue from '../dashboard/LiveValue';
@@ -18,7 +20,7 @@ const useMeasureEffect = typeof window === 'undefined' ? useEffect : useLayoutEf
 
 /** The index rows and their ONE shared data age (T-2580; each index's own age is its title, a stale one that lags
  *  the others shows its own); `copy` = the moving loop's second copy (hidden from screen readers, no data-index). */
-function IndexRows({rows, age, copy = false}) {
+function IndexRows({rows, age, implied = null, copy = false}) {
   return (
     <table className={styles.mktTable} data-testid={copy ? undefined : 'market-indices'} aria-label={copy ? undefined : 'Index prices'}
       aria-hidden={copy ? 'true' : undefined} data-copy={copy ? 'true' : undefined}>
@@ -36,6 +38,12 @@ function IndexRows({rows, age, copy = false}) {
         <tr data-testid={copy ? undefined : 'market-age'} data-age-state={age.state} title={age.title}>
           <td className={styles.age} data-age-tone={age.tone}><span className={styles.cell}>{age.text}</span></td>
         </tr>
+        {/* T-2764: GIFT NIFTY's implied open (market-data's one estimate), labelled RESEARCH until proven; advisory only */}
+        {implied ? (
+          <tr data-testid={copy ? undefined : 'gift-implied'} data-strip-item="gift-implied" title={implied.title}>
+            <td className={styles.implied}>{implied.text} <span className="ui-chip" data-tone="info" data-label={implied.label}>{implied.label}</span></td>
+          </tr>
+        ) : null}
       </tbody>
     </table>
   );
@@ -80,8 +88,8 @@ export default function MarketPanel({status, now, risk}) {
         style={ticker.seconds ? {'--ticker-s': `${ticker.seconds}s`} : undefined} onPointerDown={hold(true)} onPointerUp={hold(false)} onPointerCancel={hold(false)}
         tabIndex={ticker.mode === 'static' ? undefined : 0} aria-label={ticker.mode === 'static' ? undefined : 'Index prices (moving row; hover, focus or touch holds it)'}>
         <div ref={track} className={styles.tickerTrack}>
-          <IndexRows rows={v.indices.rows} age={v.indices.age} />
-          {ticker.mode === 'marquee' ? <IndexRows rows={v.indices.rows} age={v.indices.age} copy /> : null}
+          <IndexRows rows={v.indices.rows} age={v.indices.age} implied={v.indices.implied} />
+          {ticker.mode === 'marquee' ? <IndexRows rows={v.indices.rows} age={v.indices.age} implied={v.indices.implied} copy /> : null}
         </div>
       </div>
     </section>

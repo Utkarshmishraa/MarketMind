@@ -18,7 +18,7 @@ import {
   closedReview, entryStopOf, eventsOf, exitAfterStop, exitSourceOf, fillsTable, fmtTradeR, istDay, istHM, partialExit,
   physicalSettlementNote, rowChip, ruleLevels, shortIstDay, squareOffFact, stopMoves, stopReached, stopReachedText, stopSourceWord,
   isOption, timeState, unavailableText, checkWord, UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE,
-  kitePositionLine, openedWords,
+  kitePositionLine, openedWords, atOpenText,
 } from './model';
 import {closedSentence, keyCards, openSentence, priceLadder, riskSentence, ruleTally, termsFor} from './plain';
 import {LEARN, WHY} from './teaching';
@@ -121,6 +121,14 @@ function CarryFacts({ts}) {
   </ul>;
 }
 
+/** T-2764: the leg's expected change at the GIFT NIFTY implied open (the Tracker's at_open), labelled; advisory only. */
+export function AtOpenLine({a, testId = 'at-open'}) {
+  const v = atOpenText(a);
+  if (!v) return null;
+  return <p className={styles.note} data-testid={testId} title={[v.title, 'advisory only, never an order'].filter(Boolean).join(' · ')}>
+    {v.text} <Tag tier="info">{v.label}</Tag></p>;
+}
+
 function OpenTrade({p, ctx}) {
   const qty = isNum(p.quantity) ? Math.abs(Number(p.quantity)) : null;
   const lot = isNum(p.lot_size) ? Number(p.lot_size) : null;
@@ -155,6 +163,7 @@ function OpenTrade({p, ctx}) {
     ]} />
     {urgentTime ? null : timeLine}
     <CarryFacts ts={ts} />
+    <AtOpenLine a={p.at_open} />
     {verdict ? <p className={styles.note} title={`Rule level state ${verdict.reason || verdict.action}: from the rule stop, trail and targets only`}>Rule levels state: {verdict.headline} <span className={styles.dim}>(why: {String(verdict.reason || verdict.action).replace(/_/g, ' ').toLowerCase()}; decision support, not advice)</span></p> : null}
     <Facts p={p} day={ctx.day} />
     <FillsTable p={p} />
