@@ -57,7 +57,8 @@ def test_attach_totals_with_the_band_and_labels():
     block = at_open.attach(items, EST, NOW, {"o1": 0.12})
     assert block["label"] == "RESEARCH" and block["legs_valued"] == 2 and block["legs_not_valued"] == 1
     assert items[1]["at_open"] == {"rupees": 150.0, "range_rupees": [75.0, 225.0], "basis": at_open.BASIS["EQUITY"],
-                                   "label": "RESEARCH", "gap_pct": 0.6}
+                                   "label": "RESEARCH", "gap_pct": 0.6,
+                                   "assumption": at_open.BETA_ASSUMPTION}
     assert "at_open" not in items[2] and "unavailable" in items[3]["at_open"]
     lo, hi = block["range_rupees"]
     assert lo < block["rupees"] < hi
@@ -98,3 +99,133 @@ def test_the_at_open_line_appears_with_the_approximate_basis():
     assert block["status"] == "OK" and block["rupees"] == 400.0 and block["range_rupees"] == [150.0, 650.0]
     assert (block["label"], block["basis_source"], eq["at_open"]["label"]) == ("RESEARCH · APPROXIMATE", approx,
                                                                               "RESEARCH · APPROXIMATE")
+
+
+# ── owner 5 Nov 2026 (live 01:55: legs_valued 0 / legs_not_valued 4 off-market) ─────────────────────────────────────
+OFF = datetime(2026, 11, 5, 1, 55, tzinfo=IST)
+APPROX = {**EST, "label": "RESEARCH · APPROXIMATE", "implied_gap_pct": 1.7, "range_pct": [0.7, 2.7],
+          "basis_source": "KITE_PREVIOUS_CLOSE (approximate: not taken at the NSE close)",
+          "line": "GIFT NIFTY implies open ~+1.7% (approximate basis from Kite's previous GIFT close, not the NSE close; "
+                  "range +0.7..+2.7%, not scored yet) · RESEARCH · APPROXIMATE"}
+
+
+def held(**kw):
+    """An owner's leg as the positions read shows it off-market: no collector LTP, no entry IV."""
+    return {"id": "n1", "status": "OPEN", "kind": "OPTION", "side": "BUY", "quantity": 65, "ltp": 519.6,
+            "underlying": "NIFTY", "underlying_ltp": None,
+            "underlying_reason": "data collector underlying LTP is missing or not positive",
+            "strike": 23450.0, "option_type": "CE", "expiry": "2026-11-24", **kw}
+
+
+def market_data(indices=None, quotes=None, pending=()):
+    calls = []
+
+    def handler(request):
+        calls.append((request.url.path, request.url.params.get_list("symbols")))
+        if request.url.path == at_open.INDICES_PATH:
+            return httpx.Response(200, json={"indices": indices or []})
+        return httpx.Response(200, json={"quotes": quotes or {}, "pending": list(pending), "missing": []})
+    return httpx.MockTransport(handler), calls
+
+
+def test_iv_solver_lives_in_option_facts_and_round_trips():
+    rate = option_facts.load_config()["model"]["risk_free_rate"]
+    years = option_facts.years_between(OFF, datetime(2026, 11, 24).date())
+    price = option_facts.bs_price(23700, 23450, years, 0.14, rate, "CE")
+    assert abs(option_facts.implied_vol(price, 23700, 23450, years, rate, "CE") - 0.14) < 1e-6
+    assert option_facts.implied_vol(1.0, 23700, 23450, years, rate, "CE") is None   # below intrinsic: no IV
+
+
+def test_off_market_leg_is_valued_from_the_last_close_and_the_iv_of_its_own_price():
+    """Old code: 'underlying price, strike or expiry unknown' (then 'no implied volatility') for every held leg."""
+    item = held()
+    spots = {"NIFTY": {"price": 23700.0, "source": "NIFTY last-session close 2026-11-04 (market-data)"}}
+    block = at_open.attach([item], APPROX, OFF, {"n1": None}, spots)
+    out = item["at_open"]
+    assert block["legs_valued"] == 1 and block["legs_not_valued"] == 0 and out["rupees"] > 0
+    assert out["inputs"]["spot"] == 23700.0 and "last-session close" in out["inputs"]["spot_source"]
+    assert out["inputs"]["iv_source"] == at_open.IV_FROM_PRICE and 0.01 < out["inputs"]["iv"] < 3.0
+    assert "assumption" not in out and block["legs_assumed_beta"] == 0       # NIFTY moves by its own gap
+    lo, hi = out["range_rupees"]
+    assert lo < out["rupees"] < hi and out["label"] == "RESEARCH · APPROXIMATE"
+    assert block["line"] == APPROX["line"]
+
+
+def test_entry_iv_wins_over_the_solved_one_and_a_live_spot_over_the_close():
+    item = held(underlying_ltp=23800.0)
+    at_open.attach([item], APPROX, OFF, {"n1": 0.12}, {"NIFTY": {"price": 23700.0, "source": "close"}})
+    assert item["at_open"]["inputs"] == {"spot": 23800.0, "spot_source": "live underlying quote (data collector)",
+                                         "iv": 0.12, "iv_source": at_open.IV_ENTRY}
+
+
+def test_stock_and_bank_index_legs_carry_the_beta_one_assumption():
+    mm = held(id="m1", underlying="M&M", strike=3000.0, quantity=400, ltp=95.0)
+    bank = held(id="b1", underlying="BANKNIFTY", strike=55700.0, quantity=30, ltp=900.0)
+    spots = {"M&M": {"price": 3050.0, "source": "M&M last traded price (market-data quote)"},
+             "BANKNIFTY": {"price": 55500.0, "source": "BANKNIFTY last-session close 2026-11-04 (market-data)"}}
+    block = at_open.attach([mm, bank], APPROX, OFF, {}, spots)
+    assert block["legs_valued"] == 2 and block["legs_assumed_beta"] == 2
+    assert mm["at_open"]["assumption"] == bank["at_open"]["assumption"] == at_open.BETA_ASSUMPTION
+
+
+def test_no_spot_keeps_the_reason_from_market_data():
+    item = held()
+    block = at_open.attach([item], APPROX, OFF, {}, {"NIFTY": {"reason": "previous session is being loaded"}})
+    assert block["legs_not_valued"] == 1
+    assert item["at_open"]["unavailable"] == ("underlying price, strike or expiry unknown: previous session is being "
+                                              "loaded")
+
+
+def test_spot_reader_reads_index_closes_and_stock_prices_from_market_data_once_a_minute():
+    transport, calls = market_data(nifty_rows(), {"NSE:M&M": {"last_price": 3050.0}})
+    clock = iter([0.0, 30.0])
+    reader = at_open.SpotReader("http://market-data:8004", transport, clock=lambda: next(clock))
+    got = reader.get({"NIFTY", "BANKNIFTY", "M&M"})
+    assert got["NIFTY"]["price"] == 23700.0 and "2026-11-04" in got["NIFTY"]["source"]
+    assert got["BANKNIFTY"]["price"] == 55500.0 and got["M&M"]["price"] == 3050.0
+    assert sorted(path for path, _ in calls) == [at_open.INDICES_PATH, at_open.QUOTES_PATH]
+    assert [symbols for path, symbols in calls if path == at_open.QUOTES_PATH] == [["NSE:M&M"]]
+    reader.get({"NIFTY", "M&M"})
+    assert len(calls) == 2                                   # kept for CACHE_SECONDS
+
+
+def nifty_rows():
+    return [{"symbol": "NIFTY", "last": 23700.0, "last_session": {"date": "2026-11-04", "close": 23700.0}},
+            {"symbol": "BANKNIFTY", "last": 55500.0, "last_session": {"date": "2026-11-04", "close": 55500.0}}]
+
+
+def test_spot_reader_does_not_keep_a_quote_market_data_is_still_fetching():
+    transport, calls = market_data([], {}, pending=["NSE:M&M"])
+    clock = iter([0.0, 1.0])
+    reader = at_open.SpotReader("http://market-data:8004", transport, clock=lambda: next(clock))
+    assert "still fetching" in reader.get({"M&M"})["M&M"]["reason"]
+    reader.get({"M&M"})
+    assert len(calls) == 2
+
+
+def test_needed_spots_names_only_open_options_without_a_live_underlying():
+    items = [held(), held(id="x", underlying="M&M", underlying_ltp=3000.0), held(id="c", status="CLOSED"),
+             {"id": "e", "status": "OPEN", "kind": "EQUITY", "quantity": 1, "ltp": 10.0}]
+    assert at_open.needed_spots(items) == {"NIFTY"}
+
+
+def test_entry_charges_are_estimated_when_fills_were_never_stored():
+    """Owner 5 Nov 2026 (live: every card 'Risk not known', reason 'entry charges unknown ... (fills or costs.yaml
+    unavailable)' on a carried NIFTY 23450 CE with average 519.60 x 65). Old code: entry None, so risk_at_stop None."""
+    from option_charges import load_costs
+    from shared.contracts import daily_budget
+    from trades import fills_basis
+    costs = load_costs()
+    old = fills_basis.open_leg_charges("OPTION", "NRML", "BUY", None, None, None, None, costs, exchange="NFO",
+                                       tradingsymbol="NIFTY26NOV23450CE")
+    assert old["entry"] is None                              # no estimate asked: unknown stays unknown
+    paid = fills_basis.open_leg_charges("OPTION", "NRML", "BUY", None, None, None, None, costs, exchange="NFO",
+                                        tradingsymbol="NIFTY26NOV23450CE", estimate_value=519.6 * 65)
+    one = fills_basis.charges("OPTION", "NRML", 519.6 * 65, 0.0, [519.6 * 65], costs, exchange="NFO",
+                              tradingsymbol="NIFTY26NOV23450CE")["total"]
+    assert paid["entry"] == one and paid["entry"] > 0 and paid["entry_basis"] == "ESTIMATE"
+    assert paid["reason"].startswith("estimate:")
+    at = daily_budget.leg_at_stop({"name": "NIFTY NOV 23450 CE", "kind": "OPTION", "side": "BUY", "exchange": "NFO",
+                                   "tradingsymbol": "NIFTY26NOV23450CE", "current_stop": 594.3, "avg_entry": 519.6,
+                                   "open_quantity": 65, "entry_charges": paid["entry"]}, costs)
+    assert at["pnl_at_stop"] is not None and at["reason"] is None

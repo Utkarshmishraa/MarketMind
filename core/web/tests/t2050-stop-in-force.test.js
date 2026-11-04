@@ -8,7 +8,7 @@ import {createRequire} from 'node:module';
 import {describe, expect, it} from 'vitest';
 import {chartKpis} from '../components/chart/chart-kpis.js';
 import {tradeLines} from '../components/chart/model.js';
-import {entryStopOf, openRowLevels, ruleLevels, stopSourceWord} from '../components/personal/model.js';
+import {entryStopOf, ruleLevels, stopDistance, stopSourceWord} from '../components/personal/model.js';
 import {keyCards, priceLadder} from '../components/personal/plain.js';
 
 const require = createRequire(import.meta.url);
@@ -72,16 +72,15 @@ describe('T-2050 one stop in force on every reader', () => {
   });
 
   it('Trades: the row and the Stop card show the stop in force; a USER_PLAN source is "your stop", not "no stop"', () => {
-    const levels = openRowLevels(TRADE);
-    expect(levels.find(l => l.key === 'stop')).toMatchObject({value: '120.00', secondary: 'GTT'});
-    expect(levels.find(l => l.key === 'trail')).toMatchObject({label: 'Rule trail', value: '150.60'});
+    expect(stopDistance(TRADE)).toMatchObject({text: 'Stop 120.00 · 21.1% away', title: 'Stop in force · your broker GTT stop'});   // owner 5 Nov: the card's stop line
     const card = keyCards(TRADE, {open: true, now: NOW}).find(c => c.key === 'stop');
     expect(card.value).toBe('120.00');
     expect(card.sub).toContain('Rule trail 150.60 (not in force)');
     expect(priceLadder(TRADE, {open: true}).map(r => r.label)).toEqual(expect.arrayContaining(['Stop', 'Rule trail']));
     expect(stopSourceWord('USER_PLAN')).toBe('your stop');
     const own = {...TRADE, level_sources: {...SOURCES, in_force: {stop: 125, source: 'USER_PLAN'}}, risk_now: {stop: 125, stop_source: 'USER_PLAN'}};
-    expect(openRowLevels(own).find(l => l.key === 'stop')).toMatchObject({value: '125.00', title: 'Stop in force · your stop'});
+    expect(stopDistance(own)).toMatchObject({title: 'Stop in force · your stop'});
+    expect(stopDistance(own).text).toMatch(/^Stop 125\.00 · /);
   });
 });
 

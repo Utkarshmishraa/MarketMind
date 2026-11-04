@@ -19,9 +19,9 @@ describe('T-2196: My trades leads every list', () => {
 
   it('Trades: after the close the open positions stay above Closed today', () => {
     expect(pageOrder('trades', 'closed')[0]).toBe('closedToday');   // the phase order alone would put it first
-    expect(orderSections('trades', 'closed', () => 'info')).toEqual(['open', 'carried', 'closedToday']);   // old code: closedToday first
-    // a carried leg at its stop (act) still leads the open ones, inside the own-trades group
-    expect(orderSections('trades', 'session', id => (id === 'carried' ? 'act' : 'info'))).toEqual(['carried', 'open', 'closedToday']);
+    expect(orderSections('trades', 'closed', () => 'info')).toEqual(['open', 'closedToday']);   // old code: closedToday first
+    // owner 5 Nov: one Open list (carried legs are a chip on the card, not a section); an act Closed today stays below it
+    expect(orderSections('trades', 'session', id => (id === 'closedToday' ? 'act' : 'info'))).toEqual(['open', 'closedToday']);
   });
 
   it('Charts: the rail starts with My trades, above the other Desk lanes (T-2340: the indices are in the pick bar)', () => {
@@ -32,7 +32,7 @@ describe('T-2196: My trades leads every list', () => {
 
   it('the rule is one table and a stable split', () => {
     expect(Object.keys(OWN_TRADES_FIRST).sort()).toEqual(['chart', 'trades']);
-    expect(ownTradesFirst('trades', ['closedToday', 'carried', 'open'])).toEqual(['carried', 'open', 'closedToday']);
+    expect(ownTradesFirst('trades', ['closedToday', 'open'])).toEqual(['open', 'closedToday']);
     expect(ownTradesFirst('desk', ['watch', 'done', 'decide'])).toEqual(['watch', 'done', 'decide']);   // no own-trades lane
     expect(ownTradesFirst('options', ['a', 'b'])).toEqual(['a', 'b']);   // a page with no own-trades list is unchanged
   });

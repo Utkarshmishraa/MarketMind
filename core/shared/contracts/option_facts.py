@@ -140,6 +140,23 @@ def bs_gamma(spot: float, strike: float, years: float, vol: float, rate: float) 
     return _pdf(d1) / (spot * vol * math.sqrt(years))
 
 
+def implied_vol(price: float, spot: float, strike: float, years: float, rate: float, side: str) -> float | None:
+    """Black-Scholes implied volatility (a fraction) solved from an option's price by bisection between 1 % and 300 %;
+    None when the price lies outside that band (or the contract has expired). The ONE solver of the trading code
+    (ideas' staged levels, the backtest tools and trades' expected open share it; was ideas.ideas.options)."""
+    low, high = 0.01, 3.0
+    if years <= 0 or not bs_price(spot, strike, years, low, rate, side) <= price <= bs_price(
+            spot, strike, years, high, rate, side):
+        return None
+    for _ in range(80):
+        mid = (low + high) / 2
+        if bs_price(spot, strike, years, mid, rate, side) < price:
+            low = mid
+        else:
+            high = mid
+    return (low + high) / 2
+
+
 def bs_theta_per_day(spot: float, strike: float, years: float, vol: float, rate: float, side: str) -> float:
     """Calendar-day theta in premium points (negative = value lost per day to time decay)."""
     d1, d2 = _d1_d2(spot, strike, years, vol, rate)

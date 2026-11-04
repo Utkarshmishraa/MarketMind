@@ -9,7 +9,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 vi.mock('next/navigation', () => ({usePathname: () => '/dashboard', useRouter: () => ({push: () => {}})}));
 
 import MarketPanel from '../components/shell/MarketPanel.jsx';
-import {giftView, indicesView} from '../components/shell/market-panel.js';
+import {giftView, indicesView, openWords} from '../components/shell/market-panel.js';
 import {phaseCardView} from '../components/dashboard/PhaseCard.jsx';
 import {atOpenText} from '../components/personal/model.js';
 
@@ -23,7 +23,7 @@ describe('the strip GIFT NIFTY row and implied open', () => {
     const v = giftView(OK);
     expect(v.row).toMatchObject({name: 'GIFT NIFTY', short: 'GIFT Nifty', last: '25,200.00', change: '▲ +0.40%', ageState: 'gift'});
     expect(v.row.title).toContain('change since the last NSE close');
-    expect(v.implied).toMatchObject({text: OK.short_line, label: 'RESEARCH'});
+    expect(v.implied).toMatchObject({text: 'open ~+0.4%', label: 'RESEARCH'});   // owner 5 Nov: few words, the line is the tooltip
   });
 
   it('no estimate: the last GIFT price with no change and no line; the reason is the row title', () => {
@@ -60,7 +60,8 @@ describe('the strip GIFT NIFTY row and implied open', () => {
 
   it('the strip draws the implied line with its RESEARCH label', () => {
     const html = renderToStaticMarkup(<MarketPanel status={{indices: {indices: [], vix: {current: 12.5}, gift_nifty: OK}}} now={Date.parse('2026-11-05T03:00:00Z')} risk={null} />);
-    expect(html).toMatch(/data-testid="gift-implied"[^>]*>.*implies open ~\+0\.4% \(range \+0\.1\.\.\+0\.7%, error ±0\.3% from 6 sessions\).*RESEARCH/);
+    expect(html).toMatch(/data-testid="gift-implied"[^>]*>.*open ~\+0\.4%.*RESEARCH/);
+    expect(html).not.toMatch(/data-testid="gift-implied"[^>]*>[^<]*range/);
     expect(html).toMatch(/data-index="GIFT NIFTY"/);
   });
 });
@@ -96,13 +97,21 @@ describe('Dashboard Morning brief line', () => {
 });
 
 describe('Trades expected-open words', () => {
-  it('the Tracker figure and band in words, with the label', () => {
+  it('owner 5 Nov: the Tracker figure and band in few words; the basis and the reason are the tooltip', () => {
     expect(atOpenText({rupees: 4200, range_rupees: [2100, 6300], label: 'RESEARCH', basis: 'delta + gamma'}))
-      .toEqual({text: 'At the expected open: ~+₹4,200 (range +₹2,100..+₹6,300)', label: 'RESEARCH', title: 'delta + gamma'});
-    expect(atOpenText({rupees: -350.4, range_rupees: null, label: 'RESEARCH'}).text).toBe('At the expected open: ~−₹350');
-    expect(atOpenText({unavailable: 'no implied volatility for this leg', label: 'RESEARCH'}).text)
-      .toBe('At the expected open: not estimated (no implied volatility for this leg)');
+      .toMatchObject({valued: true, text: 'At open ≈ +₹4,200 (+₹2,100..+₹6,300)', label: 'RESEARCH', tone: 'up'});
+    expect(atOpenText({rupees: -350.4, range_rupees: null, label: 'RESEARCH · APPROXIMATE'}).text).toBe('At open ≈ −₹350 · approx');
+    const no = atOpenText({unavailable: 'no implied volatility for this leg', label: 'RESEARCH'});
+    expect(no).toMatchObject({valued: false, text: 'At open —'});          // old: "At the expected open: not estimated (...)"
+    expect(no.title).toContain('no implied volatility for this leg');
     expect(atOpenText(null)).toBeNull();
     expect(atOpenText({rupees: null, label: 'RESEARCH'})).toBeNull();
+  });
+  it('the strip and the Trades total say the implied open in few words (one reader); the full line is the tooltip', () => {
+    const approx = {...OK, label: 'RESEARCH · APPROXIMATE', implied_gap_pct: 1.7, basis_source: 'KITE_PREVIOUS_CLOSE (approximate: not taken at the NSE close)'};
+    expect(openWords(approx)).toBe('open ~+1.7% · approx');
+    expect(openWords(OK)).toBe('open ~+0.4%');
+    expect(openWords({status: 'NO_BASIS'})).toBeNull();
+    expect(giftView(approx).implied).toMatchObject({text: 'open ~+1.7% · approx', title: expect.stringContaining(approx.line)});
   });
 });

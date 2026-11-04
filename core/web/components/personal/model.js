@@ -382,9 +382,9 @@ export function buildLanes({positions, trades, now = Date.now()} = {}) {
   }
   const exitAt = row => row.p.exit_at || row.p.closed_at || row.p.expired_at;
   const sortExit = (a, b) => (Date.parse(exitAt(b)) || 0) - (Date.parse(exitAt(a)) || 0);
+  // owner 5 Nov 02:08 ("Needs you, open and carried... all are same"): ONE open list; a carried leg is a chip on its card
   return {
-    carried: open.filter(r => r.p.carried),
-    open: open.filter(r => !r.p.carried),
+    open,
     closedToday: closedRows.filter(r => istDay(exitAt(r)) === today).sort(sortExit),
     earlier: closedRows.filter(r => istDay(exitAt(r)) !== today).sort(sortExit),
   };
@@ -460,54 +460,75 @@ export function underlyingLine(p = {}, now = Date.now()) {
   if (spot == null) {
     const reason = p.underlying_reason || 'your trade record has no underlying quote for this leg';
     const shortReason = reason === 'market data collector quote has not been captured' ? 'quote not captured' : reason;
-    return {text: `${name} spot not available · ${shortReason}`, listText: 'Spot not available · quote missing', title: `${name} spot not available: ${reason}`};
+    return {text: `${name} spot not available · ${shortReason}`, title: `${name} spot not available: ${reason}`};
   }
   const stamp = p.underlying_as_of ? Date.parse(p.underlying_as_of) : NaN;
   const reading = timestampAge(p.underlying_as_of, Number(now));
   const seconds = reading.seconds;
   const age = seconds == null ? 'age not known' : `${ageText(seconds, Number(now))}${seconds < 86400 ? ' ago' : ''}`;
-  const shortAge = reading.title ? '0 s' : seconds == null ? 'age —' : ageText(seconds, Number(now));
   const source = p.underlying_source || 'source not known';
   const timestamp = Number.isFinite(stamp) ? istStamp(stamp, true) : 'timestamp unavailable';
   const ageReason = seconds == null ? ` · ${p.underlying_reason || 'your trade record has no time for the underlying quote'}` : '';
-  return {text: `${name} spot ${exactMoney(spot)} · ${age}`, listText: `Spot ${exactMoney(spot)} · ${shortAge}`, title: reading.title || `${name} spot: underlying price, not the option premium · ${source} · ${timestamp}${ageReason}`};
+  return {text: `${name} spot ${exactMoney(spot)} · ${age}`, title: reading.title || `${name} spot: underlying price, not the option premium · ${source} · ${timestamp}${ageReason}`};
 }
 
-/**
- * T-532 (T-529 V3): the levels column of an open row, details left / levels right: average entry, current stop, T1 and
- * trade R now. A missing value says why in its title, never a zero.
- */
-export function openRowLevels(p = {}) {
-  // T-2050 / T-2513: the stop in force (your plan > your GTT > MIA rule) with its source, a tighter MIA trail as its own
-  // labelled item (never the stop; 26 Oct: GTT 120 vs trail 150.60) and MIA's targets: lib/position-levels.js positionLevels
-  const lv = levelReaders.positionLevels(p);
-  const {value: t1, broker} = target1Today(p);   // T-2622: one reader of today's Target 1 (the advice chip compares with it)
-  const stop = num(lv.stop), r = num(p.risk_now?.r_multiple_now);
-  const lvWhy = lv.status && lv.status !== 'AVAILABLE' ? `Rule levels ${UNAVAILABLE}` : 'no rule target';
-  return [
-    {key: 'avg', label: 'Avg', value: isNum(p.avg_price) ? fixed(p.avg_price) : DASH, title: isNum(p.avg_price) ? 'Average of the lots still open (oldest lots sold first)' : `Average of the lots still open ${UNKNOWN}`},
-    {key: 'stop', label: 'Stop', value: stop != null ? fixed(stop) : 'none', tone: stop != null ? undefined : 'act', ...(stop != null && lv.word ? {secondary: lv.word} : {}),
-      title: stop != null ? `Stop in force · ${stopSourceWord(lv.source)}` : 'No stop set: risk and trade R cannot be measured'},
-    ...(lv.trail ? [{key: 'trail', label: lv.trail.word, value: fixed(lv.trail.stop), tone: 'mute', title: `${lv.trail.word}: tighter than the stop in force, for reference only (not the stop)`}] : []),
-    {key: 't1', label: 'T1', value: t1 != null ? fixed(t1) : DASH, title: t1 != null ? `Target 1 (${broker ? 'broker GTT trigger' : 'rule'})` : lvWhy},
-    {key: 'r', label: 'R', value: r != null ? fmtRMultiple(r) : DASH, tone: r == null || r === 0 ? undefined : r > 0 ? 'up' : 'down', title: r != null ? 'trade R now, from the stop recorded at entry' : `trade R ${UNKNOWN}: no stop recorded at entry`},
-  ];
+// Owner 5 Nov 2026 02:00-02:06 ("redesign these cards for better layout and visibility"; "target and stop card already
+// show most of the details"): an open leg's list card is glance-and-pick only. Name + ONE urgency chip, the P&L and the
+// price now, ONE line that says whether to act (distance to the stop in force, the money at risk there), the expected
+// change at the open when it is valued, and chips only for a near expiry or an MIS square-off. Entry, targets, trade R,
+// product and the expiry date live in the detail panel (Targets & stop, Now, Your plan and GTT). A missing value is "—"
+// or nothing, with its reason in the tooltip, never a sentence on the card. Segment-generic: buy and sell, options,
+// futures and stocks (the side sets the direction).
+export const NEAR_EXPIRY_SESSIONS = 3;   // owner 5 Nov: the expiry chip shows only from 3 sessions before the expiry
+const sentenceCase = w => { const t = String(w || '').toLowerCase(); return t ? t.charAt(0).toUpperCase() + t.slice(1) : t; };
+
+/** The stop line of a list card: "Stop 594.30 · 4.4% away" (act when the Tracker said near, crit when passed). */
+export function stopDistance(p = {}) {
+  // the stop in force as Targets & stop shows it (lib/position-levels.js, T-2050); the money at it from tradeRisk
+  const risk = tradeRisk(p), lv = levelReaders.positionLevels(p);
+  const stop = num(lv.stop) ?? risk.stop, source = num(lv.stop) != null ? lv.source : risk.source;
+  if (stop == null) return {text: 'No stop', tone: 'act', title: risk.title, risk};
+  const ltp = num(p.ltp), sell = String(p.side || '').toUpperCase() === 'SELL' || num(p.quantity) < 0;
+  const passed = ltp != null && (sell ? ltp > stop : ltp < stop);
+  const away = ltp ? ((sell ? stop - ltp : ltp - stop) / ltp) * 100 : null;
+  const words = passed ? 'passed' : away != null ? `${fixed(Math.abs(away), 1)}% away` : '';
+  return {text: `Stop ${fixed(stop)}${words ? ` · ${words}` : ''}`, tone: passed ? 'crit' : hasEventType(p, 'STOP_NEAR') ? 'act' : undefined,
+    title: `Stop in force · ${stopSourceWord(source)}`, risk};
 }
 
-/**
- * T-2507 C (design 8.2 Open row, 8.4 items 1-2): an open row's money at risk at its stop (lib/open-risk.js tradeRisk), the
- * Zerodha MIS square-off time for an intraday (MIS) leg on today's session (lib/market-calendar.js squareOffOf: a special
- * session's own cited time, never a hard-coded one) and the days to expiry of an option or a future (expiryWords on the
- * served session calendar). Segment-generic: option buy and sell, futures and stocks.
- */
-export function openRowFacts(p = {}, ctx = {}) {
+/** The money at the stop in a few words: "₹4,200 at risk" / "keeps ₹1,800"; null (reason in `title`) when not known. */
+export function riskWords(risk) {
+  if (risk.state === 'ok') return {text: `${sentenceMoney(risk.value)} at risk`, tone: 'crit', title: risk.title};
+  if (risk.state === 'locked') return {text: `keeps ${sentenceMoney(-risk.value)}`, tone: 'up', title: risk.title};
+  return null;
+}
+
+/** The chips a list card may add: an expiry within NEAR_EXPIRY_SESSIONS sessions, an MIS square-off today. */
+export function cardChips(p = {}, ctx = {}, chip = {}) {
   const today = istDay(ctx.now ?? Date.now());
   const expiry = /^\d{4}-\d{2}-\d{2}/.test(String(p.expiry || '')) ? String(p.expiry).slice(0, 10) : null;
   const info = expiry && today ? expiryInfo({expiry, today, sessionDays: ctx.config?.schedule?.session_days}) : null;
+  const left = Number.isInteger(info?.sessionsLeft) ? info.sessionsLeft - (info.todayOpen === false ? 0 : 1) : null;
+  const out = [];
+  if (info?.known && chip.why !== 'expires' && (info.isExpiryDay || (left != null && left <= NEAR_EXPIRY_SESSIONS))) {
+    out.push({key: 'expiry', text: expiryWords(info).replace(/ · .*$/, ''), tier: info.isExpiryDay ? 'action' : 'info', title: expiryWords(info)});
+  }
   const so = String(p.product || '').toUpperCase() === 'MIS' && today ? squareOffOf(ctx.config, today, p.kind) : null;
-  return {risk: tradeRisk(p), expiry: info ? expiryWords(info) : null, expiresToday: Boolean(info?.isExpiryDay),
-    squareOff: so ? {text: so.time ? `Square-off ${so.time}` : 'Square-off time not known',
-      title: so.time ? `Zerodha MIS square-off${so.special ? ` (${so.special.name || 'special session'})` : ''}: an MIS leg still open then is closed by the broker` : so.reason} : null};
+  if (so) out.push({key: 'squareOff', text: so.time ? `Square-off ${so.time}` : 'Square-off —', tier: 'action',
+    title: so.time ? `Zerodha MIS square-off${so.special ? ` (${so.special.name || 'special session'})` : ''}: an MIS leg still open then is closed by the broker` : so.reason});
+  return out;
+}
+
+/** An open leg's list card (see above): every figure is the Tracker's; nothing here is computed into a decision. */
+export function openCardView(p = {}, ctx = {}, chip = {}) {
+  const priceStatus = positionPriceStatus(p, ctx.priceQuote, ctx.now);
+  const stop = stopDistance(p);
+  return {
+    urgent: chip.tier && chip.tier !== 'info' ? {word: sentenceCase(chip.word), tier: chip.tier, title: chip.title} : null,
+    now: {text: isNum(p.ltp) ? exactMoney(p.ltp) : DASH, stale: Boolean(priceStatus.stale),
+      title: [isOption(p) ? 'Premium now' : 'Price now', priceStatus.text, priceStatus.title].filter(Boolean).join(' · ')},
+    stop, risk: riskWords(stop.risk), atOpen: atOpenText(p.at_open), chips: cardChips(p, ctx, chip),
+  };
 }
 
 export function rowView(row, ctx = {}) {
@@ -518,18 +539,8 @@ export function rowView(row, ctx = {}) {
   if (row.kind === 'open') {
     const qty = num(p.quantity), lot = num(p.lot_size);
     const lots = qty != null && lot ? `${fmtInt(Math.abs(qty) / lot)} lot${Math.abs(qty) / lot === 1 ? '' : 's'}` : qty != null ? `qty ${fmtInt(Math.abs(qty))}` : DASH;
-    const priceStatus = positionPriceStatus(p, ctx.priceQuote, ctx.now);
-    return {name, product, chip, priceTitle: priceStatus.title, metric: exactMoney(openPnlOf(p), {sign: true}), metricValue: openPnlOf(p),
-      sub: [p.side, lots, `${isOption(p) ? 'Premium' : 'LTP'} ${fixed(p.ltp)} · ${priceStatus.text}`].filter(Boolean).join(' · '),
-      underlying: isOption(p) ? underlyingLine(p, ctx.now) : null,
-      facts: openRowFacts(p, ctx),
-      atOpen: atOpenText(p.at_open),   // T-2764: expected change at the GIFT NIFTY implied open (RESEARCH)
-      levels: openRowLevels(p).map(level => {
-        if (level.key !== 'avg') return level;
-        const basis = kitePositionLine(ctx.kite, p);
-        const k = ctx.kite?.bySymbol?.[String(p.tradingsymbol || '').toUpperCase()];
-        return basis ? {...level, secondary: `Kite ${fixed(k.avg)}`, secondaryTitle: basis} : level;
-      })};
+    return {name, product, chip, metric: sentenceMoney(openPnlOf(p), {sign: true}), metricValue: openPnlOf(p),
+      sub: [p.side, lots, product].filter(Boolean).join(' · '), card: openCardView(p, ctx, chip)};
   }
   // net trade R (T-400); a Tracker without r_net still sends the gross multiple, labelled as gross
   const r = isNum(p.r_net) ? `${fmtTradeR(p.r_net)} net` : isNum(p.r_multiple) ? `${fmtTradeR(p.r_multiple)} gross` : `trade R ${UNKNOWN}`;
@@ -826,16 +837,26 @@ export function kiteBreakdown(reconcile, positionsBody) {
 
 
 /**
- * T-2764 (owner 4 Nov): the words of a held leg's (or the whole book's) expected change at the GIFT NIFTY implied open,
- * as the Tracker served it (trades.at_open: delta + gamma for options, beta 1 for futures and equity; every figure is the
- * server's): "At the expected open: ~+₹4,200 (range +₹2,100..+₹6,300)" with its label (RESEARCH until the estimate is
- * proven). An unavailable leg says why; no estimate = null (no line). Advisory only, never an order.
+ * T-2764 (owner 4 Nov; few words 5 Nov 02:00): a held leg's (or the whole book's) expected change at the GIFT NIFTY
+ * implied open, as the Tracker served it (trades.at_open; every figure is the server's): "At open ≈ +₹4,200
+ * (+₹2,100..+₹6,300) · approx" when valued (approx = the estimate's approximate basis), tone up/down; the basis, the
+ * inputs (which price and which IV), the beta assumption and the label are the tooltip. Not valued: {valued: false,
+ * text "At open —"} with the reason as the tooltip (the list card then shows nothing). No estimate = null. Advisory only.
  */
 export function atOpenText(a) {
   if (!a || typeof a !== 'object') return null;
   const label = a.label || 'RESEARCH';
-  if (!isNum(a.rupees)) return a.unavailable ? {text: `At the expected open: not estimated (${a.unavailable})`, label} : null;
+  const approx = /APPROXIMATE/i.test(label);
+  if (!isNum(a.rupees)) {
+    const why = a.unavailable || (a.legs_not_valued ? `${fmtInt(a.legs_not_valued)} held leg${a.legs_not_valued === 1 ? '' : 's'} could not be valued` : '');
+    return why ? {valued: false, text: 'At open —', label, title: [why, label].join(' · ')} : null;
+  }
   const r = Array.isArray(a.range_rupees) && a.range_rupees.length === 2 && a.range_rupees.every(isNum) ? a.range_rupees : null;
-  const range = r ? ` (range ${sentenceMoney(r[0], {sign: true})}..${sentenceMoney(r[1], {sign: true})})` : '';
-  return {text: `At the expected open: ~${sentenceMoney(a.rupees, {sign: true})}${range}`, label, title: a.basis || a.line || ''};
+  const range = r ? ` (${sentenceMoney(r[0], {sign: true})}..${sentenceMoney(r[1], {sign: true})})` : '';
+  const inp = a.inputs || {};
+  const inputs = [inp.spot_source ? `price: ${inp.spot_source}` : '', inp.iv_source ? `IV ${fixed(Number(inp.iv) * 100, 1)}% (${inp.iv_source})` : ''].filter(Boolean).join(' · ');
+  const notValued = isNum(a.legs_not_valued) && a.legs_not_valued > 0 ? `${fmtInt(a.legs_not_valued)} leg${a.legs_not_valued === 1 ? '' : 's'} not valued` : '';
+  return {valued: true, text: `At open ≈ ${sentenceMoney(a.rupees, {sign: true})}${range}${approx ? ' · approx' : ''}`, label,
+    tone: Number(a.rupees) > 0 ? 'up' : Number(a.rupees) < 0 ? 'down' : undefined,
+    title: [a.basis, inputs, a.assumption, notValued, a.line, label, 'advisory only, never an order'].filter(Boolean).join(' · ')};
 }

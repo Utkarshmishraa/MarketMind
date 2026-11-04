@@ -17,7 +17,7 @@ import numpy as np
 
 import shared.session
 from ideas.ideas.equity import DailyContext
-from ideas.ideas.options import implied_vol
+from shared.contracts.option_facts import implied_vol
 from ideas.ideas.series import IST, Bar
 
 

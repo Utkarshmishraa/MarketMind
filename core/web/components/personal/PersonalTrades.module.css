@@ -270,7 +270,6 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .lsub { font-size: 12px; color: var(--mu); }
 .ltags { display: flex; gap: 3px; justify-content: flex-end; }
 .ltags .tag { font-size: 11px; padding: 0 4px; line-height: 16px; }
-.llevels { grid-column: 1 / -1; font-size: 12px; color: var(--mu); }
 .fold { font-size: 12px; color: var(--dim); padding: 2px; flex: none; }
 .range { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; }
 .range input { min-height: 24px; padding: 0 4px; }
@@ -304,9 +303,9 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .alertList li strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   /* T-2220 (live 29 Oct, 384 px): the open row's levels line wraps too (an ellipsis hid its trade R; T-2047 did summaries) */
-  .lrow > .lsub, .lrow > .ltags, .lrow > .llevels { grid-column: 1 / -1; white-space: normal; overflow: visible; text-overflow: clip; }
+  .lrow > .lsub, .lrow > .ltags { grid-column: 1 / -1; white-space: normal; overflow: visible; text-overflow: clip; }
   .lrow > .ltags { flex-wrap: wrap; justify-content: flex-start; }
-  .lrow > .lsub, .lrow > .llevels { overflow-wrap: break-word; }
+  .lrow > .lsub { overflow-wrap: break-word; }
   .alertList li { grid-template-columns: 44px minmax(0, 1fr); }
   .alertList li strong { white-space: normal; overflow: visible; overflow-wrap: break-word; }
   .alertList li > span:last-child { grid-column: 2; }
@@ -319,8 +318,21 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .noteShots { margin-top: 8px; }
 .noteShots summary { cursor: pointer; color: var(--mu); min-height: 32px; display: flex; align-items: center; }
 .inlineHead { display: inline; }
-.lfacts { grid-column: 1 / -1; font-size: 12.5px; }
-.lfacts [data-state="nostop"], .lfacts [data-state="unknown"], .lfacts [data-today] { color: var(--act); }
+/* owner 5 Nov 2026: the open card (PersonalTrades.jsx OpenCard), vertical, sizes from the shared tokens (ui-tokens.css) */
+.ocard { display: flex; flex-direction: column; align-items: stretch; gap: var(--space); }
+.ocard > span { white-space: normal; overflow: visible; text-overflow: clip; }
+.ohead { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--gap); }
+.omoney { display: flex; justify-content: space-between; align-items: baseline; gap: var(--gap); flex-wrap: wrap; }
+.opnl { font-size: var(--f20); font-weight: 700; }
+.onow { font-size: var(--f14); color: var(--mu); }
+.onow[data-stale] { color: var(--act); }
+.oline, .oopen { font-size: var(--f12); }
+.oline [data-tone='act'] { color: var(--act); }
+.oline [data-tone='crit'] { color: var(--crit); }
+.oopen { font-weight: 600; }
+.oopen[data-tone='up'] { color: var(--up); }
+.oopen[data-tone='down'] { color: var(--down); }
+.ochips { display: flex; flex-wrap: wrap; gap: var(--space); }
 .listFoot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
 /* T-2604 (tester phone 384x723: CLS 0.33): on a phone the list sits above the trade's cards, so while the trades are read
    the loading line holds the screen; the cards start under the fold and the arriving list moves nothing in view

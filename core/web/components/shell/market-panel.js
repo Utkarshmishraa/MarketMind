@@ -18,6 +18,7 @@ import {dataFreshness} from '../../lib/data-freshness.js';
 import {headerReadiness, kiteItem} from '../../lib/readiness.js';
 import {LAST_SESSION_SOURCE, lastSessionLabel} from '../../lib/last-session';
 import {LAYOUT} from '../../lib/ui-layout.js';
+import {signedNumber} from '../../lib/ui-core/money.js';
 
 // The indices the endpoint serves (read 22 Oct), in panel order, with their plain names. SENSEX is not served (owner:
 // "no SENSEX for now").
@@ -187,9 +188,21 @@ export function giftView(g) {
     title: [`GIFT NIFTY ${q.tradingsymbol || ''} (NSE IX)`.trim(), at ? when : '',
       Number.isFinite(pct) ? since : '', why].filter(Boolean).join(' · '),
   } : null;
-  const implied = g.status === 'OK' && g.short_line ? {text: g.short_line, label: g.label || 'RESEARCH',
-    title: [g.line, g.advisory].filter(Boolean).join(' · ')} : null;
+  const words = openWords(g);
+  const implied = words ? {text: words, label: 'RESEARCH', title: [g.line, g.advisory].filter(Boolean).join(' · ')} : null;
   return {row, implied};
+}
+
+/**
+ * Owner 5 Nov 2026 02:00 (live: the strip and Trades showed the whole estimate sentence): the few words of market-data's
+ * implied NIFTY open, "open ~+1.7% · approx" (approximate basis) or "open ~+0.4%"; the full `line` (basis, range, score)
+ * is the tooltip. ONE reader: the market strip and the Trades expected-open total both call it. null = no estimate.
+ */
+export function openWords(g) {
+  const gap = num(g?.implied_gap_pct);
+  if (!g || g.status !== 'OK' || !Number.isFinite(gap)) return null;
+  const approx = /APPROXIMATE/i.test(`${g.basis_source || ''} ${g.label || ''}`);
+  return `open ~${signedNumber(gap, 1, '%')}${approx ? ' · approx' : ''}`;
 }
 
 /**
