@@ -68,7 +68,7 @@ class Variant:
 def grid() -> list[Variant]:
     """The pre-registered grid (prereg 'families'); order matters only for the first (the reference)."""
     v = [Variant("ORB", "15m", (15,))]
-    v += [Variant("ORB", tf, (w,)) for w in (15, 30) for tf in ("5m", "15m", "30m") if (w, tf) != (15, "15m")]
+    v += [Variant("ORB", tf, (w,)) for w in (30, 15) for tf in ("5m", "15m", "30m") if (w, tf) != (15, "15m")]
     v += [Variant("ORB", tf, (60,)) for tf in ("15m", "30m", "60m")]
     v += [Variant("ORB", tf, (w,), (f,)) for (w, tf) in ((15, "15m"), (30, "30m")) for f in ("WIDTH", "TREND")]
     v += [Variant("PDH", tf) for tf in ("5m", "15m", "30m", "60m", "D")]
