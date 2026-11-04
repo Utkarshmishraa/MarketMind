@@ -42,22 +42,91 @@ def membership_file(symbol):
     return MEMBERSHIP.get(normalized)
 
 
-def catalogue(client=None):
-    """NSE index catalogue from today's Kite instrument list (T-963: the one per-IST-day list in broker_positions;
-    as_of is that list's fetch time, not this call's)."""
-    from src.services import broker_positions
-    listing=broker_positions.instrument_catalogue('NSE',client=client)
+# T-2657 (perf probe 2 Nov: p50 1.8 ms, p95 760 ms): the first catalogue read of a session day, and the first after
+# every restart (the night rest restarts the stack each morning), fetched and parsed the whole NSE instrument dump on
+# the request path. Now the catalogue is built once per instrument-list version (ist_day + as_of), the last good one
+# is kept in memory and on disk, and a read with no current list serves that last good catalogue (labelled STALE when
+# it is an earlier session's) while ONE background rebuild reads the list. Only with nothing stored does a read wait.
+# The list is read as often as before (once per session day, broker_positions' one policy): no extra reads.
+_CATALOGUE_FILE='index_catalogue.json'
+_catalogue_state={'version':None,'result':None,'worker':None}
+
+
+def _catalogue_path():
+    from src.core.settings import get_settings
+    return get_settings().data_dir/_CATALOGUE_FILE
+
+
+def _list_version(listing):
+    return (listing['ist_day'],listing['as_of'],len(listing['rows']))
+
+
+def _build_catalogue(listing):
+    """The catalogue of one instrument-list version: built once, kept in memory, written to disk."""
+    version=_list_version(listing)
     with _lock:
-        cached=_cache.get('catalogue')
-        if cached and cached[0] is listing:return cached[1]
+        if _catalogue_state['version']==version:return _catalogue_state['result']
     rows=[{'instrument_token':int(row['instrument_token']),'provider_symbol':f"NSE:{row['tradingsymbol']}",
         'symbol':row['tradingsymbol'],'display_name':row.get('name') or row['tradingsymbol'],
         'has_members':membership_file(row['tradingsymbol']) is not None}
         for row in listing['rows'] if row.get('segment')=='INDICES']
     if not rows: raise ValueError('No provider index catalogue')
     result={'indices':rows,'as_of':listing['as_of'],'ist_day':listing['ist_day'],'source':'KITE_INSTRUMENTS','mode':'MONITOR_ONLY'}
-    with _lock:_cache['catalogue']=(listing,result)
+    with _lock:_catalogue_state.update(version=version,result=result)
+    try:
+        path=_catalogue_path();path.parent.mkdir(parents=True,exist_ok=True);tmp=path.with_name(path.name+'.tmp')
+        tmp.write_text(json.dumps({'schema_version':1,**result},ensure_ascii=False),encoding='utf-8');os.replace(tmp,path)
+    except OSError as error:log.warning('index catalogue store not written (%s); served from memory',error)
     return result
+
+
+def _last_catalogue():
+    """The last good catalogue (memory, else the disk copy from before a restart), or None."""
+    with _lock:
+        if _catalogue_state['result'] is not None:return _catalogue_state['result']
+    try:
+        payload=json.loads(_catalogue_path().read_text(encoding='utf-8'))
+        rows=payload['indices']
+        if not rows or not all(isinstance(r,dict) and r.get('symbol') and r.get('provider_symbol') for r in rows):
+            raise ValueError('no valid index rows')
+        result={key:payload[key] for key in ('indices','as_of','ist_day','source','mode')}
+    except FileNotFoundError:return None
+    except (OSError,ValueError,KeyError,TypeError) as error:
+        log.warning('index catalogue store unusable (%s); reading the list again',error);return None
+    with _lock:
+        if _catalogue_state['result'] is None:_catalogue_state['result']=result
+        return _catalogue_state['result']
+
+
+def _rebuild_catalogue():
+    from src.services import broker_positions
+    try:_build_catalogue(broker_positions.instrument_catalogue('NSE'))
+    except Exception as error:log.warning('index catalogue rebuild failed (%s); the last good one is served',error)
+
+
+def _start_catalogue_rebuild():
+    """The one background rebuild: started now, or the one already running."""
+    with _lock:
+        worker=_catalogue_state['worker']
+        if worker is None or not worker.is_alive():
+            worker=threading.Thread(target=_rebuild_catalogue,name='index-catalogue-rebuild',daemon=True)
+            _catalogue_state['worker']=worker;worker.start()
+    return worker
+
+
+def catalogue(client=None):
+    """NSE index catalogue from today's Kite instrument list (T-963: the one per-IST-day list in broker_positions;
+    as_of is that list's fetch time, not this call's). With no current list it never waits while a last good
+    catalogue exists (T-2657): that one is served, STALE when an earlier session's, while one rebuild runs."""
+    from src.services import broker_positions
+    listing=broker_positions.cached_instrument_catalogue('NSE')
+    if listing is not None:return _build_catalogue(listing)
+    last=_last_catalogue()
+    if last is None:   # nothing stored anywhere (first run): the read waits for the list once
+        return _build_catalogue(broker_positions.instrument_catalogue('NSE',client=client))
+    _start_catalogue_rebuild()
+    if last['ist_day']==broker_positions._list_day():return last
+    return {**last,'quality':'STALE','stale_reason':f"index list from {last['ist_day']}; today's list is being read"}
 
 
 # Index member lists (24 Oct, the post-restart 503): the last good list of each index is kept on disk and served at

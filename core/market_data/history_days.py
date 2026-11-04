@@ -165,9 +165,25 @@ class Piece:
             return Piece(lo, hi, settled, fetched_at, [c for _o, c in pairs], [o for o, _c in pairs])
         kept = [(o, c) for o, c in zip(self.opens, self.candles) if o < lo or o > hi]
         merged = sorted(kept + list(pairs), key=lambda p: p[0])
-        newest = fetched_at if hi >= self.hi else self.fetched_at
-        return Piece(min(lo, self.lo), max(hi, self.hi), max(settled, self.settled), newest,
-                     [c for _o, c in merged], [o for o, _c in merged])
+        # A bar is settled only when the read that holds it came TODAY_TTL_SECONDS after its end. Before, a tail read
+        # moved ``settled`` up to its own clock and ``fetched_at`` forward, so bars read right after they closed were
+        # marked settled without a re-read, and while tail reads kept coming the piece never went stale: the T-1173
+        # late-correction re-read never ran. Now ``settled`` ends before the first bar still unsettled (kept from this
+        # piece or new in the read) and ``fetched_at`` is the read time of the oldest unsettled bar, so the next read
+        # after TODAY_TTL_SECONDS re-reads them once (in the same call as its tail: no extra Kite call).
+        old_unsettled = None
+        if self.settled < self.hi:
+            first = max(self.settled + ONE_S, self.lo)
+            if first < lo:
+                old_unsettled = first                       # unsettled bars before this read's range are kept
+            elif hi < self.hi:
+                old_unsettled = max(first, hi + ONE_S)      # ... or after it
+        new_unsettled = max(settled + ONE_S, lo) if settled < hi else None
+        starts = [s for s in (old_unsettled, new_unsettled) if s is not None]
+        top = max(hi, self.hi)
+        merged_settled = min(starts) - ONE_S if starts else top
+        oldest = self.fetched_at if old_unsettled is not None else fetched_at
+        return Piece(min(lo, self.lo), top, merged_settled, oldest, [c for _o, c in merged], [o for o, _c in merged])
 
 
 def last_possible_bar_end(interval: str, quiet: datetime | None) -> datetime | None:
