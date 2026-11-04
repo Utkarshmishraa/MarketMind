@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `1d2d4550` | 5 Nov 03:40 IST | deploy/gate of 1d2d4550, check passed |
-| broker | `1d2d4550` | 5 Nov 03:40 IST | deploy/gate of 1d2d4550, check passed |
+| ai | `70f90995` | 5 Nov 03:50 IST | deploy/gate of 70f90995, check passed |
+| broker | `70f90995` | 5 Nov 03:50 IST | deploy/gate of 70f90995, check passed |
 | collector | `27c31858` | 5 Nov 01:18 IST | deploy collector 27c31858, check passed |
-| ideas | `1d2d4550` | 5 Nov 03:40 IST | deploy/gate of 1d2d4550, check passed |
-| jobs | `1d2d4550` | 5 Nov 03:40 IST | deploy/gate of 1d2d4550, check passed |
-| market-data | `1d2d4550` | 5 Nov 03:40 IST | deploy/gate of 1d2d4550, check passed |
-| trades | `1d2d4550` | 5 Nov 03:40 IST | deploy/gate of 1d2d4550, check passed |
-| web | `1d2d4550` | 5 Nov 03:40 IST | deploy/gate of 1d2d4550, check passed |
+| ideas | `70f90995` | 5 Nov 03:50 IST | deploy/gate of 70f90995, check passed |
+| jobs | `70f90995` | 5 Nov 03:50 IST | deploy/gate of 70f90995, check passed |
+| market-data | `70f90995` | 5 Nov 03:50 IST | deploy/gate of 70f90995, check passed |
+| trades | `70f90995` | 5 Nov 03:50 IST | deploy/gate of 70f90995, check passed |
+| web | `70f90995` | 5 Nov 03:50 IST | deploy/gate of 70f90995, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 5 Nov 03:50 IST · `70f90995` · deployed, check passed · T-2795
 - 5 Nov 03:40 IST · `1d2d4550` · deployed, check passed · T-2790
 - 5 Nov 03:15 IST · `ff94feb7` · deployed, check passed · every service at ff94feb7; no ticket names this commit
 - 5 Nov 03:02 IST · `a99e737b` · deployed (web), check passed · web at a99e737b; no ticket names this commit
 - 5 Nov 02:57 IST · `eeb3b6e8` · deployed, check passed · T-2654, T-2657, T-2670, T-2671, T-2672, T-2673, T-2789
-- 5 Nov 02:42 IST · `8e1a98ab` · deployed (market-data), check passed · T-2273, T-2639, T-2652
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (76):
+**Open P0/P1 tickets** (78):
 
 - T-1514 P0 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-1121 P1 (in review): a MarketMind page leaks memory in Chrome: one tab grew to 14.9 GB over a trading day (RAM 29.3/31.4 GB, the w…
@@ -53,7 +53,7 @@
 - T-2306 P1 (in review): KT-2 Local development from VS Code: one-click local copy (localhost:3000) with recorded/replay data, debug c…
 - T-2307 P1 (in progress): Playwright to a small browser-only set (owner approved 29 Oct): ~30-40 specs for real-browser behaviour, the…
 - T-2316 P1 (in review): [perf] read risk-day over budget
-- … and 51 more (Development page)
+- … and 53 more (Development page)
 
 **Waits on the owner** (2; the Development page's Needs you rule):
 
