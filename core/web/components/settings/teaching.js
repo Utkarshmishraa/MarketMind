@@ -5,7 +5,7 @@
 export const CHIP_GLOSSARY = [
   ['ENFORCED · never overridable', 'A gate that blocks with no override.', 'fo_ban, quote_vs_levels, expiry and market_session (risk.yaml idea_gate.non_overridable_checks).', 'risk.yaml'],
   ['ENFORCED · override with written reason', 'A gate that blocks unless you write a reason.', 'The reason has a minimum length (risk.yaml idea_gate.min_override_chars) and is logged and reviewed; e.g. the chase limit or the spread.', 'risk.yaml'],
-  ['Advisory', 'Shown, never blocks.', 'Information only: it gates nothing.', 'DECISIONS.md D-006'],
+  ['Advisory', 'Shown, never blocks.', 'Information only: it gates nothing.', 'owner decision: personal limits are advisory'],
   ['Not enforced', 'Shown, and not a protection.', 'No code reads it, or no blocking path does; changing it changes nothing.', 'settings_registry.yaml enforcement'],
 ];
 
