@@ -21,7 +21,9 @@ shared anything (22 Oct live: 5,723 misses, 0 hits). Now:
 - Recent bars of today are re-checked: bars that ended less than ``TODAY_TTL_SECONDS`` before they were fetched are
   served for ``TODAY_TTL_SECONDS`` and then fetched again (the T-1173 late-correction bound, kept), older ones stay.
 - Errors are never stored. An empty answer is stored only for an instrument already known to have bars (a holiday or
-  the empty tail after the close), so an unknown token is asked again next time.
+  the empty tail after the close), so an unknown token is asked again next time. An EMPTY day-candle piece of the
+  previous session (shared.session.previous_session) is not final: it is served for ``TODAY_TTL_SECONDS`` and then
+  asked again (live 5 Nov: Kite answered the 4 Nov day candle with nothing after midnight, held for good before).
 - Pieces are kept on disk in ``history_days.sqlite3`` (SQLite through the shared pool: WAL + busy_timeout), bounded by
   ``INSIGHT_HISTORY_DAYS_MAX_MB`` (least recently used first), and in memory up to ``MAX_MEMORY_CANDLES`` rows. A
   restart reads held days back from disk instead of asking Kite.
@@ -391,7 +393,13 @@ class HistoryDays:
         days = [start.date() + timedelta(days=k) for k in range((end.date() - start.date()).days + 1)]
         await self._ensure_loaded(base, days)
         wall = self._wall()
-        no_bars_after = last_possible_bar_end(interval, self._quiet(self._now()))
+        now = self._now()
+        no_bars_after = last_possible_bar_end(interval, self._quiet(now))
+        # Live Thu 5 Nov 01:37: Kite answered the 4 Nov day candle read with nothing after midnight; that empty piece was
+        # stored as a completed day and served for good, so the last session stayed 3 Nov. An EMPTY day piece of the
+        # previous session (shared.session: it traded, so Kite owes a candle) is served only while fresh
+        # (TODAY_TTL_SECONDS) and then asked again: at most one Kite call per token per TTL until the candle exists.
+        owed = shared.session.previous_session(naive_ist(now).date()) if interval == "day" else None
         held: list = []
         first_missing: datetime | None = None
         last_missing: datetime | None = None
@@ -409,7 +417,10 @@ class HistoryDays:
             if piece is not None:
                 self._pieces.move_to_end(base + (d,))
                 if piece.lo <= need_lo:
-                    covered_to = min(piece.reach(wall), need_hi)
+                    reach = piece.reach(wall)
+                    if d == owed and not piece.candles and wall - piece.fetched_at >= TODAY_TTL_SECONDS:
+                        reach = need_lo - ONE_S             # the owed session's candle: ask Kite again
+                    covered_to = min(reach, need_hi)
                     if covered_to >= need_lo:
                         held.extend(piece.between(need_lo, covered_to))
             if covered_to >= need_hi:
@@ -431,12 +442,12 @@ class HistoryDays:
         # this miss that reaches the bar holding its ``to`` already returns every bar this reader selects (Kite answers
         # every bar with open <= to): the reader joins it.
         reach = last_bar_open(interval, span[1])
-        shared = next((f for lo, hi, f in self._inflight.get(base, ())
+        joined = next((f for lo, hi, f in self._inflight.get(base, ())
                        if lo <= span[0] and (span[1] <= hi or last_bar_open(interval, hi) == reach)
                        and not f.done() and f.get_loop() is asyncio.get_running_loop()), None)
-        if shared is not None:
+        if joined is not None:
             self._outcome(caller, "coalesced", record)
-            fetched = await asyncio.shield(shared)
+            fetched = await asyncio.shield(joined)
         else:
             self._outcome(caller, "misses", record)
             self._count(caller, "upstream_calls")
