@@ -1092,13 +1092,15 @@ def live_variant_rows(ctx, cache, p: dict, lp: dict, times: dict, dev: set[str],
     ranked_symbols = sorted(entries, key=lambda s_: (-len(entries[s_]), s_))[:int(lp["symbols_top_n"])]
     rows: dict = defaultdict(list)
     failed = {}
+    from shared.contracts.kite_names import INDEX_SPOT_NAMES
     for symbol in ranked_symbols:
+        spot = INDEX_SPOT_NAMES.get(symbol, symbol)    # an index idea's symbol is its option root; bars are the spot's
         try:
-            d = build_data(cache.bars("5minute", symbol), dev, lp["min_session_bars"])
+            d = build_data(cache.bars("5minute", spot), dev, lp["min_session_bars"])
             if not d.ts:
                 failed[symbol] = "no development 5-minute bars"
                 continue
-            pricer = Pricer(ctx, symbol, symbol)
+            pricer = Pricer(ctx, symbol, spot)
             for family, side in sorted(families):
                 for tf in tfs:
                     v = Variant("LIVE", tf, (family, side))
