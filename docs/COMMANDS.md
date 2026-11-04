@@ -436,6 +436,11 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --
   T-2736 pre-registered study (development folds; `--holdout` scores the holdout ONCE per pre-registration):
   `python -m backtest.tools.preregistered_study --prereg backtest/studies/t2736_preregistration.json --trades NAME=FILE ... --out <dir>`.
   Off-market only; for a run against the live cache use a throwaway container with the replay-data volume mounted `:ro`.
+- T-2645 coverage report (per symbol x store x interval: first/last bar, sessions vs the shared.session calendar, gap
+  ranges, duplicate / invalid bars, short sessions, split/bonus adjustment check, provenance; read-only, no Kite):
+  `python -m backtest.tools.coverage_report --root <data root> --out <dir> --day <YYYY-MM-DD>` (writes
+  `<day>-backtest-coverage.txt` + `.json`; about 40 minutes for the whole cache; off-market only). The nightly volume
+  copy `local-data/volume-backup/<day>/replay-data/data` is a safe `--root` (Windows `.venv-win` python, `PYTHONPATH=core`).
 - T-2770 strategy matrix by timeframe (the research loop's matrix part once, every slice, live families included;
   writes `<out>/<timeframe>/strategy_matrix_card.json` + `matrix_night.json`, registers nothing):
   `python -m ideas.research_loop matrix --session <YYYY-MM-DD> --out <dir> [--max-minutes 600]`. In a throwaway jobs
