@@ -265,6 +265,26 @@ describe('owner 5 Nov: the open card and the one Open list', () => {
     expect(text(html)).toMatch(/Square-off 15:20/);
     expect(html).not.toMatch(/data-testid="row-levels"|Avg 118\.20/);
   });
+  it('owner 5 Nov: a leg whose fills were never stored shows its estimated P&L on the card, labelled, and in Open P&L', () => {
+    // the trades service's estimate (fills not stored): gross = (621.75 − 519.60) × 65, net if closed now after charges
+    const p = {...T2, ltp: 621.75, avg_price: 519.6, quantity: 65, pnl: null, unrealised: null, fill_count: null,
+      gross_since_entry: 6639.75, gross_since_entry_reason: null,
+      gross_since_entry_basis: 'ESTIMATE_AVERAGE_ENTRY_NO_FILLS: open quantity x (price - average entry (fills not stored)); before charges',
+      net_since_entry: null, net_since_entry_estimate: 6580.12};
+    const c = openCardView(p, {now: NOW, config}, {word: 'OPEN', tier: 'info'});
+    expect(c.pnl).toMatchObject({text: 'estimate'});
+    expect(c.pnl.title).toMatch(/average entry \(fills not stored.*₹6,580/);
+    const lanes = buildLanes({positions: {items: [p]}, trades: {items: []}, now: NOW});
+    const html = renderToStaticMarkup(<PersonalTradesView lanes={lanes} range={{from: D, to: D}} viewed={new Set()} errors={{}}
+      strip={{}} ctx={ctxFor()} />);
+    expect(text(html)).toMatch(/\+₹6,639\.75|\+₹6,640/);
+    expect(html).toMatch(/data-testid="card-pnl-estimate"/);
+    const strip = stripFigures({positions: [p], trades: [], day: {}, now: NOW});
+    expect(strip.open.value).toBe(6639.75);
+    expect(strip.open.sub).toMatch(/1 estimated from the average entry/);
+    // a fills-basis figure carries no estimate label
+    expect(openCardView(T2, {now: NOW, config}, {word: 'OPEN', tier: 'info'}).pnl).toBeNull();
+  });
   it('a stock (CNC) without a stop: "No stop" in act tone, no money, no chips, never ₹0', () => {
     const c = openCardView({...T2, product: 'CNC', kind: 'EQUITY', expiry: null, levels: {status: 'AVAILABLE', stop: null, targets: []}, user_plan: null, risk_now: {stop: null}}, {now: NOW, config});
     expect(c.stop).toMatchObject({text: 'No stop', tone: 'act'});
