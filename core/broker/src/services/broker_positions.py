@@ -347,6 +347,16 @@ def instrument_catalogue(exchange: str, *, client: httpx.Client | None = None, r
         return entry
 
 
+def cached_instrument_catalogue(exchange: str) -> dict | None:
+    """Today's cached list for ``exchange`` (the entry instrument_catalogue returns) or None; never fetches or waits
+    on a fetch in progress (T-2657: a read that must not block uses this, then rebuilds in the background)."""
+    exchange = str(exchange or "").strip().upper()
+    today = _list_day()
+    with _instrument_lock:
+        entry = _instrument_cache.get(exchange)
+    return entry if entry is not None and entry["ist_day"] == today else None
+
+
 def instrument_rows(exchange: str, *, client: httpx.Client | None = None, refresh: bool = False) -> list[dict]:
     """Raw Insight rows of today's list (see instrument_catalogue). Raises InstrumentsUnavailable."""
     return instrument_catalogue(exchange, client=client, refresh=refresh)["rows"]
