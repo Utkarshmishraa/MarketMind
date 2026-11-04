@@ -94,6 +94,24 @@ def score_cell(rows: list[dict], cfg: dict | None = None) -> dict:
     return block
 
 
+def rate_differences(pairs: dict, cfg: dict | None = None) -> dict:
+    """Owner 5 Nov 2026: do two score_cell blocks' target-1-first rates differ? ``pairs`` = {key: (cell a, cell b)};
+    only pairs with both cells OK (n >= min_n) are tested: a pooled two-proportion test each, Holm across the tested
+    pairs at alpha = 1 - ci_level. -> {key: {"p", "p_adjusted", "differs", "diff_pts" (a - b, points)}}; untested
+    keys are absent."""
+    from backtest.baseline import holm, two_proportion_p
+    cfg = cfg or _settings()
+    alpha = round(1.0 - float(cfg.get("ci_level", 0.95)), 6)
+    pvals = {k: (two_proportion_p(a["hits"], a["n"], b["hits"], b["n"]) if a.get("status") == OK and b.get("status") == OK
+                 else None) for k, (a, b) in pairs.items()}
+    out = {}
+    for k, (adjusted, rejected) in holm(pvals, alpha).items():
+        a, b = pairs[k]
+        out[k] = {"p": pvals[k], "p_adjusted": adjusted, "differs": rejected,
+                  "diff_pts": round((a["hit_rate"] - b["hit_rate"]) * 100, 1)}
+    return {"alpha": alpha, "tested": len(out), "pairs": out}
+
+
 def priced_rows(rows: list[dict]) -> list[dict]:
     """The ledger's priced rows: CLOSED with an after-costs result (the one definition: score_cell, type_records)."""
     return [r for r in rows if r["status"] == "CLOSED" and r.get("net_r") is not None]

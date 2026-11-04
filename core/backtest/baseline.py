@@ -57,6 +57,20 @@ def wilson_interval(k: float, n: int, ci_level: float = 0.95) -> list[float] | N
     return [round(max(0.0, centre - half), 4), round(min(1.0, centre + half), 4)]
 
 
+def two_proportion_p(k1: int, n1: int, k2: int, n2: int) -> float | None:
+    """Two-sided p of "the two rates are equal" (pooled two-proportion z test, normal approximation; Agresti,
+    Categorical Data Analysis 3rd ed. section 3.1.3). None when either side is empty or the pooled rate is 0 or 1."""
+    if not n1 or not n2 or n1 <= 0 or n2 <= 0:
+        return None
+    pooled = (k1 + k2) / (n1 + n2)
+    se = math.sqrt(pooled * (1 - pooled) * (1 / n1 + 1 / n2))
+    if se <= 0:
+        return None
+    from statistics import NormalDist
+    z = (k1 / n1 - k2 / n2) / se
+    return round(2 * (1 - NormalDist().cdf(abs(z))), 6)
+
+
 # ── break-even and no-skill ─────────────────────────────────────────────────────────────────────────────────────
 def break_even_rate(rr: float | None) -> float | None:
     """T1-before-stop rate at which a trade with reward/risk ``rr`` has zero expectancy, ignoring costs."""

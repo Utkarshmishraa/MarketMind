@@ -11,14 +11,14 @@
 import {PageLayout} from '@/components/ui';
 import {DeskLiveProvider} from '@/components/desk/DeskLive';
 import {LAYOUT} from '@/lib/ui-layout.js';
-import {AlertCandidates, AlertFlaws} from './AlertReviewSections';
+import {AlertCandidates, AlertFlaws, useAlertCandidates} from './AlertReviewSections';
 import {useResearchLoopCard} from './ResearchLoop';
 import {useTuningSoFarCard} from './TuningProgress';
 import styles from './BacktestScreens.module.css';
 import {provenanceLabel} from '@/lib/ui-core/provenance.js';
 
 export const TUNING_CARD_HELP = Object.freeze({
-  flaws: 'Recorded alerts checked for known flaws (late entry, cost too high and others), with how flagged and other alerts ended on paper.',
+  flaws: 'Recorded alerts checked for known flaws, worst first: how often alerts with each flaw hit target 1 before the stop on paper, against alerts without it.',
   candidates: 'One-setting changes the nightly alert search found that beat today\'s rules on the holdout; you approve or reject each.',
   research: 'Each night the loop retunes every idea type on past data, checks live paper against it and proposes changes for you.',
 });
@@ -27,12 +27,15 @@ export default function BacktestAlertReview() {
   const replay = provenanceLabel('REPLAY / SIMULATED', 'paper');   // T-2642 Part 8: recorded sessions, one label per card
   const tuning = useTuningSoFarCard();
   const research = useResearchLoopCard();
+  // Owner 5 Nov 2026: the flaws card is one column of compact rows (layout.json tuning.flawsW); with no candidate
+  // waiting there is no Tuning candidates card (it stood as a tall empty column): the flaws card ends "None waiting"
+  const candidates = useAlertCandidates();
   const cards = [
     tuning,
-    {id: 'flaws', title: 'Alert flaws', urgency: 'info', provenance: replay, w: 2, help: TUNING_CARD_HELP.flaws,
-      body: <section aria-label="Alert flaws"><AlertFlaws limit={LAYOUT.tuning.flawsInCard} /></section>,
+    {id: 'flaws', title: 'Alert flaws', urgency: 'info', provenance: replay, w: LAYOUT.tuning.flawsW, help: TUNING_CARD_HELP.flaws,
+      body: <section aria-label="Alert flaws"><AlertFlaws limit={LAYOUT.tuning.flawsInCard} candidatesNone={candidates.none} /></section>,
       footer: 'Recorded sessions only · no live change', detail: <><p className={styles.line}>Recorded sessions only; nothing here changes a live rule.</p><AlertFlaws /></>},
-    {id: 'candidates', title: 'Tuning candidates', urgency: 'info', provenance: replay, help: TUNING_CARD_HELP.candidates,
+    candidates.none ? null : {id: 'candidates', title: 'Tuning candidates', urgency: candidates.view?.cards.length ? 'watch' : 'info', provenance: replay, help: TUNING_CARD_HELP.candidates,
       body: <section aria-label="Tuning candidates"><AlertCandidates /></section>},
     research ? {...research, help: TUNING_CARD_HELP.research} : null,
   ].filter(Boolean);
