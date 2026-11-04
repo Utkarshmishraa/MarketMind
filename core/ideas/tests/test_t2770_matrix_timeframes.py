@@ -180,3 +180,15 @@ def test_by_timeframe_rows_prefer_the_newest_night_then_the_committed_study_and_
     assert set(rows30[0]) >= {"timeframe", "variant", "status", "selection_r", "oos_r", "label", "source"}
     assert [r["variant"] for r in tf["rows"] if r["timeframe"] == "D"] == ["NIFTY BANK|ST(7,4)|D"]
     assert all("rows" not in s for s in out["studies"])                 # the rows travel once, in by_timeframe
+
+
+def test_the_performance_read_carries_the_by_timeframe_block_beside_the_paper_matrix(tmp_path):
+    from ideas import performance
+    from ideas.paper_ledger import PaperLedger
+    ledger = PaperLedger(tmp_path / "x-paper-ledger.sqlite3")
+    night = {"schema": rl.SCHEMA, "session": "2026-11-05", "built_at": NOW.isoformat(), "matrix": {"timeframes": [
+        {"timeframe": "60m", "state": "DONE", "rows": rl.matrix_rows(sm.card_json(_report("60m", ["NIFTY BANK|PDH|60m"])))}]}}
+    rl.write_body(ledger, night)
+    block = performance._by_timeframe(ledger)
+    assert block["label"] == "MODELLED / RESEARCH" and block["rows"][0]["timeframe"] == "60m"
+    assert block["rows"][0]["source"] == "nightly 2026-11-05"

@@ -15,9 +15,25 @@ import own from './BacktestScreens.module.css';
 const SLOW = {staleTime: 60_000, refetchInterval: 300_000, retry: false, refetchOnWindowFocus: false};
 export const TUNING_HELP = 'What tuning has tried so far: nightly searches, offline studies and your decisions. A change reaches live cards only after you approve it.';
 
-const withLines = rows => rows.map(x => (x.lines?.length ? {...x, detail: <>
+const withLines = rows => rows.map(x => (x.timeframes ? {...x, detail: <TimeframeTable tf={x.timeframes} />} : x.lines?.length ? {...x, detail: <>
   <p className={own.line}>{x.sentence}</p>
   <ul className={own.list}>{x.lines.map(l => <li key={l} className={own.line}>{l}</li>)}</ul></>} : x));
+
+/** T-2770: the by-timeframe rows (MODELLED / RESEARCH) with their timeframe column; shared with Paper > Performance. */
+export function TimeframeTable({tf}) {
+  if (!tf) return null;
+  return <section aria-label="By timeframe" data-testid="timeframe-table">
+    <p className={own.line}><b>By timeframe</b> · {tf.label}: {tf.counts.join('; ')}</p>
+    <ul className={own.rows}>
+      <li className={`${own.head} ${own.tfrow}`} aria-hidden="true"><span>Timeframe</span><span>Idea</span><span>Earlier years</span><span>Newest years</span><span>Verdict</span></li>
+      {tf.rows.map(x => <li key={x.key} className={`${own.row} ${own.tfrow}`} data-testid="timeframe-row" data-timeframe={x.timeframe} title={x.sentence}>
+        <span className={own.num}>{x.timeframe}</span><span className={own.name}>{x.what}</span>
+        <span className={own.fig}>{x.earlier}</span><span className={own.fig}>{x.newest}</span><span className={own.dim}>{x.status}</span>
+      </li>)}
+    </ul>
+    <p className={own.line}>{tf.note}</p>
+  </section>;
+}
 
 export function useTuningSoFarCard() {
   const q = useQuery({queryKey: ['orchestrator', RESEARCH_LOOP_PATH],
@@ -34,5 +50,6 @@ export function useTuningSoFarCard() {
     detail: <div data-testid="tuning-so-far-detail">
       {rows.map(x => <section key={x.key}><p className={own.line}><b>{x.label}</b>: {x.sentence}</p>
         {x.lines?.length ? <ul className={own.list}>{x.lines.map(l => <li key={l} className={own.line}>{l}</li>)}</ul> : null}</section>)}
+      <TimeframeTable tf={v.timeframes} />
     </div>};
 }

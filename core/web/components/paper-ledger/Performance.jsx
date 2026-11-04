@@ -11,6 +11,8 @@ import {usePerformance, useResearchSummary} from '@/hooks/usePerformance';
 import {provenanceLabel} from '@/lib/ui-core/provenance.js';
 import {confirmationRows, fetchOutcomeRecords, otherBlocks, recordItems, summaryLines, typeRows} from './performance-model';
 import own from '@/components/backtesting/BacktestScreens.module.css';
+import {TimeframeTable} from '@/components/backtesting/TuningProgress';
+import {timeframeModel} from '@/components/backtesting/tuning-progress';
 
 const ROWS_IN_CARD = 6;
 // T-2642 Part 8: the one vocabulary's label (lib/ui-core/provenance.js), on each card and in each row drawer
@@ -135,6 +137,7 @@ export function usePerformanceCards() {
         footer: 'After costs, 1 lot',
         detail: <>{rows.length ? <><TypeRows rows={rows} /><MatrixLegend /></> : null}
           {others.map(o => <p key={o.key} className={own.line} data-testid={`performance-${o.key}`}><Chip tone="info">{o.label}</Chip> {o.text}</p>)}
+          <TimeframeTable tf={ok ? timeframeModel(matrix.data.by_timeframe) : null} />
           <p className={own.line}>{matrix.data?.note}</p></>};
   const checkCard = {id: 'performance-checks', title: 'What each check adds', provenance: PAPER, urgency: 'info', help: PERFORMANCE_HELP.checks,
     body: ok ? <ConfirmationRows rows={checks} /> : <p className={own.line}>{matrix.isPending ? 'Loading…' : 'No check recorded yet.'}</p>,

@@ -27,6 +27,7 @@ T-2733: the daily summary view also carries that session's morning research repo
 from __future__ import annotations
 
 import json
+import logging
 import os
 from datetime import date, timedelta
 from statistics import median
@@ -36,6 +37,7 @@ from ideas.outcome_records import (FAILURES, STATES, UNTRIGGERED_STATES, ensure_
 from ideas.paper_ledger import LIVE, PaperLedger
 
 SCHEMA = "performance/1"
+_log = logging.getLogger(__name__)
 LABEL = "PAPER / SIMULATED"
 NOTE = ("Decision support only: paper results of MarketMind's own ideas (1 lot, the paper ledger's fills and costs), "
         "never an order and never your trades. Replay and the modelled backtest are shown apart, never mixed in.")
@@ -269,6 +271,19 @@ def _ledger_key(ledger: PaperLedger) -> tuple:
 _CACHE: dict = {}
 
 
+def _by_timeframe(ledger: PaperLedger) -> dict:
+    """T-2770: the strategy matrix by timeframe (ideas/tuning_progress.timeframe_rows: the research loop's nightly
+    slices, else the committed study), MODELLED / RESEARCH beside the paper matrix, never mixed into a paper row."""
+    try:
+        from backtest import study_results
+        from ideas import research_loop, tuning_progress
+        return tuning_progress.timeframe_rows(research_loop.read_bodies(ledger, 30), study_results.read_all())
+    except Exception as exc:  # noqa: BLE001 - the block says it is unreadable; the paper matrix still answers
+        _log.warning("performance_by_timeframe_unreadable error=%s", type(exc).__name__)
+        return {"label": "MODELLED / RESEARCH", "status": "UNAVAILABLE", "rows": [], "timeframes": [],
+                "reason": f"by-timeframe research unreadable ({type(exc).__name__})"}
+
+
 def performance_view(ledger: PaperLedger, backtest_source=None, cfg: dict | None = None) -> dict:
     """GET /api/ideas/performance. Read only; recomputed only when the ledger file changed."""
     envelope = {"schema": SCHEMA, "label": LABEL, "basis": "PAPER", "simulated": True, "decision_support_only": True,
@@ -295,7 +310,8 @@ def performance_view(ledger: PaperLedger, backtest_source=None, cfg: dict | None
                        "REPLAY": ({"label": "REPLAY / SIMULATED (current rule version)", **matrix(replay, cfg)}
                                   if replay else {"label": "REPLAY / SIMULATED", "status": "UNAVAILABLE",
                                                   "reason": "no REPLAY run stored"}),
-                       "MODELLED_BACKTEST": backtest_families(backtest_source)}}
+                       "MODELLED_BACKTEST": backtest_families(backtest_source)},
+            "by_timeframe": _by_timeframe(ledger)}
     if backtest_source is None and cfg is None:
         _CACHE.update(key=key, view=view)
     return view
