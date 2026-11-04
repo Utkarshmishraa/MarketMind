@@ -43,7 +43,8 @@ def _captured(monkeypatch, call):
         out = call()
     finally:
         monkeypatch.setattr(sqlite3, "connect", real)
-    found = [s for s in seen if s.startswith("SELECT status, COUNT(*)")]
+    # T-2195: the grouped read is wrapped in one json_group_object row (ideas.sqlite_rows); the plan is the same query's
+    found = [s for s in seen if "SELECT status, COUNT(*)" in s]
     assert len(found) == 1, seen
     return out, found[0]
 

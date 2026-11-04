@@ -60,6 +60,12 @@ ONE_S = timedelta(seconds=1)
 TODAY_TTL_SECONDS = shared.session.BAR_SETTLE_SECONDS
 MAX_MEMORY_CANDLES = 300_000    # ~100 MB worst case as Python lists; least recently used pieces leave memory first
 MAX_EXACT_ENTRIES = 1024        # ambiguous-edge windows kept whole (T-1173 rules)
+# Runtime review 4 Nov item 15 (market-data 610-623 MB of its 640 MB after the close on 3 and 4 Nov): the exact-window
+# cache was bounded by entries only. The after-close history fetch (replay-lab: ~984 distinct day / 5-minute windows
+# ending yesterday 16:00, never asked twice) filled it with ~1,000 windows of a few hundred candles each, kept for good
+# (~353 bytes per held candle measured on Python 3.11). It is now also bounded by candles, least recently used first;
+# an eviction only costs the next identical read a Kite call, so no answer changes. UNCALIBRATED (~35 MB).
+MAX_EXACT_CANDLES = 100_000
 OUTCOME_WORD = {"hits": "hit", "coalesced": "coalesced", "misses": "miss"}   # T-1976: a read's upstream record
 MAX_CALLERS = 32                # distinct caller tags counted separately (the rest count as "other")
 DEFAULT_MAX_DISK_MB = 256.0     # INSIGHT_HISTORY_DAYS_MAX_MB; 23 Oct replay: ~1.6 MB per 94 session minutes of decisions reads
@@ -265,7 +271,8 @@ class DiskStore:
 
 class HistoryDays:
     def __init__(self, path: Path | None = None, *, max_disk_bytes: int | None = None,
-                 max_memory_candles: int = MAX_MEMORY_CANDLES, wall=time.time, now=lambda: datetime.now(IST),
+                 max_memory_candles: int = MAX_MEMORY_CANDLES, max_exact_candles: int = MAX_EXACT_CANDLES,
+                 wall=time.time, now=lambda: datetime.now(IST),
                  quiet=None):
         if max_disk_bytes is None:
             try:
@@ -273,7 +280,7 @@ class HistoryDays:
             except ValueError:
                 max_disk_bytes = int(DEFAULT_MAX_DISK_MB * 1e6)
         self.disk = DiskStore(path, max_disk_bytes) if path is not None else None
-        self.max_memory_candles = max_memory_candles
+        self.max_memory_candles, self.max_exact_candles = max_memory_candles, max_exact_candles
         self._wall, self._now = wall, now
         self._quiet = quiet or shared.session.quiet_since   # now -> the close that began the quiet spell, or None (T-1716)
         self._pieces: OrderedDict[tuple, Piece] = OrderedDict()     # (token, interval, oi, day) -> Piece
@@ -282,11 +289,12 @@ class HistoryDays:
         self._loaded: set[tuple] = set()                            # (token, interval, oi, day) looked up on disk
         self._inflight: dict[tuple, list[tuple[datetime, datetime, asyncio.Future]]] = {}
         self._exact: OrderedDict[tuple, tuple[float | None, list]] = OrderedDict()
+        self._exact_candles = 0
         self._exact_inflight: dict[tuple, asyncio.Future] = {}
         self.counters = {"requests": 0, "hits": 0, "misses": 0, "coalesced": 0, "upstream_calls": 0,
                          "upstream_errors": 0, "day_piece_hits": 0, "day_pieces_fetched": 0, "stored": 0,
                          "empty_not_stored": 0, "exact_window": 0, "exact_hits": 0, "disk_loads": 0,
-                         "disk_errors": 0, "memory_evicted": 0, "rechecks": 0, "readjusted": 0}
+                         "disk_errors": 0, "memory_evicted": 0, "exact_evicted": 0, "rechecks": 0, "readjusted": 0}
         self._rechecked: dict[tuple, date] = {}                     # (token, interval, oi) -> session re-read (T-2636)
         self.by_caller: dict[str, dict[str, int]] = {}
 
@@ -304,11 +312,11 @@ class HistoryDays:
     def stats(self) -> dict:
         disk = self.disk
         return {**self.counters, "entries": len(self._pieces), "candles": self._candles,
-                "exact_entries": len(self._exact),
+                "exact_entries": len(self._exact), "exact_candles": self._exact_candles,
                 "disk": None if disk is None else {"path": disk.path.name, "bytes": disk.bytes,
                                                    "max_bytes": disk.max_bytes, "evicted": disk.evicted},
                 "by_caller": {name: dict(row) for name, row in sorted(self.by_caller.items())},
-                "limits": {"max_memory_candles": self.max_memory_candles, "today_ttl_seconds": TODAY_TTL_SECONDS,
+                "limits": {"max_memory_candles": self.max_memory_candles, "max_exact_candles": self.max_exact_candles, "today_ttl_seconds": TODAY_TTL_SECONDS,
                            "complete_grace_seconds": HISTORY_COMPLETE_GRACE_SECONDS,
                            "keyed_by": "token, interval, oi, day"}}
 
@@ -509,7 +517,7 @@ class HistoryDays:
         self._loaded = {k for k in self._loaded if k[0] != token}
         self._known = {k for k in self._known if k[0] != token}
         for key in [k for k in self._exact if k[0] == token]:
-            self._exact.pop(key, None)
+            self._exact_drop(key)
         if self.disk is not None:
             try:
                 await self.disk.run(self.disk.drop_token, token)
@@ -575,6 +583,11 @@ class HistoryDays:
             return False
         return TODAY_TTL_SECONDS if end.date() >= now.date() else None
 
+    def _exact_drop(self, key: tuple) -> None:
+        entry = self._exact.pop(key, None)
+        if entry is not None:
+            self._exact_candles -= len(entry[1])
+
     async def _exact_get(self, key: tuple, interval: str, end: datetime, fetch, caller: str,
                          record: dict | None = None) -> list:
         self.counters["exact_window"] += 1
@@ -586,7 +599,7 @@ class HistoryDays:
                 self.counters["exact_hits"] += 1
                 self._outcome(caller, "hits", record)
                 return list(candles)
-            self._exact.pop(key, None)
+            self._exact_drop(key)
         task = self._exact_inflight.get(key)
         if task is not None and not task.done() and task.get_loop() is asyncio.get_running_loop():
             self._outcome(caller, "coalesced", record)
@@ -601,10 +614,14 @@ class HistoryDays:
                 except BaseException:
                     self.counters["upstream_errors"] += 1
                     raise
-                if policy is not False and candles:
+                if policy is not False and candles and len(candles) <= self.max_exact_candles:
+                    self._exact_drop(key)
                     self._exact[key] = (None if policy is None else self._wall() + policy, candles)
-                    while len(self._exact) > MAX_EXACT_ENTRIES:
-                        self._exact.popitem(last=False)
+                    self._exact_candles += len(candles)
+                    while len(self._exact) > MAX_EXACT_ENTRIES or self._exact_candles > self.max_exact_candles:
+                        _gone, (_expires, gone) = self._exact.popitem(last=False)
+                        self._exact_candles -= len(gone)
+                        self.counters["exact_evicted"] += 1
                 return candles
             task = asyncio.ensure_future(run())
             self._exact_inflight[key] = task

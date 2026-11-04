@@ -16,6 +16,8 @@ import pytest
 from ideas.ideas.store import IdeaStore
 
 DAY = "2026-10-28"
+# T-2300: the list's page read, wrapped as one JSON row (ideas.sqlite_rows.rows_at_once); its plan is the inner read's
+ROWS = """SELECT json_group_array(json_array(_n, CASE WHEN typeof("payload_json")"""
 
 
 def _plan(conn: sqlite3.Connection, sql: str, args=()) -> str:
@@ -47,8 +49,8 @@ def _captured(monkeypatch, call, prefix: str) -> list[str]:
 
 
 def test_the_ideas_list_reads_by_session_and_entry_time_through_an_index(store, monkeypatch):
-    by_day = _captured(monkeypatch, lambda: store.ideas(session=DAY, limit=50), "SELECT payload_json FROM ideas")
-    newest = _captured(monkeypatch, lambda: store.ideas(limit=50), "SELECT payload_json FROM ideas")
+    by_day = _captured(monkeypatch, lambda: store.ideas(session=DAY, limit=50), ROWS)
+    newest = _captured(monkeypatch, lambda: store.ideas(limit=50), ROWS)
     conn = sqlite3.connect(store.database_path)
     day_plan, newest_plan = _plan(conn, by_day[0]), _plan(conn, newest[0])
     conn.close()

@@ -13,6 +13,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterable, Iterator
 from ideas import clock as clk
+from ideas.sqlite_rows import SchemaCache, rows_at_once
 
 STATUSES = ("PENDING_APPROVAL", "APPROVED", "REJECTED", "HELD_BACKTEST", "INFO_ONLY", "ALERT_ONLY", "LAPSED")
 # T-225 Batch 3 (risk.yaml backtest_gate.mode: enforce only): HELD_BACKTEST = an idea event the backtest gate held
@@ -121,6 +122,14 @@ class Inbox:
 
     def __init__(self, database_path: Path, test: bool = False) -> None:
         self.database_path, self.test = Path(database_path), test
+        self._schema = SchemaCache()   # T-2195: columns re-read only when the schema version moves
+
+    def _rows(self, conn: sqlite3.Connection, where: str, order: str, params=(), tail: str = "",
+              tail_params=()) -> list[dict]:
+        """T-2195 / T-2274: every column of the matching rows in ONE sqlite3 step (ideas.sqlite_rows: one GIL hand-off
+        per row made a 100-row list 0.2-1 s while another thread of the process ran)."""
+        return rows_at_once(conn, "notification_inbox", self._schema.names(conn, "notification_inbox"), where=where,
+                            order=order, params=params, tail=tail, tail_params=tail_params)
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -333,8 +342,7 @@ class Inbox:
         with self.connect() as conn:
             for start in range(0, len(ids), 500):
                 chunk = ids[start:start + 500]
-                for row in conn.execute(f"SELECT * FROM notification_inbox WHERE event_id IN ({','.join('?' * len(chunk))})",
-                                        chunk):
+                for row in self._rows(conn, f"event_id IN ({','.join('?' * len(chunk))})", "rowid", chunk):
                     found[row["event_id"]] = self._row(row)
         return found
 
@@ -346,17 +354,16 @@ class Inbox:
         with self.connect() as conn:
             for start in range(0, len(ids), 500):
                 chunk = ids[start:start + 500]
-                for row in conn.execute("SELECT event_id, status FROM notification_inbox WHERE event_id IN"
-                                        f" ({','.join('?' * len(chunk))})", chunk):
+                for row in rows_at_once(conn, "notification_inbox", ["event_id", "status"], order="rowid",
+                                        where=f"event_id IN ({','.join('?' * len(chunk))})", params=chunk):
                     found[row["event_id"]] = row["status"]
         return found
 
-    @staticmethod
-    def _visible(conn: sqlite3.Connection, include_quarantined: bool) -> str:
+    def _visible(self, conn: sqlite3.Connection, include_quarantined: bool) -> str:
         """T-365: SQL condition hiding REPLAYED_INTO_LIVE rows (empty when shown or the column does not exist)."""
         if include_quarantined:
             return ""
-        columns = {row[1] for row in conn.execute("PRAGMA table_info(notification_inbox)")}
+        columns = set(self._schema.names(conn, "notification_inbox"))
         return "(provenance IS NULL OR provenance <> 'REPLAYED_INTO_LIVE')" if "provenance" in columns else ""
 
     def items(self, status: str | None = None, category: str | None = None, limit: int = 50,
@@ -369,9 +376,8 @@ class Inbox:
         with self.connect() as conn:
             visible = self._visible(conn, include_quarantined)
             clauses += [visible] if visible else []
-            where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-            rows = conn.execute(f"SELECT * FROM notification_inbox {where} ORDER BY COALESCE(event_at, received_at) DESC,"
-                                " rowid DESC LIMIT ?", (*values, limit)).fetchall()
+            rows = self._rows(conn, " AND ".join(clauses), "COALESCE(event_at, received_at) DESC, rowid DESC", values,
+                              "LIMIT ?", (limit,))
         return [self._row(row) for row in rows]
 
     def select(self, *, statuses: Iterable[str], categories: Iterable[str] | None = None,
@@ -396,25 +402,26 @@ class Inbox:
         with self.connect() as conn:
             visible = self._visible(conn, include_quarantined)
             clauses += [visible] if visible else []
-            rows = conn.execute(f"SELECT * FROM notification_inbox WHERE {' AND '.join(clauses)}"
-                                f" ORDER BY COALESCE(event_at, received_at) {order}, rowid {order} LIMIT ?",
-                                (*values, limit)).fetchall()
+            rows = self._rows(conn, " AND ".join(clauses), f"COALESCE(event_at, received_at) {order}, rowid {order}",
+                              values, "LIMIT ?", (limit,))
         return [self._row(row) for row in rows]
 
     def counts(self, include_quarantined: bool = False) -> dict[str, int]:
         with self.connect() as conn:
             visible = self._visible(conn, include_quarantined)
-            rows = conn.execute("SELECT status, COUNT(*) AS n FROM notification_inbox"
-                                + (f" WHERE {visible}" if visible else "") + " GROUP BY status").fetchall()
-        return {row["status"]: row["n"] for row in rows}
+            text = conn.execute("SELECT json_group_object(status, n) FROM (SELECT status, COUNT(*) AS n"
+                                " FROM notification_inbox" + (f" WHERE {visible}" if visible else "")
+                                + " GROUP BY status)").fetchone()[0]   # T-2195: one sqlite3 step
+        return json.loads(text)
 
     def pending_by_segment(self) -> dict[str, int]:
         """PENDING_APPROVAL only: ALERT_ONLY, LAPSED, HELD_BACKTEST and INFO_ONLY are never counted as pending."""
         with self.connect() as conn:
             visible = self._visible(conn, False)
-            rows = conn.execute("SELECT segment, COUNT(*) AS n FROM notification_inbox WHERE status='PENDING_APPROVAL'"
-                                + (f" AND {visible}" if visible else "") + " GROUP BY segment").fetchall()
-        found = {row["segment"]: row["n"] for row in rows}
+            text = conn.execute("SELECT json_group_array(json_array(segment, n)) FROM (SELECT segment, COUNT(*) AS n"
+                                " FROM notification_inbox WHERE status='PENDING_APPROVAL'"
+                                + (f" AND {visible}" if visible else "") + " GROUP BY segment)").fetchone()[0]
+        found = {segment: n for segment, n in json.loads(text)}   # T-2195: one sqlite3 step
         return {segment: found.get(segment, 0) for segment in SEGMENTS}
 
     def decide(self, event_id: str, approve: bool, note: str = "", snapshot: dict | None = None,
