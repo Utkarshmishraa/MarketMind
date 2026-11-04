@@ -11,6 +11,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 
 const used = {paper: 0, outside: 0};
 vi.mock('@/hooks/useBacktest', () => ({useBacktestFamilies: () => globalThis.__families}));
+vi.mock('@/components/backtesting/ResearchLoop', () => ({useResearchLoopCard: () => null}));   // T-2733 (own test)
 vi.mock('@/hooks/usePaperLedger', () => ({usePaperLedger: kind => { used.paper += 1; return globalThis.__paper?.[kind] || {data: undefined, isError: false, isPending: true}; }}));
 vi.mock('@/components/desk/Monitored', () => ({useMonitoredCard: () => ({id: 'monitored', title: 'Monitored ideas', urgency: 'info'})}));   // T-2687 (own test)
 vi.mock('@/hooks/usePerformance', () => ({usePerformance: () => ({data: undefined, isError: false, isPending: true}),   // T-2642 (own test)

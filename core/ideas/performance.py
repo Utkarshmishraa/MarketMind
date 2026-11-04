@@ -22,6 +22,7 @@ against all of them (the base trigger) and against those that failed it.
 Research summary (the after-close job ``outcome_records`` writes it into the ledger file's ``research_summaries``):
 counts by stage, the top idea types by net expectancy, the top 5 failure reasons, failures by regime, paper vs backtest
 drift per type, and what improved / deteriorated against the earlier sessions. The local AI may only rephrase it.
+T-2733: the daily summary view also carries that session's morning research report (ideas/research_loop.py).
 """
 from __future__ import annotations
 
@@ -246,7 +247,7 @@ def backtest_families(source=None) -> dict:
     except Exception as exc:  # noqa: BLE001 - unreadable backtest: stated, never zero
         return {"status": "UNAVAILABLE", "reason": f"backtest summary unreadable ({type(exc).__name__})", "families": []}
     families = [{k: f.get(k) for k in ("family", "side", "trades", "expectancy_rs", "expectancy_ci", "t1_rate",
-                                       "certification", "from_session", "to_session")}
+                                       "certification", "from_session", "to_session", "by_regime")}
                 for f in (summary or {}).get("families") or []]
     return {"status": "OK" if families else (summary or {}).get("state") or "EMPTY",
             "reason": (summary or {}).get("reason"), "config_version": (summary or {}).get("shown_version"),
@@ -451,4 +452,10 @@ def summary_view(ledger: PaperLedger, kind: str = "daily", period: str | None = 
     if row is None:
         return {**base, "status": "UNAVAILABLE", "reason": f"no {kind} summary stored" + (f" for {period}" if period else ""),
                 "periods": periods}
-    return {**base, "status": "OK", "periods": periods, **json.loads(row[0])}
+    body = json.loads(row[0])
+    # T-2733: the morning research report of the research loop (same file, table research_loop), beside the summary
+    if kind == "daily":
+        from ideas.research_loop import body_of
+        night = body_of(ledger, body.get("session") or "")
+        body["research_loop"] = (night or {}).get("report")
+    return {**base, "status": "OK", "periods": periods, **body}

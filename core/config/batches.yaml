@@ -600,6 +600,27 @@ jobs:
     max_retries: 0          # one run per strategy per night; the next night tries again
     kite_heavy: true        # CPU work beside the live stack: also deferred inside the live window
 
+  - name: research_loop
+    # T-2733 (owner 2 Nov: the system backtests, tunes and reports by itself; the owner only approves): ideas/research_loop.py
+    # in three steps, in order: (1) the T-1154 bounded search (backtest.tools.param_search) on DEVELOPMENT folds of each
+    # family x side, least recently searched first, inside --max-minutes for the night (preparation counts) and
+    # --max-trials new variants per family, resumable, the holdout never loaded, stopped at the change freeze; (2) live
+    # paper vs the replay of the same sessions / the backtest per family x side x regime (drift, Benjamini-Hochberg);
+    # (3) the morning research report and the CANDIDATE changes, into the paper-ledger file (table research_loop).
+    # Listed after the backtest run / certification (it reads their trades file and figures) and outcome_records (the
+    # paper record), before chain_summary. Nothing applies without the owner's approval (Backtest > Research loop).
+    # Local data only, no Kite call, never an order. Budgets UNCALIBRATED (2 Nov night: 120 trials/family, dev only).
+    module: ideas.research_loop
+    args: ["night", "--session", "{session}", "--max-minutes", "60", "--max-trials", "120"]
+    schedule: {after_close_minutes: 30, hold: night}   # in the after-close chain; never inside the market-day hold
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 4500   # the 60-minute budget plus one family's overrun and the report
+    max_retries: 0          # resumable: the next night continues where this one stopped
+    kite_heavy: true        # CPU beside the live stack: under the live-window guard
+    config_error_exit_codes: [2]   # idea database not found
+    require_output: false          # a night with nothing new to search is a normal result
+
   - name: chain_summary
     # T-2063 (owner 26 Oct): the chain's LAST job. Checks every job's recorded result for the session, writes ONE
     # summary (state folder chain/<session>.json + latest.json: ok / failed / waiting / not run, when it ended, and "the

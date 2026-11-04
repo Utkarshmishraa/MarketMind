@@ -7,6 +7,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 
 vi.mock('@/hooks/useBacktest', () => ({useBacktestFamilies: () => globalThis.__families}));
+vi.mock('@/components/backtesting/ResearchLoop', () => ({useResearchLoopCard: () => null}));   // T-2733 (own test)
 vi.mock('@/components/ui', () => ({
   useDrawer: () => ({open: () => {}, close: () => {}, openId: null}),
   Chip: ({children}) => <b>{children}</b>,
