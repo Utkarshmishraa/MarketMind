@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `1d2d4550` | 5 Nov 03:36 IST | deploy/gate of 1d2d4550 (record says deploying) |
-| broker | `1d2d4550` | 5 Nov 03:36 IST | deploy/gate of 1d2d4550 (record says deploying) |
+| ai | `1d2d4550` | 5 Nov 03:40 IST | deploy/gate of 1d2d4550, check passed |
+| broker | `1d2d4550` | 5 Nov 03:40 IST | deploy/gate of 1d2d4550, check passed |
 | collector | `27c31858` | 5 Nov 01:18 IST | deploy collector 27c31858, check passed |
-| ideas | `1d2d4550` | 5 Nov 03:36 IST | deploy/gate of 1d2d4550 (record says deploying) |
-| jobs | `1d2d4550` | 5 Nov 03:36 IST | deploy/gate of 1d2d4550 (record says deploying) |
-| market-data | `1d2d4550` | 5 Nov 03:36 IST | deploy/gate of 1d2d4550 (record says deploying) |
-| trades | `1d2d4550` | 5 Nov 03:36 IST | deploy/gate of 1d2d4550 (record says deploying) |
-| web | `1d2d4550` | 5 Nov 03:36 IST | deploy/gate of 1d2d4550 (record says deploying) |
+| ideas | `1d2d4550` | 5 Nov 03:40 IST | deploy/gate of 1d2d4550, check passed |
+| jobs | `1d2d4550` | 5 Nov 03:40 IST | deploy/gate of 1d2d4550, check passed |
+| market-data | `1d2d4550` | 5 Nov 03:40 IST | deploy/gate of 1d2d4550, check passed |
+| trades | `1d2d4550` | 5 Nov 03:40 IST | deploy/gate of 1d2d4550, check passed |
+| web | `1d2d4550` | 5 Nov 03:40 IST | deploy/gate of 1d2d4550, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 5 Nov 03:40 IST · `1d2d4550` · deployed, check passed · T-2790
 - 5 Nov 03:15 IST · `ff94feb7` · deployed, check passed · every service at ff94feb7; no ticket names this commit
 - 5 Nov 03:02 IST · `a99e737b` · deployed (web), check passed · web at a99e737b; no ticket names this commit
 - 5 Nov 02:57 IST · `eeb3b6e8` · deployed, check passed · T-2654, T-2657, T-2670, T-2671, T-2672, T-2673, T-2789
 - 5 Nov 02:42 IST · `8e1a98ab` · deployed (market-data), check passed · T-2273, T-2639, T-2652
-- 5 Nov 02:38 IST · `0bc742ae` · deployed, check passed · every service at 0bc742ae; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (76):

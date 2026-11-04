@@ -40,14 +40,20 @@ def test_each_level_of_the_table_gets_its_underlying_level():
     at_open.attach_underlying_at([item], NOW, {"n1": 0.1442}, spots)
     out = item["underlying_at"]
     assert out["name"] == "NIFTY" and out["label"] == "model estimate"
-    assert out["inputs"]["iv"] == 0.1442 and out["inputs"]["spot"] == 23960.6
+    assert out["inputs"]["spot"] == 23960.6
     by = {r["premium"]: r["underlying"] for r in out["levels"]}
     assert set(by) == {436.1, 519.6, 576.65, 594.3, 621.75, 627.9, 681.15}
+    # owner 5 Nov 03:40 (live: Now read 23,888 against the 23,960.60 close): the ladder is anchored on the leg's own
+    # last price, so the Now row is the underlying now; the IV is the one implied there, not the entry IV
+    assert by[621.75] == pytest.approx(23960.6, abs=0.5)
+    iv = out["inputs"]["iv"]
+    assert iv != 0.1442 and out["inputs"]["iv_source"] == "IV from last option price"
     levels = [by[p] for p in sorted(by)]
     assert levels == sorted(levels)                              # a call: a higher premium needs a higher NIFTY
     years = option_facts.years_between(NOW, datetime(2026, 11, 23).date())
     for premium, spot in by.items():
-        assert option_facts.bs_price(spot, 23450.0, years, 0.1442, RATE, "CE") == pytest.approx(premium, abs=0.02)
+        # within 10 paise: the spot is rounded to 2 decimals and the solver stops at its bisection tolerance
+        assert option_facts.bs_price(spot, 23450.0, years, iv, RATE, "CE") == pytest.approx(premium, abs=0.1)
 
 
 def test_a_bank_index_or_stock_leg_uses_its_own_underlying_and_unknowns_say_why():

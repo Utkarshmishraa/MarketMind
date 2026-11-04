@@ -291,6 +291,13 @@ def attach_underlying_at(items: list[dict], now: datetime, vols: dict | None = N
         if why:
             item["underlying_at"] = {"name": name, "label": UNDERLYING_AT_LABEL, "unavailable": why}
             continue
+        # Owner 5 Nov 03:40 (live: the Now row read NIFTY 23,888 against its 23,960.60 close): the ladder is anchored on
+        # the leg's own last price at the current underlying, so the Now row IS the underlying now; the IV that prices
+        # the leg there (implied from its last premium) maps every other level. The entry IV only when that fails.
+        ltp = _num(item.get("ltp"))
+        anchored = option_facts.implied_vol(ltp, inputs["spot"], strike, years, rate, side) if ltp else None
+        if anchored:
+            vol, inputs = anchored, {**inputs, "iv": round(anchored, 4), "iv_source": "IV from last option price"}
         levels = []
         for premium in _ladder_prices(item):
             spot = option_facts.spot_for_price(premium, strike, years, vol, rate, side)
