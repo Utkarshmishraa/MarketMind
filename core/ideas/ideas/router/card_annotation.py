@@ -50,6 +50,45 @@ def ideas_of_days(store: IdeaStore, wanted: dict[date, set[str]]) -> dict[date, 
     return out
 
 
+def _row_idea(item: dict, day_ideas: dict[date, list[dict] | None], event_time) -> tuple[date | None, dict | None]:
+    """The row's event day and its stored idea (from ideas_of_days' result), or None when that day has none.
+    ``event_time``: risk_gate.event_time (imported once by the caller, not per row)."""
+    at = event_time(item.get("event_at"))
+    day = at.date() if at else None
+    ideas_today = day_ideas.get(day) if day else None
+    return day, next((i for i in ideas_today or [] if i["idea_id"] == (item.get("payload") or {})["idea_id"]), None)
+
+
+def _backtests_at_once(items: list[dict], day_ideas: dict[date, list[dict] | None], shared: dict | None) -> None:
+    """T-190: each full row's precomputed historical backtest for its idea's (symbol, family, option side); read-only
+    and fast (a cached JSON read). Evidence for a human: it never approves, blocks or routes. Failure -> UNAVAILABLE.
+    T-927: ``shared`` (lookup.shared_inputs, once per annotate call) saves the per-row path and fingerprint work.
+    T-2790: every row of one annotate call in ONE worker-thread step. A row whose event time cannot be read gets none
+    here: annotate_one meets the same error and records it (as before)."""
+    from ideas.ideas.risk_gate import event_time
+    try:
+        from backtest.core.lookup import backtest_for
+    except Exception as exc:  # noqa: BLE001 - the inbox must always load
+        backtest_for, failed = None, exc
+    for item in items:
+        try:
+            _day, idea = _row_idea(item, day_ideas, event_time)
+        except Exception:  # noqa: BLE001 - see the docstring
+            continue
+        try:
+            if backtest_for is None:
+                raise failed
+            pay = item.get("payload") or {}
+            idea = idea or {}
+            contract = pay.get("contract") or idea.get("contract") or {}
+            item["backtest"] = backtest_for(idea.get("symbol") or pay.get("symbol"), idea.get("family"),
+                                            contract.get("option_type"), pay.get("kind") or idea.get("kind"),
+                                            shared=shared)
+        except Exception as exc:  # the inbox must always load
+            item["backtest"] = {"status": "UNAVAILABLE", "layers": {}, "primary": None,
+                                "reason": f"backtest lookup failed ({type(exc).__name__})"}
+
+
 def per_call_inputs() -> dict:
     """T-927: what every row of one annotate_gate call reads the same, read once per call (worker thread): the session
     schedule (shared.session.load re-read the file two or three times per row), the backtest lookup's shared inputs
@@ -650,16 +689,19 @@ def build(ctx: SimpleNamespace) -> None:
                         sizing_cache.put("sizing", cached)
                 return cached[0]
 
+            if heavy:
+                # T-2790 (live 4 Nov: annotate.row.backtest mean 0.49 s, max 5.9 s; 1.1 s mean on the builds that
+                # re-read the annotation config): every row's backtest evidence in ONE worker-thread step, after the
+                # shared inputs (fingerprint included) were resolved once. Before, each row took its own thread-pool
+                # turn and up to ANNOTATE_CONCURRENCY rows recomputed the lazy fingerprint at once.
+                t = time.monotonic()
+                await asyncio.to_thread(_backtests_at_once, heavy, day_ideas, backtest_shared)
+                _lap("annotate.backtest", t)
+
             async def annotate_one(item: dict) -> None:
                 payload = item.get("payload") or {}
                 try:
-                    at = risk_gate.event_time(item.get("event_at"))
-                    day = at.date() if at else None
-                    ideas_today = day_ideas.get(day) if day else None
-                    idea = next((i for i in ideas_today or [] if i["idea_id"] == payload["idea_id"]), None)
-                    t = time.monotonic()
-                    item["backtest"] = await asyncio.to_thread(idea_backtest, item, idea, backtest_shared)   # its own 60 s stats cache
-                    _lap("annotate.row.backtest", t)
+                    day, idea = _row_idea(item, day_ideas, risk_gate.event_time)
                     # T-1605: every approvable row (PENDING_APPROVAL, HELD_BACKTEST) is judged at the approval / read
                     # instant with its live quote; before, a held card got neither (no quote, time checks at event time)
                     pending = item.get("status") == "PENDING_APPROVAL"
@@ -865,21 +907,6 @@ def build(ctx: SimpleNamespace) -> None:
         if issue:
             item["blocked_by"] = [*(item.get("blocked_by") or []), "INVALID_LEVELS"]
             item["levels_issue"] = issue
-
-    def idea_backtest(item: dict, idea: dict | None, shared: dict | None = None) -> dict:
-        """T-190: precomputed historical backtest for this idea's (symbol, family, option side); read-only and fast
-        (a cached JSON read). Evidence for a human: it never approves, blocks or routes. Failure -> UNAVAILABLE.
-        T-927: ``shared`` (lookup.shared_inputs, once per annotate call) saves the per-row path and fingerprint work."""
-        try:
-            from backtest.core.lookup import backtest_for
-            pay = item.get("payload") or {}
-            idea = idea or {}
-            contract = pay.get("contract") or idea.get("contract") or {}
-            return backtest_for(idea.get("symbol") or pay.get("symbol"), idea.get("family"),
-                                contract.get("option_type"), pay.get("kind") or idea.get("kind"), shared=shared)
-        except Exception as exc:  # the inbox must always load
-            return {"status": "UNAVAILABLE", "layers": {}, "primary": None,
-                    "reason": f"backtest lookup failed ({type(exc).__name__})"}
 
     ctx.annotate_gate = annotate_gate
     ctx.approval_decision = approval_decision

@@ -1272,10 +1272,16 @@ def _alert_load(store, cfg: dict, alerts: list[dict], lifecycle: list[dict], now
         alert["tier"] = alert_budget.tier_of(alert, acfg)
     select = reads.select if reads is not None else store.inbox.select
     scan, statuses = acfg["stats_scan_limit"], [PENDING, "APPROVED", "REJECTED", LAPSED]
-    rows = select(statuses=[ALERT_ONLY], oldest_first=False, limit=scan)
-    rows = rows + select(statuses=statuses, categories=["TRADE"], oldest_first=False, limit=scan)
+    # T-2790 (live 4 Nov: build.finish.alert_stats 0.39 s mean): the statistics count today's alerts only, but each
+    # build read the newest stats_scan_limit rows of EVERY day per source (3,877 rows on the 4 Nov copy, 541 of them
+    # today's) and the inbox changes on nearly every build, so the reuse memo rarely held. The reads now start at
+    # held_floor(today) (T-1736's one floor of an IST day's stored times): every row of today sorts at or after it, so
+    # compute_stats (today's rows only) counts the same rows.
+    since = held_floor(now.astimezone(IST).date())
+    rows = select(statuses=[ALERT_ONLY], oldest_first=False, limit=scan, not_before=since)
+    rows = rows + select(statuses=statuses, categories=["TRADE"], oldest_first=False, limit=scan, not_before=since)
     rows += [i for i in select(statuses=statuses, categories=cfg["queue_categories"],
-                               oldest_first=False, limit=scan) if queue_kind(i, cfg) == "lifecycle"]
+                               oldest_first=False, limit=scan, not_before=since) if queue_kind(i, cfg) == "lifecycle"]
     seen: dict[str, dict] = {}
     for row in rows + lifecycle:
         if row.get("event_at") or row.get("received_at"):

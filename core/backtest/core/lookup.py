@@ -74,19 +74,19 @@ def reset_cache() -> None:
 
 def shared_inputs(config: dict | None = None) -> dict:
     """T-927: what every backtest_for call of one list read shares, resolved once per read instead of once per row:
-    the config, the stats file path (a stat per configured data root) and, on first use, the evidence fingerprint
-    (three YAML reads). Pass the dict as ``shared=``; the answers are the same as without it."""
+    the config, the stats file path (a stat per configured data root) and the evidence fingerprint (three YAML reads).
+    Pass the dict as ``shared=``; the answers are the same as without it. T-2790: the fingerprint is resolved here,
+    once, not on first use: rows looked up in parallel threads each missed the lazy entry and recomputed it (live
+    4 Nov: the backtest step 1.1 s mean, max 5.9 s, on the builds that made a new dict). A fingerprint that cannot be
+    computed raises here, so each row then resolves (and reports) it itself, as before."""
+    from backtest.core import stats as stats_module
     config = config or _config()
-    return {"config": config, "stats_path": _stats_path(config)}
+    return {"config": config, "stats_path": _stats_path(config), "fingerprint": stats_module.current_fingerprint()}
 
 
 def _fingerprint(shared: dict | None) -> str:
     from backtest.core import stats as stats_module
-    if shared is None:
-        return stats_module.current_fingerprint()
-    if "fingerprint" not in shared:
-        shared["fingerprint"] = stats_module.current_fingerprint()
-    return shared["fingerprint"]
+    return stats_module.current_fingerprint() if shared is None else shared["fingerprint"]
 
 
 def backtest_for(symbol: str | None, family: str | None, side: str | None, kind: str | None = "OPTION", *,
