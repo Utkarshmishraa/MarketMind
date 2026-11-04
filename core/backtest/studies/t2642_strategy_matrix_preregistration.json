@@ -1,0 +1,76 @@
+{
+  "id": "T-2642 strategy matrix: owner pattern R1-R5, breakouts, mean reversion, volatility and trend families on NIFTY 50 and NIFTY BANK, 5m/15m/30m/60m/daily + multi-timeframe (quant research 4-5 Nov 2026)",
+  "written": "2026-11-04 IST, before the study's first run and before any out-of-sample read",
+  "module": "backtest.tools.strategy_matrix_study (VARIANTS = every registered variant, built from this file's grid; the first is the reference, not a trial)",
+  "research_only": "nothing changes a live rule, card or setting; no Kite call; the backtest cache is mounted read-only in a throwaway container",
+  "data": {
+    "underlying": "cached Kite 5-minute index bars (real); 15m/30m/60m bars only from complete 5-minute buckets counted from each session's first bar; daily bars from the session's own 5-minute bars; sessions with fewer than min_session_bars 5-minute bars are skipped",
+    "option_leg": "MODELLED Black-Scholes premium (backtest.core.engine: VIX_PATH IV level of the entry session, re-levelled at the exit session for multi-session holds; dated lot; strike grid of the dated model), 1 lot; never a real option price",
+    "costs": "option_charges.backtest_costs: the paper ledger's 0.9 % of premium per side plus dated statutory charges, on every leg",
+    "not_held": ["historical index volume (index bars carry no volume, so no VWAP / volume filters)", "historical option OI / IV / Greeks (IV is modelled from INDIA VIX)", "NSE F&O bhavcopy history (stocks are out of scope: index only)"],
+    "min_session_bars": 60
+  },
+  "windows": {
+    "holdout": "the S2 holdout and its embargo (backtest.splits.embargoed_split) are dropped before any indicator or daily context is computed and never read",
+    "selection": ["2016-10-18", "2021-12-31"],
+    "out_of_sample": ["2022-01-01", "end of development (2024-04-24)"],
+    "walk_forward": "calendar years of the selection window"
+  },
+  "fixed_rules": {
+    "signal": "indicators on COMPLETED bars of the variant's timeframe only; a signal is the close of a bar",
+    "entry": "the open of the next 5-minute bar (= the next bar of the variant's timeframe); intraday signals only when the signal bar closes between the user-strategy earliest entry and 45 min before the plan exit (shared.session, as the EMA study)",
+    "one_position": "intraday: the first signal of a session per variant; daily: no new signal while a position is open",
+    "stop": "the family's structural stop, its distance clipped to risk_clip_pct of the entry price for the timeframe; stop first on any 5-minute bar touching stop and target; an open beyond the stop fills at the open",
+    "target": "target_r x risk unless the family exits on a signal",
+    "intraday_exit": "flat at the close of the 5-minute bar ending at the plan exit (shared.session)",
+    "daily_exit": "flat at the close of the swing_sessions-th session (entry session counted) at the latest",
+    "option_expiry": "intraday: nearest modelled expiry >= min_days_to_expiry calendar days out; daily and carry: >= swing_min_expiry_days",
+    "strike": "ATM unless the variant names ITM05 / OTM05 (0.5 % of spot in / out of the money) or FLOOR (nearest strike at or in the money)"
+  },
+  "params": {
+    "target_r": 2.0,
+    "risk_clip_pct": {"5m": [0.25, 0.75], "15m": [0.25, 0.75], "30m": [0.35, 1.0], "60m": [0.35, 1.0], "D": [0.75, 2.5]},
+    "atr_len": 14, "atr_stop_mult": 1.5,
+    "min_days_to_expiry": 2, "swing_min_expiry_days": 8, "swing_sessions": 5,
+    "orb_width_max_atr": 0.6, "trend_sma_sessions": 50, "tsmom_sessions": 63,
+    "retest_tolerance_pct": 0.05, "failed_break_bars": 3, "gap_min_pct": 0.3,
+    "shock_min_atr": 0.5, "shock_until": "11:00",
+    "rsi_len": 2, "rsi_entry": [10, 90], "rsi_exit": [70, 30], "rsi_trend_ema": 50, "rsi_daily_trend_sma": 200,
+    "bb_len": 20, "bb_k": 2.0, "bb_max_adx": 20, "range_max_er": 0.3,
+    "squeeze_lookback": 100, "squeeze_pct": 20,
+    "pct_lookback_sessions": 252, "vix_high_pct": 70, "vix_low_pct": 30, "atr_split_pct": 50,
+    "adx_len": 14, "adx_min": 25, "pullback_ema": 20, "donchian_len": 20, "er_min": 0.3,
+    "owner": {
+      "carry_decision": "14:15", "carry_60m_move_pct": 0.15, "carry_range_pos": [0.10, 0.60],
+      "carry_gap_pct": 0.3, "carry_first_exit": "09:20", "carry_last_exit": "12:30",
+      "carry_premium_stop_pct": 40, "carry_gap_partial": 0.6667,
+      "min_hold_minutes": 60, "last_entry": "13:30", "add_at_r": 1.0
+    }
+  },
+  "families": {
+    "CARRY (R1)": "decision at the 5m bar closing at carry_decision: since-open > 0, own 63-session momentum > 0, 60-min return <= -carry_60m_move_pct %, day-range position in carry_range_pos, next session a normal session; buy the FLOOR CE next bar open; next session: gap >= +carry_gap_pct %: 2/3 out at the carry_first_exit bar close, rest at carry_last_exit; gap <= -carry_gap_pct %: all at carry_first_exit; else all at carry_last_exit; stopped earlier at premium -40 % or the underlying through the day's low at the decision. PE mirror. CARRY_ANY = the same trade every session with no conditions (control)",
+    "R2 MINHOLD": "no target exit before min_hold_minutes (stop always live)",
+    "R3 ITM05 / OTM05": "the same entries priced with the 0.5 % in / out of the money strike",
+    "R4 CUT1330": "no new intraday entry after last_entry",
+    "R5 ADD": "one add of the starting size at the next open once a bar closes >= add_at_r R in profit at a new high (CE) / low (PE) since entry; both units' stop moves to the entry",
+    "OWNER combo": "R2 + R3 ITM05 + R4 together",
+    "ORB": "opening range of w minutes; first bar of the timeframe closing beyond it after it completes; stop the other side; +WIDTH: range <= orb_width_max_atr x daily ATR(14); +TREND: own close vs SMA(50) of previous closes agrees",
+    "PDH": "first bar closing beyond the previous session's high (long) / low (short); stop the signal bar's other extreme; daily = the session's close beyond, swing hold",
+    "RETEST": "after a close beyond PDH/PDL, a bar touching the level (tolerance) and closing back beyond it; stop its extreme",
+    "DONCHIAN": "close beyond the 20-bar high/low of the timeframe; stop 1.5 ATR(14)",
+    "FAILED": "a close beyond PDH/PDL followed within failed_break_bars bars by a close back inside: trade the other way; stop the extreme since the break",
+    "GAP_FADE / GAP_GO": "|gap| >= gap_min_pct %; first bar of the timeframe against the gap: fade (stop the session extreme); with the gap: go (stop the other extreme)",
+    "SHOCK": "first 15 min move >= shock_min_atr x daily ATR from the open; first bar of the timeframe until shock_until closing back through the opening range midpoint: reverse; stop the opening extreme",
+    "RSI2": "trend up (close > EMA(50) of the timeframe; daily: SMA(200)) and own daily trend agrees: RSI(2) < 10 long, exit on RSI(2) > 70; mirror; stop 1.5 ATR",
+    "BBREV": "NIFTY regime RANGE and session efficiency ratio < 0.3 and ADX(14) < 20: close back inside the 20,2 band after a close outside; exit at the middle band; stop 1.5 ATR",
+    "NR7": "ORB15/15m and PDH/30m only on sessions after an NR7 day",
+    "SQUEEZE": "BB width at or below its 20th percentile of the last 100 bars, then a close outside the band; stop 1.5 ATR; target 2 R",
+    "ATR / VIX regimes": "ORB30/30m only when the daily ATR(14) percentile (252 sessions) is >= / < 50, or INDIA VIX's previous close percentile is >= 70 / <= 30 / between",
+    "ST": "Supertrend(7, mult) direction flip: enter the flip's way; stop the line; exit on the opposite flip; MTF: a higher timeframe's last completed Supertrend(7,4) or the daily trend must agree; +ER: session efficiency ratio >= 0.3",
+    "ADXPB": "ADX(14) > 25 with +DI > -DI (long) and a bar touching EMA(20) and closing beyond it; stop 1.5 ATR; target 2 R"
+  },
+  "metrics": "per variant and window: trades, sessions, win rate, break-even win rate after costs, avg win / loss R, net R and rupees, profit factor, max drawdown, losing streak, holding time, cost per trade, MAE / MFE, gross underlying R, by NIFTY regime, by side, by selection year, session-clustered bootstrap 95 % CI, R per session and its t; DSR over every trial in the register; PBO (CSCV) over this study's variants on selection months",
+  "success_bar": "SUPPORTED only if out-of-sample mean net R > 0 with the session-bootstrap 95 % interval above 0, selection mean net R > 0 and >= 50 % of selection years positive. PROMISING (worth a forward paper test, never a live change) if out-of-sample and selection mean net R are both > 0 and >= 50 % of selection years positive but the interval spans 0. Anything else NOT PROVEN.",
+  "amendment": "2026-11-04 ~23:40 IST, owner request relayed by the lead, BEFORE the full run: add daily (HOLD1 / HOLD3 swing horizons, NR7, ITM05, ADD, TREND, ADXPB, SQUEEZE), 60m (TREND, ITM05, MINHOLD60) and higher-timeframe filters (HTF60, HTF60+TREND) on 15m/30m entries. Only a 5-variant smoke run (NIFTY 50 ORB(15)|15m, PDH|D, CARRY(CE)|5m|FLOOR, ST(7,4)|30m, RSI2|D) had executed; nothing was chosen from it and all its variants stay in the grid.",
+  "ranking": "by status, then selection-window mean net R per trade (the out-of-sample column is shown, never used to choose)"
+}
