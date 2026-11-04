@@ -8,14 +8,14 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `ff94feb7` | 5 Nov 03:15 IST | deploy/gate of ff94feb7, check passed |
-| broker | `ff94feb7` | 5 Nov 03:15 IST | deploy/gate of ff94feb7, check passed |
+| ai | `1d2d4550` | 5 Nov 03:36 IST | deploy/gate of 1d2d4550 (record says deploying) |
+| broker | `1d2d4550` | 5 Nov 03:36 IST | deploy/gate of 1d2d4550 (record says deploying) |
 | collector | `27c31858` | 5 Nov 01:18 IST | deploy collector 27c31858, check passed |
-| ideas | `ff94feb7` | 5 Nov 03:15 IST | deploy/gate of ff94feb7, check passed |
-| jobs | `ff94feb7` | 5 Nov 03:15 IST | deploy/gate of ff94feb7, check passed |
-| market-data | `ff94feb7` | 5 Nov 03:15 IST | deploy/gate of ff94feb7, check passed |
-| trades | `ff94feb7` | 5 Nov 03:15 IST | deploy/gate of ff94feb7, check passed |
-| web | `ff94feb7` | 5 Nov 03:15 IST | deploy/gate of ff94feb7, check passed |
+| ideas | `1d2d4550` | 5 Nov 03:36 IST | deploy/gate of 1d2d4550 (record says deploying) |
+| jobs | `1d2d4550` | 5 Nov 03:36 IST | deploy/gate of 1d2d4550 (record says deploying) |
+| market-data | `1d2d4550` | 5 Nov 03:36 IST | deploy/gate of 1d2d4550 (record says deploying) |
+| trades | `1d2d4550` | 5 Nov 03:36 IST | deploy/gate of 1d2d4550 (record says deploying) |
+| web | `1d2d4550` | 5 Nov 03:36 IST | deploy/gate of 1d2d4550 (record says deploying) |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
