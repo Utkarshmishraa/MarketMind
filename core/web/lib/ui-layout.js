@@ -81,7 +81,7 @@ export const LAYOUT = deepFreeze({
   "bp": {
     "1366": {
       "box": 280,
-      "side": 280,
+      "side": 320,
       "cols": {
         "full": 3,
         "list": 2
@@ -90,7 +90,7 @@ export const LAYOUT = deepFreeze({
     },
     "1600": {
       "box": 320,
-      "side": 300,
+      "side": 360,
       "cols": {
         "full": 4,
         "list": 3
@@ -99,7 +99,7 @@ export const LAYOUT = deepFreeze({
     },
     "1920": {
       "box": 320,
-      "side": 320,
+      "side": 400,
       "cols": {
         "full": 4,
         "list": 3

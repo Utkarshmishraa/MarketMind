@@ -64,7 +64,7 @@
   --chart-below-h: 56px;
   --side-col: min(var(--side-w), 45%);
   --rail-w: 280px;
-  --side-w: 280px;
+  --side-w: 320px;
   --cols-full: 3;
   --cols-list: 2;
   --kpis: 5;
@@ -99,7 +99,7 @@
 @media (min-width: 1600px) {
   :root {
     --rail-w: 320px;
-    --side-w: 300px;
+    --side-w: 360px;
     --cols-full: 4;
     --cols-list: 3;
     --kpis: 6;
@@ -108,7 +108,7 @@
 @media (min-width: 1920px) {
   :root {
     --rail-w: 320px;
-    --side-w: 320px;
+    --side-w: 400px;
     --cols-full: 4;
     --cols-list: 3;
     --kpis: 6;
