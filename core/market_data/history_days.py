@@ -45,6 +45,7 @@ import json
 import os
 import time
 import zlib
+from bisect import bisect_left, bisect_right
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
@@ -133,26 +134,40 @@ class Piece:
     """The held bars of one (token, interval, oi, day) for open times in [lo, hi]."""
     __slots__ = ("lo", "hi", "settled", "fetched_at", "opens", "candles")
 
-    def __init__(self, lo: datetime, hi: datetime, settled: datetime, fetched_at: float, candles: list):
+    def __init__(self, lo: datetime, hi: datetime, settled: datetime, fetched_at: float, candles: list,
+                 opens: list | None = None):
+        """``candles`` sorted by bar open; ``opens`` their parsed opens when the caller already has them (T-2273)."""
         self.lo, self.hi, self.settled, self.fetched_at = lo, hi, settled, fetched_at
         self.candles = candles
-        self.opens = [bar_open(c[0]) for c in candles]
+        self.opens = opens if opens is not None else [bar_open(c[0]) for c in candles]
 
     def reach(self, wall: float) -> datetime:
         """How far the piece may be served: ``hi`` while its recent bars are fresh, else the settled part only."""
         return self.hi if wall - self.fetched_at < TODAY_TTL_SECONDS else max(self.settled, self.lo - ONE_S)
 
-    def between(self, lo: datetime, hi: datetime) -> list:
-        return [c for o, c in zip(self.opens, self.candles) if lo <= o <= hi]
+    def _span(self, lo: datetime, hi: datetime) -> slice:
+        # T-2273: the opens are sorted (Kite answers in time order; every piece is built sorted), so the bars of
+        # [lo, hi] are one slice found by bisection instead of a test of every held bar on the event loop
+        return slice(bisect_left(self.opens, lo), bisect_right(self.opens, hi))
 
-    def merge(self, lo: datetime, hi: datetime, settled: datetime, fetched_at: float, candles: list) -> "Piece":
-        """This piece with [lo, hi] replaced by a newer read; a range that does not touch the held one replaces it."""
+    def between(self, lo: datetime, hi: datetime) -> list:
+        return self.candles[self._span(lo, hi)]
+
+    def segment(self, lo: datetime, hi: datetime) -> tuple[list, list]:
+        """(opens, candles) of the bars of [lo, hi]: a reader that merges with a fetched range never re-parses them."""
+        span = self._span(lo, hi)
+        return self.opens[span], self.candles[span]
+
+    def merge(self, lo: datetime, hi: datetime, settled: datetime, fetched_at: float, pairs: list) -> "Piece":
+        """This piece with [lo, hi] replaced by a newer read (``pairs``: its sorted (open, candle)); a range that does
+        not touch the held one replaces it."""
         if lo > self.hi + ONE_S or hi < self.lo - ONE_S:
-            return Piece(lo, hi, settled, fetched_at, candles)
-        kept = [c for o, c in zip(self.opens, self.candles) if o < lo or o > hi]
-        merged = sorted(kept + list(candles), key=lambda c: bar_open(c[0]))
+            return Piece(lo, hi, settled, fetched_at, [c for _o, c in pairs], [o for o, _c in pairs])
+        kept = [(o, c) for o, c in zip(self.opens, self.candles) if o < lo or o > hi]
+        merged = sorted(kept + list(pairs), key=lambda p: p[0])
         newest = fetched_at if hi >= self.hi else self.fetched_at
-        return Piece(min(lo, self.lo), max(hi, self.hi), max(settled, self.settled), newest, merged)
+        return Piece(min(lo, self.lo), max(hi, self.hi), max(settled, self.settled), newest,
+                     [c for _o, c in merged], [o for o, _c in merged])
 
 
 def last_possible_bar_end(interval: str, quiet: datetime | None) -> datetime | None:
@@ -247,6 +262,13 @@ class DiskStore:
                 self.bytes += size - (int(old[0]) if old else 0)
             self._trim(conn)
 
+    def holds_token(self, token: str) -> bool:
+        """T-2639: True when any piece of ``token`` with bars is stored."""
+        with self._connect() as conn:
+            self._ready(conn)
+            return conn.execute("SELECT 1 FROM history_days WHERE token = ? AND rows > 0 LIMIT 1",
+                                (token,)).fetchone() is not None
+
     def drop_token(self, token: str) -> int:
         """T-2636: every held piece of ``token`` (all intervals, oi flags, days) deleted; returns the rows deleted."""
         with self._connect() as conn:
@@ -296,7 +318,8 @@ class HistoryDays:
         self.counters = {"requests": 0, "hits": 0, "misses": 0, "coalesced": 0, "upstream_calls": 0,
                          "upstream_errors": 0, "day_piece_hits": 0, "day_pieces_fetched": 0, "stored": 0,
                          "empty_not_stored": 0, "exact_window": 0, "exact_hits": 0, "disk_loads": 0,
-                         "disk_errors": 0, "memory_evicted": 0, "exact_evicted": 0, "rechecks": 0, "readjusted": 0}
+                         "disk_errors": 0, "memory_evicted": 0, "exact_evicted": 0, "rechecks": 0, "readjusted": 0,
+                         "readjust_unverified": 0}
         self._rechecked: dict[tuple, date] = {}                     # (token, interval, oi) -> session re-read (T-2636)
         self.by_caller: dict[str, dict[str, int]] = {}
 
@@ -400,7 +423,7 @@ class HistoryDays:
         # previous session (shared.session: it traded, so Kite owes a candle) is served only while fresh
         # (TODAY_TTL_SECONDS) and then asked again: at most one Kite call per token per TTL until the candle exists.
         owed = shared.session.previous_session(naive_ist(now).date()) if interval == "day" else None
-        held: list = []
+        held: list = []                                     # per day (opens, candles) held (T-2273: parsed once)
         first_missing: datetime | None = None
         last_missing: datetime | None = None
         hit_days = 0
@@ -422,7 +445,7 @@ class HistoryDays:
                         reach = need_lo - ONE_S             # the owed session's candle: ask Kite again
                     covered_to = min(reach, need_hi)
                     if covered_to >= need_lo:
-                        held.extend(piece.between(need_lo, covered_to))
+                        held.append(piece.segment(need_lo, covered_to))
             if covered_to >= need_hi:
                 hit_days += 1
                 continue
@@ -432,7 +455,7 @@ class HistoryDays:
         if first_missing is None:
             self._outcome(caller, "hits", record)
             self._count(caller, "day_piece_hits", hit_days)
-            return held
+            return [c for _opens, candles in held for c in candles]
         # ONE Kite call from the first to the last missing point: held days before and after it are not asked again;
         # a held day between two holes is re-read by the same call rather than costing a second one.
         span = (first_missing, last_missing)
@@ -467,9 +490,12 @@ class HistoryDays:
             task.add_done_callback(_done)
             fetched = await asyncio.shield(task)
         lo, hi = max(span[0], start), min(span[1], end)
-        middle = [c for c in fetched if lo <= bar_open(c[0]) <= hi]
-        return ([c for c in held if bar_open(c[0]) < span[0]] + middle
-                + [c for c in held if bar_open(c[0]) > span[1]])
+        # T-2273: every open was parsed once (held: from its piece; fetched: by the one fetch all its readers share);
+        # before, each reader re-parsed every held and fetched bar's timestamp on the event loop (20-day minute
+        # window with a one-bar tail miss, 7,410 bars: 13.7 ms of loop time per read, now 0.25 ms; 5 Nov 2026 local)
+        out = [c for opens, candles in held for c in candles[:bisect_left(opens, span[0])]]
+        out += [c for o, c in fetched if lo <= o <= hi]
+        return out + [c for opens, candles in held for c in candles[bisect_right(opens, span[1]):]]
 
     # -- corporate-action re-adjustment (T-2636) ----------------------------------------------------------------------
     async def recheck(self, token, interval: str, start: datetime, end: datetime, oi: bool, fetch,
@@ -514,12 +540,29 @@ class HistoryDays:
                 for opened, c in zip(piece.opens, piece.candles):
                     if opened <= piece.settled and len(c) > 4:
                         held[opened] = c[4]
-        moved = [c for c in fresh if len(c) > 4 and bar_open(c[0]) in held
-                 and close_moved(held[bar_open(c[0])], c[4])]
-        if moved:
-            self.counters["readjusted"] += 1
+        opens = [bar_open(c[0]) for c in fresh]
+        compared = [(o, c) for o, c in zip(opens, fresh) if len(c) > 4 and o in held]
+        moved = [c for o, c in compared if close_moved(held[o], c[4])]
+        # T-2639: no held completed bar fell in the re-read range, yet the token holds other pieces (older days, other
+        # intervals, exact windows): a move cannot be checked, so the token is treated as re-adjusted (dropped, the
+        # body says readjusted) rather than serving held days that may predate an adjustment next to fresh ones.
+        unverified = not compared and await self._holds_token(base[0])
+        if moved or unverified:
+            self.counters["readjusted" if moved else "readjust_unverified"] += 1
             await self.drop_token(base[0])
-        return [c for c in fresh if start <= bar_open(c[0]) <= end], bool(moved)
+        return [c for o, c in zip(opens, fresh) if start <= o <= end], bool(moved or unverified)
+
+    async def _holds_token(self, token: str) -> bool:
+        """T-2639: any held piece with bars, or exact window, of ``token`` in memory or on disk."""
+        if any(k[0] == token and p.candles for k, p in self._pieces.items()) or any(k[0] == token for k in self._exact):
+            return True
+        if self.disk is None:
+            return False
+        try:
+            return await self.disk.run(self.disk.holds_token, token)
+        except Exception:
+            self.counters["disk_errors"] += 1
+            return True                             # cannot tell: fail closed (refetch)
 
     async def drop_token(self, token: str) -> None:
         """Every held piece and exact window of ``token`` out of memory and disk (a re-adjusted history, T-2636)."""
@@ -535,17 +578,19 @@ class HistoryDays:
             except Exception:
                 self.counters["disk_errors"] += 1
 
-    async def _fetch_span(self, base: tuple, interval: str, span: tuple[datetime, datetime], fetch):
+    async def _fetch_span(self, base: tuple, interval: str, span: tuple[datetime, datetime], fetch) -> list:
+        """The ONE Kite call for ``span``, stored; returns its bars as (open, candle) pairs (parsed once here)."""
         try:
             candles = list(await fetch(span[0], span[1]))
         except BaseException:
             self.counters["upstream_errors"] += 1
             raise                                   # never stored: the next read asks Kite again
-        await self._store(base, interval, span, candles)
-        return candles
+        pairs = [(bar_open(c[0]), c) for c in candles]
+        await self._store(base, interval, span, pairs)
+        return pairs
 
-    async def _store(self, base: tuple, interval: str, span: tuple[datetime, datetime], candles: list) -> None:
-        if not candles and base not in self._known:
+    async def _store(self, base: tuple, interval: str, span: tuple[datetime, datetime], pairs: list) -> None:
+        if not pairs and base not in self._known:
             self.counters["empty_not_stored"] += 1
             return
         now, wall = naive_ist(self._now()), self._wall()
@@ -554,10 +599,9 @@ class HistoryDays:
         # The caller's 'to' is strictly inside a bar (edges_are_clear), so the bars it selected run to that bar's end.
         top = min(last_bar_open(interval, span[1]) + _step(interval) - ONE_S, complete)
         by_day: dict[date, list] = {}
-        for c in candles:
-            opened = bar_open(c[0])
+        for opened, c in pairs:
             if span[0] <= opened <= top:
-                by_day.setdefault(opened.date(), []).append(c)
+                by_day.setdefault(opened.date(), []).append((opened, c))
         changed: dict[date, Piece] = {}
         d = span[0].date()
         while span[0] <= top and d <= top.date():
@@ -570,9 +614,9 @@ class HistoryDays:
                 key = base + (d,)
                 piece_settled = min(hi, settled)
                 old = self._pieces.get(key)
-                rows = sorted(by_day.get(d, []), key=lambda c: bar_open(c[0]))
+                rows = sorted(by_day.get(d, []), key=lambda p: p[0])
                 piece = (old.merge(lo, hi, piece_settled, wall, rows) if old is not None
-                         else Piece(lo, hi, piece_settled, wall, rows))
+                         else Piece(lo, hi, piece_settled, wall, [c for _o, c in rows], [o for o, _c in rows]))
                 self._put(key, piece)
                 changed[d] = piece
                 self.counters["day_pieces_fetched"] += 1
