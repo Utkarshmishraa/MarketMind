@@ -10,6 +10,7 @@ import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {useOnThisPc} from '@/lib/app-access';
 import {RESEARCH_LOOP_PATH, approvePath, rejectPath, researchLoopModel, rollbackPath} from './research-loop';
+import {provenanceLabel} from '@/lib/ui-core/provenance.js';   // T-2642 Part 8: modelled trades, one label
 import own from './BacktestScreens.module.css';
 
 const SLOW = {staleTime: 60_000, refetchInterval: 300_000, retry: false, refetchOnWindowFocus: false};
@@ -75,6 +76,6 @@ export function useResearchLoopCard() {
   if (v.state === 'na') return {id: 'research-loop', title: 'Research loop', state: 'na', reason: v.reason};
   const refetch = async () => { await q.refetch?.(); };
   return {id: 'research-loop', title: 'Research loop', urgency: v.waiting || v.failed || v.drift?.length ? 'watch' : 'info',
-    count: v.candidates?.length || 0, chip: <Chip tone="info">RESEARCH</Chip>,
+    count: v.candidates?.length || 0, chip: <Chip tone="info">RESEARCH</Chip>, provenance: provenanceLabel(q?.data?.label || 'RESEARCH / SIMULATED', 'backtest'),
     body: <Body v={v} owner={owner} refetch={refetch} />, footer: 'Nightly · modelled · you approve'};
 }

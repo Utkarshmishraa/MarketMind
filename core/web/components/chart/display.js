@@ -4,6 +4,7 @@
 import { chartColor } from '@/lib/chart-palette';
 import { alertBarTime } from '@/lib/alert-chart-link';
 import { istClock, istDateWeekday } from '@/lib/ist-format';
+import { provenanceLabel } from '@/lib/ui-core/provenance.js';   // T-2642 Part 8: the one vocabulary
 
 // T-1510 (owner 23 Oct 22:30: "simplify the selectors and other indicators on chart", no duplicate controls): the old
 // master switches "Levels" and "Indicators" duplicated the per-group and per-indicator switches and are gone. MIA levels
@@ -130,5 +131,5 @@ export function replayNote(link) {
   const when = `${istDateWeekday(link.at * 1000)}, ${istClock(link.at * 1000)}`;   // the one IST format: "Wed 4 Nov, 10:22"
   const what = String(link.what).toLowerCase().replace(/_/g, ' ');
   const contract = link.contract ? `${link.contract}${link.strike !== null ? ` (strike ${link.strike}${link.optionType ? ` ${link.optionType}` : ''}${link.expiry ? `, expiry ${link.expiry}` : ''})` : ''} on ${link.symbol}` : link.symbol;
-  return `REPLAY · ${contract} ${what} at ${when} IST (the chart is centred there and the candle is marked; dashed REPLAY lines are the idea's levels)`;
+  return `${provenanceLabel("REPLAY", "market")} · ${contract} ${what} at ${when} IST (the chart is centred there and the candle is marked; dashed REPLAY lines are the idea's levels)`;
 }

@@ -44,7 +44,7 @@ describe('T-2642 performance model', () => {
   it('keeps replay and the modelled backtest on their own lines', () => {
     const lines = otherBlocks({blocks: {REPLAY: {status: 'UNAVAILABLE', reason: 'no REPLAY run stored'},
       MODELLED_BACKTEST: {status: 'OK', families: [{}, {}]}}});
-    expect(lines.map(l => l.label)).toEqual(['REPLAY', 'MODELLED']);
+    expect(lines.map(l => l.label)).toEqual(['HISTORICAL REPLAY', 'MODELLED / SYNTHETIC']);   // T-2642 Part 8: the one vocabulary
     expect(lines[0].text).toBe('no REPLAY run stored');
     expect(lines[1].text).toContain('2 idea types');
   });

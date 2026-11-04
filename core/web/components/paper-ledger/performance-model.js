@@ -7,6 +7,7 @@ import {orchestratorBaseUrl} from '../../lib/backend-transport';
 import rFormat from '../../lib/r-format.js';
 import deskReview from '../../lib/desk-logic/desk-review.js';
 import {percentOf, sentenceMoney} from '../../lib/ui-core/money.js';
+import {provenanceLabel} from '../../lib/ui-core/provenance.js';   // T-2642 Part 8: the one vocabulary
 
 async function readJson(fetcher, path) {
   const response = await fetcher(`${orchestratorBaseUrl()}${path}`, {method: 'GET', cache: 'no-store'});
@@ -82,8 +83,8 @@ export function otherBlocks(view) {
   const replay = view?.blocks?.REPLAY;
   const bt = view?.blocks?.MODELLED_BACKTEST;
   return [
-    {key: 'replay', label: 'REPLAY', text: replay?.overall ? `${rowView(replay.overall).counts} · ${rowView(replay.overall).result}` : (replay?.reason || 'No replay run stored')},
-    {key: 'backtest', label: 'MODELLED', text: bt?.status === 'OK' ? `${bt.families.length} idea types in the nightly backtest (net rupees per modelled trade; see Idea types)` : (bt?.reason || 'Backtest figures unavailable')},
+    {key: 'replay', label: provenanceLabel('REPLAY', 'paper'), text: replay?.overall ? `${rowView(replay.overall).counts} · ${rowView(replay.overall).result}` : (replay?.reason || 'No replay run stored')},
+    {key: 'backtest', label: provenanceLabel('MODELLED_BACKTEST', 'paper'), text: bt?.status === 'OK' ? `${bt.families.length} idea types in the nightly backtest (net rupees per modelled trade; see Idea types)` : (bt?.reason || 'Backtest figures unavailable')},
   ];
 }
 
@@ -110,6 +111,6 @@ export function summaryLines(s) {
 export function recordItems(body) {
   return (body?.items || []).map(r => ({key: r.idea_id, title: r.tradingsymbol || r.symbol || r.idea_id,
     state: words(r.state), when: r.signal_at, result: finite(r.net_r) ? rFormat.rText(r.net_r) : null, tone: toneOf(r.net_r),
-    reasons: (r.failures || []).map(words).join(', '), provenance: r.provenance,
+    reasons: (r.failures || []).map(words).join(', '), provenance: provenanceLabel(r.provenance, 'paper'),
     chartHref: r.chart ? deskReview.momentHref(r.chart) : null}));
 }

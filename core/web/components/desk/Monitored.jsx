@@ -9,6 +9,7 @@ import {sessionPeriod} from '@/lib/poll-cadence';
 import {deskApi} from './desk-core';
 import {MONITORED_LABEL, fetchMonitored, monitoredView} from './monitored-model';
 import s from './Monitored.module.css';
+import {provenanceLabel} from '@/lib/ui-core/provenance.js';   // T-2642 Part 8
 
 export function useMonitored(fetcher = fetch) {
   return useQuery({queryKey: QUERY_KEYS.monitored(), queryFn: () => fetchMonitored(fetcher, deskApi()),
@@ -65,5 +66,5 @@ export function useMonitoredCard() {
   const q = useMonitored();
   const act = (q.data?.items || []).some(i => i.urgency === 'act');
   return {id: 'monitored', title: 'Monitored ideas', w: 2, urgency: act ? 'act' : 'info', asOf: q.data?.as_of,
-    body: <MonitoredList data={q.data} error={q.error} />, footer: MONITORED_LABEL};
+    provenance: provenanceLabel('PAPER · not your trade', 'paper'), body: <MonitoredList data={q.data} error={q.error} />, footer: MONITORED_LABEL};
 }

@@ -75,6 +75,16 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None) ->
             _log.warning("performance_records_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Outcome records unavailable; check Operations.") from exc
 
+    # T-2642 Part 8: every idea type's lifecycle stage (ideas/ideas/type_lifecycle.py), read only
+    @router.get("/api/ideas/idea-types/stages")
+    async def idea_type_stages():
+        from ideas.ideas import type_lifecycle
+        try:
+            return await asyncio.to_thread(type_lifecycle.view, trading_db)
+        except Exception as exc:
+            _log.warning("idea_type_stages_failed error=%s", type(exc).__name__)
+            raise HTTPException(503, "Idea type stages unavailable; check Operations.") from exc
+
     @router.get("/api/ideas/performance/summary")
     async def performance_summary(kind: Literal["daily", "weekly"] = "daily",
                                   period: str | None = Query(None, pattern=r"^\d{4}-(\d{2}-\d{2}|W\d{2})$")):

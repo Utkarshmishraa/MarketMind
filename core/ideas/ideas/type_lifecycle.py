@@ -1,0 +1,147 @@
+"""T-2642 (owner mandate Part 8.2): the ONE lifecycle stage of an idea type (family + side + segment kind, as the
+paper ledger keys it: paper_scores.type_key), computed only from facts that already exist:
+
+* backtest evidence: the nightly backtest's family rows (ideas/backtest_summary: trades per family x gate side and the
+  holdout certification). An option-buy type reads the family's CE / PE rows, an equity type its own side's row; an
+  option-sell type has no backtest model, so it has no backtest evidence;
+* the paper record: paper_scores.type_records (T-2688: LIVE-DATA PAPER OUTCOME rows only, never a MODELLED one);
+* the proven rule: card_readiness.unproven (T-2688, the owner-approved rule; never a second copy here).
+
+Ladder (each stage needs the one before it, so an untested type can never jump to PROVEN):
+  RESEARCH               no backtest evidence for the type (a paper record alone does not move it on)
+  BACKTESTED             backtest evidence, no priced paper idea yet
+  PAPER TESTING          paper ideas, fewer than the proof minimum (card_readiness.type_proof_min_ideas)
+  PROVEN                 the T-2688 rule holds (minimum reached, mean net after costs above the floor)
+  READY FOR USER REVIEW  PROVEN and the family's backtest holdout is CERTIFIED: the owner's review / approval is next
+WATCH (off the ladder): the minimum is reached but the mean net after costs is not above the floor.
+An unreadable input gives no stage (``state`` None, the reason in words), never a guess.
+
+Information only: the Desk's take-or-watch rule stays card_readiness (T-2688) and the backtest gate is unchanged
+(D-006); nothing here gates, sizes, approves or orders anything. Pure: the caller passes every input.
+"""
+from __future__ import annotations
+
+RESEARCH, BACKTESTED, PAPER_TESTING, PROVEN, READY = (
+    "RESEARCH", "BACKTESTED", "PAPER TESTING", "PROVEN", "READY FOR USER REVIEW")
+WATCH = "WATCH"
+LADDER = (RESEARCH, BACKTESTED, PAPER_TESTING, PROVEN, READY)
+STATES = LADDER + (WATCH,)
+OPTION_GATE_SIDES = ("CE", "PE")
+
+
+def type_of_backtest_row(row: dict) -> tuple[str, str, str] | None:
+    """The idea type a backtest family row tests: a CE / PE row an option buy, a BUY / SELL row equity."""
+    from ideas.paper_scores import type_key
+    side = str(row.get("side") or "").upper()
+    if side in OPTION_GATE_SIDES:
+        return type_key(row.get("family"), "BUY", "OPTION")
+    if side in ("BUY", "SELL"):
+        return type_key(row.get("family"), side, "EQUITY")
+    return None
+
+
+def backtest_evidence(key: tuple, families: list[dict]) -> dict | None:
+    """{trades, certified, approved} of the backtest rows that test this type, None when none has a trade."""
+    rows = [f for f in families if type_of_backtest_row(f) == tuple(key) and int(f.get("trades") or 0) > 0]
+    if not rows:
+        return None
+    return {"trades": sum(int(f["trades"]) for f in rows),
+            "certified": any(f.get("certification") == "CERTIFIED" for f in rows),
+            "approved": any(f.get("approval") == "APPROVED" for f in rows)}
+
+
+def _ideas(n: int) -> str:
+    return f"{n} idea{'' if n == 1 else 's'}"
+
+
+def stage(key: tuple, families: list[dict] | None, records: dict | None, cfg: dict | None) -> dict:
+    """{type, label, state, text, paper_n, need, mean_net_rupees, backtest_trades}. ``families`` None = the backtest
+    could not be read; ``records`` None = the paper record could not be read; ``cfg`` None = the rule could not be read
+    (card_readiness.settings)."""
+    from ideas.ideas import card_readiness
+    from ideas.ideas.card_readiness import _rupees
+    key = tuple(key)
+    out = {"type": list(key), "label": card_readiness.type_label(key), "state": None, "paper_n": None, "need": None,
+           "mean_net_rupees": None, "backtest_trades": None}
+    if cfg is None:
+        return {**out, "text": "Stage unknown: the proof rule could not be read"}
+    if families is None:
+        return {**out, "text": "Stage unknown: the backtest evidence could not be read"}
+    if records is None:
+        return {**out, "text": "Stage unknown: the paper record could not be read"}
+    need = cfg["type_proof_min_ideas"]
+    rec = records.get(key) or {"n": 0, "mean_net_rupees": None}
+    n, mean = int(rec["n"]), rec.get("mean_net_rupees")
+    ev = backtest_evidence(key, families)
+    out.update(paper_n=n, need=need, mean_net_rupees=mean, backtest_trades=(ev or {}).get("trades"))
+    avg = f", {_rupees(float(mean))} avg" if mean is not None else ""
+    if ev is None:
+        tail = f" (paper: {_ideas(n)}{avg}, not counted until backtested)" if n else ""
+        return {**out, "state": RESEARCH, "text": f"Research: no backtest evidence yet{tail}"}
+    if n == 0:
+        return {**out, "state": BACKTESTED, "text": f"Backtested: {ev['trades']:,} modelled trades; no paper idea yet"}
+    if card_readiness.unproven(key, records, cfg) is None:
+        if ev["certified"]:
+            approval = "owner approved" if ev["approved"] else "awaiting the owner's approval"
+            return {**out, "state": READY, "text": f"Ready for your review: proven on paper ({_ideas(n)}{avg}), "
+                                                   f"backtest certified, {approval}"}
+        return {**out, "state": PROVEN, "text": f"Proven on paper: {_ideas(n)}{avg} (backtest not certified yet)"}
+    if n >= need and mean is not None:
+        return {**out, "state": WATCH, "text": f"Watch: paper record not positive ({_ideas(n)}{avg})"}
+    return {**out, "state": PAPER_TESTING, "text": f"Paper testing: {n} of {need} ideas{avg}"}
+
+
+def stages(families: list[dict] | None, records: dict | None, cfg: dict | None) -> list[dict]:
+    """The stage of every idea type that has backtest evidence or a paper record, in type order."""
+    keys = {tuple(k) for k in (records or {})}
+    keys |= {k for k in (type_of_backtest_row(f) for f in families or []) if k is not None}
+    return [stage(k, families, records, cfg) for k in sorted(keys)]
+
+
+# ── reads (impure): the Backtest page route and the Desk's monitor ──────────────────────────────────────────────────
+def rule() -> dict | None:
+    """card_readiness.settings of the loaded params, None when unreadable (no stage is then shown, stated)."""
+    import logging
+
+    from ideas.ideas import card_readiness
+    from ideas.ideas.params import load_params
+    try:
+        return card_readiness.settings(load_params())
+    except Exception:  # noqa: BLE001 - unreadable rule: stated in every row
+        logging.getLogger(__name__).warning("type_lifecycle_rule_unreadable", exc_info=True)
+        return None
+
+
+def families_of(summary: dict | None) -> list[dict] | None:
+    """The family rows of a backtest summary answer; None when it states a read failure or is missing."""
+    if not isinstance(summary, dict) or summary.get("state") not in ("OK", "OLDER_VERSION", "EMPTY"):
+        return None
+    return list(summary.get("families") or [])
+
+
+RULE_TEXT = ("Each stage needs the one before it: an idea type without backtest evidence stays Research whatever its "
+             "paper record. Proven is the Desk's paper rule (enough paper ideas with a positive average after costs); "
+             "modelled, replayed and test numbers never count as paper proof.")
+
+
+def view(trading_db, backtest_source=None) -> dict:
+    """GET /api/ideas/idea-types/stages: every idea type's stage (the backtest page answer, the paper ledger's type
+    records, the T-2688 rule). Read only."""
+    from ideas.ideas import card_readiness
+    if backtest_source is None:
+        from ideas.backtest_summary import page_summary as backtest_source
+    try:
+        families = families_of(backtest_source())
+    except Exception:  # noqa: BLE001 - unreadable backtest: stated in every row
+        families = None
+    return {"label": "LIVE-DATA PAPER OUTCOME", "backtest_label": "MODELLED / SYNTHETIC", "ladder": list(LADDER),
+            "off_ladder": WATCH, "rule": RULE_TEXT, "decision_support_only": True,
+            "types": stages(families, card_readiness.type_records(trading_db), rule())}
+
+
+def desk_stages(records: dict | None, cfg: dict | None) -> dict:
+    """{'FAMILY|SIDE|KIND': stage} for the Desk's card evidence, from the backtest answer the page route already keeps
+    (backtest_summary.kept_families: never a backtest build inside the monitor). No kept answer yet: every stage says
+    the backtest evidence could not be read."""
+    from ideas.backtest_summary import kept_families
+    return {"|".join(s["type"]): s for s in stages(kept_families(), records, cfg)}

@@ -93,7 +93,7 @@ describe('Part 9 · TEST data', () => {
     const body = {items: [], rows_total: 4, first_at: '2026-10-30T04:22:30+00:00', session: run.session};
     // old code: no first step (the slider stayed at 09:15 with an empty queue and "No TEST rows in this run at this time.")
     expect(new Date(R.testDayFirstStep(body, steps)).toISOString()).toBe('2026-10-30T04:23:00.000Z');   // 09:53 IST, the minute after the row
-    expect(R.testDayEmpty(body, run, steps[0])).toMatch(/^TEST DATA \(SIMULATED\) · no idea yet at 09:15 IST in the run of .*its first came at 09:52 IST/);
+    expect(R.testDayEmpty(body, run, steps[0])).toMatch(/^TEST DATA · HISTORICAL REPLAY · no idea yet at 09:15 IST in the run of .*its first came at 09:52 IST/);
     expect(R.testDayEmpty({...body, rows_total: 0, first_at: null}, run, steps[0])).toMatch(/recorded no idea/);
     expect(R.testDayEmpty(body, run, Date.parse('2026-10-30T15:00:00+05:30'))).toMatch(/already decided, lapsed or ended/);
     expect(R.testDayEmpty({...body, items: [{event_id: 'x'}]}, run, steps[0])).toBe('');
@@ -124,7 +124,7 @@ describe('Part 9 · an alert opens its chart (one link)', () => {
     expect(new URL(alertChartHref({symbol: 'SENSEX', contract: 'SENSEX26N0682000PE', at: '2026-11-04T10:20:00+05:30'}), 'http://x').searchParams.get('exchange')).toBe('BFO');
     expect(alertChartHref({symbol: 'RELIANCE', at: 'not a time'})).toBeNull();
     expect([linkTimeframe('5'), linkTimeframe('1h'), linkTimeframe('weird')]).toEqual(['5minute', '60minute', null]);
-    expect(replayNote(link)).toMatch(/^REPLAY · NIFTY26N1025200CE \(strike 25200 CE, expiry 2026-11-10\) on NIFTY activated at .* IST/);
+    expect(replayNote(link)).toMatch(/^HISTORICAL REPLAY · NIFTY26N1025200CE \(strike 25200 CE, expiry 2026-11-10\) on NIFTY activated at .* IST/);
   });
 
   it('the chart centres the alert time and marks the candle that holds it', () => {

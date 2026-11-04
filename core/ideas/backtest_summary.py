@@ -490,6 +490,18 @@ def _kept_page(path: Path, version: str, inputs: list[Path]) -> dict:
         return failed.summary
 
 
+def kept_families() -> list[dict] | None:
+    """T-2642 Part 8: the family rows of the last kept page answer (the memo _kept_page fills), WITHOUT building one;
+    None when no answer is kept yet for the current store and rule version. For the Desk monitor, which never waits on
+    a backtest build (ideas/ideas/type_lifecycle.desk_stages)."""
+    from config_cache import peek_by_stat
+    key = _page_inputs()
+    if key is None:
+        return None
+    kept = peek_by_stat(("t2362_families", str(key[0]), key[1]))
+    return list(kept.get("families") or []) if isinstance(kept, dict) and _keepable(kept) else None
+
+
 def _with_freshness(kept: dict) -> dict:
     from ideas import backtest_freshness
     try:

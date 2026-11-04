@@ -15,6 +15,7 @@ import {useStrategyRegister} from '@/hooks/useBacktest';
 import GlanceRows from '@/components/ui/GlanceRows';
 import {registerView, stageChip, STAGE_SHORT, STAGE_WORDS} from '@/lib/strategy-register';
 import styles from './StrategyRegister.module.css';
+import {provenanceLabel} from '@/lib/ui-core/provenance.js';   // T-2642 Part 8
 
 /** How each rule has been improved: its rule-version changes, newest first (config/rule_changelog.yaml). */
 function RuleChanges({entries = [], missing = false}) {
@@ -75,7 +76,7 @@ export function RegisterBody({data, error}) {
   const view = data ? registerView(data) : null;
   return (
     <div data-testid="strategies-section">
-      <p className={styles.note}>{view?.paperLabel || 'PAPER / SIMULATED'} · never an order · <a href="/backtesting">Idea types</a> · <a href="/paper-ledger">Paper</a></p>
+      <p className={styles.note}>{provenanceLabel(view?.paperLabel || 'PAPER', 'paper')} · never an order · <a href="/backtesting">Idea types</a> · <a href="/paper-ledger">Paper</a></p>
       {error ? <ErrorState title="Rules and strategies unavailable" message={error} /> : null}
       {!data && !error ? <Loading label="Loading rules and strategies" /> : null}
       {view ? (view.rows.length ? (

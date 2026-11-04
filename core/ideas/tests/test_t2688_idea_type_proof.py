@@ -27,11 +27,11 @@ WHY_412 = ("Watch only: this idea type is not proven yet (paper: 412 ideas, -Rs 
 
 
 def row(i: int, net: float, family="STAGED_BREAKOUT", side="BUY", kind="OPTION", provenance="LIVE",
-        status="CLOSED") -> dict:
-    base = {c: None for c in COLUMNS}
+        status="CLOSED", fill="ALERT_QUOTE") -> dict:
+    base = {c: None for c in COLUMNS}   # T-2642 Part 8: an option priced from a recorded quote (a live-data paper outcome)
     base.update(idea_id=f"{family}-{side}-{kind}-{provenance}-{i}", session="2026-11-02", provenance=provenance,
                 basis="PAPER", family=family, rule_version="v1", gate_verdict="NONE", targets_json="[]",
-                levels_valid=1, kind=kind, side=side, outcome="STOP_FIRST" if net < 0 else "T1_BEFORE_STOP",
+                levels_valid=1, kind=kind, side=side, entry_fill_basis=fill, outcome="STOP_FIRST" if net < 0 else "T1_BEFORE_STOP",
                 status=status, net_rupees_1_lot=net if status == "CLOSED" else None,
                 net_r=(net / 1000) if status == "CLOSED" else None)
     return base

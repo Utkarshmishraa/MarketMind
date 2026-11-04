@@ -8,6 +8,7 @@ import {familiesView, familyName, moneyOrUnknown, shareOrUnknown} from './model'
 import {backtestStatus} from '@/lib/ui-core/backtest-status.js';
 import {trendWord} from '@/lib/ui-core/nifty-plan.js';
 import {LEARN} from './teaching';
+import {provenanceLabel} from '@/lib/ui-core/provenance.js';
 
 const list = v => (Array.isArray(v) ? v : []);
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -185,7 +186,8 @@ const STAGE = {
   REFUSED_SPENT_HOLDOUT: 'Its holdout days are already used',
   REFUSED_REPEAT: 'Its holdout was already judged',
 };
-const EVIDENCE = {REAL_OPTION: 'real option prices', EQUITY: 'share prices', MODELLED: 'modelled option prices'};
+// T-2642 Part 8: a cell's price evidence in the one vocabulary (REAL_OPTION / EQUITY: real past prices; MODELLED)
+const evidenceOf = raw => provenanceLabel(raw || 'MODELLED', 'backtest');
 
 /** One missed test in plain words: what it has, what passing needs, by how much it is short. */
 export function checkText(c) {
@@ -211,7 +213,7 @@ export function closestView(body, limit = 8) {
   return {
     state: all.length ? 'ok' : 'empty', rows: all.slice(0, limit).map(r => ({
       key: `${r.family}|${r.side}|${r.layer}`, rank: r.rank, title: `${familyName(r.family)} · ${r.side}`,
-      evidence: EVIDENCE[r.evidence] || 'modelled prices', stage: STAGE[r.status] || 'Not passed yet',
+      evidence: evidenceOf(r.evidence), stage: STAGE[r.status] || 'Not passed yet',
       misses: `${r.failing} ${r.failing === 1 ? 'test' : 'tests'} to pass`,
       checks: list(r.checks).map(k => ({id: k.id, label: k.label, text: checkText(k)})),
     })), more: Math.max(0, all.length - limit),
