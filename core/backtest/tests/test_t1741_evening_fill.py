@@ -145,8 +145,7 @@ def test_india_vix_takes_the_evening_csv_only_after_the_cached_sessions(tmp_path
 # ── the minute-history job keeps index minutes to 15:29 ────────────────────────────────────────────────────────
 
 def test_index_minutes_are_kept_to_1529_in_the_minute_archive():
-    from data_quality import split_valid
-    from backtest.tools.fetch_minute_history import keep_index_tail
+    from data_quality import keep_index_tail, split_valid
     rows = _candles(S3, 376, 1)                                    # 09:15-15:30
     kept, refused = split_valid(rows, kind="INDEX")
     assert len(kept) == 360                                       # the INDEX window of the CAS era ends at 15:15

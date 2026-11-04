@@ -41,9 +41,12 @@ def _finite_positive(*values) -> bool:
     return all(isinstance(v, (int, float)) and math.isfinite(v) and v > 0 for v in values)
 
 
+_ASK_SCHEDULE = object()   # candle_quality's default: read the day's window from the schedule
+
+
 def candle_quality(ts: datetime, o, h, l, c, v, *, interval_minutes: int = 1, kind: str = "STOCK",
                    prev_close: Optional[float] = None, max_jump_pct: float = 20.0,
-                   close: Optional[time] = None) -> BarQuality:
+                   close: Optional[time] = None, session_window=_ASK_SCHEDULE) -> BarQuality:
     """One candle. SUSPECT: impossible OHLC, non-positive prices, negative volume, outside the session, misaligned
     timestamp, or a jump beyond ``max_jump_pct`` from the previous bar's close within the same day.
 
@@ -52,7 +55,8 @@ def candle_quality(ts: datetime, o, h, l, c, v, *, interval_minutes: int = 1, ki
     +/-10 % band that flexes in +5, +5, +3, +3, then +2 % steps, and options have delta-based operating ranges that
     flex at 90 % of the range (NSE/FAOP/73928 consolidated circular sec. 1.6(A)-(C),
     https://nsearchives.nseindia.com/content/circulars/FAOP73928.zip, retrieved 2026-10-23). It is applied only to
-    STOCK and INDEX bars (split_valid callers), never to option premiums."""
+    STOCK and INDEX bars (split_valid callers), never to option premiums. ``session_window``: the day's
+    ``_continuous_window`` already looked up by the caller (split_valid asks once per day, T-2799), else read here."""
     reasons: list[str] = []
     if not _finite_positive(o, h, l, c):
         return BarQuality("SUSPECT", ("non-positive or non-finite price",))
@@ -64,7 +68,7 @@ def candle_quality(ts: datetime, o, h, l, c, v, *, interval_minutes: int = 1, ki
         reasons.append("zero daily volume on a stock")
     if interval_minutes < 1440:
         t = ts.time()
-        window = _continuous_window(ts.date(), kind)
+        window = _continuous_window(ts.date(), kind) if session_window is _ASK_SCHEDULE else session_window
         end = close if close is not None else (window[1] if window else None)
         if window is None or end is None:
             reasons.append("no verified session schedule for this day")
@@ -110,6 +114,7 @@ def split_valid(candles: Sequence[Sequence], *, kind: str = "STOCK", interval_mi
     kept, rejected = [], []
     prev_close = None
     prev_day = None
+    windows: dict = {}                               # T-2799: one schedule lookup per day, not per bar
     for key in sorted(by_ts):
         row = by_ts[key]
         try:
@@ -120,13 +125,48 @@ def split_valid(candles: Sequence[Sequence], *, kind: str = "STOCK", interval_mi
             continue
         if prev_day is not None and ts.date() != prev_day:
             prev_close = None                        # a new session may gap; jumps are judged within a day
-        q = candle_quality(ts, o, h, l, c, v, interval_minutes=interval_minutes, kind=kind, prev_close=prev_close)
+        day = ts.date()
+        if interval_minutes < 1440 and day not in windows:
+            windows[day] = _continuous_window(day, kind)
+        q = candle_quality(ts, o, h, l, c, v, interval_minutes=interval_minutes, kind=kind, prev_close=prev_close,
+                           session_window=windows.get(day))
         if q.state == "VALID":
             kept.append(row)
-            prev_close, prev_day = c, ts.date()
+            prev_close, prev_day = c, day
         else:
             rejected.append({"row": list(row)[:7], "reasons": list(q.reasons)})
     return kept, rejected
+
+
+# T-1741 (24 Oct audit, docs/designs/backtest-data-freshness.md 1.3; moved here from backtest/tools/fetch_minute_history
+# by T-2799 so the minute archive and the backtest's night cache keep index bars by the same rule): Kite serves index
+# minutes 09:15-15:29, but the INDEX window ends at 15:15 in the CAS era (the CAS-stock part of an index freezes then,
+# NSE/CMTR/73362 sec. 6.5.2; its non-CAS members trade to the CM_NONCAS close). Index bars are kept to this anchor.
+INDEX_BAR_END = "CM_NONCAS.close"
+
+
+def keep_index_tail(refused: list[dict], kind: str) -> tuple[list, list[dict]]:
+    """(rows to keep, rows still refused) of split_valid's refusals: an INDEX bar refused ONLY for lying after the
+    INDEX close but before ``INDEX_BAR_END`` of its day is kept (every other check passed); anything else stays
+    refused. Stocks: nothing is kept."""
+    if kind != "INDEX":
+        return [], refused
+    import shared.session
+    kept, still = [], []
+    for item in refused:
+        reasons, row = item.get("reasons") or [], item.get("row") or []
+        try:
+            ts = parse_kite_ts(row[0]).astimezone(shared.session.IST)
+            end = shared.session.resolve_time(INDEX_BAR_END, ts.date())
+        except (ValueError, TypeError, IndexError):
+            still.append(item)
+            continue
+        if (len(reasons) == 1 and reasons[0].startswith("outside the session") and end is not None
+                and ts.time().replace(tzinfo=None) < end):
+            kept.append(row)
+        else:
+            still.append(item)
+    return kept, still
 
 
 def series_report(timestamps: Iterable[datetime], *, interval_minutes: int = 1, kind: str = "STOCK") -> dict:

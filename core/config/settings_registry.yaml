@@ -6809,7 +6809,7 @@ settings:
   risk_class: OPERATIONS
   status: UNCALIBRATED
   enforcement: ENFORCED
-  enforcement_evidence: 'data_quality/validate.py candle_quality (default argument), used by split_valid in backtest/tools/fetch_minute_history.py for STOCK and INDEX bars.'
+  enforcement_evidence: 'data_quality/validate.py candle_quality (default argument), used by split_valid in backtest/tools/fetch_minute_history.py (minute archive) and backtest/core/data.py valid_candles (every stock / index series the backtest reads, T-2799) for STOCK and INDEX bars.'
   decided_by: ARCHITECT
   evidence:
   - url: https://nsearchives.nseindia.com/content/circulars/FAOP73928.zip
@@ -7872,6 +7872,10 @@ code_constants:
      meaning: "T-2079: up to this many series a few bars short in the newest session, backtest results read current with a note"}
   - {file: core/ideas/alert_review.py, name: TAPE_WINDOW_S, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
      meaning: "seconds around an event a recorded quote may price it"}
+  - {file: core/backtest/core/data.py, name: LISTING_GAP_SESSIONS, class: TRADING_VALUE, value: 20, status: UNCALIBRATED,
+     meaning: "T-2799: a hole of at least this many exchange sessions followed by a jump beyond LISTING_JUMP ends the bars that are not this instrument's (before a listing / a reused token); the read path drops the bars before it. Evidence heuristic of the 5 Nov coverage report (holes seen: 235-1522 sessions), not a market rule"}
+  - {file: core/backtest/core/data.py, name: LISTING_JUMP, class: TRADING_VALUE, value: 10.0, status: UNCALIBRATED,
+     meaning: "T-2799: an open more than this many times (or under 1/this) the last close before a LISTING_GAP_SESSIONS hole marks the start of the instrument's own series (5 Nov report: x14 to x680 and x0.028 / x0.0043). Heuristic, not a market rule"}
   - {file: core/backtest/sandbox/ports.py, name: LEASE_GAP_S, class: TRADING_VALUE, value: 180.0, status: UNCALIBRATED,
      meaning: "T-2265: a contract's tick tape silent longer than this many seconds is read as a lease end and a new lease (replay tape_minutes / option_bar_shadow); 29 Oct 2026 tape: in-lease silences up to 112 s, lease gaps 204 s and more"}
   - {file: core/ideas/alerts/config.py, name: SAFE_APPROACH, class: TRADING_VALUE, value: {"stop_fraction": 0.25, "target_fraction": 0.15, "min_denominator_pct": 0.03}, status: UNCALIBRATED,
