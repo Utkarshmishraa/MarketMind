@@ -528,18 +528,30 @@ def parse_fill(raw: dict) -> dict | None:
 
 def open_leg_charges(kind: str | None, product: str | None, side: str | None, entry_value_today: float | None,
                      entry_orders: list[float] | None, exit_value: float | None, exit_orders: list[float] | None,
-                     cfg: dict | None, exchange: str | None = None, tradingsymbol: str | None = None) -> dict:
+                     cfg: dict | None, exchange: str | None = None, tradingsymbol: str | None = None,
+                     estimate_value: float | None = None) -> dict:
     """T-400 (review M1): actual charges already paid on an OPEN leg today, split into the entry orders and the
-    partial-exit orders (contract-note rounding per part, no slippage). None where an input is unknown."""
-    out = {"entry": None, "partial_exit": None, "reason": None}
+    partial-exit orders (contract-note rounding per part, no slippage). None where an input is unknown.
+    ``estimate_value`` (owner 5 Nov 2026, live: every card "Risk not known" on legs whose fills were never stored, e.g.
+    carried legs recorded before T-391.BE1): the leg's average entry x open quantity. When the entry fills are unknown
+    the entry charges are ESTIMATED from it as one order with the same costs.yaml formula (``entry_basis`` ESTIMATE,
+    ``reason`` says so), so the risk at the stop is known; without it they stay None."""
+    out = {"entry": None, "partial_exit": None, "reason": None, "entry_basis": "FILLS"}
     if cfg is None:
         out["reason"] = "costs config unavailable"
         return out
-    if entry_orders is None or entry_value_today is None:
-        out["reason"] = "entry fills unknown for this leg"
-        return out
     buy_side = side == "BUY"
-    if not entry_orders:
+    if entry_orders is None or entry_value_today is None:
+        if estimate_value is None or estimate_value <= 0:
+            out["reason"] = "entry fills unknown for this leg"
+            return out
+        ch = charges(kind, product, estimate_value if buy_side else 0.0, 0.0 if buy_side else estimate_value,
+                     [estimate_value], cfg, orders_basis="ESTIMATE_AVG_ENTRY_X_QUANTITY", exchange=exchange,
+                     tradingsymbol=tradingsymbol)
+        out.update(entry=ch.get("total"), entry_basis="ESTIMATE",
+                   reason=ch.get("reason") or "estimate: entry fills not stored, entry charges from the average entry x "
+                                              "quantity as one order (config/costs.yaml rates)")
+    elif not entry_orders:
         out["entry"] = 0.0      # carried from an earlier session and nothing added today: no entry charge today
     else:
         ch = charges(kind, product, entry_value_today if buy_side else 0.0, 0.0 if buy_side else entry_value_today,

@@ -22,7 +22,8 @@ from backtest.splits import load_validation
 from ideas.ideas.options import Contract, bs_price
 from ideas.ideas.params import load_params, plan_exit_spec
 from ideas.ideas.series import IST, Bar
-from ideas.ideas.staged import implied_vol, levels_from_inputs, staged_level_inputs
+from ideas.ideas.staged import levels_from_inputs, staged_level_inputs
+from shared.contracts.option_facts import implied_vol
 
 DAY = date(2026, 10, 6)
 COSTS = option_charges.load_costs()

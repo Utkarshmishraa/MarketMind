@@ -16,7 +16,7 @@ const num = v => (isNum(v) ? Number(v) : null);
 // T-2395 (live 30 Oct: 'Rule broken 20 trades' with one trade today): the rows each tab lists. The Today tiles and chips
 // counted every lane, the History range's earlier trades included; each now counts only the rows its tab shows.
 export const TAB_ROWS = Object.freeze({
-  today: lanes => [...lanes.open, ...lanes.carried, ...lanes.closedToday],
+  today: lanes => [...lanes.open, ...lanes.closedToday],
   history: lanes => [...lanes.closedToday, ...lanes.earlier],
 });
 const allLanes = lanes => ({open: [], carried: [], closedToday: [], earlier: [], ...lanes});
@@ -80,7 +80,7 @@ export function tradesKpis({day, strip, lanes, ctx, loading, error, staleAfterS 
   const dn = dayNetView(day);
   const net = dn.value;
   const {trades, wins, losses} = dn;   // T-2507 audit M6: the day block's counts, read once by dayNetView
-  const open = [...(lanes?.open || []), ...(lanes?.carried || [])];
+  const open = [...(lanes?.open || [])];
   const unreal = num(strip?.open?.value);
   const kept = keptTodayLine(day?.kept_today);   // T-993: the trades service's best point of the day net
   const charges = dn.charges;

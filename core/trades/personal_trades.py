@@ -1864,18 +1864,24 @@ class PersonalTracker(LivePriceMixin):
                                       "order values; not the broker contract note", **extra}
         force = stop_in_force(pos)   # T-2003: the one stop (owner plan > broker GTT > MIA rule)
         stop, source = force["stop"], force["source"]
+        open_qty = abs(pos.get("quantity") or 0) or None
+        avg = _num(pos.get("avg_price"))
+        # owner 5 Nov 2026: since entry (risk_now), a leg whose fills were never stored has its entry charges ESTIMATED
+        # from the average entry x quantity (labelled); the day basis keeps "unknown" (today's orders are not known)
+        estimate = round(avg * open_qty, 2) if not day_basis and avg and open_qty else None
         paid = fills_basis.open_leg_charges(pos.get("kind"), pos.get("product"), pos.get("side"),
                                             _num(pos.get("entry_value_today")), pos.get("entry_order_values"),
                                             _num(pos.get("exit_value")), pos.get("exit_order_values"), costs_cfg,
-                                            exchange=pos.get("exchange"), tradingsymbol=pos.get("tradingsymbol"))
-        open_qty = abs(pos.get("quantity") or 0) or None
-        avg = _num(pos.get("avg_price"))
+                                            exchange=pos.get("exchange"), tradingsymbol=pos.get("tradingsymbol"),
+                                            estimate_value=estimate)
         if day_basis and carried:
             avg = self._open_avg_today(pos, avg, open_qty)
         return {"status": "OPEN", "name": name, "side": pos.get("side"), "kind": pos.get("kind"),
                 "exchange": pos.get("exchange"), "tradingsymbol": pos.get("tradingsymbol"),
                 "product": pos.get("product"), "realised_gross": realised,
                 "entry_charges": paid["entry"], "partial_exit_charges": paid["partial_exit"],
+                "entry_charges_basis": paid["entry_basis"],
+                "entry_charges_reason": paid["reason"] if paid["entry_basis"] == "ESTIMATE" else None,
                 "avg_entry": avg, "open_quantity": open_qty,
                 "current_stop": stop, "stop_source": source, **extra}
 
@@ -2421,6 +2427,7 @@ class PersonalTracker(LivePriceMixin):
                 "label": "Your positions (personal trades) — rule levels, decision support only, no orders placed"}
 
     _at_open_reader = None    # T-2764: market-data's GIFT NIFTY estimate reader (one per process, cached 60 s)
+    _at_open_spots = None     # market-data's off-market underlying prices (at_open.SpotReader, cached 60 s)
 
     def _at_open(self, items: list[dict], now: datetime, vols: dict) -> dict | None:
         """T-2764: the expected-open block and each open leg's ``at_open`` (trades.at_open); None when it cannot be built
@@ -2429,7 +2436,12 @@ class PersonalTracker(LivePriceMixin):
             from trades import at_open
             if PersonalTracker._at_open_reader is None:
                 PersonalTracker._at_open_reader = at_open.EstimateReader()
-            return at_open.attach(items, PersonalTracker._at_open_reader.get(), now, vols)
+                PersonalTracker._at_open_spots = at_open.SpotReader()
+            estimate = PersonalTracker._at_open_reader.get()
+            # off-market the collector has no underlying LTP: market-data's last close / last price stands in (labelled)
+            wanted = at_open.needed_spots(items) if estimate.get("status") == "OK" else set()
+            spots = PersonalTracker._at_open_spots.get(wanted) if wanted else {}
+            return at_open.attach(items, estimate, now, vols, spots)
         except Exception:  # noqa: BLE001 - logged; the rows stay without the line
             log.warning("at_open_failed", exc_info=True)
             return None

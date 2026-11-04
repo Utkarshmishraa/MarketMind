@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
 import shared.session
+from shared.contracts.option_facts import implied_vol
 from shared.contracts.kite_names import kite_display_name, option_exchange
 from ideas.ideas.equity import DailyContext
 from ideas.ideas.rvol import SlotProfile, describe, relative_volume, slot_of
@@ -32,20 +33,6 @@ def bs_price(spot: float, strike: float, years: float, vol: float, rate: float, 
 def bs_delta(spot: float, strike: float, years: float, vol: float, rate: float, side: str) -> float:
     d1 = (math.log(spot / strike) + (rate + vol * vol / 2) * years) / (vol * math.sqrt(years))
     return _norm_cdf(d1) if side == "CE" else _norm_cdf(d1) - 1
-
-
-def implied_vol(price: float, spot: float, strike: float, years: float, rate: float, side: str) -> float | None:
-    low, high = 0.01, 3.0
-    if years <= 0 or not bs_price(spot, strike, years, low, rate, side) <= price <= bs_price(
-            spot, strike, years, high, rate, side):
-        return None
-    for _ in range(80):
-        mid = (low + high) / 2
-        if bs_price(spot, strike, years, mid, rate, side) < price:
-            low = mid
-        else:
-            high = mid
-    return (low + high) / 2
 
 
 OPTION_TICK_FALLBACK = 0.05   # = staged.OPTION_TICK (NSE source there); used only when a contract carries no tick_size

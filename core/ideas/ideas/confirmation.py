@@ -461,7 +461,7 @@ def _option_facts(b: _Bars, inp: Inputs) -> dict | None:
 
 
 def _iv(f: dict, inp: Inputs) -> float | None:
-    from ideas.ideas.options import implied_vol
+    from shared.contracts.option_facts import implied_vol
     if f["premium"] is None or f["spot"] is None or inp.rate is None or f["years"] <= 0 or inp.quote_state != "fresh":
         return None
     return implied_vol(f["premium"], f["spot"], f["strike"], f["years"], inp.rate, f["type"])

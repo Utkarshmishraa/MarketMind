@@ -10,7 +10,7 @@ import fmtCore from '@/lib/desk-logic/fmt-core.js';   // T-2376: the one per-lot
 import {entryStopOf, fmtTradeR, isOption, istHM, stopSourceWord, underlyingLine, UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE} from './model';
 const {moneyFromEntry} = fmtCore;
 import {isIndexSymbol} from '@/components/chart/quick-contract';   // T-1697: the light module, not the Charts model
-import {exactMoney, fixed, signedNumber} from '@/lib/ui-core/money.js';
+import {exactMoney, fixed, sentenceMoney, signedNumber} from '@/lib/ui-core/money.js';
 
 const n = v => (isNum(v) ? Number(v) : null);
 const abs = v => exactMoney(Math.abs(Number(v)));
@@ -71,6 +71,18 @@ export function riskSentence(p = {}) {
   return {text: `${where}, you lose about ${abs(t.value)} including charges.`, unknown: false};
 }
 
+/** Owner 5 Nov 2026: the At the stop card's few words, the rupee outcome only (the stop prices are Targets & stop's;
+ *  riskSentence is the tooltip): "−₹4,200 if the stop fills", "keeps ₹1,800 at the stop", "−₹3,900 at the stop ·
+ *  before charges", "Stop passed", "No stop". Every figure is lib/open-risk.js tradeRisk's. */
+export function atStopWords(p = {}, risk = riskSentence(p)) {
+  const t = tradeRisk(p);
+  if (t.state === 'nostop') return 'No stop';
+  if (risk?.passed || t.passed) return 'Stop passed';
+  if (t.state === 'ok') return `${sentenceMoney(-t.value, {sign: true})} if the stop fills`;
+  if (t.state === 'locked') return `keeps ${sentenceMoney(-t.value)} at the stop`;
+  return t.gross === null ? `At the stop ${UNKNOWN_VALUE}` : `${sentenceMoney(t.gross, {sign: true})} at the stop · before charges`;
+}
+
 const card = (key, label, value, sub, t, unknown) => ({key, label, value, sub, tone: t, unknown: Boolean(unknown)});
 
 /**
@@ -97,7 +109,7 @@ export function keyCards(p = {}, {open, stale, lastSync, now = Date.now()} = {})
     const gttLimit = force.source === 'BROKER_GTT' ? brokerStops.filter(t => Number(t.trigger) === stop).map(t => t.price).find(isNum) : undefined;
     return [
       card('entry', 'Entry ₹', isNum(p.avg_price) ? fixed(p.avg_price) : UNKNOWN_VALUE, opt ? 'your average premium' : 'your average price', undefined, !isNum(p.avg_price)),
-      {...card('now', opt ? 'Premium now ₹' : 'Now ₹', isNum(p.ltp) ? fixed(p.ltp) : UNKNOWN_VALUE, stale ? `STALE · as of ${istHM(lastSync) || DASH}` : lastSync ? `Kite · ${istHM(lastSync)}` : 'Kite price', stale ? 'act' : undefined, !isNum(p.ltp)),
+      {...card('now', opt ? 'Premium now ₹' : 'Now ₹', isNum(p.ltp) ? fixed(p.ltp) : UNKNOWN_VALUE, stale ? `STALE · ${istHM(lastSync) || DASH}` : 'Kite price', stale ? 'act' : undefined, !isNum(p.ltp)),
         spot: opt ? underlyingLine(p, now) : null},
       card('stop', 'Stop ₹', isNum(stop) ? fixed(stop) : UNKNOWN_VALUE,
         isNum(stop) ? [`in force · ${stopSourceWord(force.source)}`, isNum(gttLimit) ? `limit ${fixed(gttLimit)}` : '', moved ? `at entry ${fixed(entryStop.stop)}` : '',

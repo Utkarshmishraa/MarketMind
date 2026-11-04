@@ -19,13 +19,14 @@ import yaml
 import market_rates
 import shared.session
 from shared.contracts.kite_names import INDEX_ROOT_ALIASES
+from shared.contracts.option_facts import implied_vol
 from ideas.ideas.equity import DailyContext
 from ideas.ideas import loss_filters
 from ideas.ideas.evidence import entry_evidence
 from ideas.ideas.lifecycle import Idea, IdeaEvent, stable_id, step_option
 from ideas.ideas.messages import DERIVATION_KEY
 from ideas.ideas.params import staged_time
-from ideas.ideas.options import (EXPIRY_WEEK_SESSIONS, Contract, bs_price, expiry_week_notice, implied_vol,
+from ideas.ideas.options import (EXPIRY_WEEK_SESSIONS, Contract, bs_price, expiry_week_notice,
                                         session_eligible, sessions_to_expiry)
 from ideas.ideas.rvol import SlotProfile, relative_volume, slot_of
 from ideas.ideas.series import IST, Bar
