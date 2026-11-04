@@ -43,7 +43,6 @@ import {useDeskInPage} from '@/components/alerts-global/desk-presence';
 import {DeskHelp, DeskTour, TourChip, useDeskKeys, useDeskTour} from './DeskKeys';
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import {readLearn, writeLearn} from '@/components/shell/learn';
-import DeskMonitored from './Monitored';   // T-2687 the ideas you chose to monitor and what happened after
 import AfterExitCard from './AfterExitCard';
 import ScannerLine from './ScannerLine';
 
@@ -286,7 +285,6 @@ export default function DeskApp() {
     isAcked={isAcked} laneFoot={lane => <CapLine lane={lane} test={test} />} since={lastLook} riskDay={reads.riskDay} controls={views} />;
   const top = (
     <>
-      <DeskMonitored notAdded={actions.notAdded} />
       <div className={styles.switchbar} data-testid="desk-switch">
         <TourChip tour={tour} />
         <HelpButton tour={tour} src={src} now={now} />

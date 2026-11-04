@@ -6,7 +6,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {QUERY_KEYS} from '../hooks/query-core';
 import {MONITORED_LABEL, decisionFeedback, eventWord, fetchMonitored, monitoredView} from '../components/desk/monitored-model.js';
-import DeskMonitored, {MonitoredList, NotAddedList} from '../components/desk/Monitored.jsx';
+import {MonitoredList, useMonitoredCard} from '../components/desk/Monitored.jsx';
 
 const NOW = Date.parse('2026-11-02T11:00:00+05:30');
 const row = (over = {}) => ({event_id: 'ev-1', idea_id: 'i-1', symbol: 'COFORGE', contract: 'COFORGE26NOV2100CE',
@@ -71,20 +71,13 @@ describe('Monitor click: the answer stays and says whether it was added', () => 
     expect(decisionFeedback('reject', null, new Error('Already LAPSED')).notAdded).toBe(false);
   });
 
-  it('the Desk card lists the clicks not added beside the monitored ideas', () => {
+  it('Backtest › Paper keeps the full Monitored list, urgent first (owner 4 Nov: the Desk has no Monitored section)', () => {
     const qc = new QueryClient();
     qc.setQueryData(QUERY_KEYS.monitored(), BODY);
-    const notAdded = [{event_id: 'ev-9', title: 'TCS NOV 3200 CE', text: '✗ NOT added to Monitored: it was already lapsed (decided earlier)'}];
-    const html = renderToStaticMarkup(<QueryClientProvider client={qc}><DeskMonitored notAdded={notAdded} fetcher={vi.fn()} /></QueryClientProvider>);
-    expect(html).toContain('data-testid="desk-monitored"');
-    expect(html).toContain('TCS NOV 3200 CE');
-    expect(html).toContain('NOT added to Monitored: it was already lapsed');
-    expect(html).toContain(MONITORED_LABEL);
+    function Card() { return useMonitoredCard().body; }
+    const html = renderToStaticMarkup(<QueryClientProvider client={qc}><Card /></QueryClientProvider>);
+    expect(html).toContain('data-testid="monitored-list"');
     expect(html.indexOf('HINDUNILVR')).toBeLessThan(html.indexOf('COFORGE'));
-    expect(renderToStaticMarkup(<NotAddedList items={[]} />)).toBe('');
-    // owner 2 Nov: on the Desk the list is folded to one summary line (closed by default), the not-added clicks stay outside it
-    expect(html).toMatch(/<details data-testid="desk-monitored-fold"><summary[^>]*><strong>Monitored · \d+ in the last \d+ days/);
-    expect(html.indexOf('NOT added to Monitored')).toBeLessThan(html.indexOf('desk-monitored-fold'));
     expect(renderToStaticMarkup(<MonitoredList data={{items: [], days: 30}} />)).toContain('No idea monitored in the last 30 days');
   });
 });

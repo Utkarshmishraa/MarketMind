@@ -2,7 +2,7 @@
 // after. Pure: every number and word comes from the ideas service's Monitored read (ideas/monitored.py); no maths here except
 // ordering and formatting. PAPER: an idea MarketMind followed, never your trade, never an order.
 // Also the one wording of a Monitor / Reject click's answer (decisionFeedback), so a click that was NOT recorded says
-// so and why, and stays on screen (useDeskActions keeps it; the Monitored card lists it).
+// so and why, and stays on screen (useDeskActions keeps it in the clicked card's own row feedback).
 import {exactMoney, fixed} from '../../lib/ui-core/money.js';
 import {istEventTime} from '../../lib/ist-format.js';
 
@@ -81,7 +81,7 @@ export function monitoredView(data, now = Date.now()) {
 }
 
 /** The words of a Monitor / Reject click's answer. `error`: the thrown request error (its message is the server's
- *  detail). Returns {text, notAdded}: notAdded is true when a Monitor click was NOT recorded (it then stays listed). */
+ *  detail). Returns {text, notAdded}: notAdded is true when a Monitor click was NOT recorded (it then stays in the card's row feedback). */
 export function decisionFeedback(action, data, error) {
   const approve = action === 'approve';
   if (!error) {

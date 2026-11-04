@@ -41,11 +41,10 @@ test.describe('T-2605 44 px touch areas on a phone (coarse pointer, 384x800)', (
     // no waiting critical alert: its notice lies over the strip (T-2160) and would take the taps measured here
     await mockShell(page, {alerts: {...ALERTS_VIEW, alerts: [], alerts_derived: [], active: [], queue: {items: []}}});
     await page.goto('/news');
-    const ready = page.getByTestId('market-panel').locator('[data-chip="ready"]');
+    // owner 4 Nov 2026: the status chips are in the header (StatusChips); on a touch phone each link chip is a full tap tall
+    const ready = page.getByTestId('status-chips').locator('[data-chip="ready"]');
     await expect(ready).toBeVisible({timeout: 30_000});
-    const box = (await ready.boundingBox())!;
-    expect(box.height, 'the chip keeps its look (a 24 px chip)').toBeLessThan(TAP);
-    const strip = await hitAreas(page, '[data-testid="market-panel"] :is(a[href], button, [role="button"])');
+    const strip = await hitAreas(page, '[data-testid="status-chips"] :is(a[href], button, [role="button"])');
     expect(strip.length, 'strip controls measured').toBeGreaterThanOrEqual(2);
     expect(strip.filter(c => c.w < FLOOR || c.h < FLOOR), 'every strip control takes a 44 px tap').toEqual([]);   // old: Ready 24 tall
     const check = page.getByRole('checkbox', {name: 'Only stories linked to Indian stocks'});

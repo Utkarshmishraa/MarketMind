@@ -3,8 +3,9 @@
 // top-h tall: name · the 8 pages (T-2117: icon + short label; the long description is the tooltip) · this page's tabs
 // (after a divider) · right end: the IST clock (HH:MM; the refresh age on hover, amber when the status read is stale), the
 // Refresh icon, the alert icon (T-2116: the count of open alerts, critical highlighted; it opens and closes the alerts
-// rail) and the ? menu (About this page, Help, Tour, Learn mode, Density, version). No status, no prices, no money here: those live only in
-// the Market & status strip under the header (T-2507: the ? menu also says No orders, a fixed fact, not a status).
+// rail) and the ? menu (About this page, Help, Tour, Learn mode, Density, version). Owner 4 Nov 2026: the app's status
+// chips (session, Kite, data, ready, open risk: StatusChips.jsx, the `chips` slot) sit here once, just before the clock;
+// the index prices stay in the Market strip under the header (T-2507: the ? menu also says No orders, a fixed fact).
 // Pure props, so it is tested with fixed inputs. Read-only: nothing here changes a mode, an approval, a setting or an order.
 import Link from 'next/link';
 import {Suspense, lazy, useEffect, useRef, useState} from 'react';
@@ -14,7 +15,7 @@ import PageBar from '../ui/PageBar';
 import Icon from '../ui/Icon';
 import {useDismiss} from '../ui/Popover';
 import {alertButtonView} from '@/lib/ui-core/rail.js';
-import {alertsHref} from '../alerts-global/alert-count';
+import {alertsChipView, alertsHref} from '../alerts-global/alert-count';
 import {foldTabs} from './nav';
 import styles from './Shell.module.css';
 
@@ -65,11 +66,14 @@ function HelpMenu({learn, onLearn, density, onDensity, onAbout, onHelp, onTour, 
 
 /** T-2116: the header's alert icon: the open-alert count (critical highlighted); it opens and closes the alerts rail.
  *  T-1261: data-focus = the Desk card its click opens (/orchestrator?focus=<id>), none while nothing waits. */
-export function AlertsButton({alerts, open, onClick}) {
+export function AlertsButton({alerts, open, onClick, seenAt = null}) {
   const b = alertButtonView(alerts, open);
+  // T-2507: "1 new since 10:42" (arrived after this viewer last opened the rail) rides on the one alert control
+  const fresh = alertsChipView(alerts, seenAt).fresh;
+  const label = fresh ? `${b.label} · ${fresh}` : b.label, title = fresh ? `${b.title} ${fresh}.` : b.title;
   return (
     <button type="button" className={`${styles.iconBtn} ${styles.alertsBtn} ui-plain`} data-control="alerts" data-testid="alerts-button"
-      data-focus={alerts?.focus ? alertsHref(alerts.focus) : undefined} data-tone={b.tone} aria-expanded={open} aria-controls="shell-rail" aria-label={b.label} title={b.title} onClick={onClick}>
+      data-focus={alerts?.focus ? alertsHref(alerts.focus) : undefined} data-tone={b.tone} data-fresh={fresh ? 'true' : undefined} aria-expanded={open} aria-controls="shell-rail" aria-label={label} title={title} onClick={onClick}>
       <Icon name="bell" size={14} />
       <span className={styles.alertsCount} data-testid="alerts-button-count" data-zero={b.count ? undefined : 'true'}>{b.count || '0'}</span>
       <span className={styles.alertsCrit} data-testid="alerts-button-critical" data-zero={b.critText ? undefined : 'true'} aria-hidden="true">{b.critText || '0'}</span>
@@ -79,10 +83,11 @@ export function AlertsButton({alerts, open, onClick}) {
 
 /**
  * pages: [{href, label, active, icon, desc}], tabs: page tabs ({href, label, active}), control: one page control or null.
- * alerts: the Alert box's summary ({open, critical, state}); railOpen / onAlerts: the alerts rail.
+ * alerts: the Alert box's summary ({open, critical, state, times}); seenAt: when this viewer last opened the rail;
+ * railOpen / onAlerts: the alerts rail. chips: the status chips (StatusChips), drawn once just before the clock.
  */
 export default function Strip({pages, tabs, control = null, now, refreshedAt, statusAt, pollMs, busy, onRefresh, learn, onLearn,
-  density, onDensity, onAbout = () => {}, onHelp, onTour, version, alerts = null, railOpen = false, onAlerts = () => {}}) {
+  density, onDensity, onAbout = () => {}, onHelp, onTour, version, alerts = null, seenAt = null, railOpen = false, onAlerts = () => {}, chips = null}) {
   const pagesNav = useRef(null);
   // the current page and the list (T-1953: held owner-only links appear in place once the role arrives)
   const pagesKey = pages.map((page) => (page.active ? `[${page.href}]` : page.href)).join(' ');
@@ -116,19 +121,23 @@ export default function Strip({pages, tabs, control = null, now, refreshedAt, st
         ))}
       </nav>
       <PageBar tabs={shown} more={more} control={control} label="This page's tabs" />
-      <span className={styles.end} data-testid="shell-header-end" data-order={LAYOUT.header.end.join(' ')}>
-        {/* a fixed-width placeholder until the clock starts, so the header never shifts on load */}
-        <time className={styles.clock} data-chip="clock" data-stale={clock.stale ? 'true' : undefined}
-          dateTime={Number.isFinite(now) ? new Date(now).toISOString() : undefined} title={clock.title} aria-label={clock.title || 'IST clock'}>
-          {clock.time || '--:--'}
-        </time>
-        <button type="button" className={`${styles.iconBtn} ui-plain`} data-control="refresh" onClick={onRefresh} disabled={busy}
-          aria-label="Refresh this page's data (read-only)" title={`Refresh · ${clock.ago}. Re-reads this page's data and the status. Read-only: nothing is changed.`}>
-          <Icon name="refresh" size={14} />
-        </button>
-        <AlertsButton alerts={alerts} open={railOpen} onClick={onAlerts} />
-        <HelpMenu learn={learn} onLearn={onLearn} density={density} onDensity={onDensity} onAbout={onAbout} onHelp={onHelp} onTour={onTour} version={version} />
-      </span>
+      {/* the chips and the clock group wrap together: the chips always sit next to the clock */}
+      <div className={styles.tail}>
+        {chips}
+        <span className={styles.end} data-testid="shell-header-end" data-order={LAYOUT.header.end.join(' ')}>
+          {/* a fixed-width placeholder until the clock starts, so the header never shifts on load */}
+          <time className={styles.clock} data-chip="clock" data-stale={clock.stale ? 'true' : undefined}
+            dateTime={Number.isFinite(now) ? new Date(now).toISOString() : undefined} title={clock.title} aria-label={clock.title || 'IST clock'}>
+            {clock.time || '--:--'}
+          </time>
+          <button type="button" className={`${styles.iconBtn} ui-plain`} data-control="refresh" onClick={onRefresh} disabled={busy}
+            aria-label="Refresh this page's data (read-only)" title={`Refresh · ${clock.ago}. Re-reads this page's data and the status. Read-only: nothing is changed.`}>
+            <Icon name="refresh" size={14} />
+          </button>
+          <AlertsButton alerts={alerts} open={railOpen} onClick={onAlerts} seenAt={seenAt} />
+          <HelpMenu learn={learn} onLearn={onLearn} density={density} onDensity={onDensity} onAbout={onAbout} onHelp={onHelp} onTour={onTour} version={version} />
+        </span>
+      </div>
     </header>
   );
 }

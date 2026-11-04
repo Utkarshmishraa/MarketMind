@@ -19,9 +19,7 @@ function readNotAdded() {
   catch { return []; }
 }
 function keepNotAdded(list) {
-  const kept = list.slice(0, NOT_ADDED_MAX);
-  try { globalThis.sessionStorage?.setItem(NOT_ADDED_KEY, JSON.stringify(kept)); } catch { /* storage blocked: kept in memory */ }
-  return kept;
+  try { globalThis.sessionStorage?.setItem(NOT_ADDED_KEY, JSON.stringify(list.slice(0, NOT_ADDED_MAX))); } catch { /* storage blocked: the row's feedback still says it */ }
 }
 
 async function post(url, body) {
@@ -48,10 +46,10 @@ export function useDeskActions(readOnly) {
     try { await fn(); } finally { busy.current.delete(key); }
   };
   const API = deskApi();
-  // T-2687: a Monitor click that was NOT recorded (lapsed, refused, failed) stays listed with why until the page is
-  // closed (the row itself leaves the Desk at the next refresh); the Monitored card shows this list
-  const [notAdded, setNotAdded] = useState([]);
-  useEffect(() => { const kept = readNotAdded(); if (kept.length) setNotAdded(kept); }, []);   // after hydration
+  // T-2687 (owner 4 Nov 2026: the Desk's Monitored section is gone): a Monitor click that was NOT recorded (lapsed,
+  // refused, failed) keeps its "NOT added" answer in the clicked card's own row feedback (StepActions), also after a
+  // reload in this tab (sessionStorage), while that card is on the Desk
+  useEffect(() => { readNotAdded().forEach(x => say(`decide:${x.event_id}`, x.text)); }, [say]);   // after hydration
   const decide = (item, action) => once(`decide:${item.event_id}`, async () => {
     const key = `decide:${item.event_id}`;
     if (readOnly || item.test) return;
@@ -62,11 +60,11 @@ export function useDeskActions(readOnly) {
       answer = decisionFeedback(action, d, null);
     } catch (e) { answer = decisionFeedback(action, null, e); }
     say(key, answer.text);
+    const others = readNotAdded().filter(x => x.event_id !== item.event_id);
     if (answer.notAdded) {
-      const entry = {event_id: item.event_id, title: item.title || item.symbol || item.event_id, text: answer.text, at: new Date().toISOString()};
-      setNotAdded(list => keepNotAdded([entry, ...list.filter(x => x.event_id !== item.event_id)]));
+      keepNotAdded([{event_id: item.event_id, text: answer.text, at: new Date().toISOString()}, ...others]);
     } else {
-      setNotAdded(list => (list.some(x => x.event_id === item.event_id) ? keepNotAdded(list.filter(x => x.event_id !== item.event_id)) : list));
+      keepNotAdded(others);
       setTimeout(() => { refresh('monitor'); client.invalidateQueries({queryKey: QUERY_KEYS.monitored()}); }, 800);
     }
   });
@@ -112,7 +110,7 @@ export function useDeskActions(readOnly) {
     try { return await post(`${API}/list/${encodeURIComponent(ideaId)}/process?mode=live`, body); }
     finally { processBusy.current.delete(ideaId); }
   };
-  return {feedback, localAcks, decide, ack, snooze, link, saveProcess, notAdded};
+  return {feedback, localAcks, decide, ack, snooze, link, saveProcess};
 }
 
 /** The feedback key of one step action (the text shown beside its buttons). */

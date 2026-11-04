@@ -3,9 +3,9 @@
 //    draws the tabs that fit layout.json header.tabChars (the open tab always) and folds the rest into a More menu.
 //  - T-2575: "Log in to Kite: System › Kite and accounts" was cut off in its strip slot; the line is short now and the
 //    place is the link's name and the title.
-//  - T-2576: on a 384 px phone the index row measured 0 px (the fixed part was 484 px); the fixed part shortens its words
-//    and the row keeps layout.json ticker.phoneMinW.
-//  - T-2577: the Alerts chip was sized to its words, so "Alerts …" -> "3 need you" moved the strip's ? and index row.
+//  - T-2576: on a 384 px phone the index row measured 0 px (the fixed part was 484 px); the row keeps layout.json
+//    ticker.phoneMinW (owner 4 Nov 2026: the status chips left the strip for the header, StatusChips; the T-2577 Alerts
+//    chip is gone, the alert count is the header bell).
 // Fixed clock, mocked status, no network, no pixels. Old code: no foldTabs (every tab drawn), the long Kite line, no phone
 // share for the index row.
 import {describe, expect, it, vi} from 'vitest';
@@ -15,7 +15,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 vi.mock('next/navigation', () => ({usePathname: () => '/system', useRouter: () => ({push: () => {}})}));
 
 import Strip from '../components/shell/Strip.jsx';
-import MarketPanel from '../components/shell/MarketPanel.jsx';
+import StatusChips from '../components/shell/StatusChips.jsx';
 import {foldTabs, pageTabs} from '../components/shell/nav.js';
 import {LAYOUT} from '../lib/ui-layout.js';
 import {servedReadiness} from './support/served-readiness.js';
@@ -59,10 +59,10 @@ describe('T-2574 the page tabs fit the header; the rest are in a More menu', () 
   });
 });
 
-describe('T-2575 the Kite login line fits the strip', () => {
+describe('T-2575 the Kite login line fits its chip (owner 4 Nov 2026: in the header chips)', () => {
   it('logged out: a short line that links to System › Kite and accounts, the full words in its name and title', () => {
     const status = {operations: {header: {readiness: servedReadiness({kite: {state: 'expired', level: 'act', words: 'Kite login needed: the token has expired'}})}}};
-    const html = renderToStaticMarkup(<MarketPanel status={status} now={NOW} risk={null} />);
+    const html = renderToStaticMarkup(<StatusChips status={status} now={NOW} risk={null} />);
     const warn = html.match(/<span[^>]*data-testid="kite-warn"[^>]*>(.*?)<\/span>/);
     expect(warn).not.toBeNull();
     expect(warn[0]).toContain('title="Kite logged out: prices stop updating. Log in on System › Kite and accounts (the live PC only)."');
@@ -71,24 +71,13 @@ describe('T-2575 the Kite login line fits the strip', () => {
   });
 });
 
-describe('T-2577 the strip\'s Alerts chip is a fixed slot (its words arriving never move the ? or the index row)', () => {
-  it('the chip has a width of its own, not a width up to a maximum', () => {
-    const css = readFileSync(new URL('../components/shell/Shell.module.css', import.meta.url), 'utf8');
-    const chip = css.match(/\n\.alertsChip \{([^}]*)\}/)[1];
-    expect(chip).toMatch(/(^|[;\s])width: \d+px;/);
-    expect(chip).not.toMatch(/max-width/);
-  });
-});
-
 describe('T-2576 the phone index row keeps its share of the strip', () => {
   const css = readFileSync(new URL('../components/shell/Shell.module.css', import.meta.url), 'utf8');
   const tokens = readFileSync(new URL('../app/ui-tokens.css', import.meta.url), 'utf8');
   const phone = css.slice(css.indexOf('@media (max-width: 599px)'));
 
-  it('the row keeps layout.json ticker.phoneMinW and the fixed part shrinks around it', () => {
+  it('the row keeps layout.json ticker.phoneMinW', () => {
     expect(tokens).toContain(`--ticker-phone-min-w: ${LAYOUT.ticker.phoneMinW}px;`);
     expect(phone).toMatch(/\.ticker \{ flex: 1 0 var\(--ticker-phone-min-w\); \}/);
-    expect(phone).toMatch(/\.mktFixed \{ flex: 0 1 auto;/);
-    expect(phone).toMatch(/\.mktFixed > \[data-chip='phase'\], \.slotKite \{ flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; \}/);
   });
 });

@@ -1,8 +1,5 @@
-/* T-2687 Monitored (the ideas you chose to monitor): the Desk section and the Backtest › Paper card, tokens only
+/* T-2687 Monitored (the ideas you chose to monitor): the Backtest › Paper card (owner 4 Nov: not on the Desk), tokens only
    (ui-tokens.css), wraps at phone width. */
-.wrap { display: grid; gap: 6px; margin: 0 0 var(--gap); padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); min-width: 0; }
-.head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space); }
-.label { margin: 0; font-size: var(--f12); color: var(--act); }
 .muted { margin: 0; color: var(--muted); font-size: var(--f12); }
 .cards { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .cards li { display: grid; gap: 2px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: break-word; font-variant-numeric: tabular-nums; }

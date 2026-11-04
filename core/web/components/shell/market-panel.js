@@ -66,7 +66,7 @@ export function dayLine(phase, ctx) {
 
 /**
  * The Kite chip: "Kite OK until 06:00" (a Kite login ends at 06:00 IST the next day), "Kite logged out", "Kite not
- * verified", "dev PC: no Kite". T-2514: ONE Kite reading, the server's kite item (core/ideas/header_facts.py kite_item,
+ * verified", "Dev PC" (no Kite here). T-2514: ONE Kite reading, the server's kite item (core/ideas/header_facts.py kite_item,
  * served in the board's header.readiness, which also knows the machine role); this only picks the chip's words and tone
  * (logged out is red while the market can trade). The quote age is the Data chip's, not this one's.
  */
@@ -76,7 +76,7 @@ export function kiteChip(status, now, phase) {
     if (status?.operationsPending && !status?.operationsError) return {text: 'Kite …', full: 'Reading the Kite status', tone: 'info'};
     return {text: 'Kite not known', full: 'The Kite status could not be read (the readiness answer did not arrive)', tone: 'act'};
   }
-  if (k.state === 'dev') return {text: 'dev PC: no Kite', full: `${k.words}: Kite is never logged in here (one login per key would log the live PC out)`, tone: 'info'};
+  if (k.state === 'dev') return {text: 'Dev PC', full: `Dev PC, no Kite. ${k.words}: Kite is never logged in here (one login per key would log the live PC out)`, tone: 'info'};
   if (k.state === 'connected') {
     return {text: `Kite OK until ${KITE_TOKEN.expiresAt}`, full: `Logged in; good until ${kiteValidUntil(now)} (Kite ends every login then)`, tone: 'ok'};
   }
