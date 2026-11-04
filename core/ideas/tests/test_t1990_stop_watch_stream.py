@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
+
 from ideas import clock as clk
 from ideas.ideas import liquidity
 from ideas.ideas import service as service_module
@@ -18,6 +20,13 @@ from ideas.tests.test_t1148_quiet_stream import QUIET, _Engine, rest  # noqa: F4
 
 OTHER = {"tradingsymbol": "BEL26NOV400CE", "instrument_token": 4444, "lot_size": 1425, "strike": 400.0,
          "option_type": "CE"}   # not on the stream
+
+
+@pytest.fixture(autouse=True)
+def _in_session(monkeypatch):
+    """The stream path is the in-session read: pin "prices can move" (liquidity.quiet_since None), so the suite does not
+    depend on the wall clock it runs at (after the F&O close every read is the quiet-market stored answer)."""
+    monkeypatch.setattr(liquidity, "quiet_since", lambda now: None)
 
 
 def test_the_stop_watch_uses_the_watch_read(monkeypatch):
