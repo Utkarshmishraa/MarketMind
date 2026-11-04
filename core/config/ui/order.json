@@ -45,7 +45,7 @@
       "change",
       "signals",
       "means",
-      "liquidity",
+      "iv",
       "find",
       "nolive"
     ],
@@ -54,7 +54,7 @@
       "change",
       "signals",
       "means",
-      "liquidity",
+      "iv",
       "find",
       "nolive"
     ],
@@ -63,7 +63,7 @@
       "change",
       "means",
       "signals",
-      "liquidity",
+      "iv",
       "find",
       "nolive"
     ]

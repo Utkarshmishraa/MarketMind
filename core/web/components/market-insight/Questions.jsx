@@ -7,8 +7,7 @@ import { DrawerLauncher, Facts, Fresh, Info, Pill, Seg, Tag, Term } from './part
 import { TEACH } from './teach';
 import { ladderRows } from './OiLadder';
 import {
-  BUILDUP_GLYPH, BUILDUP_ORDER, BUILDUP_WORD, QUESTIONS, ageText, buildupCounts, cardState, chainLeg, countsWords, liquidity, liquidityChecks, lotsText, pcrWindows,
-  pickerContracts,
+  BUILDUP_GLYPH, BUILDUP_ORDER, BUILDUP_WORD, QUESTIONS, buildupCounts, cardState, chainLeg, countsWords, lotsText, pcrWindows,
 } from './model';
 import { SOURCE_PANELS } from './source-panels';
 import { SmartMoneyBlock } from './SmartMoneyTab';
@@ -356,70 +355,28 @@ export function MirrorBars({ rows, compact = false, loading = '', empty = 'no st
 }
 
 // ── Q3 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// Part 9 (owner 4 Nov 2026): the separate "Easy to trade?" liquidity comparison (the contract picker, the spread / volume /
+// OI meters against the limits, the ATM ±2 quotes table) is removed; every liquidity check that decides an idea's entry
+// quality stays where it decides (the ideas service gate and the Desk's entry checks). What is left here is the contract's
+// premium and the model IV by strike, with the chain / Price vs OI / option chart drawers.
 export function Q3View({ ctx }) {
-  const { data, lotSize, frozen, config } = ctx;
+  const { data, frozen } = ctx;
   const chain = data.chain?.data || null;
-  const picks = pickerContracts(chain, ctx.strike);
-  const contract = ctx.strike || picks.find(c => c.atm && c.type === 'CE') || picks[0] || null;
-  const oq = config?.option_quality || {};
+  const contract = ctx.strike || (isNum(chain?.atm_strike) ? { strike: chain.atm_strike, type: 'CE', atm: true } : null);
   const leg = contract ? chainLeg(chain, contract.strike, contract.type) : null;
-  const liq = contract ? liquidity(leg, { lotSize, maxSpreadPct: oq.max_bid_ask_spread_percent }) : null;
-  const checks = contract ? liquidityChecks(leg, { lotSize, limits: config ? oq : null }) : null;
-  const chainSt = cardState(data.chain, ctx);
   const name = contract ? `${fmtStrike(contract.strike)} ${contract.type}` : DASH;
-  const loading = chainSt.kind === 'LOADING';
+  const loading = cardState(data.chain, ctx).kind === 'LOADING';
   const facts = [
-    { label: 'Contract', value: name, sub: loading ? 'Loading option chain…' : !contract ? 'pick a contract' : liq ? `${ctx.symbol} · ${contract.atm ? 'nearest strike' : 'picked'}` : 'not in the loaded chain' },
-    { label: 'Premium', value: liq?.ltp === null || !liq ? DASH : price(liq.ltp), sub: 'last traded' },
-    { label: 'Spread', value: liq?.spreadPct === null || !liq ? DASH : `${liq.spreadPct}%`, sub: liq?.spread === null || !liq ? 'no bid/ask' : `₹${liq.spread.toFixed(2)} · ₹${liq.spreadLot?.toFixed(2) ?? 'n/a'}/lot` },
-    { label: '1 lot', value: liq?.costLot === null || !liq ? DASH : `₹${Math.round(liq.costLot).toLocaleString('en-IN')}`, sub: isNum(lotSize) ? `premium × ${lotSize}` : 'lot size n/a' },
+    { label: 'Contract', value: name, sub: loading ? 'Loading option chain…' : !contract ? 'no strike in the loaded chain' : leg ? `${ctx.symbol} · ${contract.atm ? 'nearest strike' : 'picked'}` : 'not in the loaded chain' },
+    { label: 'Premium', value: isNum(leg?.lastPrice) ? price(leg.lastPrice) : DASH, sub: 'last traded' },
   ];
   return (
-    <View ctx={ctx} answer={<AnswerCard id="q3" ctx={ctx} facts={facts} drawers={['chain', 'pvo', 'optionChart']} query={data.chain} />} side={
+    <View ctx={ctx} answer={<AnswerCard id="q3" ctx={ctx} facts={facts} drawers={['chain', 'pvo', 'optionChart']} query={data.chain} />}>
       <MiCard name="iv" className={s.grow1} title={<span title={modelIvNote(chain?.iv_basis)}>{MODEL_IV_LABEL} ⓘ</span>} infoLabel="Model IV" tag={<Tag kind="MODEL" title={modelIvNote(chain?.iv_basis)} />}
         info={`${modelIvNote(chain?.iv_basis)} Per strike, calls and puts, from the loaded chain.`}>
         <IvSmile chain={chain} frozen={frozen.frozen} contract={contract} />
-      </MiCard>}>
-      <MiCard name="liquidity" className={s.grow1} title={`Liquidity and cost · ${name}`} st={chainSt} data={chain} staleAfter={ctx.staleAfter}
-        info="Pick a call or put at ATM ±2 (a deep-linked strike is added). Bid and ask come from Kite market depth in the chain snapshot (options.py best bid/ask). Limits: risk.yaml option_quality (UNVALIDATED), read in lots the way the ideas service gate reads them; the gate re-reads the live quote at approval. Decision support only.">
-        <div className={s.picker} role="group" aria-label="Contract" data-viz="picker">
-          {picks.length ? picks.map(c => {
-            const leg = chainLeg(chain, c.strike, c.type);
-            return (
-              <button key={`${c.strike}${c.type}`} type="button" className={s.chip} aria-pressed={contract?.strike === c.strike && contract?.type === c.type}
-                title={leg ? `premium ${price(leg.lastPrice)}` : undefined} onClick={() => ctx.actions.setStrike({ strike: c.strike, type: c.type })}>
-                {fmtStrike(c.strike)} {c.type}{c.atm ? ' · ATM' : ''}{c.linked ? ' · deep link' : ''}
-              </button>
-            );
-          }) : <span className={s.mu}>Waiting for the option chain…</span>}
-        </div>
-        <LiquidityVisual checks={checks} chainSt={chainSt} oiChange={liq?.oiChange} baselineText={ctx.baselineText} configLoaded={Boolean(config)} />
-      </MiCard>
-      <MiCard name="quotes" className={s.tallOnly} title="Quotes · ATM ±2" st={chainSt} data={chain} staleAfter={ctx.staleAfter}
-        info="Last price and bid/ask spread (% of the mid) per strike from the loaded chain snapshot.">
-        <QuoteRows chain={chain} picked={contract} />
       </MiCard>
     </View>
-  );
-}
-
-/** ATM ±2 quotes: premium and spread % for CE and PE per strike (from the loaded chain only). */
-export function QuoteRows({ chain, picked }) {
-  const rows = chain?.strikes || [];
-  const i = rows.findIndex(r => r.strikePrice === chain?.atm_strike);
-  const near = i < 0 ? [] : rows.slice(Math.max(0, i - 2), i + 3).slice().reverse();
-  if (!near.length) return <p className={s.dim}>no ATM ±2 quotes in the loaded chain</p>;
-  const sp = leg => { const q = liquidity(leg, {}); return q?.spreadPct === null || !q ? DASH : `${q.spreadPct}%`; };
-  return (
-    <table className={s.tbl} data-viz="quotes">
-      <thead><tr><th className={s.n}>CE premium</th><th className={s.n}>CE spread</th><th className={s.k}>Strike</th><th className={s.n}>PE premium</th><th className={s.n}>PE spread</th></tr></thead>
-      <tbody>{near.map(r => (
-        <tr key={r.strikePrice} data-atm={r.strikePrice === chain.atm_strike ? 'true' : 'false'} data-picked={picked?.strike === r.strikePrice || undefined}>
-          <td className={s.n}>{price(r.CE?.lastPrice)}</td><td className={s.n}>{sp(r.CE)}</td><td className={s.k}>{fmtStrike(r.strikePrice)}</td>
-          <td className={s.n}>{price(r.PE?.lastPrice)}</td><td className={s.n}>{sp(r.PE)}</td>
-        </tr>
-      ))}</tbody>
-    </table>
   );
 }
 
@@ -460,90 +417,6 @@ export function IvSmile({ chain, frozen, contract }) {
         <div className={s.smileX} aria-hidden="true">{m.xLabels.map(l => <span key={l.strike} data-atm={l.atm || undefined} style={{ left: `${l.x}%` }}>{fmtStrike(l.strike)}</span>)}</div>
       </div>
       <div className={s.legend}><span className={s.keyCe}>● calls</span><span className={s.keyPe}>● puts</span><span>model IV by strike</span></div>
-    </div>
-  );
-}
-
-// T-608 Liquidity and cost as visuals: one row per check (chip, meter against its configured limit, value, age), the
-// bid/ask bar and the cost of one lot as a stacked bar. Built only from the loaded chain leg and the risk.yaml limits.
-const CHIP_TONE = { PASS: 'ok', FAIL: 'crit', UNAVAILABLE: 'act' };
-const VERDICT_TONE = { OK: 'ok', THIN: 'act', 'NO QUOTE': 'crit' };
-const FAIL_NOTE = 'Misses the risk.yaml limit: the ideas service gate (risk_gate.py) counts it FAIL; the ideas liquidity card (liquidity.py) calls it THIN';
-
-/** A 0..2×limit track with the limit at the middle; past 2×limit the fill stops at the end with a ›. */
-function LimitMeter({ value, limit, kind, label }) {
-  if (!isNum(value) || !isNum(limit) || limit <= 0) return <span className={s.meter} data-empty="true" aria-hidden="true" />;
-  const pct = Math.min(100, (value / (2 * limit)) * 100);
-  const good = kind === 'max' ? value <= limit : value >= limit;
-  return (
-    <span className={s.meter} role="img" aria-label={label}>
-      <span className={s.meterBand} data-kind={kind} />
-      <i className={s.meterFill} data-good={String(good)} style={{ width: `${Math.max(1, pct)}%` }} />
-      <b className={s.meterLimit} />
-      {value > 2 * limit ? <span className={s.meterMore}>›</span> : null}
-    </span>
-  );
-}
-
-function CheckRow({ name, check, unit, kind, value, age, ageTitle, meterLabel }) {
-  return (
-    <li className={s.check} data-check={name} data-status={check.status}>
-      <span className={s.checkName}>{name}</span>
-      <Pill tone={CHIP_TONE[check.status]} title={check.status === 'FAIL' ? FAIL_NOTE : check.reason || undefined}>{check.status === 'UNAVAILABLE' ? 'Not available' : check.status}</Pill>
-      <LimitMeter value={check.value} limit={check.limit} kind={kind} label={meterLabel} />
-      <span className={s.checkValue}>{check.status === 'UNAVAILABLE' ? `Not available: ${check.reason}` : value}</span>
-      <span className={s.checkAge} title={ageTitle}>{isNum(check.limit) ? `limit ${kind === 'max' ? '≤' : '≥'} ${check.limit.toLocaleString('en-IN')}${unit === '%' ? '%' : ` ${unit}`}` : 'limit n/a'} · {age}</span>
-    </li>
-  );
-}
-
-export function LiquidityVisual({ checks, chainSt, oiChange, baselineText, configLoaded = true }) {
-  if (!checks) return <p className={s.caveat}>Liquidity details are not available: this contract is missing from the loaded option chain.</p>;
-  const { liq, lotSize, spread, volume, oi, verdict, cost } = checks;
-  const ago = ageText(chainSt);
-  const age = chainSt ? `${chainSt.kind === 'LIVE' ? 'LIVE' : chainSt.label}${ago ? ` ${ago}` : ''}` : 'age n/a';
-  const twoSided = liq.bid !== null && liq.ask !== null && liq.bid > 0 && liq.ask >= liq.bid;
-  const ltpAt = twoSided && liq.ltp !== null && liq.ask > liq.bid && liq.ltp >= liq.bid && liq.ltp <= liq.ask ? ((liq.ltp - liq.bid) / (liq.ask - liq.bid)) * 100 : null;
-  const total = cost.atAsk !== null && cost.atLtp !== null && cost.atAsk > cost.atLtp ? cost.atAsk : cost.atLtp;
-  return (
-    <div className={s.liq} data-viz="liquidity">
-      <p className={s.liqVerdict}>
-        <span>On this snapshot</span>
-        <Pill tone={VERDICT_TONE[verdict]} title="Computed here with the rules of orchestrator/ideas/liquidity.py (OK, THIN, NO QUOTE). Not a gate result.">{verdict}</Pill>
-        <span className={s.dim}>chain {age} · Kite-derived{configLoaded ? '' : ' · limits not loaded'}</span>
-      </p>
-      <div className={s.bidAsk} data-viz="bid-ask">
-        {twoSided ? <>
-          <span className={s.num}>bid {price(liq.bid)}</span>
-          <span className={s.bidAskBar} role="img" aria-label={`Bid ${price(liq.bid)}, ask ${price(liq.ask)}${liq.ltp !== null ? `, last ${price(liq.ltp)}` : ''}`}>
-            {ltpAt !== null ? <b style={{ left: `${ltpAt}%` }} title={`last ${price(liq.ltp)}`} /> : null}
-          </span>
-          <span className={s.num}>ask {price(liq.ask)}</span>
-          <span className={s.dim}>{liq.ltp !== null ? `last ${price(liq.ltp)}${ltpAt === null ? ' (outside bid/ask)' : ''}` : 'last n/a'}</span>
-        </> : <span className={s.act}>Bid and ask are not available: {liq.bid === null || liq.ask === null ? 'no depth in this snapshot' : 'no two-sided bid/ask in this snapshot'}</span>}
-      </div>
-      <ul className={s.checks}>
-        <CheckRow name="Spread" check={spread} unit="%" kind="max" age={age} ageTitle={chainSt?.title} meterLabel={`Spread ${spread.value}% of mid against a maximum of ${spread.limit}%`}
-          value={liq.spread === null ? DASH : `₹${liq.spread.toFixed(2)} · ${spread.value}% of mid · ${liq.spreadLot === null ? '₹/lot n/a' : `₹${liq.spreadLot.toFixed(2)}/lot`}`} />
-        <CheckRow name="Volume today" check={volume} unit="lots" kind="min" age={age} ageTitle={chainSt?.title} meterLabel={`Volume ${volume.value} lots against a minimum of ${volume.limit} lots`}
-          value={`${lotsText(liq.volume, lotSize)} · ${lakhs(liq.volume)} units`} />
-        <CheckRow name="Open interest" check={oi} unit="lots" kind="min" age={age} ageTitle={chainSt?.title} meterLabel={`Open interest ${oi.value} lots against a minimum of ${oi.limit} lots`}
-          value={<span title={`Δ ${lakhs(oiChange, { sign: true })} ${baselineText}`}>{lotsText(liq.oi, lotSize)} · {lakhs(liq.oi)} units · Δ {lakhs(oiChange, { sign: true })}</span>} />
-      </ul>
-      <div className={s.cost} data-viz="cost">
-        <span className={s.checkName}>Cost of 1 lot</span>
-        {total ? (
-          <span className={s.costBar} role="img" aria-label={`1 lot at the last price ₹${price(cost.atLtp)}${cost.askAbove ? `, plus ₹${price(cost.askAbove)} to buy at the ask` : ''}; charges and slippage are not in the payload`}>
-            <i data-seg="ltp" style={{ width: `${(cost.atLtp / total) * 100}%` }} title={`premium × lot ${lotSize}: ₹${price(cost.atLtp)}`} />
-            {cost.askAbove ? <i data-seg="ask" style={{ width: `${(cost.askAbove / total) * 100}%` }} title={`(ask − last) × lot: ₹${price(cost.askAbove)}`} /> : null}
-          </span>
-        ) : <span className={s.costBar} data-empty="true" aria-hidden="true" />}
-        <span className={s.checkValue}>
-          {cost.atLtp === null ? (liq.ltp === null ? 'Last price is not available' : 'Lot size was not reported') : `₹${price(cost.atLtp)} (premium × lot ${lotSize})`}
-          {cost.askAbove ? ` · ₹${price(cost.atAsk)} at the ask (+₹${price(cost.askAbove)})` : ''}
-        </span>
-        <span className={s.checkAge} title={chainSt?.title}>Charges and slippage are not included in this snapshot · {age}</span>
-      </div>
     </div>
   );
 }
