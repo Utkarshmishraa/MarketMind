@@ -1,5 +1,5 @@
 'use client';
-// T-2733: Backtest > Idea types' "Research loop" card: last night's run (search -> drift -> report), the morning research
+// T-2733: Backtest > Tuning's "Research loop" card (on Idea types until owner 4 Nov): last night's run (search -> drift -> report), the morning research
 // report, live-vs-research drift flags, the CANDIDATE changes with Approve / Reject and the versions in force with Roll
 // back. Owner only: the buttons show on this PC; the web proxy and decisions refuse anyone else. RESEARCH / SIMULATED:
 // nothing here places, modifies or cancels an order, and an approval does not change a live card (said on the card).

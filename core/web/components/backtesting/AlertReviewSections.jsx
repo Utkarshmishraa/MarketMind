@@ -9,18 +9,32 @@ import {DESK_KEY} from '@/components/desk/desk-reads';
 import {useDeskLive} from '@/components/desk/DeskLive';
 import ReviewBlocks from '@/components/desk/ReviewBlocks';
 import GlanceRows from '@/components/ui/GlanceRows';
+import {useDrawer} from '@/components/ui/Drawer';
 import styles from '@/components/desk/Review.module.css';
 
 const failText = error => error?.message || 'network';
 
-export function AlertFlaws() {
+/** Owner 4 Nov 2026 ("a list on the left with infinite scroll"): the face keeps the first `limit` flaw cards of the
+ *  review (layout.json tuning.flawsInCard); "All N flaws" opens the whole review in the drawer. Pure. */
+export function boundFlaws(blocks, limit) {
+  const list = blocks.find(b => b.t === 'cards');
+  const items = list ? list.items : [];
+  if (!limit || items.length <= limit) return {blocks, more: 0};
+  return {blocks: blocks.map(b => (b === list ? {...b, items: items.slice(0, limit)} : b)), more: items.length - limit, total: items.length};
+}
+
+export function AlertFlaws({limit = 0}) {
+  const drawer = useDrawer();
   const [weeks, setWeeks] = useState(1);
   const q = useQuery({queryKey: [DESK_KEY, 'review', 'flaws', weeks], queryFn: () => getJson(`${deskApi()}/alert-review/board?weeks=${weeks}`), retry: false, refetchOnWindowFocus: false, staleTime: Infinity});
   const view = q.data ? REVIEW.flawsView(q.data) : null;
+  const face = view ? boundFlaws(view.blocks, limit) : null;
   return <>
     <div className={styles.tools}><span>Span</span>{[1, 2, 4].map(w => <button key={w} type="button" className="ui-btn" data-weeks={w} aria-pressed={weeks === w} title={`Review the last ${w} week(s)`} onClick={() => setWeeks(w)}>{`${w} week${w > 1 ? 's' : ''}`}</button>)}
       <button type="button" className="ui-btn" title="Read the review again" onClick={() => q.refetch()}>Refresh</button><span role="status" title={view?.statusTitle}>{q.isFetching ? 'Loading…' : view ? view.status : ''}</span></div>
-    {q.error ? <p className={styles.empty} title={`The alert review could not be read (${failText(q.error)}).`}>Review not readable</p> : view ? <ReviewBlocks blocks={view.blocks} /> : null}
+    {q.error ? <p className={styles.empty} title={`The alert review could not be read (${failText(q.error)}).`}>Review not readable</p> : face ? <ReviewBlocks blocks={face.blocks} /> : null}
+    {face?.more ? <button type="button" className="ui-btn" data-testid="flaws-all" title={`${face.more} more not shown on the card`}
+      onClick={() => drawer.open({id: 'flaws-all', title: 'Alert flaws, all', body: <ReviewBlocks blocks={view.blocks} />})}>All {face.total} flaws</button> : null}
   </>;
 }
 

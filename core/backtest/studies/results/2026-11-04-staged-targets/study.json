@@ -1,0 +1,3 @@
+{"title": "Staged idea types: targets 1.5 R / 2 R after the realism fixes", "ran": "2026-11-04", "kind": "preregistered",
+ "tool": "backtest.tools.preregistered_study", "prereg": "backtest/studies/t2736_preregistration.json",
+ "label": "RESEARCH / SIMULATED: modelled trades; holdout scored once; nothing applied"}
