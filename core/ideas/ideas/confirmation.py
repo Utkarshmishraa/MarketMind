@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -448,7 +448,8 @@ def _option_facts(b: _Bars, inp: Inputs) -> dict | None:
         return None
     if kind not in ("CE", "PE"):
         return None
-    close_at = datetime.combine(expiry, time(15, 30), IST)
+    import shared.session
+    close_at = shared.session.option_expiry_at(expiry)   # the schedule's expiry close (T-360)
     years = max((close_at - inp.at).total_seconds(), 0) / (365 * 86400)
     q = inp.quote or {}
     premium = q.get("ltp") if isinstance(q.get("ltp"), (int, float)) and q.get("ltp") > 0 else None
