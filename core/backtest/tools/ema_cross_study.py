@@ -27,39 +27,27 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from statistics import median
-from types import SimpleNamespace
 
-from shared.contracts.kite_names import INDEX_SPOT_NAMES
+from backtest.tools.study_common import INSTRUMENTS, development_windows, metrics, plan_window
 
-ROOTS = ("NIFTY", "BANKNIFTY")
-INSTRUMENTS = {INDEX_SPOT_NAMES[root]: root for root in ROOTS}   # spot index name -> option root (kite_names)
 TIMEFRAMES = ("5m", "15m")
 SIDES = ("CE", "PE")
 SLOW = (20, 21)
 FILTERS = ("NONE", "TREND", "MOMENTUM", "REGIME")
 STOP_ATR, TARGET_R = 1.0, 2.0
-LAST_ENTRY_BEFORE_EXIT = timedelta(minutes=45)   # the last signal bar closes this long before the exit time
 MIN_DAYS_TO_EXPIRY = 2
 
 
 def session_times() -> tuple[str, str, str]:
     """(entry_from, entry_until, exit_by) of every variant: the user-strategy bounds' earliest entry
-    (research_strategies.yaml), today's plan exit (early_exit.yaml through shared.session: 15:15 in the current era, applied
-    to every replayed session so all variants and eras share one exit) and 45 minutes before it."""
-    import shared.session
-    from backtest.core import engine
-    from shared.contracts.session_date import ist_today
+    (research_strategies.yaml) and the shared plan window (study_common.plan_window, shared.session)."""
     from strategy_lab.user_spec import load_bounds
-    today = ist_today()
-    exit_at = shared.session.resolve_time(engine.load_params()["plan_exit"]["spec"], today)
-    until = (datetime.combine(today, exit_at) - LAST_ENTRY_BEFORE_EXIT).time()
-    return load_bounds().earliest_entry, until.strftime("%H:%M"), exit_at.strftime("%H:%M")
-SELECTION_END, OOS_FROM = "2021-12-31", "2022-01-01"
+    return plan_window(load_bounds().earliest_entry)
+
+
 VARIANTS = [f"{i}|{tf}|{side}|EMA9/{slow}|{flt}" for flt in FILTERS for i in INSTRUMENTS for tf in TIMEFRAMES
             for side in SIDES for slow in SLOW]
 LABEL = "RESEARCH · MODELLED option premium (Black-Scholes, VIX_PATH IV) · development sessions only · UNPROVEN"
@@ -94,16 +82,6 @@ def candles(bars5: list, tf: str) -> list:
         count[b.ts - timedelta(minutes=(b.ts.minute - 15) % 15)] += 1
     return [Candle(b.ts, b.open, b.high, b.low, b.close, float(b.volume or 0)) for b in resample(bars5, 15)
             if count.get(b.ts) == 3]
-
-
-def development_windows(sessions: list[str]) -> dict:
-    """S2 development (holdout + embargo dropped), cut into the selection and out-of-sample windows."""
-    from backtest.splits import embargoed_split
-    split = embargoed_split(sessions)
-    dev = sorted(split["development"])
-    return {"development": set(dev), "range": [dev[0], dev[-1]] if dev else None,
-            "holdout_from": (sorted(split["holdout"]) or [None])[0], "embargo": len(split.get("embargo") or []),
-            "selection": {s for s in dev if s <= SELECTION_END}, "oos": {s for s in dev if s >= OOS_FROM}}
 
 
 class OptionLeg:
@@ -155,47 +133,6 @@ class OptionLeg:
                 "lot": lot, "lot_basis": lot_basis, "expiry": expiry.isoformat(), "strike": contract.strike,
                 "iv_source": found[1], "cost_rupees": cost["total"], "net_rupees": round(net, 2),
                 "risk_rupees": round(risk, 2), "net_r": round(net / risk, 4), "cost_r": round(cost["total"] / risk, 4)}
-
-
-def metrics(rows: list[dict]) -> dict:
-    """Every number the report shows, from labelled rows (net_r / net_rupees after costs)."""
-    from strategy_lab.stats import bootstrap_ci
-    if not rows:
-        return {"trades": 0}
-    rows = sorted(rows, key=lambda r: r["entry_at"])
-    r = [x["net_r"] for x in rows]
-    wins, losses = [x for x in r if x > 0], [x for x in r if x <= 0]
-    avg_w = sum(wins) / len(wins) if wins else 0.0
-    avg_l = -sum(losses) / len(losses) if losses else 0.0
-    rupees = [x["net_rupees"] for x in rows]
-    peak = cum = dd = 0.0
-    streak = longest = 0
-    for x in rupees:
-        cum += x
-        peak = max(peak, cum)
-        dd = max(dd, peak - cum)
-        streak = streak + 1 if x <= 0 else 0
-        longest = max(longest, streak)
-    pos, neg = sum(x for x in rupees if x > 0), -sum(x for x in rupees if x <= 0)
-    lo, hi = bootstrap_ci([SimpleNamespace(session=x["session"], r=x["net_r"]) for x in rows])
-    by_session: dict = defaultdict(list)
-    for x in rows:
-        by_session[x["session"]].append(x["net_r"])
-    hold = [(datetime.fromisoformat(x["exit_at"]) - datetime.fromisoformat(x["entry_at"])).total_seconds() / 60
-            for x in rows]
-    return {"trades": len(rows), "sessions": len(by_session), "win_rate": round(len(wins) / len(r), 4),
-            "breakeven_win_rate": round(avg_l / (avg_w + avg_l), 4) if avg_w + avg_l > 0 else None,
-            "avg_win_r": round(avg_w, 4), "avg_loss_r": round(-avg_l, 4),
-            "mean_net_r": round(sum(r) / len(r), 4), "total_net_r": round(sum(r), 2),
-            "mean_net_r_ci95": [lo, hi], "net_rupees_total": round(sum(rupees)), "net_rupees_mean": round(sum(rupees) / len(rupees)),
-            "profit_factor": round(pos / neg, 3) if neg > 0 else None, "max_drawdown_rupees": round(dd),
-            "longest_losing_streak": longest, "holding_minutes_median": round(median(hold), 1),
-            "cost_per_trade_rupees": round(sum(x["cost_rupees"] for x in rows) / len(rows), 1),
-            "cost_per_trade_r": round(sum(x["cost_r"] for x in rows) / len(rows), 4),
-            "mfe_r_mean": round(sum(x["mfe_r"] for x in rows) / len(rows), 3),
-            "mae_r_mean": round(sum(x["mae_r"] for x in rows) / len(rows), 3),
-            "underlying_gross_r_mean": round(sum(x["underlying_r"] for x in rows) / len(rows), 4),
-            "outcomes": {o: sum(1 for x in rows if x["outcome"] == o) for o in ("TARGET", "STOP", "TIME")}}
 
 
 def by_key(rows: list[dict], key) -> dict:
