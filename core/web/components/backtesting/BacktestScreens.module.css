@@ -62,6 +62,14 @@
 .srow { grid-template-columns: minmax(8em, 1fr) 6em; cursor: default; }
 .srow > :last-child { grid-column: 1 / -1; justify-self: start; }
 .srow:hover { background: none; }
+/* Owner 5 Nov 2026: Backtest > Tuning, one compact row per alert flaw (ranked by harm): name + verdict chip, the
+   meaning muted under it, then "N of M alerts · the comparison" (the not-checkable count muted, its reasons the tooltip) */
+.flaws { list-style: none; margin: 0; padding: 0; }
+.flaws > li { padding: 4px 0; min-width: 0; }
+.flaws > li + li { border-top: 1px solid var(--line); }
+.flawHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 8px; }
+.flawFacts { margin: 0; font-size: var(--f12); font-variant-numeric: tabular-nums; }
+.verdict[data-tone='mute'] { color: var(--muted); background: none; border-style: dashed; }
 @container (max-width: 520px) {
   .prow { grid-template-columns: minmax(0, 1fr) auto; }
   .prow > :last-child { grid-column: 1 / -1; }

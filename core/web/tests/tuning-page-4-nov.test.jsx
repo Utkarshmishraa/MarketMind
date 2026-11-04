@@ -45,7 +45,7 @@ describe('Backtest > Tuning fills the page with cards', () => {
     const cols = gridCols(w, false, LAYOUT, h);
     expect(cols).toBeGreaterThanOrEqual(2);
     expect(F.fill).toBe(true);
-    expect(F.cards.map(c => c.id)).toEqual(['tuning-so-far', 'flaws', 'candidates', 'research-loop']);
+    expect(F.cards.map(c => c.id)).toEqual(['tuning-so-far', 'flaws', 'research-loop']);   // 5 Nov: no candidate waiting, no card
     const widths = fillRows(F.cards.map(c => c.w || 1), cols);
     let used = 0;
     for (const x of widths) used += x;
@@ -54,13 +54,13 @@ describe('Backtest > Tuning fills the page with cards', () => {
 
   it('the Alert flaws list is bounded on the card; all flaws one click away', async () => {
     const html = await page();
-    const flaws = html.slice(html.indexOf('data-card="flaws"'), html.indexOf('data-card="candidates"'));
+    const flaws = html.slice(html.indexOf('data-card="flaws"'), html.indexOf('data-card="research-loop"'));
     expect([...flaws.matchAll(/data-testid="flaw-FLAW_\d+"/g)].length).toBe(LAYOUT.tuning.flawsInCard);
     expect(flaws).toContain('data-testid="flaws-all"');
-    expect(flaws).toContain('All 9 flaws');   // 8 flaw cards + the nightly-search card of the review
+    expect(flaws).toContain('All 8 flaws');
     const {boundFlaws} = await import('../components/backtesting/AlertReviewSections.jsx');
-    const few = [{t: 'cards', items: [1, 2]}];
-    expect(boundFlaws(few, 3)).toEqual({blocks: few, more: 0});
+    const few = [1, 2];
+    expect(boundFlaws(few, 3)).toEqual({rows: few, more: 0});
   });
 
   it('every card on the page carries its one-line help', async () => {

@@ -153,12 +153,6 @@
     const ci = Array.isArray(c.hit_rate_ci) ? `, ${Math.round(c.ci_level * 100)}% range ${pc(c.hit_rate_ci[0])}–${pc(c.hit_rate_ci[1])}` : '';
     return `${counts} (${pc(c.hit_rate)}${ci})${c.net_rupees_1_lot == null ? '' : ` · net ${sentenceMoney(c.net_rupees_1_lot, {sign: true})} (1 lot, paper)`}`;
   }
-  /** T-2532: flawOutcome's short answer for a glance row ("35% of 100", "12 decided · too few"); the sentence is the drawer's. */
-  function flawShort(c) {
-    if (!c || !c.n) return 'None decided';
-    if (c.status !== 'OK') return `${c.n} decided · too few`;
-    return `${Math.round(c.hit_rate * 100)}% of ${c.n}`;
-  }
   // T-1850: the OPEN alert candidates of the nightly search (GET /alert-review/candidates, REPLAY / SIMULATED). A card per
   // candidate: the flaw it targets, the one parameter it changes, development and holdout against the current rules.
   // Approve is disabled with the server's reason until the evidence bar is met (approve_allowed); Reject needs a
@@ -187,40 +181,62 @@
           approve: {disabled: !c.approve_allowed, title: c.approve_allowed ? 'Records your approval only; a ticket, the gate and a deploy follow' : (c.approve_blocked_reason || 'not allowed yet')}};
       })};
   }
-  // T-1346: the nightly candidate search's stored result, in the server's plain words (never 'not built')
-  const CANDIDATE_TAGS = {OPEN: ['to decide', 'act'], NONE_OPEN: ['nothing to decide', 'mute'], UNAVAILABLE: ['not available', 'warn']};
-  const candidatesCard = c => {
-    const tag = CANDIDATE_TAGS[c?.status] || CANDIDATE_TAGS.UNAVAILABLE;
-    return {testid: 'flaw-candidates', title: 'Tuning candidates', tag, blocks: [{t: 'glance', testid: 'flaw-candidates-rows', rows: [{k: 'search',
-      label: 'Nightly search', value: tag[0].charAt(0).toUpperCase() + tag[0].slice(1), sentence: c?.note || 'The tuning-candidate results could not be read; check Operations.'}]}]};
-  };
+  // Owner 5 Nov 2026 ("Alert Flaws UI is too wide to display data which is not understandable"): ONE compact row per
+  // flaw, ranked by harm. The figure the old cards called "ended" is the paper ledger's target-1-first rate: of the
+  // decided paper outcomes (target 1 first / stop first / expired, one per successor chain), the share that hit target
+  // 1 before the stop. The verdict is the server's (ideas/alert_review.py effects: a two-proportion test, Holm across
+  // the testable flaws): "hurts" / "helps" with the point difference, "no clear effect", or "too few to tell" (no
+  // difference shown when a side is below the minimum sample).
+  const pct = v => `${Math.round(v * 100)}%`;
+  const VERDICTS = Object.freeze({
+    HURTS: {rank: 0, tone: 'act', text: e => `hurts · ${signedNumber(Math.round(e.diff_pts), 0, ' pts')}`},
+    NO_CLEAR_EFFECT: {rank: 1, tone: 'mute', text: () => 'no clear effect'},
+    HELPS: {rank: 2, tone: 'ok', text: e => `helps · ${signedNumber(Math.round(e.diff_pts), 0, ' pts')}`},
+    TOO_FEW: {rank: 3, tone: 'mute', text: () => 'too few to tell'},
+    NONE: {rank: 4, tone: 'mute', text: () => 'not compared yet'},
+  });
+  const sentenceCase = t => (t ? `${String(t).charAt(0).toUpperCase()}${String(t).slice(1)}` : '');
+  /** One flaw of the board -> its compact row (pure). */
+  function flawRow(x) {
+    const checked = x.chains.TAGGED + x.chains.CLEAR;
+    const e = x.effect || null;
+    const key = e && VERDICTS[e.verdict] ? e.verdict : 'NONE';
+    const v = VERDICTS[key];
+    const both = x.tagged?.status === 'OK' && x.untagged?.status === 'OK';
+    const short = c => (!c || !c.n ? 'none decided' : `${c.n} decided`);
+    // two short parts (a card face holds at most layout.json glanceWords words an element): "hit target 1: 30%" "vs 43% without it"
+    const compare = both ? [`hit target 1: ${pct(x.tagged.hit_rate)}`, `vs ${pct(x.untagged.hit_rate)} without it`]
+      : [x.tagged?.status !== 'OK' ? `with it: ${short(x.tagged)}` : `without it: ${short(x.untagged)}`, 'too few to compare'];
+    const verdictTitle = key === 'HURTS' || key === 'HELPS' ? `A real difference after allowing for many flaws tested at once (${e.basis}). An association, not proof of the cause.`
+      : key === 'NO_CLEAR_EFFECT' ? `${signedNumber(e.diff_pts, 1, ' points')}: within what chance gives after allowing for many flaws tested at once (${e.basis}).`
+        : key === 'TOO_FEW' ? `Not enough decided paper outcomes on both sides to compare (minimum ${x.tagged?.min_n ?? 'the review minimum'} each).`
+          : 'The review has not compared this flaw yet.';
+    return {tag: x.tag, testid: `flaw-${x.tag}`, title: FLAW_TITLES[x.tag] || F.words(x.tag), kind: (FLAW_KIND[x.kind] || [F.words(x.kind || '')])[0],
+      meaning: x.meaning_short || '', meaningTitle: sentenceCase(x.meaning), count: `${x.chains.TAGGED} of ${checked} alerts`, compare,
+      compareTitle: `With the flaw: ${flawOutcome(x.tagged)}. Without it: ${flawOutcome(x.untagged)}.`,
+      verdict: {key, text: v.text(e), tone: v.tone, title: verdictTitle}, diff: e && isNum(e.diff_pts) ? e.diff_pts : 0, flagged: x.chains.TAGGED,
+      unchecked: x.chains.UNAVAILABLE, uncheckedTitle: (x.unavailable_reasons || []).map(u => `${u.n} × ${u.reason}`).join('; ')};
+  }
+  /** Ranked by harm: hurts (largest drop first), no clear effect (larger drop first), helps, too few (most flagged
+   *  first); the review's own order breaks ties. Pure. */
+  function rankFlaws(rows) {
+    const byCount = k => k === 'TOO_FEW' || k === 'NONE';
+    return rows.map((r, i) => ({r, i})).sort((a, b) => (VERDICTS[a.r.verdict.key].rank - VERDICTS[b.r.verdict.key].rank)
+      || (byCount(a.r.verdict.key) ? b.r.flagged - a.r.flagged : a.r.diff - b.r.diff) || a.i - b.i).map(x => x.r);
+  }
+  /** d = GET /alert-review/board -> {status, statusTitle, rows (ranked), notes}; {empty} when no review is stored. */
   function flawsView(d) {
-    if (d.status !== 'OK') return {status: '', blocks: [{t: 'empty', text: `Not available yet: ${d.reason || 'no alert review stored'}`}]};
+    if (d.status !== 'OK') return {status: '', empty: `Not available yet: ${d.reason || 'no alert review stored'}`, rows: [], notes: []};
     const first = d.sessions[0], last = d.sessions[d.sessions.length - 1];
-    const card = x => {
-      const kind = FLAW_KIND[x.kind] || [x.kind, 'mute'];
-      const checked = x.chains.TAGGED + x.chains.CLEAR;
-      // T-2532: one glance row per fact (a short value); the meaning, the outcomes and why an alert could not be checked
-      // (the list) are each row's sentence, opened in the drawer
-      const blocks = [{t: 'glance', testid: `flaw-${x.tag}-rows`, rows: [
-        {k: 'with', label: 'Alerts with this flaw', value: `${x.chains.TAGGED} of ${checked}`, level: x.chains.TAGGED ? 'watch' : undefined,
-          sentence: `${x.chains.TAGGED} of ${checked} checked alerts had this flaw.`},
-        {k: 'meaning', label: 'What it means', sentence: x.meaning},
-        {k: 'tagged', label: 'Flagged alerts ended', value: flawShort(x.tagged), sentence: `Flagged alerts ended (paper): ${flawOutcome(x.tagged)}`},
-        {k: 'untagged', label: 'Other alerts ended', value: flawShort(x.untagged), sentence: `Other alerts ended (paper): ${flawOutcome(x.untagged)}`},
-        {k: 'unavailable', label: 'Could not check', value: String(x.chains.UNAVAILABLE), testid: `flaw-${x.tag}-unavailable`,
-          items: x.unavailable_reasons.map(u => `${u.n} × ${u.reason}`)},
-      ]}];
-      return {testid: `flaw-${x.tag}`, kind: x.kind, title: FLAW_TITLES[x.tag] || F.words(x.tag), tag: kind, blocks};
-    };
-    const items = d.tags.map(card);
-    items.push(candidatesCard(d.candidates));
-    const notes = [{k: 'comparisons', label: 'Many flaws tested at once', sentence: d.multiple_comparisons}, {k: 'note', label: 'About this review', sentence: d.note}]
+    const rows = rankFlaws(d.tags.map(flawRow));
+    const basis = d.tags.find(t => t.effect?.basis)?.effect.basis;
+    const notes = [{k: 'measure', label: 'What the comparison counts', sentence: 'Of the decided paper outcomes (target 1 first, stop first or expired; repeats counted once), the share that hit target 1 before the stop, for alerts with the flaw against alerts without it.'},
+      {k: 'verdict', label: 'How the verdict is decided', sentence: basis ? sentenceCase(basis) : ''},
+      {k: 'comparisons', label: 'Many flaws tested at once', sentence: d.multiple_comparisons}, {k: 'note', label: 'About this review', sentence: d.note}]
       .filter(r => r.sentence);
     // T-2532: the status on the face is short; the span and the repeats rule are its tooltip
     return {status: `${d.label} · ${d.chains} alerts`,
-      statusTitle: `${d.label} · ${first === last ? first : `${first} to ${last}`} · ${d.chains} alerts (repeats counted once)`,
-      blocks: [{t: 'cards', testid: 'flaw-cards', items}, ...(notes.length ? [{t: 'glance', testid: 'flaw-notes', rows: notes}] : [])]};
+      statusTitle: `${d.label} · ${first === last ? first : `${first} to ${last}`} · ${d.chains} alerts (repeats counted once)`, rows, notes};
   }
 
   // Alert history (GET /alerts/history?date=): every alert today with how it was shown

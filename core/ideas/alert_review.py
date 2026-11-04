@@ -95,6 +95,23 @@ TAGS: dict[str, tuple[str, str, str]] = {
     "EXIT_ILLIQUID": ("HARD_TO_EXIT", "TUNABLE", "the recorded bid/ask spread at the exit was wide"),
 }
 TAG_ORDER = tuple(TAGS)
+# Owner 5 Nov 2026 (Backtest > Tuning: "the meaning text is missing"): the meaning in a few plain words for the flaw's
+# row (a card face holds at most layout.json glanceWords words a line); the full meaning above is its tooltip.
+MEANING_SHORT: dict[str, str] = {
+    "WICK_ACTIVATION": "Entry bar only poked the range",
+    "PREMIUM_ONLY_TRIGGER": "Entry fired on premium alone",
+    "LEVELS_OUT_OF_SCALE": "Stop far wider than bars",
+    "RR_FAIL_SHOWN": "Shown despite failed reward:risk",
+    "REGIME_UNMAPPED": "Market regime had no name",
+    "LATE": "Seen over 90 s late",
+    "VERY_OLD_ENTRY": "Old setup shown as new",
+    "REPEAT_ALERT": "Same setup alerted again",
+    "REENTRY_AFTER_STOP": "New entry after same-day stop",
+    "STALE_INPUT": "An input was stale",
+    "CHASED_FILL": "Your buy was past entry",
+    "EXIT_DETECTED_LATE": "Exit seen long after bar",
+    "EXIT_ILLIQUID": "Exit spread was wide",
+}
 
 TABLE = """
 CREATE TABLE IF NOT EXISTS alert_review_tags (
@@ -807,7 +824,7 @@ def board(tag_rows: list[dict], ledger_by_id: dict[str, dict], cfg: dict | None 
                 outcome_of[chain_id] = ledger_by_id[ranked[-1]["idea_id"]]
         group, kind, meaning = TAGS[tag]
         reasons = Counter(r["reason"] for r in mine if r["status"] == UNAVAILABLE)
-        out.append({"tag": tag, "group": group, "kind": kind, "meaning": meaning,
+        out.append({"tag": tag, "group": group, "kind": kind, "meaning": meaning, "meaning_short": MEANING_SHORT[tag],
                     "chains": {s: sum(v == s for v in status_of.values()) for s in (TAGGED, CLEAR, UNAVAILABLE)},
                     "alerts": {s: sum(r["status"] == s for r in mine) for s in (TAGGED, CLEAR, UNAVAILABLE)},
                     "unavailable_reasons": [{"reason": k, "n": v} for k, v in sorted(reasons.items(),
@@ -816,7 +833,36 @@ def board(tag_rows: list[dict], ledger_by_id: dict[str, dict], cfg: dict | None 
                                         and c in outcome_of], cfg),
                     "untagged": _outcome([outcome_of[c] for c, s in sorted(status_of.items()) if s == CLEAR
                                           and c in outcome_of], cfg)})
-    return out
+    return effects(out, cfg)
+
+
+# Owner 5 Nov 2026 ("the trader can't tell if a flaw hurts"): per tag, does the flaw go with a lower target-1-first
+# rate than the clear alerts? A pooled two-proportion test per tag (backtest.baseline.two_proportion_p), Holm across
+# the tags that have enough decided outcomes on BOTH sides (validation.yaml reporting.min_n), alpha = 1 - ci_level.
+# TOO_FEW when either side is below min_n: no difference is shown then. Association only, never the cause.
+HURTS, HELPS, NO_CLEAR_EFFECT, TOO_FEW = "HURTS", "HELPS", "NO_CLEAR_EFFECT", "TOO_FEW"
+EFFECT_BASIS = ("target 1 hit before the stop, share of decided paper outcomes (one per successor chain), flagged vs "
+                "clear alerts; two-proportion test, Holm-adjusted across the {m} flaws with enough outcomes on both "
+                "sides at alpha {alpha}")
+
+
+def effects(tags: list[dict], cfg: dict | None) -> list[dict]:
+    from backtest.baseline import holm, two_proportion_p
+    from ideas.paper_scores import OK
+    alpha = round(1.0 - float((cfg or {}).get("ci_level", 0.95)), 6)
+    pvals = {t["tag"]: (two_proportion_p(t["tagged"]["hits"], t["tagged"]["n"], t["untagged"]["hits"], t["untagged"]["n"])
+                        if t["tagged"]["status"] == OK and t["untagged"]["status"] == OK else None) for t in tags}
+    tested = holm(pvals, alpha)
+    basis = EFFECT_BASIS.format(m=len(tested), alpha=alpha)
+    for t in tags:
+        if t["tag"] not in tested:
+            t["effect"] = {"verdict": TOO_FEW, "diff_pts": None, "p": None, "p_adjusted": None, "basis": basis}
+            continue
+        diff = round((t["tagged"]["hit_rate"] - t["untagged"]["hit_rate"]) * 100, 1)
+        adjusted, rejected = tested[t["tag"]]
+        verdict = (HURTS if diff < 0 else HELPS) if rejected and diff else NO_CLEAR_EFFECT
+        t["effect"] = {"verdict": verdict, "diff_pts": diff, "p": pvals[t["tag"]], "p_adjusted": adjusted, "basis": basis}
+    return tags
 
 
 def board_view(ledger: PaperLedger, weeks: int = 1, cuts: dict | None = None, cfg: dict | None = None,
