@@ -111,6 +111,11 @@ def test_daily_signals_enter_next_session_and_hold_their_horizon():
     assert t.i_entry == d.first[1] and t.outcome == "TIME" and t.i_exit == d.last[2]
 
 
+def test_the_plan_window_comes_from_shared_session():
+    entry_from, until, exit_by = sm.session_times()
+    assert (entry_from, until, exit_by) == ("09:20", "14:30", "15:15")
+
+
 def test_verdict_follows_the_preregistered_bar():
     sel = {"trades": 100, "mean_net_r": 0.1}
     assert sm.status(sel, {"trades": 50, "mean_net_r": 0.05, "mean_net_r_ci95": [0.01, 0.1]}, 0.6) == "SUPPORTED"
