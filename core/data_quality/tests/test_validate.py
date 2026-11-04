@@ -61,3 +61,93 @@ def test_quote_states():
 def test_kite_timestamp_formats():
     assert parse_kite_ts("2026-10-14T09:15:00+0530") == T
     assert parse_kite_ts("2026-10-14T09:15:00+05:30") == T
+
+
+# T-2806: split_valid judged every close against the LAST KEPT bar, so one real level shift (IRFC 30 Jul 2018: 922 ->
+# 1163 at 11:30, held to the close) refused every later bar of the day. A bar is now judged against its neighbours.
+DAY5 = datetime(2024, 10, 7, 9, 15, tzinfo=IST)    # a Monday of a verified year (stocks 09:15-15:30)
+
+
+def _stamp(at: datetime) -> str:
+    return at.strftime("%Y-%m-%dT%H:%M:%S%z")
+
+
+def _bars(closes, *, start=DAY5, step=5):
+    return [[_stamp(start + timedelta(minutes=step * i)), c, c, c, c, 10] for i, c in enumerate(closes)]
+
+
+def _kept_closes(rows):
+    kept, refused = split_valid(rows, interval_minutes=5)
+    return [r[4] for r in kept], refused
+
+
+def test_a_confirmed_level_shift_is_kept_from_the_shift_on():
+    closes, refused = _kept_closes(_bars([922.0] * 15 + [1163.0] * 50))     # IRFC 30 Jul 2018 shape
+    assert len(closes) == 65 and refused == []                             # old code: the 50 bars from the shift refused
+
+
+def test_a_lone_bad_print_is_refused_alone_and_the_level_stays():
+    closes, refused = _kept_closes(_bars([100.0] * 10 + [500.0] + [100.0] * 20))
+    assert closes == [100.0] * 30 and len(refused) == 1 and "do not confirm" in refused[0]["reasons"][0]
+    closes, refused = _kept_closes(_bars([100.0] * 10 + [500.0, 500.0] + [100.0] * 20))   # a two-bar run: both refused
+    assert closes == [100.0] * 30 and len(refused) == 2
+
+
+def test_a_jump_at_the_tail_is_unconfirmed_and_refused():
+    """The newest bars of a fetch (the nightly archive fetch ends at the close): nothing after them confirms a jump, so
+    it stays refused, never accepted on its own (not looser than the old check for a bad last tick)."""
+    for tail in ([500.0], [500.0, 500.0]):
+        closes, refused = _kept_closes(_bars([100.0] * 10 + tail))
+        assert closes == [100.0] * 10 and len(refused) == len(tail)
+
+
+def test_a_bad_first_close_of_a_day_does_not_drop_the_day():
+    """Old code: a day's first bar was never judged and became the level, so a bad first close refused the rest."""
+    today = _bars([500.0] + [100.0] * 74, start=DAY5 + timedelta(days=1))
+    closes, refused = _kept_closes(_bars([100.0] * 75) + today)
+    assert closes == [100.0] * 149 and len(refused) == 1
+
+
+def test_a_confirmed_overnight_gap_is_kept():
+    closes, refused = _kept_closes(_bars([100.0] * 75) + _bars([140.0] * 75, start=DAY5 + timedelta(days=1)))
+    assert len(closes) == 150 and refused == []
+
+
+def test_a_stray_open_or_high_far_from_every_neighbour_is_refused():
+    """PIIND 23 Nov 2016 09:15 (5-minute): open 118.7 / low 118.05 under a close 800.1, between closes ~800."""
+    first = [_stamp(DAY5 + timedelta(days=1)), 118.7, 805, 118.05, 800.1, 45035]
+    rest = _bars([800.1] * 74, start=DAY5 + timedelta(days=1, minutes=5))
+    kept, refused = split_valid(_bars([797.65] * 75) + [first] + rest, interval_minutes=5)
+    assert first not in kept and len(kept) == 149
+    assert len(refused) == 1 and refused[0]["reasons"][0].startswith("open 118.7")
+    spike = _bars([800.0] * 30)
+    spike[12] = [spike[12][0], 800.0, 5000.0, 800.0, 800.0, 10]           # a lone high print
+    kept, refused = split_valid(spike, interval_minutes=5)
+    assert len(kept) == 29 and refused[0]["reasons"][0].startswith("high 5000")
+
+
+def test_a_listing_first_bar_and_a_real_crash_bar_are_kept():
+    """No previous close (a listing's first bar) is never judged a stray print; a crash bar whose low the next bar
+    agrees with is a real move."""
+    listing = [[_stamp(DAY5), 300.0, 370.0, 300.0, 370.0, 10]] + _bars([370.0] * 20, start=DAY5 + timedelta(minutes=5))
+    assert len(split_valid(listing, interval_minutes=5)[0]) == 21
+    crash = (_bars([100.0] * 10) + [[_stamp(DAY5 + timedelta(minutes=50)), 100.0, 100.0, 76.0, 80.0, 10]]
+             + _bars([79.0] * 10, start=DAY5 + timedelta(minutes=55)))
+    kept, refused = split_valid(crash, interval_minutes=5)
+    assert len(kept) == 21 and refused == []
+
+
+def test_the_neighbour_rule_values_are_the_registry_defaults():
+    import yaml
+    from pathlib import Path
+    from data_quality import validate
+    registry = Path(__file__).resolve().parents[2] / "config" / "settings_registry.yaml"
+    rows = {r["id"]: r for r in yaml.safe_load(registry.read_text(encoding="utf-8"))["settings"]}
+    for rid, value in (("data.candle_max_jump_pct", validate.MAX_JUMP_PCT), ("data.candle_confirm_bars",
+                                                                             validate.CONFIRM_BARS)):
+        assert rows[rid]["default"] == value and rows[rid]["status"] == "UNCALIBRATED", rid
+
+
+def test_daily_bars_are_not_judged_against_other_sessions():
+    days = [[f"2024-10-{d:02d}T00:00:00+0530", c, c, c, c, 10] for d, c in ((7, 100.0), (8, 500.0), (9, 100.0))]
+    assert len(split_valid(days, interval_minutes=1440)[0]) == 3

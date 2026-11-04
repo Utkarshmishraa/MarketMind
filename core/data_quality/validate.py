@@ -41,11 +41,23 @@ def _finite_positive(*values) -> bool:
     return all(isinstance(v, (int, float)) and math.isfinite(v) and v > 0 for v in values)
 
 
+# T-2806 (5 Nov): split_valid judged a bar's close against the LAST KEPT bar, so one real level shift (IRFC 30 Jul
+# 2018: 922 -> 1163 at 11:30, held to the close) or one refused print left the anchor behind and every later bar of
+# the day failed. A bar is now judged against its neighbours: a close beyond MAX_JUMP_PCT from the last kept close is
+# kept only when the next CONFIRM_BARS bars of the same day agree with the new level (a level shift, kept from the
+# shift on); a print the following bars do not confirm is refused alone and the anchor stays. With fewer than
+# CONFIRM_BARS bars after it (the tail of a fetch, the day's last bars) a jump is unconfirmed and refused, as before.
+# Both values are UNCALIBRATED data-quality heuristics (settings registry data.candle_max_jump_pct,
+# data.candle_confirm_bars), not exchange limits (candle_quality's docstring).
+MAX_JUMP_PCT = 20.0
+CONFIRM_BARS = 2
+
+
 _ASK_SCHEDULE = object()   # candle_quality's default: read the day's window from the schedule
 
 
 def candle_quality(ts: datetime, o, h, l, c, v, *, interval_minutes: int = 1, kind: str = "STOCK",
-                   prev_close: Optional[float] = None, max_jump_pct: float = 20.0,
+                   prev_close: Optional[float] = None, max_jump_pct: float = MAX_JUMP_PCT,
                    close: Optional[time] = None, session_window=_ASK_SCHEDULE) -> BarQuality:
     """One candle. SUSPECT: impossible OHLC, non-positive prices, negative volume, outside the session, misaligned
     timestamp, or a jump beyond ``max_jump_pct`` from the previous bar's close within the same day.
@@ -103,17 +115,40 @@ def parse_kite_ts(value) -> datetime:
     return datetime.fromisoformat(text)
 
 
+
+
+def _far(a: float, b: float, pct: float) -> bool:
+    return abs(a / b - 1) * 100 > pct
+
+
+def _stray_print(row, prev_close, next_open, pct: float) -> Optional[str]:
+    """T-2806: the open, high or low of an otherwise consistent bar that lies beyond ``pct`` from the bar's own close,
+    from the previous kept close AND (when the day has one) from the next bar's open: a print no neighbour agrees with
+    (PIIND's 2016-17 first bars: open/low ~100 under a close ~800, between closes ~800). Never judged without a
+    previous close (a listing's first bar may open far from where it closes)."""
+    if prev_close is None:
+        return None
+    c = row[4]
+    for name, x in (("open", row[1]), ("high", row[2]), ("low", row[3])):
+        if _far(x, c, pct) and _far(x, prev_close, pct) and (next_open is None or _far(x, next_open, pct)):
+            return (f"{name} {x} is more than {pct:g}% from its own close ({c}), the previous close ({prev_close})"
+                    + (f" and the next open ({next_open})" if next_open is not None else ""))
+    return None
+
+
 def split_valid(candles: Sequence[Sequence], *, kind: str = "STOCK", interval_minutes: int = 1,
-                parse=None) -> tuple[list, list[dict]]:
+                parse=None, max_jump_pct: float = MAX_JUMP_PCT,
+                confirm_bars: int = CONFIRM_BARS) -> tuple[list, list[dict]]:
     """Kite-style rows ``[ts, o, h, l, c, v, (oi)]`` -> (rows to keep, rejected rows with reasons). Duplicate
-    timestamps keep the last row (a re-fetch replaces); SUSPECT rows are rejected with their reasons, never kept."""
+    timestamps keep the last row (a re-fetch replaces); SUSPECT rows are rejected with their reasons, never kept.
+    Intraday bars are also judged against their neighbours (T-2806, the comment above): a stray open/high/low print
+    and an unconfirmed close jump are refused alone; a confirmed level shift is kept from the shift on."""
     parse = parse or parse_kite_ts
     by_ts: dict = {}
     for row in candles:
         by_ts[row[0]] = row
-    kept, rejected = [], []
-    prev_close = None
-    prev_day = None
+    rejected: list[dict] = []
+    sound: list[tuple] = []                           # (day, row): bars that pass every check of their own
     windows: dict = {}                               # T-2799: one schedule lookup per day, not per bar
     for key in sorted(by_ts):
         row = by_ts[key]
@@ -123,18 +158,32 @@ def split_valid(candles: Sequence[Sequence], *, kind: str = "STOCK", interval_mi
         except (ValueError, TypeError, IndexError) as exc:
             rejected.append({"row": list(row)[:7], "reasons": [f"unparseable ({type(exc).__name__})"]})
             continue
-        if prev_day is not None and ts.date() != prev_day:
-            prev_close = None                        # a new session may gap; jumps are judged within a day
         day = ts.date()
         if interval_minutes < 1440 and day not in windows:
             windows[day] = _continuous_window(day, kind)
-        q = candle_quality(ts, o, h, l, c, v, interval_minutes=interval_minutes, kind=kind, prev_close=prev_close,
+        q = candle_quality(ts, o, h, l, c, v, interval_minutes=interval_minutes, kind=kind,
                            session_window=windows.get(day))
         if q.state == "VALID":
-            kept.append(row)
-            prev_close, prev_day = c, day
+            sound.append((day, row))
         else:
             rejected.append({"row": list(row)[:7], "reasons": list(q.reasons)})
+    if interval_minutes >= 1440:
+        return [row for _, row in sound], rejected    # one bar per session: a gap between sessions is not judged
+    kept: list = []
+    prev_close = None                                 # the last kept close (the previous session's at a day's start)
+    for i, (_, row) in enumerate(sound):
+        nxt = sound[i + 1][1] if i + 1 < len(sound) else None
+        reason = _stray_print(row, prev_close, nxt[1] if nxt is not None else None, max_jump_pct)
+        if reason is None and prev_close is not None and _far(row[4], prev_close, max_jump_pct):
+            ahead = [r for _, r in sound[i + 1:i + 1 + confirm_bars]]
+            if len(ahead) < confirm_bars or any(_far(r[4], row[4], max_jump_pct) for r in ahead):
+                reason = (f"close moved {abs(row[4] / prev_close - 1) * 100:.1f}% from the previous close and the "
+                          f"next {confirm_bars} bars do not confirm the new level")
+        if reason:
+            rejected.append({"row": list(row)[:7], "reasons": [reason]})
+            continue
+        kept.append(row)
+        prev_close = row[4]
     return kept, rejected
 
 

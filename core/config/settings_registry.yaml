@@ -6816,23 +6816,42 @@ settings:
   source:
     kind: manual
     file: core/data_quality/validate.py
-    key: candle_quality.max_jump_pct
+    key: MAX_JUMP_PCT
   default: 20.0
   label: Bar-to-bar jump that marks a candle SUSPECT
-  meaning: 'A stock or index minute bar whose close moved more than this percent from the previous bar of the same day is refused as SUSPECT before it reaches the archive. A data-quality heuristic, not an exchange limit: NSE futures bands flex past 20 % and option ranges are delta-based, so it is not "beyond any NSE band". Not applied to option premiums.'
+  meaning: 'A stock or index intraday bar whose close moved more than this percent from the last kept close (the previous session''s at a day''s start) is refused as SUSPECT unless the next data.candle_confirm_bars bars agree with the new level (a level shift, kept from the shift on, T-2806); an open, high or low this far from its own close, the previous close and the next open is a stray print and refused too. Daily bars are not judged against other sessions. A data-quality heuristic, not an exchange limit: NSE futures bands flex past 20 % and option ranges are delta-based, so it is not "beyond any NSE band". Not applied to option premiums.'
   unit: percent
   range: '> 0'
   risk_class: OPERATIONS
   status: UNCALIBRATED
   enforcement: ENFORCED
-  enforcement_evidence: 'data_quality/validate.py candle_quality (default argument), used by split_valid in backtest/tools/fetch_minute_history.py (minute archive) and backtest/core/data.py valid_candles (every stock / index series the backtest reads, T-2799) for STOCK and INDEX bars.'
+  enforcement_evidence: 'data_quality/validate.py MAX_JUMP_PCT (split_valid and candle_quality default), used by split_valid in backtest/tools/fetch_minute_history.py (minute archive) and backtest/core/data.py valid_candles (every stock / index series the backtest reads, T-2799) for STOCK and INDEX bars.'
   decided_by: ARCHITECT
   evidence:
   - url: https://nsearchives.nseindia.com/content/circulars/FAOP73928.zip
     title: 'NSE/FAOP/73928 consolidated F&O circular, sec. 1.6(A)-(C): futures dynamic +/-10 % band flexing +5, +5, +3, +3, then +2 %; options delta-based operating ranges (why 20 % is not an exchange bound)'
     retrieved: '2026-10-23'
   how_to_change: 'Code default in core/data_quality/validate.py; calibrate from refused-bar counts before changing.'
-  note: T-1545 (23 Oct 2026). UNCALIBRATED heuristic; the old comment claimed it was beyond any NSE price band, which is false.
+  note: T-1545 (23 Oct 2026). UNCALIBRATED heuristic; the old comment claimed it was beyond any NSE price band, which is false. T-2806 (5 Nov 2026) judges a bar against its neighbours instead of only the last kept bar.
+- id: data.candle_confirm_bars
+  group: data
+  source:
+    kind: manual
+    file: core/data_quality/validate.py
+    key: CONFIRM_BARS
+  default: 2
+  label: Bars that confirm a price level shift
+  meaning: 'T-2806: a bar whose close jumped beyond data.candle_max_jump_pct from the last kept close is kept only when this many following bars all close within that percent of it (a real level shift); otherwise it is refused alone as a bad print and the level stays. With fewer bars after it (the tail of a fetch) the jump is refused. 2 refuses a bad print of up to two bars at one level.'
+  unit: bars
+  range: '>= 1'
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'data_quality/validate.py CONFIRM_BARS (split_valid default); the same callers as data.candle_max_jump_pct.'
+  decided_by: ARCHITECT
+  evidence: []
+  how_to_change: 'Code default in core/data_quality/validate.py; recount refused bars and fully lost days on a data copy before changing.'
+  note: 'T-2806 (5 Nov 2026). UNCALIBRATED heuristic, no primary source (a data-quality rule, not a market rule).'
 - id: rules.option_guide_model
   group: rules
   source:
