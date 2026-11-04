@@ -156,6 +156,47 @@ def capture_state(cfg, in_session: bool, collector: dict | None) -> dict:
             "held": bool(cap and cap.get("held")), "spool_lag_ticks": cap.get("spool_lag_ticks") if cap else None}
 
 
+def readiness(collector: dict | None, capture: dict) -> dict:
+    """Readiness, reported apart from liveness (``/health/live`` only says the process answers; 4 Nov 2026: a healthy
+    container said nothing about Kite or ticks). Two plain facts and one state, REPORTING ONLY (no healthcheck and no
+    restart reads it; a capture problem is an alert, never a restart):
+
+    * ``kite_auth``: OK (the ticker is connected, so Kite accepted the session), INVALID (Kite refused it, or no
+      access token yet: the morning login is missing), WAITING (in session, not connected yet, no refusal seen),
+      NOT_CHECKED (off-market: the ticker idles by design, nothing asks Kite) or UNKNOWN (no collector);
+    * ``ticks_flowing``: in session True / False (connected and the newest tick within ``ws.stale_after_s``);
+      off-market None (no ticks are expected; ``last_tick_age_s`` is the last good data);
+    * ``state``: READY, NOT_READY (with ``reasons``) or OFF_MARKET."""
+    collector = collector or {}
+    ws_state = (collector.get("ws") or {}).get("state")
+    in_session = bool(capture.get("in_session"))
+    expected = capture.get("state") not in ("OFF_MARKET", "CONFIG_DISABLED")
+    if not collector:
+        kite = "UNKNOWN"
+    elif ws_state == "session_invalid" or collector.get("reason") == "KITE_SESSION_INVALID":
+        kite = "INVALID"
+    elif capture.get("ticker_connected") or ws_state == "connected":
+        kite = "OK"
+    elif not in_session:
+        kite = "NOT_CHECKED"
+    else:
+        kite = "WAITING"
+    flowing = (bool(capture.get("ticker_connected")) and not capture.get("ticks_stale")) if expected else None
+    reasons = []
+    if expected:
+        if kite == "INVALID":
+            reasons.append("KITE_SESSION_INVALID: log in to Kite (System > Kite)")
+        elif kite in ("WAITING", "UNKNOWN"):
+            reasons.append(f"KITE_{kite}: {capture.get('state')}")
+        if not flowing:
+            reasons.append("NO_TICKS: no tick within the stale limit" if capture.get("ticker_connected")
+                           else f"NO_TICKS: ticker {capture.get('state')}")
+    state = "OFF_MARKET" if not expected else ("NOT_READY" if reasons else "READY")
+    return {"state": state, "kite_auth": kite, "ticks_flowing": flowing, "in_session": in_session,
+            "last_tick_age_s": capture.get("last_tick_age_s"), "reasons": reasons,
+            "note": "reporting only: the container healthcheck is /health/live; nothing restarts on this"}
+
+
 def disabled_config_health(error: str, cpu_guard: dict) -> dict:
     """Health document when even the configuration could not be loaded (no ``cfg`` exists)."""
     return {"status": "DISABLED", "reason": f"CONFIG_INVALID: {error}"[:300], "mode": "observe",

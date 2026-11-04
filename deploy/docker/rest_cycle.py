@@ -924,6 +924,43 @@ def _healthy(host) -> tuple[bool, list[str]]:
     return not missing, missing
 
 
+COLLECTOR_CONTAINER = f"{PROJECT}-collector"
+_NOISE = re.compile(r"^\s*(\+|At line|At .*\.ps1:\d+|CategoryInfo|FullyQualifiedErrorId|~+$)")
+
+
+def error_line(out: str) -> str:
+    """The line of a failed child run that says why: a PowerShell throw ends with its '+ CategoryInfo' and
+    '+ FullyQualifiedErrorId' lines, which the old "last line" showed instead of the reason (4 Nov collector start)."""
+    lines = [ln.strip() for ln in (out or "").strip().splitlines() if ln.strip() and not _NOISE.match(ln)]
+    return lines[-1][:200] if lines else ""
+
+
+def collector_running(host, sha8: str, name: str = COLLECTOR_CONTAINER) -> dict:
+    """Is the collector container running, on which image, with which health. Read-only (docker inspect, docker image
+    inspect): {"running", "health", "on_desired" (True / False / None unknown), "line"}."""
+    code, out = host.run(["docker", "inspect", "--type", "container", name], timeout=60)
+    try:
+        doc = (json.loads(out) or [{}])[0] if code == 0 else {}
+    except (ValueError, IndexError, TypeError):
+        doc = {}
+    state = doc.get("State") or {}
+    if not state.get("Running"):
+        return {"running": False, "health": None, "on_desired": None, "line": "not running"}
+    health = (state.get("Health") or {}).get("Status") or "no healthcheck"
+    want = f"marketmind/collector:{sha8[:8]}" if sha8 else ""
+    on_desired = None
+    if want:
+        c, wanted_id = host.run(["docker", "image", "inspect", "-f", "{{.Id}}", want], timeout=60)
+        if c == 0 and wanted_id.strip():
+            on_desired = wanted_id.strip() == str(doc.get("Image") or "").strip()
+    if on_desired is False:
+        line = (f"already running ({health}) but NOT on {want} (the collector's record): it changes only with "
+                "scripts\\mm.ps1 deploy collector <sha>, off-market")
+    else:
+        line = f"already running on {want or 'its image'} ({health}): nothing to start"
+    return {"running": True, "health": health, "on_desired": on_desired, "line": line}
+
+
 def ollama_app() -> Path | None:
     """The Ollama tray app: on PATH (the installer adds its folder), else the per-user default install; None if absent."""
     found = shutil.which("ollama app.exe") or shutil.which("ollama app")
@@ -971,18 +1008,28 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
     host.say(f"starting the production stack from the desired-stack record: {shown} (no build)")
     code, out = host.run(START_DESIRED)
     if code != 0:
-        host.say(f"stack start FAILED (Run-Docker exit {code}): {out.strip().splitlines()[-1][:200] if out.strip() else ''}")
+        host.say(f"stack start FAILED (Run-Docker exit {code}): {error_line(out)}")
         return 1
     # T-2123: the collector's own project, started from its existing image (-StartOnly: never a build, never a
     # recreate of a running collector, so allowed at any time); it joins the app network started just above
-    host.say("starting the collector (its own project, existing image)")
     feed_sha = (next(iter(desired_stack(smoke_dir, DESIRED_COLLECTOR_FILE, services=tuple(FEED),
                                         fallback=last_good(name="last-good-collector.txt")).values()), "")
                 or sha)   # T-2442: the collector's own record
-    code, out = host.run(run_docker("feed-up", "-Ref", feed_sha, "-StartOnly"))
-    if code != 0:
-        host.say(f"collector start FAILED (Run-Docker exit {code}): {out.strip().splitlines()[-1][:200] if out.strip() else ''}")
-        return 1
+    # 4 Nov 08:38 IST: `mm start` printed "collector start FAILED (Run-Docker exit 1)" while the collector ran healthy on
+    # its recorded image (the morning start had started it at 08:00; feed-up refused in the change freeze because a
+    # collector was running) and skipped every readiness step after it. A running collector is never started again.
+    feed = collector_running(host, feed_sha)
+    if feed["running"]:
+        host.say(f"collector: {feed['line']}")
+    else:
+        host.say("starting the collector (its own project, existing image)")
+        code, out = host.run(run_docker("feed-up", "-Ref", feed_sha, "-StartOnly"))
+        if code != 0:
+            again = collector_running(host, feed_sha)   # a start that raced the watchdog's own morning start
+            if not again["running"]:
+                host.say(f"collector start FAILED (Run-Docker exit {code}): {error_line(out)}")
+                return 1
+            host.say(f"collector: {again['line']} (Run-Docker exit {code} ignored: {error_line(out)})")
     deadline = host.now() + timedelta(minutes=healthy_wait_minutes)
     ok, missing = _healthy(host)
     while not ok and host.now() < deadline:
