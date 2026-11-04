@@ -59,6 +59,14 @@ CREATE TABLE IF NOT EXISTS tomorrow_watchlist (
   fired_json TEXT, tracked_at TEXT);
 """
 KEY_TO_ROOT = {key: root for root, key in INDEX_DAILY_KEYS.items()}
+# The previous-day-level option family a close near the day's high (up) / low (down) could trigger: an index's staged
+# rule, a stock's intraday rule (one pair per line, never a second copy of lifecycle.STAGED_FAMILIES)
+LEVEL_FAMILY = {
+    ("INDEX", "up"): "STAGED_BREAKOUT",
+    ("INDEX", "down"): "STAGED_BREAKDOWN",
+    ("STOCK", "up"): "INTRADAY_BREAKOUT",
+    ("STOCK", "down"): "INTRADAY_BREAKDOWN",
+}
 WON_STATES = ("TARGET_HIT", "MANAGED_PROFIT_EXIT")
 LOST_STATES = ("STOP_HIT",)
 
@@ -118,9 +126,8 @@ def _type(family: str, side: str, kind: str, level: float, words: str) -> dict:
 def candidate_types(key: str, today, setups: Iterable) -> list[dict]:
     """The idea types that could trigger next session and their levels: the previous-day-level option families on the
     side the close leans to (an index: the staged rule; a stock: the intraday rule), and every equity setup found."""
-    index = key in KEY_TO_ROOT
-    up_family, down_family = ("STAGED_BREAKOUT", "STAGED_BREAKDOWN") if index else ("INTRADAY_BREAKOUT",
-                                                                                     "INTRADAY_BREAKDOWN")
+    segment = "INDEX" if key in KEY_TO_ROOT else "STOCK"
+    up_family, down_family = LEVEL_FAMILY[(segment, "up")], LEVEL_FAMILY[(segment, "down")]
     nearer_high = (today.high - today.close) <= (today.close - today.low)
     out = [_type(up_family, "BUY", "OPTION", today.high, f"option buy (CE) on a break above {_price(today.high)}")
            if nearer_high else
