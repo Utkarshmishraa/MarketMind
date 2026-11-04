@@ -11,6 +11,8 @@ const TARGETS = [
   '../components/market-insight/lib/format.js',
   '../components/alerts-global/alert-box.js',
   '../components/alerts-global/AlertBox.jsx',
+  '../components/personal/execution.js',
+  '../components/settings/model.js',
 ];
 
 describe('T-960 client time formatting has one source', () => {
