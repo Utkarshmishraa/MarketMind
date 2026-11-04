@@ -28,7 +28,7 @@
     "2026-04-03", "2026-04-14", "2026-05-01", "2026-05-28", "2026-06-26",
     "2026-09-14", "2026-10-02", "2026-10-20", "2026-11-10", "2026-11-24", "2026-12-25"
   ],
-  "years_note": "T-2496: past years for the backtest (expiry holiday shifts, session counts, the replay's verified days), read in each NSE circular PDF at archives.nseindia.com on 30 Oct 2026 (weekday holidays only). A date in a year's 'unvalidated' list is a later closure seen only in secondary sources (the NSE circular was not found): it is kept as a holiday, labelled. 2016 has no verified list (stays UNVERIFIED). Special trading sessions of past years (Muhurat, budget Saturdays, 20 Jan 2024) are not modelled.",
+  "years_note": "T-2496: past years for the backtest (expiry holiday shifts, session counts, the replay's verified days), read in each NSE circular PDF at archives.nseindia.com on 30 Oct 2026 (weekday holidays only). A date in a year's 'unvalidated' list is a later closure seen only in secondary sources (the NSE circular was not found): it is kept as a holiday, labelled. 2016 has no verified list (stays UNVERIFIED). T-2800 (5 Nov 2026): the special trading sessions of past years (Muhurat 2017-2025, budget Saturdays 1 Feb 2020 and 1 Feb 2025, Saturday 20 Jan 2024) are served from session_schedule.yaml special_sessions, each from its NSE circular; the DR-site Saturdays 2 Mar 2024 and 18 May 2024 (two trading windows) and Muhurat 2016 are not modelled.",
   "years": [
     {"year": 2017, "sources": ["https://archives.nseindia.com/content/circulars/FAOP33750.pdf"],
      "evidence": [{"url": "https://archives.nseindia.com/content/circulars/FAOP33750.pdf", "title": "NSE/FAOP/33750, 5 Dec 2016: Trading holidays for the calendar year 2017 (F&O)", "retrieved": "2026-10-30"}],
@@ -78,5 +78,5 @@
                   "2025-08-15", "2025-08-27", "2025-10-02", "2025-10-21", "2025-10-22", "2025-11-05", "2025-12-25"]}
   ],
   "special_sessions_pending_times": [],
-  "special_sessions_note": "T-1613: 2026-11-08 Muhurat (NSE/FAOP/76940, NSE/CMTR/76941, 19 Oct 2026) and 2026-02-01 Budget (NSE/FAOP/72352, NSE/CMTR/72349) are served from session_schedule.yaml special_sessions with their own windows (core/market_schedule.py). List a date here only while its timings are not yet notified (not a trading day, no new alerts: fail closed)."
+  "special_sessions_note": "T-1613: 2026-11-08 Muhurat (NSE/FAOP/76940, NSE/CMTR/76941, 19 Oct 2026) and 2026-02-01 Budget (NSE/FAOP/72352, NSE/CMTR/72349), and the past sessions 2017-2025 (T-2800), are served from session_schedule.yaml special_sessions with their own windows (core/market_schedule.py). List a date here only while its timings are not yet notified (not a trading day, no new alerts: fail closed)."
 }
