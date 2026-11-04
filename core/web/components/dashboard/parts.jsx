@@ -85,7 +85,8 @@ export function EventsBody({events}) {
   return <dl className={styles.rows} data-testid="dash-events">
     {events.groups.map(g => <div key={g.when}><dt>{g.when}</dt>
       <dd data-unavailable={(!g.items.length && g.empty.startsWith(NOT_AVAILABLE)) || undefined}>{g.items.length
-        ? g.items.map(eventText).join(' · ') : <EmptyState
+        ? g.items.map((e, i) => <div key={i} data-testid="dash-event">{eventText(e)}{e.source
+          ? <small className={styles.dim}> · {e.source}</small> : null}</div>) : <EmptyState
           state={g.empty?.startsWith(NOT_AVAILABLE) ? 'unavailable' : 'none'}
           title={g.empty || 'No recorded events'}
           reason={g.empty?.startsWith(NOT_AVAILABLE) ? 'The event calendar could not supply this period. Check again after the next calendar refresh.' : 'Events appear here when the calendar records them for this period.'}

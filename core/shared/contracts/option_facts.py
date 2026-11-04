@@ -83,7 +83,9 @@ def load_events(path: Path | None = None) -> list[dict]:
         symbols = item.get("symbols") or []
         out.append({"date": day, "kind": str(item.get("kind") or "OTHER"), "label": str(item.get("label") or ""),
                     "symbols": [str(s).upper() for s in symbols] if isinstance(symbols, list) else [],
-                    "source": str(item.get("source") or "")})
+                    "source": str(item.get("source") or ""),
+                    # T-2684: when the official page was read; verified false = it could not be opened (UNVERIFIED)
+                    "retrieved": str(item.get("retrieved") or "") or None, "verified": item.get("verified") is not False})
     return out
 
 

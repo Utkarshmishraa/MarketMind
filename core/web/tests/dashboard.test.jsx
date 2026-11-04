@@ -22,7 +22,7 @@ import { DashboardPrint } from './dashboard-print.jsx';
 import { DrawerBody, liveChartHref } from '../components/dashboard/ResearchDrawer.jsx';
 import LiveValue, {nextTick} from '../components/dashboard/LiveValue.jsx';
 import {dashboardPollIntervals} from '../components/dashboard/useDashboardData.js';
-import {GlossaryBody, HeatBody, IndexToday} from '../components/dashboard/parts.jsx';
+import {EventsBody, GlossaryBody, HeatBody, IndexToday} from '../components/dashboard/parts.jsx';
 import { phaseCardView } from '../components/dashboard/PhaseCard.jsx';
 import { configContext } from './support/config-context.js';
 
@@ -327,6 +327,18 @@ describe('UNAVAILABLE paths', () => {
     expect(eventsView(null, 'timed out')).toEqual({detail: 'timed out', groups: []});
     expect(eventsView({ calendar: { events_today: [] } }).groups).toEqual([{when: 'Today', items: [], empty: 'No market events listed for today'}]);
     expect(eventsView({ calendar: { events_today: [] } }).detail).toContain('not a safety signal');
+  });
+  it('T-2684: an empty day says why and names the next event; each event shows its source', () => {
+    const why = 'no scheduled event today; next: NIFTY weekly options expiry Mon 9 Nov (Kite instrument list)';
+    const empty = eventsView({ calendar: { events_today: [], events_reason: why } });
+    expect(empty.groups[0].empty).toBe(why);
+    expect(empty.detail).toBe(`${why} This is not a safety signal.`);
+    const listed = eventsView({ calendar: { events_today: [{ kind: 'EXPIRY', label: 'NIFTY weekly options expiry', symbols: [], source: 'Kite instrument list' }] } });
+    const html = renderToStaticMarkup(<EventsBody events={listed} />);
+    expect(text(html)).toContain('NIFTY weekly options expiry');
+    expect(text(html)).toContain('Kite instrument list');
+    const after = eventsView({ calendar: { events_today: [], events_next: { session: '2026-11-06', items: [], reason: 'no scheduled event that session; next: X' } } }, '', { id: 'CLOSED' });
+    expect(after.groups.at(-1).empty).toBe('no scheduled event that session; next: X');
   });
   it('the page renders the reasons when the desk and the index feed are down', () => {
     const { view, html } = page(ist(D, '11:00:00'), { monitor: { data: null, error: 'HTTP 503' }, insight: { data: null, error: 'Kite session expired' } });

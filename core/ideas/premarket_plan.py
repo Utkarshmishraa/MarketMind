@@ -235,13 +235,34 @@ def next_session_after_close(now: datetime, holidays: set[str] | None, schedule:
     return shared.session.next_session(date.fromisoformat(close), holidays, schedule)
 
 
+EVENTS_LOOKAHEAD_DAYS = 21   # T-2684: calendar days the "next:" words look ahead (display only, not a market rule)
+
+
 def _event_rows(events: list[dict], day: date) -> list[dict]:
-    return [{"kind": e["kind"], "label": e["label"], "symbols": e["symbols"], "source": e.get("source", "config/event_calendar.yaml")}
+    return [{"kind": e["kind"], "label": e["label"], "symbols": e.get("symbols") or [],
+             "source": e.get("source") or "config/event_calendar.yaml", "source_url": e.get("source_url")}
             for e in events if e.get("date") == day]
 
 
+def no_events_reason(after: date, events: list[dict], store_reason: str | None = None) -> str:
+    """T-2684: why a day lists no event, with the next listed one ('no scheduled event today; next: NIFTY weekly
+    options expiry Mon 9 Nov'). Says which sources could not be read, so an empty day is never read as 'all clear'."""
+    later = [e for e in events if isinstance(e.get("date"), date) and e["date"] > after and e.get("kind") != "HOLIDAY"]
+    if later:
+        nxt = min(later, key=lambda e: e["date"])
+        text = f"next: {nxt['label']} {nxt['date']:%a} {nxt['date'].day} {nxt['date']:%b} ({nxt.get('source') or 'config/event_calendar.yaml'})"
+    else:
+        text = f"none listed in the next {EVENTS_LOOKAHEAD_DAYS} days"
+    if store_reason:
+        text += f"; expiries and results not read: {store_reason}"
+    return text
+
+
 def calendar_block(today: date, events: list[dict], banned: list[str] | None, ban_note: str | None,
-                   holidays: set[str] | None, ban_label: str | None = None, next_session: date | None = None) -> dict:
+                   holidays: set[str] | None, ban_label: str | None = None, next_session: date | None = None,
+                   store_reason: str | None = None) -> dict:
+    """``events``: ``event_check.day_events`` rows (official calendar, market event downloads, exchange calendar)
+    from today on; ``store_reason``: why the market event downloads could not be read (said in the empty-day words)."""
     todays = _event_rows(events, today)
     adjacent = None
     reason = None
@@ -267,13 +288,18 @@ def calendar_block(today: date, events: list[dict], banned: list[str] | None, ba
                 flags.append(f"{later:%A} is an exchange holiday")
             later += timedelta(days=1)
         adjacent = flags
-    out = {"events_today": todays, "events_reason": "no entries for today in config/event_calendar.yaml (the file ships empty; nothing is invented)" if not todays else None,
+    nexts = _event_rows(events, next_session) if next_session is not None else []
+    out = {"events_today": todays,
+           "events_reason": f"no scheduled event today; {no_events_reason(today, events, store_reason)}" if not todays else None,
            "fno_ban": banned, "holiday_adjacent": adjacent,
            # user 9 Oct 2026: set when today's list is missing and the previous trading day's list is used
            "fno_ban_label": ban_label if banned is not None else None,
            # T-2509 F6: after the close, at weekends and on holidays the next session's events (null in session)
-           "events_next": {"session": next_session.isoformat(), "items": _event_rows(events, next_session)}
-           if next_session is not None else None}
+           "events_next": {"session": next_session.isoformat(), "items": nexts,
+                           "reason": None if nexts else f"no scheduled event that session; {no_events_reason(next_session, events, store_reason)}"}
+           if next_session is not None else None,
+           "events_sources": "official calendar (config/event_calendar.yaml), market event downloads (Kite instrument "
+                             "list, NSE event calendar), NSE exchange calendar"}
     out["reasons"] = {k: v for k, v in {"fno_ban": (ban_note or "F&O ban list not available") if banned is None else None, "holiday_adjacent": reason}.items() if v}
     return out
 
@@ -479,7 +505,7 @@ def morning_brief_block(backdrop: dict, calendar: dict, yesterday: dict, now: da
     pcr = idx
     pcr_value = _source_level("NIFTY PCR", pcr.get("pcr"), pcr.get("source"), pcr.get("as_of") or pcr.get("close_session"), bool(pcr.get("stale")), pcr.get("reasons", {}).get("pcr"))
     vix_value = _source_level("India VIX", vix.get("value"), vix.get("source"), vix.get("as_of"), bool(vix.get("stale")), vix.get("reasons", {}).get("value"))
-    events = {"items": calendar.get("events_today") or [], "source": "config/event_calendar.yaml", "as_of": now.isoformat(),
+    events = {"items": calendar.get("events_today") or [], "source": calendar.get("events_sources") or "config/event_calendar.yaml", "as_of": now.isoformat(),
               "reason": calendar.get("events_reason")}
     bans = {"items": calendar.get("fno_ban"), "source": calendar.get("fno_ban_label") or "F&O ban list",
             "as_of": now.isoformat(), "reason": calendar.get("reasons", {}).get("fno_ban")}
@@ -729,6 +755,19 @@ def read_go_no_go(verify_dir: Path | None = None) -> dict:
     return {"verdict": m.group(1) if m else None, "at": at, "reason": None if m else "latest go/no-go file has no verdict line"}
 
 
+def plan_events(today: date, inp: dict) -> list[dict]:
+    """T-2684: the dated events from today for EVENTS_LOOKAHEAD_DAYS (event_check.day_events: the official calendar,
+    the market event downloads, the exchange calendar). An unreadable schedule keeps the calendar and download rows."""
+    from ideas.ideas.event_check import day_events
+    end = today + timedelta(days=EVENTS_LOOKAHEAD_DAYS)
+    kwargs = {"calendar": inp.get("events") or [], "store_rows": inp.get("store_events"), "schedule": inp.get("schedule")}
+    try:
+        return day_events(today, end, **kwargs)
+    except Exception:   # noqa: BLE001 - display only: the schedule could not be read; the dated rows still show
+        _log.warning("premarket_plan_day_events_failed", exc_info=True)
+        return day_events(today, end, **kwargs, exchange=False)
+
+
 # -- the plan --------------------------------------------------------------------------------------------------------------
 def build_plan(inp: dict, now: datetime | None = None) -> dict:
     now = (now or clk.now()).astimezone(IST)
@@ -747,8 +786,9 @@ def build_plan(inp: dict, now: datetime | None = None) -> dict:
         "session_mode": (inp.get("mode") or {}).get("mode") if isinstance(inp.get("mode"), dict) else None,
         "backdrop": {"indices": backdrop, "regime": regime_block(inp.get("regime"), inp.get("regime_at")), "india_vix": vix_block(inp.get("indices"))},
         "risk": risk_block(risk, inp.get("budget")),
-        "calendar": calendar_block(today, inp.get("events") or [], banned, inp.get("ban_note"), inp.get("holidays"),
-                                   inp.get("ban_label"), next_session_after_close(now, inp.get("holidays"))),
+        "calendar": calendar_block(today, plan_events(today, inp), banned, inp.get("ban_note"), inp.get("holidays"),
+                                   inp.get("ban_label"), next_session_after_close(now, inp.get("holidays")),
+                                   inp.get("store_events_reason")),
         "watch": watch_block(inp.get("picks"), scanner, banned),
         "yesterday": yesterday,
         "checklist": checklist_block(inp.get("kite_state"), inp.get("go_no_go"), scanner, inp.get("mode"), quiet_window(risk, inp.get("alerts"), today),

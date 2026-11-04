@@ -97,7 +97,7 @@ export function dashboardKpis(view) {
     {id: 'sectors', label: 'Sectors up', ...sectorsUp, asOf: view.heatAsOf || null, staleAfterS: stale, closed, help: DASHBOARD_KPI_HELP.sectors,
       source: 'dashboard members + quotes: sector averages of the selected index'},
     {id: 'event', label: 'Next event', ...eventKpi, asOf: view.planAsOf || null, staleAfterS: 24 * 3600, help: DASHBOARD_KPI_HELP.event,
-      source: 'premarket-plan calendar.events_today (config/event_calendar.yaml); after the close calendar.events_next'},
+      source: 'premarket-plan calendar.events_today (official calendar config/event_calendar.yaml, Kite-listed expiries, NSE results, NSE holidays and special sessions; each item names its source); after the close calendar.events_next'},
     {id: 'news', label: 'News on your trades', ...newsKpi, asOf: news.asOf || null, staleAfterS: 900, help: DASHBOARD_KPI_HELP.news,
       source: 'News feed: stories that name your symbols (Desk monitor, open trades and waiting ideas)'},
   ].map(k => (view.indexLoading && ['gap', 'stocks'].includes(k.id) && !view.closedUntil ? {...k, value: null, loading: true, change: undefined, reason: undefined}

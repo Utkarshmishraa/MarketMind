@@ -24,7 +24,8 @@ def test_friday_evening_and_the_weekend_show_monday():
         assert nxt == date(2026, 11, 2), now
         cal = pp.calendar_block(now.date(), EVENTS, [], None, holidays, None, nxt)
         assert cal["events_next"] == {"session": "2026-11-02", "items": [
-            {"kind": "RBI", "label": "SIMULATED Monday event", "symbols": [], "source": "config/event_calendar.yaml"}]}
+            {"kind": "RBI", "label": "SIMULATED Monday event", "symbols": [], "source": "config/event_calendar.yaml",
+             "source_url": None}], "reason": None}
 
 
 def test_in_session_there_is_no_next_session_block():
