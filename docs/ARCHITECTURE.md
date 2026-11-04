@@ -347,7 +347,11 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   one contract; a trade is a completed leg. Realised is FIFO; `anchor_entry` (first fill) anchors the rule levels.
   The P&L contract (T-620, `pnl_contract`, `TRACKER_PNL_CONTRACT_V1`): `gross_since_entry`, `charges_since_entry`,
   `net_since_entry`, `pnl_today`, `charges_today`, `net_today`, each with a `_reason`; unknown is null, never 0; every
-  service passes these through and never recomputes them. Personal trades never count in MIA's risk-day state. Kite
+  service passes these through and never recomputes them. An open leg whose fills were never stored gets
+  `gross_since_entry` ESTIMATED from Kite's average entry at the row price (basis `ESTIMATE_AVERAGE_ENTRY_NO_FILLS`)
+  and `net_since_entry_estimate` (entry + exit charges as one order per side); its `pnl` / `unrealised` stay null. The
+  open risk at the stops (day block, `/risk-day`) sums each open leg's `risk_now` inputs (since entry, `since_entry` in
+  `risk_inputs`), a locked-profit leg counting 0. Personal trades never count in MIA's risk-day state. Kite
   returns only today's orders; older history comes from the daily `trade_journal` capture and a Console tradebook CSV
   import. Costs (`config/costs.yaml`) cover bought options only; other kinds report gross. Tracker settings are
   environment variables read in `trades/personal_trades.py` (defaults there).

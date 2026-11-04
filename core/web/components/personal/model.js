@@ -26,7 +26,8 @@ const openPnlOf = p => num(p?.gross_since_entry);
 const openPnlSnapshot = positions => {
   const open = positions.filter(p => p?.status === 'OPEN');
   const values = open.map(openPnlOf);
-  return {value: values.every(v => v !== null) ? values.reduce((sum, v) => sum + v, 0) : null, count: open.length};
+  return {value: values.every(v => v !== null) ? values.reduce((sum, v) => sum + v, 0) : null, count: open.length,
+    estimated: open.filter(p => pnlEstimate(p)).length};
 };
 // T-1506: the words a trader reads for a missing figure: the one copy is lib/missing-words.js (T-1697), read here and
 // passed on to this page's modules.
@@ -340,7 +341,7 @@ export function stripFigures({day, positions, sync, asOf, now = Date.now(), stal
     sub: todayCharges.value == null ? (noClosedToday ? '' : unavailableText(plainText(todayCharges.reason))) : plainText(todayCharges.basis) || 'charges today, from your trade record'};
   const openSnapshot = Array.isArray(positions) ? openPnlSnapshot(positions) : null;
   out.open = openSnapshot
-    ? {...openSnapshot, sub: 'gross · open trade rows'}
+    ? {...openSnapshot, sub: `gross · open trade rows${openSnapshot.estimated ? ` · ${openSnapshot.estimated} estimated from the average entry (fills not stored)` : ''}`}
     : {value: day?.day_net?.open_gross ?? null, count: day?.open_legs ?? null, sub: 'gross · day net in your trade record'};   // T-2260
   out.trades = {value: day?.entries_today ?? null, sub: 'count only'};
   out.discipline = dayDiscipline(day);
@@ -528,7 +529,17 @@ export function openCardView(p = {}, ctx = {}, chip = {}) {
     now: {text: isNum(p.ltp) ? exactMoney(p.ltp) : DASH, stale: Boolean(priceStatus.stale),
       title: [isOption(p) ? 'Premium now' : 'Price now', priceStatus.text, priceStatus.title].filter(Boolean).join(' · ')},
     stop, risk: riskWords(stop.risk), atOpen: atOpenText(p.at_open), chips: cardChips(p, ctx, chip),
+    pnl: pnlEstimate(p),
   };
+}
+
+/** Owner 5 Nov 2026: a leg whose fills were never stored has its P&L ESTIMATED by the trades service from the average
+ * entry at the row price (gross_since_entry_basis starts ESTIMATE); the card says so and names the net if closed now.
+ * null for a fills-basis figure. */
+export function pnlEstimate(p = {}) {
+  if (!/^ESTIMATE/.test(String(p.gross_since_entry_basis || '')) || !isNum(p.gross_since_entry)) return null;
+  const net = isNum(p.net_since_entry_estimate) ? `; if closed now about ${sentenceMoney(p.net_since_entry_estimate, {sign: true})} after estimated charges` : '';
+  return {text: 'estimate', title: `Estimate from your average entry (fills not stored for this trade), before charges${net}`};
 }
 
 export function rowView(row, ctx = {}) {

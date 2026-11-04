@@ -1123,9 +1123,10 @@ class PersonalTracker(LivePriceMixin):
                                        "open_quantity": leg["open_quantity"], "at": _iso(now) if now else None}
         else:
             # Fills missing or disagreeing with Kite's net quantity: Kite's blended average can be wrong for a
-            # re-entered contract (the 5 Oct fault), so no P&L is computed from it. Unknown stays unknown ("—");
-            # the average is the level anchor only while the contract had no exit today (T-2031, set_leg_anchor).
-            pos.update(realised=None, pnl_basis="KITE_NET_AVERAGE_NO_FILLS", unrealised=None,
+            # re-entered contract (the 5 Oct fault), so no fills-basis P&L is computed from it (pnl / unrealised stay
+            # unknown); the P&L contract labels an ESTIMATE from it instead (fills_basis.open_estimate, owner 5 Nov).
+            # The average is the level anchor only while the contract had no exit today (T-2031, set_leg_anchor).
+            pos.update(realised=None, pnl_basis=fills_basis.NO_FILLS_BASIS, unrealised=None,
                        entry_order_values=None, entry_value_today=None, exit_order_values=None, exit_value=None,
                        fill_list=None)
         set_leg_anchor(pos, leg, exits_today=exits_today_of(row, pos.get("side")), now=now)
@@ -1874,6 +1875,14 @@ class PersonalTracker(LivePriceMixin):
                                             _num(pos.get("exit_value")), pos.get("exit_order_values"), costs_cfg,
                                             exchange=pos.get("exchange"), tradingsymbol=pos.get("tradingsymbol"),
                                             estimate_value=estimate)
+        if day_basis:
+            # owner 5 Nov 2026 (live: top bar "4 open · risk not known" while every leg's risk_now had its risk): the
+            # open risk at the stops is measured as risk_now is (since entry, estimated entry charges when no fills
+            # are stored), so the day block and /risk-day sum the same per-leg figure; the day basis above stays for
+            # the worst-case day (`used`)
+            since = self._risk_inputs(pos, costs_cfg)
+            extra["since_entry"] = {k: since[k] for k in ("avg_entry", "entry_charges", "entry_charges_basis",
+                                                          "entry_charges_reason")}
         if day_basis and carried:
             avg = self._open_avg_today(pos, avg, open_qty)
         return {"status": "OPEN", "name": name, "side": pos.get("side"), "kind": pos.get("kind"),
@@ -2470,8 +2479,9 @@ class PersonalTracker(LivePriceMixin):
         """An OPEN leg re-marked at THE price every row shows (position_price, T-1327) and that price block."""
         price = self.position_price(pos, now)
         un = self._unrealised(pos, price["ltp"]) if price["ltp"] is not None else None
-        if un is not None and price["ltp"] != pos.get("ltp"):
-            pos = {**pos, "ltp": price["ltp"], "unrealised": un, "pnl": un}
+        if price["ltp"] is not None and price["ltp"] != pos.get("ltp"):
+            # a leg without stored fills has no fills-basis P&L but its contract estimate is at this price too
+            pos = {**pos, "ltp": price["ltp"], **({"unrealised": un, "pnl": un} if un is not None else {})}
         return pos, price
 
     def _day_net(self, records: list[dict], priced: list[tuple[dict, dict]], today: str, now: datetime) -> dict:

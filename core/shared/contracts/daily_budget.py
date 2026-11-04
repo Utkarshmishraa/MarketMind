@@ -109,7 +109,7 @@ def day_facts(legs: list[dict] | None, costs: dict | None, legs_reason: str | No
     if legs is None:
         out["unavailable"]["used"] = legs_reason or "your tracked trades could not be read"
         return out
-    realised, open_loss, problems = 0.0, 0.0, []
+    realised, open_loss, open_risk, problems, risk_problems = 0.0, 0.0, 0.0, [], []
     for leg in legs:
         if not isinstance(leg, dict):
             continue
@@ -136,17 +136,29 @@ def day_facts(legs: list[dict] | None, costs: dict | None, legs_reason: str | No
             problems.append(f"partial-exit charges unknown on {leg.get('name') or 'an open leg'}")
         else:
             realised += partial - (partial_charges or 0.0)
-        at = leg_at_stop(leg, costs)
+        # owner 5 Nov 2026: the open risk is the leg's own risk at its stop since entry (the Tracker's `since_entry`
+        # inputs, the same figure as its risk_now), known even while today's realised part is not; the worst-case day
+        # (`used`) keeps today's basis. A leg whose stop is past its entry (locked profit) counts 0, never negative.
+        since = leg.get("since_entry") if isinstance(leg.get("since_entry"), dict) else None
+        at = leg_at_stop({**leg, **since}, costs) if since else leg_at_stop(leg, costs)
         out["legs"].append(at)
         if at["pnl_at_stop"] is None:
-            problems.append(at["reason"])
+            risk_problems.append(at["reason"])
         else:
-            open_loss += max(0.0, -at["pnl_at_stop"])
+            open_risk += max(0.0, -at["pnl_at_stop"])
+        day_at = leg_at_stop(leg, costs) if since else at
+        if day_at["pnl_at_stop"] is None:
+            problems.append(day_at["reason"])
+        else:
+            open_loss += max(0.0, -day_at["pnl_at_stop"])
+    if risk_problems:
+        out["unavailable"]["open_risk"] = "; ".join(risk_problems[:3])
+    else:
+        out["open_risk"] = round(open_risk, 2)
     if problems:
         out["unavailable"]["used"] = "; ".join(problems[:3])
         return out
     out["realised_net"] = round(realised, 2)
-    out["open_risk"] = round(open_loss, 2)
     out["used"] = round(max(0.0, -(realised - open_loss)), 2)
     return out
 

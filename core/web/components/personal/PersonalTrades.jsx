@@ -146,6 +146,7 @@ function OpenCard({v, p, selected, onClick}) {
     </span>
     <span className={styles.omoney}>
       <LiveNumber className={`${styles.num} ${styles.opnl}`} tone={tone(v.metricValue)} value={v.metric} />
+      {c.pnl ? <span className={styles.onow} data-testid="card-pnl-estimate" title={c.pnl.title}>{c.pnl.text}</span> : null}
       <span className={`${styles.num} ${styles.onow}`} data-testid="card-now" data-stale={c.now.stale || undefined} title={c.now.title}>Now {c.now.text}</span>
     </span>
     <span className={styles.oline} data-testid="card-stop">

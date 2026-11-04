@@ -645,6 +645,37 @@ NET_SINCE_ENTRY_BASIS = "net_since_entry = gross_since_entry - charges_since_ent
 NET_TODAY_BASIS = "net_today = pnl_today - charges_today (closed leg; a carried lot from the previous session close)"
 OPEN_CHARGES_REASON = ("leg still open: its charges are final only when it closes (charges paid so far: "
                        "risk_inputs.entry_charges / partial_exit_charges)")
+# Owner 5 Nov 2026 (live: every open card's P&L "—" on legs whose fills were never stored, e.g. carried legs recorded
+# before T-391.BE1, although the price, average and quantity were known): such a leg's open P&L is ESTIMATED from the
+# average entry (Kite's net average) at the row price. Kite's blended average can differ from the FIFO average after a
+# re-entry (the 5 Oct fault), so the figure is labelled and the fills-basis fields (pnl / unrealised) stay unknown.
+NO_FILLS_BASIS = "KITE_NET_AVERAGE_NO_FILLS"
+GROSS_NO_FILLS_BASIS = ("ESTIMATE_AVERAGE_ENTRY_NO_FILLS: open quantity x (price - average entry (fills not stored)); "
+                        "before charges")
+NET_ESTIMATE_BASIS = ("ESTIMATE: gross since entry - entry charges - exit charges at the row price, one order per side "
+                      "(config/costs.yaml rates); charges are final only when the leg closes")
+
+
+def open_estimate(pos: dict, cfg: dict | None) -> dict | None:
+    """An OPEN leg without stored fills (NO_FILLS_BASIS): gross since entry = side x (row price - average entry) x open
+    quantity, and the net if it closed at that price = gross - the entry and exit charges as one order per side (the
+    one ``charges`` formula, labelled ESTIMATE). None when the leg is not such a leg or its average, quantity, side or
+    price is unknown (then the contract keeps its own reason)."""
+    if pos.get("status") != "OPEN" or pos.get("pnl_basis") != NO_FILLS_BASIS:
+        return None
+    avg, ltp, qty = _num(pos.get("avg_price")), _num(pos.get("ltp")), abs(_num(pos.get("quantity")) or 0)
+    side = pos.get("side")
+    if avg is None or avg <= 0 or ltp is None or not qty or side not in ("BUY", "SELL"):
+        return None
+    gross = unrealised({"status": "OPEN", "side": side, "open_avg": avg, "open_quantity": qty}, ltp)
+    entry_v, exit_v = round(avg * qty, 2), round(ltp * qty, 2)
+    buy, sell = (entry_v, exit_v) if side == "BUY" else (exit_v, entry_v)
+    ch = charges(pos.get("kind"), pos.get("product"), buy, sell, [entry_v, exit_v], cfg,
+                 "ESTIMATE_AVG_ENTRY_AND_PRICE_ONE_ORDER_PER_SIDE", exchange=pos.get("exchange"),
+                 tradingsymbol=pos.get("tradingsymbol"))
+    total = ch.get("total")
+    return {"gross": gross, "charges": total, "net": None if total is None else round(gross - total, 2),
+            "reason": None if total is not None else f"estimated charges unknown: {ch.get('reason') or 'costs.yaml'}"}
 
 
 def pnl_contract(pos: dict, cfg: dict | None, carried: bool, square_off_cfg: dict | None = None) -> dict:
@@ -680,6 +711,15 @@ def pnl_contract(pos: dict, cfg: dict | None, carried: bool, square_off_cfg: dic
            "net_since_entry_basis": NET_SINCE_ENTRY_BASIS, "net_today_basis": NET_TODAY_BASIS,
            "charges_source": CHARGES_SOURCE}
     if not closed:
+        est = open_estimate(pos, cfg) if gross is None else None
+        if est is not None:
+            out.update(gross_since_entry=est["gross"], gross_since_entry_basis=GROSS_NO_FILLS_BASIS,
+                       gross_since_entry_reason=None)
+        out.update(net_since_entry_estimate=None if est is None else est["net"],
+                   charges_since_entry_estimate=None if est is None else est["charges"],
+                   net_since_entry_estimate_basis=NET_ESTIMATE_BASIS if est is not None else None,
+                   net_since_entry_estimate_reason=(est["reason"] if est is not None else
+                                                    "estimated only for a leg whose fills are not stored"))
         out.update(charges_since_entry=None, charges_since_entry_reason=OPEN_CHARGES_REASON,
                    charges_since_entry_basis=None, charges_since_entry_parts=None,
                    charges_today=None, charges_today_reason=OPEN_CHARGES_REASON, charges_today_scope=None,
