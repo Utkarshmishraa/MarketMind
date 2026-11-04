@@ -4909,6 +4909,22 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: ops.ideas_gc_freeze
+  group: ops
+  source:
+    kind: env
+    name: IDEAS_GC_FREEZE
+    service: orchestrator
+  default: 'true'
+  label: Freeze the long-lived heap after a slow collection
+  meaning: After a full garbage collection of 100 ms or more, the ideas service moves the objects that survived it (the day's bar cache and other long-lived data) out of later full collections, so the event loop is not held for a full walk of the heap every 30-90 s (T-2677, ideas/gc_policy.py; counted and capped at 24 per process in /api/ideas/status event_loop.gc.freeze).
+  unit: yes/no
+  range: true | false
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: ops.ideas_fast_pass_degraded_after
   group: ops
   source:

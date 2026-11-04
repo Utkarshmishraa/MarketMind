@@ -14,6 +14,7 @@ from fastapi import APIRouter, Body, HTTPException, Query
 
 from ideas import alert_review, day_review, tuning_decisions
 from ideas.paper_ledger import PaperLedger, ledger_path
+from ideas.http_perf import off_loop_json
 
 _log = logging.getLogger(__name__)
 
@@ -24,6 +25,7 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None) ->
     marks = day_review.FeedbackStore(day_review.feedback_path(trading_db))   # T-1594 owner marks beside the tags
 
     @router.get("/api/ideas/alert-review/board")
+    @off_loop_json   # T-2677: the body is encoded off the event loop
     async def alert_review_board(weeks: int = Query(1, ge=1, le=12)):
         try:
             return await asyncio.to_thread(alert_review.board_view, store, weeks, feedback=marks)

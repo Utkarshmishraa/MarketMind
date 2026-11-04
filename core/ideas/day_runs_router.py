@@ -19,6 +19,7 @@ from pydantic import BaseModel
 
 from ideas import test_mode
 from backtest.sandbox import day_runs
+from ideas.http_perf import off_loop_json
 
 
 class StartBody(BaseModel):
@@ -43,6 +44,7 @@ def build_router(clock=lambda: datetime.now(timezone.utc)) -> APIRouter:
     router = APIRouter()
 
     @router.get("/api/ideas/test-day/runs")
+    @off_loop_json   # T-2677: the body is encoded off the event loop
     def test_day_runs():   # sync def: threadpool (file reads)
         _gate()
         runs = day_runs.all_runs()
@@ -58,11 +60,13 @@ def build_router(clock=lambda: datetime.now(timezone.utc)) -> APIRouter:
         return _answer(lambda: day_runs.submit(body.session, clock()))
 
     @router.get("/api/ideas/test-day/runs/{run_id}/report")
+    @off_loop_json   # T-2677: the body is encoded off the event loop
     def test_day_report(run_id: str):
         _gate()
         return _answer(lambda: day_runs.report(run_id))
 
     @router.get("/api/ideas/test-day/runs/{run_id}/desk")
+    @off_loop_json   # T-2677: the body is encoded off the event loop
     def test_day_desk(run_id: str, at: str = Query(..., description="a simulated instant, ISO with offset")):
         _gate()
         try:
