@@ -10,6 +10,7 @@ from typing import Any
 
 from shared.observability.sqlite_pool import pooled_connection
 from ideas.side_stores import decode_evidence, evidence_store
+from ideas.sqlite_rows import rows_at_once
 from ideas import clock as clk
 
 
@@ -209,23 +210,22 @@ class Repository:
                                (context["as_of"], session, _json(context)))
 
     def latest_nifty_context(self) -> dict[str, Any] | None:
-        with self.connect() as connection:
-            row = connection.execute(
-                "SELECT payload_json FROM nifty_contexts ORDER BY as_of DESC LIMIT 1").fetchone()
-        return json.loads(row["payload_json"]) if row else None
+        return next(iter(self.recent_nifty_contexts(1)), None)
 
     def nifty_contexts_for_date(self, iso_date: str) -> list[dict[str, Any]]:
         """The recorded NIFTY contexts of one IST session, oldest first."""
+        # T-2672 / T-2654 (watch / nifty-context: a day's ~735 contexts 11 ms alone -> 1.4 s beside one busy thread on
+        # the 4 Nov copy, one GIL hand-off per row): one sqlite3 step for all of them (ideas.sqlite_rows)
         with self.connect() as connection:
-            rows = connection.execute(
-                "SELECT payload_json FROM nifty_contexts WHERE session = ? ORDER BY as_of", (iso_date,)).fetchall()
+            rows = rows_at_once(connection, "nifty_contexts", ["payload_json"], where="session = ?", params=(iso_date,),
+                                order="as_of")
         return [json.loads(r["payload_json"]) for r in rows]
 
     def recent_nifty_contexts(self, limit: int) -> list[dict[str, Any]]:
         """The newest ``limit`` recorded NIFTY contexts, newest first."""
         with self.connect() as connection:
-            rows = connection.execute(
-                "SELECT payload_json FROM nifty_contexts ORDER BY as_of DESC LIMIT ?", (limit,)).fetchall()
+            rows = rows_at_once(connection, "nifty_contexts", ["payload_json"], order="as_of DESC", tail="LIMIT ?",
+                                tail_params=(limit,))
         return [json.loads(r["payload_json"]) for r in rows]
 
     def save_regime_snapshot(self, snapshot: dict[str, Any]) -> None:

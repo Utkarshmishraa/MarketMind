@@ -23,6 +23,8 @@ from ideas.inbox import ALERT_ONLY, HELD_BACKTEST, Inbox
 from ideas.sqlite_rows import SchemaCache, rows_at_once
 from ideas import clock as clk
 
+DAILY_BAR_COLUMNS = ("session", "open", "high", "low", "close", "volume")
+
 # T-229 (RC5): an IDEA_EXPIRED followed by a later ACTIVATED / NEW_IDEA of the same idea was stamped at a cut-off that
 # had not arrived. Such events stay in the database (append-only evidence) with this void_reason; read models skip them.
 PREMATURE_EXPIRY = "premature expiry (RC5)"
@@ -616,8 +618,11 @@ class IdeaStore:
                              [(symbol, b.session.isoformat(), b.open, b.high, b.low, b.close, b.volume) for b in bars])
 
     def daily_bars(self, symbol: str) -> list[Bar]:
+        # T-2671 / T-2672 (case file card_facts up to 3.1 s, watch 3.1 s in session; 4 Nov copy beside one busy
+        # thread: NIFTY_50's 319 bars 1 ms alone -> 280 ms): one sqlite3 step for the whole series (sqlite_rows)
         with self.connect() as conn:
-            rows = conn.execute("SELECT * FROM idea_daily_bars WHERE symbol=? ORDER BY session", (symbol,)).fetchall()
+            rows = rows_at_once(conn, "idea_daily_bars", DAILY_BAR_COLUMNS, where="symbol=?", params=(symbol,),
+                                order="session")
         return [Bar(datetime.combine(date.fromisoformat(r["session"]), datetime.min.time(), IST), r["open"], r["high"],
                     r["low"], r["close"], r["volume"]) for r in rows]
 
@@ -1623,9 +1628,10 @@ class IdeaStore:
         with self.connect() as conn:
             for start in range(0, len(ids), 500):
                 chunk = ids[start:start + 500]
-                for row in conn.execute(
-                        "SELECT idea_id, direction, capped, open_same_side, max_open_same_side FROM idea_side_cap"
-                        f" WHERE mode=? AND idea_id IN ({','.join('?' * len(chunk))})", (self.mode, *chunk)):
+                for row in rows_at_once(   # T-2670: one sqlite3 step per chunk (card annotation of every list read)
+                        conn, "idea_side_cap", ("idea_id", "direction", "capped", "open_same_side", "max_open_same_side"),
+                        where=f"mode=? AND idea_id IN ({','.join('?' * len(chunk))})", params=(self.mode, *chunk),
+                        order="idea_id"):
                     out[row["idea_id"]] = da.side_cap_fact(bool(row["capped"]), row["open_same_side"],
                                                            row["max_open_same_side"], row["direction"])
         return out
@@ -2032,9 +2038,10 @@ class IdeaStore:
                 return []
             where.append(f"idea_id IN ({','.join('?' * len(idea_ids))})")
             params += list(idea_ids)
-        query = "SELECT * FROM idea_position_links" + (" WHERE " + " AND ".join(where) if where else "")
-        with self.connect() as conn:
-            return [self._link(r) for r in conn.execute(query + " ORDER BY approved_at, link_id", params).fetchall()]
+        with self.connect() as conn:   # T-2673: one sqlite3 step (sqlite_rows; 49 links 1 -> 130 ms beside a busy thread)
+            rows = rows_at_once(conn, "idea_position_links", self._schema.names(conn, "idea_position_links"),
+                                where=" AND ".join(where), params=params, order="approved_at, link_id")
+        return [self._link(r) for r in rows]
 
     def transition_link(self, link_id: str, to: str, *, only_from: tuple[str, ...], reason: str, at: str,
                         basis: str | None = None, position_id: str | None = None, clear_position: bool = False,
@@ -2474,19 +2481,20 @@ class IdeaStore:
         """{idea_id: idea} with non-voided events, for the T-229 lapse sweep and monitor (no session scan)."""
         ids = sorted({i for i in idea_ids if i})
         found: dict[str, dict] = {}
-        with self.connect() as conn:
+        with self.connect() as conn:   # T-2670: one sqlite3 step per query (sqlite_rows; every list read's readiness)
             for start in range(0, len(ids), 500):
                 chunk = ids[start:start + 500]
-                for row in conn.execute(f"SELECT payload_json FROM ideas WHERE idea_id IN ({','.join('?' * len(chunk))})",
-                                        chunk):
+                marks = ",".join("?" * len(chunk))
+                for row in rows_at_once(conn, "ideas", ["payload_json"], where=f"idea_id IN ({marks})", params=chunk,
+                                        order="idea_id"):
                     idea = with_display_name(json.loads(row["payload_json"]))
                     found[idea["idea_id"]] = idea
                 for idea_id in chunk:
                     if idea_id in found:
                         found[idea_id]["events"] = []
-                for e in conn.execute(f"SELECT event_id, idea_id, type, at, price FROM idea_events WHERE idea_id IN"
-                                      f" ({','.join('?' * len(chunk))}) AND void_reason IS NULL ORDER BY at, rowid",
-                                      chunk):
+                for e in rows_at_once(conn, "idea_events", ["event_id", "idea_id", "type", "at", "price"],
+                                      where=f"idea_id IN ({marks}) AND void_reason IS NULL", params=chunk,
+                                      order="at, rowid"):
                     if e["idea_id"] in found:
                         found[e["idea_id"]]["events"].append({"event_id": e["event_id"], "type": e["type"],
                                                               "at": e["at"], "price": e["price"]})
