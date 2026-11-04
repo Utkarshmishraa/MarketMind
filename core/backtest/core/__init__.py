@@ -11,7 +11,6 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
-import yaml
 
 MIA_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_PATH = MIA_ROOT / "config" / "backtest.yaml"
@@ -19,8 +18,13 @@ REAL_OPTION, MODELLED, UNAVAILABLE = "REAL_OPTION", "MODELLED", "UNAVAILABLE"
 
 
 def load_config(path: Path | None = None) -> dict[str, Any]:
-    raw = Path(path or CONFIG_PATH).read_bytes()
-    config = yaml.safe_load(raw) or {}
+    """config/backtest.yaml with its ``config_version`` (content hash): read every call (an edit applies on the next
+    call) but parsed once per file content (config_cache, a deep copy per caller; 5 Nov: T-2790 resolves the evidence
+    fingerprint once per list read, so a warm Desk refresh must not parse it again, T-1515)."""
+    from config_cache import parse_yaml
+    source = Path(path or CONFIG_PATH)
+    raw = source.read_bytes()
+    config = parse_yaml(raw, str(source)) or {}
     config["config_version"] = sha256(raw).hexdigest()[:12]
     return config
 

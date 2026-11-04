@@ -55,6 +55,7 @@ IMPLEMENTATION_FILES = (
     "shared/contracts/event_kinds.py",   # T-1530: the one stop-hit kind set (evidence, lifecycle readers)
     "shared/contracts/indicators.py", "shared/contracts/kite_names.py", "shared/contracts/session_date.py",
     "shared/contracts/strikes.py", "market_rates.py",
+    "shared/contracts/option_facts.py",   # 5 Nov: the one IV solver (implied_vol) the staged/confirmation rules call
     "shared/contracts/broker_mis.py",   # T-2235: cash_short reads the MIS square-off times through it (T-1642)
     "shared/session.py", "option_charges.py", "ideas/ideas/cash_short.py", "ideas/ideas/equity.py",
     "ideas/ideas/evidence.py", "ideas/ideas/lifecycle.py", "ideas/ideas/messages.py",
@@ -73,6 +74,7 @@ IMPLEMENTATION_FILES = (
     "config/selection.yaml", "config/market_rates.yaml", "config/broker_rules.yaml",   # T-1358: regime labels, rates, MIS
     "config/early_exit.yaml",   # T-2348: the one plan exit time (time_stop.last_exit_ist) the idea lifecycle exits at
     "config/paper_ledger.yaml",   # T-2735: the backtest labels with the paper ledger's newest slippage base
+    "config/event_calendar.yaml", "config/option_guide.yaml",   # 5 Nov: read by shared/contracts/option_facts.py
 )
 VERSIONED_CONFIG = ("ideas.yaml", "strategies.yaml", "costs.yaml", "validation.yaml", "risk.yaml", "backtest.yaml")
 STATUSES = ("PUBLISHED_PRIOR", "UNPROVEN", "DISABLED")
