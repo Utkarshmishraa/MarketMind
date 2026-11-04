@@ -1437,7 +1437,7 @@ def test_build_evidence_snippet_includes_live_quote_context():
     }
     snippet = tis._build_evidence_snippet(tech, "BUY", 0.82)
 
-    assert "Live Rs 503.5" in snippet
+    assert "Live ₹503.5" in snippet and "Rs " not in snippet
     assert "vs snapshot" in snippet
     assert len(snippet) <= 300
 

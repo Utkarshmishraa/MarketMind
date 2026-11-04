@@ -732,7 +732,7 @@ def _build_evidence_snippet(tech: dict, signal: str, confidence: float) -> str:
     """Build a compact, data-rich evidence string for an alert message.
 
     Example output:
-      "BREAKOUT (89%). Rs 482 (+2.1%). RSI 61. Vol x2.3. MACD+. SMA 20>50. S:470 R:500."
+      "BREAKOUT (89%). ₹482 (+2.1%). RSI 61. Vol x2.3. MACD+. SMA 20>50. S:470 R:500."
     Stays under 300 characters so the caller can append gate/downgrade notes.
     """
     price_info = tech.get("price") or {}
@@ -748,7 +748,7 @@ def _build_evidence_snippet(tech: dict, signal: str, confidence: float) -> str:
     if price:
         sign = "+" if (pct_ch or 0) >= 0 else ""
         pct_str = f" ({sign}{pct_ch:.1f}%)" if pct_ch is not None else ""
-        parts.append(f"Rs {price}{pct_str}.")
+        parts.append(f"₹{price}{pct_str}.")
 
     live_quote = tech.get("liveQuote") or {}
     live_ltp = live_quote.get("ltp")
@@ -757,9 +757,9 @@ def _build_evidence_snippet(tech: dict, signal: str, confidence: float) -> str:
         diff_pct = live_quote.get("ltpDiffPct")
         snapshot_ltp = live_quote.get("snapshotLtp")
         if diff_pct is not None and snapshot_ltp not in (None, 0, 0.0):
-            parts.append(f"Live Rs {live_ltp} ({diff_pct:+.1f}% vs snapshot).")
+            parts.append(f"Live ₹{live_ltp} ({diff_pct:+.1f}% vs snapshot).")
         else:
-            parts.append(f"Live Rs {live_ltp} via {live_source}.")
+            parts.append(f"Live ₹{live_ltp} via {live_source}.")
 
     # Trend direction
     trend = tech.get("trend")
@@ -2137,7 +2137,7 @@ def run_ticker_scan(
                     )
                     trend_note = f" Trend: {tech_results[symbol].get('trend', '')}" if tech_results.get(symbol, {}).get("trend") else ""
                     conf_note = f" [Composite: {comp_dir} {round(confidence * 100)}%]." if confirmed else ""
-                    co_msg = (f"{symbol}: {co_signal} -> {co.get('strategy', '')} at Rs {co.get('price', '?')}. "
+                    co_msg = (f"{symbol}: {co_signal} -> {co.get('strategy', '')} at ₹{co.get('price', '?')}. "
                               f"{co.get('note', '')}.{conf_note}{trend_note}").strip()[:400]
                     pending_alert_candidates.append(
                         {
