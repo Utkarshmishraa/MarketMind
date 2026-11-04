@@ -495,8 +495,8 @@ def _fetch_bse_equities() -> list[dict]:
     # Visit BSE home to seed session cookies — the data API rejects cookieless requests
     try:
         opener.open(urllib.request.Request("https://www.bseindia.com/", headers=bse_headers), timeout=10)
-    except Exception:
-        pass
+    except Exception as exc:   # R11-21: said, not swallowed; the data read below still runs (and fails loudly)
+        _LOGGER.warning("ticker_intelligence: BSE cookie seed failed: %s", type(exc).__name__)
     req = urllib.request.Request(_BSE_EQUITY_URL, headers=bse_headers)
     with opener.open(req, timeout=6) as response:
         raw = response.read()
@@ -552,8 +552,8 @@ def _save_universe_cache(rows: list[dict]) -> None:
         _UNIVERSE_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
         payload = {"builtAt": time.time(), "universe": "NIFTY50", "rows": rows}
         _UNIVERSE_CACHE_PATH.write_text(json.dumps(payload, ensure_ascii=True), encoding="utf-8")
-    except Exception:
-        pass
+    except Exception as exc:   # R11-21: said, not swallowed; the next sync rebuilds the list
+        _LOGGER.warning("ticker_intelligence: universe cache write failed: %s", type(exc).__name__)
 
 
 def sync_ticker_universe(force_refresh: bool = False) -> dict:
@@ -2164,8 +2164,8 @@ def run_ticker_scan(
                 # concurrent readers don't have to scan a multi-hundred-MB WAL file.
                 try:
                     conn.execute("PRAGMA wal_checkpoint(PASSIVE)")
-                except Exception:
-                    pass
+                except Exception as exc:   # R11-21: said, not swallowed; the next commit checkpoints again
+                    _LOGGER.warning("ticker_intelligence: WAL checkpoint failed: %s", type(exc).__name__)
 
             worker_count = max(1, int(_MAX_SCAN_WORKERS or 1))
             _scanner_state["phase"] = f"scanning_workers_{worker_count}"
@@ -2288,8 +2288,8 @@ def run_ticker_scan(
                     last_error=f"{phase}: {str(exc)[:180]}",
                 )
                 conn.commit()
-        except Exception:
-            pass
+        except Exception as progress_exc:   # R11-21: said, not swallowed; the scan error is still raised
+            _LOGGER.warning("ticker_intelligence: interrupted-scan progress write failed: %s", type(progress_exc).__name__)
         raise
     finally:
         if _scanner_state.get("phase") != "idle":
@@ -2539,8 +2539,8 @@ def scan_single_ticker(symbol: str, exchange_hint: str = "", force: bool = False
                 tech["liquidity"] = compute_liquidity(tech)
             else:
                 tech["liquidity"] = {}
-        except Exception:
-            pass
+        except Exception as exc:   # R11-21: said, not swallowed; the snapshot goes on without liquidity scores
+            _LOGGER.warning("ticker_intelligence: liquidity scores failed for %s: %s", sym_up, type(exc).__name__)
         tech["decisionFusion"] = fuse_holding_decision(
             symbol=sym_up,
             technical_snapshot=tech,
