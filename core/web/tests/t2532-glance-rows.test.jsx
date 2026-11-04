@@ -36,7 +36,6 @@ vi.mock('@/lib/shell-session', async (orig) => ({...(await orig()), useShellSess
 vi.mock('@/hooks/useAiModel', () => ({useAiModel: () => read(F.model), useStartAi: () => ({mutate() {}, isPending: false, error: null})}));
 vi.mock('@/hooks/useBacktest', () => ({useBacktestFamilies: () => read(F.families), useStrategyRegister: () => read(F.register)}));
 vi.mock('@/hooks/usePaperLedger', () => ({usePaperLedger: () => read(F.paper)}));
-vi.mock('@/hooks/useOutsideCalls', () => ({useOutsideCalls: () => read(F.outside)}));
 vi.mock('@/hooks/usePerformance', () => ({usePerformance: () => read(F.performance), useResearchSummary: () => read(F.summary)}));   // T-2642
 vi.mock('@/components/backtesting/ResearchLoop', () => ({useResearchLoopCard: () => null}));   // T-2733 (own test)
 vi.mock('@/hooks/useTestMode', () => ({useTestMode: () => ({status: null})}));
@@ -110,12 +109,10 @@ F.families = {state: 'OLDER_VERSION', judged_exit: 'managed exit', run: {finishe
 const cell = (family, split, n, status) => ({family, rule_version: 'r1', gate_verdict: 'HOLD', split, status, n, min_n: 30, hits: Math.round(n / 2),
   hit_rate: status === 'OK' ? 0.57 : null, hit_rate_ci: status === 'OK' ? [0.44, 0.7] : null, ci_level: 0.95, break_even_after_costs: 0.54,
   expectancy_r: {n, mean: status === 'OK' ? 0.23 : null}});
-F.paper = {status: 'OK', min_n: 30, live_rows: 120, sessions: ['2026-10-29', '2026-10-30'], runs: [{built_at: '2026-10-30T10:53:22Z'}],
+const recent = {weeks: 4, since: '2026-10-02', calls: 899, entered: 899, priced: 514, net_rupees_1_lot_total: -127271.17,
+  score: {status: 'OK', n: 820, min_n: 30, hits: 365, hit_rate: 0.4451, hit_rate_ci: [0.41, 0.48], ci_level: 0.95, break_even_after_costs: 0.6357, expectancy_r: {mean: -0.1064}}};
+F.paper = {status: 'OK', min_n: 30, live_rows: 120, sessions: ['2026-10-29', '2026-10-30'], runs: [{built_at: '2026-10-30T10:53:22Z'}], recent,
   cells: [cell('BREAKOUT', 'development', 7, 'INSUFFICIENT_SAMPLE'), cell('INTRADAY_BREAKDOWN', 'development', 54, 'OK')]};
-const side = {calls: 899, entered: 899, t1_first: 365, stop_first: 267, expired: 188, open: 314, net_rupees_1_lot_total: -127271.17,
-  net_rupees_1_lot_average: -141.6, priced: 514, score: {status: 'OK', n: 820, min_n: 30, hits: 365, hit_rate: 0.4451, hit_rate_ci: [0.41, 0.48],
-    ci_level: 0.95, break_even_after_costs: 0.6357, expectancy_r: {mean: -0.1064}}};
-F.outside = {status: 'OK', weeks: 4, since: '2026-10-02', sources: [{...side, source: 'Telegram'}], calls: [], marketmind: {live: side, held: null}};
 // T-2642: the Performance section (one judged and one small idea type, a check comparison, a weekly summary)
 const prow = (family, status, closed) => ({family, side: 'BUY', kind: 'OPTION', status, signals: closed + 9, triggered: closed + 2, closed,
   wins: Math.round(closed / 2), losses: closed - Math.round(closed / 2), win_rate: status === 'OK' ? 0.45 : null, break_even_win_rate: 0.44,

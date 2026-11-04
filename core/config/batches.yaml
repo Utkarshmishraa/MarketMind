@@ -294,7 +294,7 @@ jobs:
     require_output: true                      # T-252: exit 0 with no files present is FAILED
 
   - name: scoreboard
-    # Daily outcome scoreboard for the live session (T-182): accuracy, net rupees after costs, vs Liquide.
+    # Daily outcome scoreboard for the live session (T-182): accuracy, net rupees after costs.
     module: backtest.tools.scoreboard
     args: ["--sessions", "{session}", "--mode", "live"]
     schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order

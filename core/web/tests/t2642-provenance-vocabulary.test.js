@@ -6,7 +6,6 @@ import {createRequire} from 'node:module';
 import {describe, expect, it} from 'vitest';
 import {PROVENANCE, PROVENANCE_LABELS, countsAsPaperProof, provenanceKey, provenanceLabel, provenanceTable} from '../lib/ui-core/provenance.js';
 import {simulationLabel} from '../components/paper-ledger/model.js';
-import {OUTSIDE_LABEL} from '../components/paper-ledger/outside-calls.js';
 import {LADDER, stageLineOf, stagesModel} from '../components/backtesting/idea-type-stages.js';
 import {replayNote} from '../components/chart/display.js';
 
@@ -22,7 +21,7 @@ describe('T-2642 the one provenance vocabulary', () => {
       ['MODELLED', 'paper'], ['EQUITY', 'paper'], ['REPLAY', 'paper'], ['TEST', 'paper'], ['LIVE', 'paper'], ['LIVE', 'market'],
       ['SIMULATED', 'paper'], ['DEMO', 'market'], ['PAPER / SIMULATED', 'paper'], ['REPLAY / SIMULATED', 'paper'],
       ['TEST / HISTORICAL REPLAY', 'market'], ['TEST / HISTORICAL REPLAY (SIMULATED)', 'market'], ['TEST DATA (SIMULATED)', 'market'],
-      ['TEST DATA', 'market'], ['RESEARCH / SIMULATED', 'backtest'], ['OUTSIDE CALL / PAPER / SIMULATED', 'paper'],
+      ['TEST DATA', 'market'], ['RESEARCH / SIMULATED', 'backtest'],
       ['PAPER · not your trade', 'paper'], ['MODELLED_BACKTEST', 'backtest'], ['PAPER_LIVE', 'paper']];
     for (const [raw, ctx] of existing) expect(provenanceKey(raw, ctx), `${raw} (${ctx})`).not.toBeNull();
     expect(provenanceLabel('REAL_OPTION', 'backtest')).toBe(PROVENANCE.REAL_HISTORICAL);
@@ -43,7 +42,6 @@ describe('T-2642 the one provenance vocabulary', () => {
   it('the old copies now read the vocabulary', () => {
     expect(simulationLabel('LIVE')).toBe('LIVE-DATA PAPER OUTCOME');
     expect(simulationLabel('REPLAY')).toBe('HISTORICAL REPLAY');
-    expect(OUTSIDE_LABEL).toBe('OUTSIDE CALL · LIVE-DATA PAPER OUTCOME');
     expect(replayNote({at: 1762248780, what: 'ENTRY', symbol: 'INFY', contract: null})).toMatch(/^HISTORICAL REPLAY · /);
     const R = require('../lib/desk-logic/desk-review.js');
     expect(R.testDayBanner({session: '2026-11-03'}, Date.parse('2026-11-03T04:00:00Z'))).toContain('(HISTORICAL REPLAY)');

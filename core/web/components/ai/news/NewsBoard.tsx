@@ -2,17 +2,17 @@
 // T-1223 / T-1403 P7 / T-2448 / T-2490 (owner 30 Oct 2026: "look at the screen and understand what has to be done ...
 // club them, show similar details in the same places"), T-2507 (design 8.2): News › India and News › World on the
 // one-layout template.
-//   KPI strip   one tile per card, then freshness (./news-screens newsKpis): your trades and holdings, watchlist and ideas,
+//   KPI strip   one tile per card, then freshness (./news-screens newsKpis): your trades and holdings, today's ideas,
 //               market-wide, newest, feed.
 //   toolbar     one slim row over the cards (window, search, NSE-linked, the count, Refresh, Load more); no tall card. With
 //               ?symbol= (the link other pages give) only that symbol's stories, with "Show all".
 //   cards       one ROW PER SYMBOL (symbol, move today, why it touches you, story count, newest headline, time IST):
-//               Your trades and holdings (act) · Watchlist and ideas (watch) · Market-wide (stories naming no stock) ·
+//               Your trades and holdings (act) · Today's ideas (watch) · Market-wide (stories naming no stock) ·
 //               Other stocks. A row opens the drawer with every story in full.
 //   drawer      a symbol: move, why, quick view, every story; a story: headline, source, AI summary (labelled with its
 //               provider), the source's own summary, India context, the original link.
 // Index prices live in the market strip and the AI library figures on System › AI, so neither is repeated here.
-// Container only: useNews pages (GET /api/news), the reads of your positions / holdings / watchlist / ideas other pages
+// Container only: useNews pages (GET /api/news), the reads of your positions / holdings / ideas other pages
 // already make (one React Query key each), and one batched price read of your stocks in the news.
 import {useEffect, useState, type ReactNode} from 'react';
 import {useQueries, useQuery, useQueryClient} from '@tanstack/react-query';
@@ -28,7 +28,6 @@ import {useOpsBoard} from '@/hooks/useOpsBoard';
 import type {OpsBoard} from '@/hooks/useOpsBoard';
 import {useHoldings} from '@/hooks/useHoldings';
 import {kitePositionsQuery} from '@/hooks/usePersonalTrades';
-import {fetchWatchlist} from '@/components/paper-ledger/outside-calls';
 import {QUERY_KEYS, useDataset} from '@/hooks/query-core';
 import {useShellSession} from '@/lib/shell-session';
 import {layoutPhase} from '@/lib/poll-cadence';
@@ -37,7 +36,7 @@ import {ContractLink} from '@/components/chart/quick-view-context';
 import {useAiStatus} from '../useAiStatus';
 import {mapFeed, NEWS_PAGE_SIZE, rowTime, WINDOWS, type StoryView} from './model';
 import {groupBySymbol, holdingSymbols, ideaSymbols, movePct, movesBySymbol, MOVE_UNAVAILABLE, positionSymbols, symbolsNeedingPrice,
-  TIE_WORD, watchlistSymbols, type SymbolRow} from './priority';
+  TIE_WORD, type SymbolRow} from './priority';
 import {newsCardPlan, newsKpis, ROWS_IN_CARD, type CardPlan} from './news-screens';
 import {storiesOn} from '@/lib/story-match';
 import {INDICES} from '@/components/chart/quick-contract';
@@ -239,16 +238,14 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   // your own symbols, from reads other pages already make (one React Query key each)
   const kitePositions = useQuery(kitePositionsQuery());
   const holdingsRead = useQuery({queryKey: QUERY_KEYS.portfolioKiteHoldings, queryFn: () => getKiteHoldingsResult(), staleTime: 60_000, refetchOnWindowFocus: false});
-  const watchRead = useQuery({queryKey: QUERY_KEYS.outsideWatchlist(), queryFn: () => fetchWatchlist(fetch), staleTime: 30_000, retry: false, refetchOnWindowFocus: false});
   const ideasRead = useDataset('deskIdeas');
   const holdingRows = holdingsRead.data?.ok ? holdingsRead.data.rows : [];
-  const reads = [['positions (Kite)', kitePositions.isError, kitePositions.isPending], ['holdings (Kite)', holdingsRead.isError || holdingsRead.data?.ok === false, holdingsRead.isPending],
-    ['watchlist', watchRead.isError, watchRead.isPending], ['ideas', ideasRead.isError, ideasRead.isPending]] as const;
+  const reads = [['positions (Kite)', kitePositions.isError, kitePositions.isPending], ['holdings (Kite)', holdingsRead.isError || holdingsRead.data?.ok === false, holdingsRead.isPending], ['ideas', ideasRead.isError, ideasRead.isPending]] as const;
   const unread = reads.filter(([, bad]) => bad).map(([name]) => name);
   const mineState = reads.every(([, bad, pending]) => bad || pending) && reads.some(([, , pending]) => pending) ? 'loading' as const
     : unread.length === reads.length ? 'none' as const : 'ok' as const;
   const mine = {positions: positionSymbols(kitePositions.data), holdings: holdingSymbols(holdingRows),
-    watchlist: watchlistSymbols(watchRead.data), ideas: ideaSymbols(ideasRead.data)};
+    ideas: ideaSymbols(ideasRead.data)};
   const heldMoves = movesBySymbol(holdingRows, null);
   const need = symbolsNeedingPrice(groupBySymbol(feed.stories, mine), heldMoves);
   const priceRead = useHoldings(need, need.length > 0, false);   // one batched read of your stocks in the news, never one per story
@@ -283,14 +280,13 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   const personalFailures = [
     ...(kitePositions.isError ? [failedRead('positions', 'your positions', kitePositions)] : []),
     ...(holdingsRead.isError || holdingsRead.data?.ok === false ? [failedRead('holdings', 'your holdings', holdingsRead, Boolean(holdingsRead.data?.ok))] : []),
-    ...(watchRead.isError ? [failedRead('watchlist', 'your watchlist', watchRead)] : []),
     ...(ideasRead.isError ? [failedRead('ideas', 'your saved ideas', ideasRead)] : []),
   ];
   const failuresFor = (plan: CardPlan) => [
     ...feedFailures,
     ...personalFailures.filter(failure => plan.id === 'yours' || plan.id === 'other'
       || (plan.id === 'mine' && ['positions', 'holdings'].includes(failure.id))
-      || (plan.id === 'watch' && ['watchlist', 'ideas'].includes(failure.id))),
+      || (plan.id === 'watch' && failure.id === 'ideas')),
     ...(priceRead.isError && plan.rows?.some(row => need.includes(row.symbol)) ? [failedRead('prices', 'stock prices', priceRead)] : []),
   ];
   const label = tab === 'india' ? 'News · India' : 'News · World';

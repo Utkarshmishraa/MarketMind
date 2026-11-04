@@ -1,10 +1,10 @@
 // T-2491 (owner 30 Oct 2026 night: numbers first, one family = one row, nothing twice): Backtest › Paper on the one
 // layout. Pure (unit-tested in tests/t2491-backtest-board.test.jsx). Inputs are the existing reads only: GET
 // paper-ledger?kind=LIVE|REPLAY (server-scored cells: n, hits, the server's Wilson range, mean R after costs, gate,
-// split) and GET outside-calls (MarketMind's own paper ideas next to pasted OUTSIDE CALLs, per span and per month). It
-// groups, ranks and words the server's figures; no statistic is computed here (unknown stays unknown). PAPER /
-// SIMULATED and OUTSIDE CALL labels stay; nothing here approves, sizes or places a trade.
-import {kpiMoney, percentOf, sentenceMoney} from '../../lib/ui-core/money.js';
+// split; LIVE also sends ``recent``: MarketMind's own paper ideas of the last weeks). It groups, ranks and words the
+// server's figures; no statistic is computed here (unknown stays unknown). PAPER / SIMULATED labels stay; nothing here
+// approves, sizes or places a trade.
+import {kpiMoney, percentOf} from '../../lib/ui-core/money.js';
 import rFormat from '../../lib/r-format.js';
 import {familyName} from '../backtesting/model.js';
 import {cellTestId, cellView} from './model.js';
@@ -37,30 +37,32 @@ export function paperKpi(paper, errors = {}) {
  * The Paper KPI strip: scored trades, MarketMind's paper net after costs over the span, how often it hit Target 1
  * before the stop against the break-even rate the server gives, and the replay studies (kept apart from live paper).
  * T-2507 (design 8.2): "Scores built" left the strip; the build time is each KPI's age (paperKpi asOf).
- * `live` / `replay` / `outside` are the read bodies (undefined while not read, null when the read failed).
+ * `live` / `replay` are the read bodies (undefined while not read, null when the read failed); the net and hit KPIs
+ * read the LIVE body's ``recent`` block (MarketMind's own paper ideas of the last weeks, server-scored).
  */
-export function paperKpis({live, replay, outside, errors = {}}) {
+export function paperKpis({live, replay, errors = {}}) {
   const help = 'Server-scored paper rows; replay stays separate from LIVE.';
-  const mm = outside?.status === 'OK' ? outside.marketmind?.live || null : null;
+  const mm = live?.status === 'OK' ? live.recent || null : null;
   const score = mm?.score || null;
-  const outsideWhy = errors.outside ? 'the outside-call comparison did not answer' : outside && outside.status !== 'OK' ? outside.reason || 'no comparison yet' : null;
+  const liveWhy = errors.paper ? 'the paper ledger did not answer' : live && live.status !== 'OK' ? live.reason || 'no paper scores yet'
+    : live && !live.recent ? 'no recent paper figures yet' : null;
   const wait = (id, label, source, why) => (why ? {id, label, value: null, reason: why, help, source} : {id, label, value: null, loading: true, help, source});
   const net = num(mm?.net_rupees_1_lot_total);
   const hit = num(score?.hit_rate);
   const be = num(score?.break_even_after_costs);
-  const weeks = outside?.weeks || 4;
+  const weeks = mm?.weeks || 4;
   const replayCells = list(replay?.cells);
   return [
     paperKpi(errors.paper && !live ? null : live, {paper: errors.paper}),
     mm ? {id: 'net', label: 'Paper net', value: net === null ? null : kpiMoney(net, {sign: true}), reason: net === null ? 'nothing priced yet' : undefined,
       change: `${weeks} wk · 1 lot`, changeValue: net ?? undefined, changeKind: 'money', state: 'info',
       help: `PAPER / SIMULATED: MarketMind's paper ideas over the last ${weeks} weeks, 1 lot each, after costs (${mm.priced ?? 0} priced of ${mm.calls ?? 0}).`,
-      source: 'outside-calls marketmind.live.net_rupees_1_lot_total'} : wait('net', 'Paper net', 'outside-calls marketmind.live', outsideWhy),
+      source: 'paper-ledger recent.net_rupees_1_lot_total'} : wait('net', 'Paper net', 'paper-ledger recent', liveWhy),
     mm ? {id: 'hit', label: 'Hit Target 1 before the stop', value: hit === null ? null : (num(hit) === null ? null : percentOf(hit)),
       reason: hit === null ? (score?.status === 'INSUFFICIENT_SAMPLE' ? `too few decided (${score.n} of ${score.min_n})` : 'no rate given') : undefined,
       change: be === null ? 'break-even n/a' : `break-even ${(num(be) === null ? null : percentOf(be))}`, state: 'info',
       help: 'How often target 1 came before the stop on MarketMind\'s paper ideas, with the hit rate needed to break even after costs (both from the server).',
-      source: 'marketmind.live.score.hit_rate, break_even_after_costs'} : wait('hit', 'Hit Target 1 before the stop', 'outside-calls marketmind.live.score', outsideWhy),
+      source: 'paper-ledger recent.score.hit_rate, break_even_after_costs'} : wait('hit', 'Hit Target 1 before the stop', 'paper-ledger recent.score', liveWhy),
     replay ? {id: 'replay', label: 'Replay studies', value: replay.status === 'UNAVAILABLE' ? null : String(replayCells.length), reason: replay.status === 'UNAVAILABLE' ? replay.reason || 'no replay scores' : undefined,
       change: 'REPLAY / SIMULATED', state: 'info', help: 'Replay-scored cells, kept apart from live paper', source: 'paper-ledger?kind=REPLAY cells.length'}
       : wait('replay', 'Replay studies', 'paper-ledger?kind=REPLAY', errors.replay ? 'the replay scores did not answer' : null),
@@ -96,32 +98,4 @@ export function familyScoreRows(body, kind = 'LIVE') {
       n: cells.reduce((s, c) => s + c.n, 0), min: cells.find(c => c.min !== null)?.min ?? null,
       judgedText: `${judged.length} of ${cells.length} judgeable`};
   }).sort((a, b) => (b.judged.length > 0) - (a.judged.length > 0) || b.n - a.n || a.title.localeCompare(b.title));
-}
-
-/** One side of the outside comparison as a tile: its net after costs first (signed, coloured), then calls and decided. */
-export function sideTile(name, side, {month = false} = {}) {
-  if (!side) return {name, net: null, netText: 'No paper rows yet', tone: 'none', sub: '', words: ''};
-  const net = num(side.net_rupees_1_lot_total);
-  const decided = (num(side.t1_first) || 0) + (num(side.stop_first) || 0) + (num(side.expired) || 0);
-  const v = side.score ? cellView(side.score) : null;
-  return {name, net, netText: net === null ? 'nothing priced' : sentenceMoney(net, {sign: true}), tone: toneOf(net),
-    sub: `${side.calls} ${side.calls === 1 ? 'call' : 'calls'} · ${decided} decided`,
-    perCall: num(side.net_rupees_1_lot_average) === null ? null : `${sentenceMoney(side.net_rupees_1_lot_average, {sign: true})} per call`,
-    interval: month ? null : v?.interval || null};
-}
-
-const MIN_DECIDED = 30;   // the server's own hit-rate floor (outside_calls: "it needs at least 30"), named, not judged here
-/** Which side made more per call after costs in one month (figures only, never advice); flagged when the sample is small.
- *  T-2532: {value, text}: the glance answer (the side, "may be luck" when small) and the sentence for the drawer. */
-export function bestPerCall(month) {
-  const sides = [...list(month?.sources).map(s => ({name: `Outside: ${s.source}`, s})),
-    ...(month?.marketmind?.live ? [{name: 'MarketMind ideas', s: month.marketmind.live}] : [])];
-  const priced = sides.filter(x => num(x.s.net_rupees_1_lot_average) !== null);
-  if (priced.length < 2 || !priced.some(x => x.name === 'MarketMind ideas')) {
-    return {value: 'Not enough yet', text: 'Not enough priced calls on both sides to compare yet.'};
-  }
-  const best = [...priced].sort((a, b) => b.s.net_rupees_1_lot_average - a.s.net_rupees_1_lot_average)[0];
-  const few = priced.some(x => (num(x.s.t1_first) || 0) + (num(x.s.stop_first) || 0) + (num(x.s.expired) || 0) < MIN_DECIDED);
-  return {value: `${best.name}${few ? ' · may be luck' : ''}`,
-    text: `More per call after costs: ${best.name} (${sentenceMoney(best.s.net_rupees_1_lot_average, {sign: true})})${few ? `; under ${MIN_DECIDED} decided on a side, may be luck` : ''}.`};
 }

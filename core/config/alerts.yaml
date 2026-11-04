@@ -223,9 +223,3 @@ desk_watch:
   watchlist:
     show_from: "08:00"      # IST; shown until ideas.yaml staged.idea_expiry; the entry window is ideas.yaml staged
     max_rows: 12            # bounds the live-quote reads per poll
-
-# T-2435 (owner 30 Oct 2026): your watchlist of outside calls (ideas/outside_watchlist.py). The newest max_open open
-# calls get a live price and level alerts; their contracts join the monitor pass's one batched quote read. A quote-budget
-# bound, not a market rule (settings registry alerts.outside_watchlist_max_open).
-outside_watchlist:
-  max_open: 20

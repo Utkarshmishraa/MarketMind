@@ -41,7 +41,7 @@ Each row is either done in today's code or open with its board ticket; the board
 | 02 | Tick overflow raises a gap and refills | Done: the collector opens a gap and refills it | — |
 | 02 | A stale option chain says STALE | Done: per-row `KITE_STALE` | — |
 | 02 | Redis / Valkey | Not needed: no measured slow read it would fix (re-measure only if one appears) | — |
-| 03 | Desk shows system alerts only | Owner chose otherwise (30 Oct): the Desk also holds your watchlist of outside calls, clearly labelled, never an order | — |
+| 03 | Desk shows system alerts only | Done (owner 4 Nov): the outside-call watchlist and its comparison are retired; the Desk holds MarketMind's own ideas and alerts only | — |
 | 03 | No external forwarding | Done: no forwarder code; release mode says `sends_telegram: false` | — |
 | 03 | One Desk-to-trade link | Open: the idea match (T-2512) is the one link; the old Tracker link waits to be retired | T-1044 |
 | 03 | Advice kept apart from trade facts | Open | T-2591 |

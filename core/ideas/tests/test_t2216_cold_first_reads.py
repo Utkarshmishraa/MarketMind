@@ -11,52 +11,6 @@ from ideas import session_outcomes as so
 from ideas import session_outcomes_router as sor
 from ideas import startup_warm
 from ideas.ideas import monitor
-from ideas.tests.test_t2435_outside_watchlist import ROWS, SYMBOL, env, quote, save  # noqa: F401 (fixture)
-
-
-class CountingCatalogue:
-    def __init__(self):
-        self.loads = 0
-
-    async def catalogue(self):
-        self.loads += 1
-        return ROWS
-
-
-def _watchlist(db, catalogue):
-    from ideas.outside_calls_router import build_router
-
-    async def quote_read(contracts, wait):
-        return {SYMBOL: quote(221)}
-    app = FastAPI()
-    app.include_router(build_router(db, watch_market=catalogue, quote_read=quote_read))
-    return TestClient(app)
-
-
-def test_the_watchlist_never_waits_for_the_instrument_catalogue_without_a_call_that_needs_it(env):  # noqa: F811
-    """Old code: every watchlist read asked for the whole Kite instrument catalogue first (two market-data instrument
-    lists and their parse on the first read after a start: 700-850 ms), also for an empty watchlist."""
-    db, _ = env
-    catalogue = CountingCatalogue()
-    client = _watchlist(db, catalogue)
-    assert client.get("/api/ideas/outside-calls/watchlist").json()["cards"] == []
-    assert catalogue.loads == 0                                   # empty watchlist: no catalogue
-    save(db)                                                      # saved from the search: carries its own contract
-    (card,) = client.get("/api/ideas/outside-calls/watchlist").json()["cards"]
-    assert card["price"] == 221 and catalogue.loads == 0
-
-
-def test_a_pasted_call_without_a_saved_contract_still_reads_the_catalogue(env, monkeypatch):  # noqa: F811
-    from ideas import outside_watchlist as ow
-    db, _ = env
-    save(db)
-    saved = ow.contract_of_call
-    # a pasted call: no saved contract, found in today's catalogue only
-    monkeypatch.setattr(ow, "contract_of_call", lambda call, rows: saved(
-        {k: v for k, v in call.items() if k != "instrument_token"}, rows))
-    catalogue = CountingCatalogue()
-    (card,) = _watchlist(db, catalogue).get("/api/ideas/outside-calls/watchlist").json()["cards"]
-    assert catalogue.loads == 1 and card["price"] == 221
 
 
 def test_session_outcomes_reuse_the_kept_tracker_positions(monkeypatch):

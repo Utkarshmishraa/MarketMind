@@ -31,8 +31,6 @@ export const QUERY_KEYS = {
   opsBoard: ['ops-board'] as const,
   serviceRestart: ['orchestrator', '/api/ideas/system/restart'] as const,   // T-1519: System › Health Restart (hooks/useServiceRestart.ts)
   paperLedger: (kind: 'LIVE' | 'REPLAY') => ['orchestrator', '/api/ideas/paper-ledger', kind] as const,
-  outsideCalls: (weeks: number, months = 0) => ['orchestrator', '/api/ideas/outside-calls', weeks, months] as const,   // T-2218
-  outsideWatchlist: () => ['orchestrator', '/api/ideas/outside-calls/watchlist'] as const,   // T-2435
   monitored: () => ['orchestrator', '/api/ideas/monitored'] as const,   // T-2687 ideas you chose to monitor
   aiModel: ['ai-model'] as const,   // T-1221: GET /ai/model on the server (hooks/useAiModel.ts)
   news: (params: Record<string, string | number | boolean>) => ['news', params] as const,

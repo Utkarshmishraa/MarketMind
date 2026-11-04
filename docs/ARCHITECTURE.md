@@ -420,7 +420,7 @@ inventory test):
 | Web Next.js pages | 15 | — | web client views |
 | Web Next.js API | 0 pages | 12 across 9 route modules | same-origin controllers |
 | Server FastAPI | — | 116 declarations | Server |
-| Orchestrator FastAPI | — | 165 declarations | Orchestrator |
+| Orchestrator FastAPI | — | 160 declarations | Orchestrator |
 | Trade Tracker FastAPI | — | 30 declarations | Tracker |
 | Insight Data FastAPI | — | 40 declarations | Insight Data |
 
@@ -429,5 +429,5 @@ Waves: 1, the Settings credential save: Complete as part of the broker feature e
 DTOs.
 The migration remains incomplete: waves 3–6 are still open (portfolio and trades, market insight and charts, the
 remaining pages, the Python routers).
-The migration is complete only when all 15 pages and all 363 declared HTTP handlers are accounted for in their target
+The migration is complete only when all 15 pages and all 358 declared HTTP handlers are accounted for in their target
 layers.

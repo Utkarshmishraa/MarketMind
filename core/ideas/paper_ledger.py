@@ -23,8 +23,7 @@ T-1593 (owner 24 Oct): the fallback slippage of an unquoted side comes from the 
 the first base keeps costs.yaml's 0.5 %, so past paper P&L is not rewritten, and the version is in cost_basis.
 
 The owner's take (T-1587): taken / take_basis / position_id from the idea's recorded idea-position link (LINK_COLUMNS).
-The held-idea counterfactual track (T-1588) is written by the same run to its own table (ideas/held_track.py),
-and so are the owner's pasted OUTSIDE calls (T-2218, ideas/outside_calls.py; never scored with these rows).
+The held-idea counterfactual track (T-1588) is written by the same run to its own table (ideas/held_track.py).
 
 Idempotent per session: a run replaces that session's rows in one transaction, so a rerun gives the same rows.
 Resumable: a run for session S also rebuilds earlier sessions whose rows were still OPEN (carried ideas settle later).
@@ -400,16 +399,6 @@ def run(store, ledger: PaperLedger, session: date, costs_cfg: dict | None, tape_
             out[-1]["held_error"] = type(exc).__name__
         _log.info("paper_ledger_session_written session=%s rows=%d live=%d open=%d held=%s", iso, out[-1]["rows"],
                   out[-1]["live_rows"], out[-1]["open_rows"], out[-1]["held_rows"])
-    # T-2218: the outside calls the owner pasted, followed with the same fills and costs into their own table (never
-    # scored with MarketMind's rows). A failure is stated in the run summary and the log, never hidden.
-    db = getattr(store, "database_path", None)
-    if db is not None and out:
-        from ideas import outside_calls
-        try:
-            out[-1]["outside_calls"] = outside_calls.run(db, ledger, session, costs_cfg, tape_roots)
-        except Exception as exc:  # noqa: BLE001 - reported, see above
-            _log.warning("paper_ledger_outside_calls_failed session=%s error=%s", session, type(exc).__name__)
-            out[-1]["outside_calls"] = {"error": type(exc).__name__}
     return out
 
 
@@ -442,21 +431,10 @@ def main(argv=None) -> int:
     detail = (f"paper ledger {mine['session']}: {mine['rows']} entered ideas ({mine['live_rows']} LIVE, "
               f"{mine['open_rows']} open)" + (f"; re-settled {len(written) - 1} earlier session(s)" if len(written) > 1 else "")
               + (f"; held track {mine['held_rows']} rows" if mine.get("held_rows") is not None
-                 else f"; held track FAILED ({mine.get('held_error')})")
-              + _outside_detail(mine.get("outside_calls")))
+                 else f"; held track FAILED ({mine.get('held_error')})"))
     report_job(mine["rows"], mine["rows"], mine["rows"], detail=detail)
     print(detail)
     return 0
-
-
-def _outside_detail(summary: dict | None) -> str:
-    """T-2218: the outside-call part of the batch line ('' when no call was ever pasted)."""
-    if not summary or (not summary.get("error") and not summary.get("calls")):
-        return ""
-    if summary.get("error"):
-        return f"; outside calls FAILED ({summary['error']})"
-    return (f"; outside calls {summary['tracked']} followed ({summary['closed']} closed"
-            + (f", {summary['failed']} failed" if summary.get("failed") else "") + ")")
 
 
 def report_job(produced: int, present: int | None = None, expected: int | None = None, detail: str = "",

@@ -28,11 +28,11 @@ def test_the_vocabulary_is_exactly_the_six_labels():
 
 
 def _existing_labels() -> list[tuple[str, str]]:
-    from ideas import (alert_candidates, alert_review, day_review, monitored, outside_calls, paper_ledger,
+    from ideas import (alert_candidates, alert_review, day_review, monitored, paper_ledger,
                        paper_replay, performance, research_loop, test_mode)
     from ideas.backtest_summary import REAL_OPTION
     from shared.observability.provenance import REPLAYED_INTO_LIVE
-    labels = [(m.LABEL, "paper") for m in (alert_review, day_review, monitored, outside_calls, paper_ledger,
+    labels = [(m.LABEL, "paper") for m in (alert_review, day_review, monitored, paper_ledger,
                                            performance)]
     labels += [(m.LABEL, "paper") for m in (alert_candidates, paper_replay, research_loop, test_mode)]
     labels += [(REAL_OPTION, "backtest"), ("MODELLED|5minute", "backtest"), ("MODELLED|minute", "backtest"),
