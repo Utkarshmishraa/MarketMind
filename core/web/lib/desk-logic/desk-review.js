@@ -207,7 +207,7 @@
     // two short parts (a card face holds at most layout.json glanceWords words an element): "hit target 1: 30%" "vs 43% without it"
     const compare = both ? [`hit target 1: ${pct(x.tagged.hit_rate)}`, `vs ${pct(x.untagged.hit_rate)} without it`]
       : [x.tagged?.status !== 'OK' ? `with it: ${short(x.tagged)}` : `without it: ${short(x.untagged)}`, 'too few to compare'];
-    const verdictTitle = key === 'HURTS' || key === 'HELPS' ? `A real difference after allowing for many flaws tested at once (${e.basis}). An association, not proof of the cause.`
+    const verdictTitle = key === 'HURTS' || key === 'HELPS' ? `A real difference after allowing for many flaws tested at once (${e.basis}). It goes with the result; that does not prove it causes it.`
       : key === 'NO_CLEAR_EFFECT' ? `${signedNumber(e.diff_pts, 1, ' points')}: within what chance gives after allowing for many flaws tested at once (${e.basis}).`
         : key === 'TOO_FEW' ? `Not enough decided paper outcomes on both sides to compare (minimum ${x.tagged?.min_n ?? 'the review minimum'} each).`
           : 'The review has not compared this flaw yet.';

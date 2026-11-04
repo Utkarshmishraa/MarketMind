@@ -847,21 +847,16 @@ EFFECT_BASIS = ("target 1 hit before the stop, share of decided paper outcomes (
 
 
 def effects(tags: list[dict], cfg: dict | None) -> list[dict]:
-    from backtest.baseline import holm, two_proportion_p
-    from ideas.paper_scores import OK
-    alpha = round(1.0 - float((cfg or {}).get("ci_level", 0.95)), 6)
-    pvals = {t["tag"]: (two_proportion_p(t["tagged"]["hits"], t["tagged"]["n"], t["untagged"]["hits"], t["untagged"]["n"])
-                        if t["tagged"]["status"] == OK and t["untagged"]["status"] == OK else None) for t in tags}
-    tested = holm(pvals, alpha)
-    basis = EFFECT_BASIS.format(m=len(tested), alpha=alpha)
+    from ideas.paper_scores import rate_differences
+    tested = rate_differences({t["tag"]: (t["tagged"], t["untagged"]) for t in tags}, cfg)
+    basis = EFFECT_BASIS.format(m=tested["tested"], alpha=tested["alpha"])
     for t in tags:
-        if t["tag"] not in tested:
+        d = tested["pairs"].get(t["tag"])
+        if d is None:
             t["effect"] = {"verdict": TOO_FEW, "diff_pts": None, "p": None, "p_adjusted": None, "basis": basis}
             continue
-        diff = round((t["tagged"]["hit_rate"] - t["untagged"]["hit_rate"]) * 100, 1)
-        adjusted, rejected = tested[t["tag"]]
-        verdict = (HURTS if diff < 0 else HELPS) if rejected and diff else NO_CLEAR_EFFECT
-        t["effect"] = {"verdict": verdict, "diff_pts": diff, "p": pvals[t["tag"]], "p_adjusted": adjusted, "basis": basis}
+        verdict = (HURTS if d["diff_pts"] < 0 else HELPS) if d["differs"] and d["diff_pts"] else NO_CLEAR_EFFECT
+        t["effect"] = {"verdict": verdict, "diff_pts": d["diff_pts"], "p": d["p"], "p_adjusted": d["p_adjusted"], "basis": basis}
     return tags
 
 
