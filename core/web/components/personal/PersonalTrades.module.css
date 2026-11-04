@@ -1,21 +1,13 @@
 /* T-391 Personal trades. Colours from docs/designs/design-system/tokens.json v1.1 (dark default, light complete;
    decide is violet in v1.1). State is always a word (NO STOP, RULE BROKEN, UNAVAILABLE), never colour alone; up/down use
    blue/orange plus a sign. Targets: 32 px desktop controls, 44 px on coarse pointers and phones. */
+/* R11-33: the colours are the shared tokens (app/ui-tokens.css, light and dark); the page's short names only point at
+   them. --s3 is the step between a raised panel and a line (the old copy's value in dark), --learn* the ok family. */
 .scope {
-  --bg: #0e1116; --s1: #151a21; --s2: #1b212a; --s3: #232a35; --line: #2b3340; --line2: #6e7887;
-  --tx: #cdd5df; --mu: #a9b2bf; --dim: #8f99a8; --focus: #f6f0a0; --pri: #1f4f7a; --priL: #2f6da3;
-  --up: #79b8ff; --down: #f0883e;
-  --crit: #ff8a80; --critBg: #3b1c1e; --critL: #7a3236; --act: #f2b544; --actBg: #33290f; --actL: #5f4a1e;
-  --dec: #c9b3ff; --decBg: #241a3a; --decL: #8a74c9; --info: #9aa9bd; --infoBg: #1e2530; --ok: #7fd8b4; --okBg: #13302a;
-  --learn: #bfe9d8; --learnBg: #132620; --learnL: #23463b; --demo: #f2d16b; --onDemo: #1a1300; --sel: #cdd5df;
+  --s1: var(--panel); --s2: var(--panel2); --s3: color-mix(in srgb, var(--panel2) 50%, var(--line)); --line2: var(--lineStrong);
+  --tx: var(--text); --mu: var(--muted); --dim: var(--faint); --sel: var(--text);
+  --learn: var(--ok); --learnBg: var(--okBg); --learnL: var(--okL); --demo: var(--act); --onDemo: var(--bg);
   color: var(--tx); font-family: var(--font-sans); font-size: 14px; line-height: 1.42;
-}
-:global([data-theme='light']) .scope {
-  --bg: #f6f7f9; --s1: #ffffff; --s2: #f0f2f5; --s3: #e6e9ee; --line: #d5dae1; --line2: #7d8795; --tx: #161b22; --mu: #4a5462;
-  --dim: #5f6977; --focus: #161b22; --pri: #1f5f99; --priL: #174a78; --up: #1f5f99; --down: #944308;
-  --crit: #b3261e; --critBg: #fde8e6; --critL: #e6a29c; --act: #8a5a00; --actBg: #fdf1d8; --actL: #e3c27a;
-  --dec: #5b34a3; --decBg: #ece6fa; --decL: #8a74c9; --info: #4c5b70; --infoBg: #eef1f5; --ok: #1d6b4f; --okBg: #e0f3ea;
-  --learn: #17543f; --learnBg: #e4f4ec; --learnL: #a8d8c2; --sel: #161b22;
 }
 .scope *, .scope *::before, .scope *::after { box-sizing: border-box; }
 .scope button, .scope a, .scope select, .scope input { font: inherit; color: inherit; }

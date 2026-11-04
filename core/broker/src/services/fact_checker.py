@@ -10,10 +10,13 @@ No AI calls; pure deterministic regex + DB lookup.
 
 from __future__ import annotations
 
+import logging
 import re
 import sqlite3
 
 from src.services.wealth_db import connect_db, ensure_wealth_schema
+
+_log = logging.getLogger(__name__)
 
 
 # Patterns keyed by claim type → (regex, fundamental_key, label, tolerance_pct)
@@ -68,8 +71,8 @@ def _get_fundamentals(symbol: str) -> dict:
         if row and row[0]:
             # The summary is free-text; fundamentals are pulled separately via yfinance
             pass
-    except Exception:
-        pass
+    except Exception as exc:   # R11-19: said, not swallowed (error type only: no symbol data, no body)
+        _log.warning("fact_checker stock summary read failed: %s", type(exc).__name__)
     # Attempt yfinance fast_info for live fundamental data (cached internally)
     return _fetch_fundamentals_yf(symbol)
 
@@ -88,16 +91,22 @@ def _fetch_fundamentals_yf(symbol: str) -> dict:
             with suppress_yf_output():
                 full = yf.Ticker(ts).info
             if full:
+                # R11-19: a ratio the source does not send stays None ("not available"), never a made-up 0 %
                 return {
                     "pe_ratio":            full.get("trailingPE"),
                     "debt_to_equity":      full.get("debtToEquity"),
-                    "roe_pct":             (full.get("returnOnEquity") or 0) * 100,
-                    "revenue_growth_pct":  (full.get("revenueGrowth") or 0) * 100,
-                    "profit_growth_pct":   (full.get("earningsGrowth") or 0) * 100,
+                    "roe_pct":             _pct(full.get("returnOnEquity")),
+                    "revenue_growth_pct":  _pct(full.get("revenueGrowth")),
+                    "profit_growth_pct":   _pct(full.get("earningsGrowth")),
                 }
-    except Exception:
-        pass
+    except Exception as exc:   # R11-19: said, not swallowed; the caller then reports "not available for comparison"
+        _log.warning("fact_checker fundamentals read failed: %s", type(exc).__name__)
     return {}
+
+
+def _pct(value) -> float | None:
+    """A served fraction (0.12) as percent (12.0); None when it is not a number."""
+    return float(value) * 100 if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
 def verify(symbol: str, ai_text: str) -> dict:

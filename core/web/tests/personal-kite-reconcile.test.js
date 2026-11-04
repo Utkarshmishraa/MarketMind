@@ -18,14 +18,14 @@ describe('T-796 Kite reconcile', () => {
     const r = kiteReconcile(KITE, MIA);
     expect(r.bySymbol.NIFTY26O1922900CE.pnl).toBeCloseTo(1859 + 130 * (198.25 - 205.2));   // 955.5
     expect(r.state).toBe('match');
-    expect(r.text).toBe('Reconcile: Kite ₹18,025 · Tracker ₹18,025 · match');
+    expect(r.text).toBe('Reconcile: Kite ₹18,025 · MarketMind ₹18,025 · match');
     expect(r.short).toBe('Reconcile: match');
   });
 
   it('calls a real difference in fills a MISMATCH (the old 2% tolerance hid ₹1,372)', () => {
     const r = kiteReconcile(KITE, {...MIA, day: {day_net: {closed_gross: MIA.day.day_net.closed_gross - 1372}}});
     expect(r.state).toBe('mismatch');
-    expect(r.text).toBe('Reconcile: Kite ₹18,025 · Tracker ₹16,653 · MISMATCH (Δ ₹1,372)');
+    expect(r.text).toBe('Reconcile: Kite ₹18,025 · MarketMind ₹16,653 · MISMATCH (Δ ₹1,372)');
     expect(r.short).toBe('Reconcile: Δ ₹1,372');   // the pill's words: the gap, never cut (live 23 Oct)
   });
 
@@ -63,7 +63,7 @@ describe('T-796 Kite reconcile', () => {
   it("shows Kite's own position figures beside the open leg, labelled with their basis", () => {
     const kite = kiteReconcile(KITE, MIA);
     expect(kitePositionLine(kite, {tradingsymbol: 'NIFTY26O1922900CE'}))
-      .toBe("Kite position: average ₹169.40, P&L +₹955.50 at the live price (all of today's buys; includes 65 sold today). The Tracker shows the lots still open (oldest lots sold first).");
+      .toBe("Kite position: average ₹169.40, P&L +₹955.50 at the live price (all of today's buys; includes 65 sold today). MarketMind shows the lots still open (oldest lots sold first).");
     expect(kitePositionLine(kite, {tradingsymbol: 'NIFTY26O1922650CE'})).toBeNull();
     expect(kitePositionLine(null, {tradingsymbol: 'NIFTY26O1922900CE'})).toBeNull();
   });

@@ -16,10 +16,13 @@ risk and sizing authority, so this sheet carries levels only and says where sizi
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 from datetime import datetime, timezone
 
 from src.services.wealth_db import connect_db, ensure_wealth_schema
+
+_log = logging.getLogger(__name__)
 
 # ATR multiples of the reference stop / target (1:2 reward-to-risk reference levels, not a sizing input).
 _STOP_ATR = 2.0
@@ -40,8 +43,8 @@ def _get_strategy_perf(signal_type: str) -> dict | None:
             ).fetchone()
         if row:
             return {"win_rate": float(row[0]), "avg_win_loss": float(row[1])}
-    except Exception:
-        pass
+    except Exception as exc:   # R11-23: said, not swallowed; no measured row stays None (NO_DATA), never a default
+        _log.warning("recommendation: strategy statistics read failed: %s", type(exc).__name__)
     return None
 
 
@@ -62,8 +65,8 @@ def _fetch_live_price_atr(symbol: str) -> tuple[float, float]:
                     continue
                 price = float(close.iloc[-1])
                 return price, atr
-    except Exception:
-        pass
+    except Exception as exc:   # R11-23: said, not swallowed; the caller treats 0.0 as "no live price"
+        _log.warning("recommendation: live price / ATR read failed: %s", type(exc).__name__)
     return 0.0, 0.0
 
 

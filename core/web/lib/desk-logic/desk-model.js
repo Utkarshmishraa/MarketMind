@@ -102,7 +102,7 @@
   // `oneR`, `oneRAvailable`, `cap`, `oneRText` and `capText` stay in the shape and are always null: no personal 1R or
   // capital cap exists, even when an older server body still carries one. Information only (D-006).
   function sizingFacts({entry, stop, lotSize, budget, server}) {
-    const src = 'sizing facts (/api/ideas/risk-budget, config/risk_budget.yaml; T-400, T-882)';
+    const src = 'sizing facts (/api/ideas/risk-budget, config/risk_budget.yaml)';
     const s = server && typeof server === 'object' && ('lots_that_fit' in server || 'lots_that_fit_by_risk' in server || 'fit' in server) ? server : null;
     const oneR = null, cap = null, oneRText = null, capText = null;   // T-887: no personal 1R or capital cap
     if (s) {
@@ -359,7 +359,7 @@
       text: entries === null ? 'Entries —' : `Entries ${entries}${limit !== null ? `/${limit}` : ''}${reached ? ' !' : ''}`,
       title: [reached && a.text ? a.text : null,
         `Counting basis: ${(a && a.basis) || 'entry = a leg opened today (first fill); carried legs are not entries'}.`,
-        limit !== null ? `Advisory limit ${limit} (${a.source || 'guardrails.yaml trades_per_day'}); information only, nothing is blocked (D-006).` : 'No advisory trades-per-day limit in the day block.',
+        limit !== null ? `Advisory limit ${limit} (${a.source || 'guardrails.yaml trades_per_day'}); information only, nothing is blocked.` : 'No advisory trades-per-day limit in the day block.',
         a && a.history && a.history.basis ? `History basis: ${a.history.basis}.` : null].filter(Boolean).join(' ')};
     return {entries: entriesFact};
   }
@@ -428,7 +428,7 @@
         kv('Tier', row.approvable ? 'Decide now (no siren)' : row.chip.text, row.approvable ? '' : row.chip.tone === 'crit' ? 'crit' : row.chip.tone === 'act' ? 'act' : ''),
         ...(row.soundNote ? [kv('Sound', row.soundNote)] : [])]});
     else if (row.lane === 'ended' && row.stage) steps.push({n: 1, id: 'alert', title: 'Ended', state: 'done', chip: {text: row.stage.label, tone: row.chip.tone}, lines: [kv('Ended', `${row.stage.label}${row.stage.at ? ` ${istClock(row.stage.at)}` : ''}`), ...(row.stage.reason ? [kv('Reason', row.stage.reason)] : []), ...(row.stage.paperText ? [kv('Paper', row.stage.paperText)] : [])],
-      notes: ['Ended today: read-only. It stays listed in the time order it first fired (D-05).', row.stage.paper ? 'Paper: the engine kept tracking an idea you did not approve; its result is information only and never sounds.' : ''].filter(Boolean), actions: [],
+      notes: ['Ended today: read-only. It stays listed in the time order it first fired.', row.stage.paper ? 'Paper: the engine kept tracking an idea you did not approve; its result is information only and never sounds.' : ''].filter(Boolean), actions: [],
       headline: [kv('Ended', `${row.stage.label}${row.stage.at ? ` ${istClock(row.stage.at)}` : ''}`, row.chip.tone === 'crit' ? 'crit' : ''), ...(row.stage.reason ? [kv('Reason', row.stage.reason)] : []), ...(row.stage.paperText ? [kv('Paper', row.stage.paperText)] : []), kv('First fired', row.sortAt > 0 ? istClock(new Date(row.sortAt).toISOString()) : 'UNKNOWN')]});
     else steps.push({n: 1, id: 'alert', title: 'Alert', state: 'done', chip: {text: 'NONE', tone: 'mute'}, lines: [], notes: [kind === 'pick' || kind === 'observed' || kind === 'watch' || kind === 'approaching' ? 'Information only; no acknowledgement needed.' : 'No alert on this row.'], actions: [],
       headline: [], chipText: 'Alert · none'});
@@ -605,7 +605,7 @@
           kv('Break-even', be),
           ...cardFactLines(row.src),
           kv('Capital', `1 lot ${sentenceMoney(sz.notional)}`)],
-        notes: [`Source: ${sz.source}; today GET /api/ideas/risk-day. Facts only (T-882): no personal limit applies; nothing is enforced or ordered. The stop is never tightened to fit.`,
+        notes: [`Source: ${sz.source}; today GET /api/ideas/risk-day. Facts only: no personal limit applies; nothing is enforced or ordered. The stop is never tightened to fit.`,
           ...(row.src?._detail === 'error' ? [`The card's evidence read failed (${row.src._detail_reason || 'network'}): server sizing and card facts are missing until it answers (retrying).`] : []),
           ...(sz.notes || []), ...disc], actions: [],
         headline: [
@@ -773,9 +773,9 @@
     alert: 'Only alerts about trades you hold can interrupt. Acknowledge means "seen"; it changes no state.',
     idea: 'Points and ₹ per lot are read from the idea\'s own levels; the entry is a stop-limit trigger.',
     evidence: 'Gates check alert quality (ban list, time, spread, volume). A check that cannot run is UNAVAILABLE and never counts as PASS. Look at the backtest n and the after-cost result first.',
-    risk: 'Lots that fit = what your Kite cash covers (T-882: no personal risk budget). The stop is never tightened to fit.',
+    risk: 'Lots that fit = what your Kite cash covers (no personal risk budget). The stop is never tightened to fit.',
     decision: 'Monitor this idea records your decision only. There is no plain key for it, on purpose.',
-    trade: 'Fills, the live price with its age, the current stop and the targets. A stale price pauses stop and target alerts. Profit and loss is on Personal trades (T-612).',
+    trade: 'Fills, the live price with its age, the current stop and the targets. A stale price pauses stop and target alerts. Profit and loss is on Personal trades.',
     outcome: 'Written from your own rules and fills after the close; it is not advice.',
   };
   function whyLine(row) {

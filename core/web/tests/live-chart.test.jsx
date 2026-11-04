@@ -347,7 +347,7 @@ describe('my trade lines from fills (FILLS_FIFO_V1), read-only', () => {
       avg_price: null, opened_at_basis: 'CARRIED_FROM_EARLIER_SESSION' };
     const { lines, notes } = tradeLines(bare, [], { journalOk: true });
     expect(lines.map(l => l.title)).toEqual(['YOUR FIRST ENTRY 118.20 · carried · price derived']);
-    expect(notes).toContain('No stop recorded at entry in the Tracker data: not drawn.');
+    expect(notes).toContain('No stop recorded at entry in your trade record: not drawn.');
     expect(notes.some(n => n.startsWith('Open average unknown'))).toBe(true);
     const carried = tradeLines({ ...OPT, opened_at_basis: 'CARRIED_FROM_EARLIER_SESSION' }, [], { journalOk: false });
     expect(carried.lines[0].title).toBe('YOUR OPEN AVG 118.60 (fill count unavailable) · carried · price derived');
@@ -359,7 +359,7 @@ describe('my trade lines from fills (FILLS_FIFO_V1), read-only', () => {
     const noBlock = { ...OPT, level_sources: undefined, user_plan: { stop: 99 } };
     const { lines, notes } = tradeLines(noBlock, []);
     expect(lines.map(l => l.title)).toEqual(['YOUR OPEN AVG 118.60 (0 fills)', 'YOUR FIRST ENTRY 118.20']);
-    expect(notes).toContain('Levels UNAVAILABLE (no level block from the Tracker): stop and target lines not drawn.');
+    expect(notes).toContain('Levels UNAVAILABLE (no level block in your trade record): stop and target lines not drawn.');
     expect(notes.some(n => /NO STOP/i.test(n))).toBe(false);
     // a closed leg carries the block too (no stop in force): MIA's stop at entry and targets, nothing marked IN FORCE
     const closed = { ...OPT, status: 'CLOSED', entry_price: 118.6, exit_price: 125, level_sources: { ...OPT.level_sources, in_force: null } };

@@ -5,6 +5,7 @@ Persists to data/broker_accounts.json.
 
 import ipaddress
 import json
+import logging
 import os
 import re
 import uuid
@@ -14,6 +15,7 @@ from pathlib import Path
 from shared.data_dirs import BROKER_DATA_DIR   # T-2508: the data keeps its folder (core/server/data)
 
 _CONFIG_PATH = BROKER_DATA_DIR / "broker_accounts.json"
+_log = logging.getLogger(__name__)
 
 _SUPPORTED_BROKERS = {"zerodha", "groww"}
 
@@ -87,8 +89,8 @@ def mark_config_invalid(server: str) -> None:
                 changed = True
         if changed:
             _save(data)
-    except Exception:
-        pass
+    except Exception as exc:   # R11-24: said, not swallowed (error type only: the accounts file is never logged)
+        _log.warning("broker accounts: marking a config invalid failed: %s", type(exc).__name__)
 
 
 def _load() -> dict:

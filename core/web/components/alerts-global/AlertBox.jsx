@@ -10,7 +10,7 @@
 // reports its count, critical count, newest critical and the one-shot announcement up (onSummary) so the icon, the critical
 // notice and the screen-reader announcement work while the rail is closed. The phone's bottom bar and sheet are retired.
 import Link from 'next/link';
-import {timestampAge} from '@/lib/ist-format';
+import {istClock as hm, timestampAge} from '@/lib/ist-format';   // R11-26: the one IST clock (24-hour HH:MM)
 import {lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {sameData} from '@/lib/ui-core/same-data.js';
 import {alertBox, checkedView} from './alert-box';
@@ -28,7 +28,6 @@ import {ContractLink} from '../chart/quick-view-context';
 import styles from './AlertBox.module.css';
 
 const storage = () => { try { return window.localStorage; } catch { return null; } };
-const hm = (ms) => { try { return new Date(ms).toLocaleTimeString('en-GB', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'}); } catch { return ''; } };
 const ago = (ms, now) => { const s = Math.max(0, Math.round((now - ms) / 1000)); return s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h`; };
 
 // T-909: the app's ONE sound control: on / off only. The three labels share one grid cell (no width change).

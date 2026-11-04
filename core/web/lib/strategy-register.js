@@ -3,7 +3,7 @@
 // interval, verdict and trend arrives from the server; this file turns them into words and formatted numbers and never
 // computes a statistic. Ticket ids in server text go to tooltips (owner R-105), never into visible text.
 import {plainWords, refsTitle} from '@/components/settings/model';
-import {percentOf, signedNumber} from '@/lib/ui-core/money.js';
+import {exactMoney, percentOf, signedNumber} from '@/lib/ui-core/money.js';
 
 export const REGISTER_PATH = '/api/ideas/strategy-register';
 
@@ -78,7 +78,7 @@ export function backtestView(bt = {}) {
   if (!bt || !['OK', 'OLDER_VERSION', 'NONE', 'EMPTY'].includes(bt.state)) return {state: 'UNAVAILABLE', short: 'Not available', line: plain(bt?.reason || 'no answer').text, sides: []};
   const sides = (bt.sides || []).map(s => ({
     side: s.side, certification: s.certification || 'NOT_CERTIFIED', result: certWords(s.certification || 'NOT_CERTIFIED'),
-    line: [`${s.trades ?? 0} modelled trades`, num(s.expectancy_rs) !== null ? `₹${(num(s.expectancy_rs) === null ? null : signedNumber(s.expectancy_rs, 1))} per trade after costs` : null,
+    line: [`${s.trades ?? 0} modelled trades`, num(s.expectancy_rs) !== null ? `${exactMoney(num(s.expectancy_rs), {sign: true, digits: 1})} per trade after costs` : null,
       orNull(s.t1_rate, percentOf) ? `T1 ${orNull(s.t1_rate, percentOf)}` : null].filter(Boolean).join(' · '),
   }));
   return {state: bt.state, short: sides.length ? sides.map(s => `${s.side} ${s.result}`).join(' · ') : 'No backtest yet',

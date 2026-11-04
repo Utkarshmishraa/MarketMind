@@ -60,7 +60,7 @@
   // nothing. T-1348: shown on the bias chip (its title) and in its details (the watchlist panel that held it is gone).
   function indexNoneView(x) {
     if (!x || typeof x !== 'object' || !['INSIDE', 'NO_CLOSE_BEYOND'].includes(x.state) || !str(x.text)) return null;
-    const t = Date.parse(str(x.as_of)), asOf = Number.isFinite(t) ? ` (to ${new Date(t).toLocaleTimeString('en-GB', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false})} IST)` : '';
+    const t = Date.parse(str(x.as_of)), asOf = Number.isFinite(t) ? ` (to ${F.istClock(t)} IST)` : '';   // R11-31: desk-format.js istClock
     return {text: str(x.text), title: `${str(x.rule)}. Read from today's closed index 1-minute bars (staged.index_targets)${asOf}; previous day ${str(x.prev_session) || 'unknown'}. Information only.`};
   }
   function view(payload) {

@@ -121,7 +121,9 @@
     return {period_ms: period, count: Math.max(1, Math.floor((f.max_seconds * 1000) / period))};   // count * period <= max_seconds
   }
   // IST calendar day (YYYY-MM-DD) of an instant; '' when it cannot be computed (then the day filter is skipped, the age cap stays).
-  const istDayOf = ms => { try { return new Date(ms).toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'}); } catch { return ''; } };
+  // R11-32: the one IST day key (lib/ist-format.js istDateKey, the same key desk-format.js istDay gives)
+  const {istDateKey} = require('../ist-format.js');
+  const istDayOf = ms => istDateKey(ms) || '';
   const minutesText = require('../ui-core/age.js').coarseDuration;   // T-1524: the one age rule (lib/ui-core/age.js); F is the small fmt-core.js (T-1724)
   const levelOf = type => { const m = /TARGET_(\d)/.exec(type); return m ? Number(m[1]) : null; };
   function trailHistory(row, alert) {

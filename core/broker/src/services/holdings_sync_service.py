@@ -315,8 +315,8 @@ def sync_holdings(account_id: str | None = None, now: datetime | None = None) ->
     if _HOLDINGS_SNAPSHOT.exists():
         try:
             existing = json.loads(_HOLDINGS_SNAPSHOT.read_text(encoding="utf-8"))
-        except Exception:
-            pass
+        except Exception as exc:   # R11-24: said, not swallowed; the new snapshot then has no mutual funds carried over
+            _log.warning("holdings sync: previous snapshot unreadable: %s", type(exc).__name__)
 
     _CANDLE_DIR.mkdir(parents=True, exist_ok=True)
     snapshot = {

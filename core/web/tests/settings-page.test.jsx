@@ -256,7 +256,7 @@ describe('owner 17 Oct: Settings shows times and plain words', () => {
   it('an anchor value shows its resolved time; the anchor name is only in the tooltip', () => {
     const rows = settingsGroups(ANCHORED).flatMap(g => g.rows);
     const by = Object.fromEntries(rows.map(r => [r.key, r]));
-    expect(by['limits.last_entry_time'].text).toBe('15:15 next session, Mon, 19 Oct');
+    expect(by['limits.last_entry_time'].text).toBe('15:15 next session, Mon 19 Oct');
     expect(by['limits.last_entry_time'].hover).toMatch(/session-schedule anchor INDEX\.close/);
     expect(by['limits.last_entry_time'].chip.code).toBe('OVERRIDE');   // ENFORCED in the registry since T-905
     const html = listOf(ANCHORED);

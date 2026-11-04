@@ -9,6 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from ideas import clock as clk
 from ideas import market_context as mc
 
 CFG = mc.load_config()
@@ -465,35 +466,56 @@ def test_t966_one_shared_instance_and_serve_while_refreshing():
 
     seen: list[str] = []
     plain = insight(requests=seen)
-    delay = {"s": 0.0}
+    # R11-36: no wall time. The cache ages on the service's own clock (ideas.clock, a ManualClock moved by the test) and
+    # Insight answers only when the test opens the gate, so "returned at once" means "returned while Insight is held".
+    gate = {"open": None}
 
     async def handler(request):
-        if delay["s"]:
-            await asyncio.sleep(delay["s"])
+        if gate["open"] is not None:
+            await gate["open"].wait()
         return plain(request)
+
+    def hold():
+        gate["open"] = asyncio.Event()
+
+    def release():
+        gate["open"].set()
+        gate["open"] = None
 
     analytics = lambda: sum("/api/market/option-context/" in u for u in seen)   # noqa: E731
     cfg = copy.deepcopy(CFG)
     cfg.update(cache_seconds=0.3, serve_while_refreshing_seconds=1.0)
+    clock = clk.ManualClock(datetime.now(timezone.utc))
 
     async def scenario():
         svc = service(handler, cfg)
-        delay["s"] = 0.2
-        first = await asyncio.gather(svc.get("NIFTY"), svc.get("NIFTY"), svc.get("NIFTY"))
+        hold()
+        reads = asyncio.gather(svc.get("NIFTY"), svc.get("NIFTY"), svc.get("NIFTY"))
+        await asyncio.sleep(0)
+        release()
+        first = await reads
         assert analytics() == 1 and all(f["available"] for f in first), "concurrent reads share one fetch"
-        await asyncio.sleep(0.35)                      # past cache_seconds, inside the window
-        loop = asyncio.get_running_loop()
-        t = loop.time()
-        quick = await asyncio.gather(svc.get("NIFTY"), svc.get("NIFTY"))
-        assert loop.time() - t < 0.1, "an expired good answer is returned at once"
-        assert all(q["refreshing"] is True and q["pcr"] == first[0]["pcr"] and isinstance(q["age_seconds"], int) for q in quick)
-        await asyncio.sleep(0.5)                       # the refresh (0.2 s Insight + 0.2 s engine) lands
+        clock.advance(0.35)                            # past cache_seconds, inside the window
+        hold()                                         # Insight now answers only when released
+        quick = await asyncio.wait_for(asyncio.gather(svc.get("NIFTY"), svc.get("NIFTY")), timeout=10)   # hang guard only
+        assert all(q["refreshing"] is True and q["pcr"] == first[0]["pcr"] and isinstance(q["age_seconds"], int) for q in quick), \
+            "an expired good answer is returned at once, while the refresh is still held"
+        refresh = svc._refreshing["NIFTY"]
+        assert not refresh.done()
+        release()
+        await refresh                                  # the background refresh lands
         assert analytics() == 2, "ONE background refresh for both reads"
         fresh = await svc.get("NIFTY")
         assert "refreshing" not in fresh
-        await asyncio.sleep(1.1)                       # past the window: the read waits for the fetch
-        t = loop.time()
-        late = await svc.get("NIFTY")
-        assert loop.time() - t >= 0.18 and "refreshing" not in late and analytics() == 3
+        clock.advance(1.1)                             # past the window: the read waits for the fetch
+        hold()
+        late_read = asyncio.ensure_future(svc.get("NIFTY"))
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert not late_read.done(), "past the window the read waits for Insight"
+        release()
+        late = await late_read
+        assert "refreshing" not in late and analytics() == 3
 
-    asyncio.run(scenario())
+    with clk.use(clock):
+        asyncio.run(scenario())

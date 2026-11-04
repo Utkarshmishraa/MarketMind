@@ -61,7 +61,7 @@ function rulesTile(breaks, base, loading) {
     change: breaks.slice(1).map(b => `${b.name} ×${b.n}`).join(' · '), numeric: breaks.reduce((s, b) => s + b.n, 0),
     rules: [{op: '>', value: 0, state: 'crit'}, {op: '==', value: 0, state: 'ok'}],
     help: TRADES_KPI_HELP.broken,
-    source: "the Tracker's rule checks on closed trades (review.checks) · trades without a stop"};
+    source: 'the rule checks on closed trades in your trade record · trades without a stop'};
 }
 
 /**
@@ -73,7 +73,7 @@ export function tradesKpis({day, strip, lanes, ctx, loading, error, staleAfterS 
   const closed = Boolean(strip?.marketClosed);
   const base = {asOf: at, staleAfterS, closed};
   // T-1098: the shared empty words (ui/EmptyState): no fills read yet is waiting for them (pre-open: "Expected from 09:15")
-  const why = error ? emptyLine({state: 'unavailable', title: 'Trade Tracker positions not readable', reason: error})
+  const why = error ? emptyLine({state: 'unavailable', title: 'Your open trades are not readable', reason: error})
     : !at && !loading ? emptyLine({state: 'waiting', what: 'Kite fills', session}) : null;
   const na = (k) => (why && k.value === null ? {...k, reason: why} : k);
   // T-2113: Net today is the Tracker's ONE day net (Kite positions P&L from each leg's entry - charges paid today)
@@ -102,18 +102,18 @@ export function tradesKpis({day, strip, lanes, ctx, loading, error, staleAfterS 
       </div>}),
     na({id: 'openpnl', label: 'Open P&L', ...base, loading,
       value: loading ? null : !open.length ? 'None open' : unreal === null ? null : kpiMoney(unreal, {sign: true}),
-      reason: open.length && unreal === null ? 'an open trade has no profit or loss from the Tracker yet' : undefined,
+      reason: open.length && unreal === null ? 'an open trade has no profit or loss in your trade record yet' : undefined,
       change: open.length ? `${open.length} open` : '', numeric: open.length ? unreal : null,
       state: open.some(r => r.p?.stop_reached || r.p?.risk_now?.stop_reached) ? 'crit' : undefined,
       rules: [{op: '<', value: 0, state: 'act'}],
       help: TRADES_KPI_HELP.openpnl,
-      source: 'Tracker personal/positions open rows · gross_since_entry',
+      source: 'Your trade record: open trades, profit or loss since entry',
       detail: <p>{strip?.open?.sub || 'gross · open trade rows'}{strip?.livePrices ? ` · ${strip.livePrices.text}` : ''}.</p>}),
     na({id: 'wonlost', label: 'Won / lost', ...base, loading, value: wins === null || losses === null ? null : `${wins} / ${losses}`, unit: 'trades',
-      reason: wins === null || losses === null ? 'the Tracker day block has no wins / losses' : undefined,
+      reason: wins === null || losses === null ? 'your trade record has no wins / losses for today' : undefined,
       change: wins !== null && losses !== null && wins + losses > 0 ? `${Math.round((100 * wins) / (wins + losses))} % won` : '',
       numeric: wins !== null && losses !== null && wins + losses > 0 ? wins / (wins + losses) : null, rules: [{op: '<', value: 0.5, state: 'act'}],
-      help: TRADES_KPI_HELP.wonlost, source: 'Tracker personal/positions day.wins / day.losses'}),
+      help: TRADES_KPI_HELP.wonlost, source: 'Your trade record: today\'s wins and losses'}),
     // T-993 (owner 17 Oct, T-981): Profit given back from the day's best point of THE day net (recorded by the trades
     // service), with the Kept today line beside Net today: "Best today ₹8,200 at 10:41 · kept 62% · 3 trades since"
     na({id: 'giveback', label: 'Profit given back', ...base, loading, value: kept.value,
@@ -160,7 +160,7 @@ export function historyKpis({lanes, ctx, range, loading, error}) {
       reason: why || (f.count && f.net === null ? 'no trade in this range has a net after charges yet' : undefined),
       change: [period, f.unknown ? `${f.unknown} without a net yet (not added)` : ''].filter(Boolean).join(' · '),
       rules: [{op: '<', value: 0, state: 'crit'}, {op: '>', value: 0, state: 'ok'}],
-      help: TRADES_KPI_HELP.periodnet, source: 'Tracker personal/closed net_since_entry'},
+      help: TRADES_KPI_HELP.periodnet, source: 'Your trade record: closed trades, net after charges'},
     {id: 'winrate', label: 'Win rate', loading, value: decided ? percentOf(f.wins / decided) : none, numeric: decided ? f.wins / decided : null,
       reason: why || (f.count && !decided ? 'no trade with a net yet' : undefined), change: decided ? `${f.wins} won of ${decided}` : '',
       rules: [{op: '<', value: 0.5, state: 'act'}], help: TRADES_KPI_HELP.winrate},

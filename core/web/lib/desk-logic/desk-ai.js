@@ -54,11 +54,13 @@
   // date, source; desk_ai_router `sources`), listed under the answer so the reader sees what the AI read besides MIA's
   // evidence. The list is added after the wording guard ran on the AI's own text; titles are data, shown as text.
   const SOURCE_WORDS = {news: 'news', market_news: 'news', market_event: 'market event', research: 'research note', note: 'note'};
-  const IST_DAY = new Intl.DateTimeFormat('en-IN', {day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata'});
+  // R11-31: the one IST date (lib/ist-format.js, also behind desk-format.js) with its year: "4 Nov 2026"
+  const {istDate, istDateKey} = require('../ist-format.js');
+  const dayWithYear = at => `${istDate(at)} ${String(istDateKey(at)).slice(0, 4)}`;
   function librarySources(list) {
     return (Array.isArray(list) ? list : []).filter(s => s && typeof s.title === 'string' && s.title.trim()).slice(0, 5).map(s => {
       const at = Date.parse(s.published_at);
-      return {title: s.title.trim().replace(/\s+/g, ' ').slice(0, 160), date: Number.isFinite(at) ? IST_DAY.format(at) : 'date not recorded',
+      return {title: s.title.trim().replace(/\s+/g, ' ').slice(0, 160), date: Number.isFinite(at) ? dayWithYear(at) : 'date not recorded',
         kind: SOURCE_WORDS[s.source_type] || String(s.source_type || 'document').replace(/_/g, ' '), outlet: s.source_name || null};
     });
   }

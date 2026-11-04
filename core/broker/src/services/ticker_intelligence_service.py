@@ -495,8 +495,8 @@ def _fetch_bse_equities() -> list[dict]:
     # Visit BSE home to seed session cookies — the data API rejects cookieless requests
     try:
         opener.open(urllib.request.Request("https://www.bseindia.com/", headers=bse_headers), timeout=10)
-    except Exception:
-        pass
+    except Exception as exc:   # R11-21: said, not swallowed; the data read below still runs (and fails loudly)
+        _LOGGER.warning("ticker_intelligence: BSE cookie seed failed: %s", type(exc).__name__)
     req = urllib.request.Request(_BSE_EQUITY_URL, headers=bse_headers)
     with opener.open(req, timeout=6) as response:
         raw = response.read()
@@ -552,8 +552,8 @@ def _save_universe_cache(rows: list[dict]) -> None:
         _UNIVERSE_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
         payload = {"builtAt": time.time(), "universe": "NIFTY50", "rows": rows}
         _UNIVERSE_CACHE_PATH.write_text(json.dumps(payload, ensure_ascii=True), encoding="utf-8")
-    except Exception:
-        pass
+    except Exception as exc:   # R11-21: said, not swallowed; the next sync rebuilds the list
+        _LOGGER.warning("ticker_intelligence: universe cache write failed: %s", type(exc).__name__)
 
 
 def sync_ticker_universe(force_refresh: bool = False) -> dict:
@@ -732,7 +732,7 @@ def _build_evidence_snippet(tech: dict, signal: str, confidence: float) -> str:
     """Build a compact, data-rich evidence string for an alert message.
 
     Example output:
-      "BREAKOUT (89%). Rs 482 (+2.1%). RSI 61. Vol x2.3. MACD+. SMA 20>50. S:470 R:500."
+      "BREAKOUT (89%). ₹482 (+2.1%). RSI 61. Vol x2.3. MACD+. SMA 20>50. S:470 R:500."
     Stays under 300 characters so the caller can append gate/downgrade notes.
     """
     price_info = tech.get("price") or {}
@@ -748,7 +748,7 @@ def _build_evidence_snippet(tech: dict, signal: str, confidence: float) -> str:
     if price:
         sign = "+" if (pct_ch or 0) >= 0 else ""
         pct_str = f" ({sign}{pct_ch:.1f}%)" if pct_ch is not None else ""
-        parts.append(f"Rs {price}{pct_str}.")
+        parts.append(f"₹{price}{pct_str}.")
 
     live_quote = tech.get("liveQuote") or {}
     live_ltp = live_quote.get("ltp")
@@ -757,9 +757,9 @@ def _build_evidence_snippet(tech: dict, signal: str, confidence: float) -> str:
         diff_pct = live_quote.get("ltpDiffPct")
         snapshot_ltp = live_quote.get("snapshotLtp")
         if diff_pct is not None and snapshot_ltp not in (None, 0, 0.0):
-            parts.append(f"Live Rs {live_ltp} ({diff_pct:+.1f}% vs snapshot).")
+            parts.append(f"Live ₹{live_ltp} ({diff_pct:+.1f}% vs snapshot).")
         else:
-            parts.append(f"Live Rs {live_ltp} via {live_source}.")
+            parts.append(f"Live ₹{live_ltp} via {live_source}.")
 
     # Trend direction
     trend = tech.get("trend")
@@ -2137,7 +2137,7 @@ def run_ticker_scan(
                     )
                     trend_note = f" Trend: {tech_results[symbol].get('trend', '')}" if tech_results.get(symbol, {}).get("trend") else ""
                     conf_note = f" [Composite: {comp_dir} {round(confidence * 100)}%]." if confirmed else ""
-                    co_msg = (f"{symbol}: {co_signal} -> {co.get('strategy', '')} at Rs {co.get('price', '?')}. "
+                    co_msg = (f"{symbol}: {co_signal} -> {co.get('strategy', '')} at ₹{co.get('price', '?')}. "
                               f"{co.get('note', '')}.{conf_note}{trend_note}").strip()[:400]
                     pending_alert_candidates.append(
                         {
@@ -2164,8 +2164,8 @@ def run_ticker_scan(
                 # concurrent readers don't have to scan a multi-hundred-MB WAL file.
                 try:
                     conn.execute("PRAGMA wal_checkpoint(PASSIVE)")
-                except Exception:
-                    pass
+                except Exception as exc:   # R11-21: said, not swallowed; the next commit checkpoints again
+                    _LOGGER.warning("ticker_intelligence: WAL checkpoint failed: %s", type(exc).__name__)
 
             worker_count = max(1, int(_MAX_SCAN_WORKERS or 1))
             _scanner_state["phase"] = f"scanning_workers_{worker_count}"
@@ -2288,8 +2288,8 @@ def run_ticker_scan(
                     last_error=f"{phase}: {str(exc)[:180]}",
                 )
                 conn.commit()
-        except Exception:
-            pass
+        except Exception as progress_exc:   # R11-21: said, not swallowed; the scan error is still raised
+            _LOGGER.warning("ticker_intelligence: interrupted-scan progress write failed: %s", type(progress_exc).__name__)
         raise
     finally:
         if _scanner_state.get("phase") != "idle":
@@ -2539,8 +2539,8 @@ def scan_single_ticker(symbol: str, exchange_hint: str = "", force: bool = False
                 tech["liquidity"] = compute_liquidity(tech)
             else:
                 tech["liquidity"] = {}
-        except Exception:
-            pass
+        except Exception as exc:   # R11-21: said, not swallowed; the snapshot goes on without liquidity scores
+            _LOGGER.warning("ticker_intelligence: liquidity scores failed for %s: %s", sym_up, type(exc).__name__)
         tech["decisionFusion"] = fuse_holding_decision(
             symbol=sym_up,
             technical_snapshot=tech,
