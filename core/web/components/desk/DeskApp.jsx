@@ -45,6 +45,7 @@ import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import {readLearn, writeLearn} from '@/components/shell/learn';
 import AfterExitCard from './AfterExitCard';
 import ScannerLine from './ScannerLine';
+import TomorrowWatchlist from './TomorrowWatchlist';
 
 /** T-2507 (design 8.4.6): when this viewer last looked at the Desk (per-viewer convenience, this browser only): read once
  *  on arrival, written when the page is hidden or left. null = no earlier look known. */
@@ -302,6 +303,8 @@ export default function DeskApp() {
       <AfterExitCard afterExit={reads.monitor?.closed_today?.day?.after_exit} now={now} />
       {/* T-2686: the scanner shortlist (stage 1 of the ideas funnel): the stocks analysed first, and why */}
       <ScannerLine scanner={reads.watch?.scanner} />
+      {/* T-2771: Tomorrow's watchlist (RESEARCH), before the open only */}
+      <TomorrowWatchlist block={reads.plan?.tomorrow_watchlist} />
       <DeskTour tour={tour} />
       <DeskKeys ctx={keyCtx} tour={tour} src={src} now={now} />
       <ReviewFromUrl src={src} now={now} />

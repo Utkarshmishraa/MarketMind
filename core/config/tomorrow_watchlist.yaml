@@ -1,0 +1,19 @@
+# T-2771 (owner 5 Nov 2026): Tomorrow's watchlist (ideas/tomorrow_watchlist.py). After the close the stored closing
+# facts of the F&O stocks and indices are ranked with the live scanner shortlist's scoring (ideas/ideas/scanner_shortlist.py)
+# plus the daily facts below; the top `top_n` are the list for the next session, each with its reasons, the idea type
+# that could trigger and its level, and that type's backtest / paper evidence and lifecycle stage. RESEARCH, advisory
+# only: it never creates, approves, sizes or orders anything. Every value is UNCALIBRATED (no source or measurement
+# fixes it yet: the next-session fired record of each list is the measurement; settings registry
+# research.tomorrow_watchlist).
+tomorrow_watchlist:
+  top_n: 12                     # picks kept per list
+  near_atr: 0.3                 # "closed near the day's high / low": within this many ATR(14) of it
+  narrow_range_sessions: 7      # NR7: the day's high-low range is the narrowest of this many sessions
+  high52_within_pct: 3.0        # "near its 52-week high": the close within this % of the 252-session high
+  scores:                       # points one daily fact adds to the scanner shortlist score
+    near_level: 1.0
+    narrow_range: 1.0
+    setup: 1.5                  # a breakout / pullback setup of the equity detectors (ideas/ideas/equity.find_setups)
+    high52: 1.0
+    results: 1.0                # results or a board meeting on the next session (market_events downloads)
+    expiry: 0.5                 # a contract expiry on the next session (Kite-listed expiries)

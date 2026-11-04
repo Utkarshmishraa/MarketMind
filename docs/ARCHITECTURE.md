@@ -187,7 +187,7 @@ Volumes are listed in `deploy/docker/data-volumes.json`, stores in `core/config/
 | Volume | Writer | Main stores | Read-only readers |
 |---|---|---|---|
 | `orchestrator-state` | ideas | ideas/ideas/alerts/inbox, evidence, operations log | jobs |
-| `jobs-state` | jobs | paper ledger, job history, market events, archive | ideas, market-data |
+| `jobs-state` | jobs | paper ledger (incl. outcome records, research loop, tomorrow's watchlist), job history, market events, archive | ideas, market-data |
 | `tracker-state` | trades | your trades (`tracker.sqlite3`) | jobs |
 | `insight-data-state` | market-data (jobs for nightly history) | option-chain snapshots, instruments, history-days cache | collector |
 | `replay-data` (shared volume; per-store writer in `owners.yaml`) | collector (ticks, bars, spool, signals), market-data and ideas (quote tapes), jobs (history, backtest cache, day checks) | Parquet ticks / bars, `engine.sqlite3`, minute history | server |
@@ -245,6 +245,12 @@ Budgets in `core/config/ui/perf-budget.json` are enforced by the gate. Tests che
   and the daily / weekly research summary into the paper-ledger file (`idea_outcome_records`, `research_summaries`);
   `GET /api/ideas/performance*` serves the matrix (paper live, replay and modelled backtest kept apart) to Backtest ›
   Paper. Review labels and reports only (`ideas/outcome_records.py`, `ideas/performance.py`).
+- **Tomorrow's watchlist** (T-2771, RESEARCH, advisory): the after-close `tomorrow_watchlist` job (after
+  `outcome_records`) ranks the F&O stocks and indices on their stored closes (the scanner shortlist scoring on day bars,
+  the equity setup detectors, NR7, 52-week high, next-session events), keeps the top N with each pick's idea type,
+  level, backtest / paper record and lifecycle stage, and records which picks of the previous list became ideas and
+  how they ended; one row per session in the paper-ledger file (`tomorrow_watchlist`, jobs writes, ideas reads). The
+  premarket plan serves it with the GIFT NIFTY gap of its session: Morning brief, a Desk line before 09:15, Dashboard.
 - **Test a day** (T-1383): a sealed sandbox (`backtest/sandbox`: no network, no subprocess, no live DB) runs the live
   engines on a recorded day.
 - **Automatic tuning with one-click approval** (T-1346): nightly candidate search, holdout scored once, forward paper
