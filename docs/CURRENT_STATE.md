@@ -8,14 +8,14 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `71f03458` | 5 Nov 01:35 IST | deploy/gate of 71f03458, check passed |
-| broker | `71f03458` | 5 Nov 01:35 IST | deploy/gate of 71f03458, check passed |
+| ai | `0bc742ae` | 5 Nov 02:35 IST | deploy/gate of 0bc742ae (record says deploying) |
+| broker | `0bc742ae` | 5 Nov 02:35 IST | deploy/gate of 0bc742ae (record says deploying) |
 | collector | `27c31858` | 5 Nov 01:18 IST | deploy collector 27c31858, check passed |
-| ideas | `71f03458` | 5 Nov 01:35 IST | deploy/gate of 71f03458, check passed |
-| jobs | `71f03458` | 5 Nov 01:35 IST | deploy/gate of 71f03458, check passed |
-| market-data | `34acf818` | 5 Nov 01:52 IST | deploy/gate of 34acf818, check passed |
-| trades | `71f03458` | 5 Nov 01:35 IST | deploy/gate of 71f03458, check passed |
-| web | `71f03458` | 5 Nov 01:35 IST | deploy/gate of 71f03458, check passed |
+| ideas | `0bc742ae` | 5 Nov 02:35 IST | deploy/gate of 0bc742ae (record says deploying) |
+| jobs | `0bc742ae` | 5 Nov 02:35 IST | deploy/gate of 0bc742ae (record says deploying) |
+| market-data | `0bc742ae` | 5 Nov 02:35 IST | deploy/gate of 0bc742ae (record says deploying) |
+| trades | `0bc742ae` | 5 Nov 02:35 IST | deploy/gate of 0bc742ae (record says deploying) |
+| web | `0bc742ae` | 5 Nov 02:35 IST | deploy/gate of 0bc742ae (record says deploying) |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
