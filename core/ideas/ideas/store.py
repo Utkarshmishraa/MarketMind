@@ -20,6 +20,7 @@ from ideas.ideas.messages import (DERIVATION_KEY, LATE_DETAIL_KEY, LEVELS_CORREC
 from ideas.ideas.policy import DUPLICATE_CHECKED
 from ideas.ideas.series import IST, Bar
 from ideas.inbox import ALERT_ONLY, HELD_BACKTEST, Inbox
+from ideas.sqlite_rows import SchemaCache, rows_at_once
 from ideas import clock as clk
 
 # T-229 (RC5): an IDEA_EXPIRED followed by a later ACTIVATED / NEW_IDEA of the same idea was stamped at a cut-off that
@@ -381,6 +382,7 @@ class IdeaStore:
 
     def __init__(self, database_path: Path, mode: str) -> None:
         self.database_path, self.mode = Path(database_path), mode
+        self._schema = SchemaCache()   # T-2300: tables / columns, re-read when the schema version moves
         self.inbox = Inbox(self.database_path, test=mode == "REPLAY")
         # T-229: () -> (catalogue rows | None, loaded_at | None) from the cached Kite instrument list (never a fetch).
         self.catalogue_source = None
@@ -2190,12 +2192,11 @@ class IdeaStore:
             logging.getLogger(__name__).warning("backtest_gate_skipped", exc_info=True)
             return {}
 
-    @staticmethod
-    def _notified_sql(conn: sqlite3.Connection, include_void: bool) -> str:
+    def _notified_sql(self, conn: sqlite3.Connection, include_void: bool) -> str:
         """T-927: the /ideas?notified_only filter in SQL, so LIMIT / OFFSET count notified ideas (it was applied in
         Python to the newest 5000 ideas). Same rule as before: ``notify`` missing or truthy, and at least one of the
         returned (non-voided) events is not in ``silent_events``."""
-        columns = {c["name"] for c in conn.execute("PRAGMA table_info(idea_events)")}
+        columns = set(self._schema.names(conn, "idea_events"))
         void = "" if include_void or "void_reason" not in columns else " AND e.void_reason IS NULL"
         kind = "json_type(ideas.payload_json, '$.notify')"
         value = "json_extract(ideas.payload_json, '$.notify')"
@@ -2265,15 +2266,17 @@ class IdeaStore:
             where.append(f"idea_id IN ({','.join('?' * len(wanted))})")
             params += wanted
         with self.connect() as conn:
-            quarantine = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='idea_quarantine'"
-                                      ).fetchone() is not None
+            # T-2300: the rows come in ONE sqlite3 step each (ideas.sqlite_rows: a GIL hand-off per row made this read
+            # 0.5-1 s in session); table / column facts from the schema cache, not a metadata scan per read
+            tables = self._schema.tables(conn)
+            quarantine = "idea_quarantine" in tables
             if quarantine and not include_quarantined:
                 where.append("idea_id NOT IN (SELECT idea_id FROM idea_quarantine)")
             if notified_only:
                 where.append(self._notified_sql(conn, include_void))
-            query ="SELECT payload_json FROM ideas" + (" WHERE " + " AND ".join(where) if where else "") + \
-                " ORDER BY entry_at DESC, idea_id LIMIT ? OFFSET ?"
-            rows = conn.execute(query, (*params, limit, max(0, offset))).fetchall()
+            rows = rows_at_once(conn, "ideas", ["payload_json"], where=" AND ".join(where),
+                                order="entry_at DESC, idea_id", params=params, tail="LIMIT ? OFFSET ?",
+                                tail_params=(limit, max(0, offset)))
             ideas = [with_display_name(json.loads(r["payload_json"])) for r in rows]
             if quarantine and include_quarantined and ideas:
                 marked = self.quarantined_ids(conn)
@@ -2282,22 +2285,21 @@ class IdeaStore:
                     if idea["idea_id"] in marked:
                         idea["provenance"] = REPLAYED_INTO_LIVE
             # SELECT-only readers (backtest tools) may open a database that was never migrated
-            columns = {c["name"] for c in conn.execute("PRAGMA table_info(idea_events)")}
+            event_columns = self._schema.names(conn, "idea_events")
+            columns = set(event_columns)
             voidable = "void_reason" in columns
             stamped = "detected_at" in columns
             by_id = {idea["idea_id"]: idea for idea in ideas}
             for idea in ideas:
                 idea["events"] = []
             ids = sorted(by_id)
-            tables = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             for start in range(0, len(ids), 500):
                 chunk = ids[start:start + 500]
                 marks = ",".join("?" * len(chunk))
                 if events != "none":
-                    sql = (f"SELECT * FROM idea_events WHERE idea_id IN ({marks})"
-                           + ("" if include_void or not voidable else " AND void_reason IS NULL")
-                           + " ORDER BY idea_id, at, rowid")
-                    for e in conn.execute(sql, chunk):
+                    for e in rows_at_once(conn, "idea_events", event_columns, order="idea_id, at, rowid", params=chunk,
+                                          where=f"idea_id IN ({marks})"
+                                          + ("" if include_void or not voidable else " AND void_reason IS NULL")):
                         item = {"event_id": e["event_id"], "type": e["type"], "at": e["at"], "price": e["price"],
                                 "detail": json.loads(e["detail_json"]), "message": e["message"]}
                         if stamped:
@@ -2313,13 +2315,15 @@ class IdeaStore:
                             item[REDERIVED_COLUMN] = json.loads(e[REDERIVED_COLUMN])
                         by_id[e["idea_id"]]["events"].append(item)
                 if "idea_annotations" in tables:
-                    for a in conn.execute(f"SELECT idea_id, kind, note, created_at FROM idea_annotations"
-                                          f" WHERE idea_id IN ({marks}) ORDER BY annotation_id", chunk):
+                    for a in rows_at_once(conn, "idea_annotations", ["idea_id", "kind", "note", "created_at"],
+                                          where=f"idea_id IN ({marks})", order="annotation_id", params=chunk):
                         by_id[a["idea_id"]].setdefault("lifecycle_flags", []).append(
                             {"kind": a["kind"], "note": a["note"], "created_at": a["created_at"]})
                 if "idea_contract_attachments" in tables:   # T-1352: other lanes that fired on this idea's contract
-                    for a in conn.execute(f"SELECT * FROM idea_contract_attachments WHERE owner_idea_id IN ({marks})"
-                                          f" ORDER BY first_at, idea_id", chunk):
+                    for a in rows_at_once(conn, "idea_contract_attachments",
+                                          self._schema.names(conn, "idea_contract_attachments"),
+                                          where=f"owner_idea_id IN ({marks})", order="first_at, idea_id, rowid",
+                                          params=chunk):
                         at = datetime.fromisoformat(a["first_at"]).astimezone(IST) if a["first_at"] else None
                         by_id[a["owner_idea_id"]].setdefault("attached", []).append(
                             {"idea_id": a["idea_id"], "family": a["family"], "label": a["label"],
@@ -2329,8 +2333,10 @@ class IdeaStore:
                                      f"{f' at {at:%H:%M}' if at else ''}: recorded here, not a separate idea"})
                 if "idea_direction_conflicts" in tables:   # T-1353: both sides of a direction conflict carry it
                     from ideas.ideas.direction_arbiter import older_fact
-                    for c in conn.execute(f"SELECT * FROM idea_direction_conflicts WHERE idea_id IN ({marks})"
-                                          f" OR other_idea_id IN ({marks}) ORDER BY idea_at", chunk + chunk):
+                    for c in rows_at_once(conn, "idea_direction_conflicts",
+                                          self._schema.names(conn, "idea_direction_conflicts"),
+                                          where=f"idea_id IN ({marks}) OR other_idea_id IN ({marks})",
+                                          order="idea_at, rowid", params=chunk + chunk):
                         posted = datetime.fromisoformat(c["idea_at"]).astimezone(IST) if c["idea_at"] else None
                         base = {"rule": c["rule"], "action": c["action"], "session": c["session"]}
                         if c["idea_id"] in by_id:
