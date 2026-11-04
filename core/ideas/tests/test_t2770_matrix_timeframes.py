@@ -192,8 +192,9 @@ def test_the_performance_read_carries_the_by_timeframe_block_beside_the_paper_ma
         {"timeframe": "60m", "state": "DONE", "rows": rl.matrix_rows(sm.card_json(_report("60m", ["NIFTY BANK|PDH|60m"])))}]}}
     rl.write_body(ledger, night)
     block = performance._by_timeframe(ledger)
-    assert block["label"] == "MODELLED / RESEARCH" and block["rows"][0]["timeframe"] == "60m"
-    assert block["rows"][0]["source"] == "nightly 2026-11-05"
+    sixty = [r for r in block["rows"] if r["timeframe"] == "60m"]   # the nightly slice wins over the committed study
+    assert block["label"] == "MODELLED / RESEARCH" and [r["variant"] for r in sixty] == ["NIFTY BANK|PDH|60m"]
+    assert sixty[0]["source"] == "nightly 2026-11-05"
 
 
 # ── the forward paper-only candidate (NIFTY BANK Supertrend 7,4 flip on 30m) ─────────────────────────────────────────
