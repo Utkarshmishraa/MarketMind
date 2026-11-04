@@ -265,7 +265,7 @@ def _ind(s: Series, key: str, fn):
     return s.cache[key]
 
 
-def _atr(s: Series, p):
+def atr_of(s: Series, p):
     return _ind(s, "atr", lambda: ind.atr(s.h, s.l, s.c, p["atr_len"]))
 
 
@@ -343,7 +343,7 @@ def sig_retest(d: Data, s: Series, p: dict) -> list[Signal]:
 
 
 def sig_donchian(d: Data, s: Series, p: dict) -> list[Signal]:
-    out, n, atr = [], p["donchian_len"], _atr(s, p)
+    out, n, atr = [], p["donchian_len"], atr_of(s, p)
     for m in range(n, len(s.c)):
         if atr[m] is None:
             continue
@@ -435,7 +435,7 @@ def sig_rsi2(d: Data, s: Series, p: dict) -> list[Signal]:
     daily = s is d.tfs.get("D")
     rsi = _ind(s, "rsi2", lambda: ind.rsi(s.c, p["rsi_len"]))
     trend = _ind(s, "rsi_trend", lambda: ind.sma(s.c, p["rsi_daily_trend_sma"]) if daily else ind.ema(s.c, p["rsi_trend_ema"]))
-    atr = _atr(s, p)
+    atr = atr_of(s, p)
     lo_in, hi_in = p["rsi_entry"]
     out = []
     for m in range(1, len(s.c)):
@@ -461,7 +461,7 @@ def session_er(d: Data, i: int) -> float | None:
 def sig_bbrev(d: Data, s: Series, p: dict) -> list[Signal]:
     mid, up, lo = _ind(s, "bb", lambda: ind.bollinger(s.c, p["bb_len"], p["bb_k"]))
     adx = _ind(s, "adx", lambda: ind.adx(s.h, s.l, s.c, p["adx_len"]))
-    atr = _atr(s, p)
+    atr = atr_of(s, p)
     out = []
     for m in range(1, len(s.c)):
         if None in (mid[m], up[m - 1], lo[m - 1], adx[m], atr[m]) or s.sess[m] != s.sess[m - 1]:
@@ -479,7 +479,7 @@ def sig_bbrev(d: Data, s: Series, p: dict) -> list[Signal]:
 
 def sig_squeeze(d: Data, s: Series, p: dict) -> list[Signal]:
     mid, up, lo = _ind(s, "bb", lambda: ind.bollinger(s.c, p["bb_len"], p["bb_k"]))
-    atr = _atr(s, p)
+    atr = atr_of(s, p)
     width = [(u - l) / m if None not in (m, u, l) and m else None for m, u, l in zip(mid, up, lo)]
     out, n = [], p["squeeze_lookback"]
     for m in range(n + 1, len(s.c)):
@@ -523,7 +523,7 @@ def sig_adxpb(d: Data, s: Series, p: dict) -> list[Signal]:
     adx = _ind(s, "adx", lambda: ind.adx(s.h, s.l, s.c, p["adx_len"]))
     pdi, mdi = _ind(s, "dmi", lambda: dmi(s.h, s.l, s.c, p["adx_len"]))
     ema = _ind(s, "ema_pb", lambda: ind.ema(s.c, p["pullback_ema"]))
-    atr = _atr(s, p)
+    atr = atr_of(s, p)
     out = []
     for m in range(len(s.c)):
         if None in (adx[m], pdi[m], mdi[m], ema[m], atr[m]) or adx[m] <= p["adx_min"]:
