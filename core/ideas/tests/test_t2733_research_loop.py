@@ -208,15 +208,16 @@ def test_the_night_runs_search_then_drift_then_report_and_stores_one_row(tmp_pat
         return {"families": [{"family": "F", "side": "CE", "state": "DONE", "run": {"done": 3}}],
                 "candidates": [{"candidate_id": "a" * 16, "family": "F", "side": "CE"}]}
     body = rl.run_night(ledger, "2026-11-04", search=search, now=lambda: NOW, monotonic=Mono(),
-                        backtest_source=lambda: {"families": []}, proof=lambda key: None)
+                        backtest_source=lambda: {"families": []}, proof=lambda key: None,
+                        matrix=lambda history: {"timeframes": []})
     assert [s["name"] for s in body["steps"]] == list(rl.STEPS) and all(s["state"] == "DONE" for s in body["steps"])
     assert calls == ["search"] and body["report"]["candidates"] == ["a" * 16]
     assert any("1 of 1 families searched" in line for line in body["report"]["lines"])
     assert rl.body_of(ledger, "2026-11-04")["session"] == "2026-11-04"
     failing = rl.run_night(ledger, "2026-11-05", search=lambda h: 1 / 0, now=lambda: NOW, monotonic=Mono(),
                            backtest_source=lambda: {"families": []}, proof=None)
-    assert [(s["name"], s["state"]) for s in failing["steps"]] == [("search", "FAILED"), ("drift", "DONE"),
-                                                                   ("report", "DONE")]   # the night goes on
+    assert [(s["name"], s["state"]) for s in failing["steps"]] == [("search", "FAILED"), ("matrix", "SKIPPED"),
+                                                                   ("drift", "DONE"), ("report", "DONE")]   # goes on
 
 
 def test_the_job_sits_after_the_backtest_and_outcomes_and_before_the_chain_summary():

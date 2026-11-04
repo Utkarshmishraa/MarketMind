@@ -965,13 +965,164 @@ def session_times() -> tuple[str, str, str]:
 
 
 # ── run ───────────────────────────────────────────────────────────────────────────────────────────────────────
-def run(out: Path, only: set[str] | None = None) -> dict:
+TIMEFRAMES = ("5m", "15m", "30m", "60m", "D")      # the matrix's timeframes in order (D = daily)
+LIVE_PREREG = Path(__file__).resolve().parents[1] / "studies" / "t2770_live_timeframes_preregistration.json"
+LIVE_LAYER = ("MODELLED", "5minute")               # the nightly backtest's searched layer (param_search.LAYER)
+
+
+def tf_key(text: str) -> str:
+    """'daily' / 'D' / '30m' -> the matrix's timeframe key; anything else is refused."""
+    key = "D" if str(text).lower() in ("d", "daily", "day") else str(text)
+    if key not in TIMEFRAMES:
+        raise ValueError(f"unknown timeframe {text!r}: one of {', '.join(TIMEFRAMES)} or daily")
+    return key
+
+
+def walk_rows(d: Data, v: Variant, sigs: list[Signal], p: dict, times: dict, pricer: Pricer) -> list[dict]:
+    """The labelled trades of one variant's signals: one position at a time, intraday signals inside the plan window
+    (the first of a session), each walked on 5-minute bars and priced as the MODELLED option."""
+    rows, taken, busy_until = [], set(), -1
+    for sig in sigs:
+        k = d.sess[sig.i]
+        if v.tf != "D":
+            ct = d.close_time(sig.i)
+            if k in taken or not times["from"] <= ct <= times["until"]:
+                continue
+            if v.cut1330 and ct > times["cut"]:
+                continue
+        elif sig.i <= busy_until:
+            continue
+        t = walk(d, sig, v, p, times)
+        if t is None:
+            continue
+        priced = price_trade(d, t, v, pricer, p)
+        if priced is None:
+            continue
+        taken.add(k)
+        busy_until = t.i_exit
+        rows.append({"session": t.session, "side": "CE" if t.side == 1 else "PE",
+                     "entry_at": d.ts[t.i_entry].isoformat(),
+                     "exit_at": at_of(d, t.i_exit, t.exit_at_open).isoformat(), "outcome": t.outcome,
+                     "underlying_r": t.r, "mfe_r": t.mfe_r, "mae_r": t.mae_r, "adds": len(t.legs) - 1, **priced})
+    return rows
+
+
+def summarize(rows: list[dict], meta: dict) -> dict:
+    """One variant's report entry from its labelled rows (part / regime set), the pre-registered verdict included."""
+    from backtest.tools.index_study_common import SELECTION_END
+    sel = [x for x in rows if x["session"] <= SELECTION_END]
+    oos = [x for x in rows if x["session"] > SELECTION_END]
+    years = group(sel, lambda x: x["session"][:4])
+    yv = [y["mean_net_r"] for y in years.values()]
+    pos_years = round(sum(y > 0 for y in yv) / len(yv), 3) if yv else None
+    months: dict = defaultdict(list)
+    by_sess: dict = defaultdict(float)
+    for x in sel:
+        by_sess[x["session"]] += x["net_r"]
+    for s_, r_ in by_sess.items():
+        months[s_[:7]].append(r_)
+    ms, mo = metrics(sel), metrics(oos)
+    return {**meta, "selection": ms, "oos": mo, "walk_forward_years": years, "positive_years": pos_years,
+            "worst_year": min(yv) if yv else None, "by_side_selection": group(sel, lambda x: x["side"]),
+            "by_side_oos": group(oos, lambda x: x["side"]), "by_regime_selection": group(sel, lambda x: x["regime"]),
+            "status": status(ms, mo, pos_years),
+            "_session_r_selection": [round(by_sess[s_], 4) for s_ in sorted(by_sess)],
+            "_months": {m_: sum(v_) / len(v_) for m_, v_ in months.items()}}
+
+
+def _label(rows: list[dict], name: str, regime, sink) -> None:
+    from backtest.tools.index_study_common import SELECTION_END
+    for x in rows:
+        x["variant"] = name
+        x["part"] = "selection" if x["session"] <= SELECTION_END else "oos"
+        x["regime"] = regime(date.fromisoformat(x["session"]))
+        sink.write(json.dumps(x) + "\n")
+
+
+# ── T-2770: the live families' evidence re-sampled by timeframe (research rows; the live card keeps its own) ──────
+def live_name(family: str, side: str, tf: str) -> str:
+    return f"LIVE|{family} {side}|{tf}"
+
+
+def live_entries(trades: Path, families: set, keep: set[str]) -> dict[str, list[tuple]]:
+    """symbol -> [(entry_at, family, side)] of the nightly backtest's development trades of the live families (one
+    streamed pass; a row outside the development sessions is dropped as it is read, so the holdout is never kept)."""
+    import gzip
+    opener = gzip.open if str(trades).endswith(".gz") else open
+    out: dict = defaultdict(list)
+    with opener(trades, "rt", encoding="utf-8") as handle:
+        for line in handle:
+            if '"family"' not in line:
+                continue
+            r = json.loads(line)
+            if (r.get("layer"), r.get("interval")) != LIVE_LAYER or r.get("session") not in keep:
+                continue
+            if (r.get("family"), r.get("side")) in families and r.get("symbol") and r.get("entry_at"):
+                out[r["symbol"]].append((r["entry_at"], r["family"], r["side"]))
+    return out
+
+
+def live_signals(d: Data, entries: list[tuple], family: str, side: str, tf: str, p: dict) -> list[Signal]:
+    """The live family's signal on ``tf``: the decision bar (the 5-minute bar before the recorded entry) re-sampled to
+    the COMPLETED ``tf`` bar that contains it, decided at that bar's close; stop atr_stop_mult x ATR(14) of ``tf``."""
+    s = series(d, tf)
+    atr = atr_of(s, p)
+    idx = {t.replace(tzinfo=None): i for i, t in enumerate(d.ts)}
+    g = 1 if side == "CE" else -1
+    out = []
+    for at, fam, sd in entries:
+        if (fam, sd) != (family, side):
+            continue
+        j = idx.get(datetime.fromisoformat(at).replace(tzinfo=None))
+        if j is None or j == 0 or d.sess[j - 1] != d.sess[j]:
+            continue
+        i0 = j - 1
+        m = bisect_left(s.end, i0)
+        if m >= len(s.end) or s.sess[m] != d.sess[i0] or atr[m] is None:
+            continue
+        out.append(Signal(s.end[m], g, s.c[m] - g * p["atr_stop_mult"] * atr[m]))
+    return sorted(set(out), key=lambda x: x.i)
+
+
+def live_variant_rows(ctx, cache, p: dict, lp: dict, times: dict, dev: set[str], trades: Path,
+                      tfs: list[str]) -> tuple[dict, dict]:
+    """name -> labelled rows over the pre-registered symbols (T-2770 pre-registration), plus the run's facts."""
+    families = {tuple(x) for x in lp["families"]}
+    entries = live_entries(trades, families, dev)
+    ranked_symbols = sorted(entries, key=lambda s_: (-len(entries[s_]), s_))[:int(lp["symbols_top_n"])]
+    rows: dict = defaultdict(list)
+    failed = {}
+    from shared.contracts.kite_names import INDEX_SPOT_NAMES
+    for symbol in ranked_symbols:
+        spot = INDEX_SPOT_NAMES.get(symbol, symbol)    # an index idea's symbol is its option root; bars are the spot's
+        try:
+            d = build_data(cache.bars("5minute", spot), dev, lp["min_session_bars"])
+            if not d.ts:
+                failed[symbol] = "no development 5-minute bars"
+                continue
+            pricer = Pricer(ctx, symbol, spot)
+            for family, side in sorted(families):
+                for tf in tfs:
+                    v = Variant("LIVE", tf, (family, side))
+                    rows[live_name(family, side, tf)] += walk_rows(d, v, live_signals(d, entries[symbol], family, side,
+                                                                                      tf, p), p, times, pricer)
+        except Exception as exc:  # noqa: BLE001 - recorded per symbol in the report, never silent
+            failed[symbol] = f"{type(exc).__name__}: {exc}"[:200]
+    return rows, {"symbols": ranked_symbols, "failed_symbols": failed, "timeframes": tfs,
+                  "families": sorted(" ".join(f) for f in families)}
+
+
+def run(out: Path, only: set[str] | None = None, timeframes: set[str] | None = None,
+        trades: Path | None = None) -> dict:
+    """The matrix (``timeframes``: only the variants of those timeframes, T-2770's nightly slice) and, when the
+    backtest ``trades`` file is given, the live families re-sampled on the slice's live timeframes."""
     from backtest.core import data_root, engine, load_config
     from backtest.core.data import Cache
-    from backtest.tools.index_study_common import INSTRUMENTS, SELECTION_END, development_windows
+    from backtest.tools.index_study_common import INSTRUMENTS, development_windows
     from strategy_lab.stats import deflated_sharpe_from_returns, pbo_cscv
     pre = load_prereg()
     p = pre["params"]
+    tfs = {tf_key(t) for t in timeframes} if timeframes else set(TIMEFRAMES)
     config = load_config()
     cache = Cache(data_root(config), config)
     ctx = engine.Context(config, cache)
@@ -980,11 +1131,13 @@ def run(out: Path, only: set[str] | None = None) -> dict:
     times = {"from": hm(entry_from), "until": hm(entry_until), "exit_by": hm(exit_by),
              "cut": hm(p["owner"]["last_entry"])}
     report = {"label": LABEL, "ticket": "T-2642", "prereg": str(PREREG.name), "times": [entry_from, entry_until, exit_by],
-              "params": p, "windows": None, "variants": {}}
+              "params": p, "windows": None, "variants": {}, "timeframes": [t for t in TIMEFRAMES if t in tfs]}
     sink = (out / "strategy_matrix_trades.jsonl").open("w", encoding="utf-8")
+    dev: set[str] = set()
     for symbol, underlying in INSTRUMENTS.items():
         bars5 = cache.bars("5minute", symbol)
         windows = development_windows(sorted({b.ts.date().isoformat() for b in bars5}))
+        dev = dev or windows["development"]
         report["windows"] = report["windows"] or {k: ([min(v), max(v), len(v)] if isinstance(v, set) and v else v)
                                                   for k, v in windows.items()}
         d = build_data(bars5, windows["development"], pre["data"]["min_session_bars"])   # holdout never read
@@ -993,66 +1146,35 @@ def run(out: Path, only: set[str] | None = None) -> dict:
         pricer = Pricer(ctx, underlying, symbol)
         for v in grid():
             name = v.name(symbol)
-            if only and name not in only:
+            if (only and name not in only) or v.tf not in tfs:
                 continue
-            rows = []
             if v.family in ("CARRY", "CARRY_ANY"):
                 rows = carry_trades(d, v, p, pricer)
             else:
-                taken: set = set()
-                busy_until = -1
-                for sig in signals(d, v, p):
-                    k = d.sess[sig.i]
-                    if v.tf != "D":
-                        ct = d.close_time(sig.i)
-                        if k in taken or not times["from"] <= ct <= times["until"]:
-                            continue
-                        if v.cut1330 and ct > times["cut"]:
-                            continue
-                    elif sig.i <= busy_until:
-                        continue
-                    t = walk(d, sig, v, p, times)
-                    if t is None:
-                        continue
-                    priced = price_trade(d, t, v, pricer, p)
-                    if priced is None:
-                        continue
-                    taken.add(k)
-                    busy_until = t.i_exit
-                    rows.append({"session": t.session, "side": "CE" if t.side == 1 else "PE",
-                                 "entry_at": d.ts[t.i_entry].isoformat(),
-                                 "exit_at": at_of(d, t.i_exit, t.exit_at_open).isoformat(), "outcome": t.outcome,
-                                 "underlying_r": t.r, "mfe_r": t.mfe_r, "mae_r": t.mae_r, "adds": len(t.legs) - 1,
-                                 **priced})
-            for x in rows:
-                x["variant"] = name
-                x["part"] = "selection" if x["session"] <= SELECTION_END else "oos"
-                x["regime"] = regime(date.fromisoformat(x["session"]))
-                sink.write(json.dumps(x) + "\n")
-            sel = [x for x in rows if x["part"] == "selection"]
-            oos = [x for x in rows if x["part"] == "oos"]
-            years = group(sel, lambda x: x["session"][:4])
-            yv = [y["mean_net_r"] for y in years.values()]
-            pos_years = round(sum(y > 0 for y in yv) / len(yv), 3) if yv else None
-            months: dict = defaultdict(list)
-            by_sess: dict = defaultdict(float)
-            for x in sel:
-                by_sess[x["session"]] += x["net_r"]
-            for s_, r_ in by_sess.items():
-                months[s_[:7]].append(r_)
-            ms, mo = metrics(sel), metrics(oos)
-            report["variants"][name] = {
+                rows = walk_rows(d, v, signals(d, v, p), p, times, pricer)
+            _label(rows, name, regime, sink)
+            report["variants"][name] = summarize(rows, {
                 "instrument": symbol, "family": v.family, "timeframe": v.tf, "filters": list(v.filters),
                 "vehicle": v.vehicle, "owner_rules": [r for r, on in (("R2", v.min_hold), ("R4", v.cut1330),
-                                                                     ("R5", v.add)) if on],
-                "selection": ms, "oos": mo, "walk_forward_years": years, "positive_years": pos_years,
-                "worst_year": min(yv) if yv else None, "by_side_selection": group(sel, lambda x: x["side"]),
-                "by_side_oos": group(oos, lambda x: x["side"]), "by_regime_selection": group(sel, lambda x: x["regime"]),
-                "status": status(ms, mo, pos_years),
-                "_session_r_selection": [round(by_sess[s_], 4) for s_ in sorted(by_sess)],
-                "_months": {m_: sum(v_) / len(v_) for m_, v_ in months.items()}}
+                                                                     ("R5", v.add)) if on]})
+    if trades is not None:
+        lp = load_prereg(LIVE_PREREG)
+        live_tfs = [t for t in lp["timeframes"] if t in tfs]
+        if live_tfs:
+            live, facts = live_variant_rows(ctx, cache, p, lp, times, dev, Path(trades), live_tfs)
+            report["live"] = {**facts, "label": lp["label"], "prereg": LIVE_PREREG.name}
+            for family, side in sorted(tuple(x) for x in lp["families"]):
+                for tf in live_tfs:
+                    name = live_name(family, side, tf)
+                    if only and name not in only:
+                        continue
+                    rows = live.get(name, [])
+                    _label(rows, name, regime, sink)
+                    report["variants"][name] = summarize(rows, {
+                        "instrument": f"{len(facts['symbols'])} stocks", "family": f"LIVE {family} {side}",
+                        "timeframe": tf, "filters": [], "vehicle": "ATM", "owner_rules": [], "live_family": True})
     sink.close()
-    # DSR over every registered study trial (+ this study's), PBO over this study's variants on selection months
+    # DSR over every registered study trial (+ this run's), PBO over this run's variants on selection months
     from backtest.trial_ledger import STUDY_REGISTER, read_rows
     names = list(report["variants"])
     prior = len(read_rows(STUDY_REGISTER))
@@ -1065,12 +1187,12 @@ def run(out: Path, only: set[str] | None = None) -> dict:
             if sd > 0:
                 srs.append(mu / sd)
     var = (sum((x - sum(srs) / len(srs)) ** 2 for x in srs) / (len(srs) - 1)) if len(srs) > 1 else 0.0
-    trials = prior + len(names)          # the register before this study's rows + this study's variants
+    trials = prior + len(names)          # the register before this run's rows + this run's variants
     for n in names:
         rep = report["variants"][n]
         rep["dsr"] = deflated_sharpe_from_returns(rep.pop("_session_r_selection"), trials, var) if var > 0 else None
     matrix = {n: report["variants"][n].pop("_months") for n in names}
-    report["pbo"] = pbo_cscv(matrix, 10)
+    report["pbo"] = pbo_cscv(matrix, 10) if len(matrix) > 1 else None
     report["dsr_trials"] = trials
     (out / "strategy_matrix_report.json").write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")
     return report
@@ -1095,13 +1217,15 @@ def card_json(report: dict) -> dict:
     for rank, (name, v) in enumerate(ranked(report), 1):
         rows.append({"rank": rank, "variant": name, "instrument": v["instrument"], "family": v["family"],
                      "timeframe": v["timeframe"], "filters": v["filters"], "vehicle": v["vehicle"],
-                     "owner_rules": v["owner_rules"], "status": v["status"], "positive_years": v["positive_years"],
+                     "owner_rules": v["owner_rules"], "live_family": bool(v.get("live_family")),
+                     "status": v["status"], "positive_years": v["positive_years"],
                      "worst_year": v["worst_year"], "dsr": (v.get("dsr") or {}).get("dsr"),
                      "selection": {k: v["selection"].get(k) for k in CARD_FIELDS},
                      "oos": {k: v["oos"].get(k) for k in CARD_FIELDS}})
     return {"schema": "strategy_matrix/1", "ticket": "T-2642", "label": report["label"], "layer": "MODELLED",
             "evidence": "RESEARCH", "windows": report["windows"], "dsr_trials": report["dsr_trials"],
-            "pbo": report["pbo"], "prereg": report["prereg"], "rows": rows}
+            "pbo": report["pbo"], "prereg": report["prereg"], "timeframes": report.get("timeframes"),
+            "live": report.get("live"), "rows": rows}
 
 
 def _f(x, w=7, nd=3, pct=False):
@@ -1155,6 +1279,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", required=True)
     parser.add_argument("--only", nargs="*")
+    parser.add_argument("--timeframes", nargs="*", help="only these timeframes (5m 15m 30m 60m daily; T-2770 slice)")
+    parser.add_argument("--trades", help="the nightly backtest trades file: also the live families by timeframe")
     parser.add_argument("--matrix", help="write the ranked matrix (TXT + card JSON) from an existing report JSON")
     args = parser.parse_args(argv)
     if args.matrix:
@@ -1165,7 +1291,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    report = run(out, set(args.only) if args.only else None)
+    report = run(out, set(args.only) if args.only else None, set(args.timeframes) if args.timeframes else None,
+                 Path(args.trades) if args.trades else None)
     print(json.dumps({k: [v["status"], v["selection"].get("mean_net_r"), v["oos"].get("mean_net_r")]
                       for k, v in report["variants"].items()}, indent=0))
     return 0

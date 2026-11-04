@@ -55,6 +55,9 @@
 /* the paper rows: family · scored · judgeable · the judged scores after costs; a session row: symbol · R · facts */
 .prow { grid-template-columns: minmax(8em, 1.2fr) 4.5em 7.5em minmax(8em, 1.6fr); }
 .prow > :last-child { justify-self: stretch; text-align: left; }
+/* T-2770: the strategy matrix by timeframe (timeframe, idea, earlier years, newest years, verdict) */
+.tfrow { grid-template-columns: 4.5em minmax(8em, 1.6fr) 5.5em 5.5em 6.5em; cursor: default; }
+.tfrow:hover { background: none; }
 .chips { display: flex; flex-wrap: wrap; gap: 2px 10px; min-width: 0; }
 .srow { grid-template-columns: minmax(8em, 1fr) 6em; cursor: default; }
 .srow > :last-child { grid-column: 1 / -1; justify-self: start; }

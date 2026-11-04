@@ -638,12 +638,15 @@ jobs:
     # Listed after the backtest run / certification (it reads their trades file and figures) and outcome_records (the
     # paper record), before chain_summary. Nothing applies without the owner's approval (Backtest > Research loop).
     # Local data only, no Kite call, never an order. Budgets UNCALIBRATED (2 Nov night: 120 trials/family, dev only).
+    # T-2770 (owner 5 Nov): after the search, the pre-registered strategy matrix one timeframe slice at a time (5m, 15m,
+    # 30m, 60m, daily; with the live families re-sampled on 5m-60m), least recently run first, inside --matrix-minutes
+    # (the first slice of a night always starts, so a short budget still moves on one slice a night).
     module: ideas.research_loop
-    args: ["night", "--session", "{session}", "--max-minutes", "60", "--max-trials", "120"]
+    args: ["night", "--session", "{session}", "--max-minutes", "60", "--max-trials", "120", "--matrix-minutes", "60"]
     schedule: {after_close_minutes: 30, hold: night}   # in the after-close chain; never inside the market-day hold
     trading_days_only: true
     catch_up: latest
-    timeout_seconds: 4500   # the 60-minute budget plus one family's overrun and the report
+    timeout_seconds: 9900   # the 60-minute search + 60-minute matrix budgets, one slice's overrun and the report
     max_retries: 0          # resumable: the next night continues where this one stopped
     kite_heavy: true        # CPU beside the live stack: under the live-window guard
     config_error_exit_codes: [2]   # idea database not found

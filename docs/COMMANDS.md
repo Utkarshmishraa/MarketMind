@@ -436,6 +436,13 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --
   T-2736 pre-registered study (development folds; `--holdout` scores the holdout ONCE per pre-registration):
   `python -m backtest.tools.preregistered_study --prereg backtest/studies/t2736_preregistration.json --trades NAME=FILE ... --out <dir>`.
   Off-market only; for a run against the live cache use a throwaway container with the replay-data volume mounted `:ro`.
+- T-2770 strategy matrix by timeframe (the research loop's matrix part once, every slice, live families included;
+  writes `<out>/<timeframe>/strategy_matrix_card.json` + `matrix_night.json`, registers nothing):
+  `python -m ideas.research_loop matrix --session <YYYY-MM-DD> --out <dir> [--max-minutes 600]`. In a throwaway jobs
+  container COPY the checkout into the container first (`cp -r /repo/core /repo/deploy /repo/scripts /tmp/repo/`, then
+  `cd /tmp/repo/core`): run straight from a Windows bind mount it is ~10x slower (9p reads), and without `scripts/`
+  the change freeze reads as held all day (every slice STOPPED_FREEZE). Nightly it is the `research_loop` job's
+  `--matrix-minutes` step.
 - Owner-only approval commands (T-1152 / T-1263; never run by a job or an agent), in the jobs container
   (`cd /opt/mia && python -m ...`): `backtest.core.certify approve FAMILY SIDE --ref REFERENCE` binds the approval
   to one evidence manifest (code, settings, dataset, cost model; a later change HOLDs it as MANIFEST_MISMATCH);

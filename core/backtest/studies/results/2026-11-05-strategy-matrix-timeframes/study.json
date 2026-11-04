@@ -1,0 +1,9 @@
+{
+ "title": "Strategy matrix by timeframe (5m, 15m, 30m, 60m, daily) with the live idea types re-sampled",
+ "ran": "2026-11-05",
+ "kind": "strategy_matrix",
+ "tool": "ideas.research_loop matrix (backtest.tools.strategy_matrix_study)",
+ "prereg": "backtest/studies/t2642_strategy_matrix_preregistration.json + backtest/studies/t2770_live_timeframes_preregistration.json",
+ "label": "MODELLED / RESEARCH: modelled option premium, development sessions only (S2 holdout dropped); nothing applied",
+ "rules": "NIFTY 50 and NIFTY BANK index options plus the live idea types on 30 stocks, 1 lot after costs"
+}

@@ -56,7 +56,7 @@ from ideas.paper_ledger import PaperLedger
 
 SCHEMA = "research_loop/1"
 LABEL = "RESEARCH / SIMULATED"
-STEPS = ("search", "drift", "report")
+STEPS = ("search", "matrix", "drift", "report")
 CONFIG_PREF = "research_config."      # + FAMILY.SIDE: the versioned config rows (ideas store, ui_prefs)
 DECISION_PREF = "research_candidate."  # + candidate id: a rejection
 LIVE_CARDS = ("Live cards still use the config files: an approved version is what the research loop measures and the "
@@ -277,6 +277,124 @@ def search_step(*, session: str, families: list[tuple[str, str]], trades: Path, 
             "mode": "RESEARCH on development folds only; candidates for owner review, never applied"}
 
 
+# ── step 1b (T-2770): the strategy matrix by timeframe ─────────────────────────────────────────────────────────────
+MATRIX_TIMEFRAMES = ("5m", "15m", "30m", "60m", "D")
+MATRIX_STUDY = "backtest.tools.strategy_matrix_study"
+MATRIX_LABEL = "MODELLED / RESEARCH: pre-registered strategy matrix on development sessions; nothing applied"
+MATRIX_ROW_KEYS = ("trades", "sessions", "win_rate", "mean_net_r", "mean_net_r_ci95", "profit_factor", "cost_per_trade_r")
+
+
+def plan_timeframes(history: list[dict]) -> list[str]:
+    """Least recently run timeframe slice first (never run = first), ties in MATRIX_TIMEFRAMES order."""
+    last: dict[str, str] = {}
+    for body in history:
+        for row in (body.get("matrix") or {}).get("timeframes") or []:
+            if row.get("state") == "DONE":
+                last[row["timeframe"]] = max(last.get(row["timeframe"], ""), str(body.get("session") or ""))
+    return sorted(MATRIX_TIMEFRAMES, key=lambda tf: (last.get(tf, ""), MATRIX_TIMEFRAMES.index(tf)))
+
+
+def slice_minutes(history: list[dict], tf: str) -> float | None:
+    """How long the newest DONE slice of ``tf`` took (None before the first)."""
+    for body in history:
+        for row in (body.get("matrix") or {}).get("timeframes") or []:
+            if row.get("timeframe") == tf and row.get("state") == "DONE" and _num(row.get("minutes")) is not None:
+                return float(row["minutes"])
+    return None
+
+
+def matrix_config_version() -> str:
+    """The pre-registration version the matrix trials count under (both pre-registration files' bytes)."""
+    from backtest.tools import strategy_matrix_study as sm
+    return hashlib.sha256(sm.PREREG.read_bytes() + sm.LIVE_PREREG.read_bytes()).hexdigest()[:12]
+
+
+def matrix_trial_rows(names: list[str], session: str, version: str) -> list[dict]:
+    """One study-register row per variant run (the reference variant is not a trial)."""
+    from backtest.tools.strategy_matrix_study import VARIANTS
+    reference = VARIANTS[0]
+    return [{"source": "STUDY", "scope": "RESEARCH", "ticket": "T-2770", "study": MATRIX_STUDY,
+             "family": "STRATEGY_MATRIX", "layer": "MODELLED", "variant": n, "evaluated_at": session,
+             "config_version": version, "status": "STUDY_VARIANT", "development": None}
+            for n in names if n != reference]
+
+
+def register_matrix_trials(rows: list[dict], ledger: Path, register: Path | None = None) -> int:
+    """Append to ``ledger`` the variants neither it nor the committed study register holds yet: a pre-registered variant
+    counts once however often it is re-run (the T-2642 grid is registered already; the live-family rows are new), never
+    once per night; returns how many were added."""
+    from backtest import trial_ledger as tl
+    register = register or tl.STUDY_REGISTER
+    key = lambda r: (r.get("study"), r.get("layer"), r.get("variant"))   # noqa: E731
+    seen = {key(r) for r in tl.read_rows(register) + tl.read_rows(ledger)}
+    fresh = [r for r in rows if key(r) not in seen]
+    if fresh:
+        tl.append_jsonl(ledger, fresh)
+    return len(fresh)
+
+
+def matrix_rows(card: dict) -> list[dict]:
+    """The compact by-timeframe rows the Tuning and Performance cards read (from the study's card JSON)."""
+    out = []
+    for r in card.get("rows") or []:
+        out.append({"variant": r["variant"], "instrument": r["instrument"], "family": r["family"],
+                    "timeframe": r["timeframe"], "live_family": bool(r.get("live_family")), "status": r["status"],
+                    "positive_years": r.get("positive_years"), "dsr": r.get("dsr"),
+                    "selection": {k: (r.get("selection") or {}).get(k) for k in MATRIX_ROW_KEYS},
+                    "oos": {k: (r.get("oos") or {}).get(k) for k in MATRIX_ROW_KEYS}})
+    return out
+
+
+def matrix_step(*, session: str, history: list[dict], out_dir: Path, max_minutes: float,
+                run_slice: Callable[[str, Path], dict], register: Callable[[list[str]], int] | None = None,
+                monotonic: Callable[[], float] = wallclock.monotonic,
+                now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+                held: Callable[[datetime], bool] | None = None) -> dict:
+    """The strategy matrix one timeframe slice at a time, least recently run first, inside the night budget: the first
+    slice of a night always starts (so a short budget still moves on, one slice a night); a later one starts only when
+    the minutes left cover its last run. Each slice: development sessions only (the study drops the holdout), every
+    variant registered as a trial, its rows stored on the night's body (what tuning_progress reads)."""
+    if held is None:
+        from backtest.tools import param_search as ps
+        held = ps.freeze_held
+    started, rows, stopped = monotonic(), [], None
+    for tf in plan_timeframes(history):
+        row = {"timeframe": tf}
+        left = max_minutes - (monotonic() - started) / 60.0
+        need = slice_minutes(history, tf)
+        if stopped or held(now()):
+            stopped = stopped or "the change freeze began (shared.session.change_freeze): the matrix waits for the close"
+            rows.append({**row, "state": "STOPPED_FREEZE", "reason": stopped})
+            continue
+        if left <= 0 or (any(r["state"] == "DONE" for r in rows) and need is not None and need > left):
+            rows.append({**row, "state": "WAITING_BUDGET", "reason": f"tonight's {max_minutes:g}-minute matrix budget "
+                         f"is used ({left:.0f} min left, the slice took {need if need is not None else '?'} min); "
+                         "a later night runs it first"})
+            continue
+        t0 = monotonic()
+        out = out_dir / tf
+        try:
+            out.mkdir(parents=True, exist_ok=True)
+            report = run_slice(tf, out)
+            from backtest.tools import strategy_matrix_study as sm
+            card = sm.card_json(report)
+            (out / "strategy_matrix_card.json").write_text(json.dumps(card, indent=1, default=str), encoding="utf-8")
+            added = register(list(report["variants"])) if register else 0
+        except Exception as exc:  # noqa: BLE001 - recorded on the night's row and in the job result, never silent
+            _log.warning("research_loop_matrix_failed timeframe=%s error=%s", tf, type(exc).__name__)
+            rows.append({**row, "state": "FAILED", "reason": f"{type(exc).__name__}: {exc}"[:300],
+                         "minutes": round((monotonic() - t0) / 60.0, 2)})
+            continue
+        found = matrix_rows(card)
+        rows.append({**row, "state": "DONE", "minutes": round((monotonic() - t0) / 60.0, 2), "variants": len(found),
+                     "trials_registered": added, "windows": card.get("windows"), "dsr_trials": card.get("dsr_trials"),
+                     "live": card.get("live"), "rows": found,
+                     "promising": sum(1 for r in found if r["status"] in ("PROMISING", "SUPPORTED"))})
+    return {"timeframes": rows, "label": MATRIX_LABEL, "budget": {"max_minutes": max_minutes,
+            "minutes_used": round((monotonic() - started) / 60.0, 2)},
+            "mode": "RESEARCH on development sessions only (S2 holdout and embargo dropped); never applied"}
+
+
 # ── step 2: drift (live paper against what the research promised) ───────────────────────────────────────────────────
 def cluster_mean(values: list[tuple[str, float]]) -> dict | None:
     """Mean per idea with a session-clustered standard error (CR1: k/(k-1) small-sample factor); se None under 2
@@ -467,8 +585,9 @@ def _reg(r: dict) -> dict:
 # ── the night ──────────────────────────────────────────────────────────────────────────────────────────────────────
 def run_night(ledger: PaperLedger, session: str, *, search: Callable[[list[dict]], dict] | None,
               now: Callable[[], datetime] = clk.now, monotonic: Callable[[], float] = wallclock.monotonic,
-              backtest_source=None, cfg: dict | None = None, proof=None) -> dict:
-    """search -> drift -> report, in this order; a failed step is recorded and the next one still runs."""
+              backtest_source=None, cfg: dict | None = None, proof=None,
+              matrix: Callable[[list[dict]], dict] | None = None) -> dict:
+    """search -> matrix -> drift -> report, in this order; a failed step is recorded and the next one still runs."""
     from backtest.splits import load_validation
     from ideas import performance
     from ideas.outcome_records import read_records
@@ -477,7 +596,7 @@ def run_night(ledger: PaperLedger, session: str, *, search: Callable[[list[dict]
     q = float((validation.get("backtest_gate") or {}).get("fdr_q", 0.10))
     history = [b for b in read_bodies(ledger, 60) if b.get("session") != session]
     body = {"schema": SCHEMA, "session": session, "label": LABEL, "orders": ORDERS, "live_cards": LIVE_CARDS,
-            "steps": [], "search": None, "drift": None, "report": None, "candidates": []}
+            "steps": [], "search": None, "matrix": None, "drift": None, "report": None, "candidates": []}
 
     def step(name: str, fn):
         t0, at = monotonic(), now()
@@ -499,6 +618,10 @@ def run_night(ledger: PaperLedger, session: str, *, search: Callable[[list[dict]
     else:
         body["search"] = step("search", lambda: search(history))
         body["candidates"] = (body["search"] or {}).get("candidates") or []
+    if matrix is None:
+        body["steps"].append({"name": "matrix", "state": "SKIPPED", "reason": "no backtest data root for the matrix"})
+    else:
+        body["matrix"] = step("matrix", lambda: matrix(history))
     records = read_records(ledger)
     units = performance.paper_units(records)
     body["drift"] = step("drift", lambda: drift(units, performance.replay_units(ledger), backtest, int(cfg["min_n"]),
@@ -667,6 +790,19 @@ def measure_live(units: list[dict], since: str, min_n: int) -> dict:
             "sample": "enough to judge" if n >= min_n else f"too few to judge (n={n}, needs {min_n})"}
 
 
+def _forward_candidate() -> dict | None:
+    """T-2770: the forward paper-only candidate from the forward trial ledger (replay data root); None unreadable."""
+    try:
+        from backtest.tools import forward_paper_trial as fpt
+        from backtest.trial_ledger import read_rows
+        from ideas import tuning_progress
+        rows = read_rows(fpt.default_root() / "forward_trials" / "ledger.jsonl")
+        return tuning_progress.forward_candidate(rows, fpt.TRIALS[tuning_progress.FORWARD_TRIAL])
+    except Exception as exc:  # noqa: BLE001 - the card says the candidate is unreadable, never "ready"
+        _log.warning("research_loop_forward_candidate_unreadable error=%s", type(exc).__name__)
+        return None
+
+
 def view(repo, ledger: PaperLedger, cfg: dict | None = None) -> dict:
     base = {"schema": SCHEMA, "label": LABEL, "orders": ORDERS, "live_cards": LIVE_CARDS,
             "owner_only": "Approve, reject and roll back work only for the owner on this PC; every other device reads."}
@@ -677,7 +813,7 @@ def view(repo, ledger: PaperLedger, cfg: dict | None = None) -> dict:
     # backtest/study_results.py's raw reports scored with their pre-registered bars)
     from backtest import study_results
     from ideas import tuning_progress
-    base["tuning"] = tuning_progress.summary(bodies, cfgs, decided, study_results.read_all())
+    base["tuning"] = tuning_progress.summary(bodies, cfgs, decided, study_results.read_all(), _forward_candidate())
     latest_ids = {c["candidate_id"] for c in (latest or {}).get("candidates") or []}
     candidates = [{**c, "status": candidate_status(c["candidate_id"], latest_ids, cfgs, decided, set())}
                   for c in (latest or {}).get("candidates") or []]
@@ -720,10 +856,49 @@ def _families(trades: Path, layer: tuple[str, str]) -> list[tuple[str, str]]:
     return sorted(out)
 
 
+def matrix_runner(session: str, out_dir: Path, trades: Path | None, max_minutes: float,
+                  trial_ledger_file: Path | None) -> Callable[[list[dict]], dict]:
+    """The matrix step bound to the study (each slice = its timeframe's variants and, with the trades file, the live
+    families on that timeframe) and the trial ledger the slices register in (None: not registered here)."""
+    version = matrix_config_version()
+
+    def run_slice(tf: str, out: Path) -> dict:
+        from backtest.tools import strategy_matrix_study as sm
+        return sm.run(out, timeframes={tf}, trades=trades)
+
+    def register(names: list[str]) -> int:
+        return register_matrix_trials(matrix_trial_rows(names, session, version), trial_ledger_file)
+
+    return lambda history: matrix_step(session=session, history=history, out_dir=out_dir, max_minutes=max_minutes,
+                                       run_slice=run_slice, register=register if trial_ledger_file else None)
+
+
+def _matrix_once(args) -> int:
+    """T-2770 'run once now': the matrix part alone (no idea database), every slice inside --max-minutes, its body
+    written to --out/matrix_night.json; its trials are registered afterwards in the committed study register."""
+    from backtest.core import data_root, load_config
+    out = Path(args.out)
+    config = load_config()
+    root = data_root(config)
+    trades = (root / ((config.get("data") or {}).get("trades_file") or "backtest/trades.jsonl")) if root else None
+    run = matrix_runner(args.session, out, trades if trades is not None and trades.is_file() else None,
+                        args.max_minutes, None)
+    body = {"schema": SCHEMA, "session": args.session, "label": LABEL, "matrix": run([])}
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "matrix_night.json").write_text(json.dumps(body, indent=1, default=str), encoding="utf-8")
+    rows = body["matrix"]["timeframes"]
+    print("; ".join(f"{r['timeframe']} {r['state']}" for r in rows))
+    return 0 if all(r["state"] == "DONE" for r in rows) else 1
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="python -m ideas.research_loop", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
+    m = sub.add_parser("matrix", help="T-2770: the strategy matrix part once (throwaway container)")
+    m.add_argument("--session", required=True)
+    m.add_argument("--out", required=True)
+    m.add_argument("--max-minutes", type=float, default=600.0)
     n = sub.add_parser("night")
     n.add_argument("--session", required=True)
     n.add_argument("--db", default=None, help="trading database (default: ORCHESTRATOR_DB_PATH)")
@@ -733,7 +908,10 @@ def main(argv=None) -> int:
     n.add_argument("--fold-sessions", type=int, default=245)
     n.add_argument("--min-trades", type=int, default=300)
     n.add_argument("--min-fold-trades", type=int, default=30)
+    n.add_argument("--matrix-minutes", type=float, default=90.0, help="T-2770: the strategy matrix's night budget")
     args = p.parse_args(argv)
+    if args.cmd == "matrix":
+        return _matrix_once(args)
     session = date.fromisoformat(args.session).isoformat()
     from ideas.config import trading_db_path
     from ideas.paper_ledger import ledger_path, report_job
@@ -766,12 +944,20 @@ def main(argv=None) -> int:
                                max_minutes=args.max_minutes, max_trials=args.max_trials, seed=args.seed,
                                fold_sessions=args.fold_sessions, min_trades=args.min_trades,
                                min_fold_trades=args.min_fold_trades)
-    body = run_night(ledger, session, search=search, proof=_proof_rule(ledger))
+    matrix = None
+    if root:
+        from backtest import trial_ledger
+        matrix = matrix_runner(session, ledger.database_path.parent / "research_loop" / "matrix",
+                               trades if trades is not None and trades.is_file() else None, args.matrix_minutes,
+                               trial_ledger.ledger_path(Path(root)))
+    body = run_night(ledger, session, search=search, proof=_proof_rule(ledger), matrix=matrix)
     failed = [s["name"] for s in body["steps"] if s["state"] == "FAILED"]
     fams = (body.get("search") or {}).get("families") or []
+    slices = (body.get("matrix") or {}).get("timeframes") or []
     detail = (f"research loop {session}: steps " + ", ".join(f"{s['name']} {s['state']}" for s in body["steps"])
               + f"; {sum(1 for f in fams if f.get('state') == 'DONE')}/{len(fams)} families searched, "
-              f"{len(body['candidates'])} candidate(s), {(body.get('drift') or {}).get('flagged', 0)} drift flag(s)")
+              f"{len(body['candidates'])} candidate(s), {(body.get('drift') or {}).get('flagged', 0)} drift flag(s), "
+              f"{sum(1 for r in slices if r.get('state') == 'DONE')}/{len(slices)} matrix timeframe slice(s)")
     report_job(len(body["steps"]), len(body["steps"]), len(STEPS), detail=detail)
     print(detail)
     return 1 if failed else 0
