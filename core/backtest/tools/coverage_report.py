@@ -36,6 +36,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import shared.session
+from shared.contracts.session_date import ist_today
 from backtest.core.coverage import _option_files, _store
 from backtest.core.data import (Cache, _is_index, _read_json, full_session_bars, kind_symbols, liquidity_universe,
                                 merge_candles, snapshot_entries)
@@ -389,7 +390,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", required=True, help="folder for <day>-backtest-coverage.json / .txt")
     parser.add_argument("--root", help="data root (default: backtest.yaml data.roots / MIA_BACKTEST_DATA_DIR)")
     parser.add_argument("--symbols", help="comma-separated NSE symbols (default: every series the fetch covers)")
-    parser.add_argument("--day", default=date.today().isoformat())
+    parser.add_argument("--day", default=ist_today().isoformat(), help="file name date (default: today, IST)")
     parser.add_argument("--no-options", action="store_true")
     args = parser.parse_args(argv)
     from backtest.core import data_root, load_config
