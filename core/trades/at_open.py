@@ -252,6 +252,54 @@ def needed_spots(items: list[dict]) -> set[str]:
             and not (_num(i.get("underlying_ltp")) or 0) > 0}
 
 
+UNDERLYING_AT_LABEL = "model estimate"
+UNDERLYING_AT_BASIS = ("the underlying level at which the option's Black-Scholes price equals the level (inverted at "
+                       "the time now and the IV shown, shared.contracts.option_facts); changes with IV and time")
+
+
+def _ladder_prices(item: dict) -> list[float]:
+    """Every premium the Targets & stop table shows for an open option leg (targets, the stop in force, the rule stop
+    and its trail, the stop at entry, your plan / GTT levels, the entry and the price now)."""
+    lv = item.get("levels") if isinstance(item.get("levels"), dict) else {}
+    force = ((item.get("level_sources") or {}).get("in_force") or {}) if isinstance(item.get("level_sources"), dict) else {}
+    plan = item.get("user_plan") if isinstance(item.get("user_plan"), dict) else {}
+    gtt = item.get("broker_gtt") if isinstance(item.get("broker_gtt"), dict) else {}
+    values = [*(lv.get("targets") or []), lv.get("stop"), lv.get("current_stop"), lv.get("trailing_stop"),
+              force.get("stop"), plan.get("stop"), *(plan.get("targets") or []),
+              *[t.get("trigger") for t in gtt.get("triggers") or [] if isinstance(t, dict)],
+              item.get("avg_price"), item.get("ltp")]
+    return sorted({round(v, 2) for v in (_num(x) for x in values) if v is not None and v > 0})
+
+
+def attach_underlying_at(items: list[dict], now: datetime, vols: dict | None = None, spots: dict | None = None) -> None:
+    """Owner 5 Nov 2026 ("the value of NIFTY at which each target will be hit"): each OPEN option leg gains
+    ``underlying_at`` {name, label, basis, inputs, levels: [{premium, underlying}]} — its OWN underlying (NIFTY,
+    BANKNIFTY, a stock) at which the premium reaches each level of its table, from the same inputs as the expected
+    open (option_inputs: the live or last underlying price, the entry IV else the IV from the last price) — or
+    {name, unavailable} with the reason. MODELLED, information only."""
+    rate = option_facts.load_config()["model"]["risk_free_rate"]
+    for item in items:
+        if item.get("status") != "OPEN" or str(item.get("kind") or "").upper() != "OPTION":
+            continue
+        name = str(item.get("underlying") or "underlying")
+        _, inputs = option_inputs(item, (vols or {}).get(item.get("id")), spots or {}, now, rate)
+        strike, side, expiry = _num(item.get("strike")), item.get("option_type"), _expiry(item.get("expiry"))
+        vol, years = _num(inputs.get("iv")), option_facts.years_between(now, expiry) if expiry else 0.0
+        why = (inputs.get("spot_reason") if not inputs.get("spot") else inputs.get("iv_reason") if not vol
+               else "strike, option type or expiry unknown" if not (strike and side in ("CE", "PE") and years > 0)
+               else None)
+        if why:
+            item["underlying_at"] = {"name": name, "label": UNDERLYING_AT_LABEL, "unavailable": why}
+            continue
+        levels = []
+        for premium in _ladder_prices(item):
+            spot = option_facts.spot_for_price(premium, strike, years, vol, rate, side)
+            if spot is not None:
+                levels.append({"premium": premium, "underlying": round(spot, 2)})
+        item["underlying_at"] = {"name": name, "label": UNDERLYING_AT_LABEL, "basis": UNDERLYING_AT_BASIS,
+                                 "inputs": inputs, "levels": levels}
+
+
 def attach(items: list[dict], estimate: dict, now: datetime, vols: dict | None = None,
            spots: dict | None = None) -> dict:
     """Each OPEN item gains ``at_open`` {rupees, range_rupees, basis, label, inputs, assumption} or {unavailable}; the

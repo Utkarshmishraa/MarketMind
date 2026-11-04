@@ -157,6 +157,27 @@ def implied_vol(price: float, spot: float, strike: float, years: float, rate: fl
     return (low + high) / 2
 
 
+def spot_for_price(price: float, strike: float, years: float, vol: float, rate: float, side: str) -> float | None:
+    """The underlying level at which the Black-Scholes price of the option equals ``price`` (the inverse of bs_price in
+    the spot, at a fixed volatility and time; MODELLED), by bisection between 30 % and 300 % of the strike. A call's
+    price rises with the spot and a put's falls, so the root is unique. None outside that band, for an expired
+    contract or a non-positive price."""
+    if years <= 0 or vol <= 0 or price <= 0 or strike <= 0 or side not in ("CE", "PE"):
+        return None
+    low, high = strike * 0.3, strike * 3.0
+    at_low, at_high = bs_price(low, strike, years, vol, rate, side), bs_price(high, strike, years, vol, rate, side)
+    if not min(at_low, at_high) <= price <= max(at_low, at_high):
+        return None
+    rising = side == "CE"
+    for _ in range(100):
+        mid = (low + high) / 2
+        if (bs_price(mid, strike, years, vol, rate, side) < price) == rising:
+            low = mid
+        else:
+            high = mid
+    return (low + high) / 2
+
+
 def bs_theta_per_day(spot: float, strike: float, years: float, vol: float, rate: float, side: str) -> float:
     """Calendar-day theta in premium points (negative = value lost per day to time decay)."""
     d1, d2 = _d1_d2(spot, strike, years, vol, rate)
