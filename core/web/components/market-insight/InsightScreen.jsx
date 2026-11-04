@@ -259,7 +259,9 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
       // T-2561: one box for the sentence, its loading lines and its waiting words, so the card keeps its height when OI lands
       body: <div className={s.meansBox} data-reserved-lines="3">{words ? <p className={s.cardLead} data-sentence>{words.lead}</p> : pending ? <Loading label="Loading the option positions" lines={2} /> : <EmptyState state="waiting" what="the option positions read" reason="This card is drawn from the largest put and call positions." />}</div>,
       detail: <>{words ? <p className={s.cardLead}>{words.lead}</p> : null}{words ? <p className="ui-state">{words.more} {words.caveat}</p> : null}{view('q1')}</> },
-    { id: 'liquidity', title: 'Easy to trade?', urgency: 'info', body: compactView('q3'), detail: view('q3') },
+    // Part 9 (owner 4 Nov 2026): the "Easy to trade?" liquidity comparison is removed; the card keeps the premium and the
+    // model IV by strike (the entry-quality liquidity checks stay in the ideas service and on the Desk)
+    { id: 'iv', title: 'Volatility by strike', urgency: 'info', body: compactView('q3'), detail: view('q3') },
     // T-2507 (design 8.2) / T-2507 L: the contract search, three tools in plain words and the rest behind "More tools"
     // (the index is picked once, above the page: NIFTY · BANK NIFTY · FIN NIFTY · MIDCAP)
     { id: 'find', title: 'Find a contract', urgency: findAct ? 'act' : 'info',
@@ -276,7 +278,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
       detail: <>{notices}<p>{PROVIDER_NOTE} OI is reported by Kite in units and shown in lots too; every PCR names its strike window. The Desk reads the same Insight data with the same stale limit ({plainText(cfg?.stale_source || 'market_context.yaml')}). Context, never confirmation: nothing on this page is counted by a gate or an approval. {DECISION_SUPPORT}</p></> },
   ];
 
-  const cardReads = {ladder: ['oi'], change: ['atm'], signals: ['atm'], means: ['oi'], liquidity: ['chain'], find: ['config', 'catalogue'], nolive: ['oi']};
+  const cardReads = {ladder: ['oi'], change: ['atm'], signals: ['atm'], means: ['oi'], iv: ['chain'], find: ['config', 'catalogue'], nolive: ['oi']};
   const readNames = {oi: 'option positions', atm: 'near-price option rows', chain: 'option quotes', config: 'contract settings', catalogue: 'the contract catalogue'};
   return { ctx, kpis, cards: cards.map(card => {
     const failures = (cardReads[card.id] || []).filter(key => data[key]?.error);

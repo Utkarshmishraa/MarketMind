@@ -20,7 +20,7 @@ import {istDateWeekday} from '@/lib/ist-format';
 import {useTestMode} from '@/hooks/useTestMode';
 import {usePersonalActions, usePersonalTrades} from '@/hooks/usePersonalTrades';
 import {PageLayout, useGridCols} from '@/components/ui';
-import FoldHead from '@/components/ui/FoldHead';
+import {SideHead, SideNav, sideActive} from '@/components/ui/SideNav';   // Part 9: the one left menu
 import {useFold} from '@/components/ui/use-viewer-prefs';
 import {newestTime, readSeen, writeSeen} from '@/lib/ui-core/viewer-prefs.js';
 import {readLearn} from '@/components/shell/learn';
@@ -124,7 +124,7 @@ function Row({row, ctx, selected, onSelect, viewed}) {
     onSelect(row.id);
     if (event.target?.closest?.('[data-quick-view]')) quick.open({...row.p, positionId: row.p.id, label: v.name});
   };
-  return <button type="button" className={styles.lrow} aria-current={selected ? 'true' : undefined} data-tier={v.chip.tier} data-urgency={urgencyOf(v.chip.tier)} onClick={onClick}
+  return <button type="button" className={`ui-side-item ${styles.lrow}`} {...sideActive(selected)} data-tier={v.chip.tier} data-urgency={urgencyOf(v.chip.tier)} onClick={onClick}
     data-testid="trade-row" data-row-kind={row.kind} data-levels={v.levels ? 'true' : undefined} title={[v.name, v.sub, v.priceTitle, v.underlying?.title].filter(Boolean).join(' · ')}>
     <span className={styles.lname} data-quick-view="name">{v.name}</span>
     <LiveNumber className={styles.num} tone={tone(v.metricValue)} value={v.metric} />
@@ -147,9 +147,7 @@ const rowTime = row => row.p?.exit_at || row.p?.closed_at || row.p?.opened_at ||
 function Section({title, rows, ctx, selectedId, onSelect, viewed, testid, empty}) {
   const [open, toggle] = useFold('trades', testid, true);
   return <div role="group" aria-label={title} data-testid={testid} data-folded={open ? undefined : true}>
-    <FoldHead open={open} onToggle={toggle} className={styles.sec} controls={`${testid}-rows`} count={rows.length} newest={open ? null : newestTime(rows.map(rowTime))}>
-      <span>{title}</span>{open ? <span className={styles.num}>{rows.length}</span> : null}
-    </FoldHead>
+    <SideHead open={open} onToggle={toggle} title={title} controls={`${testid}-rows`} count={rows.length} newest={newestTime(rows.map(rowTime))} />
     {open ? <div id={`${testid}-rows`}>
       {rows.map(row => <Row key={row.id} row={row} ctx={ctx} selected={selectedId === row.id} onSelect={onSelect} viewed={viewed} />)}
       {!rows.length && empty ? <EmptyState {...empty} /> : null}
@@ -245,7 +243,7 @@ function TradesList(props) {
   };
   // T-1474: after Needs you, the sections in the phase order of core/config/ui/order.json (T-2196: your open trades lead)
   const todayOrder = orderSections('trades', phase, () => 'info');
-  return <>
+  return <SideNav label="Trades list" testid="pt-list">
     {/* one fixed line (CLS 0): Sync now and the two red chips */}
     <div className={styles.lhead} role="group" aria-label="Status and filters" data-testid="pt-status" data-fixed-height="">
       <div className={`${styles.lline} ${styles.lactions}`}>
@@ -279,12 +277,12 @@ function TradesList(props) {
       </div>
       {execPattern ? <p className={styles.note} data-testid="exec-patterns" title={execPattern.title}>Range · {execPattern.text}</p> : null}
       <Section title="Closed today" testid="lane-closed-today" rows={pick(lanes.closedToday)} {...sel} empty={errors.trades ? null : CLOSED_TODAY_EMPTY} />
-      <div className={styles.sec}><span>Earlier · range</span><span className={styles.num} data-tone={tone(earlierSum.net)} title={earlierSum.title}>{earlierSum.text}</span></div>
+      <div className="ui-side-head"><span className="ui-side-title">Earlier · range</span><span className={`ui-side-count ${styles.num}`} data-tone={tone(earlierSum.net)} title={earlierSum.title}>{earlierSum.text}</span></div>
       {pick(lanes.earlier).map(row => <Row key={row.id} row={row} ctx={ctx} selected={selectedId === row.id} onSelect={onSelect} viewed={viewed} />)}
       {!lanes.earlier.length && !errors.trades ? <EmptyState title="No earlier trades in this range" reason="A day with no rows had no trades recorded; it is not a zero result. Widen the range to see older trades." /> : null}
     </>}
     <ListFooter strip={strip} demo={demo} positionsError={errors.positions} reconcile={ctx.kite} breakdown={ctx.kiteBreakdown} />
-  </>;
+  </SideNav>;
 }
 
 const HISTORY_VIEWS = [['trade', 'Selected trade'], ['performance', 'Performance'], ['journal', 'Journal and evening notes']];

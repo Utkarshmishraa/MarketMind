@@ -146,15 +146,15 @@ for (const v of [...PAGES.filter(p => p.path !== '/orchestrator'), ...MORE_VIEWS
   });
 }
 
-test('T-1666 Options, the screenshot: 5-minute option chart and Easy to trade? (T-2507: was Liquidity and cost) are never two drawers; Back keeps the picked strike', async ({page}) => {
+test('T-1666 Options, the screenshot: 5-minute option chart and Volatility by strike (Part 9: was Easy to trade?) are never two drawers; Back keeps the scroll', async ({page}) => {
   test.setTimeout(120_000);
   await watchDrawers(page);
   await page.clock.setFixedTime(new Date(F.NOW));
   await mockOptions(page);
   await page.goto('/market-insight?symbol=NIFTY');
   await settle(page);
-  const card = page.locator('article.ui-card[data-card="liquidity"]');
-  // the order of the screenshot: the 5-minute option chart is open, then Easy to trade? is opened
+  const card = page.locator('article.ui-card[data-card="iv"]');
+  // the order of the screenshot: the 5-minute option chart is open, then the volatility card is opened
   await page.getByTestId('mi-tools').locator('[data-drawer-launcher="optionChart"] button').click();
   await expect(page.locator(`${OPEN}[data-drawer="optionChart"]`)).toBeVisible();
   await expect(page.locator(`${OPEN} .ui-drawer-title`)).toHaveText('5-minute option chart');
@@ -163,15 +163,12 @@ test('T-1666 Options, the screenshot: 5-minute option chart and Easy to trade? (
   // never stacks over it
   await card.locator('button.ui-card-title').focus();
   await page.keyboard.press('Enter');
-  await expect(page.locator(`${OPEN}[data-drawer="card:liquidity"]`)).toBeVisible();
+  await expect(page.locator(`${OPEN}[data-drawer="card:iv"]`)).toBeVisible();
   await expect(page.locator(DRAWER)).toHaveCount(1);
   await expect(page.locator(`${OPEN} [data-drawer-back]`)).toHaveCount(0);
 
-  // inside Easy to trade?: pick a contract, scroll, open the 5-minute option chart from its drawer -> it stacks
+  // inside the volatility card: scroll, open the 5-minute option chart from its drawer -> it stacks
   const liq = page.locator(OPEN);
-  const pick = liq.locator('[data-viz="picker"] button').nth(1);
-  await pick.click();
-  await expect(pick).toHaveAttribute('aria-pressed', 'true');
   const body = liq.locator('.ui-drawer-body');
   const scrolled = await body.evaluate(el => { el.scrollTop = 120; return el.scrollTop; });
   await liq.locator('[data-drawer-launcher="optionChart"] button').click();
@@ -179,17 +176,16 @@ test('T-1666 Options, the screenshot: 5-minute option chart and Easy to trade? (
   await expect(page.locator(DRAWER)).toHaveCount(1);
   await expect(page.locator(`${OPEN} [data-drawer-back]`)).toBeFocused();
 
-  // Back: Easy to trade? again, the picked contract and the scroll kept
+  // Back: the volatility card again, its scroll kept
   await page.locator(`${OPEN} [data-drawer-back]`).click();
-  await expect(page.locator(`${OPEN}[data-drawer="card:liquidity"][data-depth="1"]`)).toBeVisible();
-  await expect(page.locator(OPEN).locator('[data-viz="picker"] button').nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator(`${OPEN}[data-drawer="card:iv"][data-depth="1"]`)).toBeVisible();
   await expect.poll(() => page.locator(`${OPEN} .ui-drawer-body`).evaluate(el => el.scrollTop)).toBe(scrolled);
 
   // Esc from the chart steps back; Esc on the first drawer closes it and focus returns to the card title
   await page.locator(OPEN).locator('[data-drawer-launcher="optionChart"] button').click();
   await expect(page.locator(`${OPEN}[data-depth="2"]`)).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.locator(`${OPEN}[data-drawer="card:liquidity"]`)).toBeVisible();
+  await expect(page.locator(`${OPEN}[data-drawer="card:iv"]`)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator(OPEN)).toHaveCount(0);
   await expect(card.locator('button.ui-card-title')).toBeFocused();

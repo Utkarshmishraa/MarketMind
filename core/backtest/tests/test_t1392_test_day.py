@@ -163,6 +163,11 @@ def test_desk_at_serves_the_queue_as_it_stood_at_the_slider_time(spool):
     assert ids("10:05") == ["q:b"]
     body = day_runs.desk_at(run_id, ist(DAY, "09:30"))
     assert body["test"] is True and body["label"] == day_runs.LABEL and body["items"][0]["test"] is True
+    # Part 9: every answer says how many rows the run recorded and when its first came (the Desk opens there; an empty
+    # instant says why). Old code: neither field, so the slider's first minute (09:15) drew an empty queue with no reason.
+    early = day_runs.desk_at(run_id, ist(DAY, "09:10"))
+    assert early["items"] == [] and early["rows_total"] == 2
+    assert early["first_at"] == ist(DAY, "09:20").astimezone(timezone.utc).isoformat()
     with pytest.raises(day_runs.TestDayError) as nope:
         day_runs.desk_at("../etc", ist(DAY, "09:30"))
     assert nope.value.status == 404

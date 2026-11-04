@@ -20,9 +20,9 @@ describe('T-2561 Options cards while the OI read is pending', () => {
   it('every card is drawn with its title; each card fed by a read shows a loading state (no empty body)', () => {
     const html = render({oi: WAIT, atm: WAIT, chain: WAIT});
     const ids = gridCards(html).map(c => c.id);
-    expect(ids).toEqual(expect.arrayContaining(['ladder', 'change', 'signals', 'means', 'liquidity', 'find']));
+    expect(ids).toEqual(expect.arrayContaining(['ladder', 'change', 'signals', 'means', 'iv', 'find']));
     // Find a contract is the search and its tools (no read), drawn whole; every other card is loading
-    const reading = ids.filter(id => id === 'ladder' || id === 'change' || id === 'signals' || id === 'means' || id === 'liquidity');
+    const reading = ids.filter(id => id === 'ladder' || id === 'change' || id === 'signals' || id === 'means' || id === 'iv');
     const cards = gridCards(html);
     expectPendingCards(cards.filter(c => reading.includes(c.id)).map(c => `<article data-card="${c.id}"><h3 class="ui-card-title">${c.title}</h3><div data-card-body="">${c.body}</div></article>`).join(''), reading);
     expect(cards.find(c => c.id === 'ladder').title).toBe('Positions by strike');

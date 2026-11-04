@@ -459,7 +459,9 @@
     },
     {
      "id": "DESK-41",
-     "sel": "data-testid=desk-listgrip"
+     "sel": "data-testid=desk-listgrip",
+     "absent": true,
+     "retired": "Part 9 (owner 4 Nov 2026: 'Desk left column width = Charts layout, from shared layout tokens'): the list is the one left-menu width (layout.json bp.*.side, components/ui/SideNav), so the drag-to-resize handle is deleted"
     },
     {
      "id": "DESK-42",
@@ -730,7 +732,13 @@
     },
     {
      "id": "INS-17",
-     "sel": "[data-card=\"liquidity\"]"
+     "sel": "[data-card=\"liquidity\"]",
+     "absent": true,
+     "retired": "Part 9 (owner 4 Nov 2026): the separate Easy to trade? liquidity comparison is removed (its premium and model IV stay as the Volatility by strike card, INS-17b); the entry-quality liquidity checks stay in the ideas service and on the Desk"
+    },
+    {
+     "id": "INS-17b",
+     "sel": "[data-card=\"iv\"]"
     },
     {
      "id": "INS-19",

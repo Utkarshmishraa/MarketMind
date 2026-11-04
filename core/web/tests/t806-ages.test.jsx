@@ -5,7 +5,6 @@ import {ageText as personalAge, stripFigures, underlyingLine} from '../component
 import {positionPriceStatus, livePriceLine} from '../components/personal/live-prices';
 import {ageState} from '../components/chart/model';
 import {dataState} from '../components/market-insight/lib/labels';
-import {ageText as insightAge} from '../components/market-insight/model';
 import {kiteChip} from '../components/shell/market-panel';
 import {servedReadiness} from './support/served-readiness.js';
 import {dataFreshness} from '../lib/data-freshness';
@@ -25,7 +24,7 @@ describe('T-806 one age clamp, signed skew metadata', () => {
     expect(refreshedAgo(NOW+6000,NOW)).toBe('refreshed 0 s ago');
     expect(refreshedAgo(NOW-15000,NOW)).toBe('refreshed 15 s ago');
   });
-  for (const [name, fn] of [['dashboard',dashboardAge],['personal',personalAge],['insight',s=>insightAge({age:s})],['alerts',ageLabel]]) {
+  for (const [name, fn] of [['dashboard',dashboardAge],['personal',personalAge],['alerts',ageLabel]]) {
     it(`${name} numeric formatter never renders a signed age`, () => {expect(fn(-6)).toBe('0 s'); expect(fn(6)).toBe('6 s');});
   }
   it('dashboard stamps retain the skew alongside freshness', () => {
@@ -34,7 +33,7 @@ describe('T-806 one age clamp, signed skew metadata', () => {
   });
   it('Insight data state retains the skew through its age formatter', () => {
     const st=dataState({data:{timestamp:FUTURE},session:{is_market_open:true},now:NOW});
-    expect(st).toMatchObject({age:0,title:TITLE}); expect(insightAge(st)).toBe('0 s');
+    expect(st).toMatchObject({age:0,title:TITLE});   // Part 9: its own age text went with the removed liquidity card
   });
   it('chart age state retains skew in live, frozen and closed states', () => {
     for(const phase of [{},{closed:true},{frozen:true}]) {

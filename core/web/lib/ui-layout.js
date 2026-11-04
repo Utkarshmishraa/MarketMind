@@ -76,11 +76,11 @@ export const LAYOUT = deepFreeze({
     "_about": "T-2116 (owner 29 Oct): the right alerts rail is CLOSED on every page and width when a page loads (nothing remembers it open). It opens only from the alert icon in the header (the count of open alerts, critical highlighted); the icon again, Esc, a click outside or a page change close it. Open, it lies over the page at the breakpoint's box width (bp.*.box; the full width on a phone). Rule: lib/ui-core/rail.js.",
     "openOnLoad": false
   },
+  "sideMaxPct": 45,
   "bp": {
     "1366": {
       "box": 280,
-      "list": 400,
-      "picker": 260,
+      "side": 280,
       "cols": {
         "full": 3,
         "list": 2
@@ -89,8 +89,7 @@ export const LAYOUT = deepFreeze({
     },
     "1600": {
       "box": 320,
-      "list": 440,
-      "picker": 280,
+      "side": 300,
       "cols": {
         "full": 4,
         "list": 3
@@ -99,8 +98,7 @@ export const LAYOUT = deepFreeze({
     },
     "1920": {
       "box": 320,
-      "list": 480,
-      "picker": 300,
+      "side": 320,
       "cols": {
         "full": 4,
         "list": 3

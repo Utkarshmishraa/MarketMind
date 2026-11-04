@@ -2,6 +2,7 @@ import {fixed, signedNumber} from '@/lib/ui-core/money.js';   // T-2507: the one
 import {DrawerProvider, KpiStrip, Loading} from '@/components/ui';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
+import {SideHead, SideNav, sideActive} from '@/components/ui/SideNav';   // Part 9: the one left menu
 import {chartKpis} from './chart-kpis';
 import { candleSession } from '@/lib/market-day';
 // T-398 Live chart: the presentational layer (no effects, no network), so the server renderer and the tests can
@@ -70,22 +71,30 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
     return liveWatch && currentWatch?.items !== liveWatch.items
       ? held.map(s => s.id === 'manual-watch' ? liveWatch : s) : held;
   }); }, [sections]);
+  // Part 9: each lane is a section of the one left menu (components/ui/SideNav SideHead): open as the model says until the
+  // viewer folds or opens it here; opening one asks for its read (onOpenSection, the Finished lane)
+  const [opened, setOpened] = useState({});
+  const isOpen = sec => (opened[sec.id] ?? Boolean(sec.open));
+  const toggle = sec => () => {
+    const next = !isOpen(sec);
+    setOpened(o => ({...o, [sec.id]: next}));
+    if (next) onOpenSection?.(sec);
+  };
   // T-2196: a Desk lane drawn above the watch list (My trades) says it is reading until the Desk list answers, never "No open trades."
-  const section = sec => (sec.lane && listLoading
-    ? <details key={sec.id} className={styles.railSection} data-rail={sec.id} open={Boolean(sec.open)}>
-      <summary className={styles.railHead}>{sec.title}</summary>
-      <p className={styles.dim} role="status">Reading your trades…</p>
-    </details>
-    : <details key={sec.id} className={styles.railSection} data-rail={sec.id} open={Boolean(sec.open)} data-pending={sec.pending ? 'true' : undefined}
-      onToggle={event => { if (event.currentTarget.open) onOpenSection?.(sec); }}>
-      {/* T-1698: a lane whose read waits for it to be opened (Finished) shows no final count until then */}
-      <summary className={styles.railHead}>{sec.title}<span className={styles.railCount}
-        title={sec.pending ? 'Open to read today\'s decided entries' : undefined}>{sec.pending ? `${sec.items.length}+` : sec.items.length}</span></summary>
-      {sec.pending && historyNote && <p className={styles.dim} role="status" data-testid="live-chart-history-note">{historyNote}</p>}
-      {sec.items.length === 0 && !sec.pending && <EmptyState title={sec.empty} reason={RAIL_FILLS[sec.lane] || undefined} today={Boolean(sec.lane)} />}
-      {items(sec.items)}
-    </details>
-  );
+  // T-1698: a lane whose read waits for it to be opened (Finished) shows no final count until then
+  const section = sec => {
+    const open = isOpen(sec);
+    const reading = sec.lane && listLoading;
+    return <section key={sec.id} className={styles.railSection} data-rail={sec.id} data-open={open ? 'true' : undefined} data-pending={!reading && sec.pending ? 'true' : undefined} aria-label={sec.title}>
+      <SideHead open={open} onToggle={toggle(sec)} title={sec.title} testid="rail-head" foldCount={null}
+        count={reading ? null : <span title={sec.pending ? 'Open to read today\'s decided entries' : undefined}>{sec.pending ? `${sec.items.length}+` : sec.items.length}</span>} />
+      {!open ? null : reading ? <p className={styles.dim} role="status">Reading your trades…</p> : <>
+        {sec.pending && historyNote && <p className={styles.dim} role="status" data-testid="live-chart-history-note">{historyNote}</p>}
+        {sec.items.length === 0 && !sec.pending && <EmptyState title={sec.empty} reason={RAIL_FILLS[sec.lane] || undefined} today={Boolean(sec.lane)} />}
+        {items(sec.items)}
+      </>}
+    </section>;
+  };
   // T-2196: everything up to the manual watch list (My trades first: railModel) is drawn from the first paint, the rest
   // of the Desk list once its read answered
   const watchAt = shown.findIndex(s => s.id === 'manual-watch');
@@ -95,7 +104,7 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
   const items = rows => <ul className={styles.railList}>
     {rows.map(it => (
       <li key={it.key} data-desk-key={it.deskKey || undefined}>
-        <button type="button" className={styles.railItem} aria-current={selectedKey === it.key ? 'true' : undefined} onClick={() => onSelect(it)}>
+        <button type="button" className={`ui-side-item ${styles.railItem}`} {...sideActive(selectedKey === it.key)} onClick={() => onSelect(it)}>
           <span className={styles.railLabel}>{it.label}</span>
           {it.sub && <small className={styles.dim} title={plain(it.sub).title}>{plain(it.sub).text}</small>}
           {/* T-2152: Ready to take / Watch only say why, in the Desk's words */}
@@ -106,7 +115,7 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
     ))}
   </ul>;
   return (
-    <nav className={`${styles.rail} ${styles.side}`} aria-label="Symbols" data-side="rail"
+    <SideNav label="Symbols" className={`${styles.rail} ${styles.side}`} data-side="rail"
       onPointerEnter={() => setHeldSections(current => current || sections)} onPointerLeave={release}
       onFocusCapture={() => setHeldSections(current => current || sections)}
       onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget)) setHeldSections(null); }}>
@@ -120,7 +129,7 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
       {listError && <div data-testid="live-chart-list-error"><ErrorState what={listError.what} message={listError.message} lastGood={listError.at}
         onRetry={listError.retry} detail={listError.detail} /></div>}
       {listLoading ? <p className={styles.dim} role="status" data-testid="live-chart-list-loading">Loading the Desk list…</p> : tail.map(section)}
-    </nav>
+    </SideNav>
   );
 }
 

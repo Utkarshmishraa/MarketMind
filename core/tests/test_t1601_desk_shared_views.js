@@ -18,7 +18,7 @@ test('Review views: results by day, why no alert, flaws, alert history, and watc
   assert.equal(out.blocks[0].t, 'banner');
   const list = out.blocks.find(b => b.t === 'rlist');
   assert.equal(list.items[0].summary[1].text, 'NIFTY26OCT25100CE');
-  assert.match(list.items[0].summary.find(c => c.href).href, /^\/market-insight\?view=pvo&index=NIFTY/);
+  assert.match(list.items[0].summary.find(c => c.href).href, /^\/chart\?symbol=NIFTY&kind=index&contract=NIFTY26OCT25100CE/);   // Part 9: one path
   assert.equal(list.items[1].t, 'fold');
   assert.equal(list.items[1].summary, '1 idea never reached an entry (no result)');
   const quiet = R.quietView({families: [{family: 'PULLBACK', ideas: 4, alerted: 1, held: 3, gate: {verdict: 'HOLD'}, verdict: 'held'}], as_of: '2026-10-16T11:30:00+05:30'}, '2026-10-16');
@@ -39,7 +39,9 @@ test('Review views: results by day, why no alert, flaws, alert history, and watc
   assert.equal(R.flawsView({status: 'EMPTY', reason: 'none yet'}).blocks[0].text, 'Not available yet: none yet');
   const al = R.alertsView({count: 1, by_tier: {critical: 1}, items: [{event_at: '2026-10-16T11:29:00+05:30', tier: 'critical', event_type: 'STOP_HIT', tradingsymbol: 'X', shown: true, capped: true, summary: 's'}]}, 10);
   assert.equal(al.capText, 'Alerts/day cap: 10 (change it in the ? menu; your own-trade alerts are never capped)');
-  assert.deepEqual(al.blocks[0].rows[0], ['11:29', 'critical', 'stop hit', 'X', 'shown · capped', 's']);
+  // Part 9: the last cell opens the alert on Charts at its time (the one alert link)
+  assert.deepEqual(al.blocks[0].rows[0], ['11:29', 'critical', 'stop hit', 'X', 'shown · capped', 's',
+    {href: '/chart?symbol=X&kind=stock&tf=5minute&date=2026-10-16&at=2026-10-16T05%3A59%3A00.000Z&replay=stop+hit', text: 'Chart ›'}]);
   assert.equal(R.alertsCsvHref('/api/ideas', '2026-10-16'), '/api/ideas/alerts/history.csv?date=2026-10-16');
   const w = R.watchingView([{key: 'pick:1', kind: 'pick', name: 'SIMSTK1', sub: 'sub', metric: null, chip: {text: 'WATCHING'}, flags: []}]);
   assert.deepEqual(w.blocks[0].rows[0], ['Pick', {select: 'pick:1', text: 'SIMSTK1'}, 'sub', '—', 'WATCHING']);

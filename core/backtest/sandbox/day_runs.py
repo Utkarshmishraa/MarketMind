@@ -223,16 +223,23 @@ def desk_at(run_id: str, at: datetime, runs: Path | None = None) -> dict:
     finally:
         conn.close()
     items = []
+    times = []
     for row in rows:
         received = _epoch(row.get("received_at"))
+        if received is not None:
+            times.append(received)
         if received is None or received > when:
             continue
         shown = status_at(row, when)
         if shown != "PENDING":
             continue
         items.append({**row, "status": shown, "test": True})
+    # Part 9 (owner 4 Nov 2026, "Test Data shows nothing"): the slider opened at the window's start, before the run's first
+    # row, so the Desk drew an empty TEST queue with no reason. The answer now says how many rows the run recorded and when
+    # its first one came, so the Desk opens there and an empty instant says why.
+    first = datetime.fromtimestamp(min(times), timezone.utc).isoformat() if times else None
     return {"mode": "REPLAY", "test": True, "label": LABEL, "run_id": run_id, "session": status.get("session"),
-            "at": at.isoformat(), "items": items}
+            "at": at.isoformat(), "items": items, "rows_total": len(rows), "first_at": first}
 
 
 # ----------------------------------------------------------------------------- the jobs worker

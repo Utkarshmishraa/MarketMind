@@ -1044,7 +1044,10 @@
     const trackerDown = m.active == null && Boolean(src.monitor);
     // T-612 (Q2 / Q4): open positions only; a closed (or closing) leg leaves the desk for Personal trades
     (m.active || []).filter(r => !r.closing).forEach(r => rows.push(positionRow(r, now, phase)));
-    (m.waiting || []).forEach(w => rows.push(waitingRow(w, ideasById)));
+    // Part 9 (owner 4 Nov 2026: "never mix test records into live screens"): with TEST data on, the idea lanes hold only
+    // the run's (SIMULATED) rows: today's live waiting, ended and watch-only ideas stay off them (your open trades and their
+    // CRITICAL alerts stay, so a stop is never hidden by TEST)
+    if (!o.test) (m.waiting || []).forEach(w => rows.push(waitingRow(w, ideasById)));
     // T-1563: held cards with their family's backtest values; T-2128: every card with the body's shared market-wide facts
     const q = o.test ? src.testQueue : joinBacktestFamilies(joinSharedFacts(m)).queue;
     const tctx = {...ctx, test: Boolean(o.test)};
@@ -1070,9 +1073,9 @@
     // T-1348 / T-863: Waiting for entry never repeats a contract or an idea that has a row above (or a notice row there)
     const taken = new Set();
     rows.forEach(r => { if (r.symbol) taken.add(String(r.symbol)); if (r.ideaId) taken.add(`idea:${r.ideaId}`); });
-    const ended = endedRows({monitor: m, history: src.history, ideas: src.ideas, rows}, now);
+    const ended = o.test ? [] : endedRows({monitor: m, history: src.history, ideas: src.ideas, rows}, now);
     ended.forEach(r => { if (r.ideaId) taken.add(`idea:${r.ideaId}`); });   // an idea that ended is not waiting for its entry
-    rows.push(...entryWaitRows({queueWatch: q?.watch, ideas: src.ideas, taken}, tctx), ...ended);
+    rows.push(...entryWaitRows({queueWatch: q?.watch, ideas: o.test ? [] : src.ideas, taken}, tctx), ...ended);
     const reviewRows = watchingRows({picks: src.picks, observed: src.observed}, tctx);   // Desk › Watching
     // T-870 / T-872: every idea row carries its family's basis and measured edge (new optional field; display only).
     // Waiting / paper / ended rows carry it when their family is known.
@@ -1149,7 +1152,8 @@
         else if (o.testError) empty = `TEST data unavailable: ${o.testError}. Nothing is inferred.`;
         // T-1946: no finished run to show: why (useDeskTest testNoRun: the last run's failure in words) and how to start one
         else if (!src.testQueue) { empty = o.testNoRun || 'No finished Test-a-day run yet. To start one: Backtest › Test a day, pick a recorded day and press Run this day.'; title = `${def.title} · no finished Test-a-day run`; }
-        else if (!src.testQueue.day) empty = 'No TEST rows in this run at this time.';
+        // Part 9: an empty instant says why (no idea yet and when the first came, or all decided), with the run's day
+        else if (!src.testQueue.day) empty = o.testEmpty || 'TEST DATA (SIMULATED) · no TEST rows in this run at this time. Move the TEST time.';
         const tq = src.testQueue;
         if (tq?.day && !tq.today) title = `${def.title} · TEST of ${dayLabel(tq.day)} (latest replay; none today)`;
         else if (tq?.day) title = `${def.title} · TEST of today`;

@@ -72,10 +72,10 @@ export async function mockDeskList(page: Page, src: {positions?: any[]; ideas?: 
 }
 /** Opens a Desk-list row on the Charts rail by its text, in one lane (desk-active = My trades, desk-decide = Ready to take, desk-watch = Watch only ...). */
 export async function openDeskRow(page: Page, text: string, laneId = 'desk-decide') {
-  const lane = page.locator(`nav[aria-label="Symbols"] details[data-rail="${laneId}"]`);
+  const lane = page.locator(`nav[aria-label="Symbols"] section[data-rail="${laneId}"]`);   // Part 9: a SideNav section
+  await expect(lane).toBeAttached({timeout: 30_000});
+  if ((await lane.getAttribute('data-open')) !== 'true') await lane.locator(':scope > [data-testid="rail-head"]').click();
   const button = lane.locator('button').filter({hasText: text}).first();
-  await expect(button).toBeAttached({timeout: 30_000});
-  if (!(await lane.evaluate(el => (el as HTMLDetailsElement).open))) await lane.locator(':scope > summary').click();
   await button.click();
 }
 
