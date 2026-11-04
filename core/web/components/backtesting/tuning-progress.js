@@ -4,9 +4,9 @@
 // bars, core/backtest/study_results.py). Pure: no fetch, no clock; every figure and verdict comes from the server.
 // Faces are glance rows (a short label, a 1-3 word answer); the sentence is the row's tooltip and drawer.
 import {changeWords} from './research-loop';
+import {percentOf} from '@/lib/ui-core/money.js';
 
 const r = v => (typeof v === 'number' && Number.isFinite(v) ? `${v >= 0 ? '+' : ''}${v.toFixed(2)} R` : 'unknown');
-const pct = v => (typeof v === 'number' && Number.isFinite(v) ? `${Math.round(v * 100)}%` : '?');
 const name = (family, side) => `${String(family || '').replace(/_/g, ' ').toLowerCase().replace(/^./, c => c.toUpperCase())} ${side || ''}`.trim();
 const VERDICT = {SUPPORTED: ['Supported', 'info'], 'NOT PROVEN': ['Not proven', 'watch'], CANDIDATE: ['Candidate', 'act']};
 const verdict = v => VERDICT[v] || [String(v || 'Unknown'), 'unknown'];
@@ -29,14 +29,14 @@ export function studyRow(s) {
   } else if (s.kind === 'preregistered') {
     for (const f of s.families || []) {
       for (const [id, x] of Object.entries(f.rule_sets || {})) {
-        lines.push(`${name(f.family, f.side)} · ${x.primary ? 'main test' : 'check'} ${id}: holdout ${r(x.holdout_r_session)} per session (t ${x.holdout_t ?? '?'}, ${x.holdout_trades ?? '?'} trades), development ${r(x.dev_r_session)}; test years positive ${pct(x.folds_positive_share)} → ${verdict(x.verdict)[0].toLowerCase()}.`);
+        lines.push(`${name(f.family, f.side)} · ${x.primary ? 'main test' : 'check'} ${id}: holdout ${r(x.holdout_r_session)} per session (t ${x.holdout_t ?? '?'}, ${x.holdout_trades ?? '?'} trades), development ${r(x.dev_r_session)}; test years positive ${percentOf(x.folds_positive_share)} → ${verdict(x.verdict)[0].toLowerCase()}.`);
       }
     }
   } else if (s.kind === 'ema_cross') {
     const p = s.pairs_20_vs_21 || {};
     lines.push(`${s.supported} of ${s.variants} variants passed the bar set before the study ran.`);
     lines.push(`9/20 against 9/21 on the newest years: 9/20 better in ${p.slow_20_better ?? 0}, 9/21 better in ${p.slow_21_better ?? 0} of ${(p.slow_20_better ?? 0) + (p.slow_21_better ?? 0) + (p.same ?? 0)} pairs; neither holds up.`);
-    if (s.best) lines.push(`Best on the newest years: ${s.best.variant} at ${r(s.best.oos_r)} per trade, but ${r(s.best.selection_r)} in the earlier years (${pct(s.best.positive_years)} of them positive) → ${verdict(s.best.verdict)[0].toLowerCase()}.`);
+    if (s.best) lines.push(`Best on the newest years: ${s.best.variant} at ${r(s.best.oos_r)} per trade, but ${r(s.best.selection_r)} in the earlier years (${percentOf(s.best.positive_years)} of them positive) → ${verdict(s.best.verdict)[0].toLowerCase()}.`);
   }
   const sentence = `${s.title} (${s.ran}): ${word.toLowerCase()}.${s.rules ? ` Ran on ${s.rules}.` : ''} ${s.label || ''}`.trim();
   return {key: `study-${s.id}`, testId: 'tuning-study', label: `${s.ran} ${s.kind === 'ema_cross' ? 'EMA 9/20 vs 9/21' : s.kind === 'param_search' ? 'Staged search' : 'Staged targets'}`,
