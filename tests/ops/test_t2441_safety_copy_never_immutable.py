@@ -3,7 +3,8 @@ number"). Root cause in the copy tool: on the read-only mount, when a WAL databa
 (its writer's connections came and went), volume_copy._ro fell back to `immutable=1` and read the main file with no
 locks while market-data checkpointed into it. In session (safety) a database is now never read immutable: it is
 SKIPPED with its reason and the run is not ok. The offline migration (stack stopped) still may. These tests fail on the
-old code. The read-only mount is simulated: the lock-taking read-only open of one database fails as it does there."""
+old code. 4 Nov follow-up: such a database is byte-copied when provably unchanged during the copy (stable_copy),
+skipped otherwise. The read-only mount is simulated: the lock-taking read-only open of one database fails as it does there."""
 from __future__ import annotations
 
 import importlib.util
@@ -57,21 +58,65 @@ def _volumes(tmp_path: Path) -> Path:
     return root
 
 
-def test_in_session_a_database_without_wal_files_is_skipped_never_read_immutable(tmp_path, monkeypatch):
+def _touch_during_copy(monkeypatch, tool, name: str) -> None:
+    """A service writes `name` while its bytes are copied (its modification time moves on every copy)."""
+    real = tool.shutil.copyfile
+
+    def copyfile(src, dst, *a, **k):
+        out = real(src, dst, *a, **k)
+        if name in str(src):
+            st = os.stat(src)
+            os.utime(src, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+        return out
+
+    monkeypatch.setattr(tool.shutil, "copyfile", copyfile)
+
+
+def test_in_session_a_database_without_wal_files_that_changes_is_skipped_never_read_immutable(tmp_path, monkeypatch):
     tool = _tool()
     root, dest = _volumes(tmp_path), tmp_path / "safety"
     opened = _read_only_mount(monkeypatch, tool, "snapshots.db")
+    _touch_during_copy(monkeypatch, tool, "snapshots.db")
     code, report = tool.safety(root, dest, keep=3, since=0, now=NOW)
     assert not any("immutable" in uri for uri in opened), opened
     assert code == 1 and report["ok"] is False
     assert [s["path"] for s in report["skipped_databases"]] == ["insight-data-state/snapshots.db"]
     assert "never read immutable" in report["skipped_databases"][0]["reason"]
+    assert "changed during a byte copy" in report["skipped_databases"][0]["reason"]
     assert any(p.startswith("insight-data-state/snapshots.db: SKIPPED") for p in report["problems"])
     out = dest / "20261030-1200"
     assert not (out / "insight-data-state" / "snapshots.db").exists()        # no torn copy
     assert not (out / "COMPLETE").exists()                                   # never silently ok
+    assert not (out / tool.STAGE).exists()                                   # no staged bytes left behind
     assert json.loads((out / "report.json").read_text())["skipped_databases"]
     assert (out / "tracker-state" / "tracker.sqlite3").is_file()            # the readable databases are still copied
+
+
+def test_in_session_an_unchanged_database_without_wal_files_is_byte_copied_and_verified(tmp_path, monkeypatch):
+    """2-4 Nov 2026: all 21 hourly safety copies failed on aiad.sqlite3, news.sqlite3 and instrument_master.sqlite3
+    (WAL databases no service held open). Unchanged during the copy, such a file is complete: copied, never immutable."""
+    tool = _tool()
+    root, dest = _volumes(tmp_path), tmp_path / "safety"
+    opened = _read_only_mount(monkeypatch, tool, "v/insight-data-state/snapshots.db")   # the live mount only
+    code, report = tool.safety(root, dest, keep=3, since=0, now=NOW)
+    assert not any("immutable" in uri for uri in opened), opened
+    assert code == 0 and report["ok"] and report["skipped_databases"] == [], report
+    assert report["stable_copies"] == ["insight-data-state/snapshots.db"]
+    out = dest / "20261030-1200"
+    assert (out / "COMPLETE").exists() and not (out / tool.STAGE).exists()
+    copy = sqlite3.connect(out / "insight-data-state" / "snapshots.db")
+    assert copy.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    assert copy.execute("SELECT COUNT(*) FROM t").fetchone()[0] == 7
+    assert copy.execute("PRAGMA journal_mode").fetchone()[0] == "delete"    # one self-contained file
+    copy.close()
+
+
+def test_a_database_with_a_wal_file_is_never_byte_copied(tmp_path):
+    tool = _tool()
+    db = tmp_path / "x.db"
+    _db(db, 3)
+    (tmp_path / "x.db-wal").write_bytes(b"")
+    assert tool.stable_copy(db, tmp_path / "stage" / "x.db") is None
 
 
 def test_in_session_a_readable_wal_database_is_still_copied_and_verified(tmp_path):
