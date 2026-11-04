@@ -176,7 +176,7 @@ def test_by_timeframe_rows_prefer_the_newest_night_then_the_committed_study_and_
     assert tf["label"] == "MODELLED / RESEARCH"
     assert {(x["timeframe"], x["source"]) for x in tf["timeframes"]} == {("30m", "study 2026-11-05"), ("D", "nightly 2026-11-06")}
     rows30 = [r for r in tf["rows"] if r["timeframe"] == "30m"]
-    assert len([r for r in rows30 if not r["live_family"]]) == tp.TOP_PER_TIMEFRAME
+    assert len([r for r in rows30 if not r["live_family"]]) == 8
     assert [r["variant"] for r in rows30 if r["live_family"]] == ["LIVE|STAGED_BREAKOUT CE|30m"]
     assert set(rows30[0]) >= {"timeframe", "variant", "status", "selection_r", "oos_r", "label", "source"}
     assert [r["variant"] for r in tf["rows"] if r["timeframe"] == "D"] == ["NIFTY BANK|ST(7,4)|D"]

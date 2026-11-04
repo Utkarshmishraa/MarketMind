@@ -51,9 +51,7 @@ def _decisions(cfgs: dict, decided: dict) -> dict:
 
 
 TIMEFRAMES = ("5m", "15m", "30m", "60m", "D")
-TOP_PER_TIMEFRAME = 8     # the matrix's best rows per timeframe on the card (every live-family row is kept)
 TIMEFRAME_LABEL = "MODELLED / RESEARCH"
-_RANK = {"SUPPORTED": 0, "PROMISING": 1, "NOT PROVEN": 2}
 
 
 def _compact(r: dict, source: str) -> dict:
@@ -65,12 +63,13 @@ def _compact(r: dict, source: str) -> dict:
             "label": TIMEFRAME_LABEL}
 
 
-def timeframe_rows(bodies: list[dict], studies: list[dict]) -> dict:
+def timeframe_rows(bodies: list[dict], studies: list[dict], top: int = 8) -> dict:
     """T-2770: the strategy matrix by timeframe for the Tuning and Performance cards: per timeframe the newest nightly
     slice (research_loop body ``matrix``), else the newest committed strategy_matrix study; the best rows by the
     pre-registered ranking (status, then selection mean net R; out of sample never chooses) plus every live-family row
-    (the live families' signal re-sampled on that timeframe). MODELLED / RESEARCH: the live cards keep their own
-    5-minute evidence."""
+    (the live families' signal re-sampled on that timeframe); ``top`` = the matrix rows per timeframe on the card.
+    MODELLED / RESEARCH: the live cards keep their own 5-minute evidence."""
+    from backtest.tools.strategy_matrix_study import STATUS_ORDER   # the pre-registered ranking
     picked: dict[str, tuple[str, list]] = {}
     for body in bodies:   # newest first
         for s in ((body.get("matrix") or {}).get("timeframes") or []):
@@ -88,9 +87,9 @@ def timeframe_rows(bodies: list[dict], studies: list[dict]) -> dict:
         if tf not in picked:
             continue
         source, mine = picked[tf]
-        ranked = sorted(mine, key=lambda r: (_RANK.get(r.get("status"), 3),
+        ranked = sorted(mine, key=lambda r: (STATUS_ORDER.get(r.get("status"), len(STATUS_ORDER)),
                                              -((r.get("selection") or {}).get("mean_net_r") or -9)))
-        keep = [r for r in ranked if not r.get("live_family")][:TOP_PER_TIMEFRAME] + [r for r in ranked
+        keep = [r for r in ranked if not r.get("live_family")][:top] + [r for r in ranked
                                                                                      if r.get("live_family")]
         rows += [_compact(r, source) for r in keep]
         counts.append({"timeframe": tf, "source": source, "variants": len(mine),
