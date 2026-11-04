@@ -1,0 +1,157 @@
+"""The news tagger's stock names, built from the traded universe (T-2775).
+
+Before: the tagger knew the fixed STATIC_KEYWORD_MAP only (about 52 stocks, so 27% of ideas could ever get news; the
+5 Nov 2026 news-impact study) with stale entries (ZOMATO is now ETERNAL; TATAMOTORS was demerged).
+
+Now one source: Kite's daily instrument list as the market-data service serves it (``/api/market/instruments/NFO`` and
+``/NSE``, the list it loads once a day; read-only, no credentials). The traded universe is every stock underlying of
+the NFO list (the same Kite F&O list the ideas service reads); each stock's names come from the NSE list's ``name``
+column (the company name). Curated aliases of STATIC_KEYWORD_MAP ("maruti", "l&t") stay only for a symbol in that
+universe, so a stale symbol drops out by itself; market and asset names (indices, gold, crude) always stay.
+
+The map is written to ``<AIAD data dir>/news_universe.json`` (or AIAD_NEWS_UNIVERSE_FILE) in the shape
+``aiad.news.sources`` already reads, refreshed at most once a day by the news job. Without the market-data address
+(AIAD_MARKET_DATA_URL), or when it fails, the last good file stays and with none the static list is used: the AI service
+never needs core to run.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import urllib.request
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from aiad.news import sources
+
+log = logging.getLogger(__name__)
+
+SCHEMA = "aiad.news.universe.v1"
+URL_ENV = "AIAD_MARKET_DATA_URL"
+REFRESH_AFTER = timedelta(hours=20)
+# An index underlying of the NFO list is not a company (its news names are the market names below).
+INDEX_UNDERLYINGS = {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "SENSEX", "BANKEX"}
+# Words dropped to get a company's short name ("bata india limited" -> "bata"), as the server builder did (T-1631).
+_STOP = {"limited", "ltd", "india", "industries", "corporation", "corp", "company", "enterprises", "holdings", "group",
+         "and", "the", "of", "private", "public", "pvt", "co", "inc", "plc"}
+# A short name that is one of these words alone names a sector, not a company ("bank" from "Bank of India").
+_GENERIC = {"bank", "power", "finance", "financial", "capital", "steel", "energy", "gas", "oil", "life", "insurance",
+            "motors", "auto", "pharma", "pharmaceuticals", "labs", "laboratories", "cement", "cements", "chemicals",
+            "finserv", "services", "systems", "technologies", "tech", "infra", "electric", "electricals", "housing",
+            "realty", "estate", "foods", "metals", "mining", "ports", "global", "national", "indian", "new", "general",
+            "united", "international", "hindustan", "bharat", "state"}
+
+Fetch = Callable[[str], list[dict]]
+
+
+def _asset_names() -> list[tuple[str, str]]:
+    """Market and asset names of the static list (indices, global markets, commodities): never a stock."""
+    start = next(i for i, (k, _) in enumerate(sources.STATIC_KEYWORD_MAP) if k == "nifty 50")
+    return list(sources.STATIC_KEYWORD_MAP[start:])
+
+
+def company_names(name: str) -> list[str]:
+    """The names a story uses for a company: its full name and its name without filler words, never one generic word."""
+    full = re.sub(r"\s+", " ", re.sub(r"[.,()]", " ", str(name or "").lower())).strip()
+    words = full.split()
+    while words and words[-1] in {"limited", "ltd"}:
+        words.pop()
+    out: list[str] = []
+    for candidate in (" ".join(words), " ".join(w for w in words if w not in _STOP)):
+        if len(candidate) < 3 or candidate in out:
+            continue
+        if " " not in candidate and candidate in _GENERIC:
+            continue
+        out.append(candidate)
+    return out
+
+
+def traded_stocks(nfo_rows: list[dict]) -> set[str]:
+    """Every stock underlying of the Kite NFO list (futures and options), indices excluded."""
+    names = {str(r.get("name") or "").strip().upper() for r in nfo_rows
+             if str(r.get("segment") or "").upper() in {"NFO-FUT", "NFO-OPT"}}
+    names.discard("")
+    return names - INDEX_UNDERLYINGS
+
+
+def build_keyword_map(nfo_rows: list[dict], nse_rows: list[dict]) -> list[tuple[str, str]]:
+    """(name, symbol) pairs for the tagger: company names of every traded stock, its curated aliases, the asset names.
+    A name two traded companies share tags neither (untagged is better than wrong)."""
+    stocks = traded_stocks(nfo_rows)
+    company = {str(r.get("tradingsymbol") or "").strip().upper(): str(r.get("name") or "")
+               for r in nse_rows if str(r.get("instrument_type") or "EQ").upper() == "EQ"
+               and str(r.get("segment") or "NSE").upper() == "NSE"}
+    owners: dict[str, set[str]] = {}
+    for symbol in sorted(stocks):
+        for kw in company_names(company.get(symbol, "")):
+            owners.setdefault(kw, set()).add(symbol)
+    assets = _asset_names()
+    asset_keys = {k for k, _ in assets}
+    for kw, symbol in sources.STATIC_KEYWORD_MAP:
+        if kw not in asset_keys and symbol in stocks:
+            owners.setdefault(kw, set()).add(symbol)
+    pairs = [(kw, next(iter(syms))) for kw, syms in owners.items() if len(syms) == 1 and kw not in asset_keys]
+    pairs += assets
+    return sorted(pairs, key=lambda kv: (-len(kv[0]), kv[0]))
+
+
+def path() -> Path:
+    override = os.environ.get("AIAD_NEWS_UNIVERSE_FILE", "").strip()
+    if override:
+        return Path(override)
+    from aiad.storage.db import default_data_dir
+    return default_data_dir() / "news_universe.json"
+
+
+def _http_fetch(base_url: str) -> Fetch:
+    from aiad.intelligence.connectors.mia import validate_base_url   # private-network service names only
+    base = validate_base_url(base_url)
+
+    def fetch(exchange: str) -> list[dict]:
+        with urllib.request.urlopen(f"{base}/api/market/instruments/{exchange}", timeout=30) as resp:  # noqa: S310
+            rows = json.loads(resp.read().decode("utf-8")).get("instruments")
+        if not isinstance(rows, list) or not rows:
+            raise ValueError(f"market-data returned no {exchange} instruments")
+        return rows
+    return fetch
+
+
+def _built_at(target: Path) -> datetime | None:
+    try:
+        return datetime.fromisoformat(json.loads(target.read_text(encoding="utf-8"))["built_at"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def refresh(now: datetime | None = None, *, fetch: Fetch | None = None, force: bool = False) -> dict:
+    """Rebuild the file when it is missing or older than REFRESH_AFTER. Never raises: a failure keeps the last file."""
+    now = now or datetime.now(UTC)
+    target = path()
+    built = _built_at(target)
+    if not force and built is not None and now - built < REFRESH_AFTER:
+        return {"status": "FRESH", "built_at": built.isoformat()}
+    base = os.environ.get(URL_ENV, "").strip()
+    if fetch is None and not base:
+        return {"status": "SKIPPED", "reason": f"{URL_ENV} is not set; the tagger keeps its current list"}
+    try:
+        get = fetch or _http_fetch(base)
+        nfo, nse = get("NFO"), get("NSE")
+        stocks = traded_stocks(nfo)
+        if not stocks:
+            raise ValueError("the NFO list names no stock underlying")
+        keyword_map = build_keyword_map(nfo, nse)
+        payload = {"schema": SCHEMA, "built_at": now.isoformat(), "source": "Kite instrument list via market-data",
+                   "traded_stocks": len(stocks), "keyword_ticker_map": [list(p) for p in keyword_map],
+                   "india_feed_queries": list(sources.DEFAULT_INDIA_QUERIES)}
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, target)
+    except Exception as exc:  # noqa: BLE001 - the last good list stays; reported, never a crash of the news run
+        log.warning("news_universe_refresh_failed error=%s", type(exc).__name__)
+        return {"status": "ERROR", "error": f"{type(exc).__name__}: {str(exc)[:160]}"}
+    return {"status": "OK", "built_at": payload["built_at"], "traded_stocks": len(stocks),
+            "keywords": len(keyword_map)}

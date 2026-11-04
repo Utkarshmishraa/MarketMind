@@ -190,38 +190,94 @@ def test_trend_detects_a_steady_uptrend(config):
 
 # ---- news as-of ------------------------------------------------------------------------------------------
 
-def _news_db(path, rows):
+def _at(day, h, m=0):
+    return datetime(2026, 10, day, h, m, tzinfo=IST).astimezone().isoformat()
+
+
+def _news_store(path, stories, runs=(), prunes=()):
+    """A fixture of the AI news store (aiad.news.store schema subset): stories = (key, ingested_at, symbols)."""
     conn = sqlite3.connect(path)
-    conn.execute("CREATE TABLE news_history (id INTEGER PRIMARY KEY, item_id TEXT, captured_at TEXT, "
-                 "capture_date TEXT, title TEXT, signal TEXT, ticker_tags TEXT)")
-    conn.executemany("INSERT INTO news_history (item_id, captured_at, capture_date, title, signal, ticker_tags) "
-                     "VALUES (?,?,?,?,?,?)", rows)
+    conn.executescript("""
+        CREATE TABLE news_items (dedup_key TEXT PRIMARY KEY, published_at TEXT, ingested_at TEXT NOT NULL,
+            last_seen_at TEXT NOT NULL, region TEXT NOT NULL, source_count INTEGER NOT NULL,
+            market_cap_bucket TEXT NOT NULL, rag_indexed INTEGER NOT NULL DEFAULT 0, payload_json TEXT NOT NULL);
+        CREATE TABLE news_runs (run_at TEXT PRIMARY KEY, status TEXT NOT NULL, source_ok INTEGER NOT NULL,
+            source_total INTEGER NOT NULL, raw INTEGER NOT NULL, stored INTEGER NOT NULL, new INTEGER NOT NULL,
+            errors_json TEXT NOT NULL);
+        CREATE TABLE news_retention_runs (run_at TEXT PRIMARY KEY, window_days INTEGER NOT NULL,
+            rows_before INTEGER NOT NULL, rows_after INTEGER NOT NULL, pruned INTEGER NOT NULL,
+            kept_company_events INTEGER NOT NULL);""")
+    conn.executemany("INSERT INTO news_items VALUES (?, NULL, ?, ?, 'IN', 1, 'LARGE', 0, ?)",
+                     [(k, at, at, json.dumps({"dedup_key": k, "symbols": list(s)})) for k, at, s in stories])
+    conn.executemany("INSERT INTO news_runs VALUES (?, ?, 1, 1, 1, 1, 1, '[]')", list(runs))
+    conn.executemany("INSERT INTO news_retention_runs VALUES (?, ?, 10, 9, ?, 0)", list(prunes))
     conn.commit()
     conn.close()
 
 
-def test_news_counts_only_stories_captured_by_the_signal(tmp_path, config):
-    db = tmp_path / "news.db"
-    utc = lambda h, m=0: datetime(2026, 10, 1, h, m, tzinfo=IST).astimezone().isoformat()  # noqa: E731
-    _news_db(db, [("x0", utc(0, 5), "2026-10-01", "t", "INFORMATION", "OTHER"),
-                  ("a1", utc(10, 0), "2026-10-01", "t", "INFORMATION", "AAA,BBB"),
-                  ("a1", utc(10, 30), "2026-10-01", "t", "INFORMATION", "AAA,BBB"),   # recapture: first time counts
-                  ("a2", utc(10, 59), "2026-10-01", "t", "INFORMATION", "AAA"),
-                  ("a3", utc(11, 1), "2026-10-01", "t", "INFORMATION", "AAA")])       # after the signal
+def _store_config(config, db, monkeypatch):
+    monkeypatch.delenv("AIAD_NEWS_DB", raising=False)
     config["news"]["databases"] = [str(db)]
-    news = NewsFeatures.from_store(config)
+    return config
+
+
+def test_news_counts_only_stories_captured_by_the_signal(tmp_path, config, monkeypatch):
+    db = tmp_path / "news.sqlite3"
+    _news_store(db, [("x0", _at(1, 0, 5), ["OTHER"]),
+                     ("a1", _at(1, 10, 0), ["AAA", "BBB"]),
+                     ("a2", _at(1, 10, 59), ["aaa"]),
+                     ("a3", _at(1, 11, 1), ["AAA"]),           # captured after the signal: never used
+                     ("z9", _at(1, 15, 0), [])])
+    news = NewsFeatures.from_store(_store_config(config, db, monkeypatch))
     out = news.features("AAA", SIGNAL_AT)
     assert out["news_status"] == OK and out["news_count_short"] == 2.0
     assert out["news_count_long"] is None          # 24 h window starts before coverage -> incomplete, not zero
+    assert news.features("CCC", SIGNAL_AT)["news_count_short"] == 0.0     # covered and quiet: a real zero
     assert news.features("AAA", datetime(2026, 9, 30, 15, 0, tzinfo=IST))["news_status"] == NO_COVERAGE
     assert out["news_sentiment"] is None
-    assert db.stat().st_size > 0 and sqlite3.connect(db).execute("SELECT COUNT(*) FROM news_history").fetchone()[0] == 5
+    assert sqlite3.connect(db).execute("SELECT COUNT(*) FROM news_items").fetchone()[0] == 5   # never written
 
 
-def test_news_store_missing_is_unavailable(tmp_path, config):
-    config["news"]["databases"] = [str(tmp_path / "absent.db")]
-    out = NewsFeatures.from_store(config).features("AAA", SIGNAL_AT)
-    assert out["news_status"] == UNAVAILABLE and out["news_count_short"] is None
+def test_t2780_a_signal_after_the_store_stopped_is_not_covered_never_zero(tmp_path, config, monkeypatch):
+    """T-2780: the old store stopped on 22 Oct and every later signal read '0 stories, OK'. After the store's last
+    capture (newest story or successful run) a signal is NOT_COVERED with no counts."""
+    db = tmp_path / "news.sqlite3"
+    _news_store(db, [("a1", _at(20, 10), ["AAA"]), ("a2", _at(22, 9, 30), ["BBB"])],
+                runs=[(_at(22, 10, 0), "OK"), (_at(22, 10, 15), "ERROR")])
+    news = NewsFeatures.from_store(_store_config(config, db, monkeypatch))
+    assert news.coverage_end == datetime(2026, 10, 22, 10, 0, tzinfo=IST)   # the last OK run, after the last story
+    late = news.features("AAA", datetime(2026, 10, 26, 11, 0, tzinfo=IST))
+    assert late == {"news_count_short": None, "news_count_long": None, "news_status": "NOT_COVERED",
+                    "news_sentiment": None}
+    assert news.features("BBB", datetime(2026, 10, 22, 9, 59, tzinfo=IST))["news_count_short"] == 1.0
+
+
+def test_news_coverage_starts_after_a_retention_prune_that_removed_stories(tmp_path, config, monkeypatch):
+    db = tmp_path / "news.sqlite3"
+    _news_store(db, [("a1", _at(1, 9), ["AAA"]), ("a2", _at(20, 9), ["AAA"])],
+                prunes=[(_at(25, 10), 10, 1), (_at(26, 10), 3, 0)])    # only a prune that removed rows counts
+    news = NewsFeatures.from_store(_store_config(config, db, monkeypatch))
+    assert news.coverage_start == datetime(2026, 10, 15, 10, tzinfo=IST)
+    assert news.features("AAA", datetime(2026, 10, 10, 11, tzinfo=IST))["news_status"] == NO_COVERAGE
+
+
+def test_the_old_server_news_db_and_a_missing_store_are_unavailable(tmp_path, config, monkeypatch):
+    old = tmp_path / "news.db"
+    conn = sqlite3.connect(old)
+    conn.execute("CREATE TABLE news_history (id INTEGER PRIMARY KEY, item_id TEXT, captured_at TEXT, ticker_tags TEXT)")
+    conn.commit()
+    conn.close()
+    for path in (old, tmp_path / "absent.sqlite3"):
+        out = NewsFeatures.from_store(_store_config(config, path, monkeypatch)).features("AAA", SIGNAL_AT)
+        assert out["news_status"] == UNAVAILABLE and out["news_count_short"] is None
+
+
+def test_the_news_store_override_is_the_ai_store_env(tmp_path, config, monkeypatch):
+    db = tmp_path / "elsewhere.sqlite3"
+    _news_store(db, [("a1", _at(1, 10), ["AAA"])])
+    config["news"]["databases"] = [str(tmp_path / "absent.sqlite3")]
+    monkeypatch.setenv("AIAD_NEWS_DB", str(db))
+    assert NewsFeatures.from_store(config).features("AAA", datetime(2026, 10, 1, 10, 0, tzinfo=IST))["news_status"] == OK
 
 
 # ---- dataset ------------------------------------------------------------------------------------------

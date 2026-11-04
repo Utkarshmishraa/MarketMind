@@ -71,6 +71,11 @@ def add_trading_days(start: date, n: int, holidays: set[str]) -> date:
     return day
 
 
+def _session_after(day: date, holidays: set[str], schedule=None) -> date:
+    """T-2777: the first session after a results date (the one session counting rule, shared.session)."""
+    return shared.session.next_session(day, holidays, schedule)
+
+
 def fresh_since(now: datetime, holidays: set[str], schedule=None) -> datetime:
     """The close of the trading session before today (IST): a download at or after it is fresh."""
     day = now.astimezone(IST).date() - timedelta(days=1)
@@ -85,7 +90,9 @@ def fresh_since(now: datetime, holidays: set[str], schedule=None) -> datetime:
 def window_for(*, now: datetime, horizon: str | None, kind: str | None, expiry: date | None,
                horizon_sessions: dict[str, int], holidays: set[str]) -> tuple[date, date, str]:
     """(from, to, basis). Options: up to the contract's expiry (an event before expiry moves its premium).
-    FLASH / SHORT_TERM: today plus the horizon's `max_sessions` (config/ideas.yaml). Anything else: today only."""
+    FLASH / SHORT_TERM: today plus the horizon's `max_sessions` (config/ideas.yaml). Anything else: today only.
+    T-2777: a symbol's results dated before ``from`` still flag when the session after them falls inside the window
+    (``evaluate``), so the morning after an after-hours result is annotated; the window's dates stay as returned."""
     today = now.astimezone(IST).date()
     if str(kind or "").upper() == "OPTION" and expiry is not None and expiry >= today:
         return today, expiry, "today to the contract expiry"
@@ -187,9 +194,15 @@ def evaluate(symbol: str | None, start: date, end: date, *, now: datetime, sourc
             (problems if why else usable).append(why or name)
         for name in usable:
             for day, event in stored(name):
-                if event.get("event_type") == "RESULTS" and str(event.get("symbol") or "").upper() == sym \
-                        and start <= day <= end:
-                    hit("RESULTS", day, str(event.get("title") or "Financial results"), name,
+                if event.get("event_type") != "RESULTS" or str(event.get("symbol") or "").upper() != sym:
+                    continue
+                title = str(event.get("title") or "Financial results")
+                if start <= day <= end:
+                    hit("RESULTS", day, title, name, str(event.get("source_url") or ""), sym)
+                elif day < start <= _session_after(day, holidays, schedule) <= end:
+                    # T-2777: results often come during or after market hours, so the next session moves most (2.7x
+                    # a normal day on our data, local-data/reviews/2026-11-05-news-impact.txt): flagged, never blocked
+                    hit("RESULTS", day, f"{title} (the window holds the session after)", name,
                         str(event.get("source_url") or ""), sym)
         # T-848: only the forward event calendar can say "no results in the window". The board-meetings API lists the
         # latest intimations only (20 rows on 17 Oct 2026, vs 410 forward rows in the event calendar), so a failed

@@ -1,16 +1,15 @@
 """News source configuration (T-1159: moved with the collector from MIA's server `market_feed.py` / `market_config.py`).
 
 The publisher list, Google RSS queries, keyword -> NSE symbol map and topic rules are the server's, copied verbatim so
-the AIAD collector tags stories exactly as the server did. The server built a larger Nifty-500 keyword map from NSE
-public CSVs; AIAD reads the same JSON cache when AIAD_NEWS_UNIVERSE_FILE names it (keys `keyword_ticker_map`,
-`india_feed_queries`), otherwise it uses the static lists below (the server's own fallback).
+the AIAD collector tags stories exactly as the server did. T-2775: the stock names now come from the traded universe
+(`aiad.news.universe`: every Kite F&O stock by its company name, written to news_universe.json, keys
+`keyword_ticker_map`, `india_feed_queries`); without that file the static lists below are used, and the static map's
+stock entries are the curated aliases the universe keeps for traded symbols.
 """
 from __future__ import annotations
 
 import json
-import os
 import urllib.parse
-from pathlib import Path
 
 
 def google_rss_url(query: str, hl: str, gl: str, ceid: str) -> str:
@@ -49,7 +48,7 @@ STATIC_KEYWORD_MAP: list[tuple[str, str]] = [
     ("bharti airtel", "BHARTIARTL"), ("adani enterprises", "ADANIENT"),
     ("adani ports", "ADANIPORTS"), ("adani power", "ADANIPOWER"),
     ("power grid", "POWERGRID"), ("ntpc", "NTPC"), ("ongc", "ONGC"),
-    ("coal india", "COALINDIA"), ("tata motors", "TATAMOTORS"),
+    ("coal india", "COALINDIA"),
     ("maruti", "MARUTI"), ("mahindra", "M&M"), ("m&m", "M&M"),
     ("bajaj auto", "BAJAJ-AUTO"), ("bajaj finance", "BAJFINANCE"),
     ("sun pharma", "SUNPHARMA"), ("dr reddy", "DRREDDY"),
@@ -63,7 +62,10 @@ STATIC_KEYWORD_MAP: list[tuple[str, str]] = [
     ("apollo hospitals", "APOLLOHOSP"), ("pidilite", "PIDILITIND"),
     ("dlf", "DLF"), ("godrej properties", "GODREJPROP"),
     ("dmart", "DMART"), ("avenue supermarts", "DMART"),
-    ("zomato", "ZOMATO"), ("nykaa", "FSN"), ("paytm", "PAYTM"),
+    # T-2775: Zomato Ltd is now Eternal Ltd (NSE symbol ETERNAL); "zomato" stays its brand alias, used by the traded
+    # universe only while ETERNAL is on the Kite F&O list. TATAMOTORS no longer trades (demerged): its names come
+    # from the Kite list's company names now, never a hand-made alias.
+    ("zomato", "ETERNAL"), ("nykaa", "FSN"), ("paytm", "PAYTM"),
     ("irfc", "IRFC"), ("irctc", "IRCTC"),
     # Indices & global
     ("nifty 50", "NIFTY50"), ("nifty", "NIFTY50"),
@@ -132,20 +134,30 @@ FACTOR_RULES: list[tuple[str, list[str]]] = [
 ]
 
 
+_cache: dict[str, tuple] = {}
+
+
 def _universe() -> tuple[list[tuple[str, str]], list[str]]:
-    """The keyword map and India queries: the server's NSE cache file when configured and valid, else the static lists."""
-    path = os.environ.get("AIAD_NEWS_UNIVERSE_FILE", "").strip()
-    if path:
-        try:
-            data = json.loads(Path(path).read_text(encoding="utf-8"))
-            # T-1631: the server's builder no longer writes first-word shorthands ("indian", "bank"); its list is trusted.
-            keywords = [(str(k).strip().lower(), str(v).strip()) for k, v in data["keyword_ticker_map"]
-                        if str(k).strip() and str(v).strip()]
-            queries = [str(q) for q in data["india_feed_queries"] if str(q).strip()]
-            if keywords and queries:
-                return keywords, queries
-        except (OSError, ValueError, KeyError, TypeError):
-            pass
+    """The keyword map and India queries: the traded-universe file (T-2775, aiad.news.universe: AIAD_NEWS_UNIVERSE_FILE,
+    else <AIAD data dir>/news_universe.json) when present and valid, else the static lists. Re-read only when the file
+    changes (every news read re-checks its tags)."""
+    from aiad.news import universe
+    path = universe.path()
+    try:
+        stat = path.stat()
+        stamp = (str(path), stat.st_mtime_ns, stat.st_size)
+        if _cache.get("stamp") == stamp:
+            return _cache["value"]
+        data = json.loads(path.read_text(encoding="utf-8"))
+        # T-1631: the builders write no first-word shorthands ("indian", "bank"); the list is trusted.
+        keywords = [(str(k).strip().lower(), str(v).strip()) for k, v in data["keyword_ticker_map"]
+                    if str(k).strip() and str(v).strip()]
+        queries = [str(q) for q in data["india_feed_queries"] if str(q).strip()]
+        if keywords and queries:
+            _cache.update(stamp=stamp, value=(keywords, queries))
+            return keywords, queries
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
     return list(STATIC_KEYWORD_MAP), list(DEFAULT_INDIA_QUERIES)
 
 
