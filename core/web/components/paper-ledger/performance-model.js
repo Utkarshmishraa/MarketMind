@@ -6,6 +6,7 @@
 import {orchestratorBaseUrl} from '../../lib/backend-transport';
 import rFormat from '../../lib/r-format.js';
 import deskReview from '../../lib/desk-logic/desk-review.js';
+import {percentOf, sentenceMoney} from '../../lib/ui-core/money.js';
 
 async function readJson(fetcher, path) {
   const response = await fetcher(`${orchestratorBaseUrl()}${path}`, {method: 'GET', cache: 'no-store'});
@@ -25,15 +26,14 @@ export function fetchOutcomeRecords(fetcher = fetch, params = {}) {
 }
 
 const finite = v => typeof v === 'number' && Number.isFinite(v);
-const pct = v => (finite(v) ? `${Math.round(v * 100)}%` : null);
 const words = v => String(v || '').replaceAll('_', ' ').toLowerCase();
 export const toneOf = v => (!finite(v) || v === 0 ? 'none' : v > 0 ? 'gain' : 'loss');
 
 /** One matrix row as the card shows it (the server's figures, in words). */
 export function rowView(row = {}) {
   const judged = row.status === 'OK';
-  const rate = pct(row.win_rate);
-  const be = pct(row.break_even_win_rate);
+  const rate = finite(row.win_rate) ? percentOf(row.win_rate) : null;   // the shared percent format
+  const be = finite(row.break_even_win_rate) ? percentOf(row.break_even_win_rate) : null;
   return {
     closed: row.closed ?? 0, signals: row.signals ?? 0, triggered: row.triggered ?? 0,
     counts: `${row.signals ?? 0} signals · ${row.triggered ?? 0} triggered · ${row.closed ?? 0} closed (${row.wins ?? 0} won, ${row.losses ?? 0} lost)`,
@@ -96,7 +96,7 @@ export function summaryLines(s) {
     {key: 'types', head: 'Best idea types', text: (s.top_types || []).map(t => `${words(t.family)} ${words(t.side)} ${rFormat.rText(t.expectancy_r)}`).join(' · ') || s.top_types_note || 'none judged yet'},
     {key: 'failures', head: 'Top failure reasons', text: (s.top_failures || []).map(f => `${f.plain} (${f.count})`).join(' · ') || 'none'},
     {key: 'regimes', head: 'Losses by market type', text: Object.entries(s.regime_failures || {}).map(([k, v]) => `${words(k)} ${v.losses}`).join(' · ') || 'none'},
-    {key: 'drift', head: 'Paper vs backtest', text: (s.drift || []).filter(d => finite(d.drift_rupees)).map(d => `${words(d.family)} ${words(d.side)} ${d.drift_rupees > 0 ? '+' : ''}Rs ${d.drift_rupees}`).join(' · ') || 'too few paper ideas to compare'},
+    {key: 'drift', head: 'Paper vs backtest', text: (s.drift || []).filter(d => finite(d.drift_rupees)).map(d => `${words(d.family)} ${words(d.side)} ${sentenceMoney(d.drift_rupees, {sign: true})}`).join(' · ') || 'too few paper ideas to compare'},
     {key: 'better', head: 'Improved', text: (s.changes?.improved || []).map(c => `${words(c.type)} ${rFormat.rText(c.change_r)}`).join(' · ') || 'none'},
     {key: 'worse', head: 'Deteriorated', text: (s.changes?.deteriorated || []).map(c => `${words(c.type)} ${rFormat.rText(c.change_r)}`).join(' · ') || 'none'},
   ];

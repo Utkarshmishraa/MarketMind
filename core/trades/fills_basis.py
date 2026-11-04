@@ -467,8 +467,9 @@ DAY_NET_BASIS = ("Kite positions P&L (from each leg's entry) minus today's charg
 DAY_NET_M2M_LABEL = "today's move from the previous close"
 DAY_NET_M2M_BASIS = ("today's move from the previous close (Kite's day / M2M view): realised today + open P&L today, "
                      "a carried quantity marked from the previous session close; before charges; not the day net")
-DAY_NET_SOURCE = ("Trade Tracker: your Kite fills (FIFO legs), the latest Kite price of each open leg, charges from "
-                  "config/costs.yaml (estimate, not the broker contract note)")
+# plain words: the Trades drawer shows this line as it is (no "Tracker" service name on screen)
+DAY_NET_SOURCE = ("your trade record: your Kite fills (oldest fills closed first), the latest Kite price of each open "
+                  "leg, charges from config/costs.yaml (estimate, not the broker contract note)")
 
 
 def day_net(legs: list[dict]) -> dict:

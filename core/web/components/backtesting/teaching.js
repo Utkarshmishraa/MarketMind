@@ -16,6 +16,6 @@ export const LEARN = {
     + 'If the held-back trades would have lost more than the kept ones, the filters are doing their job.',
   realOption: 'Real option prices exist only for contracts Kite still lists (about the last 2-3 months). The long run '
     + 'prices options with a model, so the real-option sample is the closest to what you would have paid.',
-  advisory: 'The backtest verdict is advisory (D-011): it is shown on every card and never holds one back. Replay data, '
+  advisory: 'The backtest verdict is advisory (an owner decision): it is shown on every card and never holds one back. Replay data, '
     + 'not live results.',
 };

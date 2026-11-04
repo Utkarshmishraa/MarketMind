@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
-import {readFileSync, readdirSync, statSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
 import path from 'node:path';
-import ts from 'typescript';
+import {sourceFiles as files, visibleStrings} from './support/visible-strings.js';
 
 // T-2508 (owner 31 Oct 2026): the product is MarketMind; the old codenames "MIA" and "AIAD" never reach the screen.
 // Every string the web can show is scanned: string and template literals and JSX text in the components, the lib view
@@ -16,28 +16,6 @@ const SERVICE_WORD = /\b(?:Orchestrator|Signal [Ee]ngine)\b/;
 const ALLOWED = {
   // 'relative/path.js': {strings: ['exact string'], why: '...'}
 };
-
-const files = dir => readdirSync(dir).flatMap(name => {
-  const full = path.join(dir, name);
-  if (statSync(full).isDirectory()) return name === 'node_modules' ? [] : files(full);
-  return /\.(?:js|jsx|ts|tsx|cjs|mjs)$/.test(name) ? [full] : [];
-});
-
-/** Every visible literal of one source file: {line, text}. */
-export function visibleStrings(fileName, source) {
-  const kind = /\.tsx$/.test(fileName) ? ts.ScriptKind.TSX : /\.ts$/.test(fileName) ? ts.ScriptKind.TS : ts.ScriptKind.JSX;
-  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, kind);
-  const out = [];
-  const visit = node => {
-    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node)
-      || ts.isTemplateMiddle(node) || ts.isTemplateTail(node) || ts.isJsxText(node)) {
-      out.push({line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1, text: node.text});
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sf);
-  return out;
-}
 
 function scan() {
   const hits = [], used = new Set();

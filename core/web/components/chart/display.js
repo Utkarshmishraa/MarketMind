@@ -3,6 +3,7 @@
 // (T-2340: kept per viewer by the toolbar, toolbar-model.js); turning a group off removes its series data / price lines without refetching anything.
 import { chartColor } from '@/lib/chart-palette';
 import { alertBarTime } from '@/lib/alert-chart-link';
+import { istClock, istDateWeekday } from '@/lib/ist-format';
 
 // T-1510 (owner 23 Oct 22:30: "simplify the selectors and other indicators on chart", no duplicate controls): the old
 // master switches "Levels" and "Indicators" duplicated the per-group and per-indicator switches and are gone. MIA levels
@@ -126,7 +127,7 @@ export function replayLines(link) {
     .filter(([k]) => link[k] !== null).map(([k, title, tone, style]) => ({ id: `replay:${k}`, group: 'idea', title: `${title} ${link[k]}`, price: link[k], color: chartColor(tone), lineWidth: 1, lineStyle: style }));
 }
 export function replayNote(link) {
-  const when = new Date(link.at * 1000).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+  const when = `${istDateWeekday(link.at * 1000)}, ${istClock(link.at * 1000)}`;   // the one IST format: "Wed 4 Nov, 10:22"
   const what = String(link.what).toLowerCase().replace(/_/g, ' ');
   const contract = link.contract ? `${link.contract}${link.strike !== null ? ` (strike ${link.strike}${link.optionType ? ` ${link.optionType}` : ''}${link.expiry ? `, expiry ${link.expiry}` : ''})` : ''} on ${link.symbol}` : link.symbol;
   return `REPLAY · ${contract} ${what} at ${when} IST (the chart is centred there and the candle is marked; dashed REPLAY lines are the idea's levels)`;

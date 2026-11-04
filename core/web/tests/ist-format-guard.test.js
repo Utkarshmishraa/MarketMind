@@ -18,6 +18,8 @@ const TARGETS = [
   '../lib/ask-marketmind.js',
   '../lib/option-context.js',
   '../lib/trading-window.js',
+  '../components/backtesting/model.js',
+  '../components/chart/display.js',
 ];
 
 describe('T-960 client time formatting has one source', () => {

@@ -5,7 +5,8 @@
 
 import {backtestStatus} from '@/lib/ui-core/backtest-status.js';
 import {percentOf, sentenceMoney} from '@/lib/ui-core/money.js';
-import {alertChartHref} from '@/lib/alert-chart-link';   // Part 9: the one alert -> Charts link
+import {alertChartHref} from '@/lib/alert-chart-link';
+import {istDateTimeLong} from '@/lib/ist-format';   // Part 9: the one alert -> Charts link
 
 // ── nightly results per idea type (T-1021, T-1056, T-1063) ─────────────────────────────────────────────────────────
 const FAMILY_NAMES = {
@@ -20,10 +21,8 @@ const tone = v => (v == null ? '' : v < 0 ? 'loss' : 'gain');
 // T-2507 (design 8.3): "Certified" is "Passed all tests" on screen; spec 6.7: no "Unproven" next to a figure
 const VERDICT = {CERTIFIED: 'Passed all tests', REJECTED: 'Failed holdout', NOT_CERTIFIED: 'Not passed yet'};
 const RESULT = {T1_BEFORE_STOP: 'Target 1 before stop', STOP_FIRST: 'Stop first', NEITHER: 'Neither by the time limit'};
-const when = iso => {
-  const t = new Date(iso);
-  return Number.isNaN(t.getTime()) ? 'unknown' : t.toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false});
-};
+// the one IST date-time format (lib/ist-format.js): "1 Oct 2026, 10:15"; a missing or bad time reads "unknown"
+const when = iso => (iso ? istDateTimeLong(iso) : '') || 'unknown';
 
 /** T-1055 / T-1062 / Part 9 (owner 4 Nov 2026: one navigation path): where an alert's moment opens: the Charts page
  * through the one alert link (lib/alert-chart-link.js): an option's own chart (paired with its underlying) or the stock,
