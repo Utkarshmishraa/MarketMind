@@ -134,6 +134,8 @@ export function indicesView(status, now, phase) {
   };
   list.push({...(vix && Number.isFinite(num(vix.current)) ? vixRow()
     : {name: VIX, last: '—', change: '—', tone: 'info', age: '—', ageState: 'unavailable'}), short: shortIndexName(VIX_SYMBOL, VIX)});
+  const gift = giftView(body?.gift_nifty);
+  if (gift.row) list.push(gift.row);
   const age = sharedAge(list, staleAfterS);
   // one short line (it fits the rail); the full sentence and the server's reason are its title
   let state = 'live', warn = '', warnTitle = '';
@@ -153,7 +155,33 @@ export function indicesView(status, now, phase) {
     warn = `Prices ${worst} old: stops still watched`;
     warnTitle = `Index prices ${worst} old: stops are still checked from the trade feed`;
   }
-  return {rows: list, age, state, warn, warnTitle};
+  return {rows: list, age, state, warn, warnTitle, implied: gift.implied};
+}
+
+/**
+ * T-2764 (owner 4 Nov): the strip's GIFT NIFTY row and its implied-open line, from market-data's ONE estimate riding on
+ * the index poll (body.gift_nifty; no maths here: every figure and the words of the line are the server's). The row is
+ * the newest recorded GIFT quote, its time in its title (recorded every few minutes off-market, so it never joins the
+ * shared price age); its change is GIFT's move since the last NSE close. The line shows only while an open is ahead
+ * (status OK), with its label (RESEARCH until proven); otherwise nothing, the reason in the row's title.
+ */
+export function giftView(g) {
+  if (!g || typeof g !== 'object') return {row: null, implied: null};
+  const q = g.last_quote || null;
+  const ltp = num(q?.ltp);
+  const pct = g.status === 'OK' ? num(g.gift_change_pct) : NaN;
+  const at = q?.at ? istClock(q.at) : '';
+  const why = g.status === 'OK' ? '' : (g.reason || '');
+  const row = Number.isFinite(ltp) ? {
+    name: 'GIFT NIFTY', short: shortIndexName('GIFTNIFTY', 'GIFT NIFTY'), last: PRICE.format(ltp), lastValue: ltp,
+    change: Number.isFinite(pct) ? `${pct > 0 ? '▲' : pct < 0 ? '▼' : '•'} ${pct > 0 ? '+' : pct < 0 ? '−' : ''}${Math.abs(pct).toFixed(2)}%` : '—',
+    tone: changeTone(pct, 'price'), age: '', ageState: 'gift', marked: false,
+    title: [`GIFT NIFTY ${q.tradingsymbol || ''} (NSE IX)`.trim(), at ? `recorded ${at} IST` : '',
+      Number.isFinite(pct) ? 'change since the last NSE close' : '', why].filter(Boolean).join(' · '),
+  } : null;
+  const implied = g.status === 'OK' && g.short_line ? {text: g.short_line, label: g.label || 'RESEARCH',
+    title: [g.line, g.advisory].filter(Boolean).join(' · ')} : null;
+  return {row, implied};
 }
 
 /**

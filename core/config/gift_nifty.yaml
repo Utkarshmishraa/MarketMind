@@ -1,0 +1,33 @@
+# GIFT NIFTY pre-open gap estimate (T-2764, owner 4 Nov 2026). Read only by core/market_data/gift_nifty.py.
+# RESEARCH until proven: an estimate, never a forecast, never an order or a gate. Registry: data.gift_nifty.
+#
+# Primary sources (D-004):
+#   * Kite Connect market quotes and instruments, https://kite.trade/docs/connect/v3/market-quotes/ (retrieved
+#     2026-11-04): GET /instruments/:exchange is the CSV dump of the exchange's instruments (exchange, segment, name,
+#     expiry, instrument_type EQ/FUT/CE/PE ...), generated once a day; /quote takes exchange:tradingsymbol (max 500).
+#     NSEIX is not named on that page; Kite staff name it as the exchange of GIFT NIFTY in the instruments file
+#     (https://kite.trade/forum/discussion/13705, Feb-Apr 2024, retrieved 2026-11-04).
+#   * The oddity this file guards against: the same forum thread and https://tradingqna.com/t/160386 (Feb 2024,
+#     retrieved 2026-11-04) report "NSEIX:GIFT NIFTY" (token 291849) answered with tradingsymbol MCXSILVDEX, a
+#     ~10,700 price and a 1970 timestamp. So the contract is resolved from the dump by exchange + name + type (no
+#     hard-coded token), and every quote is checked against it (token, price near NIFTY, a real timestamp).
+instrument:
+  exchange: "NSEIX"
+  # The NSEIX dump's `name` of the GIFT NIFTY futures. UNVALIDATED: the live PC has not read an NSEIX dump yet; a name
+  # that matches nothing is refused with the names the dump does hold (the status route shows them).
+  names: ["GIFT NIFTY", "NIFTY"]
+  instrument_type: "FUT"
+  # A GIFT quote further than this from NIFTY's last value is not GIFT NIFTY (the MCXSILVDEX answer was ~57 % away).
+  # UNCALIBRATED sanity bound (a technical check, no trading value).
+  max_gap_vs_nifty_pct: 10.0
+basis:
+  # The basis of a session = GIFT price nearest the index close (INDEX.close) minus NIFTY's close. A GIFT quote more
+  # than this many minutes from that close gives no basis (no estimate rather than a stale one). UNCALIBRATED.
+  max_minutes_from_close: 10
+estimate:
+  # RESEARCH until this many sessions are scored with a stated error (owner 4 Nov 2026: about 30).
+  proven_after_sessions: 30
+  # The range (implied gap +/- mean absolute error) is shown only once this many sessions are scored. UNCALIBRATED.
+  range_after_sessions: 5
+  # A GIFT quote older than this is not used for the estimate (labelled stale instead). UNCALIBRATED.
+  quote_max_age_minutes: 30

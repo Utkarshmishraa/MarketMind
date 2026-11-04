@@ -99,8 +99,10 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 .rail[data-open='false'] { display: none; }
 
 /* ---- T-2116: the Market & status strip: one thin row under the header on every page and width ---- */
-.mkt { position: relative; z-index: 55; display: flex; align-items: center; gap: 10px; min-width: 0; height: max(var(--strip-h), var(--tap-min));
-  box-sizing: border-box; padding: 0 6px; border-bottom: 1px solid var(--line); background: var(--bg); font-family: var(--font-sans);
+/* T-2764 (owner 4 Nov): every price item keeps its full words: the row wraps to another line when they do not fit one
+   (never an ellipsis); min-height keeps the one-line height when everything fits */
+.mkt { position: relative; z-index: 55; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; min-height: max(var(--strip-h), var(--tap-min));
+  box-sizing: border-box; padding: 2px 6px; border-bottom: 1px solid var(--line); background: var(--bg); font-family: var(--font-sans);
   font-size: var(--f12); line-height: 18px; color: var(--muted); white-space: nowrap; }
 /* ---- owner 4 Nov 2026: the status chips, once, in the header just before the clock (StatusChips.jsx). Compact words;
    the group wraps onto another header line when the row is full, a chip is never cut (its full words are its title and
@@ -126,26 +128,29 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
   line-height: 16px; white-space: normal; max-height: 60vh; overflow: auto; }
 .chipsWhy p { margin: 0; }
 .chipsWhy a { color: var(--up); }
-.mktWarn { max-width: 260px; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; line-height: 18px; border: 1px solid var(--actL);
+.mktWarn { padding: 0 6px; line-height: 18px; border: 1px solid var(--actL);
   border-radius: var(--r-control); background: var(--actBg); color: var(--act); }
 .mktWarn[data-tone='crit'] { border-color: var(--critL); background: var(--critBg); color: var(--crit); }
 .mktWarn a { color: inherit; }
 /* the index row: static when it fits; else it moves (two copies, lib/ui-core/ticker.js); held on hover, focus or touch */
-.ticker { flex: 1 1 auto; min-width: 0; height: 100%; display: flex; align-items: center; overflow: hidden; }
+.ticker { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; overflow: hidden; }
 .ticker[data-ticker='scroll'] { overflow-x: auto; scrollbar-width: none; }
 .ticker::-webkit-scrollbar { display: none; }   /* T-2169: the index row swipes with no bar drawn */
-.tickerTrack { display: flex; align-items: center; gap: var(--ticker-gap); width: max-content; }
+/* T-2764: the indices wrap inside the strip's width (the track never outgrows it, so the row is static) */
+.tickerTrack { display: flex; align-items: center; gap: var(--ticker-gap); min-width: 0; max-width: 100%; }
 .ticker[data-ticker='marquee'] .tickerTrack { animation: ticker var(--ticker-s, 20s) linear infinite; }
 .ticker:hover .tickerTrack, .ticker:focus-within .tickerTrack, .ticker:focus .tickerTrack, .ticker[data-paused='true'] .tickerTrack { animation-play-state: paused; }
 @keyframes ticker { to { transform: translateX(calc(-50% - var(--ticker-gap) / 2)); } }
 @media (prefers-reduced-motion: reduce) { .ticker .tickerTrack { animation: none !important; } .ticker { overflow-x: auto; } }
-.mktTable { flex: none; border-collapse: collapse; font-size: var(--f12); }
-.mktTable, .mktTable tbody { display: flex; gap: var(--ticker-index-gap); }   /* T-2580: layout.json ticker.indexGap */
+.mktTable { flex: 0 1 auto; min-width: 0; border-collapse: collapse; font-size: var(--f12); }
+.mktTable, .mktTable tbody { display: flex; flex-wrap: wrap; gap: 2px var(--ticker-index-gap); }   /* T-2580: layout.json ticker.indexGap */
 .mktTable tr { display: flex; align-items: baseline; gap: 2px; }
 .mktTable th, .mktTable td { padding: 0; font-size: var(--f12); line-height: 18px; white-space: nowrap; font-weight: 400; }
 .mktTable th { text-align: left; color: var(--text); }
 .num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text); }
 .age { text-align: right; color: var(--faint); }
+/* T-2764: the GIFT NIFTY implied-open line wraps inside itself on a narrow screen (its words are never cut) */
+.mktTable td.implied { white-space: normal; color: var(--text); }
 /* each cell keeps the width of its widest value (layout.json ticker.cellCh): a first price never moves the row */
 .mktTable td:nth-of-type(1) { min-width: var(--ticker-last-w); }
 .mktTable td:nth-of-type(2) { min-width: var(--ticker-change-w); }

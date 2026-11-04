@@ -523,6 +523,7 @@ export function rowView(row, ctx = {}) {
       sub: [p.side, lots, `${isOption(p) ? 'Premium' : 'LTP'} ${fixed(p.ltp)} · ${priceStatus.text}`].filter(Boolean).join(' · '),
       underlying: isOption(p) ? underlyingLine(p, ctx.now) : null,
       facts: openRowFacts(p, ctx),
+      atOpen: atOpenText(p.at_open),   // T-2764: expected change at the GIFT NIFTY implied open (RESEARCH)
       levels: openRowLevels(p).map(level => {
         if (level.key !== 'avg') return level;
         const basis = kitePositionLine(ctx.kite, p);
@@ -821,4 +822,20 @@ export function kiteBreakdown(reconcile, positionsBody) {
     explanation: 'The day total includes amounts not assignable to the returned contract legs. This is an explicit remainder, not an inferred trade; Sync now to refresh the details.'});
   return {rows, kiteTotal, miaTotal, difference: kiteTotal === null || miaTotal === null ? null : cleanDifference(miaTotal - kiteTotal),
     note: reconcile?.title || 'Kite positions not read yet.'};
+}
+
+
+/**
+ * T-2764 (owner 4 Nov): the words of a held leg's (or the whole book's) expected change at the GIFT NIFTY implied open,
+ * as the Tracker served it (trades.at_open: delta + gamma for options, beta 1 for futures and equity; every figure is the
+ * server's): "At the expected open: ~+₹4,200 (range +₹2,100..+₹6,300)" with its label (RESEARCH until the estimate is
+ * proven). An unavailable leg says why; no estimate = null (no line). Advisory only, never an order.
+ */
+export function atOpenText(a) {
+  if (!a || typeof a !== 'object') return null;
+  const label = a.label || 'RESEARCH';
+  if (!isNum(a.rupees)) return a.unavailable ? {text: `At the expected open: not estimated (${a.unavailable})`, label} : null;
+  const r = Array.isArray(a.range_rupees) && a.range_rupees.length === 2 && a.range_rupees.every(isNum) ? a.range_rupees : null;
+  const range = r ? ` (range ${sentenceMoney(r[0], {sign: true})}..${sentenceMoney(r[1], {sign: true})})` : '';
+  return {text: `At the expected open: ~${sentenceMoney(a.rupees, {sign: true})}${range}`, label, title: a.basis || a.line || ''};
 }

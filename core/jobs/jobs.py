@@ -114,6 +114,18 @@ class LoopSchedule:
     combined_oi_slots: tuple[str, ...] = ()
     aiad_session_minutes: int = 2
     aiad_other_minutes: int = 30
+    # T-2764: GIFT NIFTY recording windows (evening from, evening to, morning from, morning to; HH:MM or anchors) and
+    # its cadence; None = not configured (no recording)
+    gift_windows: tuple[str, str, str, str] | None = None
+    gift_every_minutes: int = 5
+
+    def gift_on(self, day: date) -> tuple[tuple[time, time], ...]:
+        """T-2764: ``day``'s GIFT NIFTY recording windows resolved in its era; a window whose bound has no era is dropped."""
+        if self.gift_windows is None:
+            return ()
+        at = [shared.session.resolve_time(s, day) for s in self.gift_windows]
+        pairs = ((at[2], at[3]), (at[0], at[1]))
+        return tuple((a, b) for a, b in pairs if a is not None and b is not None and a < b)
 
     def on(self, day: date) -> LoopDay:
         at = lambda spec: shared.session.resolve_time(spec, day)   # noqa: E731
@@ -168,7 +180,7 @@ def _loop_schedule(raw) -> LoopSchedule | None:
         raise ConfigError("loop: a mapping")
     known = {"batch_slots_ist", "day_hold_start_ist", "retry_hold_start_ist", "start_delay_minutes",
              "ban_list_slots_ist", "recorder", "aiad_intake", "combined_oi_slots_ist"}
-    unknown = set(raw) - known
+    unknown = set(raw) - known - {"gift_nifty"}      # T-2764: gift_nifty is optional (none = no GIFT recording)
     if unknown:
         raise ConfigError(f"loop: unknown key(s) {sorted(unknown)}")
     missing = known - set(raw)
@@ -198,7 +210,8 @@ def _loop_schedule(raw) -> LoopSchedule | None:
                             aiad_session_minutes=_bounded(aiad["session_every_minutes"],
                                                           "aiad_intake.session_every_minutes", 1, 60),
                             aiad_other_minutes=_bounded(aiad["other_every_minutes"],
-                                                        "aiad_intake.other_every_minutes", 1, 240))
+                                                        "aiad_intake.other_every_minutes", 1, 240),
+                            **_gift_schedule(raw.get("gift_nifty")))
     # The order rules hold on every day the schedule covers; checked on today's era (as the anchors resolve today).
     day = datetime.now(IST).date()
     resolved = [shared.session.resolve_time(s, day) for s in schedule.batch_slots]
@@ -213,6 +226,19 @@ def _loop_schedule(raw) -> LoopSchedule | None:
     if list(today.combined_oi_slots) != sorted(set(today.combined_oi_slots)) or             any(t >= today.day_hold_start for t in today.combined_oi_slots):
         raise ConfigError("loop.combined_oi_slots_ist: ascending, unique and before day_hold_start_ist")
     return schedule
+
+
+_GIFT_KEYS = ("evening_from_ist", "evening_to_ist", "morning_from_ist", "morning_to_ist")
+
+
+def _gift_schedule(raw) -> dict:
+    """T-2764: loop.gift_nifty {evening_from_ist, evening_to_ist, morning_from_ist, morning_to_ist, every_minutes}."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict) or set(raw) != {*_GIFT_KEYS, "every_minutes"}:
+        raise ConfigError(f"loop.gift_nifty: {{{', '.join(_GIFT_KEYS)}, every_minutes}}")
+    return {"gift_windows": tuple(_spec(raw[k], f"loop.gift_nifty.{k}") for k in _GIFT_KEYS),
+            "gift_every_minutes": _bounded(raw["every_minutes"], "gift_nifty.every_minutes", 1, 60)}
 
 
 # T-360: defaults are schedule anchors (config/session_schedule.yaml), never clock literals: the cash-market close

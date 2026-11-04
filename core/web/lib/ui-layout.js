@@ -67,9 +67,10 @@ export const LAYOUT = deepFreeze({
       "BANKNIFTY": "Bank Nifty",
       "FINNIFTY": "Fin Nifty",
       "MIDCPNIFTY": "Midcap",
-      "INDIAVIX": "VIX"
+      "INDIAVIX": "VIX",
+      "GIFTNIFTY": "GIFT Nifty"
     },
-    "_phoneMinW": "T-2576: on a phone the index row keeps at least this many px of the strip (one index name and price); the session and Kite words shorten with an ellipsis (their full words are the title and the strip's ?), so the row moves inside the strip and the strip never runs off the screen (it measured 0 px at 384 px)",
+    "_phoneMinW": "T-2576: on a phone the index row keeps at least this many px of the strip (one index name and price); T-2764 (owner 4 Nov): nothing in the price strip is cut: the index row wraps to another line inside the strip instead",
     "phoneMinW": 120
   },
   "alertsRail": {

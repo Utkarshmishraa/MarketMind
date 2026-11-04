@@ -58,7 +58,7 @@ describe('T-2580 the index row has one shared data age', () => {
     expect(tokens).toContain(`--ticker-index-gap: ${LAYOUT.ticker.indexGap}px;`);
     expect(tokens).toContain(`--ticker-gap: ${LAYOUT.ticker.gap}px;`);
     expect(tokens).toContain(`--ticker-age-w: ${LAYOUT.ticker.cellCh.age}ch;`);
-    expect(css).toMatch(/\.mktTable, \.mktTable tbody \{ display: flex; gap: var\(--ticker-index-gap\); \}/);
+    expect(css).toMatch(/\.mktTable, \.mktTable tbody \{ display: flex; flex-wrap: wrap; gap: 2px var\(--ticker-index-gap\); \}/);
     expect(css).toMatch(/\.mktTable td\.age \{ min-width: var\(--ticker-age-w\); \}/);
   });
 });

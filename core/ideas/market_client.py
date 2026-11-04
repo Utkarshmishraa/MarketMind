@@ -263,7 +263,9 @@ class MarketClient:
             status, note = DataStatus.VALID, "Live"
         provider = str(payload.get("provider") or "KITE")
         return {
-            **{key: payload[key] for key in ("source", "provider", "indices", "vix", "breadth") if key in payload},
+            # T-2764: gift_nifty = market-data's one GIFT NIFTY estimate (RESEARCH until proven), passed through as is
+            **{key: payload[key] for key in ("source", "provider", "indices", "vix", "breadth", "gift_nifty")
+               if key in payload},
             "orchestrator": {
                 "feed": "INSIGHT_DATA",
                 "label": f"Kite via Insight data ({upstream or 'unlabelled'})"
