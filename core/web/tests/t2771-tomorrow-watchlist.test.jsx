@@ -4,7 +4,7 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
 import TomorrowWatchlist from '../components/desk/TomorrowWatchlist';
-import {briefLine, watchlistView} from '../lib/ui-core/tomorrow-watchlist.js';
+import {briefLine, watchlistView} from '../lib/tomorrow-watchlist.js';
 import {phaseCardView} from '../components/dashboard/PhaseCard';
 
 const PICK = {symbol: 'TATASTEEL', reasons: ['opened 2.2% higher today', "closed near the day's high 152.40 (tomorrow's previous-day level)"],

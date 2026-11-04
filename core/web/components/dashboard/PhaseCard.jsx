@@ -9,7 +9,7 @@
 // the header strip; the plan's levels are the NIFTY plan card's. Pure view + markup; display only, never a signal.
 import {dayLabel} from '@/lib/market-calendar';
 import {yesterdayLine} from './model';
-import {briefLine} from '@/lib/ui-core/tomorrow-watchlist.js';
+import {briefLine} from '@/lib/tomorrow-watchlist.js';
 import {EVENING_NOTES_HREF} from '@/components/personal/evening-notes';
 import styles from './Dashboard.module.css';
 

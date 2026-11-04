@@ -34,7 +34,7 @@ import ResearchDrawer from './ResearchDrawer';
 import NiftyPlanCard, {niftyPlanView, PlanHistory} from './NiftyPlanCard';
 import PhaseCard, {phaseCardView} from './PhaseCard';
 import {WatchlistItems} from '@/components/desk/TomorrowWatchlist';
-import {watchlistView} from '@/lib/ui-core/tomorrow-watchlist.js';
+import {watchlistView} from '@/lib/tomorrow-watchlist.js';
 import {indexTiles, niftyPlanTiles} from './drawerTiles';
 import {useAiHidden} from '@/lib/ai-visibility';
 

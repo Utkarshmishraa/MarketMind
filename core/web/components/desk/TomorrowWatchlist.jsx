@@ -2,7 +2,7 @@
 // pick with why it was picked, the idea type that could trigger and its level, and that type's backtest / paper record
 // and stage. From GET /premarket-plan `tomorrow_watchlist`; the service decides when it shows. RESEARCH, advisory only:
 // nothing here is an alert, an idea or an order.
-import {watchlistView} from '@/lib/ui-core/tomorrow-watchlist.js';
+import {watchlistView} from '@/lib/tomorrow-watchlist.js';
 import styles from './Desk.module.css';
 
 export function WatchlistItems({items}) {
