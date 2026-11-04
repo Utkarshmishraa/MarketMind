@@ -6,7 +6,7 @@ A fake catalogue port only (no Insight, no Kite); fixed day."""
 from __future__ import annotations
 
 import asyncio
-from datetime import date
+from datetime import date, datetime, timezone
 
 import pytest
 
@@ -42,6 +42,9 @@ class Port:
 
 @pytest.fixture(autouse=True)
 def _day(monkeypatch):
+    # the whole clock is fixed: the catalogue load dates its lists by clk.now (a real 5 Nov dropped the 4 Nov expiry)
+    fixed = datetime(DAY.year, DAY.month, DAY.day, 4, 30, tzinfo=timezone.utc)   # 10:00 IST
+    monkeypatch.setattr(watch_market.clk, 'now', lambda tz=timezone.utc: fixed.astimezone(tz))
     monkeypatch.setattr(watch_market.clk, 'today', lambda: DAY)
 
 
