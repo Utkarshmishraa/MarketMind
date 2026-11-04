@@ -101,7 +101,24 @@ def timeframe_rows(bodies: list[dict], studies: list[dict]) -> dict:
                     "their own 5-minute evidence and nothing here changes them."}
 
 
-def summary(bodies: list[dict], cfgs: dict, decided: dict, studies: list[dict]) -> dict:
+FORWARD_TRIAL = "T-2770"
+
+
+def forward_candidate(rows: list[dict], spec: dict) -> dict:
+    """T-2770: the forward PAPER-only research idea type (backtest/tools/forward_paper_trial.py TRIALS["T-2770"]) from
+    the forward trial ledger's rows. Watch only (T-2688): never a card, never ready to take."""
+    mine = [r for r in rows if r.get("trial") == FORWARD_TRIAL]
+    nets = [float(n) for r in mine for n in (r.get("nets") or [])]
+    return {"trial": FORWARD_TRIAL, "variant": (spec.get("variants") or [None])[0], "start": spec.get("start"),
+            "label": "PAPER TRIAL / SIMULATED · RESEARCH: watch only, never ready to take",
+            "ready_to_take": False, "sessions": len({r.get("session") for r in mine}), "trades": len(nets),
+            "net_total": round(sum(nets), 2) if nets else None,
+            "net_per_trade": round(sum(nets) / len(nets), 1) if nets else None,
+            "rule": "NIFTY BANK Supertrend(7,4) flip on 30-minute bars, ATM option, exit on the opposite flip or at "
+                    "the plan exit; MODELLED premium, 1 lot, after costs"}
+
+
+def summary(bodies: list[dict], cfgs: dict, decided: dict, studies: list[dict], forward: dict | None = None) -> dict:
     nights = sorted(b.get("session") for b in bodies if b.get("session"))
     families = _family_rows(bodies)
     decisions = _decisions(cfgs, decided)
@@ -115,5 +132,5 @@ def summary(bodies: list[dict], cfgs: dict, decided: dict, studies: list[dict]) 
                        "candidates_found": sum(len(b.get("candidates") or []) for b in bodies)},
             "families": families, "trials_total": sum(f["trials"] for f in families),
             "decisions": decisions, "applied_to_live_cards": 0, "live_cards": live,
-            "by_timeframe": timeframe_rows(bodies, studies),
+            "by_timeframe": timeframe_rows(bodies, studies), "forward_candidate": forward,
             "studies": [{k: v for k, v in s.items() if k != "rows"} for s in studies]}

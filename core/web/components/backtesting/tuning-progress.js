@@ -82,6 +82,7 @@ export function tuningModel(body, isError = false) {
   if (!t) return {state: 'na', reason: 'Tuning progress not served yet'};
   const n = t.nights || {}, d = t.decisions || {};
   const tf = timeframeModel(t.by_timeframe);
+  const fc = t.forward_candidate && t.forward_candidate.ready_to_take === false ? t.forward_candidate : null;
   const rows = [
     {key: 'nights', testId: 'tuning-nights', label: 'Nightly tuning', value: n.count ? `${n.count} night${n.count > 1 ? 's' : ''}` : 'Not run yet',
       level: n.count ? 'info' : 'watch',
@@ -98,6 +99,8 @@ export function tuningModel(body, isError = false) {
     ...(tf ? [{key: 'by-timeframe', testId: 'tuning-timeframes', label: 'By timeframe',
       value: `${tf.counts.length} timeframe${tf.counts.length === 1 ? '' : 's'}`, level: 'info',
       sentence: `${tf.label}: ${tf.counts.join('; ')}. ${tf.note}`, timeframes: tf}] : []),
+    ...(fc ? [{key: 'forward-candidate', testId: 'tuning-forward-candidate', label: 'Paper candidate', value: 'Watch only',
+      level: 'watch', sentence: `${fc.rule} (${fc.label}): ${fc.sessions} session(s) since ${fc.start}, ${fc.trades} trade(s)${fc.net_per_trade == null ? '' : `, Rs ${fc.net_per_trade} per trade`}. It never shows as ready to take.`}] : []),
     ...(t.studies || []).map(studyRow),
   ];
   return {state: 'ok', rows, timeframes: tf, studies: (t.studies || []).map(studyRow), liveCards: t.live_cards, label: t.label,

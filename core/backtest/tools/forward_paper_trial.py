@@ -16,6 +16,10 @@ order: the variants run in the replay tools on recorded data, and the result is 
 * T-2347 (docs/reviews/2026-10-30-strategy-research.md C1, a near miss: paper only): STAGED_BREAKDOWN PE with the
   managed exit (half at T1, rest stop at entry, 2 x T1-distance target, flat by the plan exit) and a 10 % cost-share cap
   against the live rule, 40 sessions, compared daily.
+* T-2770 (owner 5 Nov 2026): the strategy matrix's PROMISING NIFTY BANK Supertrend(7,4) flip on 30-minute bars, ATM,
+  exit on the opposite flip or the plan exit: a forward PAPER-only research idea type (layer MODELLED), recorded through
+  the matrix engine from the backtest cache; indicators warm up on the trial's own sessions only. It never makes a card
+  and is never "ready to take" (T-2688 watch only).
 A trial with ``sessions`` stops recording after that many forward sessions (its report says complete).
 
 Ledger: one append-only JSONL file (--ledger, under the replay data root); one row per trial x session x layer x
@@ -53,6 +57,12 @@ TRIALS = {
     "T-2347": {"start": "2026-10-30", "sessions": 40, "kind": "staged_rule",
                "study": "backtest.tools.staged_activation_study", "families": ["STAGED_BREAKDOWN"],
                "variants": ["LIVE_RULE", "MANAGED_EXIT_COST_CAP_10"]},
+    # T-2770 (owner 5 Nov): the T-2642 matrix's PROMISING NIFTY BANK Supertrend(7,4) flip on 30-minute bars (selection
+    # +0.18 R, out of sample +0.05 R per trade, interval spans 0): a forward PAPER-only research idea type, ATM, exit on
+    # the opposite flip or at the plan exit (15:15, shared.session). Never a card, never "ready to take" (T-2688).
+    "T-2770": {"start": "2026-11-05", "kind": "matrix", "study": "backtest.tools.strategy_matrix_study",
+               "instrument": "NIFTY BANK", "variant": ("ST", "30m", (7, 4)),
+               "variants": ["NIFTY BANK|ST(7,4)|30m"]},
 }
 # The staged-rule variants (staged_activation_study.run_variant ``overrides`` / ``managed``). LIVE_RULE = ideas.yaml as
 # the live engine runs it (cancel_premium_below_stop false, cost share 15 %), labelled t1_or_stop.
@@ -89,6 +99,49 @@ def from_staged(data_dir: Path, session: str, variants: list[str]) -> dict[str, 
     day = [date.fromisoformat(session)]
     return {v: [float(t["net"]) for t in sas.run_variant(day, Path(data_dir), sas.VARIANTS[v])
                 if t.get("entered") and t.get("net") is not None] for v in variants}
+
+
+def matrix_session(d, spec: dict, session: str, pricer, times: dict, params: dict) -> list[dict] | None:
+    """T-2770: the trial variant's priced trade(s) of ``session`` through the strategy matrix engine on bars ``d`` (the
+    trial's own forward sessions only: indicators warm up from its start, never on earlier sessions); None when the
+    session has no bars yet or a signal could not be priced (recorded on a later night, never as an empty session)."""
+    from backtest.tools import strategy_matrix_study as sm
+    day = date.fromisoformat(session)
+    if day not in d.days:
+        return None
+    k = d.days.index(day)
+    v = sm.Variant(*spec["variant"])
+    sigs = [s for s in sm.signals(d, v, params) if d.sess[s.i] == k]
+    rows = sm.walk_rows(d, v, sigs, params, times, pricer)
+    inside = [s for s in sigs if times["from"] <= d.close_time(s.i) <= times["until"]]
+    if inside and not rows:
+        return None
+    return rows
+
+
+def from_matrix(root: Path, session: str, spec: dict) -> dict[str, list[float]] | None:
+    """Net rupees (1 lot, after costs, MODELLED premium) of the session's trade per variant; None = not recordable."""
+    from backtest.core import engine, load_config
+    from backtest.core.data import Cache
+    from backtest.tools import strategy_matrix_study as sm
+    from shared.contracts.kite_names import INDEX_SPOT_NAMES
+    pre = sm.load_prereg()
+    p = pre["params"]
+    config = load_config()
+    cache = Cache(Path(root), config)
+    ctx = engine.Context(config, cache)
+    symbol = spec["instrument"]
+    bars = cache.bars("5minute", symbol)
+    keep = {b.ts.date().isoformat() for b in bars if spec["start"] <= b.ts.date().isoformat() <= session}
+    d = sm.build_data(bars, keep, pre["data"]["min_session_bars"])
+    if not d.ts:
+        return None
+    underlying = {v: k for k, v in INDEX_SPOT_NAMES.items()}[symbol]
+    entry_from, entry_until, exit_by = sm.session_times()
+    times = {"from": sm.hm(entry_from), "until": sm.hm(entry_until), "exit_by": sm.hm(exit_by),
+             "cut": sm.hm(p["owner"]["last_entry"])}
+    rows = matrix_session(d, spec, session, sm.Pricer(ctx, underlying, symbol), times, p)
+    return None if rows is None else {spec["variants"][0]: [float(r["net_rupees"]) for r in rows]}
 
 
 def rule_runs(data_dir: Path, session: str, variants: list[str], memo: dict | None = None) -> dict[str, list[dict]]:
@@ -198,7 +251,7 @@ def complete(ledger: Path, trial: str, session: str) -> bool:
 
 
 def nightly(session: str, root: Path, extract: Callable | None = None, record_candidates: Callable | None = None,
-            staged: Callable = from_staged, rules: Callable = rule_runs) -> dict:
+            staged: Callable = from_staged, rules: Callable = rule_runs, matrix: Callable = from_matrix) -> dict:
     """T-1922: record the pre-registered trials for one finished session (idempotent). Returns rows added per trial.
     T-1350 / T-2347: a staged-rule trial also writes the day's comparison to <root>/forward_trials/<session>/
     daily_<trial>.json (the owner's daily report)."""
@@ -219,6 +272,11 @@ def nightly(session: str, root: Path, extract: Callable | None = None, record_ca
             work.mkdir(parents=True, exist_ok=True)
             (work / f"daily_{trial}.json").write_text(json.dumps(daily_comparison(trial, session, runs), indent=1),
                                                       encoding="utf-8")
+            continue
+        if spec["kind"] == "matrix":
+            nets = matrix(root, session, spec)
+            added[trial] = "waiting for the session's bars" if nets is None else record(
+                ledger, trial, session, "MODELLED", nets)
             continue
         if spec["kind"] == "candidates":
             if extract is None:
@@ -278,6 +336,9 @@ def main(argv: list[str] | None = None) -> int:
         runs = rule_runs(args.data_dir, args.session, spec["variants"])
         added += record(args.ledger, args.trial, args.session, "STAGED_REPLAY", rule_nets(args.trial, runs))
         print(json.dumps(daily_comparison(args.trial, args.session, runs), indent=1))
+    elif spec["kind"] == "matrix":
+        nets = from_matrix(args.data_dir or default_root(), args.session, spec)
+        added += 0 if nets is None else record(args.ledger, args.trial, args.session, "MODELLED", nets)
     else:
         if not args.data_dir:
             parser.error("T-1342 needs --data-dir (recorded staged session data)")

@@ -42,4 +42,15 @@ describe('the strategy matrix by timeframe', () => {
     expect(html).toContain('MODELLED / RESEARCH');
     expect(renderToStaticMarkup(<TimeframeTable tf={null} />)).toBe('');
   });
+
+  it('the forward paper candidate is watch only, never ready to take', () => {
+    const fc = {trial: 'T-2770', start: '2026-11-05', ready_to_take: false, sessions: 2, trades: 2, net_per_trade: 90,
+      label: 'PAPER TRIAL / SIMULATED · RESEARCH: watch only, never ready to take', rule: 'NIFTY BANK Supertrend(7,4) flip on 30-minute bars'};
+    const v = tuningModel({tuning: {nights: {}, decisions: {}, families: [], studies: [], forward_candidate: fc}});
+    const row = v.rows.find(r => r.key === 'forward-candidate');
+    expect(row.value).toBe('Watch only');
+    expect(row.sentence).toContain('never shows as ready to take');
+    const odd = tuningModel({tuning: {nights: {}, decisions: {}, families: [], studies: [], forward_candidate: {...fc, ready_to_take: true}}});
+    expect(odd.rows.find(r => r.key === 'forward-candidate')).toBeUndefined();   // a "ready" body is never shown as one
+  });
 });

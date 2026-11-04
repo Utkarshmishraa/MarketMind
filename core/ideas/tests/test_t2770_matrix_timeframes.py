@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from datetime import date, datetime, time, timedelta, timezone
+from pathlib import Path
 
 from backtest import trial_ledger
 from backtest.tools import strategy_matrix_study as sm
@@ -192,3 +193,53 @@ def test_the_performance_read_carries_the_by_timeframe_block_beside_the_paper_ma
     block = performance._by_timeframe(ledger)
     assert block["label"] == "MODELLED / RESEARCH" and block["rows"][0]["timeframe"] == "60m"
     assert block["rows"][0]["source"] == "nightly 2026-11-05"
+
+
+# ── the forward paper-only candidate (NIFTY BANK Supertrend 7,4 flip on 30m) ─────────────────────────────────────────
+def test_the_candidate_is_a_forward_paper_trial_recorded_once_and_never_ready(tmp_path, monkeypatch):
+    import yaml
+    from backtest.tools import forward_paper_trial as fpt
+    from ideas import tuning_progress as tp
+    spec = fpt.TRIALS["T-2770"]
+    assert spec["kind"] == "matrix" and spec["variants"] == ["NIFTY BANK|ST(7,4)|30m"]
+    assert spec["variants"][0] in sm.VARIANTS                        # the pre-registered matrix variant itself
+    monkeypatch.setattr(fpt, "TRIALS", {"T-2770": spec})            # this trial alone (the others: own tests)
+    calls = []
+
+    def matrix(root, session, s):
+        calls.append(session)
+        return None if session == "2026-11-05" else {s["variants"][0]: [-120.0, 300.0]}
+    got = fpt.nightly("2026-11-04", tmp_path, matrix=matrix, staged=lambda *a: {}, rules=lambda *a: {},
+                      record_candidates=lambda *a: 0, extract=lambda *a: None)
+    assert got["T-2770"] == "not started" and calls == []             # forward only
+    assert fpt.nightly("2026-11-05", tmp_path, matrix=matrix, staged=lambda *a: {}, rules=lambda *a: {},
+                       record_candidates=lambda *a: 0, extract=lambda *a: None)["T-2770"] == "waiting for the session's bars"
+    for _ in range(2):
+        fpt.nightly("2026-11-06", tmp_path, matrix=matrix, staged=lambda *a: {}, rules=lambda *a: {},
+                    record_candidates=lambda *a: 0, extract=lambda *a: None)
+    rows = trial_ledger.read_rows(tmp_path / "forward_trials" / "ledger.jsonl")
+    mine = [r for r in rows if r["trial"] == "T-2770"]
+    assert len(mine) == 1 and mine[0]["layer"] == "MODELLED" and "PAPER TRIAL" in mine[0]["label"]   # once
+    fc = tp.forward_candidate(rows, spec)
+    assert fc["ready_to_take"] is False and "never ready to take" in fc["label"]
+    assert (fc["sessions"], fc["trades"], fc["net_total"]) == (1, 2, 180.0)
+    # it is no live idea family: nothing on the Desk can make a card of it
+    strategies = yaml.safe_load((Path(__file__).resolve().parents[2] / "config" / "strategies.yaml").read_text(encoding="utf-8"))
+    assert "SUPERTREND" not in json.dumps(strategies).upper()
+
+
+def test_the_candidate_session_walks_through_the_matrix_engine_and_exits_by_the_plan():
+    from backtest.tools import forward_paper_trial as fpt
+    days = [date(2026, 11, 5) + timedelta(days=i) for i in range(3)]
+    d = sm.build_data([b for x in days for b in _bars(x)], {x.isoformat() for x in days}, 60)
+    p = sm.load_prereg()["params"]
+
+    class Pricer:
+        def contract(self, *a):
+            return None
+    times = {"from": time(9, 20), "until": time(14, 30), "exit_by": time(15, 15), "cut": time(13, 30)}
+    assert fpt.matrix_session(d, fpt.TRIALS["T-2770"], "2026-11-20", Pricer(), times, p) is None   # no bars yet
+    got = fpt.matrix_session(d, fpt.TRIALS["T-2770"], "2026-11-07", Pricer(), times, p)
+    sigs = [s for s in sm.signals(d, sm.Variant("ST", "30m", (7, 4)), p) if d.sess[s.i] == 2
+            and times["from"] <= d.close_time(s.i) <= times["until"]]
+    assert got is None if sigs else got == []                          # unpriced: recorded later, never as empty

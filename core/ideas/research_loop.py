@@ -786,6 +786,19 @@ def measure_live(units: list[dict], since: str, min_n: int) -> dict:
             "sample": "enough to judge" if n >= min_n else f"too few to judge (n={n}, needs {min_n})"}
 
 
+def _forward_candidate() -> dict | None:
+    """T-2770: the forward paper-only candidate from the forward trial ledger (replay data root); None unreadable."""
+    try:
+        from backtest.tools import forward_paper_trial as fpt
+        from backtest.trial_ledger import read_rows
+        from ideas import tuning_progress
+        rows = read_rows(fpt.default_root() / "forward_trials" / "ledger.jsonl")
+        return tuning_progress.forward_candidate(rows, fpt.TRIALS[tuning_progress.FORWARD_TRIAL])
+    except Exception as exc:  # noqa: BLE001 - the card says the candidate is unreadable, never "ready"
+        _log.warning("research_loop_forward_candidate_unreadable error=%s", type(exc).__name__)
+        return None
+
+
 def view(repo, ledger: PaperLedger, cfg: dict | None = None) -> dict:
     base = {"schema": SCHEMA, "label": LABEL, "orders": ORDERS, "live_cards": LIVE_CARDS,
             "owner_only": "Approve, reject and roll back work only for the owner on this PC; every other device reads."}
@@ -796,7 +809,7 @@ def view(repo, ledger: PaperLedger, cfg: dict | None = None) -> dict:
     # backtest/study_results.py's raw reports scored with their pre-registered bars)
     from backtest import study_results
     from ideas import tuning_progress
-    base["tuning"] = tuning_progress.summary(bodies, cfgs, decided, study_results.read_all())
+    base["tuning"] = tuning_progress.summary(bodies, cfgs, decided, study_results.read_all(), _forward_candidate())
     latest_ids = {c["candidate_id"] for c in (latest or {}).get("candidates") or []}
     candidates = [{**c, "status": candidate_status(c["candidate_id"], latest_ids, cfgs, decided, set())}
                   for c in (latest or {}).get("candidates") or []]
