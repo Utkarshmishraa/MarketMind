@@ -1,5 +1,6 @@
 import { serverBaseUrl, backendUrl, createReadTransport, orchestratorBaseUrl } from './backend-transport';
 import { recordRequest } from './telemetry';
+import { createReadScheduler, laneOf } from './read-order';
 
 export async function getDashboardMarket(path, params = '') {
   const response = await tracedFetch(`/api/broker/kite/dashboard/${path}${params ? `?${params}` : ''}`);
@@ -31,7 +32,20 @@ function _pageName() {
   return window.location?.pathname || 'unknown';
 }
 
-const directTransport = createReadTransport((input, init) => _resolveFetch()(input, init));
+// T-2795: the browser's GETs go out in the one read order (lib/read-order.js: header facts first, low-priority panels
+// after the first reads settled); writes, streams and the server's own reads go straight out
+let readOrder = null;
+/** Tests: forget the read order's queue (the next browser GET makes a fresh one). */
+export function resetReadOrder() { readOrder = null; }
+function orderedFetch(input, init = {}) {
+  const method = (init?.method || 'GET').toUpperCase();
+  const url = typeof input === 'string' ? input : String(input?.url || '');
+  if (typeof window === 'undefined' || method !== 'GET' || /stream|\/events(?:[/?]|$)/.test(url)) return _resolveFetch()(input, init);
+  readOrder = readOrder || createReadScheduler();
+  return readOrder.run(laneOf(url), () => _resolveFetch()(input, init), init?.signal || null);
+}
+
+const directTransport = createReadTransport(orderedFetch);
 
 /** Window event after a write (any method but GET / HEAD) the backend accepted; the data hub then drops its kept
  * answers (lib/data-hub.js), so a page's re-read after its write is a request, not the answer from before the write. */
