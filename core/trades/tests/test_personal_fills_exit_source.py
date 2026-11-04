@@ -55,7 +55,7 @@ def test_closed_trades_payload_carries_the_fills_and_old_records_say_why_not(tra
     assert new["fill_count"] == 4 and [f["trade_id"] for f in new["fills"]] == ["t1", "t2", "t3", "t4"]
     assert set(new["fills"][0]) == {"time", "side", "qty", "price", "trade_id", "order_id", "effect"}
     assert new["fills_reason"] is None
-    assert old["fills"] is None and old["fill_count"] is None and "before T-391.BE1" in old["fills_reason"]
+    assert old["fills"] is None and old["fill_count"] is None and "recorded before fills were kept" in old["fills_reason"]
     # additive only: the existing figures are unchanged
     assert new["gross_pnl"] == old["gross_pnl"] == 300.0 and new["net_pnl"] == old["net_pnl"] == 192.89
 
