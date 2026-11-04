@@ -4326,6 +4326,23 @@ settings:
     config_error_exit_codes:
     - 2
     require_output: false
+  - name: tomorrow_watchlist
+    module: ideas.tomorrow_watchlist
+    args:
+    - night
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    not_before: day_bars_final
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 300
+    max_retries: 0
+    kite_heavy: false
+    config_error_exit_codes:
+    - 2
+    require_output: false
   - name: knowledge_refresh
     module: jobs.aiad_intake
     args:
@@ -4937,6 +4954,35 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
   note: 'Chosen so the shortlist plus the armed lane fit one 60 s cycle at the 2/s Kite history budget (live 2 Nov 2026: 144 hot of 218, screen lane oldest wait 8,461 s). No source or measurement fixes it yet: measure scanner_oldest_wait_s and alert latency per family in session, so UNCALIBRATED.'
+- id: research.tomorrow_watchlist
+  group: engine
+  source:
+    kind: yaml
+    file: core/config/tomorrow_watchlist.yaml
+    path: tomorrow_watchlist
+  default:
+    top_n: 12
+    near_atr: 0.3
+    narrow_range_sessions: 7
+    high52_within_pct: 3.0
+    scores:
+      near_level: 1.0
+      narrow_range: 1.0
+      setup: 1.5
+      high52: 1.0
+      results: 1.0
+      expiry: 0.5
+  label: Tomorrow's watchlist (size and daily cut-offs)
+  meaning: 'T-2771 (owner 5 Nov 2026): after the close the F&O stocks and indices are ranked on their closing facts with the scanner shortlist scoring plus these daily facts (close near the day high / low within near_atr ATR, the narrowest range of narrow_range_sessions sessions, the equity setup detectors, within high52_within_pct of the 52-week high, next-session results / expiries; points per fact in scores) and the top_n are the next session list shown in the Morning brief, on the Desk before the open and on the Dashboard. RESEARCH, advisory only: it never creates, approves, sizes or orders anything.'
+  unit: block
+  range: 'top_n 1-50; near_atr 0-2; narrow_range_sessions 2-20; high52_within_pct 0-20; scores >= 0'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'ideas/tomorrow_watchlist.py: display only; no gate, sizing or order path reads it.'
+  decided_by: ARCHITECT
+  how_to_change: 'Edit core/config/tomorrow_watchlist.yaml outside the freeze window; ask Claude, the change is logged. The next after-close list uses it.'
+  note: 'No source or measurement fixes these yet; each list records which picks became ideas next session and how they ended (the measurement), so UNCALIBRATED.'
 - id: ops.ideas_scanner_gap_pct
   group: engine
   source:

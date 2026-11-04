@@ -802,6 +802,11 @@ def build_plan(inp: dict, now: datetime | None = None) -> dict:
     plan["evening_recap"] = evening_recap_block(inp.get("today_outcomes"), inp.get("today_outcomes_date"), now)
     plan["session_plan"] = session_plan_block(plan["morning_brief"]["bias"], plans, now,
                                               None if plans is not None else "the ideas service inbox could not be read")
+    # T-2771: Tomorrow's watchlist (RESEARCH): the stored list with the GIFT NIFTY implied gap of the same session
+    from ideas import tomorrow_watchlist_read
+    gift = (inp.get("indices") or {}).get("gift_nifty") if isinstance(inp.get("indices"), dict) else None
+    plan["tomorrow_watchlist"] = tomorrow_watchlist_read.view_of(inp.get("watchlist"), gift, now)
+    plan["morning_brief"]["watchlist"] = {k: plan["tomorrow_watchlist"].get(k) for k in ("state", "text", "count", "previous")}
     return plan
 
 
@@ -871,7 +876,7 @@ class PremarketPlanService:
             inp.update(contexts=values.get("contexts"), scanner=values.get("scanner"), picks=values.get("picks"),
                        indices=values.get("indices"), budget=values.get("budget"), mode=values.get("mode"),
                        kite_state=values.get("kite_state"), go_no_go=values.get("go_no_go"), daily=values.get("daily"),
-                       index_plans=values.get("index_plans"))
+                       index_plans=values.get("index_plans"), watchlist=values.get("watchlist"))
             try:   # T-766: verified holiday calendar coverage (the single effective-dated schedule, D-003)
                 import shared.session
                 inp["calendar"] = shared.session.load().coverage(self.clock().astimezone(IST).date())

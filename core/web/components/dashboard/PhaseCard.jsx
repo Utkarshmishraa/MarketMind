@@ -9,6 +9,7 @@
 // the header strip; the plan's levels are the NIFTY plan card's. Pure view + markup; display only, never a signal.
 import {dayLabel} from '@/lib/market-calendar';
 import {yesterdayLine} from './model';
+import {briefLine} from '@/lib/ui-core/tomorrow-watchlist.js';
 import {EVENING_NOTES_HREF} from '@/components/personal/evening-notes';
 import styles from './Dashboard.module.css';
 
@@ -47,7 +48,10 @@ function phaseCardBase(phase, plan) {
   }
   if (!plan) return null;
   const y = yesterdayLine(plan);
-  if (id === 'EARLY' || id === 'PREOPEN') return {title: 'Morning brief', lines: [y.text], links: [], asOf: y.asOf};
+  if (id === 'EARLY' || id === 'PREOPEN') {
+    const watch = briefLine(plan.morning_brief);   // T-2771: "Tomorrow's watchlist: 12 picks for today" (RESEARCH)
+    return {title: 'Morning brief', lines: watch ? [y.text, watch] : [y.text], links: [], asOf: y.asOf};
+  }
   if (['SESSION', 'AUCTION', 'POSTAUCTION'].includes(id)) return {title: 'Yesterday\'s result', lines: [y.text], links: [], asOf: y.asOf};
   return null;
 }

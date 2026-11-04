@@ -452,6 +452,20 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t491_budget_report.py'
 ```
 
+## Tomorrow's watchlist (T-2771: RESEARCH list for the next session from the stored closes, read-only inputs, no Kite call)
+
+```powershell
+# One-off right after a deploy (no list yet for the next session): build it from the newest stored close (e.g. Wed 4 Nov
+# -> the list for Thu 5 Nov). Idempotent: an existing list is kept; --force rebuilds; --session YYYY-MM-DD picks the close
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m ideas.tomorrow_watchlist build"
+# What the premarket plan will serve (Morning brief, Desk before 09:15, Dashboard); the GIFT NIFTY gap is added at read time
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m ideas.tomorrow_watchlist show"
+# The after-close job (batches.yaml tomorrow_watchlist, after outcome_records): fired record of that session's list + the next list
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --job tomorrow_watchlist --force-session <YYYY-MM-DD>"
+# Tests (WSL; Vitest of the card: "One client unit-test file" bullet, tests/t2771-tomorrow-watchlist.test.jsx)
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t2771_tomorrow_watchlist.py'
+```
+
 ## Jobs-owned volume (T-1640: jobs writes only jobs-state; ideas and market-data read it read-only)
 
 ```powershell

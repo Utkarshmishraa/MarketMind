@@ -148,7 +148,11 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
     async def index_plans():   # T-1448: the day's NIFTY plan by its event id (never the paged inbox feed)
         return await asyncio.to_thread(pp.read_index_plans, idea_store.inbox, clk.now(IST).date())
 
-    service = pp.PremarketPlanService({"contexts": contexts, "index_plans": index_plans, "daily": daily, "scanner": scanner, "picks": picks, "indices": indices, "budget": budget,
+    async def watchlist():   # T-2771: Tomorrow's watchlist (the paper-ledger file, read only)
+        from ideas import tomorrow_watchlist_read
+        return await asyncio.to_thread(tomorrow_watchlist_read.read_rows, idea_store.database_path)
+
+    service = pp.PremarketPlanService({"watchlist": watchlist, "contexts": contexts, "index_plans": index_plans, "daily": daily, "scanner": scanner, "picks": picks, "indices": indices, "budget": budget,
                                       "mode": mode, "kite_state": kite_state, "go_no_go": go_no_go, "regime": regime, "ban": ban,
                                       "outcomes": outcomes, "static": static},
                                      serve_while_rebuilding_seconds=PLAN_SERVE_STALE_S)   # T-966 / T-1677
