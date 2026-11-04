@@ -45,7 +45,7 @@ describe('T-620 P&L contract aggregation', () => {
   it('uses a short reason for an empty day contract and an empty open set', () => {
     expect(aggregatePnlContract([], 'net_today')).toMatchObject({value: null, reason: 'No trades closed today'});
     expect(aggregatePnlContract([], 'gross_since_entry')).toMatchObject({value: null, reason: 'No open positions'});
-    expect(aggregatePnlContract([], 'other')).toMatchObject({value: null, reason: 'No Tracker contract rows'});
+    expect(aggregatePnlContract([], 'other')).toMatchObject({value: null, reason: 'No contract rows in your trade record'});
   });
 });
 
@@ -72,7 +72,7 @@ describe('fetchers', () => {
     await expect(getPersonalPositions(f)).rejects.toThrow('Kite not logged in on this machine');
   });
   it('reports an unreachable tracker', async () => {
-    await expect(syncPersonal(async () => { throw new TypeError('fetch failed'); })).rejects.toThrow('Trade Tracker unreachable');
+    await expect(syncPersonal(async () => { throw new TypeError('fetch failed'); })).rejects.toThrow('Your trade record unreachable');
   });
   it('POSTs sync', async () => {
     const f = vi.fn(async () => json({ status: 'ok' }));

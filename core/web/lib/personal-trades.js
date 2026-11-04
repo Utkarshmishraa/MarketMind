@@ -178,7 +178,7 @@ export function dayNetView(day) {
   // T-2507 wave 1 (audit M6): the day block's own counts, read once here for every page (never recounted from rows)
   const counts = {wins: val(day?.wins), losses: val(day?.losses), trades: val(day?.trades), unrealised: val(day?.unrealised)};
   if (!d) {
-    const reason = 'this Trade Tracker build sends no day net (T-2113)';
+    const reason = 'your trade record sends no day net yet';
     return {value: null, gross: null, closedGross: null, openGross: null, charges: null, chargesClosed: null, chargesOpen: null,
       m2m: null, partsLine: '', m2mLine: '', version: null,
       openLegs: null, date: null, state: null, reason, stale: true, closed: false, asOf: null, label: reason, source: null, basis: null, age: {asOf: null}, ...counts};
@@ -212,7 +212,7 @@ export function dayNetKpi(day, { id = 'daynet', label = 'My day, net', loading =
     reason: dn.value === null ? dn.reason || 'day net not known' : undefined,
     change: dn.closed ? dn.label : noTrades ? 'no trades today' : '', changeValue: dn.value ?? undefined, changeKind: 'money',
     staleAfterS, ...(sent ? dn.age : {}), rules: [{ op: '<', value: 0, state: 'crit' }, { op: '>', value: 0, state: 'ok' }],
-    source: `Tracker personal/positions day.day_net: ${sent && dn.value !== null ? `${dn.partsLine}${dn.m2mLine ? `; ${dn.m2mLine}` : ''} · ` : ''}${dn.source || 'not sent'}`,
+    source: `Your trade record, day net: ${sent && dn.value !== null ? `${dn.partsLine}${dn.m2mLine ? `; ${dn.m2mLine}` : ''} · ` : ''}${dn.source || 'not sent'}`,
     help: `Your day as Kite's positions P&L shows it: every trade closed today or open now, from its own entry, at the latest price, minus the brokerage, taxes and fees paid today. Off-market: the last session's figure, with its date.${dn.m2mLine ? ` ${dn.m2mLine}.` : ''}` };
 }
 
@@ -221,14 +221,14 @@ export function aggregatePnlContract(items, field) {
   const rows = Array.isArray(items) ? items : [];
   if (!rows.length) {
     const reason = ['pnl_today', 'charges_today', 'net_today'].includes(field) ? 'No trades closed today'
-      : field === 'gross_since_entry' ? 'No open positions' : 'No Tracker contract rows';
+      : field === 'gross_since_entry' ? 'No open positions' : 'No contract rows in your trade record';
     return {value: null, reason, basis: null, count: 0};
   }
   const known = rows.filter(row => isNum(row?.[field]));
   const missing = rows.find(row => !isNum(row?.[field]));
   return {
     value: known.length === rows.length ? Math.round((known.reduce((sum, row) => sum + Number(row[field]), 0) + Number.EPSILON) * 100) / 100 : null,
-    reason: missing ? (missing[`${field}_reason`] || `Tracker did not send ${field}`) : null,
+    reason: missing ? (missing[`${field}_reason`] || `your trade record did not send ${field}`) : null,
     basis: [...new Set(rows.map(row => row?.[`${field}_basis`]).filter(Boolean))].join('; ') || null,
     count: rows.length,
   };
@@ -253,7 +253,7 @@ async function call(fetcher, url, init, service) {
 
 export async function getPersonalPositions(fetcher) {
   // Live view: OPEN positions only (closed legs are in the closed-trades table below, with their own P&L).
-  const data = await call(fetcher, `${trackerBaseUrl()}/api/trades/personal/positions?status=open`, undefined, 'Trade Tracker');
+  const data = await call(fetcher, `${trackerBaseUrl()}/api/trades/personal/positions?status=open`, undefined, 'Your trade record');
   return { as_of: data.as_of || null, items: Array.isArray(data.items) ? data.items : [], day: data.day || null, sync: data.sync || null };
 }
 
@@ -296,7 +296,7 @@ export async function getPersonalTrades({ from, to, view } = {}, fetcher) {
   if (to) q.set('to', to);
   if (view === 'list') q.set('view', 'list');
   const url = `${trackerBaseUrl()}/api/trades/personal/closed${q.toString() ? `?${q}` : ''}`;
-  const data = view === 'list' ? await conditionalCall(fetcher, url, 'Trade Tracker') : await call(fetcher, url, undefined, 'Trade Tracker');
+  const data = view === 'list' ? await conditionalCall(fetcher, url, 'Your trade record') : await call(fetcher, url, undefined, 'Your trade record');
   // T-977: execution_summary = how often exits waited, by contract liquidity, over this range (Tracker, facts only)
   return { items: withCheckLabels(Array.isArray(data.items) ? data.items : [], data.check_labels), totals: data.totals || null,
     executionSummary: data.execution_summary || null };
@@ -304,7 +304,7 @@ export async function getPersonalTrades({ from, to, view } = {}, fetcher) {
 
 /** T-2241: one closed leg's whole file from the Tracker (the same leg the full closed-trades read sends). */
 export async function getPersonalTrade(id, fetcher) {
-  const data = await conditionalCall(fetcher, `${trackerBaseUrl()}/api/trades/personal/closed/${encodeURIComponent(id)}`, 'Trade Tracker');
+  const data = await conditionalCall(fetcher, `${trackerBaseUrl()}/api/trades/personal/closed/${encodeURIComponent(id)}`, 'Your trade record');
   return data?.item || null;
 }
 
@@ -322,7 +322,7 @@ export function withTradeDetail(trades, detail) {
 }
 
 export async function syncPersonal(fetcher) {
-  return call(fetcher, `${trackerBaseUrl()}/api/trades/personal/sync`, { method: 'POST' }, 'Trade Tracker');
+  return call(fetcher, `${trackerBaseUrl()}/api/trades/personal/sync`, { method: 'POST' }, 'Your trade record');
 }
 
 export async function importTradebook(file, fetcher) {
@@ -397,7 +397,7 @@ export function metricText(m, fmt = v => String(v)) {
 
 export async function getPersonalAnalytics(period = 'month', fetcher) {
   const q = new URLSearchParams({ period });
-  return call(fetcher, `${trackerBaseUrl()}/api/trades/analytics?${q}`, undefined, 'Trade Tracker');
+  return call(fetcher, `${trackerBaseUrl()}/api/trades/analytics?${q}`, undefined, 'Your trade record');
 }
 
 // T-2513 (T-1048; was the Desk's My trades lane): "Track with this plan". The Orchestrator records that this open trade
@@ -412,5 +412,5 @@ export async function adoptIdeaPlan({positionId, ideaId, reason = ''}, fetcher) 
 // The user's plan for an OPEN position (used for R and the outcome only; not the MIA rule stop, no alert).
 export async function setPersonalPlan(id, plan, fetcher) {
   return call(fetcher, `${trackerBaseUrl()}/api/trades/personal/positions/${encodeURIComponent(id)}/plan`,
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(plan) }, 'Trade Tracker');
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(plan) }, 'Your trade record');
 }

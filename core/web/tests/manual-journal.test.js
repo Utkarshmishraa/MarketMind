@@ -112,7 +112,7 @@ describe('loading (mocked fetch)', () => {
   });
   it('reports an unreachable Tracker plainly', async () => {
     const fetcher = vi.fn(async () => { throw new TypeError('network'); });
-    await expect(loadKiteToday(fetcher, NOW)).rejects.toThrow('Trade Tracker unreachable');
+    await expect(loadKiteToday(fetcher, NOW)).rejects.toThrow('Your trade record unreachable');
     expect(kiteProblem(null)).toBe('Kite trades unavailable');
   });
 });

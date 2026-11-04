@@ -294,7 +294,7 @@ export function physicalSettlementNote(p = {}, config = {}) {
   if (!['CE', 'PE'].includes(String(p.option_type || '').toUpperCase())) return null;
   if (!Array.isArray(indices)) return `${UNAVAILABLE_VALUE}: the index list (risk settings: indices exempt from the ban) is not readable, so physical settlement cannot be ruled out`;
   if (indices.includes(String(p.underlying || '').toUpperCase())) return null;
-  return 'Stock option: physically settled if held in the money at expiry (R-16)';
+  return 'Stock option: physically settled if held in the money at expiry (exchange rule)';
 }
 
 // ── market session (owner 17 Oct: "STALE · fills synced 11:08" on a Saturday) ────────────────────────────────────
@@ -338,11 +338,11 @@ export function stripFigures({day, positions, sync, asOf, now = Date.now(), stal
   out.gross = {value: todayGross.value, sub: todayGross.value == null
     ? (noClosedToday ? '' : unavailableText(plainText(todayGross.reason))) : 'since entry (your average price), before charges'};
   out.charges = {value: todayCharges.value,
-    sub: todayCharges.value == null ? (noClosedToday ? '' : unavailableText(plainText(todayCharges.reason))) : plainText(todayCharges.basis) || 'Tracker charges_today contract'};
+    sub: todayCharges.value == null ? (noClosedToday ? '' : unavailableText(plainText(todayCharges.reason))) : plainText(todayCharges.basis) || 'charges today, from your trade record'};
   const openSnapshot = Array.isArray(positions) ? openPnlSnapshot(positions) : null;
   out.open = openSnapshot
     ? {...openSnapshot, sub: 'gross · open trade rows'}
-    : {value: day?.day_net?.open_gross ?? null, count: day?.open_legs ?? null, sub: 'gross · Tracker day net'};   // T-2260
+    : {value: day?.day_net?.open_gross ?? null, count: day?.open_legs ?? null, sub: 'gross · day net in your trade record'};   // T-2260
   out.trades = {value: day?.entries_today ?? null, sub: 'count only'};
   out.discipline = dayDiscipline(day);
   return out;
@@ -411,7 +411,7 @@ export function closedSummary(rows = []) {
   const net = nets.length ? nets.reduce((a, b) => a + b, 0) : null;
   const text = rows.length === 0 ? 'none' : net == null ? `net ${UNKNOWN}` : `net ${exactMoney(net, {sign: true})}${unknown ? ` · ${fmtInt(unknown)} net ${UNKNOWN}` : ''}`;
   return {count: rows.length, net, unknown, text,
-    title: unknown ? `${fmtInt(unknown)} closed trade(s) have no net after charges yet; they are not added as zero` : 'Sum of Tracker net_since_entry contract values for the listed closed trades'};
+    title: unknown ? `${fmtInt(unknown)} closed trade(s) have no net after charges yet; they are not added as zero` : 'Sum of the net after charges of the listed closed trades, from your trade record'};
 }
 export const noStop = row => (row.kind === 'open' ? !isNum(row.p.risk_now?.stop) : !isNum(row.p.stop));
 export function matchesFilter(row, filter, ctx = {}) {
@@ -459,7 +459,7 @@ export function underlyingLine(p = {}, now = Date.now()) {
   const name = p.underlying || 'Underlying';
   const spot = num(p.underlying_ltp);
   if (spot == null) {
-    const reason = p.underlying_reason || 'Tracker did not return an underlying quote for this leg';
+    const reason = p.underlying_reason || 'your trade record has no underlying quote for this leg';
     const shortReason = reason === 'market data collector quote has not been captured' ? 'quote not captured' : reason;
     return {text: `${name} spot not available · ${shortReason}`, listText: 'Spot not available · quote missing', title: `${name} spot not available: ${reason}`};
   }
@@ -470,7 +470,7 @@ export function underlyingLine(p = {}, now = Date.now()) {
   const shortAge = reading.title ? '0 s' : seconds == null ? 'age —' : ageText(seconds, Number(now));
   const source = p.underlying_source || 'source not known';
   const timestamp = Number.isFinite(stamp) ? istStamp(stamp, true) : 'timestamp unavailable';
-  const ageReason = seconds == null ? ` · ${p.underlying_reason || 'Tracker supplied no underlying_as_of timestamp'}` : '';
+  const ageReason = seconds == null ? ` · ${p.underlying_reason || 'your trade record has no time for the underlying quote'}` : '';
   return {text: `${name} spot ₹${fixed(spot)} · ${age}`, listText: `Spot ₹${fixed(spot)} · ${shortAge}`, title: reading.title || `${name} spot: underlying price, not the option premium · ${source} · ${timestamp}${ageReason}`};
 }
 
@@ -535,7 +535,7 @@ export function rowView(row, ctx = {}) {
   const r = isNum(p.r_net) ? `${fmtTradeR(p.r_net)} net` : isNum(p.r_multiple) ? `${fmtTradeR(p.r_multiple)} gross` : `trade R ${UNKNOWN}`;
   const entryDay = istDay(p.entry_at), exitDay = istDay(p.exit_at);
   const when = `${exitDay === istDay(ctx.now ?? Date.now()) ? '' : `${exitDay?.slice(5) || ''} `}${entryDay && entryDay !== exitDay ? `${entryDay.slice(5)} ` : ''}${istHM(p.entry_at) || DASH}→${istHM(p.exit_at) || DASH}`;
-  return {name, product, chip, metric: isNum(p.net_since_entry) ? exactMoney(p.net_since_entry, {sign: true}) : isNum(p.gross_since_entry) ? exactMoney(p.gross_since_entry, {sign: true}) : unavailableText(p.gross_since_entry_reason || 'Tracker did not send gross_since_entry'), metricValue: num(p.net_since_entry) ?? num(p.gross_since_entry),
+  return {name, product, chip, metric: isNum(p.net_since_entry) ? exactMoney(p.net_since_entry, {sign: true}) : isNum(p.gross_since_entry) ? exactMoney(p.gross_since_entry, {sign: true}) : unavailableText(p.gross_since_entry_reason || 'your trade record did not send the profit or loss since entry'), metricValue: num(p.net_since_entry) ?? num(p.gross_since_entry),
     sub: [isHoldingsSale(p) ? `sold from holdings ${istHM(p.exit_at) || DASH}` : when, isHoldingsSale(p) ? null : r,
       isNum(p.net_since_entry) ? 'net' : `gross · charges ${p.charges_since_entry_reason || UNKNOWN}`].filter(Boolean).join(' · ')};
 }
@@ -549,7 +549,7 @@ export function rowView(row, ctx = {}) {
  */
 export function closedReview(t = {}) {
   const checks = Array.isArray(t.review?.checks) ? t.review.checks : null;
-  if (!checks) return {checks: [], broken: [], learn: unavailableText('the Tracker sent no rule review for this trade'), available: false};
+  if (!checks) return {checks: [], broken: [], learn: unavailableText('your trade record has no rule review for this trade'), available: false};
   return {checks, broken: checks.filter(c => c.status === 'BROKEN'), learn: t.review.learn || DASH, available: true};
 }
 
@@ -565,13 +565,13 @@ export function exitAfterStop(t = {}) {
 export function fillsTable(p = {}) {
   if (!Array.isArray(p.fills)) {
     return {available: false, rows: [], count: null,
-      text: unavailableText(p.fills_reason || 'the Tracker sends the leg totals, not each fill')};
+      text: unavailableText(p.fills_reason || 'your trade record has the leg totals, not each fill')};
   }
   const rows = p.fills.map((f, i) => ({key: `${f.trade_id ?? 'fill'}-${i}`, time: istHMS(f.time) || DASH, side: f.side || DASH,
     qty: isNum(f.qty) ? fmtInt(f.qty) : DASH, price: fixed(f.price), tradeId: f.trade_id ?? DASH, orderId: f.order_id ?? DASH,
     effect: f.effect === 'OPEN' ? 'entry' : f.effect === 'CLOSE' ? 'exit' : DASH}));
   const count = isNum(p.fill_count) ? Number(p.fill_count) : rows.length;
-  return {available: true, rows, count, text: `${fmtInt(count)} Kite fill${count === 1 ? '' : 's'} (from the Tracker's fills, the same fills as the leg figures)`};
+  return {available: true, rows, count, text: `${fmtInt(count)} Kite fill${count === 1 ? '' : 's'} (from your trade record, the same fills as the leg figures)`};
 }
 
 /** T-391.BE3 exit source of a closed leg, from the Tracker's order evidence only (Kite placed_by), never the exit time. */
@@ -710,7 +710,7 @@ export function kiteReconcile(kiteBody, positionsBody, read = {}) {
     return notNow('Reconcile: Kite not read now', `The latest Kite positions read failed (${read.error})${readAt ? `; the last good read was at ${istHM(readAt)}` : ''}. Nothing is compared until Kite answers again; reconnect Kite in Settings if this continues.`);
   }
   if (readAt && miaDay && istDay(readAt) !== miaDay) {
-    return notNow('Reconcile: not comparable', `Kite's last read is from ${istDay(readAt)} and the Tracker's day is ${miaDay}: different sessions are never compared.`);
+    return notNow('Reconcile: not comparable', `Kite's last read is from ${istDay(readAt)} and your trade record's day is ${miaDay}: different sessions are never compared.`);
   }
   const day0 = positionsBody?.day || {};
   if (istHM(now) < '09:00' && rows.length && rows.every(r => !Number(r.quantity)) && !Number(day0.trades) && !Number(day0.open_legs)) {
@@ -748,17 +748,17 @@ export function kiteReconcile(kiteBody, positionsBody, read = {}) {
   // carried position is compared too (before, MIA marked it from the previous close and the pill said "not comparable")
   const dn = positionsBody?.day?.day_net || {};
   const miaTotal = isNum(dn.closed_gross) && miaOpenKnown ? Number(dn.closed_gross) + miaOpen : isNum(dn.gross) ? Number(dn.gross) : null;
-  if (miaTotal == null) return {state: 'unavailable', bySymbol, kiteTotal, text: `Reconcile: ${UNAVAILABLE}`, title: 'Tracker day total not read yet.'};
+  if (miaTotal == null) return {state: 'unavailable', bySymbol, kiteTotal, text: `Reconcile: ${UNAVAILABLE}`, title: 'The day total in your trade record is not read yet.'};
   const diff = miaTotal - kiteTotal;
   const tolerance = 1 + rows.length * 0.5;   // rupee rounding only: both sides now use the same prices
   const ok = Math.abs(diff) <= tolerance;
   const r0 = v => formatNumber(Math.round(v), 'en-IN');
   return {state: ok ? 'match' : 'mismatch', bySymbol, kiteTotal, miaTotal, diff,
-    text: `Reconcile: Kite ₹${r0(kiteTotal)} · Tracker ₹${r0(miaTotal)} · ${ok ? 'match' : `MISMATCH (Δ ₹${r0(Math.abs(diff))})`}`,
+    text: `Reconcile: Kite ₹${r0(kiteTotal)} · MarketMind ₹${r0(miaTotal)} · ${ok ? 'match' : `MISMATCH (Δ ₹${r0(Math.abs(diff))})`}`,
     // the pill's words (live 23 Oct: "Reconcile: Kite ₹3,990 · N…" was cut in its 160 px slot): the verdict and the gap;
     // both totals are in its tooltip and the breakdown it opens
     short: ok ? 'Reconcile: match' : `Reconcile: Δ ₹${r0(Math.abs(diff))}`,
-    title: `Day P&L before charges at the same live prices${repriced ? ` (Kite's ${repriced} open position${repriced > 1 ? 's' : ''} re-priced from its lagging positions price)` : ''}. Kite sums its positions (includes lots sold today); the Tracker adds closed and open legs. ${ok ? 'They agree.' : 'They differ by more than rounding: the fills or quantities differ; press Sync now and check the fills.'}`};
+    title: `Day P&L before charges at the same live prices${repriced ? ` (Kite's ${repriced} open position${repriced > 1 ? 's' : ''} re-priced from its lagging positions price)` : ''}. Kite sums its positions (includes lots sold today); MarketMind adds closed and open legs. ${ok ? 'They agree.' : 'They differ by more than rounding: the fills or quantities differ; press Sync now and check the fills.'}`};
 }
 
 /** One line for an open leg: Kite's own position figures and why they differ from the leg's FIFO figures (T-796). */
@@ -769,7 +769,7 @@ export function kitePositionLine(kite, p) {
   // T-2228: a carried position's Kite average also counts the lots carried from an earlier session, never "today's buys" only
   const carried = Boolean(p?.carried) || (isNum(k.overnight) && k.overnight !== 0);
   const what = carried ? "the lots carried from an earlier session and today's buys" : "all of today's buys";
-  return `Kite position: average ₹${fixed(k.avg)}${isNum(k.pnl) ? `, P&L ${exactMoney(k.pnl, {sign: true})}${k.repriced ? ' at the live price' : ''}` : ''} (${what}${sold}). The Tracker shows the lots still open (oldest lots sold first).`;
+  return `Kite position: average ₹${fixed(k.avg)}${isNum(k.pnl) ? `, P&L ${exactMoney(k.pnl, {sign: true})}${k.repriced ? ' at the live price' : ''}` : ''} (${what}${sold}). MarketMind shows the lots still open (oldest lots sold first).`;
 }
 
 
@@ -808,10 +808,10 @@ export function kiteBreakdown(reconcile, positionsBody) {
     const explanation = [row.kite
       ? `Kite averages ${quantityBasis}${sold ? `; includes ${fmtInt(sold)} sold today` : ''}.`
       : 'Kite did not return this contract.',
-      open.length ? `The Tracker shows ${open.length} open FIFO leg${open.length === 1 ? '' : 's'}${open.map(leg => leg.avg === null ? '' : ` at ${fixed(leg.avg)}`).join('')}, after earlier lots were sold.` : 'The Tracker shows the closed FIFO legs separately.',
+      open.length ? `MarketMind shows ${open.length} open FIFO leg${open.length === 1 ? '' : 's'}${open.map(leg => leg.avg === null ? '' : ` at ${fixed(leg.avg)}`).join('')}, after earlier lots were sold.` : 'MarketMind shows the closed FIFO legs separately.',
       'Day P&L adds closed legs and open lots at the same live prices, before charges.',
-      row.kite?.repriced ? 'Kite P&L is re-priced from its lagging position quote to the Tracker’s live price.' : '',
-      !row.legs.length ? 'Tracker leg details have not been returned; see the unallocated total below.' : '',
+      row.kite?.repriced ? 'Kite P&L is re-priced from its lagging position quote to the live price in your trade record.' : '',
+      !row.legs.length ? 'The leg details are not in your trade record yet; see the unallocated total below.' : '',
       known.length !== row.legs.length ? 'Some leg inputs are missing; their P&L cannot be assigned.' : ''].filter(Boolean).join(' ');
     return {...row, name: kiteDisplayName({tradingsymbol: row.symbol}), kitePnl, miaPnl, difference: cleanDifference(miaPnl - kitePnl), explanation};
   });

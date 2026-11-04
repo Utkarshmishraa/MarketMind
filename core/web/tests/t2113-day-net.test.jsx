@@ -32,7 +32,7 @@ describe('T-2113 one day net on every screen (28 Oct shape)', () => {
   it('every figure carries its source and its own as-of time', () => {
     const trades = tradesTile();
     expect(trades.asOf).toBe(AS_OF);
-    expect(trades.source).toMatch(/day\.day_net/);
+    expect(trades.source).toMatch(/^Your trade record, day net: /);
     expect(dayNetView(day()).partsLine).toBe('Kite positions P&L −₹10,860 (closed −₹2,400, open −₹8,460) − charges ₹171 paid today');
     expect(dayNetView(day()).m2mLine).toBe("Today's move from the previous close: −₹13,223 before charges (not the day net)");
   });

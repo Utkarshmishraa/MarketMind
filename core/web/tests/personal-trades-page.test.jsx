@@ -631,9 +631,9 @@ describe('Kite fills table and exit source from the Tracker (T-391.BE1, T-391.BE
     expect(html).toMatch(/data-testid="fills-table"/);
     expect(text(html)).toMatch(/2 Kite fills/);
     expect(text(html)).toMatch(/10:40:05 SELL 65 98\.30 exit T101 O2/);
-    expect(text(html)).not.toMatch(/the Tracker sends the leg totals, not each fill/);
+    expect(text(html)).not.toMatch(/your trade record has the leg totals, not each fill/);
     const old = text(renderToStaticMarkup(<TradeFile row={{ id: 'C1', kind: 'closed', p: C1 }} ctx={ctxFor()} />));
-    expect(old).toMatch(/Kite fills table: Not available: the Tracker sends the leg totals, not each fill/);
+    expect(old).toMatch(/Kite fills table: Not available: your trade record has the leg totals, not each fill/);
     const openHtml = text(renderToStaticMarkup(<TradeFile row={{ id: 'T2', kind: 'open', p: { ...T2, fills: [FILLS[0]], fill_count: 1 } }} ctx={ctxFor()} />));
     expect(openHtml).toMatch(/1 Kite fill \(/);
     // a payload that says why there are no fills shows that reason
@@ -753,7 +753,7 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     expect(t).toMatch(/Premium now ₹/);
     expect(t).toMatch(/Level · premium ₹ Price Position Per lot/);   // T-1472: one header line, rupees per lot added
     expect(t).toMatch(/LTP \(premium\)/);
-    expect(underlyingLine(E1, NOW)).toEqual({ text: 'BANKNIFTY spot not available · Tracker did not return an underlying quote for this leg', listText: 'Spot not available · quote missing', title: 'BANKNIFTY spot not available: Tracker did not return an underlying quote for this leg' });
+    expect(underlyingLine(E1, NOW)).toEqual({ text: 'BANKNIFTY spot not available · your trade record has no underlying quote for this leg', listText: 'Spot not available · quote missing', title: 'BANKNIFTY spot not available: your trade record has no underlying quote for this leg' });
     const spotE1 = {...E1, underlying_ltp: 56712.4, underlying_as_of: at('11:44:05'), underlying_source: 'SIGNAL_ENGINE'};
     expect(underlyingLine(spotE1, NOW)).toMatchObject({
       text: 'BANKNIFTY spot ₹56,712.40 · 55 s ago',
