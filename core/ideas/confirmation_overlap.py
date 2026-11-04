@@ -19,7 +19,7 @@ import itertools
 import json
 import math
 import sys
-from datetime import datetime, time, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -51,7 +51,8 @@ def pearson(xs: list[float], ys: list[float]) -> float | None:
 
 
 def samples(minutes: list[Bar], sessions: int, every: int, cfg: dict):
-    """(Inputs, at) of the last ``sessions`` sessions, every ``every`` minutes from 10:00 to 15:00 IST."""
+    """(Inputs, at) of the last ``sessions`` sessions, every ``every`` minutes from 45 minutes after the session's first
+    stored bar to 30 minutes before its last (the stored bars say when the session traded; no clock rule here)."""
     by_day: dict = {}
     for b in minutes:
         by_day.setdefault(b.session, []).append(b)
@@ -61,11 +62,11 @@ def samples(minutes: list[Bar], sessions: int, every: int, cfg: dict):
             continue
         prev = by_day[days[k - 1]]
         prev_ctx = SimpleNamespace(high=max(b.high for b in prev), low=min(b.low for b in prev))
-        end = datetime.combine(day, time(9, 15), IST)
+        end = by_day[day][0].ts
         history = cf.bucket_bars([b for b in minutes if b.ts < end and b.ts >= end - timedelta(days=12)], end,
                                  cfg["bar_minutes"])[-cfg["history_bars"]:]
-        at = datetime.combine(day, time(10, 0), IST)
-        while at.time() <= time(15, 0):
+        at, last = end + timedelta(minutes=45), by_day[day][-1].ts - timedelta(minutes=30)
+        while at <= last:
             yield cf.Inputs(direction=1, at=at, bars=cf.merge_bars(history, by_day[day], at, cfg["bar_minutes"],
                                                                    cfg["history_bars"]),
                             prev=prev_ctx, kind="EQUITY"), at
@@ -105,8 +106,8 @@ def report(m: dict, cfg: dict, meta: dict) -> str:
     group_of = {ind: g for g, block in cfg["groups"].items() for ind in block["indicators"]}
     lines = ["Indicator overlap of the confirmation groups (T-2642, owner mandate Part 4.2)",
              f"Built {meta['built']} from {meta['files']} stored stock minute files ({meta['source']}), last "
-             f"{meta['sessions']} sessions each, judged every {meta['every']} min 10:00-15:00 IST as a bullish card: "
-             f"{m['n']} blocks.",
+             f"{meta['sessions']} sessions each, judged every {meta['every']} min from 45 min after the open to 30 "
+             f"min before the close, as a bullish card: {m['n']} blocks.",
              "Votes: +1 for the card, -1 against, 0 neutral; no data / stale readings left out. Pearson r over joint "
              f"readings (pairs with fewer than {meta['min_pairs']} joint readings are not shown). No simulated data: "
              "stored Kite history bars only; research, not a rule.", ""]
@@ -166,7 +167,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     m = measure(files, args.sessions, args.every, cfg)
     from ideas import clock as clk
-    meta = {"built": clk.now().astimezone(IST).strftime("%Y-%m-%d %H:%M IST"), "files": len(files), "source": args.history.name,
+    meta = {"built": clk.now().astimezone(IST).strftime("%Y-%m-%d %H:%M IST"), "files": len(files),
+            "source": args.history.name,
             "sessions": args.sessions, "every": args.every, "min_pairs": args.min_pairs}
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(report(m, cfg, meta), encoding="utf-8")

@@ -122,16 +122,17 @@ def parse_settings(raw: dict) -> dict | None:
 
 # ── bars ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 def bucket_bars(bars_1m: Iterable[Bar], at: datetime, minutes: int = 5) -> list[Bar]:
-    """Closed 1-minute bars -> the ``minutes`` bars (aligned on the 09:15 IST grid) that ended by ``at``. Like Kite, a
-    bucket is built from the minutes that traded."""
+    """Closed 1-minute bars -> the ``minutes`` bars that ended by ``at``, on the clock grid of ``minutes`` (the IST
+    minute of the day rounded down: the grid Kite's 5- and 15-minute bars use, since the session opens on it). Like
+    Kite, a bucket is built from the minutes that traded."""
     step = timedelta(minutes=minutes)
     groups: dict[datetime, list[Bar]] = {}
     for bar in sorted(bars_1m or [], key=lambda b: b.ts):
         if bar.ts + timedelta(minutes=1) > at:
             continue
-        local = bar.ts.astimezone(IST)
-        anchor = local.replace(hour=9, minute=15, second=0, microsecond=0)
-        start = anchor + ((local - anchor) // step) * step
+        local = bar.ts.astimezone(IST).replace(second=0, microsecond=0)
+        midnight = local.replace(hour=0, minute=0)
+        start = midnight + ((local - midnight) // step) * step
         groups.setdefault(start, []).append(bar)
     return [Bar(start, g[0].open, max(b.high for b in g), min(b.low for b in g), g[-1].close, sum(b.volume for b in g))
             for start, g in sorted(groups.items()) if start + step <= at]
