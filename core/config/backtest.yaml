@@ -108,6 +108,14 @@ engine:
   # Outcome horizon and ambiguous-bar rule come from config/validation.yaml `labelling` (one source of truth);
   # costs from config/costs.yaml; development / holdout split from validation.yaml `split.holdout_fraction`.
   lots: 1
+  # T-2735 (owner 2 Nov 2026, diagnosis stage 3): how a staged buy-stop is filled. next_bar_open = the trader acts on
+  # the card after the activation bar closed: the next same-day bar's open, never better than the trigger
+  # (backtest.outcomes STOP_NEXT_OPEN; MARKET entries were already next-bar-open). at_trigger = the old fill at the
+  # trigger (a gap at the open). Slippage on top is the paper ledger's per-side value (option_charges.backtest_costs).
+  # Intrabar order stays conservative: a bar touching both the stop and the target is a stop unless finer bars say
+  # otherwise (validation.yaml labelling.ambiguous_bar_rule stop_first). UNCALIBRATED latency model (one bar).
+  fills:
+    stop_entry: next_bar_open
   modelled:
     risk_free_rate: 0.0552                # = config/market_rates.yaml (one rate for all history: an approximation, rates were 6.5-6.8 % in 2023-24)
     # IV for Black-Scholes premiums: the idea contract's IV when known, else this realised-volatility proxy:
@@ -117,6 +125,39 @@ engine:
     iv_floor: 0.10
     iv_cap: 1.20
     sessions_per_year: 252
+    # T-2735 (diagnosis stage 4: IV was constant over the holding, so no IV fall after an up-move and no rise in a
+    # sell-off). kind VIX_PATH (engine.modelled_iv): the session's IV level = the underlying's 20-session realised vol x
+    # the market's implied / realised ratio at the previous close (INDIA VIX close / NIFTY 50 20-session realised vol,
+    # clipped to [ratio_floor, ratio_cap]; NIFTY itself = the VIX); along the holding the IV moves with the
+    # underlying: sigma(S) = level x (S / previous close)^(-spot_elasticity). Fitted 2 Nov 2026 on DEVELOPMENT sessions
+    # only (2016-10-18..2024-04-24, 1,863 daily pairs of the cached INDIA VIX and NIFTY 50 closes, NSE indices via
+    # Kite): slope of d ln VIX on d ln NIFTY = -2.47 (s.e. 0.09, R2 0.29); the VIX / RV20 ratio median 1.28 (5-95 %:
+    # 0.87-1.86), so the clip is [0.8, 2.5]. The same elasticity is applied to stocks and intraday (an assumption).
+    # Not modelled: a stock's own event (results) IV crush (no dated results history before 2026), the weekly-vs-30-day
+    # term structure. Without a VIX / NIFTY close before the session: the realised proxy above, labelled
+    # REALISED_PROXY. UNCALIBRATED; the error against recorded premiums is reported by backtest.tools.iv_benchmark.
+    iv_model:
+      kind: VIX_PATH
+      spot_elasticity: 2.47
+      ratio_floor: 0.8
+      ratio_cap: 2.5
+    # T-2735 point 5 (owner 2 Nov 2026; diagnosis stage 1 survivorship): a MODELLED session is replayed only when the
+    # underlying was derivatives-eligible at its open (engine.fo_member). Indices: from these dates (UNVALIDATED: the
+    # launch circulars were not read here; dates as NSE's product pages state them: NIFTY index options 4 Jun 2001,
+    # BANKNIFTY 13 Jun 2005, FINNIFTY 11 Jan 2021, MIDCPNIFTY 24 Jan 2022, NIFTYNXT50 24 Apr 2024). Stocks: the NFO
+    # catalogue snapshot in force at the open (snapshots start 14 Oct 2026). Stock F&O eligibility changes by SEBI's
+    # entry/exit criteria (SEBI/HO/MRD/MRD-PoD-2/P/CIR/2024/116, 30 Aug 2024), so today's list is never used for an
+    # earlier date: missing_history exclude records those sessions NOT_EVALUATED (NO_POINT_IN_TIME_FO_LIST). The fix is
+    # NSE F&O bhavcopy history (every underlying traded each day), not held; current_list (today's list, labelled
+    # CURRENT_LIST_SURVIVORSHIP) is for a labelled sensitivity run only.
+    fo_membership:
+      missing_history: exclude
+      index_since:
+        NIFTY: {from: "2001-06-04", status: UNVALIDATED}
+        BANKNIFTY: {from: "2005-06-13", status: UNVALIDATED}
+        FINNIFTY: {from: "2021-01-11", status: UNVALIDATED}
+        MIDCPNIFTY: {from: "2022-01-24", status: UNVALIDATED}
+        NIFTYNXT50: {from: "2024-04-24", status: UNVALIDATED}
     # Modelled contract calendar (weekday 0 = Monday). The default rule for every underlying without its own
     # expiry_calendar row (NIFTY and every stock): Thursday, Tuesday for contracts expiring on or after 1 Sep 2025
     # (NSE/FAOP/68747, 25 Jun 2025, read in the NSE PDF 30 Oct 2026, T-2496). The rule is chosen by the contract's

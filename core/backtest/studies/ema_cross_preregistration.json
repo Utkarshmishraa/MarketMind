@@ -1,0 +1,19 @@
+{
+  "id": "EMA 9/20 vs 9/21 crossover, NIFTY 50 and NIFTY BANK, 5m and 15m (owner request 4 Nov 2026)",
+  "written": "2026-11-04 IST, before the study's first run",
+  "module": "backtest.tools.ema_cross_study (VARIANTS = the 64 registered variants; engine strategy_lab.user_replay.evaluate)",
+  "fixed_rules": {"bars": "completed bars only (5m cached Kite bars; 15m only from three complete 5m bars)",
+                  "entry": "first signal of the session, next bar's open, signal bar closing 09:20-14:30",
+                  "stop": "1.0 x ATR(14) of the signal bar = 1 R", "target": "2.0 R",
+                  "exit": "stop first on a bar touching both, else the close of the bar ending at 15:15",
+                  "option_leg": "MODELLED at-the-money option of the nearest modelled expiry at least 2 days out, VIX_PATH IV, dated lot, 1 lot",
+                  "costs": "option_charges.backtest_costs: 0.9 % slippage per side (paper ledger) + dated statutory charges"},
+  "variants": "instrument {NIFTY 50, NIFTY BANK} x timeframe {5m, 15m} x side {CE cross above, PE cross below} x slow EMA {20, 21} x filter {NONE (baseline), TREND close beyond EMA(50), MOMENTUM RSI(14) > 55 / < 45, REGIME NIFTY daily trend agrees}",
+  "windows": {"holdout": "the S2 holdout and embargo (backtest.splits.embargoed_split) are dropped before indicators are computed and never read",
+              "selection": "development sessions up to 2021-12-31 (walk-forward by calendar year)",
+              "out_of_sample": "development sessions from 2022-01-01 (never examined before for EMA crossover families)"},
+  "comparisons": ["EMA9/20 vs EMA9/21 per (instrument, timeframe, side), baseline filter, selection and out of sample",
+                  "each filter vs the unfiltered baseline of the same cell, one at a time"],
+  "success_bar": "a variant is SUPPORTED only if its out-of-sample mean net R after costs is > 0 with the 95 % session-bootstrap interval above 0, its selection-window mean net R is > 0 and >= 50 % of its selection years are positive; anything else is NOT PROVEN. Research only: nothing changes a live value.",
+  "trials": "all 64 variants are trials (backtest.trial_ledger register)"
+}

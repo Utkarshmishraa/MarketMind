@@ -45,6 +45,17 @@ labelling:
   # the last close inside the horizon) when neither T1 nor the stop trades within it. UNCALIBRATED: Liquide's
   # staged option ideas resolve intraday or next day (NIFTY 22700 CE exited the next session, reference_alerts.json).
   horizon_sessions: 2
+  # T-2735 point 4 (owner 2 Nov 2026: "fix 4, the 2-session label vs same-day cards"): the label horizon of each option
+  # family is how its cards are traded. same_day = the entry session only, every bar ending by the plan exit (early_exit.yaml
+  # time_stop.last_exit_ist through shared.session, 15:15 today); the outcome is NEITHER at the last close before it.
+  # Staged option cards are flat by the plan exit and the intraday option lane is flat by the close (options.flat_by_close),
+  # so all four option families are same_day. A family not listed keeps horizon_sessions (positional, held overnight);
+  # the EQUITY layer keeps each idea's own holding period (T-1581). horizon_sessions above stays the embargo width.
+  family_horizon:
+    STAGED_BREAKOUT: same_day
+    STAGED_BREAKDOWN: same_day
+    INTRADAY_BREAKOUT: same_day
+    INTRADAY_BREAKDOWN: same_day
   # Labelling exit policy (simple, comparable across systems): the whole position exits at T1 or at the stop,
   # whichever trades first; exit-management variants are T-186 experiments.
   exit_policy: t1_or_stop

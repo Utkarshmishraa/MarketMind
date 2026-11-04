@@ -207,10 +207,8 @@ def cost_base(session: str | None, path: "str | Path | None" = None) -> dict | N
     """T-1593: the paper cost basis of ``session`` (YYYY-MM-DD): the newest config/paper_ledger.yaml cost_bases entry
     whose from_session is on or before it, or None (costs.yaml's own fallback, paper_costs/1) for an earlier session.
     An unreadable or malformed file raises, so the caller labels the row COSTS_UNAVAILABLE instead of guessing."""
-    data = yaml.safe_load(Path(path or PAPER_COSTS_PATH).read_text(encoding="utf-8")) or {}
-    bases = sorted(({"version": str(b["version"]), "from_session": date.fromisoformat(str(b["from_session"])),
-                     "fallback_pct_of_premium_per_side": float(b["fallback_pct_of_premium_per_side"])}
-                    for b in data["cost_bases"]), key=lambda b: b["from_session"])
+    from option_charges import paper_cost_bases   # T-2735: the one reader (the backtest uses the newest base)
+    bases = paper_cost_bases(Path(path or PAPER_COSTS_PATH))
     day = date.fromisoformat(str(session)[:10]) if session else None
     chosen = [b for b in bases if day is not None and b["from_session"] <= day]
     return chosen[-1] if chosen else None

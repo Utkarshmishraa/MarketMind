@@ -612,7 +612,7 @@ def _approach_scan(prev: DailyContext, bars: list[Bar], side: str, rule: dict, p
     return None
 
 
-LEVEL_INPUTS_VERSION = 1
+LEVEL_INPUTS_VERSION = 2   # T-2736: 2 = targets may be R multiples of the premium risk (staged.targets_r)
 
 
 def staged_level_inputs(entry: float, spot: float, contract: Contract, at: datetime, atr: float,
@@ -633,6 +633,9 @@ def staged_level_inputs(entry: float, spot: float, contract: Contract, at: datet
             "years": (expiry_at - at).total_seconds() / (365 * 86400), "risk_free_rate": rate,
             "stop_atr": float(params["stop_atr"]), "target_atr": [float(m) for m in params["target_atr"]],
             "min_risk_pct": float(params["min_risk_pct"]),
+            # T-2736 (owner 2 Nov 2026: "target 1 at 1.5-2 times the risk"): when set, the targets are these multiples
+            # of the premium risk (entry - stop) above the entry; target_atr then only prices nothing
+            **({"targets_r": [float(m) for m in params["targets_r"]]} if params.get("targets_r") else {}),
             # T-876: the premium tick the levels are rounded to (contract tick_size, else the 0.05 fallback)
             "tick_size": float(contract.tick_size) if contract.tick_size else OPTION_TICK,
             "tick_source": "instrument" if contract.tick_size else "fallback"}
@@ -640,7 +643,10 @@ def staged_level_inputs(entry: float, spot: float, contract: Contract, at: datet
 
 def levels_from_inputs(inputs: dict) -> tuple[float, tuple[float, float, float], float, float] | None:
     """Pure pricing of the staged levels from ``staged_level_inputs`` (no schedule, rates file, config or clock):
-    targets/stop = ATR-multiple underlying moves priced with the entry's implied volatility."""
+    the stop = an ATR-multiple underlying move priced with the entry's implied volatility (never closer than
+    ``min_risk_pct``); the targets = ATR-multiple underlying moves priced the same way, or (T-2736, inputs with
+    ``targets_r``) entry + m x (entry - stop) for each R multiple m, on the tick. Inputs stored before T-2736 have no
+    ``targets_r`` and reprice exactly as they were built."""
     entry, spot, atr, strike = inputs["entry"], inputs["spot"], inputs["atr"], inputs["strike"]
     years, rate, option_type = inputs["years"], inputs["risk_free_rate"], inputs["option_type"]
     vol = implied_vol(entry, spot, strike, years, rate, option_type)
@@ -648,10 +654,13 @@ def levels_from_inputs(inputs: dict) -> tuple[float, tuple[float, float, float],
         return None
     sign = 1 if option_type == "CE" else -1
     tick = inputs.get("tick_size")   # T-876; inputs stored before it have none: the 0.05 fallback they were priced with
-    targets = tuple(nice_premium(bs_price(spot + sign * m * atr, strike, years, vol, rate, option_type), tick=tick)
-                    for m in inputs["target_atr"])
     stop_raw = bs_price(spot - sign * inputs["stop_atr"] * atr, strike, years, vol, rate, option_type)
     stop = nice_premium(min(stop_raw, entry * (1 - inputs["min_risk_pct"] / 100)), round_down=True, tick=tick)
+    if inputs.get("targets_r"):
+        targets = tuple(nice_premium(entry + m * (entry - stop), tick=tick) for m in inputs["targets_r"])
+    else:
+        targets = tuple(nice_premium(bs_price(spot + sign * m * atr, strike, years, vol, rate, option_type), tick=tick)
+                        for m in inputs["target_atr"])
     if not (stop < entry < targets[0] < targets[1] < targets[2]):
         return None
     return stop, targets, round(vol, 4), round(spot - sign * inputs["stop_atr"] * atr, 2)

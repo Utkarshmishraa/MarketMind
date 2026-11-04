@@ -228,8 +228,9 @@ def compute(req: dict, *, ctx: DailyContext | None, spot: float | None, spot_sou
         targets = list(targets)
         trailing = trailing_step(entry, stop, targets, staged, norm["trail_state"], now)
         base.update(stop=stop, targets=targets, underlying_invalidation=invalidation, trailing=trailing,
-                    method="staged.staged_levels: ideas.yaml staged.target_atr / stop_atr underlying moves priced "
-                           "with the entry implied volatility; trailing = exits.trailing (lifecycle.manage_exits)")
+                    method="staged.staged_levels: stop = ideas.yaml staged.stop_atr underlying move priced with the "
+                           "entry implied volatility; targets = staged.targets_r x the premium risk (T-2736; "
+                           "target_atr when targets_r is unset); trailing = exits.trailing (lifecycle.manage_exits)")
         base["inputs"]["implied_vol"] = vol
     else:
         target, stop = flash_levels(norm["side"], entry, ctx, params)
