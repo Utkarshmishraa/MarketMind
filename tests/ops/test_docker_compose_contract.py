@@ -66,7 +66,7 @@ def test_windows_runner_can_recreate_named_services_only():
     # T-791: a market-hours fix to one service must not restart the signal engine (minutes of warm-up).
     runner = DOCKER_RUNNER.read_text(encoding="utf-8")
     assert "[string[]]$Service = @()" in runner
-    assert "& docker @dockerArgs @buildProfile build @Service" in runner   # T-1172: + the ai profile on a full build
+    assert "& docker @dockerArgs @buildProfile build @buildServices" in runner   # T-1172: + the ai profile on a full build
     helper = (DOCKER_RUNNER.parent / "DeployImages.ps1").read_text(encoding="utf-8-sig")
     assert "if ($named.Count -gt 0) { $words += '--no-deps' }" in helper   # T-2508: Get-MmUpArgs
     assert "if (-not $WholeSetUp) {" in runner and "$dockerArgs += Get-MmUpArgs -Service $Service" in runner

@@ -264,7 +264,7 @@ function Deploy([string]$sha, [string]$service, [switch]$Reuse, [string]$HotfixE
     # Run-Docker output goes to one log next to the smoke folders; the console keeps the short filtered view, and a
     # failure prints the log's last lines.
     $rdLog = Join-Path $repo ("local-data\deploy-smoke\run-docker-{0}-{1}.log" -f ($sha.Substring(0, [Math]::Min(8, $sha.Length))), (Get-Date -Format 'yyyyMMddTHHmmss'))
-    & powershell.exe @a 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $rdLog | Where-Object { $_ -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|Illegal|Exception|T-1416|T-1707|backtest fingerprint' } | ForEach-Object { Write-Host "  $_" }
+    & powershell.exe @a 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $rdLog | Where-Object { $_ -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|Illegal|Exception|T-1416|T-1707|T-2633|backtest fingerprint' } | ForEach-Object { Write-Host "  $_" }
     $script:RunDockerExit = $LASTEXITCODE   # T-1459: goes into deploy-log.tsv
     # T-1272 (22 Oct): Run-Docker stopped on a bad folder name before building anything, and this said nothing; the
     # smoke then failed on the old build and the "rollback" stopped the same way. Say it plainly.

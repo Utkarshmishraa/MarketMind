@@ -62,6 +62,79 @@ function Find-MmSameTreeSha8 {
     return ''
 }
 
+$script:MmInputsCache = @{}
+function Get-MmImageInputs {
+    # T-2633: the content fingerprint of what ONE service's image is built from at a commit (git blob ids, never a guess).
+    # It mirrors the build contexts of compose.yaml and how Run-Docker.ps1 makes them (context-paths.txt of that commit):
+    #   web     core/web/ and core/config/ (its two COPY lines)
+    #   ai      the ai/ paths of context-paths.txt (its context is ai/)
+    #   Python  every other service: core/ without core/web/, any tests or __pycache__ folder and core/docs/BOARD.md (the
+    #           source stage deletes them), plus the docs/ files the context copies into core/docs (context-paths re: lines)
+    # and for every image the files that define the recipe and the context: compose.yaml, context-paths.txt and
+    # Run-Docker.ps1 (a superset is safe: it can only build more, never reuse a different image). '' = cannot tell (build).
+    param([Parameter(Mandatory)] [string]$Service, [Parameter(Mandatory)] [string]$Repo, [Parameter(Mandatory)] [string]$FullSha)
+    $recipe = if ($Service -eq 'web') { 'web' } elseif ($Service -eq 'ai') { 'ai' } else { 'python' }
+    $key = "$FullSha|$recipe"
+    if ($script:MmInputsCache.ContainsKey($key)) { return $script:MmInputsCache[$key] }
+    $recipeFiles = @('deploy/docker/compose.yaml', 'deploy/docker/context-paths.txt', 'deploy/docker/Run-Docker.ps1')
+    $spec = @(& git -C $Repo show "${FullSha}:deploy/docker/context-paths.txt" 2>$null)
+    if ($LASTEXITCODE -ne 0 -or -not $spec) { return '' }
+    $spec = @($spec | ForEach-Object { "$_".Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') })
+    $docRe = @($spec | Where-Object { $_.StartsWith('re:') } | ForEach-Object { $_.Substring(3) })
+    $aiPaths = @($spec | Where-Object { $_ -eq 'ai' -or $_.StartsWith('ai/') })
+    $rows = @(& git -C $Repo -c core.quotePath=false ls-tree -r $FullSha -- core ai docs @recipeFiles 2>$null)
+    if ($LASTEXITCODE -ne 0 -or -not $rows) { return '' }
+    $take = New-Object System.Collections.Generic.List[string]
+    $take.Add("recipe $recipe")
+    foreach ($row in $rows) {
+        $tab = $row.IndexOf("`t"); if ($tab -lt 0) { continue }
+        $path = $row.Substring($tab + 1)
+        $in = $false
+        if ($recipeFiles -contains $path) { $in = $true }
+        elseif ($recipe -eq 'web') { $in = $path.StartsWith('core/web/') -or $path.StartsWith('core/config/') }
+        elseif ($recipe -eq 'ai') { foreach ($p in $aiPaths) { if ($path -eq $p -or $path.StartsWith("$p/")) { $in = $true; break } } }
+        elseif ($path.StartsWith('core/')) {
+            $in = -not $path.StartsWith('core/web/') -and $path -ne 'core/docs/BOARD.md' -and $path -notmatch '/(tests|__pycache__)/'
+        } elseif ($path.StartsWith('docs/')) { foreach ($re in $docRe) { if ($path -match $re) { $in = $true; break } } }
+        if ($in) { $take.Add($row) }
+    }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { $digest = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes(($take -join "`n"))) } finally { $sha.Dispose() }
+    $hex = -join ($digest | ForEach-Object { $_.ToString('x2') })
+    $script:MmInputsCache[$key] = $hex
+    return $hex
+}
+
+function Restore-MmUnchangedImages {
+    # T-2633 (1 Nov / 5 Nov: every full deploy built every image): a service whose image inputs (Get-MmImageInputs) are the
+    # same as those of a commit it runs now is not built: that commit's marketmind/<service>:<sha8> image is tagged
+    # :<Sha8> and :<Tag> (Restore-MmShaImages -SourceSha8), so the restart plan (same image content) keeps its container
+    # running. -Candidates = service -> the commits it runs (desired-stack record, container build stamp), first match
+    # wins. Returns @{ Reused = services; From = service -> source sha8 }; a service with no match is left to the build.
+    param([Parameter(Mandatory)] [string[]]$Services, [Parameter(Mandatory)] [string]$Repo, [Parameter(Mandatory)] [string]$FullSha,
+        [hashtable]$Candidates = @{}, [string]$Tag = 'prod')
+    $sha8 = Get-MmSha8 $FullSha
+    $reused = @(); $from = @{}
+    foreach ($svc in $Services) {
+        $want = Get-MmImageInputs -Service $svc -Repo $Repo -FullSha $FullSha
+        if (-not $want) { continue }
+        foreach ($c in @(@($Candidates[$svc]) | Where-Object { "$_".Trim() } | ForEach-Object { Get-MmSha8 $_ } | Select-Object -Unique)) {
+            if ($c -eq $sha8 -or -not (Test-MmShaImages -Services @($svc) -Sha8 $c)) { continue }
+            $cFull = Resolve-MmFullSha -Repo $Repo -Ref $c
+            if (-not $cFull -or (Get-MmImageInputs -Service $svc -Repo $Repo -FullSha $cFull) -ne $want) { continue }
+            if (Restore-MmShaImages -Services @($svc) -Sha8 $sha8 -Tag $Tag -SourceSha8 $c) { $reused += $svc; $from[$svc] = $c; break }
+        }
+    }
+    return @{ Reused = $reused; From = $from }
+}
+
+function Format-MmInputsLine {
+    # T-2633: the deploy's one line on which images were reused for unchanged inputs and which are built
+    param([Parameter(Mandatory)] $Result, [string[]]$Build = @())
+    $re = @($Result.Reused | ForEach-Object { "$_ (from $($Result.From[$_]))" })
+    return "T-2633: image inputs unchanged, image reused (no build): $(if ($re) { $re -join ', ' } else { 'none' }); building: $(if ($Build) { $Build -join ', ' } else { 'nothing' })."
+}
+
 function Get-MmContainerBuildSha {
     # T-1707 / T-1810: the commit stamp a container was created with (its MARKETMIND_BUILD_SHA environment; the web app
     # shows it as the build stamp), or '' when it has none. Images carry no stamp: a container kept by the restart plan
@@ -96,11 +169,15 @@ function Get-MmRestartPlan {
     }
     $keep = @()
     $byStamp = @{}
+    $deployStamp = "$env:MARKETMIND_BUILD_SHA"
     foreach ($svc in $candidates) {
         $stamp = Get-MmContainerBuildSha "$Prefix-$svc"
-        # 24 Oct (deploy of 14f9eebe failed): a container with no MARKETMIND_BUILD_SHA (the ai service carries none) cannot
-        # be compared - and setting $env:X to '' DELETES the variable, so compose stopped the whole deploy with "required
-        # variable MARKETMIND_BUILD_SHA is missing". Not comparable = recreate (never keep on doubt).
+        # 24 Oct (deploy of 14f9eebe failed): a container with no MARKETMIND_BUILD_SHA cannot take '' for the hash - setting
+        # $env:X to '' DELETES the variable, so compose stopped the whole deploy with "required variable
+        # MARKETMIND_BUILD_SHA is missing". T-2633: the ai service carries no stamp because its config never names it, so
+        # its config hash is the same under any stamp: it is compared under this deploy's own stamp (a config that did
+        # use the stamp would hash differently and be recreated). No deploy stamp either = recreate (never keep on doubt).
+        if (-not $stamp) { $stamp = $deployStamp }
         if (-not $stamp) { $recreate += $svc; $why[$svc] = 'no build stamp to compare'; continue }
         if (-not $byStamp.ContainsKey($stamp)) { $byStamp[$stamp] = @() }
         $byStamp[$stamp] += $svc

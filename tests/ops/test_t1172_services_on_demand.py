@@ -71,7 +71,7 @@ def test_a_deploy_builds_the_ai_images_and_redeploys_ai_only_when_it_is_running(
     text = RUNNER.read_text(encoding="utf-8")
     up = text.split("        'up' {", 1)[1].split("        'down'", 1)[0]
     assert "$buildProfile = if ($Stack -eq 'prod' -and ($Service.Count -eq 0 -or $aiNamed)) { $aiProfile } else { @() }" in up
-    assert "& docker @dockerArgs @buildProfile build @Service" in up
+    assert "& docker @dockerArgs @buildProfile build @buildServices" in up
     # T-1550: the one coverage rule (DeployImages.ps1 Get-MmDeployServices) decides the ai profile; mm.ps1 checks the same list
     assert "Get-MmDeployServices -AllServices $AllServices -Service $Service -AiAlways $aiAlways -AiRunning $aiRunning" in up
     assert "if (@($upServices | Where-Object { $_ -in $AiServices }).Count -gt 0) { $dockerArgs += $aiProfile }" in up
