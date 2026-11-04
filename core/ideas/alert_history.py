@@ -27,6 +27,7 @@ from typing import Any, Callable
 
 from ideas import clock as clk
 from ideas.ideas.series import IST
+from ideas.sqlite_rows import rows_at_once
 
 ALERTS_CONFIG = Path(__file__).resolve().parents[1] / "config" / "alerts.yaml"
 MARK_STATES = ("SHOWN", "COLLAPSED", "CAPPED", "ACKED", "SNOOZED")
@@ -132,6 +133,25 @@ def default_source(store) -> Callable[[str], list[dict]]:
 SYNC_SECONDS = 30.0
 
 
+HISTORY_COLUMNS = ("event_id", "session", "event_at", "recorded_at", "tier", "event_type", "category", "status", "symbol",
+                   "tradingsymbol", "name", "position_id", "idea_id", "summary")
+
+
+def _pairs(conn, sql: str, params) -> list:
+    """The [a, b] pairs of a ``SELECT json_group_array(json_array(a, b)) ...`` read (one sqlite3 step; text columns)."""
+    return json.loads(conn.execute(sql, params).fetchone()[0])
+
+
+def _known_ids(conn, event_ids: set[str]) -> set[str]:
+    """Which of ``event_ids`` the mirror already holds, one sqlite3 step per 500 ids."""
+    ids, known = sorted(event_ids), set()
+    for i in range(0, len(ids), 500):
+        chunk = ids[i:i + 500]
+        known.update(json.loads(conn.execute(f"SELECT json_group_array(event_id) FROM alert_history WHERE event_id IN "
+                                             f"({','.join('?' * len(chunk))})", chunk).fetchone()[0]))
+    return known
+
+
 class AlertHistory:
     def __init__(self, repo, source: Callable[[str], list[dict]] | None = None, clock=None, config_path: Path | None = None,
                  monotonic: Callable[[], float] | None = None):
@@ -191,11 +211,15 @@ class AlertHistory:
         self.ensure()
         now, new = self._now().isoformat(), 0
         with self.repo.connect() as c:
+            # T-2673: every sync hands in the whole day (~400 alerts) and a firing becomes ONE new row, so the rows
+            # already recorded are read in one step and skipped (an INSERT OR IGNORE per alert was one sqlite3 step,
+            # i.e. one GIL hand-off, each). Never updating an existing row, as before.
+            known = _known_ids(c, {_text(a.get("event_id")) for a in alerts} - {""})
             for a in alerts:
                 event_id = _text(a.get("event_id"))
                 at = a.get("event_at")
                 day = _ist_day(at)
-                if not event_id or not day:
+                if not event_id or not day or event_id in known:
                     continue
                 tier = str(a.get("tier") or "info").lower()
                 cur = c.execute(
@@ -250,22 +274,24 @@ class AlertHistory:
             except Exception:   # the mirror is best effort; the rows already recorded are still returned
                 pass
         self.ensure()
+        # T-2673 (in session 0.55-1.3 s; the 4 Nov copy beside one busy thread: 1.5 ms alone -> 0.67 s, with the
+        # sync 3.1 s): the day's rows and their marks come in one sqlite3 step each (ideas.sqlite_rows), not one per row
         with self.repo.connect() as c:
-            rows = [dict(r) for r in c.execute(
-                "SELECT event_id, session, event_at, recorded_at, tier, event_type, category, status, symbol, "
-                "tradingsymbol, name, position_id, idea_id, summary FROM alert_history WHERE session=? "
-                "ORDER BY event_at DESC, event_id DESC", (day,))]
+            rows = rows_at_once(c, "alert_history", HISTORY_COLUMNS, where="session=?", params=(day,),
+                                order="event_at DESC, event_id DESC")
             ids = [r["event_id"] for r in rows]
             marks: dict[str, set[str]] = {}
+            has_acks = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='alert_acks'").fetchone()
             for i in range(0, len(ids), 500):
                 chunk = ids[i:i + 500]
                 q = ",".join("?" * len(chunk))
-                for m in c.execute(f"SELECT event_id, state FROM alert_history_marks WHERE event_id IN ({q})", chunk):
-                    marks.setdefault(m["event_id"], set()).add(m["state"])
-                has_acks = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='alert_acks'").fetchone()
+                for event_id, state in _pairs(c, f"SELECT json_group_array(json_array(event_id, state)) FROM "
+                                                 f"alert_history_marks WHERE event_id IN ({q})", chunk):
+                    marks.setdefault(event_id, set()).add(state)
                 if has_acks:
-                    for m in c.execute(f"SELECT alert_key, action FROM alert_acks WHERE alert_key IN ({q})", chunk):
-                        marks.setdefault(m["alert_key"], set()).add("ACKED" if m["action"] == "ACK" else "SNOOZED")
+                    for key, action in _pairs(c, f"SELECT json_group_array(json_array(alert_key, action)) FROM "
+                                                 f"alert_acks WHERE alert_key IN ({q})", chunk):
+                        marks.setdefault(key, set()).add("ACKED" if action == "ACK" else "SNOOZED")
         by_tier = {t: 0 for t in TIERS}
         states = {s.lower(): 0 for s in MARK_STATES}
         for r in rows:

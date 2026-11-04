@@ -29,6 +29,7 @@ from ideas.alerts.model import (DISMISSED, DUPLICATE, ESCALATE, FIRE, NOOP, NOT_
                                        effective_state, expires_at, legacy_alert_ids, parse_time, shown_kind, split_key,
                                        IST)
 from ideas import clock as clk
+from ideas.sqlite_rows import rows_at_once
 
 _log = logging.getLogger(__name__)
 COLUMNS = ("alert_id", "kind", "subject", "session", "severity", "state", "fire_no", "first_fired_at", "fired_at",
@@ -614,9 +615,10 @@ def read(conn: sqlite3.Connection, *, open_only: bool = True, day: str | None = 
     if day:
         clauses.append("session=?")
         values.append(day)
-    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-    rows = _dicts(conn.execute(f"SELECT {','.join(COLUMNS)} FROM alerts {where} ORDER BY fired_at DESC, alert_id"
-                               f" LIMIT ?", (*values, max(1, min(int(limit), 5000)))))
+    # T-2673 (alerts/history 0.55-1.3 s in session: a day's ~400 alerts 9 ms alone -> 1.3 s beside one busy thread on
+    # the 4 Nov copy, one GIL hand-off per row): the rows come in one sqlite3 step (ideas.sqlite_rows)
+    rows = rows_at_once(conn, "alerts", COLUMNS, where=" AND ".join(clauses), params=values,
+                        order="fired_at DESC, alert_id", tail="LIMIT ?", tail_params=(max(1, min(int(limit), 5000)),))
     return [view(r, now) for r in rows]
 
 
