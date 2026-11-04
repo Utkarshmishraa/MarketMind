@@ -137,7 +137,7 @@ export function latestAdvisory(p = {}, now = Date.now()) {
       word = `Target ${m[1]} ${fixed(e.level)} hit ${when}; today's Target ${m[1]} ${fixed(today)}`;
     }
   }
-  const traded = isNum(e.price) ? ` at ₹${fixed(e.price)}` : '';
+  const traded = isNum(e.price) ? ` at ${exactMoney(e.price)}` : '';
   const said = spec.why === 'trailHit' ? `The rule's trailing stop was hit ${when}${traded} (the rule said exit).`
     : spec.why === 'planExitReached' ? `Your plan's exit was reached ${when}${traded} (the plan said exit).`
       : `Rule target ${m[1]} was reached ${when}${traded}.`;
@@ -511,7 +511,7 @@ export function stopDistance(p = {}) {
   const side = sell ? 'above' : 'below';
   const where = passed ? `the price has passed it` : away != null ? `${fixed(Math.abs(away), 1)}% ${side} the price` : '';
   return {text: `Stop ${fixed(stop)}${words ? ` · ${words}` : ''}`, tone: passed ? 'crit' : hasEventType(p, 'STOP_NEAR') ? 'act' : undefined,
-    title: `Your stop in force is ₹${fixed(stop)} (${stopSourceWord(source)})${where ? `, ${where}` : ''}.`, risk, stop, where};
+    title: `Your stop in force is ${exactMoney(stop)} (${stopSourceWord(source)})${where ? `, ${where}` : ''}.`, risk, stop, where};
 }
 
 /** The money at the stop in a few words: "₹4,200 at risk" / "keeps ₹1,800"; null (reason in `title`) when not known. */
@@ -543,7 +543,7 @@ export function openCardView(p = {}, ctx = {}, chip = {}) {
   const stop = stopDistance(p);
   // owner 5 Nov 03:08: an advice chip says what happened AND where the stop in force is now, with the card's numbers
   const advice = ['trailHit', 'planExitReached', 'targetHit'].includes(chip.why);
-  const still = advice && stop.stop != null ? `You still hold it; your stop in force is now ₹${fixed(stop.stop)}${stop.where ? `, ${stop.where}` : ''}.` : '';
+  const still = advice && stop.stop != null ? `You still hold it; your stop in force is now ${exactMoney(stop.stop)}${stop.where ? `, ${stop.where}` : ''}.` : '';
   return {
     urgent: chip.tier && chip.tier !== 'info' ? {word: sentenceCase(chip.word), tier: chip.tier, title: [chip.title, still].filter(Boolean).join(' ') || undefined} : null,
     // the price's own time (a trade time, or when it was read), said once: off-market the Tracker's label alone

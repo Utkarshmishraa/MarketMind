@@ -72,14 +72,14 @@ describe('T-2050 one stop in force on every reader', () => {
   });
 
   it('Trades: the row and the Stop card show the stop in force; a USER_PLAN source is "your stop", not "no stop"', () => {
-    expect(stopDistance(TRADE)).toMatchObject({text: 'Stop 120.00 · 21.1% away', title: 'Stop in force · your broker GTT stop'});   // owner 5 Nov: the card's stop line
+    expect(stopDistance(TRADE)).toMatchObject({text: 'Stop 120.00 · 21.1% away', title: 'Your stop in force is ₹120.00 (your broker GTT stop), 21.1% below the price.'});   // owner 5 Nov: the card's stop line
     const card = keyCards(TRADE, {open: true, now: NOW}).find(c => c.key === 'stop');
     expect(card.value).toBe('120.00');
     expect(card.sub).toContain('Rule trail 150.60 (not in force)');
     expect(priceLadder(TRADE, {open: true}).map(r => r.label)).toEqual(expect.arrayContaining(['Stop', 'Rule trail']));
     expect(stopSourceWord('USER_PLAN')).toBe('your stop');
     const own = {...TRADE, level_sources: {...SOURCES, in_force: {stop: 125, source: 'USER_PLAN'}}, risk_now: {stop: 125, stop_source: 'USER_PLAN'}};
-    expect(stopDistance(own)).toMatchObject({title: 'Stop in force · your stop'});
+    expect(stopDistance(own).title).toMatch(/^Your stop in force is ₹125\.00 \(your stop\), 17\.8% below the price\.$/);
     expect(stopDistance(own).text).toMatch(/^Stop 125\.00 · /);
   });
 });
