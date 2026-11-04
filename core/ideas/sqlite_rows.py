@@ -37,10 +37,10 @@ def rows_at_once(conn: sqlite3.Connection, table: str, columns: Sequence[str], *
     values = ", ".join(f"CASE WHEN typeof({_quote(c)}) = 'real' THEN json_array(printf('%!.17g', {_quote(c)}))"
                        f" ELSE {_quote(c)} END" for c in columns)
     filtered = f" WHERE {where}" if where else ""
-    if tail:   # number only the rows the tail keeps (never sort the whole table for a window)
-        filtered = f" WHERE rowid IN (SELECT rowid FROM {table}{filtered} ORDER BY {order} {tail})"
+    # the window's ORDER BY is the read's own, so SQLite walks the same index once for both (no extra sort; the T-2125
+    # index plans are unchanged) and the LIMIT still stops the walk early
     sql = (f"SELECT json_group_array(json_array(_n, {values})) FROM (SELECT ROW_NUMBER() OVER (ORDER BY {order}) AS _n,"
-           f" * FROM {table}{filtered})")
+           f" * FROM {table}{filtered} ORDER BY {order}{' ' + tail if tail else ''})")
     text = conn.execute(sql, (*params, *tail_params)).fetchone()[0]
     out = []
     for row in sorted(json.loads(text), key=lambda r: r[0]):

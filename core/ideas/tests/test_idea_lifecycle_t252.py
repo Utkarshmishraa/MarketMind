@@ -292,6 +292,7 @@ def test_the_ideas_read_path_has_no_per_idea_queries(tmp_path):
         with original() as conn:
             conn.set_trace_callback(statements.append)
             yield conn
+    s.ideas(limit=60)   # T-2300: table / column facts are read once per schema version (SchemaCache), then reused
     s.connect = traced
     items = s.ideas(limit=60)
     assert len(items) == 60 and all(len(i["events"]) == 4 for i in items)
