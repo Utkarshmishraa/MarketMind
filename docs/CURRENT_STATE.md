@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `2be6745b` | 2 Nov 20:05 IST | deploy/gate of 2be6745b, check passed |
-| broker | `2be6745b` | 2 Nov 20:05 IST | deploy/gate of 2be6745b, check passed |
+| ai | `9b077229` | 5 Nov 00:14 IST | deploy/gate of 9b077229, check passed |
+| broker | `9b077229` | 5 Nov 00:14 IST | deploy/gate of 9b077229, check passed |
 | collector | `49de133f` | 2 Nov 18:19 IST | deploy collector 49de133f, check passed |
-| ideas | `2be6745b` | 2 Nov 20:05 IST | deploy/gate of 2be6745b, check passed |
-| jobs | `2be6745b` | 2 Nov 20:05 IST | deploy/gate of 2be6745b, check passed |
-| market-data | `2be6745b` | 2 Nov 20:05 IST | deploy/gate of 2be6745b, check passed |
-| trades | `2be6745b` | 2 Nov 20:05 IST | deploy/gate of 2be6745b, check passed |
-| web | `3cf73672` | 2 Nov 20:39 IST | deploy/gate of 3cf73672, check passed |
+| ideas | `9b077229` | 5 Nov 00:14 IST | deploy/gate of 9b077229, check passed |
+| jobs | `9b077229` | 5 Nov 00:14 IST | deploy/gate of 9b077229, check passed |
+| market-data | `9b077229` | 5 Nov 00:14 IST | deploy/gate of 9b077229, check passed |
+| trades | `9b077229` | 5 Nov 00:14 IST | deploy/gate of 9b077229, check passed |
+| web | `9b077229` | 5 Nov 00:14 IST | deploy/gate of 9b077229, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 5 Nov 00:14 IST · `9b077229` · deployed, check passed · T-1154, T-2684, T-2700, T-2701, T-2702, T-2703, T-2704, T-2705, T-2706, T-2707, T-2708, T-2709, T-2711, T-2712, T-2713, T-2714, T-2715, T-2716, T-2717, T-2718, T-2719, T-2720, T-2721, T-2722, T-2723, T-2724, T-2725, T-2726, T-2727, T-2728, T-2729, T-2730, T-2731, T-2732, T-2733, T-2735, T-2736, T-2753, T-2754, T-2762, T-2764, T-2765, T-2768
 - 2 Nov 20:39 IST · `3cf73672` · deployed (web), check passed · T-2734
 - 2 Nov 20:05 IST · `2be6745b` · deployed, check passed · T-1955, T-1965, T-1973, T-1978, T-2187, T-2382, T-2688
 - 2 Nov 18:34 IST · `ff4e48a8` · deployed, check passed · T-2689, T-2690, T-2692, T-2694
 - 2 Nov 18:19 IST · `49de133f` · collector deployed, check passed · collector at 49de133f; no ticket names this commit
-- 2 Nov 18:15 IST · `49de133f` · deployed, check passed · T-2641, T-2669, T-2685, T-2686, T-2687
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (72):
+**Open P0/P1 tickets** (73):
 
 - T-1514 P0 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-1121 P1 (in review): a MarketMind page leaks memory in Chrome: one tab grew to 14.9 GB over a trading day (RAM 29.3/31.4 GB, the w…
@@ -53,7 +53,7 @@
 - T-2306 P1 (in review): KT-2 Local development from VS Code: one-click local copy (localhost:3000) with recorded/replay data, debug c…
 - T-2307 P1 (in progress): Playwright to a small browser-only set (owner approved 29 Oct): ~30-40 specs for real-browser behaviour, the…
 - T-2316 P1 (in review): [perf] read risk-day over budget
-- … and 47 more (Development page)
+- … and 48 more (Development page)
 
 **Waits on the owner** (2; the Development page's Needs you rule):
 
