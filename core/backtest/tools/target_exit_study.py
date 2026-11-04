@@ -312,7 +312,8 @@ def _risk_free_rate() -> float:
 def levels_at(entry: float, spot: float, contract: Contract, at: datetime, atr: float, params: dict,
               target_scale: float = 1.0, decay_minutes: float = 0.0) -> tuple[float, list[float]] | None:
     """staged.staged_levels' formula (same IV, rate, rounding, min-risk floor) at ``at``; targets optionally priced
-    ``decay_minutes`` later (theta) and with ATR multiples scaled by ``target_scale``. None = no valid ladder."""
+    ``decay_minutes`` later (theta) and with ATR multiples scaled by ``target_scale`` (R-multiple targets, T-2736:
+    the multiples scaled, no theta). None = no valid ladder."""
     from ideas.ideas.staged import nice_premium
     expiry_at = _expiry_at(contract.expiry)
     if expiry_at is None:
@@ -325,10 +326,15 @@ def levels_at(entry: float, spot: float, contract: Contract, at: datetime, atr: 
         return None
     later = max(years - decay_minutes / (365 * 1440), 1e-6)
     sign = 1 if contract.option_type == "CE" else -1
-    targets = [nice_premium(bs_price(spot + sign * m * target_scale * atr, contract.strike, later, vol, rate,
-                                     contract.option_type)) for m in params["target_atr"]]
     stop_raw = bs_price(spot - sign * params["stop_atr"] * atr, contract.strike, years, vol, rate, contract.option_type)
     stop = nice_premium(min(stop_raw, entry * (1 - params["min_risk_pct"] / 100)), round_down=True)   # as staged.py (T-875)
+    if params.get("targets_r"):
+        # T-2736 (owner 2 Nov): the live ladder is R multiples of the premium risk (staged.levels_from_inputs); theta
+        # does not move a premium-risk multiple, so decay_minutes has no effect and target_scale scales the multiples
+        targets = [nice_premium(entry + m * target_scale * (entry - stop)) for m in params["targets_r"]]
+    else:
+        targets = [nice_premium(bs_price(spot + sign * m * target_scale * atr, contract.strike, later, vol, rate,
+                                         contract.option_type)) for m in params["target_atr"]]
     if not (stop < entry < targets[0] < targets[1] < targets[2]):
         return None
     return stop, targets
