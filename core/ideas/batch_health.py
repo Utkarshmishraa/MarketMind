@@ -23,6 +23,7 @@ from fastapi import APIRouter
 
 from ideas.clock import IST
 from shared.data_dirs import BACKTEST_DATA_DIR   # T-2519: the one list of the data folders
+from ideas.http_perf import off_loop_json
 
 INCIDENT, WARNING = "INCIDENT", "WARNING"
 FAILED_STATES = ("FAILED", "TIMEOUT")
@@ -419,6 +420,7 @@ def build_router(ban_store, operations=None, idea_store=None) -> APIRouter:
     router = APIRouter()
 
     @router.get('/api/ideas/batch-health')
+    @off_loop_json   # T-2677: the body is encoded off the event loop
     async def batch_health():
         try:
             return await asyncio.to_thread(snapshot, ban_store, operations,

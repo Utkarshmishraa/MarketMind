@@ -599,7 +599,7 @@ class ObservedSignals:
             if not recs:
                 continue
             stored = {o["signal_id"]: o for o in await asyncio.to_thread(self._outcomes, day)}
-            rows, _ = await self._bar_outcomes(day, recs, _hhmm_on(date.fromisoformat(day), self.window_end()), now,
+            rows, _ = await self._bar_outcomes(day, recs, _hhmm_on(date.fromisoformat(day), await self._exit_time()), now,
                                                stored)
             await asyncio.to_thread(self._save_outcomes, rows)
             for row in rows:
@@ -634,7 +634,7 @@ class ObservedSignals:
         price alone): the decision events bus gets ``observed_changed`` only then. Returns that answer."""
         now = now or self.clock()
         today = to_ist(now).date().isoformat()
-        exit_at = _hhmm_on(date.fromisoformat(today), self.window_end())
+        exit_at = _hhmm_on(date.fromisoformat(today), await self._exit_time())
         sampled = None
         if shared.session.quiet_since(now) is None and now < exit_at:
             async with self._lock:   # the stop walks read the sample cache
@@ -658,6 +658,12 @@ class ObservedSignals:
         if (changed or first) and self.events is not None:
             self.events.change("observed_changed", [s[0] for s in fingerprint][:50])
         return changed or first
+
+    async def _exit_time(self) -> dtime:
+        """T-2677: ``window_end()`` (a signal_engine.yaml read: file read, parse cache, deep copy) in a worker thread.
+        Replay of the 4 Nov copy: called on the loop by every sample pass and build, it was ~10 % of the loop's samples
+        inside its late wake-ups; live 2 Nov one such config read was the loop's culprit in a 2.2 s stall."""
+        return await asyncio.to_thread(self.window_end)
 
     async def _fetch(self, wanted: list[dict]) -> list[tuple[str, Any]]:
         """One engine price read per distinct symbol of ``wanted``: [(symbol, answer or exception)]."""
@@ -691,7 +697,7 @@ class ObservedSignals:
         sleep = sleep or asyncio.sleep
         while True:
             try:
-                period = sample_seconds()
+                period = await asyncio.to_thread(sample_seconds)   # T-2677: an ideas.yaml read, off the loop
             except ValueError:
                 _log.warning("observed_sample_seconds_invalid", exc_info=True)
                 period = None
@@ -789,7 +795,7 @@ class ObservedSignals:
         # with the same inputs; only the engine price reads and the bar reads (async I/O) stay on the loop. The build
         # lock (view) keeps one build at a time, so no thread reads the sample cache while the loop writes it.
         day = date.fromisoformat(session)
-        exit_at = _hhmm_on(day, self.window_end())
+        exit_at = _hhmm_on(day, await self._exit_time())
         live_day = session == today and now < exit_at
         recs = await asyncio.to_thread(lambda: self._recs(self._rows(session)))
         # T-2616: a read never asks for a price: the sample worker (sample_pass) samples every running signal on its

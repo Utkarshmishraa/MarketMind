@@ -42,6 +42,7 @@ import re
 from pathlib import Path
 
 from fastapi import APIRouter
+from ideas.http_perf import off_loop_json
 
 log = logging.getLogger(__name__)   # routed through shared.observability by the service setup
 
@@ -544,6 +545,7 @@ def build_router() -> APIRouter:
         return key, (_stats(key[2]) if key is not None else None)
 
     @router.get("/api/ideas/backtest/families")
+    @off_loop_json   # T-2677: the body is encoded off the event loop
     async def backtest_families():   # every SQLite / file read runs in a worker thread
         key, stamp = await asyncio.to_thread(key_and_stamp)
         if key is None:

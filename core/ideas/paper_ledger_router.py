@@ -18,6 +18,7 @@ from fastapi import APIRouter, HTTPException, Query
 
 from ideas import held_track, paper_scores, performance
 from ideas.paper_ledger import PaperLedger, ledger_path
+from ideas.http_perf import off_loop_json
 
 _log = logging.getLogger(__name__)
 Kind = Literal["LIVE", "REPLAY", "HELD"]   # T-1588: HELD = the held-idea counterfactual track (ideas/held_track.py)
@@ -28,6 +29,7 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None) ->
     store = ledger or PaperLedger(ledger_path(trading_db))
 
     @router.get("/api/ideas/paper-ledger")
+    @off_loop_json   # T-2677: the body is encoded off the event loop
     async def paper_ledger_scores(kind: Kind = "LIVE"):
         try:
             if kind == "REPLAY":
@@ -40,6 +42,7 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None) ->
             raise HTTPException(503, "Paper ledger unavailable; check Operations.") from exc
 
     @router.get("/api/ideas/paper-ledger/sessions/{session}")
+    @off_loop_json   # T-2677: the body is encoded off the event loop
     async def paper_ledger_session(session: Date, kind: Kind = "LIVE"):
         try:
             if kind == "REPLAY":
@@ -54,6 +57,7 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None) ->
     # T-2642: the performance matrix, the outcome records behind a row and the research summary (ideas/performance.py,
     # ideas/outcome_records.py), read only on the same ledger file
     @router.get("/api/ideas/performance")
+    @off_loop_json   # T-2677: the body is encoded off the event loop
     async def performance_matrix():
         try:
             return await asyncio.to_thread(performance.performance_view, store)
@@ -62,6 +66,7 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None) ->
             raise HTTPException(503, "Performance matrix unavailable; check Operations.") from exc
 
     @router.get("/api/ideas/performance/records")
+    @off_loop_json   # T-2677: the body is encoded off the event loop
     async def performance_records(family: str | None = None, side: str | None = None, kind: str | None = None,
                                   confirmation: str | None = None, result: Literal["passed", "failed", "neither"] | None = None,
                                   regime: str | None = None, provenance: str | None = None, state: str | None = None,
@@ -77,6 +82,7 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None) ->
 
     # T-2642 Part 8: every idea type's lifecycle stage (ideas/ideas/type_lifecycle.py), read only
     @router.get("/api/ideas/idea-types/stages")
+    @off_loop_json   # T-2677: the body is encoded off the event loop
     async def idea_type_stages():
         from ideas.backtest_summary import page_summary
         from ideas.ideas import type_lifecycle
@@ -87,6 +93,7 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None) ->
             raise HTTPException(503, "Idea type stages unavailable; check Operations.") from exc
 
     @router.get("/api/ideas/performance/summary")
+    @off_loop_json   # T-2677: the body is encoded off the event loop
     async def performance_summary(kind: Literal["daily", "weekly"] = "daily",
                                   period: str | None = Query(None, pattern=r"^\d{4}-(\d{2}-\d{2}|W\d{2})$")):
         try:

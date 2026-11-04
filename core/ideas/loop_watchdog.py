@@ -105,6 +105,9 @@ class GcPauses:
         self.over_500ms = 0
         self.last_slow: list[tuple[float, float]] = []   # (ended monotonic, ms) of the newest slow collections
         self.last_over_500ms_at: float | None = None
+        # T-2677: called with (generation, ms) after every timed collection, inside the collector's own callback (the
+        # one timer of the process; ideas.gc_policy acts on it). A listener must be cheap and must never raise.
+        self.listeners: list[Callable[[int, int], None]] = []
 
     def callback(self, phase: str, info: dict) -> None:
         now = self.clock()
@@ -125,6 +128,8 @@ class GcPauses:
             if ms > 500:
                 self.over_500ms += 1
                 self.last_over_500ms_at = time.time()
+        for listener in self.listeners:
+            listener(generation, ms)
 
     def paused_ms(self, start: float, end: float) -> int:
         with self._lock:
@@ -151,7 +156,8 @@ def install_gc_pauses(pauses: GcPauses | None = None) -> GcPauses:
 
 def stats() -> dict:
     """The lag counters of this process (T-1568) and the garbage-collection pauses (live 2 Nov)."""
-    return {**COUNTER.snapshot(), "gc": GC.snapshot()}
+    from ideas import gc_policy   # T-2677: the full-collection freeze (counted, capped)
+    return {**COUNTER.snapshot(), "gc": {**GC.snapshot(), "freeze": gc_policy.snapshot()}}
 
 
 async def lag_monitor(threshold: float = THRESHOLD_SECONDS, interval: float = INTERVAL_SECONDS,
