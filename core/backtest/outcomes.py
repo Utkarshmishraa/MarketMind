@@ -131,6 +131,8 @@ def label_option_trade(entry: float, stop: float, targets: list[float], lot_size
             return {**_empty(entry, stop, "no bar to fill the entry order after the signal on its day"),
                     "planned_entry": planned, "fill_basis": None}
         entry, fill_bar, fill_basis = filled
+        if order != STOP:   # T-2645: a market fill happens at its bar's open; a bar before it is not the trade's
+            window = [b for b in window if b.ts >= fill_bar.ts]
         if (order == STOP and fill_bar is not None and (until is None or fill_bar.ts < until)
                 and all(b is not fill_bar for b in window)):
             window = [fill_bar] + window

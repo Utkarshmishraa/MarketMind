@@ -293,19 +293,26 @@ class Cache:
         legacy = self.own / kind / f"{file_name(symbol)}.json"
         return _read_meta(legacy) if legacy.is_file() else {}
 
-    def candles(self, kind: str, symbol: str) -> list[list]:
+    def payloads(self, kind: str, symbol: str) -> list[tuple[Path, dict]]:
+        """(path, parsed file) of every readable cache file of one series, in merge order (``_paths``). T-2645: the
+        coverage report reads each file once and passes them to ``candles``."""
+        out = []
+        for p in self._paths(kind, symbol):
+            if not p.is_file():
+                continue
+            try:
+                out.append((p, _read_json(p)))
+            except (OSError, ValueError, EOFError):
+                continue
+        return out
+
+    def candles(self, kind: str, symbol: str, payloads: list[tuple[Path, dict]] | None = None) -> list[list]:
         # T-820: when Kite re-adjusted this symbol (corporate action), the refetched archive file carries a 'readjusted'
         # header and is the one consistent series. The backtest's own older copies hold UNADJUSTED candles and would win
         # on duplicate timestamps (pre-split prices beside adjusted ones), so they are not merged in. Each file is read once.
         existing = set(self.existing_paths(kind, symbol))
         series, adjusted = [], []
-        for p in self._paths(kind, symbol):
-            if not p.is_file():
-                continue
-            try:
-                payload = _read_json(p)
-            except (OSError, ValueError, EOFError):
-                continue
+        for p, payload in (self.payloads(kind, symbol) if payloads is None else payloads):
             rows = payload.get("candles") or []
             if p in existing and payload.get("readjusted"):
                 adjusted.append(rows)

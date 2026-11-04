@@ -46,7 +46,7 @@ from shared.contracts.indicators import ema
 from ideas.ideas.series import IST, Bar
 from ideas.ideas.simulate import fo_close_at, simulate_equity
 from ideas.ideas.rvol import SessionProfiles
-from ideas.ideas import loss_filters
+from ideas.ideas import cash_short, loss_filters
 from ideas.ideas.staged import simulate_staged
 from backtest.core import MODELLED, REAL_OPTION, data_root, load_config
 from backtest.core.data import (INTERVAL_MINUTES, Cache, by_session, intraday_bars, liquidity_universe,
@@ -1226,14 +1226,21 @@ def mirror_bars(bars: list[Bar], pivot: float) -> list[Bar]:
 def label_equity(side: str, entry: float, stop: float, target: float, quantity: int, bars: list[Bar],
                  entry_at: datetime, costs: dict, labelling: dict, minutes: int) -> dict:
     """``label_option_trade`` (same T1/stop/ambiguous-bar rules) for a cash trade, with equity costs. A SELL is
-    labelled on mirrored prices; costs use the real prices and the intraday or delivery block by holding period."""
+    labelled on mirrored prices; costs use the real prices and the intraday or delivery block by holding period.
+
+    T-2645: ``entry`` is the card's price (the trigger bar's close, known when that bar has closed at ``entry_at``);
+    the trade fills as a market order at the next bar's open on the same IST day (MARKET, as the option layers since
+    T-2496 / T-2735), never at the close the card was computed from. ``entry`` in the result is that fill,
+    ``planned_entry`` the card's price."""
     short = side == "SELL"
     f = (lambda p: 2 * entry - p) if short else (lambda p: p)
     view = mirror_bars(bars, entry) if short else bars
-    rules = {"ambiguous_bar_rule": labelling.get("ambiguous_bar_rule", "stop_first"), "bar_interval_minutes": minutes}
+    rules = {"ambiguous_bar_rule": labelling.get("ambiguous_bar_rule", "stop_first"), "bar_interval_minutes": minutes,
+             "entry_order": MARKET}
     label = label_option_trade(entry, f(stop), [f(target)], quantity, view, entry_at, {}, rules, lots=1)
     if label["outcome"] == "NO_DATA":
-        return {**label, "cost_basis": None, "slippage_rupees": None}
+        return {**label, "entry": entry, "planned_entry": entry, "cost_basis": None, "slippage_rupees": None}
+    fill = round(f(label["entry"]), 2)
     exit_price = f(label["exit_price"])
     if label.get("first_touch_at"):
         exit_at = datetime.fromisoformat(label["first_touch_at"])
@@ -1241,9 +1248,10 @@ def label_equity(side: str, entry: float, stop: float, target: float, quantity: 
         exit_at = max(b.ts for b in bars) if bars else entry_at
     overnight = exit_at.astimezone(IST).date() > entry_at.astimezone(IST).date()
     basis = "equity_delivery" if overnight else "equity_intraday"
-    cost = equity_costs(entry, exit_price, quantity, side, costs.get(basis) or {})
+    cost = equity_costs(fill, exit_price, quantity, side, costs.get(basis) or {})
     gross = float(label["gross_rupees"])
-    return {**label, "exit_price": round(exit_price, 2), "stop": stop, "t1": target, "cost_rupees": cost["total"],
+    return {**label, "entry": fill, "planned_entry": entry, "exit_price": round(exit_price, 2), "stop": stop,
+            "t1": target, "cost_rupees": cost["total"],
             "costs": cost, "net_rupees": round(gross - cost["total"], 2), "cost_basis": basis,
             "slippage_rupees": cost["slippage"]}
 
@@ -1380,15 +1388,22 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
         span = time_limit_sessions(idea.horizon, ctx.params)
         window = horizon_sessions(sessions, session, span)
         horizon_bars = [b for s in window for b in grouped[s]]
+        if idea.horizon == cash_short.HORIZON:   # T-2645: a cash short is flat by its square-off, as the live lane
+            try:                                 # (simulate_equity: the last bar ending by the square-off time)
+                horizon_bars = cut_bars(horizon_bars, cash_short.square_off_at(session, ctx.params), minutes)
+            except ValueError:                   # square-off unknown: simulate_equity opened no short (T-1642)
+                pass
         quantity = max(1, int(notional // idea.entry)) if idea.entry > 0 else 1
         label = label_equity(idea.side, idea.entry, idea.stop, idea.targets[0], quantity, horizon_bars,
                              idea.entry_at, ctx.costs, ctx.labelling, minutes)
+        fill = label["entry"]   # T-2645: the next bar's open after the card (planned_entry: the card's price)
         trades.append({"quantity": quantity, "lot_size_basis": "NOTIONAL", "slippage_rupees": label["slippage_rupees"],
-                       "risk_rupees": round(abs(idea.entry - idea.stop) * quantity, 2),
-                       "reward_rupees": round(abs(idea.targets[0] - idea.entry) * quantity, 2),
+                       "risk_rupees": round(abs(fill - idea.stop) * quantity, 2),
+                       "reward_rupees": round(abs(idea.targets[0] - fill) * quantity, 2),
                        "layer": EQUITY, "interval": f"{minutes}minute", "symbol": symbol, "family": idea.family,
                        "side": idea.side, "session": session.isoformat(), "entry_at": idea.entry_at.isoformat(),
-                       "entry": idea.entry, "stop": idea.stop, "t1": idea.targets[0], "lot_size": None,
+                       "entry": fill, "planned_entry": idea.entry, "fill_basis": label.get("fill_basis"),
+                       "stop": idea.stop, "t1": idea.targets[0], "lot_size": None,
                        "contract": None, "expiry": None, "strike": None, "outcome": label["outcome"],
                        "net_rupees": label["net_rupees"], "gross_rupees": label["gross_rupees"],
                        "cost_rupees": label["cost_rupees"], "time_to_t1_minutes": label["time_to_t1_minutes"],
