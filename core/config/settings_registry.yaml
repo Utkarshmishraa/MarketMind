@@ -989,6 +989,158 @@ settings:
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
   note: 'Owner request 2 Nov 2026 (30 min each; type proof 30 ideas, positive after costs). House values, no exchange or broker source, not calibrated.'
+- id: rules.confirmation_enabled
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/confirmation.yaml
+    path: enabled
+  default: true
+  label: Confirmation block on every new entry card (indicator groups, one vote each)
+  meaning: 'T-2642 (owner mandate Part 4.1-4.2: no alert just because one indicator flashes; independent dimensions, no double counting). Every new entry is stamped at signal time with its confirmation block (ideas/ideas/confirmation.py): the entry trigger, each indicator group''s one verdict (confirms / contradicts / mixed / no data / stale), the contradictions and the missing or stale data, shown on the Desk card and read by the outcome records and the performance matrix. Off: nothing is stamped and no card is held by it.'
+  unit: switch
+  range: 'true | false'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Ask your developer or assistant to make the change.'
+  note: 'Owner mandate 4 Nov 2026 (T-2642 Part 4.1-4.2).'
+- id: rules.confirmation_bars
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/confirmation.yaml
+    path: bar_minutes
+  default: 5
+  label: Bar length the confirmation groups are judged on
+  meaning: 'The indicators of the confirmation block are read on completed bars of this many minutes of the underlying (5-minute bars of the slow pass, plus today''s 1-minute bars bucketed).'
+  unit: minutes
+  range: '5 (the bar cache keeps 5-minute history)'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Ask your developer or assistant to make the change.'
+  note: 'House value, no exchange or broker source.'
+- id: rules.confirmation_bar_age
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/confirmation.yaml
+    path: max_bar_age_minutes
+  default: 10
+  label: Oldest last bar the confirmation groups still trust
+  meaning: 'When the underlying''s last completed bar closed more than this many minutes before the signal, every bar-based group of the confirmation block is STALE (named on the card), never judged on old bars.'
+  unit: minutes
+  range: '> 0'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Ask your developer or assistant to make the change.'
+  note: 'House value, no exchange or broker source.'
+- id: rules.confirmation_history
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/confirmation.yaml
+    path: history_bars
+  default: 400
+  label: Bars of history the confirmation groups read
+  meaning: 'At most this many completed bars of the underlying (about five sessions of 5-minute bars) feed the EMAs, ADX and the ATR / Bollinger percentiles.'
+  unit: bars
+  range: '> 0'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Ask your developer or assistant to make the change.'
+  note: 'House value, no exchange or broker source.'
+- id: rules.confirmation_groups
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/confirmation.yaml
+    path: groups
+  default:
+    price_structure: {label: Price structure, indicators: [orb, prev_day_levels, swing_structure, retest]}
+    trend: {label: Trend, indicators: [ema_alignment, ema_slope, supertrend, adx], qualifiers: [adx]}
+    momentum: {label: Momentum, indicators: [rsi, roc]}
+    volatility: {label: Volatility, indicators: [atr_percentile, bb_width_percentile, vix_regime]}
+    participation: {label: Participation, indicators: [vwap_side, relative_volume, breadth]}
+    derivatives: {label: Derivatives, indicators: [open_interest, implied_volatility, delta, expiry_distance]}
+    execution: {label: Execution quality, indicators: [spread, liquidity, quote_freshness]}
+  label: Which indicator belongs to which independent group
+  meaning: 'The ONE grouping of the indicators the ideas service computes (price structure, trend, momentum, volatility, participation, derivatives, execution quality). An indicator is in exactly one group (a config that puts one in two groups is refused) and each group casts ONE vote however many of its indicators agree, so agreeing readings of one dimension are never counted twice. A qualifier (ADX) says how strong the trend is, not its side: weak turns a confirming trend into mixed. Overlap measured by python -m ideas.confirmation_overlap.'
+  unit: block
+  range: 'group -> {label, indicators [known names], qualifiers [subset]}'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Ask your developer or assistant to make the change.'
+  note: 'Owner mandate 4 Nov 2026 (T-2642 Part 4.1-4.2). The grouping is a house design, re-checked against the measured overlap.'
+- id: rules.confirmation_watch
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/confirmation.yaml
+    path: watch_on_contradiction
+  default: [trend]
+  label: Groups whose contradiction keeps a card Watch only
+  meaning: 'A card whose group listed here CONTRADICTS it at signal time is Watch only with "Contradicted by trend now: ..." (desk_action.readiness_reason, alert-quality, fails closed: unreadable confirmation rules hold the card too). Every other group verdict is information only, for the performance matrix to measure its incremental value; it never changes Ready to take.'
+  unit: list
+  range: 'names of groups in groups'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Ask your developer or assistant to make the change.'
+  note: 'Owner mandate 4 Nov 2026: trend only until the performance matrix measures the other groups.'
+- id: rules.confirmation_thresholds
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/confirmation.yaml
+    path: thresholds
+  default:
+    orb_minutes: 15
+    swing_lookback_bars: 36
+    retest_atr_fraction: 0.25
+    ema_fast: 20
+    ema_slow: 50
+    ema_slope_bars: 3
+    ema_slope_min_pct: 0.02
+    adx_period: 14
+    adx_min: 20
+    rsi_period: 14
+    rsi_bull: 55
+    rsi_bear: 45
+    roc_period: 12
+    roc_min_pct: 0.15
+    atr_period: 14
+    percentile_min_bars: 50
+    atr_percentile_min: 20
+    bb_period: 20
+    bb_k: 2
+    bb_width_percentile_min: 20
+    vix_percentile_max: 90
+    relative_volume_bars: 20
+    relative_volume_min: 1.5
+    expiry_min_sessions: 1
+    delta_min_abs: 0.25
+    delta_max_abs: 0.8
+  label: Cut-offs of each confirmation indicator
+  meaning: 'Where each indicator of the confirmation block reads for, against or neutral (opening range minutes, EMA lengths and slope, ADX floor, RSI bands, rate-of-change floor, ATR / Bollinger percentile floors, India VIX ceiling, relative-volume floor, sessions to expiry, delta band). Information for the card and the performance matrix; only the trend group can hold a card.'
+  unit: block
+  range: 'numbers >= 0; periods >= 1'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Ask your developer or assistant to make the change.'
+  note: 'House values (common textbook periods 14 / 20 / 50 and bands 55 / 45), no exchange or broker source, not calibrated: the performance matrix measures them.'
 - id: rules.side_cap
   group: rules
   source:

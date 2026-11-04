@@ -977,6 +977,9 @@ class IdeasService:
             # T-2689: every new entry carries which way NIFTY is going now (slope, side of its average, 5-min swing
             # structure); against it, or unknown, the store keeps the card as information only (fails closed)
             self._stamp_market_now(fresh, known, detected, params)
+            # T-2642 (mandate Part 4.1-4.2): every new entry carries its confirmation block (one vote per independent
+            # indicator group); a trend that contradicts it keeps it Watch only (desk_action), the rest is information
+            await asyncio.to_thread(self._stamp_confirmation, fresh, known, detected, params)
             chase_limit = (risk_gate.load_config()[0].get("entry") or {}).get("max_premium_chase_percent")
             self.last_late = label_late_entries(fresh, known, detected, self.tuning.latency_target_s,
                                                 max_entry_age_s(params), self._live_price,
@@ -1007,6 +1010,70 @@ class IdeasService:
         start = shared.session.fetch_start(detected.astimezone(IST).date())
         bars = self.cache.bars(NIFTY_TARGET.token, "1m", start) if cfg is not None else []
         market_now.stamp(fresh, known, bars, cfg, unreadable)
+
+    def _stamp_confirmation(self, fresh: list[Idea], known: set, detected: datetime, params: dict) -> None:
+        """T-2642: stamp ideas/ideas/confirmation on this pass's new entry events from what this process already holds:
+        the underlying's 5-minute bars (slow pass) and today's 1-minute bars (fast pass) in the bar cache, the previous
+        session's levels already loaded (_prev), the contract's last live quote (liquidity), India VIX's stored daily
+        closes (one read per call) and risk.yaml option_quality. No Kite request. An unreadable config/confirmation.yaml
+        stamps every new entry as not checked: held (fails closed)."""
+        from ideas.ideas import confirmation, direction_arbiter, options, vix_context
+        try:
+            cfg, why = confirmation.settings(), None
+        except (OSError, KeyError, TypeError, ValueError) as exc:
+            cfg, why = None, f"config/confirmation.yaml could not be read ({type(exc).__name__})"
+        if cfg is None and why is None:
+            return
+        if not any(e.type in confirmation.ENTRY_EVENTS and e.event_id not in known for i in fresh for e in i.events):
+            return
+        tokens = dict((getattr(self, "_catalogue_memo", None) or (None, ({}, {})))[1][0])
+        try:
+            tokens.update({t.symbol: t.token for t in index_targets(params.get("staged"))[0]})
+        except Exception:  # noqa: BLE001 - instruments.yaml unreadable: NIFTY 50 only
+            _log.warning("confirmation_index_targets_unreadable", exc_info=True)
+        tokens.setdefault(NIFTY_TARGET.symbol, NIFTY_TARGET.token)
+        try:
+            vix = vix_context.vix_context(self.store.daily_bars(vix_context.DAILY_KEY), detected)
+        except Exception as exc:  # noqa: BLE001 - VIX is one reading of the volatility group: no data, never a stop
+            vix = {"state": "UNAVAILABLE", "reason": f"India VIX not read ({type(exc).__name__})"}
+        limits = (risk_gate.load_config()[0].get("option_quality") or {}) if cfg is not None else {}
+        rate = (params.get("options") or {}).get("risk_free_rate")
+        try:
+            age_limit = quote_max_age_seconds()
+        except QuoteAgeNotConfigured:
+            age_limit = None
+        minutes = f"{cfg['bar_minutes']}m" if cfg is not None else "5m"
+
+        def quote_of(idea: Idea) -> tuple[dict | None, str | None, float | None]:
+            symbol = str((idea.contract or {}).get("tradingsymbol") or "").upper()
+            if idea.kind != "OPTION" or not symbol:
+                return None, None, None
+            entry = liquidity.CACHE.get(liquidity._live_key(symbol))
+            raw = entry[1] if entry and isinstance(entry[1], dict) else None
+            if raw is None:
+                return None, None, None
+            try:
+                age = (detected - datetime.fromisoformat(str(raw.get("timestamp")).replace("Z", "+00:00"))).total_seconds()
+            except (TypeError, ValueError):
+                return None, None, None
+            if age_limit is None or age > age_limit:
+                return None, "stale", max(age, 0.0)
+            chain = liquidity.chain_from_contract_quote(raw, str((idea.contract or {}).get("underlying") or idea.symbol))
+            return liquidity.build_quote(chain, idea.contract, limits, detected), "fresh", max(age, 0.0)
+
+        def inputs_for(idea: Idea, event: IdeaEvent) -> confirmation.Inputs:
+            day = event.at.astimezone(IST).date()
+            token = tokens.get(idea.symbol)
+            history = self.cache.bars(token, minutes, five_minute_start(day)) if token else []
+            session = self.cache.bars(token, "1m", shared.session.fetch_start(day)) if token else []
+            quote, state, age = quote_of(idea)
+            return confirmation.Inputs(
+                direction=direction_arbiter.direction(idea.kind, idea.side, idea.contract), at=event.at,
+                bars=confirmation.merge_bars(history, session, event.at, cfg["bar_minutes"], cfg["history_bars"]),
+                prev=self._prev.get((idea.symbol, day)), kind=idea.kind, contract=idea.contract, quote=quote,
+                quote_state=state, quote_age_s=age, vix=vix, rate=rate if isinstance(rate, (int, float)) else None,
+                sessions_to_expiry=options.sessions_to_expiry)
+        confirmation.stamp(fresh, known, cfg, inputs_for, why)
 
     def _live_price(self, idea: Idea) -> float | None:
         """T-1339: the live price a 'missed' row quotes, read from what this process already holds (no request): an

@@ -9,6 +9,7 @@
   module.exports=factory(require('./desk-model.js'),require('./desk-format.js'),()=>facts,backtest,money);
 })(function(M,F,FX,BT,MO){
   const {needsYou}=require('../alert-view.js');   // T-2592: the one alert view-model (needs you)
+  const {confirmationView}=require('./confirmation-view.js');   // T-2642: the stored confirmation block in words
   const numeric=v=>typeof v==='number'&&Number.isFinite(v);
   const UNKNOWN='UNKNOWN';
   const forbidden=/\b1R\b|1 R =|daily budget|risk percent/i;
@@ -376,6 +377,8 @@
       why:why.text?{label:`Why am I seeing this: ${row.chip?row.chip.text:String(row.kind||'').replaceAll('_',' ')}`,text:`${why.text}${why.source?` Source: ${why.source}.`:''}`,term:why.term||null}:null,
       // T-2018: a paper-only option idea says why in one plain line (the server refuses its approval)
       paperNote:row.paperOnly?row.paperOnly.reason:'',
+      // T-2642: the entry's confirmation block (one verdict per indicator group), stored at signal time; information
+      confirmation:isIdea&&!row.test?confirmationView(s):null,
       past,naChip,test:Boolean(T.test),gone:Boolean(T.gone||row.gone)};
   }
   // Owner 23 Oct: the Trade levels card: the entry (or average, or an approaching idea's trigger), the stop (current /
