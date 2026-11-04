@@ -13,17 +13,17 @@
 | collector | `27c31858` | 5 Nov 01:18 IST | deploy collector 27c31858, check passed |
 | ideas | `0bc742ae` | 5 Nov 02:38 IST | deploy/gate of 0bc742ae, check passed |
 | jobs | `0bc742ae` | 5 Nov 02:38 IST | deploy/gate of 0bc742ae, check passed |
-| market-data | `0bc742ae` | 5 Nov 02:38 IST | deploy/gate of 0bc742ae, check passed |
+| market-data | `8e1a98ab` | 5 Nov 02:42 IST | deploy/gate of 8e1a98ab, check passed |
 | trades | `0bc742ae` | 5 Nov 02:38 IST | deploy/gate of 0bc742ae, check passed |
 | web | `0bc742ae` | 5 Nov 02:38 IST | deploy/gate of 0bc742ae, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 5 Nov 02:42 IST · `8e1a98ab` · deployed (market-data), check passed · T-2273, T-2639, T-2652
 - 5 Nov 02:38 IST · `0bc742ae` · deployed, check passed · every service at 0bc742ae; no ticket names this commit
 - 5 Nov 01:52 IST · `34acf818` · deployed (market-data), check passed · market-data at 34acf818; no ticket names this commit
 - 5 Nov 01:35 IST · `71f03458` · deployed, check passed · T-2771
 - 5 Nov 01:18 IST · `27c31858` · collector deployed, check passed · collector at 27c31858; no ticket names this commit
-- 5 Nov 01:17 IST · `27c31858` · collector deployed, check passed · collector at 27c31858; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (77):
