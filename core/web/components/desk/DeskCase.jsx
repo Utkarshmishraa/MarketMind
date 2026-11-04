@@ -31,6 +31,24 @@ export function caseChartHref(row) {
     entry: lv?.entry, stop: lv?.stop, t1: lv?.targets?.[0], t2: lv?.targets?.[1]});
 }
 
+/** T-2642 (owner mandate Part 4.1-4.2): the entry's confirmation block, stored with the idea at signal time: its summary
+ *  (how many independent groups confirm), the entry trigger, one line per indicator group with its one verdict, what
+ *  contradicts and which data was missing or stale. Words from lib/desk-logic/confirmation-view.js; information only. */
+export function ConfirmationBlock({c}) {
+  return (
+    <details className={styles.note} data-testid="case-confirmation">
+      <summary data-field="summary">{c.summary || 'Confirmation'}</summary>
+      {c.trigger ? <p data-field="trigger">{c.trigger}</p> : null}
+      {c.groups.length ? <ul aria-label="Indicator groups" data-field="groups">
+        {c.groups.map(g => <li key={g.id} data-verdict={g.verdict}><Chip text={`${g.label}: ${g.word}`} tone={g.tone} title={g.text} /> {g.text}</li>)}
+      </ul> : null}
+      {c.contradictions.length ? <p data-field="contradictions">Against the card: {c.contradictions.join(' · ')}</p> : null}
+      {c.missing.length ? <p data-field="missing">No data: {c.missing.join(' · ')}</p> : null}
+      {c.stale.length ? <p data-field="stale">Stale: {c.stale.join(' · ')}</p> : null}
+    </details>
+  );
+}
+
 export default function DeskCase({row, head, steps, readOnly, actions, test = false, onBack = null}) {
   const openChart = useDeskChartOpen(test);   // T-1601: the quick view, or the drawer chart for a TEST row / a row with no contract
   const [whyOpen, setWhyOpen] = useState(false);
@@ -68,6 +86,7 @@ export default function DeskCase({row, head, steps, readOnly, actions, test = fa
       {head.paperNote ? <p className={styles.note} role="status" data-testid="paper-only-note">{head.paperNote}</p> : null}
       {head.guardNote ? <p className={styles.note} role="status" data-testid="guard-note"><strong aria-hidden="true">⚠ </strong>{head.guardNote} · <span className={styles.advisory}>{head.advisory}</span></p> : null}
       {head.chaseNote ? <p className={styles.note} role="status" data-testid="chase-note" data-tone={head.chaseNote.tone}>{head.chaseNote.tone === 'act' ? <strong aria-hidden="true">⚠ </strong> : null}{head.chaseNote.text} · <span className={styles.advisory}>{head.advisory}</span></p> : null}
+      {head.confirmation ? <ConfirmationBlock c={head.confirmation} /> : null}
       <div className={styles.l2} data-testid="case-line2">
         {head.age.text ? <span className={styles.state} data-field="age" data-state={head.age.state} title={head.age.title || undefined}>{head.age.text}</span> : null}
         {readOnly ? <Chip text="READ-ONLY" tone="mute" title="This screen is read-only (phone or LAN): no acknowledge, snooze, approve or reject here; act on the desk PC." /> : null}

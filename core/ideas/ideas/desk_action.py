@@ -419,9 +419,10 @@ def side_cap_reason(item: dict) -> str | None:
 def readiness_reason(item: dict) -> tuple[str, str] | None:
     """(plain reason, why group) when an entry card may not be Ready to take for a reason of the 2 Nov review, first
     in this order: rules unreadable (fails closed), target already hit (T-2690), against the market now or market
-    direction unknown (T-2689: the entry's ``detail.market_now``, stamped at its bar close), missed - arrived late
-    (T-2692), idea type not proven on paper (T-2688). None when none applies (or the card carries none of these facts). Too close to the plan exit is
-    ``near_exit_reason``, judged after the risk gate's own time checks (a closed entry window names itself first)."""
+    direction unknown (T-2689: the entry's ``detail.market_now``, stamped at its bar close), contradicted by trend now
+    (T-2642: the entry's ``detail.confirmation``, stamped at signal time), missed - arrived late (T-2692), idea type
+    not proven on paper (T-2688). None when none applies (or the card carries none of these facts). Too close to the
+    plan exit is ``near_exit_reason``, judged after the risk gate's own time checks (a closed entry window names itself first)."""
     from ideas.ideas import card_readiness, market_now
     pay = _pay(item)
     now = item.get(card_readiness.NOW_KEY) if isinstance(item.get(card_readiness.NOW_KEY), dict) else {}
@@ -433,6 +434,9 @@ def readiness_reason(item: dict) -> tuple[str, str] | None:
     market = detail.get(market_now.KEY)
     if isinstance(market, dict) and market.get("held"):
         return str(market.get("label") or "Against the market now"), "against_market"
+    from ideas.ideas.confirmation import watch_reason   # T-2642: the trend group contradicts (or was not checked)
+    if (trend := watch_reason(detail)) is not None:
+        return trend, "against_trend"
     if now.get("missed"):
         return str(now["missed"]), "missed"
     if now.get("unproven"):   # T-2688: the idea type is watch only until its paper record is positive
@@ -468,7 +472,7 @@ def chase_reason(item: dict, lv: dict) -> str | None:
 NOT_ACTIONABLE = {"target_hit": "Target already hit", "against_market": "Against the market now", "missed": "Missed",
                   "near_exit": "Too close to the plan exit", "chased": "Premium already ran",
                   "watch_card": "Watch card - no entry yet", "unreadable": "Not takeable",
-                  "unproven": "Watch only - type not proven"}
+                  "unproven": "Watch only - type not proven", "against_trend": "Contradicted by trend now"}
 
 
 def verdict(item: dict, lane: str, advisory: bool | None = None) -> dict:
@@ -615,6 +619,7 @@ NOT_READY_WORDS = {
     "against_market": "against the market now", "missed": "missed (arrived late)", "chased": "premium already ran",
     "target_hit": "target already hit", "near_exit": "too close to the plan exit",
     "unreadable": "readiness rules unreadable", "unproven": "idea type not proven on paper",
+    "against_trend": "contradicted by trend now",
 }
 
 

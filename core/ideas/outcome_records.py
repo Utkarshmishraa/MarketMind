@@ -187,6 +187,15 @@ def confirmations(event: dict | None) -> dict:
     gate = detail.get("backtest_gate")
     if isinstance(gate, dict) and gate.get("verdict"):
         out["backtest_gate"] = {"passed": gate["verdict"] == "ELIGIBLE", "why": gate.get("reason") or gate["verdict"]}
+    # T-2642 (mandate Part 4.1-4.2): one row per independent indicator group (ideas/ideas/confirmation.py, stamped at
+    # signal time): CONFIRMS passes, CONTRADICTS fails, MIXED neither; a group with no data or stale data was not
+    # measured, so it is left out (never counted as a pass or a fail)
+    block = detail.get("confirmation")
+    for name, group in ((block.get("groups") or {}) if isinstance(block, dict) else {}).items():
+        verdict = (group or {}).get("verdict")
+        if verdict in ("CONFIRMS", "CONTRADICTS", "MIXED"):
+            out[f"group:{name}"] = {"passed": {"CONFIRMS": True, "CONTRADICTS": False}.get(verdict),
+                                    "why": f"{group.get('label') or name} {verdict.lower()}: {group.get('text') or ''}"}
     return out
 
 
@@ -213,6 +222,9 @@ def watch_reason(event: dict | None, card: dict | None) -> str | None:
     market = detail.get("market_now")
     if isinstance(market, dict) and market.get("held"):
         return market.get("label") or "market direction against the idea or unknown"
+    conf = detail.get("confirmation")   # T-2642: the trend group contradicted the entry (or was not checked)
+    if isinstance(conf, dict) and conf.get("watch"):
+        return str(conf["watch"])
     intraday = evidence.get("intraday_regime")
     if isinstance(intraday, dict) and intraday.get("held"):
         return intraday.get("label") or "against the intraday regime"
