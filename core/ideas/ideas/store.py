@@ -1032,6 +1032,8 @@ class IdeaStore:
                             if notice is not None:
                                 created.append(notice)
                             continue
+                    if not test and self._superseded_notice(idea, event, detected, ready_cfg):
+                        continue   # T-2402: stored as evidence, never a heads-up for a stage already passed
                     if self._log_notify(conn, idea, event, None, held=hold is not None) is not None:
                         continue   # T-1315: another family's idea already alerted this contract (or this is its follow-up)
                     if not test and hold is None:
@@ -1741,6 +1743,25 @@ class IdeaStore:
         shown = {r["idea_id"] for r in rows}
         return next((i for i in reversed(replaced) if i in shown), None)
 
+    def _superseded_notice(self, idea: Idea, event, detected: datetime, ready_cfg: dict | None) -> bool:
+        """T-2402 (live 2-4 Nov: 25 of 33 APPROACHING and 16 WATCHLIST notices 30-260 min after their bar, every one
+        derived on the idea's FIRST save together with its later stage, e.g. ICICIGI APPROACHING 10:35 shown at 14:55
+        with the 14:55 entry): an early notice (EARLY_NOTICE_TYPES) past the entry-age limit whose idea already holds a
+        later stage in this same derivation is no longer a heads-up: the level it watched was crossed. It is stored
+        as evidence (idea_events) and counted, never routed. A late notice that is still the idea's newest stage keeps
+        the T-2402 LATE label. No limit readable (ready_cfg None): nothing is suppressed."""
+        if event.type not in self.EARLY_NOTICE_TYPES or ready_cfg is None or event is idea.events[-1]:
+            return False
+        from ideas.ideas import card_readiness
+        minutes = card_readiness.lateness_minutes(event.at, detected)
+        if minutes is None or minutes <= ready_cfg["max_age_s"] / 60:
+            return False
+        later = idea.events[idea.events.index(event) + 1]
+        self.last_save["late_notices_superseded"] = self.last_save.get("late_notices_superseded", 0) + 1
+        _log.info("idea_late_notice_superseded idea_id=%s event=%s minutes=%.0f by=%s", idea.idea_id, event.type,
+                  minutes, later.type)
+        return True
+
     def _entry_notice(self, conn: sqlite3.Connection, idea: Idea, event, subject: str, missed: dict | None,
                       earlier: str | None) -> dict | None:
         """T-1339: an entry that may not reach the owner as an entry (``missed`` too old, or the successor of the
@@ -1753,6 +1774,13 @@ class IdeaStore:
         _log.warning("idea_entry_not_offered idea_id=%s event=%s reason=%s earlier=%s", idea.idea_id, event.type,
                      reason, earlier or "-")
         if posted is not None:
+            return None
+        if missed and idea.status in IDEA_TERMINAL_STATUS:
+            # T-2402 (live 2-4 Nov: 17 of 31 MISSED rows 30-202 min late, e.g. UNIONBANK IDEA 11:10 + CANCELLED 11:11
+            # both first seen at 14:32): the idea already ended in the derivation that first saw it, so a MISSED row
+            # has nothing left to act on. The rule stays recorded in idea_notify_log (missed_entry) and the events as
+            # evidence; no inbox row.
+            self.last_save["missed_ended"] = self.last_save.get("missed_ended", 0) + 1
             return None
         when = event.at.astimezone(IST)
         if missed:

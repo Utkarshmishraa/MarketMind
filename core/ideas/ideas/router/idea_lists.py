@@ -272,7 +272,11 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         inbox_status = live.inbox.statuses(event_ids) if event_ids else {}   # T-1680: the status column only
         steps.lap("inbox")
         links = {}
-        for link in live.links(idea_ids=sorted({i["idea_id"] for i in items})):
+        # T-2760 (live 3 Nov 11:57: 'links' 497 ms once, p50 8 ms): the one link read memo of the /monitor feed
+        # (monitor._feed_reads: kept while no change hint names a row or link, at most FEED_REUSE_MAX_SECONDS; every
+        # link write announces idea_state_changed), so a repeat list read does not open the store again
+        from ideas.ideas.monitor import _feed_reads
+        for link in _feed_reads(live).links(sorted({i["idea_id"] for i in items})):
             links[link["idea_id"]] = link   # ordered by approval time: the latest link wins
         steps.lap("links")
         for item in items:

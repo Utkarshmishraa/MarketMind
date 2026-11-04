@@ -46,8 +46,9 @@ from ideas.ideas.pacing import LimiterDeadline, RateLimiter, next_bar_close, sec
 from ideas.ideas.stop_watch import STOP_CROSSED, STOP_CLEAR, STOP_STALE, STOP_UNAVAILABLE, stop_quote_state
 from ideas.ideas.entries import IDEA_ENTRY_EVENTS, label_late_entries, log_late_entries, max_entry_age_s
 from ideas.ideas.ranking import bias_level_distance, equity_shortfall
-from ideas.ideas.staged import (choose_staged_contract, find_breakout_at, find_watch, first_stage,  # noqa: F401
-                                       index_levels, is_index_symbol, simulate_staged, special_session_skip,
+from ideas.ideas.staged import (approach_spot, choose_staged_contract, find_breakout_at, find_watch,  # noqa: F401
+                                       first_stage, index_levels, is_index_symbol, simulate_staged,
+                                       special_session_skip,
                                        NO_LIQUID_STRIKE, QUOTE_PENDING, QUOTE_PENDING_TEXT, StrikeLiquidity,
                                        watch_near_miss)
 from ideas.ideas.series import IST, Bar
@@ -912,9 +913,8 @@ class IdeasService:
         whole day (stored ideas this pass did not re-simulate join as read-only context), exactly as when every pass
         re-simulated everything, so a partial pass cannot hand out a slot twice. Only the fresh ideas are saved."""
         open_ids = _EXITS_ONLY.get()   # G7 #21: an exits-only pass saves the exits of open ideas only
-        fresh_slow, fresh_staged = exits_only(fresh_slow, open_ids), exits_only(fresh_staged, open_ids)
-        fresh = fresh_slow + fresh_staged
-        if not fresh:
+        fresh_slow = exits_only(fresh_slow, open_ids)
+        if not fresh_slow + fresh_staged:
             return 0
         async with self.save_lock:
             today = now.astimezone(IST).date()
@@ -925,6 +925,13 @@ class IdeasService:
             # already replaced one and withdrew it again on every disagreement.
             if any(i.get("status") == WITHDRAWN for i in stored):
                 fresh_staged = await asyncio.to_thread(self.store.resolve_successors, fresh_staged)
+            # T-2402 late TIME_EXIT (live 3-4 Nov: all 12 'levels corrected' replacements still ACTIVE at 15:15 got
+            # their plan exit only from the 16:00 sweep, 0 of 77 other staged ideas): the exits-only filter keeps the
+            # STORED open ids, but a replacement's derivation carries its withdrawn original's id until the successor
+            # walk above re-keys it, so filtering before the walk dropped every closing-auction exit of a replacement
+            fresh_staged = exits_only(fresh_staged, open_ids)
+            if not fresh_slow + fresh_staged:
+                return 0
             # T-1491: events stored before the bar-time key keep their stored ids, so the budget, the silencing and
             # the backtest gate below see them as stored (save_ideas does the same; this keeps their ids in step)
             fresh_staged = await asyncio.to_thread(self.store.adopt_stored, fresh_staged)
@@ -2183,6 +2190,7 @@ class IdeasService:
             await self._prefetch_profiles(batch, ready, today, session_start, at, urgent, lane_deadline, params)
             plans = []
             near_misses: list[tuple[str, dict]] = []
+            notice_only: dict[str, set[str]] = defaultdict(set)   # T-2402: APPROACHING-only sides of this chunk
             for (symbol, token, root), ok in zip(batch, ready):
                 if not ok:
                     counts["skipped"] += 1
@@ -2204,6 +2212,9 @@ class IdeasService:
                         # T-361: the same causal, closed-bucket first stage as simulate_staged (never a forming bucket)
                         setup, signal = first_stage(symbol, prev, bars, side, params["staged"], at, profile)
                         spot = setup.spot_at_watch if setup else signal[1] if signal else None
+                        if spot is None and (spot := approach_spot(symbol, prev, bars, side, params["staged"], at,
+                                                                   approached)) is not None:
+                            notice_only[symbol].add(side)   # T-2402: probe its strike; no option bars needed
                         if spot is not None:
                             spots.append((side, spot))
                         if live and symbol in index_syms:   # T-2040: which watch condition held this side back
@@ -2227,7 +2238,8 @@ class IdeasService:
                         pick = choose_staged_contract(contracts.get(root, []), spot, side, today, prev.atr,
                                                       params["staged"], symbol in index_syms, strike_liq.get(root))
                         if pick is not None:
-                            picks.append(pick)
+                            if side not in notice_only[symbol]:   # an APPROACHING-only idea reads no premium bars
+                                picks.append(pick)
                         elif (coming := quote_pending_strike(strike_liq.get(root), contracts.get(root), side)):
                             pending[symbol] = target_of[symbol]   # T-2402: the lane's second look works it again
                             pending_quotes.add(coming)
