@@ -441,6 +441,10 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --
   `python -m backtest.tools.coverage_report --root <data root> --out <dir> --day <YYYY-MM-DD>` (writes
   `<day>-backtest-coverage.txt` + `.json`; about 40 minutes for the whole cache; off-market only). The nightly volume
   copy `local-data/volume-backup/<day>/replay-data/data` is a safe `--root` (Windows `.venv-win` python, `PYTHONPATH=core`).
+  T-2799: the merged rows are what the replay reads after the one candle check (`data_quality.split_valid`) and the
+  series-start cut (`data.listing_start`); their `dropped` / `pre-list` columns count what the read path removed.
+  T-2799 / T-2800 tests: `backtest/tests/test_t2799_night_cache_validity.py backtest/tests/test_t2800_past_special_sessions.py`
+  (core, WSL, as the Tests section).
 - T-2770 strategy matrix by timeframe (the research loop's matrix part once, every slice, live families included;
   writes `<out>/<timeframe>/strategy_matrix_card.json` + `matrix_night.json`, registers nothing):
   `python -m ideas.research_loop matrix --session <YYYY-MM-DD> --out <dir> [--max-minutes 600]`. In a throwaway jobs

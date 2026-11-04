@@ -67,6 +67,7 @@ IMPLEMENTATION_FILES = (
     "shared/contracts/numeric.py", "ideas/reward_risk.py",   # T-1522: the backtest now calls the one parser / R:R helper
     "backtest/core/__init__.py", "backtest/core/certify.py", "backtest/core/cli.py",
     "backtest/core/data.py", "backtest/core/engine.py", "backtest/core/gate_rules.py",
+    "data_quality/__init__.py", "data_quality/validate.py",   # T-2799: the one candle check the data read runs
     "backtest/core/gate_store.py", "backtest/core/incremental.py", "backtest/core/stats.py",
     "backtest/baseline.py",
     "backtest/outcomes.py", "backtest/selection/__init__.py", "backtest/selection/regime.py",

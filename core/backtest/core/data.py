@@ -238,7 +238,7 @@ def full_session_bars(session: date, interval: str, index: bool = False) -> int 
     """Bars of one complete ``interval`` session on ``session``, from the session schedule (shared.session, the one
     owner of market hours), or None (no era for that day). ``day``: one bar. Stock candles span the CM_CAS continuous
     session (T-492); index candles run to the CM non-CAS close (Kite's index series, as the minute archive keeps them:
-    fetch_minute_history.INDEX_MINUTE_END). Batch 2 review (24 Oct): the full count was the newest cached session's
+    data_quality.INDEX_BAR_END). Batch 2 review (24 Oct): the full count was the newest cached session's
     own count, so a short or special previous session (Muhurat) let an incomplete one pass as full."""
     if interval == "day":
         return 1
@@ -250,6 +250,64 @@ def full_session_bars(session: date, interval: str, index: bool = False) -> int 
 def _is_index(config: dict, symbol: str) -> bool:
     fetch = config.get("fetch") or {}
     return symbol in set((fetch.get("index_symbols") or {}).values()) or symbol == fetch.get("vix_symbol")
+
+
+# T-2799 (5 Nov coverage report): the merged series the replay reads used 453 invalid 5-minute bars (open 0 on
+# 2018-12-14 ...) and 8 invalid daily bars, because only the minute archive ran the validity check. Every stock / index
+# series is now checked by THE one check (data_quality.split_valid, the minute archive's; index bars to the CM_NONCAS
+# close by data_quality.keep_index_tail) when it is read; option premiums are never checked by it (its docstring).
+def valid_candles(rows: list[list], kind: str, index: bool) -> tuple[list[list], list[dict]]:
+    """(rows kept, refused rows with reasons) of one ``kind`` (day / Kite intraday interval) series; any other kind
+    (options_minute) is returned unchanged."""
+    minutes = 1440 if kind == "day" else INTERVAL_MINUTES.get(kind)
+    if minutes is None or not rows:
+        return rows, []
+    from data_quality import keep_index_tail, split_valid
+    label = "INDEX" if index else "STOCK"
+    kept, refused = split_valid(rows, kind=label, interval_minutes=minutes)
+    if minutes < 1440:
+        tail, refused = keep_index_tail(refused, label)
+        if tail:
+            kept = merge_candles(kept, tail)
+    return kept, refused
+
+
+# T-2799: bars from before a listing or under a reused instrument token (RAINBOW x680 after a 721-session hole,
+# DELHIVERY x86, KFINTECH x27, IRFC x0.028, TARC, PTCIL, RATEGAIN, AARTIPHARM, BECTORFOOD in the 5 Nov report). The
+# repository holds no listing date or token history for the backtest (Kite's instrument list has neither), so the
+# evidence rule of the report decides: the bars before a hole of at least LISTING_GAP_SESSIONS exchange sessions that
+# is followed by an open more than LISTING_JUMP times (or less than 1/LISTING_JUMP of) the last close before it are
+# not this instrument's. HEURISTIC (UNCALIBRATED), not a market rule: a real gap or an unadjusted split of x10 after
+# a month without trading is not seen in the data; a jump without such a hole (PRIVISCL, SUVEN) is not cut.
+LISTING_GAP_SESSIONS = 20
+LISTING_JUMP = 10.0
+
+
+def listing_start(rows: list[list], index: bool) -> str | None:
+    """The ISO session from which a stock series is the instrument's own (the latest such cut), or None (no cut;
+    indices never). ``rows``: valid candles sorted by time."""
+    if index or not rows:
+        return None
+    first_open: dict[str, float] = {}
+    last_close: dict[str, float] = {}
+    for row in rows:
+        day = str(row[0])[:10]
+        first_open.setdefault(day, float(row[1]))
+        last_close[day] = float(row[4])
+    held = list(first_open)
+    schedule = shared.session.load()
+    cut = None
+    for a, b in zip(held, held[1:]):
+        ratio = first_open[b] / last_close[a] if last_close[a] > 0 else 0.0
+        if 1 / LISTING_JUMP <= ratio <= LISTING_JUMP:
+            continue
+        day, end, missing = date.fromisoformat(a) + timedelta(days=1), date.fromisoformat(b), 0
+        while day < end and missing < LISTING_GAP_SESSIONS:
+            missing += bool(schedule.may_be_session(day))
+            day += timedelta(days=1)
+        if missing >= LISTING_GAP_SESSIONS:
+            cut = b
+    return cut
 
 
 class Cache:
@@ -266,6 +324,7 @@ class Cache:
         self._captured: dict[str, list[Contract]] | None = None     # T-1583: captured option contracts, read once
         self.fill = data.get("evening_fill") or {}                  # T-1741: Kite data on disk for a missed session
         self.filled: dict[tuple[str, str], dict[date, str]] = {}    # (kind, symbol) -> {session: fill source}
+        self.refused: dict[tuple[str, str], dict] = {}             # T-2799: (kind, symbol) -> what the check dropped
 
     def _paths(self, kind: str, symbol: str) -> list[Path]:
         own = self.own / kind / f"{file_name(symbol)}.json"
@@ -328,7 +387,24 @@ class Cache:
                 adjusted.append(rows)
                 self.readjusted_symbols[(kind, symbol)] = str(own_readjusted.get("detected_at", ""))
             series.append(rows)
-        return self._vix_fill(kind, symbol, merge_candles(*(adjusted or series)))
+        return self._checked(kind, symbol, self._vix_fill(kind, symbol, merge_candles(*(adjusted or series))))
+
+    def _checked(self, kind: str, symbol: str, rows: list[list]) -> list[list]:
+        """T-2799: the merged series without invalid bars (``valid_candles``) and without the bars from before the
+        instrument's own series starts (``listing_start``); what was dropped is kept in ``refused`` (the coverage
+        report prints it), never dropped silently."""
+        index = _is_index(self.config, symbol)
+        kept, refused = valid_candles(rows, kind, index)
+        cut = listing_start(kept, index) if kind in INTERVAL_MINUTES or kind == "day" else None
+        before = [r for r in kept if str(r[0])[:10] < cut] if cut else []
+        if before:
+            kept = kept[len(before):]
+        if refused or before:
+            self.refused[(kind, symbol)] = {"invalid": len(refused), "invalid_sample": refused[:3],
+                                            "before_listing": len(before), "series_start": cut}
+        else:
+            self.refused.pop((kind, symbol), None)
+        return kept
 
     def _vix_fill(self, kind: str, symbol: str, rows: list[list]) -> list[list]:
         """T-1741: INDIA VIX sessions after the newest Kite-cached one, from the evening ``vix_history`` CSV (Kite,
@@ -369,7 +445,8 @@ class Cache:
         pattern = self.fill.get(f"stock_{interval}")
         if not pattern:
             return []
-        return bars_from_kite(_read_candles(self.root / str(pattern).format(symbol=symbol, file=file_name(symbol))))
+        rows = _read_candles(self.root / str(pattern).format(symbol=symbol, file=file_name(symbol)))
+        return bars_from_kite(valid_candles(rows, interval, _is_index(self.config, symbol))[0])   # T-2799
 
     def daily(self, symbol: str) -> list[Bar]:
         return self.bars("day", symbol)

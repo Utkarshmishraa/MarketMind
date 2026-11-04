@@ -29,7 +29,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import sys
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
@@ -39,7 +38,7 @@ import shared.session
 from shared.contracts.session_date import ist_today
 from backtest.core.coverage import _option_files, _store
 from backtest.core.data import (Cache, _is_index, _read_json, full_session_bars, kind_symbols, liquidity_universe,
-                                merge_candles, snapshot_entries)
+                                merge_candles, snapshot_entries, valid_candles)
 
 INTERVALS = ("day", "5minute", "minute")
 # An overnight move (session open vs the previous session's last close) beyond this fraction is flagged as a possible
@@ -83,14 +82,6 @@ def _runs(days: list[date], calendar: Calendar) -> list[dict]:
     return out
 
 
-def _valid(row: list) -> bool:
-    try:
-        o, h, l, c = (float(v) for v in row[1:5])
-    except (TypeError, ValueError, IndexError):
-        return False
-    return l > 0 and l <= min(o, c) and h >= max(o, c) and all(math.isfinite(v) for v in (o, h, l, c))
-
-
 def series_stats(rows: list[list], interval: str, index: bool, calendar: Calendar, *, jumps: bool = False) -> dict:
     """Coverage of one series of Kite candles ``[ts, open, high, low, close, volume, ...]`` (any order, duplicates
     allowed). Session = the IST date of the timestamp (Kite stamps candles in IST)."""
@@ -132,7 +123,7 @@ def series_stats(rows: list[list], interval: str, index: bool, calendar: Calenda
            "missing_sessions": len(missing), "gap_ranges": len(gaps),
            "largest_gaps": sorted(gaps, key=lambda g: -g["sessions"])[:LISTED],
            "held_on_closed_days": len(closed), "closed_days_sample": closed[:LISTED],
-           "duplicate_bars": duplicates, "invalid_bars": sum(1 for r in unique if not _valid(r)),
+           "duplicate_bars": duplicates, "invalid_bars": len(valid_candles(unique, interval, index)[1]),
            "short_sessions": len(short), "short_sample": short[-LISTED:]}
     if jumps:
         found = []
@@ -145,9 +136,11 @@ def series_stats(rows: list[list], interval: str, index: bool, calendar: Calenda
     return out
 
 
-def conflicts(stores: dict[str, list[list]]) -> list[dict]:
-    """Pairs of stores whose closes differ by more than CONFLICT_PCT at the same timestamp (count and first case)."""
-    closes = {s: {str(r[0]): float(r[4]) for r in rows if _valid(r)} for s, rows in stores.items()}
+def conflicts(stores: dict[str, list[list]], interval: str, index: bool) -> list[dict]:
+    """Pairs of stores whose closes differ by more than CONFLICT_PCT at the same timestamp (count and first case);
+    valid bars only (``data.valid_candles``, the one check)."""
+    closes = {s: {str(r[0]): float(r[4]) for r in valid_candles(merge_candles(rows), interval, index)[0]}
+              for s, rows in stores.items()}
     names = sorted(closes)
     out = []
     for i, a in enumerate(names):
@@ -202,14 +195,18 @@ def symbol_rows(cache: Cache, symbol: str, kinds: list[str], calendar: Calendar)
                          **series_stats(candles, kind, index, calendar)})
         merged = cache.candles(kind, symbol, payloads)
         stats = series_stats(merged, kind, index, calendar, jumps=not index)
-        mixed = conflicts(stores) if len(stores) > 1 else []
+        mixed = conflicts(stores, kind, index) if len(stores) > 1 else []
+        dropped = cache.refused.get((kind, symbol)) or {}
         readjusted = cache.readjusted_symbols.get((kind, symbol))
         filled = sorted(d.isoformat() for d in cache.filled.get((kind, symbol), {}))
         rows.append({"symbol": symbol, "interval": kind, "dataset": MERGED,
                      "provenance": "what the replay reads: " + " + ".join(sorted(stores))
                                    + (f" + evening fill ({len(filled)} sessions)" if filled else ""),
                      "adjustment": adjustment(index, stats, mixed, readjusted), "store_conflicts": mixed,
-                     **({"readjusted_at": readjusted} if readjusted else {}), **stats})
+                     **({"readjusted_at": readjusted} if readjusted else {}), **stats,
+                     # T-2799: bars the read path dropped (invalid; before the instrument's own series starts)
+                     "refused_invalid": dropped.get("invalid", 0), "before_listing": dropped.get("before_listing", 0),
+                     **({"series_start": dropped["series_start"]} if dropped.get("series_start") else {})})
         days = {str(r[0])[:10] for r in merged}
         held[kind] = days
         if kind == "minute":
@@ -298,7 +295,8 @@ def summarise(rows: list[dict]) -> dict:
         key = f"{row['interval']}|{row['dataset']}"
         s = out.setdefault(key, {"series": 0, "first": None, "last": None, "missing_sessions": 0,
                                  "series_with_gaps": 0, "duplicate_bars": 0, "invalid_bars": 0,
-                                 "short_sessions": 0, "adjustment": Counter(), "median_sessions": []})
+                                 "short_sessions": 0, "refused_invalid": 0, "before_listing": 0,
+                                 "adjustment": Counter(), "median_sessions": []})
         s["series"] += 1
         first = row.get("first_bar", row.get("first_session"))
         last = row.get("last_bar", row.get("last_session"))
@@ -311,6 +309,8 @@ def summarise(rows: list[dict]) -> dict:
         s["duplicate_bars"] += row.get("duplicate_bars", 0)
         s["invalid_bars"] += row.get("invalid_bars", 0)
         s["short_sessions"] += row.get("short_sessions", 0)
+        s["refused_invalid"] += row.get("refused_invalid", 0)
+        s["before_listing"] += row.get("before_listing", 0)
         if row.get("adjustment"):
             s["adjustment"][row["adjustment"]] += 1
         s["median_sessions"].append(row.get("sessions_held", 0))
@@ -328,11 +328,12 @@ def text(report: dict) -> str:
     lines += [f"  {k}: {v}" for k, v in report["point_in_time"].items()]
     lines += ["", "Summary (merged series = what the replay reads):",
               f"  {'interval|dataset':28} {'series':>6} {'first':>10} {'last':>10} {'med.sess':>8} {'gappy':>6} "
-              f"{'missing':>8} {'dup':>6} {'invalid':>7} {'short':>7}  adjustment"]
+              f"{'missing':>8} {'dup':>6} {'invalid':>7} {'short':>7} {'dropped':>7} {'pre-list':>8}  adjustment"]
     for key, s in sorted(report["summary"].items()):
         lines.append(f"  {key:28} {s['series']:>6} {s['first'] or '-':>10} {s['last'] or '-':>10} "
                      f"{s['median_sessions_held']:>8} {s['series_with_gaps']:>6} {s['missing_sessions']:>8} "
-                     f"{s['duplicate_bars']:>6} {s['invalid_bars']:>7} {s['short_sessions']:>7}  {s['adjustment']}")
+                     f"{s['duplicate_bars']:>6} {s['invalid_bars']:>7} {s['short_sessions']:>7} "
+                     f"{s['refused_invalid']:>7} {s['before_listing']:>8}  {s['adjustment']}")
     lines += ["", "Per series (symbol interval dataset: first..last, sessions held / exchange sessions, missing in gap "
               "ranges, duplicates, invalid, short sessions, adjustment, provenance):"]
     for row in report["rows"]:
@@ -351,6 +352,9 @@ def text(report: dict) -> str:
             extra = f", adjustment {row['adjustment']}"
             if row.get("jumps"):
                 extra += " [" + "; ".join(f"{j['session']} x{j['ratio']}" for j in row["jumps"][:3]) + "]"
+            if row.get("refused_invalid") or row.get("before_listing"):
+                extra += (f", dropped on read: {row.get('refused_invalid', 0)} invalid, {row.get('before_listing', 0)} "
+                          f"before the series start {row.get('series_start') or '-'}")
             if row.get("store_conflicts"):
                 extra += " [" + "; ".join(f"{'/'.join(c['stores'])} {c['bars']} bars from {c['first'][:10]}"
                                           for c in row["store_conflicts"]) + "]"
