@@ -38,6 +38,7 @@ vi.mock('@/hooks/useBacktest', () => ({useBacktestFamilies: () => read(F.familie
 vi.mock('@/hooks/usePaperLedger', () => ({usePaperLedger: () => read(F.paper)}));
 vi.mock('@/hooks/useOutsideCalls', () => ({useOutsideCalls: () => read(F.outside)}));
 vi.mock('@/hooks/usePerformance', () => ({usePerformance: () => read(F.performance), useResearchSummary: () => read(F.summary)}));   // T-2642
+vi.mock('@/components/backtesting/ResearchLoop', () => ({useResearchLoopCard: () => null}));   // T-2733 (own test)
 vi.mock('@/hooks/useTestMode', () => ({useTestMode: () => ({status: null})}));
 vi.mock('@/hooks/useUserStrategies', () => ({useStrategyCatalogue: () => read(F.catalogue), useUserStrategies: () => read(F.strategies),
   useUserStrategyResults: () => read(F.runs), useSaveStrategy: () => ({mutateAsync: async () => ({}), isPending: false, error: null}),

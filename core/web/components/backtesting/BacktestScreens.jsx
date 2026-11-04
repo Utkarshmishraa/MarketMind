@@ -23,6 +23,7 @@ import {readLearn} from '@/components/shell/learn';
 import {familyCards, familyKpis, howToRead} from './backtest-screens';
 import {attention, barPos, certChecklist, familyRows, rangeScale, statusLine} from './families-board';
 import GlanceRows from '@/components/ui/GlanceRows';
+import {useResearchLoopCard} from '@/components/backtesting/ResearchLoop';   // T-2733 the nightly research loop (own test)
 import own from './BacktestScreens.module.css';
 
 /** A contract may break after its symbol (BAJAJ-AUTO / 26OCT9000PE), never inside either part. */
@@ -165,6 +166,7 @@ function StatusBar({line, help, openKey, rows, cards, basis, learn}) {
 /** Backtest › Idea types. `family` = the URL's ?family=<FAMILY-SIDE>: that family's full card opens on load. */
 export function BacktestFamilies({family = null}) {
   const families = useBacktestFamilies();
+  const research = useResearchLoopCard();
   const body = families.data;
   const kpis = familyKpis({families: families.isError ? null : body, errors: {families: families.isError}});
   const [learn, setLearn] = useState(false);   // the shell's Learn mode (header ? menu), read once on mount
@@ -201,6 +203,7 @@ export function BacktestFamilies({family = null}) {
                 <p className={own.line} data-testid="closest-empty" title="No idea type is waiting on its tests.">{check.why ? `None can pass yet: ${check.why}` : 'None waiting on tests'}</p></> : <Closest v={check} />,
               detail: <Checklist v={check} />,
               full: check.more ? <p className={own.line}>And {check.more} more further away</p> : undefined},
+          research,
         ].filter(Boolean);
   const top = view && !view.unavailable ? <StatusBar line={line} help={help} openKey={family} rows={rows} cards={famCards} basis={how.basis} learn={learn} /> : null;
   return <main className={own.screen} data-page="backtest-families" data-testid="backtest-families">

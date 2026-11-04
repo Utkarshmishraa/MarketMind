@@ -4340,6 +4340,27 @@ settings:
     timeout_seconds: 2400
     max_retries: 0
     kite_heavy: true
+  - name: research_loop
+    module: ideas.research_loop
+    args:
+    - night
+    - --session
+    - '{session}'
+    - --max-minutes
+    - '60'
+    - --max-trials
+    - '120'
+    schedule:
+      after_close_minutes: 30
+      hold: night
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 4500
+    max_retries: 0
+    kite_heavy: true
+    config_error_exit_codes:
+    - 2
+    require_output: false
   - name: chain_summary
     module: jobs.chain
     args:

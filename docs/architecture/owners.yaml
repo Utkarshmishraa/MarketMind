@@ -480,6 +480,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/ideas/paper_ledger.py, imports: jobs, reason: *BS, ticket: T-1250}
     - {path: core/ideas/paper_replay.py, imports: backtest, reason: *RL, ticket: T-1250}
     - {path: core/ideas/paper_scores.py, imports: backtest, reason: *RL, ticket: T-1250}
+    - {path: core/ideas/research_loop.py, imports: backtest, reason: "the nightly research loop runs the one bounded search (backtest.tools.param_search: split, folds, trial ledger, report) and its multiple-testing helpers (backtest.core.certify, backtest.splits), as alert_candidates.py does", ticket: T-2733}
     - {path: core/ideas/performance.py, imports: backtest, reason: "the performance matrix uses the one reporting baseline (backtest.baseline: Wilson, after-costs break-even, session bootstrap, validation.yaml min_n), exactly as paper_scores.py does", ticket: T-2642}
     - {path: core/ideas/day_runs_router.py, imports: backtest, reason: "the TEST API of the one Test-a-day runner reads its run folders through its owner (backtest.sandbox.day_runs)", ticket: T-1392}
     - {path: core/ideas/day_review.py, imports: backtest, reason: "Day Review names each card's bar source (Kite, Kite-filled, our own recording) through the one reader backtest.core.recorded (design P6(a), display only)", ticket: T-1800}
