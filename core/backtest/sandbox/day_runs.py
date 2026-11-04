@@ -181,7 +181,13 @@ def report(run_id: str, runs: Path | None = None) -> dict:
 
 
 def _ro(path: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)   # read-only: never a write to a run
+    """A FINISHED run's sandbox store (desk_at opens it only once status.json says DONE, written after both child
+    processes exited, so nothing writes it again). Runtime review 4 Nov item 7 (40 HTTP 500 in 5 ms on 3 Nov 01:29
+    IST): the sandbox is a WAL database (IdeaStore.connect) and ideas mounts jobs-state read-only; once it is closed it
+    has no -wal / -shm, and a ``mode=ro`` open must then create the -shm ("unable to open database file",
+    https://www.sqlite.org/wal.html#readonly, read 4 Nov 2026). ``immutable=1`` never touches -wal / -shm and is safe
+    only because the run is final; a live store is never opened this way."""
+    conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro&immutable=1", uri=True)   # never a write to a run
     conn.row_factory = sqlite3.Row
     return conn
 
