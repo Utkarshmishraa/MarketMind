@@ -9,7 +9,9 @@ Imported before collection, so module-level clients get it too.
 """
 from __future__ import annotations
 
+import atexit
 import os
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -19,6 +21,8 @@ TEST_SERVICE_TOKEN = "test-service-token-t1190"
 _token_dir = Path(tempfile.mkdtemp(prefix="mm-service-token-"))
 TEST_SERVICE_TOKEN_FILE = _token_dir / "service-token"
 TEST_SERVICE_TOKEN_FILE.write_text(TEST_SERVICE_TOKEN, encoding="utf-8")
+# R11-35 (T-2640): the folder goes with the test process (it was left in /dev/shm by every run)
+atexit.register(shutil.rmtree, _token_dir, ignore_errors=True)
 os.environ[ENV] = str(TEST_SERVICE_TOKEN_FILE)
 
 try:
