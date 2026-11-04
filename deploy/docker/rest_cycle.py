@@ -914,8 +914,9 @@ def _collector_rest(host, session: str, *, state_dir: Path) -> int:
 def _healthy(host) -> tuple[bool, list[str]]:
     status = {}
     for project in (PROJECT, FEED_PROJECT):   # T-2123: the app project and the collector's own project
+        # compose-made containers only: an ad-hoc `docker run` of a service image carries its project label too
         code, out = host.run(["docker", "ps", "--filter", f"label=com.docker.compose.project={project}",
-                              "--format", "{{.Label \"com.docker.compose.service\"}} {{.Status}}"], timeout=60)
+                              "--filter", "label=com.docker.compose.container-number", "--format", "{{.Label \"com.docker.compose.service\"}} {{.Status}}"], timeout=60)
         for line in out.splitlines() if code == 0 else []:
             name, _, rest = line.strip().partition(" ")
             if name:
