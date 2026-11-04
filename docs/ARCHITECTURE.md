@@ -288,7 +288,7 @@ Structure moves of 29 Oct, half B (no behaviour change, `543472879:docs/reviews/
   stop in force and its sources, closed-trade R and rule review, give-back, re-entry, entries history, own plan) are
   `trades/personal_rules.py`; `personal_trades.py` keeps `PersonalTracker`, its routes, the session calendar
   functions (T-904) and the patched `market_open` / `quiet_since`.
-- AIAD's knowledge routes are `ai/api/knowledge_routes.py`, registered by `create_app` at their old places (route
+- AIAD's knowledge routes are `ai/src/aiad/api/knowledge_routes.py`, registered by `create_app` at their old places (route
   table and order unchanged): the service-client set `/v1/knowledge/*` and the UI set `/v1/data/knowledge/*`. The two
   sets differ in guard and default limits, so both stay until a client-contract change merges them (review A4).
 

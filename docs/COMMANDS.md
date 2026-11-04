@@ -469,8 +469,7 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
   [--tracker-url U | --no-tracker | --trades-file F] [--from-outcomes] [--allow-missing-bars] [--json OUT]`. DEFERRED
   (not a failure) while the session's paper-ledger run or archived 1-minute bars are missing. A live check runs it on
   read-only copies (sqlite3 backup API) in `/dev/shm`, never on the live files.
-- Read: `GET /api/ideas/alert-review/board?weeks=1` (Desk Review > "Alert flaws & tuning"). Desk test:
-  `core/web/tests/e2e/t1601-react-desk-context-review.spec.ts` (targeted Playwright runner).
+- Read: `GET /api/ideas/alert-review/board?weeks=1` (Desk Review > "Alert flaws & tuning").
 
 ## Test a day (T-1383 sandbox: the live idea lanes over one recorded session, SIMULATED, no Kite / network / orders)
 
