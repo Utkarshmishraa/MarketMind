@@ -2412,10 +2412,27 @@ class PersonalTracker(LivePriceMixin):
         self._open_figures(day, open_now, today)
         day["day_net"] = self._served_day_net(self._day_net(records, priced, today, now), today, now)
         day.update(self._keep_gains(day["day_net"], records, now))
+        # T-2764: each open leg's expected change at the GIFT NIFTY implied open (market-data's ONE estimate; RESEARCH)
+        expected = self._at_open(items, now, {p["id"]: ((p.get("levels") or {}).get("inputs") or {}).get("implied_vol")
+                                              for p in open_now}) if status != "closed" else None
         return {"as_of": _iso(now), "source": SOURCE, "items": items, "sync": dict(self.state), "filter": status,
-                "superseded": superseded,
+                "superseded": superseded, "at_open": expected,
                 "day": day, "quote": self.quote_state(now),
                 "label": "Your positions (personal trades) — rule levels, decision support only, no orders placed"}
+
+    _at_open_reader = None    # T-2764: market-data's GIFT NIFTY estimate reader (one per process, cached 60 s)
+
+    def _at_open(self, items: list[dict], now: datetime, vols: dict) -> dict | None:
+        """T-2764: the expected-open block and each open leg's ``at_open`` (trades.at_open); None when it cannot be built
+        (information only: a failure never fails the positions read)."""
+        try:
+            from trades import at_open
+            if PersonalTracker._at_open_reader is None:
+                PersonalTracker._at_open_reader = at_open.EstimateReader()
+            return at_open.attach(items, PersonalTracker._at_open_reader.get(), now, vols)
+        except Exception:  # noqa: BLE001 - logged; the rows stay without the line
+            log.warning("at_open_failed", exc_info=True)
+            return None
 
     async def shared_positions(self, status: str = "open") -> bytes:
         """T-2258: ``positions(status)`` as JSON bytes for the other MIA services' reads: built at most once per

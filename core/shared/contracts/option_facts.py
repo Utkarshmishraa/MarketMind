@@ -132,6 +132,12 @@ def bs_delta(spot: float, strike: float, years: float, vol: float, rate: float, 
     return _cdf(d1) if side == "CE" else _cdf(d1) - 1.0
 
 
+def bs_gamma(spot: float, strike: float, years: float, vol: float, rate: float) -> float:
+    """Black-Scholes gamma (change of delta per 1 point of the underlying); the same for a call and a put."""
+    d1, _ = _d1_d2(spot, strike, years, vol, rate)
+    return _pdf(d1) / (spot * vol * math.sqrt(years))
+
+
 def bs_theta_per_day(spot: float, strike: float, years: float, vol: float, rate: float, side: str) -> float:
     """Calendar-day theta in premium points (negative = value lost per day to time decay)."""
     d1, d2 = _d1_d2(spot, strike, years, vol, rate)

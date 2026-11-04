@@ -173,7 +173,8 @@
    "calls": [
     "ideas",
     "broker",
-    "collector"
+    "collector",
+    "market-data"
    ],
    "volumes": [
     {

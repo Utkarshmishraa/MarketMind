@@ -210,12 +210,42 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
             fallback = await data.last_session_indices(str(exc))
             if fallback is None:
                 raise
-            return fallback
+            return {**fallback, "gift_nifty": await asyncio.to_thread(gift_view)}
         if result.get("provider") == KITE:   # the move is Kite's; never attach it to another provider's rows
             moves = await data.last_sessions()
             none = {"last_session": None, "last_session_reason": "not an index this service tracks"}
             result["indices"] = [{**row, **moves.get(row.get("symbol"), none)} for row in result.get("indices", [])]
-        return result
+        # T-2764: the strip's GIFT NIFTY row and implied open ride on the ONE index poll (no second poll)
+        return {**result, "gift_nifty": await asyncio.to_thread(gift_view)}
+
+    from market_data import gift_nifty
+    gift_store = gift_nifty.GiftStore(gift_nifty.store_path(cache_dir))
+    app.state.gift_store, app.state.gift_last = gift_store, None
+
+    def gift_view() -> dict:
+        """T-2764: the one GIFT NIFTY estimate (RESEARCH until proven); a config or store fault is its reason."""
+        try:
+            return gift_nifty.status_view(gift_store, gift_nifty.load_config(), datetime.now(IST), app.state.gift_last)
+        except Exception as exc:  # noqa: BLE001 - the index list never fails for the estimate
+            return {"status": "UNAVAILABLE", "reason": f"{type(exc).__name__}: {exc}"[:200], "label": gift_nifty.RESEARCH}
+
+    @app.get("/api/market/gift-nifty")
+    async def gift_nifty_estimate():
+        """T-2764: the implied NIFTY open from GIFT NIFTY, its range and running score (RESEARCH until proven)."""
+        return {**await asyncio.to_thread(gift_view), "provider": KITE, "mode": "MONITOR_ONLY"}
+
+    @app.post("/api/market/gift-nifty/record")
+    async def gift_nifty_record():
+        """T-2764: one GIFT NIFTY recording (the jobs loop's off-market cadence): one read-only Kite /quote call,
+        the checked quote stored, then the last session's basis and score when due. Never an order."""
+        nifty = (data.symbols.get("NIFTY") or {}).get("zerodha_symbol") or "NSE:NIFTY 50"
+        result = await gift_nifty.record(data.kite, gift_store, gift_nifty.load_config(), nifty, datetime.now(IST))
+        app.state.gift_last = result
+        if result.status == "REFUSED":
+            log.warning("gift nifty refused: %s", result.detail,
+                        extra={"log_event": "gift_nifty_refused", "log_fields": {"detail": result.detail[:200]}})
+        return {"status": result.status, "detail": result.detail, "row": result.row, "basis": result.basis,
+                "scored": result.scored}
 
     @app.get("/api/market/instrument-master")
     async def instrument_master_status():

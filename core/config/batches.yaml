@@ -106,6 +106,13 @@ loop:
   # the F&O close) on a session day, every 30 min otherwise. AI off (the ai service not running) = skipped, logged once.
   aiad_intake: {session_from_ist: "CM_CAS.open-30m", session_to_ist: "FO.close+5m", session_every_minutes: 2,
                 other_every_minutes: 30}
+  # T-2764: GIFT NIFTY recording (POST http://market-data:8004/api/market/gift-nifty/record: one read-only Kite /quote)
+  # on verified trading days only, every `every_minutes` in two windows: the evening from the index close (the basis is
+  # GIFT at that close) and the morning until the continuous open (the last quote before the pre-open is the scored
+  # estimate). Only while the stack runs: the night rest stops it, the morning start brings it back. 06:30 = NSE IX's
+  # session-1 open and 23:45 an evening end inside its session 2 (policy times, UNVALIDATED against NSE IX's circular).
+  gift_nifty: {evening_from_ist: "INDEX.close", evening_to_ist: "23:45", morning_from_ist: "06:30",
+               morning_to_ist: "CM_CAS.open", every_minutes: 5}
 
 # Job fields:
 #   name               unique id (state key)

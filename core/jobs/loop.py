@@ -30,6 +30,8 @@ invalid schedule refuses startup). On any host (the Windows laptop and the Linux
   ``RECORDER_SILENT_AFTER_SECONDS`` (dead, hung, or out of restarts) fails the supervised pass ``session_recorder``; the
   shared supervisor turns the streak into ONE Operations incident (``worker_failing``) and clears it at the next write
   or at the window's end. Off-market, on a holiday or an UNKNOWN day it says nothing;
+- T-2764 GIFT NIFTY: ``python -m jobs.gift_nifty`` (one market-data recording: a read-only Kite /quote) every
+  ``loop.gift_nifty.every_minutes`` inside its evening and morning windows, on verified trading days only;
 - T-1392 Test a day: ``backtest.sandbox.day_runs work`` while a run request waits in the decisions-owned spool (read
   only here), outside the change freeze (shared.session.change_freeze), one run at a time.
 
@@ -74,6 +76,8 @@ AIAD_INTAKE = ("aiad_intake", [sys.executable, "-m", "jobs.aiad_intake"])
 # T-2284: NSE Clearing's combined OI (MWPL) file of the previous session, at the morning slots (skips once stored)
 COMBINED_OI = ("combined_oi", [sys.executable, "-m", "market_events.combined_oi", "--previous-session"])
 TEST_DAY = ("test_day", [sys.executable, "-m", "backtest.sandbox.day_runs", "work"])
+# T-2764: one GIFT NIFTY recording (market-data's read-only /quote) at the loop.gift_nifty cadence
+GIFT_NIFTY = ("gift_nifty", [sys.executable, "-m", "jobs.gift_nifty"])
 
 
 # T-2162: the recorder appends a HEARTBEAT every poll (T-1103; its default --interval is 60 s, recorder_command passes
@@ -136,6 +140,7 @@ class LoopState:
     login_stamp: int | None = None                          # G8: the login file's mtime when last seen
     aiad_intake_at: datetime | None = None                  # T-1206: the last intake request started
     aiad_off: bool = False                                  # T-1206: the last intake found AI off (logged once)
+    gift_at: datetime | None = None                         # T-2764: the last GIFT NIFTY recording started
 
 
 def session_day(day: date) -> bool:
@@ -182,6 +187,15 @@ def earliest_retry(state_file: Path) -> datetime | None:
     except (OSError, ValueError, TypeError, AttributeError, KeyError):
         return None
     return min(times) if times else None
+
+
+def gift_window_open(now: datetime) -> bool:
+    """T-2764: inside a GIFT NIFTY recording window (loop.gift_nifty: the trading-day evening from the index close, the
+    morning until the continuous open) on a VERIFIED trading day only (a holiday, weekend or UNKNOWN day: no recording)."""
+    local = now.astimezone(IST)
+    if not recording_day(local.date()):
+        return False
+    return any(a <= local.time() < b for a, b in SCHEDULE.gift_on(local.date()))
 
 
 def day_held(now: datetime) -> bool:
@@ -245,6 +259,10 @@ def due_actions(now: datetime, state: LoopState, retry_at: datetime | None = Non
     if state.aiad_intake_at is None or (now - state.aiad_intake_at).total_seconds() >= every * 60:
         actions.append("aiad_intake")            # T-1206: AIAD's knowledge intake at its cadence
         state.aiad_intake_at = now
+    if gift_window_open(now) and (state.gift_at is None
+                                  or (now - state.gift_at).total_seconds() >= SCHEDULE.gift_every_minutes * 60):
+        actions.append("gift_nifty")             # T-2764: GIFT NIFTY recording at its off-market cadence
+        state.gift_at = now
     if recording_day(today) and times.recorder is not None:
         starts = state.recorder_starts.get(today, 0)
         start, stop = times.recorder
@@ -283,7 +301,7 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
     telemetry = configure("BATCH_SCHEDULER")
     _emit = telemetry.emit
     state = LoopState()
-    commands = dict((BATCH, BAN, AIAD_INTAKE, COMBINED_OI, TEST_DAY))
+    commands = dict((BATCH, BAN, AIAD_INTAKE, COMBINED_OI, TEST_DAY, GIFT_NIFTY))
     running: dict[str, subprocess.Popen] = {}
     try:
         from jobs.jobs import load_settings
