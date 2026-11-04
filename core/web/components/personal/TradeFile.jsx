@@ -311,6 +311,9 @@ export function TradeHead({row, ctx}) {
 // owner 5 Nov 2026 ("Trail moved 656.00" for a stop moved to 594.30, "Target 1 hit 585.05" for a target of 576.65): an
 // event shows the LEVEL it is about (the target, the stop moved to, the stop hit) and, when different, what traded
 export function eventLine(e) {
+  // T-2794: the opened event says the entry the page uses (the trades service's average now), never the price that
+  // traded when the position was first seen (that, and an average first recorded, are in its tooltip)
+  if (e.type === 'PERSONAL_OPENED' && isNum(e.entry)) return `Opened · ${e.side} ${e.quantity} · average ₹${fixed(e.entry)}`;
   if (e.type === 'TRAIL_MOVED' && isNum(e.level)) return `Stop trailed to ₹${fixed(e.level)}${isNum(e.price) ? ` (peak ₹${fixed(e.price)})` : ''}`;
   if (isNum(e.level)) return `${eventLabel(e)} · ${fixed(e.level)}${isNum(e.price) && Math.abs(Number(e.price) - Number(e.level)) > 1e-6 ? ` (traded ${fixed(e.price)})` : ''}`;
   return `${eventLabel(e)}${isNum(e.price) ? ` · ${fixed(e.price)}` : ''}`;

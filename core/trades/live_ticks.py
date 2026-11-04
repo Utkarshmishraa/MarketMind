@@ -50,15 +50,24 @@ def closed_price_label(session: str, at: datetime | None, source: str | None) ->
     """Off-market label of an open leg's price: "Last traded price · Wed 4 Nov close · traded 15:29" for a stream tick
     (its own exchange time; the date too when it is not that session's), "... · read 02:56" for the REST positions
     snapshot (Kite's last traded price; the time is the read, not the trade)."""
+    return f"Last traded price · {session_close_words(session)} · {price_time_words(session, at, source)}"
+
+
+def session_close_words(session: str) -> str:
+    """The price basis of a closed session: "Wed 4 Nov close" (T-2791: the day net's tooltip says it too)."""
     day = datetime.fromisoformat(session).date()
-    head = f"Last traded price · {day:%a} {day.day} {day:%b} close"
+    return f"{day:%a} {day.day} {day:%b} close"
+
+
+def price_time_words(session: str, at: datetime | None, source: str | None) -> str:
+    """What the time of a price is: "traded 15:29" for a stream tick (its exchange time; the date too when it is not
+    that session's), "read 02:56" for a REST snapshot (when MarketMind read it, never a trade time)."""
     if at is None:
-        return f"{head} · time unknown"
-    local = at.astimezone(IST)
+        return "time unknown"
+    day, local = datetime.fromisoformat(session).date(), at.astimezone(IST)
     if source in (WS_SOURCE, WS_LAST_SOURCE, WS_OLD_SOURCE):
-        stamp = f"{local:%H:%M}" if local.date() == day else f"{local.day} {local:%b} {local:%H:%M}"
-        return f"{head} · traded {stamp}"
-    return f"{head} · read {local:%H:%M}"
+        return f"traded {local:%H:%M}" if local.date() == day else f"traded {local.day} {local:%b} {local:%H:%M}"
+    return f"read {local:%H:%M}"
 
 
 def _env_float(name: str, default: float) -> float:
