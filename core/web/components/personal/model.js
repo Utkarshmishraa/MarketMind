@@ -849,9 +849,9 @@ export function kiteBreakdown(reconcile, positionsBody) {
 
 /**
  * T-2764 (owner 4 Nov; few words 5 Nov 02:00): a held leg's (or the whole book's) expected change at the GIFT NIFTY
- * implied open, as the Tracker served it (trades.at_open; every figure is the server's): "At open ≈ +₹4,200
- * (+₹2,100..+₹6,300) · approx" when valued (approx = the estimate's approximate basis), tone up/down; the basis, the
- * inputs (which price and which IV), the beta assumption and the label are the tooltip. Not valued: {valued: false,
+ * implied open, as the Tracker served it (trades.at_open; every figure is the server's): ONE figure "At open ≈ +₹4,200"
+ * when valued (owner 5 Nov 03:00: three figures on a card read as a sum), tone up/down; the likely range, whether the
+ * basis is approximate, the inputs (which price and which IV), the beta assumption and the label are the tooltip. Not valued: {valued: false,
  * text "At open —"} with the reason as the tooltip (the list card then shows nothing). No estimate = null. Advisory only.
  */
 export function atOpenText(a) {
@@ -863,11 +863,11 @@ export function atOpenText(a) {
     return why ? {valued: false, text: 'At open —', label, title: [why, label].join(' · ')} : null;
   }
   const r = Array.isArray(a.range_rupees) && a.range_rupees.length === 2 && a.range_rupees.every(isNum) ? a.range_rupees : null;
-  const range = r ? ` (${sentenceMoney(r[0], {sign: true})}..${sentenceMoney(r[1], {sign: true})})` : '';
+  const range = r ? `likely between ${sentenceMoney(r[0], {sign: true})} and ${sentenceMoney(r[1], {sign: true})}` : '';
   const inp = a.inputs || {};
   const inputs = [inp.spot_source ? `price: ${inp.spot_source}` : '', inp.iv_source ? `IV ${fixed(Number(inp.iv) * 100, 1)}% (${inp.iv_source})` : ''].filter(Boolean).join(' · ');
   const notValued = isNum(a.legs_not_valued) && a.legs_not_valued > 0 ? `${fmtInt(a.legs_not_valued)} leg${a.legs_not_valued === 1 ? '' : 's'} not valued` : '';
-  return {valued: true, text: `At open ≈ ${sentenceMoney(a.rupees, {sign: true})}${range}${approx ? ' · approx' : ''}`, label,
+  return {valued: true, text: `At open ≈ ${sentenceMoney(a.rupees, {sign: true})}`, label,
     tone: Number(a.rupees) > 0 ? 'up' : Number(a.rupees) < 0 ? 'down' : undefined,
-    title: [a.basis, inputs, a.assumption, notValued, a.line, label, 'advisory only, never an order'].filter(Boolean).join(' · ')};
+    title: [range, approx ? 'approximate basis' : '', a.basis, inputs, a.assumption, notValued, a.line, label, 'advisory only, never an order'].filter(Boolean).join(' · ')};
 }

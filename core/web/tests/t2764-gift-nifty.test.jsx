@@ -99,8 +99,11 @@ describe('Dashboard Morning brief line', () => {
 describe('Trades expected-open words', () => {
   it('owner 5 Nov: the Tracker figure and band in few words; the basis and the reason are the tooltip', () => {
     expect(atOpenText({rupees: 4200, range_rupees: [2100, 6300], label: 'RESEARCH', basis: 'delta + gamma'}))
-      .toMatchObject({valued: true, text: 'At open ≈ +₹4,200 (+₹2,100..+₹6,300)', label: 'RESEARCH', tone: 'up'});
-    expect(atOpenText({rupees: -350.4, range_rupees: null, label: 'RESEARCH · APPROXIMATE'}).text).toBe('At open ≈ −₹350 · approx');
+      .toMatchObject({valued: true, text: 'At open ≈ +₹4,200', label: 'RESEARCH', tone: 'up'});
+    expect(atOpenText({rupees: -350.4, range_rupees: null, label: 'RESEARCH · APPROXIMATE'}).text).toBe('At open ≈ −₹350');
+    // owner 5 Nov 03:00: three figures on a card read as a sum: ONE figure on the card, the band in the tooltip
+    expect(atOpenText({rupees: 4200, range_rupees: [2100, 6300], label: 'RESEARCH · APPROXIMATE'}).title)
+      .toContain('likely between +₹2,100 and +₹6,300');
     const no = atOpenText({unavailable: 'no implied volatility for this leg', label: 'RESEARCH'});
     expect(no).toMatchObject({valued: false, text: 'At open —'});          // old: "At the expected open: not estimated (...)"
     expect(no.title).toContain('no implied volatility for this leg');

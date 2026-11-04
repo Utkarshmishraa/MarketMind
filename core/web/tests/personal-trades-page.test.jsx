@@ -325,7 +325,7 @@ describe('owner 5 Nov: the open card and the one Open list', () => {
       inputs: {spot_source: 'BANKNIFTY last-session close 2026-11-04 (market-data)', iv: 0.141, iv_source: 'IV from last option price'},
       assumption: "NIFTY's gap applied at an assumed beta of 1 (no beta is measured)"}};
     const c = openCardView(valued, {now: NOW, config});
-    expect(c.atOpen).toMatchObject({valued: true, text: 'At open ≈ +₹4,200 (+₹2,100..+₹6,300) · approx', tone: 'up'});
+    expect(c.atOpen).toMatchObject({valued: true, text: 'At open ≈ +₹4,200', tone: 'up'});
     expect(c.atOpen.title).toContain('IV 14.1% (IV from last option price)');
     expect(c.atOpen.title).toContain('assumed beta of 1');
     const html = renderToStaticMarkup(<PersonalTradesView lanes={buildLanes({positions: {items: [valued, {...T3, at_open: {unavailable: 'underlying price, strike or expiry unknown', label: 'RESEARCH'}}]}, trades: {items: []}, now: NOW})}
