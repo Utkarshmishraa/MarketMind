@@ -99,7 +99,8 @@ def test_a_carry_in_keeps_the_realised_part_of_the_last_fills_read_not_a_later_u
     tracker, upstream, repo = env
     session_28(tracker, upstream)
     read(upstream, tracker, at(D29, 0, 20), [row(500, 30.0, 33.0)], None)
-    assert stored(repo)["realised"] is None                           # the no-fills read: unknown, as before
+    # T-2804: the no-fills read of the same session rebuilds the leg from the fills it kept (was: unknown)
+    assert stored(repo)["realised"] == 2000.0 and stored(repo)["fills_source"] == "STORED_FROM_EARLIER_FILLS_READ"
     read(upstream, tracker, at(D29, 6, 55), [row(500, 30.0, 33.0, overnight=500, close=33.0)], [])
     pos = stored(repo)
     assert pos["carried_into"] == "2026-10-29"

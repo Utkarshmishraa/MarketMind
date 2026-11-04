@@ -526,6 +526,55 @@ def parse_fill(raw: dict) -> dict | None:
     return out
 
 
+# T-2804: a leg rebuilt from the fills a record kept from an earlier read of the same session (never from Kite's average)
+STORED_FILLS_SOURCE = "STORED_FROM_EARLIER_FILLS_READ"
+
+
+def leg_from_stored(pos: dict, held: int | None, day: str) -> dict | None:
+    """T-2804 (live 5 Nov 03:49 IST: all four open legs lost their fills): the OPEN leg of a stored record rebuilt from
+    the fills it kept (``fill_list``, plus the carried quantity of ``carry_day`` for a carried leg), for a read that has
+    no fills leg of its own for the contract (the trade journal not captured yet after a restart, or the new calendar
+    day's empty journal after midnight while Kite still lists the session's book). Only when those fills are of the
+    read's session ``day`` (``session_realised``, set by the last fills read) and still add up to Kite's signed held
+    quantity ``held`` on the record's side; otherwise None (the caller labels an estimate). Pure; same FIFO as above."""
+    rows = pos.get("fill_list")
+    known = pos.get("session_realised") or {}
+    key = str(pos.get("position_key") or "")
+    parts = key.split("|")
+    if not isinstance(rows, list) or known.get("session") != day or not held or len(parts) != 3 \
+            or pos.get("product_reconciliation"):
+        return None
+    exchange, symbol, product = parts
+    sign = 1 if pos.get("side") == "BUY" else -1
+    carries = None
+    if pos.get("carried") or pos.get("carried_into") == day:
+        cd = pos.get("carry_day") or {}
+        qty = abs(int(_num(cd.get("quantity")) or 0))
+        if cd.get("day") != day or not qty:
+            return None
+        carries = {key: {"quantity": sign * qty, "price": _num(cd.get("carry_price")), "basis": pos.get("carry_basis")}}
+    elif not rows:
+        return None
+    try:
+        fills = [{"trade_id": r.get("trade_id"), "order_id": r.get("order_id"), "symbol": symbol, "exchange": exchange,
+                  "product": product, "side": r["side"], "quantity": int(r["qty"]), "price": float(r["price"]),
+                  "at": str(r["time"]), **{n: r[n] for n in _ORDER_EVIDENCE if r.get(n)}} for r in rows]
+    except (KeyError, TypeError, ValueError):
+        return None
+    legs = build_legs(fills, carries).get(key) or []
+    if len(legs) != 1:
+        return None
+    leg = legs[0]
+    if leg["status"] != "OPEN" or leg["side"] != pos.get("side") or sign * leg["open_quantity"] != held:
+        return None
+    leg.update(leg_no=pos.get("leg_no") or 1, session=day, fills_source=STORED_FILLS_SOURCE)
+    if carries:
+        cd = pos["carry_day"]
+        leg.update(carry_quantity=abs(int(_num(cd.get("quantity")) or 0)), carry_price=_num(cd.get("carry_price")),
+                   carry_prev_close=_num(cd.get("prev_close")))
+    return leg
+
+
 def open_leg_charges(kind: str | None, product: str | None, side: str | None, entry_value_today: float | None,
                      entry_orders: list[float] | None, exit_value: float | None, exit_orders: list[float] | None,
                      cfg: dict | None, exchange: str | None = None, tradingsymbol: str | None = None,

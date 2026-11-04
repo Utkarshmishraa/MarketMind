@@ -321,6 +321,13 @@ def market_open(now: datetime, cfg: PersonalConfig) -> tuple[bool, str]:
     return True, "OPEN"
 
 
+# T-2804: why a leg's fills table is empty, in plain words (shown on the page as "Not available: ...")
+FILLS_EARLIER_SESSION = ("bought in an earlier session: Kite lists only today's trades, so this trade's entry fill "
+                         "cannot be read; its entry is your Kite average price (an estimate)")
+FILLS_NOT_READ_YET = ("your Kite trades have not listed this trade's fills yet; its figures are estimated from your "
+                      "average entry until the next read has them")
+FILLS_NOT_KEPT = "this trade's record keeps its totals but not each fill (recorded before fills were kept)"
+
 POSITION_FILTERS = ("all", "open", "closed")
 POLL_FLOOR_SECONDS = 2.0   # never read Kite positions faster than this, whatever the environment says
 # Time-awareness audit G5 #12: a failed account read while the market is quiet waits offhours_seconds x 2^(failures-1),
@@ -1100,11 +1107,15 @@ class PersonalTracker(LivePriceMixin):
                             "reason": None if close is not None else "Kite close_price missing for this contract"}
 
     def _overlay_leg(self, pos: dict, leg: dict | None, ltp: float | None, now: datetime | None = None,
-                     row: dict | None = None) -> None:
+                     row: dict | None = None, day: str | None = None) -> None:
         """Set the per-leg figures from the single fills computation (or leave Kite's, flagged, when no leg). The
-        anchor entry comes from ``set_leg_anchor`` only (T-2031); ``row`` is the Kite row (its exit quantity today)."""
-        sign = 1 if pos.get("side") == "BUY" else -1
-        qty = abs(pos.get("quantity") or 0)
+        anchor entry comes from ``set_leg_anchor`` only (T-2031); ``row`` is the Kite row (its exit quantity today).
+        T-2804: a read with no fills leg for the contract (journal not captured yet, or after midnight the new calendar
+        day's empty journal) no longer wipes the fills an earlier read of the same session ``day`` stored: the leg is
+        rebuilt from them while they still add up to Kite's held quantity (fills_basis.leg_from_stored)."""
+        if leg is None and row is not None and day is not None:
+            leg = fills_basis.leg_from_stored(pos, delivery.trade_quantity(row), day)
+        pos["fills_source"] = None if leg is None else leg.get("fills_source")
         if leg is not None and now is not None:
             self._set_carry_day(pos, leg, now)
         if leg is not None:
@@ -1528,7 +1539,7 @@ class PersonalTracker(LivePriceMixin):
                        "levels": None, "levels_at_entry": None, "levels_requested_at": None, "events_seen": [],
                        "targets_hit": 0, "peak": None, "trail_state": None, "current_stop": None,
                        "anchor_entry": None, **fresh}
-                self._overlay_leg(pos, leg, fresh["ltp"], now, row)
+                self._overlay_leg(pos, leg, fresh["ltp"], now, row, today)
                 with self.repo.connect() as conn:
                     self._save(conn, pos, now)
                     exits = exits_today_of(row, pos.get("side"))   # T-2794: a blended Kite average is said as one
@@ -1540,7 +1551,7 @@ class PersonalTracker(LivePriceMixin):
                 # leg's first entry (T-253, trade-analysis F5): no re-request, no moved stop or target.
                 old_qty, old_avg = abs(pos.get("quantity") or 0), _num(pos.get("avg_price"))
                 pos.update(fresh)
-                self._overlay_leg(pos, leg, fresh["ltp"], now, row)
+                self._overlay_leg(pos, leg, fresh["ltp"], now, row, today)
                 self._position_added(pos, old_qty, old_avg, now)
             await self._ensure_levels(client, pos, now)
             if pos.get("kind") == "OPTION":
@@ -2940,11 +2951,18 @@ class PersonalTracker(LivePriceMixin):
     @staticmethod
     def _fills_view(pos: dict) -> dict:
         """T-391.BE1: the leg's Kite fills (time, side, qty, price, trade id, order id, OPEN/CLOSE effect) and their
-        count, from the same fills the leg figures are built from. Older records have none: null + reason."""
+        count, from the same fills the leg figures are built from. Older records have none: null + reason.
+        T-2804: the reason in plain words, and a leg bought in an earlier session says why its entry fill cannot be
+        listed: Kite's GET /trades is "all executed trades for the day" (https://kite.trade/docs/connect/v3/orders/,
+        retrieved 2026-11-05), so its entry is Kite's average price, labelled an estimate."""
         rows = pos.get("fill_list")
+        carried = bool(pos.get("carried")) or bool(pos.get("carried_into"))
         if not isinstance(rows, list):
-            return {"fills": None, "fill_count": None, "fills_reason":
-                    "fills not stored for this leg (no fills read, or recorded before T-391.BE1)"}
+            reason = (FILLS_NOT_KEPT if pos.get("status") != "OPEN" else
+                      FILLS_EARLIER_SESSION if carried else FILLS_NOT_READ_YET)
+            return {"fills": None, "fill_count": None, "fills_reason": reason}
+        if carried and not rows and pos.get("status") == "OPEN":
+            return {"fills": None, "fill_count": 0, "fills_reason": FILLS_EARLIER_SESSION}
         return {"fills": [{k: f.get(k) for k in ("time", "side", "qty", "price", "trade_id", "order_id", "effect")}
                           for f in rows], "fill_count": len(rows), "fills_reason": None,
                 "fills_basis": "KITE_FILLS_TRADE_JOURNAL"}
