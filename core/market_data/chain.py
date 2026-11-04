@@ -459,6 +459,14 @@ class InsightData:
                     raise KiteError(f"no Kite instrument token configured for {symbol}", "MISSING")
                 candles = await self.kite.historical(token, "day", start, end, oi=False)
                 move, reason = last_session_move(candles, today)
+                # Live Thu 5 Nov 01:37 (app 71f034586): Kite's daily candles answered without the 4 Nov candle, so the
+                # day's one read kept 3 Nov as the "last session" until the next boundary, and the GIFT NIFTY basis
+                # (needs the previous session) said NO_BASIS. Only the exchange's previous session is the last
+                # session: a shorter answer is a failure, asked again after LAST_SESSION_RETRY (the existing bound).
+                expected = shared.session.previous_session(today).isoformat()
+                if move and move["date"] < expected:
+                    move, reason = None, (f"Kite daily candles hold sessions through {move['date']} only, not the last "
+                                          f"session {expected}; asked again in {int(LAST_SESSION_RETRY)} s")
             except Exception as exc:  # noqa: BLE001 — reported as the row's reason, never raised into a reader
                 move, reason = None, f"Kite daily candles unavailable: {exc}"[:200]
                 # T-1086 (live Sat 24 Oct: Kite login expired, the cards said 'Not available' while /chart showed
