@@ -625,6 +625,858 @@
       ]
      }
     }
+   },
+   {
+    "id": "NSE-MUHURAT-2017",
+    "date": "2017-10-19",
+    "name": "Diwali Muhurat trading",
+    "session_span": [
+     "18:15",
+     "19:45"
+    ],
+    "verified_on": "2026-11-05",
+    "circulars": [
+     "NSE/CMTR/35993",
+     "NSE/FAOP/35994"
+    ],
+    "evidence": [
+     {
+      "url": "https://nsearchives.nseindia.com/content/circulars/CMTR35993.pdf",
+      "title": "NSE/CMTR/35993, 4 Oct 2017: Muhurat Trading session on account of Diwali, Thu 19 Oct 2017 (Capital Market)",
+      "retrieved": "2026-11-05"
+     },
+     {
+      "url": "https://nsearchives.nseindia.com/content/circulars/FAOP35994.pdf",
+      "title": "NSE/FAOP/35994, 4 Oct 2017: Muhurat Trading session on account of Diwali, Thu 19 Oct 2017 (F&O)",
+      "retrieved": "2026-11-05"
+     }
+    ],
+    "notes": "T-2800 (past session for the replay). Pre-open order entry 18:15-18:23 (random close in the last minute); block deal 18:30-19:05; call auction illiquid 18:35-19:20; closing session 19:40-19:50. The CM circular states no trade modification time. postclose = the CM closing session. All trades settle as normal obligations. No index option expires in it (an expiry due that day moves to the previous regular session, shared.session.expiry_day); index_option_expiry_instant = the normal market end, required by the schema because the index close differs from the era's.",
+    "index_option_expiry_instant": "19:30",
+    "segments": {
+     "CM_CAS": {
+      "preopen": [
+       "18:15",
+       "18:30"
+      ],
+      "continuous": [
+       "18:30",
+       "19:30"
+      ],
+      "postclose": [
+       "19:40",
+       "19:50"
+      ]
+     },
+     "CM_NONCAS": {
+      "preopen": [
+       "18:15",
+       "18:30"
+      ],
+      "continuous": [
+       "18:30",
+       "19:30"
+      ],
+      "postclose": [
+       "19:40",
+       "19:50"
+      ]
+     },
+     "FO": {
+      "continuous": [
+       "18:30",
+       "19:30"
+      ],
+      "trade_modification_end": "19:45"
+     },
+     "INDEX": {
+      "continuous": [
+       "18:30",
+       "19:30"
+      ]
+     }
+    }
+   },
+   {
+    "id": "NSE-MUHURAT-2018",
+    "date": "2018-11-07",
+    "name": "Diwali Muhurat trading",
+    "session_span": [
+     "17:15",
+     "18:45"
+    ],
+    "verified_on": "2026-11-05",
+    "circulars": [
+     "NSE/CMTR/39216",
+     "NSE/FAOP/39218"
+    ],
+    "evidence": [
+     {
+      "url": "https://nsearchives.nseindia.com/content/circulars/CMTR39216.pdf",
+      "title": "NSE/CMTR/39216, 23 Oct 2018: Muhurat Trading session on account of Diwali, Wed 7 Nov 2018 (Capital Market)",
+      "retrieved": "2026-11-05"
+     },
+     {
+      "url": "https://nsearchives.nseindia.com/content/circulars/FAOP39218.pdf",
+      "title": "NSE/FAOP/39218, 23 Oct 2018: Muhurat Trading session on account of Diwali, Wed 7 Nov 2018 (F&O)",
+      "retrieved": "2026-11-05"
+     }
+    ],
+    "notes": "T-2800 (past session for the replay). Block deal 17:00-17:15; pre-open order entry 17:15-17:23; call auction illiquid 17:35-18:20; closing session 18:40-18:50. The CM circular states no trade modification time. postclose = the CM closing session. All trades settle as normal obligations. No index option expires in it (an expiry due that day moves to the previous regular session, shared.session.expiry_day); index_option_expiry_instant = the normal market end, required by the schema because the index close differs from the era's.",
+    "index_option_expiry_instant": "18:30",
+    "segments": {
+     "CM_CAS": {
+      "preopen": [
+       "17:15",
+       "17:30"
+      ],
+      "continuous": [
+       "17:30",
+       "18:30"
+      ],
+      "postclose": [
+       "18:40",
+       "18:50"
+      ]
+     },
+     "CM_NONCAS": {
+      "preopen": [
+       "17:15",
+       "17:30"
+      ],
+      "continuous": [
+       "17:30",
+       "18:30"
+      ],
+      "postclose": [
+       "18:40",
+       "18:50"
+      ]
+     },
+     "FO": {
+      "continuous": [
+       "17:30",
+       "18:30"
+      ],
+      "trade_modification_end": "18:45"
+     },
+     "INDEX": {
+      "continuous": [
+       "17:30",
+       "18:30"
+      ]
+     }
+    }
+   },
+   {
+    "id": "NSE-MUHURAT-2019",
+    "date": "2019-10-27",
+    "name": "Diwali Muhurat trading",
+    "session_span": [
+     "18:00",
+     "19:45"
+    ],
+    "verified_on": "2026-11-05",
+    "circulars": [
+     "NSE/CMTR/42483",
+     "NSE/FAOP/42404"
+    ],
+    "evidence": [
+     {
+      "url": "https://nsearchives.nseindia.com/content/circulars/CMTR42483.pdf",
+      "title": "NSE/CMTR/42483, 23 Oct 2019: Muhurat Trading session on account of Diwali-Revised Timings, Sun 27 Oct 2019 (Capital Market)",
+      "retrieved": "2026-11-05"
+     },
+     {
+      "url": "https://nsearchives.nseindia.com/content/circulars/FAOP42404.pdf",
+      "title": "NSE/FAOP/42404, 15 Oct 2019: Muhurat Trading session on account of Diwali, Sun 27 Oct 2019 (F&O)",
+      "retrieved": "2026-11-05"
+     }
+    ],
+    "notes": "T-2800 (past session for the replay). Revised timings (NSE/CMTR/42483 replaces NSE/CMTR/42403 of 15 Oct 2019): block deal 17:45-18:00; pre-open order entry 18:00-18:08; call auction illiquid 18:20-19:05; closing session 19:25-19:35. postclose = the CM closing session. All trades settle as normal obligations. No index option expires in it (an expiry due that day moves to the previous regular session, shared.session.expiry_day); index_option_expiry_instant = the normal market end, required by the schema because the index close differs from the era's.",
+    "index_option_expiry_instant": "19:15",
+    "segments": {
+     "CM_CAS": {
+      "preopen": [
+       "18:00",
+       "18:15"
+      ],
+      "continuous": [
+       "18:15",
+       "19:15"
+      ],
+      "postclose": [
+       "19:25",
+       "19:35"
+      ],
+      "trade_modification_end": "19:45"
+     },
+     "CM_NONCAS": {
+      "preopen": [
+       "18:00",
+       "18:15"
+      ],
+      "continuous": [
+       "18:15",
+       "19:15"
+      ],
+      "postclose": [
+       "19:25",
+       "19:35"
+      ],
+      "trade_modification_end": "19:45"
+     },
+     "FO": {
+      "continuous": [
+       "18:15",
+       "19:15"
+      ],
+      "trade_modification_end": "19:25"
+     },
+     "INDEX": {
+      "continuous": [
+       "18:15",
+       "19:15"
+      ]
+     }
+    }
+   },
+   {
+    "id": "NSE-MUHURAT-2020",
+    "date": "2020-11-14",
+    "name": "Diwali Muhurat trading",
+    "session_span": [
+     "18:00",
+     "19:45"
+    ],
+    "verified_on": "2026-11-05",
+    "circulars": [
+     "NSE/CMTR/46230",
+     "NSE/FAOP/46231"
+    ],
+    "evidence": [
+     {
+      "url": "https://nsearchives.nseindia.com/content/circulars/CMTR46230.pdf",
+      "title": "NSE/CMTR/46230, 2 Nov 2020: Muhurat Trading session on account of Diwali, Sat 14 Nov 2020 (Capital Market)",
+      "retrieved": "2026-11-05"
+     },
+     {
+      "url": "https://nsearchives.nseindia.com/content/circulars/FAOP46231.pdf",
+      "title": "NSE/FAOP/46231, 2 Nov 2020: Muhurat Trading session on account of Diwali, Sat 14 Nov 2020 (F&O)",
+      "retrieved": "2026-11-05"
+     }
+    ],
+    "notes": "T-2800 (past session for the replay). Block deal 17:45-18:00; pre-open order entry 18:00-18:08; call auction illiquid 18:20-19:05; closing session 19:25-19:35. postclose = the CM closing session. All trades settle as normal obligations. No index option expires in it (an expiry due that day moves to the previous regular session, shared.session.expiry_day); index_option_expiry_instant = the normal market end, required by the schema because the index close differs from the era's.",
+    "index_option_expiry_instant": "19:15",
+    "segments": {
+     "CM_CAS": {
+      "preopen": [
+       "18:00",
+       "18:15"
+      ],
+      "continuous": [
+       "18:15",
+       "19:15"
+      ],
+      "postclose": [
+       "19:25",
+       "19:35"
+      ],
+      "trade_modification_end": "19:45"
+     },
+     "CM_NONCAS": {
+      "preopen": [
+       "18:00",
+       "18:15"
+      ],
+      "continuous": [
+       "18:15",
+       "19:15"
+      ],
+      "postclose": [
+       "19:25",
+       "19:35"
+      ],
+      "trade_modification_end": "19:45"
+     },
+     "FO": {
+      "continuous": [
+       "18:15",
+       "19:15"
+      ],
+      "trade_modification_end": "19:25"
+     },
+     "INDEX": {
+      "continuous": [
+       "18:15",
+       "19:15"
+      ]
+     }
+    }
+   },
+   {
+    "id": "NSE-MUHURAT-2021",
+    "date": "2021-11-04",
+    "name": "Diwali Muhurat trading",
+    "session_span": [
+     "18:00",
+     "19:45"
+    ],
+    "verified_on": "2026-11-05",
+    "circulars": [
+     "NSE/CMTR/50050",
+     "NSE/FAOP/50049"
+    ],
+    "evidence": [
+     {
+      "url": "https://nsearchives.nseindia.com/content/circulars/CMTR50050.pdf",
+      "title": "NSE/CMTR/50050, 21 Oct 2021: Muhurat Trading session on account of Diwali, Thu 4 Nov 2021 (Capital Market)",
+      "retrieved": "2026-11-05"
+     },
+     {
+      "url": "https://nsearchives.nseindia.com/content/circulars/FAOP50049.pdf",
+      "title": "NSE/FAOP/50049, 21 Oct 2021: Muhurat Trading session on account of Diwali, Thu 4 Nov 2021 (F&O)",
+      "retrieved": "2026-11-05"
+     }
+    ],
+    "notes": "T-2800 (past session for the replay). Block deal 17:45-18:00; pre-open order entry 18:00-18:08; call auction illiquid 18:20-19:05; closing session 19:25-19:35. postclose = the CM closing session. All trades settle as normal obligations. No index option expires in it (an expiry due that day moves to the previous regular session, shared.session.expiry_day); index_option_expiry_instant = the normal market end, required by the schema because the index close differs from the era's.",
+    "index_option_expiry_instant": "19:15",
+    "segments": {
+     "CM_CAS": {
+      "preopen": [
+       "18:00",
+       "18:15"
+      ],
+      "continuous": [
+       "18:15",
+       "19:15"
+      ],
+      "postclose": [
+       "19:25",
+       "19:35"
+      ],
+      "trade_modification_end": "19:45"
+     },
+     "CM_NONCAS": {
+      "preopen": [
+       "18:00",
+       "18:15"
+      ],
+      "continuous": [
+       "18:15",
+       "19:15"
+      ],
+      "postclose": [
+       "19:25",
+       "19:35"
+      ],
+      "trade_modification_end": "19:45"
+     },
+     "FO": {
+      "continuous": [
+       "18:15",
+       "19:15"
+      ],
+      "trade_modification_end": "19:25"
+     },
+     "INDEX": {
+      "continuous": [
+       "18:15",
+       "19:15"
+      ]
+     }
+    }
+   },
+   {
+    "id": "NSE-MUHURAT-2022",
+    "date": "2022-10-24",
+    "name": "Diwali Muhurat trading",
+    "session_span": [
+     "18:00",
+     "19:45"
+    ],
+    "verified_on": "2026-11-05",
+    "circulars": [
+     "NSE/CMTR/54023",
+     "NSE/FAOP/54024"
+    ],
+    "evidence": [
+     {
+      "url": "https://nsearchives.nseindia.com/content/circulars/CMTR54023.pdf",
+      "title": "NSE/CMTR/54023, 11 Oct 2022: Muhurat Trading session on account of Diwali, Mon 24 Oct 2022 (Capital Market)",
+      "retrieved": "2026-11-05"
+     },
+     {
+      "url": "https://nsearchives.nseindia.com/content/circulars/FAOP54024.pdf",
+      "title": "NSE/FAOP/54024, 11 Oct 2022: Muhurat Trading session on account of Diwali, Mon 24 Oct 2022 (F&O)",
+      "retrieved": "2026-11-05"
+     }
+    ],
+    "notes": "T-2800 (past session for the replay). Block deal 17:45-18:00; pre-open order entry 18:00-18:08; call auction illiquid 18:20-19:05; closing session 19:25-19:35. postclose = the CM closing session. All trades settle as normal obligations. No index option expires in it (an expiry due that day moves to the previous regular session, shared.session.expiry_day); index_option_expiry_instant = the normal market end, required by the schema because the index close differs from the era's.",
+    "index_option_expiry_instant": "19:15",
+    "segments": {
+     "CM_CAS": {
+      "preopen": [
+       "18:00",
+       "18:15"
+      ],
+      "continuous": [
+       "18:15",
+       "19:15"
+      ],
+      "postclose": [
+       "19:25",
+       "19:35"
+      ],
+      "trade_modification_end": "19:45"
+     },
+     "CM_NONCAS": {
+      "preopen": [
+       "18:00",
+       "18:15"
+      ],
+      "continuous": [
+       "18:15",
+       "19:15"
+      ],
+      "postclose": [
+       "19:25",
+       "19:35"
+      ],
+      "trade_modification_end": "19:45"
+     },
+     "FO": {
+      "continuous": [
+       "18:15",
+       "19:15"
+      ],
+      "trade_modification_end": "19:25"
+     },
+     "INDEX": {
+      "continuous": [
+       "18:15",
+       "19:15"
+      ]
+     }
+    }
+   },
+   {
+    "id": "NSE-MUHURAT-2023",
+    "date": "2023-11-12",
+    "name": "Diwali Muhurat trading",
+    "session_span": [
+     "18:00",
+     "19:45"
+    ],
+    "verified_on": "2026-11-05",
+    "circulars": [
+     "NSE/CMTR/59124",
+     "NSE/FAOP/59126"
+    ],
+    "evidence": [
+     {
+      "url": "https://nsearchives.nseindia.com/content/circulars/CMTR59124.pdf",
+      "title": "NSE/CMTR/59124, 27 Oct 2023: Muhurat Trading session on account of Diwali, Sun 12 Nov 2023 (Capital Market)",
+      "retrieved": "2026-11-05"
+     },
+     {
+      "url": "https://nsearchives.nseindia.com/content/circulars/FAOP59126.pdf",
+      "title": "NSE/FAOP/59126, 27 Oct 2023: Muhurat Trading session on account of Diwali, Sun 12 Nov 2023 (F&O)",
+      "retrieved": "2026-11-05"
+     }
+    ],
+    "notes": "T-2800 (past session for the replay). Block deal 17:45-18:00; pre-open order entry 18:00-18:08; call auction illiquid 18:20-19:05; closing session 19:25-19:35. postclose = the CM closing session. All trades settle as normal obligations. No index option expires in it (an expiry due that day moves to the previous regular session, shared.session.expiry_day); index_option_expiry_instant = the normal market end, required by the schema because the index close differs from the era's.",
+    "index_option_expiry_instant": "19:15",
+    "segments": {
+     "CM_CAS": {
+      "preopen": [
+       "18:00",
+       "18:15"
+      ],
+      "continuous": [
+       "18:15",
+       "19:15"
+      ],
+      "postclose": [
+       "19:25",
+       "19:35"
+      ],
+      "trade_modification_end": "19:45"
+     },
+     "CM_NONCAS": {
+      "preopen": [
+       "18:00",
+       "18:15"
+      ],
+      "continuous": [
+       "18:15",
+       "19:15"
+      ],
+      "postclose": [
+       "19:25",
+       "19:35"
+      ],
+      "trade_modification_end": "19:45"
+     },
+     "FO": {
+      "continuous": [
+       "18:15",
+       "19:15"
+      ],
+      "trade_modification_end": "19:25"
+     },
+     "INDEX": {
+      "continuous": [
+       "18:15",
+       "19:15"
+      ]
+     }
+    }
+   },
+   {
+    "id": "NSE-MUHURAT-2024",
+    "date": "2024-11-01",
+    "name": "Diwali Muhurat trading",
+    "session_span": [
+     "17:45",
+     "19:30"
+    ],
+    "verified_on": "2026-11-05",
+    "circulars": [
+     "NSE/CMTR/64628",
+     "NSE/FAOP/64630"
+    ],
+    "evidence": [
+     {
+      "url": "https://nsearchives.nseindia.com/content/circulars/CMTR64628.pdf",
+      "title": "NSE/CMTR/64628, 19 Oct 2024: Muhurat Trading session on account of Diwali, Fri 1 Nov 2024 (Capital Market)",
+      "retrieved": "2026-11-05"
+     },
+     {
+      "url": "https://nsearchives.nseindia.com/content/circulars/FAOP64630.pdf",
+      "title": "NSE/FAOP/64630, 19 Oct 2024: Muhurat Trading session on account of Diwali, Fri 1 Nov 2024 (F&O)",
+      "retrieved": "2026-11-05"
+     }
+    ],
+    "notes": "T-2800 (past session for the replay). Block deal 17:30-17:45; pre-open 17:45-18:00 (random close as printed 17:45-17:53); special pre-open for IPO and relisted securities 17:45-18:30 (their normal market 18:45-19:00); call auction illiquid 18:05-18:50; closing session 19:10-19:20. postclose = the CM closing session. All trades settle as normal obligations. No index option expires in it (an expiry due that day moves to the previous regular session, shared.session.expiry_day); index_option_expiry_instant = the normal market end, required by the schema because the index close differs from the era's.",
+    "index_option_expiry_instant": "19:00",
+    "segments": {
+     "CM_CAS": {
+      "preopen": [
+       "17:45",
+       "18:00"
+      ],
+      "continuous": [
+       "18:00",
+       "19:00"
+      ],
+      "postclose": [
+       "19:10",
+       "19:20"
+      ],
+      "trade_modification_end": "19:30"
+     },
+     "CM_NONCAS": {
+      "preopen": [
+       "17:45",
+       "18:00"
+      ],
+      "continuous": [
+       "18:00",
+       "19:00"
+      ],
+      "postclose": [
+       "19:10",
+       "19:20"
+      ],
+      "trade_modification_end": "19:30"
+     },
+     "FO": {
+      "continuous": [
+       "18:00",
+       "19:00"
+      ],
+      "trade_modification_end": "19:10"
+     },
+     "INDEX": {
+      "continuous": [
+       "18:00",
+       "19:00"
+      ]
+     }
+    }
+   },
+   {
+    "id": "NSE-MUHURAT-2025",
+    "date": "2025-10-21",
+    "name": "Diwali Muhurat trading",
+    "session_span": [
+     "13:30",
+     "15:15"
+    ],
+    "verified_on": "2026-11-05",
+    "circulars": [
+     "NSE/CMTR/70319",
+     "NSE/FAOP/70320"
+    ],
+    "evidence": [
+     {
+      "url": "https://nsearchives.nseindia.com/content/circulars/CMTR70319.pdf",
+      "title": "NSE/CMTR/70319, 22 Sep 2025: Muhurat Trading session on account of Diwali, Tue 21 Oct 2025 (Capital Market)",
+      "retrieved": "2026-11-05"
+     },
+     {
+      "url": "https://nsearchives.nseindia.com/content/circulars/FAOP70320.pdf",
+      "title": "NSE/FAOP/70320, 22 Sep 2025: Muhurat Trading session on account of Diwali, Tue 21 Oct 2025 (F&O)",
+      "retrieved": "2026-11-05"
+     }
+    ],
+    "notes": "T-2800 (past session for the replay). Block deal 13:15-13:30; pre-open 13:30-13:45 (random close 13:37-13:38); special pre-open for IPO and relisted securities 13:30-14:15 (their normal market 14:30-14:45); call auction illiquid 13:50-14:35; closing session 14:55-15:05. postclose = the CM closing session. All trades settle as normal obligations. No index option expires in it (an expiry due that day moves to the previous regular session, shared.session.expiry_day); index_option_expiry_instant = the normal market end, required by the schema because the index close differs from the era's.",
+    "index_option_expiry_instant": "14:45",
+    "segments": {
+     "CM_CAS": {
+      "preopen": [
+       "13:30",
+       "13:45"
+      ],
+      "continuous": [
+       "13:45",
+       "14:45"
+      ],
+      "postclose": [
+       "14:55",
+       "15:05"
+      ],
+      "trade_modification_end": "15:15"
+     },
+     "CM_NONCAS": {
+      "preopen": [
+       "13:30",
+       "13:45"
+      ],
+      "continuous": [
+       "13:45",
+       "14:45"
+      ],
+      "postclose": [
+       "14:55",
+       "15:05"
+      ],
+      "trade_modification_end": "15:15"
+     },
+     "FO": {
+      "continuous": [
+       "13:45",
+       "14:45"
+      ],
+      "trade_modification_end": "14:55"
+     },
+     "INDEX": {
+      "continuous": [
+       "13:45",
+       "14:45"
+      ]
+     }
+    }
+   },
+   {
+    "id": "NSE-BUDGET-2020",
+    "date": "2020-02-01",
+    "name": "Union Budget live trading session",
+    "session_span": [
+     "09:00",
+     "16:15"
+    ],
+    "verified_on": "2026-11-05",
+    "circulars": [
+     "NSE/CMTR/43290",
+     "NSE/FAOP/43291"
+    ],
+    "evidence": [
+     {
+      "url": "https://nsearchives.nseindia.com/content/circulars/CMTR43290.pdf",
+      "title": "NSE/CMTR/43290, 22 Jan 2020: Live Trading Session on February 01, 2020 (Capital Market)",
+      "retrieved": "2026-11-05"
+     },
+     {
+      "url": "https://nsearchives.nseindia.com/content/circulars/FAOP43291.pdf",
+      "title": "NSE/FAOP/43291, 22 Jan 2020: Live Trading Session on February 01, 2020 (F&O)",
+      "retrieved": "2026-11-05"
+     }
+    ],
+    "notes": "T-2800 (past session for the replay, Sat 1 Feb 2020). Normal market 09:15-15:30 (pre-open 09:00-09:08, block deals 08:45-09:00 and 14:05-14:20, post-close 15:40-16:00, trade modification to 16:15) in CM and F&O: the era NSE-PRE-CAS timings, so its close method and option expiry instant apply.",
+    "segments": {
+     "CM_CAS": {
+      "preopen": [
+       "09:00",
+       "09:15"
+      ],
+      "continuous": [
+       "09:15",
+       "15:30"
+      ],
+      "postclose": [
+       "15:40",
+       "16:00"
+      ],
+      "trade_modification_end": "16:15"
+     },
+     "CM_NONCAS": {
+      "preopen": [
+       "09:00",
+       "09:15"
+      ],
+      "continuous": [
+       "09:15",
+       "15:30"
+      ],
+      "postclose": [
+       "15:40",
+       "16:00"
+      ],
+      "trade_modification_end": "16:15"
+     },
+     "FO": {
+      "continuous": [
+       "09:15",
+       "15:30"
+      ],
+      "trade_modification_end": "16:15"
+     },
+     "INDEX": {
+      "continuous": [
+       "09:15",
+       "15:30"
+      ]
+     }
+    }
+   },
+   {
+    "id": "NSE-BUDGET-2025",
+    "date": "2025-02-01",
+    "name": "Union Budget live trading session",
+    "session_span": [
+     "09:00",
+     "16:15"
+    ],
+    "verified_on": "2026-11-05",
+    "circulars": [
+     "NSE/CMTR/65729",
+     "NSE/FAOP/65730"
+    ],
+    "evidence": [
+     {
+      "url": "https://nsearchives.nseindia.com/content/circulars/CMTR65729.pdf",
+      "title": "NSE/CMTR/65729, 23 Dec 2024: Live Trading Session on February 01, 2025 - Presentation of Union Budget (Capital Market)",
+      "retrieved": "2026-11-05"
+     },
+     {
+      "url": "https://nsearchives.nseindia.com/content/circulars/FAOP65730.pdf",
+      "title": "NSE/FAOP/65730, 23 Dec 2024: Live Trading Session on February 01, 2025 - Presentation of Union Budget (F&O)",
+      "retrieved": "2026-11-05"
+     }
+    ],
+    "notes": "T-2800 (past session for the replay, Sat 1 Feb 2025). Normal market 09:15-15:30 (pre-open 09:00-09:08, block deals 08:45-09:00 and 14:05-14:20, post-close 15:40-16:00, trade modification to 16:15) in CM and F&O: the era NSE-PRE-CAS timings, so its close method and option expiry instant apply.",
+    "segments": {
+     "CM_CAS": {
+      "preopen": [
+       "09:00",
+       "09:15"
+      ],
+      "continuous": [
+       "09:15",
+       "15:30"
+      ],
+      "postclose": [
+       "15:40",
+       "16:00"
+      ],
+      "trade_modification_end": "16:15"
+     },
+     "CM_NONCAS": {
+      "preopen": [
+       "09:00",
+       "09:15"
+      ],
+      "continuous": [
+       "09:15",
+       "15:30"
+      ],
+      "postclose": [
+       "15:40",
+       "16:00"
+      ],
+      "trade_modification_end": "16:15"
+     },
+     "FO": {
+      "continuous": [
+       "09:15",
+       "15:30"
+      ],
+      "trade_modification_end": "16:15"
+     },
+     "INDEX": {
+      "continuous": [
+       "09:15",
+       "15:30"
+      ]
+     }
+    }
+   },
+   {
+    "id": "NSE-SATURDAY-2024-01-20",
+    "date": "2024-01-20",
+    "name": "Saturday live trading session (primary site, regular timings)",
+    "session_span": [
+     "09:00",
+     "15:30"
+    ],
+    "verified_on": "2026-11-05",
+    "circulars": [
+     "NSE/MSD/60340"
+    ],
+    "evidence": [
+     {
+      "url": "https://nsearchives.nseindia.com/content/circulars/MSD60340.pdf",
+      "title": "NSE/MSD/60340, 19 Jan 2024: Live trading session on Saturday, January 20, 2024 on Primary site (Equity and Equity Derivatives)",
+      "retrieved": "2026-11-05"
+     }
+    ],
+    "notes": "T-2800 (past session for the replay). Regular trading sessions in Equity and Equity Derivatives as per regular market timings, with normal-day price bands (the circular prints no clock times: the era NSE-PRE-CAS windows below); withdraws NSE/MSD/59999, 60300 and 60318 (the planned DR-site session). The MIDCPNIFTY contract due 22 Jan 2024 matured on 20 Jan 2024 (Mon 22 Jan 2024 was declared a trading holiday).",
+    "segments": {
+     "CM_CAS": {
+      "preopen": [
+       "09:00",
+       "09:15"
+      ],
+      "continuous": [
+       "09:15",
+       "15:30"
+      ]
+     },
+     "CM_NONCAS": {
+      "preopen": [
+       "09:00",
+       "09:15"
+      ],
+      "continuous": [
+       "09:15",
+       "15:30"
+      ]
+     },
+     "FO": {
+      "continuous": [
+       "09:15",
+       "15:30"
+      ]
+     },
+     "INDEX": {
+      "continuous": [
+       "09:15",
+       "15:30"
+      ]
+     }
+    }
    }
   ],
   "session_days": {
@@ -660,7 +1512,7 @@
     "2025-01-29": "OPEN",
     "2025-01-30": "OPEN",
     "2025-01-31": "OPEN",
-    "2025-02-01": "WEEKEND",
+    "2025-02-01": "OPEN",
     "2025-02-02": "WEEKEND",
     "2025-02-03": "OPEN",
     "2025-02-04": "OPEN",
@@ -922,7 +1774,7 @@
     "2025-10-18": "WEEKEND",
     "2025-10-19": "WEEKEND",
     "2025-10-20": "OPEN",
-    "2025-10-21": "HOLIDAY",
+    "2025-10-21": "OPEN",
     "2025-10-22": "HOLIDAY",
     "2025-10-23": "OPEN",
     "2025-10-24": "OPEN",
@@ -1361,6 +2213,146 @@
     "2026-12-31": "OPEN"
    },
    "special": {
+    "2025-02-01": {
+     "id": "NSE-BUDGET-2025",
+     "valid_from": "2025-02-01",
+     "valid_to": "2025-02-01",
+     "verified_on": "2026-11-05",
+     "sources": [
+      "https://nsearchives.nseindia.com/content/circulars/CMTR65729.pdf",
+      "https://nsearchives.nseindia.com/content/circulars/FAOP65730.pdf"
+     ],
+     "circulars": [
+      "NSE/CMTR/65729",
+      "NSE/FAOP/65730"
+     ],
+     "index_option_expiry_instant": "15:30",
+     "segments": {
+      "CM_CAS": {
+       "continuous": [
+        "09:15",
+        "15:30"
+       ],
+       "preopen": [
+        "09:00",
+        "09:15"
+       ],
+       "postclose": [
+        "15:40",
+        "16:00"
+       ],
+       "trade_modification_end": "16:15",
+       "close_method": "VWAP_LAST_30_MIN",
+       "official_close_known_at": "15:30"
+      },
+      "CM_NONCAS": {
+       "continuous": [
+        "09:15",
+        "15:30"
+       ],
+       "preopen": [
+        "09:00",
+        "09:15"
+       ],
+       "postclose": [
+        "15:40",
+        "16:00"
+       ],
+       "trade_modification_end": "16:15",
+       "close_method": "VWAP_LAST_30_MIN",
+       "official_close_known_at": "15:30"
+      },
+      "FO": {
+       "continuous": [
+        "09:15",
+        "15:30"
+       ],
+       "trade_modification_end": "16:15",
+       "close_method": "VWAP_LAST_30_MIN",
+       "official_close_known_at": "15:30"
+      },
+      "INDEX": {
+       "continuous": [
+        "09:15",
+        "15:30"
+       ],
+       "close_method": "INDEX_FROM_CONSTITUENT_CLOSES",
+       "official_close_known_at": "15:30"
+      }
+     },
+     "special": true,
+     "name": "Union Budget live trading session",
+     "session_span": [
+      "09:00",
+      "16:15"
+     ]
+    },
+    "2025-10-21": {
+     "id": "NSE-MUHURAT-2025",
+     "valid_from": "2025-10-21",
+     "valid_to": "2025-10-21",
+     "verified_on": "2026-11-05",
+     "sources": [
+      "https://nsearchives.nseindia.com/content/circulars/CMTR70319.pdf",
+      "https://nsearchives.nseindia.com/content/circulars/FAOP70320.pdf"
+     ],
+     "circulars": [
+      "NSE/CMTR/70319",
+      "NSE/FAOP/70320"
+     ],
+     "index_option_expiry_instant": "14:45",
+     "segments": {
+      "CM_CAS": {
+       "continuous": [
+        "13:45",
+        "14:45"
+       ],
+       "preopen": [
+        "13:30",
+        "13:45"
+       ],
+       "postclose": [
+        "14:55",
+        "15:05"
+       ],
+       "trade_modification_end": "15:15"
+      },
+      "CM_NONCAS": {
+       "continuous": [
+        "13:45",
+        "14:45"
+       ],
+       "preopen": [
+        "13:30",
+        "13:45"
+       ],
+       "postclose": [
+        "14:55",
+        "15:05"
+       ],
+       "trade_modification_end": "15:15"
+      },
+      "FO": {
+       "continuous": [
+        "13:45",
+        "14:45"
+       ],
+       "trade_modification_end": "14:55"
+      },
+      "INDEX": {
+       "continuous": [
+        "13:45",
+        "14:45"
+       ]
+      }
+     },
+     "special": true,
+     "name": "Diwali Muhurat trading",
+     "session_span": [
+      "13:30",
+      "15:15"
+     ]
+    },
     "2026-02-01": {
      "id": "NSE-BUDGET-2026",
      "valid_from": "2026-02-01",
@@ -1625,7 +2617,7 @@
    "2026-11-24",
    "2026-12-25"
   ],
-  "years_note": "T-2496: past years for the backtest (expiry holiday shifts, session counts, the replay's verified days), read in each NSE circular PDF at archives.nseindia.com on 30 Oct 2026 (weekday holidays only). A date in a year's 'unvalidated' list is a later closure seen only in secondary sources (the NSE circular was not found): it is kept as a holiday, labelled. 2016 has no verified list (stays UNVERIFIED). Special trading sessions of past years (Muhurat, budget Saturdays, 20 Jan 2024) are not modelled.",
+  "years_note": "T-2496: past years for the backtest (expiry holiday shifts, session counts, the replay's verified days), read in each NSE circular PDF at archives.nseindia.com on 30 Oct 2026 (weekday holidays only). A date in a year's 'unvalidated' list is a later closure seen only in secondary sources (the NSE circular was not found): it is kept as a holiday, labelled. 2016 has no verified list (stays UNVERIFIED). T-2800 (5 Nov 2026): the special trading sessions of past years (Muhurat 2017-2025, budget Saturdays 1 Feb 2020 and 1 Feb 2025, Saturday 20 Jan 2024) are served from session_schedule.yaml special_sessions, each from its NSE circular; the DR-site Saturdays 2 Mar 2024 and 18 May 2024 (two trading windows) and Muhurat 2016 are not modelled.",
   "years": [
    {
     "year": 2017,
@@ -1925,7 +2917,7 @@
    }
   ],
   "special_sessions_pending_times": [],
-  "special_sessions_note": "T-1613: 2026-11-08 Muhurat (NSE/FAOP/76940, NSE/CMTR/76941, 19 Oct 2026) and 2026-02-01 Budget (NSE/FAOP/72352, NSE/CMTR/72349) are served from session_schedule.yaml special_sessions with their own windows (core/market_schedule.py). List a date here only while its timings are not yet notified (not a trading day, no new alerts: fail closed)."
+  "special_sessions_note": "T-1613: 2026-11-08 Muhurat (NSE/FAOP/76940, NSE/CMTR/76941, 19 Oct 2026) and 2026-02-01 Budget (NSE/FAOP/72352, NSE/CMTR/72349), and the past sessions 2017-2025 (T-2800), are served from session_schedule.yaml special_sessions with their own windows (core/market_schedule.py). List a date here only while its timings are not yet notified (not a trading day, no new alerts: fail closed)."
  },
  "rules": {
   "lastEntry": "INDEX.close"
@@ -2020,7 +3012,7 @@
    "2025-01-29": "OPEN",
    "2025-01-30": "OPEN",
    "2025-01-31": "OPEN",
-   "2025-02-01": "WEEKEND",
+   "2025-02-01": "OPEN",
    "2025-02-02": "WEEKEND",
    "2025-02-03": "OPEN",
    "2025-02-04": "OPEN",
@@ -2282,7 +3274,7 @@
    "2025-10-18": "WEEKEND",
    "2025-10-19": "WEEKEND",
    "2025-10-20": "OPEN",
-   "2025-10-21": "HOLIDAY",
+   "2025-10-21": "OPEN",
    "2025-10-22": "HOLIDAY",
    "2025-10-23": "OPEN",
    "2025-10-24": "OPEN",
