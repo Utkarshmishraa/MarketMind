@@ -15,18 +15,18 @@
 | jobs | `eeb3b6e8` | 5 Nov 02:57 IST | deploy/gate of eeb3b6e8, check passed |
 | market-data | `eeb3b6e8` | 5 Nov 02:57 IST | deploy/gate of eeb3b6e8, check passed |
 | trades | `eeb3b6e8` | 5 Nov 02:57 IST | deploy/gate of eeb3b6e8, check passed |
-| web | `eeb3b6e8` | 5 Nov 02:57 IST | deploy/gate of eeb3b6e8, check passed |
+| web | `a99e737b` | 5 Nov 03:02 IST | deploy/gate of a99e737b, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 5 Nov 03:02 IST · `a99e737b` · deployed (web), check passed · web at a99e737b; no ticket names this commit
 - 5 Nov 02:57 IST · `eeb3b6e8` · deployed, check passed · T-2654, T-2657, T-2670, T-2671, T-2672, T-2673, T-2789
 - 5 Nov 02:42 IST · `8e1a98ab` · deployed (market-data), check passed · T-2273, T-2639, T-2652
 - 5 Nov 02:38 IST · `0bc742ae` · deployed, check passed · every service at 0bc742ae; no ticket names this commit
 - 5 Nov 01:52 IST · `34acf818` · deployed (market-data), check passed · market-data at 34acf818; no ticket names this commit
-- 5 Nov 01:35 IST · `71f03458` · deployed, check passed · T-2771
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (77):
+**Open P0/P1 tickets** (76):
 
 - T-1514 P0 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-1121 P1 (in review): a MarketMind page leaks memory in Chrome: one tab grew to 14.9 GB over a trading day (RAM 29.3/31.4 GB, the w…
@@ -53,7 +53,7 @@
 - T-2306 P1 (in review): KT-2 Local development from VS Code: one-click local copy (localhost:3000) with recorded/replay data, debug c…
 - T-2307 P1 (in progress): Playwright to a small browser-only set (owner approved 29 Oct): ~30-40 specs for real-browser behaviour, the…
 - T-2316 P1 (in review): [perf] read risk-day over budget
-- … and 52 more (Development page)
+- … and 51 more (Development page)
 
 **Waits on the owner** (2; the Development page's Needs you rule):
 
