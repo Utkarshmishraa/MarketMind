@@ -826,12 +826,20 @@ class PremarketPlanService:
     each up to their 3 s deadline): off-market (shared.session.quiet_since: no price, scan or tick can change) a plan
     built inside the current quiet spell is served at once at ANY age, marked ``rebuilding`` with its own ``as_of``,
     while the one background build replaces it. In the session, and when the calendar cannot say (None), the window
-    above holds as before."""
+    above holds as before.
+
+    5 Nov 2026 (live 01:19: the jobs service built tomorrow's watchlist into the paper-ledger file after the plan was
+    built, and the next read still said "not built yet"): off-market is quiet for prices, NOT for the after-close jobs,
+    which write the paper-ledger file the plan reads. ``stamp`` (a cheap, synchronous version of those jobs-written
+    files, read_flights.sqlite_stamp) is taken when a build starts; a kept plan whose stamp has moved is never served
+    while it rebuilds: the read waits for the build, so a job's new rows show on the very next read."""
 
     def __init__(self, sources: dict[str, Source], cache_seconds: float = 15.0, clock: Callable[[], datetime] | None = None,
-                 serve_while_rebuilding_seconds: float = 0.0) -> None:
+                 serve_while_rebuilding_seconds: float = 0.0, stamp: Callable[[], Any] | None = None) -> None:
         self.sources, self.cache_seconds = sources, cache_seconds
         self.serve_while_rebuilding_seconds = serve_while_rebuilding_seconds
+        self.stamp = stamp
+        self._stamp_at_build: Any = None
         self.clock = clock or clk.now
         self._cached: tuple[float, dict] | None = None
         self._built_at: datetime | None = None   # T-2216: when the cached plan's build started (self.clock)
@@ -848,13 +856,27 @@ class PremarketPlanService:
     async def plan(self) -> dict:
         hit = self._cached
         age = clk.monotonic() - hit[0] if hit else None
-        if hit and self.cache_seconds <= age and (age < self.serve_while_rebuilding_seconds or self._quiet_kept()):
+        if hit and self.cache_seconds <= age and self._stamp_kept() \
+                and (age < self.serve_while_rebuilding_seconds or self._quiet_kept()):
             loop = asyncio.get_running_loop()
             if self._rebuild is None or self._rebuild.done() or self._rebuild.get_loop() is not loop:
                 self._rebuild = loop.create_task(self._build())
                 self._rebuild.add_done_callback(lambda t: t.cancelled() or t.exception())
             return {**hit[1], "rebuilding": True}
         return await self._build()
+
+    def _read_stamp(self) -> Any:
+        if self.stamp is None:
+            return None
+        try:
+            return self.stamp()
+        except Exception as exc:   # noqa: BLE001 - a missing file is None in the stamp; this is a broken seam, said
+            _log.warning("premarket_plan_stamp_unreadable error=%s", type(exc).__name__)
+            return ("unreadable", type(exc).__name__)
+
+    def _stamp_kept(self) -> bool:
+        """The jobs-written files the kept plan was built from are unchanged (no stamp given: always kept)."""
+        return self.stamp is None or self._read_stamp() == self._stamp_at_build
 
     def _quiet_kept(self) -> bool:
         """T-2216: the cached plan was built inside the current quiet spell (fails closed: None means in session or
@@ -870,6 +892,7 @@ class PremarketPlanService:
             if self._cached and clk.monotonic() - self._cached[0] < self.cache_seconds:
                 return self._cached[1]
             started = self.clock()   # T-2216: a plan whose sources were read before the close never counts as quiet
+            stamp = self._read_stamp()   # before the sources are read: a write during the build moves it again
             names = [n for n in self.sources if n != "static"]
             values = dict(zip(names, await asyncio.gather(*(self._one(n) for n in names))))
             inp: dict[str, Any] = dict((await self._one("static")) or {}) if "static" in self.sources else {}
@@ -891,5 +914,5 @@ class PremarketPlanService:
             inp.update(outcomes=out.get("body"), outcomes_date=out.get("date"),
                        today_outcomes=out.get("today_body"), today_outcomes_date=out.get("today_date"))
             plan = build_plan(inp, self.clock())
-            self._cached, self._built_at = (clk.monotonic(), plan), started
+            self._cached, self._built_at, self._stamp_at_build = (clk.monotonic(), plan), started, stamp
             return plan

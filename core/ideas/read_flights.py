@@ -3,6 +3,7 @@ module (monitor's Tracker read, T-2263) can use it without pulling the HTTP laye
 from __future__ import annotations
 
 import asyncio
+import os
 from typing import Any
 
 
@@ -37,6 +38,25 @@ class ReadFlights:
                 t.exception()   # retrieved: a build nobody awaits any more never logs "exception never retrieved"
         task.add_done_callback(_done)
         return await asyncio.shield(task)
+
+
+def file_stamp(*paths) -> tuple:
+    """(size, mtime_ns) per file, None for a missing one: the ``hard`` version of an answer built from files."""
+    import os
+    out = []
+    for p in paths:
+        try:
+            st = os.stat(p)
+            out.append((st.st_size, st.st_mtime_ns))
+        except OSError:
+            out.append(None)
+    return tuple(out)
+
+
+def sqlite_stamp(path) -> tuple:
+    """``file_stamp`` of a WAL database and its -wal file: a commit that is still only in the -wal (another
+    container's writer, not checkpointed) moves it too, although the main file is unchanged."""
+    return file_stamp(path, f"{os.fspath(path)}-wal")
 
 
 def _seconds(value) -> float:
