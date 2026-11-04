@@ -421,7 +421,7 @@ def day_events(start: date, end: date, *, calendar: list[dict] | None, store_row
             out.append({"date": day, "kind": "SPECIAL_SESSION", "label": f"{special.name}: special trading session{span}",
                         "symbols": [], "source": "NSE circular (session schedule)",
                         "source_url": (special.sources or (None,))[0]})
-        elif day.weekday() < 5 and shared.session.is_holiday(day, schedule=sched):
+        elif shared.session.is_holiday(day, schedule=sched):   # a weekday that is not a session (never a weekend)
             out.append({"date": day, "kind": "HOLIDAY", "label": "NSE trading holiday (market closed)", "symbols": [],
                         "source": "NSE holiday circular (exchange calendar)",
                         "source_url": (sched.holiday_sources or (None,))[0]})
