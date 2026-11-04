@@ -32,6 +32,8 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from shared.contracts import indicators as mi
+from shared.observability.percentile import percent_rank
+from ideas.clock import ist_hhmm
 from ideas.ideas.series import IST, Bar
 
 KEY = "confirmation"
@@ -170,14 +172,6 @@ def _fmt(x: float) -> str:
     return f"{x:,.2f}"
 
 
-def _hhmm(at: datetime) -> str:
-    return at.astimezone(IST).strftime("%H:%M")
-
-
-def _percentile(values: list[float], last: float) -> float:
-    return 100.0 * sum(1 for v in values if v <= last) / len(values)
-
-
 @dataclass
 class Inputs:
     """What one card's confirmation is judged on (all closed by ``at``)."""
@@ -213,7 +207,7 @@ class _Bars:
         if last_end is None:
             self.why_missing = "no completed bar of the underlying"
         elif age > cfg["max_bar_age_minutes"]:
-            self.why_missing = (f"the last bar closed {_hhmm(last_end)}, {age:.0f} min before the signal (limit "
+            self.why_missing = (f"the last bar closed {ist_hhmm(last_end)}, {age:.0f} min before the signal (limit "
                                 f"{cfg['max_bar_age_minutes']} min)")
         else:
             self.why_missing = None
@@ -306,8 +300,8 @@ def _retest(b: _Bars, inp: Inputs, t: dict) -> dict:
             continue
         touch = bar.low <= level + tol if d > 0 else bar.high >= level - tol
         if touch and d * (bar.close - level) > 0:
-            return _read(1, f"retested the {name} {_fmt(level)} at {_hhmm(bar.ts + timedelta(minutes=b.minutes))} "
-                            "and held", round(level, 2))
+            when = ist_hhmm(bar.ts + timedelta(minutes=b.minutes))
+            return _read(1, f"retested the {name} {_fmt(level)} at {when} and held", round(level, 2))
     return _read(0, f"broke the {name} {_fmt(level)}, no retest yet", round(level, 2))
 
 
@@ -375,7 +369,7 @@ def _atr_percentile(b: _Bars, inp: Inputs, t: dict) -> dict:
     values = [v for v in b.atr(t["atr_period"]) if v is not None]
     if len(values) < t["percentile_min_bars"]:
         return _none(f"needs {t['percentile_min_bars']} ATR values for a percentile, has {len(values)}")
-    pct = _percentile(values, values[-1])
+    pct = percent_rank(values, values[-1])
     ok = pct >= t["atr_percentile_min"]
     return _read(1 if ok else -1, f"ATR at percentile {pct:.0f} of recent bars"
                                   f"{'' if ok else ' (too quiet to reach a target)'}", pct)
@@ -386,7 +380,7 @@ def _bb_width(b: _Bars, inp: Inputs, t: dict) -> dict:
     widths = [(u - lw) / m * 100 for m, u, lw in zip(mid, up, lo) if m not in (None, 0) and u is not None]
     if len(widths) < t["percentile_min_bars"]:
         return _none(f"needs {t['percentile_min_bars']} band widths for a percentile, has {len(widths)}")
-    pct = _percentile(widths, widths[-1])
+    pct = percent_rank(widths, widths[-1])
     ok = pct >= t["bb_width_percentile_min"]
     return _read(1 if ok else -1, f"Bollinger width at percentile {pct:.0f}{'' if ok else ' (squeezed)'}", pct)
 
@@ -632,7 +626,7 @@ def entry_trigger(event_type: str, price: float | None, at: datetime, family: st
     level = (detail or {}).get("level")
     lv = f", level {_fmt(float(level))}" if isinstance(level, (int, float)) and not isinstance(level, bool) else ""
     px = f" at {price:g}" if isinstance(price, (int, float)) else ""
-    return f"Entry trigger: {word}{px} on the {_hhmm(at)} bar{f' ({fam}{lv})' if fam or lv else ''}"
+    return f"Entry trigger: {word}{px} on the {ist_hhmm(at)} bar{f' ({fam}{lv})' if fam or lv else ''}"
 
 
 def build(inp: Inputs, cfg: dict, trigger: str = "") -> dict:

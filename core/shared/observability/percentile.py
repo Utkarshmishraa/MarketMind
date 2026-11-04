@@ -27,3 +27,11 @@ def nearest_rank(values: Iterable[float], p: float, weights: Iterable[float] | N
         if seen >= p * total - 1e-9:
             return value
     return pairs[-1][0]
+
+
+def percent_rank(values: Iterable[float], value: float) -> float | None:
+    """T-2642: the percent (0-100) of ``values`` at or below ``value`` (where one reading stands in its own history:
+    India VIX in a year of closes, a 5-minute ATR or Bollinger width in its recent bars). None when there are no
+    values. Another concept than nearest_rank (which returns a value for a given percent)."""
+    seen = list(values)
+    return 100.0 * sum(1 for v in seen if v <= value) / len(seen) if seen else None
