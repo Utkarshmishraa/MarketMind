@@ -16,9 +16,8 @@ import stopForce from '@/lib/stop-in-force.js';
 import levelReaders from '@/lib/position-levels.js';   // T-2513: the registry's trade-levels reader (fact-homes trade-levels)
 import fmtCore from '@/lib/desk-logic/fmt-core.js';   // T-2376: the one per-lot money rule
 const {moneyFromEntry} = fmtCore;
-import {formatNumber} from '@/lib/ui-core/intl-cache.js';
 import {UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE, unavailableText} from '@/lib/missing-words';   // T-2050: the one stop of an open leg
-import {exactMoney, fixed} from '@/lib/ui-core/money.js';
+import {exactMoney, fixed, sentenceMoney} from '@/lib/ui-core/money.js';
 
 const {carryWords} = carryWordsModule;
 
@@ -202,8 +201,8 @@ export function ruleLevels(p = {}) {
     : [{key: 'stop', label: 'Stop (rule)', ...levelMeasure(lv.stop, p)},
       ...(isNum(lv.trailing_stop) ? [{key: 'trail', label: 'Trail (rule, now)', ...levelMeasure(lv.trailing_stop, p)}] : [])];
   targets.slice(0, 3).forEach((t, i) => rows.push({key: `t${i + 1}`, label: `T${i + 1}`, ...levelMeasure(t, p)}));
-  const stopText = !open ? `Rule stop ₹${fixed(lv.stop)}`
-    : open.stop === null ? 'No stop in force' : `Stop in force ₹${fixed(open.stop)} (${open.word || 'source unknown'})`;
+  const stopText = !open ? `Rule stop ${exactMoney(lv.stop)}`
+    : open.stop === null ? 'No stop in force' : `Stop in force ${exactMoney(open.stop)} (${open.word || 'source unknown'})`;
   return {available: true, rows, stopText, invalidation: num(lv.underlying_invalidation), method: lv.method || null,
     configVersion: lv.config_version || null, underlying: p.underlying || null};
 }
@@ -284,7 +283,7 @@ export function timeState(p = {}, now = Date.now(), config = {}) {
     foMinutes: foAt == null ? null : Math.round((foAt - now) / 60000),
     expiresToday: t.expires_today === true, expiryNote: t.expiry_note || null, dte: num(t.dte_trading),
     squareOffCharge: t.mis_applies === true && charge && isNum(charge.rupees_per_order)
-      ? `RMS square-off charge ₹${charge.rupees_per_order} + ${charge.gst_pct ?? DASH}% GST per order (broker_rules.yaml), not in costs.yaml: net may be incomplete if the broker squares it off` : null,
+      ? `RMS square-off charge ${sentenceMoney(charge.rupees_per_order)} + ${charge.gst_pct ?? DASH}% GST per order (broker_rules.yaml), not in costs.yaml: net may be incomplete if the broker squares it off` : null,
   };
 }
 
@@ -471,7 +470,7 @@ export function underlyingLine(p = {}, now = Date.now()) {
   const source = p.underlying_source || 'source not known';
   const timestamp = Number.isFinite(stamp) ? istStamp(stamp, true) : 'timestamp unavailable';
   const ageReason = seconds == null ? ` · ${p.underlying_reason || 'your trade record has no time for the underlying quote'}` : '';
-  return {text: `${name} spot ₹${fixed(spot)} · ${age}`, listText: `Spot ₹${fixed(spot)} · ${shortAge}`, title: reading.title || `${name} spot: underlying price, not the option premium · ${source} · ${timestamp}${ageReason}`};
+  return {text: `${name} spot ${exactMoney(spot)} · ${age}`, listText: `Spot ${exactMoney(spot)} · ${shortAge}`, title: reading.title || `${name} spot: underlying price, not the option premium · ${source} · ${timestamp}${ageReason}`};
 }
 
 /**
@@ -582,7 +581,7 @@ export function exitSourceOf(t = {}) {
   if (s === 'BROKER_MIS_SQUARE_OFF' || s === 'BROKER_PLACED') {
     const c = t.square_off_charge;
     const charge = c && isNum(c.total)
-      ? `square-off charge ${exactMoney(c.total)} (${fmtInt(c.orders)} order${c.orders === 1 ? '' : 's'} × ₹${c.rupees_per_order} + ${c.gst_pct}% GST, broker_rules.yaml) is in the net`
+      ? `square-off charge ${exactMoney(c.total)} (${fmtInt(c.orders)} order${c.orders === 1 ? '' : 's'} × ${sentenceMoney(Number(c.rupees_per_order))} + ${c.gst_pct}% GST, broker_rules.yaml) is in the net`
       : `square-off charge ${UNKNOWN}${c?.reason ? ` (${c.reason})` : ''}`;
     return {source: s, broker: true,
       text: `${s === 'BROKER_MIS_SQUARE_OFF' ? 'Exit by broker MIS square-off' : 'Exit order placed by the broker'} (Kite order placed by someone other than your account) · ${charge}`};
@@ -607,7 +606,7 @@ export function squareOffFact(t = {}, config = {}) {
   if (!mis) return null;
   if (istHM(t.exit_at) < mis) return null;
   const f = config.facts;
-  return `Closed at ${istHM(t.exit_at)}, at or after the Zerodha MIS square-off ${mis}${evidence ? ` (${special.name || 'special session'}, ${evidence.title})` : ''}: possibly an exit by broker square-off (${why}). Charges model may be incomplete${isNum(f.squareOffCharge) ? ` (RMS ₹${f.squareOffCharge} + ${f.squareOffGstPct ?? DASH}% GST per order is not in costs.yaml)` : ''}.`;
+  return `Closed at ${istHM(t.exit_at)}, at or after the Zerodha MIS square-off ${mis}${evidence ? ` (${special.name || 'special session'}, ${evidence.title})` : ''}: possibly an exit by broker square-off (${why}). Charges model may be incomplete${isNum(f.squareOffCharge) ? ` (RMS ${sentenceMoney(f.squareOffCharge)} + ${f.squareOffGstPct ?? DASH}% GST per order is not in costs.yaml)` : ''}.`;
 }
 
 // ── Performance ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -752,12 +751,11 @@ export function kiteReconcile(kiteBody, positionsBody, read = {}) {
   const diff = miaTotal - kiteTotal;
   const tolerance = 1 + rows.length * 0.5;   // rupee rounding only: both sides now use the same prices
   const ok = Math.abs(diff) <= tolerance;
-  const r0 = v => formatNumber(Math.round(v), 'en-IN');
   return {state: ok ? 'match' : 'mismatch', bySymbol, kiteTotal, miaTotal, diff,
-    text: `Reconcile: Kite ₹${r0(kiteTotal)} · MarketMind ₹${r0(miaTotal)} · ${ok ? 'match' : `MISMATCH (Δ ₹${r0(Math.abs(diff))})`}`,
+    text: `Reconcile: Kite ${sentenceMoney(kiteTotal)} · MarketMind ${sentenceMoney(miaTotal)} · ${ok ? 'match' : `MISMATCH (Δ ${sentenceMoney(Math.abs(diff))})`}`,
     // the pill's words (live 23 Oct: "Reconcile: Kite ₹3,990 · N…" was cut in its 160 px slot): the verdict and the gap;
     // both totals are in its tooltip and the breakdown it opens
-    short: ok ? 'Reconcile: match' : `Reconcile: Δ ₹${r0(Math.abs(diff))}`,
+    short: ok ? 'Reconcile: match' : `Reconcile: Δ ${sentenceMoney(Math.abs(diff))}`,
     title: `Day P&L before charges at the same live prices${repriced ? ` (Kite's ${repriced} open position${repriced > 1 ? 's' : ''} re-priced from its lagging positions price)` : ''}. Kite sums its positions (includes lots sold today); MarketMind adds closed and open legs. ${ok ? 'They agree.' : 'They differ by more than rounding: the fills or quantities differ; press Sync now and check the fills.'}`};
 }
 
@@ -769,7 +767,7 @@ export function kitePositionLine(kite, p) {
   // T-2228: a carried position's Kite average also counts the lots carried from an earlier session, never "today's buys" only
   const carried = Boolean(p?.carried) || (isNum(k.overnight) && k.overnight !== 0);
   const what = carried ? "the lots carried from an earlier session and today's buys" : "all of today's buys";
-  return `Kite position: average ₹${fixed(k.avg)}${isNum(k.pnl) ? `, P&L ${exactMoney(k.pnl, {sign: true})}${k.repriced ? ' at the live price' : ''}` : ''} (${what}${sold}). MarketMind shows the lots still open (oldest lots sold first).`;
+  return `Kite position: average ${exactMoney(k.avg)}${isNum(k.pnl) ? `, P&L ${exactMoney(k.pnl, {sign: true})}${k.repriced ? ' at the live price' : ''}` : ''} (${what}${sold}). MarketMind shows the lots still open (oldest lots sold first).`;
 }
 
 
