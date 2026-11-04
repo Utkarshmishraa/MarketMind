@@ -26,8 +26,8 @@ describe('paper ledger view contract', () => {
   });
 
   it('keeps the replay label distinct and calls the read-only scores and session endpoints', async () => {
-    expect(simulationLabel('LIVE')).toBe('PAPER / SIMULATED');
-    expect(simulationLabel('REPLAY')).toBe('REPLAY / SIMULATED');
+    expect(simulationLabel('LIVE')).toBe('LIVE-DATA PAPER OUTCOME');   // T-2642 Part 8: the one vocabulary
+    expect(simulationLabel('REPLAY')).toBe('HISTORICAL REPLAY');
     const fetcher = vi.fn().mockResolvedValue({ok: true, json: async () => ({status: 'OK'})});
     vi.stubGlobal('window', {});   // a browser read
     try {

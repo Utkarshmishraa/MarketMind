@@ -9,6 +9,7 @@ import {Chip, useDrawer} from '@/components/ui';
 import {istStamp} from '@/lib/ist-format';
 import {usePaperLedger} from '@/hooks/usePaperLedger';
 import rFormat from '@/lib/r-format.js';   // T-2155: the one R text
+import {provenanceLabel} from '@/lib/ui-core/provenance.js';
 import {fetchLedgerSession, simulationLabel} from './model';
 import {familyScoreRows} from './paper-board';
 import own from '@/components/backtesting/BacktestScreens.module.css';
@@ -72,7 +73,7 @@ function SessionRows({items = [], kind}) {
     className={`${own.row} ${own.srow}`} data-result={resultTone(item.net_r)}>
     <span className={own.name}>{item.tradingsymbol || item.symbol || 'Instrument not recorded'}</span>
     <span className={own.fig} data-tone={signTone(item.net_r)}>{Number.isFinite(item.net_r) ? rFormat.rText(item.net_r) : '—'}</span>
-    <span className={own.dim}>{pretty(item.outcome)} · {item.family || 'idea type not recorded'} · {item.provenance || kind}{item.entry_at ? ` · ${istStamp(item.entry_at) || 'time unavailable'}` : ''}</span>
+    <span className={own.dim}>{pretty(item.outcome)} · {item.family || 'idea type not recorded'} · {provenanceLabel(item.provenance || kind, 'paper')}{item.entry_at ? ` · ${istStamp(item.entry_at) || 'time unavailable'}` : ''}</span>
   </li>)}</ul>;
 }
 
@@ -102,17 +103,17 @@ export function usePaperScoreCards(kind) {
   }
 
   const rows = scores.data?.status === 'OK' ? familyScoreRows(scores.data, kind) : [];
-  const label = <Chip tone="dec">{simulationLabel(kind)}</Chip>;
+  const label = simulationLabel(kind);   // T-2642 Part 8: each card's one provenance line
   const scoreCard = scores.error ? {id: 'scores', title: 'Paper scores by idea type', state: 'na', reason: `Scores unavailable: ${scores.error?.message || 'Request failed'}`}
     : scores.data?.status === 'UNAVAILABLE' ? {id: 'scores', title: 'Paper scores by idea type', state: 'na', reason: scores.data.reason || 'No scores are available yet.'}
-      : {id: 'scores', title: kind === 'REPLAY' ? 'Replay scores by idea type' : 'Paper scores by idea type', w: 2, chip: label, count: rows.length || null, urgency: 'info',
+      : {id: 'scores', title: kind === 'REPLAY' ? 'Replay scores by idea type' : 'Paper scores by idea type', w: 2, provenance: label, count: rows.length || null, urgency: 'info',
         body: scores.isPending && !scores.data ? <p className="ui-state" role="status">Loading {kind === 'REPLAY' ? 'replay' : 'paper'} scores…</p>
           : rows.length ? <ScoreRows rows={rows.slice(0, ROWS_IN_CARD)} kind={kind} /> : <p className={own.line}>No scored cells are available for this source.</p>,
         full: rows.length > ROWS_IN_CARD ? <ScoreRows rows={rows.slice(ROWS_IN_CARD)} kind={kind} /> : undefined,
         // T-2532: the foot is short; its sentence is the card's drawer, after every row
         footer: 'Mean R after costs, judged scores',
         detail: <>{rows.length ? <ScoreRows rows={rows} kind={kind} /> : null}<p className={own.line}>{SCORES_FOOT}</p></>};
-  const sessionCard = {id: 'sessions', title: 'Session rows', chip: label, urgency: 'info', body: <section aria-labelledby="paper-ledger-session-heading" data-testid="paper-ledger-session">
+  const sessionCard = {id: 'sessions', title: 'Session rows', provenance: label, urgency: 'info', body: <section aria-labelledby="paper-ledger-session-heading" data-testid="paper-ledger-session">
     <h3 id="paper-ledger-session-heading" className="ui-sr">Session rows</h3>
     <div className={own.form}>
       <label>Session date

@@ -1517,7 +1517,16 @@ def _proven_types(store) -> dict:
     except Exception:  # noqa: BLE001 - unreadable rules: every entry card is held (card_annotation.mark_readiness)
         _log.warning("card_readiness_rules_unreadable", exc_info=True)
         cfg = None
-    return card_readiness.proven_types(card_readiness.type_records(getattr(store, "database_path", None)), cfg)
+    records = card_readiness.type_records(getattr(store, "database_path", None))
+    out = card_readiness.proven_types(records, cfg)
+    # T-2642 Part 8: every idea type's lifecycle stage for the card's evidence ("Paper testing: 23 of 30 ideas, ...")
+    try:
+        from ideas.ideas import type_lifecycle
+        out["stages"] = type_lifecycle.desk_stages(records, cfg)
+    except Exception:  # noqa: BLE001 - information only: no stage line, the proven line above is unchanged
+        _log.warning("idea_type_stages_unreadable", exc_info=True)
+        out["stages"] = {}
+    return out
 
 
 def _outside_items(store, rows, now: datetime) -> list[dict]:

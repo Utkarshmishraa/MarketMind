@@ -11,6 +11,7 @@
   const {rText} = require('../r-format.js');   // T-2155: the one R text (a trade's own R)
   const {plainText: plainWords} = require('../ui-core/plain-words.js');   // T-2229: a server reason in words (no build hashes)
   const {percentOf, sentenceMoney, signedNumber} = require('../ui-core/money.js');   // T-2507: the shared money and percent formats
+  const {provenanceLabel} = require('../ui-core/provenance.js');   // T-2642 Part 8: TEST rows are a historical replay
   const {dayLabel, expiryInfo, expiryWords} = require('../market-calendar.js');   // T-2507: the one day label ("Fri 9 Oct")
   const {levelsOfItem, riskText} = require('../position-levels.js');   // T-2383: a card's levels, one place (shared with the Alert box)
   const {needsYou} = require('../alert-view.js');   // T-2592: the one alert view-model (needs you)
@@ -1153,7 +1154,7 @@
         // T-1946: no finished run to show: why (useDeskTest testNoRun: the last run's failure in words) and how to start one
         else if (!src.testQueue) { empty = o.testNoRun || 'No finished Test-a-day run yet. To start one: Backtest › Test a day, pick a recorded day and press Run this day.'; title = `${def.title} · no finished Test-a-day run`; }
         // Part 9: an empty instant says why (no idea yet and when the first came, or all decided), with the run's day
-        else if (!src.testQueue.day) empty = o.testEmpty || 'TEST DATA (SIMULATED) · no TEST rows in this run at this time. Move the TEST time.';
+        else if (!src.testQueue.day) empty = o.testEmpty || `TEST DATA · ${provenanceLabel('TEST DATA', 'market')} · no TEST rows in this run at this time. Move the TEST time.`;
         const tq = src.testQueue;
         if (tq?.day && !tq.today) title = `${def.title} · TEST of ${dayLabel(tq.day)} (latest replay; none today)`;
         else if (tq?.day) title = `${def.title} · TEST of today`;

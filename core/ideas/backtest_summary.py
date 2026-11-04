@@ -485,9 +485,12 @@ def _kept_page(path: Path, version: str, inputs: list[Path]) -> dict:
             raise _NotKept(built)
         return built
     try:
-        return memo_by_stat(("t2362_families", str(path), version), inputs, compute)
+        kept = memo_by_stat(("t2362_families", str(path), version), inputs, compute)
     except _NotKept as failed:
         return failed.summary
+    from ideas.ideas import type_lifecycle
+    type_lifecycle.remember_families(kept.get("families") or [])   # T-2642 Part 8: the Desk's stage line reads these
+    return kept
 
 
 def _with_freshness(kept: dict) -> dict:

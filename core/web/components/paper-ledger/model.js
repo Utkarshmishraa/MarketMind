@@ -1,7 +1,10 @@
 import {orchestratorBaseUrl} from '../../lib/backend-transport';
 import rFormat from '../../lib/r-format.js';
 
-export const simulationLabel = kind => kind === 'REPLAY' ? 'REPLAY / SIMULATED' : 'PAPER / SIMULATED';
+import {provenanceLabel} from '../../lib/ui-core/provenance.js';
+
+// T-2642 Part 8: the score source's plain label from the one vocabulary (a LIVE ledger row is a live-data paper outcome)
+export const simulationLabel = kind => provenanceLabel(kind === 'REPLAY' ? 'REPLAY' : 'LIVE', 'paper');
 
 export function cellView(cell = {}) {
   const n = Number.isFinite(cell.n) ? cell.n : 0;

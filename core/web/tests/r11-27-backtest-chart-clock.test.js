@@ -22,6 +22,6 @@ describe('R11-27 Backtest examples and the replay note use the shared IST format
   });
   it('the replay note names the IST weekday, day and 24-hour time', () => {
     const at = Date.parse('2026-11-04T09:33:00Z') / 1000;   // Wed 15:03 IST
-    expect(replayNote({at, what: 'ENTRY', symbol: 'INFY', contract: null})).toMatch(/^REPLAY · INFY entry at Wed 4 Nov, 15:03 IST /);
+    expect(replayNote({at, what: 'ENTRY', symbol: 'INFY', contract: null})).toMatch(/^HISTORICAL REPLAY · INFY entry at Wed 4 Nov, 15:03 IST /);
   });
 });

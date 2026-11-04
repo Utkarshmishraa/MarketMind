@@ -46,7 +46,13 @@ export interface GridCard {
   lastGood?: string;
   /** drawer body (full detail, basis, history); defaults to body + full */
   detail?: ReactNode;
+  /** T-2642 Part 8: where the card's numbers come from, one label of lib/ui-core/provenance.js (provenanceLabel) */
+  provenance?: string | null;
 }
+
+/** T-2642 Part 8: the card's one plain provenance line (on the card and in its drawer). */
+export const ProvenanceLine = ({label}: {label?: string | null}) => (label
+  ? <p className="ui-provenance" data-provenance={label}>{label}</p> : null);
 
 const widthStore = {
   subscribe(listener: () => void) { window.addEventListener('resize', listener); return () => window.removeEventListener('resize', listener); },
@@ -145,7 +151,7 @@ function createCardStore(cards: GridCard[]): CardStore {
   return {get: () => cur, subscribe: (fn) => { subs.add(fn); return () => { subs.delete(fn); }; },
     set: (next) => { if (next !== cur) { cur = next; subs.forEach((fn) => fn()); } }};
 }
-const cardBody = (c: GridCard) => c.detail || <>{drawerText(c.body)}{drawerText(c.full) || null}{c.footer ? <p className="ui-state">{c.footer}</p> : null}</>;
+const cardBody = (c: GridCard) => c.detail ? <><ProvenanceLine label={c.provenance} />{c.detail}</> : <><ProvenanceLine label={c.provenance} />{drawerText(c.body)}{drawerText(c.full) || null}{c.footer ? <p className="ui-state">{c.footer}</p> : null}</>;
 function LiveCardBody({store, id, fallback}: {store: CardStore; id: string; fallback: GridCard}) {
   const cards = useSyncExternalStore(store.subscribe, store.get, store.get);
   return cardBody(cards.find((x) => x.id === id) || fallback);
@@ -192,7 +198,7 @@ function CardView({c, cols, now, open, onFold, grown, onMore, store, grip, drop}
       </header>
       {open ? <>
         <div className="ui-card-body" id={bodyId} data-card-body="" role="region" aria-label={typeof c.title === 'string' ? c.title : 'Card'}>
-          {state === 'na' ? <UnavailableState reason={c.reason || 'no answer from its source'} lastGood={c.lastGood} /> : <>{c.body}{grown && c.full ? c.full : null}</>}
+          {state === 'na' ? <UnavailableState reason={c.reason || 'no answer from its source'} lastGood={c.lastGood} /> : <><ProvenanceLine label={c.provenance} />{c.body}{grown && c.full ? c.full : null}</>}
         </div>
         {c.footer ? <footer className="ui-card-foot">{c.footer}</footer> : null}
       </> : null}

@@ -10,7 +10,7 @@
 import {useState} from 'react';
 import {Chip, useDrawer} from '@/components/ui';
 import {useOutsideCalls} from '@/hooks/useOutsideCalls';
-import {DEFAULT_OUTSIDE_SOURCE, OUTSIDE_LABEL, checkCall, checkView, compareView, saveCall} from './outside-calls';
+import {DEFAULT_OUTSIDE_SOURCE, OUTSIDE_LABEL, OUTSIDE_PROVENANCE, checkCall, checkView, compareView, saveCall} from './outside-calls';
 import {bestPerCall, sideTile} from './paper-board';
 import OutsideSourceField from './OutsideSourceField';
 import GlanceRows from '@/components/ui/GlanceRows';
@@ -87,7 +87,7 @@ export function useOutsideCallCards() {
   const spanBar = <div className={own.seg} role="group" aria-label="Comparison span">
     {SPANS.map(s => <button key={s.id} type="button" className="ui-btn" aria-pressed={span === s.id} onClick={() => setSpan(s.id)}>{s.label}</button>)}
   </div>;
-  const compare = {id: 'outside-compare', title: 'MarketMind vs outside calls', w: 2, urgency: 'info', chip: label, body: <section data-testid="outside-calls">
+  const compare = {id: 'outside-compare', title: 'MarketMind vs outside calls', w: 2, urgency: 'info', chip: label, provenance: OUTSIDE_PROVENANCE, body: <section data-testid="outside-calls">
     {spanBar}
     {q.error ? <p className={own.said} data-ok="no" role="alert">Outside calls unavailable: {q.error.message}</p> : null}
     {q.isPending ? <p className={own.said} role="status">Loading outside calls…</p> : null}
@@ -125,7 +125,7 @@ export function useOutsideCallCards() {
     {said ? <p className={own.said} role="status">{said}</p> : null}
   </>};
   const calls = view?.cards || [];
-  const listCard = {id: 'outside-list', title: 'Outside calls', urgency: 'info', count: view ? calls.length : null, chip: <Chip tone="dec">OUTSIDE CALL</Chip>,
+  const listCard = {id: 'outside-list', title: 'Outside calls', urgency: 'info', count: view ? calls.length : null, chip: <Chip tone="dec">OUTSIDE CALL</Chip>, provenance: OUTSIDE_PROVENANCE,
     body: !view ? <p className={own.line} title={q.error ? 'The outside calls did not answer.' : undefined}>{q.error ? 'Not available' : 'Reading the outside calls…'}</p>
       : calls.length ? <CallRows cards={calls} /> : <p className={own.line}>None in this span</p>};
   return [compare, add, listCard];

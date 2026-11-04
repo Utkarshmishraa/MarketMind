@@ -19,7 +19,13 @@ import ProcessNote, {PROCESS_TITLE} from './ProcessNote';
 import OptionWallsLine, {optionSubjectOf} from './OptionWallsLine';
 import SizeCard from './SizeCard';
 import {CardChartButton} from './DeskChart';
+import {stageLineOf} from '@/components/backtesting/idea-type-stages';
+import {provenanceLabel} from '@/lib/ui-core/provenance.js';
 import styles from './Desk.module.css';
+
+// T-2642 Part 8: where each case card's numbers come from (the one vocabulary)
+const MODELLED = provenanceLabel('MODELLED_BACKTEST', 'backtest');
+const liveOrReplay = (row, ctx) => provenanceLabel(row.test || ctx.test ? 'TEST DATA' : 'LIVE', 'market');
 
 const text = s => (typeof s === 'string' ? factValue(s) : s);
 const rows = list => list.map(r => ({key: r.key, label: factLabel(r.label), value: text(r.value), tone: r.tone || 'calm', hint: r.tip && r.tip !== r.value ? text(r.tip) : undefined}));
@@ -125,29 +131,32 @@ export function caseCards(row, ctx) {
   if (ideaCase) {
     // act now: the decision (the idea's own step facts and how it was ranked open in its drawer) and the money per lot
     const dec = byId.get('decision');
-    out.push({key: 'decision', actionable: false, card: {id: 'decision', title: V.CARD_NAMES.decision,
+    out.push({key: 'decision', actionable: false, card: {id: 'decision', title: V.CARD_NAMES.decision, provenance: liveOrReplay(row, ctx),
       chip: dec?.chip?.text ? <Chip text={text(dec.chip.text)} tone={dec.chip.tone} data-field="step-chip" /> : null,
       body: decisionBody(row, plain, dec, ctx), full: groupsBody(['alert', 'idea', 'evidence', 'decision'].map(card).filter(Boolean), score)}});
     const risk = card('risk');
-    out.push({key: 'size', card: {id: 'size', title: V.CARD_NAMES.size,
+    out.push({key: 'size', card: {id: 'size', title: V.CARD_NAMES.size, provenance: liveOrReplay(row, ctx),
       body: <SizeCard row={row} budget={ctx.budget || null} room={roomToday(ctx.riskDay)} />, full: risk ? groupsBody([risk]) : null}});
   }
   const L = T ? V.levelsCardOf(T) : null;
-  if (L) out.push({key: 'levels', card: {id: 'levels', title: V.CARD_NAMES.levels, body: levelsBody(L, row, ctx.test)}});
+  if (L) out.push({key: 'levels', card: {id: 'levels', title: V.CARD_NAMES.levels, provenance: liveOrReplay(row, ctx), body: levelsBody(L, row, ctx.test)}});
   if (row.hardToExit && Array.isArray(row.hardToExitFacts)) {
-    out.push({key: 'exit-liquidity', card: {id: 'exit-liquidity', title: 'Exit liquidity', body: <FactRows rows={rows(row.hardToExitFacts)} label="Exit liquidity" testId="thin-exit-facts" />}});
+    out.push({key: 'exit-liquidity', card: {id: 'exit-liquidity', title: 'Exit liquidity', provenance: liveOrReplay(row, ctx), body: <FactRows rows={rows(row.hardToExitFacts)} label="Exit liquidity" testId="thin-exit-facts" />}});
   }
   if (ideaCase) {
     const p = planLine(row, ctx);
     out.push({key: 'plan', card: {id: 'plan', title: V.CARD_NAMES.plan,
       body: <p className={styles.notice} data-testid="against-plan" data-state={p.state}>{p.text}</p>}});
     const head = ctx.head?.past;
-    if (head) out.push({key: 'past', card: {id: 'past', title: V.CARD_NAMES.past,
-      body: <Chip text={head.text} tone={head.tone} title={head.tip} testid="past-results" data-stale={head.stale || undefined} />}});
+    // T-2642 Part 8: the idea type's lifecycle stage beside the backtest figure (server: type_lifecycle via the monitor)
+    const stage = row.test || ctx.test ? null : stageLineOf({payload: row.src?.payload, idea: row.idea}, ctx.monitor?.queue?.proven_types?.stages);
+    if (head) out.push({key: 'past', card: {id: 'past', title: V.CARD_NAMES.past, provenance: MODELLED,
+      body: <><Chip text={head.text} tone={head.tone} title={head.tip} testid="past-results" data-stale={head.stale || undefined} />
+        {stage ? <p className={styles.notice} data-testid="idea-type-stage" data-state={stage.state || 'unknown'}>{stage.text}</p> : null}</>}});
   }
   // information: where the option's strike sits in today's chain (one line; lib/option-context.js), this idea's alerts,
   // the AI note (one sentence on the face, the whole note in the drawer)
-  if (!ctx.test && optionSubjectOf(row)) out.push({key: 'strike', card: {id: 'strike', title: V.CARD_NAMES.strike,
+  if (!ctx.test && optionSubjectOf(row)) out.push({key: 'strike', card: {id: 'strike', title: V.CARD_NAMES.strike, provenance: liveOrReplay(row, ctx),
     body: <OptionWallsLine row={row} now={ctx.now} staleAfterS={ctx.staleAfterS ?? null} learn={ctx.learn} />}});
   out.push({key: 'events', card: {id: 'events', title: V.CARD_NAMES.events, body: eventsBody(M.caseEvents(row, ctx.isAcked))}});
   // T-1082: the owner's demo switch hides the AI note card (lib/ai-visibility.js)
@@ -157,7 +166,7 @@ export function caseCards(row, ctx) {
   if (!ideaCase) {
     cards.forEach((c, i) => {
       const st = byId.get(c.id);
-      out.push({key: c.id, actionable: c.actionable, card: {id: c.id, title: c.title, chip: st.chip?.text ? <Chip text={text(st.chip.text)} tone={st.chip.tone} data-field="step-chip" /> : null,
+      out.push({key: c.id, actionable: c.actionable, card: {id: c.id, title: c.title, provenance: row.kind === 'ended' && !row.test && !ctx.test ? provenanceLabel('PAPER', 'paper') : liveOrReplay(row, ctx), chip: st.chip?.text ? <Chip text={text(st.chip.text)} tone={st.chip.tone} data-field="step-chip" /> : null,
         body: stepBody(c, st, row, ctx), full: groupsBody([{...c, face: []}], i === 0 ? score : null)}});
     });
   }

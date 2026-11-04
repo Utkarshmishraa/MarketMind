@@ -107,11 +107,21 @@ def type_key(family, side, kind) -> tuple[str, str, str]:
     return (str(family or "UNKNOWN"), str(side or "BUY").upper(), str(kind or "").upper())
 
 
+def proof_provenance(row: dict):
+    """T-2642 Part 8: the vocabulary member of one ledger row (shared.contracts.provenance, context paper) from the ONE
+    record rule (provenance.record_label, as ideas/outcome_records: an option without a recorded quote fill is MODELLED)."""
+    from shared.contracts import provenance
+    return provenance.of(provenance.record_label(row, row, None), "paper")
+
+
 def type_records(rows: list[dict]) -> dict[tuple[str, str, str], dict]:
     """T-2688: {(family, side, kind): {n, mean_net_rupees}} over the LIVE priced rows of the ledger: n priced paper
-    ideas and their mean net rupees per lot after costs (the ledger's own net_rupees_1_lot; no outcome recomputed)."""
+    ideas and their mean net rupees per lot after costs (the ledger's own net_rupees_1_lot; no outcome recomputed).
+    T-2642 Part 8: only a LIVE-DATA PAPER OUTCOME counts as proof; a MODELLED row (an option filled without a recorded
+    quote), a replay or a test row never does."""
+    from shared.contracts.provenance import counts_as_paper_proof
     groups: dict[tuple[str, str, str], list[float]] = {}
-    for r in priced_rows([r for r in rows if r["provenance"] == LIVE]):
+    for r in priced_rows([r for r in rows if r["provenance"] == LIVE and counts_as_paper_proof(proof_provenance(r))]):
         if r.get("net_rupees_1_lot") is None:
             continue
         groups.setdefault(type_key(r.get("family"), r.get("side"), r.get("kind")), []).append(float(r["net_rupees_1_lot"]))
@@ -133,7 +143,7 @@ def type_records_of(ledger: PaperLedger) -> dict[tuple[str, str, str], dict]:
         if _TYPE_CACHE.get("key") == key:
             return _TYPE_CACHE["records"]
         rows = [dict(r) for r in conn.execute(
-            "SELECT provenance, status, family, side, kind, net_r, net_rupees_1_lot FROM paper_ledger "
+            "SELECT provenance, status, family, side, kind, entry_fill_basis, net_r, net_rupees_1_lot FROM paper_ledger "
             "WHERE provenance=? AND status='CLOSED'", (LIVE,))]
     records = type_records(rows)
     _TYPE_CACHE.update(key=key, records=records)

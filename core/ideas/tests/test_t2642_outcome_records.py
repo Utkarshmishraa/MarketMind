@@ -12,6 +12,7 @@ from ideas import paper_ledger as pl
 from ideas.ideas.series import IST
 from ideas.tests.test_t236_session_outcomes import ACT, DAY, LEVELS, STOP, T1, WATCH, make, store
 from option_charges import load_costs
+from shared.contracts.provenance import record_label
 
 AFTER_CLOSE = datetime.combine(DAY, datetime.strptime("16:30", "%H:%M").time(), IST)
 CUTS = orc.load_cuts()
@@ -175,12 +176,12 @@ def test_t2642_failure_rules_need_their_fact_and_allow_several_reasons():
 
 
 def test_t2642_provenance_labels():
-    assert orc.record_provenance({"provenance": "REPLAY", "kind": "OPTION"}, None, None) == "REPLAY"
-    assert orc.record_provenance({"provenance": "SIMULATED", "kind": "OPTION"}, None, None) == "TEST"
-    assert orc.record_provenance({"provenance": "LIVE", "kind": "EQUITY"}, None, None) == "EQUITY"
-    assert orc.record_provenance({"provenance": "LIVE", "kind": "OPTION"}, {"entry_fill_basis": "TAPE"}, None) == "REAL_OPTION"
-    assert orc.record_provenance({"provenance": "LIVE", "kind": "OPTION"}, {"entry_fill_basis": "FALLBACK"}, None) == "MODELLED"
-    assert orc.record_provenance({"provenance": "LIVE", "kind": "OPTION"}, None, {"bid": 5.0, "ask": 5.2}) == "REAL_OPTION"
+    assert record_label({"provenance": "REPLAY", "kind": "OPTION"}, None, None) == "REPLAY"
+    assert record_label({"provenance": "SIMULATED", "kind": "OPTION"}, None, None) == "TEST"
+    assert record_label({"provenance": "LIVE", "kind": "EQUITY"}, None, None) == "EQUITY"
+    assert record_label({"provenance": "LIVE", "kind": "OPTION"}, {"entry_fill_basis": "TAPE"}, None) == "REAL_OPTION"
+    assert record_label({"provenance": "LIVE", "kind": "OPTION"}, {"entry_fill_basis": "FALLBACK"}, None) == "MODELLED"
+    assert record_label({"provenance": "LIVE", "kind": "OPTION"}, None, {"bid": 5.0, "ask": 5.2}) == "REAL_OPTION"
 
 
 def test_t2642_job_writes_records_and_summaries(tmp_path, monkeypatch):

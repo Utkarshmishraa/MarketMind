@@ -8,7 +8,11 @@ import rFormat from '../../lib/r-format.js';
 import {istStamp} from '../../lib/ist-format.js';
 import {cellView} from './model.js';
 
-export const OUTSIDE_LABEL = 'OUTSIDE CALL · PAPER / SIMULATED';
+import {provenanceLabel} from '../../lib/ui-core/provenance.js';
+
+// T-2642 Part 8: an outside call followed on paper over live quotes (the one vocabulary)
+export const OUTSIDE_PROVENANCE = provenanceLabel('OUTSIDE CALL / PAPER / SIMULATED', 'paper');
+export const OUTSIDE_LABEL = `OUTSIDE CALL · ${OUTSIDE_PROVENANCE}`;
 export const DEFAULT_OUTSIDE_SOURCE = 'Liquide';
 const PATH = '/api/ideas/outside-calls';
 

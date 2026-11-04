@@ -12,6 +12,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 const used = {paper: 0, outside: 0};
 vi.mock('@/hooks/useBacktest', () => ({useBacktestFamilies: () => globalThis.__families}));
 vi.mock('@/components/backtesting/ResearchLoop', () => ({useResearchLoopCard: () => null}));   // T-2733 (own test)
+vi.mock('@/components/backtesting/IdeaTypeStages', () => ({useIdeaTypeStagesCard: () => null}));   // T-2642 Part 8 (own test)
 vi.mock('@/hooks/usePaperLedger', () => ({usePaperLedger: kind => { used.paper += 1; return globalThis.__paper?.[kind] || {data: undefined, isError: false, isPending: true}; }}));
 vi.mock('@/components/desk/Monitored', () => ({useMonitoredCard: () => ({id: 'monitored', title: 'Monitored ideas', urgency: 'info'})}));   // T-2687 (own test)
 vi.mock('@/hooks/usePerformance', () => ({usePerformance: () => ({data: undefined, isError: false, isPending: true}),   // T-2642 (own test)
@@ -111,7 +112,7 @@ describe('closest to passing: the missing tests named, a have / need checklist i
   it('each failing test in figures by its kind, never a sentence; the card line names the missing tests', () => {
     const v = certChecklist(BODY);
     expect(v.state).toBe('ok');
-    expect(v.rows[0]).toMatchObject({title: 'Staged breakdown · PE', failing: 2, evidence: 'modelled option prices',
+    expect(v.rows[0]).toMatchObject({title: 'Staged breakdown · PE', failing: 2, evidence: 'MODELLED / SYNTHETIC',
       missing: 'Trades, Net per trade, Day-by-day t-score'});
     expect(v.rows[0].checks.map(c => [c.label, c.have, c.need])).toEqual([['Trades', '150', '200'], ['Net per trade', '+₹12', '+₹25+'], ['Day-by-day t-score', '1.23', 'beat 3']]);
     expect(checkFigures({kind: 'share', have: 0.42, need: 0.5})).toEqual({have: '42%', need: '50%+'});
@@ -236,7 +237,7 @@ describe('Paper: one row per family, numbers first', () => {
       'research-summary', 'outside-compare', 'outside-add', 'outside-list', 'monitored']);
     expect(html).toContain('role="group" aria-label="Score source"');
     expect(html).toContain('data-testid="day-review-link"');
-    expect(html).toContain('PAPER / SIMULATED');
+    expect(html).toContain('LIVE-DATA PAPER OUTCOME');   // T-2642 Part 8: the one vocabulary
     expect((html.match(/data-testid="paper-family-row"/g) || []).length).toBe(4);   // two on the face, the same two in the card's drawer (T-2532)
     expect(html).toContain('Mean R after costs of the scores with enough trades; a row opens every score of that idea type.');
     expect(html).not.toMatch(/Certified|Passed all tests|Results as of|Trades tested|Scores built|by idea family/);

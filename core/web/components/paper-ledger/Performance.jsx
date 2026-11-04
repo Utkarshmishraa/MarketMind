@@ -8,11 +8,14 @@ import {useEffect, useState} from 'react';
 import {Chip, useDrawer} from '@/components/ui';
 import {istStamp} from '@/lib/ist-format';
 import {usePerformance, useResearchSummary} from '@/hooks/usePerformance';
+import {provenanceLabel} from '@/lib/ui-core/provenance.js';
 import {confirmationRows, fetchOutcomeRecords, otherBlocks, recordItems, summaryLines, typeRows} from './performance-model';
 import own from '@/components/backtesting/BacktestScreens.module.css';
 
 const ROWS_IN_CARD = 6;
-const paperChip = () => <Chip tone="dec">PAPER / SIMULATED</Chip>;
+// T-2642 Part 8: the one vocabulary's label (lib/ui-core/provenance.js), on each card and in each row drawer
+const PAPER = provenanceLabel('PAPER_LIVE', 'paper');
+const paperChip = () => <Chip tone="dec">{PAPER}</Chip>;
 
 /** The outcome records behind one matrix row (the drawer), each with its chart link. */
 function RowRecords({params, row}) {
@@ -109,7 +112,7 @@ export function usePerformanceCards() {
   const view = summaryLines(summary.data);
   const matrixCard = matrix.error ? {id: 'performance', title: 'Performance by idea type', state: 'na', reason: `Performance unavailable: ${matrix.error?.message || 'Request failed'}`}
     : matrix.data?.status === 'UNAVAILABLE' ? {id: 'performance', title: 'Performance by idea type', state: 'na', reason: matrix.data.reason || 'No outcome records yet.'}
-      : {id: 'performance', title: 'Performance by idea type', w: 2, chip: paperChip(), count: rows.length || null, urgency: 'info',
+      : {id: 'performance', title: 'Performance by idea type', w: 2, provenance: PAPER, count: rows.length || null, urgency: 'info',
         body: matrix.isPending && !matrix.data ? <p className="ui-state" role="status">Loading performance…</p>
           : rows.length ? <TypeRows rows={rows.slice(0, ROWS_IN_CARD)} /> : <p className={own.line}>No idea recorded yet.</p>,
         full: rows.length > ROWS_IN_CARD ? <TypeRows rows={rows.slice(ROWS_IN_CARD)} /> : undefined,
@@ -117,10 +120,10 @@ export function usePerformanceCards() {
         detail: <>{rows.length ? <TypeRows rows={rows} /> : null}
           {others.map(o => <p key={o.key} className={own.line} data-testid={`performance-${o.key}`}><Chip tone="info">{o.label}</Chip> {o.text}</p>)}
           <p className={own.line}>{matrix.data?.note}</p></>};
-  const checkCard = {id: 'performance-checks', title: 'What each check adds', chip: paperChip(), urgency: 'info',
+  const checkCard = {id: 'performance-checks', title: 'What each check adds', provenance: PAPER, urgency: 'info',
     body: ok ? <ConfirmationRows rows={checks} /> : <p className={own.line}>{matrix.isPending ? 'Loading…' : 'No check recorded yet.'}</p>,
     footer: 'Passed vs all, same ideas'};
-  const summaryCard = {id: 'research-summary', title: 'Research summary', chip: paperChip(), urgency: 'info',
+  const summaryCard = {id: 'research-summary', title: 'Research summary', provenance: PAPER, urgency: 'info',
     body: <SummaryFace kind={kind} setKind={setKind} view={view} error={summary.error} />,
     footer: 'Built after the close', detail: <SummaryDetail view={view} />};
   return [matrixCard, checkCard, summaryCard];

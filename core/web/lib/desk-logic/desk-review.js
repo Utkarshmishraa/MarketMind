@@ -23,6 +23,10 @@
   const {sentenceMoney, signedNumber} = require('../ui-core/money.js');
   const {sessionStep} = require('../market-calendar.js');
   const {alertChartHref} = require('../alert-chart-link.js');   // Part 9: the one alert -> Charts link
+  // T-2642 Part 8: TEST rows are recorded sessions replayed: the one vocabulary's label (lib/ui-core/provenance.js)
+  const {provenanceLabel} = require('../ui-core/provenance.js');
+  const REPLAY_WORDS = provenanceLabel('TEST DATA', 'market');
+  const TEST_DATA = `TEST DATA · ${REPLAY_WORDS}`;
   // T-558 (review 9 Oct F5): the row's R / ₹ are the ACTUAL result at the idea's own exit; "if booked at T1" is a separate,
   // labelled COUNTERFACTUAL line, never mixed into what happened. Pure (tested in tests/test_t558_outcomes_honest.js).
   const fin = v => typeof v === 'number' && Number.isFinite(v);
@@ -317,15 +321,15 @@
     const day = F.sessionDay(run.session || body.session || '');
     const at = Number.isFinite(atMs) ? F.istClock(new Date(atMs).toISOString()) : '';
     const total = Number(body.rows_total);
-    if (total === 0) return `TEST DATA (SIMULATED) · the Test-a-day run of ${day} recorded no idea, so there is nothing to show. Run another recorded day on Backtest › Test a day.`;
+    if (total === 0) return `${TEST_DATA} · the Test-a-day run of ${day} recorded no idea, so there is nothing to show. Run another recorded day on Backtest › Test a day.`;
     const first = Date.parse(body.first_at || '');
     if (Number.isFinite(first) && Number.isFinite(atMs) && atMs < first) {
-      return `TEST DATA (SIMULATED) · no idea yet at ${at} IST in the run of ${day}: its first came at ${F.istClock(new Date(first).toISOString())} IST. Move the TEST time.`;
+      return `${TEST_DATA} · no idea yet at ${at} IST in the run of ${day}: its first came at ${F.istClock(new Date(first).toISOString())} IST. Move the TEST time.`;
     }
-    return `TEST DATA (SIMULATED) · at ${at} IST every idea of the run of ${day} was already decided, lapsed or ended. Move the TEST time back.`;
+    return `${TEST_DATA} · at ${at} IST every idea of the run of ${day} was already decided, lapsed or ended. Move the TEST time back.`;
   }
   /** The TEST line while the Desk shows a Test-a-day run at the slider time. */
-  const testDayBanner = (run, atMs) => `TEST DATA · Test a day of ${run.session} at ${F.istClock(new Date(atMs).toISOString())} IST (SIMULATED) · never forwarded, never approvable · press Live to return`;
+  const testDayBanner = (run, atMs) => `TEST DATA · Test a day of ${run.session} at ${F.istClock(new Date(atMs).toISOString())} IST (${REPLAY_WORDS}) · never forwarded, never approvable · press Live to return`;
 
   // ── T-1607: Day replay (POST /replay/kite), one set of rules for both Desks (replay-view.js and the React Desk) ─────
   const REPLAY_TFS = Object.freeze([[5, '5m'], [15, '15m'], [60, '1h']]);
