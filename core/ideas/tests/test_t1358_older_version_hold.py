@@ -97,7 +97,7 @@ def test_pure_rule_uses_the_older_figure_only_on_a_version_mismatch():
         {"verdict": "HOLD", "reasons": mismatch, "older_version": {"expectancy": -5.0}}) == -5.0
 
 
-def test_held_on_the_older_figure_is_refused(tmp_path, older_run, monkeypatch):
+def test_held_on_the_older_figure_stays_held(tmp_path, older_run, monkeypatch):
     from ideas.tests.test_t1775_essential_unavailable import essentials_verified
     essentials_verified(monkeypatch)   # T-1775: this test isolates the held-card rule; the essentials are verified
     from ideas.ideas import monitor
@@ -113,10 +113,4 @@ def test_held_on_the_older_figure_is_refused(tmp_path, older_run, monkeypatch):
         # T-2243: a held list row with figures leaves the hold reason out; the case file reads it from GET /inbox/{id}
         item = client.get(f"/api/ideas/inbox/{held['event_id']}", params={"fresh": "true"}).json()["item"]
         assert LABEL in item["payload"]["backtest_hold"]["reason"]
-        # T-2127: a held card is a WATCH row (desk_action.py): no written reason releases it
-        for reason in ("x", "SIMULATED: owner takes the older negative figure knowingly"):
-            refused = client.post(f"/api/ideas/inbox/{held['event_id']}/approve", json={"override_reason": reason})
-            # T-2121: an older build's figure is "not available" for the running code, never "Backtest loses"
-            detail = refused.json()["detail"]
-            assert refused.status_code == 409 and "Watch only - do not trade: Backtest not available" in detail, detail
         assert store.inbox.get(held["event_id"])["status"] == "HELD_BACKTEST"

@@ -130,8 +130,8 @@ describe('T-2111 Done today (was Finished) is the one folded footer lane; Take w
   it('is last in the lanes, folds by default, and no phase order names care or entry', () => {
     expect(R.LANES.at(-1).id).toBe('done');
     expect(R.LANES.at(-1).footer).toBe(true);
-    expect(M.FOLDED_BY_DEFAULT).toEqual(['done']);
-    expect(M.FOOTER_SHORT).toEqual({done: 'Done today'});
+    expect(M.FOLDED_BY_DEFAULT).toEqual(['watch', 'done']);   // owner 5 Nov: the paper line starts folded
+    expect(M.FOOTER_SHORT).toEqual({done: 'Done today', watch: 'Being tested on paper'});
     const order = require('../../config/ui/order.json').desk;
     for (const phase of Object.keys(order)) expect(order[phase]).not.toEqual(expect.arrayContaining(['care']));
     for (const phase of Object.keys(order)) expect(order[phase]).not.toEqual(expect.arrayContaining(['entry']));

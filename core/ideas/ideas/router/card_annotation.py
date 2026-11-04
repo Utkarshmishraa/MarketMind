@@ -1,6 +1,6 @@
 """The one card annotation of the ideas router: risk gate, approval, liquidity, sizing and card facts (T-2146: moved
 out of ideas/router.py build_router unchanged). build(ctx) defines it on the router's shared state and puts
-annotate_gate, approval_decision and desk_watch_reason on ctx for the route groups."""
+annotate_gate and approval_decision on ctx for the route groups."""
 from __future__ import annotations
 
 import asyncio
@@ -188,17 +188,6 @@ def build(ctx: SimpleNamespace) -> None:
             return (f"No fresh live price for {name} ({why}): a stock idea is approved only after its "
                     "live price is checked against the card's entry and stop. Try again in a minute, in market hours.")
         return None
-
-    def desk_watch_reason(item: dict, gate: dict) -> str | None:
-        """T-2127: the card's watch_reason from the Desk's one take-or-watch rule (desk_action.verdict), None for TAKE.
-        The queue lane the rule needs is the monitor's own (monitor.queue_kind: a watchlist / index plan is "watch"; a
-        risk.yaml not_approvable_events notice is "notices"; a held card is judged by its status)."""
-        from ideas.ideas import desk_action, monitor
-        event_type = (item.get("payload") or {}).get("event_type")
-        lane = ("watch" if monitor.queue_kind(item, {"entry_events": set(gate.get("entry_events") or [])}) == "watch"
-                else "notices" if event_type in set(gate.get("not_approvable_events") or []) else "items")
-        out = desk_action.verdict(item, lane)
-        return None if out.get("desk_action") == desk_action.TAKE else str(out.get("watch_reason") or "not ready to take")
 
     def approval_decision(item: dict, gate: dict, mode: str, config_ok: bool,
                           backtest_policy: dict | None = None, live_gate_version: str | None = None) -> dict:
@@ -894,4 +883,3 @@ def build(ctx: SimpleNamespace) -> None:
 
     ctx.annotate_gate = annotate_gate
     ctx.approval_decision = approval_decision
-    ctx.desk_watch_reason = desk_watch_reason

@@ -97,7 +97,7 @@ def _wait(check, seconds: float = 10.0):
     raise AssertionError("condition not met in time")
 
 
-def test_approved_rows_are_never_forwarded_even_with_the_retired_switch_on(tmp_path, monkeypatch, orchestrator_imports):
+def test_tracker_rows_are_never_forwarded_even_with_the_retired_switch_on(tmp_path, monkeypatch, orchestrator_imports):
     import httpx
     from fastapi.testclient import TestClient
 
@@ -126,7 +126,8 @@ def test_approved_rows_are_never_forwarded_even_with_the_retired_switch_on(tmp_p
         inbox = lambda: {i["event_id"]: i for i in client.get("/api/ideas/inbox").json()["items"]}  # noqa: E731
         assert "forwarding_enabled" not in client.get("/api/ideas/inbox").json()   # no switch to report
         assert client.post("/api/ideas/inbox/events", json=event).json()["inbox_status"] == "PENDING_APPROVAL"
-        assert client.post(f"/api/ideas/inbox/{event['event_id']}/approve").json()["status"] == "APPROVED"
+        # owner 5 Nov 2026: no approve route (the Desk lists verified ideas; every idea is tested on paper)
+        assert client.post(f"/api/ideas/inbox/{event['event_id']}/approve").status_code == 404
         row = _wait(lambda: inbox().get(event["event_id"]))
         assert "forward_status" not in row and "forwarded_at" not in row   # retired columns are not served
         assert "forward_approved" not in client.app.state.supervisor.states()

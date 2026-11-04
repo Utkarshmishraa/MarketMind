@@ -28,7 +28,7 @@ describe('T-2114 folds are remembered per viewer', () => {
     expect(readFold(junk, 'trades', 'lane-open', true)).toBe(true);
   });
   it('Desk defaults: My trades and Ready to take open; Finished folded; on a phone Watch only folded too', () => {
-    expect(M.FOLDED_BY_DEFAULT).toEqual(['done']);
+    expect(M.FOLDED_BY_DEFAULT).toEqual(['watch', 'done']);   // owner 5 Nov: the paper line starts folded
     expect(M.FOLDED_ON_PHONE).toEqual(['watch', 'done']);
     for (const list of [M.FOLDED_BY_DEFAULT, M.FOLDED_ON_PHONE]) expect(list).not.toContain('active');
     expect(M.FOLDED_ON_PHONE).not.toContain('decide');

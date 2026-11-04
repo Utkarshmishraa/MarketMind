@@ -319,7 +319,7 @@
   // the act-now facts ride on the level cells; the guard / chase sentences under it; line 2: age, symbol, Kite, quick view,
   // why?, the measured edge and the decision. Words and figures only from the model and the ticket (T); nothing new.
   const WARN_RANK=t=>(/PAST SL/.test(t)?0:/weak|R:R/i.test(t)?1:/HARD TO EXIT/.test(t)?2:/HELD/.test(t)?3:/CONFLICT/.test(t)?4:/Price ran/.test(t)?5:6);
-  const KIND_LABEL={ended:'Ended today · read-only',waiting:'Approved idea · waiting for your entry',idea:'Idea to approve',pick:"Today's pick",observed:'Observed signal',watch:'Index watch',approaching:'Paper idea (approaching)',closed:'Closed today',decided:'Decided today'};
+  const KIND_LABEL={ended:'Ended today · read-only',waiting:'Approved idea · waiting for your entry',idea:'Idea',pick:"Today's pick",observed:'Observed signal',watch:'Index watch',approaching:'Paper idea (approaching)',closed:'Closed today',decided:'Decided today'};
   const kindLabel=row=>row.kindLabel||KIND_LABEL[row.kind]||String(row.kind||'').replaceAll('_',' ');
   function caseHead(row,steps,T,src,ctx){
     const c0=ctx||{},now=c0.now,phase=c0.phase||M.phaseOf(src&&src.session,src&&src.dayPolicy,now);
@@ -359,7 +359,7 @@
     const pr=isIdea||row.kind==='waiting'?M.pastResults(s,bt):null;
     const past=pr?{text:pr.text,tone:pr.tone,stale:pr.stale,tip:[pr.tip,fe&&fe.tip,basisTip].filter(Boolean).join('\n'),label:`${pr.text}. ${basisTip}.`}:null;
     const na=(steps||[]).filter(x=>x.na);
-    const naChip=na.length&&['pick','observed','watch','approaching'].includes(row.kind)?{text:'Not takeable now',tip:F.naLine(na,row.kind)}:null;
+    const naChip=na.length&&['pick','observed','watch','approaching'].includes(row.kind)?{text:'Being tested on paper',tip:F.naLine(na,row.kind)}:null;
     // T-2507 (design 8.1): the header keeps the stop and how far the price is from it; entry, targets and the price now
     // are the Trade levels card's. An approaching idea (no stop yet) says how far its trigger is; an index watch shows
     // its two levels.
@@ -498,7 +498,7 @@
   }
   // T-2507 B2 (lead, 31 Oct 2026): the phone's tabs are the Desk's lanes, one each (Ready, Not takeable now, Done today);
   // your open trades are on Trades. A tab says its lane's words and count.
-  const PHONE_TABS=Object.freeze([['decide','Ready'],['watch','Not takeable now'],['done','Done today']]);
+  const PHONE_TABS=Object.freeze([['decide','Ready - verified'],['watch','Being tested on paper'],['done','Done today']]);
   const phoneTabOf=laneId=>laneId;
   function phoneTabCounts(lanes){
     const n=Object.fromEntries(PHONE_TABS.map(([id])=>[id,0]));
@@ -512,7 +512,7 @@
   // card's drawer since T-2507, so the old step numbers 1-7 named cards an idea's case no longer draws)
   const KEY_HELP=Object.freeze([['j / ↓, k / ↑','next / previous row'],['Enter','into the case file'],['1 … 9',"bring the case file's card in that place into view (flash): 1 is the first card shown"],['Esc','clear the flash · back to the list · close the chart or a popover'],
     ['a','acknowledge the selected row\'s alert'],['Shift+A','acknowledge all ACTION alerts (never CRITICAL)'],['s','snooze the selected ACTION alert 15 min (never CRITICAL)'],
-    ['c','copy the Kite symbol'],['f','open the chart (reference only)'],['g then 1-3','jump to a section: 1 Ready, 2 Not takeable now, 3 Done today'],['?','this sheet']]);
+    ['c','copy the Kite symbol'],['f','open the chart (reference only)'],['g then 1-3','jump to a section: 1 Ready - verified, 2 Being tested on paper, 3 Done today'],['?','this sheet']]);
   const SNOOZE_KEY_MIN=15;
   const typingIn=t=>Boolean(t&&(/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName||'')||t.isContentEditable));
   function deskKeyOf(k,gPending){

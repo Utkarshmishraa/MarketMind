@@ -5,7 +5,7 @@ import json
 import pytest
 
 from ideas.ideas import risk_gate
-from ideas.tests.test_t362_fail_closed import app, seed, approve, OVERRIDE
+from ideas.tests.test_t362_fail_closed import app, seed, verify, OVERRIDE
 
 
 @pytest.fixture(autouse=True)
@@ -24,7 +24,7 @@ def enforce_policy(monkeypatch):
 def test_written_risk_override_cannot_release_missing_strategy_evidence(app):
     c, store, _ = app
     seed(store, 'uncertified', eligibility=False)
-    reply = approve(c, 'uncertified', OVERRIDE)
+    reply = verify(c, 'uncertified', OVERRIDE)
     assert reply.status_code == 409
     assert 'eligib' in reply.json()['detail'].lower()
     assert store.inbox.get('uncertified')['status'] == 'PENDING_APPROVAL'
@@ -40,7 +40,7 @@ def test_eligible_record_for_obsolete_configuration_cannot_be_approved(app):
     with store.connect() as conn:
         conn.execute('UPDATE notification_inbox SET payload_json=? WHERE event_id=?',
                      (json.dumps(payload), 'obsolete'))
-    reply = approve(c, 'obsolete', OVERRIDE)
+    reply = verify(c, 'obsolete', OVERRIDE)
     assert reply.status_code == 409
     assert 'configuration' in reply.json()['detail'].lower()
 
@@ -52,7 +52,7 @@ def test_unreadable_live_gate_version_fails_closed(app, monkeypatch):
     def unavailable():
         raise OSError('SYNTHETIC config read failure')
     monkeypatch.setattr(gate_store, 'gate_config_version', unavailable)
-    reply = approve(c, 'unreadable-version', OVERRIDE)
+    reply = verify(c, 'unreadable-version', OVERRIDE)
     assert reply.status_code == 409
     assert 'configuration' in reply.json()['detail'].lower()
     assert store.inbox.get('unreadable-version')['status'] == 'PENDING_APPROVAL'

@@ -26,7 +26,6 @@ from ideas.tests.test_backtest_gate_enforce import set_mode
 from ideas.tests.test_runtime import make_settings
 from ideas.tests.test_t1357_negative_expectancy_hold import by_key, cells, negative_store, scenario  # noqa: F401
 
-REASON = "SIMULATED: owner takes the negative family knowingly"
 WINDOW = "held card's window passed (age (30 min after new idea))"
 
 
@@ -72,8 +71,6 @@ def test_the_same_held_entry_after_the_window_is_refused_and_stays_held(tmp_path
         approval = case_file(client, held["event_id"])["approval"]
         assert approval["state"] == "REFUSED", approval
         assert any(n.startswith(WINDOW) for n in approval["never"]), approval["never"]
-        r = client.post(f"/api/ideas/inbox/{held['event_id']}/approve", json={"override_reason": REASON})
-        assert r.status_code == 409 and WINDOW in r.text, r.text
     # nothing was rewritten: the row is still held, so the held paper track and the day review still see it as held
     assert store.inbox.get(held["event_id"])["status"] == "HELD_BACKTEST"
     assert "neg1" in held_track.held_ideas(store, ["neg1"])
@@ -102,8 +99,6 @@ def test_held_exit_notices_are_never_approvable(tmp_path, cells, monkeypatch):  
         assert approval["state"] == "REFUSED", approval
         assert "STOP_HIT is a notice of a held idea, not an entry: it cannot be approved" in approval["never"]
         assert not any(o.startswith(HELD_PREFIX) for o in approval["override"])
-        r = client.post(f"/api/ideas/inbox/{notice['event_id']}/approve", json={"override_reason": REASON})
-        assert r.status_code == 409 and "not an entry" in r.text, r.text
 
 
 def test_out_of_window_held_rows_list_in_the_light_shape(tmp_path, cells, monkeypatch):  # noqa: F811

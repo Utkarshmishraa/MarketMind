@@ -91,16 +91,16 @@ test('idea to approve: Checks PASS, Backtest n= with UNPROVEN, 1 lot loses ... R
   assert.match(fact(by(st, 'idea'), 'Stop'), /^80\.00 · −₹1,300(\.00)?\/lot$/);   // T-887: no R against a personal 1R
   assert.equal(fact(by(st, 'idea'), 'Targets'), 'T1 130.00 · T2 150.00');
   assert.deepEqual(by(st, 'idea').ladder, {unit: 'premium', entry: 100, stop: 80, targets: [130, 150], ltp: null, ltpLabel: null});
-  assert.equal(fact(by(st, 'decision'), 'Status'), 'YOUR DECISION');
-  assert.equal(by(st, 'decision').actions.map(a => a.id).join(), 'approve,reject', 'the decision buttons stay on step 5 (the header mirrors them)');
+  assert.equal(fact(by(st, 'decision'), 'Status'), 'READY - VERIFIED');
+  assert.deepEqual(by(st, 'decision').actions, [], 'owner 5 Nov 2026: no Monitor / Reject buttons');
   assert.equal(by(st, 'trade').chipOnly, true); assert.equal(by(st, 'trade').chipText, 'My trade · not entered');
   assert.equal(by(st, 'outcome').chipOnly, true); assert.equal(by(st, 'outcome').chipText, 'Outcome · written at the close');
 });
 
 test('a BLOCKED idea: step 5 says why in a short fact (watch only, T-2111); a waiting row: approved time and the lapse', () => {
   const b = steps('q:25200');
-  assert.equal(fact(by(b, 'decision'), 'Status'), 'BLOCKED');
-  assert.equal(fact(by(b, 'decision'), 'Why'), 'watch only: Hard to exit: spread wide');
+  assert.equal(fact(by(b, 'decision'), 'Status'), 'BEING TESTED ON PAPER');
+  assert.equal(fact(by(b, 'decision'), 'Why'), 'Hard to exit: spread wide');
   const w = steps('wait:w1');
   assert.equal(fact(by(w, 'decision'), 'Approved'), '11:10');
   assert.equal(fact(by(w, 'trade'), 'Status'), 'NOT ENTERED');

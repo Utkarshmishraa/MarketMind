@@ -289,15 +289,9 @@ def client(tmp_path, monkeypatch):
         yield c, store, tracker
 
 
-def test_approve_enter_unlink_skip_over_http(client, monkeypatch):
-    take_ready(monkeypatch)
+def test_enter_unlink_skip_over_http(client):
     c, store, tracker = client
-    created = store.save_ideas([make_idea("a", "X26OCT100CE", 1)])
-    event_id = created[0]["event_id"]
-    approved = c.post(f"/api/ideas/inbox/{event_id}/approve",
-                      json={"override_reason": "SIMULATED: test approval of a blocked idea"})
-    assert approved.status_code == 200, approved.text
-    link = approved.json()["link"]
+    link = approve(store, make_idea("a", "X26OCT100CE", 1), "10:05")   # a stored approval's waiting link
     assert link["state"] == "WAITING_ENTRY"
     tracker.items = [position("mine", "Z26OCT100CE", "10:04"), position("gone", "X26OCT100CE", "10:04",
                                                                          status="CLOSED")]

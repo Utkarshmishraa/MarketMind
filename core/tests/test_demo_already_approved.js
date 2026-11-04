@@ -27,7 +27,7 @@ test('an entry row of an idea already approved is not approvable and says why', 
   const act = rows.find(r => r.key === 'q:ACT');
   assert.equal(act.approvable, false);
   assert.equal(act.chip.text, 'APPROVED');
-  assert.equal(act.approval.reason, 'Not takeable now: Already approved at 10:10: this is its update, not a second trade.');
+  assert.equal(act.approval.reason, 'Being tested on paper: Already approved at 10:10: this is its update, not a second trade.');
   assert.notEqual(act.tier, 'decide');
   assert.equal(rows.find(r => r.key === 'q:NEW').approvable, true);   // an unrelated idea is unaffected
 });

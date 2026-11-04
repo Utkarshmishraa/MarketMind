@@ -1,6 +1,7 @@
 'use client';
-// T-1574: the Desk's list column in React, in two sections, Options then Stocks (equity) (T-2009), each with Ready,
-// Not takeable now, then the footer section Done today (folded by default; T-2111 lanes). T-2507 B2: your open trades are
+// T-1574: the Desk's list column in React, in two sections, Options then Stocks (equity) (T-2009), each with Ready -
+// verified, the folded line Being tested on paper (owner 5 Nov 2026: read-only, one line per idea with its reason), then
+// the footer section Done today (folded by default; T-2111 lanes). T-2507 B2: your open trades are
 // on Trades; the list's one line about them links there. Rows, lanes, their order and every word come from the
 // Desk's model (desk-model.js buildDesk lanes, rowView, entryLaneView); this file only draws them. Selecting a row never
 // reorders the list.
@@ -69,6 +70,23 @@ export function DeskRow({row, asset = null, selected, flash = false, glossary, o
     </button>
   );
 }
+
+/** Owner 5 Nov 2026 ("everything else is tracked automatically on paper"): one read-only line per idea being tested on
+ *  paper, its name and the one reason it is not verified (the server's watch_reason). No buttons on the line; selecting
+ *  it opens its case (read-only facts). */
+export function PaperRow({row, selected, onSelect}) {
+  const reason = (row.desk && row.desk.reason) || row.chip?.text || 'not verified yet';
+  return (
+    <button type="button" className={`ui-side-item ${styles.row}`} role="option" data-key={row.key} {...sideActive(selected, 'selected')}
+      data-dim="true" data-paper="true" data-testid="desk-row" aria-label={`${row.name} · being tested on paper: ${reason}`} onClick={() => onSelect(row.key)}>
+      <span className={styles.rname} title={row.name} data-field="name">{row.name}</span>
+      <span className={styles.rsub}><span className={styles.rwait} data-testid="paper-reason">{reason}</span></span>
+    </button>
+  );
+}
+
+/** "Being tested on paper: 3 ideas ›" (the folded paper line's head). */
+export const paperHead = n => `Being tested on paper: ${n} idea${n === 1 ? '' : 's'} ›`;
 
 /**
  * T-2114 (owner 28-29 Oct): every lane of both sections (Options, Stocks) and each section itself folds, remembered per
@@ -141,7 +159,8 @@ export default function DeskList({desk, selected, flash = null, glossary, onSele
     const ev = lane.id === 'watch' ? M.watchLaneView(rows, {bp, phone, all: entryAll}) : null;
     if (ev) rows = rows.slice(0, ev.shown);
     const foldedAlerts = folded ? lane.rows.filter(r => (r.alerts || []).some(g => needsYou(g, isAcked(g)))).length : 0;
-    const title = folded ? M.FOOTER_SHORT[lane.id] || lane.title : lane.title;
+    const paper = lane.id === 'watch';
+    const title = paper ? paperHead(lane.total) : folded ? M.FOOTER_SHORT[lane.id] || lane.title : lane.title;
     const count = `${lane.total}${lane.historyCapped ? ' · newest 200 shown' : ''}${foldedAlerts ? ` · ${foldedAlerts} alert${foldedAlerts === 1 ? '' : 's'}` : ''}`;
     const nBelow = below[`${sec.id}:${lane.id}`];
     const fresh = newSince(lane.rows.map(r => r && r.sortAt), since).text;   // T-2507: new since your last look (lib/alert-view.js)
@@ -149,7 +168,7 @@ export default function DeskList({desk, selected, flash = null, glossary, onSele
       // T-1645 (axe aria-required-children): one listbox per lane holding only its row options; heads and notes sit outside it
       <section key={lane.id} className={styles.lane} data-lane={lane.id} data-urgency={topUrgency(lane.rows.map(rowUrgency))} data-folded={folded || undefined} aria-label={`${sec.title} · ${lane.title}`}>
         {/* T-2114: every lane folds; folded it still shows its count and the newest row's time */}
-        <SideHead open={!folded} onToggle={() => setFold(fkey, folded)} title={lane.title} foldedTitle={title} count={count} foldCount={null}
+        <SideHead open={!folded} onToggle={() => setFold(fkey, folded)} title={paper ? title : lane.title} foldedTitle={title} count={paper ? (foldedAlerts ? `${foldedAlerts} alert${foldedAlerts === 1 ? '' : 's'}` : null) : count} foldCount={null}
           newest={newestTime(lane.rows.map(r => r.sortAt))} testid="desk-lane-head"
           extra={fresh ? <span className="ui-side-count" data-testid="lane-new-since">{fresh}</span> : null} />
         {lane.note ? <p className={styles.lanesum} data-testid="lane-note">{lane.note}</p> : null}
@@ -158,7 +177,8 @@ export default function DeskList({desk, selected, flash = null, glossary, onSele
           {ev && !ev.hidden ? <button type="button" className="ui-btn" aria-expanded={ev.expanded} data-testid="watch-more" onClick={() => setEntryAll(a => !a)}>{ev.head}</button> : null}
           {!lane.rows.length ? <p className={styles.laneempty}>{lane.empty}</p> : null}
           {rows.length ? <div className={styles.lanerows} role="listbox" aria-label={`${sec.title} · ${lane.title}`}>
-            {rows.map(r => <DeskRow key={r.key} row={r} asset={sec.label} selected={selected === r.key} flash={flash === r.key} glossary={glossary} onSelect={pick} />)}</div> : null}
+            {rows.map(r => (paper ? <PaperRow key={r.key} row={r} selected={selected === r.key} onSelect={pick} />
+              : <DeskRow key={r.key} row={r} asset={sec.label} selected={selected === r.key} flash={flash === r.key} glossary={glossary} onSelect={pick} />))}</div> : null}
           {first && lane.more ? <p className={styles.lanebelow}>+{lane.more} more (older)</p> : null}
           {nBelow ? <p className={styles.lanebelow} data-testid="list-below">{V.belowText(rows.length - nBelow, rows.length, nBelow)}</p> : null}
           {first && laneFoot ? laneFoot(lanes.find(l => l.id === lane.id)) : null}

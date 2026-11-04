@@ -212,7 +212,7 @@
     const unit = o.unitWord || (o.option ? 'unit' : 'share');
     const status = String(o.status || '').toUpperCase();
     const triggered = status === 'TRIGGERED';
-    const lead = o.lead || (triggered ? 'Triggered' : 'Not takeable now');
+    const lead = o.lead || (triggered ? 'Triggered' : 'Being tested on paper');
     const levels = `${num(o.stop) ? `a stop at ${rs(o.stop)}${num(risk) ? ` (${rs(risk)} ${stopSide}, risk per ${unit})` : ''}` : `a stop ${UNK}`}${t.length ? ` and a first target at ${rs(t[0])}` : ''}`;
     const tail = o.tail || (triggered ? 'Tracked on paper; nothing to approve.' : 'Nothing to approve now.');
     const sentence = !num(trig) ? `${lead}: the trigger price of ${name} is ${UNK}. ${tail}`

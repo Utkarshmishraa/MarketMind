@@ -63,7 +63,7 @@ def test_switch_off_restores_option_alerts(monkeypatch):
     assert fact is not None and fact.severity == "action"
 
 
-def test_option_idea_stored_tracked_and_approve_refused(tmp_path, cells, monkeypatch):   # noqa: F811
+def test_option_idea_stored_tracked_and_never_takeable(tmp_path, cells, monkeypatch):   # noqa: F811
     from ideas.ideas import monitor
     monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 1, 10, 55, tzinfo=IST))
     set_mode(monkeypatch, "advisory")
@@ -79,9 +79,6 @@ def test_option_idea_stored_tracked_and_approve_refused(tmp_path, cells, monkeyp
         item = r.json()["item"]
         assert item["approval"]["state"] == "REFUSED" and item["approval"]["never"][0] == paper_only.REASON
         assert item["paper_only"]["label"] == "PAPER ONLY"
-        refused = client.post(f"/api/ideas/inbox/{good['event_id']}/approve",
-                              json={"override_reason": "SIMULATED: trying to take a paper-only option idea"})
-        assert refused.status_code >= 400 and paper_only.REASON in refused.text, refused.text
         assert store.inbox.get(good["event_id"])["status"] == "PENDING_APPROVAL"
 
 

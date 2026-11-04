@@ -9,7 +9,7 @@ import asyncio
 from datetime import timedelta
 
 from ideas.ideas import liquidity
-from ideas.tests.test_t362_fail_closed import NOW, OVERRIDE, app, approve, card, seed  # noqa: F401 (fixture)
+from ideas.tests.test_t362_fail_closed import NOW, OVERRIDE, app, verify, card, seed  # noqa: F401 (fixture)
 
 
 def stock(store, eid):
@@ -42,7 +42,7 @@ def test_no_live_price_refuses_with_plain_words_even_with_a_reason(app, monkeypa
     price(monkeypatch, None)
     stock(store, "none")
     for body in (None, OVERRIDE):
-        refused = approve(client, "none", body)
+        refused = verify(client, "none", body)
         detail = refused.json()["detail"]
         assert refused.status_code == 409
         assert "No fresh live price for XYZ (no live price was returned for it)" in detail
@@ -54,10 +54,10 @@ def test_a_stale_price_or_one_through_the_stop_is_never_approvable(app, monkeypa
     client, store, _ = app
     price(monkeypatch, 100.5, age_s=300)                  # 5 min old: beyond ideas.yaml max_quote_age_seconds
     stock(store, "stale")
-    assert "stale" in approve(client, "stale", OVERRIDE).json()["detail"]
+    assert "stale" in verify(client, "stale", OVERRIDE).json()["detail"]
     price(monkeypatch, 96.0)                              # already through the stop 97
     stock(store, "void")
-    refused = approve(client, "void", OVERRIDE)
+    refused = verify(client, "void", OVERRIDE)
     assert refused.status_code == 409 and "has moved away from this card" in refused.json()["detail"]
 
 

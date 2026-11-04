@@ -119,11 +119,9 @@ def test_personal_events_are_alert_only_and_never_pending(tmp_path, pinned):
         assert row["payload"]["avg_price"] == 10.0 and row["payload"]["contract"]["label"] == "X OCT 100 CE"  # T-218
         assert "forward_status" not in row and row["decision_note"].startswith("T-229")
         assert client.get("/api/ideas/inbox", params={"view": "queue"}).json()["items"] == []
-        refused = client.post("/api/ideas/inbox/p1/approve", json={})
-        assert refused.status_code == 409 and "ALERT_ONLY" in refused.json()["detail"]
 
 
-def test_queue_is_oldest_first_and_lapsed_items_cannot_be_approved(tmp_path, pinned):
+def test_queue_is_oldest_first_and_expired_items_lapse(tmp_path, pinned):
     settings = make_settings(tmp_path / "o.sqlite3", insight=False)
     store = IdeaStore(settings.database_path, "LIVE")
     store.initialize()
@@ -140,8 +138,8 @@ def test_queue_is_oldest_first_and_lapsed_items_cannot_be_approved(tmp_path, pin
         assert lapsed["status"] == "LAPSED" and lapsed["decision_note"] == "lapsed: age (30 min after activated)"
         assert lapsed["history"][-1]["from"] == "PENDING_APPROVAL" and lapsed["history"][-1]["to"] == "LAPSED"
         pinned(ist(DAY, "15:00"))
-        refused = client.post("/api/ideas/inbox/early/approve", json={})
-        assert refused.status_code == 409 and refused.json()["detail"].startswith("Lapsed: idea expired")
+        # the lapse check (also run before a link is adopted) stores the lapse with its reason
+        assert monitor.check_before_approval(store, "early").startswith("idea expired")
         assert store.inbox.get("early")["status"] == "LAPSED"
     # reversible: restore puts it back (history kept); the next sweep applies the rules again
     assert store.inbox.restore("early") and store.inbox.get("early")["status"] == "PENDING_APPROVAL"

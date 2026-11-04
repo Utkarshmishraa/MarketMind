@@ -80,7 +80,7 @@ describe('desk-view.js: TEST data, the daily cap and the flood line', () => {
   // T-2507 B2 (lead, 31 Oct 2026): one tab per Desk lane; your open trades are on Trades. Old code: a 'Trades' tab first.
   it('the phone tabs: one per Desk lane, named and counted with the lane words; no trades tab', () => {
     const lanes = [{id: 'decide', total: 3}, {id: 'watch', total: 2}, {id: 'done', total: 5}];
-    expect(V.phoneTabCounts(lanes).map(t => t.text)).toEqual(['Ready 3', 'Not takeable now 2', 'Done today 5']);
+    expect(V.phoneTabCounts(lanes).map(t => t.text)).toEqual(['Ready - verified 3', 'Being tested on paper 2', 'Done today 5']);
     expect(V.PHONE_TABS.map(([id]) => id)).toEqual(['decide', 'watch', 'done']);
     expect(V.phoneTabOf('watch')).toBe('watch');
   });

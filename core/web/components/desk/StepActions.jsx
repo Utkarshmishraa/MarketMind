@@ -1,7 +1,7 @@
 'use client';
 // T-1574: one case step's buttons (desk-model.js caseSteps `actions`), wired to the old Desk's endpoints through
-// useDeskActions: Monitor this idea / Reject (recorded only, T-1184; T-2138: no written-reason approval any more),
-// Acknowledge / Snooze, I took this (link the position you bought in Kite) / Skip, Open the idea.
+// useDeskActions: Acknowledge / Snooze, I took this (link the position you bought in Kite) / Skip, Open the idea.
+// Owner 5 Nov 2026: no Monitor / Reject (a verified idea is on the Desk; every idea is tested on paper automatically).
 // Nothing here places, modifies or cancels an order.
 import {useState} from 'react';
 import {F} from './desk-core';
@@ -17,8 +17,6 @@ export default function StepActions({step, row, actions, monitor, onOpenIdea}) {
   const group = id => (row.alerts || []).find(g => g.id === id);
   const button = act => {
     switch (act.id) {
-      case 'approve': return <button type="button" className={`ui-btn ${styles.pri}`} title={act.title} onClick={() => actions.decide(act.item, 'approve')}>{act.label || 'Monitor this idea'}</button>;
-      case 'reject': return <button type="button" className={`ui-btn ${styles.neg}`} onClick={() => actions.decide(act.item, 'reject')}>Reject</button>;
       case 'ack': return <button type="button" className="ui-btn" onClick={() => actions.ack(group(act.group), row)}>{act.label || 'Acknowledge alert'}</button>;
       case 'snooze': return <button type="button" className="ui-btn" onClick={() => actions.snooze(group(act.group), act.minutes, row)}>{act.label || 'Remind me later'}</button>;
       case 'open-idea': return <button type="button" className="ui-btn" title="Select the original idea" onClick={() => onOpenIdea?.(act.ideaId)}>{act.label || 'Open original idea'}</button>;

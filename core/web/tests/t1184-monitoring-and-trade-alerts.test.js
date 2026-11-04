@@ -26,7 +26,7 @@ describe('approval reads Monitoring on the Desk', () => {
     expect(row.sub).toMatch(/monitoring since 11:10/);
     expect(JSON.stringify(row)).not.toMatch(/BUY NOW|your buy/i);
   });
-  it('the approve button is "Monitor this idea" and says it is no order and not your trade', () => {
+  it('owner 5 Nov 2026: a verified card has no Monitor / Reject button; its verdict says why, nothing is ordered', () => {
     const item = {event_id: 'E1', status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', segment: 'FNO', event_at: at(2),
       payload: {symbol: 'NIFTY', event_type: 'NEW_IDEA', price: 100, idea_id: 'i2', contract: {tradingsymbol: 'NIFTY26O2725200CE', option_type: 'CE', lot_size: 65},
         detail: {stop: 80, targets: [130]}}, risk_gate: {verdict: 'PASS', checks: []}, desk_action: 'TAKE'};   // T-2111: only a TAKE card is approvable
@@ -34,10 +34,9 @@ describe('approval reads Monitoring on the Desk', () => {
     const desk = M.buildDesk(s, {now: NOW});
     const row = desk.rows.find(r => r.kind === 'idea');
     const decision = M.caseSteps(row, s, {now: NOW}).find(x => x.id === 'decision');
-    const approve = decision.actions.find(a => a.id === 'approve');
-    expect(approve.label).toBe('Monitor this idea');
-    expect(approve.title).toMatch(/monitors this alert/);
-    expect(approve.title).toMatch(/no order is placed, it is not a trade of yours and the gates still apply/);
+    expect(decision.actions).toEqual([]);
+    expect(decision.chip.text).toBe('READY - VERIFIED');
+    expect(decision.notes.join(' ')).toMatch(/nothing is ordered and there is nothing to approve/);
     expect(JSON.stringify(decision)).not.toMatch(/Track this trade|your buy/);
   });
 });

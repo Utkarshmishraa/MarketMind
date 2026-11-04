@@ -18,12 +18,11 @@ from ideas.ideas.series import IST
 from ideas.paper_ledger import COLUMNS, PaperLedger, ledger_path
 from ideas.paper_scores import type_records, type_records_of
 from ideas.tests.test_t2111_desk_action import take_card
-from ideas.tests.test_t362_fail_closed import app, approve, seed  # noqa: F401
+from ideas.tests.test_t362_fail_closed import app, verify, seed  # noqa: F401
 
 NOW = datetime(2026, 11, 2, 11, 0, tzinfo=IST)
 STAGED = ("STAGED_BREAKOUT", "BUY", "OPTION")
-WHY_412 = ("Watch only: this idea type is not proven yet (paper: 412 ideas, -Rs 210 average after costs; needs a "
-           "positive record over 30+)")
+WHY_412 = "Type not proven yet: 412 paper ideas, -Rs 210 average after costs (needs a positive average)"
 
 
 def row(i: int, net: float, family="STAGED_BREAKOUT", side="BUY", kind="OPTION", provenance="LIVE",
@@ -75,10 +74,9 @@ def test_a_proven_type_is_ready(cfg):
 def test_fewer_than_30_ideas_is_too_few_to_judge(cfg):
     fact, out = _verdict({STAGED: {"n": 29, "mean_net_rupees": 900.0}}, cfg)
     assert out["desk_action"] == desk_action.WATCH
-    assert out["watch_reason"] == ("Watch only: this idea type is not proven yet (paper: 29 ideas, too few to judge; "
-                                   "needs a positive record over 30+)")
+    assert out["watch_reason"] == "Type not proven yet: 29 of 30 paper ideas"   # owner 5 Nov wording
     _, none = _verdict({}, cfg)
-    assert "paper: 0 ideas, too few to judge" in none["watch_reason"]
+    assert "0 of 30 paper ideas" in none["watch_reason"]
 
 
 def test_a_break_even_record_is_not_positive(cfg):
@@ -131,11 +129,11 @@ def test_the_approve_route_refuses_an_unproven_card_with_the_same_reason(app):  
     # the seeded SIMULATED card carries no family: its type is (UNKNOWN, BUY, OPTION), as the ledger keys it
     seed(store, "take")
     _build_ledger(store.database_path, [row(i, -210.0, family=None) for i in range(412)], "2026-10-07T09:00:00+05:30")
-    r = approve(client, "take")
+    r = verify(client, "take")
     assert r.status_code == 409, r.text
     assert WHY_412 in r.json()["detail"], r.text
     assert store.inbox.get("take")["status"] == "PENDING_APPROVAL"
     # proven on the next build: the same card approves
     _build_ledger(store.database_path, [row(i, 75.0, family=None) for i in range(30)], "2026-10-07T10:00:00+05:30")
-    ok = approve(client, "take")
+    ok = verify(client, "take")
     assert ok.status_code == 200, ok.text

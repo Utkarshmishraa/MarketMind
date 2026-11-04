@@ -84,7 +84,7 @@ function scoreBody(s) {
 /** The Decision card's face: take or not with its one reason, when the idea lapses, the four answers (one line each). */
 function decisionBody(row, plain, st, ctx) {
   const v = M.rowView(row, ctx.glossary, true);
-  const verdict = v.take ? {tone: 'ok', text: `Ready: ${v.take.why.replace(/^Why take:\s*/, '') || 'every check passes'}`}
+  const verdict = v.take ? {tone: 'ok', text: `Ready - verified: ${v.take.why.replace(/^Why verified:\s*/, '') || 'every check passes'}`}
     : v.watch ? {tone: 'act', text: v.watch} : row.kind === 'waiting' ? {tone: 'info', text: 'Approved: waiting for your entry'} : null;
   const lapse = row.kind === 'waiting' ? F.leftText(row.src.lapse_at) : '';
   return <div className={styles.facts} data-testid="decision-card">
@@ -94,7 +94,6 @@ function decisionBody(row, plain, st, ctx) {
       {plain.answers.map(a => <li key={a.id} className={styles.plainq} data-q={a.id} data-tone={a.tone} title={a.basis ? `${a.question} ${a.text} (${a.basis})` : `${a.question} ${a.text}`}>
         <i className={styles.dot} data-tone={a.tone} /><span className={styles.plainqq}>{a.question}</span><span className={styles.plaina}>{text(a.text)}</span>
       </li>)}</ul> : null}
-    {st && (st.actions || []).length ? <p className={styles.state}>Monitor this idea / Reject in the case header · recorded only</p> : null}
   </div>;
 }
 

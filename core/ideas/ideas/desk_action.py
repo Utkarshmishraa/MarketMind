@@ -552,8 +552,11 @@ def _verdict(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
     triggered, trig_words = _trigger(item, lv)
     if not triggered:
         return watch(trig_words, _trigger_group(item, lv))
-    out = {"desk_action": TAKE, "why_take": " · ".join([*([] if advisory else [bt_words]), "Risk checks pass", liq_words,
-                                                         trig_words, "Inside the entry window"])}
+    from ideas.ideas.card_readiness import NOW_KEY
+    facts = item.get(NOW_KEY) if isinstance(item.get(NOW_KEY), dict) else {}
+    proven = [str(facts["proven"])] if facts.get("proven") else []   # owner 5 Nov: the type's paper record first
+    out = {"desk_action": TAKE, "why_take": " · ".join([*proven, *([] if advisory else [bt_words]), "Risk checks pass",
+                                                         liq_words, trig_words, "Inside the entry window"])}
     risk = risk_1_lot(item, lv)
     if risk is not None:
         out["risk_1_lot"] = risk

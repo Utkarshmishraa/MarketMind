@@ -27,11 +27,11 @@ describe('T-2431 why nothing is Ready to take, one plain line', () => {
   it('no Ready card: the empty Ready-to-take line carries the server count by reason', () => {
     const desk = build([WATCH], {setups: 12, ready: 0, counts: [], text: WHY});
     expect(desk.lanes.find(l => l.id === 'decide').rows).toEqual([]);
-    expect(shownEmpty(desk)).toEqual([`Nothing is ready to take now. ${WHY}`, `Nothing is ready to take now. ${WHY}`]);
+    expect(shownEmpty(desk)).toEqual([`Nothing verified now. ${WHY}`, `Nothing verified now. ${WHY}`]);
   });
   it('no setups at all: says so plainly', () => {
     const desk = build([], {setups: 0, ready: 0, counts: [], text: 'No setups today yet.'});
-    expect(desk.lanes.find(l => l.id === 'decide').empty).toBe('Nothing is ready to take now. No setups today yet.');
+    expect(desk.lanes.find(l => l.id === 'decide').empty).toBe('Nothing verified now. No setups today yet.');
   });
   it('a Ready card is listed: the line is not shown (act-now first)', () => {
     const desk = build([TAKE, WATCH], {setups: 2, ready: 1, counts: [], text: '2 setups today: 1 ready to take, 1 too late to enter'});
@@ -42,7 +42,7 @@ describe('T-2431 why nothing is Ready to take, one plain line', () => {
   });
   it('an older server without why_none keeps the fixed line; TEST mode never shows the live count', () => {
     expect(build([WATCH], null).lanes.find(l => l.id === 'decide').empty)
-      .toBe('Nothing is ready to take now. A card moves here only when every check passes.');
+      .toBe('Nothing verified now. An idea shows here only when its type is proven on paper and every live check passes.');
     const test = build([WATCH], {text: WHY}, {test: true});
     expect(test.lanes.find(l => l.id === 'decide').empty).not.toContain(WHY);
   });

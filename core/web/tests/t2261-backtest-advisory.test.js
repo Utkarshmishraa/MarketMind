@@ -38,7 +38,7 @@ describe('T-2261 Ready to take ignores the backtest; the risk gate still keeps a
   it('a card failing the risk gate stays Watch only with that reason, its backtest still shown', () => {
     expect(lane('watch').rows.map(r => r.ideaId)).toEqual(['B1']);
     const v = M.rowView(desk.byKey.get('q:E-B1'), null, false);
-    expect(v.watch).toBe('Not takeable now · Risk check fails: premium chase 14% above 10%');
+    expect(v.watch).toBe('Being tested on paper · Risk check fails: premium chase 14% above 10%');
     expect(v.backtest).toEqual({text: LOSES, tone: 'act'});
   });
 });

@@ -14,9 +14,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from ideas.api import create_app
 from ideas.ideas import backtest_gate, risk_gate
 from ideas.ideas.policy import apply_notification_budget, apply_staged_budget, silence_duplicate_options
 from ideas.ideas.series import IST, Bar
@@ -24,7 +22,6 @@ from ideas.ideas.staged import simulate_staged, staged_defaults
 from ideas.tests.test_backtest_gate import (BT, GATE, LAYER, PROMOTING_RISK, RISK,  # noqa: F401
                                                    daily, gate_root, idea, live_store, published_families)
 from ideas.tests.test_ideas_engine import PARAMS
-from ideas.tests.test_runtime import make_settings
 from ideas.tests.test_staged_alerts import CONTRACTS, PREV, minute_bars
 from backtest.core import gate_store
 
@@ -269,34 +266,6 @@ def test_enforce_fails_closed_without_a_verdict(tmp_path, gate_root, monkeypatch
     assert created[0]["payload"]["backtest_gate"]["code"] == "EVALUATION_ERROR"
 
 
-def test_enforce_approve_is_refused_and_override_is_a_config_key(tmp_path, gate_root, monkeypatch):
-    from ideas.tests.test_t1775_essential_unavailable import essentials_verified
-    essentials_verified(monkeypatch)   # T-1775: this test isolates the backtest gate; the essentials are verified
-    # T-229: these fixtures are dated in the past; pin the lapse clock inside their session so the queue rules
-    # (which would otherwise lapse them) do not change what this test checks.
-    from ideas.ideas import monitor
-    monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 1, 10, 55, tzinfo=IST))
-    set_mode(monkeypatch, "enforce", allow_override=False)   # the enforce path as built (T-1357 set the file true)
-    store = live_store(tmp_path / "live.sqlite3")
-    held = [c for c in store.save_ideas(scenario_ideas(1, held_stop=False)) if c["status"] == "HELD_BACKTEST"][0]
-    settings = make_settings(tmp_path / "live.sqlite3", insight=False)
-    with TestClient(create_app(settings)) as client:
-        listed = client.get("/api/ideas/inbox?status=HELD_BACKTEST").json()
-        assert [i["event_id"] for i in listed["items"]] == [held["event_id"]]
-        assert listed["pending_by_segment"]["FNO"] == 1
-        refused = client.post(f"/api/ideas/inbox/{held['event_id']}/approve",
-                              json={"override_reason": "SIMULATED reason long enough"})
-        assert refused.status_code == 409 and "allow_override is false" in refused.json()["detail"]
-        assert client.post(f"/api/ideas/inbox/{held['event_id']}/reject", json={}).status_code == 409
-        set_mode(monkeypatch, "enforce", allow_override=True)
-        # T-2127: a held card is a WATCH row (desk_action.py); no written reason releases it, allow_override or not
-        for reason in ("x", "SIMULATED: user accepts the unproven family"):
-            refused = client.post(f"/api/ideas/inbox/{held['event_id']}/approve", json={"override_reason": reason})
-            assert refused.status_code == 409, refused.text
-            assert "Watch only - do not trade: Backtest held it" in refused.json()["detail"]
-        assert store.inbox.get(held["event_id"])["status"] == "HELD_BACKTEST"
-
-
 def test_enforce_budget_skips_held_ideas(tmp_path, gate_root, monkeypatch):
     """Point in time: the held idea (earlier) takes no slot, so the later eligible one is notified."""
     set_mode(monkeypatch, "enforce")
@@ -358,10 +327,6 @@ def test_enforce_index_plan_is_information_only_and_idempotent(tmp_path, stub_pl
     assert item["status"] == "INFO_ONLY" and item["category"] == "INDEX_PLAN"
     assert item["payload"]["backtest_gate"]["code"] == "INDEX_PLAN_INFO_ONLY"
     assert store.inbox.counts() == {"INFO_ONLY": 1} and store.inbox.pending_by_segment()["FNO"] == 0
-    settings = make_settings(tmp_path / "live.sqlite3", insight=False)
-    with TestClient(create_app(settings)) as client:
-        refused = client.post("/api/ideas/inbox/INDEX_PLAN:NIFTY:2026-10-01/approve", json={})
-        assert refused.status_code == 409 and "Information only" in refused.json()["detail"]
     # a plan already accepted today (before a mode switch) is left alone, never re-accepted with new content
     other = live_store(tmp_path / "other.sqlite3")
     set_mode(monkeypatch, "advisory")

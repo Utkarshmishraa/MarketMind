@@ -205,11 +205,6 @@ def test_every_get_route_leaves_the_database_unchanged_and_projects_expiry(tmp_p
         assert {link["idea_id"]: link["state"] for link in store.links()} == {"idea-3": "WAITING_ENTRY",
                                                                               "idea-4": "WAITING_ENTRY"}
 
-        # Approving the expired, not-yet-swept item is refused; the approval check (a write path) records the lapse.
-        refused = client.post("/api/ideas/inbox/expired-idea/approve", json={})
-        assert refused.status_code == 409, refused.text
-        assert store.inbox.get("expired-idea")["status"] == "LAPSED"
-
         # T-948: the capital-snapshot worker is the writer of the day's first capital reading.
         with sqlite3.connect(db) as conn:
             assert conn.execute("SELECT COUNT(*) FROM capital_snapshots").fetchone()[0] == 0

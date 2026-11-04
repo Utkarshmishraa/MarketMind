@@ -36,7 +36,7 @@
   // idea's Active stage; personal ones are tracked live with their alerts); a closed trade leaves the desk (Personal
   // trades). Ended today = the ideas that fired today and ended (lapsed, rejected, skipped, expired, stopped, target,
   // paper results), in the time order they first fired (D-05 / T-592). Stacked / phone order mirrors the old one.
-  const NOTHING_READY = 'Nothing is ready to take now.';
+  const NOTHING_READY = 'Nothing verified now.';
   const LANES = Object.freeze([
     // T-2507 B2 (lead, 31 Oct 2026): your open trades, for the Charts rail only (components/chart/desk-list.js, T-2196:
     // first in its list). The Desk shows no trades lane (desk-model.js buildDesk); open trades live on Trades.
@@ -46,13 +46,17 @@
     // (orchestrator/ideas/desk_action.py: every check passes), each with its Why take line and the risk for 1 lot. Every
     // other idea, notice, plan level or held card is Watch only ("Watch only - do not trade" and its one blocking reason,
     // no buy wording, no Approve). Take with care and Waiting for entry price are gone (their rows are Watch only).
-    {id: 'decide', title: 'Ready', empty: `${NOTHING_READY} A card moves here only when every check passes.`},
-    {id: 'watch', title: 'Not takeable now', empty: 'Nothing waiting.'},
+    // Owner 5 Nov 2026 ("simplify: once an idea is verified it shows on the Desk"): the main list is the verified ideas
+    // only (the server's TAKE: the idea type proven on paper per T-2688 AND every live check passes); everything else is
+    // one folded line "Being tested on paper", read-only, each idea with its one-line reason (the paper ledger follows
+    // every idea; nothing to approve).
+    {id: 'decide', title: 'Ready - verified', empty: `${NOTHING_READY} An idea shows here only when its type is proven on paper and every live check passes.`},
+    {id: 'watch', title: 'Being tested on paper', empty: 'No idea is being tested on paper now.'},
     {id: 'done', title: 'Done today', empty: 'No idea has ended today.', footer: true},
   ]);
   // T-1348: each row's phase (row.lane: active, waiting, approve, entrywait, ended, hardexit, held). My trades holds your
   // open trades; an ended idea is Done today; every other row, an idea you approved that waits for your entry included
-  // (T-2507 B2), is Ready only on the server's TAKE verdict (sectionOf), else Not takeable now.
+  // (T-2507 B2), is Ready - verified only on the server's TAKE verdict (sectionOf), else Being tested on paper.
   const SECTION_OF = Object.freeze({active: 'active', ended: 'done'});
   // T-2111: the server's verdict on a queue row (desk_action.py): {action: 'TAKE' | 'WATCH', reason, why, risk, readySince,
   // paper}. A row without one (an older server) is Watch only: fails closed, never Ready to take.
@@ -73,13 +77,13 @@
       readySince: take && s.ready_since ? String(s.ready_since) : null, paper: !take && typeof s.paper === 'string' ? s.paper : '',
       backtest: backtestAdvisory(s)};
   }
-  const WATCH_ONLY = 'Not takeable now';
+  const WATCH_ONLY = 'Being tested on paper';
   // T-2152: the one take-or-watch wording of a card, for the Desk card and the Charts rail alike: a Ready to take card says
   // why ("Why take: ..."), a Watch only card says so with its one blocking reason; a test card on TAKE says neither
   function verdictText(row) {
     const d = row && row.desk;
     if (!d) return {why: '', watch: ''};
-    return {why: d.action === 'TAKE' && !row.test && d.why ? `Why take: ${d.why}` : '', watch: d.action !== 'TAKE' ? `${WATCH_ONLY} · ${d.reason}` : ''};
+    return {why: d.action === 'TAKE' && !row.test && d.why ? `Why verified: ${d.why}` : '', watch: d.action !== 'TAKE' ? `${WATCH_ONLY} · ${d.reason}` : ''};
   }
   // T-2111 ("no buy wording" on a Watch only card): its side names the direction, never the order word: "CE · bullish"
   // for a bought CE, "short CE · option selling", "long · stock" / "short · stock idea" for cash
@@ -119,7 +123,7 @@
   }
   // T-1348 / T-2114 (owner 28-29 Oct): every lane folds (DeskList, remembered per viewer); until the viewer chooses,
   // Finished is folded, and on a phone Watch only too (My trades and Ready to take stay open everywhere).
-  const FOLDED_BY_DEFAULT = Object.freeze(['done']);
+  const FOLDED_BY_DEFAULT = Object.freeze(['watch', 'done']);   // owner 5 Nov: the paper line starts folded
   const FOLDED_ON_PHONE = Object.freeze(['watch', 'done']);
   const TIER_RANK = {critical: 4, action: 3, decide: 2, info: 1};
 
