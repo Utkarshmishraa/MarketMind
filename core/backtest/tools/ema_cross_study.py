@@ -31,7 +31,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from backtest.tools.study_common import INSTRUMENTS, development_windows, metrics, plan_window
+from backtest.tools.index_study_common import INSTRUMENTS, development_windows, metrics, plan_window
 
 TIMEFRAMES = ("5m", "15m")
 SIDES = ("CE", "PE")
@@ -43,7 +43,7 @@ MIN_DAYS_TO_EXPIRY = 2
 
 def session_times() -> tuple[str, str, str]:
     """(entry_from, entry_until, exit_by) of every variant: the user-strategy bounds' earliest entry
-    (research_strategies.yaml) and the shared plan window (study_common.plan_window, shared.session)."""
+    (research_strategies.yaml) and the shared plan window (index_study_common.plan_window, shared.session)."""
     from strategy_lab.user_spec import load_bounds
     return plan_window(load_bounds().earliest_entry)
 

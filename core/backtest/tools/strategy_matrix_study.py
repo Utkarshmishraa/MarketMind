@@ -10,7 +10,7 @@ plan exit (shared.session, as the EMA study) intraday or after ``swing_sessions`
 The option leg is the backtest's MODELLED premium and costs (``ema_cross_study.OptionLeg`` inputs: VIX_PATH IV,
 dated lot, 0.9 % slippage per side + dated charges), 1 lot; the underlying's gross R is reported alongside.
 
-The S2 holdout and its embargo are dropped before any bar is grouped (``study_common.development_windows``).
+The S2 holdout and its embargo are dropped before any bar is grouped (``index_study_common.development_windows``).
 
     python -m backtest.tools.strategy_matrix_study --out <dir>     (MIA_BACKTEST_DATA_DIR = the backtest data root)
 """
@@ -918,7 +918,7 @@ def carry_trades(d: Data, v: Variant, p: dict, pricer: Pricer) -> list[dict]:
 # ── metrics ───────────────────────────────────────────────────────────────────────────────────────────────────
 def metrics(rows: list[dict]) -> dict:
     """The EMA study's metrics (one formula set) plus R per session and its t, outcomes incl. SIGNAL."""
-    from backtest.tools.study_common import metrics as base
+    from backtest.tools.index_study_common import metrics as base
     if not rows:
         return {"trades": 0}
     m = base([dict(x, underlying_r=x.get("underlying_r") or 0.0) for x in rows])
@@ -955,10 +955,10 @@ def status(sel: dict, oos: dict, pos_years: float | None) -> str:
 
 
 def session_times() -> tuple[str, str, str]:
-    """The plan window (study_common.plan_window, shared.session) with the earliest entry = the close of the first
+    """The plan window (index_study_common.plan_window, shared.session) with the earliest entry = the close of the first
     5-minute bar after today's continuous open (shared.session.grid_open; 09:20, the EMA study's earliest entry)."""
     import shared.session
-    from backtest.tools.study_common import plan_window
+    from backtest.tools.index_study_common import plan_window
     from shared.contracts.session_date import ist_today
     today = ist_today()
     return plan_window((datetime.combine(today, shared.session.grid_open(today)) + STEP).strftime("%H:%M"))
@@ -968,7 +968,7 @@ def session_times() -> tuple[str, str, str]:
 def run(out: Path, only: set[str] | None = None) -> dict:
     from backtest.core import data_root, engine, load_config
     from backtest.core.data import Cache
-    from backtest.tools.study_common import INSTRUMENTS, SELECTION_END, development_windows
+    from backtest.tools.index_study_common import INSTRUMENTS, SELECTION_END, development_windows
     from strategy_lab.stats import deflated_sharpe_from_returns, pbo_cscv
     pre = load_prereg()
     p = pre["params"]
