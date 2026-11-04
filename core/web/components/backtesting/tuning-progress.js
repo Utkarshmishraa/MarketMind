@@ -4,7 +4,7 @@
 // bars, core/backtest/study_results.py). Pure: no fetch, no clock; every figure and verdict comes from the server.
 // Faces are glance rows (a short label, a 1-3 word answer); the sentence is the row's tooltip and drawer.
 import {changeWords} from './research-loop';
-import {percentOf} from '@/lib/ui-core/money.js';
+import {percentOf, sentenceMoney} from '@/lib/ui-core/money.js';
 
 const r = v => (typeof v === 'number' && Number.isFinite(v) ? `${v >= 0 ? '+' : ''}${v.toFixed(2)} R` : 'unknown');
 const name = (family, side) => `${String(family || '').replace(/_/g, ' ').toLowerCase().replace(/^./, c => c.toUpperCase())} ${side || ''}`.trim();
@@ -100,7 +100,7 @@ export function tuningModel(body, isError = false) {
       value: `${tf.counts.length} timeframe${tf.counts.length === 1 ? '' : 's'}`, level: 'info',
       sentence: `${tf.label}: ${tf.counts.join('; ')}. ${tf.note}`, timeframes: tf}] : []),
     ...(fc ? [{key: 'forward-candidate', testId: 'tuning-forward-candidate', label: 'Paper candidate', value: 'Watch only',
-      level: 'watch', sentence: `${fc.rule} (${fc.label}): ${fc.sessions} session(s) since ${fc.start}, ${fc.trades} trade(s)${fc.net_per_trade == null ? '' : `, Rs ${fc.net_per_trade} per trade`}. It never shows as ready to take.`}] : []),
+      level: 'watch', sentence: `${fc.rule} (${fc.label}): ${fc.sessions} session(s) since ${fc.start}, ${fc.trades} trade(s)${fc.net_per_trade == null ? '' : `, ${sentenceMoney(fc.net_per_trade, {sign: true})} per trade`}. It never shows as ready to take.`}] : []),
     ...(t.studies || []).map(studyRow),
   ];
   return {state: 'ok', rows, timeframes: tf, studies: (t.studies || []).map(studyRow), liveCards: t.live_cards, label: t.label,

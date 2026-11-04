@@ -50,6 +50,8 @@ describe('the strategy matrix by timeframe', () => {
     const row = v.rows.find(r => r.key === 'forward-candidate');
     expect(row.value).toBe('Watch only');
     expect(row.sentence).toContain('never shows as ready to take');
+    expect(row.sentence).toContain('+₹90 per trade');   // the shared money helper, never "Rs 90"
+    expect(row.sentence).not.toMatch(/\bRs\b/);
     const odd = tuningModel({tuning: {nights: {}, decisions: {}, families: [], studies: [], forward_candidate: {...fc, ready_to_take: true}}});
     expect(odd.rows.find(r => r.key === 'forward-candidate')).toBeUndefined();   // a "ready" body is never shown as one
   });
