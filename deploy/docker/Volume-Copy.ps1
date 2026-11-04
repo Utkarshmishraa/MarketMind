@@ -146,7 +146,9 @@ try {
         $result = $null; try { $result = $json | ConvertFrom-Json } catch { }
         if ($code -ne 0 -or -not $result -or -not $result.ok) {
             $why = if ($result) { (@($result.problems) + @($result.refused) + @($result.error) | Where-Object { $_ }) -join '; ' } else { (@($out) -join ' ') }
-            Finish $false "safety copy into $safety failed (exit $code): $why"
+            # T-2441: the tool prunes on a failed run too; what it removed is logged either way
+            $failExtra = if ($result) { @{ stamp = $result.stamp; removed = @($result.removed) } } else { $null }
+            Finish $false "safety copy into $safety failed (exit $code): $why" $failExtra
         }
         $dbs = 0; foreach ($p in $result.volumes.PSObject.Properties) { $dbs += @($p.Value.databases).Count }
         Finish $true "$safety/$($result.stamp): $dbs databases + live files in $($result.seconds) s (commit $buildSha)" @{ stamp = $result.stamp; databases = $dbs; removed = @($result.removed) }

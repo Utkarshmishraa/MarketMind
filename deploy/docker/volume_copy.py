@@ -21,7 +21,8 @@ safety: the hourly in-session safety copy from the live volumes (mounted read-on
   (sqlite3_backup_step; T-814 hit that on the nightly snapshot), so "small pages + sleep" would never finish on these
   databases. Live append-only files (quote tapes, session logs, today's bars) changed since --since are copied
   append-safe: the bytes present when the copy starts, cut back to the last complete line for line-based formats.
-  Writes <dest>/<YYYYMMDD-HHMM>/<volume>/..., report.json and COMPLETE last; keeps the newest --keep complete copies.
+  Writes <dest>/<YYYYMMDD-HHMM>/<volume>/..., report.json and COMPLETE last; every run (ok or failed)
+  keeps the newest --keep complete copies and removes the older and the failed ones (prune: report.json removed).
   A database is never read immutable here (T-2441): one that cannot be opened read-only with locks (a WAL database
   with no -wal/-shm: no service holds it open) is byte-copied only when provably unchanged during the copy
   (stable_copy; report.json stable_copies), otherwise SKIPPED with its reason in report.json (skipped_databases,
@@ -374,21 +375,43 @@ def ist_midnight_epoch(now: datetime | None = None) -> float:
     return now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
 
 
-def prune(dest: Path, keep: int) -> list[str]:
-    """Keep the newest `keep` COMPLETE safety copies; remove older stamped folders (and stale incomplete ones). Only
-    folders named like a stamp are ever touched."""
+IN_PROGRESS_MINUTES = 60   # a folder with no report.json younger than this may still be written by another run
+
+
+def _stamp_time(stamp: str) -> datetime | None:
+    try:
+        return datetime.strptime(stamp, "%Y%m%d-%H%M").replace(tzinfo=IST)
+    except ValueError:
+        return None   # named like a stamp but no real time (20261399-9999): never "in progress"
+
+
+def prune(dest: Path, keep: int, current: str | None = None, now: datetime | None = None) -> list[str]:
+    """Retention of the safety volume, run by EVERY safety run (ok or failed). Keeps: the newest `keep` COMPLETE copies,
+    the newest failed copy when it is newer than all of them (its report.json says why it failed; its databases are the
+    freshest there are), and a copy still being written (`current`, or no report.json yet and its stamp less than
+    IN_PROGRESS_MINUTES old). Every other stamped folder is removed, oldest first, and returned. Only folders named like
+    a stamp are ever touched.
+    T-2441 (4 Nov 2026): the earlier rule skipped every incomplete folder newer than the newest complete one as "still
+    being written", so after the last COMPLETE copy (30 Oct 15:00) each failed hourly copy of 2-4 Nov stayed: 24 folders,
+    59 GB, where the rule said 3."""
+    now = now or datetime.now(timezone.utc)
     stamps = sorted(p.name for p in dest.iterdir() if p.is_dir() and STAMP_RE.match(p.name))
     complete = [s for s in stamps if (dest / s / "COMPLETE").exists()]
     keep_set = set(complete[-keep:]) if keep > 0 else set()
-    newest = stamps[-1] if stamps else None
+    failed = [s for s in stamps if s not in complete and (dest / s / "report.json").exists()]
+    if failed and (not complete or failed[-1] > complete[-1]):
+        keep_set.add(failed[-1])
+    for s in stamps:
+        if s in complete or (dest / s / "report.json").exists():
+            continue
+        started = _stamp_time(s)
+        if s == current or (started is not None and now - started < timedelta(minutes=IN_PROGRESS_MINUTES)):
+            keep_set.add(s)   # the copy in progress (this run's or another run's)
     removed = []
     for s in stamps:
-        if s in keep_set or (s == newest and s not in complete):
-            continue
-        if complete and s > complete[-1]:
-            continue   # a newer copy still being written by another run
-        shutil.rmtree(dest / s)
-        removed.append(s)
+        if s not in keep_set:
+            shutil.rmtree(dest / s)
+            removed.append(s)
     return removed
 
 
@@ -407,11 +430,32 @@ def safety(root: Path, dest: Path, keep: int = 3, since: float | None = None, db
     stamp = now.astimezone(IST).strftime("%Y%m%d-%H%M")
     out = dest / stamp
     if out.exists():
-        return 3, {"ok": False, "refused": f"{out} exists (a safety copy runs at most once a minute)"}
+        return 3, {"ok": False, "refused": f"{out} exists (a safety copy runs at most once a minute)",
+                   "removed": prune(dest, keep, current=stamp, now=now)}
     out.mkdir(parents=True)
     started = time.monotonic()
     report = {"stamp": stamp, "since": since, "volumes": {}, "problems": [], "skipped_caches": sorted(skip_files),
               "skipped_databases": []}
+    try:
+        _safety_copy(root, out, report, since, db_exclude, live, skip_files)
+    except (OSError, sqlite3.Error, ValueError) as exc:
+        report["problems"].append(f"the copy stopped: {type(exc).__name__}: {exc}")
+    try:
+        shutil.rmtree(out / STAGE, ignore_errors=True)
+        report["seconds"] = round(time.monotonic() - started, 1)
+        report["ok"] = not report["problems"]
+        (out / "report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
+        if report["ok"]:
+            (out / "COMPLETE").write_text(stamp, encoding="utf-8")
+    except OSError as exc:   # a full disk: the copy failed, the retention below still runs
+        report["problems"].append(f"the copy could not be finished: {type(exc).__name__}: {exc}")
+        report["ok"] = False
+    # T-2441: retention on EVERY run, ok or failed (failed copies kept piling up while no copy completed)
+    report["removed"] = prune(dest, keep, current=stamp, now=now)
+    return (0 if report["ok"] else 1), report
+
+
+def _safety_copy(root: Path, out: Path, report: dict, since: float, db_exclude, live, skip_files) -> None:
     for vol in sorted(p for p in root.iterdir() if p.is_dir()):
         files, _ = walk(vol)
         done = {"databases": [], "live_files": 0, "live_bytes": 0}
@@ -448,14 +492,6 @@ def safety(root: Path, dest: Path, keep: int = 3, since: float | None = None, db
             except (OSError, sqlite3.Error) as exc:
                 report["problems"].append(f"{full}: {type(exc).__name__}: {exc}")
         report["volumes"][vol.name] = done
-    shutil.rmtree(out / STAGE, ignore_errors=True)
-    report["seconds"] = round(time.monotonic() - started, 1)
-    report["ok"] = not report["problems"]
-    (out / "report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
-    if report["ok"]:
-        (out / "COMPLETE").write_text(stamp, encoding="utf-8")
-    report["removed"] = prune(dest, keep)
-    return (0 if report["ok"] else 1), report
 
 
 def main(argv: list[str] | None = None) -> int:
