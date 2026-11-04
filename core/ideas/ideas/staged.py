@@ -982,6 +982,25 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
     return ideas
 
 
+def approach_spot(symbol: str, prev: DailyContext, bars: list[Bar], side: str, params: dict, now: datetime,
+                  stored_approaching: Mapping[str, datetime | None] | None) -> float | None:
+    """T-2402 (live 2-4 Nov: 25 of 33 APPROACHING notices 30-260 min late, each first saved with the idea's later
+    WATCHLIST / entry): the spot an APPROACHING-only side's contract is chosen at (``_approaching_only``), so the live
+    pass can probe that strike's quote like a watch side's. Before, only sides with a watch / signal were probed, the
+    APPROACHING-only side's strike had no quote, the chooser refused it (fail closed) and no idea was saved until the
+    setup itself came. None when the side has no new notice by ``now`` (rule off, the idea already stored, or no
+    approach): the same conditions ``simulate_staged`` applies to a side without a setup."""
+    rule = (params.get("entry_timing") or {}).get("approaching") or {}
+    closed = [b for b in bars if b.ts + timedelta(minutes=1) <= now]
+    if not rule.get("enabled") or not closed:
+        return None
+    root = "NIFTY" if symbol == "NIFTY 50" else symbol
+    if stored_approaching is not None and stable_id("STAGED", root, side, closed[0].session, 1) in stored_approaching:
+        return None   # a stored idea: its side keeps the strike rule alone (no probe needed)
+    approach = find_approaching(prev, closed, side, rule, params, symbol)
+    return approach[1] if approach is not None else None
+
+
 def _emit_approaching(idea: Idea, prev: DailyContext, side: str, approach: tuple) -> None:
     at, spot, distance, ratio = approach
     idea.emit("APPROACHING", at, spot, level=round(prev.high if side == "CE" else prev.low, 2), spot=spot,
