@@ -39,6 +39,6 @@ test('TEST lane: "Loading the Test-a-day run…" while the queue loads, the repl
   const shown = lane(M.buildDesk({...base, testQueue: tq}, {now: NOW, test: true}));
   assert.match(shown.title, /TEST of Thu 8 Oct \(latest replay; none today\)$/);
   const none = lane(M.buildDesk({...base, testQueue: F.testQueueRows({items: []}, '2026-10-09')}, {now: NOW, test: true}));
-  assert.match(none.empty, /^TEST DATA \(SIMULATED\) · no TEST rows in this run at this time\. Move the TEST time\./);   // T-1851 / Part 9: labelled, says what to do
+  assert.match(none.empty, /^TEST DATA · HISTORICAL REPLAY · no TEST rows in this run at this time\. Move the TEST time\./);   // T-1851 / Part 9: labelled, says what to do; T-2642 Part 8: the one provenance word
   assert.equal(lane(M.buildDesk(base, {now: NOW})).title, 'Not takeable now', 'live title unchanged');
 });

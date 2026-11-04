@@ -107,13 +107,15 @@ def test_a_pass_that_has_seen_fewer_events_changes_nothing(tmp_path):
 def test_an_extension_appends_and_a_restart_pass_is_idempotent(tmp_path):
     s = store(tmp_path)
     first = s.save_ideas([make("D", [WATCH, IDEA], "PENDING")])
-    assert len(first) == 2
+    # T-2402 (by design): the WATCHLIST heads-up first seen together with its later IDEA, past the entry-age limit, is
+    # stored as evidence and never routed; only the IDEA reaches the inbox
+    assert [i["category"] for i in first] == ["OPTION_IDEA"] and s.last_save["late_notices_superseded"] == 1
     more = [make("D", [WATCH, IDEA, ACTIVATED, T1], "ACTIVE")]
     assert len(s.save_ideas(more)) == 2
     again = s.save_ideas([make("D", [WATCH, IDEA, ACTIVATED, T1], "ACTIVE")])   # the service restarted: same pass again
     assert again == [] and stored_types(s, "D") == ["WATCHLIST", "IDEA", "ACTIVATED", "TARGET_1_HIT"]
     with s.connect() as conn:
-        assert conn.execute("SELECT COUNT(*) FROM notification_inbox").fetchone()[0] == 4
+        assert conn.execute("SELECT COUNT(*) FROM notification_inbox").fetchone()[0] == 3
 
 
 def test_the_unchanged_idea_row_is_not_rewritten_by_a_repeat_pass(tmp_path):

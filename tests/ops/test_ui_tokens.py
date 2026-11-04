@@ -68,7 +68,9 @@ def test_layout_values_the_spec_relies_on():
     bp = layout["bp"]
     assert {"1366", "1920", "phone"} <= set(bp)
     for key in (k for k in bp if k.isdigit()):
-        assert {"box", "list", "picker", "cols", "kpis"} <= set(bp[key]), key
+        # Part 9 (owner 4 Nov): one left-column width `side` replaces the separate list and picker widths
+        assert {"box", "side", "cols", "kpis"} <= set(bp[key]), key
+        assert "list" not in bp[key] and "picker" not in bp[key], key
         assert bp[key]["kpis"] <= layout["kpiMax"], key
     # T-2115: cards are as tall as their content; the fixed card rows and the More cap are retired
     assert "rows" not in layout and "maxCards" not in layout and "listCards" not in layout

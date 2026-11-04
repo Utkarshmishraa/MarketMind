@@ -192,6 +192,17 @@ entries:
     evidence: T-2500 commit e867cb9b5 (cherry-picked as 7342c1538 for the replay tools), test ideas/tests/test_t2500_staged_times_session_relative.py
     approval_ref: lead decision 31 Oct 2026 under the owner's mandate (T-2497 Q1 option a)
   - {<<: *stagedsession, family: STAGED_BREAKDOWN}
+  # ---- 2 Nov 2026: staged targets are R multiples of the premium risk (T-2736, owner decision)
+  - &stagedtargetsr
+    family: STAGED_BREAKOUT
+    from_version: staged-v1@ad4e59a38a9c
+    to_version: staged-v1@cf5fd48066d8
+    date: "2026-11-02"
+    what: New ideas.yaml staged.targets_r [1.5, 2.0, 2.5] - the staged option targets are entry + m x (entry - stop) for T1 1.5 R, T2 2 R, T3 2.5 R (staged.levels_from_inputs, level inputs version 2), in the live cards and the backtest. target_atr stays only for level inputs stored before it. Stop, entry and every other threshold unchanged.
+    why: With target_atr T1 sat about 0.71 R from the entry - a no-skill trade reaches it first about 61 % of the time against a break-even near 63 % (local-data/reviews/2026-11-03-backtest-diagnosis.txt section 1B). The owner asked for justified targets, T1 at 1.5-2 times the risk.
+    evidence: T-2736 commit ccf259f11, backtest/tests/test_t2735_t2736_backtest_realism.py, ideas/tests/test_target_exit_study.py
+    approval_ref: 'owner decision 2 Nov 2026: "set justified targets: target 1 at 1.5-2 times the risk" (T-2736)'
+  - {<<: *stagedtargetsr, family: STAGED_BREAKDOWN}
 
   # ---- 24 Oct 2026: intraday option cards keep the current month until 3 sessions before expiry, exit at the F&O close
   # in expiry week (T-1610)

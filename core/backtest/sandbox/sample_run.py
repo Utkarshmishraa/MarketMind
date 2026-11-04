@@ -49,6 +49,11 @@ def _inbox(db: Path) -> int:
         with inbox.connect() as conn:   # received inside the simulated session, so the TEST slider shows it
             conn.execute("UPDATE notification_inbox SET received_at=? WHERE event_id=?",
                          (_at(minutes).astimezone(timezone.utc).isoformat(), event_id))
+    # the run is FINISHED once status.json says DONE and the Desk reads it immutable (day_runs._ro, which ignores a
+    # -wal file): close this thread's pooled connection (the inbox schema migration's) so the last close folds the
+    # WAL into the file before the status is written, also when seed() runs inside a longer-lived process
+    from shared.observability.sqlite_pool import close_thread
+    close_thread()
     return len(ROWS)
 
 
