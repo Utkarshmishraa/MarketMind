@@ -4326,6 +4326,23 @@ settings:
     config_error_exit_codes:
     - 2
     require_output: false
+  - name: tomorrow_watchlist
+    module: ideas.tomorrow_watchlist
+    args:
+    - night
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    not_before: day_bars_final
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 300
+    max_retries: 0
+    kite_heavy: false
+    config_error_exit_codes:
+    - 2
+    require_output: false
   - name: knowledge_refresh
     module: jobs.aiad_intake
     args:
@@ -4948,6 +4965,13 @@ settings:
     near_atr: 0.3
     narrow_range_sessions: 7
     high52_within_pct: 3.0
+    scores:
+      near_level: 1.0
+      narrow_range: 1.0
+      setup: 1.5
+      high52: 1.0
+      results: 1.0
+      expiry: 0.5
   label: Tomorrow's watchlist (size and daily cut-offs)
   meaning: 'T-2771 (owner 5 Nov 2026): after the close the F&O stocks and indices are ranked on their closing facts with the scanner shortlist scoring plus these daily facts (close near the day high / low within near_atr ATR, the narrowest range of narrow_range_sessions sessions, the equity setup detectors, within high52_within_pct of the 52-week high, next-session results / expiries; points per fact in scores) and the top_n are the next session list shown in the Morning brief, on the Desk before the open and on the Dashboard. RESEARCH, advisory only: it never creates, approves, sizes or orders anything.'
   unit: block
