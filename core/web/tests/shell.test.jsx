@@ -122,9 +122,10 @@ describe('the one app shell (T-1198; T-1399 one layout: header + right rail, no 
     expect(html).toContain('data-control="menu"');
     const firstFocusable = html.search(/<(a|button)\b/);
     expect(html.slice(firstFocusable, firstFocusable + 120)).toContain('Skip to content');
-    // the header holds no status: phase, Kite, WS, mode and data are in the Market panel only
+    // owner 4 Nov 2026: the status chips (session, Kite, data) are in the header, once; the strip under it has none
     const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
-    expect(header).not.toMatch(/data-chip="(phase|kite|ws|mode|data|system|alerts)"/);
+    expect(header).toMatch(/data-chip="phase"/);
+    expect(header).not.toMatch(/data-chip="(ws|mode|system|alerts)"/);
     expect(header).toContain('>MarketMind</b>');
   });
 });
@@ -300,7 +301,7 @@ describe('T-2507 / T-2514 the Kite chip (the server\'s kite item; the quote age 
       full: 'Kite login needed: the token has expired: log in on the live PC'});
     expect(kiteChip(out, now, {id: 'CLOSED'})).toMatchObject({text: 'Kite logged out', tone: 'act'});
     const dev = withKite({state: 'dev', machine: 'dev', words: 'Dev PC: no Kite login, by design'});
-    expect(kiteChip(dev, now, null)).toMatchObject({text: 'dev PC: no Kite', tone: 'info'});
+    expect(kiteChip(dev, now, null)).toMatchObject({text: 'Dev PC', tone: 'info'});
     expect(kiteChip({operations: null, operationsError: true}, now, null)).toMatchObject({text: 'Kite not known', tone: 'act'});
     expect(kiteChip({operations: null, operationsPending: true}, now, null)).toMatchObject({text: 'Kite …', tone: 'info'});
     expect(kiteChip(withKite({state: 'unverified', level: 'watch', words: 'Kite login not checked yet today'}), now, null).text).toBe('Kite not verified');

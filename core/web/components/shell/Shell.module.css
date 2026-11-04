@@ -18,7 +18,9 @@
 .main { display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-height: 0; min-width: 0; }
 
 /* ---- the one header line ---- */
-.bar { position: relative; z-index: 60; display: flex; align-items: center; gap: var(--header-gap); height: var(--top-h); box-sizing: border-box;
+/* owner 4 Nov 2026: the row wraps when the status chips do not fit beside the pages and tabs: the chips and the clock group
+   take a second line together (the chips stay next to the clock), never cut */
+.bar { position: relative; z-index: 60; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--header-gap); min-height: var(--top-h); box-sizing: border-box;
   padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--text); white-space: nowrap; min-width: 0; overflow: hidden; }
 .brand { flex: none; font-size: var(--f16); font-weight: 700; letter-spacing: .2px; }
 .nav { display: flex; flex: none; align-items: center; gap: 2px; }
@@ -28,7 +30,7 @@
 .link > svg { flex: none; opacity: .8; }
 .link:hover { color: var(--text); background: var(--panel2); }
 .link[aria-current='page'] { color: var(--text); background: var(--panel2); font-weight: 600; box-shadow: inset 0 -2px 0 var(--text); }
-.end { margin-left: auto; display: flex; align-items: center; gap: 4px; flex: none; }
+.end { display: flex; align-items: center; gap: 4px; flex: none; }
 .clock { display: inline-block; min-width: 5ch; text-align: right; font-family: var(--font-mono); font-size: var(--f14); color: var(--text);
   font-variant-numeric: tabular-nums; cursor: default; }
 .clock[data-stale='true'] { color: var(--act); }
@@ -100,37 +102,30 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 .mkt { position: relative; z-index: 55; display: flex; align-items: center; gap: 10px; min-width: 0; height: max(var(--strip-h), var(--tap-min));
   box-sizing: border-box; padding: 0 6px; border-bottom: 1px solid var(--line); background: var(--bg); font-family: var(--font-sans);
   font-size: var(--f12); line-height: 18px; color: var(--muted); white-space: nowrap; }
-.mktFixed { flex: none; display: flex; align-items: center; gap: 5px; min-width: 0; }
-.mktFixed > * { flex: none; }
-/* T-2507: fixed slots, so a word that changes (Kite …, Kite OK until 06:00, Kite logged out; Prices 2 s · capture OK)
-   never moves its neighbours; the full words are each slot's title */
-.slotKite { width: 128px; overflow: hidden; text-overflow: ellipsis; }
-.slotData { width: 172px; overflow: hidden; text-overflow: ellipsis; }
-.slotKite::after { content: ' ·'; color: var(--faint); }
+/* ---- owner 4 Nov 2026: the status chips, once, in the header just before the clock (StatusChips.jsx). Compact words;
+   the group wraps onto another header line when the row is full, a chip is never cut (its full words are its title and
+   the "?" details); the header grows with it. ---- */
+.tail { flex: 0 1 auto; margin-left: auto; display: flex; align-items: center; justify-content: flex-end; gap: var(--header-gap); min-width: 0; }
+.chips { flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px;
+  min-width: 0; padding: 3px 0; font-size: var(--f12); line-height: 18px; color: var(--muted); }
+.chip { flex: none; box-sizing: border-box; min-height: 20px; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--r-control);
+  white-space: nowrap; color: var(--text); text-decoration: none; }
+.chip[data-tone='act'] { border-color: var(--actL); }
+.chip[data-tone='crit'] { border-color: var(--critL); color: var(--crit); }
+.chip a { color: inherit; }
+.chip:is(a):hover { border-color: var(--lineStrong); }
 .dayLine { font-weight: 400; }
-/* the Ready chip opens System › Health; the Alerts chip opens the rail */
-.ready { box-sizing: border-box; width: 132px; overflow: hidden; text-overflow: ellipsis; text-decoration: none; }
-/* T-2577: a fixed slot like its neighbours: sized to its words, "Alerts …" -> "3 need you" moved the "?" and the index
-   row sideways on every page load (Options CLS 0.0002). T-2580: 104 px = its widest own words, "Alerts not read" (90 px
-   measured at 12 px) + padding + border, so the index row gets room at 1920; a longer "· 2 new since 14:05" ends in an
-   ellipsis (the title keeps it) */
-.alertsChip { box-sizing: border-box; width: 104px; min-height: 20px; text-align: left; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--r-control);
-  background: none; color: var(--text); font: inherit; line-height: 18px; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
-.alertsChip[data-tone='act'] { border-color: var(--actL); }
-.alertsChip[data-tone='crit'] { border-color: var(--critL); color: var(--crit); }
-.fresh { color: var(--muted); }
-/* T-2580: off a phone the strip shows every part with its full words as the title, and the header ? menu's Learn mode
-   opens these same details, so the strip's own "?" is drawn on a phone only (its 24 px let the 1920 index row fit) */
+/* T-2580: off a phone every chip has its full words as the title, and the header ? menu's Learn mode opens these same
+   details, so the chips' own "?" is drawn on a phone only */
 .why { min-width: 24px; min-height: 24px; display: none; place-items: center; padding: 0; border: 0; background: none; color: inherit;
   font: inherit; cursor: help; }   /* the 14 px themed "?" (its inner .ui-q) with a 24 px target; the button itself is never painted */
 .why > :global(.ui-q) { margin-left: 0; }
-/* fixed widths in the strip: the session words, the risk line and a warning that change as reads arrive never move the
-   index row (no layout shift); the full words are each item's title */
-.mktFixed > [data-chip='phase'] { box-sizing: border-box; min-width: 204px; }
-.mktRisk { display: inline-block; box-sizing: border-box; width: 200px; height: 20px; line-height: 18px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--r-control);
-  color: var(--text); text-decoration: none; overflow: hidden; text-overflow: ellipsis; }
-.mktRisk[data-tone='crit'] { border-color: var(--critL); }
-.mktRisk:hover { border-color: var(--lineStrong); }
+/* the details open under the header (fixed: the header clips its own overflow); StatusChips sets top to the header's bottom */
+.chipsWhy { position: fixed; right: 8px; top: calc(var(--top-h) + 2px); z-index: 120; width: min(440px, calc(100vw - 16px)); display: grid; gap: 4px; padding: 8px 10px;
+  background: var(--panel); border: 1px solid var(--lineStrong); border-radius: var(--radius); box-shadow: 0 10px 30px rgba(0, 0, 0, .4); color: var(--text);
+  line-height: 16px; white-space: normal; max-height: 60vh; overflow: auto; }
+.chipsWhy p { margin: 0; }
+.chipsWhy a { color: var(--up); }
 .mktWarn { max-width: 260px; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; line-height: 18px; border: 1px solid var(--actL);
   border-radius: var(--r-control); background: var(--actBg); color: var(--act); }
 .mktWarn[data-tone='crit'] { border-color: var(--critL); background: var(--critBg); color: var(--crit); }
@@ -164,11 +159,6 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 .mktTable td[data-tick='up'] { color: var(--up); text-decoration: underline; }
 .mktTable td[data-tick='down'] { color: var(--down); text-decoration: underline; }
 .mktTable .age[data-age-tone='crit'] { color: var(--crit); }
-.mktWhy { position: absolute; left: 8px; top: calc(100% + 2px); z-index: 70; width: min(440px, calc(100vw - 16px)); display: grid; gap: 4px; padding: 8px 10px;
-  background: var(--panel); border: 1px solid var(--lineStrong); border-radius: var(--radius); box-shadow: 0 10px 30px rgba(0, 0, 0, .4); color: var(--text);
-  line-height: 16px; white-space: normal; max-height: 60vh; overflow: auto; }
-.mktWhy p { margin: 0; }
-.mktWhy a { color: var(--up); }
 
 /* ---- dialogs: keyboard help, tour, phone page menu ---- */
 .help { position: fixed; right: 16px; top: calc(var(--top-h) + 8px); z-index: 120; width: min(340px, calc(100vw - 32px));
@@ -203,7 +193,10 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
   .nav::-webkit-scrollbar, .bar :global(.ui-tabs)::-webkit-scrollbar { display: none; }
   .link { flex: none; min-height: var(--touch-target); padding: 0 10px; }
   .bar :global(.ui-tabs) { grid-column: 1 / -1; grid-row: 2; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
-  .end { grid-column: 2; grid-row: 1; margin-left: 0; }
+  .tail { display: contents; }   /* the chips and the clock group are grid items of their own here */
+  .end { grid-column: 2; grid-row: 1; }
+  /* the status chips take their own full-width line under the menu (and the page tabs), wrapping, never cut */
+  .chips { grid-column: 1 / -1; justify-content: flex-start; padding: 4px 0; }
 }
 
 /* ---- phone (layout.json bp.phone, lib/ui-core/breakpoint.js phoneMediaQuery: portrait or a short landscape screen): header, market strip, page first; the rail opens full width ---- */
@@ -216,27 +209,17 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
   .iconBtn { width: 40px; height: 40px; }
   .alertsBtn { width: auto; padding: 0 8px; }
   .rail { left: 0; width: auto; border-left: 0; }
-  /* T-2117 / T-2507: the strip keeps the session, Kite and Ready; data, risk and alerts are in its "?" and the header icon */
-  .slotData, .mktRisk, .alertsChip, .mktWarn, .dayLine { display: none; }
-  .why { display: inline-grid; }   /* T-2580: the strip's ? (the hidden parts' words) is a phone control */
-  /* T-2576: the fixed part shares the strip with the index row (layout.json ticker.phoneMinW): the session and Kite words
-     shorten with an ellipsis (full words in their title and the strip's ?), so the row has room to move in */
-  .mktFixed { flex: 0 1 auto; overflow: hidden; }
-  .mktFixed > [data-chip='phase'], .slotKite { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .slotKite, .ready { width: auto; }
+  .mktWarn { display: none; }
+  .why { display: inline-grid; }   /* T-2580: the chips' ? (their full words) is a phone control */
   .ticker { flex: 1 0 var(--ticker-phone-min-w); }
   .help { right: 8px; }
   /* T-1951: the header clips (overflow hidden), so the ? menu opens fixed under the header like the page menu */
   .menu { position: fixed; top: 50px; right: 8px; max-height: calc(100dvh - 64px); overflow-y: auto; }
 }
-/* T-2605 (tester phone: the Ready chip was a 42x24 tap): on a touch phone the chip keeps its look and gets a 44 px touch
-   area (an invisible box around it, layout.json touchTarget; the strip is that tall there); the fixed part clips
-   sideways only, so the area is not cut */
+/* T-2605 (tester phone: the Ready chip was a 42x24 tap): on a touch phone every chip that is a link (Ready, Open risk,
+   Log in to Kite) and the "?" is a full touch target tall (layout.json touchTarget); the chips line wraps around them */
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   @media (pointer: coarse) {
-    .mktFixed { overflow-x: clip; overflow-y: visible; }
-    .ready { position: relative; overflow: visible; }
-    .ready::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, var(--touch-target, 44px));
-      height: max(100%, var(--touch-target, 44px)); transform: translate(-50%, -50%); }
+    .chips :is(a.chip, .chip > a, .why) { display: inline-flex; align-items: center; min-height: var(--touch-target, 44px); }
   }
 }

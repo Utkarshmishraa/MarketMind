@@ -151,7 +151,7 @@ describe('T-1697 the shell loads only what every page needs', () => {
 describe('T-2524 what the shell and the Desk page load first', () => {
   it('the shell entry reaches none of the parts that load on first use', () => {
     const closure = staticClosure('app/layout.jsx');
-    for (const light of ['components/ask/AskLauncher.jsx', 'components/shell/MarketPanel.jsx', 'components/shell/learn.js',
+    for (const light of ['components/ask/AskLauncher.jsx', 'components/shell/MarketPanel.jsx', 'components/shell/StatusChips.jsx', 'components/shell/learn.js',
       'components/alerts-global/GlobalAlerts.jsx']) expect(closure, light).toContain(light);
     for (const heavy of ['components/ask/AskMarketMind.jsx', 'lib/ask-marketmind.js', 'lib/ui-core/fact-format.js',
       'lib/ui-core/plain-words.js', 'components/shell/MarketWhy.jsx', 'components/shell/ws-view.js', 'components/shell/teaching.js',
@@ -164,7 +164,7 @@ describe('T-2524 what the shell and the Desk page load first', () => {
   it('each lazy part is loaded by import() from the shell part that shows it', () => {
     const src = f => fs.readFileSync(path.join(WEB, f), 'utf8');
     expect(src('components/ask/AskLauncher.jsx')).toMatch(/import\('\.\/AskMarketMind'\)/);
-    expect(src('components/shell/MarketPanel.jsx')).toMatch(/lazy\(\(\) => import\('\.\/MarketWhy'\)\)/);
+    expect(src('components/shell/StatusChips.jsx')).toMatch(/lazy\(\(\) => import\('\.\/MarketWhy'\)\)/);   // owner 4 Nov: the chips' details
     expect(src('components/shell/Strip.jsx')).toMatch(/lazy\(\(\) => import\('\.\/HelpMenuBody'\)\)/);
     expect(src('components/shell/Shell.jsx')).toMatch(/lazy\(\(\) => import\('\.\/ShellTour'\)\)/);
   });

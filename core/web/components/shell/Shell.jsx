@@ -1,13 +1,13 @@
 'use client';
 // The one app shell (T-394, T-1198; T-1399 = T-1394 section 2, owner froze it 22 Oct ~20:50), rendered by app/layout.jsx
-// on every page. One layout (T-2116, owner 29 Oct): the top-h header, the thin Market & status strip directly under it
-// (session, SHADOW, Kite, data age, open risk and the index prices: always visible, every width), then the page at the
+// on every page. One layout (T-2116, owner 29 Oct): the top-h header (owner 4 Nov 2026: with the status chips once, next
+// to the clock), the thin Market strip directly under it (the index prices: always visible, every width), then the page at the
 // full width. The right alerts rail (the one Alert box; its foot: "Checked HH:MM") is
 // CLOSED on load on every page and width and opens over the page only from the header's alert icon (count of open
 // alerts, critical highlighted); the icon again, Esc, a click outside or a page change close it (lib/ui-core/rail.js).
 // It stays mounted while closed, so alerts are still read and sounded; a waiting CRITICAL shows the critical notice
 // under the strip and is announced to screen readers from here. No footer: every footer item has a home (owner 22 Oct
-// 19:05): the status pills are in the Market strip; the clock, Refresh + refreshed time, Help, Tour, Learn, Density and
+// 19:05): the status chips are in the header next to the clock (owner 4 Nov 2026, StatusChips); the clock, Refresh + refreshed time, Help, Tour, Learn, Density and
 // version are at the header's right end and in its ? menu; the Other pages links are page tabs. Also here: the page name
 // rule, keyboard (skip link, `g` shortcuts, ? help), the UI preferences (density, trusted location).
 import Link from 'next/link';
@@ -25,6 +25,7 @@ import CardGuide, {PageAbout} from '../CardGuide';
 import styles from './Shell.module.css';
 import Strip from './Strip';
 import MarketPanel from './MarketPanel';
+import StatusChips from './StatusChips';
 import {CLOSED_PHASES, sessionView} from './market-panel';
 import {decisionsDownNotice} from './system-health';
 import {criticalNotice, railInitial, railReducer} from '@/lib/ui-core/rail.js';
@@ -263,9 +264,10 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
         <Strip pages={pages} tabs={tabs} now={now} refreshedAt={refreshedAt} statusAt={status.at} pollMs={status.pollMs} busy={status.busy}
           onRefresh={() => requestRefresh('shell')} learn={learn} onLearn={toggleLearn} density={density} onDensity={chooseDensity}
           onAbout={() => setAbout((open) => !open)} onHelp={() => setHelp((open) => !open)} onTour={() => setTour((open) => !open)} version={status?.machine?.build || 'not read yet'}
-          alerts={alerts} railOpen={rail.open} onAlerts={onAlerts} />
+          alerts={alerts} seenAt={seenAt} railOpen={rail.open} onAlerts={onAlerts}
+          chips={<StatusChips status={status} now={now} risk={risk} learn={learn} />} />
         <div className={styles.mktSlot}>
-          <MarketPanel status={status} now={now} risk={risk} learn={learn} alerts={alerts} seenAt={seenAt} onAlerts={() => railDo('open')} />
+          <MarketPanel status={status} now={now} risk={risk} />
           {/* a waiting CRITICAL is never hidden by the closed rail (owner 29 Oct): one line, it opens the rail. T-2160: it
               lies over the Market & status strip (same height), never over the page: over the page top it covered drawer
               heads and card titles (t1666: Back and card clicks blocked). Its arrival still never moves the page. */}

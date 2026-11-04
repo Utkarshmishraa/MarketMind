@@ -57,11 +57,11 @@
     },
     {
      "id": "SHELL-08",
-     "sel": "[data-testid=\"market-panel\"] [data-chip=\"phase\"]"
+     "sel": "[data-testid=\"status-chips\"] [data-chip=\"phase\"]"
     },
     {
      "id": "SHELL-09",
-     "sel": "[data-testid=\"market-panel\"] [data-chip=\"kite\"]"
+     "sel": "[data-testid=\"status-chips\"] [data-chip=\"kite\"]"
     },
     {
      "id": "SHELL-10",
@@ -218,7 +218,7 @@
     },
     {
      "id": "DASH-25",
-     "sel": "[data-testid=\"market-panel\"] [data-testid=\"market-open-risk\"]"
+     "sel": "[data-testid=\"status-chips\"] [data-testid=\"market-open-risk\"]"
     },
     {
      "id": "DASH-30",
@@ -338,7 +338,7 @@
     },
     {
      "id": "DESK-11",
-     "sel": "[data-testid=\"market-panel\"] [data-testid=\"market-open-risk\"]"
+     "sel": "[data-testid=\"status-chips\"] [data-testid=\"market-open-risk\"]"
     },
     {
      "id": "DESK-15",
