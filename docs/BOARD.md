@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 05 Nov 2026 03:18 IST (after `d1792ddae`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 05 Nov 2026 03:20 IST (after `58ec94136`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 3 | 398 | 17 | 84 | 1146 |
+| Claude | 3 | 398 | 17 | 85 | 1146 |
 | Codex |  | 112 |  | 1 | 282 |
 | User |  | 1 |  |  | 9 |
-| **All (2063)** | **3** | **511** | **17** | **85** | **1437** |
+| **All (2064)** | **3** | **511** | **17** | **86** | **1437** |
 
 **In Progress:** T-2439 (Claude), T-2677 (Claude), T-2307 (Claude)
 
@@ -1395,6 +1395,7 @@ history. MIA's **Development** page reads this file.
 | T-2788 | P3 · One IV solver and one bs_price: market-data options.implied_volatility and ideas/options.py bs_price duplicate shared.contracts.option_facts; dead keyCards entry/stop/target cards for open legs | Claude | TODO | Follow-ups named by the 5 Nov at-open agent (merge after c81046075). Test: `targeted market_data + ideas options tests`. |
 | T-2789 | P2 · market-data history cache: a day-piece's fetch time moves forward on every tail fetch, so bars fetched right after close are never re-read after the 300 s settle (late-correction re-read never runs) | Claude | IN REVIEW; merged 3921275b4: settled/fetched_at follow the oldest unsettled bar; one re-read after 300 s inside the tail call | Found 5 Nov by the T-2600 agent; not changed. Test: `pytest market_data/tests -k late_correction`. |
 | T-2790 | P2 · [perf] ideas monitor steps: annotate.row.backtest (mean 0.61 s, max 6.7 s) and build.finish.alert_stats (mean 0.42 s) | Claude | IN REVIEW; merged 69d32f7c5: fingerprint once per pass, backtest lookups in one worker step (2.0-2.5 s -> 13-15 ms busy replay), alert stats read from today's floor (550-580 -> 330-365 ms busy); live check: steps_ms annotate.backtest + build.finish.alert_stats next session | Named by the 5 Nov ideas-perf agent from the 4 Nov steps_ms snapshot. Test: `targeted ideas tests`. |
+| T-2791 | P3 · Trades Net today label says 'Closed · 4 Nov · last price <read time>': the read time is not a price time (same fault as the Now tooltip fixed in b9900bad1) | Claude | TODO | core/trades/personal_trades.py ~2546; found by the 5 Nov tooltip agent. Test: `core/trades tests`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. Recovered: within budget for 24 h (last over budget 31 Oct 17:36 IST); not closed automatically, the lead closes after a live check. Over budget again 04 Nov 12:58 IST: 780 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -3593,6 +3594,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-2788 | 2026-11-05 |  |  |  |
 | T-2789 | 2026-11-05 |  | 2026-11-05 |  |
 | T-2790 | 2026-11-05 |  | 2026-11-05 |  |
+| T-2791 | 2026-11-05 |  |  |  |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  |  |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |
