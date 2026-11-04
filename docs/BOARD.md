@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 05 Nov 2026 00:25 IST (after `76cb601c6`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 05 Nov 2026 00:37 IST (after `6f48df1f6`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 3 | 381 | 17 | 87 | 1144 |
+| Claude | 3 | 381 | 17 | 94 | 1144 |
 | Codex |  | 112 |  | 1 | 282 |
 | User |  | 1 |  |  | 9 |
-| **All (2047)** | **3** | **494** | **17** | **88** | **1435** |
+| **All (2054)** | **3** | **494** | **17** | **95** | **1435** |
 
 **In Progress:** T-2439 (Claude), T-2677 (Claude), T-2307 (Claude)
 
@@ -1379,6 +1379,13 @@ history. MIA's **Development** page reads this file.
 | T-2772 | P1 S2 · Hourly safety copy kept ~20 copies (59 GB) instead of the newest 3; D: 78 GB free | Claude | IN REVIEW | Found 5 Nov 00:20 after the release: marketmind-prod-safety 59.2 GB (was 5.85 GB on 30 Oct), copies 20261030-1500..20261104-1500 at 2.5-2.9 GB each. Agent fixing retention (no manual deletion). Test: `retention test: newest N kept after a failed or successful run`. Merged 5 Nov: prune() skipped unfinished copies newer than the newest finished one; all 2-4 Nov copies had failed, so 21 stayed. Now keeps newest 3 finished + newest failed + in progress. Ships with the next deploy (tool runs from the ideas image). |
 | T-2773 | P2 · Outside-calls feature retired (owner 4 Nov) | Claude | IN REVIEW | Merged 5 Nov (GUARDS PASSED f6800953): 16 files and 5 routes deleted; outside-calls.sqlite3 and paper_outside_calls left on disk unread. Live check: no 'Add a call' / outside cards anywhere; /api/ideas/outside-calls answers 404. Test: `whole Vitest + ideas pytest + tests/ops routes`. |
 | T-2774 | P2 · [perf] api trades /api/trades/personal/positions over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: API read trades /api/trades/personal/positions 301.067 ms against its budget 300.0 ms (in-app timing, over budget for 15 min, 05 Nov 00:25 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
+| T-2775 | P1 · News: stock tagger covers ~52 stocks (27% of ideas taggable); build it from every traded symbol; fix stale ZOMATO/TATAMOTORS entries | Claude | TODO | From the 5 Nov news-impact study (local-data/reviews/2026-11-05-news-impact.txt). Test: `see details`. |
+| T-2776 | P1 · News capture lag 45-70 min median (only 12-17% within 15 min): add a faster source (NSE corporate announcements) and measure lag per source | Claude | TODO | From the 5 Nov news-impact study (local-data/reviews/2026-11-05-news-impact.txt). Test: `see details`. |
+| T-2777 | P2 · Event flag: extend event_check.window_for to the session after a results date (the 2.7x move day is unflagged today); flag only, never a block | Claude | TODO | From the 5 Nov news-impact study (local-data/reviews/2026-11-05-news-impact.txt). Test: `see details`. |
+| T-2778 | P2 · News as advisory 'stock in play / wider swings' label (moves 1.3-1.8x normal after news); replay-test as an input to stop/target width | Claude | TODO | From the 5 Nov news-impact study (local-data/reviews/2026-11-05-news-impact.txt). Test: `see details`. |
+| T-2779 | P2 · Shadow 'news stance' recorded on every entry (agree/contradict/none); re-test after ~60 sessions before any confirmation-group use | Claude | TODO | From the 5 Nov news-impact study (local-data/reviews/2026-11-05-news-impact.txt). Contradicting news: win 25-29% vs 41-51% agreeing; CIs include 0. Test: `see details`. |
+| T-2780 | P1 S2 · Defect: selection news_features read server news.db news_history, which stopped on 22 Oct with no coverage check - every signal since reads '0 stories, OK' | Claude | TODO | From the 5 Nov news-impact study (local-data/reviews/2026-11-05-news-impact.txt). Never affects live alerts; add an end-of-coverage check and read the live store. Test: `see details`. |
+| T-2781 | P3 · News retention 30 days -> long enough for studies (history only 14 Oct-4 Nov today) | Claude | TODO | From the 5 Nov news-impact study (local-data/reviews/2026-11-05-news-impact.txt). Test: `see details`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. Recovered: within budget for 24 h (last over budget 31 Oct 17:36 IST); not closed automatically, the lead closes after a live check. Over budget again 04 Nov 12:58 IST: 780 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -3561,6 +3568,13 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-2772 | 2026-11-05 | 2026-11-05 | 2026-11-05 |  |
 | T-2773 | 2026-11-05 |  | 2026-11-05 |  |
 | T-2774 | 2026-11-05 |  |  |  |
+| T-2775 | 2026-11-05 |  |  |  |
+| T-2776 | 2026-11-05 |  |  |  |
+| T-2777 | 2026-11-05 |  |  |  |
+| T-2778 | 2026-11-05 |  |  |  |
+| T-2779 | 2026-11-05 |  |  |  |
+| T-2780 | 2026-11-05 |  |  |  |
+| T-2781 | 2026-11-05 |  |  |  |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  |  |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |
