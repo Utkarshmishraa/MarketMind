@@ -1,5 +1,7 @@
-"""T-362 (audit I-001, I-003, I-004, B-004, Q-001..Q-003, Q-011, Q-012, X-R-001, decision D-006): the approve endpoint
-fails CLOSED on alert quality and never gates on the user's personal limits.
+"""T-362 (audit I-001, I-003, I-004, B-004, Q-001..Q-003, Q-011, Q-012, X-R-001, decision D-006): a card is verified
+(shown on the Desk's main list) only when it passes every alert-quality check: it fails CLOSED and never gates on the
+user's personal limits. Owner 5 Nov 2026: the approve route is retired; ``verify`` is the one judgement the route made
+(lapse check, the card's own approval facts, the Desk's take-or-watch rule), now what puts a card on the Desk.
 
 Fixtures are ported from the audit reproductions (I/approve_bypass.py, Q/q1_approval_
 bypass.py, tools/X-risk/x1_gate_crossexam.py). Every expected value below is written from the hazard, not read from the
@@ -92,8 +94,42 @@ def seed(store, eid, contract=NIFTY, entry=100.0, stop=85.0, targets=(115.0, 122
                        message="SIMULATED", symbol="NIFTY", event_at=at, payload=payload)
 
 
-def approve(client, eid, body=None):
-    return client.post(f"/api/ideas/inbox/{eid}/approve", json=body or {})
+class Verdict:
+    """The judgement of one card in the old route's answer shape: 200 verified, 409 with the reason."""
+
+    def __init__(self, status_code: int, detail: str):
+        self.status_code, self.detail = status_code, detail
+        self.text = detail
+
+    def json(self) -> dict:
+        return {"detail": self.detail}
+
+
+def verify(client, eid, body=None):
+    """Would the Desk list this card as verified now? ``body`` (a written reason) is ignored: no reason releases a
+    card. The lapse check runs first (it stores the lapse), then the card's fresh facts and desk_action's verdict."""
+    from ideas.ideas import desk_action
+    from ideas.ideas.read_views import FULL_STATUSES
+    from ideas.inbox import INFO_ONLY
+    store = client.app.state.ideas_service.store
+    lapsed = monitor.check_before_approval(store, eid)
+    if lapsed:
+        return Verdict(409, f"Lapsed: {lapsed}. This item is no longer actionable.")
+    item = client.get(f"/api/ideas/inbox/{eid}", params={"fresh": "true"}).json()["item"]
+    if item.get("status") == INFO_ONLY:
+        return Verdict(409, "Information only: no backtest")
+    never = (item.get("approval") or {}).get("never") or []
+    if never:
+        return Verdict(409, "Not approvable: " + "; ".join(never) + ".")
+    if item.get("status") in FULL_STATUSES and (item.get("payload") or {}).get("idea_id"):
+        gate = risk_gate.load_config()[0].get("idea_gate") or {}
+        event_type = (item.get("payload") or {}).get("event_type")
+        lane = ("watch" if monitor.queue_kind(item, {"entry_events": set(gate.get("entry_events") or [])}) == "watch"
+                else "notices" if event_type in set(gate.get("not_approvable_events") or []) else "items")
+        out = desk_action.verdict(item, lane)
+        if out.get("desk_action") != desk_action.TAKE:
+            return Verdict(409, f"Not approvable: Watch only - do not trade: {out.get('watch_reason')}.")
+    return Verdict(200, "verified")
 
 
 def card(client, eid):
@@ -107,7 +143,7 @@ def test_a_fresh_liquid_valid_index_card_is_approvable_without_override_even_wit
     shown = card(client, "ok")
     assert shown["approval"]["state"] == "OK", shown["approval"]
     assert {c["name"] for c in shown["risk_gate"]["checks"]}.isdisjoint(risk_gate.REMOVED_CHECKS)
-    assert approve(client, "ok").status_code == 200
+    assert verify(client, "ok").status_code == 200
 
 
 def test_personal_losses_and_trade_counts_never_block(app, monkeypatch):
@@ -118,7 +154,7 @@ def test_personal_losses_and_trade_counts_never_block(app, monkeypatch):
     seed(store, "x1", entry=100.0, stop=60.0, targets=(140.0, 160.0, 180.0))   # Rs 2,600 one-lot risk
     shown = card(client, "x1")
     assert shown["guardrails"]["blocking"] is False and shown["guardrails"]["enforcement"] == "ADVISORY"
-    assert approve(client, "x1").status_code == 200
+    assert verify(client, "x1").status_code == 200
 
 
 # ── live quote vs card (Q-002, B-004, I-008) ───────────────────────────────────────────────────────────────────────────
@@ -132,7 +168,7 @@ def test_live_price_past_the_card_is_never_approvable(app, bid, ask, ltp, why):
     STATE["legs"]["NIFTY"] = leg("NIFTY26O1325000CE", bid, ask, ltp)
     seed(store, "q")
     for body in (None, OVERRIDE):
-        response = approve(client, "q", body)
+        response = verify(client, "q", body)
         assert response.status_code == 409, (why, response.text)
         assert "Live price vs card" in response.json()["detail"]
 
@@ -143,7 +179,7 @@ def test_premium_chase_is_enforced_from_the_ask_and_no_written_reason_releases_i
     seed(store, "chase")
     # T-2127: a gate BLOCK makes the card a WATCH row (desk_action.py); the written reason no longer releases it
     for body in (None, OVERRIDE):
-        refused = approve(client, "chase", body)
+        refused = verify(client, "chase", body)
         # T-2690: the chase reason names the alert price and the price now (from the ask: +11.0%)
         assert refused.status_code == 409 and "Premium already ran" in refused.json()["detail"], refused.text
         assert "now 111.00 (+11.0%)" in refused.json()["detail"], refused.text
@@ -161,7 +197,7 @@ def test_a_quote_stamped_in_the_future_is_not_fresh(app, monkeypatch):
     monkeypatch.setattr(liquidity, "option_quote", quote)
     seed(store, "fut")
     assert "quote_vs_levels" in card(client, "fut")["risk_gate"]["unavailable"]
-    assert approve(client, "fut").status_code == 409
+    assert verify(client, "fut").status_code == 409
 
 
 # ── fail closed on own errors and missing inputs (I-001, Q-003, Q-011, X-R-001) ─────────────────────────────────────────
@@ -170,7 +206,7 @@ def test_risk_yaml_unreadable_refuses_every_idea_approval(app, monkeypatch):
     seed(store, "a5")
     monkeypatch.setattr(risk_gate, "load_config", lambda path=None: ({}, None))
     for body in (None, OVERRIDE):
-        assert approve(client, "a5", body).status_code == 409
+        assert verify(client, "a5", body).status_code == 409
 
 
 def test_malformed_targets_with_insight_down_is_never_approvable(app):
@@ -178,7 +214,7 @@ def test_malformed_targets_with_insight_down_is_never_approvable(app):
     STATE["down"] = True
     seed(store, "a9", detail={"stop": 85.0, "targets": 115.0})
     for body in (None, OVERRIDE):
-        assert approve(client, "a9", body).status_code == 409
+        assert verify(client, "a9", body).status_code == 409
 
 
 def test_malformed_contract_with_insight_down_is_never_approvable(app):
@@ -186,7 +222,7 @@ def test_malformed_contract_with_insight_down_is_never_approvable(app):
     STATE["down"] = True
     seed(store, "x4", contract="NIFTY26O1325000CE")
     for body in (None, OVERRIDE):
-        assert approve(client, "x4", body).status_code == 409
+        assert verify(client, "x4", body).status_code == 409
 
 
 def test_a_gate_exception_marks_the_card_and_never_skips_the_quote(app, monkeypatch):
@@ -198,14 +234,14 @@ def test_a_gate_exception_marks_the_card_and_never_skips_the_quote(app, monkeypa
     monkeypatch.setattr(risk_gate, "subject_from_item", broken)
     shown = card(client, "boom")
     assert "GATE_ERROR" in shown["blocked_by"] and shown["approval"]["state"] == "REFUSED"
-    assert approve(client, "boom", OVERRIDE).status_code == 409
+    assert verify(client, "boom", OVERRIDE).status_code == 409
 
 
 def test_event_time_missing_is_refused(app):
     """X5: a card with no event time cannot be judged for age; it is refused (lapsed or override), never plain 200."""
     client, store, _ = app
     seed(store, "x5", at=None)
-    assert approve(client, "x5").status_code == 409
+    assert verify(client, "x5").status_code == 409
 
 
 # ── ban list (I-001 case A, X3) ────────────────────────────────────────────────────────────────────────────────────────
@@ -214,7 +250,7 @@ def test_ban_list_not_loaded_is_never_approvable(app):
     client, store, _ = app
     seed(store, "x3", contract=SBIN, entry=10.0, stop=9.0, targets=(11.0, 11.5, 12.0))
     for body in (None, OVERRIDE):
-        refused = approve(client, "x3", body)
+        refused = verify(client, "x3", body)
         assert refused.status_code == 409 and "F&O ban list" in refused.json()["detail"]
         assert "not overridable" in refused.json()["detail"]
 
@@ -224,7 +260,7 @@ def test_a_banned_stock_is_never_approvable(app):
     bans.set_ban_list(["SBIN"], as_of=DAY, source="NSE")     # before the app's first read (the store caches per day)
     seed(store, "x3b", contract=SBIN, entry=10.0, stop=9.0, targets=(11.0, 11.5, 12.0))
     for body in (None, OVERRIDE):
-        response = approve(client, "x3b", body)
+        response = verify(client, "x3b", body)
         assert response.status_code == 409 and "not overridable" in response.json()["detail"]
 
 
@@ -234,7 +270,7 @@ def test_a_card_from_15_10_approved_at_15_16_is_judged_at_15_16(app):
     # T-874: the cut-off is the sourced 15:15 (spot freeze), not the owner's 14:45; the APPROVAL time still decides
     NOW["t"] = datetime(2026, 10, 7, 15, 16, tzinfo=IST)
     seed(store, "late", at=datetime(2026, 10, 7, 15, 10, tzinfo=IST).isoformat())
-    refused = approve(client, "late")
+    refused = verify(client, "late")
     assert refused.status_code == 409 and "15:16" in refused.json()["detail"]
 
 
@@ -243,7 +279,7 @@ def test_closed_market_is_never_approvable(app):
     NOW["t"] = datetime(2026, 10, 11, 11, 0, tzinfo=IST)     # Sunday
     seed(store, "sun")
     for body in (None, OVERRIDE):
-        assert approve(client, "sun", body).status_code == 409
+        assert verify(client, "sun", body).status_code == 409
 
 
 def test_stock_idea_cannot_be_approved_in_the_closing_auction(app):
@@ -252,21 +288,21 @@ def test_stock_idea_cannot_be_approved_in_the_closing_auction(app):
     seed(store, "a8", category="STOCK_IDEA", kind="EQUITY", entry=100.0, stop=97.0, targets=(106.0,),
          at=datetime(2026, 10, 7, 14, 59, tzinfo=IST).isoformat())
     for body in (None, OVERRIDE):
-        assert approve(client, "a8", body).status_code == 409    # CM_CAS continuous session ended at 15:15
+        assert verify(client, "a8", body).status_code == 409    # CM_CAS continuous session ended at 15:15
 
 
 def test_approaching_notice_is_never_approvable(app):
     client, store, _ = app
     seed(store, "i", event_type="APPROACHING", detail={"level": 101.0})
     for body in (None, OVERRIDE):
-        assert approve(client, "i", body).status_code == 409
+        assert verify(client, "i", body).status_code == 409
 
 
 def test_expired_contract_is_never_approvable(app):
     client, store, _ = app
     seed(store, "exp", contract={**NIFTY, "expiry": "2026-10-06"})
     for body in (None, OVERRIDE):
-        assert approve(client, "exp", body).status_code == 409
+        assert verify(client, "exp", body).status_code == 409
 
 
 # ── RiskEngine: personal limits removed as code, so no stricter built-in default can return (X-R-006) ──────────────────

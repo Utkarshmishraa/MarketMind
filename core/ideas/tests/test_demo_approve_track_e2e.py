@@ -1,12 +1,11 @@
 """9 Oct 2026 live-demo path, end to end over the real routes (temp databases, SIMULATED ideas and positions; no Kite,
 no orders, no Telegram).
 
-pending F&O idea -> desk queue -> Approve (POST /inbox/{id}/approve) -> APPROVED with the risk-gate / backtest verdicts
-in the same row -> WAITING_ENTRY link -> lifecycle events (ACTIVATED, TARGET_1_HIT, STOP_TRAILED, TRAILING_STOP_HIT / STOP_HIT) reach the
+pending F&O idea -> desk queue -> an approval stored before 5 Nov 2026 (the approve route is retired: the Desk shows
+verified ideas, every idea is tested on paper) -> WAITING_ENTRY link -> lifecycle events (ACTIVATED, TARGET_1_HIT, STOP_TRAILED, TRAILING_STOP_HIT / STOP_HIT) reach the
 /monitor alerts feed and attach to the row -> the user's own Kite leg auto-links (a user's skip is never overwritten)
--> the leg closes and the link closes. Also: a double click / concurrent approvals leave exactly one terminal state,
-an approval after the window is refused with its reason, nothing is forwarded while forwarding is OFF and no request
-goes to any order endpoint. The final /monitor body is fed to the real desk model (desk-model.js) under node.
+-> the leg closes and the link closes. Also: concurrent approvals leave exactly one terminal state, nothing is
+forwarded and no request goes to any order endpoint. The final /monitor body is fed to the real desk model (desk-model.js) under node.
 """
 from __future__ import annotations
 
@@ -80,8 +79,10 @@ def _entry_event(created: list[dict], event_type: str = "IDEA") -> str:
     return next(i["event_id"] for i in created if i["payload"]["event_type"] == event_type)
 
 
-def _approve(c, event_id: str, reason: str = REASON):
-    return c.post(f"/api/ideas/inbox/{event_id}/approve", json={"override_reason": reason})
+def _approve(store, event_id: str) -> dict:
+    """An approval as stored before the route was retired, and its waiting link."""
+    item = store.inbox.decide(event_id, True, "SIMULATED approval")
+    return monitor.create_link_on_approval(store, item, monitor.clock())
 
 
 def _monitor(c, store):
@@ -111,32 +112,10 @@ def test_pending_to_approved_to_tracked_to_closed(demo, monkeypatch):
     assert [i["event_id"] for i in queued] == [event_id]
     assert queued[0]["status"] == "PENDING_APPROVAL" and queued[0]["risk_gate"]["verdict"] in ("PASS", "BLOCK", "UNAVAILABLE")
 
-    # 2. approve over the real route; the verdicts shown are stored in the approval row itself (T-250 ADR-9)
-    approved = _approve(c, event_id)
-    assert approved.status_code == 200, approved.text
-    row = approved.json()
-    assert row["status"] == "APPROVED" and row["decided_at"]
-    snap = row["decision_snapshot"]
-    assert snap["risk_gate"] is not None and "verdict" in snap["risk_gate"]
-    assert snap["backtest"] is not None and "status" in snap["backtest"]
-    assert snap["levels"]["idea_id"] == "demo" and snap["levels"]["contract"]["tradingsymbol"] == SYMBOL
-    assert [h["to"] for h in row["history"]] == ["APPROVED"]
-    link = row["link"]
+    # 2. an approval stored before 5 Nov 2026 and its waiting link (the approve route is retired)
+    link = _approve(store, event_id)
     assert link["state"] == "WAITING_ENTRY" and link["tradingsymbol"] == SYMBOL and link["idea_id"] == "demo"
-    # T-487: the approval record is complete as stored: the quote the gate judged with its age, the config versions,
-    # the code commit and the link id (read back, never recomputed)
-    assert snap["schema"] == 2 and set(snap["config"]) == {"risk_yaml_version", "backtest_gate_version"}
-    assert snap["code"]["commit"] and "describe" in snap["code"]
-    assert snap["quote"] is not None and "verdict" in snap["quote"] and "age_seconds_at_approval" in snap["quote"]
-    assert snap["link_id"] == link["link_id"]
-    # T-501: the risk planned at the decision is stored with it (T-400 should-fix 3)
-    assert snap["sizing"] is not None and "planned_risk_per_lot" in snap["sizing"] and "sized_on" in snap["sizing"]
-    assert store.inbox.get(event_id)["decision_snapshot"] == snap, "the response shows exactly the stored record"
-
-    # 3. double click: the second approval is refused, the row keeps ONE terminal state, ONE link
-    again = _approve(c, event_id)
-    assert again.status_code == 409 and "Already APPROVED" in again.json()["detail"]
-    assert c.post(f"/api/ideas/inbox/{event_id}/reject", json={}).status_code == 409
+    assert c.post(f"/api/ideas/inbox/{event_id}/approve", json={}).status_code == 404   # no approve route
     assert store.inbox.get(event_id)["status"] == "APPROVED" and len(store.links()) == 1
 
     body = _monitor(c, store).json()
@@ -164,7 +143,6 @@ def test_pending_to_approved_to_tracked_to_closed(demo, monkeypatch):
     desk_queue = _desk_rows(body, at("10:12"))
     dup = next(r for r in desk_queue["queue"] if r["key"] == f"q:{activated_id}")
     assert dup["approvable"] is False and dup["chip"]["text"] == "APPROVED" and "already approved" in dup["reason"].lower()
-    assert _approve(c, activated_id).status_code == 200
     assert len(store.links()) == 1 and store.link(link["link_id"])["state"] == "ENTERED"
 
     # 5. T1, trail, stop on the approved idea reach the alerts feed, newest first, attached by contract
@@ -209,7 +187,7 @@ def test_user_skip_is_never_overwritten_by_auto_link(demo, monkeypatch):
     take_ready(monkeypatch)   # T-2127: approval mechanics; the take-or-watch rule is tested on its own
     c, store, tracker, clock, _ = demo
     event_id = _entry_event(store.save_ideas([make_idea("skip", SYMBOL, 1)]))
-    link = _approve(c, event_id).json()["link"]
+    link = _approve(store, event_id)
     skipped = c.post(f"/api/ideas/links/{link['link_id']}/skip", json={"note": "not taking it"})
     assert skipped.status_code == 200 and skipped.json()["state"] == "SKIPPED"
     clock.set("10:20")
@@ -304,21 +282,6 @@ def test_concurrent_approvals_leave_exactly_one_terminal_state(demo):
     assert final["status"] == winners[0] and len(final["history"]) == 1
 
 
-def test_approval_after_the_window_is_refused_with_its_reason(demo):
-    c, store, _, clock, _ = demo
-    event_id = _entry_event(store.save_ideas([make_idea("late", SYMBOL, 1)]))
-    clock.set("15:01")                                          # staged.idea_expiry 15:00: the entry never traded
-    refused = _approve(c, event_id)
-    assert refused.status_code == 409
-    assert refused.json()["detail"].startswith("Lapsed: idea expired")
-    assert store.inbox.get(event_id)["status"] == "LAPSED" and store.links() == []
-    # a rejected item cannot be approved either
-    other = _entry_event(store.save_ideas([make_idea("rej", "Y26OCT100CE", 2, when="15:02")]))
-    clock.set("15:03")
-    assert c.post(f"/api/ideas/inbox/{other}/reject", json={}).status_code == 200
-    assert "Already REJECTED" in _approve(c, other).json()["detail"]
-
-
 def test_idea_closing_before_the_monitor_read_still_links_the_users_earlier_buy(demo, monkeypatch):
     """The user buys the approved contract; the idea stops out before the next /monitor read (3 s Tracker poll + 15 s
     desk poll, and the 60 s background sweep never sees positions). The buy happened while the link was waiting, so it
@@ -327,7 +290,7 @@ def test_idea_closing_before_the_monitor_read_still_links_the_users_earlier_buy(
     c, store, tracker, clock, _ = demo
     idea = make_idea("fast", SYMBOL, 1)
     event_id = _entry_event(store.save_ideas([idea]))
-    link = _approve(c, event_id).json()["link"]
+    link = _approve(store, event_id)
     idea.emit("ACTIVATED", at("10:06"), 10.0, stop=8.0, targets=[11.0, 12.0, 13.0])
     idea.emit("STOP_HIT", at("10:08"), 8.0, return_pct=-20.0, targets_hit=0)
     idea.status = "CLOSED"
@@ -347,7 +310,7 @@ def test_a_buy_after_the_link_lapsed_is_personal_and_says_the_idea_was_approved(
     take_ready(monkeypatch)   # T-2127: approval mechanics; the take-or-watch rule is tested on its own
     c, store, tracker, clock, _ = demo
     idea = make_idea("gone", SYMBOL, 1)
-    link = _approve(c, _entry_event(store.save_ideas([idea]))).json()["link"]
+    link = _approve(store, _entry_event(store.save_ideas([idea])))
     idea.emit("ACTIVATED", at("10:06"), 10.0, stop=8.0, targets=[11.0, 12.0, 13.0])
     idea.emit("STOP_HIT", at("10:08"), 8.0, return_pct=-20.0, targets_hit=0)
     idea.status = "CLOSED"

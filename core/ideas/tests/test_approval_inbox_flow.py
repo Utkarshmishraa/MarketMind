@@ -7,9 +7,9 @@ from ideas.storage import Repository
 from ideas.tests.test_runtime import make_settings
 
 
-def test_tracker_events_wait_for_approval_and_an_approval_is_never_forwarded(tmp_path, monkeypatch):
-    """T-1183 (inverted from the old forwarding-switch test): the Desk has no forwarder. An approval is recorded only,
-    the inbox reports no forwarding fields and nothing is posted anywhere. T-2122: the NIFTY decision outbox and its
+def test_tracker_events_are_recorded_and_never_forwarded(tmp_path, monkeypatch):
+    """T-1183 (inverted from the old forwarding-switch test): the Desk has no forwarder. A Tracker event is recorded
+    only, the inbox reports no forwarding fields and nothing is posted anywhere (owner 5 Nov: no approve route). T-2122: the NIFTY decision outbox and its
     delivery loop are deleted (no decision carries a trading mode, so nothing ever filled it)."""
     settings = make_settings(tmp_path / "orchestrator.sqlite3", insight=False)
     repo = Repository(settings.database_path)
@@ -34,13 +34,10 @@ def test_tracker_events_wait_for_approval_and_an_approval_is_never_forwarded(tmp
         # T-2134: no SHADOW skip any more (old code answered "skipped" to any event labelled SHADOW: a mode nobody sends)
         shadow = {**tracker_event, "event_id": "trade-2:TARGET_1_HIT", "mode": "SHADOW"}
         assert client.post("/api/ideas/inbox/events", json=shadow).json()["inbox_status"] == "PENDING_APPROVAL"
-        assert client.post(f"/api/ideas/inbox/{shadow['event_id']}/reject").status_code == 200
-        approved = client.post(f"/api/ideas/inbox/{tracker_event['event_id']}/approve").json()
-        assert approved["status"] == "APPROVED" and "forward_status" not in approved
+        assert client.post(f"/api/ideas/inbox/{tracker_event['event_id']}/approve").status_code == 404   # retired
         assert "forward_approved" not in app_workers(client)
         row = next(i for i in inbox()["items"] if i["event_id"] == tracker_event["event_id"])
         assert "forward_status" not in row and "forwarded_at" not in row
-        assert [i for i in inbox()["items"] if i["status"] == "PENDING_APPROVAL"] == []
     assert not [u for u in posted if "telegram" in u or "notif" in u or ":8003" in u], posted
 
 

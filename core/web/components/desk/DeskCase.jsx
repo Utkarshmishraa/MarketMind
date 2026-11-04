@@ -89,7 +89,7 @@ export default function DeskCase({row, head, steps, readOnly, actions, test = fa
       {head.confirmation ? <ConfirmationBlock c={head.confirmation} /> : null}
       <div className={styles.l2} data-testid="case-line2">
         {head.age.text ? <span className={styles.state} data-field="age" data-state={head.age.state} title={head.age.title || undefined}>{head.age.text}</span> : null}
-        {readOnly ? <Chip text="READ-ONLY" tone="mute" title="This screen is read-only (phone or LAN): no acknowledge, snooze, approve or reject here; act on the desk PC." /> : null}
+        {readOnly ? <Chip text="READ-ONLY" tone="mute" title="This screen is read-only (phone or LAN): no acknowledge or snooze here; act on the desk PC." /> : null}
         {head.symbol ? <CopyKiteSymbol symbol={head.symbol} exchange={head.exchange} /> : null}
         {head.kite ? <a className="ui-btn" href="https://kite.zerodha.com/" target="_blank" rel="noopener noreferrer" aria-label="Open Kite (you place the order)"
           title="Opens Kite in a new tab, where YOU place the order. Nothing is pre-filled; MarketMind places no orders.">Open Kite</a> : null}

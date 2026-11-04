@@ -54,7 +54,7 @@ describe('T-2018 a paper-only option idea on the Desk', () => {
     const decision = M.caseSteps(paper, src, {now: NOW}).find(x => x.id === 'decision');
     expect((decision?.actions || []).map(a => a.id)).not.toContain('approve');
     const other = M.caseSteps(plain, src, {now: NOW}).find(x => x.id === 'decision');
-    expect(other.actions.map(a => a.id)).toContain('approve');
+    expect(other.actions).toEqual([]);   // owner 5 Nov 2026: no card has a Monitor / Reject button any more
   });
 
   it('the case header and the quick view say why in one plain line', () => {

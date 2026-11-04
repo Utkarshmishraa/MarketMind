@@ -31,7 +31,7 @@ const lane = id => desk.lanes.find(l => l.id === id);
 
 describe('T-2111 / T-2507 the lanes: Ready, Not takeable now, Done today (B2: no My trades lane)', () => {
   it('has exactly these three lanes; My trades, Take with care and Waiting for entry price are gone', () => {
-    expect(desk.lanes.map(l => [l.id, l.title.split(' · ')[0]])).toEqual([['decide', 'Ready'], ['watch', 'Not takeable now'], ['done', 'Done today']]);
+    expect(desk.lanes.map(l => [l.id, l.title.split(' · ')[0]])).toEqual([['decide', 'Ready - verified'], ['watch', 'Being tested on paper'], ['done', 'Done today']]);
   });
   it('an idea you approved that waits for your entry is Not takeable now (no server TAKE verdict), never a trades lane', () => {
     const waiting = {key: 'w1', link_id: 'L1', idea_id: 'I-W', tradingsymbol: 'NIFTY26O2725300CE', approved_at: at(3), lapse_at: at(-30), idea: {name: 'SIM 25300 CE', entry: 90, stop: 70}};
@@ -54,7 +54,7 @@ describe('T-2111 the wording on each card', () => {
   it('a TAKE card: Why take, the risk for 1 lot, Ready since HH:MM and a plain Approve', () => {
     const row = desk.byKey.get('q:E-T1');
     const v = M.rowView(row, null, false);
-    expect(v.take).toEqual({why: `Why take: ${TAKE.why_take}`, risk: 'Risk 1 lot: ₹2,380 (costs and slippage in)', since: 'Ready since 10:28'});
+    expect(v.take).toEqual({why: `Why verified: ${TAKE.why_take}`, risk: 'Risk 1 lot: ₹2,380 (costs and slippage in)', since: 'Ready since 10:28'});
     expect(v.watch).toBe('');
     expect(row.approval.mode).toBe('approve');
     expect(row.chip.text).toBe('READY TO TAKE');
@@ -63,7 +63,7 @@ describe('T-2111 the wording on each card', () => {
     for (const key of ['q:E-W1', 'q:E-H1']) {
       const row = desk.byKey.get(key);
       const v = M.rowView(row, null, false);
-      expect(v.watch).toMatch(/^Not takeable now · /);
+      expect(v.watch).toMatch(/^Being tested on paper · /);
       expect(v.take).toBeNull();
       expect(row.approvable).toBe(false);
       expect(row.approval.mode).toBe('none');
@@ -72,8 +72,8 @@ describe('T-2111 the wording on each card', () => {
       expect((decision.actions || []).map(a => a.id)).not.toEqual(expect.arrayContaining(['approve']));
       expect((decision.actions || []).map(a => a.id)).not.toEqual(expect.arrayContaining(['override']));
     }
-    expect(M.rowView(desk.byKey.get('q:E-W1'), null, false).watch).toBe('Not takeable now · Entry not triggered: wait for 121.68');
-    expect(M.rowView(desk.byKey.get('q:E-H1'), null, false).watch).toBe('Not takeable now · Backtest loses: −₹380/lot after costs');
+    expect(M.rowView(desk.byKey.get('q:E-W1'), null, false).watch).toBe('Being tested on paper · Entry not triggered: wait for 121.68');
+    expect(M.rowView(desk.byKey.get('q:E-H1'), null, false).watch).toBe('Being tested on paper · Backtest loses: −₹380/lot after costs');
     expect(desk.byKey.get('q:E-W1').side).toBe('CE · bullish');
   });
   it('T-2112: a watched card shows its paper line, labelled paper; a TAKE card shows none', () => {

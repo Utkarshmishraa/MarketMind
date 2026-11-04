@@ -2,8 +2,8 @@
 // Owner 4 Nov 2026 (looking at the local copy): (1) the state chips ("CLOSED", "Dev PC", "Prices closed · capture
 // down", "2 to fix", "No open trades", "No alerts") floated in the Market strip banner under the header on every page;
 // they are drawn ONCE, in the header next to the clock, by one component (StatusChips), and the alert count is the
-// header's bell, never a second chip. (2) The Desk's "Monitored · 0 in the last 30 days" section is gone (Backtest ›
-// Paper keeps the full list: tests/t2687-monitored.test.jsx, tests/t2491-backtest-board.test.jsx). Each case fails on
+// header's bell, never a second chip. (2) The Desk's "Monitored · 0 in the last 30 days" section is gone (owner 5 Nov:
+// the Monitored concept is retired everywhere: tests/owner-5nov-desk-verified-only.test.jsx). Each case fails on
 // the old code (the chips were in market-status under the header, the alerts chip existed, the Desk drew
 // desk-monitored). SIMULATED bodies, a fixed clock; behaviour only, no pixels.
 import {describe, expect, it, vi} from 'vitest';

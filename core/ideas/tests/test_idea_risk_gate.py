@@ -219,47 +219,6 @@ def test_inbox_items_carry_the_verdict_and_config_exposes_the_limits(tmp_path: P
         assert response.json()["items"][0]["risk_gate"]["verdict"] == "UNAVAILABLE"
 
 
-def test_enforce_mode_refuses_a_blocked_idea_even_with_a_written_reason(tmp_path, monkeypatch):
-    """T-198: with idea_gate.mode enforce, approving a BLOCKed idea needs a written reason; it is recorded."""
-    from ideas.tests.test_t1775_essential_unavailable import essentials_verified
-    essentials_verified(monkeypatch)   # T-1775: this test isolates the override path; the essentials are verified
-    # T-229: these fixtures are dated in the past; pin the lapse clock inside their session so the queue rules
-    # (which would otherwise lapse them) do not change what this test checks.
-    from ideas.ideas import monitor
-    from datetime import datetime
-    from ideas.ideas.series import IST
-    monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 5, 10, 35, tzinfo=IST))
-    from fastapi.testclient import TestClient
-
-    from ideas.api import create_app
-    from ideas.ideas import risk_gate
-    from ideas.ideas.store import IdeaStore
-    from ideas.tests.test_runtime import make_settings
-    from ideas.tests.test_monitor_links import simulated_eligible_evidence
-    from backtest.core.gate_store import gate_config_version
-    simulated_eligible_evidence(monkeypatch)  # labelled evidence fixture; this test isolates risk override mechanics
-
-    risk, _ = risk_gate.load_config()
-    assert risk["idea_gate"]["mode"] == "enforce"
-    settings = make_settings(tmp_path / "orchestrator.sqlite3", insight=False)
-    store = IdeaStore(settings.database_path, "LIVE")
-    store.initialize()
-    contract = {"label": "X 27 OCT 100 CE", "lot_size": 1000, "option_type": "CE", "tradingsymbol": "X26OCT100CE"}
-    store.inbox.accept(event_id="blocked-1", source="IDEAS", category="OPTION_IDEA", title="NEW IDEA · X",
-                       message="SIMULATED test idea", symbol="X", event_at="2026-10-05T10:30:00+05:30",
-                       payload={"idea_id": "i-blocked", "kind": "OPTION", "event_type": "IDEA", "price": 10.0,
-                                "backtest_gate": {"verdict": "ELIGIBLE", "source": "SIMULATED_TEST_FIXTURE",
-                                                  "config_version": gate_config_version()},
-                                "contract": contract, "detail": {"stop": 8.0, "targets": [10.5, 11.0, 12.0]}})
-    with TestClient(create_app(settings)) as client:
-        # T-2127: a gate that cannot pass makes the card a WATCH row (desk_action.py); the written reason that used to
-        # release it is refused with the watch reason, and the card stays pending
-        for body in ({"note": ""}, {"override_reason": "SIMULATED: testing the override path"}):
-            refused = client.post("/api/ideas/inbox/blocked-1/approve", json=body)
-            assert refused.status_code == 409 and "Watch only - do not trade: Risk checks" in refused.json()["detail"]
-        assert store.inbox.get("blocked-1")["status"] == "PENDING_APPROVAL"
-
-
 def test_fo_ban_check_unknown_when_list_not_loaded_and_fails_for_a_banned_stock(tmp_path):
     """Committee 5 Oct: an empty ban list must not read as 'nothing banned'."""
     from datetime import date

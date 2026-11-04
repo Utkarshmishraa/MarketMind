@@ -4,7 +4,7 @@ import {type DeskFixture, caseCard, openNew, readyNew, selectNew, startDeskFixtu
 
 // T-1574: the old Desk's browser suites (tests/e2e/desk-*-ui.cjs), ported check by check to the React Desk on the SAME
 // SIMULATED fixture and fixed clock. Ported so far, each test naming its source suite:
-//  - desk-case-cards-ui: the KPIs (T-2507 wave 2: Ready, Not takeable now, Alerts today, Favoured side, Room today),
+//  - desk-case-cards-ui: the KPIs (T-2507 wave 2, owner 5 Nov: Ready - verified, Being tested on paper, Alerts today, Favoured side, Room today),
 //    each with its value or reason; a click opens its basis in the drawer, Esc closes it
 //  - desk-alert-focus-ui: ?focus=latest opens the CRITICAL card (the open trade at its stop)
 //  - desk-case-order-ui: T-2507 (design 8.2): an idea's case is in urgency order, Decision first, then Size
@@ -126,10 +126,8 @@ test('desk-held-families + T-1572: a held card shows its backtest numbers from b
   await openNew(page, fx, {override: u => (u.pathname.endsWith('/monitor') && u.searchParams.get('view') === 'desk' ? snap : undefined)});
   await readyNew(page);
   await unfoldAll(page);
-  const line3 = page.locator(`[data-testid="desk-row"][data-key="q:${held.event_id}"] [data-field="line3"]`);
-  // T-1580: a held card (T-2111: Watch only) shows its levels like every card; the backtest figures are its tooltip
-  await expect(line3).toHaveAttribute('title', /STAGED_BREAKDOWN · n 29279 · T1 55% vs break-even 60%/);
-  await expect(line3).not.toHaveAttribute('title', /not in this answer/);
+  // owner 5 Nov 2026: a held card is one read-only line under Being tested on paper (name + its one reason)
+  await expect(page.locator(`[data-testid="desk-row"][data-paper="true"][data-key="q:${held.event_id}"] [data-testid="paper-reason"]`)).toBeVisible();
   await selectNew(page, `q:${held.event_id}`);
   await expect(await caseCard(page, 'levels')).toBeVisible();
   // T-2507 (design 8.2): the idea's step facts (the backtest gate among them) open in the Decision card's drawer

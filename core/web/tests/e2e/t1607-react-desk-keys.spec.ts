@@ -21,12 +21,14 @@ test('keys: j / k walk the sections, g then 1-3 jumps to a section (a folded one
   await readyNew(page);
   expect(await page.locator('[data-testid="desk-list"] section[data-lane="active"]').count(), 'T-2507 B2: no My trades lane').toBe(0);
   const decide = await laneKeys(page, 'decide');
+  // owner 5 Nov 2026: Being tested on paper starts folded; g then 2 opens it
+  await page.locator('body').press('g'); await page.locator('body').press('2');
   const watch = await laneKeys(page, 'watch');
   expect(decide.length).toBeGreaterThan(0);
   expect(watch.length).toBeGreaterThan(0);
   await selectNew(page, decide[decide.length - 1]!);
   await page.locator('body').press('j');
-  await expect.poll(() => caseKey(page)).toBe(watch[0]);   // j steps from Ready into Not takeable now
+  await expect.poll(() => caseKey(page)).toBe(watch[0]);   // j steps from Ready - verified into Being tested on paper
   await page.locator('body').press('k');
   await expect.poll(() => caseKey(page)).toBe(decide[decide.length - 1]);
   await page.locator('body').press('g'); await page.locator('body').press('1');

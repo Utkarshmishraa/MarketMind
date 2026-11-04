@@ -48,14 +48,14 @@ const src = (over = {}) => ({monitor: monitor(), budget, session: session(), lim
   plan: {session: '2026-10-13', as_of: iso(180), backdrop: {indices: {NIFTY: {spot: 25184}}, regime: {canonical: 'TREND_UP'}}, checklist: []}, ...over});
 const laneKeys = desk => Object.fromEntries(desk.lanes.map(l => [l.id, l.rows.map(r => r.key)]));
 
-test('sections (T-2111, T-2507 B2): Ready (server TAKE only), Not takeable now, then the folded Done today; no trades lane', () => {
+test('sections (T-2111, T-2507 B2): Ready (server TAKE only), Being tested on paper, then the folded Done today; no trades lane', () => {
   const desk = M.buildDesk(src(), {now: NOW});
   assert.deepEqual(desk.lanes.map(l => l.id), ['decide', 'watch', 'done']);   // old code: My trades first
   const k = laneKeys(desk);
   // T-2507 B2: your open trades are Trades' (the Charts rail still lists them from the shared row model, newest first)
   assert.deepEqual(R.buildDesk(src(), {now: NOW}).lanes.find(l => l.id === 'active').rows.map(r => r.key), ['pos:25200', 'pos:25100']);
   assert.ok(!desk.rows.some(r => r.kind === 'position') && !desk.byKey.has('pos:25100'), 'no trade row to select on the Desk');
-  // every lane newest trigger time first; the BLOCKED card, the held card and the plan levels are Not takeable now, and
+  // every lane newest trigger time first; the BLOCKED card, the held card and the plan levels are Being tested on paper, and
   // so is the idea you approved that waits for your entry (no server TAKE verdict: fails closed)
   assert.deepEqual(k.decide, ['q:A', 'q:B']);
   assert.deepEqual(k.watch.filter(x => x !== 'wait:w1'), ['q:C', 'q:H', 'watch:W1']);
@@ -106,7 +106,7 @@ test('no Approve on watch, pick, observed, TEST, BLOCKED or HELD rows', () => {
     assert.deepEqual(approveActs(row), [], key);
   }
   assert.equal(desk.byKey.get('q:C').chip.text, 'BLOCKED');
-  assert.deepEqual(approveActs(desk.byKey.get('q:A')).map(a => a.id), ['approve', 'reject']);
+  assert.deepEqual(approveActs(desk.byKey.get('q:A')), [], 'owner 5 Nov 2026: no card offers Monitor / Reject');
   // TEST data: the same queue is never approvable
   const t = M.buildDesk({...s, testQueue: s.monitor.queue}, {now: NOW, test: true});
   assert.deepEqual(t.lanes.find(l => l.id === 'decide').rows.filter(x => x.lane === 'approve'), [], 'T-2111: TEST rows are never Ready to take');
@@ -127,7 +127,7 @@ test('T-2111: a backtest-HELD idea is Watch only with its backtest reason: no Ap
   assert.equal(row.chip.text, 'BACKTEST SAYS THIS LOSES');
   assert.equal(row.approval.mode, 'none', 'old code: an override with a written reason');
   assert.equal(row.approvable, false);
-  assert.equal(row.approval.reason, 'Not takeable now: Backtest loses: −₹211/lot after costs.');
+  assert.equal(row.approval.reason, 'Being tested on paper: Backtest loses: −₹211/lot after costs.');
   assert.equal(M.sectionOf(row), 'watch');
   const steps = M.caseSteps(row, s, {now: NOW});
   assert.ok(!steps.flatMap(st => st.actions).some(a => ['approve', 'override'].includes(a.id)), 'no Approve and no reason box');
@@ -149,7 +149,7 @@ test('N/A steps keep their place: always seven steps in the same order', () => {
   }
   const pick = M.caseSteps(desk.byKey.get('pick:1'), s, {now: NOW});
   assert.equal(pick[2].na, true); assert.equal(pick[3].na, true); assert.equal(pick[4].na, true); assert.equal(pick[5].na, true);
-  assert.match(pick[4].notes[0], /information only, watch only/);
+  assert.match(pick[4].notes[0], /Information only: tested on paper automatically/);
   const idea = M.caseSteps(desk.byKey.get('q:A'), s, {now: NOW});
   assert.equal(idea[5].na, true); assert.equal(idea[1].na, undefined);
 });

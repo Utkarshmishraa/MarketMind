@@ -471,7 +471,6 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/ideas/ideas/event_check.py, imports: market_events, reason: *ME, ticket: T-1250}
     - {path: core/ideas/ideas/picks.py, imports: backtest, reason: *RL, ticket: T-1250}
     - {path: core/ideas/ideas/router/card_annotation.py, imports: backtest, reason: *RL, ticket: T-1250}
-    - {path: core/ideas/ideas/router/inbox_decisions.py, imports: backtest, reason: *RL, ticket: T-1250}
     - {path: core/ideas/ideas/router/links.py, imports: backtest, reason: *RL, ticket: T-1250}
     - {path: core/ideas/ideas/stock_profile.py, imports: backtest, reason: *RL, ticket: T-1250}
     - {path: core/ideas/market_context.py, imports: market_data, reason: *ID, ticket: T-1250}

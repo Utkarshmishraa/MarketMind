@@ -14,7 +14,6 @@ vi.mock('@/hooks/useBacktest', () => ({useBacktestFamilies: () => globalThis.__f
 vi.mock('@/components/backtesting/ResearchLoop', () => ({useResearchLoopCard: () => null}));   // T-2733 (own test)
 vi.mock('@/components/backtesting/IdeaTypeStages', () => ({useIdeaTypeStagesCard: () => null}));   // T-2642 Part 8 (own test)
 vi.mock('@/hooks/usePaperLedger', () => ({usePaperLedger: kind => { used.paper += 1; return globalThis.__paper?.[kind] || {data: undefined, isError: false, isPending: true}; }}));
-vi.mock('@/components/desk/Monitored', () => ({useMonitoredCard: () => ({id: 'monitored', title: 'Monitored ideas', urgency: 'info'})}));   // T-2687 (own test)
 vi.mock('@/hooks/usePerformance', () => ({usePerformance: () => ({data: undefined, isError: false, isPending: true}),   // T-2642 (own test)
   useResearchSummary: () => ({data: undefined, isError: false, isPending: true})}));
 vi.mock('@/hooks/useDayReview', () => ({useDayReview: () => ({data: globalThis.__day, isLoading: false, isError: false}),
@@ -217,13 +216,13 @@ describe('Paper: one row per family, numbers first', () => {
     expect(old.net.reason).toBe('no recent paper figures yet');
     expect(old.hit.reason).toBe('no recent paper figures yet');
   });
-  it('the page: KPIs, the score source and Day review in the bar, the Performance cards and Monitored, no outside calls', () => {
+  it('the page: KPIs, the score source and Day review in the bar, the Performance cards, no outside calls and no Monitored card (retired owner 5 Nov)', () => {
     globalThis.__paper = {LIVE: {data: LIVE, isError: false, isPending: false}, REPLAY: {data: {status: 'OK', cells: []}, isError: false, isPending: false}};
     const html = renderToStaticMarkup(<BacktestPaper />);
     expect([...html.matchAll(/data-kpi="([^"]+)"/g)].map(m => m[1])).toEqual(['paper', 'net', 'hit', 'replay']);
     // T-2642: + the Performance section (matrix, what each check adds, research summary)
     expect([...html.matchAll(/data-card="([^"]+)"/g)].map(m => m[1])).toEqual(['scores', 'sessions', 'performance', 'performance-checks',
-      'research-summary', 'monitored']);
+      'research-summary']);
     expect(html).not.toMatch(/outside call|Outside call|OUTSIDE CALL/);
     expect(html).toContain('role="group" aria-label="Score source"');
     expect(html).toContain('data-testid="day-review-link"');

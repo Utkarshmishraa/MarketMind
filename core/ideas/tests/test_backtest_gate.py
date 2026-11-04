@@ -353,7 +353,7 @@ def test_an_exception_while_gathering_inputs_holds_and_still_saves(tmp_path, gat
 
 def test_advisory_hold_routes_exactly_as_with_the_gate_off(tmp_path, gate_root, monkeypatch):
     """A HELD idea still reaches PENDING_APPROVAL with the same category, title, message, risk-gate verdict and
-    approval behaviour as with the gate off; only the payload gains the stored verdict."""
+    Desk listing as with the gate off; only the payload gains the stored verdict."""
     # T-229: these fixtures are dated in the past; pin the lapse clock inside their session so the queue rules
     # (which would otherwise lapse them) do not change what this test checks.
     from ideas.ideas import monitor
@@ -375,13 +375,9 @@ def test_advisory_hold_routes_exactly_as_with_the_gate_off(tmp_path, gate_root, 
         settings = make_settings(tmp_path / f"{name}.sqlite3", insight=False)
         with TestClient(create_app(settings)) as client:
             listed = client.get("/api/ideas/inbox").json()
-            event_id = created[0]["event_id"]
-            refused = client.post(f"/api/ideas/inbox/{event_id}/approve", json={"note": ""})
-            approved = client.post(f"/api/ideas/inbox/{event_id}/approve",
-                                   json={"override_reason": "SIMULATED: same path in both modes"})
-        return created, listed, refused, approved
-    off, off_list, off_refused, off_ok = run("off", "off")
-    on, on_list, on_refused, on_ok = run("advisory", "advisory")
+        return created, listed
+    off, off_list = run("off", "off")
+    on, on_list = run("advisory", "advisory")
     assert "backtest_gate" not in off[0]["payload"]
     assert on[0]["payload"]["backtest_gate"]["verdict"] == "HOLD"
     assert "UNPROVEN_FAMILY" in codes(on[0]["payload"]["backtest_gate"])
@@ -393,10 +389,6 @@ def test_advisory_hold_routes_exactly_as_with_the_gate_off(tmp_path, gate_root, 
         assert b["status"] == "PENDING_APPROVAL"
     assert off_list["counts"] == on_list["counts"] and off_list["pending_by_segment"] == on_list["pending_by_segment"]
     assert off_list["items"][0]["risk_gate"]["verdict"] == on_list["items"][0]["risk_gate"]["verdict"]
-    assert off_refused.status_code == on_refused.status_code
-    # T-2127: neither card is TAKE (no backtest proof, no live quote), so both refuse the written reason alike
-    assert off_ok.status_code == on_ok.status_code == 409
-    assert "Watch only - do not trade" in off_ok.json()["detail"] and "Watch only - do not trade" in on_ok.json()["detail"]
 
 
 def test_exit_events_get_no_verdict(tmp_path, gate_root):

@@ -301,17 +301,6 @@ def test_link_routes_never_freeze_the_loop(tmp_path, monkeypatch):
         assert response.json()["state"] == state
 
 
-def test_reject_never_freezes_the_loop(tmp_path, monkeypatch):
-    from ideas.tests.test_monitor_links import make_idea
-    client, store, _ = _router_app(tmp_path, monkeypatch)
-    created = store.save_ideas([make_idea("r", "X26OCT100CE", 1)])
-    event_id = [c for c in created if c["payload"]["event_type"] == "IDEA"][0]["event_id"]
-    response = no_sqlite_on_the_loop(
-        _post(client, f"/api/ideas/inbox/{event_id}/reject", {"note": "SIMULATED"}), "reject")
-    assert response.status_code == 200, response.text
-    assert store.inbox.get(event_id)["status"] == "REJECTED"
-
-
 def test_inbox_event_routes_never_freeze_the_loop(tmp_path, monkeypatch):
     """POST /inbox/events (Trade Tracker) and /inbox/personal-events: inbox.accept writes."""
     client, store, _ = _router_app(tmp_path, monkeypatch)
@@ -325,21 +314,6 @@ def test_inbox_event_routes_never_freeze_the_loop(tmp_path, monkeypatch):
         response = no_sqlite_on_the_loop(_post(client, path, body), path)
         assert response.status_code == 200 and response.json()["status"] == "accepted", response.text
     assert store.inbox.get("t1") is not None and store.inbox.get("p1")["status"] == "ALERT_ONLY"
-
-
-def test_approve_never_freezes_the_loop(tmp_path, monkeypatch):
-    """approve: the inbox reads, risk.yaml and (stock ideas) the equity handoff's store.ideas read."""
-    from ideas.ideas import monitor
-    from ideas.tests.test_monitor_links import make_idea
-    client, store, _ = _router_app(tmp_path, monkeypatch)
-    # the lapse check already ran in a thread (its own test); skipped so this one checks approve's own reads
-    monkeypatch.setattr(monitor, "check_before_approval", lambda *a, **k: None)
-    created = store.save_ideas([make_idea("ap", "X26OCT100CE", 1)])
-    event_id = [c for c in created if c["payload"]["event_type"] == "IDEA"][0]["event_id"]
-    body = {"note": "SIMULATED", "override_reason": "SIMULATED: checked the chart and the quote myself"}
-    response = no_sqlite_on_the_loop(
-        _post(client, f"/api/ideas/inbox/{event_id}/approve?mode=live", body), "approve")
-    assert response.status_code in (200, 409), response.text
 
 
 def test_commit_backtest_gate_settings_never_read_sqlite_on_the_loop(tmp_path, monkeypatch):
@@ -426,7 +400,7 @@ def _hits_text(hits: dict[str, str]) -> str:
 def test_no_sqlite_on_the_event_loop_during_inbox_monitor_and_decide_requests(tmp_path, monkeypatch):
     from ideas.tests.test_monitor_links import simulated_eligible_evidence
     simulated_eligible_evidence(monkeypatch)
-    """A representative desk session: /monitor, /inbox (live list and queue), an approve, a reject, a link skip, a
+    """A representative desk session: /monitor, /inbox (live list and queue), a link skip, a
     Tracker event and the decision cycle (POST /refresh). Fails when any of them runs SQLite on the loop thread."""
     from fastapi.testclient import TestClient
     from ideas.api import create_app
@@ -435,7 +409,6 @@ def test_no_sqlite_on_the_event_loop_during_inbox_monitor_and_decide_requests(tm
     from ideas.tests.test_monitor_links import Tracker, approve, at, make_idea, position
     from ideas.tests.test_runtime import make_settings
     monkeypatch.setattr(monitor, "clock", lambda: at("10:05"))
-    monkeypatch.setattr(monitor, "check_before_approval", lambda *a, **k: None)
     settings = replace(make_settings(tmp_path / "o.sqlite3", insight=False), trade_tracker_url="http://tracker.test")
     store = IdeaStore(settings.database_path, "LIVE")
     store.initialize()
@@ -443,18 +416,13 @@ def test_no_sqlite_on_the_event_loop_during_inbox_monitor_and_decide_requests(tm
     tracker.items = [position("p1", "X26OCT100CE", "10:02")]
     monkeypatch.setattr(monitor, "tracker_positions", tracker)
     link = approve(store, make_idea("w", "X26OCT100CE", 1), "10:05")
-    pending = []
     for name in ("a", "r"):
-        created = store.save_ideas([make_idea(name, "X26OCT105CE", 2)])
-        pending.append([c for c in created if c["payload"]["event_type"] == "IDEA"][0]["event_id"])
+        store.save_ideas([make_idea(name, "X26OCT105CE", 2)])
     with TestClient(create_app(settings)) as client:
         probe = LoopSqliteProbe(monkeypatch)   # after start-up: the requests are what is measured
-        reasons = {"override_reason": "SIMULATED: checked the chart and the quote myself", "note": "SIMULATED"}
         calls = [client.get("/api/ideas/monitor"),
                  client.get("/api/ideas/inbox", params={"mode": "live", "limit": 200}),
                  client.get("/api/ideas/inbox", params={"mode": "live", "view": "queue", "limit": 50}),
-                 client.post(f"/api/ideas/inbox/{pending[0]}/approve", json=reasons),
-                 client.post(f"/api/ideas/inbox/{pending[1]}/reject", json={"note": "SIMULATED"}),
                  client.post(f"/api/ideas/links/{link['link_id']}/skip", json={"note": "SIMULATED"}),
                  client.post("/api/ideas/inbox/events", json={
                      "event_id": "t1", "event_type": "TARGET_HIT", "mode": "ALERT", "underlying": "X",
