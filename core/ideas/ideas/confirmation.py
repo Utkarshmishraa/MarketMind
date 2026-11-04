@@ -214,7 +214,7 @@ class _Bars:
         self.stale = last_end is not None and self.why_missing is not None
         self._atr = None
 
-    def atr(self, period: int) -> list[float | None]:
+    def atr_values(self, period: int) -> list[float | None]:
         if self._atr is None:
             self._atr = mi.atr(self.h, self.l, self.c, period)
         return self._atr
@@ -273,7 +273,7 @@ def _swing_structure(b: _Bars, inp: Inputs, t: dict) -> dict:
 
 def _retest(b: _Bars, inp: Inputs, t: dict) -> dict:
     d = inp.direction
-    atr = b.atr(t["atr_period"])[-1]
+    atr = b.atr_values(t["atr_period"])[-1]
     if atr is None:
         return _none(f"needs {t['atr_period']} bars for the ATR")
     levels = []
@@ -348,7 +348,7 @@ def _adx(b: _Bars, inp: Inputs, t: dict) -> dict:
 
 
 # momentum ----------------------------------------------------------------------------------------------------------
-def _rsi(b: _Bars, inp: Inputs, t: dict) -> dict:
+def _vote_rsi(b: _Bars, inp: Inputs, t: dict) -> dict:
     value = mi.rsi(b.c, t["rsi_period"])[-1] if b.c else None
     if value is None:
         return _none(f"needs {t['rsi_period'] + 1} bars for RSI")
@@ -366,7 +366,7 @@ def _roc(b: _Bars, inp: Inputs, t: dict) -> dict:
 
 # volatility (not directional) --------------------------------------------------------------------------------------
 def _atr_percentile(b: _Bars, inp: Inputs, t: dict) -> dict:
-    values = [v for v in b.atr(t["atr_period"]) if v is not None]
+    values = [v for v in b.atr_values(t["atr_period"]) if v is not None]
     if len(values) < t["percentile_min_bars"]:
         return _none(f"needs {t['percentile_min_bars']} ATR values for a percentile, has {len(values)}")
     pct = percent_rank(values, values[-1])
@@ -578,7 +578,7 @@ def _quote_freshness(b: _Bars | None, inp: Inputs, t: dict) -> dict:
 READERS: dict[str, tuple[Callable, bool]] = {   # name -> (reader, needs the underlying's bars)
     "orb": (_orb, True), "prev_day_levels": (_prev_levels, True), "swing_structure": (_swing_structure, True),
     "retest": (_retest, True), "ema_alignment": (_ema_alignment, True), "ema_slope": (_ema_slope, True),
-    "supertrend": (_supertrend, True), "adx": (_adx, True), "rsi": (_rsi, True), "roc": (_roc, True),
+    "supertrend": (_supertrend, True), "adx": (_adx, True), "rsi": (_vote_rsi, True), "roc": (_roc, True),
     "atr_percentile": (_atr_percentile, True), "bb_width_percentile": (_bb_width, True), "vix_regime": (_vix, False),
     "vwap_side": (_vwap_side, True), "relative_volume": (_relative_volume, True), "breadth": (_breadth, False),
     "open_interest": (_open_interest, False), "implied_volatility": (_implied_volatility, True),
