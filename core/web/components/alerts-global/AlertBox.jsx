@@ -10,7 +10,7 @@
 // reports its count, critical count, newest critical and the one-shot announcement up (onSummary) so the icon, the critical
 // notice and the screen-reader announcement work while the rail is closed. The phone's bottom bar and sheet are retired.
 import Link from 'next/link';
-import {istClock as hm, timestampAge} from '@/lib/ist-format';   // R11-26: the one IST clock ("15:25")
+import {istClock as hm, timestampAge} from '@/lib/ist-format';   // R11-26: the one IST clock (24-hour HH:MM)
 import {lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {sameData} from '@/lib/ui-core/same-data.js';
 import {alertBox, checkedView} from './alert-box';
