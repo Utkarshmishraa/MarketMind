@@ -469,7 +469,7 @@ async function kpiStrips(): Promise<Record<string, Array<{label: string}>>> {
   const {familyKpis} = await import('../components/backtesting/backtest-screens.js');
   out['/backtesting'] = familyKpis({families: null});
   const {paperKpis} = await import('../components/paper-ledger/paper-board.js');
-  out['/paper-ledger'] = paperKpis({live: null, replay: null, outside: null});
+  out['/paper-ledger'] = paperKpis({live: null, replay: null});
   const {healthKpis, healthSummary} = await import('../components/system/health-summary.js');
   out['/system'] = healthKpis(healthSummary({now: Date.parse('2026-10-30T10:00:00+05:30')}), true);
   const {kiteAccountsKpis} = await import('../components/system/kite-accounts-model.js');

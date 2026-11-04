@@ -293,15 +293,35 @@ def unavailable(reason: str) -> dict:
     return _envelope(status="UNAVAILABLE", reason=reason)
 
 
+RECENT_WEEKS = 4   # Backtest > Paper's KPI span (display only): MarketMind's own LIVE paper ideas of the last 4 weeks
+
+
+def recent(rows: list[dict], since: str, weeks: int = RECENT_WEEKS) -> dict:
+    """MarketMind's own LIVE paper ideas from ``since`` (an IST session date): calls, entered, priced, the net rupees
+    for 1 lot after costs and the one score_cell block of the entered rows (the same scorer, the same minimum)."""
+    live = [r for r in rows if r["provenance"] == LIVE and r["session"] >= since]
+    entered = [r for r in live if r.get("entry_fill") is not None or r.get("outcome") in DECIDED]
+    net = [float(r["net_rupees_1_lot"]) for r in entered if r.get("net_rupees_1_lot") is not None]
+    return {"weeks": weeks, "since": since, "calls": len(live), "entered": len(entered), "priced": len(net),
+            "net_rupees_1_lot_total": round(sum(net), 2) if net else None,
+            "score": score_cell(entered) if entered else None}
+
+
 def scores_view(ledger: PaperLedger) -> dict:
-    """GET body: every cell's honest block. Read only (never creates the ledger file)."""
+    """GET body: every cell's honest block, plus ``recent`` (MarketMind's own LIVE paper ideas of the last
+    RECENT_WEEKS weeks). Read only (never creates the ledger file)."""
+    from datetime import timedelta
+
+    from ideas import clock as clk
     if not ledger.exists():
         return unavailable("the paper ledger has not been built yet (nightly batch job paper_ledger)")
     with ledger.read() as conn:
         rows = _rows(conn)
         runs = [dict(r) for r in conn.execute("SELECT session, built_at, rows, live_rows, open_rows FROM paper_ledger_runs"
                                               " ORDER BY session")]
-    return _envelope(status="OK", sessions=[r["session"] for r in runs], runs=runs, **score(rows))
+    since = (clk.today() - timedelta(days=7 * RECENT_WEEKS)).isoformat()
+    return _envelope(status="OK", sessions=[r["session"] for r in runs], runs=runs, recent=recent(rows, since),
+                     **score(rows))
 
 
 def replay_session_view(ledger: PaperLedger, session: str) -> dict:

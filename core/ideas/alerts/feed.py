@@ -45,8 +45,7 @@ def annotate(conn, alerts: list[dict], now: datetime) -> list[dict]:
 # (MONITORING_FAILED: the monitor pass, subject monitor:desk; T-1335 LIQUIDITY_WORSENED / LIQUIDITY_IMPROVED: the
 # liquidity watch, on the position or the idea card; T-1041 ENTRY_DETECTED: a link entered; T-2126 SERVICE_DOWN: the
 # watchdog's service incidents, alerts/ops_facts.py, with their compact ``service`` block). Read-only; firing is unchanged.
-# T-2435: OUTSIDE_CALL = the owner's watchlist level alerts (ideas/outside_watchlist.py).
-SERVICE_ONLY_PRODUCERS = (service.MONITOR, "LIQUIDITY_WATCH", service.LINKS, "watchdog", "OUTSIDE_CALL")
+SERVICE_ONLY_PRODUCERS = (service.MONITOR, "LIQUIDITY_WATCH", service.LINKS, "watchdog")
 
 
 def service_only(conn, now: datetime, skip: set[str] | None = None) -> list[dict]:

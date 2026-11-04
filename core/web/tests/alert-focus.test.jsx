@@ -86,7 +86,6 @@ describe('T-1261 owner decision 30 Oct: an action-tier alert drives the header i
     expect(idea.desk).toBe(true); expect(idea.trade).toBeFalsy();   // an idea still opens the Desk card
     expect(deskFocusOf(items.filter(i => i.id === 'k-stop'))).toBeNull();   // the header icon never sends your trade to the Desk
     expect(tradeLinkOf({ positionId: '', category: 'PERSONAL_TRADE' })).toBe('/personal-trades?sort=risk');
-    expect(tradeLinkOf({ positionId: '', category: 'OUTSIDE_CALL' })).toBeNull();
   });
 
   it('a critical alert waiting is the icon focus before a newer idea (critical first)', () => {

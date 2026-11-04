@@ -12,7 +12,7 @@
 //   drawer      a row opens the idea type's full card: last 20 / 60 sessions, long run, the newest run, the long run by
 //               market trend, loss filters, real option prices, test result, example trades with chart links, basis.
 //               ?family=<FAMILY-SIDE> opens it on load.
-// The paper figures and the outside calls are Backtest › Paper's (never repeated here); the backtest line on Desk cards is
+// The paper figures are Backtest › Paper's (never repeated here); the backtest line on Desk cards is
 // the Desk's. Container only: hooks/useBacktest -> ./backtest-screens + ./families-board -> PageLayout. Replay figures
 // are labelled; nothing here approves, sizes or places a trade.
 import {useEffect, useRef, useState} from 'react';

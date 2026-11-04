@@ -87,9 +87,6 @@
       // T-2126 / T-2132 (alerts.yaml tiers.system): a service is down. CRITICAL whatever you hold: siren, banner, kept until
       // Seen. classify() never picks it (not about a held position); components/alerts-global/service-alerts.js plans it.
       SERVICE_DOWN:       {severity: 'critical', sound: 'siren',    banner: true,  hold: true,  stopRelated: true, label: 'A service is down'},
-      // T-2435 (owner 30 Oct): your outside call (Liquide, Telegram...) on your watchlist reached its entry, stop or a target.
-      // One chime and a banner; the server title names the call, the level and the price. Never a MarketMind idea or an order.
-      OUTSIDE_CALL_LEVEL: {severity: 'warn',     sound: 'chime',    banner: true,  hold: false, label: 'Your outside call reached a level (not a MarketMind idea)'},
     },
     // server alert type -> effect event (types come from alerts.yaml tiers and early_exit.yaml)
     alert_types: {
@@ -104,7 +101,6 @@
       WATCH_LOST: 'WATCH_LOST', MONITORING_FAILED: 'MONITORING_FAILED', TRAIL_MOVED: 'TRAIL_PROFIT', STOP_TRAILED: 'TRAIL_PROFIT', POSITION_ADDED: 'POSITION_ADDED', USER_STOP_MOVED: 'USER_STOP_MOVED',
       MIA_STOP_REACHED: 'MIA_STOP_REACHED',
       ENTRY_DETECTED: 'ENTRY_DETECTED', ENTRY_AGAINST_EVIDENCE: 'ENTRY_AGAINST_EVIDENCE', SERVICE_DOWN: 'SERVICE_DOWN',
-      OUTSIDE_CALL_LEVEL: 'OUTSIDE_CALL_LEVEL',
     },
   };
   // Per-alert-type wording for stop-related events that share the STOP_HIT effect. The exit is the user's own plan, never an instruction.
@@ -194,7 +190,7 @@
       if (!ev || !a.event_id) continue;
       const row = byPos.get(str(a.position_id)) || byIdea.get(str(a.idea_id));
       if (!row && a.position_id && closed.has(str(a.position_id)) && !(cfg.events[ev] || {}).stopRelated) continue;
-      const held = Boolean(a.position_id) || Boolean(row) || a.category === 'PERSONAL_TRADE' || a.category === 'TRADE' || /^DAILY_(LIMIT|BUDGET)/.test(ev) || ev === 'WATCH_LOST' || ev === 'MONITORING_FAILED' || a.category === 'OUTSIDE_CALL';   // T-2435: your watchlist call
+      const held = Boolean(a.position_id) || Boolean(row) || a.category === 'PERSONAL_TRADE' || a.category === 'TRADE' || /^DAILY_(LIMIT|BUDGET)/.test(ev) || ev === 'WATCH_LOST' || ev === 'MONITORING_FAILED';
       if (!held || /EXPIRED/.test(type)) continue;
       const at = Date.parse(a.event_at);
       const ageS = Number.isFinite(at) ? Math.max(0, (now - at) / 1000) : Infinity;
@@ -215,7 +211,7 @@
         positionId, category: str(a.category), tradingsymbol: str(a.tradingsymbol || (row && row.tradingsymbol)), ageS, level,   // category: lib/trade-focus.js
         type, at: Number.isFinite(at) ? at : null, ideaId: str(a.idea_id || (row && row.link && row.link.idea_id)),   // T-888: event identity for the one-line merge
         dedupe: `${positionId || a.tradingsymbol || a.symbol}|${ev}`,
-        detail: trail ? `${trailLabel} · ${trail}` : ev === 'ENTRY_AGAINST_EVIDENCE' || ev === 'OUTSIDE_CALL_LEVEL' ? str(a.title) : ev === 'TARGET_HIT' && level ? `T${level} reached: time for the exit you planned (take profit or trail)` : '',
+        detail: trail ? `${trailLabel} · ${trail}` : ev === 'ENTRY_AGAINST_EVIDENCE' ? str(a.title) : ev === 'TARGET_HIT' && level ? `T${level} reached: time for the exit you planned (take profit or trail)` : '',
         label: trailLabel || TYPE_LABELS[type] || '',
         late, lateText: late ? `LATE: reached you ${minutesText(lateS)} after the event` : ''});
     }

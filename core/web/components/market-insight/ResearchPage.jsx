@@ -19,9 +19,8 @@ import {layoutPhase, marketPhase, sessionPeriod} from '@/lib/poll-cadence';
 import {useShellSession} from '@/lib/shell-session';
 import {URGENCY_WORDS} from '@/lib/urgency';
 import {openAsk} from '@/lib/ask-open';
-import {searchContracts} from '@/components/paper-ledger/outside-calls';
 import {parseDeepLink} from './model';
-import {OPTIONS_INDICES_ONLY, chartHref, stockQuoteUrl, contractChartHref, looksLikeContract, newsHref, researchFromParams, researchHref, researchPageModel, researchSymbol, symbolPicks} from './research-model';
+import {OPTIONS_INDICES_ONLY, chartHref, stockQuoteUrl, contractChartHref, contractSearchUrl, looksLikeContract, newsHref, researchFromParams, researchHref, researchPageModel, researchSymbol, symbolPicks} from './research-model';
 import s from './ResearchPage.module.css';
 
 // owner 30 Oct 23:40: "i want the old tool as before ... why we need charts on this page again": the Options tool is
@@ -75,8 +74,8 @@ function ContractSearch() {
   const [query, setQuery] = useState('');
   const universe = useDataset('tickerUniverse');
   const picks = useMemo(() => symbolPicks({universe: universe.data, query}), [universe.data, query]);
-  // owner 30 Oct 23:30: "nifty nov 23000 ce" finds the option contracts too (the one in-memory contract search of the
-  // outside-call watchlist, T-2435; no Kite call per keystroke); a contract opens on Charts
+  // owner 30 Oct 23:30: "nifty nov 23000 ce" finds the option contracts too (the in-memory contract search of the
+  // Kite instrument list, GET /api/ideas/watch/search; no Kite call per keystroke); a contract opens on Charts
   const [contracts, setContracts] = useState({q: '', items: [], error: ''});
   const timer = useRef(null);
   const wantsContract = looksLikeContract(query);
@@ -85,7 +84,7 @@ function ContractSearch() {
     if (!wantsContract) return undefined;
     const q = query.trim();
     timer.current = setTimeout(async () => {
-      try { const out = await searchContracts(fetch, q); setContracts({q, items: (out.items || []).slice(0, 8), error: ''}); }
+      try { const out = await getJson(contractSearchUrl(q), {timeoutMs: 8_000}); setContracts({q, items: (out.items || []).slice(0, 8), error: ''}); }
       catch (error) { setContracts({q, items: [], error: error.message || String(error)}); }
     }, 250);
     return () => clearTimeout(timer.current);

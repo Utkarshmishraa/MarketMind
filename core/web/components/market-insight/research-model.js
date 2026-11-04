@@ -16,6 +16,7 @@ import {numberText} from '@/lib/ui-core/fact-format.js';
 import {plainLabel} from '@/lib/ui-core/plain-words.js';
 import {orderedSections} from '@/lib/urgency';
 import {RELAY} from './lib/api';
+import {orchestratorBaseUrl} from '@/lib/backend-transport';
 
 export const RESEARCH_PAGE = 'research';
 export const DEFAULT_SYMBOL = 'NIFTY';
@@ -131,7 +132,8 @@ export function researchPageModel({symbol, reads = {}, phase = 'session'}) {
 }
 
 /** Owner 30 Oct 23:30: typed text that names an option contract (a strike and CE / PE / CALL / PUT) is searched as a
- *  contract too (the in-memory contract search of the outside-call watchlist, T-2435). */
+ *  contract too (GET /api/ideas/watch/search: the Kite instrument list in memory, no Kite call per keystroke). */
+export const contractSearchUrl = q => `${orchestratorBaseUrl()}/api/ideas/watch/search?${new URLSearchParams({q: String(q || '').slice(0, 80)})}`;
 export const looksLikeContract = text => /\d{3,6}/.test(String(text || '')) && /\b(CE|PE|CALL|PUT)\b/i.test(String(text || ''));
 /** A contract opens on Charts (parseChartLink: /chart?symbol=<Kite symbol>&exchange=NFO|BFO). */
 export const contractChartHref = c => `/chart?${new URLSearchParams({symbol: c.tradingsymbol, exchange: c.exchange || 'NFO'}).toString()}`;
