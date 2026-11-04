@@ -840,8 +840,15 @@ def build(ctx: SimpleNamespace) -> None:
                                                      if isinstance(p, dict) and p.get("status") == "OPEN"]
             key = None
             if use_cache:
-                key = (item.get("event_id"), item.get("status"),
-                       json.dumps(item.get("sizing"), sort_keys=True, default=str),
+                # T-2760 (live 3-4 Nov: list 'annotate' up to 630 ms): the key is what card_facts reads - the card's
+                # planned risk per lot, the budget's 1R and the day's open legs - not the whole sizing block, whose
+                # margin snapshot time and cash figures change on most reads, so nearly every read missed and
+                # recomputed every pending card's facts
+                budget, day = sizing_budget[1] or {}, sizing_budget[2] or {}
+                key = (item.get("event_id"), item.get("status"), (item.get("sizing") or {}).get("planned_risk_per_lot"),
+                       budget.get("one_r"),
+                       json.dumps([[leg.get("name"), leg.get("pnl_at_stop")] for leg in day.get("legs") or []
+                                   if isinstance(leg, dict)], default=str),
                        json.dumps([[p.get("id"), p.get("quantity"), p.get("underlying")] for p in open_items or []],
                                   default=str), why)
                 hit = facts_cache.get(key)
