@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 05 Nov 2026 01:48 IST (after `5970abaf9`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 05 Nov 2026 02:18 IST (after `4d72c8bbc`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 3 | 386 | 17 | 94 | 1145 |
+| Claude | 3 | 386 | 17 | 95 | 1145 |
 | Codex |  | 112 |  | 1 | 282 |
 | User |  | 1 |  |  | 9 |
-| **All (2060)** | **3** | **499** | **17** | **95** | **1436** |
+| **All (2061)** | **3** | **499** | **17** | **96** | **1436** |
 
 **In Progress:** T-2439 (Claude), T-2677 (Claude), T-2307 (Claude)
 
@@ -1392,6 +1392,7 @@ history. MIA's **Development** page reads this file.
 | T-2785 | P2 · Vitest on develop: tuning-progress.js writes 'Rs' and tomorrow-watchlist.js trips a guard - fix with the shared helpers | Claude | TODO | Reported by the Desk simplification agent 5 Nov. Test: `whole Vitest`. |
 | T-2786 | P2 · GIFT NIFTY hours: confirm from NSE IX (nseix.com) and show 'GIFT closed until 06:30' in the strip between its close and the next open (owner: closes ~01:30, opens 06:30; brokers list 06:30-15:40 and 16:35-02:45 IST) | Claude | TODO | Owner 5 Nov 01:40. Secondary sources (Fyers, Rupeezy) say session 1 06:30-15:40, session 2 16:35-02:45 IST; conflicting others; not confirmed from the exchange (D-004). Put the confirmed session times in gift_nifty.yaml with the nseix.com URL + retrieved date; between sessions the strip says 'GIFT closed · last 02:45 (or 01:30)' instead of LIVE; the approximate basis note should say which GIFT close Kite's previous close is. Test: `strip shows GIFT closed outside its sessions; times from the cited config`. |
 | T-2787 | P1 · Market data: NIFTY last session stuck on 3 Nov after the 4 Nov close (empty day candle held for good); GIFT gap estimate said NO_BASIS | Claude | TODO | Live 5 Nov 01:37. Root cause: Kite answered the 4 Nov day-candle read with no candle after midnight; history_days stored the empty piece as final and chain._load_last_sessions accepted a last session older than shared.session.previous_session. Fix 5970abaf9: owed day re-asked every 300 s; shorter answer is a failure with reason. Watch: Muhurat Sun 8 Nov as Monday's previous session. Test: `pytest market_data/tests/test_last_session_owed_day_candle.py`. |
+| T-2788 | P3 · One IV solver and one bs_price: market-data options.implied_volatility and ideas/options.py bs_price duplicate shared.contracts.option_facts; dead keyCards entry/stop/target cards for open legs | Claude | TODO | Follow-ups named by the 5 Nov at-open agent (merge after c81046075). Test: `targeted market_data + ideas options tests`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. Recovered: within budget for 24 h (last over budget 31 Oct 17:36 IST); not closed automatically, the lead closes after a live check. Over budget again 04 Nov 12:58 IST: 780 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -3587,6 +3588,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-2785 | 2026-11-05 |  |  |  |
 | T-2786 | 2026-11-05 |  |  |  |
 | T-2787 | 2026-11-05 |  |  |  |
+| T-2788 | 2026-11-05 |  |  |  |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  |  |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |
