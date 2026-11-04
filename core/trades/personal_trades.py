@@ -38,11 +38,12 @@ from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.kite_names import index_spot_name   # T-850: NIFTY -> "NIFTY 50" for the underlying spot
 from shared.contracts.session_date import IST   # the one IST (was a second copy here)
 from trades import account_reads, delivery, fills_basis, holdings_sale_repair, idea_match, keep_gains, trade_advice
-from trades.live_ticks import LivePriceMixin   # 8 Oct 2026: live position prices from the Kite stream
+from trades.live_ticks import LivePriceMixin, price_time_words, session_close_words   # 8 Oct 2026: live position prices from the Kite stream
 from trades.personal_rules import (
     PLAN_BASES, _fmt_rupees, _iso, _num, _parse, _plan_exit_at, _plan_source, _superseded_carry_close,
     advisory_limits, advisory_rules, closed_r, closed_rule_review, entries_advisory, entries_history, entry_stop_of,
-    event_level, exit_slip, exits_today_of, level_sources, lots_of, no_stop_reason_of, own_plan, set_leg_anchor, sizing_for,
+    OPENED, event_level, exit_slip, exits_today_of, level_sources, opened_event_view, opened_text, lots_of,
+    no_stop_reason_of, own_plan, set_leg_anchor, sizing_for,
     recorded_hits, stop_in_force, stop_side_problem, verdict_for,
 )
 
@@ -1530,9 +1531,9 @@ class PersonalTracker(LivePriceMixin):
                 self._overlay_leg(pos, leg, fresh["ltp"], now, row)
                 with self.repo.connect() as conn:
                     self._save(conn, pos, now)
-                    self._emit(conn, pos, "PERSONAL_OPENED", "", pos["ltp"], now,
-                               f"{pos['tradingsymbol']} {pos['side']} {abs(pos['quantity'] or 0)} at avg "
-                               f"{pos['avg_price']} is now tracked.")
+                    exits = exits_today_of(row, pos.get("side"))   # T-2794: a blended Kite average is said as one
+                    self._emit(conn, pos, OPENED, "", pos["ltp"], now, opened_text(pos, exits),
+                               {"avg_basis": pos.get("avg_basis"), "exits_today": exits})
                 opened += 1
             else:
                 # Adding or reducing size changes the average and quantity only; the levels stay anchored to the
@@ -2545,14 +2546,17 @@ class PersonalTracker(LivePriceMixin):
                 if stale_legs else f"stale · last positions read older than {self.cfg.quote_max_age_seconds:g} s"))
         elif open_:
             out.update(stale=False, state="LIVE", label="live")
+        elif market in ("OUTSIDE_SESSION_HOURS", "MARKET_CLOSED_TODAY"):
+            # T-2791 (5 Nov: "Closed · 4 Nov · last price 02:56"): the label is the closed session only; the prices'
+            # basis is that session's close, and their time is said for what it is ("read 02:56" for a REST snapshot,
+            # "traded 15:29" for a stream tick), in the tooltip only (owner 5 Nov: a card shows a time only when stale)
+            oldest = min(((_parse(p.get("price_at")), p.get("source")) for _, p in priced if p.get("price_at")),
+                         default=(None, None), key=lambda t: t[0])
+            out.update(stale=False, state="MARKET_CLOSED", label=_closed_words(today),
+                       price_basis=session_close_words(today),
+                       price_time=price_time_words(today, *oldest) if priced else None)
         else:
-            at = _parse(out["as_of"])
-            out.update(stale=False, state="MARKET_CLOSED" if market in ("OUTSIDE_SESSION_HOURS", "MARKET_CLOSED_TODAY")
-                       else "SESSION_UNKNOWN",
-                       label=f"{_closed_words(today)} · last price "
-                             f"{at.astimezone(IST).strftime('%H:%M') if at else 'time unknown'}"
-                       if market in ("OUTSIDE_SESSION_HOURS", "MARKET_CLOSED_TODAY")
-                       else f"market session unknown ({market})")
+            out.update(stale=False, state="SESSION_UNKNOWN", label=f"market session unknown ({market})")
         if out["legs"] == 0 and out["value"] is not None:
             out["label"] = f"no trades today · {out['label']}"   # ₹0 is the day, said as such (never "not available")
         return out
@@ -2829,7 +2833,11 @@ class PersonalTracker(LivePriceMixin):
                             "traded": e["price"], "level": event_level(e),
                             "message": e["message"], "latency_seconds": e.get("latency_seconds"),
                             "retired": e["event_type"] in retired,
-                            "retired_label": "retired rule" if e["event_type"] in retired else None}
+                            "retired_label": "retired rule" if e["event_type"] in retired else None,
+                            # T-2794: the opened event says the entry the page uses (the average now), labelled
+                            **(opened_event_view(e, {"avg_price": entry, "side": pos.get("side"),
+                                                     "quantity": pos.get("quantity")})
+                               if e["event_type"] == OPENED else {})}
                            for retired in (retired_event_types(),) for e in self.events_for(pos["id"])],
                 "carry_outcomes": self.carry_outcomes_for(pos["id"]),
                 "idea_link": self.idea_link_for(pos["id"])}

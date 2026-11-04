@@ -61,6 +61,45 @@ def event_level(payload: dict) -> float | None:
     return None
 
 
+OPENED = "PERSONAL_OPENED"
+
+
+def opened_text(pos: dict, exits_today: int | None) -> str:
+    """T-2794 (live 3 Nov 13:53, NIFTY NOV 23450 CE: "BUY 65 at avg 484.025" while the fill was 519.60): the opened
+    event's sentence states only an entry it knows. With today's fills leg the average is the fills' own. Without one,
+    Kite's net ``average_price`` is the DAY's buy average, so after a lot of the same contract was closed earlier that
+    day it blends the closed lot in ((448.45 + 519.60) / 2 = 484.025): it is then said as a blend, never as the entry."""
+    qty = abs(pos.get("quantity") or 0)
+    head = f"{pos['tradingsymbol']} {pos.get('side')} {qty}"
+    avg = _num(pos.get("avg_price"))
+    if pos.get("avg_basis") != "KITE_NET_AVERAGE":
+        return f"{head} at an average {avg} (your fills) is now tracked."
+    if exits_today:
+        return (f"{head} is now tracked; its entry is not known yet: Kite's day average {avg} blends the {exits_today} "
+                "closed earlier today in this contract (your fills give the entry).")
+    return f"{head} at Kite's average {avg} is now tracked."
+
+
+def opened_event_view(payload: dict, view: dict) -> dict:
+    """T-2794: the served fields of a PERSONAL_OPENED event, said with the entry the rest of the page uses (the record's
+    average now, ``view['avg_price']``): ``entry`` and a ``message`` "Opened 3 Nov 13:53 · BUY 65 · traded ₹514.80 when
+    first seen; average now ₹519.60". The stored ``price`` is the last traded price when the Tracker first saw the
+    position (never a fill); an average first recorded that differs from today's is named for what it was (Kite's day
+    average at that read). The stored payload is never rewritten (evidence)."""
+    at = datetime.fromisoformat(str(payload.get("event_timestamp")).replace("Z", "+00:00")).astimezone(IST)
+    entry, first = _num(view.get("avg_price")), _num(payload.get("avg_price"))
+    seen = _num(payload.get("price"))
+    qty = abs(payload.get("quantity") or view.get("quantity") or 0)
+    parts = [f"Opened {at.day} {at:%b %H:%M}", f"{payload.get('side') or view.get('side')} {qty}"]
+    said = [f"traded ₹{seen:,.2f} when first seen"] if seen is not None else []
+    said.append(f"average now ₹{entry:,.2f}" if entry is not None else "average not known")
+    text = f"{' · '.join(parts)} · {'; '.join(said)}"
+    if first is not None and entry is not None and abs(first - entry) > 1e-6:
+        text += (f" (the {first:g} recorded when first seen was Kite's day average at that read, which blends any lot "
+                 "of this contract closed earlier that day)")
+    return {"entry": entry, "side": payload.get("side") or view.get("side"), "quantity": qty, "message": f"{text}."}
+
+
 def recorded_hits(events: list | None) -> dict:
     """The rule-level hits recorded on a leg, from its events (view rows {type, at, level, traded}): the highest target
     number reached with each hit, and the stop hit (the first one). The verdict and the Targets & stop table read this,

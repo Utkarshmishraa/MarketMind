@@ -181,7 +181,7 @@ export function dayNetView(day) {
     const reason = 'your trade record sends no day net yet';
     return {value: null, gross: null, closedGross: null, openGross: null, charges: null, chargesClosed: null, chargesOpen: null,
       m2m: null, partsLine: '', m2mLine: '', version: null,
-      openLegs: null, date: null, state: null, reason, stale: true, closed: false, asOf: null, label: reason, source: null, basis: null, age: {asOf: null}, ...counts};
+      openLegs: null, date: null, state: null, reason, stale: true, closed: false, asOf: null, priceLine: '', label: reason, source: null, basis: null, age: {asOf: null}, ...counts};
   }
   const closed = d.state === 'MARKET_CLOSED', stale = d.stale === true;
   // T-2113 V2 (owner 29 Oct): the headline is Kite's positions P&L (each leg from its own entry) minus today's charges;
@@ -195,6 +195,8 @@ export function dayNetView(day) {
     m2m, partsLine, m2mLine, version: d.version || null,
     openLegs: val(d.open_legs), date: d.date || null, state: d.state || null, label: d.label || '', reason: d.reason || null,
     source: d.source || null, basis: d.basis || null, asOf: d.as_of || null, stale, closed,
+    // T-2791: off-market the prices' basis ("Wed 4 Nov close") and what their time is ("read 02:56"), tooltip only
+    priceLine: closed && d.price_basis ? `prices: ${d.price_basis}${d.price_time ? ` · ${d.price_time}` : ''}` : '',
     age: {asOf: d.as_of || null, closed, stale}, ...counts};
 }
 
@@ -212,7 +214,7 @@ export function dayNetKpi(day, { id = 'daynet', label = 'My day, net', loading =
     reason: dn.value === null ? dn.reason || 'day net not known' : undefined,
     change: dn.closed ? dn.label : noTrades ? 'no trades today' : '', changeValue: dn.value ?? undefined, changeKind: 'money',
     staleAfterS, ...(sent ? dn.age : {}), rules: [{ op: '<', value: 0, state: 'crit' }, { op: '>', value: 0, state: 'ok' }],
-    source: `Your trade record, day net: ${sent && dn.value !== null ? `${dn.partsLine}${dn.m2mLine ? `; ${dn.m2mLine}` : ''} · ` : ''}${dn.source || 'not sent'}`,
+    source: `Your trade record, day net: ${sent && dn.value !== null ? `${dn.partsLine}${dn.m2mLine ? `; ${dn.m2mLine}` : ''} · ` : ''}${dn.priceLine ? `${dn.priceLine} · ` : ''}${dn.source || 'not sent'}`,
     help: `Your day as Kite's positions P&L shows it: every trade closed today or open now, from its own entry, at the latest price, minus the brokerage, taxes and fees paid today. Off-market: the last session's figure, with its date.${dn.m2mLine ? ` ${dn.m2mLine}.` : ''}` };
 }
 
