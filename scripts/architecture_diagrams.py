@@ -84,6 +84,7 @@ JOB_WORDS = {
     "paper_ledger": "paper results of every entered idea",
     "paper_replay": "replay of the candidate rule versions",
     "alert_review": "flaw tags per entered idea",
+    "outcome_records": "outcome record per idea + research summary",
     "family_ladder": "demotes a family whose paper results fall",
     "alert_candidates": "replays one-change alert candidates at night",
     "forward_paper_trial": "records the session's forward paper trials (simulated) at night",

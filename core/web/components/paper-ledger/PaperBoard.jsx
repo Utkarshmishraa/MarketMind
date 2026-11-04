@@ -5,6 +5,7 @@
 //              target 1 came first against the break-even rate, when the scores were built, replay studies.
 //   bar        PAPER / SIMULATED (REPLAY / SIMULATED), no orders, the score source (Live / Replay) and the Day review link.
 //   cards      Paper scores by idea family (one row per family; the drawer holds its scores) · Session rows ·
+//              Performance by idea type · What each check adds · Research summary (T-2642) ·
 //              MarketMind vs outside calls (tiles, by weeks or month) · Add an outside call · Outside calls · Monitored ideas (T-2687: the Desk's list).
 // The backtest family figures are Idea families' (never repeated here). Container only: hooks/usePaperLedger and
 // hooks/useOutsideCalls -> ./paper-board -> PageLayout. Nothing here approves, sizes or places a trade.
@@ -15,6 +16,7 @@ import {useOutsideCalls} from '@/hooks/useOutsideCalls';
 import {usePaperScoreCards} from './PaperLedger';
 import {useOutsideCallCards} from './OutsideCalls';
 import {useMonitoredCard} from '@/components/desk/Monitored';   // T-2687 the same Monitored list as the Desk
+import {usePerformanceCards} from './Performance';   // T-2642 performance matrix + research summary
 import {paperKpis} from './paper-board';
 import {simulationLabel} from './model';
 import own from '@/components/backtesting/BacktestScreens.module.css';
@@ -29,6 +31,7 @@ export default function BacktestPaper() {
   const [scores, sessions] = usePaperScoreCards(kind);
   const outsideCards = useOutsideCallCards();
   const monitored = useMonitoredCard();
+  const performance = usePerformanceCards();
   const bar = <div className={own.bar} data-testid="paper-ledger-page">
     <span data-testid="paper-ledger-banner" aria-label={simulationLabel(kind)}><Chip tone="dec">{simulationLabel(kind)}</Chip></span>
     <span>No orders are placed, changed or cancelled.</span>
@@ -43,6 +46,6 @@ export default function BacktestPaper() {
   </div>;
   return <main className={own.screen} data-page="backtest-paper">
     <h1 className="ui-sr">Backtest · Paper</h1>
-    <PageLayout label="Backtest · Paper" kpis={kpis} top={bar} cards={[scores, sessions, ...outsideCards, monitored]} />
+    <PageLayout label="Backtest · Paper" kpis={kpis} top={bar} cards={[scores, sessions, ...performance, ...outsideCards, monitored]} />
   </main>;
 }

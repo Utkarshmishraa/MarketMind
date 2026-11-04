@@ -3,7 +3,9 @@
 order, never an approval. Contracts: ideas/paper_scores.py and ideas/paper_ledger.py.
 T-831: ``?kind=REPLAY`` returns the REPLAY scores / rows of candidate rule versions instead (ideas/paper_replay.py);
 the default stays LIVE and the two are never mixed in one response. T-1588: ``?kind=HELD`` returns the held-idea
-counterfactual track (ideas/held_track.py), its own rows and cells, never mixed with LIVE either."""
+counterfactual track (ideas/held_track.py), its own rows and cells, never mixed with LIVE either.
+T-2642: GET /api/ideas/performance (the matrix), /performance/records (the outcome records behind a row) and
+/performance/summary (the daily / weekly research summary), read only on the same ledger file."""
 from __future__ import annotations
 
 import asyncio
@@ -12,9 +14,9 @@ from datetime import date as Date
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
-from ideas import held_track, paper_scores
+from ideas import held_track, paper_scores, performance
 from ideas.paper_ledger import PaperLedger, ledger_path
 
 _log = logging.getLogger(__name__)
@@ -48,5 +50,38 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None) ->
         except Exception as exc:
             _log.warning("paper_ledger_session_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Paper ledger unavailable; check Operations.") from exc
+
+    # T-2642: the performance matrix, the outcome records behind a row and the research summary (ideas/performance.py,
+    # ideas/outcome_records.py), read only on the same ledger file
+    @router.get("/api/ideas/performance")
+    async def performance_matrix():
+        try:
+            return await asyncio.to_thread(performance.performance_view, store)
+        except Exception as exc:
+            _log.warning("performance_matrix_failed error=%s", type(exc).__name__)
+            raise HTTPException(503, "Performance matrix unavailable; check Operations.") from exc
+
+    @router.get("/api/ideas/performance/records")
+    async def performance_records(family: str | None = None, side: str | None = None, kind: str | None = None,
+                                  confirmation: str | None = None, result: Literal["passed", "failed", "neither"] | None = None,
+                                  regime: str | None = None, provenance: str | None = None, state: str | None = None,
+                                  session: Date | None = None, limit: int = Query(200, ge=1, le=1000)):
+        try:
+            return await asyncio.to_thread(performance.records_view, store, family=family, side=side, kind=kind,
+                                           confirmation=confirmation, result=result, regime=regime,
+                                           provenance=provenance, state=state,
+                                           session=session.isoformat() if session else None, limit=limit)
+        except Exception as exc:
+            _log.warning("performance_records_failed error=%s", type(exc).__name__)
+            raise HTTPException(503, "Outcome records unavailable; check Operations.") from exc
+
+    @router.get("/api/ideas/performance/summary")
+    async def performance_summary(kind: Literal["daily", "weekly"] = "daily",
+                                  period: str | None = Query(None, pattern=r"^\d{4}-(\d{2}-\d{2}|W\d{2})$")):
+        try:
+            return await asyncio.to_thread(performance.summary_view, store, kind, period)
+        except Exception as exc:
+            _log.warning("performance_summary_failed error=%s", type(exc).__name__)
+            raise HTTPException(503, "Research summary unavailable; check Operations.") from exc
 
     return router
