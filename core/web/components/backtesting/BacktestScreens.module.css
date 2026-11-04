@@ -129,3 +129,9 @@ table.examples thead th { color: var(--faint); font-weight: 400; }
 }
 .jump { color: var(--text); white-space: nowrap; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* owner 4 Nov 2026: the Performance matrix's column legend under its rows (one short line per column) */
+.legend { margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: var(--f12); color: var(--muted); }
+.legend > div { display: flex; gap: 4px; }
+.legend dt { font-weight: 600; }
+.legend dd { margin: 0; }

@@ -48,6 +48,9 @@ export interface GridCard {
   detail?: ReactNode;
   /** T-2642 Part 8: where the card's numbers come from, one label of lib/ui-core/provenance.js (provenanceLabel) */
   provenance?: string | null;
+  /** owner 4 Nov 2026 ("what are these cards, how do they work"): one plain line, what the card is and how it works.
+   *  The head's "?" shows it on the card (and hover); the drawer opens with it. Never on the face by default (T-2532). */
+  help?: string;
 }
 
 /** T-2642 Part 8: the card's one plain provenance line (on the card and in its drawer). */
@@ -151,7 +154,9 @@ function createCardStore(cards: GridCard[]): CardStore {
   return {get: () => cur, subscribe: (fn) => { subs.add(fn); return () => { subs.delete(fn); }; },
     set: (next) => { if (next !== cur) { cur = next; subs.forEach((fn) => fn()); } }};
 }
-const cardBody = (c: GridCard) => c.detail ? <><ProvenanceLine label={c.provenance} />{c.detail}</> : <><ProvenanceLine label={c.provenance} />{drawerText(c.body)}{drawerText(c.full) || null}{c.footer ? <p className="ui-state">{c.footer}</p> : null}</>;
+/** The card's help line (owner 4 Nov), on the card when its "?" is pressed and at the top of its drawer. */
+export const HelpLine = ({text}: {text?: string}) => (text ? <p className="ui-card-help" data-card-help="">{text}</p> : null);
+const cardBody = (c: GridCard) => c.detail ? <><HelpLine text={c.help} /><ProvenanceLine label={c.provenance} />{c.detail}</> : <><HelpLine text={c.help} /><ProvenanceLine label={c.provenance} />{drawerText(c.body)}{drawerText(c.full) || null}{c.footer ? <p className="ui-state">{c.footer}</p> : null}</>;
 function LiveCardBody({store, id, fallback}: {store: CardStore; id: string; fallback: GridCard}) {
   const cards = useSyncExternalStore(store.subscribe, store.get, store.get);
   return cardBody(cards.find((x) => x.id === id) || fallback);
@@ -168,6 +173,7 @@ export const titleOpensDrawer = (c: Pick<GridCard, 'detail' | 'full'>) => Boolea
 function CardView({c, cols, now, open, onFold, grown, onMore, store, grip, drop}: {c: GridCard; cols: number | null; now: number | null; open: boolean; onFold: () => void;
   grown: boolean; onMore: () => void; store: CardStore; grip: ReactNode; drop: boolean}) {
   const drawer = useDrawer();
+  const [helpOpen, setHelpOpen] = useState(false);
   const w = Math.min(Math.max(1, c.w || 1), cols ?? Infinity);   // before the width is known: its own width (CSS flow)
   // T-1445: a fresh card shows no age (its exact time is the title tooltip); stale / closed / no data show one coarse chip
   const age = c.asOf !== undefined && now !== null ? (ageChip as (o: object) => {chip: string; exact: string; state: string; tone: string})({asOf: c.asOf, now, staleAfterS: c.staleAfterS, closed: c.closed}) : null;
@@ -188,6 +194,8 @@ function CardView({c, cols, now, open, onFold, grown, onMore, store, grip, drop}
         {titleOpensDrawer(c)
           ? <button type="button" className="ui-card-title" onClick={openDrawer} title={age?.exact ? `Open the details · ${age.exact}` : 'Open the details'}>{c.title}</button>
           : <h3 className="ui-card-title" data-plain="" title={age?.exact || undefined}>{c.title}</h3>}
+        {c.help ? <button type="button" className="ui-q ui-card-q" data-card-help-btn="" aria-expanded={helpOpen}
+          aria-label={`What is ${c.title}?`} title={c.help} onClick={() => setHelpOpen((v) => !v)}>?</button> : null}
         {/* drawn only when it has something, so a chip that arrives later is inserted, never shifts a box (CLS 0) */}
         {c.chip || age?.chip || (c.full && open) || sum ? <span className="ui-card-right">
           {sum ? <span className="ui-fold-sum" data-fold-summary="">{sum}</span> : null}
@@ -198,6 +206,7 @@ function CardView({c, cols, now, open, onFold, grown, onMore, store, grip, drop}
       </header>
       {open ? <>
         <div className="ui-card-body" id={bodyId} data-card-body="" role="region" aria-label={typeof c.title === 'string' ? c.title : 'Card'}>
+          {helpOpen ? <HelpLine text={c.help} /> : null}
           {state === 'na' ? <UnavailableState reason={c.reason || 'no answer from its source'} lastGood={c.lastGood} /> : <><ProvenanceLine label={c.provenance} />{c.body}{grown && c.full ? c.full : null}</>}
         </div>
         {c.footer ? <footer className="ui-card-foot">{c.footer}</footer> : null}

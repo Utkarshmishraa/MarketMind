@@ -24,10 +24,17 @@ import {readLearn} from '@/components/shell/learn';
 import {familyCards, familyKpis, howToRead} from './backtest-screens';
 import {attention, barPos, certChecklist, familyRows, rangeScale, statusLine} from './families-board';
 import GlanceRows from '@/components/ui/GlanceRows';
-import {useResearchLoopCard} from '@/components/backtesting/ResearchLoop';   // T-2733 the nightly research loop (own test)
 import {useIdeaTypeStagesCard} from '@/components/backtesting/IdeaTypeStages';   // T-2642 Part 8 lifecycle per idea type
 import {provenanceLabel} from '@/lib/ui-core/provenance.js';
 import own from './BacktestScreens.module.css';
+
+// owner 4 Nov 2026 ("what are these cards, how do they work"): each card's one-line help ("?" in its head)
+export const FAMILY_HELP = Object.freeze({
+  attention: 'Problems with the latest nightly run that make its figures less reliable: read these first.',
+  families: 'Every idea type replayed on past data each night: average result per trade after costs; a row opens its full card.',
+  closest: 'Idea types nearest to passing every statistical test, with the tests each still misses.',
+  stages: 'Where each idea type stands: research, backtested, paper testing, proven, ready for your review.',
+});
 
 // T-2642 Part 8: the nightly backtest's figures are modelled trades (the one vocabulary, on each card)
 const MODELLED = provenanceLabel('MODELLED_BACKTEST', 'backtest');
@@ -172,7 +179,6 @@ function StatusBar({line, help, openKey, rows, cards, basis, learn}) {
 /** Backtest › Idea types. `family` = the URL's ?family=<FAMILY-SIDE>: that family's full card opens on load. */
 export function BacktestFamilies({family = null}) {
   const families = useBacktestFamilies();
-  const research = useResearchLoopCard();
   const stages = useIdeaTypeStagesCard();
   const body = families.data;
   const kpis = familyKpis({families: families.isError ? null : body, errors: {families: families.isError}});
@@ -197,21 +203,20 @@ export function BacktestFamilies({family = null}) {
     : view.unavailable ? [{id: 'families', title: 'Idea types', state: 'na', reason: view.unavailable}]
       : view.empty ? [{id: 'families', title: 'Idea types', body: <p className="ui-state">The latest run has no idea type results.</p>}]
         : [
-          issues.length ? {id: 'attention', title: 'Needs a look', urgency: 'act', count: issues.length,
+          issues.length ? {id: 'attention', title: 'Needs a look', urgency: 'act', count: issues.length, help: FAMILY_HELP.attention,
             chip: <Chip tone="act">{line.kind === 'rules' ? 'RULES CHANGED' : line.kind === 'partial' ? 'PARTIAL' : line.kind === 'current' ? 'CHECK' : 'NOT CURRENT'}</Chip>,
             body: <GlanceRows scope="attention" label="Needs a look" testId="backtest-attention"
               rows={issues.map(i => ({key: i.id, testId: `issue-${i.id}`, label: i.label, value: i.value, level: 'watch', sentence: i.text}))} />} : null,
-          {id: 'families', title: 'Idea types, ranked', w: 2, urgency: 'info', count: rows.length, provenance: MODELLED,
+          {id: 'families', title: 'Idea types, ranked', w: 2, urgency: 'info', count: rows.length, provenance: MODELLED, help: FAMILY_HELP.families,
             body: <FamilyRows rows={rows} cards={famCards} basis={how.basis} learn={learn} />,
             footer: 'Long run, after costs · advisory'},
           check.state === 'missing' ? null : check.state === 'na' ? {id: 'closest', title: 'Closest to passing', state: 'na', reason: check.reason}
-            : {id: 'closest', title: 'Closest to passing', urgency: 'info', count: check.rows.length, provenance: MODELLED,
+            : {id: 'closest', title: 'Closest to passing', urgency: 'info', count: check.rows.length, provenance: MODELLED, help: FAMILY_HELP.closest,
               body: check.state === 'empty' ? <>{check.old ? <GlanceRows scope="closest" label="Closest to passing" rows={oldRow(check)} /> : null}
                 <p className={own.line} data-testid="closest-empty" title="No idea type is waiting on its tests.">{check.why ? `None can pass yet: ${check.why}` : 'None waiting on tests'}</p></> : <Closest v={check} />,
               detail: <Checklist v={check} />,
               full: check.more ? <p className={own.line}>And {check.more} more further away</p> : undefined},
-          stages,
-          research,
+          stages ? {...stages, help: FAMILY_HELP.stages} : null,
         ].filter(Boolean);
   const top = view && !view.unavailable ? <StatusBar line={line} help={help} openKey={family} rows={rows} cards={famCards} basis={how.basis} learn={learn} /> : null;
   return <main className={own.screen} data-page="backtest-families" data-testid="backtest-families">

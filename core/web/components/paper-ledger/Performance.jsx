@@ -46,6 +46,22 @@ function RowRecords({params, row}) {
   </div>;
 }
 
+// owner 4 Nov 2026 ("what matrix is there?"): the matrix columns in words (each part a few words: T-2532), and each
+// card's one-line help ("?" in its head)
+export const MATRIX_LEGEND = Object.freeze([
+  ['Closed', 'triggered ideas that ended'],
+  ['After costs', 'average per idea (R = risk)'],
+  ['Won', 'share ending positive after costs'],
+]);
+export const PERFORMANCE_HELP = Object.freeze({
+  performance: 'Every MarketMind idea on paper, by idea type: how many closed and what they made after costs; a row opens its alerts.',
+  checks: 'For each confirmation check: ideas that passed it against all ideas, so you see whether the check adds anything.',
+  summary: 'The research summary built after the close: what worked, what did not, and what changed, by day or week.',
+});
+export function MatrixLegend() {
+  return <dl className={own.legend} data-testid="performance-legend">{MATRIX_LEGEND.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
+}
+
 function TypeRows({rows}) {
   const drawer = useDrawer();
   return <ul className={own.rows} data-testid="performance-types">
@@ -110,20 +126,20 @@ export function usePerformanceCards() {
   const checks = ok ? confirmationRows(matrix.data) : [];
   const others = ok ? otherBlocks(matrix.data) : [];
   const view = summaryLines(summary.data);
-  const matrixCard = matrix.error ? {id: 'performance', title: 'Performance by idea type', state: 'na', reason: `Performance unavailable: ${matrix.error?.message || 'Request failed'}`}
-    : matrix.data?.status === 'UNAVAILABLE' ? {id: 'performance', title: 'Performance by idea type', state: 'na', reason: matrix.data.reason || 'No outcome records yet.'}
-      : {id: 'performance', title: 'Performance by idea type', w: 2, provenance: PAPER, count: rows.length || null, urgency: 'info',
+  const matrixCard = matrix.error ? {id: 'performance', title: 'Performance by idea type', help: PERFORMANCE_HELP.performance, state: 'na', reason: `Performance unavailable: ${matrix.error?.message || 'Request failed'}`}
+    : matrix.data?.status === 'UNAVAILABLE' ? {id: 'performance', title: 'Performance by idea type', help: PERFORMANCE_HELP.performance, state: 'na', reason: matrix.data.reason || 'No outcome records yet.'}
+      : {id: 'performance', title: 'Performance by idea type', w: 2, provenance: PAPER, help: PERFORMANCE_HELP.performance, count: rows.length || null, urgency: 'info',
         body: matrix.isPending && !matrix.data ? <p className="ui-state" role="status">Loading performance…</p>
-          : rows.length ? <TypeRows rows={rows.slice(0, ROWS_IN_CARD)} /> : <p className={own.line}>No idea recorded yet.</p>,
+          : rows.length ? <><TypeRows rows={rows.slice(0, ROWS_IN_CARD)} /><MatrixLegend /></> : <p className={own.line}>No idea recorded yet.</p>,
         full: rows.length > ROWS_IN_CARD ? <TypeRows rows={rows.slice(ROWS_IN_CARD)} /> : undefined,
         footer: 'After costs, 1 lot',
-        detail: <>{rows.length ? <TypeRows rows={rows} /> : null}
+        detail: <>{rows.length ? <><TypeRows rows={rows} /><MatrixLegend /></> : null}
           {others.map(o => <p key={o.key} className={own.line} data-testid={`performance-${o.key}`}><Chip tone="info">{o.label}</Chip> {o.text}</p>)}
           <p className={own.line}>{matrix.data?.note}</p></>};
-  const checkCard = {id: 'performance-checks', title: 'What each check adds', provenance: PAPER, urgency: 'info',
+  const checkCard = {id: 'performance-checks', title: 'What each check adds', provenance: PAPER, urgency: 'info', help: PERFORMANCE_HELP.checks,
     body: ok ? <ConfirmationRows rows={checks} /> : <p className={own.line}>{matrix.isPending ? 'Loading…' : 'No check recorded yet.'}</p>,
     footer: 'Passed vs all, same ideas'};
-  const summaryCard = {id: 'research-summary', title: 'Research summary', provenance: PAPER, urgency: 'info',
+  const summaryCard = {id: 'research-summary', title: 'Research summary', provenance: PAPER, urgency: 'info', help: PERFORMANCE_HELP.summary,
     body: <SummaryFace kind={kind} setKind={setKind} view={view} error={summary.error} />,
     footer: 'Built after the close', detail: <SummaryDetail view={view} />};
   return [matrixCard, checkCard, summaryCard];

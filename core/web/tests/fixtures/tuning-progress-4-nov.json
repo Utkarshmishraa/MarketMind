@@ -1,0 +1,263 @@
+{
+ "schema": "research_loop/1",
+ "label": "RESEARCH / SIMULATED",
+ "status": "UNAVAILABLE",
+ "reason": "the research loop has not run yet (nightly job research_loop)",
+ "candidates": [],
+ "configs": [],
+ "tuning": {
+  "schema": "tuning_progress/1",
+  "label": "RESEARCH / SIMULATED",
+  "nights": {
+   "count": 0,
+   "first": null,
+   "last": null,
+   "candidates_found": 0
+  },
+  "families": [],
+  "trials_total": 0,
+  "decisions": {
+   "approved": 0,
+   "rolled_back": 0,
+   "rejected": 0,
+   "in_force": []
+  },
+  "applied_to_live_cards": 0,
+  "live_cards": "Nothing has been approved and nothing has been applied to live cards yet.",
+  "studies": [
+   {
+    "id": "2026-11-04-staged-targets",
+    "title": "Staged idea types: targets 1.5 R / 2 R after the realism fixes",
+    "ran": "2026-11-04",
+    "kind": "preregistered",
+    "label": "RESEARCH / SIMULATED: modelled trades; holdout scored once; nothing applied",
+    "rules": null,
+    "prereg": "backtest/studies/t2736_preregistration.json",
+    "tool": "backtest.tools.preregistered_study",
+    "families": [
+     {
+      "family": "STAGED_BREAKDOWN",
+      "side": "PE",
+      "rule_sets": {
+       "A_pit_t1_1.5R": {
+        "label": "PRIMARY: targets_r [1.5, 2.0, 2.5]; point-in-time F&O list, sessions without one excluded (fo_membership missing_history exclude)",
+        "primary": true,
+        "dev_r_session": -0.1351,
+        "holdout_r_session": -0.1748,
+        "holdout_r_trade": -0.0032,
+        "holdout_t": -3.83,
+        "holdout_trades": 1368,
+        "folds_positive_share": 0.0,
+        "dsr": 0.0,
+        "verdict": "NOT PROVEN"
+       },
+       "B_currentlist_t1_1.5R": {
+        "label": "SENSITIVITY (survivorship-biased, labelled): targets_r [1.5, 2.0, 2.5]; today's F&O list where no point-in-time list exists (missing_history current_list)",
+        "primary": false,
+        "dev_r_session": -0.1977,
+        "holdout_r_session": -0.2174,
+        "holdout_r_trade": -0.0731,
+        "holdout_t": -9.93,
+        "holdout_trades": 20515,
+        "folds_positive_share": 0.0,
+        "dsr": 0.0,
+        "verdict": "NOT PROVEN"
+       },
+       "C_pit_t1_2R": {
+        "label": "SECONDARY: targets_r [2.0, 2.5, 3.0]; point-in-time F&O list (exclude)",
+        "primary": false,
+        "dev_r_session": -0.1255,
+        "holdout_r_session": -0.1694,
+        "holdout_r_trade": 0.0061,
+        "holdout_t": -3.53,
+        "holdout_trades": 1389,
+        "folds_positive_share": 0.0,
+        "dsr": 0.0,
+        "verdict": "NOT PROVEN"
+       },
+       "D_currentlist_t1_2R": {
+        "label": "SENSITIVITY (survivorship-biased, labelled): targets_r [2.0, 2.5, 3.0]; today's F&O list where none (current_list)",
+        "primary": false,
+        "dev_r_session": -0.2037,
+        "holdout_r_session": -0.2281,
+        "holdout_r_trade": -0.0708,
+        "holdout_t": -9.87,
+        "holdout_trades": 21019,
+        "folds_positive_share": 0.0,
+        "dsr": 0.0,
+        "verdict": "NOT PROVEN"
+       },
+       "_pbo_across_registered_rule_sets": {
+        "label": null,
+        "primary": false,
+        "dev_r_session": null,
+        "holdout_r_session": null,
+        "holdout_r_trade": null,
+        "holdout_t": null,
+        "holdout_trades": null,
+        "folds_positive_share": null,
+        "dsr": null,
+        "verdict": "NOT PROVEN"
+       }
+      },
+      "verdict": "NOT PROVEN",
+      "supported_rule_sets": 0
+     },
+     {
+      "family": "STAGED_BREAKOUT",
+      "side": "CE",
+      "rule_sets": {
+       "A_pit_t1_1.5R": {
+        "label": "PRIMARY: targets_r [1.5, 2.0, 2.5]; point-in-time F&O list, sessions without one excluded (fo_membership missing_history exclude)",
+        "primary": true,
+        "dev_r_session": -0.1606,
+        "holdout_r_session": -0.2141,
+        "holdout_r_trade": -0.0742,
+        "holdout_t": -6.62,
+        "holdout_trades": 1571,
+        "folds_positive_share": 0.0,
+        "dsr": 0.0,
+        "verdict": "NOT PROVEN"
+       },
+       "B_currentlist_t1_1.5R": {
+        "label": "SENSITIVITY (survivorship-biased, labelled): targets_r [1.5, 2.0, 2.5]; today's F&O list where no point-in-time list exists (missing_history current_list)",
+        "primary": false,
+        "dev_r_session": -0.199,
+        "holdout_r_session": -0.168,
+        "holdout_r_trade": -0.0682,
+        "holdout_t": -9.84,
+        "holdout_trades": 20411,
+        "folds_positive_share": 0.0,
+        "dsr": 0.0,
+        "verdict": "NOT PROVEN"
+       },
+       "C_pit_t1_2R": {
+        "label": "SECONDARY: targets_r [2.0, 2.5, 3.0]; point-in-time F&O list (exclude)",
+        "primary": false,
+        "dev_r_session": -0.1514,
+        "holdout_r_session": -0.2167,
+        "holdout_r_trade": -0.0752,
+        "holdout_t": -6.56,
+        "holdout_trades": 1583,
+        "folds_positive_share": 0.0,
+        "dsr": 0.0,
+        "verdict": "NOT PROVEN"
+       },
+       "D_currentlist_t1_2R": {
+        "label": "SENSITIVITY (survivorship-biased, labelled): targets_r [2.0, 2.5, 3.0]; today's F&O list where none (current_list)",
+        "primary": false,
+        "dev_r_session": -0.2022,
+        "holdout_r_session": -0.1646,
+        "holdout_r_trade": -0.0637,
+        "holdout_t": -9.33,
+        "holdout_trades": 20728,
+        "folds_positive_share": 0.0,
+        "dsr": 0.0,
+        "verdict": "NOT PROVEN"
+       },
+       "_pbo_across_registered_rule_sets": {
+        "label": null,
+        "primary": false,
+        "dev_r_session": null,
+        "holdout_r_session": null,
+        "holdout_r_trade": null,
+        "holdout_t": null,
+        "holdout_trades": null,
+        "folds_positive_share": null,
+        "dsr": null,
+        "verdict": "NOT PROVEN"
+       }
+      },
+      "verdict": "NOT PROVEN",
+      "supported_rule_sets": 0
+     }
+    ],
+    "holdout_scored": true,
+    "trials": 124,
+    "verdict": "NOT PROVEN"
+   },
+   {
+    "id": "2026-11-04-ema-cross",
+    "title": "EMA 9/20 against 9/21 crossover, NIFTY 50 and NIFTY BANK",
+    "ran": "2026-11-04",
+    "kind": "ema_cross",
+    "label": "RESEARCH / SIMULATED: modelled option premium, development sessions only; nothing applied",
+    "rules": null,
+    "prereg": "backtest/studies/ema_cross_preregistration.json",
+    "tool": "backtest.tools.ema_cross_study",
+    "variants": 64,
+    "supported": 0,
+    "verdict": "NOT PROVEN",
+    "best": {
+     "variant": "NIFTY BANK|15m|PE|EMA9/20|TREND",
+     "oos_r": 0.0727,
+     "selection_r": -0.0031,
+     "positive_years": 0.333,
+     "verdict": "NOT PROVEN"
+    },
+    "pairs_20_vs_21": {
+     "slow_20_better": 17,
+     "slow_21_better": 15,
+     "same": 0
+    },
+    "trials": 64
+   },
+   {
+    "id": "2026-11-03-staged-search",
+    "title": "Staged idea types: bounded parameter search",
+    "ran": "2026-11-03",
+    "kind": "param_search",
+    "label": "RESEARCH / SIMULATED: modelled trades, development folds only; nothing applied",
+    "rules": "the rules before the 4 Nov realism fixes (0.5 % slippage, constant IV)",
+    "prereg": null,
+    "tool": "backtest.tools.param_search",
+    "families": [
+     {
+      "family": "STAGED_BREAKDOWN",
+      "side": "PE",
+      "trials": 120,
+      "baseline_r": 0.032,
+      "best": {
+       "changed": {
+        "t1_r": 2.0
+       },
+       "objective_r": 0.0713,
+       "positive_share": 0.714,
+       "worst_fold": -0.0021,
+       "folds": 7,
+       "folds_positive": 5,
+       "status": "NOT_PROVEN"
+      },
+      "walk_forward_oos_r": 0.0217,
+      "pbo": 0.1,
+      "candidates": 0,
+      "verdict": "NOT PROVEN"
+     },
+     {
+      "family": "STAGED_BREAKOUT",
+      "side": "CE",
+      "trials": 120,
+      "baseline_r": -0.0331,
+      "best": {
+       "changed": {
+        "t1_r": 2.0
+       },
+       "objective_r": 0.0192,
+       "positive_share": 0.857,
+       "worst_fold": -0.0216,
+       "folds": 7,
+       "folds_positive": 6,
+       "status": "NOT_PROVEN"
+      },
+      "walk_forward_oos_r": 0.0005,
+      "pbo": 0.0,
+      "candidates": 0,
+      "verdict": "NOT PROVEN"
+     }
+    ],
+    "trials": 240,
+    "verdict": "NOT PROVEN"
+   }
+  ]
+ }
+}
