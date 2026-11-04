@@ -114,18 +114,18 @@ class LoopSchedule:
     combined_oi_slots: tuple[str, ...] = ()
     aiad_session_minutes: int = 2
     aiad_other_minutes: int = 30
-    # T-2764: GIFT NIFTY recording windows (evening from, evening to, morning from, morning to; HH:MM or anchors) and
-    # its cadence; None = not configured (no recording)
-    gift_windows: tuple[str, str, str, str] | None = None
-    gift_every_minutes: int = 5
+    # T-2764 (owner 5 Nov 2026: a few fixed reads, not every 5 minutes): the GIFT NIFTY reads as (slot name, HH:MM or
+    # anchor): basis, night, morning, morning_retry (only while the morning read has not succeeded), preopen; a slot
+    # starts inside gift_grace_minutes after its time; the start-up read is tried every gift_startup_retry_minutes until
+    # it succeeds or the open. Empty = not configured (no reads).
+    gift_slots: tuple[tuple[str, str], ...] = ()
+    gift_grace_minutes: int = 10
+    gift_startup_retry_minutes: int = 5
 
-    def gift_on(self, day: date) -> tuple[tuple[time, time], ...]:
-        """T-2764: ``day``'s GIFT NIFTY recording windows resolved in its era; a window whose bound has no era is dropped."""
-        if self.gift_windows is None:
-            return ()
-        at = [shared.session.resolve_time(s, day) for s in self.gift_windows]
-        pairs = ((at[2], at[3]), (at[0], at[1]))
-        return tuple((a, b) for a, b in pairs if a is not None and b is not None and a < b)
+    def gift_on(self, day: date) -> tuple[tuple[str, time], ...]:
+        """T-2764: ``day``'s GIFT NIFTY reads resolved in its era, by time; a read whose anchor has no era is dropped."""
+        at = ((name, shared.session.resolve_time(spec, day)) for name, spec in self.gift_slots)
+        return tuple(sorted(((n, t) for n, t in at if t is not None), key=lambda v: v[1]))
 
     def on(self, day: date) -> LoopDay:
         at = lambda spec: shared.session.resolve_time(spec, day)   # noqa: E731
@@ -228,17 +228,34 @@ def _loop_schedule(raw) -> LoopSchedule | None:
     return schedule
 
 
-_GIFT_KEYS = ("evening_from_ist", "evening_to_ist", "morning_from_ist", "morning_to_ist")
+_GIFT_READS = ("basis_read_ist", "night_read_ist", "morning_read_ist", "preopen_read_ist")
+_GIFT_KEYS = (*_GIFT_READS, "morning_retry_ist", "grace_minutes", "startup_retry_minutes")
 
 
 def _gift_schedule(raw) -> dict:
-    """T-2764: loop.gift_nifty {evening_from_ist, evening_to_ist, morning_from_ist, morning_to_ist, every_minutes}."""
+    """T-2764: loop.gift_nifty {basis_read_ist, night_read_ist, morning_read_ist, morning_retry_ist (a list),
+    preopen_read_ist, grace_minutes, startup_retry_minutes}. On today's era the morning read, its retries and the
+    pre-open read must be ascending and before the continuous open, the basis read before the night read."""
     if raw is None:
         return {}
-    if not isinstance(raw, dict) or set(raw) != {*_GIFT_KEYS, "every_minutes"}:
-        raise ConfigError(f"loop.gift_nifty: {{{', '.join(_GIFT_KEYS)}, every_minutes}}")
-    return {"gift_windows": tuple(_spec(raw[k], f"loop.gift_nifty.{k}") for k in _GIFT_KEYS),
-            "gift_every_minutes": _bounded(raw["every_minutes"], "gift_nifty.every_minutes", 1, 60)}
+    if not isinstance(raw, dict) or set(raw) != set(_GIFT_KEYS):
+        raise ConfigError(f"loop.gift_nifty: {{{', '.join(_GIFT_KEYS)}}}")
+    one = {k: _spec(raw[k], f"loop.gift_nifty.{k}") for k in _GIFT_READS}
+    retries = _spec_slots(raw["morning_retry_ist"], "gift_nifty.morning_retry_ist")
+    slots = (("basis", one["basis_read_ist"]), ("night", one["night_read_ist"]),
+             ("morning", one["morning_read_ist"]), *(("morning_retry", r) for r in retries),
+             ("preopen", one["preopen_read_ist"]))
+    day = datetime.now(IST).date()
+    at = lambda spec: shared.session.resolve_time(spec, day)   # noqa: E731
+    morning = [at(one["morning_read_ist"]), *(at(r) for r in retries), at(one["preopen_read_ist"]), at(OPEN_SPEC)]
+    if any(t is None for t in morning) or morning != sorted(set(morning)):
+        raise ConfigError("loop.gift_nifty: morning read < its retries < pre-open read < the open (ascending, today)")
+    basis, night = at(one["basis_read_ist"]), at(one["night_read_ist"])
+    if basis is None or night is None or not basis < night:
+        raise ConfigError("loop.gift_nifty: basis_read_ist before night_read_ist (today)")
+    return {"gift_slots": slots, "gift_grace_minutes": _bounded(raw["grace_minutes"], "gift_nifty.grace_minutes", 1, 60),
+            "gift_startup_retry_minutes": _bounded(raw["startup_retry_minutes"], "gift_nifty.startup_retry_minutes",
+                                                   1, 60)}
 
 
 # T-360: defaults are schedule anchors (config/session_schedule.yaml), never clock literals: the cash-market close

@@ -11,23 +11,40 @@
 #     retrieved 2026-11-04) report "NSEIX:GIFT NIFTY" (token 291849) answered with tradingsymbol MCXSILVDEX, a
 #     ~10,700 price and a 1970 timestamp. So the contract is resolved from the dump by exchange + name + type (no
 #     hard-coded token), and every quote is checked against it (token, price near NIFTY, a real timestamp).
+#   * Owner 5 Nov 2026: Kite shows GIFT NIFTY as an index. Kite forum https://kite.trade/forum/discussion/14294
+#     ("gift nifty segregation in instruments file seems wrong", Aug 2024, retrieved 2026-11-05): the instruments file
+#     lists GIFT Nifty on exchange NSEIX with instrument_type EQ and segment INDICES; the reply says it is placed
+#     in the non-tradeable indices category (not tradeable via Zerodha). So the index row is read first (exchange +
+#     segment + name) and the near-month future only when the dump holds no index row.
 instrument:
   exchange: "NSEIX"
-  # The NSEIX dump's `name` of the GIFT NIFTY futures. UNVALIDATED: the live PC has not read an NSEIX dump yet; a name
-  # that matches nothing is refused with the names the dump does hold (the status route shows them).
-  names: ["GIFT NIFTY", "NIFTY"]
-  instrument_type: "FUT"
+  # The index row Kite shows: segment + `name` (UNVALIDATED: the live PC has not read an NSEIX dump yet). A row that
+  # matches but fails the checks (another symbol, no token, two tokens) is refused, never swapped for the future.
+  index: {segment: "INDICES", names: ["GIFT NIFTY"]}
+  # Fallback only when no index row exists: the near-month future by `name` + type; a name that matches nothing is
+  # refused with the names the dump does hold (the status route shows them). UNVALIDATED.
+  future: {instrument_type: "FUT", names: ["GIFT NIFTY", "NIFTY"]}
   # A GIFT quote further than this from NIFTY's last value is not GIFT NIFTY (the MCXSILVDEX answer was ~57 % away).
   # UNCALIBRATED sanity bound (a technical check, no trading value).
   max_gap_vs_nifty_pct: 10.0
+  # A GIFT quote whose own time is older than this before the read is stale (refused). Every scheduled read falls
+  # inside an NSE IX trading session. UNCALIBRATED sanity bound.
+  max_quote_age_minutes: 120
 basis:
-  # The basis of a session = GIFT price nearest the index close (INDEX.close) minus NIFTY's close. A GIFT quote more
-  # than this many minutes from that close gives no basis (no estimate rather than a stale one). UNCALIBRATED.
-  max_minutes_from_close: 10
+  # The basis of a session = GIFT price nearest the index close (INDEX.close; the jobs loop's basis read ~15:25) minus
+  # NIFTY's close. A GIFT quote more than this many minutes from that close gives no basis (no estimate rather than a
+  # stale one). UNCALIBRATED.
+  max_minutes_from_close: 15
+live:
+  # Owner 5 Nov 2026: the strip shows GIFT NIFTY live like the other indices, all hours it trades. The index poll asks
+  # market-data; at most one read-only Kite /quote (GIFT + NIFTY) per this many seconds, in the background (a reader
+  # never waits on Kite). UNCALIBRATED (a load bound: well inside Kite's quote rate limit).
+  refresh_seconds: 10
 estimate:
   # RESEARCH until this many sessions are scored with a stated error (owner 4 Nov 2026: about 30).
   proven_after_sessions: 30
   # The range (implied gap +/- mean absolute error) is shown only once this many sessions are scored. UNCALIBRATED.
   range_after_sessions: 5
-  # A GIFT quote older than this is not used for the estimate (labelled stale instead). UNCALIBRATED.
-  quote_max_age_minutes: 30
+  # A GIFT read older than this is not used for the estimate (labelled stale instead). Owner 5 Nov 2026: a few fixed
+  # reads a day (night ~21:30, morning ~08:30), so the night read still counts in the early morning. UNCALIBRATED.
+  quote_max_age_minutes: 720

@@ -210,36 +210,53 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
             fallback = await data.last_session_indices(str(exc))
             if fallback is None:
                 raise
-            return {**fallback, "gift_nifty": await asyncio.to_thread(gift_view)}
+            return {**fallback, "gift_nifty": await gift_payload()}
         if result.get("provider") == KITE:   # the move is Kite's; never attach it to another provider's rows
             moves = await data.last_sessions()
             none = {"last_session": None, "last_session_reason": "not an index this service tracks"}
             result["indices"] = [{**row, **moves.get(row.get("symbol"), none)} for row in result.get("indices", [])]
-        # T-2764: the strip's GIFT NIFTY row and implied open ride on the ONE index poll (no second poll)
-        return {**result, "gift_nifty": await asyncio.to_thread(gift_view)}
+        # T-2764: the strip's GIFT NIFTY row (live value) and implied open ride on the ONE index poll (no second poll)
+        return {**result, "gift_nifty": await gift_payload()}
 
     from market_data import gift_nifty
     gift_store = gift_nifty.GiftStore(gift_nifty.store_path(cache_dir))
-    app.state.gift_store, app.state.gift_last = gift_store, None
+    nifty_instrument = (data.symbols.get("NIFTY") or {}).get("zerodha_symbol") or "NSE:NIFTY 50"
+    gift_live = gift_nifty.GiftLive(data.kite, gift_store, nifty_instrument)
+    app.state.gift_store, app.state.gift_last, app.state.gift_live = gift_store, None, gift_live
 
-    def gift_view() -> dict:
-        """T-2764: the one GIFT NIFTY estimate (RESEARCH until proven); a config or store fault is its reason."""
+    def gift_view(live: dict | None = None) -> dict:
+        """T-2764: the one GIFT NIFTY estimate (RESEARCH until proven) with the strip's live value; a config or store
+        fault is its reason."""
         try:
-            return gift_nifty.status_view(gift_store, gift_nifty.load_config(), datetime.now(IST), app.state.gift_last)
+            return gift_nifty.status_view(gift_store, gift_nifty.load_config(), datetime.now(IST), app.state.gift_last,
+                                          live)
         except Exception as exc:  # noqa: BLE001 - the index list never fails for the estimate
-            return {"status": "UNAVAILABLE", "reason": f"{type(exc).__name__}: {exc}"[:200], "label": gift_nifty.RESEARCH}
+            return {"status": "UNAVAILABLE", "reason": f"{type(exc).__name__}: {exc}"[:200], "label": gift_nifty.RESEARCH,
+                    **(live or {})}
+
+    async def gift_payload() -> dict:
+        """T-2764 (owner 5 Nov 2026): GIFT NIFTY live like the other indices: the live value (at most one Kite quote per
+        live.refresh_seconds, in the background) and the estimate. A live-read fault never fails the index list."""
+        try:
+            live = await gift_live.read(gift_nifty.load_config())
+        except Exception as exc:  # noqa: BLE001 - the index list never fails for the GIFT row
+            live = {"live": None, "live_error": f"{type(exc).__name__}: {exc}"[:200]}
+        return await asyncio.to_thread(gift_view, live)
 
     @app.get("/api/market/gift-nifty")
     async def gift_nifty_estimate():
-        """T-2764: the implied NIFTY open from GIFT NIFTY, its range and running score (RESEARCH until proven)."""
-        return {**await asyncio.to_thread(gift_view), "provider": KITE, "mode": "MONITOR_ONLY"}
+        """T-2764: the GIFT NIFTY live value and the implied NIFTY open, its range and running score (RESEARCH until
+        proven)."""
+        return {**await gift_payload(), "provider": KITE, "mode": "MONITOR_ONLY"}
 
     @app.post("/api/market/gift-nifty/record")
-    async def gift_nifty_record():
-        """T-2764: one GIFT NIFTY recording (the jobs loop's off-market cadence): one read-only Kite /quote call,
-        the checked quote stored, then the last session's basis and score when due. Never an order."""
-        nifty = (data.symbols.get("NIFTY") or {}).get("zerodha_symbol") or "NSE:NIFTY 50"
-        result = await gift_nifty.record(data.kite, gift_store, gift_nifty.load_config(), nifty, datetime.now(IST))
+    async def gift_nifty_record(slot: str | None = Query(default=None, pattern=r"^[a-z_]{1,24}$")):
+        """T-2764: one GIFT NIFTY read (the jobs loop's fixed reads; ``slot`` names it, ``startup`` reads only when no
+        read exists for the coming open): one read-only Kite /quote call, the checked quote stored, then the basis and
+        score when due. Kite not logged in today = SKIPPED with no Kite call. Never an order."""
+        result = await gift_nifty.record(data.kite, gift_store, gift_nifty.load_config(), nifty_instrument,
+                                         datetime.now(IST),
+                                         slot=slot, logged_in=kite_logged_in_today())
         app.state.gift_last = result
         if result.status == "REFUSED":
             log.warning("gift nifty refused: %s", result.detail,
@@ -519,6 +536,17 @@ def session_saved_at():
                 return None
             return moment if moment.tzinfo else None
     return None
+
+
+def kite_logged_in_today(now=None) -> bool:
+    """T-2764: a Kite session exists for the current token day: a stored token, and its login (ZERODHA_LOGIN_AT) not
+    from before today's 06:00 IST reset. Unknown login time = True (the Kite call itself then decides). No credential
+    is returned or logged."""
+    api_key, token = read_session_credentials()
+    if not (api_key and token):
+        return False
+    saved = session_saved_at()
+    return saved is None or kite_reset_day(saved.astimezone(IST)) == kite_reset_day(now)
 
 
 def kite_token_state(kite, has_token: bool) -> tuple[str, str]:

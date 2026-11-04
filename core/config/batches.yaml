@@ -106,13 +106,17 @@ loop:
   # the F&O close) on a session day, every 30 min otherwise. AI off (the ai service not running) = skipped, logged once.
   aiad_intake: {session_from_ist: "CM_CAS.open-30m", session_to_ist: "FO.close+5m", session_every_minutes: 2,
                 other_every_minutes: 30}
-  # T-2764: GIFT NIFTY recording (POST http://market-data:8004/api/market/gift-nifty/record: one read-only Kite /quote)
-  # on verified trading days only, every `every_minutes` in two windows: the evening from the index close (the basis is
-  # GIFT at that close) and the morning until the continuous open (the last quote before the pre-open is the scored
-  # estimate). Only while the stack runs: the night rest stops it, the morning start brings it back. 06:30 = NSE IX's
-  # session-1 open and 23:45 an evening end inside its session 2 (policy times, UNVALIDATED against NSE IX's circular).
-  gift_nifty: {evening_from_ist: "INDEX.close", evening_to_ist: "23:45", morning_from_ist: "06:30",
-               morning_to_ist: "CM_CAS.open", every_minutes: 5}
+  # T-2764 (owner 5 Nov 2026: a few fixed reads, not every 5 minutes): GIFT NIFTY reads (POST
+  # http://market-data:8004/api/market/gift-nifty/record?slot=..: one read-only Kite /quote) on verified trading days
+  # only: basis ~15:25 (10 min after the index close: GIFT then vs NIFTY's close is the basis), night 21:30, morning
+  # ~08:30 (after the owner's Kite login; Kite not logged in = skipped, tried again at the retries ~08:45 / ~09:00
+  # while no morning read succeeded), last pre-open ~09:05. The estimate uses the latest read before the open. A slot
+  # starts within grace_minutes of its time; when the stack starts on a trading day before the open, one start-up read
+  # (skipped when a read for the coming open exists), tried every startup_retry_minutes until it works or the open.
+  # Only while the stack runs (the night rest stops it). Policy times (owner), anchors via shared.session.
+  gift_nifty: {basis_read_ist: "INDEX.close+10m", night_read_ist: "21:30", morning_read_ist: "CM_CAS.open-45m",
+               morning_retry_ist: ["CM_CAS.open-30m", "CM_CAS.open-15m"], preopen_read_ist: "CM_CAS.open-10m",
+               grace_minutes: 10, startup_retry_minutes: 5}
 
 # Job fields:
 #   name               unique id (state key)

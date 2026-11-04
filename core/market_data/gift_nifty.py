@@ -3,21 +3,25 @@
 RESEARCH until proven: an estimate of the gap at the next NSE open, scored against every open it estimated; never a
 forecast until ``estimate.proven_after_sessions`` sessions are scored with a stated error, never a gate, never an order.
 
-- Contract: the near-month GIFT NIFTY future resolved from Kite's NSEIX instruments dump by exchange + name + type
-  (config/gift_nifty.yaml, sources there); no hard-coded token. A row that does not look like GIFT NIFTY (segment,
-  type, expiry, symbol) is refused, and every quote is checked against the contract (token, a real timestamp, a price
-  near NIFTY): the forum-reported oddity answered "NSEIX:GIFT NIFTY" with another contract.
+- Contract (owner 5 Nov 2026: read what Kite shows): the GIFT NIFTY index row of Kite's NSEIX instruments dump
+  (segment INDICES, resolved by exchange + segment + name), and only when the dump holds no such row the near-month
+  future (exchange + name + type); no hard-coded token (config/gift_nifty.yaml, sources there). A row that does not
+  look like GIFT NIFTY is refused, and every quote is checked against the contract (token, a real and recent
+  timestamp, a price near NIFTY): the forum-reported oddity answered "NSEIX:GIFT NIFTY" with another contract.
 - Recording: ``record`` makes ONE read-only Kite /quote call (GIFT + NIFTY 50) through the shared client and limiter;
-  the jobs loop calls it at its off-market cadence (config/batches.yaml loop.gift_nifty). Rows go to
+  the jobs loop calls it at its fixed reads (config/batches.yaml loop.gift_nifty: before the close, night, morning
+  with retries while Kite is not logged in, pre-open, and a start-up read). Rows go to
   ``<market-data cache>/gift_nifty.sqlite3`` (shared.observability.sqlite_pool: WAL + busy_timeout), owned here.
-- Basis of session S = GIFT price nearest S's index close (INDEX.close) - NIFTY's close of S (read once the close is
-  official, INDEX.official_close). Implied open of the next session = GIFT now - that basis; gap % vs NIFTY's close.
-- Scorer: after a session S opened, the last estimate made before S's pre-open is compared with NIFTY's actual open of
+- Basis of session S = GIFT price nearest S's index close (INDEX.close; the read just before the close) - NIFTY's
+  close of S (its last value at the first read after the official close, INDEX.official_close, and before the next
+  pre-open). Implied open of the next session = GIFT now - that basis; gap % vs NIFTY's close.
+- Scorer: after a session S opened, the latest estimate made before S's open is compared with NIFTY's actual open of
   S (error in points and %, direction hit). ``summary`` = n sessions, mean absolute error, direction hit rate.
 Session times come only from shared.session (the one session owner); IST throughout.
 """
 from __future__ import annotations
 
+import asyncio
 import math
 import threading
 from dataclasses import dataclass
@@ -48,6 +52,9 @@ CREATE TABLE IF NOT EXISTS gift_scores (
     previous_close REAL NOT NULL, actual_open REAL NOT NULL, actual_gap_pct REAL NOT NULL, error_points REAL NOT NULL,
     error_pct REAL NOT NULL, direction_hit INTEGER NOT NULL, scored_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS gift_reads (
+    at TEXT NOT NULL PRIMARY KEY, slot TEXT, status TEXT NOT NULL, detail TEXT
+);
 """
 
 
@@ -58,7 +65,7 @@ class GiftMismatch(ValueError):
 def load_config(path: Path | str | None = None) -> dict:
     from config_cache import load_yaml
     cfg = load_yaml(path or CONFIG_PATH) or {}
-    for block in ("instrument", "basis", "estimate"):
+    for block in ("instrument", "basis", "estimate", "live"):
         if not isinstance(cfg.get(block), dict):
             raise ValueError(f"config/gift_nifty.yaml: missing block {block}")
     return cfg
@@ -78,25 +85,62 @@ def _expiry(value) -> date | None:
 
 
 # ── contract ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+def _rows_named(rows: list[dict], exchange: str, names: set[str], keep) -> tuple[list[dict], list[dict]]:
+    """(the rows of ``exchange`` that pass ``keep``, those of them whose name is one of ``names``)."""
+    kept = [r for r in rows if str(r.get("exchange") or exchange).upper() == exchange and keep(r)]
+    return kept, [r for r in kept if str(r.get("name") or "").strip().upper() in names]
+
+
+def _not_gift(symbol: str) -> bool:
+    return "NIFTY" not in symbol.upper() or "BANK" in symbol.upper()
+
+
+def _resolve_index(named: list[dict], exchange: str) -> dict:
+    """The one GIFT NIFTY index row: refused when a row fails the checks or two different tokens qualify."""
+    problems, valid = [], {}
+    for r in named:
+        symbol, token = str(r.get("tradingsymbol") or ""), _int(r.get("instrument_token"))
+        why = ("symbol " + repr(symbol) if _not_gift(symbol)
+               else "no instrument token" if not token or token <= 0 else None)
+        if why:
+            problems.append(f"{symbol or '?'}: {why}")
+        else:
+            valid[token] = (symbol, r)
+    if problems or len(valid) != 1:
+        raise GiftMismatch("the GIFT NIFTY index row did not pass the checks ("
+                           + ("; ".join(problems[:4]) or f"{len(valid)} different tokens: ambiguous") + ")")
+    token, (symbol, row) = next(iter(valid.items()))
+    return {"exchange": exchange, "kind": "INDEX", "tradingsymbol": symbol, "instrument_token": token, "expiry": "",
+            "name": row.get("name"), "segment": row.get("segment"), "lot_size": None,
+            "instrument": f"{exchange}:{symbol}"}
+
+
 def resolve_contract(rows: list[dict], today: date, cfg: dict) -> dict:
-    """The near-month GIFT NIFTY future from the NSEIX dump rows: exchange + one of the configured names + type, the
-    nearest expiry on or after ``today``. Each candidate is validated (segment of that exchange, a NIFTY symbol, a
-    positive token); GiftMismatch names why nothing qualified (and the names the dump holds for that type)."""
+    """GIFT NIFTY from Kite's NSEIX dump rows (owner 5 Nov 2026: read what Kite shows). First the index row: exchange
+    + the index segment (INDICES) + one of the index names; only when the dump holds no such row, the near-month future
+    (exchange + a future name + type, the nearest expiry on or after ``today``). Every candidate is validated (a GIFT
+    NIFTY symbol, a positive token; a future also its segment and expiry). An index row that exists but fails is
+    refused, never replaced by the future. GiftMismatch names why nothing qualified (and the names the dump holds)."""
     inst = cfg["instrument"]
-    exchange, kind = str(inst["exchange"]).upper(), str(inst["instrument_type"]).upper()
-    names = {str(n).strip().upper() for n in inst.get("names") or []}
-    of_type = [r for r in rows if str(r.get("exchange") or exchange).upper() == exchange
-               and str(r.get("instrument_type") or "").upper() == kind]
-    named = [r for r in of_type if str(r.get("name") or "").strip().upper() in names]
+    exchange, index, future = str(inst["exchange"]).upper(), inst["index"], inst["future"]
+    segment = str(index["segment"]).strip().upper()
+    _, index_rows = _rows_named(rows, exchange, {str(n).strip().upper() for n in index.get("names") or []},
+                                lambda r: str(r.get("segment") or "").strip().upper() == segment)
+    if index_rows:
+        return _resolve_index(index_rows, exchange)
+    kind = str(future["instrument_type"]).upper()
+    names = {str(n).strip().upper() for n in future.get("names") or []}
+    of_type, named = _rows_named(rows, exchange, names, lambda r: str(r.get("instrument_type") or "").upper() == kind)
     if not named:
         seen = sorted({str(r.get("name") or "").strip() for r in of_type})[:12]
-        raise GiftMismatch(f"no {exchange} {kind} row named {sorted(names)} in the instrument list (names held: {seen})")
+        raise GiftMismatch(f"no {exchange} {segment} row and no {kind} row named {sorted(names)} in the instrument list "
+                           f"(names held: {seen})")
     problems, valid = [], []
     for r in named:
-        symbol, segment = str(r.get("tradingsymbol") or ""), str(r.get("segment") or "")
-        expiry, token = _expiry(r.get("expiry")), _num(_int(r.get("instrument_token")))
-        why = ("segment " + repr(segment) if segment and not segment.upper().startswith(exchange)
-               else "symbol " + repr(symbol) if "NIFTY" not in symbol.upper() or "BANK" in symbol.upper()
+        symbol, seg = str(r.get("tradingsymbol") or ""), str(r.get("segment") or "")
+        expiry, token = _expiry(r.get("expiry")), _int(r.get("instrument_token"))
+        why = ("segment " + repr(seg) if seg and not seg.upper().startswith(exchange)
+               else "symbol " + repr(symbol) if _not_gift(symbol)
                else "no expiry" if expiry is None
                else "no instrument token" if not token or token <= 0 else None)
         if why:
@@ -107,9 +151,9 @@ def resolve_contract(rows: list[dict], today: date, cfg: dict) -> dict:
         raise GiftMismatch("no unexpired GIFT NIFTY future passed the checks"
                            + (f" ({'; '.join(problems[:4])})" if problems else ""))
     expiry, symbol, token, row = min(valid, key=lambda v: (v[0], v[1]))
-    return {"exchange": exchange, "tradingsymbol": symbol, "instrument_token": token, "expiry": expiry.isoformat(),
-            "name": row.get("name"), "segment": row.get("segment"), "lot_size": _int(row.get("lot_size")),
-            "instrument": f"{exchange}:{symbol}"}
+    return {"exchange": exchange, "kind": "FUT", "tradingsymbol": symbol, "instrument_token": token,
+            "expiry": expiry.isoformat(), "name": row.get("name"), "segment": row.get("segment"),
+            "lot_size": _int(row.get("lot_size")), "instrument": f"{exchange}:{symbol}"}
 
 
 def _int(value):
@@ -119,9 +163,20 @@ def _int(value):
         return None
 
 
-def validate_quote(contract: dict, quote: dict | None, nifty_ltp: float | None, cfg: dict) -> tuple[float, str | None]:
+def _stamp_time(text: str) -> datetime | None:
+    """Kite's quote time ('2026-11-05 08:29:58', IST when it carries no zone); None when unreadable."""
+    try:
+        moment = datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=IST)
+
+
+def validate_quote(contract: dict, quote: dict | None, nifty_ltp: float | None, cfg: dict,
+                   now: datetime | None = None) -> tuple[float, str | None]:
     """(ltp, quote time ISO) of a GIFT quote that is the contract's; GiftMismatch otherwise (another token, no price,
-    an epoch-like timestamp, or a price too far from NIFTY's last value to be GIFT NIFTY)."""
+    an epoch-like timestamp, a quote time older than instrument.max_quote_age_minutes before ``now``, or a price too
+    far from NIFTY's last value to be GIFT NIFTY)."""
     q = quote or {}
     token = _int(q.get("instrument_token"))
     if token is not None and token != contract["instrument_token"]:
@@ -133,6 +188,11 @@ def validate_quote(contract: dict, quote: dict | None, nifty_ltp: float | None, 
     stamp_text = str(stamp) if stamp else None
     if stamp_text and stamp_text[:4].isdigit() and int(stamp_text[:4]) < 2000:
         raise GiftMismatch(f"quote time {stamp_text} is not a real trade time")
+    age_limit = _num(cfg["instrument"].get("max_quote_age_minutes"))
+    moment = _stamp_time(stamp_text) if stamp_text else None
+    if now is not None and moment is not None and age_limit is not None \
+            and (now - moment).total_seconds() > age_limit * 60:
+        raise GiftMismatch(f"quote time {stamp_text} is stale (more than {age_limit:g} min before the read)")
     limit = _num(cfg["instrument"].get("max_gap_vs_nifty_pct"))
     if nifty_ltp and limit is not None and abs(ltp / nifty_ltp - 1) * 100 > limit:
         raise GiftMismatch(f"GIFT price {ltp:g} is {abs(ltp / nifty_ltp - 1) * 100:.1f}% from NIFTY {nifty_ltp:g}: "
@@ -158,7 +218,13 @@ def target_session(now: datetime, schedule=None) -> date | None:
 
 
 def estimate_cutoff(session: date, schedule=None) -> datetime | None:
-    """The last moment an estimate of ``session``'s open counts for the score: the start of its CM pre-open."""
+    """The last moment an estimate of ``session``'s open counts for the score: its continuous open (owner 5 Nov 2026:
+    the estimate uses the latest read before the open, so the read inside the pre-open counts)."""
+    return shared.session.session_open_at(session, "CM_CAS", schedule or shared.session.load())
+
+
+def preopen_start(session: date, schedule=None) -> datetime | None:
+    """The start of ``session``'s CM pre-open: until then NIFTY's last value is still the previous session's close."""
     sched = schedule or shared.session.load()
     window = sched.window(session, "CM_CAS", "preopen")
     return sched.at(session, window[0]) if window else shared.session.session_open_at(session, "CM_CAS", sched)
@@ -252,12 +318,15 @@ class GiftStore:
             return [dict(r) for r in conn.execute("SELECT * FROM gift_quotes WHERE at >= ? AND at <= ? ORDER BY at",
                                                   (start.isoformat(), end.isoformat()))]
 
-    def latest(self, target: date | None = None, before: datetime | None = None) -> dict | None:
+    def latest(self, target: date | None = None, before: datetime | None = None,
+               since: datetime | None = None) -> dict | None:
         q, args = "SELECT * FROM gift_quotes WHERE 1=1", []
         if target is not None:
             q, args = q + " AND target_session = ?", [*args, target.isoformat()]
         if before is not None:
             q, args = q + " AND at < ?", [*args, before.isoformat()]
+        if since is not None:
+            q, args = q + " AND at >= ?", [*args, since.isoformat()]
         with self._conn() as conn:
             self._schema(conn)
             row = conn.execute(q + " ORDER BY at DESC LIMIT 1", args).fetchone()
@@ -295,34 +364,73 @@ class GiftStore:
             self._schema(conn)
             return [dict(r) for r in conn.execute("SELECT * FROM gift_scores ORDER BY session")]
 
+    def add_read(self, at: datetime, slot: str | None, status: str, detail: str) -> None:
+        """Every read's outcome (RECORDED, SKIPPED 'Kite not logged in', REFUSED, ...), so a missing estimate says why."""
+        with self._conn() as conn:
+            self._schema(conn)
+            conn.execute("INSERT OR REPLACE INTO gift_reads VALUES (?,?,?,?)",
+                         (at.isoformat(timespec="seconds"), slot, status, detail[:300]))
+
+    def last_read(self) -> dict | None:
+        with self._conn() as conn:
+            self._schema(conn)
+            row = conn.execute("SELECT * FROM gift_reads ORDER BY at DESC LIMIT 1").fetchone()
+        return dict(row) if row else None
+
 
 # ── the service's two operations ─────────────────────────────────────────────────────────────────────────────────────
 @dataclass
 class Recording:
-    status: str                    # RECORDED | REFUSED | OUTSIDE_WINDOW
+    status: str                    # RECORDED | REFUSED | SKIPPED | ALREADY_READ | OUTSIDE_WINDOW
     detail: str
     row: dict | None = None
     basis: dict | None = None
     scored: dict | None = None
 
 
-async def record(kite, store: GiftStore, cfg: dict, nifty_instrument: str, now: datetime, schedule=None) -> Recording:
-    """One recording: the contract from the NSEIX dump, ONE /quote call (GIFT + NIFTY), the checked row stored; then the
-    basis of the last session once its close is official, and the score of the last session once it opened."""
-    sched = schedule or shared.session.load()
-    now = now.astimezone(IST)
+NOT_LOGGED_IN = "Kite not logged in"
+STARTUP = "startup"                # the jobs loop's start-up read: only when no read exists for the coming open
+_LOGIN_ERRORS = ("TOKEN_EXPIRED", "UNCONFIGURED")   # market_data.kite KiteError statuses: no usable Kite session
+
+
+async def record(kite, store: GiftStore, cfg: dict, nifty_instrument: str, now: datetime, schedule=None, *,
+                 slot: str | None = None, logged_in: bool = True) -> Recording:
+    """One read (the jobs loop's fixed reads, config/batches.yaml loop.gift_nifty): the contract from the NSEIX dump,
+    ONE /quote call (GIFT + NIFTY), the checked row stored; then the basis of the previous session (once its close is
+    official and before the target's pre-open, while NIFTY's last value is still that close) and the score of today's
+    session once it opened. Kite not logged in = SKIPPED 'Kite not logged in' with no Kite call (the loop tries again).
+    ``slot`` STARTUP reads only when no quote for the coming open was recorded since the previous session's official
+    close. Every outcome is kept (store.add_read)."""
+    out = await _record(kite, store, cfg, nifty_instrument, now.astimezone(IST), schedule or shared.session.load(),
+                        slot, logged_in)
+    store.add_read(now.astimezone(IST), slot, out.status, out.detail)
+    return out
+
+
+async def _record(kite, store, cfg, nifty_instrument, now, sched, slot, logged_in) -> Recording:
+    from market_data.kite import KiteError
     target = target_session(now, sched)
     if target is None:
         return Recording("OUTSIDE_WINDOW", "the session schedule cannot say which open this would estimate")
+    previous = shared.session.previous_session(target, schedule=sched)
+    closed = _at(previous, "INDEX.official_close", sched)
+    if slot == STARTUP and closed is not None and (have := store.latest(target, since=closed)) is not None:
+        return Recording("ALREADY_READ", f"a GIFT NIFTY read for the {target.isoformat()} open exists ({have['at']})")
+    if not logged_in:
+        return Recording("SKIPPED", NOT_LOGGED_IN)
     try:
         contract = resolve_contract(await kite.instruments(cfg["instrument"]["exchange"]), now.date(), cfg)
+        quotes = await kite.quote([contract["instrument"], nifty_instrument])
     except GiftMismatch as exc:
         return Recording("REFUSED", str(exc))
-    quotes = await kite.quote([contract["instrument"], nifty_instrument])
+    except KiteError as exc:
+        if getattr(exc, "status", None) in _LOGIN_ERRORS:
+            return Recording("SKIPPED", NOT_LOGGED_IN)
+        raise
     nifty = quotes.get(nifty_instrument) or {}
     nifty_ltp = _num(nifty.get("last_price"))
     try:
-        ltp, stamp = validate_quote(contract, quotes.get(contract["instrument"]), nifty_ltp, cfg)
+        ltp, stamp = validate_quote(contract, quotes.get(contract["instrument"]), nifty_ltp, cfg, now)
     except GiftMismatch as exc:
         return Recording("REFUSED", str(exc))
     row = {"at": now.isoformat(timespec="seconds"), "target_session": target.isoformat(),
@@ -331,9 +439,11 @@ async def record(kite, store: GiftStore, cfg: dict, nifty_instrument: str, now: 
            "nifty_open": _num((nifty.get("ohlc") or {}).get("open"))}
     store.add_quote(row)
     out = Recording("RECORDED", f"{contract['tradingsymbol']} {ltp:g}", row)
+    preopen = preopen_start(target, sched)
+    if preopen is None or now < preopen:     # NIFTY's last value is still the previous session's close
+        out.basis = take_basis(store, cfg, previous, now, nifty_ltp, sched)
     begun = shared.session.session_of(now, sched)
     if begun is not None and begun == now.date():
-        out.basis = take_basis(store, cfg, begun, now, nifty_ltp, sched)
         out.scored = take_score(store, begun, now, row["nifty_open"], sched)
     return out
 
@@ -427,18 +537,121 @@ def current_estimate(store: GiftStore, cfg: dict, now: datetime, schedule=None) 
     return out
 
 
+# ── the strip's live value (owner 5 Nov 2026: GIFT NIFTY updates live like the other indices, all hours it trades) ──
+def close_reference(store: GiftStore, cfg: dict, now: datetime, schedule=None) -> dict | None:
+    """GIFT's price at the last NSE close that has passed (the basis read nearest INDEX.close): the session's basis
+    row, else the stored quote nearest that close within basis.max_minutes_from_close. None when none was read."""
+    sched = schedule or shared.session.load()
+    local = now.astimezone(IST)
+    session = shared.session.session_of(local, sched)
+    if session is None:
+        return None
+    close = _at(session, "INDEX.close", sched)
+    if close is None or local < close:
+        session = shared.session.previous_session(session, schedule=sched)
+        close = _at(session, "INDEX.close", sched)
+    if close is None:
+        return None
+    basis = store.basis(session)
+    if basis is not None:
+        return {"session": session.isoformat(), "gift_at": basis["gift_at"], "gift_ltp": basis["gift_ltp"]}
+    span = timedelta(minutes=float(cfg["basis"]["max_minutes_from_close"]))
+    near = store.quotes_between(close - span, close + span)
+    if not near:
+        return None
+    best = min(near, key=lambda r: abs(datetime.fromisoformat(r["at"]) - close))
+    return {"session": session.isoformat(), "gift_at": best["at"], "gift_ltp": best["ltp"]}
+
+
+def live_view(quote: dict, contract: dict, reference: dict | None, cfg: dict, read_at: datetime) -> dict:
+    """The strip's GIFT row from one live quote: price, change since the last NSE close (GIFT then, ``reference``) or,
+    with no read at that close, Kite's own change vs its previous close (``reference`` says which), its quote time and
+    LIVE / STALE (quote time older than instrument.max_quote_age_minutes: outside NSE IX hours)."""
+    ltp = float(quote["last_price"])
+    stamp = quote.get("last_trade_time") or quote.get("timestamp")
+    moment = _stamp_time(str(stamp)) if stamp else None
+    if reference is not None:
+        ref, kind = float(reference["gift_ltp"]), "NSE_CLOSE"
+    else:
+        ref, kind = _num((quote.get("ohlc") or {}).get("close")), "KITE_PREVIOUS_CLOSE"
+    limit = float(cfg["instrument"]["max_quote_age_minutes"])
+    age = (read_at - moment).total_seconds() if moment is not None else None
+    change = round(ltp - ref, 2) if ref else None
+    return {"ltp": ltp, "tradingsymbol": contract["tradingsymbol"], "kind": contract.get("kind"),
+            "change": change, "change_pct": round(change / ref * 100, 2) if change is not None else None,
+            "reference": kind if ref else None, "reference_price": ref,
+            "reference_at": reference["gift_at"] if reference is not None else None,
+            "quote_time": moment.isoformat(timespec="seconds") if moment else None,
+            "age_seconds": round(age) if age is not None else None,
+            "state": "LIVE" if age is not None and age <= limit * 60 else "STALE",
+            "read_at": read_at.isoformat(timespec="seconds")}
+
+
+class GiftLive:
+    """The live GIFT NIFTY value for the strip: at most ONE read-only Kite /quote (GIFT + NIFTY, through the shared
+    client and limiter) per ``live.refresh_seconds``, started by a reader (the index poll) in the background, so a
+    reader never waits on Kite except for the very first value. The contract is resolved from the NSEIX dump once per
+    day (the same rule and refusals as the fixed reads). A failed or refused read keeps the last good value (its own
+    time and state say how old) and reports why."""
+
+    def __init__(self, kite, store: GiftStore, nifty_instrument: str, clock=None):
+        self.kite, self.store, self.nifty = kite, store, nifty_instrument
+        self.clock = clock or (lambda: datetime.now(IST))
+        self.value: dict | None = None
+        self.error: str | None = None
+        self._contract: tuple[date, dict] | None = None
+        self._tried = -math.inf
+        self._task = None
+
+    async def _refresh(self, cfg: dict) -> None:
+        from market_data.kite import KiteError
+        now = self.clock().astimezone(IST)
+        try:
+            if self._contract is None or self._contract[0] != now.date():
+                rows = await self.kite.instruments(cfg["instrument"]["exchange"])
+                self._contract = (now.date(), resolve_contract(rows, now.date(), cfg))
+            contract = self._contract[1]
+            quotes = await self.kite.quote([contract["instrument"], self.nifty])
+            quote = quotes.get(contract["instrument"])
+            validate_quote(contract, quote, _num((quotes.get(self.nifty) or {}).get("last_price")), cfg)
+            reference = await asyncio.to_thread(close_reference, self.store, cfg, now)
+            self.value, self.error = live_view(quote, contract, reference, cfg, now), None
+        except (GiftMismatch, KiteError) as exc:
+            self.error = str(exc)[:200]
+        except Exception as exc:  # noqa: BLE001 - reported as live_error on every read, never raised into the index list
+            self.error = f"{type(exc).__name__}: {exc}"[:200]
+
+    async def read(self, cfg: dict, wait: float = 2.0) -> dict:
+        """{"live": the last good value or None, "live_error": why the last read failed or None}."""
+        mono = asyncio.get_running_loop().time()
+        every = float(cfg["live"]["refresh_seconds"])
+        running = self._task is not None and not self._task.done()
+        if not running and mono - self._tried >= every:
+            self._tried = mono
+            self._task = asyncio.ensure_future(self._refresh(cfg))
+            running = True
+        if running and self.value is None and wait > 0:
+            await asyncio.wait({self._task}, timeout=wait)
+        return {"live": self.value, "live_error": self.error}
+
+
 def store_path(cache_dir: Path) -> Path:
     return Path(cache_dir) / "gift_nifty.sqlite3"
 
 
-def status_view(store: GiftStore, cfg: dict, now: datetime, last: Recording | None) -> dict[str, Any]:
-    """The route's answer: the estimate plus the last recording's outcome (why nothing is shown, in words)."""
-    out = current_estimate(store, cfg, now)
+def status_view(store: GiftStore, cfg: dict, now: datetime, last: Recording | None,
+                live: dict | None = None) -> dict[str, Any]:
+    """The route's answer: the estimate, the strip's live value (``live``: GiftLive.read) and the last recording's
+    outcome (why nothing is shown, in words)."""
+    out = {**current_estimate(store, cfg, now), **(live or {})}
     if last is not None:
         out["last_recording"] = {"status": last.status, "detail": last.detail}
+    elif (kept := store.last_read()) is not None:    # after a restart: the last read kept in the store
+        out["last_recording"] = {"status": kept["status"], "detail": kept["detail"], "at": kept["at"],
+                                 "slot": kept["slot"]}
     return out
 
 
-__all__ = ["GiftMismatch", "GiftStore", "Recording", "current_estimate", "estimate_at", "estimate_cutoff",
-           "implied_open", "line_text", "load_config", "record", "resolve_contract", "score", "status_view",
+__all__ = ["GiftLive", "GiftMismatch", "GiftStore", "NOT_LOGGED_IN", "close_reference", "live_view", "Recording", "STARTUP", "current_estimate", "estimate_at",
+           "estimate_cutoff", "implied_open", "line_text", "load_config", "preopen_start", "record", "resolve_contract", "score", "status_view",
            "store_path", "summarise", "take_basis", "take_score", "target_session", "validate_quote"]
