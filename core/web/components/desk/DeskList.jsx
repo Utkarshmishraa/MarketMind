@@ -6,6 +6,7 @@
 // reorders the list.
 import {useEffect, useRef, useState} from 'react';
 import FoldHead from '@/components/ui/FoldHead';
+import {SideHead, SideNav, sideActive} from '@/components/ui/SideNav';   // Part 9: the one left menu
 import {useFoldMap} from '@/components/ui/use-viewer-prefs';
 import {newestTime} from '@/lib/ui-core/viewer-prefs.js';
 import {useDrawer} from '@/components/ui/Drawer';
@@ -18,59 +19,6 @@ import {openRiskTotal} from '@/lib/open-risk';
 import {needsYou, newSince} from '@/lib/alert-view';   // T-2592: the one alert view-model
 import {M, V} from './desk-core';
 import styles from './Desk.module.css';
-
-// T-1645 (T-1348 port, owner 22 Oct: "we can increase the width of left section"): the drag handle on the list column's
-// right edge sets the page template's --list-w on the Desk (drag; arrow keys step 20 px; double-click resets to the
-// layout's width). The width is remembered per viewer under the old Desk's key, so both Desks share one choice. The
-// narrowest list and the case pane it always leaves are Desk.module.css --desk-listw-min / --desk-case-min-w.
-export const LISTW_PREF = 'mia-dv-listw';
-export const LISTW_STEP = 20;
-export function ListGrip({host}) {
-  const px = (name, fallback) => { const v = parseFloat(getComputedStyle(host.current).getPropertyValue(name)); return Number.isFinite(v) ? v : fallback; };
-  const clamp = w => { const lo = px('--desk-listw-min', 340); return Math.round(Math.max(lo, Math.min(w, Math.max(lo, window.innerWidth - px('--desk-case-min-w', 640))))); };
-  const set = (w, save) => {
-    if (!host.current) return;
-    if (w == null) host.current.style.removeProperty('--list-w'); else host.current.style.setProperty('--list-w', `${clamp(w)}px`);
-    if (save) { try { if (w == null) localStorage.removeItem(LISTW_PREF); else localStorage.setItem(LISTW_PREF, String(clamp(w))); } catch { /* preference only */ } }
-  };
-  const list = () => host.current?.querySelector('.ui-list')?.getBoundingClientRect();
-  // T-1667 (851 px: the case pane squeezed beside the layout's 400 px list): the saved width, else the layout's own, is
-  // fitted to the window on load and on every resize, so the list gives way to the case pane down to its narrowest
-  useEffect(() => {
-    const fit = () => {
-      if (!host.current) return;
-      let v = null;
-      try { v = Number(localStorage.getItem(LISTW_PREF)); } catch { v = null; }
-      if (Number.isFinite(v) && v > 0) { set(v, false); return; }
-      host.current.style.removeProperty('--list-w');
-      const base = px('--list-w', 0);
-      if (base > 0 && clamp(base) !== Math.round(base)) set(base, false);
-    };
-    fit();
-    window.addEventListener('resize', fit);
-    return () => window.removeEventListener('resize', fit);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const onPointerDown = ev => {
-    const box = list();
-    if (!box) return;
-    ev.preventDefault();
-    const grip = ev.currentTarget;
-    grip.setPointerCapture?.(ev.pointerId);
-    const move = e => set(e.clientX - box.left, false);
-    const up = e => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); set(e.clientX - box.left, true); };
-    grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up);
-  };
-  const onKeyDown = ev => {
-    if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
-    const box = list();
-    if (!box) return;
-    ev.preventDefault(); ev.stopPropagation();
-    set(box.width + (ev.key === 'ArrowRight' ? LISTW_STEP : -LISTW_STEP), true);
-  };
-  return <button type="button" className={styles.listgrip} data-testid="desk-listgrip" aria-label="Resize the list (drag, or arrow keys; double-click resets)"
-    title="Drag to widen or narrow the list" onPointerDown={onPointerDown} onKeyDown={onKeyDown} onDoubleClick={() => set(null, true)} />;
-}
 
 export function Chip({text, tone, title, testid, ...rest}) {
   return <span className="ui-chip" data-tone={tone || 'mute'} title={title || undefined} data-testid={testid} {...rest}>{text}</span>;
@@ -91,8 +39,8 @@ export function OpenTradesLink({riskDay}) {
 export function DeskRow({row, asset = null, selected, flash = false, glossary, onSelect}) {
   const v = M.rowView(row, glossary, selected);
   return (
-    <button type="button" className={styles.row} role="option" data-key={row.key} data-urgency={rowUrgency(row)}
-      aria-selected={selected} data-flash={flash ? 'true' : undefined} aria-label={asset ? `${asset} · ${v.ariaLabel}` : v.ariaLabel} data-dim={v.dim || undefined} data-test={v.test || undefined} data-pastsl={v.pastSl || undefined}
+    <button type="button" className={`ui-side-item ${styles.row}`} role="option" data-key={row.key} data-urgency={rowUrgency(row)}
+      {...sideActive(selected, 'selected')} data-flash={flash ? 'true' : undefined} aria-label={asset ? `${asset} · ${v.ariaLabel}` : v.ariaLabel} data-dim={v.dim || undefined} data-test={v.test || undefined} data-pastsl={v.pastSl || undefined}
       data-capped={row.capped || undefined} data-testid="desk-row" onClick={() => onSelect(row.key)}>
       <span className={styles.glyph} data-tier={v.glyph} title={v.glyphTitle} />
       <span className={styles.rname} title={row.name} data-field="name">{row.name}</span>
@@ -172,7 +120,7 @@ function useBelowCounts(ref, sig) {
 
 const CHART_DRAWERS = `${QUICK_VIEW_DRAWER_ID} ${DESK_CHART_DRAWER}`;
 
-export default function DeskList({desk, selected, flash = null, glossary, onSelect, bp, phone, isAcked, folds, setFold, laneFoot = null, since = null, riskDay = null}) {
+export default function DeskList({desk, selected, flash = null, glossary, onSelect, bp, phone, isAcked, folds, setFold, laneFoot = null, since = null, riskDay = null, controls = null}) {
   // T-1607 (desk-ctx-close, T-1280): a click on a row closes an open KPI drawer (the NIFTY context, a KPI's basis), as the
   // old Desk's panel did; the chart drawer stays (it follows the selection; data-drawer-keep exempts it from T-1942's
   // click-outside close)
@@ -201,11 +149,9 @@ export default function DeskList({desk, selected, flash = null, glossary, onSele
       // T-1645 (axe aria-required-children): one listbox per lane holding only its row options; heads and notes sit outside it
       <section key={lane.id} className={styles.lane} data-lane={lane.id} data-urgency={topUrgency(lane.rows.map(rowUrgency))} data-folded={folded || undefined} aria-label={`${sec.title} · ${lane.title}`}>
         {/* T-2114: every lane folds; folded it still shows its count and the newest row's time */}
-        <FoldHead open={!folded} onToggle={() => setFold(fkey, folded)} className={styles.lanehead}
-          newest={folded ? newestTime(lane.rows.map(r => r.sortAt)) : null} testid="desk-lane-head">
-          <span title={lane.title}>{title}</span> <span className={styles.count} data-field="count">{count}</span>
-          {fresh ? <span className={styles.count} data-testid="lane-new-since">{` · ${fresh}`}</span> : null}
-        </FoldHead>
+        <SideHead open={!folded} onToggle={() => setFold(fkey, folded)} title={lane.title} foldedTitle={title} count={count} foldCount={null}
+          newest={newestTime(lane.rows.map(r => r.sortAt))} testid="desk-lane-head"
+          extra={fresh ? <span className="ui-side-count" data-testid="lane-new-since">{fresh}</span> : null} />
         {lane.note ? <p className={styles.lanesum} data-testid="lane-note">{lane.note}</p> : null}
         {folded ? null : <>
           {first && lane.summary ? <p className={styles.lanesum}>{lane.summary}</p> : null}
@@ -221,7 +167,9 @@ export default function DeskList({desk, selected, flash = null, glossary, onSele
     );
   };
   return (
-    <div ref={host} className={styles.lists} data-testid="desk-list" data-phase={phase} data-drawer-keep={CHART_DRAWERS}>
+    // Part 9 (owner 4 Nov): the Desk's views (Review, Watching, TEST data) sit right-aligned above the first row
+    <SideNav ref={host} label="Desk list" className={styles.lists} testid="desk-list" data-phase={phase} data-drawer-keep={CHART_DRAWERS}
+      controls={controls} controlsLabel="Desk views">
       <OpenTradesLink riskDay={riskDay} />
       {M.assetSections(lanes).map((sec, i) => {
         const open = folds[`asset:${sec.id}`] !== false;
@@ -237,6 +185,6 @@ export default function DeskList({desk, selected, flash = null, glossary, onSele
           </section>
         );
       })}
-    </div>
+    </SideNav>
   );
 }

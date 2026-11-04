@@ -41,7 +41,7 @@ describe('quickContract: one clean contract shape from every opener', () => {
     expect(parseChartLink('?trade=O1')).toEqual({kind: 'trade', id: 'O1'});
     expect(parseChartLink('?symbol=NIFTY26O2025000CE&exchange=NFO')).toEqual({kind: 'stock', symbol: 'NIFTY26O2025000CE', exchange: 'NFO'});
     expect(parseChartLink('?symbol=NIFTY')).toEqual({kind: 'index', symbol: 'NIFTY'});
-    expect(parseChartLink('?symbol=RELIANCE&at=2026-10-23T10:00:00Z')).toBeNull();   // a replay link (parseReplayLink's)
+    expect(parseChartLink('?symbol=RELIANCE&at=2026-10-23T10:00:00Z')).toBeNull();   // a replay link (the alert link's, lib/alert-chart-link.js)
     expect(parseChartLink('')).toBeNull();
     // the option keeps its exchange on the Charts page, so its candles resolve (no CAS freeze on a premium)
     expect(resolveView({kind: 'stock', symbol: 'NIFTY26O2025000CE', exchange: 'NFO'}, [])).toMatchObject({chartSymbol: 'NIFTY26O2025000CE', exchange: 'NFO', freezeKind: null});

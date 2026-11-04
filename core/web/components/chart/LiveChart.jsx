@@ -27,7 +27,8 @@ import { liveResult } from '@/lib/use-live-query';
 import { PRICE_AXIS_PX, RIGHT_OFFSET, createTimeSync } from './time-sync';
 import { liveBar, nextLiveCandle, liveIntervalSeconds, liveOhlcText } from './live-candle';
 import { LiveChartView } from './LiveChartView';
-import { drawnLines, drawnMarkers, sessionDividers, paintPriceLines, parseChartLink, parseReplayLink, replayLines, replayNote } from './display';
+import { alertMarker, drawnLines, drawnMarkers, sessionDividers, paintPriceLines, parseChartLink, replayLines, replayNote } from './display';
+import { alertWindow, parseAlertChartLink } from '@/lib/alert-chart-link';   // Part 9: the one alert -> chart link
 import { chartToggleDefaults, flipToggle, readChartToggles, writeChartToggles } from './toolbar-model';
 import { oiOverlay, oiSymbol } from './oi-levels';
 import { CHART_INDICATORS as INDICATORS, supertrendColor } from './catalogue';
@@ -146,14 +147,15 @@ export default function LiveChart({ config }) {
     writeChartToggles(window.localStorage, toggles);
   }, [toggles]);
 
-  // T-1055 (owner 18 Oct: "jump to the timestamp the alert was generated to see all the details"): /chart?symbol=&kind=&at=
-  // &entry=&stop=&t1=&t2=&replay= (the Backtest page's Replay a day card) opens that symbol on 5-minute candles around the
-  // moment, with the replayed idea's levels drawn as REPLAY lines. Replay context only: nothing here is a live idea.
+  // T-1055 (owner 18 Oct: "jump to the timestamp the alert was generated to see all the details") / Part 9 (owner 4 Nov:
+  // alerts open their chart): an alert link (lib/alert-chart-link.js, from the Desk case, Review and Backtest) opens the
+  // alert's contract (paired with its underlying) or its symbol, on the alert's timeframe, centred on the alert time with
+  // an ALERT mark, and the idea's levels as REPLAY lines when they are this chart's prices. Nothing here is a live idea.
   const [replayLink, setReplayLink] = useState(null);
   const replayScrolled = useRef(false);
   const pickedDefault = useRef(false);
   useEffect(() => {
-    const link = parseReplayLink(window.location.search);
+    const link = parseAlertChartLink(window.location.search);
     if (!link) {
       // T-1475: the quick view's "Open full chart" (/chart?trade= or ?symbol=[&exchange=]) opens on that contract
       const open = parseChartLink(window.location.search);
@@ -162,10 +164,10 @@ export default function LiveChart({ config }) {
     }
     pickedDefault.current = true;
     setReplayLink(link);
-    setSelection({ kind: link.kind, symbol: link.symbol });
+    setSelection(link.contract ? { kind: 'stock', symbol: link.contract, exchange: link.exchange || 'NFO' } : { kind: link.kind, symbol: link.symbol });
     const days = (Date.now() / 1000 - link.at) / 86400;
-    setRange(days <= 6 ? '5D' : '1M');
-    setTimeframe('5minute');
+    setRange(rangeForTimeframe(link.timeframe, days <= 6 ? '5D' : '1M'));
+    setTimeframe(link.timeframe);
   }, []);
   useEffect(() => {
     const fallback = window.setTimeout(() => { if (!pickedDefault.current) { pickedDefault.current = true; setSelection(s => s || { kind: 'index', symbol: 'NIFTY' }); } }, 4000);
@@ -469,7 +471,7 @@ export default function LiveChart({ config }) {
   const oiMain = pair ? NO_LINES : oi.lines;   // a pair draws them on its underlying pane (peerLevels below)
   const base = useMemo(() => {
     const derived = deriveChart({ payload: loaded ? payload : null, timeframe, nowSec: minuteSec, receivedSec, config, view, journal, ideas, groupsOn, visible: visibleRef.current, error });   // visibleTick (deps) re-runs this on pan / zoom
-    if (replayLink && replayLink.symbol === view?.chartSymbol) derived.lines = [...(derived.lines || []), ...replayLines(replayLink)];
+    if (replayLink && replayLink.chartSymbol === view?.chartSymbol) derived.lines = [...(derived.lines || []), ...replayLines(replayLink)];
     if (oiMain.length) derived.lines = [...(derived.lines || []), ...oiMain];
     return derived;
   },
@@ -530,7 +532,9 @@ export default function LiveChart({ config }) {
       s[id]?.setData(t ? t.points : []);
     }
     linesRef.current = paintPriceLines(s.candle, linesRef.current, dd.lines, show, dd.closed.at(-1)?.close);
-    markersRef.current?.setMarkers([...drawnMarkers(dd.markers, show), ...sessionDividers(dd.closed, istDate, show, timeframe)]);
+    const alertMark = replayLink && replayLink.chartSymbol === view?.chartSymbol ? alertMarker(replayLink, dd.closed) : null;   // Part 9
+    markersRef.current?.setMarkers([...drawnMarkers(dd.markers, show), ...sessionDividers(dd.closed, istDate, show, timeframe), ...(alertMark ? [alertMark] : [])]
+      .sort((x, y) => x.time - y.time));
     // T-1648: the chart lays its data out on its next frame (the price axis widens to the prices): the pane is shown after it
     if (dd.closed.length && paintedKey !== key) requestAnimationFrame(() => requestAnimationFrame(() => setPaintedKey(key)));
     if (fitKeyRef.current !== key && dd.closed.length) { chart.timeScale().fitContent(); fitKeyRef.current = key; }
@@ -539,7 +543,7 @@ export default function LiveChart({ config }) {
     else if (pairAlign && alignFitRef.current !== key && dd.closed.length) { chart.timeScale().fitContent(); alignFitRef.current = key; }
     if (replayLink && !replayScrolled.current && dd.closed.length && dd.closed[0].time <= replayLink.at && dd.closed.at(-1).time >= replayLink.at) {
       replayScrolled.current = true;
-      try { chart.timeScale().setVisibleRange({ from: replayLink.at - 2 * 3600, to: replayLink.at + 3 * 3600 }); } catch { /* range outside the data */ }
+      try { chart.timeScale().setVisibleRange(alertWindow(replayLink.at, timeframe)); } catch { /* range outside the data */ }   // Part 9: centred
     }
   }, [paintSig]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -647,7 +651,7 @@ export default function LiveChart({ config }) {
       liveStatus={chartStreamStatus} liveCandleTime={liveCandle?.time} liveOhlc={liveOhlcText(drawnLive)} staleSeconds={config?.staleSeconds ?? null}
       sessionDividerDate={(() => { const dates = [...new Set(d.closed.map(c => istDate(c.time)))]; return dates.length > 1 ? dates[0] : undefined; })()}
       trendState={(d.trend?.lines || []).map(l => `${l.id}:${l.broken ? 'broken' : 'intact'}`).join(' ') || undefined}
-      indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggle={b => setToggles(prev => flipToggle(prev, b.kind, b.id))} oiOn={oiOn} oiSymbol={oiSym} oi={oi} loading={loading} painted={paintedKey === key} note={[replayLink && view?.chartSymbol === replayLink.symbol ? replayNote(replayLink) : '', note].filter(Boolean).join(' · ')} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas} symbolIdeasLoading={!ideasRead.data && !ideasRead.error}
+      indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggle={b => setToggles(prev => flipToggle(prev, b.kind, b.id))} oiOn={oiOn} oiSymbol={oiSym} oi={oi} loading={loading} painted={paintedKey === key} note={[replayLink && view?.chartSymbol === replayLink.chartSymbol ? replayNote(replayLink) : '', note].filter(Boolean).join(' · ')} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas} symbolIdeasLoading={!ideasRead.data && !ideasRead.error}
       pair={pair} peerLevels={peerLevels} decided={decided} onFocusLevel={focusLevel} timeSync={timeSync}
       onAligned={times => setAlignTimes(prev => (prev?.key === `${key}|${pairKey}` && timesSignature(prev.times) === timesSignature(times) ? prev : { key: `${key}|${pairKey}`, times }))}
       historyStart={d.closed[0]?.time} nowMs={nowSec * 1000} marketClosed={marketShut}

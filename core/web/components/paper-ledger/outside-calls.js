@@ -73,10 +73,9 @@ export function levelsBody(form = {}) {
   return out;
 }
 
-// T-2435 your watchlist: search the instrument list the server holds (no Kite call per keystroke), the open cards, marks
+// T-2435: search the instrument list the server holds (no Kite call per keystroke; Research page) and the open calls (News)
 export const searchContracts = (fetcher, q) => send(fetcher, `${PATH}/search?q=${encodeURIComponent(String(q || '').slice(0, 80))}`, {method: 'GET'});
 export const fetchWatchlist = (fetcher = fetch) => send(fetcher, `${PATH}/watchlist`, {method: 'GET'});
-export const markCall = (fetcher, callId, mark) => post(fetcher, `${PATH}/${encodeURIComponent(callId)}/mark`, {mark});
 
 /** The check result in plain words: what will be saved, or why it cannot be. */
 export function checkView(result) {

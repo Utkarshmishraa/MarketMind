@@ -22,6 +22,7 @@
   // the true minus sign; "—" for a missing value), no local copies
   const {sentenceMoney, signedNumber} = require('../ui-core/money.js');
   const {sessionStep} = require('../market-calendar.js');
+  const {alertChartHref} = require('../alert-chart-link.js');   // Part 9: the one alert -> Charts link
   // T-558 (review 9 Oct F5): the row's R / ₹ are the ACTUAL result at the idea's own exit; "if booked at T1" is a separate,
   // labelled COUNTERFACTUAL line, never mixed into what happened. Pure (tested in tests/test_t558_outcomes_honest.js).
   const fin = v => typeof v === 'number' && Number.isFinite(v);
@@ -46,23 +47,19 @@
     if (s?.t1_then_trailed_at_cost) lines.push({k: 'T1 then trailed at cost', v: `${s.t1_then_trailed_at_cost} idea(s) touched T1 and closed at about entry: nothing is booked at T1`});
     return lines;
   };
-  // T-1059 (owner 19 Oct, from the friend's audit ledger) / T-1062: where a row's moment opens. An index option: Insight
-  // Price vs OI on that day and strike, the entry minute pinned; anything else: the Charts page at the entry, with the
-  // idea's levels only when they are prices of that chart (a stock idea, not an option premium). Pure (tested).
-  const INDEX_ROOTS = new Set(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX']);
+  // T-1059 (owner 19 Oct, from the friend's audit ledger) / T-1062 / Part 9 (owner 4 Nov 2026: one navigation path):
+  // where a row's moment opens: the Charts page through the one alert link (lib/alert-chart-link.js): the contract and
+  // its underlying, the entry minute centred and marked, the idea's levels only when they are prices of the opened chart
+  // (an option's premiums on its own chart, a stock idea's on the stock). Pure (tested).
   const finite = v => typeof v === 'number' && Number.isFinite(v);   // num() is defined after the test export below
   function momentHref(r) {
-    const at = r && (r.entry_at || r.triggered_at);
-    const t = Date.parse(String(at || '').replace(' ', 'T'));
-    if (!r || !r.symbol || !Number.isFinite(t)) return null;
-    const option = Boolean(r.tradingsymbol && r.tradingsymbol !== r.symbol);
-    const ist = new Date(t + 19800000).toISOString();
-    if (option && INDEX_ROOTS.has(r.symbol) && r.strike != null) {
-      return `/market-insight?${new URLSearchParams({view: 'pvo', index: r.symbol, date: ist.slice(0, 10), strike: `${Number(r.strike)}${r.option_type || ''}`, at: ist.slice(11, 16)})}`;
-    }
-    const q = new URLSearchParams({symbol: r.symbol, kind: INDEX_ROOTS.has(r.symbol) ? 'index' : 'stock', at: new Date(t).toISOString(), replay: 'entry'});
-    if (!option) [['entry', r.entry], ['stop', r.stop], ['t1', (r.targets || [])[0]]].forEach(([k, v]) => { if (finite(v)) q.set(k, String(v)); });
-    return `/chart?${q}`;
+    if (!r || !r.symbol) return null;
+    const contract = r.tradingsymbol && r.tradingsymbol !== r.symbol ? r.tradingsymbol : null;
+    // an option's premium levels only on the option's own chart (never on the underlying's)
+    const lv = contract || r.strike == null ? [r.entry, r.stop, (r.targets || [])[0]] : [];
+    return alertChartHref({symbol: r.symbol, contract, exchange: r.exchange, strike: r.strike, optionType: r.option_type, expiry: r.expiry,
+      timeframe: r.timeframe, at: r.entry_at || r.triggered_at, what: 'entry',
+      entry: finite(lv[0]) ? lv[0] : null, stop: finite(lv[1]) ? lv[1] : null, t1: finite(lv[2]) ? lv[2] : null});
   }
   // "09:30 → 11:00 · 1 h 30 min": the entry and exit times and how long the idea ran (null pieces left out)
   function spanText(r, F) {
@@ -80,7 +77,6 @@
   // Every testid the old Review carried rides on the block (`testid`, `kind`). Words only from the service and the model.
   // Results by day (GET /session-outcomes?date=)
   const OUTCOME = {T1_BEFORE_STOP: ['T1 before stop', 'info'], STOP_FIRST: ['Stop first', 'crit'], EXPIRED: ['Expired', 'act'], OPEN: ['Open', 'mute'], NOT_ENTERED: ['Not entered', 'mute']};
-  const OUTCOME_INDEX = new Set(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX']);
   function outcomesView(d, day) {
     const s = d.summary || {}, k = s.counts || {};
     const ex = Object.entries(s.excluded_from_live || {});
@@ -108,7 +104,7 @@
       if (r.exit_reason && r.outcome === 'T1_BEFORE_STOP') sum.push({tag: r.exit_reason, tone: 'mute'});
       if (isNum(r.mfe_r)) sum.push({text: `best ${signedNumber(r.mfe_r, 2, ' R')}`, num: true});
       const href = momentHref(r);
-      if (href) sum.push({href, text: r.tradingsymbol && r.tradingsymbol !== r.symbol && OUTCOME_INDEX.has(r.symbol) ? 'Price vs OI at entry ↗' : 'Chart at entry ↗'});
+      if (href) sum.push({href, text: 'Chart at entry ↗'});
       if (r.provenance && r.provenance !== 'LIVE') sum.push({tag: r.provenance, tone: 'test'});
       const g = r.gates || {};
       return {t: 'details', summary: sum, blocks: [{t: 'kv', rows: [{k: 'Regime', v: F.words(r.regime_label || r.regime?.market_regime) || 'not recorded'},
@@ -229,9 +225,14 @@
     const items = (d && d.items) || [];
     return {capText: `Alerts/day cap: ${cap ? cap : 'no cap'} (change it in the ? menu; your own-trade alerts are never capped)`,
       status: `Today: ${d?.count ?? items.length} · critical ${d?.by_tier?.critical ?? 0} · action ${d?.by_tier?.action ?? 0} · info ${d?.by_tier?.info ?? 0}. Study data: every alert generated today.`,
-      blocks: [items.length ? {t: 'table', headers: ['Time', 'Tier', 'Type', 'Symbol', 'Shown as', 'Summary'],
-        rows: items.map(r => [F.istClock(r.event_at), r.tier, F.words(r.event_type).toLowerCase(), r.name || r.tradingsymbol || r.symbol || '—', shownAs(r), r.summary || ''])}
+      blocks: [items.length ? {t: 'table', headers: ['Time', 'Tier', 'Type', 'Symbol', 'Shown as', 'Summary', 'Chart'],
+        rows: items.map(r => [F.istClock(r.event_at), r.tier, F.words(r.event_type).toLowerCase(), r.name || r.tradingsymbol || r.symbol || '—', shownAs(r), r.summary || '', alertChart(r)])}
         : {t: 'empty', text: 'No alerts recorded today yet.'}]};
+  }
+  /** Part 9: an alert history row's Chart cell: its contract (or symbol) on Charts at the alert time, or '—'. */
+  function alertChart(r) {
+    const href = alertChartHref({symbol: r.symbol || r.tradingsymbol, contract: r.tradingsymbol, at: r.event_at, what: F.words(r.event_type || 'alert').toLowerCase()});
+    return href ? {href, text: 'Chart ›'} : '—';
   }
   const alertsCsvHref = (api, day) => `${api}/alerts/history.csv?date=${encodeURIComponent(day)}`;
 
@@ -301,6 +302,28 @@
     for (let t = a; t <= b; t += 60000) out.push(t);
     return out;
   }
+  /** Part 9 (owner 4 Nov 2026, "Test Data shows nothing"): the slider minute the Desk opens a run at: the first minute at or
+   *  after the run's first row (GET .../desk first_at), so the queue is not empty only because the window's start came
+   *  before any idea. null when the run recorded no row or the first one is outside the steps. */
+  function testDayFirstStep(body, steps) {
+    const first = Date.parse(body?.first_at || '');
+    if (!Number.isFinite(first) || !steps?.length) return null;
+    return steps.find(t => t >= first) ?? null;
+  }
+  /** Part 9: why the TEST queue is empty at the slider minute, in words, with the run's day: the run recorded no idea, or
+   *  none had arrived yet (when the first came), or every one was already decided, lapsed or ended. '' when rows show. */
+  function testDayEmpty(body, run, atMs) {
+    if (!body || !run || (Array.isArray(body.items) && body.items.length)) return '';
+    const day = F.sessionDay(run.session || body.session || '');
+    const at = Number.isFinite(atMs) ? F.istClock(new Date(atMs).toISOString()) : '';
+    const total = Number(body.rows_total);
+    if (total === 0) return `TEST DATA (SIMULATED) · the Test-a-day run of ${day} recorded no idea, so there is nothing to show. Run another recorded day on Backtest › Test a day.`;
+    const first = Date.parse(body.first_at || '');
+    if (Number.isFinite(first) && Number.isFinite(atMs) && atMs < first) {
+      return `TEST DATA (SIMULATED) · no idea yet at ${at} IST in the run of ${day}: its first came at ${F.istClock(new Date(first).toISOString())} IST. Move the TEST time.`;
+    }
+    return `TEST DATA (SIMULATED) · at ${at} IST every idea of the run of ${day} was already decided, lapsed or ended. Move the TEST time back.`;
+  }
   /** The TEST line while the Desk shows a Test-a-day run at the slider time. */
   const testDayBanner = (run, atMs) => `TEST DATA · Test a day of ${run.session} at ${F.istClock(new Date(atMs).toISOString())} IST (SIMULATED) · never forwarded, never approvable · press Live to return`;
 
@@ -342,7 +365,7 @@
   const replaySummary = (d, session) => `${session} · ${d.summary.candles_replayed} candles · ${d.summary.recorded_alerts} recorded alerts. Ctrl + scroll to zoom, drag to pan. ${(d.limitations || []).join(' ')}`;
 
   const VIEWS = {outcomesView, quietView, flawsView, candidatesView, CANDIDATE_TEXT, alertsView, alertsCsvHref,
-    watchingView, testDayView, testDaySteps, testDayLatest, testDayNoRun, testDayBanner, TEST_DAY_TEXT, REPLAY_TFS, REPLAY_TEXT, replayDefaultDate, replayBars, replayDetail, replaySummary};
+    watchingView, testDayView, testDaySteps, testDayLatest, testDayNoRun, testDayFirstStep, testDayEmpty, testDayBanner, TEST_DAY_TEXT, REPLAY_TFS, REPLAY_TEXT, replayDefaultDate, replayBars, replayDetail, replaySummary};
   // T-2507: `?review=alerts|today` (the alert rail's "see all", the Dashboard's "Ideas today") opens the Review on that
   // section; the id or null
   function sectionFromSearch(search) {

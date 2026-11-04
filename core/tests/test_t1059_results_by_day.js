@@ -20,15 +20,16 @@ test('entry -> exit time and duration', () => {
   assert.equal(R.spanText({entry_at: '2026-10-16T14:00:00+05:30'}, F), '14:00 → still open');
 });
 
-test('an index option opens Price vs OI at the entry minute; a stock option opens the chart without premium levels', () => {
-  const nifty = R.momentHref({symbol: 'NIFTY', tradingsymbol: 'NIFTY26O2023150CE', strike: 23150, option_type: 'CE', entry_at: '2026-10-16T10:15:00+05:30', entry: 120, stop: 100, targets: [140]});
-  const q = new URL(nifty, 'http://x');
-  assert.equal(q.pathname, '/market-insight');
-  assert.deepEqual(Object.fromEntries(q.searchParams), {view: 'pvo', index: 'NIFTY', date: '2026-10-16', strike: '23150CE', at: '10:15'});
+test('Part 9: every moment opens Charts (one path): an option on its own chart with its premium levels, a stock with its levels', () => {
+  const nifty = new URL(R.momentHref({symbol: 'NIFTY', tradingsymbol: 'NIFTY26O2023150CE', strike: 23150, option_type: 'CE', entry_at: '2026-10-16T10:15:00+05:30', entry: 120, stop: 100, targets: [140]}), 'http://x');
+  assert.equal(nifty.pathname, '/chart');   // old code: /market-insight?view=pvo (a second path)
+  assert.deepEqual(Object.fromEntries(nifty.searchParams), {symbol: 'NIFTY', kind: 'index', contract: 'NIFTY26O2023150CE', exchange: 'NFO', strike: '23150', type: 'CE',
+    tf: '5minute', date: '2026-10-16', at: '2026-10-16T04:45:00.000Z', replay: 'entry', entry: '120', stop: '100', t1: '140'});
   const stockOpt = new URL(R.momentHref({symbol: 'BDL', tradingsymbol: 'BDL26OCT1140CE', strike: 1140, option_type: 'CE', entry_at: '2026-10-16T09:46:00+05:30', entry: 6.6, stop: 4.6, targets: [8.15]}), 'http://x');
   assert.equal(stockOpt.pathname, '/chart');
-  assert.equal(stockOpt.searchParams.get('symbol'), 'BDL');
-  assert.equal(stockOpt.searchParams.get('entry'), null, 'premium levels never go on the stock chart');
+  assert.deepEqual([stockOpt.searchParams.get('symbol'), stockOpt.searchParams.get('contract'), stockOpt.searchParams.get('entry')], ['BDL', 'BDL26OCT1140CE', '6.6']);
+  const noContract = new URL(R.momentHref({symbol: 'BDL', strike: 1140, option_type: 'CE', entry_at: '2026-10-16T09:46:00+05:30', entry: 6.6}), 'http://x');
+  assert.equal(noContract.searchParams.get('entry'), null, 'premium levels never go on the stock chart');
   const stock = new URL(R.momentHref({symbol: 'IRFC', tradingsymbol: null, entry_at: '2026-10-16T09:30:00+05:30', entry: 77.69, stop: 80.4, targets: [75.75]}), 'http://x');
   assert.deepEqual([stock.searchParams.get('entry'), stock.searchParams.get('stop'), stock.searchParams.get('t1')], ['77.69', '80.4', '75.75']);
   assert.equal(R.momentHref({symbol: 'X'}), null);

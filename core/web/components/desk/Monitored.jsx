@@ -8,7 +8,7 @@ import {QUERY_KEYS} from '@/hooks/query-core';
 import {sessionPeriod} from '@/lib/poll-cadence';
 import {deskApi} from './desk-core';
 import {MONITORED_LABEL, fetchMonitored, monitoredView} from './monitored-model';
-import s from './DeskOutsideWatchlist.module.css';
+import s from './Monitored.module.css';
 
 export function useMonitored(fetcher = fetch) {
   return useQuery({queryKey: QUERY_KEYS.monitored(), queryFn: () => fetchMonitored(fetcher, deskApi()),

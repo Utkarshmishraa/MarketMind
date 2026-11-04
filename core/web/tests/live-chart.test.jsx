@@ -89,10 +89,12 @@ describe('the rail: My trades first, then the rest of the Desk list; the indices
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
     const markup = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { sections: secs, indices: indexPicks() })} />);
     expect(markup).toMatch(/data-testid="chart-pick-bar"[\s\S]*data-rail="indices"[\s\S]*Fin NIFTY[\s\S]*Midcap NIFTY[\s\S]*role="search"/);
-    expect(markup).toMatch(/<details[^>]*data-rail="desk-active"[^>]*open=""/);
-    expect(markup).not.toMatch(/<details[^>]*data-rail="desk-done"[^>]*open=""/);   // a footer lane starts folded, as on the Desk
+    expect(markup).toMatch(/<section[^>]*data-rail="desk-active"[^>]*data-open="true"/);
+    expect(markup).not.toMatch(/<section[^>]*data-rail="desk-done"[^>]*data-open="true"/);   // a footer lane starts folded, as on the Desk
     const rail = markup.slice(markup.indexOf('aria-label="Symbols"'));
-    expect(text(rail)).toMatch(/My trades.*NIFTY 13th w OCT 25200 CE.*Add current chart to manual watch.*Done today.*No idea has ended today/);
+    // Part 9: a folded lane (Done today) shows its head and count only (the one left menu's fold); its rows open with it
+    expect(text(rail)).toMatch(/My trades 1 NIFTY 13th w OCT 25200 CE.*Add current chart to manual watch.*Done today 0/);
+    expect(text(rail)).not.toContain('No idea has ended today');
     expect(rail).not.toMatch(/Search stocks|data-rail="indices"/);
     // until the Desk list answers, the top lane says it is reading (never "No open trades.")
     const reading = text(renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { sections: railModel({ desk: [{ ...desk[0], items: [] }, desk[1]] }), listLoading: true })} />));
@@ -459,14 +461,16 @@ describe('T-610 layout (user 9 Oct ~19:05): wider side panels, the chart directl
     expect(empty).toBeLessThan(at(html, 'data-testid="live-chart-frame"'));
     expect(text(html)).toMatch(/NSE trading holiday/);
   });
-  it('marks the rail and context as the wide side panels; the CSS gives each 23%; no page box or card scrolls inside', () => {
+  it('marks the rail and context as the wide side panels; the rail is the one left-menu width, the context 23%; no page box or card scrolls inside', () => {
     const view = resolveView({ kind: 'stock', symbol: 'RELIANCE' }, []);
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
     const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view)} />);
-    expect(html).toMatch(/<nav class="[^"]*side[^"]*"[^>]*aria-label="Symbols"[^>]*data-side="rail"/);
+    expect(html).toMatch(/<nav class="ui-side [^"]*"[^>]*aria-label="Symbols"[^>]*data-side="rail"/);   // Part 9: the one left menu (SideNav)
     expect(html).toMatch(/<aside class="[^"]*side[^"]*"[^>]*aria-label="Context"[^>]*data-side="context"/);
     const css = readFileSync(path.resolve(here, '../components/chart/LiveChart.module.css'), 'utf8');
-    expect(css).toMatch(/\.grid \{[^}]*grid-template-columns: minmax\(250px, 23%\) minmax\(0, 1fr\) minmax\(280px, 23%\)/);
+    // Part 9 (owner 4 Nov): the rail column is --side-col at every width (layout.json bp.*.side, the Desk list's width too)
+    expect(css).toMatch(/\.grid \{[^}]*grid-template-columns: var\(--side-col\) minmax\(0, 1fr\) minmax\(280px, 23%\)/);
+    expect([...css.matchAll(/\.grid \{ grid-template-columns: ([^;]+);/g)].map(m => m[1].split(' ')[0])).toEqual(['var(--side-col)', 'minmax(0,', 'var(--side-col)']);
     expect(css).not.toMatch(/grid-template-columns: 240px minmax\(0, 1fr\) 280px/);
     // T-2163 (owner: one scroll area per page, the shell's main content container): the page, its columns and its cards
     // grow with their content at every width; only the chart frame is a bounded box. T-2170: the stock search list too

@@ -122,7 +122,8 @@ describe('T-521 price lines do not accumulate or double across repaints', () => 
     const src = readFileSync(path.join(here, '../components/chart/LiveChart.jsx'), 'utf8');
     expect(src.match(/createPriceLine/g) || []).toHaveLength(0);
     expect(src).toMatch(/linesRef\.current = paintPriceLines\(s\.candle, linesRef\.current, dd\.lines, show, dd\.closed\.at\(-1\)\?\.close\)/);
-    expect(src).toMatch(/setMarkers\(\[\.\.\.drawnMarkers\(dd\.markers, show\), \.\.\.sessionDividers\(dd\.closed, istDate, show, timeframe\)\]\)/);
+    // Part 9: + the alert link's ALERT mark, in time order
+    expect(src).toMatch(/setMarkers\(\[\.\.\.drawnMarkers\(dd\.markers, show\), \.\.\.sessionDividers\(dd\.closed, istDate, show, timeframe\), \.\.\.\(alertMark \? \[alertMark\] : \[\]\)\]\s*\.sort\(/);
   });
 });
 

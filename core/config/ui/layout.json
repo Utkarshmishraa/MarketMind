@@ -47,10 +47,12 @@
     "_about": "T-2116 (owner 29 Oct): the right alerts rail is CLOSED on every page and width when a page loads (nothing remembers it open). It opens only from the alert icon in the header (the count of open alerts, critical highlighted); the icon again, Esc, a click outside or a page change close it. Open, it lies over the page at the breakpoint's box width (bp.*.box; the full width on a phone). Rule: lib/ui-core/rail.js.",
     "openOnLoad": false
   },
+  "_side": "Part 9 (owner 4 Nov 2026: 'Desk left column width = Charts layout'; one generic left menu): bp.*.side = THE left column width in px of every page with a left menu (the Desk list, the Trades list, Backtest day review, the Charts symbol rail), the token --side-w; pages use --side-col = at most sideMaxPct percent of their grid, so a narrow window keeps the main column readable. Drawn by the page template (lib/ui-core/ui.css .ui-content[data-list]) and the Charts grid (LiveChart.module.css); the menu itself is components/ui/SideNav. Replaces the separate list (400-480) and picker widths and the Desk's drag-to-resize handle.",
+  "sideMaxPct": 45,
   "bp": {
-    "1366": {"box": 280, "list": 400, "picker": 260, "cols": {"full": 3, "list": 2}, "kpis": 5},
-    "1600": {"box": 320, "list": 440, "picker": 280, "cols": {"full": 4, "list": 3}, "kpis": 6},
-    "1920": {"box": 320, "list": 480, "picker": 300, "cols": {"full": 4, "list": 3}, "kpis": 6},
+    "1366": {"box": 280, "side": 280, "cols": {"full": 3, "list": 2}, "kpis": 5},
+    "1600": {"box": 320, "side": 300, "cols": {"full": 4, "list": 3}, "kpis": 6},
+    "1920": {"box": 320, "side": 320, "cols": {"full": 4, "list": 3}, "kpis": 6},
     "phone": {"maxWidth": 599, "landscapeMaxHeight": 500, "landscapeMaxWidth": 1023, "kpiWidth": 150, "cols": 1, "gap": 6, "pad": 6}
   },
   "viewports": {

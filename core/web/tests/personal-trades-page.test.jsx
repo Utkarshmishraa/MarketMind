@@ -802,6 +802,10 @@ describe('T-541 closed trades fold into one group', () => {
     expect(html).toMatch(/data-testid="lane-closed-today"/);
     expect((html.match(/data-testid="trade-row"/g) || []).length).toBe(3);
     expect(html).toMatch(/href="\/personal-trades\?tab=history" data-testid="history-link"/);
+    // Part 9 (owner 4 Nov): the list is the one left menu (components/ui/SideNav): its section heads and its active row
+    expect(html).toMatch(/<nav class="ui-side" aria-label="Trades list" data-testid="pt-list">/);
+    expect(html).toMatch(/class="ui-fold-head ui-side-head"[^>]*>[\s\S]*?<span class="ui-side-title" title="Open/);
+    expect(html).toMatch(/class="ui-side-item [^"]*" aria-current="true" data-active="true"[^>]*data-testid="trade-row"/);
   });
   it('T-1402 History: the range, Closed today and Earlier with the range net (closed trades are never added as zero)', () => {
     const lanes = buildLanes({ positions: { items: [] }, trades: { items: [C1, C2] }, now: NOW });
