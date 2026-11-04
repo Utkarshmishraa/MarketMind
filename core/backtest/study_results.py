@@ -12,6 +12,8 @@ the study's pre-registration fixed BEFORE it ran (cited per bar below); nothing 
                         backtest/studies/t2736_preregistration.json success_bar
     kind ema_cross      ema_cross_report.json of backtest.tools.ema_cross_study, bar of
                         backtest/studies/ema_cross_preregistration.json success_bar
+    kind strategy_matrix strategy_matrix_card_<timeframe>.json of backtest.tools.strategy_matrix_study (T-2770: one per
+                        timeframe slice, live families re-sampled included), statuses of the T-2642 pre-registration
 Pure Python (no service import).
 """
 from __future__ import annotations
@@ -130,6 +132,37 @@ def ema_study(body: dict) -> dict:
             "pairs_20_vs_21": pairs, "windows": body.get("windows")}
 
 
+# ── T-2770 strategy matrix by timeframe: the study's own pre-registered statuses (t2642 prereg success_bar) ──────
+MATRIX_TIMEFRAMES = ("5m", "15m", "30m", "60m", "D")
+MATRIX_KEYS = ("trades", "mean_net_r", "win_rate", "profit_factor")
+
+
+def matrix_row(r: dict) -> dict:
+    """One compact card row (strategy_matrix_study.card_json) for the Tuning / Performance timeframe column."""
+    sel, oos = r.get("selection") or {}, r.get("oos") or {}
+    return {"variant": r.get("variant"), "timeframe": r.get("timeframe"), "family": r.get("family"),
+            "instrument": r.get("instrument"), "live_family": bool(r.get("live_family")), "status": r.get("status"),
+            "positive_years": r.get("positive_years"), "selection": {k: sel.get(k) for k in MATRIX_KEYS},
+            "oos": {k: oos.get(k) for k in MATRIX_KEYS}}
+
+
+def matrix_study(cards: list[dict]) -> dict:
+    rows = [matrix_row(r) for c in cards for r in (c.get("rows") or [])]
+    by_tf = []
+    for tf in MATRIX_TIMEFRAMES:
+        mine = [r for r in rows if r["timeframe"] == tf]
+        if mine:
+            by_tf.append({"timeframe": tf, "variants": len(mine),
+                          "promising": sum(1 for r in mine if r["status"] in ("PROMISING", SUPPORTED)),
+                          "supported": sum(1 for r in mine if r["status"] == SUPPORTED),
+                          "live_rows": sum(1 for r in mine if r["live_family"])})
+    return {"rows": rows, "by_timeframe": by_tf, "variants": len(rows),
+            "supported": sum(1 for r in rows if r["status"] == SUPPORTED),
+            "promising": sum(1 for r in rows if r["status"] == "PROMISING"),
+            "verdict": SUPPORTED if any(r["status"] == SUPPORTED for r in rows) else NOT_PROVEN,
+            "windows": next((c.get("windows") for c in cards if c.get("windows")), None)}
+
+
 # ── the folder ─────────────────────────────────────────────────────────────────────────────────────────────────────
 def read_study(folder: Path) -> dict | None:
     meta = _read(folder / "study.json")
@@ -155,6 +188,12 @@ def read_study(folder: Path) -> dict | None:
         if not body:
             return None
         out.update(ema_study(body))
+        out["trials"] = out["variants"]
+    elif kind == "strategy_matrix":
+        cards = [c for c in (_read(p) for p in sorted(folder.glob("strategy_matrix_card*.json"))) if c]
+        if not cards:
+            return None
+        out.update(matrix_study(cards))
         out["trials"] = out["variants"]
     else:
         return None

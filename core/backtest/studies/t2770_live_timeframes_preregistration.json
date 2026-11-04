@@ -1,0 +1,17 @@
+{
+  "id": "T-2770 live idea families by timeframe: the nightly backtest's live 5-minute families re-sampled at 5m/15m/30m/60m through the T-2642 strategy matrix engine (research rows only)",
+  "written": "2026-11-05 ~00:30 IST, before the first run and before any result of it was read",
+  "module": "backtest.tools.strategy_matrix_study (live_variant_rows; variants LIVE|<FAMILY> <SIDE>|<timeframe>)",
+  "research_only": "MODELLED / RESEARCH rows for the Tuning and Performance cards; the live idea cards keep their own 5-minute evidence; nothing changes a live rule, card or setting; no Kite call; the backtest cache and trades file are read-only",
+  "label": "RESEARCH · MODELLED: live idea families re-sampled by timeframe through the strategy matrix engine (stock options, Black-Scholes premium) · development sessions only · not the live card's evidence",
+  "families": [["STAGED_BREAKOUT", "CE"], ["STAGED_BREAKDOWN", "PE"], ["INTRADAY_BREAKOUT", "CE"], ["INTRADAY_BREAKDOWN", "PE"]],
+  "timeframes": ["5m", "15m", "30m", "60m"],
+  "symbols_top_n": 30,
+  "symbols": "the symbols with the most development trades of these families in the nightly trades file (ties by name): chosen by count, never by result",
+  "min_session_bars": 60,
+  "signal": "the live family's decision bar (the 5-minute bar before the recorded entry of a MODELLED 5minute development trade) re-sampled to the COMPLETED bar of the timeframe that contains it; the signal is that bar's close; 5m = the decision bar itself",
+  "entry_exit": "as the T-2642 matrix (its fixed_rules and params): next 5-minute open, one position per symbol and session, intraday plan window, target_r x risk, flat at the plan exit (shared.session)",
+  "stop": "atr_stop_mult x ATR(14) of the timeframe from the signal bar's close, clipped by risk_clip_pct of the timeframe (the trades file carries no underlying stop)",
+  "windows": "the T-2642 windows: S2 holdout and embargo dropped (rows outside development are dropped as they are read), selection to 2021-12-31, out of sample from 2022-01-01",
+  "success_bar": "the T-2642 success_bar (SUPPORTED / PROMISING / NOT PROVEN); a row here never changes a live card, it is research for the owner"
+}
