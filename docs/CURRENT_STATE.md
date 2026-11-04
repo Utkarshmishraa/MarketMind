@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `9b077229` | 5 Nov 00:14 IST | deploy/gate of 9b077229, check passed |
-| broker | `9b077229` | 5 Nov 00:14 IST | deploy/gate of 9b077229, check passed |
+| ai | `27c31858` | 5 Nov 01:13 IST | deploy/gate of 27c31858, check passed |
+| broker | `27c31858` | 5 Nov 01:13 IST | deploy/gate of 27c31858, check passed |
 | collector | `49de133f` | 2 Nov 18:19 IST | deploy collector 49de133f, check passed |
-| ideas | `9b077229` | 5 Nov 00:14 IST | deploy/gate of 9b077229, check passed |
-| jobs | `9b077229` | 5 Nov 00:14 IST | deploy/gate of 9b077229, check passed |
-| market-data | `9b077229` | 5 Nov 00:14 IST | deploy/gate of 9b077229, check passed |
-| trades | `9b077229` | 5 Nov 00:14 IST | deploy/gate of 9b077229, check passed |
-| web | `9b077229` | 5 Nov 00:14 IST | deploy/gate of 9b077229, check passed |
+| ideas | `27c31858` | 5 Nov 01:13 IST | deploy/gate of 27c31858, check passed |
+| jobs | `27c31858` | 5 Nov 01:13 IST | deploy/gate of 27c31858, check passed |
+| market-data | `27c31858` | 5 Nov 01:13 IST | deploy/gate of 27c31858, check passed |
+| trades | `27c31858` | 5 Nov 01:13 IST | deploy/gate of 27c31858, check passed |
+| web | `27c31858` | 5 Nov 01:13 IST | deploy/gate of 27c31858, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 5 Nov 01:13 IST · `27c31858` · deployed, check passed · T-2770, T-2773, T-2775, T-2777, T-2780, T-2783
 - 5 Nov 00:14 IST · `9b077229` · deployed, check passed · T-1154, T-2684, T-2700, T-2701, T-2702, T-2703, T-2704, T-2705, T-2706, T-2707, T-2708, T-2709, T-2711, T-2712, T-2713, T-2714, T-2715, T-2716, T-2717, T-2718, T-2719, T-2720, T-2721, T-2722, T-2723, T-2724, T-2725, T-2726, T-2727, T-2728, T-2729, T-2730, T-2731, T-2732, T-2733, T-2735, T-2736, T-2753, T-2754, T-2762, T-2764, T-2765, T-2768
 - 2 Nov 20:39 IST · `3cf73672` · deployed (web), check passed · T-2734
 - 2 Nov 20:05 IST · `2be6745b` · deployed, check passed · T-1955, T-1965, T-1973, T-1978, T-2187, T-2382, T-2688
 - 2 Nov 18:34 IST · `ff4e48a8` · deployed, check passed · T-2689, T-2690, T-2692, T-2694
-- 2 Nov 18:19 IST · `49de133f` · collector deployed, check passed · collector at 49de133f; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (77):
