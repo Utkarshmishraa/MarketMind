@@ -4,7 +4,7 @@ RESEARCH ONLY: nothing here changes a live rule, card or setting; no Kite call; 
 No new engine. The signal and the underlying walk are the user-strategy replay (``strategy_lab.user_replay.evaluate``
 on a closed ``strategy_lab.user_spec`` spec): indicators on COMPLETED bars only (causal), the first signal of a session
 enters at the NEXT bar's open, stop = STOP_ATR x ATR(14) of the signal bar = 1 R, target = TARGET_R R, stop first on a
-bar touching both, else out at the close of the bar ending at EXIT_BY. Every variant uses IDENTICAL stops, targets and
+bar touching both, else out at the close of the bar ending at the plan exit (``session_times``). Every variant uses IDENTICAL stops, targets and
 exits; only the slow EMA (20 / 21) and one filter at a time change. The option leg is the backtest's MODELLED premium
 (``backtest.core.engine``: the at-the-money contract of the nearest modelled expiry at least MIN_DAYS_TO_EXPIRY days
 out, Black-Scholes with the VIX_PATH IV, dated lot) with the backtest's costs (``option_charges.backtest_costs``: the
@@ -34,14 +34,31 @@ from pathlib import Path
 from statistics import median
 from types import SimpleNamespace
 
-INSTRUMENTS = {"NIFTY 50": "NIFTY", "NIFTY BANK": "BANKNIFTY"}
+from shared.contracts.kite_names import INDEX_SPOT_NAMES
+
+ROOTS = ("NIFTY", "BANKNIFTY")
+INSTRUMENTS = {INDEX_SPOT_NAMES[root]: root for root in ROOTS}   # spot index name -> option root (kite_names)
 TIMEFRAMES = ("5m", "15m")
 SIDES = ("CE", "PE")
 SLOW = (20, 21)
 FILTERS = ("NONE", "TREND", "MOMENTUM", "REGIME")
 STOP_ATR, TARGET_R = 1.0, 2.0
-ENTRY_FROM, ENTRY_UNTIL, EXIT_BY = "09:20", "14:30", "15:15"
+LAST_ENTRY_BEFORE_EXIT = timedelta(minutes=45)   # the last signal bar closes this long before the exit time
 MIN_DAYS_TO_EXPIRY = 2
+
+
+def session_times() -> tuple[str, str, str]:
+    """(entry_from, entry_until, exit_by) of every variant: the user-strategy bounds' earliest entry
+    (research_strategies.yaml), today's plan exit (early_exit.yaml through shared.session: 15:15 in the current era, applied
+    to every replayed session so all variants and eras share one exit) and 45 minutes before it."""
+    import shared.session
+    from backtest.core import engine
+    from shared.contracts.session_date import ist_today
+    from strategy_lab.user_spec import load_bounds
+    today = ist_today()
+    exit_at = shared.session.resolve_time(engine.load_params()["plan_exit"]["spec"], today)
+    until = (datetime.combine(today, exit_at) - LAST_ENTRY_BEFORE_EXIT).time()
+    return load_bounds().earliest_entry, until.strftime("%H:%M"), exit_at.strftime("%H:%M")
 SELECTION_END, OOS_FROM = "2021-12-31", "2022-01-01"
 VARIANTS = [f"{i}|{tf}|{side}|EMA9/{slow}|{flt}" for flt in FILTERS for i in INSTRUMENTS for tf in TIMEFRAMES
             for side in SIDES for slow in SLOW]
@@ -62,7 +79,7 @@ def spec_for(instrument: str, tf: str, side: str, slow: int, flt: str):
         conditions.append({"kind": "compare_value", "left": {"indicator": "rsi", "length": 14},
                            "op": ">" if side == "CE" else "<", "value": 55 if side == "CE" else 45})
     return parse_spec({"name": f"EMA9 {slow} {flt}", "instrument": instrument, "direction": side, "timeframe": tf,
-                       "entry_from": ENTRY_FROM, "entry_until": ENTRY_UNTIL, "exit_by": EXIT_BY,
+                       **dict(zip(("entry_from", "entry_until", "exit_by"), session_times())),
                        "conditions": conditions, "stop_atr": STOP_ATR, "target_r": TARGET_R})
 
 
@@ -197,8 +214,8 @@ def run(out: Path) -> dict:
     cache = Cache(root, config)
     ctx = engine.Context(config, cache)
     regime = engine.regime_labeller(ctx)
-    report = {"label": LABEL, "rules": {"stop_atr": STOP_ATR, "target_r": TARGET_R, "entry_from": ENTRY_FROM,
-                                        "entry_until": ENTRY_UNTIL, "exit_by": EXIT_BY,
+    report = {"label": LABEL, "rules": {"stop_atr": STOP_ATR, "target_r": TARGET_R,
+                                        **dict(zip(("entry_from", "entry_until", "exit_by"), session_times())),
                                         "min_days_to_expiry": MIN_DAYS_TO_EXPIRY,
                                         "slippage_source": ctx.costs.get("slippage_source")},
               "windows": None, "variants": {}}
