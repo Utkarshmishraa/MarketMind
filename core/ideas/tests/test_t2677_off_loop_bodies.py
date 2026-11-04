@@ -46,13 +46,13 @@ def _spy(monkeypatch, owner, name, threads, min_len=10_000):
 
 
 def test_a_big_body_is_gzipped_in_a_worker_thread_with_the_same_decoded_bytes(monkeypatch):
-    app = FastAPI()
+    api = FastAPI()   # not named app: the route inventory guard counts @app routes
 
-    @app.get("/api/ideas/big")
+    @api.get("/api/ideas/big")
     def big():
         return http_perf.json_body(BIG)
 
-    loop = _LoopThread(http_perf.SelectiveGZip(app, minimum_size=1024))
+    loop = _LoopThread(http_perf.SelectiveGZip(api, minimum_size=1024))
     threads: list[int] = []
     _spy(monkeypatch, gzip.GzipFile, "write", threads)
     with TestClient(loop) as client:
@@ -64,13 +64,13 @@ def test_a_big_body_is_gzipped_in_a_worker_thread_with_the_same_decoded_bytes(mo
 
 
 def test_a_small_or_identity_body_takes_the_plain_path(monkeypatch):
-    app = FastAPI()
+    api = FastAPI()
 
-    @app.get("/api/ideas/small")
+    @api.get("/api/ideas/small")
     def small():
         return {"ok": True}
 
-    with TestClient(http_perf.SelectiveGZip(app, minimum_size=1024)) as client:
+    with TestClient(http_perf.SelectiveGZip(api, minimum_size=1024)) as client:
         small_body = client.get("/api/ideas/small", headers={"accept-encoding": "gzip"})
         identity = client.get("/api/ideas/small", headers={"accept-encoding": "identity"})
     assert "content-encoding" not in small_body.headers and small_body.json() == {"ok": True}
@@ -166,20 +166,20 @@ def test_the_observed_sample_worker_reads_its_config_files_off_the_loop(live, mo
 
 
 def test_off_loop_json_keeps_a_handlers_own_response_and_its_query_parameters():
-    router = APIRouter()
+    routes = APIRouter()
 
-    @router.get("/a")
+    @routes.get("/a")
     @http_perf.off_loop_json
     async def a(n: int = 2):
         return {"n": n}
 
-    @router.get("/b")
+    @routes.get("/b")
     @http_perf.off_loop_json
     def b():
         return http_perf.Response(content=b"raw", media_type="text/plain")
 
     app = FastAPI()
-    app.include_router(router)
+    app.include_router(routes)
     with TestClient(app) as client:
         assert client.get("/a?n=5").json() == {"n": 5}
         assert client.get("/a?n=x").status_code == 422
