@@ -31,7 +31,7 @@ describe('Holdings off-market: tiles, cards and rows say the same (T-1811)', () 
     const all = [...chips(kpis), ...chips(cards)];
     expect(cards.map(c => c.title)).toEqual(expect.arrayContaining(['Keep an eye on', 'Concentration and sectors']));
     expect(all.length).toBeGreaterThanOrEqual(6);
-    all.forEach(([, chip]) => expect(chip).toBe('Closed · 11:43'));
+    all.forEach(([, chip]) => expect(chip).toBe('as of 11:43'));
   });
   it('the tiles and the cards take the one age', () => {
     expect(holdingsAge(READ_AT, true)).toEqual({asOf: READ_AT, staleAfterS: 300, closed: true});

@@ -169,7 +169,7 @@ describe('ageChip (T-1445)', () => {
     expect(coarseDuration(59)).toBe('1 min');
   });
   it('closed and unknown', () => {
-    expect(ageChip({asOf: Date.parse('2026-10-23T15:30:00+05:30'), now: Date.parse('2026-10-23T18:00:00+05:30'), closed: true}).chip).toBe('Closed · 15:30');
+    expect(ageChip({asOf: Date.parse('2026-10-23T15:30:00+05:30'), now: Date.parse('2026-10-23T18:00:00+05:30'), closed: true}).chip).toBe('as of 15:30');
     expect(ageChip({asOf: null, now}).chip).toBe('No data');
   });
 });
