@@ -85,3 +85,16 @@ def test_reader_reads_market_data_once_per_minute():
     down = at_open.EstimateReader("http://market-data:8004",
                                   httpx.MockTransport(lambda r: (_ for _ in ()).throw(httpx.ConnectError("x"))))
     assert down.get()["status"] == "UNAVAILABLE"
+
+
+def test_the_at_open_line_appears_with_the_approximate_basis():
+    """Owner 5 Nov 2026: no basis recorded at the previous close: market-data's approximate estimate (labelled) still
+    gives the Trades expected-open line, with its widened band and the label on the block and every leg."""
+    approx = "KITE_PREVIOUS_CLOSE (approximate: not taken at the NSE close)"
+    est = {**EST, "label": "RESEARCH · APPROXIMATE", "basis_source": approx, "range_pct": [0.6, 2.6],
+           "implied_gap_pct": 1.6, "line": "GIFT NIFTY implies open ~+1.6% (approximate basis) · RESEARCH · APPROXIMATE"}
+    eq = {"id": "e", "status": "OPEN", "kind": "EQUITY", "side": "BUY", "quantity": 10, "ltp": 2500.0}
+    block = at_open.attach([eq], est, NOW)
+    assert block["status"] == "OK" and block["rupees"] == 400.0 and block["range_rupees"] == [150.0, 650.0]
+    assert (block["label"], block["basis_source"], eq["at_open"]["label"]) == ("RESEARCH · APPROXIMATE", approx,
+                                                                              "RESEARCH · APPROXIMATE")

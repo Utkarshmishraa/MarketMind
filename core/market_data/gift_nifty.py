@@ -15,6 +15,9 @@ forecast until ``estimate.proven_after_sessions`` sessions are scored with a sta
 - Basis of session S = GIFT price nearest S's index close (INDEX.close; the read just before the close) - NIFTY's
   close of S (its last value at the first read after the official close, INDEX.official_close, and before the next
   pre-open). Implied open of the next session = GIFT now - that basis; gap % vs NIFTY's close.
+- Approximate basis (owner 5 Nov 2026): when no basis was recorded at the previous close, the live estimate (never the
+  scorer) uses GIFT's previous close as Kite reports it minus NIFTY's official close of that session (the last-session
+  close market-data serves), labelled APPROXIMATE_BASIS with a widened range (estimate.approximate_basis, UNCALIBRATED).
 - Scorer: after a session S opened, the latest estimate made before S's open is compared with NIFTY's actual open of
   S (error in points and %, direction hit). ``summary`` = n sessions, mean absolute error, direction hit rate.
 Session times come only from shared.session (the one session owner); IST throughout.
@@ -36,6 +39,9 @@ from shared.observability.sqlite_pool import pooled_connection
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "gift_nifty.yaml"
 RESEARCH, MEASURED = "RESEARCH", "MEASURED"
 ADVISORY = "Estimate from GIFT NIFTY (NSE IX); advisory only, never an order"
+RECORDED_BASIS = "NSE_CLOSE (GIFT read at the NSE close)"
+APPROXIMATE_BASIS = "KITE_PREVIOUS_CLOSE (approximate: not taken at the NSE close)"
+APPROXIMATE = "APPROXIMATE"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS gift_quotes (
@@ -272,21 +278,22 @@ def signed_pct(value: float, digits: int = 1) -> str:
 
 def line_text(est: dict) -> str:
     """'GIFT NIFTY implies open ~+0.6% (range +0.3..+0.9%, error ±0.3% from 12 sessions) · RESEARCH'."""
-    return f"GIFT NIFTY {short_text(est)} · {est['summary']['label']}"
+    return f"GIFT NIFTY {short_text(est)} · {est.get('label') or est['summary']['label']}"
 
 
 def short_text(est: dict) -> str:
-    """The strip's words: 'implies open ~+0.6% (range +0.3..+0.9%, error ±0.3% from 12 sessions)'."""
+    """The strip's words: 'implies open ~+0.6% (range +0.3..+0.9%, error ±0.3% from 12 sessions)'; an approximate basis
+    says so first and always shows its (widened) range."""
     gap, summ = est["implied_gap_pct"], est["summary"]
     rng = est.get("range_pct")
-    if summ["sessions"] == 0:
-        tail = "not scored yet"
-    elif rng:
-        tail = (f"range {signed_pct(rng[0])[:-1]}..{signed_pct(rng[1])}, error ±{summ['mean_abs_error_pct']:.1f}% "
-                f"from {summ['sessions']} sessions")
-    else:
-        tail = f"error ±{summ['mean_abs_error_pct']:.1f}% from {summ['sessions']} sessions"
-    return f"implies open ~{signed_pct(gap)} ({tail})"
+    approx = est.get("basis_source") == APPROXIMATE_BASIS
+    parts = []
+    if rng and (approx or summ["sessions"]):
+        parts.append(f"range {signed_pct(rng[0])[:-1]}..{signed_pct(rng[1])}")
+    parts.append("not scored yet" if summ["sessions"] == 0
+                 else f"error ±{summ['mean_abs_error_pct']:.1f}% from {summ['sessions']} sessions")
+    head = "approximate basis from Kite's previous GIFT close, not the NSE close; " if approx else ""
+    return f"implies open ~{signed_pct(gap)} ({head}{', '.join(parts)})"
 
 
 # ── store ────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -488,15 +495,38 @@ def take_score(store: GiftStore, session: date, now: datetime, actual_open: floa
     return row
 
 
+def approximate_basis(previous: date, live: dict | None, nifty_last: dict | None, cfg: dict) -> dict | None:
+    """The labelled fallback basis of ``previous`` (owner 5 Nov 2026), used only when none was recorded at its close:
+    GIFT's previous close as Kite reports it (the live quote's ohlc.close) minus NIFTY's official close of ``previous``
+    (``nifty_last``: market-data's last-session close {date, close}). None unless both are held, NIFTY's close is of
+    ``previous`` and the GIFT close passes the same sanity bound as a quote (instrument.max_gap_vs_nifty_pct)."""
+    value = (live or {}).get("live") or {}
+    gift_close, nifty_close = _num(value.get("kite_previous_close")), _num((nifty_last or {}).get("close"))
+    if not gift_close or not nifty_close or not value.get("tradingsymbol") \
+            or str((nifty_last or {}).get("date") or "") != previous.isoformat():
+        return None
+    limit = _num(cfg["instrument"].get("max_gap_vs_nifty_pct"))
+    if limit is not None and abs(gift_close / nifty_close - 1) * 100 > limit:
+        return None
+    return {"session": previous.isoformat(), "tradingsymbol": value["tradingsymbol"], "gift_at": None,
+            "gift_ltp": gift_close, "nifty_close": nifty_close, "basis": round(gift_close - nifty_close, 2),
+            "basis_source": APPROXIMATE_BASIS}
+
+
 def estimate_at(store: GiftStore, target: date, before: datetime | None, schedule=None,
-                max_age: timedelta | None = None) -> dict:
+                max_age: timedelta | None = None, fallback: dict | None = None) -> dict:
     """The estimate of ``target``'s open from the latest quote before ``before``: status OK with the figures, or a
-    status with its reason (NO_QUOTE, NO_BASIS, ROLLED, STALE)."""
+    status with its reason (NO_QUOTE, NO_BASIS, ROLLED, STALE). ``fallback`` (approximate_basis) answers only when no
+    basis was recorded for the previous session; the scorer never passes one."""
     previous = shared.session.previous_session(target, schedule=schedule)
     quote = store.latest(target, before)
     if quote is None:
         return {"status": "NO_QUOTE", "reason": f"no GIFT NIFTY quote recorded for the {target.isoformat()} open"}
     basis = store.basis(previous)
+    if basis is not None:
+        basis = {**basis, "basis_source": RECORDED_BASIS}
+    elif fallback is not None and fallback.get("session") == previous.isoformat():
+        basis = fallback
     if basis is None:
         return {"status": "NO_BASIS", "reason": f"no GIFT price at the {previous.isoformat()} NSE close (basis unknown)"}
     if basis["tradingsymbol"] != quote["tradingsymbol"]:
@@ -507,14 +537,17 @@ def estimate_at(store: GiftStore, target: date, before: datetime | None, schedul
         return {"status": "STALE", "reason": f"last GIFT NIFTY quote {at:%H:%M} IST is too old", "gift_at": quote["at"]}
     return {"status": "OK", "target_session": target.isoformat(), "previous_session": previous.isoformat(),
             "gift_at": quote["at"], "gift_ltp": quote["ltp"], "tradingsymbol": quote["tradingsymbol"],
-            "basis": basis["basis"], "previous_close": basis["nifty_close"],
+            "basis": basis["basis"], "basis_source": basis["basis_source"], "previous_close": basis["nifty_close"],
             "gift_change_pct": round((quote["ltp"] / basis["gift_ltp"] - 1) * 100, 3),
             **implied_open(quote["ltp"], basis["basis"], basis["nifty_close"])}
 
 
-def current_estimate(store: GiftStore, cfg: dict, now: datetime, schedule=None) -> dict:
+def current_estimate(store: GiftStore, cfg: dict, now: datetime, schedule=None, live: dict | None = None,
+                     nifty_last: dict | None = None) -> dict:
     """The one estimate every reader shows (strip, Dashboard, Trades): the next open's implied gap with its range and
-    the running score, labelled RESEARCH until proven. After the open (in session) it is history: status OPENED."""
+    the running score, labelled RESEARCH until proven. After the open (in session) it is history: status OPENED.
+    With no basis recorded at the previous close, ``live`` (GiftLive.read) + ``nifty_last`` give the approximate basis:
+    label '<label> · APPROXIMATE', range widened by estimate.approximate_basis."""
     now = now.astimezone(IST)
     summ = summarise(store.scores(), cfg)
     base = {"label": summ["label"], "summary": summ, "advisory": ADVISORY, "as_of": now.isoformat(timespec="seconds")}
@@ -522,7 +555,9 @@ def current_estimate(store: GiftStore, cfg: dict, now: datetime, schedule=None) 
     if target is None:
         return {**base, "status": "UNKNOWN_DAY", "reason": "the session schedule cannot say which open is next"}
     max_age = timedelta(minutes=float(cfg["estimate"]["quote_max_age_minutes"]))
-    est = estimate_at(store, target, now + timedelta(seconds=1), schedule, max_age)
+    previous = shared.session.previous_session(target, schedule=schedule)
+    fallback = approximate_basis(previous, live, nifty_last, cfg) if previous is not None else None
+    est = estimate_at(store, target, now + timedelta(seconds=1), schedule, max_age, fallback)
     out = {**base, **est, "target_session": target.isoformat()}
     latest = store.latest()
     if latest:   # the strip's GIFT price: the newest recorded quote, with its own time (shown even with no estimate)
@@ -531,8 +566,13 @@ def current_estimate(store: GiftStore, cfg: dict, now: datetime, schedule=None) 
     if est["status"] != "OK":
         return out
     mae = summ["mean_abs_error_pct"]
-    if mae is not None and summ["sessions"] >= int(cfg["estimate"]["range_after_sessions"]):
-        out["range_pct"] = [round(est["implied_gap_pct"] - mae, 3), round(est["implied_gap_pct"] + mae, 3)]
+    half = mae if mae is not None and summ["sessions"] >= int(cfg["estimate"]["range_after_sessions"]) else None
+    if est["basis_source"] == APPROXIMATE_BASIS:
+        wide = cfg["estimate"]["approximate_basis"]
+        half = float(wide["range_factor"]) * max(half or 0.0, float(wide["base_range_pct"]))
+        out["label"] = f"{summ['label']} · {APPROXIMATE}"
+    if half is not None:
+        out["range_pct"] = [round(est["implied_gap_pct"] - half, 3), round(est["implied_gap_pct"] + half, 3)]
     out["line"], out["short_line"] = line_text(out), short_text(out)
     return out
 
@@ -580,6 +620,7 @@ def live_view(quote: dict, contract: dict, reference: dict | None, cfg: dict, re
     return {"ltp": ltp, "tradingsymbol": contract["tradingsymbol"], "kind": contract.get("kind"),
             "change": change, "change_pct": round(change / ref * 100, 2) if change is not None else None,
             "reference": kind if ref else None, "reference_price": ref,
+            "kite_previous_close": _num((quote.get("ohlc") or {}).get("close")),
             "reference_at": reference["gift_at"] if reference is not None else None,
             "quote_time": moment.isoformat(timespec="seconds") if moment else None,
             "age_seconds": round(age) if age is not None else None,
@@ -640,10 +681,10 @@ def store_path(cache_dir: Path) -> Path:
 
 
 def status_view(store: GiftStore, cfg: dict, now: datetime, last: Recording | None,
-                live: dict | None = None) -> dict[str, Any]:
+                live: dict | None = None, nifty_last: dict | None = None) -> dict[str, Any]:
     """The route's answer: the estimate, the strip's live value (``live``: GiftLive.read) and the last recording's
-    outcome (why nothing is shown, in words)."""
-    out = {**current_estimate(store, cfg, now), **(live or {})}
+    outcome (why nothing is shown, in words). ``nifty_last``: NIFTY's last-session close for the approximate basis."""
+    out = {**current_estimate(store, cfg, now, live=live, nifty_last=nifty_last), **(live or {})}
     if last is not None:
         out["last_recording"] = {"status": last.status, "detail": last.detail}
     elif (kept := store.last_read()) is not None:    # after a restart: the last read kept in the store
@@ -652,6 +693,6 @@ def status_view(store: GiftStore, cfg: dict, now: datetime, last: Recording | No
     return out
 
 
-__all__ = ["GiftLive", "GiftMismatch", "GiftStore", "NOT_LOGGED_IN", "close_reference", "live_view", "Recording", "STARTUP", "current_estimate", "estimate_at",
+__all__ = ["APPROXIMATE_BASIS", "RECORDED_BASIS", "approximate_basis", "GiftLive", "GiftMismatch", "GiftStore", "NOT_LOGGED_IN", "close_reference", "live_view", "Recording", "STARTUP", "current_estimate", "estimate_at",
            "estimate_cutoff", "implied_open", "line_text", "load_config", "preopen_start", "record", "resolve_contract", "score", "status_view",
            "store_path", "summarise", "take_basis", "take_score", "target_session", "validate_quote"]

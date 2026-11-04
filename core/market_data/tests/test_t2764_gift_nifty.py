@@ -299,6 +299,61 @@ def test_gift_rides_the_indices_answer_live(tmp_path, monkeypatch):
     assert kite.calls[-1] == ["NSEIX:GIFT NIFTY", NIFTY]
 
 
+# ── owner 5 Nov 2026: the labelled approximate basis when nothing was recorded at the previous close ────────────────
+LIVE = {"live": {"ltp": 24341.0, "tradingsymbol": "GIFT NIFTY", "reference": "KITE_PREVIOUS_CLOSE",
+                 "reference_price": 23950.0, "kite_previous_close": 23950.0}, "live_error": None}
+NIFTY_LAST = {"date": "2026-11-04", "close": 23900.0}
+
+
+def _night_quote(store, ltp=24341.0, symbol="GIFT NIFTY"):
+    store.add_quote({"at": at(5, 1, 10).isoformat(), "target_session": "2026-11-05", "tradingsymbol": symbol,
+                     "instrument_token": 291849, "expiry": "", "ltp": ltp})
+
+
+def test_without_a_recorded_basis_the_approximate_one_is_used_and_labelled(tmp_path):
+    store = g.GiftStore(tmp_path / "gift.sqlite3")
+    _night_quote(store)
+    assert g.current_estimate(store, CFG, at(5, 1, 14))["status"] == "NO_BASIS"        # nothing held: no estimate
+    est = g.current_estimate(store, CFG, at(5, 1, 14), live=LIVE, nifty_last=NIFTY_LAST)
+    assert (est["status"], est["basis"], est["previous_close"]) == ("OK", 50.0, 23900.0)   # 23950 - 23900
+    assert est["implied_open"] == 24291.0 and est["basis_source"] == g.APPROXIMATE_BASIS
+    assert est["label"] == "RESEARCH · APPROXIMATE" and est["summary"]["label"] == "RESEARCH"
+    wide = CFG["estimate"]["approximate_basis"]          # no scored sessions: the base half-width, widened
+    half = wide["range_factor"] * wide["base_range_pct"]
+    assert est["range_pct"] == [round(est["implied_gap_pct"] - half, 3), round(est["implied_gap_pct"] + half, 3)]
+    assert "approximate basis" in est["short_line"] and "approximate basis" in est["line"]
+    assert est["line"].endswith("· RESEARCH · APPROXIMATE")
+    # NIFTY's close of another session, or a GIFT close that is not near NIFTY: no fallback
+    assert g.current_estimate(store, CFG, at(5, 1, 14), live=LIVE,
+                              nifty_last={"date": "2026-11-03", "close": 23900.0})["status"] == "NO_BASIS"
+    odd = {"live": {**LIVE["live"], "kite_previous_close": 10698.45}}
+    assert g.current_estimate(store, CFG, at(5, 1, 14), live=odd, nifty_last=NIFTY_LAST)["status"] == "NO_BASIS"
+
+
+def test_a_recorded_basis_is_preferred_over_the_approximate_one(tmp_path):
+    store = g.GiftStore(tmp_path / "gift.sqlite3")
+    _night_quote(store)
+    store.set_basis({"session": "2026-11-04", "tradingsymbol": "GIFT NIFTY", "gift_at": at(4, 15, 25).isoformat(),
+                     "gift_ltp": 23990.0, "nifty_close": 23900.0, "basis": 90.0, "recorded_at": at(4, 15, 40).isoformat()})
+    est = g.current_estimate(store, CFG, at(5, 1, 14), live=LIVE, nifty_last=NIFTY_LAST)
+    assert (est["basis"], est["basis_source"], est["label"]) == (90.0, g.RECORDED_BASIS, "RESEARCH")
+    assert "range_pct" not in est and "approximate" not in est["line"]
+
+
+def test_an_approximate_estimate_is_never_scored(tmp_path):
+    store = g.GiftStore(tmp_path / "gift.sqlite3")
+    _night_quote(store)       # the approximate estimate was shown before the open; the scorer has no recorded basis
+    assert g.current_estimate(store, CFG, at(5, 1, 14), live=LIVE, nifty_last=NIFTY_LAST)["status"] == "OK"
+    assert g.take_score(store, date(2026, 11, 5), at(5, 16, 0), 24300.0) is None and store.scores() == []
+
+
+def test_the_live_value_carries_kites_previous_close_for_the_fallback():
+    c = {"tradingsymbol": "GIFT NIFTY", "kind": "INDEX"}
+    q = {"last_price": 24341.0, "last_trade_time": "2026-11-05 01:13:58", "ohlc": {"close": 23950.0}}
+    v = g.live_view(q, c, {"gift_ltp": 23990.0, "gift_at": at(4, 15, 25).isoformat()}, CFG, at(5, 1, 14))
+    assert (v["reference"], v["kite_previous_close"]) == ("NSE_CLOSE", 23950.0)   # held even with an NSE-close reference
+
+
 def test_line_shows_the_range_and_error_once_scored():
     est = {"implied_gap_pct": 0.6, "range_pct": [0.3, 0.9],
            "summary": {"sessions": 12, "mean_abs_error_pct": 0.3, "label": "RESEARCH"}}

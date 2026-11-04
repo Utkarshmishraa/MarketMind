@@ -114,6 +114,7 @@ def attach(items: list[dict], estimate: dict, now: datetime, vols: dict | None =
     label = estimate.get("label") or "RESEARCH"
     block = {"status": estimate.get("status") or "UNAVAILABLE", "label": label, "line": estimate.get("line"),
              "reason": estimate.get("reason"), "target_session": estimate.get("target_session"),
+             "basis_source": estimate.get("basis_source"),
              "implied_gap_pct": estimate.get("implied_gap_pct"), "range_pct": estimate.get("range_pct"),
              "summary": estimate.get("summary"), "advisory": "advisory only, never an order",
              "rupees": None, "range_rupees": None, "legs_valued": 0, "legs_not_valued": 0}
