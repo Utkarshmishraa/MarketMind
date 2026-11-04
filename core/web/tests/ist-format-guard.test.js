@@ -13,6 +13,8 @@ const TARGETS = [
   '../components/alerts-global/AlertBox.jsx',
   '../components/personal/execution.js',
   '../components/settings/model.js',
+  '../components/system/storage-model.js',
+  '../components/system/SystemStatus.jsx',
 ];
 
 describe('T-960 client time formatting has one source', () => {

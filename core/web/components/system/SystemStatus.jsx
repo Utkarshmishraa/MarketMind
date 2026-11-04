@@ -19,6 +19,7 @@ import {useEffect, useState} from 'react';
 import {PageLayout, useDrawer} from '@/components/ui';
 import {KITE_LOGIN_PATH} from '@/lib/api-client';
 import {banFetchMessage, retryBanFetch} from '@/lib/ban-list';
+import {istClock} from '@/lib/ist-format';   // R11-29: the one IST clock
 import {useOpsBoard} from '@/hooks/useOpsBoard';
 import {useBatchHealth, useStorage} from '@/hooks/useSystem';
 import BanListPanel from '@/components/BanListPanel';
@@ -26,8 +27,6 @@ import {healthPlaced} from './system-screens';
 import {healthAreas, healthKpis, healthSummary, loginNotice, needsFixing} from './health-summary';
 import GlanceRows, {GlanceDot, LinkChips} from '@/components/ui/GlanceRows';
 import styles from './SystemScreens.module.css';
-
-const istHm = iso => (iso ? new Date(iso).toLocaleTimeString('en-IN', {hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata'}) : '');
 
 /** The ban-list fixes: one NSE fetch (refused within a minute of the last try), or paste NSE's list. */
 export function BanFixes({onDone}) {
@@ -109,7 +108,7 @@ const AREA_URGENCY = {trading: 'watch', automation: 'watch', safety: 'info', ai:
 
 /** The grid cards: Needs fixing (only when something does), then one card per area in the design's order. */
 export function healthCards({summary, areas, board, onBan}) {
-  const incidents = (board?.header?.incidents_today?.latest || []).map(l => ({...l, at: istHm(l.at)}));
+  const incidents = (board?.header?.incidents_today?.latest || []).map(l => ({...l, at: istClock(l.at)}));
   const fix = needsFixing(summary);
   const rows = (id, title, items) => <GlanceRows scope={`health-${id}`} label={title} rows={items.map(x => itemRow(x, onBan))} testId={`health-area-${id}`} />;
   return [
