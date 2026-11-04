@@ -5,6 +5,7 @@ import {describe, expect, it} from 'vitest';
 const files = [
   'system/AccountsView.jsx',   // T-1198: the Accounts part of the retired legacy Settings page
   'portfolio/PortfolioPage.jsx',
+  'personal/PersonalTrades.module.css',   // R11-33: its own palette copy is gone
 ];
 
 describe('T-1057 legacy screens use the shared palette', () => {
