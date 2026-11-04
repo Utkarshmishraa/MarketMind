@@ -240,6 +240,11 @@ Budgets in `core/config/ui/perf-budget.json` are enforced by the gate. Tests che
   expectancy after costs is negative; on a version mismatch the last complete negative figure still holds. Held cards
   are approvable with a written reason (`backtest/core/gate_store.py`, `gate_rules.py`).
 - **Alert review** (T-1343): nightly flaw tags per live alert with paper outcomes; board in Desk Review.
+- **Outcome intelligence** (T-2642, *merged, not yet live*): the nightly `outcome_records` job writes one record per
+  idea (lifecycle state, failure reasons, the signal-time facts copied from the idea store and the paper ledger row)
+  and the daily / weekly research summary into the paper-ledger file (`idea_outcome_records`, `research_summaries`);
+  `GET /api/ideas/performance*` serves the matrix (paper live, replay and modelled backtest kept apart) to Backtest ›
+  Paper. Review labels and reports only (`ideas/outcome_records.py`, `ideas/performance.py`).
 - **Test a day** (T-1383): a sealed sandbox (`backtest/sandbox`: no network, no subprocess, no live DB) runs the live
   engines on a recorded day.
 - **Automatic tuning with one-click approval** (T-1346): nightly candidate search, holdout scored once, forward paper
@@ -415,7 +420,7 @@ inventory test):
 | Web Next.js pages | 15 | — | web client views |
 | Web Next.js API | 0 pages | 12 across 9 route modules | same-origin controllers |
 | Server FastAPI | — | 116 declarations | Server |
-| Orchestrator FastAPI | — | 157 declarations | Orchestrator |
+| Orchestrator FastAPI | — | 160 declarations | Orchestrator |
 | Trade Tracker FastAPI | — | 30 declarations | Tracker |
 | Insight Data FastAPI | — | 38 declarations | Insight Data |
 
@@ -424,5 +429,5 @@ Waves: 1, the Settings credential save: Complete as part of the broker feature e
 DTOs.
 The migration remains incomplete: waves 3–6 are still open (portfolio and trades, market insight and charts, the
 remaining pages, the Python routers).
-The migration is complete only when all 15 pages and all 353 declared HTTP handlers are accounted for in their target
+The migration is complete only when all 15 pages and all 356 declared HTTP handlers are accounted for in their target
 layers.

@@ -4128,6 +4128,21 @@ settings:
     config_error_exit_codes:
     - 2
     require_output: true
+  - name: outcome_records
+    module: ideas.outcome_records
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 300
+    max_retries: 0
+    kite_heavy: false
+    config_error_exit_codes:
+    - 2
+    require_output: false
   - name: knowledge_refresh
     module: jobs.aiad_intake
     args:
@@ -4373,6 +4388,36 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'UNCALIBRATED: no primary source; chosen before any scoring and only changed through a recorded review (phase 2, T-1346).'
+- id: alerts.outcome_failure_cuts
+  group: alerts
+  source:
+    kind: yaml
+    file: core/config/alert_review.yaml
+    path: outcomes
+  default:
+    quick_stop_minutes: 30
+    false_breakout_max_mfe_r: 0.3
+    against_max_mfe_r: 0.1
+    follow_through_min_mfe_r: 0.5
+    stop_before_target_min_mfe_r: 0.5
+    min_reward_risk: 1.0
+    premium_chase_pct: 3.0
+    theta_hold_minutes: 120
+    iv_crush_pct: -10.0
+    wide_spread_pct: 2.0
+    stale_quote_seconds: 60
+    slippage_r: 0.1
+    late_trigger_minutes: 30
+  label: Nightly failure-reason cuts
+  meaning: 'T-2642 (owner mandate Part 4.3 + 6): the cuts the nightly outcome records use to say why an idea lost or never worked (false breakout, no follow-through, entry too late, market against, choppy market, poor reward/risk, premium too high, theta decay, IV crush, wide spread, poor liquidity, stale quote, slippage, stop before target, wrong regime, data gap, missed). Review labels only: nothing is gated, sized, routed or silenced by them and no live rule reads them; several reasons per idea are allowed.'
+  unit: mixed (minutes, R, ratio, percent, seconds)
+  range: 'minutes 5-300, R 0.05-2, ratio 0.5-3, percent -50-20, seconds 10-600'
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'UNCALIBRATED: no primary source; chosen before any scoring from the 2 Nov 2026 alerts-vs-trades review cases.'
 - id: alerts.held_track_promotion
   group: alerts
   source:
@@ -7556,6 +7601,10 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/alert_review.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
+  - {file: core/ideas/outcome_records.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"],
+     reason: "T-2642: the batch runner's configuration-error exit code (config/batches.yaml config_error_exit_codes)"}
+  - {file: core/ideas/performance.py, class: DISPLAY, names: ["TOP_N", "EARLIER_SESSIONS"],
+     reason: "T-2642: how many rows the research summary lists and how many earlier stored sessions the daily summary compares with; report layout, never a trading value"}
   - {file: core/ideas/alerts/config.py, class: OPERATIONS, names: ["SAFE_TTL_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/alerts/model.py, class: PROTOCOL, names: ["RANK"],

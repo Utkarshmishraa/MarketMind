@@ -114,6 +114,7 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `paper_replay` | `ideas.paper_replay` | close + 30 min | trading days | each | 5 min | - |
 | `family_ladder` | `ideas.family_ladder` | close + 30 min | trading days | latest | 5 min | - |
 | `alert_review` | `ideas.alert_review` | close + 30 min | trading days | each | 5 min | - |
+| `outcome_records` | `ideas.outcome_records` | close + 30 min | trading days | each | 5 min | - |
 | `knowledge_refresh` | `jobs.aiad_intake` | close + 30 min | trading days | latest | 15 min | - |
 | `news_summaries` | `jobs.aiad_intake` | close + 30 min | trading days | latest | 15 min | - |
 | `budget_report` | `ideas.budget_report` | close + 30 min | trading days | each | 5 min | - |

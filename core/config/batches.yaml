@@ -361,6 +361,22 @@ jobs:
     config_error_exit_codes: [2]              # idea database not found / config/alert_review.yaml unreadable
     require_output: true
 
+  - name: outcome_records
+    # T-2642 (owner mandate Part 4.3 + 6): one outcome record per idea of the session (lifecycle state, failure
+    # reasons, the signal-time facts copied from the idea store, the paper ledger row above) and the daily + weekly
+    # research summary (ideas/outcome_records.py, ideas/performance.py), into the paper-ledger file. Review labels and
+    # reports only, never a rule change or an order. Local data only, no Kite call. Read by GET /api/ideas/performance*.
+    module: ideas.outcome_records
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 300                      # local reads, seconds in practice
+    max_retries: 0                            # a transient failure is retried by later passes (T-930 back-off)
+    kite_heavy: false
+    config_error_exit_codes: [2]              # idea database not found / config/alert_review.yaml outcomes unreadable
+    require_output: false                     # a session with no idea is a normal result
+
   - name: knowledge_refresh
     # T-2143 (owner 29 Oct: "RAG is not visible and not used"): AIAD's knowledge index refresh (POST
     # http://ai:8766/v1/knowledge/refresh with the AIAD client token): repairs and merges the search index, drops

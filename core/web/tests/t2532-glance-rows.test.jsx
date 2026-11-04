@@ -37,6 +37,7 @@ vi.mock('@/hooks/useAiModel', () => ({useAiModel: () => read(F.model), useStartA
 vi.mock('@/hooks/useBacktest', () => ({useBacktestFamilies: () => read(F.families), useStrategyRegister: () => read(F.register)}));
 vi.mock('@/hooks/usePaperLedger', () => ({usePaperLedger: () => read(F.paper)}));
 vi.mock('@/hooks/useOutsideCalls', () => ({useOutsideCalls: () => read(F.outside)}));
+vi.mock('@/hooks/usePerformance', () => ({usePerformance: () => read(F.performance), useResearchSummary: () => read(F.summary)}));   // T-2642
 vi.mock('@/hooks/useTestMode', () => ({useTestMode: () => ({status: null})}));
 vi.mock('@/hooks/useUserStrategies', () => ({useStrategyCatalogue: () => read(F.catalogue), useUserStrategies: () => read(F.strategies),
   useUserStrategyResults: () => read(F.runs), useSaveStrategy: () => ({mutateAsync: async () => ({}), isPending: false, error: null}),
@@ -114,6 +115,20 @@ const side = {calls: 899, entered: 899, t1_first: 365, stop_first: 267, expired:
   net_rupees_1_lot_average: -141.6, priced: 514, score: {status: 'OK', n: 820, min_n: 30, hits: 365, hit_rate: 0.4451, hit_rate_ci: [0.41, 0.48],
     ci_level: 0.95, break_even_after_costs: 0.6357, expectancy_r: {mean: -0.1064}}};
 F.outside = {status: 'OK', weeks: 4, since: '2026-10-02', sources: [{...side, source: 'Telegram'}], calls: [], marketmind: {live: side, held: null}};
+// T-2642: the Performance section (one judged and one small idea type, a check comparison, a weekly summary)
+const prow = (family, status, closed) => ({family, side: 'BUY', kind: 'OPTION', status, signals: closed + 9, triggered: closed + 2, closed,
+  wins: Math.round(closed / 2), losses: closed - Math.round(closed / 2), win_rate: status === 'OK' ? 0.45 : null, break_even_win_rate: 0.44,
+  expectancy_r: status === 'OK' ? 0.12 : null, expectancy_r_ci: status === 'OK' ? [-0.05, 0.3] : null, profit_factor: status === 'OK' ? 1.2 : null,
+  max_drawdown_r: 4.5, max_drawdown_session_r: 3, cost_r_sum: 2.1, net_r_sum: 3.7, sample: status === 'OK' ? 'enough to judge' : 'too few to judge (n=4, needs 30)',
+  by_regime: {RANGE: {closed: 10, expectancy_r: null}}});
+F.performance = {status: 'OK', note: 'Decision support only.', blocks: {PAPER_LIVE: {by_type: [prow('STAGED_BREAKOUT', 'OK', 31), prow('STAGED_BREAKDOWN', 'INSUFFICIENT_SAMPLE', 4)],
+  incremental: [{family: 'ALL', confirmation: 'loss_filter:market_agrees', base: {n: 35, mean_net_r: 0.05}, passed: {n: 31, mean_net_r: 0.2},
+    failed: {n: 4, mean_net_r: null, sample: 'too few to judge (n=4, needs 30)'}, delta_mean_net_r: 0.15}]},
+  REPLAY: {status: 'UNAVAILABLE', reason: 'no REPLAY run stored'}, MODELLED_BACKTEST: {status: 'OK', families: [{}]}}};
+F.summary = {status: 'OK', kind: 'daily', period: '2026-10-30', ideas: 40, overall: {closed: 12}, counts_by_stage: {STOP_HIT: 6, TARGET_HIT: 2},
+  top_types: [], top_types_note: 'no idea type has 30 closed paper ideas yet: too few to judge',
+  top_failures: [{code: 'FALSE_BREAKOUT', plain: 'false breakout: stopped soon after the entry, never really in favour', count: 3}],
+  regime_failures: {RANGE: {losses: 4}}, drift: [], changes: {improved: [], deteriorated: []}};
 F.flaws = {status: 'OK', label: 'PAPER / SIMULATED', sessions: ['2026-10-26', '2026-10-30'], chains: 100,
   multiple_comparisons: 'Thirteen flaws are tested at once, so one of them may look real by chance alone.', note: 'Recorded sessions only; nothing changes a live rule.',
   tags: [{tag: 'WICK_ACTIVATION', kind: 'TUNABLE', meaning: 'the entry bar only poked through the recent range and closed back inside it',
