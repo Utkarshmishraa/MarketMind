@@ -74,7 +74,7 @@ FAILURES = {
     "ENTRY_TOO_LATE": "entry too late: the trigger came long after the level was crossed",
     "MARKET_MOVED_AGAINST": "the market moved against the idea at once",
     "CHOPPY_RANGE": "choppy / range-bound market",
-    "POOR_REWARD_RISK": "poor reward/risk at the signal",
+    "POOR_REWARD_RISK": "poor reward to risk at the signal (target 1 too close for the stop)",
     "PREMIUM_TOO_HIGH": "premium too high: the paper fill was well above the card's entry",
     "THETA_DECAY": "theta decay: an option held a long time without moving, closed at a loss",
     "IV_CRUSH": "implied volatility fell after the entry",
