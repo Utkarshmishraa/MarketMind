@@ -3,14 +3,14 @@ recomputed): option legs from delta + gamma, futures and equity from the gap at 
 range, RESEARCH labels, and no line when the estimate is not OK. Fixed clock, fake transport, no network."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 
 import httpx
 
 from shared.contracts import option_facts
+from shared.contracts.session_date import IST
 from trades import at_open
 
-IST = timezone(timedelta(hours=5, minutes=30))
 NOW = datetime(2026, 11, 4, 20, 0, tzinfo=IST)
 EST = {"status": "OK", "label": "RESEARCH", "implied_gap_pct": 0.6, "range_pct": [0.3, 0.9],
        "line": "GIFT NIFTY implies open ~+0.6% · RESEARCH", "target_session": "2026-11-05",

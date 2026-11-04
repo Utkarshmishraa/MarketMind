@@ -21,14 +21,14 @@ from __future__ import annotations
 import math
 import threading
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import shared.session
+from shared.contracts.session_date import IST   # the one IST zone
 from shared.observability.sqlite_pool import pooled_connection
 
-IST = timezone(timedelta(hours=5, minutes=30))
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "gift_nifty.yaml"
 RESEARCH, MEASURED = "RESEARCH", "MEASURED"
 ADVISORY = "Estimate from GIFT NIFTY (NSE IX); advisory only, never an order"

@@ -422,12 +422,12 @@ inventory test):
 | Server FastAPI | — | 116 declarations | Server |
 | Orchestrator FastAPI | — | 165 declarations | Orchestrator |
 | Trade Tracker FastAPI | — | 30 declarations | Tracker |
-| Insight Data FastAPI | — | 38 declarations | Insight Data |
+| Insight Data FastAPI | — | 40 declarations | Insight Data |
 
 Waves: 1, the Settings credential save: Complete as part of the broker feature extraction.
 2, broker and account routes: All 10 route modules delegate to a shared controller and server service with response
 DTOs.
 The migration remains incomplete: waves 3–6 are still open (portfolio and trades, market insight and charts, the
 remaining pages, the Python routers).
-The migration is complete only when all 15 pages and all 361 declared HTTP handlers are accounted for in their target
+The migration is complete only when all 15 pages and all 363 declared HTTP handlers are accounted for in their target
 layers.

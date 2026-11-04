@@ -3,13 +3,13 @@ Fixed data, a fixed clock (IST instants passed in) and a fake Kite client: no ne
 from __future__ import annotations
 
 import asyncio
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime
 
 import pytest
 
 from market_data import gift_nifty as g
 
-IST = timezone(timedelta(hours=5, minutes=30))
+IST = g.IST
 CFG = g.load_config()
 NIFTY = "NSE:NIFTY 50"
 
