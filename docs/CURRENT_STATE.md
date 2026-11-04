@@ -26,7 +26,7 @@
 - 5 Nov 00:14 IST · `9b077229` · deployed, check passed · T-1154, T-2684, T-2700, T-2701, T-2702, T-2703, T-2704, T-2705, T-2706, T-2707, T-2708, T-2709, T-2711, T-2712, T-2713, T-2714, T-2715, T-2716, T-2717, T-2718, T-2719, T-2720, T-2721, T-2722, T-2723, T-2724, T-2725, T-2726, T-2727, T-2728, T-2729, T-2730, T-2731, T-2732, T-2733, T-2735, T-2736, T-2753, T-2754, T-2762, T-2764, T-2765, T-2768
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (76):
+**Open P0/P1 tickets** (77):
 
 - T-1514 P0 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-1121 P1 (in review): a MarketMind page leaks memory in Chrome: one tab grew to 14.9 GB over a trading day (RAM 29.3/31.4 GB, the w…
@@ -53,14 +53,14 @@
 - T-2306 P1 (in review): KT-2 Local development from VS Code: one-click local copy (localhost:3000) with recorded/replay data, debug c…
 - T-2307 P1 (in progress): Playwright to a small browser-only set (owner approved 29 Oct): ~30-40 specs for real-browser behaviour, the…
 - T-2316 P1 (in review): [perf] read risk-day over budget
-- … and 51 more (Development page)
+- … and 52 more (Development page)
 
 **Waits on the owner** (2; the Development page's Needs you rule):
 
 - T-2075 (in review): Phone: Desk Watching keeps price and state readable
 - T-1547 (in review): Verify by hand in a browser: market-rule sources the automated fetch could not read (BSE notices, SEBI PDF, C…
 
-**In-session checks pending** (136; open tickets whose notes say Monday or in session):
+**In-session checks pending** (137; open tickets whose notes say Monday or in session):
 
 - T-1002 (in review): A background loop that fails continuously raises one clear incident, and warnings show the error type
 - T-1005 (in review): One alert per trade: merge idea and own-position alerts for the same instrument
@@ -87,7 +87,7 @@
 - T-1514 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-1519 (in review): System: a failing service shows what to do and a safe Restart button
 - T-1552 (in review): Stage 3: lease idea/position option contracts into the stream so their minute bars come from the engine
-- … and 111 more (Development page)
+- … and 112 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
