@@ -22,8 +22,10 @@ safety: the hourly in-session safety copy from the live volumes (mounted read-on
   databases. Live append-only files (quote tapes, session logs, today's bars) changed since --since are copied
   append-safe: the bytes present when the copy starts, cut back to the last complete line for line-based formats.
   Writes <dest>/<YYYYMMDD-HHMM>/<volume>/..., report.json and COMPLETE last; keeps the newest --keep complete copies.
-  A database is never read immutable here (T-2441): one that cannot be opened read-only with locks is SKIPPED with its
-  reason in report.json (skipped_databases, problems) and the run is not ok. Only migrate (stack stopped) may.
+  A database is never read immutable here (T-2441): one that cannot be opened read-only with locks (a WAL database
+  with no -wal/-shm: no service holds it open) is byte-copied only when provably unchanged during the copy
+  (stable_copy; report.json stable_copies), otherwise SKIPPED with its reason in report.json (skipped_databases,
+  problems) and the run is not ok. Only migrate (stack stopped) may read immutable.
 
 Secrets are never copied (the snapshot tool's name patterns: Kite env files, session.env, tokens, keys). Exit codes:
 0 ok, 1 verification failed, 2 usage/IO error, 3 refused (target not empty).
@@ -156,6 +158,51 @@ def backup_sqlite(src: Path, dst: Path, keep_wal: bool, offline: bool = False) -
     finally:
         target.close()
         source.close()
+
+
+def _side_files(path: Path) -> bool:
+    return any(Path(str(path) + suffix).exists() for suffix in SIDE_FILES)
+
+
+def _fingerprint(path: Path) -> tuple[int, int]:
+    st = path.stat()
+    return st.st_size, st.st_mtime_ns
+
+
+def stable_copy(src: Path, stage: Path, tries: int = 3) -> Path | None:
+    """T-2441 follow-up (2-4 Nov 2026: every hourly safety copy of all three session days failed on the same three
+    databases, aiad.sqlite3, news.sqlite3 and instrument_master.sqlite3: WAL databases whose service had no connection
+    open, so no -wal/-shm existed and the read-only mount could not take a lock). Their main file is then complete and
+    nothing is writing it: a writer first creates the -wal (or -journal), and only a checkpoint from that -wal writes the
+    main file. The bytes are copied into a staging file and kept ONLY when no side file existed before or after and the
+    main file's size and modification time did not change during the copy; otherwise tried again, and None after
+    `tries` (the caller SKIPS it as before). Never an immutable read of the live file; the staged copy is checked by
+    PRAGMA integrity_check after its backup."""
+    for _ in range(max(1, tries)):
+        if _side_files(src):
+            return None
+        before = _fingerprint(src)
+        stage.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, stage)
+        if not _side_files(src) and _fingerprint(src) == before and stage.stat().st_size == before[0]:
+            return stage
+    stage.unlink(missing_ok=True)
+    return None
+
+
+def backup_staged(stage: Path, dst: Path) -> None:
+    """The safety copy's one self-contained file from a stable staged copy (stable_copy), then the stage is removed."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    source = sqlite3.connect(stage)
+    target = sqlite3.connect(dst)
+    try:
+        source.backup(target, pages=-1)
+        target.execute("PRAGMA journal_mode = DELETE")
+    finally:
+        target.close()
+        source.close()
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        Path(str(stage) + suffix).unlink(missing_ok=True)
 
 
 def copy_append_safe(src: Path, dst: Path) -> int:
@@ -381,10 +428,15 @@ def safety(root: Path, dest: Path, keep: int = 3, since: float | None = None, db
                     try:
                         backup_sqlite(s, d, keep_wal=False)    # in session: never immutable (T-2441)
                     except NotReadableLive as exc:
-                        # SKIPPED, said in the result and failing the run (no COMPLETE): never a torn copy, never ok
-                        report["skipped_databases"].append({"path": full, "reason": str(exc)})
-                        report["problems"].append(f"{full}: SKIPPED: {exc}")
-                        continue
+                        staged = stable_copy(s, out / STAGE / vol.name / rel)
+                        if staged is None:
+                            # SKIPPED, said in the result and failing the run (no COMPLETE): never a torn copy, never ok
+                            reason = f"{exc}; and it changed during a byte copy"
+                            report["skipped_databases"].append({"path": full, "reason": reason})
+                            report["problems"].append(f"{full}: SKIPPED: {reason}")
+                            continue
+                        backup_staged(staged, d)
+                        report.setdefault("stable_copies", []).append(full)
                     facts = db_facts(d)
                     if facts["integrity"] != "ok":
                         report["problems"].append(f"{full}: integrity of the copy {facts['integrity']!r}")
@@ -396,6 +448,7 @@ def safety(root: Path, dest: Path, keep: int = 3, since: float | None = None, db
             except (OSError, sqlite3.Error) as exc:
                 report["problems"].append(f"{full}: {type(exc).__name__}: {exc}")
         report["volumes"][vol.name] = done
+    shutil.rmtree(out / STAGE, ignore_errors=True)
     report["seconds"] = round(time.monotonic() - started, 1)
     report["ok"] = not report["problems"]
     (out / "report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")

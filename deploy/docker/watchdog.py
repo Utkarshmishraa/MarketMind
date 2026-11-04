@@ -1081,9 +1081,22 @@ def inspect_project() -> list[dict] | None:
     except (OSError, subprocess.SubprocessError):
         return None
     try:
-        return json.loads(out.stdout) if out.stdout.strip() else ([] if out.returncode == 0 else None)
+        rows = json.loads(out.stdout) if out.stdout.strip() else ([] if out.returncode == 0 else None)
     except ValueError:
         return None
+    return None if rows is None else compose_made(rows)
+
+
+# 4 Nov 2026 21:35 IST: an agent's ad-hoc `docker run --rm marketmind/jobs:prod` (a backtest variant) cleared the
+# night's resting marker and read as "jobs recreated" + "ai container missing": compose bakes the project and service
+# labels into the IMAGE, so every container of that image matches the project filter. Only compose stamps a container
+# with its container-number (and config-hash); a plain `docker run` of the image has neither.
+COMPOSE_MADE_LABEL = "com.docker.compose.container-number"
+
+
+def compose_made(inspect: list[dict]) -> list[dict]:
+    """The `docker inspect` rows of containers Docker Compose created (services and `compose run` one-offs)."""
+    return [c for c in inspect or [] if COMPOSE_MADE_LABEL in ((c.get("Config") or {}).get("Labels") or {})]
 
 
 def diagnose(name: str, diag_dir: Path, stamp: str, *, docker=None, sleep=time.sleep) -> Path:

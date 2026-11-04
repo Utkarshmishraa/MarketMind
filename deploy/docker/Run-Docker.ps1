@@ -134,10 +134,12 @@ if ($Action -eq 'feed-up') {
 }
 if ($Action -eq 'feed-up' -and $Stack -eq 'prod') {
     # T-2123: the collector changes only outside the change freeze, through `mm deploy collector`; no -AllowInSession
-    # override. A stopped collector may be STARTED (-StartOnly: same image, nothing to interrupt) any time.
+    # override. -StartOnly never changes a running collector (it starts a stopped one from the same image, or does
+    # nothing), so it is allowed any time. 4 Nov 08:38 IST: refusing it for a running collector made `mm start` report
+    # "collector start FAILED" while the collector ran healthy on its recorded image.
     . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
     $feedHold = Get-ChangeFreezeHold -Now $Now
-    if ($feedHold.Held -and -not ($StartOnly -and -not $FeedRunning)) {
+    if ($feedHold.Held -and -not $StartOnly) {
         throw "T-2123: the collector is not changed $($feedHold.Start)-$($feedHold.End) IST on trading day $($feedHold.Day) (no override); deploy it after $($feedHold.End) IST: scripts\mm.ps1 deploy collector <sha>"
     }
 }
