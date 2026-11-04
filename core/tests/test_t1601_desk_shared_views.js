@@ -29,14 +29,12 @@ test('Review views: results by day, why no alert, flaws, alert history, and watc
   // T-2532: the status on the face is short; the span and the repeats rule are its tooltip
   assert.equal(flaws.status, 'PAPER · 5 alerts');
   assert.equal(flaws.statusTitle, 'PAPER · 2026-10-21 · 5 alerts (repeats counted once)');
-  const cards = flaws.blocks[0];
-  assert.equal(cards.testid, 'flaw-cards');
-  assert.deepEqual(cards.items.map(c => c.testid), ['flaw-WICK_ACTIVATION', 'flaw-candidates']);
-  assert.deepEqual(cards.items[0].tag, ['tunable', 'info']);
-  // T-2532: one glance block per flaw; why an alert could not be checked is the 'Could not check' row's drawer list
-  assert.equal(cards.items[0].blocks[0].t, 'glance');
-  assert.deepEqual(cards.items[0].blocks[0].rows.find(r => r.k === 'unavailable').items, ['2 × r']);
-  assert.equal(R.flawsView({status: 'EMPTY', reason: 'none yet'}).blocks[0].text, 'Not available yet: none yet');
+  // owner 5 Nov: one compact row per flaw (no tall card); why an alert could not be checked is the row's tooltip
+  assert.deepEqual(flaws.rows.map(r => r.testid), ['flaw-WICK_ACTIVATION']);
+  assert.equal(flaws.rows[0].kind, 'tunable');
+  assert.equal(flaws.rows[0].verdict.key, 'NONE');
+  assert.equal(flaws.rows[0].uncheckedTitle, '2 × r');
+  assert.equal(R.flawsView({status: 'EMPTY', reason: 'none yet'}).empty, 'Not available yet: none yet');
   const al = R.alertsView({count: 1, by_tier: {critical: 1}, items: [{event_at: '2026-10-16T11:29:00+05:30', tier: 'critical', event_type: 'STOP_HIT', tradingsymbol: 'X', shown: true, capped: true, summary: 's'}]}, 10);
   assert.equal(al.capText, 'Alerts/day cap: 10 (change it in the ? menu; your own-trade alerts are never capped)');
   // Part 9: the last cell opens the alert on Charts at its time (the one alert link)

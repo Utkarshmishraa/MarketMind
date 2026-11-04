@@ -20,7 +20,7 @@
   const isNum = v => typeof v === 'number' && Number.isFinite(v);
   // T-2507 wave 1 (audit M5): the shared number formats (lib/ui-core/money.js: half up and binary-safe, 262.725 -> 262.73;
   // the true minus sign; "—" for a missing value), no local copies
-  const {sentenceMoney, signedNumber} = require('../ui-core/money.js');
+  const {sentenceMoney, signedNumber, percentOf} = require('../ui-core/money.js');
   const {sessionStep} = require('../market-calendar.js');
   const {alertChartHref} = require('../alert-chart-link.js');   // Part 9: the one alert -> Charts link
   // T-2642 Part 8: TEST rows are recorded sessions replayed: the one vocabulary's label (lib/ui-core/provenance.js)
@@ -187,7 +187,6 @@
   // 1 before the stop. The verdict is the server's (ideas/alert_review.py effects: a two-proportion test, Holm across
   // the testable flaws): "hurts" / "helps" with the point difference, "no clear effect", or "too few to tell" (no
   // difference shown when a side is below the minimum sample).
-  const pct = v => `${Math.round(v * 100)}%`;
   const VERDICTS = Object.freeze({
     HURTS: {rank: 0, tone: 'act', text: e => `hurts · ${signedNumber(Math.round(e.diff_pts), 0, ' pts')}`},
     NO_CLEAR_EFFECT: {rank: 1, tone: 'mute', text: () => 'no clear effect'},
@@ -205,7 +204,7 @@
     const both = x.tagged?.status === 'OK' && x.untagged?.status === 'OK';
     const short = c => (!c || !c.n ? 'none decided' : `${c.n} decided`);
     // two short parts (a card face holds at most layout.json glanceWords words an element): "hit target 1: 30%" "vs 43% without it"
-    const compare = both ? [`hit target 1: ${pct(x.tagged.hit_rate)}`, `vs ${pct(x.untagged.hit_rate)} without it`]
+    const compare = both ? [`hit target 1: ${percentOf(x.tagged.hit_rate)}`, `vs ${percentOf(x.untagged.hit_rate)} without it`]
       : [x.tagged?.status !== 'OK' ? `with it: ${short(x.tagged)}` : `without it: ${short(x.untagged)}`, 'too few to compare'];
     const verdictTitle = key === 'HURTS' || key === 'HELPS' ? `A real difference after allowing for many flaws tested at once (${e.basis}). It goes with the result; that does not prove it causes it.`
       : key === 'NO_CLEAR_EFFECT' ? `${signedNumber(e.diff_pts, 1, ' points')}: within what chance gives after allowing for many flaws tested at once (${e.basis}).`
