@@ -55,9 +55,10 @@
 - T-2762 P1 (in review): Confirmation groups (mandate 4.1-4.2): 7 groups, one vote each, stored at signal time, trend-contradiction wa…
 - … and 29 more (Development page)
 
-**Waits on the owner** (2; the Development page's Needs you rule):
+**Waits on the owner** (3; the Development page's Needs you rule):
 
 - T-2668 (blocked): Local AI model stays loaded all session: Ollama llama-server holds 7.8 GB RAM from 09:30 (host 24.7 of 31.4 G…
+- T-2873 (blocked): Backtest family board: add the owner go-live switch (off by default) beside each family's readiness
 - T-2917 (in review): Ideas memory grows ~0.17 GB/h all session (1.03 GB 09:39 -> 1.5 GB 12:37); gc.freeze hit its 24 cap by 12:00…
 
 **In-session checks pending** (46; open tickets whose notes say Monday or in session):
