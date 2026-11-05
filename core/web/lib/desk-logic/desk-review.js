@@ -137,8 +137,16 @@
     // T-2920 (follow-up of T-2913, owner 5 Nov 12:40: "37 ideas vs 63 held back" did not add up): the row reads
     // setups found = alerted + held back + waiting (the server's fields); an answer without them shows "—", never a sum
     const count = v => (typeof v === 'number' && Number.isFinite(v) ? String(v) : '—');
+    // T-2951: the same counts per asset lane first (the server's by_lane; index options first), so index ideas are never
+    // buried among stock options; an answer without by_lane shows no lane table
+    const LANE_ORDER = ['INDEX_OPTION', 'STOCK_OPTION', 'STOCK', 'OTHER'];
+    const lanes = d.by_lane && typeof d.by_lane === 'object' ? LANE_ORDER.filter(k => d.by_lane[k]).map(k => [k, d.by_lane[k]]) : [];
+    const laneBlock = lanes.length ? [{t: 'table', testid: 'why-quiet-lanes', head: true,
+      headers: ['Asset', 'Setups found', 'Alerted', 'Held back', 'Waiting for entry'],
+      rowData: lanes.map(([k]) => ({lane: k})),
+      rows: lanes.map(([, l]) => [String(l.label || '').replace(/^./, c => c.toUpperCase()), count(l.setups), count(l.alerted), count(l.held), count(l.waiting)])}] : [];
     return {status: `Session ${d.session || day} · updated ${F.istClock(d.as_of)} IST · ${d.basis || ''}`,
-      blocks: rows.length ? [{t: 'table', testid: 'why-quiet', head: true,
+      blocks: rows.length ? [...laneBlock, {t: 'table', testid: 'why-quiet', head: true,
         headers: ['Idea family', 'Setups found', 'Alerted', 'Held back', 'Waiting for entry', 'Backtest gate', 'Why'],
         rowData: rows.map(r => ({family: r.family})), rows: rows.map(r => [F.words(r.family), count(r.setups), String(r.alerted || 0), String(r.held || 0),
           count(r.waiting), r.gate_text || gateText(r.gate), r.verdict || ''])}]

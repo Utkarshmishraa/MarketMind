@@ -55,7 +55,8 @@ describe('T-2009 the Desk list in two sections, Options then Stocks (equity)', (
     expect(R.assetOf({segment: 'FNO'})).toBe('option');
     expect(R.assetOf({segment: 'STOCK'})).toBe('stock');
     expect(R.assetOf({segment: 'equity'})).toBe('stock');
-    expect(R.ASSET_SECTIONS.map(s => [s.id, s.title, s.label])).toEqual([['option', 'Options', 'Option'], ['stock', 'Stocks (equity)', 'Stock']]);
+    // T-2951: index options are their own first section (the server's asset_lane), stock options next
+    expect(R.ASSET_SECTIONS.map(s => [s.id, s.title, s.label])).toEqual([['index', 'Index options', 'Index option'], ['option', 'Stock options', 'Option'], ['stock', 'Stocks (equity)', 'Stock']]);
     const desk = R.buildDesk(MIXED, {now: NOW});
     const pe = desk.lanes.flatMap(l => l.rows).find(r => r.ideaId === 'I-O2');
     expect(R.assetOf(pe)).toBe('option');
@@ -63,8 +64,9 @@ describe('T-2009 the Desk list in two sections, Options then Stocks (equity)', (
 
   it('both sections hold every lane in the same order with their own counts, and no lane keeps per-lane groups', () => {
     const desk = R.buildDesk(MIXED, {now: NOW});
-    const [opt, stk] = R.assetSections(desk.lanes);
-    expect([opt.id, stk.id]).toEqual(['option', 'stock']);
+    const [idx, opt, stk] = R.assetSections(desk.lanes);
+    expect([idx.id, opt.id, stk.id]).toEqual(['index', 'option', 'stock']);
+    expect(idx.total).toBe(0);   // no fixture row carries asset_lane INDEX_OPTION (T-2951 has its own test)
     expect(opt.lanes.map(l => l.id)).toEqual(desk.lanes.map(l => l.id));
     expect(stk.lanes.map(l => l.id)).toEqual(desk.lanes.map(l => l.id));
     for (const l of desk.lanes) {
@@ -81,9 +83,9 @@ describe('T-2009 the Desk list in two sections, Options then Stocks (equity)', (
     expect(sectionLane(stk, 'decide').rows.map(r => r.ideaId)).toEqual(['I-S1']);
     expect([opt.total, stk.total]).toEqual([3, 3]);
     // an empty lane says so in one line: the section's own line when the lane has rows elsewhere, else the lane's line
-    expect(sectionLane(opt, 'watch').empty).toBe('No option rows here.');   // B2: the waiting stock idea is in this lane
+    expect(sectionLane(opt, 'watch').empty).toBe('No stock option rows here.');   // B2: the waiting stock idea is in this lane
     const onlyOption = R.assetSections([{...lane(desk, 'decide'), rows: lane(desk, 'decide').rows.filter(r => R.assetOf(r) === 'option')}]);
-    expect(onlyOption[1].lanes[0].empty).toBe('No stock rows here.');
+    expect(onlyOption[2].lanes[0].empty).toBe('No stock rows here.');
   });
 
   it('an approved stock idea waiting for your buy is a Stock row on NSE', () => {

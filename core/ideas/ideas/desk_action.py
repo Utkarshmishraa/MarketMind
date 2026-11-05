@@ -80,6 +80,30 @@ def kind_of(item: dict) -> str:
     return kind
 
 
+# T-2951 (T-2737 owner-vs-system study 5 Nov: 19 index option ideas among 824 stock-option ideas in 1,853 records, and
+# the owner's profit came from NIFTY): every Desk row says its asset lane, so index option ideas get their own group in
+# the Desk list and their own why-none counts and are never buried under stock options.
+INDEX_OPTION, STOCK_OPTION, STOCK, OTHER = "INDEX_OPTION", "STOCK_OPTION", "STOCK", "OTHER"
+ASSET_LANES = (INDEX_OPTION, STOCK_OPTION, STOCK, OTHER)
+ASSET_LANE_WORDS = {INDEX_OPTION: "index options", STOCK_OPTION: "stock options", STOCK: "stocks", OTHER: "other"}
+
+
+def asset_lane(item: dict) -> str:
+    """INDEX_OPTION / STOCK_OPTION (an option or future idea on an index or a stock: its underlying, else its symbol,
+    through the one index-name home shared.contracts.kite_names), STOCK (an equity idea) or OTHER (an index plan, a
+    notice)."""
+    from shared.contracts.kite_names import is_index
+    kind = kind_of(item)
+    if kind == "EQUITY":
+        return STOCK
+    if kind not in QUOTED_KINDS:
+        return OTHER
+    pay = _pay(item)
+    contract = pay.get("contract") if isinstance(pay.get("contract"), dict) else {}
+    name = contract.get("underlying") or pay.get("symbol") or item.get("symbol")
+    return INDEX_OPTION if is_index(str(name or "")) else STOCK_OPTION
+
+
 def sign_of(item: dict) -> int:
     """+1 for a long (BUY), -1 for a short (SELL / SHORT / an option-selling marker): every distance is side-signed."""
     pay = _pay(item)
@@ -594,10 +618,11 @@ def stamp(lanes: dict[str, list[dict]], ready: dict[str, dict] | None = None, ad
             if not isinstance(item, dict):
                 continue
             for key in ("desk_action", "watch_reason", "why_take", "risk_1_lot", "ready_since", "ready_alert_key", "paper",
-                        "backtest_advisory", "not_actionable", "levels_age", "nifty_day"):
+                        "backtest_advisory", "not_actionable", "levels_age", "nifty_day", "asset_lane"):
                 item.pop(key, None)
             out, group = _judge(item, lane, advisory)
             item.update(out)
+            item["asset_lane"] = asset_lane(item)   # T-2951
             if seen is not None:
                 seen.append((item, group))
             if item["desk_action"] == TAKE:
@@ -659,11 +684,23 @@ def why_none(seen: list, now: datetime) -> dict:
     setups today: 9 held by the backtest, 2 too late to enter, 1 failed liquidity"; "No setups today yet." when there
     were none). The Desk shows it only while nothing is Ready to take."""
     today = now.astimezone(IST).date()
+    todays = [(item, group) for item, group in seen if group is not None and _row_day(item) == today]
+    out = _why_none_of(todays)
+    # T-2951: the same count per asset lane (index options first), so the index ideas' reasons are never buried
+    lanes = {}
+    for lane in ASSET_LANES:
+        rows = [(item, group) for item, group in todays if (item.get("asset_lane") or asset_lane(item)) == lane]
+        if rows:
+            lanes[lane] = {**_why_none_of(rows), "label": ASSET_LANE_WORDS[lane]}
+    out["by_lane"] = lanes
+    return out
+
+
+def _why_none_of(rows: list) -> dict:
+    """``why_none``'s count of (row, group) pairs already cut to today's setups."""
     tally: dict[str, int] = {}
     ready = 0
-    for item, group in seen:
-        if group is None or _row_day(item) != today:
-            continue
+    for _item, group in rows:
         if group == "take":
             ready += 1
         else:

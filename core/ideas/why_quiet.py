@@ -150,14 +150,40 @@ def summarize(ideas: list[dict], notify: list[dict], gates: dict[str, dict],
     return rows
 
 
+def idea_lane(kind: str | None, symbol: str | None) -> str:
+    """T-2951: an idea's asset lane from its stored kind and symbol (the Desk rows' desk_action.asset_lane words)."""
+    from ideas.ideas import desk_action
+    return desk_action.asset_lane({"payload": {"kind": kind or "", "symbol": symbol or ""}})
+
+
+def by_lane(ideas: list[dict], notify: list[dict], gates: dict[str, dict], holds: dict[str, str]) -> dict:
+    """Pure (tested): T-2951 (5 Nov: 19 index option ideas among 824 stock-option ideas): the same per-family summary
+    for each asset lane on its own (index options first), so the index ideas' counts are never buried. A notify-log row
+    takes its idea's lane; one whose idea is not stored takes its segment's (STOCK, else OTHER)."""
+    from ideas.ideas import desk_action
+    lane_of = {i.get("idea_id"): idea_lane(i.get("kind"), i.get("symbol")) for i in ideas}
+    out = {}
+    for lane in desk_action.ASSET_LANES:
+        mine = [i for i in ideas if lane_of.get(i.get("idea_id")) == lane]
+        logs = [r for r in notify if lane_of.get(r.get("idea_id"),
+                                                 "STOCK" if str(r.get("segment") or "").upper() == "STOCK" else "OTHER") == lane]
+        if mine or logs:
+            rows = summarize(mine, logs, gates, holds)
+            out[lane] = {"label": desk_action.ASSET_LANE_WORDS[lane], "families": rows,
+                         **{k: sum(r[k] for r in rows) for k in ("setups", "alerted", "held", "waiting")}}
+    return out
+
+
 def build(store, session: date) -> dict:
     day = session.isoformat()
     try:
         with store.connect() as conn:
             ideas = [dict(r) for r in conn.execute(
-                "SELECT idea_id, family, entry_at FROM ideas WHERE mode=? AND opened_session=?", (store.mode, day))]
+                "SELECT idea_id, family, entry_at, kind, symbol FROM ideas WHERE mode=? AND opened_session=?",
+                (store.mode, day))]
             notify = [dict(r) for r in conn.execute(
-                "SELECT idea_id, family, shown, reason FROM idea_notify_log WHERE mode=? AND session=?", (store.mode, day))]
+                "SELECT idea_id, family, shown, reason, segment FROM idea_notify_log WHERE mode=? AND session=?",
+                (store.mode, day))]
             gates: dict[str, dict] = {}
             for r in conn.execute(
                     "SELECT i.family AS family, e.detail_json AS detail_json FROM idea_events e JOIN ideas i ON i.idea_id = e.idea_id"
@@ -169,8 +195,10 @@ def build(store, session: date) -> dict:
     except Exception as exc:  # noqa: BLE001 - stated, never zero
         log.warning("why_quiet_unreadable error=%s", type(exc).__name__)
         return {"session": day, "state": "UNAVAILABLE", "reason": f"idea store unreadable ({type(exc).__name__})", "families": []}
-    rows = summarize(ideas, notify, gates, card_holds(cards, quotes))
+    holds = card_holds(cards, quotes)
+    rows = summarize(ideas, notify, gates, holds)
     return {"session": day, "state": "OK" if rows else "EMPTY", "families": rows,
+            "by_lane": by_lane(ideas, notify, gates, holds),   # T-2951
             "as_of": datetime.now(IST).isoformat(),
             "basis": "Ideas the engine produced on this session, the alerts that reached you and the rules that held the rest "
                      "back (idea_notify_log, and each idea's entry card: per-side limit, market trend, backtest, quote), "

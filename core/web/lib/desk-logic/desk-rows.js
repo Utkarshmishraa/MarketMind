@@ -102,11 +102,19 @@
   // lanes in the same order with its own counts (T-1348 removed the filters, so no tabs or chips come back). A row's section
   // is its segment (FNO = option, CE or PE, buy or sell side; STOCK / EQUITY = stock; every row builder sets it), and the
   // row says "Option" or "Stock".
+  // T-2951 (5 Nov: 19 index option ideas among 824 stock-option ideas): index options are their own first section (the
+  // server's asset_lane INDEX_OPTION on each queue row: ideas only, an index plan row stays where it was), so they are
+  // never buried under stock options.
   const ASSET_SECTIONS = Object.freeze([
-    Object.freeze({id: 'option', title: 'Options', label: 'Option', empty: 'No option rows here.'}),
+    Object.freeze({id: 'index', title: 'Index options', label: 'Index option', empty: 'No index option rows here.'}),
+    Object.freeze({id: 'option', title: 'Stock options', label: 'Option', empty: 'No stock option rows here.'}),
     Object.freeze({id: 'stock', title: 'Stocks (equity)', label: 'Stock', empty: 'No stock rows here.'}),
   ]);
-  const assetOf = row => (/^(STOCK|EQUITY)$/.test(String(row && row.segment || '').toUpperCase()) ? 'stock' : 'option');
+  const assetOf = row => {
+    if (/^(STOCK|EQUITY)$/.test(String(row && row.segment || '').toUpperCase())) return 'stock';
+    const lane = row && row.src && typeof row.src === 'object' ? row.src.asset_lane : null;
+    return lane === 'INDEX_OPTION' ? 'index' : 'option';
+  };
   // rows -> Options then Stocks, each in the given order: a lane's rows[0] is its first row on screen (g then 1-4)
   const byAssetOrder = rows => ASSET_SECTIONS.flatMap(s => (rows || []).filter(r => assetOf(r) === s.id));
   // lanes (in display order) -> [{id, title, label, total, lanes}]: every section has every lane, each with only that
@@ -1195,7 +1203,11 @@
       // T-2431: with nothing Ready to take, the line says why: today's setups counted by what stopped them (the server's
       // one rule, queue.why_none.text; plain words, every segment). Information under the empty list, never a row.
       const whyNone = m.queue && m.queue.why_none && typeof m.queue.why_none.text === 'string' ? m.queue.why_none.text : '';
-      if (def.id === 'decide' && !o.test && whyNone) empty = `${NOTHING_READY} ${whyNone}`;
+      // T-2951: the index options' own count after it (the server's queue.why_none.by_lane), so it is never buried
+      const lanes = m.queue && m.queue.why_none && m.queue.why_none.by_lane;
+      const idxLane = lanes && typeof lanes === 'object' ? lanes.INDEX_OPTION : null;
+      const indexWhy = !lanes || typeof lanes !== 'object' ? '' : idxLane && typeof idxLane.text === 'string' ? ` Index options: ${idxLane.text}.` : ' Index options: no setups today yet.';
+      if (def.id === 'decide' && !o.test && whyNone) empty = `${NOTHING_READY} ${whyNone}${indexWhy}`;
       if (def.id === 'active' && trackerDown) empty = `Positions UNKNOWN: Trade Tracker unavailable (${m.active_reason || 'no reason given'}). Never read this as "no positions".`;
       // T-2689 (2 Nov 2026: 99 of 104 activations bullish): the book's direction count under Ready ("Book today: 99 bullish / 5 bearish")
       const book = def.id === 'decide' && !o.test && m.queue && m.queue.book && typeof m.queue.book.text === 'string' ? `Book ${m.queue.book.text}` : '';
