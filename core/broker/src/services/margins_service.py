@@ -13,7 +13,8 @@ Unknown stays unknown: a missing, string, bool, NaN or infinite value is ``None`
 outcome codes; no exception text and no Kite body ever reaches the response or the log.
 
 The normalised answer (or the failure code) is kept for 10 s in process: at most one Kite call per 10 s. This is a
-load control, not a market number.
+load control, not a market number. T-2843: after that a good answer is served at once (labelled by its own
+``fetched_at``) while one background read replaces it (``STALE_SECONDS`` in the watched hours, no limit outside).
 """
 from __future__ import annotations
 
@@ -109,30 +110,91 @@ def _read(client: httpx.Client | None) -> dict:
     return normalise(data)
 
 
+# T-2843 (live 5 Nov 09:17: /kite/margins 514 ms p95 against 500 ms): every read after CACHE_SECONDS waited for Kite.
+# Now a good answer older than that is served at once (its ``fetched_at`` says when Kite gave it) while ONE background
+# read replaces it, for at most STALE_SECONDS while the answers are watched (no age limit outside them:
+# market_state_service.stale_limit, the one rule); only a first read, an older answer or a failure waits for Kite. Still
+# at most one Kite call per CACHE_SECONDS (config/kite_limits.yaml family "other"). Technical bound, not a market value.
+STALE_SECONDS = 120.0
+
 _lock = threading.Lock()
 _cache: dict = {}   # {"at": monotonic seconds, "value": dict} or {"at": ..., "error": code}
+_refreshing = False
+
+
+def _start_thread(fn) -> None:
+    threading.Thread(target=fn, name="kite-margins-refresh", daemon=True).start()
+
+
+_spawn = _start_thread
+
+
+def _stale_seconds() -> float:
+    from src.services import market_state_service as mss
+
+    return mss.stale_limit(STALE_SECONDS)()
 
 
 def clear_cache() -> None:
+    global _refreshing
     with _lock:
         _cache.clear()
+        _refreshing = False
+
+
+def _outcome(client: httpx.Client | None) -> tuple[dict | None, str | None]:
+    """One Kite read: (value, None) or (None, fixed code); logs the outcome code only."""
+    try:
+        value = _read(client)
+    except MarginsError as error:
+        log.warning("kite_margins_read status=%s", error.code)
+        return None, error.code
+    log.info("kite_margins_read status=%s", OK)
+    return value, None
+
+
+def _keep(value: dict | None, code: str | None, at: float) -> None:
+    """Caller holds ``_lock``."""
+    _cache.clear()
+    _cache.update({"at": at, "value": value} if code is None else {"at": at, "error": code})
+
+
+def _refresh(client: httpx.Client | None, now) -> None:
+    global _refreshing
+    try:
+        value, code = _outcome(client)
+        with _lock:
+            _keep(value, code, now())
+    finally:
+        with _lock:
+            _refreshing = False
 
 
 def margins(client: httpx.Client | None = None, now=time.monotonic) -> dict:
-    """The five-key answer. Raises MarginsError(code). At most one Kite call per CACHE_SECONDS (errors included)."""
+    """The five-key answer. Raises MarginsError(code). At most one Kite call per CACHE_SECONDS (errors included).
+    T-2843: a good answer past CACHE_SECONDS (within the stale window) is served at once while one refresh runs."""
+    global _refreshing
+    start = False
     with _lock:
+        age = now() - _cache["at"] if _cache else None
+        if age is not None and age < CACHE_SECONDS:
+            if "error" in _cache:
+                raise MarginsError(_cache["error"])
+            return dict(_cache["value"])
+        held = dict(_cache["value"]) if age is not None and "value" in _cache and age < _stale_seconds() else None
+        if held is not None and not _refreshing:
+            _refreshing = start = True
+    if held is not None:
+        if start:
+            _spawn(lambda: _refresh(client, now))
+        return held
+    with _lock:   # nothing servable: this read waits for Kite (one at a time; a waiter reuses a fresh answer)
         if _cache and now() - _cache["at"] < CACHE_SECONDS:
             if "error" in _cache:
                 raise MarginsError(_cache["error"])
             return dict(_cache["value"])
-        try:
-            value = _read(client)
-        except MarginsError as error:
-            _cache.clear()
-            _cache.update(at=now(), error=error.code)
-            log.warning("kite_margins_read status=%s", error.code)
-            raise
-        _cache.clear()
-        _cache.update(at=now(), value=value)
-        log.info("kite_margins_read status=%s", OK)
+        value, code = _outcome(client)
+        _keep(value, code, now())
+        if code is not None:
+            raise MarginsError(code)
         return dict(value)
