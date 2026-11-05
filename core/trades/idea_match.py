@@ -1,8 +1,8 @@
 """T-2512 (the T-391.3 gap): which MarketMind idea a personal leg came from, recorded on the leg.
 
 The rule (one rule for new legs and for past legs; segment-generic: option buy or sell, futures, equity):
-  * the idea was shown on the Desk (a notified live idea of the ideas service, ``GET /api/ideas/list?notified_only``)
-    and its shown time is its first alert event (IDEA / NEW_IDEA / ACTIVATED, not voided);
+  * the idea was shown on the Desk (any live idea of the ideas service, ``GET /api/ideas/list``; T-2909: never-alerted
+    ideas too, the Desk lists every idea since T-2877) and its shown time is its first alert event (IDEA / NEW_IDEA / ACTIVATED, not voided);
   * same contract: the idea's ``contract.tradingsymbol`` (option, future) or its ``symbol`` (a stock idea) equals the
     leg's tradingsymbol, and the exchanges agree when both are stated;
   * same side: the idea's side (BUY / SELL, the contract's side) equals the leg's side;
@@ -184,13 +184,13 @@ def matches_for(conn, position_ids: Iterable[str]) -> dict[str, dict]:
 # ── the ideas read (the ideas service's Desk list; read only) ─────────────────────────────────────────────────────────
 
 async def shown_ideas(client, base: str, day: str, headers: dict | None = None) -> list[dict]:
-    """Every notified live idea of one IST session (all pages). Raises on any failed read: a day is matched only from a
-    complete list."""
+    """Every live idea of one IST session (all pages), alerted or not (T-2909: the Desk shows every idea, T-2877).
+    Raises on any failed read: a day is matched only from a complete list."""
     items: list[dict] = []
     offset = 0
     while True:
         response = await client.get(base + "/api/ideas/list", headers=headers or {}, params={
-            "mode": "live", "session": day, "notified_only": "true", "events": "compact", "limit": PAGE,
+            "mode": "live", "session": day, "notified_only": "false", "events": "compact", "limit": PAGE,
             "offset": offset})
         response.raise_for_status()
         page = (response.json() or {}).get("items")

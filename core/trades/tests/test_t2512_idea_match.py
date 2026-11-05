@@ -115,12 +115,15 @@ def _tracker(tmp_path, ideas_by_day: dict, fail: set | None = None, calls: list 
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/api/ideas/list" and request.method == "GET"
         day = request.url.params["session"]
-        assert request.url.params["notified_only"] == "true" and request.url.params["mode"] == "live"
+        assert request.url.params["mode"] == "live"
         if calls is not None:
             calls.append(day)
         if day in (fail or set()):
             return httpx.Response(503, json={"detail": "down"})
-        return httpx.Response(200, json={"items": ideas_by_day.get(day, [])})
+        items = ideas_by_day.get(day, [])
+        if request.url.params.get("notified_only") == "true":   # the ideas service leaves never-alerted ideas out
+            items = [i for i in items if not i.get("_never_alerted")]
+        return httpx.Response(200, json={"items": [{k: v for k, v in i.items() if k != "_never_alerted"} for i in items]})
     repo = TradeRepository(tmp_path / "t.sqlite3")
     repo.initialize()
     t = PersonalTracker(repo, PersonalConfig(), transport=httpx.MockTransport(handler))
@@ -207,3 +210,12 @@ def test_analytics_route_reads_the_recorded_matches(tmp_path, monkeypatch):
     assert body["rows"][0] == {"kind": "IDEA", "idea_type": "ORB_BREAKOUT", "trades": 1, "wins": 1, "losses": 0,
                                "net_pnl": 700.0, "n_unpriced": 0}
     assert body["not_checked"] == 1
+
+
+def test_t2909_a_leg_on_a_never_alerted_idea_matches_it(tmp_path):
+    """T-2909 (5 Nov, QPOWER: 11 such legs): the Tracker read only notified ideas (notified_only=true), so a trade on
+    an idea the Desk showed but never alerted (the Desk reads every idea since T-2877) was an own call."""
+    t = _tracker(tmp_path, {"2026-10-29": [{**_idea("quiet", SHOWN), "_never_alerted": True}]})
+    _store_leg(t, "p1", SHOWN + timedelta(minutes=3))
+    assert asyncio.run(t.match_ideas(SHOWN + timedelta(hours=1))) == 1
+    assert (_rows(t)["p1"]["state"], _rows(t)["p1"]["idea_id"]) == ("IDEA", "quiet")
