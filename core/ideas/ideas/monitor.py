@@ -1258,7 +1258,7 @@ def _service_feed(store, alerts: list[dict], active: list[dict] | None, now: dat
 
 
 def _alert_load(store, cfg: dict, alerts: list[dict], lifecycle: list[dict], now: datetime,
-                reads: _FeedReads | None = None) -> tuple[dict, dict | None]:
+                reads: _FeedReads | None = None, active: list[dict] | None = None) -> tuple[dict, dict | None]:
     """R-090: stamp each feed alert with its tier and return the active load-control policy and today's statistics.
     Presentation only. An invalid config/alerts.yaml turns the control off (alerts stay untiered by the server so the
     dashboard falls back to its own tiering and shows everything) and says why; it never raises into the monitor read."""
@@ -1268,8 +1268,11 @@ def _alert_load(store, cfg: dict, alerts: list[dict], lifecycle: list[dict], now
         _log.warning("alert load control disabled: %s", exc)
         return {"enabled": False, "error": str(exc)}, None
     alert_budget.mark_held_ideas(alerts, _idea_links(store, (a.get("idea_id") for a in alerts), reads))   # T-502
+    alert_budget.mark_held_contracts(alerts, active, acfg)   # T-2927: an exit on a contract you hold, linked or not
     for alert in alerts:
         alert["tier"] = alert_budget.tier_of(alert, acfg)
+        if alert.get("held_contract"):   # the service fired it unheld (info): the feed says what the Desk does
+            alert["severity"] = alert["tier"]
     select = reads.select if reads is not None else store.inbox.select
     scan, statuses = acfg["stats_scan_limit"], [PENDING, "APPROVED", "REJECTED", LAPSED]
     # T-2790 (live 4 Nov: build.finish.alert_stats 0.39 s mean): the statistics count today's alerts only, but each
@@ -2110,7 +2113,7 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
     # expired, resolved or suppressed alert is history. The Desk checks (stale price, approaching) come from it too.
     alerts, alerts_derived = stage_timing.timed("build.finish.service_feed", _service_feed, store, alerts, active, now)
     alerts_policy, alert_stats = stage_timing.timed("build.finish.alert_stats", _alert_load, store, cfg, alerts,
-                                                    lifecycle, now, reads)
+                                                    lifecycle, now, reads, active)
     stages = stage_timing.current()
     if stages is not None:   # how many feed / statistics store reads this build made (0: every row was reused)
         stages["build.finish.feed_reads"] = float(reads.reads - before)

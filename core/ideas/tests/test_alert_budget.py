@@ -110,6 +110,50 @@ def test_action_events_on_a_held_position(event_type):
     assert ab.tier_of(alert(event_type), CFG) == ab.ACTION
 
 
+def _idea_exit(kind: str, idea_id: str = "7269744a", symbol: str = "IDFCFIRSTB26NOV77CE") -> dict:
+    return {"event_id": f"{kind}-{idea_id}", "category": "OPTION_IDEA", "status": "INFO_ONLY",
+            "event_at": at("15:15").isoformat(), "event_type": kind, "position_id": None, "idea_id": idea_id,
+            "symbol": "IDFCFIRSTB", "tradingsymbol": symbol}
+
+
+def _open_row(pid: str, symbol: str = "IDFCFIRSTB26NOV77CE", hint=None, status="OPEN") -> dict:
+    return {"key": pid, "position_id": pid, "tradingsymbol": symbol, "exchange": "NFO", "status": status,
+            "closing": status != "OPEN", "link": None, "hint": hint}
+
+
+@pytest.mark.parametrize("kind", ["TIME_EXIT", "EXPIRY_EXIT", "STOP_HIT", "TRAILING_STOP_HIT"])
+def test_t2927_an_idea_exit_on_a_contract_you_hold_unlinked_is_critical(kind):
+    """T-2927 / T-2944 (live 5 Nov 15:15, IDFCFIRSTB NOV 77 CE, 9275 qty): two alerted ideas on the exact contract left
+    the position unlinked, so the idea's TIME_EXIT was INFO (no sound, no banner)."""
+    exit_alert = _idea_exit(kind)
+    assert ab.tier_of(exit_alert, CFG) == ab.INFO   # the old answer: not held
+    hint = {"idea_ids": ["7269744a", "7ec220b9"], "note": "not linked: 2 alerted ideas on this exact contract"}
+    assert ab.mark_held_contracts([exit_alert], [_open_row("pos-idfc", hint=hint)], CFG) == 1
+    assert exit_alert["position_id"] == "pos-idfc" and exit_alert["held_contract"] is True
+    assert ab.tier_of(exit_alert, CFG) == ab.CRITICAL
+
+
+def test_t2927_the_contract_match_picks_the_row_naming_the_idea_and_never_drops_the_alert():
+    exit_alert = _idea_exit("TIME_EXIT")
+    rows = [_open_row("other"), _open_row("named", hint={"idea_ids": ["7269744a"]})]
+    ab.mark_held_contracts([exit_alert], rows, CFG)
+    assert exit_alert["position_id"] == "named"
+    lone = _idea_exit("TIME_EXIT")
+    ab.mark_held_contracts([lone], [_open_row("only")], CFG)   # no hint names it: picked by contract alone
+    assert lone["position_id"] == "only"
+
+
+def test_t2927_no_raise_for_another_contract_a_closed_row_or_a_non_exit_kind():
+    alerts = [_idea_exit("TIME_EXIT", symbol="IDFCFIRSTB26NOV78CE"), _idea_exit("TARGET_1_HIT"), _idea_exit("IDEA_EXPIRED")]
+    assert ab.mark_held_contracts(alerts, [_open_row("p")], CFG) == 0
+    closed = _idea_exit("TIME_EXIT")
+    assert ab.mark_held_contracts([closed], [_open_row("p", status="CLOSED")], CFG) == 0
+    assert ab.tier_of(closed, CFG) == ab.INFO and closed["position_id"] is None
+    assert ab.mark_held_contracts([_idea_exit("TIME_EXIT")], None, CFG) == 0
+    other = {**_open_row("linked"), "link": {"idea_id": "another-idea"}}   # follows its own idea's plan and alerts
+    assert ab.mark_held_contracts([_idea_exit("TIME_EXIT")], [other], CFG) == 0
+
+
 @pytest.mark.parametrize("event_type", ["TARGET_4_HIT", "TARGET_5_HIT", "TARGET_12_HIT"])
 def test_t2921_extended_target_hits_are_action_like_t1_to_t3(event_type):
     """T-2921: the target extension (trades/target_extension.py) emits TARGET_4_HIT and up; alerts.yaml lists T1-T3,

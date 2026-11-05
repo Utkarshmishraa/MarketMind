@@ -16,7 +16,7 @@ import yaml
 from ideas import alert_budget as ab
 from ideas import alert_history
 from ideas.tests.test_monitor_links import approve, at, build, env, make_idea, position  # noqa: F401
-from ideas.tests.test_t254_desk import inbox_row
+from ideas.tests.test_t254_desk import contract, inbox_row
 
 CONFIG = Path(ab.__file__).resolve().parent.parent / "config"
 CFG = ab.load_config()
@@ -163,6 +163,20 @@ def test_monitor_tiers_held_idea_exit_critical_and_unheld_stop_action(env):
     # AT-8 (T-1042): an idea nobody took: its stop hit is INFO like its other lifecycle notes
     assert tiers["held-time"] == "critical" and tiers["free-stop"] == "info" and tiers["free-time"] == "info"
     assert body["alert_stats"]["by_tier"]["critical"] >= 1
+
+
+def test_t2927_an_idea_exit_on_a_contract_you_hold_unlinked_is_critical_on_that_position(env):
+    """T-2927 / T-2944 (live 5 Nov 15:15, IDFCFIRSTB NOV 77 CE): the position was not linked (two alerted ideas on the
+    contract), so the idea's TIME_EXIT reached the Desk INFO, with no position: no sound, no banner."""
+    store, tracker = env
+    tracker.items = [position("p9", "X26OCT100CE", "10:20")]     # bought, never linked to any idea
+    inbox_row(store, "exit-1", "15:15", "TIME_EXIT")
+    inbox_row(store, "exit-2", "15:15", "TIME_EXIT", payload={"contract": contract("Z26OCT100CE", 3)})   # not held
+    body = build(store, "15:16")
+    alerts = {a["event_id"]: a for a in body["alerts"]}
+    assert (alerts["exit-1"]["tier"], alerts["exit-1"]["position_id"]) == ("critical", "p9")
+    assert alerts["exit-1"]["held_contract"] is True
+    assert alerts["exit-2"]["tier"] == "info" and not alerts["exit-2"].get("position_id")
 
 
 def test_a_held_idea_exit_is_not_pushed_off_the_feed_by_unheld_notices(env):

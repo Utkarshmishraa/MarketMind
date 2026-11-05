@@ -212,6 +212,41 @@ def mark_held_ideas(alerts: Iterable[dict], links: Iterable[dict]) -> None:
                 break
 
 
+def mark_held_contracts(alerts: Iterable[dict], active: Iterable[dict] | None, cfg: dict) -> int:
+    """T-2927 / T-2944 (live 5 Nov 15:15, IDFCFIRSTB NOV 77 CE, 9275 qty: TIME_EXIT filed INFO because two alerted
+    ideas on that exact contract left the position unlinked): an idea's exit or stop alert (a critical-tier kind:
+    TIME_EXIT, EXPIRY_EXIT, STOP_HIT, ...) on a contract the user holds OPEN is about that position, linked or not. The
+    position is picked by contract: the open row whose link or not-linked hint names the idea first, else the first
+    open row on the same tradingsymbol (and exchange when both say); a row linked to another idea is left to that
+    idea's own alerts. Stamps ``position_id``, ``held_contract`` True
+    and ``held_link_id`` so tier_of (CRITICAL), the Desk effects (sound, banner: alerts-fx.js needs the position) and
+    every reader agree. Never drops or lowers an alert. Returns the alerts stamped. Presentation only."""
+    rows = [r for r in (active or []) if isinstance(r, dict) and str(r.get("status") or "OPEN").upper() == "OPEN"
+            and not r.get("closing") and r.get("tradingsymbol") and (r.get("position_id") or r.get("key"))]
+    if not rows:
+        return 0
+    stamped = 0
+    for alert in alerts:
+        symbol, idea = str(alert.get("tradingsymbol") or ""), str(alert.get("idea_id") or "")
+        if (not symbol or not idea or is_held(alert, cfg)
+                or tier_kind(alert.get("event_type")) not in cfg["critical_events"]):
+            continue
+        # a row linked to ANOTHER idea follows that idea's plan (its own exit alerts are held already): not this one
+        same = [r for r in rows if str(r["tradingsymbol"]) == symbol
+                and not (alert.get("exchange") and r.get("exchange") and alert["exchange"] != r["exchange"])
+                and str((r.get("link") or {}).get("idea_id") or idea) == idea]
+        if not same:
+            continue
+        named = [r for r in same if str((r.get("link") or {}).get("idea_id") or "") == idea
+                 or idea in [str(i) for i in ((r.get("hint") or {}).get("idea_ids") or [])]]
+        row = (named or same)[0]
+        alert["position_id"] = str(row.get("position_id") or row.get("key"))
+        alert["held_contract"] = True
+        alert["held_link_id"] = alert.get("held_link_id") or f"contract:{alert['position_id']}"
+        stamped += 1
+    return stamped
+
+
 # AT-8 (T-1042, owner 18 Oct: "a stop hit on an alert you didn't take stays quiet"): the link states that mean the trader
 # is tracking an idea (approved: waiting for the buy, or bought). Only then is an unheld idea's STOP_HIT an ACTION alert;
 # on an idea nobody took it is INFO, the same tier as that idea's TARGET_HIT (wins and losses treated alike).
