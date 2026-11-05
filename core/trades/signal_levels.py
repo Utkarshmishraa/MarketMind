@@ -24,7 +24,6 @@ from trades.personal_rules import _iso, _num, _parse, own_plan, stop_in_force
 
 LEVELS_UPDATED = "LEVELS_UPDATED"                    # signal levels applied (targets and / or a tighter stop)
 SIGNAL_STOP_NOT_APPLIED = "SIGNAL_STOP_NOT_APPLIED"  # only a signal stop that was refused (looser, or yours in force)
-EPS = 1e-6
 
 
 def _when(value) -> datetime | None:
@@ -80,7 +79,7 @@ def follow(pos: dict, plan: dict, now: datetime) -> dict:
     parts: list[str] = []
     old_targets = [t for t in (_num(v) for v in levels.get("targets") or []) if t is not None]
     new_targets = [float(t) for t in plan["targets"]]
-    if len(old_targets) != len(new_targets) or any(abs(a - b) > EPS for a, b in zip(old_targets, new_targets)):
+    if len(old_targets) != len(new_targets) or any(abs(a - b) > 1e-6 for a, b in zip(old_targets, new_targets)):
         changes["targets"] = new_targets
         moved = []
         for n in range(max(len(old_targets), len(new_targets))):
@@ -90,7 +89,7 @@ def follow(pos: dict, plan: dict, now: datetime) -> dict:
                 moved.append(f"T{n + 1} {_fmt(new)} added")
             elif new is None:
                 moved.append(f"T{n + 1} {_fmt(old)} dropped")
-            elif abs(old - new) > EPS:
+            elif abs(old - new) > 1e-6:
                 moved.append(f"T{n + 1} {_fmt(old)} → {_fmt(new)}")
         parts.append(" · ".join(moved))
     force = stop_in_force(pos)
@@ -99,10 +98,10 @@ def follow(pos: dict, plan: dict, now: datetime) -> dict:
     refused = None
     stop_changed = False
     if force["source"] in ("USER_PLAN", "BROKER_GTT") and force["stop"] is not None:
-        if abs(signal_stop - force["stop"]) > EPS:
+        if abs(signal_stop - force["stop"]) > 1e-6:
             refused = (f"signal stop ₹{_fmt(signal_stop)} not applied: {force['label']} ₹{_fmt(force['stop'])} is in "
                        "force and wins over signal levels")
-    elif mia_stop is not None and sign * (signal_stop - mia_stop) > EPS:
+    elif mia_stop is not None and sign * (signal_stop - mia_stop) > 1e-6:
         if ltp is not None and sign * (ltp - signal_stop) <= 0:
             refused = (f"signal stop ₹{_fmt(signal_stop)} not applied: the price {_fmt(ltp)} is already through it "
                        f"(your stop in force stays ₹{_fmt(mia_stop)})")
@@ -110,7 +109,7 @@ def follow(pos: dict, plan: dict, now: datetime) -> dict:
             changes["current_stop"] = signal_stop
             stop_changed = True
             parts.append(f"stop {_fmt(mia_stop)} → {_fmt(signal_stop)}")
-    elif mia_stop is not None and sign * (signal_stop - mia_stop) < -EPS:
+    elif mia_stop is not None and sign * (signal_stop - mia_stop) < -1e-6:
         refused = (f"signal stop ₹{_fmt(signal_stop)} not applied: looser than your stop in force ₹{_fmt(mia_stop)}")
     what = ("Targets and stop" if "targets" in changes and stop_changed else "Stop" if stop_changed
             else "Targets" if "targets" in changes else None)
