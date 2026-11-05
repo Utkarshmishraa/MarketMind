@@ -35,6 +35,7 @@ from fastapi import APIRouter, Body, HTTPException, Query, Request, Response
 
 import shared.session
 from shared.contracts.event_kinds import STOP_HIT_KINDS
+from shared.contracts.money import rupees   # T-2976: the one money formatter
 from shared.contracts.kite_names import index_spot_name   # T-850: NIFTY -> "NIFTY 50" for the underlying spot
 from shared.contracts.session_date import IST   # the one IST (was a second copy here)
 from trades import account_reads, delivery, fills_basis, holdings_sale_repair, idea_match, keep_gains, plan_restart, signal_levels, target_extension, trade_advice
@@ -2396,7 +2397,7 @@ class PersonalTracker(LivePriceMixin):
         if facts.get("mis_applies"):
             charge = facts.get("auto_square_off_charge") or {}
             tail = (f" Zerodha squares off MIS F&O at {facts.get('mis_square_off_at')}"
-                    + (f" (Rs {charge['rupees_per_order']:g} + {charge['gst_pct']:g} % GST per order)."
+                    + (f" ({rupees(charge['rupees_per_order'])} + {charge['gst_pct']:g} % GST per order)."
                        if _num(charge.get("rupees_per_order")) is not None and _num(charge.get("gst_pct")) is not None
                        else "."))
         elif facts.get("mis_applies") is False:

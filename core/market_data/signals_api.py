@@ -14,6 +14,7 @@ from datetime import datetime
 
 from fastapi import FastAPI, Query
 
+from shared.contracts.money import rupee_crore   # T-2976: the one money formatter
 from market_data import signals as sg
 from market_data.chain import market_session
 from market_data.kite import KiteError
@@ -68,7 +69,7 @@ def _dominant(model: dict, side: str, strikes) -> str:
     if not classes:
         return "No clear positioning"
     top = max(classes, key=classes.get)
-    return f"{POSITION[(side, top)]} (Rs {classes[top] / 1e7:.2f} Cr)"
+    return f"{POSITION[(side, top)]} ({rupee_crore(classes[top])})"
 
 
 # ── /api/confluence ──────────────────────────────────────────────────────────────────────────────────────────
@@ -247,8 +248,8 @@ def smart_money_payload(model: dict, cfg: dict) -> dict:
     bias = "BULLISH" if dom >= thr else "BEARISH" if dom <= -thr else "NEUTRAL"
     cr = lambda x: round(x / 1e7, 2)  # noqa: E731
     pw, cw = cr(f["pe_writing_inr"]), cr(f["ce_writing_inr"])
-    label = (f"{bias.title()} OI-change premium flow (price-direction weighted): bullish classes Rs {cr(f['bullish_inr'])} Cr vs bearish "
-             f"Rs {cr(f['bearish_inr'])} Cr (SHORT_BUILDUP class, consistent with put writing {pw} Cr / call writing {cw} Cr; "
+    label = (f"{bias.title()} OI-change premium flow (price-direction weighted): bullish classes {rupee_crore(f['bullish_inr'])} vs bearish "
+             f"{rupee_crore(f['bearish_inr'])} (SHORT_BUILDUP class, consistent with put writing {pw} Cr / call writing {cw} Cr; "
              f"ATM+-{cfg['analysis_steps']}, since {model['window_start'][11:16]})")
     return {"success": True, "symbol": model["symbol"], "agreement_index": round(abs(dom) * 100),
             "agreement_note": "Agreement index 0-100 = |bullish - bearish| / (bullish + bearish) x 100 of the classed OI-change premium; "

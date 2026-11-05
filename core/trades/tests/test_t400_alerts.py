@@ -246,7 +246,7 @@ def test_plan_exit_near_and_reached_name_the_mis_square_off_for_mis_only(env):
     reached = [e for e in up.inbox if e["event_type"] == "PLAN_EXIT_REACHED"]
     assert len(near) == 1 and len(reached) == 1
     assert "Plan exit 15:15 in 19 min" in near[0]["message"]
-    assert "Zerodha squares off MIS F&O at 15:26 (Rs 50 + 18 % GST per order)." in near[0]["message"]
+    assert "Zerodha squares off MIS F&O at 15:26 (₹50 + 18 % GST per order)." in near[0]["message"]
     assert "15:15 plan exit reached" in reached[0]["message"]
 
 

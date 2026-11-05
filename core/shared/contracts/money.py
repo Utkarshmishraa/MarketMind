@@ -62,3 +62,14 @@ def rupee_price(value: Any, *, unknown: str = UNKNOWN) -> str:
     if v is None:
         return unknown
     return f"{MINUS if v < 0 else ''}{SIGN}{_digits(abs(v), True, trim=False)}"
+
+
+def rupee_crore(value: Any, *, unknown: str = UNKNOWN) -> str:
+    """An amount in crore (T-2976: the option-chain flow lines): 12_000_000 -> '₹1.20 Cr', two decimals of a crore,
+    Indian grouping of the whole crores. ``value`` is in rupees. Not a number: ``unknown``."""
+    v = _number(value)
+    if v is None:
+        return unknown
+    cr = abs(v) / 1e7
+    whole, frac = divmod(round(cr * 100), 100)
+    return f"{MINUS if v < 0 and round(cr, 2) else ''}{SIGN}{group(whole)}.{frac:02d} Cr"

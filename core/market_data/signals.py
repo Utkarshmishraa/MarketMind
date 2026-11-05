@@ -52,6 +52,7 @@ import yaml
 
 import shared.session
 from shared.contracts import indicators as MI
+from shared.contracts.money import rupee_crore   # T-2976: the one money formatter
 from shared.contracts.option_facts import bs_delta, bs_price, norm_cdf   # T-2788: the one Black-Scholes copy
 from market_data.options import (DEFAULT_WALL_WEAK_MARGIN_PCT, IST, MAX_PAIN_CAVEAT, MAX_PAIN_DEFINITION, RISK_FREE_RATE,
                                   buildup, wall_summary, years_to_expiry)
@@ -715,8 +716,8 @@ def compute(store, symbol: str, cfg: dict, *, live: Snap | None = None, now: dat
         # T-372 D-001: shown, not voted. The quadrant direction is the premium's sign, i.e. the price trend again.
         _comp("buildup_flow", "positioning", f"Build-up flow (fresh positions; non-directional display) ATM+-{n}",
               None if flow_dom is None else round(flow_dom, 3), None if flow_dom is None else 0,
-              f"fresh OI-increasing flow: bullish Rs {flows['bullish_inr'] / 1e7:.2f} Cr vs bearish Rs {flows['bearish_inr'] / 1e7:.2f} Cr; "
-              f"closing positions Rs {flows['closing_inr'] / 1e7:.2f} Cr; {flows['classified']} contracts; not in the directional score "
+              f"fresh OI-increasing flow: bullish {rupee_crore(flows['bullish_inr'])} vs bearish {rupee_crore(flows['bearish_inr'])}; "
+              f"closing positions {rupee_crore(flows['closing_inr'])}; {flows['classified']} contracts; not in the directional score "
               "(its direction is the premium's sign)",
               reason=None if flow_dom is not None else (why_hist if not has_hist else why_flow), directional=False),
         _comp("underlying_alphatrend", "price_action", "Underlying AlphaTrend", u_at.get("state"),

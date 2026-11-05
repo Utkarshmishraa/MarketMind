@@ -44,6 +44,7 @@ import json
 from collections.abc import Callable, Iterable
 from datetime import date
 from pathlib import Path
+from shared.contracts.money import rupees   # T-2976: the one money formatter
 from shared.data_dirs import BACKTEST_DATA_DIR   # T-2508: the data keeps its folder (core/replay_lab/data)
 
 LABEL = "PAPER TRIAL / SIMULATED: forward sessions only; never a live rule, approval, size or order"
@@ -185,7 +186,7 @@ def daily_comparison(trial: str, session: str, runs: dict[str, list[dict]]) -> d
         out["cancelled_that_reached_t1"] = pair["dropped_t1"]
         out["entered_only_under_rule"] = pair["added"]
         out["plain"] = (f"{len(pair['dropped'])} idea(s) would have been cancelled; under the live rule they made "
-                        f"Rs {pair['dropped_net']:+,.0f} (1 lot each), {pair['dropped_t1']} reached T1.")
+                        f"{rupees(pair['dropped_net'], signed=True)} (1 lot each), {pair['dropped_t1']} reached T1.")
     return out
 
 
