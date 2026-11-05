@@ -19,7 +19,6 @@ import argparse
 import gzip
 import json
 import math
-import sqlite3
 import sys
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
@@ -30,6 +29,8 @@ import numpy as np
 CORE = Path(__file__).resolve().parents[2]
 if str(CORE) not in sys.path:
     sys.path.insert(0, str(CORE))
+
+from backtest.tools.kite_archive import _ro   # noqa: E402  the one read-only SQLite opener of the backtest tools
 
 PREREG = CORE / "backtest" / "studies" / "t1023_calibration_fits_preregistration.json"
 SLIP_GRID = np.round(np.arange(1, 61) * 0.05, 2)            # 0.05 .. 3.00 % per side
@@ -195,7 +196,7 @@ def split_sessions(sessions: list[str]) -> dict:
 
 
 def quote_sessions(db: Path) -> list[str]:
-    with sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=30) as conn:
+    with _ro(db) as conn:
         rows = conn.execute("select distinct substr(captured_at, 1, 10) from chain_snapshots where source = 'KITE_LIVE'")
         return sorted(r[0] for r in rows)
 
@@ -203,7 +204,7 @@ def quote_sessions(db: Path) -> list[str]:
 def quote_tables(db: Path, sessions: list[str]) -> dict:
     """{class: {"table": S x G, "counts": S, "sum_h": S, "values": [...]}} for the given sessions only."""
     out = {c: {"table": [], "counts": [], "sum_h": [], "values": []} for c in SLIP_CLASSES}
-    with sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=30) as conn:
+    with _ro(db) as conn:
         for day in sessions:
             q = ("select s.captured_at, s.expiry, s.spot, r.strike, r.side, r.bid, r.ask from chain_snapshots s "
                  "join chain_rows r on r.snapshot_id = s.id where s.source = 'KITE_LIVE' and s.captured_at >= ? "
