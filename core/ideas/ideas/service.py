@@ -1938,6 +1938,10 @@ class IdeasService:
             _log.warning("idea_stop_watch_quote_age_not_configured")
             return frozenset()
         view["max_age_s"] = max_age
+        # T-2890: today's F&O continuous open (shared.session, IST via ideas.clock); a quote of before it is STALE
+        day = now.astimezone(clk.IST).date()
+        sched = shared.session.load()
+        opened = sched.at(day, sched.open_time(day, "FO"))
         contracts = [i["contract"] for i in active if isinstance(i.get("contract"), dict)
                      and i["contract"].get("tradingsymbol")]
         try:
@@ -1953,7 +1957,7 @@ class IdeasService:
             if answer is None:
                 answer = (None, failed or ("the idea has no contract" if not ts else
                                            "no live quote came back for this contract in this pass"))
-            verdict = stop_quote_state(item.get("stop"), answer, now, max_age)
+            verdict = stop_quote_state(item.get("stop"), answer, now, max_age, opened)
             if verdict["state"] == STOP_CROSSED:
                 self._stop_crossed.setdefault(item["idea_id"], verdict["quote_at"])
             view["counts"][verdict["state"]] += 1

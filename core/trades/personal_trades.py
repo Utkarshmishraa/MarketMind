@@ -1764,35 +1764,11 @@ class PersonalTracker(LivePriceMixin):
         bounds = session_bounds(self.cfg, local.date())
         return bounds is not None and bounds[0] <= local.time() <= bounds[1]
 
-    def _session_open_at(self, now: datetime) -> datetime | None:
-        """Today's (IST) open of the Tracker's fill/quote window (session_bounds: the shared.session schedule). None: no
-        session today (callers fail closed)."""
-        day = now.astimezone(IST).date()
-        bounds = session_bounds(self.cfg, day)
-        return None if bounds is None else datetime.combine(day, bounds[0], tzinfo=IST)
-
     def _price_today(self, at: datetime | None, now: datetime) -> bool:
         """T-2844: a price a price alert may use: its own time is known, within the stale limit of ``now`` and at or
         after TODAY's session open (a pre-open or previous-session price never raises a price alert)."""
         opened = self._session_open_at(now)
         return at is not None and opened is not None and at >= opened and self._quote_ok(at, now)
-
-    def _premium_today(self, pos: dict, now: datetime) -> bool:
-        """T-2844 (live 5 Nov 09:15:00 BANKNIFTY 55700 CE: STOP_NEAR quoting the premium 848.4, the previous session's
-        price, one second before the first trade of the day at 1,371.3): the leg's premium is a trade of today's
-        session. A stream tick carries the contract's own last trade time (Kite full mode); the first packet of a
-        session repeats the previous session's last trade under today's exchange timestamp. A REST positions
-        last_price has no trade time: equal to Kite's close_price (the previous session's close) it is no trade of
-        today yet. Fails closed: no price alert until a trade of today is seen."""
-        opened = self._session_open_at(now)
-        if opened is None:
-            return False
-        traded = _parse(pos.get("price_traded_at"))
-        if traded is not None and traded < opened:
-            return False
-        close, ltp = _num(pos.get("close_price")), _num(pos.get("ltp"))
-        return not (pos.get("price_source") == REST_SOURCE and close is not None and ltp is not None
-                    and abs(ltp - close) < 1e-9)
 
     def _underlying_fresh(self, data: dict | None, now: datetime) -> bool:
         """T-2844: an underlying quote is used only while its own price time is fresh for ``now`` and of today's
