@@ -23,8 +23,16 @@ are both against it), WITH (slope and side of the average both agree, structure 
 held) or UNKNOWN (no closed bar, or the last one older than ``max_bar_age_minutes``: fails closed, held like AGAINST).
 
 AGAINST and UNKNOWN cards stay visible as Watch only with this reason (IdeaStore.save_ideas stores the entry card as
-information only; desk_action names the reason). Pure: no clock, no read, no config of its own (the caller passes
-``settings``)."""
+information only; desk_action names the reason).
+
+T-2952 (owner decision 5 Nov 2026 16:10, no shadow mode): ``with_day`` (shared.contracts.nifty_day) is THE definition of
+"with the NIFTY day", the T-2737 study's H4 filter (backtest/studies/t2737_owner_pattern_preregistration.json;
+backtest/tools/owner_pattern_study calls the same function): at the signal bar the index's move since the session open is in the trade's direction by at least
+``with_day_since_open_pct`` % AND its move over the last ``WITH_DAY_LOOKBACK_MINUTES`` (from the session open when the
+session is younger) is not against the trade by more than ``with_day_m60_against_max_pct`` %. ``snapshot`` gives the
+inputs from bars closed by then only (real time, no look-ahead); ``judge`` stamps the verdict on every entry, and the
+card readiness pass (card_readiness.annotate) holds an option card that is not with the day from Ready - verified.
+Pure: no clock, no read, no config of its own (the caller passes ``settings``)."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta
@@ -32,6 +40,8 @@ from typing import Iterable
 
 from ideas.ideas.series import IST, Bar
 from shared.contracts.kite_names import INDEX_SPOT_NAMES, index_root
+from shared.contracts.nifty_day import LOOKBACK_MINUTES as WITH_DAY_LOOKBACK_MINUTES
+from shared.contracts.nifty_day import with_day
 
 KEY = "market_now"
 SETTINGS_KEY = "market_now"
@@ -40,6 +50,8 @@ UP, DOWN = "UP", "DOWN"
 HELD_ALIGNMENTS = (AGAINST, UNKNOWN)
 WORD = {1: "bullish", -1: "bearish"}
 DEFAULT_INDEX = INDEX_SPOT_NAMES["NIFTY"]   # the spot name (T-905: kite_names is the home)
+WITH_DAY_KEY = "with_day"
+WITH_DAY_SETTINGS = ("with_day_since_open_pct", "with_day_m60_against_max_pct")
 
 
 def settings(params: dict | None) -> dict | None:
@@ -53,6 +65,11 @@ def settings(params: dict | None) -> dict | None:
         value = float(block[key])
         if not value > 0:
             raise ValueError(f"config/ideas.yaml market_now.{key} must be > 0, got {block[key]!r}")
+        out[key] = value
+    for key in WITH_DAY_SETTINGS:   # T-2952: the H4 thresholds (>= 0; the pre-registration's values)
+        value = float(block[key])
+        if not value >= 0:
+            raise ValueError(f"config/ideas.yaml market_now.{key} must be >= 0, got {block[key]!r}")
         out[key] = value
     return out
 
@@ -131,9 +148,13 @@ def snapshot(bars: Iterable[Bar] | None, at: datetime, cfg: dict) -> dict:
         average, basis = sum(p for p, _ in typical) / len(typical), "session average"
     vs = 1 if last.close > average else -1 if last.close < average else 0
     span = min(window, (last.ts + timedelta(minutes=1) - closed[0].ts).total_seconds() / 60)
+    # T-2952 (H4): the session open and the close WITH_DAY_LOOKBACK_MINUTES before the last close (None: younger session)
+    day_start = last.ts + timedelta(minutes=1) - timedelta(minutes=WITH_DAY_LOOKBACK_MINUTES)
+    lookback = next((b.close for b in reversed(closed) if b.ts + timedelta(minutes=1) <= day_start), None)
     return {"known": True, "index": index, "as_of": (last.ts + timedelta(minutes=1)).isoformat(),
             "last": round(last.close, 2), "slope_pct": round(slope, 3), "window_minutes": round(span),
             "average": round(average, 2), "average_basis": basis, "vs_average": vs,
+            "session_open": round(closed[0].open, 2), "lookback_close": None if lookback is None else round(lookback, 2),
             "structure": _structure(closed, int(cfg["swing_bar_minutes"]))}
 
 
@@ -145,7 +166,46 @@ def _hhmm(iso: str | None) -> str:
         return "?"
 
 
-def judge(snap: dict, direction: int | None) -> dict:
+def judge(snap: dict, direction: int | None, cfg: dict | None = None) -> dict:
+    """{alignment, held, label, snapshot, with_day} for a card of ``direction`` (+1 bullish / -1 bearish; None =
+    unknown). ``with_day`` (T-2952): day_verdict with ``cfg``'s H4 thresholds (no cfg: unknown)."""
+    return {**_alignment(snap, direction), WITH_DAY_KEY: day_verdict(snap, direction, cfg)}
+
+
+WITH_DAY_LABEL = "With the NIFTY day"
+
+
+def day_fact(ok: bool | None, detail: str, **figures) -> dict:
+    """{ok, answer yes | no | unknown, detail, text "With the NIFTY day: no (detail)", **figures}: the one wording."""
+    answer = "yes" if ok is True else "no" if ok is False else "unknown"
+    return {**figures, "ok": ok, "answer": answer, "detail": detail, "text": f"{WITH_DAY_LABEL}: {answer} ({detail})"}
+
+
+def day_verdict(snap: dict, direction: int | None, cfg: dict | None) -> dict:
+    """T-2952: day_fact of the card's "With the NIFTY day" check, by ``with_day`` on the snapshot's bars closed by then
+    (ok None = unknown: fails closed; since_open_pct / m60_pct signed with the card)."""
+    if cfg is None or any(k not in cfg for k in WITH_DAY_SETTINGS):
+        return day_fact(None, "the rule's settings could not be read")
+    if direction not in WORD:
+        return day_fact(None, "this card's direction could not be read")
+    if not snap.get("known") or not snap.get("session_open") or snap.get("last") is None:
+        return day_fact(None, str(snap.get("why") or "no NIFTY bar closed by this card's bar"))
+    lo, hi = cfg["with_day_since_open_pct"], cfg["with_day_m60_against_max_pct"]
+    v = with_day(direction, float(snap["session_open"]), float(snap["last"]), snap.get("lookback_close"), lo, hi)
+    idx = index_root(snap.get("index")) or snap.get("index") or "NIFTY"
+    raw_since, raw_m60 = direction * v["since_open_pct"], direction * v["m60_pct"]
+    span = (f"the last {WITH_DAY_LOOKBACK_MINUTES} min" if snap.get("lookback_close") is not None
+            else "the open (session under an hour old)")
+    moves = f"{idx} {raw_since:+.2f}% since the open, {raw_m60:+.2f}% over {span}"
+    figures = {"since_open_pct": v["since_open_pct"], "m60_pct": v["m60_pct"]}
+    if v["ok"]:
+        return day_fact(True, moves, **figures)
+    way, back = ("up", "down") if direction > 0 else ("down", "up")
+    return day_fact(False, f"{moves}; a {WORD[direction]} card needs it {way} at least {lo:g}% since the open and not "
+                           f"{back} more than {hi:g}% over the last {WITH_DAY_LOOKBACK_MINUTES} min", **figures)
+
+
+def _alignment(snap: dict, direction: int | None) -> dict:
     """{alignment, held, label, snapshot} for a card of ``direction`` (+1 bullish / -1 bearish; None = unknown)."""
     if direction not in WORD:
         return {"alignment": UNKNOWN, "held": True, "snapshot": snap,
@@ -191,17 +251,20 @@ def stamp(ideas: Iterable, known: set[str], bars: list[Bar] | None, cfg: dict | 
                 continue
             snap = ({"known": False, "index": DEFAULT_INDEX, "why": unreadable} if unreadable is not None
                     else snapshot(bars, event.at, cfg))
-            event.detail[KEY] = judge(snap, direction(idea.kind, idea.side, idea.contract))
+            event.detail[KEY] = judge(snap, direction(idea.kind, idea.side, idea.contract), cfg)
             n += 1
     return n
 
 
-def book_count(rows: Iterable[tuple[str | None, str | None, dict | None]]) -> dict:
-    """T-2689: today's book by direction from (kind, side, contract) of each triggered idea: {bullish, bearish, text}
-    ("today: 99 bullish / 5 bearish"). Ideas whose direction cannot be read are counted apart ("1 unknown")."""
+def book_count(rows: Iterable[tuple]) -> dict:
+    """T-2689: today's book by direction from (kind, side, contract[, with_day]) of each triggered idea: {bullish,
+    bearish, text} ("today: 99 bullish / 5 bearish"). Ideas whose direction cannot be read are counted apart ("1
+    unknown"). T-2952: ``with_day`` is the stamped "With the NIFTY day" check of the idea's entry (True / False / None
+    unknown, the same fact the card reads); the option ideas are counted by it ("options with the NIFTY day: 2 of 7")."""
     from ideas.ideas.direction_arbiter import direction
-    up = down = unknown = 0
-    for kind, side, contract in rows:
+    up = down = unknown = options = with_it = 0
+    for row in rows:
+        kind, side, contract = row[:3]
         d = direction(kind, side, contract)
         if d == 1:
             up += 1
@@ -209,5 +272,11 @@ def book_count(rows: Iterable[tuple[str | None, str | None, dict | None]]) -> di
             down += 1
         else:
             unknown += 1
+        if str(kind or "").upper() == "OPTION":
+            options += 1
+            with_it += 1 if len(row) > 3 and row[3] is True else 0
     text = f"today: {up} bullish / {down} bearish" + (f" / {unknown} unknown" if unknown else "")
-    return {"bullish": up, "bearish": down, "unknown": unknown, "text": text}
+    if options:
+        text += f" · options with the NIFTY day: {with_it} of {options}"
+    return {"bullish": up, "bearish": down, "unknown": unknown, "options": options, "options_with_day": with_it,
+            "text": text}

@@ -132,7 +132,7 @@ describe('T-1399 the one Alert box (T-1360): on every page; CRITICAL pinned; See
 
   it('orders unacknowledged CRITICAL first (newest first), then the rest newest first; INFO folded; Seen folded', () => {
     const target = { ...stopHit, event_id: 'E-T1', event_type: 'TARGET_HIT', event_at: iso(1) };
-    const m = { alerts: [stopHit, target], active: [held], alerts_derived: [], queue: { items: [{ event_id: 'I-1', tradingsymbol: 'SBIN26OCT820CE' }] } };
+    const m = { alerts: [stopHit, target], active: [held], alerts_derived: [], queue: { items: [{ event_id: 'I-1', tradingsymbol: 'SBIN26OCT820CE', desk_action: 'TAKE' }] } };
     const box = alertBox({ monitor: m, now: NOW, firstSeen: new Map() });
     expect(box.items.map((i) => [i.tier, i.word])).toEqual([['crit', 'YOUR STOP'], ['dec', 'NEW IDEA'], ['ok', 'TARGET']]);
     expect(box.needYou).toBe(3);

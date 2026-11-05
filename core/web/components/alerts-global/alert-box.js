@@ -1,7 +1,7 @@
 // T-1399 (T-1394 section 2, T-1361 section 1.3 / T-1360): the ONE Alert box model, pure (unit-tested in
 // tests/t1399-alert-box.test.js). Its only source is the compact view=alerts payload the shell already polls
 // (monitor-feed.js) run through the Desk's own alert rules (alerts-fx.js classify / plan via ./model evaluate): no copy of
-// a rule here. Items: CRITICAL (your money), ACTION, NEW IDEA (entry reached, to decide), DATA (alerts / positions /
+// a rule here. Items: CRITICAL (your money), ACTION, NEW IDEA (Ready - verified only, T-2953), DATA (alerts / positions /
 // checks unreadable); INFO is folded (count only); Seen = acknowledged (local or server), folded. Order: unacknowledged
 // CRITICAL pinned on top newest first, then everything else newest first. Plain words: no codes, no ids.
 import {evaluate} from './model';
@@ -72,10 +72,13 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
         quick: {symbol: str(e.tradingsymbol || e.symbol), positionId: e.positionId ?? null},   // T-1475: the contract's quick view
         line: str(e.parts?.message || e.label) + str(e.parts?.late), at: Number.isFinite(e.at) ? e.at : null, trade, desk: !trade});
     }
+    // T-2953 (owner decision 5 Nov 2026 16:10): only a Ready - verified idea (the server's desk_action TAKE: every
+    // verification check passed) is an alert here; every other idea is listed on the Desk with its verification status
+    // and its information-only record in the alert history, never a "NEW IDEA" alert.
     for (const i of Array.isArray(monitor.queue?.items) ? monitor.queue.items : []) {
-      if (!i || !i.event_id || i.test) continue;
+      if (!i || !i.event_id || i.test || i.desk_action !== 'TAKE') continue;
       put({id: `idea:${i.event_id}`, tier: 'dec', word: 'NEW IDEA', event: 'NEW_IDEA', severity: 'decide', source: 'idea',
-        symbol: str(i.symbol || i.payload?.underlying), contract: ideaContract(i), quick: {symbol: ideaContract(i)}, line: 'Entry reached: decide on the Desk. You buy in Kite if you choose.',
+        symbol: str(i.symbol || i.payload?.underlying), contract: ideaContract(i), quick: {symbol: ideaContract(i)}, line: 'Ready - verified: every check passed. Decide on the Desk; you buy in Kite if you choose.',
         levels: ideaLevelsLine(i), at: null, desk: true, focus: str(i.event_id)});
     }
     if (monitor.active === null) {

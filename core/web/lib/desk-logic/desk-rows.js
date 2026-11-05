@@ -340,6 +340,15 @@
     if (!p || typeof p !== 'object' || typeof p.label !== 'string' || !p.label.trim()) return null;
     return {label: p.label.trim(), reason: typeof p.reason === 'string' && p.reason.trim() ? p.reason.trim() : 'Paper only: this idea cannot be approved.'};
   }
+  // T-2952 (owner decision 5 Nov 2026 16:10): the server's nifty_day check of an option card (desk_action: card_readiness
+  // stamped from market_now.with_day, the T-2737 H4 rule) as {ok, text}; null for any other row. Display only: the
+  // server's TAKE already holds a card that is not with the day.
+  function niftyDayOf(item, test) {
+    const d = item && item.nifty_day;
+    if (test || !d || typeof d !== 'object' || typeof d.detail !== 'string' || !d.detail) return null;
+    const ok = d.ok === true ? true : d.ok === false ? false : null;
+    return {ok, answer: ok === true ? 'yes' : ok === false ? 'no' : 'unknown', detail: d.detail};
+  }
   const baseRow = (o) => {
     const row = {lvl: '', alerts: [], tier: null, chip: null, metric: '', test: false, approvable: false, approval: {mode: 'none', reason: ''},
       dim: false, positionId: null, symbol: null, exchange: null, ideaId: null, token: null, segment: 'FNO', group: null, flags: [], triggerAt: null, desk: null, ...o};
@@ -552,7 +561,9 @@
       : timeOf(/^APPROACHING$/i.test(String(item.payload?.event_type || '')) ? 'approaching at' : ENTRY_EVENT.test(String(item.payload?.event_type || '')) ? 'triggered' : 'updated', itemTimeIso(item));
     const when = ideaTimeText(whenAt.label, whenAt.at);
     return baseRow({soundNote, desk, key: `q:${item.event_id}`, lane: notice ? 'entrywait' : held ? 'held' : entryAlert ? 'hardexit' : 'approve', group: notice ? 'approaching' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null, hardToExit: thin ? hardToExitLine(item) : '', hardToExitFacts: thin ? hardToExitFacts(item) : [],
-      side: sideText, pastSl, alertNow, dim: Boolean(na), notActionable: na, levelsAge: !test && typeof item.levels_age === 'string' ? item.levels_age : '', dist: notice ? approachDist(lv.trigger, lv.spot) : toEntryText(prem.vsEntry), distPct: notice ? approachPct(lv.trigger, lv.spot) : (num(prem.vsEntry) ? Math.abs(prem.vsEntry) : null),
+      side: sideText, pastSl, alertNow, dim: Boolean(na), notActionable: na, levelsAge: !test && typeof item.levels_age === 'string' ? item.levels_age : '',
+      niftyDay: niftyDayOf(item, test),   // T-2952: the option card's "With the NIFTY day: yes / no" verification line
+      dist: notice ? approachDist(lv.trigger, lv.spot) : toEntryText(prem.vsEntry), distPct: notice ? approachPct(lv.trigger, lv.spot) : (num(prem.vsEntry) ? Math.abs(prem.vsEntry) : null),
       holdLine: held ? backtestHoldLine(item) : '',
       ideaStatus: item.idea_status && typeof item.idea_status === 'object' ? item.idea_status : null,   // T-1586 (display only)
       exchange: lv.c?.exchange || (lv.c ? 'NFO' : 'NSE'), ideaId: item.payload?.idea_id || null, token: lv.c?.instrument_token, segment: item.segment || (item.category === 'STOCK_IDEA' ? 'STOCK' : 'FNO'),

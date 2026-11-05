@@ -620,9 +620,12 @@
     if (kind === 'idea') {
       const verified = row.desk && row.desk.action === 'TAKE' && !row.test;
       const why = verified ? row.desk.why || 'every check passes' : (row.desk && row.desk.reason) || row.approval.short || row.approval.reason;
+      // T-2952: the option card's live verification check "With the NIFTY day: yes / no" (the server's words)
+      const day = row.niftyDay;
+      const dayLine = day ? kv('With the NIFTY day', `${day.answer} · ${day.detail}`, day.ok === true ? 'ok' : 'act') : null;
       steps.push({n: 5, id: 'decision', title: 'Verdict', state: 'done', chip: {text: verified ? VERIFIED_CHIP : PAPER_CHIP, tone: verified ? 'ok' : 'mute'},
-        lines: [], notes: [verified ? `Verified: ${why}.` : `Being tested on paper: ${why}.`, PAPER_NOTE], actions: [],
-        headline: [kv('Status', verified ? VERIFIED_CHIP : PAPER_CHIP, verified ? 'ok' : ''), kv('Why', why)]});
+        lines: dayLine ? [dayLine] : [], notes: [verified ? `Verified: ${why}.` : `Being tested on paper: ${why}.`, PAPER_NOTE], actions: [],
+        headline: [kv('Status', verified ? VERIFIED_CHIP : PAPER_CHIP, verified ? 'ok' : ''), kv('Why', why), ...(dayLine ? [dayLine] : [])]});
     } else if (kind === 'waiting') {
       const at = row.src.approved_at;
       steps.push({n: 5, id: 'decision', title: 'Decision', state: 'done', chip: {text: 'APPROVED', tone: 'info'}, lines: [], notes: [`Approved by you${at ? ` (${stamp(at)})` : ''} · recorded only.`], actions: [],
