@@ -101,18 +101,20 @@ def day_bounds(day: date) -> tuple[datetime, datetime]:
 def freshness(conn: sqlite3.Connection, day: str, limit_s: float) -> dict[str, Any]:
     """Decision moments of ``day`` (live entry cards when first shown + quote-based alert firings) by IST hour: how many,
     how many with a quote older than ``limit_s``, how many with no quote time at all."""
-    moments: list[tuple[str, float | None, str]] = []   # (when, age or None, kind)
+    moments: list[tuple[str, float | None, str, str | None]] = []   # (when, age or None, kind, why no quote time)
     parts: list[str] = []
     try:
-        moments += [(at, age, "card") for at, age in conn.execute(
-            "SELECT recorded_at, quote_age_s FROM idea_card_verdicts WHERE mode='LIVE' AND session=?", (day,))]
+        moments += [(at, age, "card", why) for at, age, why in conn.execute(
+            "SELECT recorded_at, quote_age_s, quote_missing_reason FROM idea_card_verdicts WHERE mode='LIVE' AND"
+            " session=?", (day,))]
         parts.append("cards")
     except sqlite3.OperationalError as exc:
         if not _missing_table(exc):
             raise
     try:
-        moments += [(at, age, "alert") for at, age in conn.execute(
-            "SELECT e.at, e.data_age_s FROM alert_events e JOIN alerts a ON a.alert_id = e.alert_id "
+        moments += [(at, age, "alert", f"{str(kind).replace('_', ' ').lower()} alert: its quote carried no time")
+                    for at, age, kind in conn.execute(
+            "SELECT e.at, e.data_age_s, a.kind FROM alert_events e JOIN alerts a ON a.alert_id = e.alert_id "
             "WHERE a.session=? AND a.test=0 AND a.data_source='quote' AND e.action IN (?,?)", (day, *NOTIFY))]
         parts.append("alerts")
     except sqlite3.OperationalError as exc:
@@ -122,7 +124,8 @@ def freshness(conn: sqlite3.Connection, day: str, limit_s: float) -> dict[str, A
         return {"id": "freshness", "status": "not_measured", "level": "info",
                 "what_would_record": "the Desk's card record (idea_card_verdicts) and the alert log; neither exists yet"}
     hours: dict[str, dict[str, int]] = {}
-    for at, age, kind in moments:
+    why_no_time: Counter = Counter()
+    for at, age, kind, why in moments:
         stamp = _ist(at)
         if stamp is None:
             continue
@@ -131,6 +134,8 @@ def freshness(conn: sqlite3.Connection, day: str, limit_s: float) -> dict[str, A
         row["cards" if kind == "card" else "alerts"] += 1
         if not isinstance(age, (int, float)):
             row["no_time"] += 1
+            # T-2696: each moment without a quote time says why (the card's recorded reason), never just a count
+            why_no_time[str(why or "card: a quote was read but carried no quote time")[:120]] += 1
         elif age > limit_s:
             row["old"] += 1
     total = sum(h["moments"] for h in hours.values())
@@ -139,6 +144,7 @@ def freshness(conn: sqlite3.Connection, day: str, limit_s: float) -> dict[str, A
     return {"id": "freshness", "status": "measured", "level": "watch" if old else "info",
             "limit_seconds": limit_s, "limit_source": "ideas.yaml approval_quote.max_quote_age_seconds",
             "moments": total, "old": old, "no_time": no_time,
+            "no_time_reasons": [{"reason": why, "count": n} for why, n in why_no_time.most_common()],
             "old_share": round(old / total, 4) if total else None,
             "by_hour": [{"hour": h, **hours[h]} for h in sorted(hours)],
             "bars": bar_age(conn, day)}
