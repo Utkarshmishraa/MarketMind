@@ -35,6 +35,25 @@ export function chartLink(idea, at, what) {
     ...(option ? {} : {entry: idea?.entry, stop: idea?.stop, t1: idea?.targets?.[0], t2: idea?.targets?.[1]})});
 }
 
+// T-2869 (live 5 Nov: example rows had no lot-size basis): what each example's lot is, from the engine's
+// lot_size_basis (backtest/core/engine.py dated_lot; an _UNVALIDATED suffix = the lot row has no primary source yet)
+const LOT_BASIS = {
+  CONTRACT: 'the real contract’s lot',
+  DATED_LOT: 'historical NSE lot of that expiry',
+  CURRENT_CATALOGUE: 'today’s lot (no historical lot on record)',
+  NOTIONAL: 'notional size (no lot)',
+};
+/** "Lot 75 · historical NSE lot of that expiry"; a run stored before the basis was kept says so (never a guess). */
+export function lotWords(t) {
+  const lot = Number(t?.lot_size);
+  const size = Number.isFinite(lot) && lot > 0 ? `Lot ${lot.toLocaleString('en-IN')}` : 'Lot unknown';
+  const raw = String(t?.lot_size_basis || (t?.layer === 'REAL_OPTION' ? 'CONTRACT' : ''));
+  const unvalidated = raw.endsWith('_UNVALIDATED');
+  const words = LOT_BASIS[raw.replace(/_UNVALIDATED$/, '')];
+  if (!words) return `${size} · lot basis not recorded in this run (stored from the next nightly run)`;
+  return `${size} · ${words}${unvalidated ? ', source not yet verified' : ''}`;
+}
+
 /** T-1056: a family's newest example wins and stops, newest first, each linked to the chart at its entry. */
 export function exampleRows(ex) {
   return [...(ex?.wins || []).map(t => ({...t, kind: 'win'})), ...(ex?.losses || []).map(t => ({...t, kind: 'loss'}))]
@@ -44,6 +63,7 @@ export function exampleRows(ex) {
       return {
         key: `${t.kind}-${t.rank}-${t.entry_at}`, kind: t.kind, entry: when(t.entry_at), symbol: t.symbol, traded: t.contract || t.symbol,
         levels: `${[t.entry, t.stop, t.t1].map(v => (v == null ? '—' : Number(v).toFixed(2))).join(' · ')}${option ? ' (premium)' : ''}`,
+        lot: lotWords(t),
         result: `${RESULT[t.outcome] || t.outcome}${t.exit_reason ? ` · ${String(t.exit_reason).toLowerCase().replace(/_/g, ' ')}` : ''}`,
         resultTone: t.kind === 'loss' ? 'loss' : 'gain', net: moneyOrUnknown(t.net_rupees), netTone: t.net_rupees < 0 ? 'loss' : 'gain',
         chart: chartLink(option ? {symbol: t.symbol, contract: t.contract, strike: t.strike, option_type: /(CE|PE)$/.exec(String(t.contract))?.[1] || ''}

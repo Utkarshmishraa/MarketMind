@@ -56,10 +56,10 @@ function Levels({text}) {
 export function Examples({rows}) {
   if (!rows.length) return <p className={own.line}>No example trades stored yet: they appear after the next nightly backtest run.</p>;
   return <div className={own.examplesWrap}><table className={own.examples} data-testid="backtest-examples">
-    <thead><tr><th scope="col">Entry (IST)</th><th scope="col">Traded</th><th scope="col">Entry · stop · T1</th><th scope="col">Result</th><th scope="col">Net</th><th scope="col"><span className={own.sr}>Chart</span></th></tr></thead>
+    <thead><tr><th scope="col">Entry (IST)</th><th scope="col">Traded</th><th scope="col">Entry · stop · T1</th><th scope="col">Lot</th><th scope="col">Result</th><th scope="col">Net</th><th scope="col"><span className={own.sr}>Chart</span></th></tr></thead>
     <tbody>{rows.map(t => <tr key={t.key} data-kind={t.kind}>
       <td>{t.entry}</td><th scope="row" title={t.symbol}><Traded symbol={t.symbol} traded={t.traded} /></th><td><Levels text={t.levels} /></td>
-      <td>{t.result}</td><td className={own.fig} data-tone={t.netTone}>{t.net}</td>
+      <td data-testid="example-lot">{t.lot}</td><td>{t.result}</td><td className={own.fig} data-tone={t.netTone}>{t.net}</td>
       <td><a className={own.jump} href={t.chart}>Chart ↗</a></td>
     </tr>)}</tbody>
   </table></div>;
