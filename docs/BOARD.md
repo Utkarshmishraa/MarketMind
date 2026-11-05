@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 05 Nov 2026 12:53 IST (after `9dfbc2249`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 05 Nov 2026 12:59 IST (after `62ad9f447`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 2 | 144 | 17 | 182 | 1431 |
+| Claude | 2 | 144 | 17 | 183 | 1431 |
 | Codex |  | 27 |  | 1 | 367 |
 | User |  |  |  |  | 10 |
-| **All (2191)** | **2** | **171** | **17** | **183** | **1808** |
+| **All (2192)** | **2** | **171** | **17** | **184** | **1808** |
 
 **In Progress:** T-2439 (Claude), T-2307 (Claude)
 
@@ -1523,6 +1523,7 @@ history. MIA's **Development** page reads this file.
 | T-2916 | P2 · [perf] api ideas /api/ideas/inbox/{event_id} over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: API read ideas /api/ideas/inbox/{event_id} 515.574 ms against its budget 500.0 ms (in-app timing, over budget for 15 min, 05 Nov 12:52 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 | T-2917 | P1 · Ideas memory grows ~0.17 GB/h all session (1.03 GB 09:39 -> 1.5 GB 12:37); gc.freeze hit its 24 cap by 12:00 (one per ~12 min); full GC >100 ms returns after the cap: take an after-close tracemalloc snapshot, then make bar-cache Bar rows untracked (tuple type, shared with backtest) or raise MAX_FREEZES with evidence | Claude | TODO | From the 5 Nov ideas slow-reads agent. Test: `ideas tests + after-close snapshot`. |
 | T-2918 | P3 · day_review._bar_source_inputs (the files recorded.session_sources reads) lives in ideas; move it next to session_sources in core/backtest | Claude | TODO | From the 5 Nov ideas slow-reads agent. Test: `ideas tests + after-close snapshot`. |
+| T-2919 | P2 · Option quotes p95 ~1.8-2.0 s: the ideas liquidity check re-asks the same stock-option sets every ~75 s, past market-data's 60 s serve window, so it waits on a fresh Kite fetch (30 of 64 quote calls in a 2.5 min sample); keep the liquidity answer per contract set for its decision window or re-ask within 60 s (core/ideas); GIFT live adds 2-4 quote calls/min | Claude | TODO | From the 5 Nov market-data perf agent. Test: `ideas liquidity + market-data quote tests`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. Recovered: within budget for 24 h (last over budget 31 Oct 17:36 IST); not closed automatically, the lead closes after a live check. Over budget again 04 Nov 12:58 IST: 780 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -3849,6 +3850,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-2916 | 2026-11-05 |  |  |  |
 | T-2917 | 2026-11-05 |  |  |  |
 | T-2918 | 2026-11-05 |  |  |  |
+| T-2919 | 2026-11-05 |  |  |  |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  |  |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |
