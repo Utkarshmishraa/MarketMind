@@ -155,6 +155,16 @@ export async function getKiteHoldingsResult(portfolioId = 'utkarsh') {
   } catch { return { ok: false, status: 0, detail: 'The MarketMind server did not answer', rows: [] }; }
 }
 
+// T-2959: the holdings' expected change at the GIFT NIFTY implied open (the Tracker's trades.at_open, RESEARCH). A failed
+// read is null (the Holdings page then shows no line): the estimate is information only and never blocks the page.
+export async function getHoldingsAtOpen() {
+  try {
+    const response = await tracedFetch('/api/trades/personal/holdings/at-open', { cache: 'no-store' });
+    const body = response.ok ? await response.json().catch(() => null) : null;
+    return body && typeof body === 'object' ? body : null;
+  } catch { return null; }
+}
+
 // T-1928 (live 28-29 Oct: reads the services answer in 0.7 s took 3.6 s in the browser): the app is served over HTTP/1.1,
 // where the browser keeps at most 6 connections to the app for ALL its tabs, and every price stream holds one open. Each
 // caller used to open its own EventSource (the Charts page 2: the main chart and the paired pane; each quick view one

@@ -229,6 +229,8 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     from trades.manual_trades import manual_trades_router
     app.include_router(manual_trades_router(_repo))  # T-166: evidence only, never a trading decision
     app.include_router(personal_router(_personal))  # personal trades: never a decision, never in risk_day
+    from trades.at_open import holdings_router
+    app.include_router(holdings_router(_personal))  # T-2959: the holdings at the GIFT NIFTY implied open (RESEARCH)
     from trades.analytics_router import analytics_router
     app.include_router(analytics_router(_personal))  # T-353: read-only analytics of the stored personal legs
 

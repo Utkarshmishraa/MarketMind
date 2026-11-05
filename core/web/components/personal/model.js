@@ -940,19 +940,21 @@ export function atOpenText(a, p = {}) {
 /** Owner 5 Nov 03:08: the book's expected-open tooltip, ONE sentence with the line's numbers (the Tracker's at_open
  * block): "If NIFTY opens ~+1.7% (GIFT NIFTY, approximate): your 4 held legs change by about +₹1,03,424, likely between
  * +₹35,993 and +₹1,85,751. Research estimate, not scored yet; advisory only." No estimate: its reason. */
-export function atOpenBookTitle(g) {
+// T-2959: `noun` names what the block values: the Trades book's "held leg" or the Holdings page's "holding"
+export function atOpenBookTitle(g, {noun = 'held leg'} = {}) {
   if (!g || typeof g !== 'object') return '';
   if (g.status !== 'OK' || !isNum(g.implied_gap_pct)) return plainText(g.reason || g.line || '');
   const approx = /APPROXIMATE/i.test(`${g.basis_source || ''} ${g.label || ''}`);
   const head = `If NIFTY opens ${gapWords(g.implied_gap_pct)} (GIFT NIFTY${approx ? ', approximate' : ''})`;
   const n = num(g.legs_valued) ?? 0, skipped = num(g.legs_not_valued) ?? 0, beta = num(g.legs_assumed_beta) ?? 0;
   const r = Array.isArray(g.range_rupees) && g.range_rupees.length === 2 && g.range_rupees.every(isNum) ? g.range_rupees : null;
-  const money = isNum(g.rupees) ? `: your ${fmtInt(n)} held leg${n === 1 ? '' : 's'} change${n === 1 ? 's' : ''} by about ${sentenceMoney(g.rupees, {sign: true})}${r ? `, likely between ${sentenceMoney(r[0], {sign: true})} and ${sentenceMoney(r[1], {sign: true})}` : ''}.`
-    : ': none of your held legs could be valued.';
+  const one = String(noun).split(' ').pop();   // "leg" / "holding" for the could-not-be-valued count
+  const money = isNum(g.rupees) ? `: your ${fmtInt(n)} ${noun}${n === 1 ? '' : 's'} change${n === 1 ? 's' : ''} by about ${sentenceMoney(g.rupees, {sign: true})}${r ? `, likely between ${sentenceMoney(r[0], {sign: true})} and ${sentenceMoney(r[1], {sign: true})}` : ''}.`
+    : `: none of your ${noun}s could be valued.`;
   const s = g.summary || {};
   const scored = !isNum(s.sessions) || !s.sessions ? 'not scored yet'
     : isNum(s.proven_after_sessions) && s.sessions < s.proven_after_sessions ? `scored on ${fmtInt(s.sessions)} of ${fmtInt(s.proven_after_sessions)} sessions` : `scored on ${fmtInt(s.sessions)} sessions`;
   return [`${head}${money}`, beta ? `${fmtInt(beta)} of them assume${beta === 1 ? 's' : ''} the underlying moves like NIFTY.` : '',
-    isNum(g.rupees) && skipped ? `${fmtInt(skipped)} leg${skipped === 1 ? '' : 's'} could not be valued.` : '',
+    isNum(g.rupees) && skipped ? `${fmtInt(skipped)} ${one}${skipped === 1 ? '' : 's'} could not be valued.` : '',
     `Research estimate, ${scored}; advisory only.`].filter(Boolean).join(' ');
 }

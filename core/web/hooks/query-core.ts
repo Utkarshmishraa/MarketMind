@@ -44,6 +44,7 @@ export const QUERY_KEYS = {
   // T-1254: Portfolio (hooks/usePortfolio.ts, useHoldings.ts); its trades read reuses personalTrades (same endpoint, one key)
   portfolioKiteConnection: ['portfolio-kite-connection'] as const,
   portfolioKiteHoldings: ['portfolio-kite-holdings'] as const,
+  portfolioAtOpen: ['portfolio-at-open'] as const,   // T-2959: the holdings at the GIFT NIFTY implied open (trades)
   portfolioLivePrices: (symbols: readonly string[]) => ['portfolio-live-prices', symbols] as const,
 } as const;
 
