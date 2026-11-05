@@ -9,10 +9,12 @@ and never recomputed. Per open leg, the underlying is moved by the implied gap a
 The underlying's price is the data collector's live quote, or off-market market-data's last price (an index's
 last-session close from GET /api/market/indices, a stock's last traded price from GET /api/market/quotes;
 ``spot_source`` says which). Market-data stays the one owner of prices: no Kite call here.
-Beta: MarketMind computes no beta, so the NIFTY gap moves any other underlying (BANKNIFTY, a stock) at an ASSUMED
-beta of 1, said on the leg (``assumption``) and counted on the block (``legs_assumed_beta``).
-The band is the same arithmetic at the two ends of the estimate's range. RESEARCH until the estimate is proven;
-advisory only: nothing here sizes, approves or places anything.
+Beta (T-2813): the NIFTY gap moves another underlying by its measured gap beta (config/gap_beta.yaml, RESEARCH, a
+2-year study; stocks shrunk halfway toward 1), and the leg's range widens by that underlying's residual band. An
+underlying the file does not hold keeps an ASSUMED beta of 1, said on the leg (``assumption``) and counted on the
+block (``legs_assumed_beta``); one whose gap NIFTY explains little (r2 below low_r2_below) says so on the leg.
+The band is the same arithmetic at the two ends of the estimate's range (plus the residual band). RESEARCH until
+the estimate is proven; advisory only: nothing here sizes, approves or places anything.
 """
 from __future__ import annotations
 
@@ -21,6 +23,7 @@ import os
 import threading
 import time
 from datetime import date, datetime
+from pathlib import Path
 
 import httpx
 
@@ -35,6 +38,8 @@ BASIS = {"OPTION": "delta + gamma (modelled), underlying moved by the implied ga
          "FUTURE": "one point per point of the underlying, moved by the implied gap",
          "EQUITY": "price moved by the implied gap"}
 BETA_ASSUMPTION = "NIFTY's gap applied at an assumed beta of 1 (no beta is measured)"
+LOW_R2_ASSUMPTION = "NIFTY's gap explains little of this stock's open"
+GAP_BETA_PATH = Path(__file__).resolve().parents[1] / "config" / "gap_beta.yaml"
 IV_ENTRY, IV_FROM_PRICE = "entry IV of the rule levels", "IV from last option price"
 
 
@@ -237,12 +242,38 @@ def option_inputs(item: dict, entry_vol, spots: dict, now: datetime, rate: float
     return leg, inputs
 
 
-def _assumption(item: dict) -> str | None:
-    """The beta assumption a leg needs: none for NIFTY itself, said for any other underlying."""
+def gap_betas() -> dict:
+    """config/gap_beta.yaml {underlyings: {NAME: {beta, band_pct, r2}}, low_r2_below, ...}: the shared read-only
+    config view."""
+    from config_cache import load_yaml_view
+    return load_yaml_view(GAP_BETA_PATH) or {}
+
+
+def _underlying(item: dict) -> str:
     kind = str(item.get("kind") or "").upper()
     name = item.get("underlying") if kind in ("OPTION", "FUTURE") else (item.get("underlying")
                                                                        or item.get("tradingsymbol"))
-    return None if index_root(name) == "NIFTY" else BETA_ASSUMPTION
+    root = index_root(name)
+    return str(root or name or "").strip().upper()
+
+
+def leg_beta(item: dict) -> tuple[float, list[float] | None, str | None, bool]:
+    """(beta, residual band [lo, hi] in % or None, assumption text or None, assumed beta 1) for a leg: NIFTY moves by
+    its own gap; an underlying in config/gap_beta.yaml by its measured beta (a low r2 said on the leg); any other at
+    beta 1, said as assumed."""
+    name = _underlying(item)
+    if name == "NIFTY":
+        return 1.0, None, None, False
+    cfg = gap_betas()
+    row = (cfg.get("underlyings") or {}).get(name)
+    beta = _num((row or {}).get("beta"))
+    if beta is None:
+        return 1.0, None, BETA_ASSUMPTION, True
+    band = row.get("band_pct")
+    band = [float(band[0]), float(band[1])] if isinstance(band, (list, tuple)) and len(band) == 2 else None
+    r2 = _num(row.get("r2"))
+    low = r2 is not None and r2 < float(cfg.get("low_r2_below", 0))
+    return beta, band, (LOW_R2_ASSUMPTION if low else None), False
 
 
 def needed_spots(items: list[dict]) -> set[str]:
@@ -332,7 +363,8 @@ def attach(items: list[dict], estimate: dict, now: datetime, vols: dict | None =
         if str(item.get("kind") or "").upper() == "OPTION":
             leg, inputs = option_inputs(item, vol, spots or {}, now, rate)
             vol = inputs.get("iv")
-        rupees, why = leg_change(leg, gap, now, rate, vol)
+        beta, band, assumed, beta_one = leg_beta(item)
+        rupees, why = leg_change(leg, beta * gap, now, rate, vol)
         if rupees is None:
             if inputs and why and why.startswith("underlying") and inputs.get("spot_reason"):
                 why = f"{why}: {inputs['spot_reason']}"
@@ -345,11 +377,19 @@ def attach(items: list[dict], estimate: dict, now: datetime, vols: dict | None =
                "label": label, "gap_pct": gap}
         if inputs:
             out["inputs"] = inputs
-        if (assumed := _assumption(item)) is not None:
+        if beta != 1.0 or band:
+            out["beta"] = beta
+            if band:
+                out["band_pct"] = band
+        if assumed is not None:
             out["assumption"] = assumed
+        if beta_one:
             block["legs_assumed_beta"] += 1
         if rng:
-            ends = sorted(v for v in (leg_change(leg, end, now, rate, vol)[0] for end in rng[:2]) if v is not None)
+            lo_hi = sorted(beta * float(end) for end in rng[:2])
+            if band:
+                lo_hi = [lo_hi[0] + band[0], lo_hi[1] + band[1]]
+            ends = sorted(v for v in (leg_change(leg, end, now, rate, vol)[0] for end in lo_hi) if v is not None)
             if len(ends) == 2:
                 out["range_rupees"] = ends
                 lo_sum, hi_sum = lo_sum + ends[0], hi_sum + ends[1]

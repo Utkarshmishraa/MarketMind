@@ -7645,7 +7645,49 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-2166 (29 Oct 2026): engineering margin for late ticks / late publication of a just-closed bar; Kite documents no publication delay (https://kite.trade/docs/connect/v3/historical/, retrieved 2026-10-29). Not aligned with the pass start (pacing bar_settle_s 5 s): moving the passes to 10 s made alerts later than the 90 s target.'
+- id: data.gap_beta_underlyings
+  group: data
+  source:
+    kind: yaml
+    file: core/config/gap_beta.yaml
+    path: underlyings
+  label: Gap beta per underlying (at-open estimate)
+  meaning: 'T-2813 (5 Nov 2026). How far each index or F&O stock''s open has moved per 1% of NIFTY''s gap over 2 years (local-data/reviews/2026-11-05-gift-gap-beta.json): beta (an index as measured, a stock shrunk halfway toward 1), band_pct (the residual p5/p95 that widens the leg''s range) and r2. The at-open estimate of a held leg moves its underlying by NIFTY''s implied gap times this beta; an underlying not listed stays at beta 1, said as assumed. Measured statistics, not a market rule.'
+  unit: ratio / %
+  range: 'beta > 0, band_pct [lo, hi]'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/trades/at_open.py leg_beta; only the estimate shown on the held legs, never a gate, a size or an order.'
+  decided_by: ARCHITECT
+  how_to_change: 'Regenerate from a new gap study: ask your developer or assistant to make the change.'
+- id: data.gap_beta_low_r2
+  group: data
+  source:
+    kind: yaml
+    file: core/config/gap_beta.yaml
+    path: low_r2_below
+  default: 0.3
+  label: Gap beta weak-fit line
+  meaning: 'T-2813. An underlying whose r2 is below this says on its leg that NIFTY''s gap explains little of its open (its estimate is shown, with that warning). Chosen by the lead, not derived from data.'
+  unit: r2
+  range: 0-1
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/trades/at_open.py leg_beta; wording on the leg only.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 ignored:
+- file: core/config/gap_beta.yaml
+  pattern: source.*
+  reason: Where the gap betas were measured (review file and date); documentation, not a setting.
+- file: core/config/gap_beta.yaml
+  pattern: label
+  reason: The RESEARCH label of the gap-beta study; documentation, not a setting.
+- file: core/config/gap_beta.yaml
+  pattern: window
+  reason: The study window the gap betas were measured on (2y); documentation, not a setting.
 - file: core/config/kite_limits.yaml
   pattern: source.*
   reason: Citation of the Kite limits (URL, title, retrieved date); documentation, not a setting.
