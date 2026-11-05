@@ -366,7 +366,8 @@ def main(argv: list[str] | None = None) -> int:
         meta = {"costs_version": load_costs()["config_version"], "ideas_version": params["config_version"],
                 "horizon_sessions": (validation.get("labelling") or {}).get("horizon_sessions"),
                 # T-2735: each family's label horizon (option cards: same day by the plan exit) and the slippage basis
-                "label_horizons": {f: engine.label_horizon(f, validation.get("labelling") or {})
+                # T-2874: a stock family's is its Flash idea's own holding period, never the option horizon
+                "label_horizons": {f: engine.family_horizon(f, "BUY", validation.get("labelling") or {}, params)["label"]
                                    for f in (config.get("engine") or {}).get("families") or []},
                 "slippage_source": backtest_costs(load_costs())["slippage_source"],
                 # T-1581: the stock layer labels each idea over its own holding period (option layers: the line above)

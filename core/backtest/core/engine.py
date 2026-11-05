@@ -446,6 +446,30 @@ def label_horizon(family: str, labelling: dict) -> str:
     return f"{int((labelling or {}).get('horizon_sessions', 2))}_SESSIONS"
 
 
+def family_horizon(family: str, side: str | None, labelling: dict, params: dict) -> dict:
+    """T-2874: the horizon one family's (and side's) trades are labelled over, from config, for the report rows. A stock
+    family (EQUITY layer) uses the idea's own holding period (T-1581: a BUY is a Flash idea, ideas.yaml
+    equity.flash.max_sessions; a SELL an intraday cash short, one session), never the option horizon; an option family
+    its validation.yaml labelling horizon (``label_horizon``). A BUY row also names its positional follow-up's period
+    (a Short Term idea after a Flash stop or time limit, labelled over its own ideas.yaml equity.short_term
+    max_sessions)."""
+    if family in EQUITY_FAMILIES:
+        if side == "SELL":
+            n = time_limit_sessions(cash_short.HORIZON, params)
+            return {"label": f"{n}_SESSIONS", "sessions": n, "idea_horizon": cash_short.HORIZON,
+                    "basis": "intraday cash short: flat by the square-off the same session"}
+        n = time_limit_sessions("FLASH", params)
+        return {"label": f"{n}_SESSIONS", "sessions": n, "idea_horizon": "FLASH",
+                "basis": "ideas.yaml equity.flash.max_sessions (the idea's own holding period)",
+                "follow_up": {"idea_horizon": "SHORT_TERM", "sessions": time_limit_sessions("SHORT_TERM", params)}}
+    label = label_horizon(family, labelling)
+    same_day = label == "SAME_DAY_PLAN_EXIT"
+    return {"label": label, "sessions": 1 if same_day else int((labelling or {}).get("horizon_sessions", 2)),
+            "idea_horizon": "OPTION",
+            "basis": ("validation.yaml labelling.family_horizon same_day (flat by the plan exit)" if same_day
+                      else "validation.yaml labelling.horizon_sessions")}
+
+
 def fill_order(order: str, labelling: dict) -> str:
     """T-2735: a staged buy-stop enters at the next bar's open after its activation bar (``STOP_NEXT_OPEN``) when
     backtest.yaml engine.fills.stop_entry is next_bar_open (carried in the labelling as ``stop_entry``)."""
@@ -1452,7 +1476,7 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
                        "cost_rupees": label["cost_rupees"], "time_to_t1_minutes": label["time_to_t1_minutes"],
                        "ambiguous": label["ambiguous"], "exit_reason": label.get("exit_reason"),
                        "first_touch_at": label.get("first_touch_at"), "cost_basis": label["cost_basis"],
-                       "horizon": idea.horizon, "regime": regime(session),
+                       "horizon": idea.horizon, "label_horizon": f"{span}_SESSIONS", "regime": regime(session),
                        "data_basis": f"stock {source} bars resampled to {minutes}-minute, cash P&L",
                        "universe_basis": universe_basis.get(session), **_horizon_fields(window, span),
                        **bar_fill(filled, window)})
