@@ -7,7 +7,7 @@ through ``backtest.core.engine.premium_bars``) at the IV of ``engine.modelled_iv
 the constant realised_vol x multiplier (REALISED_PROXY). Both read only closes before the session. The OBSERVED side is
 the real Kite 1-minute bars of listed contracts in the cache (``options_minute``). Three measurements:
 
-1. **snapshot** (every recorded contract, not only traded ones): at the fixed bar-open minutes ``SAMPLE_TIMES`` of
+1. **snapshot** (every recorded contract, not only traded ones): at the bar-open minutes ``SAMPLE_MINUTES`` after the scheduled open (shared.session) of
    every session of every ``options_minute`` file, where the option bar traded (volume > 0) and closed at or above
    ``MIN_PREMIUM``, the model price of the same contract from the underlying's bar close at that minute vs the
    recorded close: level error model / recorded - 1, and the IV gap (model IV - the IV the one solver
@@ -36,7 +36,7 @@ import argparse
 import json
 import math
 from collections import defaultdict
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from statistics import median
 
@@ -48,7 +48,8 @@ from shared.contracts.option_facts import implied_vol
 
 Contract, IST = engine.Contract, engine.IST   # the engine's own contract / time zone (no direct ideas import here)
 
-SAMPLE_TIMES = (time(9, 30), time(10, 30), time(11, 30), time(12, 30), time(13, 30), time(14, 30), time(15, 0))
+SAMPLE_MINUTES = (15, 75, 135, 195, 255, 315, 345)   # bar opens this many minutes after the session open (09:15 era:
+#                                                      09:30 10:30 11:30 12:30 13:30 14:30 15:00)
 MIN_PREMIUM = 1.0          # rupees: below this the 0.05 tick alone is a 5 % level error
 MONEYNESS = ((-math.inf, -0.05, "DEEP_ITM"), (-0.05, -0.015, "ITM"), (-0.015, 0.015, "ATM"), (0.015, 0.05, "OTM"),
              (0.05, math.inf, "DEEP_OTM"))
@@ -127,19 +128,22 @@ class _Underlying:
         return self._iv[key]
 
 
-def snapshot_benchmark(ctx, times=SAMPLE_TIMES, min_premium: float = MIN_PREMIUM) -> dict:
+def snapshot_benchmark(ctx, minutes=SAMPLE_MINUTES, min_premium: float = MIN_PREMIUM) -> dict:
     """Measurement 1 (module docstring) over every captured contract of ``ctx.cache``."""
     level: dict[str, list[float]] = defaultdict(list)
     iv_gap: dict[str, list[float]] = defaultdict(list)
     skipped: dict[str, int] = defaultdict(int)
     variants = _variants(ctx.model)
-    wanted = set(times)
+    wanted: dict[date, set] = {}
     for underlying, contracts in sorted(ctx.cache.captured_contracts().items()):
         und = _Underlying(ctx, underlying)
         kind = kind_of(underlying, ctx.config)
         for contract in sorted(contracts, key=lambda c: c.tradingsymbol):
             for b in ctx.cache.option_minutes(contract.tradingsymbol):
-                if b.ts.astimezone(IST).time() not in wanted or b.session > contract.expiry:
+                if b.session not in wanted:
+                    open_at = shared.session.session_open_at(b.session, any_day=True)
+                    wanted[b.session] = {open_at + timedelta(minutes=m) for m in minutes} if open_at else set()
+                if b.ts not in wanted[b.session] or b.session > contract.expiry:
                     continue
                 if not b.volume or b.close < min_premium:
                     skipped["not traded or below the minimum premium"] += 1
