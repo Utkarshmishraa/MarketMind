@@ -37,6 +37,7 @@ from typing import Any, Callable, Iterable
 import market_rates
 import shared.session
 from shared.contracts.strikes import atm_strike
+from shared.contracts.kite_names import format_strike
 from ideas.ideas.equity import DailyContext, daily_contexts
 from ideas.ideas.lifecycle import time_limit_sessions
 from ideas.ideas.options import (Contract, bs_price, choose_contract, find_intraday_signal, premium_levels,
@@ -208,6 +209,15 @@ def modelled_token(name: str, session: date) -> int:
     return int(digest[:15], 16) % (10 ** 9) or 1
 
 
+def modelled_name(underlying: str, expiry: date, strike: float | str, side: str) -> str:
+    """The one name of a MODELLED contract (without the ``~MODEL`` tag): ``ICICILIFE 23NOV26 400 PE``. T-2846: it was
+    ``{underlying}{yy}{MON}{dd}{strike}{side}`` with nothing between the expiry day and the strike, so ICICILIFE's
+    400 PE expiring 23 Nov 2026 read as ``ICICILIFE26NOV23400PE`` (a NIFTY-level 23400 on a Rs 429 stock); the
+    strike was always 400. The expiry day stays in the name (weekly contracts of one month must not collapse)."""
+    shown = strike if isinstance(strike, str) else format_strike(strike)
+    return f"{underlying} {expiry:%d%b%y} {shown} {side}".upper()
+
+
 def modelled_contracts(underlying: str, session: date, spot: float, step: float, lot: int, model: dict) -> list[Contract]:
     centre = atm_strike(spot, step)   # T-967: the one ATM rule (an exact midpoint goes to the higher strike)
     k = int(model.get("strikes_each_side", 15))
@@ -219,9 +229,7 @@ def modelled_contracts(underlying: str, session: date, spot: float, step: float,
             if strike <= 0:
                 continue
             for side in ("CE", "PE"):
-                # Include the expiry day: month-only symbols collapse weekly
-                # contracts together, sending later-week pricing to the front week.
-                name = f"{underlying}{expiry:%y%b%d}{strike:g}{side}".upper()
+                name = modelled_name(underlying, expiry, strike, side)
                 out.append(Contract(f"{name}~MODEL", modelled_token(name, session), underlying,
                                     expiry, strike, side, size))
     return out
