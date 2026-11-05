@@ -125,7 +125,7 @@ class SnapshotStore:
         self._day_reads: OrderedDict[tuple, tuple[tuple, object, int]] = OrderedDict()   # key -> (version, value, rows)
         self._day_rows = 0
         self._day_lock = threading.Lock()   # compute runs in worker threads
-        self.day_read_counts = {"hits": 0, "reads": 0}
+        self.day_read_counts = {"hits": 0, "reads": 0, "extends": 0}
         self._schema_lock = threading.Lock()
         self._schema_ident: tuple[int, int] | None = None   # (st_dev, st_ino) of the file the schema was made on
         self.schema_runs = 0
@@ -387,6 +387,17 @@ class SnapshotStore:
         read, several reads a minute per open page); the answer is now held while the day is unchanged (_day_read:
         read again after each recorded minute). The returned list is shared: callers never change it."""
         symbol = symbol.upper()
+        sql = ("SELECT s.captured_at, s.spot, s.total_ce_oi, s.total_pe_oi, s.pcr, "
+               "SUM(CASE WHEN r.side='CE' THEN r.oi_change END), SUM(CASE WHEN r.side='PE' THEN r.oi_change END) "
+               "FROM chain_snapshots s LEFT JOIN chain_rows r ON r.snapshot_id = s.id "
+               "WHERE s.symbol = ? AND s.captured_at >= ? AND s.captured_at < ? AND s.expiry = ?{newer} "
+               "GROUP BY s.id ORDER BY s.captured_at")
+
+        def points(rows, chosen):
+            return [{"time": at[11:16], "timestamp": at, "expiry": str(chosen), "spot": spot, "ce_oi": ce,
+                     "pe_oi": pe, "ce_oi_chg": ce_chg, "pe_oi_chg": pe_chg,
+                     "diff_oi": (ce - pe) if ce is not None and pe is not None else None, "pcr": pcr}
+                    for at, spot, ce, pe, pcr, ce_chg, pe_chg in rows]
 
         def read(conn, day):
             lo, hi = day_range(day)
@@ -397,20 +408,29 @@ class SnapshotStore:
                 chosen = row[0] if row else None
             if chosen is None:
                 return [], 0
-            rows = conn.execute(
-                "SELECT s.captured_at, s.spot, s.total_ce_oi, s.total_pe_oi, s.pcr, "
-                "SUM(CASE WHEN r.side='CE' THEN r.oi_change END), SUM(CASE WHEN r.side='PE' THEN r.oi_change END) "
-                "FROM chain_snapshots s LEFT JOIN chain_rows r ON r.snapshot_id = s.id "
-                "WHERE s.symbol = ? AND s.captured_at >= ? AND s.captured_at < ? AND s.expiry = ? GROUP BY s.id"
-                " ORDER BY s.captured_at", (symbol, lo, hi, str(chosen))).fetchall()
-            out = []
-            for at, spot, ce, pe, pcr, ce_chg, pe_chg in rows:
-                out.append({"time": at[11:16], "timestamp": at, "expiry": str(chosen), "spot": spot, "ce_oi": ce,
-                            "pe_oi": pe, "ce_oi_chg": ce_chg, "pe_oi_chg": pe_chg,
-                            "diff_oi": (ce - pe) if ce is not None and pe is not None else None, "pcr": pcr})
+            out = points(conn.execute(sql.format(newer=""), (symbol, lo, hi, str(chosen))).fetchall(), chosen)
+            return out, len(out)
+
+        def extend(conn, day, held_version, held, version):
+            """T-2995 (oi/analytics BANKNIFTY p95 3.7 s in session): the day's version changes every recorded minute, so
+            the first read of each minute summed the WHOLE day's chain rows again (by the close tens of thousands of
+            rows, more for the wider BANKNIFTY chain). When the only change since the held timeline is new snapshots
+            recorded after its last point (ids above the held version's newest, none earlier in the day, nothing
+            removed), only those snapshots are summed and appended; anything else is a full read."""
+            if expiry is None or not held or held_version[1] is None:
+                return None
+            lo, hi = day_range(day)
+            added, first_at = conn.execute(
+                "SELECT count(*), min(captured_at) FROM chain_snapshots WHERE symbol = ? AND captured_at >= ? "
+                "AND captured_at < ? AND id > ?", (symbol, lo, hi, held_version[1])).fetchone()
+            if not added or held_version[0] + added != version[0] or first_at < held[-1]["timestamp"]:
+                return None
+            more = points(conn.execute(sql.format(newer=" AND s.id > ?"), (symbol, lo, hi, str(expiry), held_version[1]))
+                          .fetchall(), expiry)
+            out = held + more
             return out, len(out)
         with self.connect() as conn:
-            return self._day_read(conn, ("timeline", symbol, day, expiry), symbol, day, read)
+            return self._day_read(conn, ("timeline", symbol, day, expiry), symbol, day, read, extend)
 
     # ── read paths for the computed analytics (market_data.signals) ─────────────────────────────────────────
     def recorded_days(self, symbol: str, limit: int = 5) -> list[str]:
@@ -499,10 +519,12 @@ class SnapshotStore:
                 "ltp": ltp, "bid": bid, "ask": ask, "oi": oi, "oi_chg": oi_chg, "volume": volume, "iv": iv}
         return out
 
-    def _day_read(self, conn, key: tuple, symbol: str, day: str, read):
+    def _day_read(self, conn, key: tuple, symbol: str, day: str, read, extend=None):
         """``read(conn, day)`` -> (value, rows) for one day, held while the day's snapshot version is unchanged
         (T-2191, DAY_READ_MAX_ROWS). The version and the read share one read transaction, so a held value always
-        belongs to the version it is held under."""
+        belongs to the version it is held under. ``extend(conn, day, held_version, held_value, version)`` (optional,
+        T-2995) -> (value, rows) brings a value held under an older version up to ``version`` from the change alone, or
+        None for a full ``read``; counted as ``extends``."""
         own = not conn.in_transaction
         if own:
             conn.execute("BEGIN")
@@ -516,12 +538,13 @@ class SnapshotStore:
                     self._day_reads.move_to_end(key)
                     self.day_read_counts["hits"] += 1
                     return hit[1]
-            value, rows = read(conn, day)
+            extended = extend(conn, day, hit[0], hit[1], version) if extend is not None and hit is not None else None
+            value, rows = extended if extended is not None else read(conn, day)
         finally:
             if own:
                 conn.rollback()
         with self._day_lock:
-            self.day_read_counts["reads"] += 1
+            self.day_read_counts["extends" if extended is not None else "reads"] += 1
             old = self._day_reads.pop(key, None)
             if old is not None:
                 self._day_rows -= old[2]

@@ -16,6 +16,7 @@ from typing import Any
 
 import numpy as np
 
+from src.core.bounded_cache import BoundedCache
 from src.services import wilder_indicators as _wi
 from src.services.market_config import get_sector_benchmarks
 from src.services.market_data import quiet_info, yahoo_symbol_candidates
@@ -144,8 +145,11 @@ def _load_position(symbol: str) -> dict | None:
         return None
 
 
-# Process-lifetime cache so we don't re-hit yfinance on every modal open.
-_FUND_CACHE: dict[str, dict] = {}
+# So we don't re-hit yfinance on every modal open. T-2996: bounded (was a process-lifetime dict of every symbol's
+# full yfinance .info body); fundamentals change at most daily.
+_FUND_CACHE_MAX_KEYS = 256
+_FUND_CACHE_MAX_AGE_S = 24 * 3600
+_FUND_CACHE: BoundedCache[dict] = BoundedCache(_FUND_CACHE_MAX_KEYS, _FUND_CACHE_MAX_AGE_S)
 
 
 def _load_fundamentals(symbol: str, exchange_hint: str = "") -> dict | None:
@@ -155,8 +159,9 @@ def _load_fundamentals(symbol: str, exchange_hint: str = "") -> dict | None:
     Intelligence engine treats missing fundamentals as `na` checks.
     """
     key = f"{symbol.upper()}:{str(exchange_hint or '').upper()}"
-    if key in _FUND_CACHE:
-        return _FUND_CACHE[key]
+    hit = _FUND_CACHE.get(key)
+    if hit is not None:
+        return hit[1]
     try:
         import yfinance as yf
     except ImportError:
@@ -172,7 +177,7 @@ def _load_fundamentals(symbol: str, exchange_hint: str = "") -> dict | None:
         except Exception:
             continue
     if info:
-        _FUND_CACHE[key] = info
+        _FUND_CACHE.put(key, info)
     return info or None
 
 

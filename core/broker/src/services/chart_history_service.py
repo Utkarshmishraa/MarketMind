@@ -42,6 +42,7 @@ from src.services import wilder_indicators as wi
 
 try:  # T-1548: the one Kite history days-per-request cap; by path in a checkout without the mia root (never a copy)
     from shared.contracts.kite_history import HISTORY_MAX_DAYS, close_moved   # T-2636: the one re-adjust rule
+    from shared.contracts.kite_history import last_bar_open   # T-2995: market-data's bar grid
 except ImportError:  # pragma: no cover - mia root not on sys.path
     import importlib.util as _ilu
     _hspec = _ilu.spec_from_file_location("market_contracts_kite_history",
@@ -50,6 +51,7 @@ except ImportError:  # pragma: no cover - mia root not on sys.path
     _hspec.loader.exec_module(_khist)
     HISTORY_MAX_DAYS = _khist.HISTORY_MAX_DAYS
     close_moved = _khist.close_moved
+    last_bar_open = _khist.last_bar_open
 
 _log = logging.getLogger(__name__)
 
@@ -420,9 +422,23 @@ def parse_rows(raw: list, interval: str) -> list[dict]:
     return out
 
 
+def clear_window(interval: str, start: datetime, end: datetime) -> tuple[datetime, datetime]:
+    """T-2995 (server-chart p95 1217 ms in session): market-data serves a window from its held day pieces only when its
+    edges are clear (history_days.edges_are_clear: ``from`` on a bar open, a day read to 23:59:59). The pager asked from
+    ``now`` minus the page cap (and a user range from any instant), so every older page and every first read was an
+    exact window, a fresh key each second: a Kite call each time, waiting on the Kite history budget. ``from`` now
+    starts at the open of the bar that contains it, on market-data's grid (shared.contracts.kite_history.last_bar_open:
+    the bar holding ``from`` stays in the answer, as Kite's day read gave it), and a day read ends at 23:59:59 of its
+    last day (the same day candles)."""
+    lo = last_bar_open(interval, _ist(start)).replace(tzinfo=IST)
+    hi = _ist(end).replace(hour=23, minute=59, second=59, microsecond=0) if interval == "day" else _ist(end)
+    return lo, hi
+
+
 async def _read_page(client: Any, token: int, interval: str, start: datetime, end: datetime, **extra) -> dict:
     """One market_data history read (the only history source; T-1176): its JSON body, Kite errors raised."""
-    params = {"from": _ist(start).strftime("%Y-%m-%d %H:%M:%S"), "to": _ist(end).strftime("%Y-%m-%d %H:%M:%S"), **extra}
+    start, end = clear_window(interval, start, end)
+    params = {"from": start.strftime("%Y-%m-%d %H:%M:%S"), "to": end.strftime("%Y-%m-%d %H:%M:%S"), **extra}
     response = await client.get(market_data_client.historical_url(token, interval), params=params,
                                 headers={"X-MarketMind-Caller": "server-chart"})   # T-1313 caller tag
     status = int(getattr(response, "status_code", 0))

@@ -85,9 +85,12 @@ def _isolate_index_catalogue(monkeypatch, tmp_path):
 def _isolate_quote_batches():
     """T-2880: each dashboard quote batch's last answer is process state; each test starts with none kept."""
     from src.services.market_data import dashboard_market
+    from src.core import http_clients
     dashboard_market.clear_quote_batches()
+    http_clients.close_all()   # T-2996: a shared client made under one test's patched httpx.Client never leaks
     yield
     dashboard_market.clear_quote_batches()
+    http_clients.close_all()
 
 
 @pytest.fixture(autouse=True)

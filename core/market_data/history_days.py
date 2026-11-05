@@ -52,7 +52,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import shared.session
-from shared.contracts.kite_history import HISTORY_COMPLETE_GRACE_SECONDS, close_moved
+from shared.contracts.kite_history import (HISTORY_COMPLETE_GRACE_SECONDS, bar_step, close_moved,  # T-2995: one grid
+                                          last_bar_open, naive_ist)
 
 IST = timezone(timedelta(hours=5, minutes=30))
 ONE_S = timedelta(seconds=1)
@@ -89,10 +90,6 @@ BAR_MINUTES = {"minute": 1, "3minute": 3, "5minute": 5, "10minute": 10, "15minut
 INTERVALS = set(BAR_MINUTES) | {"day"}
 
 
-def naive_ist(value: datetime) -> datetime:
-    return value.astimezone(IST).replace(tzinfo=None) if value.tzinfo else value
-
-
 def bar_open(value) -> datetime:
     """A Kite candle timestamp as a naive IST datetime: ``2026-10-23T09:15:00+0530`` / ``+05:30`` / naive / epoch."""
     if isinstance(value, datetime):
@@ -107,25 +104,10 @@ def bar_open(value) -> datetime:
     return naive_ist(datetime.fromisoformat(text))
 
 
-def _step(interval: str) -> timedelta:
-    return timedelta(days=1) if interval == "day" else timedelta(minutes=BAR_MINUTES[interval])
-
-
-def last_bar_open(interval: str, at: datetime) -> datetime:
-    """Open (naive IST) of the bar that contains ``at``: intraday on the 09:15 grid of ``at``'s day, day bars at midnight."""
-    at = naive_ist(at)
-    if interval == "day":
-        return at.replace(hour=0, minute=0, second=0, microsecond=0)
-    opened = shared.session.grid_open(at.date())
-    anchor = at.replace(hour=opened.hour, minute=opened.minute, second=0, microsecond=0)
-    step = _step(interval)
-    return anchor + step * ((at - anchor) // step)
-
-
 def complete_through(interval: str, now: datetime, margin_s: float) -> datetime:
     """The latest instant T such that every bar opening at or before T ended ``margin_s`` before ``now``; T is a bar
     open minus one second, so the next missing range always starts on a bar open."""
-    first_open = last_bar_open(interval, naive_ist(now) - _step(interval) - timedelta(seconds=margin_s)) + _step(interval)
+    first_open = last_bar_open(interval, naive_ist(now) - bar_step(interval) - timedelta(seconds=margin_s)) + bar_step(interval)
     return first_open - ONE_S
 
 
@@ -201,7 +183,7 @@ def last_possible_bar_end(interval: str, quiet: datetime | None) -> datetime | N
     pre-open, given ``quiet`` (the close that began the quiet spell); None when bars can still form."""
     if quiet is None:
         return None
-    return last_bar_open(interval, naive_ist(quiet) - ONE_S) + _step(interval) - ONE_S
+    return last_bar_open(interval, naive_ist(quiet) - ONE_S) + bar_step(interval) - ONE_S
 
 
 def _day_bounds(day: date) -> tuple[datetime, datetime]:
@@ -658,7 +640,7 @@ class HistoryDays:
         complete = complete_through(interval, now, HISTORY_COMPLETE_GRACE_SECONDS)
         settled = complete_through(interval, now, TODAY_TTL_SECONDS)
         # The caller's 'to' is strictly inside a bar (edges_are_clear), so the bars it selected run to that bar's end.
-        top = min(last_bar_open(interval, span[1]) + _step(interval) - ONE_S, complete)
+        top = min(last_bar_open(interval, span[1]) + bar_step(interval) - ONE_S, complete)
         by_day: dict[date, list] = {}
         for opened, c in pairs:
             if span[0] <= opened <= top:
@@ -695,7 +677,7 @@ class HistoryDays:
         if interval not in INTERVALS:
             return False
         grace = timedelta(seconds=HISTORY_COMPLETE_GRACE_SECONDS)
-        if last_bar_open(interval, end) + _step(interval) + grace > now:
+        if last_bar_open(interval, end) + bar_step(interval) + grace > now:
             return False
         return TODAY_TTL_SECONDS if end.date() >= now.date() else None
 
