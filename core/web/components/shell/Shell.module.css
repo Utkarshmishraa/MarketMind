@@ -122,6 +122,7 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 .chip[data-chip='kite'] { min-width: var(--chip-kite-w); }
 .chip[data-chip='data'] { min-width: var(--chip-data-w); }
 .chip[data-chip='risk'] { min-width: var(--chip-risk-w); }
+.chip[data-chip='ready'] { min-width: var(--chip-ready-w); }
 .chip[data-tone='act'] { border-color: var(--actL); }
 .chip[data-tone='crit'] { border-color: var(--critL); color: var(--crit); }
 .chip a { color: inherit; }
@@ -129,7 +130,7 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 .dayLine { font-weight: 400; }
 /* T-2580: off a phone every chip has its full words as the title, and the header ? menu's Learn mode opens these same
    details, so the chips' own "?" is drawn on a phone only */
-.why { min-width: 24px; min-height: 24px; display: none; place-items: center; padding: 0; border: 0; background: none; color: inherit;
+.why { min-width: var(--ctl-h); min-height: var(--ctl-h); display: none; place-items: center; padding: 0; border: 0; background: none; color: inherit;
   font: inherit; cursor: help; }   /* the 14 px themed "?" (its inner .ui-q) with a 24 px target; the button itself is never painted */
 .why > :global(.ui-q) { margin-left: 0; }
 /* the details open under the header (fixed: the header clips its own overflow); StatusChips sets top to the header's bottom */
@@ -215,7 +216,6 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
   .content :global(.ui-page[data-kpis='none']) { grid-template-rows: auto; }
   .bar { padding: 0 8px; }
   .link { padding: 0 8px; }
-  .iconBtn { width: 40px; height: 40px; }
   .alertsBtn { width: auto; padding: 0 8px; }
   .rail { left: 0; width: auto; border-left: 0; }
   .mktWarn { display: none; }
