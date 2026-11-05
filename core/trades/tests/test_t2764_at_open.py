@@ -158,14 +158,15 @@ def test_entry_iv_wins_over_the_solved_one_and_a_live_spot_over_the_close():
                                          "spot_kind": "live", "iv": 0.12, "iv_source": at_open.IV_ENTRY}
 
 
-def test_stock_and_bank_index_legs_carry_the_beta_one_assumption():
+def test_stock_and_bank_index_legs_use_their_measured_beta():
+    """T-2813: a stock or index the gap-beta file holds moves by its own beta (no beta-1 assumption)."""
     mm = held(id="m1", underlying="M&M", strike=3000.0, quantity=400, ltp=95.0)
     bank = held(id="b1", underlying="BANKNIFTY", strike=55700.0, quantity=30, ltp=900.0)
     spots = {"M&M": {"price": 3050.0, "source": "M&M last traded price (market-data quote)"},
              "BANKNIFTY": {"price": 55500.0, "source": "BANKNIFTY last-session close 2026-11-04 (market-data)"}}
     block = at_open.attach([mm, bank], APPROX, OFF, {}, spots)
-    assert block["legs_valued"] == 2 and block["legs_assumed_beta"] == 2
-    assert mm["at_open"]["assumption"] == bank["at_open"]["assumption"] == at_open.BETA_ASSUMPTION
+    assert block["legs_valued"] == 2 and block["legs_assumed_beta"] == 0
+    assert "assumption" not in mm["at_open"] and "assumption" not in bank["at_open"]
 
 
 def test_no_spot_keeps_the_reason_from_market_data():
