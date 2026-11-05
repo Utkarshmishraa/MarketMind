@@ -1911,6 +1911,12 @@ class PersonalTracker(LivePriceMixin):
             # owner 5 Nov 2026: signal targets replace any extended ones (target_extension)
             pos["levels"] = {**{k: v for k, v in (pos.get("levels") or {}).items() if k != "extended"},
                              "targets": out["changes"]["targets"]}
+            # T-2957: the targets reached are counted on the new plan (a kept T6 count read 'every target reached')
+            hit = signal_levels.targets_still_hit(pos.get("targets_hit"), out["changes"]["targets"], pos["side"],
+                                                  _num(pos.get("peak")))
+            pos["targets_hit"] = hit
+            if isinstance(pos.get("trail_state"), dict) and int(pos["trail_state"].get("targets_hit") or 0) > hit:
+                pos["trail_state"] = {**pos["trail_state"], "targets_hit": hit}
         if "current_stop" in out["changes"]:
             pos["current_stop"] = out["changes"]["current_stop"]
         pos["levels_source"] = out["source"]

@@ -166,3 +166,14 @@ def test_owner_5nov_1620_the_ended_note_is_added_once_not_on_every_recheck():
     dirty = {"kind": "SIGNAL", "ended_at": "2026-11-05T14:30:00+05:30", "text": "from the 14:07 signal" + " (that signal is no longer open; the levels stay)" * 3}
     clean = sl.ended_source(dirty, now)
     assert clean["text"].count("no longer open") == 1 and clean["ended_at"] == "2026-11-05T14:30:00+05:30"
+
+
+def test_t2957_a_signal_replacing_extended_targets_recounts_the_targets_reached():
+    """5 Nov: a leg past its extended T6 took a new signal with three targets above its best price, but kept
+    targets_hit 6, so its verdict read 'every target reached'. Old code: no recount (targets_hit stayed 6)."""
+    from trades import signal_levels as sl
+    assert sl.targets_still_hit(6, [110.0, 125.0, 140.0], "BUY", 118.0) == 1      # only T1 at or below the best price
+    assert sl.targets_still_hit(6, [130.0, 140.0, 150.0], "BUY", 118.0) == 0
+    assert sl.targets_still_hit(1, [100.0, 105.0], "BUY", 120.0) == 1             # never more than before
+    assert sl.targets_still_hit(6, [90.0, 80.0, 70.0], "SELL", None) == 3        # a short leg only loses the excess
+    assert sl.targets_still_hit(None, [1.0], "BUY", None) == 0

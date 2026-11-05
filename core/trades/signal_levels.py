@@ -132,6 +132,22 @@ def follow(pos: dict, plan: dict, now: datetime) -> dict:
     return {"changes": changes, "event": event, "source": source}
 
 
+def targets_still_hit(old_hit, targets: list[float], side: str, peak: float | None) -> int:
+    """T-2957: how many of a replacing signal's targets the leg has reached, for its kept ``targets_hit``. A signal that
+    replaces extended targets (5 Nov: T1-T6 hit, the new plan has 3 targets above the price) left the old count, so the
+    leg read 'every target reached'. In order from T1: a BUY leg's best price since entry (``peak``) reached it; never
+    more than before, never more than the new plan has. A SELL leg (no best price kept) only loses the excess."""
+    hit = max(0, int(old_hit or 0))
+    if str(side).upper() != "BUY" or peak is None:
+        return min(hit, len(targets))
+    reached = 0
+    for target in targets:
+        if peak < target:
+            break
+        reached += 1
+    return min(hit, reached)
+
+
 def ended_source(previous: dict | None, now: datetime) -> dict:
     """No open signal now: a leg whose levels came from a signal keeps them (said so); else its entry levels."""
     if previous and previous.get("kind") == "SIGNAL":
