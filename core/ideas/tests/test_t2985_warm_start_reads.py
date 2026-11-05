@@ -53,10 +53,10 @@ def test_the_warm_tags_its_reads_as_its_own():
     seen = []
     app = FastAPI()
 
-    @app.get("/api/ideas/x")
     async def x(request: Request):
         seen.append((request.headers.get("x-marketmind-caller"), request.headers.get("x-request-id")))
         return {}
+    app.add_api_route("/api/ideas/x", x)   # a fixture route, not a service route (the route inventory counts decorators)
     assert asyncio.run(startup_warm.asgi_getter(app)("x", "/api/ideas/x")) == 200
     assert seen == [(STARTUP_WARM_CALLER, "startup-warm-x")]
 
