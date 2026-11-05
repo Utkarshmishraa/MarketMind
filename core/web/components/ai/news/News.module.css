@@ -7,7 +7,10 @@
   background: var(--panel2); color: var(--text); font: inherit; min-width: 0; }
 .toolbar select { flex: 0 1 auto; max-width: 100%; }
 .search { flex: 1 1 140px; max-width: 280px; }
-.check { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap; }
+/* T-2605 (tester phone: the NSE-linked only box was a 16x16 tap): on a touch screen the whole label is the touch area
+   (T-2834: the one touch floor, ui.css --tap-min: the touch target on a coarse pointer, 0 with a mouse) */
+.check { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap;
+  min-height: var(--tap-min); min-width: var(--tap-min); }
 .countLine { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .actions { display: inline-flex; gap: 6px; margin-left: auto; }
 .actions button { box-sizing: border-box; height: 22px; padding-top: 0; padding-bottom: 0; }   /* the same height as the select and search box beside them; the touch floor (ui.css) still lifts it on a phone */
@@ -44,10 +47,3 @@
 .text { margin: 0; color: var(--muted); font-size: var(--f12); overflow-wrap: break-word; }
 .label { color: var(--text); font-weight: 600; }
 .ai { display: grid; gap: 2px; justify-items: start; }
-/* T-2605 (tester phone: the NSE-linked only box was a 16x16 tap): on a touch phone the whole label is the touch area, 44 px
-   (layout.json touchTarget); the box and its words keep their look */
-@media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
-  @media (pointer: coarse) {
-    .check { min-height: var(--touch-target, 44px); min-width: var(--touch-target, 44px); }
-  }
-}

@@ -222,9 +222,8 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
   .menu { position: fixed; top: 50px; right: 8px; max-height: calc(100dvh - 64px); overflow-y: auto; }
 }
 /* T-2605 (tester phone: the Ready chip was a 42x24 tap): on a touch phone every chip that is a link (Ready, Open risk,
-   Log in to Kite) and the "?" is a full touch target tall (layout.json touchTarget); the chips line wraps around them */
+   Log in to Kite) and the "?" is a full touch target tall; the chips line wraps around them. T-2834: the size is the one
+   touch floor (ui.css, --tap-min: 0 with a mouse); here only the box that lets an inline link take that height */
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
-  @media (pointer: coarse) {
-    .chips :is(a.chip, .chip > a, .why) { display: inline-flex; align-items: center; min-height: var(--touch-target, 44px); }
-  }
+  .chips :is(a.chip, .chip > a, .why) { display: inline-flex; align-items: center; min-height: var(--tap-min); }
 }
