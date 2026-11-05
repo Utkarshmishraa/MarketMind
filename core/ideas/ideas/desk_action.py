@@ -622,7 +622,8 @@ def stamp(lanes: dict[str, list[dict]], ready: dict[str, dict] | None = None, ad
                 item.pop(key, None)
             out, group = _judge(item, lane, advisory)
             item.update(out)
-            item["asset_lane"] = asset_lane(item)   # T-2951
+            if asset_lane(item) == INDEX_OPTION:   # T-2951: only the index rows say it (the Desk body stays in budget)
+                item["asset_lane"] = INDEX_OPTION
             if seen is not None:
                 seen.append((item, group))
             if item["desk_action"] == TAKE:

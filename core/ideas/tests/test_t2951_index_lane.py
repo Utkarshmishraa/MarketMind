@@ -23,7 +23,10 @@ def test_each_row_says_its_asset_lane():
     rows["PLAN"]["payload"]["kind"] = "INDEX_PLAN"
     desk_action.stamp({"items": [rows["NIFTY"], rows["BANK"], rows["STOCK"], rows["EQ"]], "watch": [rows["PLAN"]]},
                       {}, advisory=True)
-    assert {k: r["asset_lane"] for k, r in rows.items()} == {
+    # only the index rows carry the field (the Desk body budget, test_t566); every row's lane is asset_lane(row)
+    assert {k: r.get("asset_lane") for k, r in rows.items()} == {
+        "NIFTY": "INDEX_OPTION", "BANK": "INDEX_OPTION", "STOCK": None, "EQ": None, "PLAN": None}
+    assert {k: desk_action.asset_lane(r) for k, r in rows.items()} == {
         "NIFTY": "INDEX_OPTION", "BANK": "INDEX_OPTION", "STOCK": "STOCK_OPTION", "EQ": "STOCK", "PLAN": "OTHER"}
 
 
