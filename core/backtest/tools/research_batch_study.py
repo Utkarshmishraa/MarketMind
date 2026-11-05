@@ -5,7 +5,7 @@ Every value comes from ``backtest/studies/t2757_research_batch_preregistration.j
 Part A re-runs the one replay engine (``backtest.core.engine.run``) twice with the pre-registered overrides (the live
 loss filters in shadow mode, so every verdict is on the row; E10 = a first staged target at 1.0 R) and scores
 populations of its trade rows: the cost_share filter at 1.5 R targets (T-2757), a first target at 1.0 R (T-2350), the
-same-side cap (T-2914) and stock entries 09:30-09:45 (T-1726). Part B re-uses the T-2954 index walk for NIFTY BANK fixes
+same-side cap (T-2914) and stock entries in the 15 minutes after the first 15 (T-1726). Part B re-uses the T-2954 index walk for NIFTY BANK fixes
 (T-2961). The judge is ``owner_pattern_study``'s (development bar, holdout bar, paired comparison), the ranking
 ``variant_search_study``'s.
 
@@ -44,7 +44,8 @@ ENGINE_RUNS = {"E15": {"targets_r": None, "families": OPTION_FAMILIES},
 SIDES = ("CE", "PE")
 CS_RULES = {"CS_OFF": None, "CS15": 15.0, "CS10": 10.0, "CS075": 7.5}
 CAPS = {"CAP3": 3, "CAP5": 5}
-EARLY_FROM, EARLY_UNTIL = "09:30", "09:45"
+# T-1726: the early window = the cash open + 15 / + 30 minutes (09:30 / 09:45 IST in every era so far), shared.session
+EARLY_FROM, EARLY_UNTIL = "CM_CAS.open+15m", "CM_CAS.open+30m"
 BANK = "NIFTY BANK"
 B_REFS = {"ORB": f"{BANK}|ORB(60)|15m", "STAGED": f"{BANK}|STAGED|5m"}
 B_TRIALS = ("ORB(60)|15m|WITHSELF", "ORB(60)|15m|BOTHDAY", "ORB(60)|15m|WITHSELF|CHOP_ER", "ORB(60)|15m|WIDE",
@@ -96,8 +97,7 @@ def engine_run(name: str, out: Path, symbols: list[str] | None = None, workers: 
     patched parameter loader."""
     import multiprocessing
     from backtest.core import engine, load_config
-    from ideas.ideas.params import load_params
-    cfg, prm = engine_overrides(name, load_config(), load_params())
+    cfg, prm = engine_overrides(name, load_config(), engine.load_params())
     engine.load_params = lambda path=None: copy.deepcopy(prm)
     summary: dict = {}
     trades = engine.run(cfg, symbols=symbols, intervals=["5minute"], layers=["MODELLED"], workers=workers,
@@ -170,9 +170,22 @@ def read_engine(path: Path, holdout: bool) -> list[dict]:
     return rows
 
 
-def ist_hm(at: str) -> str:
-    from ideas.clock import IST
-    return datetime.fromisoformat(at).astimezone(IST).strftime("%H:%M")
+def entry_clock(at: str):
+    """(entry time of day in IST, the early window's start and end that session from shared.session)."""
+    import shared.session
+    from backtest.core.engine import IST
+    t = datetime.fromisoformat(at).astimezone(IST)
+    day = t.date()
+    return (t.time().replace(tzinfo=None), shared.session.resolve_time(EARLY_FROM, day),
+            shared.session.resolve_time(EARLY_UNTIL, day))
+
+
+def early(at: str) -> bool | None:
+    """True inside the early window, False at or after its end, None before its start (or no era: not scored)."""
+    t, a, z = entry_clock(at)
+    if a is None or z is None:
+        return None
+    return True if a <= t < z else False if t >= z else None
 
 
 def cap_split(rows: list[dict], cap: int) -> tuple[list[dict], list[dict]]:
@@ -219,8 +232,9 @@ def part_a_trials(e15: list[dict], e10: list[dict]) -> dict[str, tuple[list[dict
         out[f"T-2914|{side}|HELD3"] = (held3, None)
         out[f"T-2914|{side}|CAP5"] = (taken5, mine)
         stock = [x for x in mine if not x["index"]]
-        out[f"T-1726|{side}|EARLY"] = ([x for x in stock if EARLY_FROM <= ist_hm(x["entry_at"]) < EARLY_UNTIL], None)
-        out[f"T-1726|{side}|NOT_EARLY"] = ([x for x in stock if ist_hm(x["entry_at"]) >= EARLY_UNTIL], stock)
+        when = [(x, early(x["entry_at"])) for x in stock]
+        out[f"T-1726|{side}|EARLY"] = ([x for x, e in when if e is True], None)
+        out[f"T-1726|{side}|NOT_EARLY"] = ([x for x, e in when if e is False], stock)
     return out
 
 

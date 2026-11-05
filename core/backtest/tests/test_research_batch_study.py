@@ -63,6 +63,13 @@ def test_session_bootstrap_matches_the_shared_interval():
     assert rb.session_bootstrap_ci(trades, 300) == bootstrap_ci(trades, 300)
 
 
+def test_early_window_comes_from_the_session_schedule():
+    assert rb.early("2020-01-02T09:30:00+05:30") is True
+    assert rb.early("2020-01-02T09:44:00+05:30") is True
+    assert rb.early("2020-01-02T09:45:00+05:30") is False
+    assert rb.early("2020-01-02T09:20:00+05:30") is None
+
+
 def test_every_registered_trial_is_named_once():
     names = [n for v in rb.trial_names().values() for n in v]
     assert len(names) == len(set(names)) == 36
