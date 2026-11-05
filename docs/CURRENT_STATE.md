@@ -26,7 +26,7 @@
 - 5 Nov 07:11 IST · `e82af034` · deployed (web), check passed · web at e82af034; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (53):
+**Open P0/P1 tickets** (54):
 
 - T-2897 P0 (in review): After an add a held leg shows three different risk figures (NIFTY26NOV24500CE 5 Nov 11:03: risk_at_stop Rs 11…
 - T-1581 P1 (blocked): Bug: stock ideas are backtested over 2 sessions though they hold up to 10 (Flash) and 63 (Short Term)
@@ -53,7 +53,7 @@
 - T-2756 P1 (todo): Owner decision: point-in-time F&O history (fetch NSE F&O bhavcopy history) vs keep stock backtests index-only
 - T-2757 P1 (todo): Staged T1 at 1.5 R doubles ideas passing the live cost_share loss filter (CE dev trades 22.7k -> 43.0k): revi…
 - T-2759 P1 (todo): EMA 9/20 vs 9/21 study done (64 variants, both indices, 5m/15m): no variant supported; 5m loses 0.16-0.77 R/t…
-- … and 28 more (Development page)
+- … and 29 more (Development page)
 
 **Waits on the owner** (0; the Development page's Needs you rule):
 
