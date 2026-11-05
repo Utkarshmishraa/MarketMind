@@ -85,7 +85,7 @@ test('T-1288: APPROACHING option ticket reads the display quote and names the tr
  const r={key:'q:P',kind:'idea',name:'SIMULATED SIMJUB PE',src:appr,idea:null,chip:{text:'APPROACHING'},flags:[],test:true};
  const t=V.ticketOf(r,[],src,NOW);
  assert.equal(t.now.value,'16.00');assert.equal(t.age,'');assert.match(t.ageTitle,/^Quote of /);assert.equal(t.ageState,'fresh');assert.match(t.now.sub,/LTP · live/);
- assert.equal(t.entry.label,'TRIGGER');assert.match(t.entry.value,/1,?010\.00/);assert.match(t.entry.sub,/SIMJUB below · entry not set yet/);
+ assert.equal(t.entry.label,'TRIGGER');assert.match(t.entry.value,/1,?010\.00/);assert.match(t.entry.sub,/SIMJUB below · SIMJUB 1,012\.40 at the event · alert \d\d:\d\d/);   // owner 5 Nov: the underlying's value and the alert time
  assert.equal(t.stop.value,'not set yet');assert.equal(t.stop.sub,'set with the entry');assert.equal(t.ladder.entry,null);
  const old=V.ticketOf({...r,src:{...appr,quote_display:{...appr.quote_display,state:'STALE',as_of:new Date(NOW-300000).toISOString(),reason:'the quote is 300s old (limit 60s)'}}},[],src,NOW);
  assert.equal(old.ageState,'stale');assert.match(old.age,/STALE/);
