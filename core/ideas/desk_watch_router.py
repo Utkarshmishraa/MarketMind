@@ -17,7 +17,8 @@ from collections import defaultdict
 from datetime import date, datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
+from shared.observability.step_timing import SERVER_TIMING, StepTimer
 
 import shared.session
 
@@ -114,7 +115,10 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
         return await liquidity.option_quote(symbol, contract, {})
 
     @api.get("/api/ideas/desk/watch")
-    async def desk_watch() -> dict[str, Any]:
+    async def desk_watch(response: Response) -> dict[str, Any]:
+        # owner 5 Nov (slow list: Watch 3.5 s, p50 187 ms): each step goes out as Server-Timing and into the request's
+        # http_request event (steps_ms), so a slow read names the step that waited (T-1928)
+        steps = StepTimer()
         now = datetime.now(timezone.utc)
         today = now.astimezone(dw.IST).date()
         cfg = await asyncio.to_thread(dw.load_config)
@@ -131,6 +135,7 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
         readings = dw.bucket_readings(contexts, bar, today)
         bias = dw.bias_block(readings, cfg, now, fresh_s)
         out["bias"] = bias
+        steps.lap("bias")
         params = staged = {}
         from ideas.ideas.params import load_params, quote_stale_seconds
         try:
@@ -148,6 +153,7 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
             insight = await market_context_service.get("NIFTY")
         except Exception:  # noqa: BLE001
             insight = {"available": False, "reason": "INSIGHT_UNREACHABLE"}
+        steps.lap("insight")
         last = readings[-1] if readings else None
         spot_val, spot_age, spot_src = None, None, None
         if isinstance(insight, dict) and insight.get("available") and insight.get("live") and not insight.get("stale") \
@@ -165,11 +171,15 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
                                                         spot_age, spot_src, fresh_s, quote_stale, insight)
         elif bias.get("state") != "OK":
             out["rule_contract"]["reason"] = f"no contract: the bias is {bias.get('state', 'UNAVAILABLE').lower()}"
+        steps.lap("contract")
         # 3. T-540: why there is no index idea today (the staged rule's own levels; read-only; shown in the bias details)
         out["index_why_none"] = await _index_why_none(staged, now, today)
+        steps.lap("why_none")
         # 4. T-2686: the scanner shortlist (stage 1 of the ideas funnel): the Desk's 'Scanner: N stocks picked' line;
         # the ideas service's last fast pass, labelled closed outside the session (in memory, no I/O)
         out["scanner"] = ideas_service.scanner_view(now) if ideas_service is not None else None
+        steps.lap("scanner")
+        response.headers[SERVER_TIMING] = steps.header()
         return out
 
     async def _index_why_none(staged, now, today) -> dict:

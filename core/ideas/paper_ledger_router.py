@@ -84,10 +84,15 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None) ->
     @router.get("/api/ideas/idea-types/stages")
     @off_loop_json   # T-2677: the body is encoded off the event loop
     async def idea_type_stages():
-        from ideas.backtest_summary import page_summary
+        from ideas.backtest_summary import kept_page_summary
         from ideas.ideas import type_lifecycle
         try:
-            return await asyncio.to_thread(type_lifecycle.view, trading_db, page_summary)
+            # owner 5 Nov: the Backtest page's one kept answer (never a rebuild while the read waits on a store write)
+            try:
+                summary = await kept_page_summary()
+            except Exception:  # noqa: BLE001 - unreadable backtest: stated in every row (type_lifecycle.view)
+                summary = None
+            return await asyncio.to_thread(type_lifecycle.view, trading_db, lambda: summary)
         except Exception as exc:
             _log.warning("idea_type_stages_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Idea type stages unavailable; check Operations.") from exc

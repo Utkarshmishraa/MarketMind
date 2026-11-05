@@ -411,9 +411,10 @@ def build(ctx: SimpleNamespace) -> None:
         from ideas.ideas.type_lifecycle import kept_families
         records = card_readiness.type_records(store.database_path)   # T-2688: one paper-record read per call
         families = kept_families()   # T-2878: the backtest rows the proof rule reads (None: no type proven)
+        proofs: dict = {}   # owner 5 Nov: one proof verdict per idea type per pass (same records and families)
         for item in entries:
             fact = card_readiness.annotate(item, ideas.get((item.get("payload") or {}).get("idea_id")), now, cfg, near,
-                                           records, families)
+                                           records, families, proofs)
             if fact:
                 item[card_readiness.NOW_KEY] = fact
 

@@ -256,13 +256,15 @@ _UNSET = object()
 
 
 def annotate(item: dict, idea: dict | None, now: datetime, cfg: dict | None, near=_UNSET,
-             records=_UNSET, families: list[dict] | None = None) -> dict | None:
+             records=_UNSET, families: list[dict] | None = None, proofs: dict | None = None) -> dict | None:
     """The read-time readiness facts of one entry card (None for any other row): {target_hit, missed, near_plan_exit,
     levels, unproven | proven} (absent keys pass; ``proven`` is the type's proof in words, never a check). ``cfg`` None
     (rules unreadable): {"unreadable": why}, which desk_action holds.
     ``near``: near_plan_exit(now, cfg) when the caller already worked it out for many cards (one schedule read).
     ``records``: type_records (None = unreadable: every type unproven); not passed = the type proof is not judged.
-    ``families``: the backtest family rows (type_lifecycle.kept_families); None = unreadable: no type is proven."""
+    ``families``: the backtest family rows (type_lifecycle.kept_families); None = unreadable: no type is proven.
+    ``proofs``: a dict the caller keeps for ONE pass over many cards with the same records and families (owner 5 Nov:
+    the type proof is a per-type answer, judged once per type per pass, never once per card)."""
     pay = item.get("payload") if isinstance(item.get("payload"), dict) else {}
     if str(pay.get("event_type") or "").upper() not in ENTRY_EVENTS:
         return None
@@ -284,7 +286,12 @@ def annotate(item: dict, idea: dict | None, now: datetime, cfg: dict | None, nea
     if (lv := levels_age(detail, item.get("event_at"), cfg)) is not None:
         out["levels"] = lv
     if records is not _UNSET:
-        proof = type_proof(idea_type(idea, pay), records, families, cfg)   # T-2878: the one proof verdict
+        key = idea_type(idea, pay)
+        proof = proofs.get(key) if proofs is not None else None
+        if proof is None:
+            proof = type_proof(key, records, families, cfg)   # T-2878: the one proof verdict
+            if proofs is not None:
+                proofs[key] = proof
         if proof["proven"]:
             if proof["line"]:
                 out["proven"] = proof["line"]   # owner 5 Nov: the first words of "why verified"
