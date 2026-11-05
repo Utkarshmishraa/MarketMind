@@ -106,6 +106,7 @@ def test_loaded_models_reads_ollama_ps():
         assert request.url.path == "/api/ps"
         return httpx.Response(200, json={"models": [{"name": "qwen3.5:9b", "expires_at": "x", "size_vram": 5}]})
     assert loaded_models("http://ollama", transport=httpx.MockTransport(handler)) == [
-        {"name": "qwen3.5:9b", "expires_at": "x", "size_vram": 5}]
+        {"name": "qwen3.5:9b", "expires_at": "x", "size": None, "size_vram": 5, "gpu_percent": None,
+         "placement_warning": None}]
     down = httpx.MockTransport(lambda r: (_ for _ in ()).throw(httpx.ConnectError("refused")))
     assert loaded_models("http://ollama", transport=down) is None

@@ -34,7 +34,7 @@ from aiad.hardware.detector import snapshot
 from aiad.hardware.planner import SESSION_CTX, max_model_weight_for_gguf_probe, plan, should_probe_gguf
 from aiad.models.registry import build_registry
 from aiad.providers.ollama_discovery import DEFAULT_ENDPOINT, discover
-from aiad.providers.ollama_provider import env_num_thread
+from aiad.providers.ollama_provider import load_options
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -135,12 +135,8 @@ def warm(endpoint: str = DEFAULT_ENDPOINT, unload: bool = False, model: str | No
     keep: str | int = 0 if unload else session_keep_alive(now)
     # An empty generate request loads (or, with keep_alive 0, unloads) the model without producing text.
     body: dict = {"model": chosen.id, "keep_alive": keep}
-    if not unload:   # same load options as every chat request (context, threads), so they reuse this load
-        options: dict = {"num_ctx": SESSION_CTX}
-        threads = env_num_thread()
-        if threads is not None:
-            options["num_thread"] = threads
-        body["options"] = options
+    if not unload:   # the same load options as every chat request (context, all layers on the GPU, threads): no reload
+        body["options"] = load_options(SESSION_CTX)
     with httpx.Client(base_url=endpoint, timeout=300, transport=transport) as client:
         response = client.post("/api/generate", json=body)
     extra: dict = {}

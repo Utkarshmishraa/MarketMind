@@ -70,6 +70,38 @@ def env_num_thread() -> int | None:
     return value if value >= 1 else None
 
 
+# T-2668 (owner 6 Nov 2026: "Ollama only on GPU"): every request and the warm load ask Ollama for all layers on the
+# GPU. num_gpu is the number of layers Ollama offloads; a value above any model's layer count means all of them.
+ALL_LAYERS_ON_GPU = 999
+
+
+def env_num_gpu() -> int | None:
+    """AIAD_NUM_GPU: layers Ollama puts on the GPU. Unset, empty, invalid or negative -> ALL_LAYERS_ON_GPU (the
+    owner's rule); "auto" -> None (Ollama decides and may split the model into host RAM); an integer >= 0 -> that
+    many layers (0 = CPU only). Read only here: chat requests and the warm load both go through `load_options`."""
+    raw = os.environ.get("AIAD_NUM_GPU", "").strip()
+    if raw.lower() == "auto":
+        return None
+    try:
+        value = int(raw)
+    except ValueError:
+        return ALL_LAYERS_ON_GPU
+    return value if value >= 0 else ALL_LAYERS_ON_GPU
+
+
+def load_options(num_ctx: int | None) -> dict[str, Any]:
+    """The Ollama load options of every AIAD request and of the warm load (context, GPU layers, CPU threads). They
+    must be identical between the warm load and a chat, or Ollama reloads the model on the first chat."""
+    options: dict[str, Any] = {}
+    if num_ctx is not None:
+        options["num_ctx"] = num_ctx
+    if (layers := env_num_gpu()) is not None:
+        options["num_gpu"] = layers
+    if (threads := env_num_thread()) is not None:
+        options["num_thread"] = threads
+    return options
+
+
 def _build_body(
     model: str,
     messages: list[dict[str, str]],
@@ -82,9 +114,8 @@ def _build_body(
     temperature: float = 0,
     think: bool = False,
 ) -> dict[str, Any]:
-    options: dict[str, Any] = {"temperature": temperature, "num_predict": max_tokens}
-    if num_ctx is not None:
-        options["num_ctx"] = num_ctx
+    # The load options first (context, all layers on the GPU, threads); explicit runtime_options win below.
+    options: dict[str, Any] = {"temperature": temperature, "num_predict": max_tokens, **load_options(num_ctx)}
     keep_alive = None
     for key, value in (runtime_options or {}).items():
         # Only placement-related knobs may be passed through; anything else is refused so
@@ -95,8 +126,6 @@ def _build_body(
             options[key] = value
         else:
             raise ValueError(f"unsupported runtime option: {key}")
-    if "num_thread" not in options and (threads := env_num_thread()) is not None:
-        options["num_thread"] = threads
     body: dict[str, Any] = {
         "model": model, "messages": messages, "stream": stream, "think": think, "options": options,
     }
