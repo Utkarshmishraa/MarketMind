@@ -8380,6 +8380,10 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/trades/at_open.py, class: OPERATIONS, names: ["CACHE_SECONDS"],
      reason: "T-2764: how long the GIFT NIFTY estimate read from market-data is kept (it changes at most every 5 min): a cache, no trading value"}
+  - {file: core/trades/target_extension.py, class: OPERATIONS, names: ["MAX_NEW"],
+     reason: "owner 5 Nov 2026: a runaway bound on the extended targets added in one extension (a tiny R against a big move); not a trading value, the rule is exits.extend_targets"}
+  - {file: core/trades/target_extension.py, name: TICK, class: MARKET_FACT, value: 0.05, status: UNVALIDATED,
+     meaning: "option premium tick the extended targets are rounded to when ideas.yaml exits.trailing.tick is unreadable (same fact as ideas/data_integrity.py OPTION_TICK; citation not recorded here)"}
   - {file: core/trades/carry_repair.py, class: MATH, names: ["TOL"],
      reason: "a rounding tolerance: carried figures are rounded to paise, so two prices within 0.011 are the same"}
   - {file: core/trades/idea_match.py, class: OPERATIONS, names: ["MAX_DAYS_PER_PASS", "PAGE", "RETRY_SECONDS"],
