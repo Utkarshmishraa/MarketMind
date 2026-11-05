@@ -180,7 +180,6 @@ domains:
     checks:
       - fact: sqlite_store
         exceptions:
-          - {path: core/ideas/option_guide.py, store: snapshots.db, reason: "option guide opens the Insight snapshot store directly instead of the market-data API", ticket: T-1251}
           - {path: core/backtest/tools/fetch_session_options.py, store: snapshots.db, reason: "research tool reads the Insight snapshot store offline", ticket: T-1251}
           - {path: core/backtest/tools/kite_archive.py, store: snapshots.db, reason: "nightly archive copies the Insight snapshot store", ticket: T-1251}
 
