@@ -242,3 +242,15 @@ def test_storage_view_watchdog_step_failure_kept_and_freeze_skips(tmp_path):
     assert wd.freeze_now(session, conf, real)["held"] and not wd.freeze_now(NOW, conf, real)["held"]
     assert wd.freeze_now(NOW, {}, real)["held"]
     assert wd.freeze_now(NOW, conf, lambda: None)["held"]   # G9: no reader: every weekday is held whole (fail safe)
+
+
+def test_t2781_the_news_retention_said_on_the_storage_page_is_the_news_code_default():
+    """T-2781 (5 Nov): the storage page said news is kept 30 days while aiad.news.contracts keeps 90 by default."""
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    stores = json.loads((root / "core/config/storage_stores.json").read_text(encoding="utf-8"))
+    news = next(s for s in stores["stores"] if s["id"] == "ai-news")
+    code = (root / "ai/src/aiad/news/contracts.py").read_text(encoding="utf-8")
+    default = int(re.search(r"^RETENTION_DAYS_DEFAULT = (\d+)", code, re.M).group(1))
+    assert news["retention"]["default"] == default
