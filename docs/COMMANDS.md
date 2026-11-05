@@ -441,6 +441,12 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --
   `PYTHONPATH=core`): `python -m backtest.tools.owner_pattern_study --out <dir>` (development);
   `--holdout <dir>/owner_pattern_report.json` scores the holdout ONCE for the SUPPORTED variants (marker
   `holdout_spent_<digest>.json`); `--register <YYYY-MM-DD>` registers the trials. Off-market only.
+  T-2954 variant search (pre-registration `backtest/studies/t2954_variant_search_preregistration.json`, 100 trials on
+  ORB(60) / PDH / the re-sampled STAGED index signals; same setup as T-2737, ~7 min a step, one process at idle
+  priority): `python -m backtest.tools.variant_search_study --register <YYYY-MM-DD>`, then `--out <dir>` (development),
+  then `--out <dir> --holdout` (every trial's holdout ONCE; refused without the development report or when spent),
+  then `--out <dir> --final` (the ranked table, reads no data). `--trades` = the nightly backtest trades file the staged
+  signals come from (default: the 4 Nov volume copy). Tests: `backtest/tests/test_t2954_variant_search_study.py`.
 - T-2645 coverage report (per symbol x store x interval: first/last bar, sessions vs the shared.session calendar, gap
   ranges, duplicate / invalid bars, short sessions, split/bonus adjustment check, provenance; read-only, no Kite):
   `python -m backtest.tools.coverage_report --root <data root> --out <dir> --day <YYYY-MM-DD>` (writes
