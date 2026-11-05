@@ -8,14 +8,14 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `70f90995` | 5 Nov 03:50 IST | deploy/gate of 70f90995, check passed |
-| broker | `70f90995` | 5 Nov 03:50 IST | deploy/gate of 70f90995, check passed |
+| ai | `d13c987d` | 5 Nov 07:02 IST | deploy/gate of d13c987d (record says deploying) |
+| broker | `d13c987d` | 5 Nov 07:02 IST | deploy/gate of d13c987d (record says deploying) |
 | collector | `27c31858` | 5 Nov 01:18 IST | deploy collector 27c31858, check passed |
-| ideas | `70f90995` | 5 Nov 03:50 IST | deploy/gate of 70f90995, check passed |
-| jobs | `70f90995` | 5 Nov 03:50 IST | deploy/gate of 70f90995, check passed |
-| market-data | `70f90995` | 5 Nov 03:50 IST | deploy/gate of 70f90995, check passed |
-| trades | `aef44896` | 5 Nov 05:52 IST | deploy/gate of aef44896, check passed |
-| web | `aef44896` | 5 Nov 05:53 IST | deploy/gate of aef44896, check passed |
+| ideas | `d13c987d` | 5 Nov 07:02 IST | deploy/gate of d13c987d (record says deploying) |
+| jobs | `d13c987d` | 5 Nov 07:02 IST | deploy/gate of d13c987d (record says deploying) |
+| market-data | `d13c987d` | 5 Nov 07:02 IST | deploy/gate of d13c987d (record says deploying) |
+| trades | `d13c987d` | 5 Nov 07:02 IST | deploy/gate of d13c987d (record says deploying) |
+| web | `d13c987d` | 5 Nov 07:02 IST | deploy/gate of d13c987d (record says deploying) |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
