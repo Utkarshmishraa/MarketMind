@@ -101,8 +101,35 @@ def by_regime(group: list[dict]) -> list[dict]:
             for k in sorted(split, key=lambda k: (order.get(k, 9), k))]
 
 
-def summarize(cells: list[dict], certifications: list[dict]) -> list[dict]:
-    """One row per (family, side) from UNIVERSE cells; pure, so it is tested without a cache."""
+def horizon_reader() -> Callable[[str, str], dict]:
+    """T-2874: (family, side) -> the horizon its backtest trades are labelled over, from config
+    (``backtest.core.engine.family_horizon``: a stock family's own holding period, an option family's labelling
+    horizon). A config that cannot be read is stated UNAVAILABLE on the row, never a guess and never a failed read."""
+    try:
+        from backtest.core.engine import family_horizon
+        from backtest.splits import load_validation
+        from ideas.ideas.params import load_params
+        labelling, params = load_validation().get("labelling") or {}, load_params()
+    except Exception as exc:  # noqa: BLE001 - the horizon is display only; the rest of the row stands
+        reason = f"horizon config unreadable ({type(exc).__name__})"
+        return lambda family, side: {"state": "UNAVAILABLE", "reason": reason}
+
+    def of(family: str, side: str) -> dict:
+        try:
+            return {"state": "OK", **family_horizon(family, side, labelling, params)}
+        except Exception as exc:  # noqa: BLE001
+            return {"state": "UNAVAILABLE", "reason": f"horizon config unreadable ({type(exc).__name__})"}
+    return of
+
+
+def summarize(cells: list[dict], certifications: list[dict],
+              horizon: Callable[[str, str], dict] | None = None,
+              owner_action: Callable[[dict], dict | None] | None = None) -> list[dict]:
+    """One row per (family, side) from UNIVERSE cells; pure, so it is tested without a cache (``horizon``: T-2874,
+    default ``horizon_reader()``; ``owner_action``: T-2873, the newest owner approval action of a certification's
+    cell, default none)."""
+    from backtest.core.manifest import go_live_switch
+    horizon = horizon or horizon_reader()
     groups: dict[tuple, list[dict]] = defaultdict(list)
     for c in cells:
         if c.get("scope") == "UNIVERSE" and c.get("family") and c.get("side"):
@@ -122,13 +149,15 @@ def summarize(cells: list[dict], certifications: list[dict]) -> list[dict]:
             "family": family, "side": side, "trades": whole["trades"], "cells": len(group),
             "expectancy_rs": expectancy, "expectancy_ci": _family_ci(group, expectancy),
             "t1_rate": whole["t1_rate"], "from_session": whole["from_session"], "to_session": whole["to_session"],
-            "by_regime": by_regime(group),
+            "by_regime": by_regime(group), "horizon": horizon(family, side),
             "certification": (cert or {}).get("verdict") or "NOT_CERTIFIED",
             "certified_at": (cert or {}).get("evaluated_at"),
             # T-1152: a CERTIFIED cell needs the owner's approval reference before the gate can route it ELIGIBLE
             "approval": (("APPROVED" if str(cert.get("approval_ref") or "").strip() else "CERTIFIED_NOT_APPROVED")
                          if (cert or {}).get("verdict") == "CERTIFIED" else None),
             "approval_ref": (cert or {}).get("approval_ref"),
+            # T-2873: the owner go-live switch beside the readiness, read only (OFF by default)
+            "owner_go_live": go_live_switch(cert, owner_action(cert) if cert and owner_action else None),
         })
     return rows
 
@@ -183,13 +212,18 @@ def build_summary(open_store: Callable[[], tuple[Any, str]] | None = None) -> di
             return {"state": "UNAVAILABLE", "reason": version, "families": [], "freshness": freshness}
         run = reader.latest_run("COMPLETE")
         shown = version
-        families = summarize(reader.cells(version, scope="UNIVERSE"), reader.certifications())
+        action = getattr(reader, "latest_approval_action", None)
+        owner_action = ((lambda c: action(c.get("family"), c.get("side"), c.get("market_regime"), c.get("layer")))
+                        if action else None)   # T-2873: a withdraw / suspend / rollback turns the switch OFF
+        families = summarize(reader.cells(version, scope="UNIVERSE"), reader.certifications(),
+                             owner_action=owner_action)
         # T-1063: a deploy that changes the version leaves no cells for it until the rebuild; show the latest complete
         # run's own results, stated as an older version (never an empty page, never passed off as current)
         built = (run or {}).get("config_version")
         if not families and built and built != version:
             shown = built
-            families = summarize(reader.cells(built, scope="UNIVERSE"), reader.certifications())
+            families = summarize(reader.cells(built, scope="UNIVERSE"), reader.certifications(),
+                                 owner_action=owner_action)
         attach_samples(families, reader.samples(shown) if hasattr(reader, "samples") else [])
     except Exception as exc:  # noqa: BLE001 - unreadable cache: stated, never zero
         log.warning("backtest_summary_unreadable error=%s", type(exc).__name__)
@@ -373,7 +407,7 @@ def attach_recent(summary: dict, reader: Any = None, files: Callable[[], tuple[P
     return summary
 
 
-def recent_only_rows(rows: list[dict], recent: dict) -> list[dict]:
+def recent_only_rows(rows: list[dict], recent: dict, horizon: Callable[[str, str], dict] | None = None) -> list[dict]:
     """T-2901 (owner proof rule 5 Nov 2026): a (family, side) the last run tested but with no long-run row. Since
     T-2735's point-in-time F&O list a stock session counts only from the first NFO catalogue snapshot (14 Oct 2026) and
     an index session has no volume for the INTRADAY rules (NO_VOLUME_HISTORY), so INTRADAY_BREAKOUT / _BREAKDOWN have
@@ -384,6 +418,7 @@ def recent_only_rows(rows: list[dict], recent: dict) -> list[dict]:
     their row from the EQUITY|15minute layer. One row each from the deciding layer's last-60-session figure, labelled ``basis`` RECENT_ONLY with
     the certification minimum it is judged against; never certified (the holdout verdict needs development cells).
     Kept beside ``families`` (``recent_only_families``) so no reader takes it for a long-run figure. Pure."""
+    from backtest.core.manifest import go_live_switch
     from ideas.ideas.type_lifecycle import RECENT_ONLY
     if recent.get("state") != "OK":
         return []
@@ -391,6 +426,7 @@ def recent_only_rows(rows: list[dict], recent: dict) -> list[dict]:
     window = (recent.get("windows") or {}).get(str(max(WINDOWS))) or {}
     minimum = recent.get("minimum")
     out = []
+    horizon = horizon or horizon_reader()   # T-2874: the row's own horizon, as the long-run rows
     for name, figures in sorted((recent.get("families") or {}).items()):
         family, side = name.split("|", 1)
         got = (figures or {}).get("deciding")
@@ -401,7 +437,8 @@ def recent_only_rows(rows: list[dict], recent: dict) -> list[dict]:
                     "sessions": got["sessions"], "enough": got["enough"], "minimum": minimum,
                     "window": {"sessions": window.get("sessions"), "from_session": window.get("from_session"),
                                "to_session": window.get("to_session")},
-                    "real_option": figures.get("real_option"), "certification": "NOT_CERTIFIED", "approval": None,
+                    "real_option": figures.get("real_option"), "horizon": horizon(family, side),
+                    "certification": "NOT_CERTIFIED", "approval": None, "owner_go_live": go_live_switch(None),
                     "text": (f"Recent sessions only: {got['trades']:,} modelled trades over {got['sessions'] or 0} "
                              f"sessions of the last {window.get('sessions') or max(WINDOWS)} tested (holdout, not "
                              "certified); no trade in the development sessions")})
@@ -546,7 +583,9 @@ def _with_freshness(kept: dict) -> dict:
         freshness = backtest_freshness.current_cached()
     except Exception as exc:  # noqa: BLE001 - as build_summary: stated, never "current"
         freshness = {"state": "UNAVAILABLE", "stale": True, "message": f"freshness unknown ({type(exc).__name__})"}
-    return {**kept, "freshness": freshness}
+    # T-2872: the one attempted-trial count and the yearly trial budget across studies (kept per ledger file stat)
+    from backtest.trial_ledger import study_evidence_now
+    return {**kept, "freshness": freshness, "study_evidence": study_evidence_now()}
 
 
 def page_summary() -> dict:

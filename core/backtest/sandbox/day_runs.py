@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sqlite3
 import subprocess
@@ -210,11 +211,44 @@ def status_at(row: dict, at: float) -> str:
     return status
 
 
+def _inbox_rows(db: Path) -> list[dict]:
+    """Every inbox row of a FINISHED run's sandbox store, parsed once per file state (config_cache.memo_by_stat: the
+    run never changes, so a slider move no longer re-reads and re-parses the whole store). Shared: never mutated."""
+    from config_cache import memo_by_stat
+    from ideas.inbox import Inbox
+
+    def read() -> list[dict]:
+        conn = _ro(db)
+        try:
+            return [Inbox._row(r) for r in conn.execute("SELECT * FROM notification_inbox ORDER BY received_at, event_id")]
+        finally:
+            conn.close()
+    return memo_by_stat(("t2819_desk_rows", str(db)), [db], read)
+
+
+def desk_item(row: dict, shown: str, when: float) -> dict:
+    """T-2819: one queue row in the shape the live Desk list gets (``read_views.list_row``: the backtest summary and
+    the compact backtest-gate record, PASS checks without reason text; ``desk_trim``: the fields no Desk reader uses),
+    as it stood at ``when``: its status then, only the status changes up to then, and no decision taken later
+    (``decided_at`` / ``decision_snapshot``). The case-file keys the Desk reads from the row itself stay (a TEST row
+    has no GET /inbox/{event_id} to read them from). A copy; ``row`` is not changed."""
+    from ideas.ideas.read_views import desk_trim, list_row
+    item = list_row({**row}, actionable=True)
+    item = desk_trim(item)
+    item["history"] = [h for h in row.get("history") or [] if (_epoch(h.get("at")) or math.inf) <= when]
+    item.update(status=shown, test=True, decided_at=None, decision_snapshot=None)
+    return item
+
+
 def desk_at(run_id: str, at: datetime, runs: Path | None = None) -> dict:
     """The run's approval queue as the Desk would have shown it at the simulated instant ``at``: every inbox row
     received by then, with its status at that instant (a row decided, lapsed or ended later is still PENDING then).
-    The same item shape as GET /inbox?mode=replay&view=queue, so the Desk's TEST rows read it unchanged."""
-    from ideas.inbox import Inbox
+    The same item shape as GET /inbox?mode=replay&view=queue, so the Desk's TEST rows read it unchanged.
+
+    T-2819 (live check 5 Nov: one slider minute answered 14.3 MB in 1.06 s): every move re-read the whole store and sent
+    each pending row in full (the level inputs and evidence copies, the full backtest records, every later status
+    change and the later decision). The rows are now parsed once per run and each is sent in the live Desk list's shape
+    as it stood at that minute (``desk_item``)."""
     runs = runs or runs_dir()
     _valid_run_id(run_id)
     db = runs / run_id / "sandbox" / "orchestrator.sqlite3" if runs else None
@@ -222,12 +256,7 @@ def desk_at(run_id: str, at: datetime, runs: Path | None = None) -> dict:
     if db is None or not db.is_file() or (status or {}).get("state") != DONE:
         raise TestDayError(404, f"run {run_id} has no finished sandbox store")
     when = at.timestamp()
-    conn = _ro(db)
-    try:
-        rows = [Inbox._row(r) for r in conn.execute(
-            "SELECT * FROM notification_inbox ORDER BY received_at, event_id")]
-    finally:
-        conn.close()
+    rows = _inbox_rows(db)
     items = []
     times = []
     for row in rows:
@@ -239,7 +268,7 @@ def desk_at(run_id: str, at: datetime, runs: Path | None = None) -> dict:
         shown = status_at(row, when)
         if shown != "PENDING":
             continue
-        items.append({**row, "status": shown, "test": True})
+        items.append(desk_item(row, shown, when))
     # Part 9 (owner 4 Nov 2026, "Test Data shows nothing"): the slider opened at the window's start, before the run's first
     # row, so the Desk drew an empty TEST queue with no reason. The answer now says how many rows the run recorded and when
     # its first one came, so the Desk opens there and an empty instant says why.

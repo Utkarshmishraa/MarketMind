@@ -86,6 +86,30 @@ def action_hold(action: dict | None, cert: dict | None) -> tuple[str, str] | Non
     return code, f"owner {kind.lower()} {action.get('at')}: {action.get('reason')}"
 
 
+GO_LIVE_HOW = ("the owner records an approval reference on a CERTIFIED holdout verdict "
+               "(python -m backtest.core.certify approve FAMILY SIDE --ref REFERENCE); withdraw / suspend / rollback "
+               "with python -m backtest.core.approvals; the system never approves itself")
+
+
+def go_live_switch(cert: dict | None, action: dict | None = None) -> dict:
+    """T-2873: the owner go-live switch of one family x side, READ ONLY, from the gate store: its first holdout verdict
+    (``cert``), the owner's approval reference on it (T-1152, the only way a family goes live) and the newest owner
+    action on that cell (``action_hold``: a withdraw / suspend / rollback newer than the approval turns it OFF). ON only
+    with a CERTIFIED verdict, a reference and no such hold; OFF otherwise (the default), with what is missing. The live
+    gate still applies its own checks (the approval manifest, the gate mode). Never a new way to go live: nothing here
+    writes, approves or routes. Pure."""
+    cert = cert or {}
+    ref = str(cert.get("approval_ref") or "").strip()
+    certified = cert.get("verdict") == "CERTIFIED"
+    hold = action_hold(action, cert) if certified and ref else None
+    on = certified and bool(ref) and hold is None
+    missing = (None if on else hold[1] if hold else "the owner's approval reference" if certified
+               else "a CERTIFIED holdout verdict")
+    return {"switch": "ON" if on else "OFF", "owner_approved": on, "approval_ref": ref or None,
+            "approved_at": cert.get("approved_at") if ref else None, "certified": certified,
+            "owner_hold": hold[0] if hold else None, "missing": missing, "read_only": True, "how": GO_LIVE_HOW}
+
+
 # ── T-1153 bounded experiments ────────────────────────────────────────────────────────────────────────────────
 
 def experiment(inputs: dict, bounds: dict[str, list], seed: int) -> dict:

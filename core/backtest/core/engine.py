@@ -52,6 +52,7 @@ from ideas.ideas.staged import simulate_staged
 from backtest.core import MODELLED, REAL_OPTION, data_root, load_config
 from backtest.core.data import (INTERVAL_MINUTES, Cache, by_session, intraday_bars, liquidity_universe,
                                      nse_symbol, resample, total_market_symbols)
+from backtest.core.data import strike_step as catalogue_strike_step
 from backtest.outcomes import (MANAGED_EXIT, MARKET, STOP, STOP_NEXT_OPEN, label_managed_exit,
                                label_option_trade)
 from option_charges import backtest_costs, load_costs
@@ -174,6 +175,7 @@ def nice_step(value: float) -> float:
 
 
 FALLBACK_STRIKE = "CONFIGURED_FALLBACK_PERCENT_OF_SPOT"
+CATALOGUE_STRIKE = "NFO_CATALOGUE_STRIKE_INTERVAL"   # T-2903: the strikes NSE listed, from the snapshot at that open
 CURRENT_LOT = "CURRENT_CATALOGUE"
 
 
@@ -181,13 +183,22 @@ def _basis(row: dict, name: str) -> str:
     return name if row.get("status") == "VALIDATED" else f"{name}_UNVALIDATED"
 
 
-def strike_step(underlying: str, session: date, ref_spot: float, spot0: float, model: dict) -> tuple[float, str]:
+def strike_step(underlying: str, session: date, ref_spot: float, spot0: float, model: dict,
+                listed: "list[Contract] | Callable[[], list[Contract]] | None" = None) -> tuple[float, str]:
     """(strike interval, strike_basis) of the MODELLED grid on ``session``. T-2496: an index with ``strike_steps`` rows
     uses NSE's interval in force that day (NIFTY 50, BANKNIFTY 100, ...; the old 1 %-of-spot proxy put NIFTY strikes
-    about 200 points apart); any other underlying keeps the percent-of-spot proxy, scaled to the session open."""
+    about 200 points apart). T-2903: any other underlying (every stock) takes the interval of the strikes NSE listed
+    around the session open's spot (``listed``: the underlying's contracts in the NFO catalogue snapshot in force at
+    that open, the exchange's own instrument list; nearest expiry, ``data.strike_step``), labelled
+    NFO_CATALOGUE_STRIKE_INTERVAL; without such a snapshot (sessions before the first one) the percent-of-spot proxy,
+    scaled to the session open, labelled CONFIGURED_FALLBACK_PERCENT_OF_SPOT."""
     row = dated_row((model.get("strike_steps") or {}).get(underlying), session)
     if row is not None:
         return float(row["step"]), _basis(row, "NSE_STRIKE_INTERVAL")
+    live = [c for c in (listed() if callable(listed) else listed) or [] if c.expiry >= session]   # read only here
+    step = catalogue_strike_step(live, near=spot0) if live else None
+    if step:
+        return step, CATALOGUE_STRIKE
     base = ref_spot * float(model.get("fallback_strike_step_pct", 1.0)) / 100
     return nice_step(base * spot0 / ref_spot), FALLBACK_STRIKE
 
@@ -446,6 +457,30 @@ def label_horizon(family: str, labelling: dict) -> str:
     return f"{int((labelling or {}).get('horizon_sessions', 2))}_SESSIONS"
 
 
+def family_horizon(family: str, side: str | None, labelling: dict, params: dict) -> dict:
+    """T-2874: the horizon one family's (and side's) trades are labelled over, from config, for the report rows. A stock
+    family (EQUITY layer) uses the idea's own holding period (T-1581: a BUY is a Flash idea, ideas.yaml
+    equity.flash.max_sessions; a SELL an intraday cash short, one session), never the option horizon; an option family
+    its validation.yaml labelling horizon (``label_horizon``). A BUY row also names its positional follow-up's period
+    (a Short Term idea after a Flash stop or time limit, labelled over its own ideas.yaml equity.short_term
+    max_sessions)."""
+    if family in EQUITY_FAMILIES:
+        if side == "SELL":
+            n = time_limit_sessions(cash_short.HORIZON, params)
+            return {"label": f"{n}_SESSIONS", "sessions": n, "idea_horizon": cash_short.HORIZON,
+                    "basis": "intraday cash short: flat by the square-off the same session"}
+        n = time_limit_sessions("FLASH", params)
+        return {"label": f"{n}_SESSIONS", "sessions": n, "idea_horizon": "FLASH",
+                "basis": "ideas.yaml equity.flash.max_sessions (the idea's own holding period)",
+                "follow_up": {"idea_horizon": "SHORT_TERM", "sessions": time_limit_sessions("SHORT_TERM", params)}}
+    label = label_horizon(family, labelling)
+    same_day = label == "SAME_DAY_PLAN_EXIT"
+    return {"label": label, "sessions": 1 if same_day else int((labelling or {}).get("horizon_sessions", 2)),
+            "idea_horizon": "OPTION",
+            "basis": ("validation.yaml labelling.family_horizon same_day (flat by the plan exit)" if same_day
+                      else "validation.yaml labelling.horizon_sessions")}
+
+
 def fill_order(order: str, labelling: dict) -> str:
     """T-2735: a staged buy-stop enters at the next bar's open after its activation bar (``STOP_NEXT_OPEN``) when
     backtest.yaml engine.fills.stop_entry is next_bar_open (carried in the labelling as ``stop_entry``)."""
@@ -522,6 +557,16 @@ def fo_member(ctx, underlying: str, session: date) -> tuple[bool | None, str | N
     if spec.get("missing_history", "exclude") == "current_list":
         return True, FO_CURRENT
     return None, None
+
+
+def listed_at_open(ctx, underlying: str, session: date) -> list[Contract]:
+    """T-2903: ``underlying``'s contracts in the NFO catalogue snapshot in force at ``session``'s open (never a later
+    one; [] before the first snapshot), memoised per session on ``ctx`` (the same snapshot ``fo_member`` reads)."""
+    memo = ctx.__dict__.setdefault("fo_memo", {})
+    if session not in memo:
+        cutoff = datetime.combine(session, shared.session.grid_open(session), IST)
+        memo[session] = ctx.cache.contracts(as_of=cutoff)
+    return list((memo[session] or {}).get(underlying) or [])
 
 
 def market_bars(ctx, interval: str, session: date) -> list[Bar] | None:
@@ -831,7 +876,8 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
         vol, iv_source = found
         bars = sessions_bars[session]
         spot0 = bars[0].open
-        step, strike_basis = strike_step(underlying, session, ref_spot, spot0, model)   # T-2496: NSE interval
+        step, strike_basis = strike_step(underlying, session, ref_spot, spot0, model,   # T-2496: NSE interval
+                                         lambda: listed_at_open(ctx, underlying, session))   # T-2903
         contracts = modelled_contracts(underlying, session, spot0, step, lot, model)
         lot_basis = lambda c: dated_lot(underlying, c.expiry, model, lot)[1]   # T-2496
         memo: dict[str, list[Bar]] = {}
@@ -1452,7 +1498,7 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
                        "cost_rupees": label["cost_rupees"], "time_to_t1_minutes": label["time_to_t1_minutes"],
                        "ambiguous": label["ambiguous"], "exit_reason": label.get("exit_reason"),
                        "first_touch_at": label.get("first_touch_at"), "cost_basis": label["cost_basis"],
-                       "horizon": idea.horizon, "regime": regime(session),
+                       "horizon": idea.horizon, "label_horizon": f"{span}_SESSIONS", "regime": regime(session),
                        "data_basis": f"stock {source} bars resampled to {minutes}-minute, cash P&L",
                        "universe_basis": universe_basis.get(session), **_horizon_fields(window, span),
                        **bar_fill(filled, window)})

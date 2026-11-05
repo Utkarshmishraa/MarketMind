@@ -225,9 +225,12 @@ engine:
           - {from: "2025-01-01", weekday: 3, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP65336.pdf", title: "NSE/FAOP/65336 (29 Nov 2024): monthly expiry back to the last Thursday from 1 Jan 2025 EOD", retrieved: "2026-10-30"}}
           - {from: "2025-09-01", weekday: 1, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP68747.pdf", title: "NSE/FAOP/68747 (25 Jun 2025): Tuesday expiries from 1 Sep 2025", retrieved: "2026-10-30"}}
     # T-2496: NSE strike interval per index, by session date (the near-month / weekly interval the strike rules use).
-    # An underlying without a row (every stock, NIFTYNXT50) keeps the percent-of-spot proxy below, labelled
-    # CONFIGURED_FALLBACK_PERCENT_OF_SPOT on the trade (stock strike intervals depend on the stock's price band: not
-    # modelled). Trades say strike_basis NSE_STRIKE_INTERVAL (VALIDATED row) or NSE_STRIKE_INTERVAL_UNVALIDATED.
+    # An underlying without a row (every stock, NIFTYNXT50) takes, T-2903, the interval of the strikes NSE listed
+    # around that session's opening spot in the NFO catalogue snapshot in force at its open (Kite's instrument list,
+    # nearest expiry; strike_basis NFO_CATALOGUE_STRIKE_INTERVAL); before the first snapshot it keeps the percent-of-spot
+    # proxy below, labelled CONFIGURED_FALLBACK_PERCENT_OF_SPOT (NSE sets stock strike intervals by price band; no dated
+    # table of them is read here). Trades say strike_basis NSE_STRIKE_INTERVAL (VALIDATED row) or
+    # NSE_STRIKE_INTERVAL_UNVALIDATED.
     strike_steps:
       NIFTY:
         - {from: "2000-01-01", step: 50, status: UNVALIDATED, reason: "50-point near-strike interval before 2026 is from secondary sources (since 2013); no historical NSE strike-scheme circular read"}
