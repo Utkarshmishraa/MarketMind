@@ -829,14 +829,23 @@ class InsightData:
             # only when it has nothing at all (before: it waited for the fetch even when every miss had its last quote)
             answerable = bool(live) or any(self._fresh_quote(s, since) is not None or self._recent_quote(s, since)
                                            for s in rest)
+            # T-2893 (live 5 Nov: option-quotes p95 1.4-2.0 s for decisions' liquidity check, budget 500 ms): a set
+            # asked again just past the 60 s window (the strike probe revisits every ~75 s) had nothing "recent", so the
+            # reader waited for the fetch although every contract had a body seconds past the window. A set whose every
+            # contract has a body up to REST_SERVE_STALE_MAX old is answered at once (those contracts in ``pending``,
+            # their last bodies in ``stale_quotes``, labelled KITE_STALE with their age) while the ONE fetch started
+            # above refreshes them; only a set with a contract never held (a first sight) still waits, as before. While
+            # the last fetch failed (cleared by the next good one), the read waits as before: the failure is the answer.
+            revisit = (self._optquote_failed is None and bool(rest)
+                       and all(self._stale_quote(s, since) for s in rest))
             remaining = deadline - time.monotonic()
-            if tasks and not answerable and remaining > 0:
+            if tasks and not answerable and not revisit and remaining > 0:
                 await asyncio.wait(set(tasks), timeout=remaining)   # bounded: never queues behind a slow fetch
                 errors = [t.exception() for t in tasks if t.done() and not t.cancelled() and t.exception() is not None]
                 if errors and not any(self._fresh_quote(s, since) is not None or self._recent_quote(s, since)
                                       for s in rest):
                     raise errors[0]
-        quotes, missing, pending = {}, [], []
+        quotes, missing, pending, stale = {}, [], [], {}
         for s in valid:
             if s in live:
                 quotes[s] = live[s]
@@ -850,11 +859,14 @@ class InsightData:
                 quotes[s] = body
             elif body is None:
                 pending.append(s)
+                if old := self._stale_quote(s, since):   # T-2893: the last body, labelled, never as a live quote
+                    stale[s] = {**old, "source": SOURCE_STALE, "stale": True,
+                                "cache_age_seconds": round(time.monotonic() - self._cache[f"optquote:{s}"][0], 1)}
             else:
                 missing.append(s)
         stamps = [kite_time(b.get("timestamp")) for b in quotes.values()]
         return {"source": self._source(stamps) if quotes else None, "provider": "KITE", "quotes": quotes,
-                "invalid": invalid, "missing": missing, "pending": pending}
+                "invalid": invalid, "missing": missing, "pending": pending, "stale_quotes": stale}
 
     async def _engine_ticks(self, tokens: list[int], tier: str = "C") -> dict:
         """The engine's ``/ticks/latest`` body for ``tokens`` (ws state, ticks, which tokens the socket holds); raises on
@@ -1123,11 +1135,11 @@ class InsightData:
         """5 Nov 2026 (live: market-data 445 of 640 MB, +258 MB in the hour; decisions' liquidity check quotes a changing
         set of stock option contracts, ~12 Kite calls a minute of up to 120 contracts each): every option-quote body
         (Kite's five-level depth included) stayed in ``_cache`` for the life of the process, one per contract ever
-        asked, although a body past serve_window (_held_quote with OPTION_QUOTE_SERVE_STALE, the longest rule any read
-        uses) is never answered again. Those bodies are dropped; every answer is unchanged (a dropped body was already
+        asked, although a body past serve_window (_held_quote with REST_SERVE_STALE_MAX, the longest rule any read
+        uses: T-2893's labelled stale copy) is never answered again. Those bodies are dropped; every answer is unchanged (a dropped body was already
         'not cached' to every reader), and a body held after the close (served whatever its age) stays."""
         since = shared.session.quiet_since(datetime.now(IST))
-        for symbol in [s for s in self._optquote_wall if self._held_quote(s, OPTION_QUOTE_SERVE_STALE, since) is None]:
+        for symbol in [s for s in self._optquote_wall if self._held_quote(s, REST_SERVE_STALE_MAX, since) is None]:
             self._cache.pop(f"optquote:{symbol}", None)
             self._optquote_wall.pop(symbol, None)
 
@@ -1149,6 +1161,11 @@ class InsightData:
         """An expired quote body still within OPTION_QUOTE_SERVE_STALE seconds, or held after the close (never a
         'missing' {} marker)."""
         return self._held_quote(symbol, OPTION_QUOTE_SERVE_STALE, since) or None
+
+    def _stale_quote(self, symbol: str, since: datetime | None = None):
+        """T-2893: a body past OPTION_QUOTE_SERVE_STALE but within REST_SERVE_STALE_MAX (the /quotes T-2194 bound): never
+        answered as a quote, only shown labelled stale while its refresh runs, and it spares the reader the wait."""
+        return self._held_quote(symbol, REST_SERVE_STALE_MAX, since) or None
 
     def _fresh_quote(self, symbol: str, since: datetime | None = None):
         """The cached body, {} for a contract Kite has no quote for, None when not cached (or expired)."""
