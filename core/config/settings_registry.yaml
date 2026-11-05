@@ -8288,6 +8288,10 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ban_list.py, class: OPERATIONS, names: ["MAX_SYMBOLS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/shared/contracts/option_facts.py, class: MATH, names: ["IV_BAND"],
+     reason: "T-2788: the bisection bracket of the one implied-volatility solver (1 % to 300 %, a fraction); a price outside it has no IV (None), never a guess"}
+  - {file: core/market_data/options.py, class: MATH, names: ["CHAIN_IV_BAND"],
+     reason: "T-2788: the option chain's wider bisection bracket (0.5 % to 500 %) for the one solver, the band market-data's own solver had, so chain IVs did not change when its copy was deleted"}
   - {file: core/ideas/bar_source.py, class: MATH, names: ["RESAMPLE_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
   - {file: core/ideas/bar_source.py, class: OPERATIONS, names: ["ENDPOINT_BACKOFF_S", "ENGINE_TIMEOUT_S", "LEASED_UNKNOWN_BACKOFF_S", "METER_HOURS_KEPT", "METER_SAMPLES_KEPT", "SCANNER_BACKOFF_S", "UNKNOWN_TOKEN_BACKOFF_S"],

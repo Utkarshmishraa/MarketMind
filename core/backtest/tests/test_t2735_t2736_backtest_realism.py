@@ -19,11 +19,11 @@ import shared.session
 from backtest.core import engine, load_config
 from backtest.outcomes import MARKET, STOP, STOP_NEXT_OPEN, entry_fill, label_option_trade
 from backtest.splits import load_validation
-from ideas.ideas.options import Contract, bs_price
+from ideas.ideas.options import Contract
 from ideas.ideas.params import load_params, plan_exit_spec
 from ideas.ideas.series import IST, Bar
 from ideas.ideas.staged import levels_from_inputs, staged_level_inputs
-from shared.contracts.option_facts import implied_vol
+from shared.contracts.option_facts import bs_price, implied_vol
 
 DAY = date(2026, 10, 6)
 COSTS = option_charges.load_costs()

@@ -6,33 +6,12 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
 import shared.session
-from shared.contracts.option_facts import implied_vol
+from shared.contracts.option_facts import bs_delta, bs_price, implied_vol   # T-2788: the one Black-Scholes copy
 from shared.contracts.kite_names import kite_display_name, option_exchange
 from ideas.ideas.equity import DailyContext
 from ideas.ideas.rvol import SlotProfile, describe, relative_volume, slot_of
 from ideas.ideas.series import IST, Bar, session_vwap
 
-
-
-def _norm_cdf(x: float) -> float:
-    return 0.5 * (1 + math.erf(x / math.sqrt(2)))
-
-
-def bs_price(spot: float, strike: float, years: float, vol: float, rate: float, side: str) -> float:
-    if years <= 0 or vol <= 0:
-        return max(spot - strike, 0.0) if side == "CE" else max(strike - spot, 0.0)
-    root = vol * math.sqrt(years)
-    d1 = (math.log(spot / strike) + (rate + vol * vol / 2) * years) / root
-    d2 = d1 - root
-    discount = strike * math.exp(-rate * years)
-    if side == "CE":
-        return spot * _norm_cdf(d1) - discount * _norm_cdf(d2)
-    return discount * _norm_cdf(-d2) - spot * _norm_cdf(-d1)
-
-
-def bs_delta(spot: float, strike: float, years: float, vol: float, rate: float, side: str) -> float:
-    d1 = (math.log(spot / strike) + (rate + vol * vol / 2) * years) / (vol * math.sqrt(years))
-    return _norm_cdf(d1) if side == "CE" else _norm_cdf(d1) - 1
 
 
 OPTION_TICK_FALLBACK = 0.05   # = staged.OPTION_TICK (NSE source there); used only when a contract carries no tick_size

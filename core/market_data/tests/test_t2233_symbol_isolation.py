@@ -20,7 +20,8 @@ from fastapi.testclient import TestClient
 
 from market_data import signals as sg
 from market_data import signals_api as api
-from market_data.options import bs_price
+from market_data.options import RISK_FREE_RATE
+from shared.contracts.option_facts import bs_price
 from market_data.tests.test_signals import CFG, DAY, LATE, STRIKES, build_store
 
 
@@ -38,7 +39,7 @@ def _add_mirrored_chain(store, symbol: str, n: int) -> None:
                 (at, at, symbol, "2026-10-06", "KITE_LIVE", spot, 22550.0, 1.0, 1.0, 22550.0, 1, 1))
             for k in STRIKES:
                 for side in ("CE", "PE"):
-                    ltp = bs_price(spot, k, years, 0.18, side == "CE")
+                    ltp = bs_price(spot, k, years, 0.18, RISK_FREE_RATE, side)
                     drift = (1 - 0.0008 * i) if side == "CE" else (1 + 0.0008 * i)
                     base = 400000 - 4000 * abs(k - 22550) / 50 * 10
                     heavy = 2.0 if side == "CE" else 1.0

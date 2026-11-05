@@ -26,7 +26,8 @@ from ideas.ideas.evidence import entry_evidence
 from ideas.ideas.lifecycle import Idea, IdeaEvent, stable_id, step_option
 from ideas.ideas.messages import DERIVATION_KEY
 from ideas.ideas.params import staged_time
-from ideas.ideas.options import (EXPIRY_WEEK_SESSIONS, Contract, bs_price, expiry_week_notice,
+from shared.contracts.option_facts import bs_price
+from ideas.ideas.options import (EXPIRY_WEEK_SESSIONS, Contract, expiry_week_notice,
                                         session_eligible, sessions_to_expiry)
 from ideas.ideas.rvol import SlotProfile, relative_volume, slot_of
 from ideas.ideas.series import IST, Bar

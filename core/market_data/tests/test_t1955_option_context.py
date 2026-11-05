@@ -111,15 +111,16 @@ def test_the_confluence_and_the_index_list_are_read_together_not_one_after_anoth
 
 def test_t2956_a_deep_itm_call_below_the_spot_floor_gets_an_iv_from_the_parity_spot():
     """5 Nov: 9 of 41 NIFTY calls (23550-23950) had no IV: priced ~596 below 'spot - discounted strike' (~600) because
-    the index spot carries no dividends / futures basis. Old code: implied_volatility(...) -> None for that call."""
-    from market_data.options import bs_price, implied_volatility, parity_spot
+    the index spot carries no dividends / futures basis. Old code: chain_iv(...) (was implied_volatility) -> None for that call."""
+    from market_data.options import RISK_FREE_RATE, chain_iv, parity_spot
+    from shared.contracts.option_facts import bs_price
     years, true_spot, vol, spot = 18 / 365, 24380.0, 0.14, 24536.6      # the prices imply a lower spot than the index
     k_itm = 23950.0
-    call_itm = bs_price(true_spot, k_itm, years, vol, True)
-    assert implied_volatility(call_itm, spot, k_itm, years, True) is None          # below the floor at the index spot
-    pairs = [(k, bs_price(true_spot, k, years, vol, True), bs_price(true_spot, k, years, vol, False))
+    call_itm = bs_price(true_spot, k_itm, years, vol, RISK_FREE_RATE, "CE")
+    assert chain_iv(call_itm, spot, k_itm, years, True) is None          # below the floor at the index spot
+    pairs = [(k, bs_price(true_spot, k, years, vol, RISK_FREE_RATE, "CE"), bs_price(true_spot, k, years, vol, RISK_FREE_RATE, "PE"))
              for k in (24350.0, 24400.0, 24450.0)]
     implied = parity_spot(pairs, years, spot)
     assert abs(implied - true_spot) < 0.5
-    assert abs(implied_volatility(call_itm, implied, k_itm, years, True) - vol * 100) < 0.5
+    assert abs(chain_iv(call_itm, implied, k_itm, years, True) - vol * 100) < 0.5
     assert parity_spot([(24500.0, None, 10.0)], years, spot) is None and parity_spot([], years, spot) is None
