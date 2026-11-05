@@ -25,7 +25,7 @@ from typing import Iterable
 
 from ideas.alerts import config as service_config
 from ideas.alerts.model import (DISMISSED, DUPLICATE, ESCALATE, FIRE, NOOP, NOT_ALERT, NOTIFYING, OPEN_STATES,
-                                       REFIRE, REFRESH, RESOLVE, SUPPRESS, Fact, alert_key, data_age, decide,
+                                       RANK, REFIRE, REFRESH, RESOLVE, SUPPRESS, Fact, alert_key, data_age, decide,
                                        effective_state, expires_at, legacy_alert_ids, parse_time, shown_kind, split_key,
                                        IST)
 from ideas import clock as clk
@@ -753,7 +753,49 @@ def report_derived_in(conn: sqlite3.Connection, active: list[dict] | None, now: 
             counts[RESOLVE] = counts.get(RESOLVE, 0) + 1
     for position_id in _absent_positions(conn, still_open, now, cfg):   # T-2037: the positions read no longer holds it
         counts[RESOLVE] = counts.get(RESOLVE, 0) + len(resolve_position_closed(conn, position_id, now, "POSITIONS_READ"))
+    raised = held_contracts_in(conn, active, now, bus, cfg)
+    if raised:
+        counts[ESCALATE] = counts.get(ESCALATE, 0) + raised
     return counts
+
+
+def held_contracts_in(conn: sqlite3.Connection, active: list[dict], now: datetime, bus=None,
+                      cfg: dict | None = None) -> int:
+    """T-2958: the stored alert says what the Desk feed says. An idea's exit / stop alert is recorded when its inbox row
+    arrives, without the positions (facts.from_inbox tiers it INFO); the worker pass that reads the positions
+    (``active``) applies the one held-contract rule (alert_budget.mark_held_contracts, T-2927) to the open alerts and
+    raises the stored severity (and its TTL) to the feed's tier, with an ESCALATE event, so the alert record, its
+    history and the Desk agree. Never lowers a severity. Returns how many alerts were raised."""
+    acfg = inbox_tiers()
+    if not acfg:
+        return 0
+    from ideas import alert_budget
+    rows = _dicts(conn.execute(f"SELECT {','.join(COLUMNS)} FROM alerts WHERE state IN ('FIRING','ACKED') AND"
+                               " expires_at > ? AND severity != 'critical' AND idea_id IS NOT NULL AND idea_id != ''"
+                               " AND (position_id IS NULL OR position_id = '')", (_iso(now),)))
+    if not rows:
+        return 0
+    views = [{"alert_id": r["alert_id"], "idea_id": r["idea_id"], "tradingsymbol": r["tradingsymbol"],
+              "event_type": r["kind"], "category": r["category"]} for r in rows]
+    if not alert_budget.mark_held_contracts(views, active, acfg):
+        return 0
+    cfg = cfg or load_config()
+    by_id = {r["alert_id"]: r for r in rows}
+    raised = 0
+    for v in views:
+        if not v.get("held_contract"):
+            continue
+        row, tier = by_id[v["alert_id"]], str(alert_budget.tier_of(v, acfg)).lower()
+        if RANK.get(tier, 0) <= RANK.get(row["severity"], 0):
+            continue
+        fired = parse_time(row["fired_at"]) or now
+        keep = max(parse_time(row["expires_at"]) or now, expires_at(row["kind"], tier, fired, cfg, _session_close))
+        conn.execute("UPDATE alerts SET severity=?, position_id=?, expires_at=? WHERE alert_id=?",
+                     (tier, v["position_id"], _iso(keep), row["alert_id"]))
+        _event(conn, row["alert_id"], now, ESCALATE, None, f"held contract (position {v['position_id']})", tier)
+        _notify(conn, bus, "alert_raised", [row["alert_id"]], kind=row["kind"])
+        raised += 1
+    return raised
 
 
 def _absent_positions(conn: sqlite3.Connection, still_open: set[str], now: datetime, cfg: dict) -> list[str]:
