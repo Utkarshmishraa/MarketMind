@@ -663,11 +663,11 @@ def report(rows: list[dict], start: date, end: date, period: str, basis: str = "
         "by_idea_type": by_idea_type(trades, idea_matches),   # T-2512
         "losing_types": losing_types(every, idea_matches, bands, losing_lookback_days, end),   # T-993 part 3
         "limitations": [
-            "Computed from the Trade Tracker's stored personal legs (fills basis, FIFO). Days before capture "
-            "started, or days the Tracker missed, are absent; there is no per-day capture record yet, so an empty "
-            "day is 'no trades recorded', not a confirmed zero.",
-            "Net = gross - charges from config/costs.yaml; a trade without known charges is excluded from net "
-            "metrics (counted in n_missing_costs).",
+            # T-2761: plain words on screen (no service names, file names or field codes)
+            "Computed from your recorded trades (your fills, first in first out). Days before recording started, or "
+            "days nothing was recorded, are missing, so an empty day means no trades recorded, not a confirmed zero.",
+            "Net = gross minus charges; a trade whose charges are not known is left out of the net figures (and "
+            "counted as charges unknown).",
             "R needs a recorded stop at entry; trades without one are counted as r_unknown, never imputed.",
             "Descriptive statistics of your own past trades: no prediction, no model training, no advice.",
         ],
