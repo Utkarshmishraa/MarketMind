@@ -468,3 +468,63 @@ def attach(items: list[dict], estimate: dict, now: datetime, vols: dict | None =
         block["rupees"] = round(total, 2)
         block["range_rupees"] = [round(lo_sum, 2), round(hi_sum, 2)] if banded else None
     return block
+
+
+# -- T-2959 (T-2767 remainder): the Holdings page's expected-open line --------------------------------------------------
+# The demat holdings are equity legs of the same estimate: shares held (the server's ``quantity``, shares sold and not
+# settled already excluded, T-2389) x last price x the underlying's gap, NIFTY's implied gap moved by the stock's own
+# gap beta (leg_beta: config/gap_beta.yaml, RESEARCH; an unknown stock at an ASSUMED beta of 1, said and counted).
+# ONE computation: each holding goes through attach() like an open equity leg; no second arithmetic.
+HOLDINGS_AT_OPEN_PATH = "/api/trades/personal/holdings/at-open"
+
+
+def holding_legs(rows: list[dict]) -> list[dict]:
+    """Each holding with shares held as an OPEN equity leg for attach() (symbol, shares held, last price)."""
+    legs = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        symbol = str(row.get("symbol") or row.get("tradingsymbol") or "").strip().upper()
+        qty = _num(row.get("quantity"))
+        if symbol and qty and qty > 0:
+            legs.append({"id": f"holding:{symbol}", "status": "OPEN", "kind": "EQUITY", "side": "BUY",
+                         "tradingsymbol": symbol, "quantity": qty, "ltp": row.get("ltp")})
+    return legs
+
+
+def holdings_at_open(rows: list[dict] | None, estimate: dict, now: datetime, read_error: str | None = None) -> dict:
+    """The Holdings page's block: attach()'s total over the holdings (``rupees``, ``range_rupees``, ``legs_valued`` ...)
+    plus ``holdings`` [{symbol, rupees, range_rupees, beta, assumption, ...} | {symbol, unavailable}]. A failed holdings
+    read is the block's reason (no figure). RESEARCH, advisory only: nothing here sizes, approves or places anything."""
+    if rows is None:
+        block = attach([], {**estimate, "status": "UNAVAILABLE",
+                            "reason": f"your holdings were not read ({read_error or 'no answer'})"}, now)
+        block["holdings"] = []
+        return block
+    legs = holding_legs(rows)
+    block = attach(legs, estimate, now)
+    block["holdings"] = [{"symbol": leg["tradingsymbol"], **leg["at_open"]} for leg in legs if "at_open" in leg]
+    return block
+
+
+def holdings_router(tracker):
+    """GET HOLDINGS_AT_OPEN_PATH: the server's holdings read (read-only, the Tracker's own _read_holdings) valued at the
+    GIFT NIFTY implied open, through the Tracker's one cached estimate reader (PersonalTracker._at_open_reader)."""
+    import asyncio
+    from datetime import timezone
+
+    from fastapi import APIRouter
+    router = APIRouter()
+
+    @router.get(HOLDINGS_AT_OPEN_PATH)
+    async def holdings_expected_open() -> dict:
+        owner = type(tracker)
+        if getattr(owner, "_at_open_reader", None) is None:
+            owner._at_open_reader, owner._at_open_spots = EstimateReader(), SpotReader()
+        async with httpx.AsyncClient(timeout=httpx.Timeout(5.0, connect=1.0),
+                                     headers={"X-MarketMind-Caller": "trades-at-open"}) as client:
+            rows, error = await tracker._read_holdings(client)
+        estimate = await asyncio.to_thread(owner._at_open_reader.get)
+        return holdings_at_open(rows, estimate, datetime.now(timezone.utc), error)
+
+    return router

@@ -6,8 +6,29 @@ import {safeHttpUrl} from '@/lib/safe-url';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
 import AskAbout from '@/components/ask/AskAbout';
+import {atOpenBookTitle, atOpenText} from '@/components/personal/model';
+import {openWords} from '@/components/shell/market-panel.js';   // the one few-words reader of the implied open
 
 const share = (v) => (typeof v === 'number' ? `${fixed(v, 1)}%` : '—');
+
+/** T-2959: the holdings' expected change at the GIFT NIFTY implied open, as the Tracker served it (trades.at_open
+ *  holdings_at_open; every figure is the server's, read by the Trades page's own readers): "open ~+0.6% · At open ≈
+ *  +₹1,234", the sentence with the range and the beta notes as the tooltip. No estimate (status not OK): null, no line.
+ *  Rupees hidden on a viewer host: the implied open only. RESEARCH, advisory only. */
+export function holdingsAtOpenLine(block, {showRupees = false} = {}) {
+  const lead = openWords(block);
+  if (!lead) return null;
+  const v = showRupees ? atOpenText(block) : null;
+  return {text: [lead, v ? v.text : null].filter(Boolean).join(' · '), tone: v?.valued ? v.tone : undefined,
+    title: showRupees ? atOpenBookTitle(block, {noun: 'holding'}) : `${lead} (GIFT NIFTY). Rupee values hidden on this host. Research estimate; advisory only.`};
+}
+
+export function HoldingsAtOpen({block, showRupees}) {
+  const line = holdingsAtOpenLine(block, {showRupees});
+  if (!line) return null;
+  return <p className="ui-state" data-testid="holdings-at-open" data-tone={line.tone} title={line.title}>
+    {line.text} <span className="ui-chip" data-tone="info">RESEARCH</span></p>;
+}
 
 function HoldingLine({h, showRupees}) {
   return <li data-testid="holding-line" data-symbol={h.symbol}>

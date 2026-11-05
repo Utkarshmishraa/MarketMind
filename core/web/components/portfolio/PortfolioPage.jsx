@@ -8,7 +8,7 @@ import styles from '@/app/portfolio/portfolio.module.css';
 import {exactMoney, fixed} from '@/lib/ui-core/money.js';
 import {holdingsAge, holdingsKpis, kiteFigures} from './holdings-template';
 import {buildHoldingsView} from './holdings-view';
-import {holdingsViewCards} from './holdings-cards.jsx';
+import {HoldingsAtOpen, holdingsViewCards} from './holdings-cards.jsx';
 import {useNews} from '@/hooks/useNews';
 import {mapStory} from '@/components/ai/news/model';
 import { brokerHoldingsState } from '@/lib/portfolio-broker';
@@ -103,7 +103,8 @@ export default function PortfolioPage() {
     chip: <span className="ui-chip" data-tone={broker.tone === 'good' ? 'ok' : broker.tone === 'warn' ? 'act' : 'info'}>{kite ? 'read-only' : 'not read'}</span>,
     body: readFailed ? <ErrorState what="your Kite holdings" lastGood={null} onRetry={() => portfolio.kiteHoldings.refetch()}
       detail={portfolio.kiteHoldings.error?.message || 'no answer'} />
-      : <KiteHoldingsBody rows={kiteRows} broker={broker} showRupees={showRupees} checkedAt={portfolio.kiteHoldings.data?.syncedAt} closed={closed} />};
+      : <KiteHoldingsBody rows={kiteRows} broker={broker} showRupees={showRupees} checkedAt={portfolio.kiteHoldings.data?.syncedAt} closed={closed}
+        atOpen={portfolio.atOpen.data} />};
   const holdingsView = useMemo(() => buildHoldingsView({rows: kiteRows, stories: (newsRead.data?.items || []).map((x) => mapStory(x)), closed}), [kiteRows, newsRead.data, closed]);
   const newsState = {error: newsRead.error ? newsRead.error.message || 'no answer' : '', at: newsRead.dataUpdatedAt || null, retry: () => newsRead.refetch()};
   const viewCards = kite ? holdingsViewCards(holdingsView, {showRupees, kiteAt, closed, news: newsState}) : [];
@@ -125,13 +126,15 @@ export default function PortfolioPage() {
 }
 
 /** The Kite holdings card: the broker state in words, the allocation and the holdings table (read-only, from Kite). */
-export function KiteHoldingsBody({rows = [], broker = null, showRupees = false, checkedAt = null, closed = false}) {
+export function KiteHoldingsBody({rows = [], broker = null, showRupees = false, checkedAt = null, closed = false, atOpen = null}) {
   const kite = kiteFigures(rows);
   // tall (the card spans the grid's height, T-1576: 'full'; three rows under the holding cards, T-1604: 'short'): the
   // allocation chart is larger and the parts share the height
   return <section aria-label="Kite holdings overview" className={styles.kiteBody}>
     {broker ? <p className="ui-state" role="status" data-state={broker.state} title={broker.detail}>{broker.title}{showRupees ? '' : ' · P&L values hidden on this host'}</p> : null}
     {kite.valued.length ? <>
+      {/* T-2959: the holdings' expected change at the GIFT NIFTY implied open (the Tracker's at_open; RESEARCH, advisory) */}
+      <HoldingsAtOpen block={atOpen} showRupees={showRupees} />
       <KiteHoldingsTable rows={kite.valued} showRupees={showRupees} checkedAt={checkedAt} closed={closed} />
     </> : rows.length ? <EmptyState state="unavailable" title="Kite sent holdings without values"
         reason="No substitute values are shown. The table fills with Kite's next holdings read." />

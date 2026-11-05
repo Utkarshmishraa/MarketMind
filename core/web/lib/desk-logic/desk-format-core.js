@@ -138,8 +138,19 @@
     return {available: true, lines, broken: broken.map(c => c.id), unchecked: unchecked.map(c => c.id), toLearn: review.learn || '',
       badge: REVIEW_BADGE[review.verdict] || REVIEW_BADGE.MISSING};
   }
+  // T-935 (FT-42): a T1 rate is shown only from enough trades. The floor is the stats block's own replay_lab baseline
+  // (baseline.min_n / baseline.sufficient = config/validation.yaml reporting.min_n, "every T1 rate shown to a user");
+  // a block without that baseline (the list summary leaves it out) uses the desk's existing FT-42 floor, the one the
+  // backtest-gate line in ideas-view.js applies. Below it: "too few trades to judge (n=N)", the count kept visible.
+  // T-2887: here (not desk-format.js) so the row model's Past results chip and held line read the same rule.
+  const BT_FT42_MIN_N = 20;
+  const btTooFew = s => {
+    const base = s && s.baseline && typeof s.baseline === 'object' ? s.baseline : null;
+    if (base && typeof base.sufficient === 'boolean') return !base.sufficient;
+    return s.n < (base && num(base.min_n) ? base.min_n : BT_FT42_MIN_N);
+  };
   const MIA_FMT_DESK_CORE = Object.freeze({num, dateOf, price, istClock, wholeText, words, istDay, todayIst, stampAt, tsOf,
     kiteName, kiteExpiry, LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, gateVerdict, gateValue, approveBlockReason, ageLabel, coarseDuration,
-    staleAge, leftText, tradeSide, sideLabel, reviewLines});
+    staleAge, leftText, tradeSide, sideLabel, reviewLines, btTooFew});
   module.exports = MIA_FMT_DESK_CORE;
 })();

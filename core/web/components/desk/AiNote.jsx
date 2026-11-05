@@ -47,7 +47,12 @@ export default function AiNote({core, row, brief = false}) {
   const [extras, setExtras] = useState([]);
   const [q, setQ] = useState('');
   useEffect(() => { setExtras([]); if (subject) core.opened(row); }, [subject?.key]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const res = subject ? core.result(subject.key) : null;
+  const stored = subject ? core.result(subject.key) : null;
+  // T-2816: an answer that states a premium the card no longer shows is withheld and asked again (at most once a minute,
+  // the core's refresh rule); the card's own price is the fact
+  const moved = AI.premiumMoved(stored, row);
+  useEffect(() => { if (moved && subject) core.request(subject, {refresh: true}); });   // eslint-disable-line react-hooks/exhaustive-deps
+  const res = moved ? {status: 'withheld', reason: `AI explanation withheld: it was written when the option's ${moved.key === 'ltp' ? 'last price' : moved.key} was ₹${F.price(moved.then)}; the card now shows ₹${F.price(moved.now)}. It is being written again.`} : stored;
   const down = core.unavailable();
   const ask = async (ev) => {
     ev.preventDefault();

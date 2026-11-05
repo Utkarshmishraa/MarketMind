@@ -20,7 +20,7 @@ describe('T-1394 feature inventory file', () => {
     for (const p of INVENTORY.pages) {
       expect(typeof p.page === 'string' && p.page.trim(), JSON.stringify(p).slice(0, 80)).toBeTruthy();
       expect(p.path, p.page).toMatch(/^\/[a-z0-9-]*(\?[\w=&-]+)?$/);
-      expect([undefined, 'board', 'dashboard', 'trades'], p.page).toContain(p.mock);
+      expect([undefined, 'board', 'dashboard', 'trades', 'options'], p.page).toContain(p.mock);
       expect(Array.isArray(p.items) && p.items.length, p.page).toBeTruthy();
       for (const s of p.steps || []) expect(Boolean(s.click || s.press), `${p.page} step ${JSON.stringify(s)}`).toBe(true);
     }

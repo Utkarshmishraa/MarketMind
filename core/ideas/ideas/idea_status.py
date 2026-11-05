@@ -18,11 +18,19 @@ The three facts, each with its basis and never invented (a missing figure says s
   read through ideas.held_track.stress_multiplier);
 * the win rate (T1 reached) against the break-even win rate of the same cell.
 
+T-2887 (live 5 Nov, MUTHOOTFIN: "this cell wins 0%", "₹2,062 per lot (1 past trades)"): a cell with fewer trades than
+the one reporting floor (validation.yaml reporting.min_n, the floor backtest.baseline reads and the T-935 / FT-42 rule
+the Desk's btTooFew applies to backtest blocks) says "too few trades to judge (n=N)" instead of its rupee figure and
+win rate; the word stays what the gate's verdict gives (SKIP by default), only the figures are not stated as fact.
+
 Decision support only: nothing here approves, sizes or orders anything.
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
+
+VALIDATION_PATH = Path(__file__).resolve().parents[2] / "config" / "validation.yaml"
 
 SKIP, PAPER, ELIGIBLE = "SKIP", "PAPER", "ELIGIBLE"
 WORDS = {SKIP: "Skip", PAPER: "Paper", ELIGIBLE: "Eligible"}
@@ -50,6 +58,21 @@ def basis_of(verdict: dict) -> str:
         kind, kind.lower().replace("_", " ") or "basis unknown")
 
 
+def min_trades() -> int:
+    """The one floor below which no rate or expectancy is shown as fact (validation.yaml reporting.min_n, the key
+    backtest.baseline reads; read here from the file, so ideas imports no research code for it)."""
+    from config_cache import load_yaml
+    return int((load_yaml(VALIDATION_PATH) or {})["reporting"]["min_n"])
+
+
+def too_few(verdict: dict) -> str | None:
+    """'too few trades to judge (n=N)' when the verdict's cell has fewer trades than min_trades(), else None."""
+    n = verdict.get("n")
+    if not isinstance(n, (int, float)) or isinstance(n, bool):
+        return None
+    return f"too few trades to judge (n={int(n):,})" if n < min_trades() else None
+
+
 def status_of(verdict: dict | None) -> tuple[str, str | None]:
     """(status, reason): the word and, for a non-eligible idea, the written reason."""
     if not isinstance(verdict, dict) or verdict.get("verdict") in (None, "N/A"):
@@ -60,6 +83,9 @@ def status_of(verdict: dict | None) -> tuple[str, str | None]:
     exp = _num(verdict.get("expectancy"))
     if exp is None:
         return SKIP, f"no expectancy after costs: {reason}"
+    few = too_few(verdict)
+    if few:
+        return (SKIP if exp < 0 else PAPER), f"{few}: {reason}"
     if exp < 0:
         return SKIP, f"loses {rupees(-exp)} per lot after costs in the backtest: {reason}"
     return PAPER, f"edge not proven yet: {reason}"
@@ -70,6 +96,9 @@ def expected_fact(verdict: dict | None) -> str:
     exp = _num(v.get("expectancy"))
     if exp is None:
         return "unknown (no evaluated backtest cell)"
+    few = too_few(v)
+    if few:
+        return f"{few}, minimum {min_trades()}; {basis_of(v)}"
     lo, hi, n = _num(v.get("ci_low")), _num(v.get("ci_high")), v.get("n")
     span = f"range {rupees(lo)} to {rupees(hi)}; " if lo is not None and hi is not None else ""
     count = f"{int(n):,} past trades, " if isinstance(n, (int, float)) and not isinstance(n, bool) else ""
@@ -93,6 +122,9 @@ def win_fact(verdict: dict | None) -> str:
     t1, be = _num(v.get("t1_rate")), _num(v.get("break_even_t1_rate"))
     if t1 is None or be is None:
         return "unknown (the cell has no win rate or break-even)"
+    few = too_few(v)
+    if few:
+        return f"{few}: break-even needs {_rate(be):.0%} wins; the cell's own rate is not shown"
     return f"break-even needs {_rate(be):.0%} wins; this cell wins {_rate(t1):.0%}"
 
 

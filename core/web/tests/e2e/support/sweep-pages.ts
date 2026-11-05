@@ -10,6 +10,8 @@ import {AT as CHART_AT, mockBackends as mockChart} from './chart-fixtures';
 import {mockTrades} from './trades-fixtures';
 import {REGISTER} from './strategy-register-fixture';
 import STORAGE from '../../fixtures/t1516-storage-view.json';
+import {mockInsightContext} from './config-context';
+import * as F from '../../market-insight-fixtures.js';
 
 const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
 const iso = (msAgo: number) => new Date(SHELL_NOW.getTime() - msAgo).toISOString();
@@ -53,6 +55,21 @@ const DATA_COLLECTION = {schema: 'mm.data_collection.v1', computed_at: iso(20_00
     {id: 'vix_day', label: 'INDIA VIX (daily)', kind: 'history', sessions: 2469, count_basis: 'span', first_session: '2016-10-18', newest_session: '2026-10-21', gaps: [], word: 'Stale', tone: 'act', text: 'newest session Wed 21 Oct; 1 session not collected yet'}],
   ticks: {state: 'last_good', session: '2026-10-22', label: 'today', accepted: 812345, rejected: 7, reasons: [{text: 'price missing or not above zero', count: 5}]},
   record: {written_at: iso(3600_000), error: null}, read_only: true};
+
+/** Options · NIFTY (/market-insight, T-2449: the research page with the options tool first): SIMULATED Insight reads.
+ *  The one Options mock of the specs that need its cards drawn (t1666, the T-1394 inventory). */
+export async function mockOptions(page: Page) {
+  await mockShell(page);
+  await mockInsightContext(page, F.CONTEXT_CONFIG);
+  await page.route('**/api/market-data/market/session*', r => r.fulfill(json(F.OPEN)));
+  await page.route('**/api/market-data/oi/analytics/*', r => r.fulfill(json(F.OI)));
+  await page.route('**/api/market-data/signals/atm-signals*', r => r.fulfill(json(F.ATM)));
+  await page.route('**/api/market-data/signals/smart-money/*', r => r.fulfill(json(F.SMART_MONEY)));
+  await page.route('**/api/market-data/market/option-chain/*', r => r.fulfill(json(F.CHAIN)));
+  await page.route('**/api/market-data/signals/decision/*', r => r.fulfill(json(F.DECISION)));
+  // T-2562 (1 Nov): an unread catalogue replaces the Find a contract card (its tools) with the read's error and Retry
+  await page.route('**/api/ideas/contract-facts*', r => r.fulfill(json(F.CONTRACT_FACTS)));
+}
 
 export async function mockSystem(page: Page) {
   await mockShell(page);

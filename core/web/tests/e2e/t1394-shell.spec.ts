@@ -5,7 +5,7 @@ import {SHELL_NOW, indicesBody, mockShell, openAlerts} from './support/shell-fix
 // T-1399 (T-1394 section 2; owner froze the layout 22 Oct ~20:50; owner 22 Oct 19:05 "keep the time in the header, and lose
 // nothing from the footer"): the one shell. SIMULATED backends (support/shell-fixtures), fixed clock, layout numbers from
 // core/config/ui/layout.json. FUNCTIONAL: indices, session, Kite, data age and open risk in the Market panel with ages and
-// honest states; one /api/market/indices request per poll for the whole app; the Alert box lists, pins and acknowledges;
+// honest states; one /api/ideas/market/indices request per poll for the whole app; the Alert box lists, pins and acknowledges;
 // every old footer item has a home. UX: one header line that never overflows, the clock always in the header, the
 // Market strip under it and (T-2116, owner 29 Oct) the alerts rail closed on load, opened by the header's alert icon at
 // the breakpoint width; nothing shifts. Fails on the old shell: footer, status pills in the header, no panel.
@@ -36,7 +36,13 @@ for (const [w, h, bp] of SIZES) {
         const clock = document.querySelector('[data-chip="clock"]')!.getBoundingClientRect();
         const end = document.querySelector('[data-testid="shell-header-end"]')!.getBoundingClientRect();
         const box = rail.getBoundingClientRect();
-        return {hdrH: hdr.getBoundingClientRect().height, overflow: hdr.scrollWidth > hdr.clientWidth + 1, railW: box.width, railH: box.height,
+        const hb = hdr.getBoundingClientRect();
+        return {hdrH: hb.height, hdrBottom: hb.bottom, railTop: box.top, overflow: hdr.scrollWidth > hdr.clientWidth + 1, railW: box.width, railH: box.height,
+          // owner 4 Nov: a status chip is never cut, it wraps with the clock group onto the header's second row
+          chipsCut: [...hdr.querySelectorAll<HTMLElement>('[data-testid="status-chips"] [data-chip]')].filter(c => {
+            const r = c.getBoundingClientRect();
+            return r.width === 0 || r.right > hb.right + 1 || r.bottom > hb.bottom + 1 || c.scrollWidth > c.clientWidth + 1;
+          }).map(c => c.getAttribute('data-chip')),
           clockIn: clock.right <= hdr.getBoundingClientRect().right && clock.width > 0, endIn: end.right <= hdr.getBoundingClientRect().right + 1,
           // T-1561: every page tab is drawn in full inside the header (a fit that hid or clipped a tab would pass the line check)
           tabsCut: [...hdr.querySelectorAll<HTMLElement>('[data-testid="page-tabs"] .ui-tab')].filter(t => {
@@ -47,12 +53,18 @@ for (const [w, h, bp] of SIZES) {
           mktH: (document.querySelector('[data-testid="market-panel"]') as HTMLElement).getBoundingClientRect().height,
           alertTop: (document.querySelector('[data-testid="alert-box"]') as HTMLElement).getBoundingClientRect().top};
       });
-      expect(f.hdrH, `${path}: header is top-h`).toBeCloseTo(LAYOUT.topH, 0);
-      expect(f.overflow, `${path}: the header fits on one line`).toBe(false);
+      // owner 4 Nov 2026 (status chips in the header, layout.json header.chipCh): the header is one top-h row, or two when
+      // the chips do not fit beside the pages and tabs (they take the second row with the clock group), never cut
+      expect(f.hdrH, `${path}: header is at least top-h`).toBeGreaterThanOrEqual(LAYOUT.topH - 0.5);
+      expect(f.hdrH, `${path}: header is at most two rows`).toBeLessThanOrEqual(2 * LAYOUT.topH);
+      expect(f.chipsCut, `${path}: every status chip is drawn in full inside the header`).toEqual([]);
+      expect(f.overflow, `${path}: nothing of the header is cut sideways`).toBe(false);
+      // T-2828: the open rail starts under the header, whatever its rows (it covered the alert icon of a two-row header)
+      expect(Math.abs(f.railTop - f.hdrBottom), `${path}: the rail starts at the header bottom`).toBeLessThanOrEqual(1);
       expect(f.clockIn && f.endIn, `${path}: clock, Refresh and ? are visible`).toBe(true);
       expect(f.tabsCut, `${path}: every page tab is visible in full`).toEqual([]);
       expect(Math.abs(f.railW - LAYOUT.bp[bp].box), `${path}: rail width`).toBeLessThanOrEqual(1);
-      expect(f.railH, `${path}: rail is full height under the header`).toBeGreaterThanOrEqual(h - LAYOUT.topH - 1);
+      expect(f.railH, `${path}: rail is full height under the header`).toBeGreaterThanOrEqual(h - f.hdrBottom - 1);
       expect(f.mktH, `${path}: Market strip is one thin row`).toBeLessThanOrEqual(LAYOUT.stripH + 1);
       expect(f.alertTop, `${path}: the Alert box is on screen`).toBeLessThan(h - 100);
       expect(f.footers, `${path}: no footer`).toBe(0);
@@ -137,11 +149,11 @@ test('T-1399 Market panel honest states: stale prices, prices not readable, mark
   expect(cut, 'no status chip is cut off').toEqual([]);
 });
 
-test('T-1399 one /api/market/indices request per poll for the whole app (pages read the shell copy)', async ({page}) => {
+test('T-1399 one /api/ideas/market/indices request per poll for the whole app (pages read the shell copy)', async ({page}) => {
   test.setTimeout(120_000);
   const hits: number[] = [];
   await page.clock.install({time: SHELL_NOW});
-  await mockShell(page, {onRequest: r => { if (new URL(r.url()).pathname.endsWith('/api/market/indices')) hits.push(Date.now()); }});
+  await mockShell(page, {onRequest: r => { if (new URL(r.url()).pathname.endsWith('/api/ideas/market/indices')) hits.push(Date.now()); }});
   await page.setViewportSize({width: 1366, height: 768});
   for (const path of ['/dashboard', '/system', '/backtesting']) {
     hits.length = 0;
@@ -186,10 +198,12 @@ test('T-1399 every old footer item has its new place (owner 22 Oct 19:05: lose n
   // Other pages links -> page tabs (Portfolio = Trades › Holdings, Paper ledger = Backtest › Paper, AI / Dev board = System)
   await expect(hdr.getByTestId('page-tabs').getByRole('link', {name: 'Holdings'})).toHaveAttribute('href', '/portfolio');
   await page.goto('/paper-ledger');
-  await expect(hdr.getByRole('link', {name: 'Backtest'})).toHaveAttribute('aria-current', 'page');
+  // the page menu's own link (owner 4 Nov: the header also holds the Ready chip, "Ready: open System › Health")
+  const nav = hdr.getByRole('navigation', {name: 'Pages'});
+  await expect(nav.getByRole('link', {name: 'Backtest', exact: true})).toHaveAttribute('aria-current', 'page');
   await expect(hdr.getByTestId('page-tabs').getByRole('link', {name: 'Paper'})).toHaveAttribute('aria-current', 'page');
   await page.goto('/ai');
-  await expect(hdr.getByRole('link', {name: 'System'})).toHaveAttribute('aria-current', 'page');
+  await expect(nav.getByRole('link', {name: 'System', exact: true})).toHaveAttribute('aria-current', 'page');
   await expect(hdr.getByTestId('page-tabs').getByRole('link', {name: 'AI'})).toHaveAttribute('aria-current', 'page');
   // the 8 pages, in order
   await expect(hdr.getByRole('navigation', {name: 'Pages'}).getByRole('link')).toHaveText(['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'News', 'Backtest', 'System']);
@@ -204,12 +218,19 @@ test('T-1399 / owner 4 Nov: the status chips only in the header group, no prices
     await expect(panel(page).locator('tr[data-index="NIFTY 50"] td').first()).toHaveText('22,687.65', {timeout: 30_000});
     const outside = await page.evaluate(() => {
       const panelEl = document.querySelector('[data-testid="market-panel"]')!;
+      // owner 4 Nov 2026: the status chips are in the header's one group (StatusChips), nowhere else (never the strip)
+      const group = document.querySelector('[data-testid="status-chips"]')!;
       const chips = [...document.querySelectorAll('[data-chip="phase"],[data-chip="kite"],[data-chip="ws"],[data-chip="ready"],[data-chip="data"],[data-chip="alerts"]')]
-        .filter(el => !panelEl.contains(el)).map(el => el.getAttribute('data-chip'));
-      const hdr = (document.querySelector('[data-testid="shell-header"]') as HTMLElement).innerText;
-      return {chips, hdrMoney: /₹|Rs\b|risk|NIFTY|SENSEX|VIX|No orders|Kite (OK|logged|STALE)|IN SESSION|CLOSED/i.test(hdr)};
+        .filter(el => !group.contains(el)).map(el => el.getAttribute('data-chip'));
+      const inStrip = [...panelEl.querySelectorAll('[data-chip]')].map(el => el.getAttribute('data-chip'));
+      // the header outside its chips group: the pages, tabs and clock, never an index price
+      const hdrEl = (document.querySelector('[data-testid="shell-header"]') as HTMLElement).cloneNode(true) as HTMLElement;
+      hdrEl.querySelector('[data-testid="status-chips"]')?.remove();
+      const hdr = hdrEl.textContent || '';
+      return {chips, inStrip, hdrMoney: /₹|Rs\b|risk|NIFTY|SENSEX|VIX|No orders|Kite (OK|logged|STALE)|IN SESSION|CLOSED/i.test(hdr)};
     });
     expect(outside.chips, `${path}: status chips only in the header group`).toEqual([]);
+    expect(outside.inStrip, `${path}: no status chip in the Market strip`).toEqual([]);
     expect(outside.hdrMoney, `${path}: no index prices in the header`).toBe(false);
   }
 });
@@ -270,7 +291,8 @@ test('T-1399 / T-2116 phone: the index ticker under the header; the alert icon o
     return {hdrBottom: hdr.bottom, mktTop: mkt.top, mktH: mkt.height, docW: document.documentElement.scrollWidth};
   });
   expect(Math.abs(f.mktTop - f.hdrBottom)).toBeLessThanOrEqual(1);
-  expect(f.mktH).toBeLessThanOrEqual(40);
+  // T-2764 (owner 4 Nov): on a phone the index row wraps to a second line inside the strip, never cut or scrolled
+  expect(f.mktH, 'the strip is at most two touch rows').toBeLessThanOrEqual(2 * Math.max(LAYOUT.stripH, LAYOUT.touchTarget) + 1);
   expect(f.docW, 'no sideways page scroll').toBeLessThanOrEqual(LAYOUT.viewports.phone.w);
   await expect(page.getByTestId('alert-bar'), 'the bottom bar is retired').toHaveCount(0);
   await openAlerts(page);

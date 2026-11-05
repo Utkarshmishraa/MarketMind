@@ -33,10 +33,28 @@ describe('T-1951 one touch-target floor', () => {
     }
   });
 
+  // T-2834 (nightly 4 Nov): the copies came back as `min-height: var(--touch-target, 44px)` inside a module's own
+  // coarse-pointer block (Shell chips, News check box), which the old 44px-literal match no longer saw. Any min size
+  // inside a module's `@media (pointer: coarse)` block is a second owner; a module uses var(--tap-min) instead.
+  const coarseBlocks = (css) => {
+    const out = [];
+    const rx = /@media[^{]*pointer:\s*coarse[^{]*\{/g;
+    for (let m = rx.exec(css); m; m = rx.exec(css)) {
+      let depth = 1, i = m.index + m[0].length;
+      for (; i < css.length && depth; i += 1) depth += css[i] === '{' ? 1 : css[i] === '}' ? -1 : 0;
+      out.push(css.slice(m.index, i));
+    }
+    return out;
+  };
+  it('the block reader sees a nested copy with the token fallback (the 4 Nov form)', () => {
+    const old = '@media (max-width: 599px) {\n  @media (pointer: coarse) {\n    .check { min-height: var(--touch-target, 44px); }\n  }\n}';
+    expect(coarseBlocks(old).some(b => /min-(?:height|width)\s*:/.test(b))).toBe(true);
+    expect(coarseBlocks('@media (pointer: coarse) { .a { display: inline-flex; } }').some(b => /min-(?:height|width)\s*:/.test(b))).toBe(false);
+  });
+
   it('no other stylesheet keeps its own coarse-pointer size', () => {
     const copies = [...cssFiles(join(ROOT, 'app')), ...cssFiles(join(ROOT, 'components')), ...cssFiles(join(ROOT, 'lib'))]
-      .filter((path) => path !== UI_CSS && /pointer:\s*coarse/.test(readFileSync(path, 'utf8'))
-        && /min-(?:height|width)\s*:\s*44px/.test(readFileSync(path, 'utf8')))
+      .filter((path) => path !== UI_CSS && coarseBlocks(readFileSync(path, 'utf8')).some(b => /min-(?:height|width)\s*:/.test(b)))
       .map((path) => relative(ROOT, path).replace(/\\/g, '/'))
     expect(copies).toEqual([]);
   });

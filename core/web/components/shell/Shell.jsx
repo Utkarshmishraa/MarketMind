@@ -97,9 +97,21 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
       // owner 29 Oct: html/body never scroll; the header + Market strip are fixed above the ONE
       // page scroller (#shell-content). Their measured height, for the main container and anything sized under them.
       host.style.setProperty('--shell-chrome-h', `${box.top}px`);
+      // T-2828 (nightly e2e 4 Nov: the open rail's head lay over the header's alert icon): owner 4 Nov the header wraps
+      // when the status chips do not fit, and the clock group (with the alert icon) then reaches below the stylesheet's
+      // rail top; the rail then starts at the header's measured bottom. Otherwise the stylesheet's --rail-top stands (on a
+      // phone the chips' own row stays under the full-width rail: the same box on every page).
+      const hdr = host.querySelector('[data-testid="shell-header"]'), end = host.querySelector('[data-testid="shell-header-end"]');
+      const railEl = host.querySelector('[data-testid="shell-rail"]');
+      host.style.removeProperty('--rail-top');
+      const hb = hdr && hdr.getBoundingClientRect(), eb = end && end.getBoundingClientRect();
+      const base = (railEl && parseFloat(getComputedStyle(railEl).top)) || LAYOUT.topH;
+      if (hb && eb && eb.bottom > base + 0.5) host.style.setProperty('--rail-top', `${Math.round(hb.bottom)}px`);
     };
     const observer = new ResizeObserver(measure);
     observer.observe(surface);
+    const header = host.querySelector('[data-testid="shell-header"]');
+    if (header) observer.observe(header);
     window.addEventListener('resize', measure);
     measure();
     return () => { observer.disconnect(); window.removeEventListener('resize', measure); };

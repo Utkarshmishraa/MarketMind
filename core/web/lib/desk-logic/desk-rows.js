@@ -459,6 +459,8 @@
   function backtestHoldLine(item) {
     const {g, fam, n, t1, be, ex, st, asOf, why} = backtestFigures(item);
     if (n === null && !num(t1) && !num(ex)) return `${fam || 'type not stated'} · backtest numbers not in this answer (${why})`;
+    // T-2887: below the T-935 floor (F.btTooFew) the cell's rate and rupee figure are not stated as fact
+    if (num(n) && F.btTooFew({n})) return `${fam || 'type not stated'} · too few trades to judge (n=${n}) · as of ${asOf ? String(asOf).slice(0, 10) : '—'}${holdScope(g)}`;
     return `${fam || 'type not stated'} · n ${n ?? '—'} · T1 ${percentOf(t1)} vs break-even ${percentOf(be)} · expectancy ${sentenceMoney(ex)}/lot after costs (stressed ${sentenceMoney(st)}) · as of ${asOf ? String(asOf).slice(0, 10) : '—'}${holdScope(g)}`;
   }
   // T-2507 (design 8.1 / 8.2 Desk): the Past results chip of an idea: net per lot after costs, the number of past trades
@@ -467,11 +469,15 @@
   function pastResults(item, stale = null) {
     const {n, ex, asOf} = backtestFigures(item);
     const as = asOf ? dayLabel(String(asOf).slice(0, 10)) : '';
-    const facts = [num(ex) ? `${sentenceMoney(ex, {sign: true})}/lot after costs` : null, num(n) ? `${F.wholeText(n)} trades` : null, as ? `to ${as}` : null].filter(Boolean);
-    const text = num(ex) ? `Past results ${facts.join(' · ')}` : 'Past results: none yet';
+    // T-2887 (live 5 Nov MUTHOOTFIN: "+₹2,062/lot, 1 trade" as fact): below the T-935 floor (F.btTooFew) the chip says
+    // too few trades to judge, with the count, never the rupee figure
+    const few = num(ex) && num(n) && F.btTooFew({n});
+    const facts = [num(ex) && !few ? `${sentenceMoney(ex, {sign: true})}/lot after costs` : null, num(n) ? `${F.wholeText(n)} trades` : null, as ? `to ${as}` : null].filter(Boolean);
+    const text = few ? `Past results: too few trades to judge (n=${F.wholeText(n)})${as ? ` · to ${as}` : ''}`
+      : num(ex) ? `Past results ${facts.join(' · ')}` : 'Past results: none yet';
     const staleText = stale && stale.kind !== 'current' ? stale.text : '';
-    return {net: num(ex) ? ex : null, trades: num(n) ? n : null, asOf, stale: Boolean(staleText),
-      text: staleText ? `${text} · not current` : text, tone: staleText || !num(ex) ? 'act' : ex > 0 ? 'ok' : 'act',
+    return {net: num(ex) && !few ? ex : null, trades: num(n) ? n : null, asOf, stale: Boolean(staleText),
+      text: staleText ? `${text} · not current` : text, tone: staleText || !num(ex) || few ? 'act' : ex > 0 ? 'ok' : 'act',
       tip: [text, staleText, 'Advice only: never a block.'].filter(Boolean).join('. ')};
   }
   // T-1478 (one number for one fact): the held card's figures are the verdict's DECIDING cell (this symbol, or the

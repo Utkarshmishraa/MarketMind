@@ -14,14 +14,15 @@ export function niftyPlanView(sessionPlan, niftyLast = null) {
   const lv = t?.levels || {};
   const levels = planLevels(t);
   const side = planSide(levels, niftyLast);
+  // owner 5 Nov 11:05 (gap day: band CROSSED): when the service says why the plan has no levels, the face says it, and
+  // the drawer's level tiles give the same reason (T-2881), never "not in today's plan"
+  const crossed = t && t.band === 'CROSSED' && lv.bullish_above == null && lv.bearish_below == null ? String(t.text || '') : '';
   return {
     available: Boolean(t), reason: sp ? (sp.reason || '') : 'the premarket plan has no session plan',
     setAt: t?.set_at_ist ? `set ${t.set_at_ist} IST` : '', status: planStatus(t), closed: t?.status === 'LAPSED',
-    above: t ? {text: levelText(lv.bullish_above), reason: 'bullish above not in today\'s plan'} : null,
-    below: t ? {text: levelText(lv.bearish_below), reason: 'bearish below not in today\'s plan'} : null,
-    where: side ? PLAN_SIDE_WORDS[side] : '', side,
-    // owner 5 Nov 11:05 (gap day: band CROSSED): when the service says why the plan has no levels, the face says it
-    crossed: t && t.band === 'CROSSED' && lv.bullish_above == null && lv.bearish_below == null ? String(t.text || '') : '',
+    above: t ? {text: levelText(lv.bullish_above), reason: crossed || 'bullish above not in today\'s plan'} : null,
+    below: t ? {text: levelText(lv.bearish_below), reason: crossed || 'bearish below not in today\'s plan'} : null,
+    where: side ? PLAN_SIDE_WORDS[side] : '', side, crossed,
     upside: (lv.upside || []).map(levelText).filter(Boolean),
     downside: (lv.downside || []).map(levelText).filter(Boolean),
     contracts: ['CE', 'PE'].map(c => ({side: c, label: t?.contracts?.[c]?.label || '', lot: t?.contracts?.[c]?.lot_size ?? null,

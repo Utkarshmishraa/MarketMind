@@ -1,7 +1,7 @@
 'use client';
 
 import {useQuery} from '@tanstack/react-query';
-import {getKiteConnection, getKiteHoldingsResult} from '@/lib/api-client';
+import {getHoldingsAtOpen, getKiteConnection, getKiteHoldingsResult} from '@/lib/api-client';
 import {fetchConfigContext} from '@/lib/config-context';
 import {POLL_DEFAULTS, QUERY_KEYS} from './query-core';
 
@@ -24,6 +24,14 @@ export function usePortfolio() {
     refetchInterval: IDLE_POLL_MS,
     ...POLL_DEFAULTS,
   });
+  // T-2959: the holdings at the GIFT NIFTY implied open (the estimate changes at most every 5 min, market-data's loop)
+  const atOpen = useQuery({
+    queryKey: QUERY_KEYS.portfolioAtOpen,
+    queryFn: () => getHoldingsAtOpen(),
+    staleTime: IDLE_POLL_MS,
+    refetchInterval: 5 * IDLE_POLL_MS,
+    ...POLL_DEFAULTS,
+  });
   const session = useQuery({
     queryKey: QUERY_KEYS.configContext,   // the shell's config/context read: one request for both (T-1208)
     queryFn: () => fetchConfigContext(),
@@ -31,5 +39,5 @@ export function usePortfolio() {
     ...POLL_DEFAULTS,
   });
 
-  return {kiteConnection, kiteHoldings, session};
+  return {kiteConnection, kiteHoldings, atOpen, session};
 }

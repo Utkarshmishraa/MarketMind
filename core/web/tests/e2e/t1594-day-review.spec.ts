@@ -139,7 +139,8 @@ test('T-1594 the details and a note are in the drawer', async ({page}) => {
   await expect(drawer.getByTestId('day-review-gates')).toContainText('this family lost money after costs in testing');
   await expect(drawer.getByTestId('day-review-outcome')).toContainText('Net per lot after costs');
   await expect(drawer.getByTestId('day-review-outcome')).toContainText('+16.80 pts');
-  await expect(drawer).toContainText('PAPER / SIMULATED');
+  // T-2642 Part 8: the one provenance vocabulary (lib/ui-core/provenance.js PAPER_OUTCOME) replaced "PAPER / SIMULATED"
+  await expect(drawer).toContainText('LIVE-DATA PAPER OUTCOME');
   await drawer.getByRole('textbox', {name: /Your note/}).fill('news at 12:30 reversed it');
   const save = drawer.getByRole('button', {name: 'Save note'});
   await save.click();

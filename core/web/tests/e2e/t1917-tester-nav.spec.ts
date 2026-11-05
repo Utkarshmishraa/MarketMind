@@ -49,7 +49,10 @@ for (const access of ['tester', 'owner'] as const) {
     await page.goto('/personal-trades');
     await expect(navLabels(page)).toHaveText(['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'Backtest'], {timeout: 30_000});
     await expect(tabLabels(page)).toHaveText(['Today', 'History']);
-    await expect(page.locator('[data-testid="shell-header"] a[href="/news"], [data-testid="shell-header"] a[href="/system"], [data-testid="shell-header"] a[href="/portfolio"]')).toHaveCount(0);
+    // the page menu and page tabs (owner 4 Nov: the header's status chips hold the Ready chip, a link to System › Health
+    // for every viewer, which is not a page of the menu)
+    const pagesAndTabs = ['/news', '/system', '/portfolio'].map(href => `[data-testid="shell-header"] :is(nav, [data-testid="page-tabs"]) a[href="${href}"]`).join(', ');
+    await expect(page.locator(pagesAndTabs)).toHaveCount(0);
     await expect(page.getByTestId('shell-header').getByText('News', {exact: true})).toBeHidden();
     await expect(page.getByTestId('shell-header').getByText('Holdings', {exact: true})).toBeHidden();
     const before = await headerBoxes(page);

@@ -193,4 +193,7 @@ export const CONTEXT_CONFIG = {
   problems: [],
 };
 
+// T-2828: GET /api/ideas/contract-facts (the instrument catalogue the Find a contract card reads, T-2562): SIMULATED lots
+export const CONTRACT_FACTS = { symbols: { NIFTY: { state: 'FRESH', lot_size: 65 }, BANKNIFTY: { state: 'FRESH', lot_size: 30 } } };
+
 export const q = data => ({ data, error: '', loading: false });
