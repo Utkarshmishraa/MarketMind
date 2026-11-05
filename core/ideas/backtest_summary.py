@@ -123,9 +123,12 @@ def horizon_reader() -> Callable[[str, str], dict]:
 
 
 def summarize(cells: list[dict], certifications: list[dict],
-              horizon: Callable[[str, str], dict] | None = None) -> list[dict]:
+              horizon: Callable[[str, str], dict] | None = None,
+              owner_action: Callable[[dict], dict | None] | None = None) -> list[dict]:
     """One row per (family, side) from UNIVERSE cells; pure, so it is tested without a cache (``horizon``: T-2874,
-    default ``horizon_reader()``)."""
+    default ``horizon_reader()``; ``owner_action``: T-2873, the newest owner approval action of a certification's
+    cell, default none)."""
+    from backtest.core.manifest import go_live_switch
     horizon = horizon or horizon_reader()
     groups: dict[tuple, list[dict]] = defaultdict(list)
     for c in cells:
@@ -153,6 +156,8 @@ def summarize(cells: list[dict], certifications: list[dict],
             "approval": (("APPROVED" if str(cert.get("approval_ref") or "").strip() else "CERTIFIED_NOT_APPROVED")
                          if (cert or {}).get("verdict") == "CERTIFIED" else None),
             "approval_ref": (cert or {}).get("approval_ref"),
+            # T-2873: the owner go-live switch beside the readiness, read only (OFF by default)
+            "owner_go_live": go_live_switch(cert, owner_action(cert) if cert and owner_action else None),
         })
     return rows
 
@@ -207,13 +212,18 @@ def build_summary(open_store: Callable[[], tuple[Any, str]] | None = None) -> di
             return {"state": "UNAVAILABLE", "reason": version, "families": [], "freshness": freshness}
         run = reader.latest_run("COMPLETE")
         shown = version
-        families = summarize(reader.cells(version, scope="UNIVERSE"), reader.certifications())
+        action = getattr(reader, "latest_approval_action", None)
+        owner_action = ((lambda c: action(c.get("family"), c.get("side"), c.get("market_regime"), c.get("layer")))
+                        if action else None)   # T-2873: a withdraw / suspend / rollback turns the switch OFF
+        families = summarize(reader.cells(version, scope="UNIVERSE"), reader.certifications(),
+                             owner_action=owner_action)
         # T-1063: a deploy that changes the version leaves no cells for it until the rebuild; show the latest complete
         # run's own results, stated as an older version (never an empty page, never passed off as current)
         built = (run or {}).get("config_version")
         if not families and built and built != version:
             shown = built
-            families = summarize(reader.cells(built, scope="UNIVERSE"), reader.certifications())
+            families = summarize(reader.cells(built, scope="UNIVERSE"), reader.certifications(),
+                                 owner_action=owner_action)
         attach_samples(families, reader.samples(shown) if hasattr(reader, "samples") else [])
     except Exception as exc:  # noqa: BLE001 - unreadable cache: stated, never zero
         log.warning("backtest_summary_unreadable error=%s", type(exc).__name__)
@@ -408,6 +418,7 @@ def recent_only_rows(rows: list[dict], recent: dict, horizon: Callable[[str, str
     their row from the EQUITY|15minute layer. One row each from the deciding layer's last-60-session figure, labelled ``basis`` RECENT_ONLY with
     the certification minimum it is judged against; never certified (the holdout verdict needs development cells).
     Kept beside ``families`` (``recent_only_families``) so no reader takes it for a long-run figure. Pure."""
+    from backtest.core.manifest import go_live_switch
     from ideas.ideas.type_lifecycle import RECENT_ONLY
     if recent.get("state") != "OK":
         return []
@@ -427,7 +438,7 @@ def recent_only_rows(rows: list[dict], recent: dict, horizon: Callable[[str, str
                     "window": {"sessions": window.get("sessions"), "from_session": window.get("from_session"),
                                "to_session": window.get("to_session")},
                     "real_option": figures.get("real_option"), "horizon": horizon(family, side),
-                    "certification": "NOT_CERTIFIED", "approval": None,
+                    "certification": "NOT_CERTIFIED", "approval": None, "owner_go_live": go_live_switch(None),
                     "text": (f"Recent sessions only: {got['trades']:,} modelled trades over {got['sessions'] or 0} "
                              f"sessions of the last {window.get('sessions') or max(WINDOWS)} tested (holdout, not "
                              "certified); no trade in the development sessions")})
