@@ -339,6 +339,14 @@ exits:
     minutes: 45
   underlying_invalidation:      # T-186 replay variant: exit at the option close when the underlying closes beyond
     enabled: false              # the idea's underlying_invalidation level (only where underlying bars are known)
+  # Owner 5 Nov 2026 13:05 (NIFTY NOV 24500 CE: targets passed at 09:15 still shown at 13:05): a held personal leg
+  # (trades/target_extension.py) whose every target is reached gets next targets on a grid of step_r x R beyond the
+  # last target (R = first entry - stop at entry, kept after an add), until `count` of them are still ahead of the
+  # price. Labelled the rule's extension, never a signal; a MarketMind signal on the contract replaces them (T-2792).
+  # UNCALIBRATED: no replay evidence for these values (lead's product decision 5 Nov 2026).
+  extend_targets:
+    step_r: 1.0                 # distance between extended targets, in trade R
+    count: 3                    # extended targets kept ahead of the price after each extension
 
 # Entry timing variants for staged ideas (T-185). Replay experiments; default off (approaching ON since 9 Oct 2026, user).
 entry_timing:

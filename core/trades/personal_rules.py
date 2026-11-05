@@ -236,7 +236,10 @@ def verdict_for(p: dict) -> dict | None:
             advised = trail
         advice = "" if advised is None else (
             f" · advice: move it to {'cost ' if advised == entry else 'the rule trail '}{_fmt_price(advised)}")
-        nxt = f" · next T{reached + 1} {_fmt_price(targets[reached])}"
+        # owner 5 Nov 2026: a target from levels.extended.from_n on is the rule's extension after the last target
+        start = (lv.get("extended") or {}).get("from_n") if isinstance(lv.get("extended"), dict) else None
+        extended = " (extended)" if isinstance(start, int) and reached + 1 >= start else ""
+        nxt = f" · next T{reached + 1} {_fmt_price(targets[reached])}{extended}"
         if lots is None or lots < 2:
             return {"action": "HOLD", "tone": "good", "stop": active, "advised_stop": advised,
                     "reason": "TARGET_REACHED_SINGLE_LOT",

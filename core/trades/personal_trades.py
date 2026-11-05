@@ -37,7 +37,7 @@ import shared.session
 from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.kite_names import index_spot_name   # T-850: NIFTY -> "NIFTY 50" for the underlying spot
 from shared.contracts.session_date import IST   # the one IST (was a second copy here)
-from trades import account_reads, delivery, fills_basis, holdings_sale_repair, idea_match, keep_gains, signal_levels, trade_advice
+from trades import account_reads, delivery, fills_basis, holdings_sale_repair, idea_match, keep_gains, signal_levels, target_extension, trade_advice
 from trades.live_ticks import REST_SOURCE, LivePriceMixin, price_time_words, session_close_words   # 8 Oct 2026: live position prices from the Kite stream
 from trades.personal_rules import (
     PLAN_BASES, _fmt_rupees, _iso, _num, _parse, _plan_exit_at, _plan_source, _superseded_carry_close,
@@ -64,7 +64,8 @@ def _signal_engine_symbol(symbol: str) -> str:
 # stop). They are no longer produced; stored events keep their type and the UI labels them "retired rule".
 EVENT_TYPES = ("PERSONAL_OPENED", "STOP_NEAR", "STOP_HIT", "TRAILING_STOP_HIT", "TARGET_n_HIT", "TRAIL_MOVED",
                "PERSONAL_CLOSED", "POSITION_ADDED", "PLAN_EXIT_NEAR", "PLAN_EXIT_REACHED", "USER_STOP_MOVED", "WATCH_LOST",
-               "MIA_STOP_REACHED", signal_levels.LEVELS_UPDATED, signal_levels.SIGNAL_STOP_NOT_APPLIED)
+               "MIA_STOP_REACHED", signal_levels.LEVELS_UPDATED, signal_levels.SIGNAL_STOP_NOT_APPLIED,
+               target_extension.TARGETS_EXTENDED)
 # T-905 / SSOT-04: retired types (LIMIT_STOP_ADVISED, LIMIT_LOSS_EXIT, and the DAILY_LIMIT_* / DAILY_BUDGET_* types of
 # the removed personal limits, T-400 / T-887) have ONE home, config/alerts.yaml `retired.events`, read through
 # shared.contracts.alert_types (was LEGACY_EVENT_TYPES + RETIRED_EVENT_TYPES here and a different copy on the Desk).
@@ -86,7 +87,8 @@ MIA_STOP_REACHED = "MIA_STOP_REACHED"
 ALERT_CLASS = {"STOP_HIT": "CRITICAL", "TRAILING_STOP_HIT": "CRITICAL", "PLAN_EXIT_REACHED": "CRITICAL",
                "STOP_NEAR": "ACTION", "PLAN_EXIT_NEAR": "ACTION",
                "POSITION_ADDED": "INFO", "USER_STOP_MOVED": "INFO", "WATCH_LOST": "ACTION", MIA_STOP_REACHED: "INFO",
-               signal_levels.LEVELS_UPDATED: "INFO", signal_levels.SIGNAL_STOP_NOT_APPLIED: "INFO"}   # T-2792
+               signal_levels.LEVELS_UPDATED: "INFO", signal_levels.SIGNAL_STOP_NOT_APPLIED: "INFO",   # T-2792
+               target_extension.TARGETS_EXTENDED: "INFO"}   # owner 5 Nov 2026: the plan extended after the last target
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 log = logging.getLogger(__name__)
 
@@ -1860,7 +1862,9 @@ class PersonalTracker(LivePriceMixin):
             return   # the same plan version as last time: nothing new
         out = signal_levels.follow(pos, plan, now)
         if "targets" in out["changes"]:
-            pos["levels"] = {**(pos.get("levels") or {}), "targets": out["changes"]["targets"]}
+            # owner 5 Nov 2026: signal targets replace any extended ones (target_extension)
+            pos["levels"] = {**{k: v for k, v in (pos.get("levels") or {}).items() if k != "extended"},
+                             "targets": out["changes"]["targets"]}
         if "current_stop" in out["changes"]:
             pos["current_stop"] = out["changes"]["current_stop"]
         pos["levels_source"] = out["source"]
@@ -1905,13 +1909,16 @@ class PersonalTracker(LivePriceMixin):
         near = await self._stop_near_inputs(client, pos, now) if mia_ok else None
         with self.repo.connect() as conn:
             stop_hit = any(e in STOP_HIT_KINDS for e in pos.get("events_seen", []))
-            for n, target in enumerate(targets if mia_ok else [], start=1):
-                if n > pos.get("targets_hit", 0) and sign * (ltp - target) >= 0 and not stop_hit:
-                    pos["targets_hit"] = n
-                    if self._emit(conn, pos, f"TARGET_{n}_HIT", str(target), ltp, now,
-                                  f"{name} traded {ltp} — rule target {n} ({target}) reached.",
-                                  {"level": target, "plan_basis": levels.get("basis") or "RULE_LEVELS"}):
-                        pos["events_seen"].append(f"TARGET_{n}_HIT")
+            self._record_target_hits(conn, pos, targets if mia_ok else [], ltp, now, stop_hit)
+            # owner 5 Nov 2026 13:05: every target reached -> the plan extends (target_extension; T4... recorded
+            # reached like any target when the price is already beyond them, so the ladder below moves the stop)
+            ext = target_extension.extend(pos, ltp, now, self._extend_cfg()) if mia_ok and not stop_hit else None
+            if ext is not None:
+                pos["levels"] = levels = {**levels, "targets": ext["targets"], "extended": ext["extended"]}
+                targets = ext["targets"]
+                self._emit(conn, pos, target_extension.TARGETS_EXTENDED, ext["key"], ltp, now, ext["text"],
+                           ext["extra"])
+                self._record_target_hits(conn, pos, targets, ltp, now, stop_hit)
             loss = self._loss_text(pos, stop)
             if not stop_hit and sign * (ltp - stop) <= 0:
                 trail = None if yours else self._trail_detail(conn, pos, initial, stop)
@@ -2014,6 +2021,25 @@ class PersonalTracker(LivePriceMixin):
             elif moved:   # answered, no move: these targets are asked about once (ladder_due), not on every tick
                 pos["trail_state"] = {**state, "targets_hit": pos.get("targets_hit", 0)}
             self._save(conn, pos, now)
+
+    def _record_target_hits(self, conn, pos: dict, targets: list, ltp: float, now: datetime, stop_hit: bool) -> None:
+        """TARGET_n_HIT once per target the price is at or beyond (in order), never after the stop was hit."""
+        levels = pos.get("levels") or {}
+        sign = 1 if pos["side"] == "BUY" else -1
+        for n, target in enumerate(targets, start=1):
+            if n > pos.get("targets_hit", 0) and sign * (ltp - target) >= 0 and not stop_hit:
+                pos["targets_hit"] = n
+                extended = target_extension.is_extended(levels, n)
+                if self._emit(conn, pos, f"TARGET_{n}_HIT", str(target), ltp, now,
+                              f"{pos['tradingsymbol']} traded {ltp} — rule target {n} ({target}"
+                              f"{', extended' if extended else ''}) reached.",
+                              {"level": target, "plan_basis": levels.get("basis") or "RULE_LEVELS",
+                               **({"extended": True} if extended else {})}):
+                    pos["events_seen"].append(f"TARGET_{n}_HIT")
+
+    @staticmethod
+    def _extend_cfg() -> dict | None:
+        return target_extension.load_config()
 
     @staticmethod
     def _trail_detail(conn, pos: dict, initial, stop) -> dict | None:
@@ -3110,7 +3136,9 @@ class PersonalTracker(LivePriceMixin):
                            "method": levels.get("method"), "label": levels.get("label"),
                            "config_version": levels.get("config_version"), "reasons": levels.get("reasons") or [],
                            # T-2792: where the levels come from now ("from the 10:42 signal", "set at entry; ...")
-                           "source": pos.get("levels_source")},
+                           "source": pos.get("levels_source"),
+                           # owner 5 Nov 2026: the targets from extended.from_n on are the rule's extension
+                           "extended": levels.get("extended")},
                 # T-1322: MIA's entry checks (e.g. risk_reward FAIL) for the weak-entry chip and the evening review
                 # T-1522: reward_risk on the gate's basis (rr_used names the target), from the one helper
                 "risk": {"rupees_to_stop": risk.get("rupees_to_stop"), "reward_risk": risk.get("reward_risk"),

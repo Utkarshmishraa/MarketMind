@@ -105,7 +105,7 @@ const ADVISORY = Object.freeze([
   // owner 5 Nov 03:08: "Trailing stop hit" beside "Stop 594.30 · 4.4% away" read as a contradiction: the chip says the
   // RULE said exit; the stop in force is the card's stop line
   {re: /^TRAILING_STOP_HIT$/, rank: 2, why: 'trailHit', word: () => 'Rule exit hit'},
-  {re: /^TARGET_(\d)_HIT$/, rank: 1, why: 'targetHit', word: m => `Target ${m[1]} hit`},
+  {re: /^TARGET_(\d+)_HIT$/, rank: 1, why: 'targetHit', word: m => `Target ${m[1]} hit`},
 ]);
 
 /** Target 1 as the row shows it today: your broker GTT target trigger covering the position, else MIA's rule Target 1. */
@@ -122,7 +122,9 @@ export function latestAdvisory(p = {}, now = Date.now()) {
     const spec = ADVISORY.find(a => a.re.test(e.type));
     const at = Date.parse(e.at);
     if (!spec || !Number.isFinite(at)) continue;
-    if (!best || spec.rank > best.spec.rank || (spec.rank === best.spec.rank && at > best.at)) best = {spec, e, at};
+    // owner 5 Nov 2026: hits recorded at the same moment (a gap through several targets) name the highest target
+    const no = x => Number(/^TARGET_(\d+)_HIT$/.exec(x.type)?.[1]) || 0;
+    if (!best || spec.rank > best.spec.rank || (spec.rank === best.spec.rank && (at > best.at || (at === best.at && no(e) > no(best.e))))) best = {spec, e, at};
   }
   if (!best) return null;
   const {spec, e} = best;
@@ -190,6 +192,18 @@ export function levelMeasure(level, p = {}) {
   return {value: Number(level), entry, pts, perLot: moneyFromEntry(level, entry, num(p.lot_size), sideSign(p)), tradeR: risk ? pts / risk : null};
 }
 
+/**
+ * Owner 5 Nov 2026 13:05: the rule's extension of an open leg's targets after every target was reached (the Tracker's
+ * levels.extended): {from (the first extended target number), label, title (the R basis, kept after an add)} or null.
+ */
+export function extendedOf(p = {}) {
+  const e = p.levels?.extended;
+  if (!e || !Number.isInteger(e.from_n)) return null;
+  const r = isNum(e.r) ? ` of ${exactMoney(e.r)}` : '';
+  return {from: e.from_n, label: e.label || 'extended after the last target',
+    title: `Targets from T${e.from_n} on are the rule's extension after every target was reached, not a signal: +${e.step_r ?? 1} R steps${r} beyond the last target. R is the trade's risk at its first entry (first entry to the stop at entry); adding to the position never changes it.`};
+}
+
 /** MIA rule levels for this position (not an idea), in points, ₹/lot and trade R; UNAVAILABLE with the Tracker's reason. */
 export function ruleLevels(p = {}) {
   const lv = p.levels || (p.levels_at_entry ? {...p.levels_at_entry, status: 'AVAILABLE'} : null);
@@ -209,7 +223,9 @@ export function ruleLevels(p = {}) {
       ...(open.trail ? [{key: 'trail', label: `${open.trail.word} (not in force)`, ...levelMeasure(open.trail.stop, p)}] : [])]
     : [{key: 'stop', label: 'Stop (rule)', ...levelMeasure(lv.stop, p)},
       ...(isNum(lv.trailing_stop) ? [{key: 'trail', label: 'Trail (rule, now)', ...levelMeasure(lv.trailing_stop, p)}] : [])];
-  targets.slice(0, 3).forEach((t, i) => rows.push({key: `t${i + 1}`, label: `T${i + 1}`, ...levelMeasure(t, p)}));
+  const ext = open ? extendedOf(p) : null;   // owner 5 Nov 2026: extended targets after the last one
+  targets.slice(0, ext ? targets.length : 3).forEach((t, i) => rows.push({key: `t${i + 1}`,
+    label: ext && i + 1 >= ext.from ? `T${i + 1} (extended)` : `T${i + 1}`, ...levelMeasure(t, p)}));
   const stopText = !open ? `Rule stop ${exactMoney(lv.stop)}`
     : open.stop === null ? 'No stop in force' : `Stop in force ${exactMoney(open.stop)} (${open.word || 'source unknown'})`;
   return {available: true, rows, stopText, invalidation: num(lv.underlying_invalidation), method: lv.method || null,
