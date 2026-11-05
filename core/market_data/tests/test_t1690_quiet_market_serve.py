@@ -16,7 +16,7 @@ from datetime import datetime
 import pytest
 
 from market_data import chain as chain_mod
-from market_data.chain import CHAIN_SERVE_STALE
+from market_data.chain import LIVE_MAX_AGE_SECONDS
 from market_data.options import IST
 from shared.session import quiet_since
 from market_data.tests.test_t1175_chain_freshness import StrikeKite, _router, clock  # noqa: F401 - fixture
@@ -104,7 +104,8 @@ def test_off_market_an_old_build_after_the_close_is_served_at_once(clock, tmp_pa
 
 @pytest.mark.parametrize("built_at, read_at", [(FRI_LIVE, SAT), (SAT, MON_PREOPEN), (SAT, MON_OPEN)])
 def test_a_build_from_a_moving_market_or_a_read_in_one_still_waits(clock, tmp_path, built_at, read_at):  # noqa: F811
-    """A build made in session (its values moved after it) or a read from the pre-open on keeps the 30 s window."""
+    """A build made in session (its values moved after it) or a read from the pre-open on keeps the in-session window
+    (T-2932: LIVE_MAX_AGE_SECONDS, the live limit)."""
     kite = QuietKite()
     data, router = _router(kite, tmp_path)
 
@@ -112,7 +113,7 @@ def test_a_build_from_a_moving_market_or_a_read_in_one_still_waits(clock, tmp_pa
         clock.now = built_at
         await router.option_chain("NIFTY")
         kite.block = True
-        clock.now, clock.t = read_at, clock.t + CHAIN_SERVE_STALE + 1
+        clock.now, clock.t = read_at, clock.t + LIVE_MAX_AGE_SECONDS + 1
         try:
             await asyncio.wait_for(router.option_chain("NIFTY"), timeout=0.3)
         except asyncio.TimeoutError:

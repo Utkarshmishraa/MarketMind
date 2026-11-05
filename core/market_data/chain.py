@@ -647,8 +647,12 @@ class InsightData:
         # from its last build up to LIVE_MAX_AGE_SECONDS old while ONE background rebuild runs; past that no build could
         # still be live, so the read waits as before. The label is judged on every read from the chain's own Kite quote
         # stamps (KITE_STALE past LIVE_MAX_AGE_SECONDS; consumers accept only *_LIVE), so an old chain is never live.
-        window = (RECORD_EVERY + CHAIN_SERVE_STALE if on_schedule
-                  else LIVE_MAX_AGE_SECONDS if expiry else CHAIN_SERVE_STALE)
+        # T-2932 (live 5 Nov 09:50-10:03: option-chain reads p95 1.37 s): the front chain fell back to the 30 s window
+        # whenever the Recorder's minute pass ran late (busy quote budget mid-morning), the moment it was off its
+        # schedule window, so its readers piled inline Kite builds onto that busy budget. Every held chain is now served
+        # up to LIVE_MAX_AGE_SECONDS old (the limit past which no build can still be live) while ONE background rebuild
+        # runs; the label is still judged on every read from the chain's own Kite stamps.
+        window = LIVE_MAX_AGE_SECONDS
         chain = await self._cached(key, lambda: self._build_chain(symbol.upper(), expiry),
                                    serve_stale=self._serve_window(key, window),
                                    refresh_on_read=not on_schedule or missed)
