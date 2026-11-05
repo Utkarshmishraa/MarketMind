@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from shared.contracts.event_kinds import STOP_HIT_KINDS
+from shared.contracts.event_kinds import STOP_HIT_KINDS, target_number
 from ideas.alerts.model import IST, Fact, alert_id, parse_time
 
 DESK_CHECK = "DESK_CHECK"
@@ -139,8 +139,8 @@ def levels_reached(row: dict) -> tuple[bool, int]:
         kind = str((event or {}).get("type") or "").upper() if isinstance(event, dict) else ""
         if kind in STOP_HIT_KINDS:
             stop_hit = True
-        elif kind.startswith("TARGET_") and kind.endswith("_HIT") and kind[7:-4].isdigit():
-            targets_hit = max(targets_hit, int(kind[7:-4]))
+        elif (number := target_number(kind)) is not None:
+            targets_hit = max(targets_hit, number)
     return stop_hit, targets_hit
 
 

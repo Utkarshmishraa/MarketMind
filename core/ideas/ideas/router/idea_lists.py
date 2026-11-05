@@ -296,6 +296,8 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
                                 "approved": "APPROVED" in statuses,
                                 "link_state": link["state"] if link else None,
                                 "link_id": link["link_id"] if link else None,
+                                # T-2928: the Tracker leg the link holds (or held), so a closed trade keeps its idea
+                                "position_id": link.get("position_id") if link else None,
                                 # T-1931: how a tracked trade ended (T-1038, set when the link closes; None otherwise)
                                 "close_kind": link.get("close_kind") if link else None}
         steps.lap("annotate")

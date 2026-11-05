@@ -30,6 +30,7 @@ from ideas.alerts.model import (DISMISSED, DUPLICATE, ESCALATE, FIRE, NOOP, NOT_
                                        IST)
 from ideas import clock as clk
 from ideas.sqlite_rows import rows_at_once
+from shared.contracts.event_kinds import tier_kind
 
 _log = logging.getLogger(__name__)
 COLUMNS = ("alert_id", "kind", "subject", "session", "severity", "state", "fire_no", "first_fired_at", "fired_at",
@@ -168,7 +169,8 @@ def report_in(conn: sqlite3.Connection, fact: Fact, now: datetime | None = None,
             conn.execute(f"UPDATE alerts SET {','.join(f'{k}=?' for k in sets)} WHERE alert_id=?",
                          (*sets.values(), aid))
         _event(conn, aid, now, decision, fact, reason, fact.severity, common["data_age_s"])
-        for lower in cfg["supersedes"].get(fact.kind, ()):
+        # T-2921: an extended target hit (T4+) resolves what T1-T3 resolve (the next target approaching)
+        for lower in cfg["supersedes"].get(fact.kind) or cfg["supersedes"].get(tier_kind(fact.kind), ()):
             from ideas.alerts.model import alert_id as make_id
             other = get(conn, make_id(lower, fact.subject, fact.session))
             if other and other["alert_id"] != aid and effective_state(other, now) in OPEN_STATES:
@@ -225,7 +227,8 @@ def entry_closers(cfg: dict) -> dict[str, tuple[str, ...]]:
 def _resolve_idea_entries(conn: sqlite3.Connection, fact: Fact, now: datetime, cfg: dict) -> None:
     """A withdrawal, cancellation, stop, target or exit of an idea resolves that idea's open entry alerts (SUPERSEDED),
     whatever the closing fact's own decision (fired, refreshed, in cooldown) and subject (a linked trade's ``pos:``)."""
-    kinds = entry_closers(cfg).get(fact.kind)
+    closers = entry_closers(cfg)
+    kinds = closers.get(fact.kind) or closers.get(tier_kind(fact.kind))
     if not kinds or not fact.idea_id or fact.entry:
         return
     rows = _dicts(conn.execute(f"SELECT alert_id, state, expires_at FROM alerts WHERE idea_id=? AND kind IN"
@@ -848,23 +851,38 @@ LINKS, ENTRY_DETECTED, ENTRY_AGAINST_EVIDENCE = "LINKS", "ENTRY_DETECTED", "ENTR
 
 
 def _held_hold(conn: sqlite3.Connection, idea_id: str | None) -> dict | None:
-    """The backtest hold record (payload.backtest_hold) of this idea's newest HELD_BACKTEST inbox row; None when the
-    backtest gate did not hold it. Fails CLOSED: an unreadable inbox counts as held (the warning names the read)."""
+    """The backtest HOLD of this idea, or None when its backtest check never said HOLD. First the hold record
+    (payload.backtest_hold) of its newest HELD_BACKTEST inbox row; else (T-2945, live 5 Nov: MUTHOOTFIN 2850 CE bought
+    with an advisory HOLD and no warning) the newest inbox row whose frozen verdict (payload.backtest_gate) is HOLD in
+    any mode (advisory / shadow: nothing was held, ``advisory`` True). Fails CLOSED: an unreadable inbox counts as held
+    (the warning names the read). Advisory only: this words a warning, it never blocks anything."""
     if not idea_id:
         return None
     try:
         from ideas.inbox import IDEA_ID_EXPR   # T-2377 (T-2133): the indexed expression, not a raw json_extract
-        row = conn.execute(f"SELECT payload_json FROM notification_inbox WHERE status='HELD_BACKTEST' AND"
-                           f" {IDEA_ID_EXPR}=? ORDER BY received_at DESC LIMIT 1", (idea_id,)).fetchone()
+        rows = conn.execute(f"SELECT payload_json, status FROM notification_inbox WHERE {IDEA_ID_EXPR}=?"
+                            " ORDER BY status = 'HELD_BACKTEST' DESC, received_at DESC LIMIT 50", (idea_id,)).fetchall()
     except sqlite3.Error:
         return {"code": "UNREADABLE", "reason": "the backtest hold could not be read"}
-    if row is None:
-        return None
-    try:
-        hold = (json.loads(row[0]) or {}).get("backtest_hold")
-    except (TypeError, ValueError):
-        hold = None
-    return hold if isinstance(hold, dict) and hold else {"code": "HELD_BACKTEST", "reason": "held by the backtest check"}
+    payloads = []
+    for payload_json, status in rows:
+        try:
+            payload = json.loads(payload_json) or {}
+        except (TypeError, ValueError):
+            payload = {}
+        payloads.append((status, payload if isinstance(payload, dict) else {}))
+    for status, payload in payloads:
+        if status == "HELD_BACKTEST":
+            hold = payload.get("backtest_hold")
+            return hold if isinstance(hold, dict) and hold else {"code": "HELD_BACKTEST",
+                                                                  "reason": "held by the backtest check"}
+    from ideas.ideas.backtest_gate import HOLD, hold_figures
+    for _status, payload in payloads:
+        verdict = payload.get("backtest_gate")
+        if isinstance(verdict, dict) and verdict.get("verdict") == HOLD:
+            return {"code": verdict.get("code"), "reason": verdict.get("reason"), "mode": verdict.get("mode"),
+                    "figures": hold_figures(verdict), "advisory": True}
+    return None
 
 
 def _thin_quote(conn: sqlite3.Connection, idea_id: str | None) -> dict | None:
@@ -876,13 +894,29 @@ def _thin_quote(conn: sqlite3.Connection, idea_id: str | None) -> dict | None:
     return {"spread_pct": row[0], "as_of": row[1]} if row else {"spread_pct": None, "as_of": None}
 
 
+def advisory_hold_line(hold: dict) -> str:
+    """T-2945: an advisory HOLD's backtest line in plain words: the negative expectancy figure when there is one, else
+    the verdict's own reason (a missing figure is left out, never invented)."""
+    from ideas.ideas.backtest_gate import finite
+    figures = hold.get("figures") if isinstance(hold.get("figures"), dict) else {}
+    ex = finite(figures.get("expectancy"))
+    if ex is not None and ex < 0:
+        trades = f"{figures['n']} past trades, " if figures.get("n") is not None else ""
+        return f"this setup lost money in the backtest - {trades}-Rs {abs(ex):,.0f} each on average"
+    return str(hold.get("reason") or hold.get("code") or "no reason recorded")
+
+
 def entry_warnings(conn: sqlite3.Connection, idea_id: str | None) -> tuple[list[str], dict]:
     """T-2001 (P0, owner 26 Oct: the user must not lose money because of us): the plain-words warnings for a buy of
     this idea (held by the backtest gate; thin contract when the idea was shown), and their evidence."""
     from ideas.ideas.backtest_gate import hold_plain_line
     lines, evidence = [], {}
     hold = _held_hold(conn, idea_id)
-    if hold is not None:
+    if hold is not None and hold.get("advisory"):   # T-2945: the check said HOLD but (advisory mode) held nothing
+        lines.append(f"the backtest check said HOLD for this idea ({advisory_hold_line(hold)}); nothing was blocked")
+        evidence["backtest_hold"] = {k: hold.get(k) for k in ("code", "reason", "figures", "mode", "advisory")
+                                     if hold.get(k) is not None}
+    elif hold is not None:
         lines.append(f"you bought into an idea the backtest holds ({hold_plain_line(hold)})")
         evidence["backtest_hold"] = {k: hold.get(k) for k in ("code", "reason", "figures") if hold.get(k) is not None}
     thin = _thin_quote(conn, idea_id)

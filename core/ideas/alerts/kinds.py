@@ -4,7 +4,7 @@ every producer and fails when a spec kind has no producer or a producer raises a
 nothing here sends a message outside the app (Telegram forwarding stays OFF)."""
 from __future__ import annotations
 
-from shared.contracts.event_kinds import STOP_HIT_KINDS
+from shared.contracts.event_kinds import STOP_HIT_KINDS, target_number
 
 SPEC_7_6 = {
     "new_status": {"kinds": ("IDEA", "NEW_IDEA", "ACTIVATED", "PERSONAL_OPENED"),
@@ -51,4 +51,6 @@ SPEC_7_6 = {
 
 def spec_kind_of(alert_kind: str) -> str | None:
     kind = str(alert_kind or "").upper()
+    if target_number(kind) is not None:   # T-2921: an extended target hit (TARGET_4_HIT and up) is a target reached
+        return "target_reached"
     return next((name for name, row in SPEC_7_6.items() if kind in row["kinds"]), None)

@@ -194,6 +194,25 @@ def near_expiry(contract: Contract | None, at: datetime, params: dict) -> bool:
     return sessions_to_expiry(at.astimezone(IST).date(), contract.expiry) < floor
 
 
+def past_cutoff(opened: datetime | None, risk_cfg: dict) -> dict | None:
+    """T-2946 (live 5 Nov, BRITANNIA 5050 CE bought 15:26): {"cutoff", "entered", "words"} when the entry is at or after
+    risk.yaml entry.last_new_entry_time_ist (the session schedule's anchor, e.g. INDEX.close: the spot the levels use
+    freezes then; an entry AT the boundary is outside the window, as risk_gate's check), else None. None too when the
+    entry time or the cut-off cannot be read (never a guessed flag). A fact for the trader, never a block."""
+    spec = (risk_cfg.get("entry") or {}).get("last_new_entry_time_ist") if isinstance(risk_cfg, dict) else None
+    if opened is None or not spec:
+        return None
+    at = opened.astimezone(IST)
+    try:
+        cutoff = shared.session.resolve_time(spec, at.date())
+    except Exception:  # noqa: BLE001 - an unreadable cut-off gives no flag (the risk gate reports it UNAVAILABLE)
+        return None
+    if cutoff is None or at.time().replace(tzinfo=None) < cutoff:
+        return None
+    return {"cutoff": cutoff.strftime("%H:%M"), "entered": at.strftime("%H:%M"),
+            "words": f"entered {at:%H:%M}, past the {cutoff:%H:%M} cut-off for new entries"}
+
+
 def compute(req: dict, *, ctx: DailyContext | None, spot: float | None, spot_source: str | None,
             params: dict | None = None, risk: tuple[dict, str | None] | None = None,
             now: datetime | None = None, one_r: float | None = None, one_r_reason: str | None = None,
@@ -216,6 +235,28 @@ def compute(req: dict, *, ctx: DailyContext | None, spot: float | None, spot_sou
         reasons.append("underlying daily ATR unavailable (no daily bars before the entry session)")
     if norm["kind"] == "OPTION" and spot is None:
         reasons.append("underlying spot at entry unavailable (needed for the entry implied volatility)")
+    late = past_cutoff(norm["opened_at"], risk_cfg) if norm["entry"] else None
+    base["past_cutoff"] = late
+    if (reasons and late is not None and norm["kind"] == "OPTION" and norm["contract"] is not None
+            and norm["quantity"] and norm["lot_size"]
+            and all(r.startswith(("underlying daily ATR unavailable", "underlying spot at entry unavailable"))
+                    for r in reasons)):
+        # T-2946: a buy past the cut-off (the underlying spot froze at it, so the staged levels cannot be priced) still
+        # gets the intraday option rule's same-day premium levels (options.premium_floor_levels), never no stop
+        result = premium_floor_levels(norm["entry"], norm["contract"], params)
+        if result is not None:
+            stop, targets = result[0], list(result[1])
+            reasons.clear()
+            base.update(stop=stop, targets=targets, underlying_invalidation=None, horizon="SAME_DAY",
+                        trailing=trailing_step(norm["entry"], stop, targets, params["staged"], norm["trail_state"], now),
+                        method=f"same-day premium levels ({late['words']}: the underlying spot the staged levels "
+                               "need froze at the cut-off): stop ideas.yaml options.min_risk_pct below entry, targets "
+                               "options.targets_r x R; trailing = exits.trailing (lifecycle.manage_exits)")
+            base["risk"] = risk_block(norm["entry"], stop, targets, norm["quantity"], norm["lot_size"], risk_cfg,
+                                      risk_version, one_r, one_r_reason)
+            base["risk_config_version"] = risk_version
+            base["status"] = "AVAILABLE"
+            return base
     if reasons:
         return base
     entry, at = norm["entry"], norm["opened_at"] or now

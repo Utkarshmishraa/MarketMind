@@ -77,6 +77,28 @@ def test_t2791_the_closed_day_net_label_is_the_session_and_the_read_time_is_call
     assert (net["price_basis"], net["price_time"]) == ("Mon 5 Oct close", "read 15:45")
 
 
+def test_t2854_before_the_open_the_closed_label_names_the_previous_session(setup):
+    """T-2854 (live 5 Nov before the open: 'Closed · 5 Nov', tooltip 'prices: Thu 5 Nov close' before 5 Nov had
+    traded): in the pre-open of Tue 6 Oct the prices are Mon 5 Oct's close."""
+    tracker, upstream, _ = setup
+    pre_open = NOW.replace(day=6, hour=9, minute=5)
+    upstream.positions_body = {"open": [row(LOT, 50.0, 54.0)], "net": [row(LOT, 50.0, 54.0)], "day": []}
+    upstream.fills = []
+    run(sync(upstream, tracker, pre_open, price_alerts=False))
+    net = tracker.positions(pre_open + timedelta(minutes=1), "open")["day"]["day_net"]
+    assert net["state"] == "MARKET_CLOSED", net
+    assert net["label"].startswith("Closed · 5 Oct") and net["price_basis"] == "Mon 5 Oct close"
+
+
+def test_t2854_price_session_is_today_from_the_open_and_the_previous_session_before_it():
+    from trades.personal_trades import PersonalConfig, price_session
+    cfg = PersonalConfig()
+    assert price_session(NOW.replace(day=6, hour=8, minute=0), "2026-10-06", cfg) == "2026-10-05"
+    assert price_session(NOW.replace(day=6, hour=9, minute=14), "2026-10-06", cfg) == "2026-10-05"
+    assert price_session(NOW.replace(day=6, hour=9, minute=15), "2026-10-06", cfg) == "2026-10-06"
+    assert price_session(NOW.replace(day=5, hour=16, minute=0), "2026-10-05", cfg) == "2026-10-05"
+
+
 def test_t2791_a_stream_tick_says_traded_with_its_own_time():
     from datetime import datetime
     at = datetime.fromisoformat("2026-11-04T15:29:58+05:30")

@@ -1,8 +1,8 @@
 """T-2512 (the T-391.3 gap): which MarketMind idea a personal leg came from, recorded on the leg.
 
 The rule (one rule for new legs and for past legs; segment-generic: option buy or sell, futures, equity):
-  * the idea was shown on the Desk (a notified live idea of the ideas service, ``GET /api/ideas/list?notified_only``)
-    and its shown time is its first alert event (IDEA / NEW_IDEA / ACTIVATED, not voided);
+  * the idea was shown on the Desk (any live idea of the ideas service, ``GET /api/ideas/list``; T-2909: never-alerted
+    ideas too, the Desk lists every idea since T-2877) and its shown time is its first alert event (IDEA / NEW_IDEA / ACTIVATED, not voided);
   * same contract: the idea's ``contract.tradingsymbol`` (option, future) or its ``symbol`` (a stock idea) equals the
     leg's tradingsymbol, and the exchanges agree when both are stated;
   * same side: the idea's side (BUY / SELL, the contract's side) equals the leg's side;
@@ -11,13 +11,19 @@ The rule (one rule for new legs and for past legs; segment-generic: option buy o
   * several such ideas: the closest earlier one (the latest shown time; equal times: the smallest idea id);
   * none: OWN_CALL. Never a guess: a leg with no entry time is OWN_CALL too.
 The owner's own link on the trade (``personal_idea_link_events``, latest action) wins over the rule: LINK to an idea
-that is in the ideas read = IDEA (basis USER_LINK); UNLINK = OWN_CALL (basis USER_UNLINK).
+that is in the ideas read = IDEA (basis USER_LINK); UNLINK = OWN_CALL (basis USER_UNLINK). Next (T-2928, live 5 Nov:
+MUTHOOTFIN 2850 CE linked by the ideas service at 14:28, 4 h 43 min after its alert, so outside the window) the ideas
+service's own link of the idea to this leg (``approval.position_id`` with link state ENTERED / CLOSED: a Desk approval,
+the automatic link on the exact contract, an adoption) = IDEA (basis IDEA_LINK), whatever the idea's state since (an
+expired idea keeps it). Each IDEA match keeps the idea's entry price (``idea_entry``: the closed leg's chase check).
 
 Recording: ``PersonalTracker.match_ideas`` runs every worker pass. It matches every leg that has no row in
 ``personal_idea_match`` (a new leg at its first pass after the fill; every past leg once, the backfill), one ideas read
 per IST day needed. A day whose ideas could not be read writes nothing (the legs are retried after ``RETRY_SECONDS``),
 so an unreachable ideas service never turns into "Own call". Written once per leg (INSERT OR IGNORE); a new link or
-unlink by the owner deletes the leg's row so the next pass records it again. Labels only: nothing here approves, sizes,
+unlink by the owner deletes the leg's row so the next pass records it again. T-2928: a leg the rule called OWN_CALL
+before it closed is matched once more after its close (the ideas service's link may come after the first pass), then
+never again. Labels only: nothing here approves, sizes,
 blocks or places anything.
 """
 from __future__ import annotations
@@ -33,6 +39,7 @@ CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "tracker.yaml"
 WINDOW_KEY = "idea_match_window_minutes"
 ALERT_EVENTS = frozenset({"IDEA", "NEW_IDEA", "ACTIVATED"})
 IDEA, OWN_CALL = "IDEA", "OWN_CALL"
+LINKED_STATES = frozenset({"ENTERED", "CLOSED"})   # an ideas-service link that holds (or held) this leg
 RULE = "same contract and side, first fill within the window after the idea was shown; closest earlier idea"
 PAGE = 500                 # the ideas list's largest page (GET /api/ideas/list limit le=500)
 MAX_DAYS_PER_PASS = 5      # the backfill reads at most this many IST days per pass (one read each)
@@ -83,12 +90,40 @@ def entry_at(leg: dict) -> datetime | None:
     return _at(leg.get("opened_at") or leg.get("first_seen"))
 
 
+def idea_entry(idea: dict) -> float | None:
+    """The idea's entry price (the ideas list's ``entry``), else None. Never a guess."""
+    try:
+        value = float(idea.get("entry"))
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
+
+
+def _idea_match(idea: dict, entered: datetime | None) -> dict:
+    shown = shown_at(idea)
+    return {"state": IDEA, "idea_id": str(idea["idea_id"]), "idea_type": idea.get("family") or None,
+            "shown_at": shown.isoformat() if shown else None, "entry_at": entered.isoformat() if entered else None,
+            "idea_entry": idea_entry(idea)}
+
+
+def linked_idea(leg: dict, ideas: Iterable[dict]) -> dict | None:
+    """T-2928: the idea the ideas service linked to this leg (approval.position_id = the leg id, link ENTERED or
+    CLOSED), else None."""
+    leg_id = str(leg.get("id") or "")
+    for idea in ideas:
+        approval = idea.get("approval") if isinstance(idea.get("approval"), dict) else {}
+        if (leg_id and idea.get("idea_id") and str(approval.get("position_id") or "") == leg_id
+                and _up(approval.get("link_state")) in LINKED_STATES):
+            return idea
+    return None
+
+
 def match_leg(leg: dict, ideas: Iterable[dict], window_minutes: float) -> dict:
     """The rule (module docstring) for one leg. {"state": IDEA | OWN_CALL, "idea_id", "idea_type", "shown_at",
     "entry_at"}. Pure."""
     entered = entry_at(leg)
     out = {"state": OWN_CALL, "idea_id": None, "idea_type": None, "shown_at": None,
-           "entry_at": entered.isoformat() if entered else None}
+           "entry_at": entered.isoformat() if entered else None, "idea_entry": None}
     symbol, exchange, side = _up(leg.get("tradingsymbol")), _up(leg.get("exchange")), _up(leg.get("side"))
     if entered is None or not symbol or not side:
         return out
@@ -106,7 +141,8 @@ def match_leg(leg: dict, ideas: Iterable[dict], window_minutes: float) -> dict:
         if best is None or shown > best[0] or (shown == best[0] and idea_id < best[1]):
             best = (shown, idea_id, idea)
     if best is not None:
-        out.update(state=IDEA, idea_id=best[1], idea_type=best[2].get("family") or None, shown_at=best[0].isoformat())
+        out.update(state=IDEA, idea_id=best[1], idea_type=best[2].get("family") or None, shown_at=best[0].isoformat(),
+                   idea_entry=idea_entry(best[2]))
     return out
 
 
@@ -123,13 +159,17 @@ def days_for(leg: dict, window_minutes: float) -> list[str]:
 # ── storage (the Tracker database, through TradeRepository.connect: WAL + busy_timeout) ───────────────────────────────
 
 def unmatched(conn) -> list[dict]:
-    """Every leg (open or closed) with no recorded match, with the owner's latest link action on it."""
+    """Every leg (open or closed) with no recorded match, and (T-2928) every CLOSED leg the rule called OWN_CALL before
+    it closed (``_recheck`` True: matched once more after the close), with the owner's latest link action on it."""
     rows = conn.execute(
-        "SELECT p.id, p.payload FROM personal_positions p LEFT JOIN personal_idea_match m ON m.position_id = p.id "
-        "WHERE m.position_id IS NULL ORDER BY p.first_seen").fetchall()
+        "SELECT p.id, p.payload, m.position_id IS NOT NULL AS recheck FROM personal_positions p "
+        "LEFT JOIN personal_idea_match m ON m.position_id = p.id "
+        "WHERE m.position_id IS NULL OR (m.state = 'OWN_CALL' AND m.basis = 'RULE' AND p.status = 'CLOSED' "
+        "AND p.closed_at IS NOT NULL AND m.matched_at < p.closed_at) ORDER BY p.first_seen").fetchall()
     legs = []
     for row in rows:
         leg = json.loads(row["payload"])
+        leg["_recheck"] = bool(row["recheck"])
         link = conn.execute("SELECT action, idea_id FROM personal_idea_link_events WHERE position_id=? "
                             "ORDER BY rowid DESC LIMIT 1", (row["id"],)).fetchone()
         leg["_user_link"] = {"action": link["action"], "idea_id": link["idea_id"]} if link else None
@@ -143,24 +183,27 @@ def decide(leg: dict, ideas: list[dict], window_minutes: float) -> tuple[dict, s
     if link.get("action") == "UNLINK":
         entered = entry_at(leg)
         return ({"state": OWN_CALL, "idea_id": None, "idea_type": None, "shown_at": None,
-                 "entry_at": entered.isoformat() if entered else None}, "USER_UNLINK")
+                 "entry_at": entered.isoformat() if entered else None, "idea_entry": None}, "USER_UNLINK")
     if link.get("action") == "LINK":
         idea = next((i for i in ideas if str(i.get("idea_id") or "") == str(link.get("idea_id"))), None)
         if idea is not None:
-            entered, shown = entry_at(leg), shown_at(idea)
-            return ({"state": IDEA, "idea_id": str(idea["idea_id"]), "idea_type": idea.get("family") or None,
-                     "shown_at": shown.isoformat() if shown else None,
-                     "entry_at": entered.isoformat() if entered else None}, "USER_LINK")
+            return _idea_match(idea, entry_at(leg)), "USER_LINK"
+    idea = linked_idea(leg, ideas)   # T-2928: the ideas service's own link of this leg (kept after the idea ended)
+    if idea is not None:
+        return _idea_match(idea, entry_at(leg)), "IDEA_LINK"
     return match_leg(leg, ideas, window_minutes), "RULE"
 
 
-def record(conn, position_id: str, match: dict, basis: str, window_minutes: float, now: datetime) -> bool:
+def record(conn, position_id: str, match: dict, basis: str, window_minutes: float, now: datetime,
+           recheck: bool = False) -> bool:
+    """Write the leg's match once (INSERT OR IGNORE); ``recheck`` (T-2928: the after-close match of an OWN_CALL leg)
+    replaces the earlier OWN_CALL row, stamped now, so the leg is never re-checked again. True when a match is new."""
     cursor = conn.execute(
-        "INSERT OR IGNORE INTO personal_idea_match (position_id, state, idea_id, idea_type, shown_at, entry_at, basis,"
-        " window_minutes, matched_at) VALUES (?,?,?,?,?,?,?,?,?)",
+        f"INSERT OR {'REPLACE' if recheck else 'IGNORE'} INTO personal_idea_match (position_id, state, idea_id,"
+        " idea_type, shown_at, entry_at, basis, window_minutes, matched_at, idea_entry) VALUES (?,?,?,?,?,?,?,?,?,?)",
         (position_id, match["state"], match["idea_id"], match["idea_type"], match["shown_at"], match["entry_at"],
-         basis, float(window_minutes), now.astimezone(timezone.utc).isoformat()))
-    return cursor.rowcount == 1
+         basis, float(window_minutes), now.astimezone(timezone.utc).isoformat(), match.get("idea_entry")))
+    return cursor.rowcount == 1 and (not recheck or match["state"] == IDEA)
 
 
 def forget(conn, position_id: str) -> None:
@@ -169,28 +212,30 @@ def forget(conn, position_id: str) -> None:
 
 
 def matches_for(conn, position_ids: Iterable[str]) -> dict[str, dict]:
-    """{position_id: {"state", "idea_id", "idea_type", "basis"}} of the recorded matches among these legs."""
+    """{position_id: {"state", "idea_id", "idea_type", "basis", "idea_entry"}} of the recorded matches among these
+    legs."""
     ids = sorted({str(i) for i in position_ids if i})
     out: dict[str, dict] = {}
     for start in range(0, len(ids), 500):
         chunk = ids[start:start + 500]
-        for row in conn.execute("SELECT position_id, state, idea_id, idea_type, basis FROM personal_idea_match "
-                                f"WHERE position_id IN ({','.join('?' * len(chunk))})", chunk):
+        for row in conn.execute("SELECT position_id, state, idea_id, idea_type, basis, idea_entry FROM "
+                                f"personal_idea_match WHERE position_id IN ({','.join('?' * len(chunk))})", chunk):
             out[row["position_id"]] = {"state": row["state"], "idea_id": row["idea_id"],
-                                       "idea_type": row["idea_type"], "basis": row["basis"]}
+                                       "idea_type": row["idea_type"], "basis": row["basis"],
+                                       "idea_entry": row["idea_entry"]}
     return out
 
 
 # ── the ideas read (the ideas service's Desk list; read only) ─────────────────────────────────────────────────────────
 
 async def shown_ideas(client, base: str, day: str, headers: dict | None = None) -> list[dict]:
-    """Every notified live idea of one IST session (all pages). Raises on any failed read: a day is matched only from a
-    complete list."""
+    """Every live idea of one IST session (all pages), alerted or not (T-2909: the Desk shows every idea, T-2877).
+    Raises on any failed read: a day is matched only from a complete list."""
     items: list[dict] = []
     offset = 0
     while True:
         response = await client.get(base + "/api/ideas/list", headers=headers or {}, params={
-            "mode": "live", "session": day, "notified_only": "true", "events": "compact", "limit": PAGE,
+            "mode": "live", "session": day, "notified_only": "false", "events": "compact", "limit": PAGE,
             "offset": offset})
         response.raise_for_status()
         page = (response.json() or {}).get("items")

@@ -77,3 +77,32 @@ def test_buy_of_a_passed_liquid_idea_stays_the_quiet_entry_detected(tmp_path, mo
     alert = _enter(store, 3)
     assert (alert["kind"], alert["severity"]) == ("ENTRY_DETECTED", "action")
     assert "Entry found" in alert["title"]
+
+
+def _advisory(store: IdeaStore, n: int, verdict: str) -> None:
+    """T-2945: the idea was shown (advisory mode: routed, nothing held) with its frozen backtest verdict."""
+    gate = {"verdict": verdict, "code": "NEGATIVE_EXPECTANCY" if verdict == "HOLD" else "ELIGIBLE", "mode": "advisory",
+            "reason": "expectancy after costs is negative", "n": 41, "expectancy": -205.0}
+    with store.connect() as conn:
+        store.inbox.accept_in(conn, event_id=f"a{n}", source="IDEAS", category="OPTION_IDEA", title="IDEA · MUTHOOTFIN",
+                              message="m", payload={"idea_id": f"i{n}", "event_type": "IDEA", "backtest_gate": gate},
+                              symbol="MUTHOOTFIN", event_at=at("10:01").isoformat())
+
+
+def test_buy_of_an_idea_with_an_advisory_hold_verdict_is_warned_too(tmp_path, monkeypatch):
+    """T-2945 (live 5 Nov, MUTHOOTFIN 2850 CE): the old code warned only on a HELD_BACKTEST inbox row, so a buy of an
+    idea whose (advisory) backtest check said HOLD was the quiet ENTRY_DETECTED."""
+    store = _store(tmp_path, monkeypatch)
+    _advisory(store, 4, "HOLD")
+    alert = _enter(store, 4)
+    assert (alert["kind"], alert["severity"]) == ("ENTRY_AGAINST_EVIDENCE", "critical")
+    assert "the backtest check said HOLD for this idea" in alert["title"]
+    assert "41 past trades, -Rs 205 each on average" in alert["title"]
+    assert "nothing was blocked" in alert["title"]
+
+
+def test_buy_of_an_idea_with_an_advisory_eligible_verdict_stays_quiet(tmp_path, monkeypatch):
+    store = _store(tmp_path, monkeypatch)
+    _advisory(store, 5, "ELIGIBLE")
+    alert = _enter(store, 5)
+    assert (alert["kind"], alert["severity"]) == ("ENTRY_DETECTED", "action")
