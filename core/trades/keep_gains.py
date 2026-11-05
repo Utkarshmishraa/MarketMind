@@ -11,6 +11,10 @@ approves a trade, and nothing here is buy or sell advice.
 * ``kept_today``: the best point, the share of it still in hand now and the trades opened since it.
 * ``reentry_record`` / ``after_exit``: his re-entries on the same underlying within the window after an exit (options,
   futures and equity alike), over the lookback, for the 5-minute after-exit card.
+* ``advisories`` (T-2691, 2 Nov 2026: best +39,918 at 12:16, closed +11,839 after 10 more trades; 30-day re-entries
+  within 5 min: 47, 14 won, net -21,692): the plain advisory lines Trades shows: the day net has given back more than
+  ``giveback_advisory_pct`` of today's best point, and a leg opened within ``cooldown_after_loss_minutes`` (the owner's
+  one cool-down preference, guardrails.yaml) after a losing exit on the same underlying. Words only, never a block.
 * ``gave_back_sessions``: per session the best point, the close and the amount given back (best - close). Sessions
   before recording began keep their close (``personal_day_net``, T-2113) and say "best not recorded": the recorded
   fills give only the realised path, not the open P&L the day net includes, so a past best cannot be rebuilt honestly.
@@ -22,6 +26,7 @@ import json
 from datetime import date, datetime, timedelta
 
 from trades.personal_rules import _iso, _num, _parse
+from shared.contracts.session_date import IST
 
 KEEP_BASIS = ("the day net every screen shows (each leg's P&L from its own entry, minus the charges paid today); the "
               "best point is its highest value seen by the trades service's passes in the session and at the read "
@@ -33,6 +38,7 @@ REENTRY_BASIS = ("your stored legs: a re-entry is a leg opened within the window
 GAVE_BACK_BASIS = ("per session: the best point recorded by the trades service, the day net it closed with, and "
                    "best minus close; sessions before recording began (31 Oct 2026) show their close only")
 GAVE_BACK_SESSIONS_SHOWN = 10   # display: the Performance card's rows (owner brief, T-993 part 3)
+ADVISORY_TAIL = "A fact about your own trades, not advice; nothing is blocked."   # T-2691 (D-006)
 
 
 def underlying_of(rec: dict) -> str:
@@ -153,6 +159,70 @@ def after_exit(today_records: list[dict], now: datetime, window_minutes: float |
     until = at + timedelta(minutes=window_minutes)
     out.update(show_until=_iso(until), active=at <= now < until)
     return out
+
+
+# ── T-2691: the advisory lines on Trades ─────────────────────────────────────────────────────────────────────────────
+def _rupees(value: float) -> str:
+    sign = "-" if value < 0 else ""
+    return f"{sign}Rs {abs(value):,.0f}"
+
+
+def give_back_advisory(kept: dict, pct_limit: float | None) -> dict | None:
+    """{kind, given_back_pct, limit_pct, text} when today's day net (realised + open, ``kept_today``) has given back MORE
+    than ``pct_limit`` per cent of the day's best point; None otherwise, when the best is not above zero or no limit."""
+    if pct_limit is None or kept.get("state") != "OK" or not kept.get("best") or kept["best"] <= 0:
+        return None
+    best, given = float(kept["best"]), float(kept.get("given_back") or 0.0)
+    pct = given / best * 100
+    if not pct > pct_limit:
+        return None
+    when = _parse(kept.get("best_at"))
+    since = kept.get("trades_since")
+    parts = [f"best {_rupees(best)}" + (f" at {when.astimezone(IST):%H:%M}" if when else ""),
+             f"now {_rupees(float(kept['now']))}"] + ([f"{since} trade{'' if since == 1 else 's'} since"]
+                                                       if isinstance(since, int) else [])
+    return {"kind": "give_back", "given_back_pct": round(pct), "limit_pct": pct_limit,
+            "text": (f"Advisory: today's P&L has given back {round(pct)}% of its best ({', '.join(parts)}; your "
+                     f"give-back line is {pct_limit:g}%). {ADVISORY_TAIL}")}
+
+
+def reentry_after_loss(today_legs: list[dict] | None, minutes: float | None) -> dict | None:
+    """{kind, underlying, exit_at, opened_at, minutes, text} for the LATEST leg of today opened within ``minutes`` after
+    a losing exit (net after charges below 0; the realised P&L when the charges are unknown) on the same underlying;
+    None when there is none, no window or the legs are unreadable. The re-entry may still be open."""
+    if not today_legs or minutes is None:
+        return None
+    losses: dict[str, list[datetime]] = {}
+    for r in today_legs:
+        at = _parse(r.get("closed_at")) if r.get("status") == "CLOSED" else None
+        net = _net(r)
+        net = _num(r.get("realised")) if net is None else net
+        if at and net is not None and net < 0:
+            losses.setdefault(underlying_of(r), []).append(at)
+    window, hit = timedelta(minutes=minutes), None
+    for rec in today_legs:
+        opened = _opened(rec)
+        if opened is None or rec.get("carried"):
+            continue
+        before = [at for at in losses.get(underlying_of(rec), []) if timedelta(0) <= opened - at <= window]
+        if before and (hit is None or opened > hit[0]):
+            hit = (opened, max(before), rec)
+    if hit is None:
+        return None
+    opened, exit_at, rec = hit
+    gap = int((opened - exit_at).total_seconds() // 60)
+    name = underlying_of(rec) or rec.get("tradingsymbol") or "the same underlying"
+    return {"kind": "reentry_after_loss", "underlying": name, "exit_at": _iso(exit_at), "opened_at": _iso(opened),
+            "minutes": gap, "window_minutes": minutes,
+            "text": (f"Advisory: you re-entered {name} {gap} min after a losing exit (exit {exit_at.astimezone(IST):%H:%M}, "
+                     f"re-entry {opened.astimezone(IST):%H:%M}; your cool-down preference is {minutes:g} min). "
+                     f"{ADVISORY_TAIL}")}
+
+
+def advisories(kept: dict, today_legs: list[dict] | None, pct_limit: float | None,
+               minutes: float | None) -> list[dict]:
+    """T-2691: the advisory lines of today, give-back first. Never a gate (D-006)."""
+    return [a for a in (give_back_advisory(kept, pct_limit), reentry_after_loss(today_legs, minutes)) if a]
 
 
 # ── per-session gave-back record ──────────────────────────────────────────────────────────────────────────────────
