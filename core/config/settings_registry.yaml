@@ -513,6 +513,25 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'The owner asked on 5 Oct 2026 to be notified of trailing stop and target values when a trade goes our way (the request: what to show). The mechanics (mode apply, step 0.5 R, lock 0.75 R, 3 notices, 0.05 tick) were chosen by the lead from a 2-session replay (backtest/tools/exit_experiments.py, commit 4e299fcf, 5 Oct 2026); no owner acceptance of these values is recorded. Re-check in the 20-session replay (T-186). T-879.'
+- id: rules.extend_targets
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: exits.extend_targets
+  default:
+    step_r: 1.0
+    count: 3
+  label: Extended targets after the last target
+  meaning: When a held trade has reached every target, the next targets are placed step_r x R apart beyond the last one (R = the trade's risk at its first entry), so the plan never shows only targets already passed. Labelled as the rule's extension, never a signal; a MarketMind signal on the contract replaces them.
+  unit: block
+  range: step_r above 0; count 1 to 10
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Owner report 5 Nov 2026 13:05 (NIFTY NOV 24500 CE: targets all passed at 09:15 still shown hours later). The rule (extend by 1 R steps, 3 ahead, R from the first entry) is the lead''s product decision of the same day; no replay evidence yet. Read by trades/target_extension.py.'
 - id: rules.stop_to_cost
   group: rules
   source:
@@ -8361,6 +8380,10 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/trades/at_open.py, class: OPERATIONS, names: ["CACHE_SECONDS"],
      reason: "T-2764: how long the GIFT NIFTY estimate read from market-data is kept (it changes at most every 5 min): a cache, no trading value"}
+  - {file: core/trades/target_extension.py, class: OPERATIONS, names: ["MAX_NEW"],
+     reason: "owner 5 Nov 2026: a runaway bound on the extended targets added in one extension (a tiny R against a big move); not a trading value, the rule is exits.extend_targets"}
+  - {file: core/trades/target_extension.py, name: TICK, class: MARKET_FACT, value: 0.05, status: UNVALIDATED,
+     meaning: "option premium tick the extended targets are rounded to when ideas.yaml exits.trailing.tick is unreadable (same fact as ideas/data_integrity.py OPTION_TICK; citation not recorded here)"}
   - {file: core/trades/carry_repair.py, class: MATH, names: ["TOL"],
      reason: "a rounding tolerance: carried figures are rounded to paise, so two prices within 0.011 are the same"}
   - {file: core/trades/idea_match.py, class: OPERATIONS, names: ["MAX_DAYS_PER_PASS", "PAGE", "RETRY_SECONDS"],
