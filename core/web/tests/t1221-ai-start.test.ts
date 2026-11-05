@@ -16,8 +16,8 @@ describe('T-1221 Start AI', () => {
     expect(modelChip('loaded')).toEqual({state: 'LIVE', label: 'Loaded'});
     expect(modelChip('idle')).toEqual({state: 'OFF', label: 'Idle'});
     expect(modelChip('loading')).toEqual({state: 'DELAYED', label: 'Loading'});
-    expect(modelChip('unavailable')).toEqual({state: 'UNAVAILABLE', label: 'Unavailable'});
-    expect(modelChip('warm?')).toEqual({state: 'UNAVAILABLE', label: 'Unavailable'});
+    expect(modelChip('unavailable')).toEqual({state: 'UNAVAILABLE', label: 'No answer'});   // T-2868: no code word
+    expect(modelChip('warm?')).toEqual({state: 'UNAVAILABLE', label: 'No answer'});
   });
 
   it('idle: Start AI is enabled and the check time is shown in IST', () => {
@@ -42,6 +42,9 @@ describe('T-1221 Start AI', () => {
     expect(button(off)?.[0]).toContain(' disabled=""');
     expect(off).toContain('it may be off');
     expect(view({model: null})).toContain('not checked yet');
+    // T-2868 (live 5 Nov: 'Model —'): with no model named the row says why
+    expect(off).toMatch(/>Model<\/span><b[^>]*>not known: the AI status check did not answer<\/b>/);
+    expect(view({model: {state: 'idle', checked_at: at, models: []} as AiModelState})).toMatch(/>Model<\/span><b[^>]*>none loaded<\/b>/);
   });
 
   it('a failed start is said in words', () => {

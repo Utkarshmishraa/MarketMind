@@ -14,12 +14,18 @@ const CHIP: Record<string, {state: ChipState; label: string}> = {
   loaded: {state: 'LIVE', label: 'Loaded'},
   idle: {state: 'OFF', label: 'Idle'},
   loading: {state: 'DELAYED', label: 'Loading'},
-  unavailable: {state: 'UNAVAILABLE', label: 'Unavailable'},
+  unavailable: {state: 'UNAVAILABLE', label: 'No answer'},   // T-2868: what happened, not a code word
   checking: {state: 'DELAYED', label: 'Checking'},   // T-1403: the first read has not answered yet
 };
 
 export function modelChip(word: unknown): {state: ChipState; label: string} {
   return CHIP[String(word)] || CHIP.unavailable;   // an unknown word is never shown as loaded
+}
+
+/** T-2868 (live 5 Nov: 'Model —'): why no model is named, in words. */
+export function modelReason(word: string): string {
+  return word === 'idle' ? 'none loaded' : word === 'loading' ? 'loading' : word === 'checking' ? 'checking'
+    : word === 'loaded' ? 'loaded, name not sent' : 'not known: the AI status check did not answer';
 }
 
 export interface AiModelViewProps {
@@ -61,7 +67,8 @@ export function AiModelBody({model, pending = false, readError, starting = false
       {/* T-2532: under the button (it never moves): the model, and why in one click (the state's sentence in the drawer) */}
       <GlanceRows scope="ai-model" label="Local model" testId="ai-start-why" rows={[
         {key: 'why', label: 'Why', value: chip.label, sentence: why, title: 'Local model'},
-        {key: 'model', label: 'Model', value: names || '—'},
+        // T-2868: no bare dash: which model, or why none is named
+        {key: 'model', label: 'Model', value: names || modelReason(word)},
       ]} />
     </div>
   );
