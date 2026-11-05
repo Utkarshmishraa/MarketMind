@@ -7438,14 +7438,63 @@ settings:
     path: basis
   default:
     max_minutes_from_close: 15
+    max_close_vs_nifty_pct: 1.5
   label: GIFT NIFTY basis window
-  meaning: 'T-2764. The basis of a session is the GIFT price nearest the index close (the read just before the close, about 15:25) minus NIFTY''s close; a GIFT quote further than this from the close gives no basis (no estimate instead of a stale one).'
+  meaning: 'T-2764. The basis of a session is the GIFT price nearest the index close (the read just before the close, about 15:25) minus NIFTY''s close; a GIFT quote further than max_minutes_from_close from the close gives no basis (no estimate instead of a stale one), nor one further than max_close_vs_nifty_pct from NIFTY''s close. T-2912: Kite''s GIFT previous close is never a basis.'
   unit: minutes
   range: '> 0'
   risk_class: DISPLAY
   status: UNCALIBRATED
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/market_data/gift_nifty.py take_basis; it only decides whether an estimate is shown.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.gift_nifty_hours
+  group: data
+  source:
+    kind: yaml
+    file: core/config/gift_nifty.yaml
+    path: hours.sessions
+  default:
+  - name: session 1
+    open: '06:30'
+    close: '15:40'
+    settles: '15:55'
+  - name: session 2
+    open: '16:00'
+    close: '02:45'
+  label: GIFT NIFTY trading hours (NSE IX)
+  meaning: 'T-2786 (owner 5 Nov 2026). GIFT NIFTY trades 06:30-15:40 IST (pre-close to 15:55) and about 16:00-02:45 IST (next day), measured from Kite minute history 29 Oct-5 Nov 2026. Between its sessions the strip says GIFT is closed until the next open and market-data makes no live GIFT quote call once the last price after the close is held.'
+  unit: IST HH:MM
+  range: sessions
+  risk_class: DISPLAY
+  status: UNVALIDATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  evidence:
+  - url: https://www.nseix.com/api/content/circulars/NSEIFSC_TRADE_2295.pdf
+    title: 'NSE IX circular NSEIFSC/TRADE/2295, 17 Sep 2025 (effective 13 Oct 2025): trading hours for Index Futures, Session-1 normal market 06:30-15:40, pre-close end 15:55, Session-2 normal market 16:35-02:45 next day'
+    retrieved: '2026-11-05'
+  - url: https://www.nseix.com/api/content/circulars/NSEIFSC_TRADE_2422.pdf
+    title: 'NSE IX circular NSEIFSC/TRADE/2422, 18 Dec 2025: index futures normal market 06:30-15:40 (1 Jan 2026)'
+    retrieved: '2026-11-05'
+  note: 'Measured from Kite minute history of NSEIX GIFT NIFTY (token 291849), 29 Oct-5 Nov 2026: bars stop 02:44, resume 06:30, last day bar 15:39, sparse 15:49/15:55, continuous from 16:02. Session 1 and the 02:45 close match NSEIFSC/TRADE/2295; its session 2 open (16:35) does not match the measured ~16:00 and no newer circular was found, so UNVALIDATED by the exchange (measured). Special sessions come by circular and are not held here.'
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.gift_nifty_weekdays
+  group: data
+  source:
+    kind: yaml
+    file: core/config/gift_nifty.yaml
+    path: hours.weekdays
+  default: [0, 1, 2, 3, 4]
+  label: GIFT NIFTY trading weekdays
+  meaning: 'T-2786. The weekdays (0 = Monday) a GIFT NIFTY session starts on; the hours come from the NSE IX circular (data.gift_nifty_hours). The NSE IX holiday list is not held, so on an NSE IX holiday the strip says the quote is stale rather than closed.'
+  unit: weekday numbers
+  range: 0-6
+  risk_class: DISPLAY
+  status: UNVALIDATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/market_data/gift_nifty.py gift_hours; display and live-read pacing only, never a gate or an order.'
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.gift_nifty_live
@@ -7457,7 +7506,7 @@ settings:
   default:
     refresh_seconds: 10
   label: GIFT NIFTY live value refresh
-  meaning: 'T-2764 (owner 5 Nov 2026). The top strip shows GIFT NIFTY live like the other indices, at all hours it trades: market-data reads it with at most one read-only Kite quote call per refresh_seconds, started by the index poll in the background; its change is since the last NSE close (GIFT at the read nearest that close), or Kite''s change vs its previous close when no such read exists.'
+  meaning: 'T-2764 (owner 5 Nov 2026). The top strip shows GIFT NIFTY live like the other indices, at all hours it trades: market-data reads it with at most one read-only Kite quote call per refresh_seconds, started by the index poll in the background; its change is since the last NSE close (GIFT at the read nearest that close); with no such read no change is shown (T-2912: never Kite''s previous close).'
   unit: seconds
   range: '>= 1'
   risk_class: DISPLAY
@@ -7476,14 +7525,10 @@ settings:
     proven_after_sessions: 30
     range_after_sessions: 5
     quote_max_age_minutes: 720
-    approximate_basis:
-      range_factor: 2.0
-      base_range_pct: 0.5
-      max_close_vs_nifty_pct: 1.5
     flat_gap_pct: 0.10
     side_calibration: null
   label: GIFT NIFTY estimate proof and range
-  meaning: 'T-2764 (owner 4 Nov 2026). The implied open is labelled RESEARCH until proven_after_sessions sessions are scored (the latest read before the open vs the actual open, error and direction hit); its range (gap +/- mean absolute error) is shown from range_after_sessions scored sessions; a GIFT read older than quote_max_age_minutes is not used (owner 5 Nov: a few fixed reads a day, so the night read still counts early in the morning). Owner 5 Nov: with no basis recorded at the previous NSE close, the live estimate uses GIFT''s previous close as Kite reports it minus NIFTY''s official close, labelled APPROXIMATE and never scored; its range half-width = approximate_basis.range_factor x max(scored mean absolute error, base_range_pct) (UNCALIBRATED). T-2908: a gap within flat_gap_pct either way is FLAT (the study''s sides); side_calibration (null = UNCALIBRATED) holds the per-slot, per-side bias and 80 % band the GIFT gap study measured, written only after its pre-registered holdout bar passed.'
+  meaning: 'T-2764 (owner 4 Nov 2026). The implied open is labelled RESEARCH until proven_after_sessions sessions are scored (the latest read before the open vs the actual open, error and direction hit); its range (gap +/- mean absolute error) is shown from range_after_sessions scored sessions; a GIFT read older than quote_max_age_minutes is not used (owner 5 Nov: a few fixed reads a day, so the night read still counts early in the morning). T-2912 (5 Nov): Kite''s GIFT previous close is never a basis (it changed through one day); with no GIFT price recorded at the previous NSE close there is no estimate. T-2908: a gap within flat_gap_pct either way is FLAT (the study''s sides); side_calibration (null = UNCALIBRATED) holds the per-slot, per-side bias and 80 % band the GIFT gap study measured, written only after its pre-registered holdout bar passed.'
   unit: sessions / minutes
   range: '>= 1'
   risk_class: DISPLAY

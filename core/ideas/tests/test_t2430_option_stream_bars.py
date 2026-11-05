@@ -104,6 +104,24 @@ def test_stream_whole_window_from_the_engine_and_no_answer_from_history_both_lab
     assert silent.counters["option_fallback_bars"] == 10 and silent.counters["option_history_reads"] == 1
 
 
+def test_t2892_every_stream_mode_history_read_says_why():
+    head, history = Engine((minutes(3, 9), T0 + 3 * MIN, T0 + 10 * MIN)), History()
+    read(head, history, T0, T0 + 9 * MIN, bar_source.STREAM)
+    behind = Engine((minutes(0, 4), T0, T0 + 5 * MIN))
+    read(behind, History(), T0, T0 + 9 * MIN, bar_source.STREAM)
+    starting = Engine(None)                                 # leased, no first tick yet: covers_from null
+    read(starting, History(), T0, T0 + 9 * MIN, bar_source.STREAM)
+    unknown = Engine(None)
+    unknown._unknown[7] = 60.0                              # the engine said UNKNOWN_TOKEN: not on the stream
+    read(unknown, History(), T0, T0 + 9 * MIN, bar_source.STREAM)
+    whys = ("option_history_not_on_stream", "option_history_stream_starting", "option_history_before_stream",
+            "option_history_behind")
+    assert [[e.counters[k] for k in whys] for e in (unknown, starting, head, behind)] == [
+        [1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
+    for e in (unknown, starting, head, behind):
+        assert sum(e.counters[k] for k in whys) == e.counters["option_history_reads"] == 1
+
+
 def test_kite_history_is_unchanged_no_engine_read_no_label():
     engine, history = Engine((minutes(0, 9), T0, T0 + 10 * MIN)), History()
     got = read(engine, history, T0, T0 + 9 * MIN, bar_source.KITE_HISTORY)
@@ -179,25 +197,39 @@ def test_picks_are_leased_in_tier_p_and_not_posted_again_within_the_pass():
     clock[0] += 5                                               # the next chunk of the same pass picks 11 again
     run(leases.lease_picks(client, {11: "NIFTY25NOV24500CE", 13: "NIFTY25NOV24600CE"}, 10))
     assert client.posts[-1]["contracts"] == [{"token": 13, "symbol": "NIFTY25NOV24600CE"}]
-    clock[0] += 60                                              # the next pass renews it
+    clock[0] += 60                    # the next pass renews it, and (T-2892) the held picks it did not pick this time
     run(leases.lease_picks(client, {11: "NIFTY25NOV24500CE"}, 10))
-    assert client.posts[-1]["contracts"] == [{"token": 11, "symbol": "NIFTY25NOV24500CE"}]
-    assert leases.counters["pick_leased"] == 4
+    assert [r["token"] for r in client.posts[-1]["contracts"]] == [11, 12, 13]
+    assert leases.counters["pick_leased"] == 6
 
 
-def test_pick_leases_never_exceed_the_max_held_picks_are_renewed_and_room_returns_when_a_lease_runs_out():
+def test_pick_leases_never_exceed_the_max_and_a_new_pick_takes_the_least_recently_picked_room():
     clock = [1000.0]
     leases, client = StreamLeases(base="http://e", clock=lambda: clock[0]), Client()
     run(leases.lease_picks(client, {t: f"NIFTY25NOV{t}CE" for t in (21, 22, 23, 24)}, 3))
     assert [r["token"] for r in client.posts[-1]["contracts"]] == [21, 22, 23]      # 3 of 4: the max
     assert leases.counters["pick_over_max"] == 1
     clock[0] += 60
-    run(leases.lease_picks(client, {t: f"NIFTY25NOV{t}CE" for t in (21, 25)}, 3))   # cap reached: no new pick
-    assert [r["token"] for r in client.posts[-1]["contracts"]] == [21] and leases.counters["pick_over_max"] == 2
-    clock[0] += 100
-    run(leases.lease_picks(client, {25: "NIFTY25NOV25CE"}, 3))   # 22 and 23 ran out (150 s): room for 25
-    assert [r["token"] for r in client.posts[-1]["contracts"]] == [25]
-    assert sum(len(p["contracts"]) for p in client.posts) == 5
+    # T-2892: the max is held, a new pick (25) takes the room of the least recently picked (23), never refused
+    run(leases.lease_picks(client, {t: f"NIFTY25NOV{t}CE" for t in (21, 25)}, 3))
+    assert [r["token"] for r in client.posts[-1]["contracts"]] == [21, 22, 25]
+    assert (leases.counters["pick_over_max"], leases.counters["pick_displaced"]) == (1, 1)
+    assert sorted(leases._picked) == [21, 22, 25]                                   # never more than the max
+
+
+def test_t2892_a_pick_the_pass_skips_for_a_few_passes_stays_on_the_stream():
+    """Live 5 Nov: a pick was renewed only while passes picked it, so a strike skipped for two passes lost its lease
+    (PICK_LEASE_TTL_S) and the engine dropped its series: the next pick of it read Kite history again (no tick, no
+    back-fill). A held pick is now renewed while it is among the max most recently picked."""
+    clock = [1000.0]
+    leases, client = StreamLeases(base="http://e", clock=lambda: clock[0]), Client()
+    run(leases.lease_picks(client, {11: "NIFTY25NOV24500CE", 12: "NIFTY25NOV24600CE"}, 10))
+    for _ in range(4):                                  # four passes pick only 12 (well past the 150 s lease)
+        clock[0] += 60
+        run(leases.lease_picks(client, {12: "NIFTY25NOV24600CE"}, 10))
+    renewed_11 = [p for p in client.posts[1:] if 11 in [r["token"] for r in p["contracts"]]]
+    # renewed every pass (PICK_RENEW_S < 60 s < PICK_LEASE_TTL_S): its engine lease and series never ran out
+    assert len(renewed_11) == 4 and 11 in leases._picked and leases.counters["pick_displaced"] == 0
 
 
 def service_with(client):
@@ -259,14 +291,15 @@ class Store:
         return [{"state": "ENTERED", "instrument_token": 3, "tradingsymbol": "BANKNIFTY25NOV52000CE", "exchange": "NFO"}]
 
 
-def test_at_the_pick_max_no_pick_is_sent_but_position_and_idea_leases_are_still_renewed(monkeypatch):
+def test_at_the_pick_max_picks_stay_within_it_and_position_and_idea_leases_are_still_renewed(monkeypatch):
     service = service_with(Client())
     service.store, service.option_bars = Store(), bar_source.STREAM
     service.store.inbox = type("I", (), {"select": lambda self, **kw: []})()
     limit = {**ON, "option_bars_pick_lease_max": 2}
     run(service._lease_picks({31: "NIFTY25NOV31CE", 32: "NIFTY25NOV32CE"}, limit))
-    run(service._lease_picks({33: "NIFTY25NOV33CE"}, limit))               # the max is held: nothing sent
-    assert len(service.manager.client.posts) == 1 and service.stream_leases.counters["pick_over_max"] == 1
+    run(service._lease_picks({33: "NIFTY25NOV33CE"}, limit))   # T-2892: 33 takes the room of 32 (the max stays 2)
+    assert [r["token"] for r in service.manager.client.posts[-1]["contracts"]] == [33]
+    assert sorted(service.stream_leases._picked) == [31, 33] and service.stream_leases.counters["pick_displaced"] == 1
     run(service._renew_stream_leases(date(2026, 11, 2), limit))           # the next pass's D and C renewal
-    assert [(p["tier"], [r["token"] for r in p["contracts"]]) for p in service.manager.client.posts[1:]] == [
+    assert [(p["tier"], [r["token"] for r in p["contracts"]]) for p in service.manager.client.posts[2:]] == [
         ("D", [1, 3]), ("C", [2])]

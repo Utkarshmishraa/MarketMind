@@ -30,7 +30,7 @@ class GiftMismatch(ValueError):
 def load_config(path: Path | str | None = None) -> dict:
     from config_cache import load_yaml
     cfg = load_yaml(path or CONFIG_PATH) or {}
-    for block in ("instrument", "basis", "estimate", "live", "history"):
+    for block in ("instrument", "basis", "estimate", "live", "history", "hours"):
         if not isinstance(cfg.get(block), dict):
             raise ValueError(f"config/gift_nifty.yaml: missing block {block}")
     return cfg

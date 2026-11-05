@@ -112,9 +112,11 @@ class StreamLeases:
         self._base, self._clock = base, clock
         self._logged_at = -1e18
         self.counters = {"renewals": 0, "leased": 0, "refused": 0, "failed": 0, "last_tokens": 0,
-                         "pick_leased": 0, "pick_refused": 0, "pick_over_max": 0}
+                         "pick_leased": 0, "pick_refused": 0, "pick_over_max": 0, "pick_displaced": 0}
         self.last_refused: dict[str, str] = {}
         self._picked: dict[int, float] = {}          # T-2430: pick token -> when its lease was last posted
+        self._last_pick: dict[int, float] = {}       # T-2892: pick token -> when a pass last picked it
+        self._pick_symbol: dict[int, str] = {}       # T-2892: a held pick's symbol (renewed while not picked)
 
     def base(self) -> str:
         if self._base:
@@ -167,23 +169,36 @@ class StreamLeases:
 
     async def lease_picks(self, client, picks: dict[int, str], max_leases: int) -> dict:
         """T-2430: lease the fast pass's picked contracts (tier P, PICK_LEASE_TTL_S) before the pass reads their bars;
-        a pick posted within PICK_RENEW_S is skipped. At most ``max_leases`` picks are held at once (a pick counts until
-        its lease can have run out): a held pick is renewed, a new one only while there is room; the rest are not sent
-        (``pick_over_max``). Never raises; a pick not leased, or refused (CAP, WATCH_CAP), only means its bars keep
-        coming from history (labelled history_fallback in stream mode)."""
+        a pick posted within PICK_RENEW_S is skipped. At most ``max_leases`` picks are held at once.
+        T-2892 (live 5 Nov: ~520 option history reads 09:30-10:30 in stream mode): a pick was held only while passes
+        kept picking it, so a strike a pass skipped for two passes (a spot near a strike edge, a symbol dropping out of
+        the staged list for a moment) lost its lease after PICK_LEASE_TTL_S, the engine dropped its series, and the next
+        pick started from nothing: no tick yet, no back-fill, so its first read and the read after it went to Kite
+        history again. Now the ``max_leases`` most recently picked contracts stay leased (renewed whether picked this
+        pass or not) and a new pick takes the room of the least recently picked one (``pick_displaced``) instead of
+        being refused while the room is held (the old ``pick_over_max``, now only for more new picks in one call than
+        the max). The held set never exceeds the max, so the engine's lease room is unchanged; no Kite call here.
+        Never raises; a pick not leased, or refused (CAP, WATCH_CAP), only means its bars keep coming from history
+        (labelled history_fallback in stream mode)."""
         out = {"leased": 0, "refused": {}, "failed": 0}
         now = self._clock()
         self._picked = {t: at for t, at in self._picked.items() if now - at < PICK_LEASE_TTL_S}
-        room = max(0, int(max_leases) - len(self._picked))
-        due: dict[int, str] = {}
-        for token, symbol in sorted(picks.items()):
-            if token in self._picked:
-                if now - self._picked[token] >= PICK_RENEW_S:
-                    due[token] = symbol
-            elif room > 0:
-                due[token], room = symbol, room - 1
-            else:
-                self.counters["pick_over_max"] += 1
+        self._last_pick = {t: at for t, at in self._last_pick.items() if t in self._picked}
+        limit = max(0, int(max_leases))
+        fresh = sorted(picks.items())
+        if len(fresh) > limit:                          # more new picks than the max in one call: the rest not sent
+            self.counters["pick_over_max"] += len(fresh) - limit
+            fresh = fresh[:limit]
+        for token, symbol in fresh:
+            self._last_pick[token], self._pick_symbol[token] = now, symbol
+        held = sorted(set(self._picked) | {t for t, _ in fresh}, key=lambda t: (-self._last_pick.get(t, 0.0), t))
+        for token in held[limit:]:                       # the least recently picked give their room to new picks
+            self._picked.pop(token, None)
+            self._last_pick.pop(token, None)
+            self._pick_symbol.pop(token, None)
+            self.counters["pick_displaced"] += 1
+        due = {t: self._pick_symbol[t] for t in held[:limit]
+               if t in self._pick_symbol and (t not in self._picked or now - self._picked[t] >= PICK_RENEW_S)}
         if client is None or not due:
             return out
         await self._post(client, "P", due, PICK_LEASE_TTL_S, out)   # T-2526: below C and D
