@@ -30,6 +30,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from shared.contracts.money import rupees
+
 VALIDATION_PATH = Path(__file__).resolve().parents[2] / "config" / "validation.yaml"
 
 SKIP, PAPER, ELIGIBLE = "SKIP", "PAPER", "ELIGIBLE"
@@ -40,10 +42,6 @@ def _num(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or abs(value) == float("inf"):
         return None
     return float(value)
-
-
-def rupees(value: float) -> str:
-    return f"{'−' if value < 0 else ''}₹{abs(round(value)):,.0f}"
 
 
 def _rate(value: float) -> float:

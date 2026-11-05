@@ -103,7 +103,7 @@ def test_a_thin_recent_only_backtest_does_not_prove_the_type(cfg):  # noqa: F811
     families = [STAGED_ROW] + _row(trades, days)
     proof = card_readiness.type_proof(BREAKDOWN, RECORDS, families, cfg)
     assert proof["proven"] is False
-    assert proof["why"] == ("Type not proven yet: 48 paper ideas, +0.20 R, +Rs 351 avg, but the backtest does not "
+    assert proof["why"] == ("Type not proven yet: 48 paper ideas, +0.20 R, +₹351 avg, but the backtest does not "
                             "support it yet (recent sessions only: 70 modelled trades over 14 sessions, needs 200 "
                             "trades over 40 sessions)")
     stage = L.stage(BREAKDOWN, families, RECORDS, cfg)

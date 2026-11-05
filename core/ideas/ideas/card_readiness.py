@@ -33,6 +33,7 @@ from __future__ import annotations
 from datetime import date, datetime
 
 from ideas.clock import ist_hhmm
+from shared.contracts.money import rupees
 from ideas.ideas.series import IST
 
 SETTINGS_KEY = "card_readiness"
@@ -86,14 +87,6 @@ def idea_type(idea: dict | None, pay: dict | None) -> tuple[str, str, str]:
                     idea.get("kind") or pay.get("kind"))
 
 
-def _rupees(value: float) -> str:
-    return f"{'-' if value < 0 else ''}Rs {abs(value):,.0f}"
-
-
-def _signed_rupees(value: float) -> str:
-    return f"{'+' if value > 0 else '-' if value < 0 else ''}Rs {abs(value):,.0f}"
-
-
 PROOF_LABEL = "LIVE-DATA PAPER OUTCOME + MODELLED backtest"
 PROOF_RULE = ("{need}+ paper ideas whose rupee average and R average after costs are both positive, and a backtest of "
               "the type that makes money after costs")
@@ -131,7 +124,7 @@ def type_proof(key: tuple, records: dict | None, families: list[dict] | None, cf
     if n < need or rs is None:
         return {**out, "why": f"Type not proven yet: {n} of {need} paper ideas"}
     figures = f"{n} paper ideas, {'R average unknown' if r is None else f'{float(r):+.2f} R'}, " \
-              f"{_signed_rupees(float(rs))} avg"
+              f"{rupees(float(rs), signed=True)} avg"
     fails = []
     if not float(rs) > cfg["type_proof_min_mean_net_rupees"]:
         fails.append("the rupee average after costs is not positive")
@@ -147,7 +140,7 @@ def type_proof(key: tuple, records: dict | None, families: list[dict] | None, cf
         fails.append(f"the backtest does not support it yet ({ev['trades']:,} modelled trades, no result after costs)")
     elif not float(ev["expectancy_rs"]) > 0:
         fails.append(f"the backtest does not support it yet ({ev['trades']:,} modelled trades, "
-                     f"{_signed_rupees(float(ev['expectancy_rs']))} per trade after costs)")
+                     f"{rupees(float(ev['expectancy_rs']), signed=True)} per trade after costs)")
     elif ev.get("basis") == RECENT_ONLY and ev.get("enough") is not True:
         least = ev.get("minimum") or {}
         need_text = (f"needs {least['min_trades']:,} trades over {least['min_sessions']} sessions"
@@ -159,7 +152,7 @@ def type_proof(key: tuple, records: dict | None, families: list[dict] | None, cf
         failing = " and ".join(fails) if len(fails) < 3 else ", ".join(fails[:-1]) + " and " + fails[-1]
         return {**out, "failing": failing, "why": f"Type not proven yet: {figures}, but {failing}"}
     return {**out, "proven": True,
-            "line": (f"Type proven: {figures}; backtest {_signed_rupees(float(ev['expectancy_rs']))} per trade over "
+            "line": (f"Type proven: {figures}; backtest {rupees(float(ev['expectancy_rs']), signed=True)} per trade over "
                      f"{ev['trades']:,} modelled trades"
                      + (" (recent sessions only)" if ev.get("basis") == RECENT_ONLY else ""))}
 
@@ -185,7 +178,7 @@ def proven_types(records: dict | None, families: list[dict] | None, cfg: dict | 
         return {"proven": [], "text": f"Proven idea types: none yet (each needs "
                                       f"{PROOF_RULE.format(need=cfg['type_proof_min_ideas'])}); every card is watch only"}
     return {"proven": proven, "text": "Proven idea types: " + ", ".join(
-        f"{p['label']} {p['n']} ideas, {float(p['mean_net_r']):+.2f} R, {_signed_rupees(float(p['mean_net_rupees']))} avg"
+        f"{p['label']} {p['n']} ideas, {float(p['mean_net_r']):+.2f} R, {rupees(float(p['mean_net_rupees']), signed=True)} avg"
         for p in proven)}
 
 

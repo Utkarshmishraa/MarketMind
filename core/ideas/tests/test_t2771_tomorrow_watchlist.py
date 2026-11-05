@@ -104,8 +104,8 @@ def test_evidence_attaches_backtest_paper_and_the_one_lifecycle_stage(monkeypatc
     ev = picks[0]["types"][0]["evidence"]
     assert ev["stage"] == "PAPER TESTING"
     assert ev["stage_text"].startswith(f"Paper testing: 4 of {rule['type_proof_min_ideas']} ideas")
-    assert ev["backtest"]["trades"] == 120 and ev["backtest_text"] == "Backtest: 120 modelled trades, Rs 46 per trade after costs, not certified"
-    assert ev["paper_text"] == "Paper: 4 ideas, Rs 310 avg"
+    assert ev["backtest"]["trades"] == 120 and ev["backtest_text"] == "Backtest: 120 modelled trades, ₹45.5 per trade after costs, not certified"
+    assert ev["paper_text"] == "Paper: 4 ideas, ₹310 avg"
     tw.attach_evidence(picks, None, None, rule)
     ev = picks[0]["types"][0]["evidence"]
     assert ev["stage"] is None and ev["backtest_text"] == "Backtest: could not be read"
@@ -196,7 +196,7 @@ def test_next_session_records_which_picks_fired_and_how_they_ended():
                {"idea_id": "b", "kind": "EQUITY", "state": "STOP_HIT", "net_rupees_1_lot": -400.0}]
     out = tw.fired(body, ideas, records)
     assert (out["count"], out["fired"], out["matched"], out["won"], out["lost"]) == (3, 2, 1, 1, 1)
-    assert out["text"] == "2 of 3 picks became ideas; 1 ended in profit, 1 in a loss (Rs 500 per lot, paper)"
+    assert out["text"] == "2 of 3 picks became ideas; 1 ended in profit, 1 in a loss (₹500 per lot, paper)"
     s0 = out["picks"][0]
     assert s0["fired"] and s0["ideas"][0]["matched"] and s0["ideas"][0]["state"] == "TARGET_HIT"
     assert out["picks"][2] == {"symbol": "S2", "fired": False, "ideas": []}

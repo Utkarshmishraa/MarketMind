@@ -76,7 +76,7 @@ def stage(key: tuple, families: list[dict] | None, records: dict | None, cfg: di
     could not be read; ``records`` None = the paper record could not be read; ``cfg`` None = the rule could not be read
     (card_readiness.settings)."""
     from ideas.ideas import card_readiness
-    from ideas.ideas.card_readiness import _rupees
+    from shared.contracts.money import rupees
     key = tuple(key)
     out = {"type": list(key), "label": card_readiness.type_label(key), "state": None, "paper_n": None, "need": None,
            "mean_net_rupees": None, "mean_net_r": None, "backtest_trades": None, "proven": False}
@@ -91,7 +91,7 @@ def stage(key: tuple, families: list[dict] | None, records: dict | None, cfg: di
     ev = proof["backtest"]
     out.update(paper_n=n, need=need, mean_net_rupees=mean, mean_net_r=proof["mean_net_r"],
                backtest_trades=(ev or {}).get("trades"), proven=proof["proven"])
-    avg = f", {_rupees(float(mean))} avg" if mean is not None else ""
+    avg = f", {rupees(float(mean))} avg" if mean is not None else ""
     if ev is None:
         tail = f" (paper: {_ideas(n)}{avg}, not counted until backtested)" if n else ""
         return {**out, "state": RESEARCH, "text": f"Research: no backtest evidence yet{tail}"}

@@ -981,12 +981,10 @@ def _thin_quote(conn: sqlite3.Connection, idea_id: str | None) -> dict | None:
 def advisory_hold_line(hold: dict) -> str:
     """T-2945: an advisory HOLD's backtest line in plain words: the negative expectancy figure when there is one, else
     the verdict's own reason (a missing figure is left out, never invented)."""
-    from ideas.ideas.backtest_gate import finite
+    from ideas.ideas.backtest_gate import lost_money_line
     figures = hold.get("figures") if isinstance(hold.get("figures"), dict) else {}
-    ex = finite(figures.get("expectancy"))
-    if ex is not None and ex < 0:
-        trades = f"{figures['n']} past trades, " if figures.get("n") is not None else ""
-        return f"this setup lost money in the backtest - {trades}-Rs {abs(ex):,.0f} each on average"
+    if (lost := lost_money_line(figures)) is not None:
+        return lost.replace("lost money", "lost money in the backtest", 1)
     return str(hold.get("reason") or hold.get("code") or "no reason recorded")
 
 

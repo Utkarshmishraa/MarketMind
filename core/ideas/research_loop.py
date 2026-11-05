@@ -427,7 +427,8 @@ def _words(family: str, side: str, regime: str) -> str:
 
 
 def _amount(value: float, unit: str) -> str:
-    return f"{value:+.2f} R" if unit == "R" else f"{'-' if value < 0 else '+'}Rs {abs(value):,.0f}"
+    from shared.contracts.money import rupees
+    return f"{value:+.2f} R" if unit == "R" else rupees(value, signed=True)
 
 
 def drift(paper_units: list[dict], replay_units: list[dict], backtest: dict, min_n: int, q: float,

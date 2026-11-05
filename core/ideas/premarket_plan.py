@@ -16,6 +16,7 @@ from typing import Any, Awaitable, Callable
 
 import shared.session
 from shared.contracts.kite_names import INDEX_DAILY_KEYS, INDEX_SPOT_NAMES
+from shared.contracts.money import rupees
 from ideas.regime_vocab import no_trend_reason, to_canonical
 from ideas import clock as clk
 from ideas.clock import ist_hhmm
@@ -61,11 +62,6 @@ def _num(v: Any) -> float | None:
 def _fmt(v: Any) -> str:
     n = _num(v)
     return "?" if n is None else (f"{n:,.0f}" if abs(n) >= 1000 and n == int(n) else f"{n:,.2f}".rstrip("0").rstrip("."))
-
-
-def _rs(v: Any) -> str:
-    n = _num(v)
-    return "?" if n is None else f"Rs {n:,.0f}"
 
 
 def _reasoned(values: dict, defaults: dict[str, str]) -> dict:
@@ -223,7 +219,7 @@ def risk_block(risk: dict | None, budget: dict | None, guard: dict | None = None
     # T-882 (owner 16 Oct: no personal rules): no 1R or daily budget; the plan states the account fact and what cards show
     parts = []
     if equity is not None:
-        parts.append(f"Kite start-of-day cash {_rs(equity)}.")
+        parts.append(f"Kite start-of-day cash {rupees(equity, unknown='?')}.")
     else:
         parts.append(f"Kite start-of-day cash: UNAVAILABLE ({why_base}).")
     parts.append("No personal risk percent or daily budget: each card shows its rupee loss per lot at the stop (all-in) "

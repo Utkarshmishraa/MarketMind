@@ -226,7 +226,7 @@ def rank(bars_by_key: Mapping[str, list], session: date, *, events_by_name: Mapp
 # ── evidence (pure) ────────────────────────────────────────────────────────────────────────────────────────────────
 def evidence(key: tuple, families: list[dict] | None, records: dict | None, rule: dict | None) -> dict:
     """The type's backtest result, paper record and lifecycle stage (type_lifecycle.stage, never a second ladder)."""
-    from ideas.ideas.card_readiness import _rupees
+    from shared.contracts.money import rupees
     from ideas.ideas.type_lifecycle import stage, type_of_backtest_row
     st = stage(key, families, records, rule)
     rows = [f for f in families or [] if type_of_backtest_row(f) == tuple(key) and int(f.get("trades") or 0) > 0]
@@ -238,13 +238,13 @@ def evidence(key: tuple, families: list[dict] | None, records: dict | None, rule
         cert = "CERTIFIED" if any(f.get("certification") == "CERTIFIED" for f in rows) else "NOT_CERTIFIED"
         backtest = {"trades": n, "expectancy_rs": mean, "certification": cert,
                     "text": f"Backtest: {n:,} modelled trades"
-                            + (f", {_rupees(mean)} per trade after costs" if mean is not None else "")
+                            + (f", {rupees(mean)} per trade after costs" if mean is not None else "")
                             + (", certified" if cert == "CERTIFIED" else ", not certified")}
     rec = (records or {}).get(tuple(key)) if records is not None else None
     paper = None if records is None else {
         "n": int((rec or {}).get("n") or 0), "mean_net_rupees": (rec or {}).get("mean_net_rupees"),
         "text": (f"Paper: {int(rec['n'])} idea{'' if int(rec['n']) == 1 else 's'}"
-                 + (f", {_rupees(float(rec['mean_net_rupees']))} avg" if rec.get("mean_net_rupees") is not None else ""))
+                 + (f", {rupees(float(rec['mean_net_rupees']))} avg" if rec.get("mean_net_rupees") is not None else ""))
                 if rec and int(rec.get("n") or 0) else "Paper: no idea yet"}
     return {"label": st["label"], "stage": st["state"], "stage_text": st["text"],
             "backtest": backtest if families is not None else None,
@@ -383,7 +383,7 @@ def _names(pick: dict) -> set[str]:
 def fired(body: dict, ideas: list[dict], records: list[dict]) -> dict:
     """Which picks of the list became ideas on its session and how those ideas ended (the outcome records, by idea
     id). An idea of a type the pick named is ``matched``; any idea on the name counts as fired."""
-    from ideas.ideas.card_readiness import _rupees
+    from shared.contracts.money import rupees
     by_id = {r.get("idea_id"): r for r in records}
     rows, won, lost, net = [], 0, 0, 0.0
     for p in body.get("picks") or []:
@@ -408,7 +408,7 @@ def fired(body: dict, ideas: list[dict], records: list[dict]) -> dict:
     n, k = len(rows), sum(1 for r in rows if r["fired"])
     text = f"{k} of {n} pick{'' if n == 1 else 's'} became ideas"
     if k:
-        text += f"; {won} ended in profit, {lost} in a loss" + (f" ({_rupees(net)} per lot, paper)" if net else "")
+        text += f"; {won} ended in profit, {lost} in a loss" + (f" ({rupees(net)} per lot, paper)" if net else "")
     return {"picks": rows, "count": n, "fired": k, "matched": sum(1 for r in rows if any(h["matched"] for h in r["ideas"])),
             "won": won, "lost": lost, "net_rupees_1_lot": round(net, 2), "text": text}
 

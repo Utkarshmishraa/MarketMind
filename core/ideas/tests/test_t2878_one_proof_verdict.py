@@ -3,8 +3,8 @@ AND its R average are both positive over >= 30 paper ideas (T-2688's count: live
 backtest supports it; ONE proof verdict (card_readiness.type_proof) shared by every reader: the card's reason, the
 Desk's proven-types line, the idea-type stages and the research report (stored nightly, read with today's verdict).
 
-Live 5 Nov 09:45: the Desk line said "Proven idea types: Intraday breakdown (option buy) 48 ideas, Rs 351 avg,
-Intraday breakout (option buy) 100 ideas, Rs 147 avg", /api/ideas/performance/summary said both PROVEN (ready to
+Live 5 Nov 09:45: the Desk line said "Proven idea types: Intraday breakdown (option buy) 48 ideas, ₹351 avg,
+Intraday breakout (option buy) 100 ideas, ₹147 avg", /api/ideas/performance/summary said both PROVEN (ready to
 take), while /api/ideas/idea-types/stages listed both as RESEARCH (no backtest of either type); INTRADAY_BREAKOUT's
 paper R average was -0.06 R. Old code: three proof rules (card_readiness.unproven: n + rupees only; type_lifecycle's
 ladder: + backtest evidence; the research report: the stored night's copy of the first) that disagreed.
@@ -51,7 +51,7 @@ def test_every_reader_gives_the_same_answer_for_the_live_5_nov_record(cfg):  # n
         assert stages[key]["proven"] is False and stages[key]["state"] == L.RESEARCH
         assert report[key[0]]["readiness"] == "WATCH ONLY" and report[key[0]]["readiness_reason"] == fact["unproven"]
     _, breakdown = _verdict(LIVE_RECORDS, cfg, _idea(BREAKDOWN), families=LIVE_FAMILIES)
-    assert breakdown["watch_reason"] == ("Type not proven yet: 48 paper ideas, +0.20 R, +Rs 351 avg, but the backtest "
+    assert breakdown["watch_reason"] == ("Type not proven yet: 48 paper ideas, +0.20 R, +₹351 avg, but the backtest "
                                          "does not support it yet (no backtest of this type)")
 
 
@@ -59,7 +59,7 @@ def test_rupees_positive_but_r_negative_is_not_proven(cfg):  # noqa: F811
     supported = [{"family": "INTRADAY_BREAKOUT", "side": "CE", "trades": 900, "expectancy_rs": 60.0}]
     fact, out = _verdict(LIVE_RECORDS, cfg, _idea(BREAKOUT), families=supported)
     assert out["desk_action"] == desk_action.WATCH
-    assert out["watch_reason"] == ("Type not proven yet: 100 paper ideas, -0.06 R, +Rs 147 avg, but the R average "
+    assert out["watch_reason"] == ("Type not proven yet: 100 paper ideas, -0.06 R, +₹147 avg, but the R average "
                                    "after costs is not positive")
     assert card_readiness.proven_types(LIVE_RECORDS, supported, cfg)["proven"] == []
 
@@ -70,7 +70,7 @@ def test_a_backtest_that_does_not_support_the_type_is_not_proven(cfg):  # noqa: 
     assert "but the backtest does not support it yet (no backtest of this type)" in missing["watch_reason"]
     losing = [{"family": "INTRADAY_BREAKDOWN", "side": "PE", "trades": 800, "expectancy_rs": -25.0}]
     _, lost = _verdict(good, cfg, _idea(BREAKDOWN), families=losing)
-    assert lost["watch_reason"].endswith("but the backtest does not support it yet (800 modelled trades, -Rs 25 per "
+    assert lost["watch_reason"].endswith("but the backtest does not support it yet (800 modelled trades, −₹25 per "
                                          "trade after costs)")
     _, unread = _verdict(good, cfg, _idea(BREAKDOWN), families=None)   # not kept yet / unreadable: fails closed
     assert unread["desk_action"] == desk_action.WATCH and "the backtest could not be read" in unread["watch_reason"]
@@ -82,10 +82,10 @@ def test_all_conditions_met_is_proven_for_every_reader(cfg):  # noqa: F811
     good = {BREAKDOWN: LIVE_RECORDS[BREAKDOWN]}
     fact, out = _verdict(good, cfg, _idea(BREAKDOWN), families=supported)
     assert out["desk_action"] == desk_action.TAKE, out
-    assert fact["proven"] == ("Type proven: 48 paper ideas, +0.20 R, +Rs 351 avg; backtest +Rs 25 per trade over 800 "
+    assert fact["proven"] == ("Type proven: 48 paper ideas, +0.20 R, +₹351 avg; backtest +₹25 per trade over 800 "
                               "modelled trades")
     assert card_readiness.proven_types(good, supported, cfg)["text"] == (
-        "Proven idea types: Intraday breakdown (option buy) 48 ideas, +0.20 R, +Rs 351 avg")
+        "Proven idea types: Intraday breakdown (option buy) 48 ideas, +0.20 R, +₹351 avg")
     assert L.stage(BREAKDOWN, supported, good, cfg)["state"] == L.PROVEN
     verdict = card_readiness.type_proof(BREAKDOWN, good, supported, cfg)
     assert verdict["proven"] and verdict["why"] is None and verdict["n"] == 48

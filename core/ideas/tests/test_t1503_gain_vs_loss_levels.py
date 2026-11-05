@@ -38,13 +38,13 @@ def test_levels_with_the_routers_figure_are_answered_never_levels_missing():
     q = _gain(_row())
     # entry 30, stop 21, T2 42: 12 / 9 = 1.33 on the t2 basis, amber (1.0 up to the 1.5 minimum), rupees per 375 lot
     assert q["colour"] == "AMBER", q
-    assert q["answer_text"] == "Risk Rs 3,375 to make Rs 4,500 (second target)"
+    assert q["answer_text"] == "Risk ₹3,375 to make ₹4,500 (second target)"
     assert "Reward:risk 1.33 to the second target (T2)" in q["basis"] and "minimum 1.5" in q["basis"]
     t1 = _gain(_row(basis="t1"))                                                      # 6.24 / 9 = 0.69: red
-    assert t1["colour"] == "RED" and t1["answer_text"] == "No: risk Rs 3,375 to make Rs 2,340 (first target)"
+    assert t1["colour"] == "RED" and t1["answer_text"] == "No: risk ₹3,375 to make ₹2,340 (first target)"
     # the list form (desk rows) carries the same answer
     assert plain_facts.compact(plain_facts.plain_block(_row(), LIM, NOW))["q"][1] == \
-        ["AMBER", "Risk Rs 3,375 to make Rs 4,500 (second target)"]
+        ["AMBER", "Risk ₹3,375 to make ₹4,500 (second target)"]
 
 
 def test_a_null_stop_or_no_target_stays_unknown():

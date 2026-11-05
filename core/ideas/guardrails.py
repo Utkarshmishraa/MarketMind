@@ -21,6 +21,7 @@ import yaml
 
 from config_cache import load_yaml
 
+from shared.contracts.money import rupees
 from shared.contracts.numeric import finite_number as _num
 
 CONFIG = Path(__file__).resolve().parents[1] / "config" / "guardrails.yaml"
@@ -57,17 +58,6 @@ def _at(value) -> datetime | None:
 
 def _row(name: str, label: str, status: str, value, limit, text: str) -> dict:
     return {"name": name, "label": label, "status": status, "value": value, "limit": limit, "text": text}
-
-
-def _rs(value: float) -> str:
-    """Signed rupees with Indian digit grouping: -132900 -> '-Rs 1,32,900'."""
-    sign, n = ("-" if value < 0 else ""), f"{abs(value):.0f}"
-    if len(n) > 3:
-        head, parts = n[:-3], [n[-3:]]
-        while len(head) > 2:
-            head, parts = head[:-2], [head[-2:], *parts]
-        n = ",".join([head, *parts] if head else parts)
-    return f"{sign}Rs {n}"
 
 
 def _mins(a: datetime, b: datetime) -> float:
@@ -136,7 +126,7 @@ def _streak_row(cfg: dict, d: dict, facts: dict) -> dict | None:
     if "reason" in d:
         return _row("loss_streak", label, UNKNOWN, None, limit, f"unknown: {d['reason']}")
     n, net = facts["losses_in_a_row"], facts["realised_net"]
-    net_txt = f"net {_rs(net)}" if net is not None else "net unknown (charges not read)"
+    net_txt = f"net {rupees(net)}" if net is not None else "net unknown (charges not read)"
     if n >= limit:
         return _row("loss_streak", label, WARN, n, limit, f"{n} losing trades in a row today, {net_txt}.")
     return _row("loss_streak", label, OK, n, limit,

@@ -131,7 +131,7 @@ def test_t1323_unavailable_parts_never_zero():
 def test_t1323_facts_are_plain_and_not_advice():
     out = body()
     text = " ".join(out["facts"])
-    assert "You closed 4 trade(s): 1 won, 3 lost; net after charges Rs -3,400." in out["facts"]
+    assert "You closed 4 trade(s): 1 won, 3 lost; net after charges −₹3,400." in out["facts"]
     assert "paper, simulated fills" in text and "not like for like" in text
     assert not any(word in text.lower() for word in ("should", "recommend", "buy now", "sell now"))
     assert out["label"] == "Evening review: facts, not advice"

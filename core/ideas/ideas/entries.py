@@ -7,6 +7,7 @@ from collections.abc import Callable
 from datetime import datetime
 
 from ideas import clock as clk
+from shared.contracts.money import rupee_price
 from ideas.ideas.chase import chase_fact
 from ideas.ideas.lifecycle import Idea
 from ideas.ideas.messages import LATE_DETAIL_KEY, MISSED_DETAIL_KEY
@@ -85,7 +86,7 @@ def label_late_entries(ideas: list[Idea], known: set[str], detected: datetime, t
                 fact = chase_fact(entry=event.price, stop=idea.stop, targets=idea.targets, price=now_price,
                                   lot=1, side=idea.side, basis="live price", chase_limit_pct=chase_limit_pct)
                 if fact and fact.get("moved", 0) > 0 and fact["pct"] > chase_limit_pct:
-                    past = (f"price now Rs {now_price:g} is {fact['pct']:g}% past the entry Rs {event.price:g} "
+                    past = (f"price now {rupee_price(now_price)} is {fact['pct']:g}% past the entry {rupee_price(event.price)} "
                             f"(limit {chase_limit_pct:g}%)")
             if not aged and past is None:
                 continue
@@ -105,10 +106,10 @@ def label_late_entries(ideas: list[Idea], known: set[str], detected: datetime, t
             missed = aged and max_age_s is not None and (seconds is None or seconds > max_age_s)
             if missed:
                 when = clk.ist_hhmm(event.at) if isinstance(event.at, datetime) else "unknown time"
-                now_text = f"now Rs {now_price:g} (live quote)" if now_price else "no live quote now"
+                now_text = f"now {rupee_price(now_price)} (live quote)" if now_price else "no live quote now"
                 event.detail[MISSED_DETAIL_KEY] = {
                     **row, "max_seconds": max_age_s, "now_price": now_price,
-                    "message": f"{_missed_head(seconds)}: the setup triggered at {when} at Rs {event.price}; "
+                    "message": f"{_missed_head(seconds)}: the setup triggered at {when} at {rupee_price(event.price)}; "
                                f"{now_text}; not an entry "
                                f"({row['reason']}; entries older than {max_age_s / 60:.0f} min are not offered)."}
             out.append({"idea_id": idea.idea_id, "symbol": idea.symbol, "kind": idea.kind, "type": event.type,

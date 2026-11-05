@@ -29,6 +29,7 @@ import yaml
 from config_cache import load_yaml
 
 import option_charges
+from shared.contracts.money import rupee_price, rupees
 from ideas import reward_risk
 
 INSTRUMENTS_PATH = Path(__file__).resolve().parents[1] / "config" / "instruments.yaml"
@@ -63,7 +64,7 @@ def load_costs() -> dict:
 
 _FREEZE_CACHE: dict = {}
 FREEZE_SOURCE = "NSE/FAOP/76693 (index limits from 5 Oct 2026); NSE/FAOP/73928 ch. 1.9 (larger orders are rejected)"
-STOCK_FREEZE_RULE = ("the lesser of 1 % of the MWPL or about Rs 2.5 crore of value (NSE/FAOP/73928 ch. 1.9); it "
+STOCK_FREEZE_RULE = ("the lesser of 1 % of the MWPL or about ₹2.5 crore of value (NSE/FAOP/73928 ch. 1.9); it "
                      "needs the day's MWPL, so it is not computed here")
 
 
@@ -391,17 +392,6 @@ def _backtest_rate(backtest: Any) -> tuple[float | None, int | None]:
     return best if best else (None, None)
 
 
-def _inr(v: float) -> str:
-    """Rupees with Indian digit grouping: 83990.4 -> '₹83,990'; under ₹100 keeps paise (charges per share)."""
-    if abs(v) < 100:
-        return f"₹{v:,.2f}"
-    n = f"{abs(v):.0f}"
-    head, parts = n[:-3], [n[-3:]]
-    while len(head) > 2:
-        head, parts = head[:-2], [head[-2:], *parts]
-    return ("-" if v < 0 else "") + "₹" + ",".join([head, *parts] if head else parts)
-
-
 def entry_facts(out: dict, budget: dict, *, kind: str, side: str, entry: float | None, stop: float | None,
                 lot: int | None, costs: dict | None = None, equity_charges: Any = None) -> dict:
     """T-1120 (owner 23 Oct 23:10): the account FACTS of one entry card for sizing, never a recommendation (D-006, T-882):
@@ -473,26 +463,26 @@ def entry_facts(out: dict, budget: dict, *, kind: str, side: str, entry: float |
             facts["lots_cash_covers"] = int(cash // facts["worst_case_per_lot"])
     plural = unit + "s"
     if option:
-        cost_txt = (f"1 lot costs {_inr(facts['one_lot_cost'])} (premium {_inr(entry)} × lot size {int(lot)})"
+        cost_txt = (f"1 lot costs {rupees(facts['one_lot_cost'])} (premium {rupee_price(entry)} × lot size {int(lot)})"
                     if facts["one_lot_cost"] is not None else f"1 lot costs unknown: {unknown['one_lot_cost']}")
     else:
-        cost_txt = (f"1 share costs {_inr(facts['one_lot_cost'])}" if facts["one_lot_cost"] is not None
+        cost_txt = (f"1 share costs {rupees(facts['one_lot_cost'])}" if facts["one_lot_cost"] is not None
                     else f"1 share costs unknown: {unknown['one_lot_cost']}")
 
     def part(label: str, key: str, fmt) -> str:
         return f"{label} {fmt(facts[key])}" if facts[key] is not None else f"{label} unknown: {unknown.get(key, 'not computed')}"
 
-    cover = (f"your Kite cash {_inr(cash)} covers {facts['lots_cash_covers']} {plural if facts['lots_cash_covers'] != 1 else unit}"
+    cover = (f"your Kite cash {rupees(cash)} covers {facts['lots_cash_covers']} {plural if facts['lots_cash_covers'] != 1 else unit}"
              + ("" if option else " at full price")
              if cash is not None and facts["lots_cash_covers"] is not None
-             else f"your Kite cash {_inr(cash)} covers unknown: {unknown.get('lots_cash_covers', 'not computed')}"
+             else f"your Kite cash {rupees(cash)} covers unknown: {unknown.get('lots_cash_covers', 'not computed')}"
              if cash is not None else f"your Kite cash unknown: {unknown['kite_cash']}")
     facts["text"] = " · ".join([
         cost_txt,
-        part("loss at stop", "loss_at_stop_per_lot", lambda v: f"{_inr(v)} per {unit}"),
+        part("loss at stop", "loss_at_stop_per_lot", lambda v: f"{rupees(v)} per {unit}"),
         cover,
-        part(f"charges per {unit}", "charges_per_lot", _inr),
-        part(f"worst case per {unit}", "worst_case_per_lot", _inr)])
+        part(f"charges per {unit}", "charges_per_lot", rupees),
+        part(f"worst case per {unit}", "worst_case_per_lot", rupees)])
     return facts
 
 

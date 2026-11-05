@@ -30,6 +30,7 @@ from typing import Any, Iterable
 
 import shared.session
 import option_charges
+from shared.contracts.money import rupees
 from ideas.ideas.series import IST, Bar
 
 REASON = "LOSS_FILTER"
@@ -127,8 +128,8 @@ def verdicts(cfg: dict, *, at: datetime, direction: str, entry: float, t1: float
             share = 100 * cost / reward
             out["cost_share"] = {"passed": share <= limit, "cost_rupees": cost, "reward_rupees": round(reward, 2),
                                  "share_pct": round(share, 1), "max_pct": limit,
-                                 "why": f"round-trip cost of a T1 exit Rs {cost:,.0f} is {share:.0f}% of the T1 reward "
-                                        f"Rs {reward:,.0f} (limit {limit:g}%)"}
+                                 "why": f"round-trip cost of a T1 exit {rupees(cost)} is {share:.0f}% of the T1 reward "
+                                        f"{rupees(reward)} (limit {limit:g}%)"}
     if "late_cutoff" in cfg:
         f = cfg["late_cutoff"]
         exposures = [str(e).upper() for e in f.get("exposures") or ()]

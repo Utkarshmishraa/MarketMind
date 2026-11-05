@@ -60,7 +60,7 @@ def test_buy_of_a_held_idea_is_one_critical_warning_with_the_backtest_line(tmp_p
     alert = _enter(store, 1)
     assert (alert["kind"], alert["severity"]) == ("ENTRY_AGAINST_EVIDENCE", "critical")
     assert "you bought into an idea the backtest holds" in alert["title"]
-    assert "579 past trades, -Rs 380 each on average" in alert["title"]
+    assert "579 past trades, −₹380 each on average" in alert["title"]
     assert "Entry found" not in alert["title"]
 
 
@@ -97,7 +97,7 @@ def test_buy_of_an_idea_with_an_advisory_hold_verdict_is_warned_too(tmp_path, mo
     alert = _enter(store, 4)
     assert (alert["kind"], alert["severity"]) == ("ENTRY_AGAINST_EVIDENCE", "critical")
     assert "the backtest check said HOLD for this idea" in alert["title"]
-    assert "41 past trades, -Rs 205 each on average" in alert["title"]
+    assert "41 past trades, −₹205 each on average" in alert["title"]
     assert "nothing was blocked" in alert["title"]
 
 

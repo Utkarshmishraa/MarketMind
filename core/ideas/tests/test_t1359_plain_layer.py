@@ -50,10 +50,10 @@ def _card(symbol, event_type, price, stop, targets, lot, checks, quote=None, rr=
 
 
 def prestige():
-    # entry 30, stop 21, T1 36.24, T2 42 on a 375 lot: risk Rs 3,375, T1 +Rs 2,340, T2 +Rs 4,500; gate basis T2 1.33
+    # entry 30, stop 21, T1 36.24, T2 42 on a 375 lot: risk ₹3,375, T1 +₹2,340, T2 +₹4,500; gate basis T2 1.33
     return _card("PRESTIGE26NOV1400PE", "IDEA", 30.0, 21.0, [36.24, 42.0], 375, [
         _check("historical_expectancy", "FAIL", -211.0, 0.0, "rupees",
-               "staged_breakdown 15m: 40 trades 2026-04-01..2026-09-30, T1 rate 38%, Rs -211/lot after costs"),
+               "staged_breakdown 15m: 40 trades 2026-04-01..2026-09-30, T1 rate 38%, −₹211/lot after costs"),
         _check("risk_reward", "FAIL", 1.33, 1.5, "ratio", "R:R T1 0.69, T2 1.33"),
         _check("premium_chase", "PASS", 4.0, 10.0, "percent")], quote=_quote(), rr=1.33,
         sizing={"lots_that_fit_by_cash": 3})
@@ -84,16 +84,16 @@ def test_prestige_lost_money_before_and_gain_vs_loss_is_amber_in_rupees():
     block = plain_facts.plain_block(prestige(), LIM, NOW)
     assert colours(block) == {"made_money": "RED", "gain_vs_loss": "AMBER", "exit_easily": "GREEN", "on_time": "GREEN"}
     q = {x["id"]: x for x in block["questions"]}
-    assert q["made_money"]["answer_text"] == "No: lost Rs 211 per lot on average (40 past trades)"
-    assert q["gain_vs_loss"]["answer_text"] == "Risk Rs 3,375 to make Rs 4,500 (second target)"
-    assert "minimum 1.5" in q["gain_vs_loss"]["basis"] and "below Rs 0 red" in q["made_money"]["basis"]
+    assert q["made_money"]["answer_text"] == "No: lost ₹211 per lot on average (40 past trades)"
+    assert q["gain_vs_loss"]["answer_text"] == "Risk ₹3,375 to make ₹4,500 (second target)"
+    assert "minimum 1.5" in q["gain_vs_loss"]["basis"] and "below ₹0 red" in q["made_money"]["basis"]
     assert block["rupees"] == {"at_stop": -3375.0, "at_t1": 2340.0, "at_t2": 4500.0, "lots_cash_allows": 3,
                                "per": "1 lot (375 units)"}
-    assert block["next_text"] == "The option price is now above the entry level Rs 30."   # live 31 vs entry 30
+    assert block["next_text"] == "The option price is now above the entry level ₹30."   # live 31 vs entry 30
     card = prestige()
     card["liquidity"] = _quote(ltp=29.2, bid=29.1, ask=29.3)
     assert plain_facts.plain_block(card, LIM, NOW)["next_text"] == ("Nothing to do yet. This becomes a trade only if "
-                                                                    "the option price rises above Rs 30.")
+                                                                    "the option price rises above ₹30.")
     assert block["label"] == "Facts in plain words - not advice"
 
 
@@ -105,13 +105,13 @@ def test_oberoi_thin_waiting_and_reward_below_one_is_red():
     assert q["exit_easily"]["answer_text"] == "Maybe hard: only 79 lots traded today"
     assert q["on_time"]["answer_text"] == "Yes: price has not reached the entry level"
     assert block["next_text"] == ("Nothing to do yet. This becomes a trade only if the option price rises above "
-                                  "Rs 53.40.")
+                                  "₹53.40.")
 
 
 def test_hdfcbank_activated_is_green_and_says_when_the_entry_was_reached():
     block = plain_facts.plain_block(hdfc(), LIM, NOW)
     assert set(colours(block).values()) == {"GREEN"}
-    assert block["next_text"] == "The entry level Rs 42.50 was reached at 10:05."
+    assert block["next_text"] == "The entry level ₹42.50 was reached at 10:05."
 
 
 def test_missing_inputs_are_grey_unknown_never_a_guessed_colour():
@@ -193,12 +193,12 @@ def test_no_score_no_imperative_words_and_answers_are_short(make):
 def test_list_form_is_compact_and_detail_form_keeps_question_and_basis():
     full = plain_facts.plain_block(prestige(), LIM, NOW)
     small = plain_facts.compact(full)
-    assert small == {"q": [["RED", "No: lost Rs 211 per lot on average (40 past trades)"],
-                           ["AMBER", "Risk Rs 3,375 to make Rs 4,500 (second target)"],
+    assert small == {"q": [["RED", "No: lost ₹211 per lot on average (40 past trades)"],
+                           ["AMBER", "Risk ₹3,375 to make ₹4,500 (second target)"],
                            ["GREEN", "Yes: 1,850 lots traded today"],
                            ["GREEN", "Yes: price is within 10% of the entry"]],
-                     "next": "The option price is now above the entry level Rs 30.", "rs": [-3375, 2340, 4500, 3],
-                     # T-1337: the chase fact (ideas/chase.py compact): Rs 1.20 past the entry = Rs 450 per lot
+                     "next": "The option price is now above the entry level ₹30.", "rs": [-3375, 2340, 4500, 3],
+                     # T-1337: the chase fact (ideas/chase.py compact): ₹1.20 past the entry = ₹450 per lot
                      "ch": ["PAST_ENTRY", 31.2, 30.0, 1.2, 450.0, 4.0, 19, 0.49, 1.06, "act", "live buy price", 10.0]}
     assert all({"question", "basis"} <= set(q) for q in full["questions"])
     assert len(json.dumps(small)) < 450          # the T-566 desk budget leaves ~0.5 KB per card
@@ -245,7 +245,7 @@ def test_desk_list_carries_compact_plain_detail_the_full_block_and_day_policy_th
     assert len(small["q"]) == 4 and all(c in {"GREEN", "AMBER", "RED", "GREY"} for c, _ in small["q"])
     assert small["q"][2] == ["GREEN", "Yes: 1,850 lots traded today"]
     assert small["rs"][:3] == [-2000, 2000, 4000]
-    assert small["next"] == "Nothing to do yet. This becomes a trade only if the option price rises above Rs 10."
+    assert small["next"] == "Nothing to do yet. This becomes a trade only if the option price rises above ₹10."
     assert [q["id"] for q in detail["plain"]["questions"]] == ["made_money", "gain_vs_loss", "exit_easily", "on_time"]
     assert all(q["basis"] for q in detail["plain"]["questions"])
     assert detail["plain"]["rupees"]["at_stop"] == -2000.0 and detail["plain"]["rupees"]["at_t2"] == 4000.0
