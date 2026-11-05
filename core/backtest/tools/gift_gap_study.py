@@ -154,7 +154,8 @@ def session_rows(minutes: list[list], days: dict[str, dict[date, tuple[float, fl
         p_close, s_open = nifty[p][1], nifty[s][0]
         row = {"session": s.isoformat(), "previous": p.isoformat(), "weekday": s.strftime("%a"),
                "actual_gap_pct": round((s_open / p_close - 1) * 100, 3),
-               "holiday_gap": any(d.weekday() < 5 for d in (p + timedelta(days=k) for k in range(1, (s - p).days))),
+               "holiday_gap": any(shared.session.is_holiday(p + timedelta(days=k), schedule=sched)
+                                  for k in range(1, (s - p).days)),
                "bars": len(bars), "by_basis": {}}
         row["actual_side"] = g.gap_side(row["actual_gap_pct"], cfg)
         for spec in prereg["basis_candidates"]:
