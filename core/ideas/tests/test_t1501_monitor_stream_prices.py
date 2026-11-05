@@ -116,7 +116,7 @@ def test_an_off_stream_contract_is_served_stale_then_refreshed_in_the_background
 
     async def run():
         first = await _desk_card_read([OFF_STREAM])
-        flights = liquidity._FLIGHTS.tasks()   # T-1967: the batches in flight
+        flights = [f.task for f in liquidity._running_flights()]   # T-1967: the batches in flight
         assert len(flights) == 1 and not flights[0].done()                      # the refresh runs in the background
         await flights[0]
         second = await _desk_card_read([OFF_STREAM])

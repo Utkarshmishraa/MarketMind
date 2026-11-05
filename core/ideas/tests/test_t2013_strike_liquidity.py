@@ -225,7 +225,7 @@ def test_t2396_a_late_quote_is_pending_not_illiquid_and_the_pass_never_waits(mon
         return choose_staged_contract(chain(), 509.5, "CE", MON_19, 16.0, staged(), False, liq["SIMSTOCK"])
 
     async def landed():
-        for flight in liquidity._FLIGHTS.tasks():
+        for flight in [f.task for f in liquidity._running_flights()]:
             await flight
 
     async def run():

@@ -61,6 +61,30 @@ MAX_BATCH = 100                  # contracts per Insight option-quotes request (
 # contracts until it is sent, up to MAX_BATCH). Before, the waiting read joined a running batch and only THEN sent its
 # own for what that batch did not cover (two waits in a row behind Insight's 2 s cap).
 _FLIGHTS = SingleFlight(MAX_BATCH)
+# T-2919 (live 5 Nov: option-quotes p95 1.8-2.0 s; this caller made 30 of 64 Kite quote calls in a 2.5-minute sample):
+# market-data answers a contract at once from its last body, and folds its refresh into the one Kite fetch of every
+# contract asked recently, only while that contract was asked within its OPTION_QUOTE_SERVE_STALE (60 s,
+# core/market_data/chain.py); a contract asked again later counts as never asked: the request waits on a fresh Kite fetch
+# of its own (up to OPTION_QUOTE_WAIT, 2 s). The strike probe revisits a symbol's candidate strikes about every 75 s, so
+# every revisit was such a cold ask. Now (1) a contract this process asked within HELD_ASK_S is "held" at market-data and
+# goes in a batch of its own (_HELD_FLIGHTS), never mixed with cold ones: a held batch is answered at once, and a cold
+# batch still waits for its fetch, so a first sight keeps its quote for the lane's second look (T-2402); (2) a contract
+# the strike probe asked within WARM_HOLD_S is re-asked in the background once its last ask is REASK_S old (keep_warm /
+# warm_tick, its own loop: the probe asks in bursts, one fast pass a minute or so apart), so it stays held between visits
+# and its refresh rides the shared fetch instead of a fetch of its own. The gate is unchanged: every answer is still
+# judged by its own exchange timestamp against approval_quote.max_quote_age_seconds (config/ideas.yaml, read by
+# params.quote_max_age_seconds, applied in _judge: older fails closed), and an expired copy is still pending (stale_copy).
+# Technical bounds, no trading value: HELD_ASK_S keeps 15 s of margin below market-data's 60 s window; REASK_S (+ one
+# WARM_TICK_S) is how old an ask gets before it is repeated, so what market-data holds for a revisit was fetched at most
+# about REASK_S + WARM_TICK_S + its 10 s TTL ago; WARM_HOLD_S covers two of the probe's ~75 s revisits, after which a
+# contract no longer probed is let go.
+MARKET_DATA_SERVE_WINDOW_S = 60.0   # mirror of market_data.chain.OPTION_QUOTE_SERVE_STALE (a test pins them equal)
+HELD_ASK_S = MARKET_DATA_SERVE_WINDOW_S - 15.0
+REASK_S = 20.0
+WARM_HOLD_S = 150.0
+_HELD_FLIGHTS = SingleFlight(MAX_BATCH)
+_ASKED: dict[str, float] = {}     # tradingsymbol -> when this process last sent it to market-data (engine monotonic)
+_PROBED: dict[str, float] = {}    # tradingsymbol -> when the strike probe last asked for it (engine monotonic)
 # T-2396: the reason of a contract whose quote was asked in the background and has not arrived yet (not a refusal of
 # the contract: the strike probe records it as QUOTE_PENDING and judges it on a later pass)
 QUOTE_COMING = "the live quote is being fetched in the background (shown on the next refresh)"
@@ -240,6 +264,15 @@ def reset_quote_state() -> None:
     _QSTATE.clear()
     _QSTATE.update({"backoff_until": 0.0, "backoff_reason": None, "pending": {}})
     _FLIGHTS.clear()
+    _HELD_FLIGHTS.clear()
+    _ASKED.clear()
+    _PROBED.clear()
+    _WARM_LOOP["task"] = None
+
+
+def _running_flights() -> list[Flight]:
+    """Every option-quotes batch in flight: the cold ones and the held ones (T-2919)."""
+    return _FLIGHTS.running() + _HELD_FLIGHTS.running()
 
 
 def quote_coming(answer) -> bool:
@@ -268,7 +301,7 @@ async def await_background(tradingsymbols, timeout: float) -> int:
     wanted = {str(s).upper() for s in tradingsymbols or [] if isinstance(s, str)}
     if not wanted or timeout <= 0:
         return 0
-    tasks = [f.task for f in _FLIGHTS.running() if f.task is not None and wanted & set(f.names)]
+    tasks = [f.task for f in _running_flights() if f.task is not None and wanted & set(f.names)]
     if not tasks:
         return 0
     # asyncio.wait never raises for a batch that failed (_load_batch never raises; its backoff is the next read's answer)
@@ -437,7 +470,11 @@ async def prefetch_contract_quotes(tradingsymbols, client_factory=None, ws_facto
         return await _closed_answers(symbols, wait)
     if not wait:   # display reads (exit values, display quotes): a QUIET stream contract is answered, no REST (T-1148)
         return await read_without_waiting(symbols, contracts, client_factory, ws_factory, display=True)
-    if background or _BUILD_READ.get():   # T-2396 strike probe; T-1501 / T-1148: a Desk build, see build_read
+    if background:   # T-2396 strike probe; T-2919: its candidates are kept held at market-data between visits
+        got = await read_without_waiting(symbols, contracts, client_factory, ws_factory, tape=True)
+        keep_warm(symbols, client_factory)
+        return got
+    if _BUILD_READ.get():   # T-1501 / T-1148: a Desk build, see build_read
         return await read_without_waiting(symbols, contracts, client_factory, ws_factory, tape=True)
     streamed, ws_failed = await _stream_answers(symbols, contracts, ws_factory)
     got = {s: (quote, None) for s, quote in streamed.items()}
@@ -611,12 +648,76 @@ def _refresh_in_background(symbols: list[str], client_factory, tape: bool = Fals
     _batches(symbols, client_factory, tape)
 
 
+def keep_warm(probed: list[str], client_factory=None) -> None:
+    """T-2919: note the strike probe's ``probed`` contracts (asked just now) and make sure the keep-warm loop runs, so
+    they stay held at market-data until the probe's next visit (warm_tick). Never raises, never waits."""
+    now = clk.monotonic()
+    for s in probed:
+        _PROBED[s] = now
+    if _PROBED:
+        _start_warm_loop(client_factory)
+
+
+def warm_tick(client_factory=None) -> list[str]:
+    """T-2919: ONE background batch of every contract the strike probe asked within WARM_HOLD_S whose last ask is REASK_S
+    old but still held at market-data (asked within HELD_ASK_S), so the probe's next visit is answered at once and its
+    refresh rides the shared fetch. A contract that fell out of the window is not revived (its next visit asks it cold,
+    as before); a fresh cached one is skipped; nothing is sent while the backoff holds (_batches). Returns what it
+    re-asked; never raises, never waits."""
+    now = clk.monotonic()
+    for s in [s for s, at in _PROBED.items() if now - at >= WARM_HOLD_S]:
+        del _PROBED[s]
+    held = [s for s in _PROBED if now - _ASKED.get(s, float("-inf")) < HELD_ASK_S and _fresh_quote(s) is None]
+    if not any(now - _ASKED[s] >= REASK_S for s in held):
+        return []
+    # every held contract not asked within one TTL rides along: market-data refreshes them all in the one fetch this
+    # ask starts anyway, and their asks stay in step (one re-ask round per REASK_S, not one per contract group)
+    due = [s for s in held if now - _ASKED[s] >= _ttl()][:MAX_BATCH]
+    _batches(due, client_factory)
+    return due
+
+
+WARM_TICK_S = 5.0   # T-2919: how often the keep-warm loop looks for due contracts (technical, no trading value)
+_WARM_LOOP: dict = {"task": None}
+
+
+def _start_warm_loop(client_factory=None) -> None:
+    """The one keep-warm loop of this event loop: a warm_tick every WARM_TICK_S (wall time) while any probed contract
+    is within its hold; it ends by itself when none is, or when the market goes quiet (nothing can move: G6 #8)."""
+    task = _WARM_LOOP.get("task")
+    loop = asyncio.get_running_loop()
+    if task is not None and not task.done() and task.get_loop() is loop:
+        return
+
+    async def run() -> None:
+        while _PROBED:
+            # a wall-time cadence on purpose: a simulated clock's sleep only yields, which would spin this loop; what is
+            # due is still decided on the engine clock (warm_tick), and a sandbox run never gets here (quotes port)
+            await asyncio.sleep(WARM_TICK_S)
+            if quiet_since(clk.now()) is not None:
+                _PROBED.clear()
+                break
+            try:
+                warm_tick(client_factory)
+            except Exception as exc:   # noqa: BLE001 - a keep-warm hiccup only means the next visit asks cold
+                _log.warning("idea_quote_keep_warm_failed error=%s", type(exc).__name__)
+    _WARM_LOOP["task"] = loop.create_task(run())
+
+
 def _batches(symbols: list[str], client_factory, tape: bool = False) -> list[asyncio.Future]:
     """T-1967: THE single flight of the Insight option-quotes batches (core/single_flight.py): the batches this read may
     wait for, i.e. those in flight covering its symbols plus ONE new batch for the rest (none while the backoff holds).
-    A new batch is sent with every symbol readers joined it with before it ran, at most MAX_BATCH."""
-    if clk.monotonic() < (_QSTATE.get("backoff_until") or 0.0):
-        return _FLIGHTS.join(symbols, None)[0]
+    A new batch is sent with every symbol readers joined it with before it ran, at most MAX_BATCH.
+    T-2919: contracts held at market-data (asked within HELD_ASK_S) and cold ones never share a batch (_HELD_FLIGHTS):
+    market-data answers a whole request at once when any of its contracts is held, which would answer a cold first
+    sight 'pending' instead of waiting for its fetch. A held contract already in a cold batch in flight joins that one."""
+    now = clk.monotonic()
+    names = list(dict.fromkeys(symbols))
+    in_cold = _FLIGHTS.covered()
+    held = [s for s in names if now - _ASKED.get(s, float("-inf")) < HELD_ASK_S and s not in in_cold]
+    cold = [s for s in names if s not in set(held)]
+    if now < (_QSTATE.get("backoff_until") or 0.0):
+        return _FLIGHTS.join(cold, None)[0] + _HELD_FLIGHTS.join(held, None)[0]
 
     async def load(flight: Flight) -> dict:
         answers = await _load_batch(flight.close(), client_factory)
@@ -625,7 +726,7 @@ def _batches(symbols: list[str], client_factory, tape: bool = False) -> list[asy
                 if quote:
                     _TAPE.record(quote)
         return answers
-    return _FLIGHTS.join(symbols, load)[0]
+    return (_FLIGHTS.join(cold, load)[0] if cold else []) + (_HELD_FLIGHTS.join(held, load)[0] if held else [])
 
 
 async def _prefetch(symbols: list[str], client_factory) -> dict:
@@ -662,6 +763,10 @@ async def _load_batch(symbols: list[str], client_factory) -> dict:
     """The one HTTP request; stores every answer in the TTL cache (quotes, invalid and Kite-missing contracts alike)
     and returns them ({} after a failure; pending contracts are not answers)."""
     timeout = min(_env_float("IDEAS_QUOTE_TIMEOUT_SECONDS", 3.0), 3.0)
+    sent = clk.monotonic()   # T-2919: when market-data was last asked for each contract (held while < HELD_ASK_S)
+    for s in [s for s, at in _ASKED.items() if sent - at >= HELD_ASK_S]:
+        del _ASKED[s]
+    _ASKED.update((s, sent) for s in symbols)
 
     def fail(reason: str, error: BaseException) -> None:
         backoff = _env_float("IDEAS_QUOTE_BACKOFF_SECONDS", 30.0)
