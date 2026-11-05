@@ -652,7 +652,7 @@ def firing_states(conn: sqlite3.Connection, day: str, now: datetime | None = Non
         firings: dict[str, list[dict]] = {}
         for aid, action, ref, reason, severity in events:
             seq = firings.setdefault(aid, [])
-            if action in NOTIFYING:
+            if action in NOTIFYING and not str(reason or "").startswith(HELD_RAISE):   # a raise is not a firing
                 seq.append({"ref": ref, "tier": severity, "status": None})
             elif action in TERMINAL_EVENTS and seq and seq[-1]["status"] is None:
                 seq[-1]["status"] = DISMISSED if str(reason or "").startswith(DISMISSED) else TERMINAL_EVENTS[action]
@@ -759,6 +759,9 @@ def report_derived_in(conn: sqlite3.Connection, active: list[dict] | None, now: 
     return counts
 
 
+HELD_RAISE = "held contract"   # T-2958: the reason of a stored severity raise (an ESCALATED event, not a new firing)
+
+
 def held_contracts_in(conn: sqlite3.Connection, active: list[dict], now: datetime, bus=None,
                       cfg: dict | None = None) -> int:
     """T-2958: the stored alert says what the Desk feed says. An idea's exit / stop alert is recorded when its inbox row
@@ -792,7 +795,7 @@ def held_contracts_in(conn: sqlite3.Connection, active: list[dict], now: datetim
         keep = max(parse_time(row["expires_at"]) or now, expires_at(row["kind"], tier, fired, cfg, _session_close))
         conn.execute("UPDATE alerts SET severity=?, position_id=?, expires_at=? WHERE alert_id=?",
                      (tier, v["position_id"], _iso(keep), row["alert_id"]))
-        _event(conn, row["alert_id"], now, ESCALATE, None, f"held contract (position {v['position_id']})", tier)
+        _event(conn, row["alert_id"], now, ESCALATE, None, f"{HELD_RAISE} (position {v['position_id']})", tier)
         _notify(conn, bus, "alert_raised", [row["alert_id"]], kind=row["kind"])
         raised += 1
     return raised

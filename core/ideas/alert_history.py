@@ -27,6 +27,7 @@ from typing import Any, Callable
 
 from ideas import clock as clk
 from ideas.ideas.series import IST
+from ideas.alerts.model import RANK
 from ideas.sqlite_rows import rows_at_once
 
 ALERTS_CONFIG = Path(__file__).resolve().parents[1] / "config" / "alerts.yaml"
@@ -134,9 +135,6 @@ def default_states(store) -> Callable[[str], dict[str, dict]]:
         with store.connect() as conn:
             return service.firing_states(conn, day)
     return states
-
-
-TIER_RANK = {"info": 0, "action": 1, "critical": 2}
 
 
 # T-2407 (perf sweep 30 Oct: alerts/history p95 0.76-0.9 s in the session, ~35 ms alone): every GET re-read ALL the
@@ -320,7 +318,7 @@ class AlertHistory:
             if now_state:   # T-2695: the alert's state now, never the FIRING it had when first recorded
                 r["status"] = now_state.get("status") or r["status"]
                 tier = str(now_state.get("tier") or "").lower()   # T-2958: a raised tier shows; never lowered
-                if TIER_RANK.get(tier, -1) > TIER_RANK.get(r["tier"], 0):
+                if RANK.get(tier, -1) > RANK.get(r["tier"], 0):   # the alert service's one tier order
                     r["tier"] = tier
             got = marks.get(r["event_id"], set())
             for s in MARK_STATES:
