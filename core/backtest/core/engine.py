@@ -52,6 +52,7 @@ from ideas.ideas.staged import simulate_staged
 from backtest.core import MODELLED, REAL_OPTION, data_root, load_config
 from backtest.core.data import (INTERVAL_MINUTES, Cache, by_session, intraday_bars, liquidity_universe,
                                      nse_symbol, resample, total_market_symbols)
+from backtest.core.data import strike_step as catalogue_strike_step
 from backtest.outcomes import (MANAGED_EXIT, MARKET, STOP, STOP_NEXT_OPEN, label_managed_exit,
                                label_option_trade)
 from option_charges import backtest_costs, load_costs
@@ -174,6 +175,7 @@ def nice_step(value: float) -> float:
 
 
 FALLBACK_STRIKE = "CONFIGURED_FALLBACK_PERCENT_OF_SPOT"
+CATALOGUE_STRIKE = "NFO_CATALOGUE_STRIKE_INTERVAL"   # T-2903: the strikes NSE listed, from the snapshot at that open
 CURRENT_LOT = "CURRENT_CATALOGUE"
 
 
@@ -181,13 +183,22 @@ def _basis(row: dict, name: str) -> str:
     return name if row.get("status") == "VALIDATED" else f"{name}_UNVALIDATED"
 
 
-def strike_step(underlying: str, session: date, ref_spot: float, spot0: float, model: dict) -> tuple[float, str]:
+def strike_step(underlying: str, session: date, ref_spot: float, spot0: float, model: dict,
+                listed: "list[Contract] | Callable[[], list[Contract]] | None" = None) -> tuple[float, str]:
     """(strike interval, strike_basis) of the MODELLED grid on ``session``. T-2496: an index with ``strike_steps`` rows
     uses NSE's interval in force that day (NIFTY 50, BANKNIFTY 100, ...; the old 1 %-of-spot proxy put NIFTY strikes
-    about 200 points apart); any other underlying keeps the percent-of-spot proxy, scaled to the session open."""
+    about 200 points apart). T-2903: any other underlying (every stock) takes the interval of the strikes NSE listed
+    around the session open's spot (``listed``: the underlying's contracts in the NFO catalogue snapshot in force at
+    that open, the exchange's own instrument list; nearest expiry, ``data.strike_step``), labelled
+    NFO_CATALOGUE_STRIKE_INTERVAL; without such a snapshot (sessions before the first one) the percent-of-spot proxy,
+    scaled to the session open, labelled CONFIGURED_FALLBACK_PERCENT_OF_SPOT."""
     row = dated_row((model.get("strike_steps") or {}).get(underlying), session)
     if row is not None:
         return float(row["step"]), _basis(row, "NSE_STRIKE_INTERVAL")
+    live = [c for c in (listed() if callable(listed) else listed) or [] if c.expiry >= session]   # read only here
+    step = catalogue_strike_step(live, near=spot0) if live else None
+    if step:
+        return step, CATALOGUE_STRIKE
     base = ref_spot * float(model.get("fallback_strike_step_pct", 1.0)) / 100
     return nice_step(base * spot0 / ref_spot), FALLBACK_STRIKE
 
@@ -548,6 +559,16 @@ def fo_member(ctx, underlying: str, session: date) -> tuple[bool | None, str | N
     return None, None
 
 
+def listed_at_open(ctx, underlying: str, session: date) -> list[Contract]:
+    """T-2903: ``underlying``'s contracts in the NFO catalogue snapshot in force at ``session``'s open (never a later
+    one; [] before the first snapshot), memoised per session on ``ctx`` (the same snapshot ``fo_member`` reads)."""
+    memo = ctx.__dict__.setdefault("fo_memo", {})
+    if session not in memo:
+        cutoff = datetime.combine(session, shared.session.grid_open(session), IST)
+        memo[session] = ctx.cache.contracts(as_of=cutoff)
+    return list((memo[session] or {}).get(underlying) or [])
+
+
 def market_bars(ctx, interval: str, session: date) -> list[Bar] | None:
     """T-1006: the market index's bars (staged.loss_filters.market_agrees.index_underlying, NIFTY) of ``session`` at
     ``interval`` ("5minute" | "minute"), presented like the underlying's (``as_last_minute``), memoised on ``ctx``.
@@ -855,7 +876,8 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
         vol, iv_source = found
         bars = sessions_bars[session]
         spot0 = bars[0].open
-        step, strike_basis = strike_step(underlying, session, ref_spot, spot0, model)   # T-2496: NSE interval
+        step, strike_basis = strike_step(underlying, session, ref_spot, spot0, model,   # T-2496: NSE interval
+                                         lambda: listed_at_open(ctx, underlying, session))   # T-2903
         contracts = modelled_contracts(underlying, session, spot0, step, lot, model)
         lot_basis = lambda c: dated_lot(underlying, c.expiry, model, lot)[1]   # T-2496
         memo: dict[str, list[Bar]] = {}
