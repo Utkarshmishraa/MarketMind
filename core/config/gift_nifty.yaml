@@ -46,12 +46,17 @@ hours:
   # Session-1 pre-open 06:15-06:25, normal market 06:30-15:40, pre-close 15:40-15:50 (end 15:55);
   # Session-2 pre-open 16:25-16:31, normal market 16:35-02:45 (next day). Confirmed by NSEIFSC/TRADE/2422 (18 Dec 2025,
   # https://www.nseix.com/api/content/circulars/NSEIFSC_TRADE_2422.pdf, retrieved 2026-11-05: index futures 06:30-15:40).
-  # VALIDATED. Special days (that circular: 1 Jan 2026 session 1 only; NSEIFSC/TRADE/2455: Budget Sunday 1 Feb 2026
+  # Measured from Kite minute history of NSEIX GIFT NIFTY (token 291849), 29 Oct-5 Nov 2026 (owner's probe): every day
+  # the bars stop at 02:44 and resume at 06:30; the day session's last bar is 15:39, then sparse bars 15:49 / 15:55
+  # (the pre-close), continuous again from 16:02 to 02:44. Session 1 (06:30-15:40, pre-close to 15:55) and the session 2
+  # close (02:45) agree with the circular; the session 2 OPEN does not (measured ~16:00, circular 16:35; no newer
+  # circular found on nseix.com 2026-11-05): the measured open is used, so the hours are UNVALIDATED-by-exchange
+  # (measured). Special days (NSEIFSC/TRADE/2422: 1 Jan 2026 session 1 only; NSEIFSC/TRADE/2455: Budget Sunday 1 Feb 2026
   # 09:15-15:30) come by circular and are not held here; the quote's own time still says LIVE or STALE inside the hours.
   # `settles`: the pre-close end, the last moment the price can still change after the normal close.
   sessions:
     - {name: "session 1", open: "06:30", close: "15:40", settles: "15:55"}
-    - {name: "session 2", open: "16:35", close: "02:45"}     # a close at or before its open is on the next day
+    - {name: "session 2", open: "16:00", close: "02:45"}     # a close at or before its open is on the next day
   # The weekdays a session starts on (0 = Monday). UNVALIDATED: the circulars give hours, not the NSE IX holiday list.
   weekdays: [0, 1, 2, 3, 4]
 live:

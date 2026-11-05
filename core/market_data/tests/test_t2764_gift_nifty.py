@@ -398,13 +398,13 @@ def test_owner_5nov_1551_a_recorded_quote_near_the_close_is_the_basis_before_kit
 # ── T-2786 (owner 5 Nov 2026): GIFT NIFTY's own hours, NSE IX circular NSEIFSC/TRADE/2295 (config hours) ─────────────
 def test_t2786_gift_hours_from_the_cited_config():
     hours = CFG["hours"]["sessions"]
-    assert [(h["open"], h["close"]) for h in hours] == [("06:30", "15:40"), ("16:35", "02:45")]
+    assert [(h["open"], h["close"]) for h in hours] == [("06:30", "15:40"), ("16:00", "02:45")]
     h = g.gift_hours(at(5, 3, 10), CFG)                     # Thu 03:10: after session 2 (to 02:45), before 06:30
     assert (h["state"], h["text"], h["last_close"][11:16], h["next_open"][11:16]) == (
         "CLOSED", "GIFT closed until 06:30", "02:45", "06:30")
     assert g.gift_hours(at(5, 10, 0), CFG)["state"] == "OPEN"
-    gap = g.gift_hours(at(5, 16, 0), CFG)                   # between the sessions
-    assert (gap["state"], gap["text"], gap["settles"][11:16]) == ("CLOSED", "GIFT closed until 16:35", "15:55")
+    gap = g.gift_hours(at(5, 15, 45), CFG)                  # between the sessions (pre-close)
+    assert (gap["state"], gap["text"], gap["settles"][11:16]) == ("CLOSED", "GIFT closed until 16:00", "15:55")
     assert g.gift_hours(at(6, 1, 0), CFG)["state"] == "OPEN"         # Fri 01:00: Thursday's session 2
     assert g.gift_hours(at(7, 10, 0), CFG)["text"] == "GIFT closed until Mon 06:30"   # Saturday
     assert g.gift_hours(at(8, 20, 0), CFG)["text"] == "GIFT closed until 06:30"       # Sunday evening

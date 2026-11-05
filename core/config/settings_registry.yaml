@@ -7446,14 +7446,14 @@ settings:
     close: '15:40'
     settles: '15:55'
   - name: session 2
-    open: '16:35'
+    open: '16:00'
     close: '02:45'
   label: GIFT NIFTY trading hours (NSE IX)
-  meaning: 'T-2786 (owner 5 Nov 2026). GIFT NIFTY (NSE IX index futures) trades 06:30-15:40 IST (pre-close to 15:55) and 16:35-02:45 IST (next day). Between its sessions the strip says GIFT is closed until the next open and market-data makes no live GIFT quote call once the last price after the close is held.'
+  meaning: 'T-2786 (owner 5 Nov 2026). GIFT NIFTY trades 06:30-15:40 IST (pre-close to 15:55) and about 16:00-02:45 IST (next day), measured from Kite minute history 29 Oct-5 Nov 2026. Between its sessions the strip says GIFT is closed until the next open and market-data makes no live GIFT quote call once the last price after the close is held.'
   unit: IST HH:MM
   range: sessions
   risk_class: DISPLAY
-  status: VALIDATED
+  status: UNVALIDATED
   enforcement: ADVISORY
   decided_by: ARCHITECT
   evidence:
@@ -7463,7 +7463,7 @@ settings:
   - url: https://www.nseix.com/api/content/circulars/NSEIFSC_TRADE_2422.pdf
     title: 'NSE IX circular NSEIFSC/TRADE/2422, 18 Dec 2025: index futures normal market 06:30-15:40 (1 Jan 2026)'
     retrieved: '2026-11-05'
-  note: 'Special sessions come by circular and are not held here.'
+  note: 'Measured from Kite minute history of NSEIX GIFT NIFTY (token 291849), 29 Oct-5 Nov 2026: bars stop 02:44, resume 06:30, last day bar 15:39, sparse 15:49/15:55, continuous from 16:02. Session 1 and the 02:45 close match NSEIFSC/TRADE/2295; its session 2 open (16:35) does not match the measured ~16:00 and no newer circular was found, so UNVALIDATED by the exchange (measured). Special sessions come by circular and are not held here.'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.gift_nifty_weekdays
   group: data

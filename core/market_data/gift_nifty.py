@@ -21,7 +21,7 @@ forecast until ``estimate.proven_after_sessions`` sessions are scored with a sta
   at noon), so it is not GIFT's close of any one session. With no recorded GIFT price at the close: NO_BASIS.
 - Scorer: after a session S opened, the latest estimate made before S's open is compared with NIFTY's actual open of
   S (error in points and %, direction hit). ``summary`` = n sessions, mean absolute error, direction hit rate.
-- Hours (T-2786): GIFT NIFTY's own trading hours (NSE IX circular, config hours, VALIDATED) say OPEN or CLOSED; between
+- Hours (T-2786): GIFT NIFTY's own trading hours (config hours: measured from Kite minute history, NSE IX circular cited) say OPEN or CLOSED; between
   its sessions the live value is CLOSED with 'GIFT closed until 06:30' and no live Kite call is made once the last
   price after the close is held.
 NSE session times come only from shared.session (the one session owner); IST throughout.
