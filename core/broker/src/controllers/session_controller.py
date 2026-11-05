@@ -156,6 +156,13 @@ def _stale_seconds() -> float:
 _inputs = SWRCache("session-today", _read_inputs, fresh_seconds=CACHE_SECONDS, stale_seconds=_stale_seconds)
 
 
+def warm_inputs() -> bool:
+    """T-2738 (live 2 Nov 21:33: /session/today 684 ms against 500 ms): after a start nothing was held, so the first read
+    waited for the Kite profile check, the ideas health and the AIAD status together. The service start measures them
+    once in the background (the app's lifespan), so that read is served at once."""
+    return _inputs.warm()
+
+
 def _session_inputs():
     """The inputs entry (``value`` and ``measured_at``). Confirmations, notes and the recorder file are cheap and
     stay read on every call."""
