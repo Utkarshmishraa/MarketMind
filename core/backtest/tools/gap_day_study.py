@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import gzip
-import hashlib
 import json
 import math
 from collections import defaultdict
@@ -48,7 +47,8 @@ def load_prereg(path: Path = PREREG) -> dict:
 
 
 def digest(path: Path = PREREG) -> str:
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:16]
+    from backtest.core.holdout_once import digest as normalised   # T-2968: one digest, line endings normalised
+    return normalised(path)
 
 
 # ── the registered trials ─────────────────────────────────────────────────────────────────────────────────────
@@ -187,7 +187,8 @@ def run(out: Path, holdout: bool = False) -> dict:
     p = tm["params"]
     min_bars = tm["data"]["min_session_bars"]
     key = digest()
-    marker = out / f"holdout_spent_{key}.json"
+    from backtest.core.holdout_once import marker as spent_marker   # T-2968: also the committed ledger
+    marker = spent_marker(PREREG, out)
     if holdout:
         if marker.exists():
             return {"status": "REFUSED_SPENT_HOLDOUT", "prereg": key}

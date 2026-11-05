@@ -19,7 +19,6 @@ Prado 2014, strategy_lab.stats) with every trial counted, and the PBO (CSCV) acr
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 from collections import defaultdict
@@ -31,7 +30,8 @@ REFUSED_SPENT_HOLDOUT = "REFUSED_SPENT_HOLDOUT"
 
 
 def digest(path: Path) -> str:
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:16]
+    from backtest.core.holdout_once import digest as normalised   # T-2968: one digest, line endings normalised
+    return normalised(path)
 
 
 def r_of(row: dict, exit_policy: str) -> float | None:
@@ -108,7 +108,8 @@ def score(prereg_path: Path, trades: dict[str, Path], out: Path, holdout: bool =
     prereg = json.loads(Path(prereg_path).read_text(encoding="utf-8"))
     key = digest(prereg_path)
     out.mkdir(parents=True, exist_ok=True)
-    marker = out / f"holdout_spent_{key}.json"
+    from backtest.core.holdout_once import marker as spent_marker   # T-2968: also the committed ledger
+    marker = spent_marker(prereg_path, out)
     if holdout and marker.exists():
         return {"status": REFUSED_SPENT_HOLDOUT, "prereg": key, "spent": json.loads(marker.read_text(encoding="utf-8"))}
     registered = set(prereg["rule_sets"])

@@ -22,7 +22,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import gzip
-import hashlib
 import json
 import random
 from collections import defaultdict
@@ -45,7 +44,8 @@ REFUSED_SPENT_HOLDOUT = "REFUSED_SPENT_HOLDOUT"
 
 
 def digest(path: Path) -> str:
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:16]
+    from backtest.core.holdout_once import digest as normalised   # T-2968: one digest, line endings normalised
+    return normalised(path)
 
 
 # ── fetch ────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -401,7 +401,8 @@ def calibration_block(tuned: dict, prereg_path: Path, window: tuple[str, str]) -
 
 def study(rows: list[dict], prereg: dict, prereg_path: Path, out: Path, holdout: bool, cfg: dict) -> dict:
     out.mkdir(parents=True, exist_ok=True)
-    marker = out / f"holdout_spent_{digest(prereg_path)}.json"
+    from backtest.core.holdout_once import marker as spent_marker   # T-2968: also the committed ledger
+    marker = spent_marker(prereg_path, out)
     if holdout and marker.is_file():
         return {"status": REFUSED_SPENT_HOLDOUT, "detail": f"the holdout of this pre-registration was read ({marker})"}
     dev, hold = split(rows, prereg)

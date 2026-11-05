@@ -104,7 +104,11 @@ def test_every_variant_but_the_reference_is_a_registered_trial(tmp_path):
     assert trial_ledger.register(rows, path) == 32 and trial_ledger.register(rows, path) == 0
 
 
-def test_a_spent_or_premature_holdout_is_refused(tmp_path):
+def test_a_spent_or_premature_holdout_is_refused(tmp_path, monkeypatch):
+    from backtest.core import holdout_once
+    # T-2968: the committed ledger records this study's holdout as read, so any fresh folder is refused as spent
+    assert gd.run(tmp_path / "fresh", holdout=True)["status"] == "REFUSED_SPENT_HOLDOUT"
+    monkeypatch.setattr(holdout_once, "LEDGER", tmp_path / "empty-ledger.jsonl")   # a study never read before
     assert gd.run(tmp_path, holdout=True)["status"] == "REFUSED_NO_DEVELOPMENT_REPORT"
     (tmp_path / f"holdout_spent_{gd.digest()}.json").write_text("{}", encoding="utf-8")
     assert gd.run(tmp_path, holdout=True)["status"] == "REFUSED_SPENT_HOLDOUT"
