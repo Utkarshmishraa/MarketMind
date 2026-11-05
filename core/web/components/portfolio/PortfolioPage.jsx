@@ -21,6 +21,7 @@ import {PageLayout} from '@/components/ui';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
 import {ContractLink} from '@/components/chart/quick-view-context';
+import {useShellSession} from '@/lib/shell-session';
 
 // T-913: the session state comes from the one client session check (lib/trading-window marketSession over the schedule +
 // holiday calendar of GET /api/ideas/config-context). An unknown session (schedule unreadable) counts as open.
@@ -109,7 +110,8 @@ export default function PortfolioPage() {
   const newsState = {error: newsRead.error ? newsRead.error.message || 'no answer' : '', at: newsRead.dataUpdatedAt || null, retry: () => newsRead.refetch()};
   const viewCards = kite ? holdingsViewCards(holdingsView, {showRupees, kiteAt, closed, news: newsState}) : [];
   // T-2507 C (design 8.2): Holdings value, Today, Total P&L, Needs a look; cash is the Desk's Size card
-  const kpis = holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook: kite ? holdingsView.actNow.length : null, showRupees, closed});
+  const shellSession = useShellSession();   // T-2856: the shell's one session answer (before-the-open words)
+  const kpis = holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook: kite ? holdingsView.actNow.length : null, showRupees, closed, session: shellSession});
   const cards = [...viewCards, kiteCard];   // act now / watch first (T-1473), then the Kite holdings table
   // T-1648 (smoke of 387f5b60: Holdings CLS 0.347): the cards follow the Kite holdings (a card per holding goes first).
   // Until the Kite read has answered once (data or error), one loading card holds the grid; the cards are then drawn

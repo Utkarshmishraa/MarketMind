@@ -72,3 +72,12 @@ export function emptyLine(o = {}) {
   const w = emptyWords(o);
   return [w.title, typeof w.reason === 'string' ? w.reason : '', w.when].filter(Boolean).join(' · ');
 }
+
+/** T-2856 (live 5 Nov 09:04: Holdings 'Today ₹0 0.00%' before the open, Trades 'Market opens at 09:14'): the ONE
+ *  before-the-open line of a figure about today (Trades and Holdings): "Waiting for <what> · Expected from 09:15", the
+ *  open from the session answer. '' when the session is not before today's open (the figure is shown as it is).
+ * @param {any} session
+ * @param {string} what */
+export function beforeOpenLine(session, what) {
+  return sessionWords(session).phase === 'before' ? emptyLine({state: 'waiting', what, session}) : '';
+}

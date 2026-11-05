@@ -4,6 +4,7 @@
 import {kpiMoney, signedNumber} from '@/lib/ui-core/money.js';
 import {NEEDS_A_LOOK_RULE} from './holdings-view';
 import {mapKiteHoldings} from './model';
+import {beforeOpenLine} from '@/lib/ui-core/empty-words.js';
 
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
 const HIDDEN = 'Rupee figures are hidden on this host (shown on the trusted PC only)';
@@ -43,8 +44,10 @@ export function holdingsAge(kiteAt, closed) {
   return {asOf: kiteAt || undefined, staleAfterS: 300, closed: closed === true};
 }
 
-export function holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook = null, showRupees, closed}) {
+export function holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook = null, showRupees, closed, session = null}) {
   const base = holdingsAge(kiteAt, closed);
+  // T-2856: before today's open Kite's day change is no move of today (a bare ₹0): the shared before-the-open words instead
+  const preOpen = kite ? beforeOpenLine(session, 'today’s price moves') : '';
   const shown = (v, opts) => (showRupees === false ? null : isNum(v) ? kpiMoney(v, opts) : null);
   const why = showRupees === false ? HIDDEN : kiteReason || null;
   const loading = showRupees === null || (!kite && !kiteReason);
@@ -54,17 +57,17 @@ export function holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook = null
     {id: 'value', label: 'Holdings value', ...base, loading, value: shown(k.total), reason: why || (k.total === null && kite ? 'Kite sent no last price for any holding' : undefined),
       change: count, help: HOLDINGS_KPI_HELP.value, source: 'Your Kite holdings: quantity times last price, added up',
       detail: <>{broker ? <p>{broker.title}: {broker.detail}</p> : null}{k.excluded ? <p>{k.excluded} holding(s) left out: Kite sent no value for them.</p> : null}</>},
-    {id: 'today', label: 'Today', ...base, loading, value: shown(k.dayRs, {sign: true}) ?? (showRupees === false && isNum(k.dayPct) ? percentWords(k.dayPct) : null),
-      reason: kite && k.dayPct === null ? 'Kite sent no day change for these holdings' : why || undefined,
-      change: percentWords(k.dayPct), changeValue: k.dayPct ?? undefined, changeKind: 'price',
+    {id: 'today', label: 'Today', ...base, loading, value: preOpen ? null : shown(k.dayRs, {sign: true}) ?? (showRupees === false && isNum(k.dayPct) ? percentWords(k.dayPct) : null),
+      reason: preOpen || (kite && k.dayPct === null ? 'Kite sent no day change for these holdings' : why || undefined),
+      change: preOpen ? '' : percentWords(k.dayPct), changeValue: preOpen ? undefined : k.dayPct ?? undefined, changeKind: 'price',
       help: HOLDINGS_KPI_HELP.today, source: 'Your Kite holdings: each one’s change today, weighted by what it is worth'},
     {id: 'pnl', label: 'Total P&L', ...base, loading, value: shown(k.pnl, {sign: true}), reason: why || (k.pnl === null && kite ? 'Kite sent no P&L for these holdings' : undefined),
       change: percentWords(k.pnlPct), changeValue: closed && k.pnl < 0 ? undefined : k.pnl ?? undefined, changeKind: 'money', numeric: k.pnl,
       state: closed && k.pnl < 0 ? 'info' : undefined,
       rules: closed && k.pnl < 0 ? [] : [{op: '<', value: 0, state: 'crit'}, {op: '>', value: 0, state: 'ok'}],
       help: HOLDINGS_KPI_HELP.pnl, source: 'Your Kite holdings: profit or loss since you bought them, added up'},
-    {id: 'needs', label: 'Needs a look', ...base, loading: !kite && !kiteReason, value: kite && isNum(needsLook) ? String(needsLook) : null, unit: needsLook === 1 ? 'stock' : 'stocks',
-      reason: kiteReason || undefined, change: kite ? NEEDS_A_LOOK_RULE : '', numeric: needsLook,
+    {id: 'needs', label: 'Needs a look', ...base, loading: !kite && !kiteReason, value: kite && isNum(needsLook) && !preOpen ? String(needsLook) : null, unit: needsLook === 1 ? 'stock' : 'stocks',
+      reason: kiteReason || preOpen || undefined, change: kite && !preOpen ? NEEDS_A_LOOK_RULE : '', numeric: preOpen ? null : needsLook,
       rules: [{op: '>', value: 0, state: 'act'}, {op: '==', value: 0, state: 'ok'}],
       help: HOLDINGS_KPI_HELP.needs, source: 'Your Kite holdings: change today and profit or loss since you bought them'},
   ];
