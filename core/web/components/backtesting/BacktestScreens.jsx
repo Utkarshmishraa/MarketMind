@@ -22,7 +22,7 @@ import {istStamp} from '@/lib/ist-format';
 import {sentenceMoney} from '@/lib/ui-core/money.js';
 import {readLearn} from '@/components/shell/learn';
 import {familyCards, familyKpis, howToRead} from './backtest-screens';
-import {attention, barPos, certChecklist, certifyRunView, familyRows, rangeScale, recentOnlyRows, statusLine} from './families-board';
+import {attention, barPos, certChecklist, certifyRunView, familyRows, rangeScale, recentOnlyRows, statusLine, studyEvidenceRows} from './families-board';
 import GlanceRows from '@/components/ui/GlanceRows';
 import {useIdeaTypeStagesCard} from '@/components/backtesting/IdeaTypeStages';   // T-2642 Part 8 lifecycle per idea type
 import {provenanceLabel} from '@/lib/ui-core/provenance.js';
@@ -36,6 +36,7 @@ export const FAMILY_HELP = Object.freeze({
   stages: 'Where each idea type stands: research, backtested, paper testing, proven, ready for your review.',
   recentOnly: 'Idea types with trades only in the recent sessions (none in the long-run development days), so they have no long-run figure and cannot pass the tests yet.',
   certRun: 'The figures of the last certification run: its holdout days, every trial counted so far, and two overfitting checks (deflated Sharpe ratio, PBO) that are reported, never used as a test.',
+  study: 'How many variants every study and test run has tried, the yearly trial budget, and the holdouts already read: the more tried, the more a good figure may be luck. A warning, never a gate.',
 });
 
 // T-2642 Part 8: the nightly backtest's figures are modelled trades (the one vocabulary, on each card)
@@ -96,6 +97,7 @@ function FamilyDetail({c, row, basis, learn}) {
     <Learn notes={c.learn} on={learn} />
     <ul className={own.list}>{c.lines.map(l => <li key={l.id} className={own.line} data-line={l.id}>{l.text}</li>)}</ul>
     <p className={own.line}>Tests: <span className="ui-chip" data-tone={row.cert.tone}>{row.cert.word}</span> · sessions {c.sessions}</p>
+    {row.horizon ? <p className={own.line} data-testid="backtest-horizon">{row.horizon.text}</p> : null}
     {c.regimes.length ? <><h3 className={own.sub}>Long run by market trend</h3>
       <ul className={own.list} data-testid="backtest-regimes">{c.regimes.map(g => <li key={g.key} className={own.line}>{g.text}</li>)}</ul></> : null}
     {c.lossFilter ? <><h3 className={own.sub}>Loss filters</h3><p className={own.line} data-testid="backtest-loss-filter">{c.lossFilter}</p></> : null}
@@ -124,7 +126,7 @@ export function FamilyRows({rows, cards, basis, learn}) {
         <button type="button" className={own.row} data-testid="backtest-family-row" data-family-key={r.key} data-tone={r.tone}
           title={`${r.title}: ${r.word}, ${r.netText} per trade after costs (long run) · open the full card`}
           onClick={() => openFamily(drawer, r, c, basis, learn)}>
-          <span className={own.name}>{r.title}</span>
+          <span className={own.name}>{r.title}{r.horizon ? <span className={own.dim} data-testid="family-horizon" title={r.horizon.text}> · {r.horizon.short}</span> : null}</span>
           <Fig text={r.netText} tone={r.tone} title={`${r.word} per trade after costs, long run`} />
           <RangeBar row={r} max={max} />
           <span className={own.num}>{r.recent ? <><span className={own.sr}>Last 20 sessions </span><Fig text={r.recent.text} tone={r.recent.tone} />{r.recent.few ? <span title="below the certification minimum: may be luck">*</span> : null}</> : '—'}</span>
@@ -192,6 +194,7 @@ export function BacktestFamilies({family = null}) {
   const check = certChecklist(body);
   const certRun = certifyRunView(body, istStamp);
   const recentOnly = recentOnlyRows(body);
+  const study = studyEvidenceRows(body);
   const issues = attention(body);
   const line = statusLine(body, istStamp);
   const help = <div data-testid="backtest-how">
@@ -232,6 +235,11 @@ export function BacktestFamilies({family = null}) {
               rows={[...(certRun.old ? [{key: 'old', label: 'This run', value: 'Older rules', level: 'watch', sentence: certRun.old}] : []),
                 ...certRun.rows.map(r => ({key: r.key, testId: `certify-${r.key}`, label: r.label, value: r.value, sentence: r.sentence}))]} />,
             footer: certRun.when} : null,
+          // T-2977 (T-2872): how much searching stands behind the figures (warning only, never a gate)
+          study ? {id: 'studyevidence', title: 'How much was tried', urgency: 'info', provenance: MODELLED, help: FAMILY_HELP.study,
+            body: <GlanceRows scope="studyevidence" label="How much was tried" testId="backtest-study-evidence"
+              rows={study.map(r => ({...r, testId: `study-${r.key}`}))} />,
+            footer: 'Warning only, never a gate'} : null,
           stages ? {...stages, help: FAMILY_HELP.stages} : null,
         ].filter(Boolean);
   const top = view && !view.unavailable ? <StatusBar line={line} help={help} openKey={family} rows={rows} cards={famCards} basis={how.basis} learn={learn} /> : null;
