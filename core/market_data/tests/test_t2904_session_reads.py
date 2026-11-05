@@ -190,8 +190,9 @@ def test_option_quote_bodies_past_every_serve_window_are_dropped(kite, monkeypat
     async def option_index():
         return index
     data._option_index = option_index
-    old = time.monotonic() - 61.0                       # past OPTION_QUOTE_SERVE_STALE: never answered again
-    wall = datetime.now(IST) - timedelta(seconds=61)
+    past = chain_mod.REST_SERVE_STALE_MAX + 1.0          # past every window (T-2893's stale copy): never shown again
+    old = time.monotonic() - past
+    wall = datetime.now(IST) - timedelta(seconds=past)
     for k in range(100, 110):
         data._cache[f"optquote:STOCK26NOV{k}CE"] = (old, {"tradingsymbol": f"STOCK26NOV{k}CE"})
         data._optquote_wall[f"STOCK26NOV{k}CE"] = wall

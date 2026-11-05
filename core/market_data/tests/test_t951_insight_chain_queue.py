@@ -154,7 +154,7 @@ def test_a_failed_rebuild_is_reported_and_an_old_chain_fails_closed(setup):
         await data._refresh_tasks["chain:NIFTY:"]
         after = await router.option_chain("NIFTY")
         calls = kite.option_quote_calls
-        clock.t += chain_mod.CHAIN_SERVE_STALE                  # now too old to serve: the read waits and fails
+        clock.t += chain_mod.LIVE_MAX_AGE_SECONDS               # past the live limit (T-2932): the read waits, fails
         with pytest.raises(KiteError):
             await router.option_chain("NIFTY")
         return served, after, calls
