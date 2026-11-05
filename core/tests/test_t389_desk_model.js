@@ -411,7 +411,9 @@ test('T-1572 backtestHoldLine reads backtest_hold.figures (the server shape)', (
   assert.doesNotMatch(line, /not in this answer/);
   assert.match(line, /^STAGED_BREAKDOWN · n 29279 · T1 55% vs break-even 60% · expectancy −₹355\/lot after costs \(stressed −₹420\) · as of 2026-10-22$/);
   // the old top-level keys still read (older stored events)
-  assert.match(M.backtestHoldLine({payload: {backtest_hold: {family: 'X', n: 12, t1_rate: 0.5, break_even_rate: 0.4, expectancy_after_costs: 10, stressed: 5, as_of: '2026-10-01'}}}), /^X · n 12 · T1 50% vs break-even 40%/);
+  assert.match(M.backtestHoldLine({payload: {backtest_hold: {family: 'X', n: 120, t1_rate: 0.5, break_even_rate: 0.4, expectancy_after_costs: 10, stressed: 5, as_of: '2026-10-01'}}}), /^X · n 120 · T1 50% vs break-even 40%/);
+  // T-2887: below the small-sample floor the line says so, never a rate or rupees as fact
+  assert.match(M.backtestHoldLine({payload: {backtest_hold: {family: 'X', n: 12, t1_rate: 0.5, break_even_rate: 0.4, expectancy_after_costs: 10, stressed: 5, as_of: '2026-10-01'}}}), /^X · too few trades to judge \(n=12\)/);
   // no figures anywhere: says so with the reason (T-2229: in plain words)
   assert.match(M.backtestHoldLine({payload: {backtest_hold: {family: 'Y', code: 'NO_CELL', figures: {}}}}), /^Y · backtest numbers not in this answer \(no cell\)$/);
 });
