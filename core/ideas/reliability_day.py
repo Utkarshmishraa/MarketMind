@@ -410,15 +410,17 @@ def _pct(values: list[float], q: float) -> float | None:
 
 def http_rows(conn: sqlite3.Connection, lo: datetime, hi: datetime) -> list[tuple[str, str, float]]:
     """(timestamp, service, ms) of the services' timed GET/HEAD answers in [lo, hi): no stream, no expected-unavailable
-    answer, no /health probe (the same rows page_timing.api_rows_since judges)."""
+    answer, no /health probe, no start-up warm read (T-2985: the same rows page_timing.api_rows_since judges)."""
     from ideas.ops_board import _stamp
+    from shared.observability.client import STARTUP_WARM_CALLER
     sql = ("SELECT timestamp, service, json_extract(payload,'$.data.duration_ms'), "
            "COALESCE(json_extract(payload,'$.data.route'), json_extract(payload,'$.data.path')) "
            "FROM operational_events{idx} WHERE event='http_request' AND timestamp >= ? AND timestamp < ? "
            "AND service != 'CLIENT' AND json_extract(payload,'$.data.method') IN ('GET','HEAD') "
            "AND COALESCE(json_extract(payload,'$.data.streaming'),0) IN (0,'false') "
-           "AND json_extract(payload,'$.data.unavailable') IS NULL ORDER BY timestamp DESC LIMIT ?")
-    args = (_stamp(lo), _stamp(hi), MAX_HTTP_ROWS)
+           "AND json_extract(payload,'$.data.unavailable') IS NULL "
+           "AND COALESCE(json_extract(payload,'$.data.caller'),'') != ? ORDER BY timestamp DESC LIMIT ?")
+    args = (_stamp(lo), _stamp(hi), STARTUP_WARM_CALLER, MAX_HTTP_ROWS)
     try:
         raw = conn.execute(sql.format(idx=" INDEXED BY operational_event_time"), args).fetchall()
     except sqlite3.OperationalError as exc:

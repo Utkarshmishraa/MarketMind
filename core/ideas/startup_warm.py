@@ -28,7 +28,9 @@ import time
 from typing import Awaitable, Callable
 
 # (name, path): the Desk / Dashboard page load's reads, exactly as the Desk asks for them (same query, so the same
-# cache key). alerts/history is left out: its loader adds today's IST date, which the page computes.
+# cache key). T-2985 (ideas restart p95 4.7 s; slow list 5 Nov: alerts/history p95 1.5 s, risk-budget 0.6 s): the alert
+# history is warmed too. Its loader adds today's IST date (?date=); without one the route answers today's IST day
+# (alert_history.parse_day), the same day, so the warm makes the day's first sync from the alert service.
 DESK_READS: tuple[tuple[str, str], ...] = (
     ("monitor", "/api/ideas/monitor?mode=live&view=desk"),
     ("ideas", "/api/ideas/list?mode=live&limit=400&session=latest&carry=true"),
@@ -42,6 +44,8 @@ DESK_READS: tuple[tuple[str, str], ...] = (
     # slow list 31 Oct (browser p95 1.4 s, 11-58 ms warm): the Desk's config read was the one Desk source left cold,
     # its first read after a start loading the params, risk and guardrail config and the risk budget on the request path
     ("config", "/api/ideas/list/config"),
+    ("alert_history", "/api/ideas/alerts/history"),
+    ("budget", "/api/ideas/risk-budget"),
 )
 # T-2361 (perf probe 30 Oct 06:01: /backtesting settled 4.1 s; backtest/families 3.5-8.3 s on the first read after a
 # start, 23 ms kept): other pages' slow first reads, exactly as their client asks (core/web/lib/api-client.js). The
@@ -76,12 +80,15 @@ def asgi_getter(app) -> Getter:
     import httpx
 
     from ideas import loopback_url
+    from shared.observability.client import STARTUP_WARM_CALLER
 
     async def get(name: str, path: str) -> int:
         transport = httpx.ASGITransport(app=app)
         # T-2234: through the one client factory (guard T-1381), even for the in-process transport
         async with loopback_url.service_client(None, transport=transport, base_url="http://127.0.0.1") as client:
-            response = await client.get(path, headers={"x-request-id": f"startup-warm-{name}"},
+            # T-2985: tagged as the warm's own read, so the read-time measures leave it out (no user waits for it)
+            response = await client.get(path, headers={"x-request-id": f"startup-warm-{name}",
+                                                       "X-MarketMind-Caller": STARTUP_WARM_CALLER},
                                         timeout=None)
             return response.status_code
     return get
