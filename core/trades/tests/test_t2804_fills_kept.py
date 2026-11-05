@@ -104,14 +104,15 @@ def test_a_carried_leg_says_why_its_entry_fill_cannot_be_listed_and_keeps_its_ca
     read(upstream, tracker, at(D5, 9, 20), [row(65, 519.6, 610.0, overnight=65, close=600.0)], [])
     item = open_item(tracker, at(D5, 9, 20, 5))
     assert item["carried"] or item.get("carried_into") == "2026-11-05"
-    assert item["fills"] is None and item["fill_count"] == 0 and item["fills_reason"] == FILLS_EARLIER_SESSION
+    # the server's store (this mock serves the empty live journal for every session) does not hold the entry either
+    assert item["fills"] is None and item["fill_count"] == 0 and item["fills_reason"].startswith(FILLS_EARLIER_SESSION)
     assert "earlier session" in item["fills_reason"] and "T-" not in item["fills_reason"]
     assert item["pnl_basis"] == fills_basis.BASIS
     # a later read of the same session without the journal keeps the carried leg's figures (old: estimate)
     read(upstream, tracker, at(D5, 9, 30), [row(65, 519.6, 615.0, overnight=65, close=600.0)], None)
     item = open_item(tracker, at(D5, 9, 30, 5))
     assert item["pnl_basis"] == fills_basis.BASIS and item["unrealised"] == round((615.0 - 519.6) * 65, 2)
-    assert item["fills_reason"] == FILLS_EARLIER_SESSION
+    assert item["fills_reason"].startswith(FILLS_EARLIER_SESSION)
 
 
 def test_leg_from_stored_refuses_another_session_or_side():

@@ -614,9 +614,12 @@ export function fillsTable(p = {}) {
     return {available: false, rows: [], count: null,
       text: unavailableText(p.fills_reason || 'your trade record has the leg totals, not each fill')};
   }
-  const rows = p.fills.map((f, i) => ({key: `${f.trade_id ?? 'fill'}-${i}`, time: istHMS(f.time) || DASH, side: f.side || DASH,
+  // T-2809: a carried leg's entry fills of an earlier session carry that session: shown with its date
+  const rows = p.fills.map((f, i) => ({key: `${f.trade_id ?? 'fill'}-${i}`,
+    time: (f.carried && istDate(f.time) ? `${istDate(f.time)} ` : '') + (istHMS(f.time) || DASH), side: f.side || DASH,
     qty: isNum(f.qty) ? fmtInt(f.qty) : DASH, price: fixed(f.price), tradeId: f.trade_id ?? DASH, orderId: f.order_id ?? DASH,
-    effect: f.effect === 'OPEN' ? 'entry' : f.effect === 'CLOSE' ? 'exit' : DASH}));
+    effect: f.effect === 'OPEN' ? (f.carried ? `entry (${f.session ? istDate(`${f.session}T12:00:00+05:30`) : 'earlier'} session)` : 'entry')
+      : f.effect === 'CLOSE' ? 'exit' : DASH}));
   const count = isNum(p.fill_count) ? Number(p.fill_count) : rows.length;
   return {available: true, rows, count, text: `${fmtInt(count)} Kite fill${count === 1 ? '' : 's'} (from your trade record, the same fills as the leg figures)`};
 }

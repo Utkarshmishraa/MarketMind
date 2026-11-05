@@ -695,6 +695,12 @@ describe('Kite fills table and exit source from the Tracker (T-391.BE1, T-391.BE
     // a payload that says why there are no fills shows that reason
     expect(fillsTable({ fills: null, fills_reason: 'fills not stored for this leg' }).text).toMatch(/Not available: fills not stored for this leg/);
   });
+  it('T-2809: a carried leg lists its entry fill of an earlier session with that session date', () => {
+    const carried = { time: '2026-11-03T08:12:13+00:00', side: 'BUY', qty: 65, price: 66.2, trade_id: 'T9', order_id: 'O9',
+      effect: 'OPEN', session: '2026-11-03', carried: true };
+    const ft = fillsTable({ fills: [carried, FILLS[1]], fill_count: 2 });
+    expect(ft.rows.map(r => [r.time, r.effect])).toEqual([['3 Nov 13:42:13', 'entry (3 Nov session)'], ['10:40:05', 'exit']]);
+  });
   it('exit source: broker square-off is stated with its charge; your order drops the "possibly"; UNKNOWN keeps it with the reason', () => {
     const broker = { ...late, exit_source: 'BROKER_MIS_SQUARE_OFF', square_off_charge: { total: 59, orders: 1, rupees_per_order: 50, gst_pct: 18 } };
     expect(squareOffFact(broker, config)).toBe('Exit by broker MIS square-off (Kite order placed by someone other than your account) · square-off charge ₹59.00 (1 order × ₹50 + 18% GST, broker_rules.yaml) is in the net');

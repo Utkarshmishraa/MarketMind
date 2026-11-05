@@ -352,8 +352,13 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   and `net_since_entry_estimate` (entry + exit charges as one order per side); its `pnl` / `unrealised` stay null. A
   read with no fills for a contract (journal not captured yet, or after midnight the new day's empty journal) never
   wipes the fills a leg kept from an earlier read of the same session: the leg is rebuilt from them while they add up
-  to Kite's quantity (`leg_from_stored`, T-2804); a leg bought in an earlier session says why its entry fill cannot be
-  listed (Kite `/trades` is today only) in `fills_reason`. The
+  to Kite's quantity (`leg_from_stored`, T-2804). The Tracker's journal read names the broker session
+  (`session_date`, `_journal_day`: after midnight the previous session until Kite resets its book), never the server's
+  calendar day (T-2809). A leg carried from an earlier session is seeded with its own entry fills from the broker
+  service's stored fills (`carried_entries`: net quantity added back over the stored sessions to Kite's overnight
+  quantity proves where the leg started; FIFO remainder, each fill listed with its `session`, carry basis
+  `STORED_SESSION_FILLS_FIFO_V1`); only when the store does not hold them is its entry Kite's average, said in
+  `fills_reason` with the store's reason (Kite `/trades` is today only). The
   open risk at the stops (day block, `/risk-day`) sums each open leg's `risk_now` inputs (since entry, `since_entry` in
   `risk_inputs`), a locked-profit leg counting 0. Personal trades never count in MIA's risk-day state. Kite
   returns only today's orders; older history comes from the daily `trade_journal` capture and a Console tradebook CSV
