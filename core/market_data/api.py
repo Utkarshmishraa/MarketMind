@@ -309,7 +309,9 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     async def market_instruments(exchange: str):
         """Shared daily Kite instrument dump for downstream market-data consumers (T-287)."""
         exchange = exchange.upper()
-        if exchange not in {"NSE", "NFO", "BSE", "BFO"}:
+        # 5 Nov evening: NSEIX (GIFT NIFTY's exchange, config/gift_nifty.yaml instrument.exchange) too: the GIFT gap
+        # study (backtest.tools.gift_gap_study fetch) resolves the contract through this route and got 409
+        if exchange not in {"NSE", "NFO", "BSE", "BFO", "NSEIX"}:
             raise KiteError("Unsupported instrument exchange", "UNSUPPORTED")
         return {"exchange": exchange, "instruments": await data.kite.instruments(exchange),
                 "provider": "KITE", "mode": "MONITOR_ONLY"}
