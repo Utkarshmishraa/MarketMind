@@ -74,3 +74,21 @@ def test_a_served_card_carries_its_status_and_nothing_else_changes(tmp_path, cel
     assert "406 past trades" in lines["Expected after costs"]
     assert lines["Wins vs break-even"] == "break-even needs 71% wins; this cell wins 59%"
     assert item["approval"]["state"] == "OVERRIDE"   # display only: the held card's approval path is unchanged
+
+
+def test_t2887_a_cell_below_the_reporting_floor_says_too_few_trades_not_its_figures():
+    # live 5 Nov MUTHOOTFIN 2850 CE: "₹2,062 per lot (1 past trades)" and "this cell wins 0%" stated as fact
+    one = {"verdict": "HOLD", "code": "LOW_T1_RATE", "reason": "T1 rate 0 < 0.6", "layer": "REAL_OPTION|minute",
+           "expectancy": 2062.0, "n": 1, "t1_rate": 0.0, "break_even_t1_rate": 0.48}
+    assert s.min_trades() == 30   # validation.yaml reporting.min_n, the one floor (T-935 / FT-42)
+    block = s.idea_status(one, SIZING, 2.0)
+    lines = {line["k"]: line["v"] for line in block["lines"]}
+    assert lines["Expected after costs"] == "too few trades to judge (n=1), minimum 30; real option prices"
+    assert lines["Wins vs break-even"] == ("too few trades to judge (n=1): break-even needs 48% wins; the cell's own "
+                                           "rate is not shown")
+    assert block["reason"] == "too few trades to judge (n=1): T1 rate 0 < 0.6"
+    shown = " ".join(line["v"] for line in block["lines"])
+    assert "2,062" not in shown and "wins 0%" not in shown
+    losing = s.status_of({**one, "expectancy": -500.0, "n": 29})
+    assert losing == (s.SKIP, "too few trades to judge (n=29): T1 rate 0 < 0.6")
+    assert "past trades" in s.expected_fact({**one, "n": 30})   # at the floor the figure is shown
