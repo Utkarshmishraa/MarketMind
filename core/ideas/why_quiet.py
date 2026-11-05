@@ -87,12 +87,22 @@ def summarize(ideas: list[dict], notify: list[dict], gates: dict[str, dict],
               holds: dict[str, str] | None = None) -> list[dict]:
     """Pure: one row per family from the session's ideas, notify-log rows and latest gate per family (tested).
     T-2401: ``holds`` ({idea_id: reason}, ``card_holds``): an idea routed to the inbox whose card was held (side cap,
-    regime, backtest, liquidity, quote) counts as held back by that reason, not as alerted."""
+    regime, backtest, liquidity, quote) counts as held back by that reason, not as alerted.
+    T-2913 (owner 5 Nov 12:40: INTRADAY_BREAKOUT 37 ideas vs 63 held back): 'ideas' counts the STORED ideas, but a
+    candidate held back before it was stored (a duplicate option, attached to a live idea) is only in the notify log, so
+    the row did not add up. ``setups`` = every candidate seen (stored ideas and notify-log ids, once each) and
+    ``waiting`` = the stored ideas with no entry event yet, so every row reconciles: setups = alerted + held + waiting,
+    and the held_by reasons sum to held. 'ideas' keeps its meaning (served shape: fields added, none renamed)."""
     holds = holds or {}
     fams: dict[str, dict] = {}
-    for idea in ideas:
-        f = fams.setdefault(idea["family"] or "UNKNOWN", {"family": idea["family"] or "UNKNOWN", "ideas": 0, "alerted": 0,
-                                                        "held": 0, "held_by": {}, "last_idea_at": None})
+    seen: dict[str, set] = {}   # T-2913: every candidate id of a family (stored ideas and notify-log ids)
+
+    def family_row(name: str) -> dict:
+        return fams.setdefault(name, {"family": name, "ideas": 0, "alerted": 0, "held": 0, "held_by": {},
+                                      "last_idea_at": None})
+    for n, idea in enumerate(ideas):
+        f = family_row(idea["family"] or "UNKNOWN")
+        seen.setdefault(f["family"], set()).add(idea.get("idea_id") or f"idea{n}")
         f["ideas"] += 1
         at = idea.get("entry_at")
         if at and (f["last_idea_at"] is None or at > f["last_idea_at"]):
@@ -110,7 +120,8 @@ def summarize(ideas: list[dict], notify: list[dict], gates: dict[str, dict],
     for (family, idea_id), state in per_idea.items():
         if state["shown"] and idea_id in holds:   # T-2401: routed, but its card was held
             state.update(shown=False, reason=holds[idea_id])
-        f = fams.setdefault(family, {"family": family, "ideas": 0, "alerted": 0, "held": 0, "held_by": {}, "last_idea_at": None})
+        f = family_row(family)
+        seen.setdefault(family, set()).add(idea_id)
         if state["shown"]:
             f["alerted"] += 1
         else:
@@ -118,6 +129,8 @@ def summarize(ideas: list[dict], notify: list[dict], gates: dict[str, dict],
             f["held_by"][state["reason"]] = f["held_by"].get(state["reason"], 0) + 1
     rows = []
     for name, f in sorted(fams.items()):
+        f["setups"] = len(seen.get(name, ()))
+        f["waiting"] = f["setups"] - f["alerted"] - f["held"]   # stored, no entry event yet (not at an entry)
         gate = gates.get(name)
         held = ", ".join(f"{n} {REASON_WORDS.get(r, r.replace('_', ' '))}" for r, n in
                          sorted(f["held_by"].items(), key=lambda kv: -kv[1]))
