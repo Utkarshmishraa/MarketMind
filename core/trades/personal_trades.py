@@ -297,6 +297,24 @@ def _closed_words(session: str) -> str:
     return f"Closed · {date.fromisoformat(session).strftime('%d %b').lstrip('0')}"
 
 
+def price_session(now: datetime, today: str, cfg: PersonalConfig) -> str:
+    """T-2854 (live 5 Nov before the open: "Closed · 5 Nov", tooltip "prices: Thu 5 Nov close" before 5 Nov traded):
+    the session whose close the off-market prices are. Before ``today``'s continuous open (pre-open included) that is
+    the previous session (shared.session.previous_session); from the open on it is ``today``. A day with no session
+    (holiday, weekend) or no readable schedule: the previous session before it, else ``today`` as before."""
+    sched = tracker_schedule(cfg)
+    if sched is None:
+        return today
+    day = date.fromisoformat(today)
+    try:
+        opens = shared.session.session_open_at(day, "FO", sched)
+    except Exception:  # noqa: BLE001 - no era for the day: the label keeps the calendar date
+        opens = None
+    if opens is not None and now.astimezone(IST) >= opens:
+        return today
+    return shared.session.previous_session(day, schedule=sched).isoformat()
+
+
 def positions_final_at(now: datetime, cfg: PersonalConfig) -> datetime | None:
     """When the account's positions stopped changing in this quiet spell: the end of that day's last trading phase
     (the CM post-close session) plus the bar settle (shared.session.bars_final_at, day bars). None: prices can move
@@ -2924,9 +2942,10 @@ class PersonalTracker(LivePriceMixin):
             # "traded 15:29" for a stream tick), in the tooltip only (owner 5 Nov: a card shows a time only when stale)
             oldest = min(((_parse(p.get("price_at")), p.get("source")) for _, p in priced if p.get("price_at")),
                          default=(None, None), key=lambda t: t[0])
-            out.update(stale=False, state="MARKET_CLOSED", label=_closed_words(today),
-                       price_basis=session_close_words(today),
-                       price_time=price_time_words(today, *oldest) if priced else None)
+            closed = price_session(now, today, self.cfg)   # T-2854: before the open, the previous session's close
+            out.update(stale=False, state="MARKET_CLOSED", label=_closed_words(closed),
+                       price_basis=session_close_words(closed),
+                       price_time=price_time_words(closed, *oldest) if priced else None)
         else:
             out.update(stale=False, state="SESSION_UNKNOWN", label=f"market session unknown ({market})")
         if out["legs"] == 0 and out["value"] is not None:
