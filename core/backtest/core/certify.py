@@ -84,6 +84,18 @@ def benjamini_hochberg(p_values: dict[Any, float | None], q: float) -> set:
     return {key for key, _ in ordered[:cutoff]} if cutoff > 0 else set()
 
 
+def bh_adjusted(p_values: dict[Any, float | None]) -> dict[Any, float]:
+    """Benjamini-Hochberg adjusted p-values (q-values): key -> min over ranks j >= i of min(1, m p_(j) / j), so a key
+    is significant at ``q`` exactly when :func:`benjamini_hochberg` keeps it. A missing p counts as 1.0 and as a test."""
+    ordered = sorted(p_values.items(), key=lambda kv: (1.0 if kv[1] is None else kv[1], str(kv[0])))
+    m, out, running = len(ordered), {}, 1.0
+    for rank in range(m, 0, -1):
+        key, p = ordered[rank - 1]
+        running = min(running, min(1.0, (1.0 if p is None else p) * m / rank))
+        out[key] = round(running, 6)
+    return out
+
+
 def candidate_cells(trades: list[dict], gate: dict, library: dict) -> dict[tuple, list[dict]]:
     """T-1584: (family, side, ALL_MARKETS, layer) -> trades, for the deciding layer of each kind
     (``backtest_gate.layers``): every market type the family's class is eligible in, pooled (a trade of an ineligible

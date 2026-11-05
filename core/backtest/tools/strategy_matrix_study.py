@@ -660,8 +660,11 @@ class Trade:
     legs: list              # [(units, i_entry, entry, i_exit, exit, exit_at_open)]
 
 
-def walk(d: Data, sig: Signal, v: Variant, p: dict, times: dict) -> Trade | None:
-    """One position from a signal: next 5m open entry, clipped stop, target, plan/swing exit, R2/R5 rules."""
+def walk(d: Data, sig: Signal, v: Variant, p: dict, times: dict, manage: dict | None = None) -> Trade | None:
+    """One position from a signal: next 5m open entry, clipped stop, target, plan/swing exit, R2/R5 rules.
+    ``manage`` (T-2954, optional): ``trail_step_r`` = a stepped trail on completed 5-minute closes (best close >= n
+    steps -> stop at entry + (n - 1) steps from the next bar, never lowered); ``partial_at_r`` / ``partial_frac`` =
+    book that fraction at +partial_at_r R (stop first on the same bar), then the rest trails from the entry price."""
     j = sig.i + 1
     if j >= len(d.ts):
         return None
@@ -683,12 +686,18 @@ def walk(d: Data, sig: Signal, v: Variant, p: dict, times: dict) -> Trade | None
     add = None            # (i_entry, price)
     best = entry
     legs_stop = stop
+    m = manage or {}
+    step, part_r, part_frac = m.get("trail_step_r"), m.get("partial_at_r"), m.get("partial_frac", 0.5)
+    part = None           # the booked partial leg
+    trailing = step is not None and part_r is None
+    best_close = 0.0
 
     def finish(i, price, at_open, outcome):
-        legs = [(1, j, entry, i, price, at_open)]
+        rest = 1 - part[0] if part else 1
+        legs = [(rest, j, entry, i, price, at_open)] + ([part] if part else [])
         if add is not None and add[0] <= i:
             legs.append((1, add[0], add[1], i, price, at_open))
-        r = side * (price - entry) / risk
+        r = sum(u * side * (px - entry) / risk for u, ie, _, _, px, _ in legs if ie == j)
         return Trade(d.days[k0].isoformat(), side, j, entry, stop, risk, i, price, at_open, outcome, round(r, 4),
                      round(fav, 4), round(adv, 4), legs)
 
@@ -707,6 +716,18 @@ def walk(d: Data, sig: Signal, v: Variant, p: dict, times: dict) -> Trade | None
             fav = max(fav, min(up, p["target_r"]))
             return finish(i, legs_stop, False, "STOP")
         fav, adv = max(fav, up), max(adv, down)
+        if part_r is not None and part is None and ((h >= entry + side * part_r * risk) if side == 1
+                                                    else (l <= entry - part_r * risk)):
+            level = entry + side * part_r * risk
+            part = (part_frac, j, entry, i, max(level, o) if side == 1 else min(level, o), False)
+            trailing = True
+            legs_stop = max(legs_stop, entry) if side == 1 else min(legs_stop, entry)   # from the next bar
+        if trailing and step:
+            best_close = max(best_close, side * (c - entry) / risk)
+            n = math.floor(best_close / step + 1e-9)
+            if n >= 1:
+                level = entry + side * (n - 1) * step * risk
+                legs_stop = max(legs_stop, level) if side == 1 else min(legs_stop, level)
         held = d.ts[i] + STEP - d.ts[j]
         if target is not None and held >= hold and ((h >= target) if side == 1 else (l <= target)):
             price = max(target, o) if side == 1 else min(target, o)
@@ -757,10 +778,9 @@ class Pricer:
             return None
         step = self.e.strike_step(self.u, session, ref, spot, self.ctx.model)[0]
         sign = 1 if side == "CE" else -1
-        if vehicle == "ITM05":
-            strike = atm_strike(spot * (1 - sign * 0.005), step)
-        elif vehicle == "OTM05":
-            strike = atm_strike(spot * (1 + sign * 0.005), step)
+        if vehicle[:3] in ("ITM", "OTM"):                       # ITM05 / OTM05 / ITM10: tenths of a percent of spot
+            pct = int(vehicle[3:]) / 1000
+            strike = atm_strike(spot * (1 - sign * pct if vehicle[:3] == "ITM" else 1 + sign * pct), step)
         elif vehicle == "FLOOR":
             strike = math.floor(spot / step) * step if side == "CE" else math.ceil(spot / step) * step
         else:
@@ -998,7 +1018,7 @@ def tf_key(text: str) -> str:
 
 
 def walk_rows(d: Data, v: Variant, sigs: list[Signal], p: dict, times: dict, pricer: Pricer,
-              extend=None) -> list[dict]:
+              extend=None, manage: dict | None = None) -> list[dict]:
     """The labelled trades of one variant's signals: one position at a time, intraday signals inside the plan window
     (the first of a session), each walked on 5-minute bars and priced as the MODELLED option. ``extend`` (optional,
     T-2737 winner carry) maps a finished Trade to the Trade actually held (e.g. kept overnight)."""
@@ -1013,7 +1033,7 @@ def walk_rows(d: Data, v: Variant, sigs: list[Signal], p: dict, times: dict, pri
                 continue
         elif sig.i <= busy_until:
             continue
-        t = walk(d, sig, v, p, times)
+        t = walk(d, sig, v, p, times, manage)
         if t is None:
             continue
         if extend is not None:
@@ -1026,7 +1046,7 @@ def walk_rows(d: Data, v: Variant, sigs: list[Signal], p: dict, times: dict, pri
         rows.append({"session": t.session, "side": "CE" if t.side == 1 else "PE",
                      "entry_at": d.ts[t.i_entry].isoformat(),
                      "exit_at": at_of(d, t.i_exit, t.exit_at_open).isoformat(), "outcome": t.outcome,
-                     "underlying_r": t.r, "mfe_r": t.mfe_r, "mae_r": t.mae_r, "adds": len(t.legs) - 1, **priced})
+                     "underlying_r": t.r, "mfe_r": t.mfe_r, "mae_r": t.mae_r, "adds": sum(1 for x in t.legs if x[1] != t.i_entry), **priced})
     return rows
 
 
