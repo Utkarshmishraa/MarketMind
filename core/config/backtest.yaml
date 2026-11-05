@@ -142,9 +142,10 @@ engine:
       ratio_floor: 0.8
       ratio_cap: 2.5
     # T-2735 point 5 (owner 2 Nov 2026; diagnosis stage 1 survivorship): a MODELLED session is replayed only when the
-    # underlying was derivatives-eligible at its open (engine.fo_member). Indices: from these dates (UNVALIDATED: the
-    # launch circulars were not read here; dates as NSE's product pages state them: NIFTY index options 4 Jun 2001,
-    # BANKNIFTY 13 Jun 2005, FINNIFTY 11 Jan 2021, MIDCPNIFTY 24 Jan 2022, NIFTYNXT50 24 Apr 2024). Stocks: the NFO
+    # underlying was derivatives-eligible at its open (engine.fo_member). Indices: from these dates, each row with its
+    # NSE launch circular (T-2758, read 5 Nov 2026) except NIFTY (index options 4 Jun 2001 as NSE's product pages state
+    # it; the 2001 press release PDF has no readable text; any date before the first cached session, 17 Oct 2016,
+    # replays the same). Stocks: the NFO
     # catalogue snapshot in force at the open (snapshots start 14 Oct 2026). Stock F&O eligibility changes by SEBI's
     # entry/exit criteria (SEBI/HO/MRD/MRD-PoD-2/P/CIR/2024/116, 30 Aug 2024), so today's list is never used for an
     # earlier date: missing_history exclude records those sessions NOT_EVALUATED (NO_POINT_IN_TIME_FO_LIST). The fix is
@@ -154,10 +155,10 @@ engine:
       missing_history: exclude
       index_since:
         NIFTY: {from: "2001-06-04", status: UNVALIDATED}
-        BANKNIFTY: {from: "2005-06-13", status: UNVALIDATED}
-        FINNIFTY: {from: "2021-01-11", status: UNVALIDATED}
-        MIDCPNIFTY: {from: "2022-01-24", status: UNVALIDATED}
-        NIFTYNXT50: {from: "2024-04-24", status: UNVALIDATED}
+        BANKNIFTY: {from: "2005-06-13", status: VALIDATED, source: {url: "https://nsearchives.nseindia.com/content/circulars/faop6245.htm", title: "NSE/F&O/120/2005 (10 Jun 2005): Introduction of futures and options contracts on BANKNIFTY, available for trading from June 13, 2005", retrieved: "2026-11-05"}}
+        FINNIFTY: {from: "2021-01-11", status: VALIDATED, source: {url: "https://nsearchives.nseindia.com/content/circulars/FAOP46924.pdf", title: "NSE/FAOP/46924 (6 Jan 2021): F&O on Nifty Financial Services Index (NSE/FAOP/46603, 10 Dec 2020) w.e.f. January 11, 2021, symbol FINNIFTY", retrieved: "2026-11-05"}}
+        MIDCPNIFTY: {from: "2022-01-24", status: VALIDATED, source: {url: "https://nsearchives.nseindia.com/content/circulars/FAOP50968.pdf", title: "NSE/FAOP/50968 (10 Jan 2022): Introduction of F&O contracts on Nifty Midcap Select Index w.e.f. January 24, 2022", retrieved: "2026-11-05"}}
+        NIFTYNXT50: {from: "2024-04-24", status: VALIDATED, source: {url: "https://nsearchives.nseindia.com/content/circulars/FAOP61629.pdf", title: "NSE/FAOP/61629 (18 Apr 2024): Introduction of F&O contracts on Nifty Next 50 Index w.e.f. April 24, 2024", retrieved: "2026-11-05"}}
     # Modelled contract calendar (weekday 0 = Monday). The default rule for every underlying without its own
     # expiry_calendar row (NIFTY and every stock): Thursday, Tuesday for contracts expiring on or after 1 Sep 2025
     # (NSE/FAOP/68747, 25 Jun 2025, read in the NSE PDF 30 Oct 2026, T-2496). The rule is chosen by the contract's
@@ -170,13 +171,18 @@ engine:
     # Weekly expiries only inside these dated ranges (T-225); outside them, and for every other underlying, the
     # monthly expiry only. Last weeklies (T-2496): BANKNIFTY 13 Nov, MIDCPNIFTY 18 Nov, FINNIFTY 19 Nov 2024
     # (NSE/FAOP/64506, 10 Oct 2024, https://archives.nseindia.com/content/circulars/FAOP64506.pdf, retrieved
-    # 2026-10-30). NIFTY weeklies: NSE/FAOP/39675 (18 Dec 2018) introduced them; the 11 Feb 2019 start and the other
-    # launch dates (BANKNIFTY 2016, FINNIFTY 2021, MIDCPNIFTY 2023) are UNVALIDATED (launch circulars not read).
+    # 2026-10-30). NIFTY weeklies: NSE/FAOP/39675 (18 Dec 2018) introduced them; the 11 Feb 2019 start and BANKNIFTY's
+    # 2016 start are UNVALIDATED (launch circulars not read). T-2758 (read 5 Nov 2026): FINNIFTY ("7 serial weekly
+    # excluding the monthly expiry", NSE/FAOP/46924, 6 Jan 2021, nsearchives.nseindia.com/content/circulars/
+    # FAOP46924.pdf) and MIDCPNIFTY ("7 serial weekly contracts", NSE/FAOP/50968, 10 Jan 2022, .../FAOP50968.pdf) had
+    # weeklies from their launch; MIDCPNIFTY's never stopped before Nov 2024 (NSE/FAOP/54335, 7 Nov 2022,
+    # archives.nseindia.com/content/circulars/FAOP54335.pdf: 7 -> 4 weeklies from 7 Dec 2022, existing ones kept; the
+    # old start 24 Apr 2023 had no source).
     weekly_expiries:
       NIFTY: [{from: "2019-02-11", to: null}]
       BANKNIFTY: [{from: "2016-05-27", to: "2024-11-13"}]
       FINNIFTY: [{from: "2021-01-11", to: "2024-11-19"}]
-      MIDCPNIFTY: [{from: "2023-04-24", to: "2024-11-18"}]
+      MIDCPNIFTY: [{from: "2022-01-24", to: "2024-11-18"}]
     # Synthetic MODELLED strike grid for an underlying without strike_steps: percentage of the previous close, scaled
     # to the session open. A proxy, not a claim about the historical listed strike grid.
     fallback_strike_step_pct: 1.0
@@ -202,10 +208,10 @@ engine:
           - {from: "2025-09-01", weekday: 1, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP68747.pdf", title: "NSE/FAOP/68747 (25 Jun 2025): NSE expiries on Tuesday for contracts expiring on or after 1 Sep 2025", retrieved: "2026-10-30"}}
       FINNIFTY:
         weekly:
-          - {from: "2000-01-01", weekday: 3, status: UNVALIDATED, reason: "Thursday at the Jan 2021 launch: launch circular not read"}
+          - {from: "2000-01-01", weekday: 3, status: VALIDATED, source: {url: "https://nsearchives.nseindia.com/content/circulars/FAOP46924.pdf", title: "NSE/FAOP/46924 (6 Jan 2021) annexure: FINNIFTY expiry Thursday of the expiring week (weekly), last Thursday of the month (monthly)", retrieved: "2026-11-05"}}
           - {from: "2021-10-15", weekday: 1, status: UNVALIDATED, reason: "NSE/FAOP/49595 (15 Sep 2021) moved FINNIFTY to Tuesday; its PDF is a scanned image, so the effective date (after the 14 Oct 2021 expiry) is from a secondary source"}
         monthly:
-          - {from: "2000-01-01", weekday: 3, status: UNVALIDATED, reason: "as the weekly row"}
+          - {from: "2000-01-01", weekday: 3, status: VALIDATED, source: {url: "https://nsearchives.nseindia.com/content/circulars/FAOP46924.pdf", title: "NSE/FAOP/46924 (6 Jan 2021) annexure: FINNIFTY monthly expiry last Thursday of the expiry month", retrieved: "2026-11-05"}}
           - {from: "2021-11-01", weekday: 1, status: UNVALIDATED, reason: "NSE/FAOP/49595 body unreadable (scanned); first Tuesday monthly assumed Nov 2021"}
           - {from: "2025-01-01", weekday: 3, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP65336.pdf", title: "NSE/FAOP/65336 (29 Nov 2024): monthly expiry back to the last Thursday from 1 Jan 2025 EOD", retrieved: "2026-10-30"}}
           - {from: "2025-09-01", weekday: 1, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP68747.pdf", title: "NSE/FAOP/68747 (25 Jun 2025): Tuesday expiries from 1 Sep 2025", retrieved: "2026-10-30"}}
