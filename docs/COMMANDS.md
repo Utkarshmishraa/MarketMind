@@ -433,7 +433,7 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --
   results stale until this rebuild.
 - T-2735 / T-2647 option pricing benchmark (modelled vs recorded Kite premiums: every recorded contract by moneyness,
   days to expiry and index/stock, the REAL_OPTION trades' return error, and whether the model flips a family's
-  after-cost sign; read-only on the cache, ~2 h on the full cache):
+  after-cost sign; read-only on the cache, 34 min on the 5 Nov cache):
   `python -m backtest.tools.iv_benchmark --trades <trades.jsonl> --root <data root> --out <file.json> [--text <file.txt> --header <method.txt>]`.
   T-2736 pre-registered study (development folds; `--holdout` scores the holdout ONCE per pre-registration):
   `python -m backtest.tools.preregistered_study --prereg backtest/studies/t2736_preregistration.json --trades NAME=FILE ... --out <dir>`.
