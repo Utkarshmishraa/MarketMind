@@ -125,6 +125,20 @@ def default_source(store) -> Callable[[str], list[dict]]:
     return collect
 
 
+def default_states(store) -> Callable[[str], dict[str, dict]]:
+    """T-2695 / T-2958: each history row's state and tier now, from the ONE alert service (alerts.service.firing_states,
+    the state the day's alert list shows). The mirror row keeps what was true when it was first recorded (FIRING, the
+    tier before the held-contract raise); the history read shows the alert's final state instead."""
+    def states(day: str) -> dict[str, dict]:
+        from ideas.alerts import service
+        with store.connect() as conn:
+            return service.firing_states(conn, day)
+    return states
+
+
+TIER_RANK = {"info": 0, "action": 1, "critical": 2}
+
+
 # T-2407 (perf sweep 30 Oct: alerts/history p95 0.76-0.9 s in the session, ~35 ms alone): every GET re-read ALL the
 # day's alerts from the alert service (up to 5000 rows, the held-idea tier rule over their links) and re-inserted each
 # one into the mirror, although a new history row exists only after an alert fired. The mirror is now synced again only
@@ -154,9 +168,10 @@ def _known_ids(conn, event_ids: set[str]) -> set[str]:
 
 class AlertHistory:
     def __init__(self, repo, source: Callable[[str], list[dict]] | None = None, clock=None, config_path: Path | None = None,
-                 monotonic: Callable[[], float] | None = None):
+                 monotonic: Callable[[], float] | None = None, states: Callable[[str], dict[str, dict]] | None = None):
         self.repo = repo
         self.source = source
+        self.states = states                       # T-2695: event id -> the alert service's state and tier now
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._config_path = config_path
         self._ready = False
@@ -292,9 +307,21 @@ class AlertHistory:
                     for key, action in _pairs(c, f"SELECT json_group_array(json_array(alert_key, action)) FROM "
                                                  f"alert_acks WHERE alert_key IN ({q})", chunk):
                         marks.setdefault(key, set()).add("ACKED" if action == "ACK" else "SNOOZED")
+        now_states: dict[str, dict] = {}
+        if self.states is not None:
+            try:
+                now_states = self.states(day)
+            except Exception:   # the stored rows are still returned (their first-recorded state)
+                now_states = {}
         by_tier = {t: 0 for t in TIERS}
         states = {s.lower(): 0 for s in MARK_STATES}
         for r in rows:
+            now_state = now_states.get(r["event_id"])
+            if now_state:   # T-2695: the alert's state now, never the FIRING it had when first recorded
+                r["status"] = now_state.get("status") or r["status"]
+                tier = str(now_state.get("tier") or "").lower()   # T-2958: a raised tier shows; never lowered
+                if TIER_RANK.get(tier, -1) > TIER_RANK.get(r["tier"], 0):
+                    r["tier"] = tier
             got = marks.get(r["event_id"], set())
             for s in MARK_STATES:
                 r[s.lower()] = s in got

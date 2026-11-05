@@ -625,6 +625,48 @@ def read(conn: sqlite3.Connection, *, open_only: bool = True, day: str | None = 
     return [view(r, now) for r in rows]
 
 
+TERMINAL_EVENTS = {RESOLVE: "RESOLVED", "EXPIRED": "EXPIRED"}
+
+
+def firing_states(conn: sqlite3.Connection, day: str, now: datetime | None = None) -> dict[str, dict]:
+    """T-2695: the state and tier of every firing of ``day``'s alerts, keyed like the history rows (the firing's
+    producer ref, and its alert key ``id`` / ``id#n``). The current firing reads as ``read`` shows it (effective state:
+    a due alert is EXPIRED, a dismissed one DISMISSED); an earlier firing of a re-fired alert reads as how it ended
+    before the next firing (RESOLVED / DISMISSED / EXPIRED from its audit events), else the alert's current state.
+    The one state source for the day's alert list and the alert history."""
+    now = now or _now()
+    out: dict[str, dict] = {}
+    refired: dict[str, dict] = {}
+    for a in read(conn, open_only=False, day=day, now=now, limit=5000):
+        cur = {"status": a["state"], "tier": a["tier"]}
+        for key in (a.get("event_id"), a.get("alert_key")):
+            if key:
+                out[key] = cur
+        if int(a.get("fire_no") or 1) > 1:
+            refired[a["alert_id"]] = a
+    ids = sorted(refired)
+    for start in range(0, len(ids), 400):
+        chunk = ids[start:start + 400]
+        events = conn.execute(f"SELECT alert_id, action, producer_ref, reason, severity FROM alert_events WHERE alert_id"
+                              f" IN ({','.join('?' * len(chunk))}) ORDER BY id", chunk).fetchall()
+        firings: dict[str, list[dict]] = {}
+        for aid, action, ref, reason, severity in events:
+            seq = firings.setdefault(aid, [])
+            if action in NOTIFYING:
+                seq.append({"ref": ref, "tier": severity, "status": None})
+            elif action in TERMINAL_EVENTS and seq and seq[-1]["status"] is None:
+                seq[-1]["status"] = DISMISSED if str(reason or "").startswith(DISMISSED) else TERMINAL_EVENTS[action]
+        for aid, seq in firings.items():
+            current = refired[aid]
+            numbered = len(seq) == int(current["fire_no"])   # an alert key names a firing only when none is missing
+            for n, firing in enumerate(seq[:-1], start=1):
+                state = {"status": firing["status"] or current["state"], "tier": firing["tier"] or current["tier"]}
+                for key in (firing["ref"], alert_key(aid, n) if numbered else None):
+                    if key and key not in out:
+                        out[key] = state
+    return out
+
+
 def by_refs(conn: sqlite3.Connection, refs: Iterable[str], now: datetime | None = None) -> dict[str, dict | None]:
     """producer ref -> the decision for it: ``{"decision", "alert": view | None}`` (refs never reported are left out)."""
     refs = sorted({str(r) for r in refs if r})
