@@ -120,7 +120,7 @@ def run(session: date, *, now: datetime | None = None, symbols: tuple[str, ...] 
             warmed = failed = 0
             for contract in picked:
                 for interval in intervals:
-                    reply = client.get(f"{base}/api/market/historical/{contract['token']}/{interval}", params=params)
+                    reply = client.get(market_data_client.historical_url(contract["token"], interval), params=params)
                     if reply.status_code == 200:
                         warmed += 1
                     else:

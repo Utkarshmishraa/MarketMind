@@ -11,7 +11,8 @@ string (a getenv copy, a constant naming it, a warning name), so a new copy cann
 The same for market-data's instrument list: broker, ideas and the shared client each built the URL
 ``/api/market/instruments/{exchange}`` and checked its body (provider KITE, the exchange, a row list) in their own words.
 ``market_data_client.instruments_url`` / ``instrument_rows`` are the one URL and the one body check; any other non-test
-string naming that path fails (market-data itself serves it; ai is its own image without core/shared).
+string naming that path fails (market-data itself serves it; ai is its own image without core/shared). Likewise the
+Kite history read ``/api/market/historical/{token}/{interval}`` (8 hand-built URLs): ``market_data_client.historical_url``.
 
 EXCEPTIONS is SHRINK-ONLY: an entry whose literal is gone fails too (delete it). Never add a file to pass: call
 ``market_data_client.base_url()``. Old code: 14 files outside the owner named it.
@@ -36,19 +37,39 @@ EXCEPTIONS = {
 
 
 INSTRUMENTS_PATH = "/api/market/instruments"
-# market-data serves the route; ai's image holds ai/ only (no core/shared to import), so it keeps its one reader
+HISTORY_PATH = "/api/market/historical/"
+PATHS = (INSTRUMENTS_PATH, HISTORY_PATH)
+# market-data serves both routes; ai's image holds ai/ only (no core/shared to import), so it keeps its one reader
 URL_ALLOWED_DIR, URL_ALLOWED_FILE = "core/market_data/", "ai/src/aiad/news/universe.py"
+# the history URL's shrink-only copies (file -> follow-up), same reasons as EXCEPTIONS
+HISTORY_EXCEPTIONS = {
+    "core/collector/warmup.py": "T-2643 follow-up F1 (collector: market_data_client.historical_url, off-market deploy)",
+    "core/backtest/core/data.py": "T-2643 follow-up F1 (backtest: same change)",
+    "core/backtest/staged_replay.py": "T-2643 follow-up F1 (backtest: same change)",
+}
 
 
-def path_lines(text: str) -> list[int]:
-    """Lines where a string (an f-string part too) names the instrument-list path; docstrings / comments are prose."""
+def path_lines(text: str, paths: tuple[str, ...] = (INSTRUMENTS_PATH,)) -> list[int]:
+    """Lines where a string (an f-string part too) names one of ``paths``; docstrings / comments are prose."""
     try:
         tree = ast.parse(text)
     except SyntaxError:
         return []
     docs = _docstring_ids(tree)
     return sorted({node.lineno for node in ast.walk(tree) if isinstance(node, ast.Constant)
-                   and isinstance(node.value, str) and INSTRUMENTS_PATH in node.value and id(node) not in docs})
+                   and isinstance(node.value, str) and any(p in node.value for p in paths) and id(node) not in docs})
+
+
+def _path_hits(path: str) -> dict[str, list[int]]:
+    out = {}
+    for base in SCAN:
+        for rel, file in _walk(ROOT, base, {".py"}):
+            if "/tests/" in f"/{rel}" or rel in (OWNER, URL_ALLOWED_FILE) or rel.startswith(URL_ALLOWED_DIR):
+                continue
+            lines = path_lines(file.read_text(encoding="utf-8", errors="replace"), (path,))
+            if lines:
+                out[rel] = lines
+    return out
 
 
 def literal_lines(text: str) -> list[int]:
@@ -120,16 +141,18 @@ def test_the_one_rule_reads_the_env_on_every_call(monkeypatch):
 
 
 def test_only_the_owner_builds_the_instrument_list_url():
-    found = []
-    for base in SCAN:
-        for rel, path in _walk(ROOT, base, {".py"}):
-            if "/tests/" in f"/{rel}" or rel in (OWNER, URL_ALLOWED_FILE) or rel.startswith(URL_ALLOWED_DIR):
-                continue
-            lines = path_lines(path.read_text(encoding="utf-8", errors="replace"))
-            if lines:
-                found.append(f"{rel}: lines {lines}")
+    found = [f"{rel}: lines {lines}" for rel, lines in sorted(_path_hits(INSTRUMENTS_PATH).items())]
     assert not found, ("read market-data's instrument list through market_data_client.instruments_url / "
                        "instrument_rows (the one URL and body check, T-2643):\n" + "\n".join(found))
+
+
+def test_only_the_owner_builds_the_history_url():
+    hits = _path_hits(HISTORY_PATH)
+    found = [f"{rel}: lines {lines}" for rel, lines in sorted(hits.items()) if rel not in HISTORY_EXCEPTIONS]
+    assert not found, ("build market-data's history URL with market_data_client.historical_url (T-2643):\n"
+                       + "\n".join(found))
+    gone = [rel for rel in HISTORY_EXCEPTIONS if rel not in hits]
+    assert not gone, f"delete these T-2643 history exceptions (the file no longer builds the URL): {gone}"
 
 
 def test_the_path_scan_sees_f_strings_and_skips_prose():
@@ -140,7 +163,9 @@ A = f"{base}/api/market/instruments/{1}"
 B = "/api/market/instruments/NSE"
 '''
     assert path_lines(source) == [3, 5]
-    assert path_lines((ROOT / OWNER).read_text(encoding="utf-8"))
+    owner = (ROOT / OWNER).read_text(encoding="utf-8")
+    assert path_lines(owner) and path_lines(owner, (HISTORY_PATH,))
+    assert path_lines('x = f"{b}/api/market/historical/{t}/minute"\n', PATHS) == [1]
 
 
 def test_the_one_body_check():

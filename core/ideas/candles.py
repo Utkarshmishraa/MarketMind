@@ -273,7 +273,7 @@ async def fetch_zerodha_candles(
         params["recheck"] = "true"
 
     try:
-        response = await client.get(f"{_insight_data_base()}/api/market/historical/{instrument_token}/{zerodha_interval}",
+        response = await client.get(market_data_client.historical_url(instrument_token, zerodha_interval),
                                     params=params, headers=CALLER_HEADERS)
         if response_session_expired(response):          # Kite 401/403 or the gateway's TOKEN_EXPIRED (T-763)
             raise PermissionError(

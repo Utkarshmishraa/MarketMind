@@ -39,10 +39,15 @@ async def instruments(client: Any, exchange: str) -> list[dict]:
     return instrument_rows(response.json(), exchange)
 
 
+def historical_url(instrument_token: int, interval: str) -> str:
+    """T-2643: the one URL of market-data's Kite history read (the one Kite history gateway, owners.yaml candles)."""
+    return f"{base_url()}/api/market/historical/{int(instrument_token)}/{interval}"
+
+
 async def historical(client: Any, instrument_token: int, interval: str, start: datetime, end: datetime,
                      *, oi: bool = False) -> list[list]:
     response = await client.get(
-        f"{base_url()}/api/market/historical/{int(instrument_token)}/{interval}",
+        historical_url(instrument_token, interval),
         params={"from": start.strftime("%Y-%m-%d %H:%M:%S"), "to": end.strftime("%Y-%m-%d %H:%M:%S"),
                 "oi": oi},
         headers={"X-MarketMind-Caller": "replay-lab"},   # T-1313: market-data records who used the Kite budget
