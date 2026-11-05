@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `d13c987d` | 5 Nov 07:02 IST | deploy/gate of d13c987d (record says deploying) |
-| broker | `d13c987d` | 5 Nov 07:02 IST | deploy/gate of d13c987d (record says deploying) |
+| ai | `d13c987d` | 5 Nov 07:05 IST | deploy/gate of d13c987d, check passed |
+| broker | `d13c987d` | 5 Nov 07:05 IST | deploy/gate of d13c987d, check passed |
 | collector | `27c31858` | 5 Nov 01:18 IST | deploy collector 27c31858, check passed |
-| ideas | `d13c987d` | 5 Nov 07:02 IST | deploy/gate of d13c987d (record says deploying) |
-| jobs | `d13c987d` | 5 Nov 07:02 IST | deploy/gate of d13c987d (record says deploying) |
-| market-data | `d13c987d` | 5 Nov 07:02 IST | deploy/gate of d13c987d (record says deploying) |
-| trades | `d13c987d` | 5 Nov 07:02 IST | deploy/gate of d13c987d (record says deploying) |
-| web | `d13c987d` | 5 Nov 07:02 IST | deploy/gate of d13c987d (record says deploying) |
+| ideas | `e82af034` | 5 Nov 07:09 IST | deploy/gate of e82af034, check passed |
+| jobs | `d13c987d` | 5 Nov 07:05 IST | deploy/gate of d13c987d, check passed |
+| market-data | `d13c987d` | 5 Nov 07:05 IST | deploy/gate of d13c987d, check passed |
+| trades | `e82af034` | 5 Nov 07:10 IST | deploy/gate of e82af034, check passed |
+| web | `e82af034` | 5 Nov 07:11 IST | deploy/gate of e82af034, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 5 Nov 07:11 IST · `e82af034` · deployed (web), check passed · web at e82af034; no ticket names this commit
+- 5 Nov 07:10 IST · `e82af034` · deployed (trades), check passed · trades at e82af034; no ticket names this commit
+- 5 Nov 07:09 IST · `e82af034` · deployed (ideas), check passed · T-2792
+- 5 Nov 07:05 IST · `d13c987d` · deployed, check passed · T-2803, T-2806
 - 5 Nov 05:53 IST · `aef44896` · deployed (web), check passed · web at aef44896; no ticket names this commit
-- 5 Nov 05:52 IST · `aef44896` · deployed (trades), check passed · T-2645, T-2677, T-2791, T-2794, T-2797, T-2798, T-2799, T-2800, T-2804, T-2809
-- 5 Nov 03:50 IST · `70f90995` · deployed, check passed · T-2795
-- 5 Nov 03:40 IST · `1d2d4550` · deployed, check passed · T-2790
-- 5 Nov 03:15 IST · `ff94feb7` · deployed, check passed · every service at ff94feb7; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (78):
@@ -60,7 +60,7 @@
 - T-2075 (in review): Phone: Desk Watching keeps price and state readable
 - T-1547 (in review): Verify by hand in a browser: market-rule sources the automated fetch could not read (BSE notices, SEBI PDF, C…
 
-**In-session checks pending** (137; open tickets whose notes say Monday or in session):
+**In-session checks pending** (138; open tickets whose notes say Monday or in session):
 
 - T-1002 (in review): A background loop that fails continuously raises one clear incident, and warnings show the error type
 - T-1005 (in review): One alert per trade: merge idea and own-position alerts for the same instrument
@@ -87,7 +87,7 @@
 - T-1514 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-1519 (in review): System: a failing service shows what to do and a safe Restart button
 - T-1552 (in review): Stage 3: lease idea/position option contracts into the stream so their minute bars come from the engine
-- … and 112 more (Development page)
+- … and 113 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
