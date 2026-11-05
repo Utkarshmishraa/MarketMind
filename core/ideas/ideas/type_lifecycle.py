@@ -2,7 +2,8 @@
 paper ledger keys it: paper_scores.type_key), computed only from facts that already exist:
 
 * backtest evidence: the nightly backtest's family rows (ideas/backtest_summary: trades per family x gate side and the
-  holdout certification). An option-buy type reads the family's CE / PE rows, an equity type its own side's row; an
+  holdout certification; T-2901: a family with no development-session trade, as the INTRADAY option families, gives a
+  RECENT_ONLY row of its last 60 tested sessions instead, judged against the certification minimum). An option-buy type reads the family's CE / PE rows, an equity type its own side's row; an
   option-sell type has no backtest model, so it has no backtest evidence;
 * the paper record: paper_scores.type_records (T-2688: LIVE-DATA PAPER OUTCOME rows only, never a MODELLED one);
 * the proven rule: card_readiness.type_proof (T-2878, owner 5 Nov 2026: the ONE proof verdict; never a second copy).
@@ -25,6 +26,9 @@ from __future__ import annotations
 RESEARCH, BACKTESTED, PAPER_TESTING, PROVEN, READY = (
     "RESEARCH", "BACKTESTED", "PAPER TESTING", "PROVEN", "READY FOR USER REVIEW")
 WATCH = "WATCH"
+# T-2901: a family row from the last run's recent sessions only (ideas/backtest_summary.recent_only_rows): the family
+# has no development-session trade, so its figure is holdout-only and is judged against the certification minimum
+RECENT_ONLY = "RECENT_ONLY"
 LADDER = (RESEARCH, BACKTESTED, PAPER_TESTING, PROVEN, READY)
 STATES = LADDER + (WATCH,)
 OPTION_GATE_SIDES = ("CE", "PE")
@@ -48,13 +52,19 @@ def backtest_evidence(key: tuple, families: list[dict]) -> dict | None:
     rows = [f for f in families if type_of_backtest_row(f) == tuple(key) and int(f.get("trades") or 0) > 0]
     if not rows:
         return None
+    long_run = [f for f in rows if f.get("basis") != RECENT_ONLY]
+    rows = long_run or rows   # T-2901: a long-run row wins; recent-only rows stand in only when none exists
     priced = [f for f in rows if f.get("expectancy_rs") is not None]
     weight = sum(int(f["trades"]) for f in priced)
-    return {"trades": sum(int(f["trades"]) for f in rows),
-            "expectancy_rs": (round(sum(float(f["expectancy_rs"]) * int(f["trades"]) for f in priced) / weight, 2)
-                              if weight else None),
-            "certified": any(f.get("certification") == "CERTIFIED" for f in rows),
-            "approved": any(f.get("approval") == "APPROVED" for f in rows)}
+    out = {"trades": sum(int(f["trades"]) for f in rows),
+           "expectancy_rs": (round(sum(float(f["expectancy_rs"]) * int(f["trades"]) for f in priced) / weight, 2)
+                             if weight else None),
+           "certified": any(f.get("certification") == "CERTIFIED" for f in rows),
+           "approved": any(f.get("approval") == "APPROVED" for f in rows), "basis": None}
+    if not long_run:
+        out.update(basis=RECENT_ONLY, sessions=min(int(f.get("sessions") or 0) for f in rows),
+                   enough=all(f.get("enough") is True for f in rows), minimum=rows[0].get("minimum"))
+    return out
 
 
 def _ideas(n: int) -> str:
@@ -86,7 +96,9 @@ def stage(key: tuple, families: list[dict] | None, records: dict | None, cfg: di
         tail = f" (paper: {_ideas(n)}{avg}, not counted until backtested)" if n else ""
         return {**out, "state": RESEARCH, "text": f"Research: no backtest evidence yet{tail}"}
     if n == 0:
-        return {**out, "state": BACKTESTED, "text": f"Backtested: {ev['trades']:,} modelled trades; no paper idea yet"}
+        recent = " (recent sessions only)" if ev.get("basis") == RECENT_ONLY else ""
+        return {**out, "state": BACKTESTED, "text": f"Backtested: {ev['trades']:,} modelled trades{recent}; no paper "
+                                                    "idea yet"}
     if proof["proven"]:
         if ev["certified"]:
             approval = "owner approved" if ev["approved"] else "awaiting the owner's approval"
@@ -120,10 +132,11 @@ def rule() -> dict | None:
 
 
 def families_of(summary: dict | None) -> list[dict] | None:
-    """The family rows of a backtest summary answer; None when it states a read failure or is missing."""
+    """The family rows of a backtest summary answer (T-2901: the long-run rows, then the recent-only rows of families
+    without one); None when it states a read failure or is missing."""
     if not isinstance(summary, dict) or summary.get("state") not in ("OK", "OLDER_VERSION", "EMPTY"):
         return None
-    return list(summary.get("families") or [])
+    return list(summary.get("families") or []) + list(summary.get("recent_only_families") or [])
 
 
 RULE_TEXT = ("Each stage needs the one before it: an idea type without backtest evidence stays Research whatever its "

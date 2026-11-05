@@ -194,6 +194,15 @@ def certification_minimum() -> dict | None:
     return {"min_trades": int(gate["min_trades"]), "min_sessions": int(gate["min_sessions"])}
 
 
+def option_deciding_layer() -> str | None:
+    """T-2901: risk.yaml backtest_gate.layers.OPTION (the layer that decides an option idea's backtest figure, e.g.
+    MODELLED|5minute) through the same parse; None when unreadable or not one of this report's LAYERS."""
+    from backtest.core import gate_store
+    gate = (gate_store._blocks_source(gate_store.CONFIG_DIR)[0] or {}).get("backtest_gate") or {}
+    layer = (gate.get("layers") or {}).get("OPTION")
+    return layer if layer in LAYERS else None
+
+
 def _num(value, digits: int = 0) -> str:
     return "-" if value is None else f"{value:,.{digits}f}"
 

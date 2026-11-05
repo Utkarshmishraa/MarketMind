@@ -105,11 +105,13 @@ def type_proof(key: tuple, records: dict | None, families: list[dict] | None, cf
       costs is above zero (the same rows);
     * the backtest supports it: the backtest family rows that test the type (type_lifecycle.backtest_evidence) exist
       and their trade-weighted net rupees per modelled trade after modelled costs is positive. A missing, unreadable or
-      losing backtest proves nothing (fails closed).
+      losing backtest proves nothing (fails closed). T-2901: a type whose backtest has trades only in recent (holdout)
+      sessions (type_lifecycle.RECENT_ONLY: the INTRADAY option families) also needs that sample to reach the
+      certification minimum (risk.yaml backtest_gate min_trades / min_sessions); below it, or unknown, it fails closed.
 
     -> {type, proven, why (the card's one-line reason, None when proven), line (the proven type in words), figures,
     failing, n, need, mean_net_rupees, mean_net_r, backtest, label}. Pure."""
-    from ideas.ideas.type_lifecycle import backtest_evidence
+    from ideas.ideas.type_lifecycle import RECENT_ONLY, backtest_evidence
     key = tuple(key)
     need = cfg["type_proof_min_ideas"]
     out = {"type": list(key), "proven": False, "why": None, "line": None, "figures": None, "failing": None, "n": 0,
@@ -142,13 +144,20 @@ def type_proof(key: tuple, records: dict | None, families: list[dict] | None, cf
     elif not float(ev["expectancy_rs"]) > 0:
         fails.append(f"the backtest does not support it yet ({ev['trades']:,} modelled trades, "
                      f"{_signed_rupees(float(ev['expectancy_rs']))} per trade after costs)")
+    elif ev.get("basis") == RECENT_ONLY and ev.get("enough") is not True:
+        least = ev.get("minimum") or {}
+        need_text = (f"needs {least['min_trades']:,} trades over {least['min_sessions']} sessions"
+                     if "min_trades" in least and "min_sessions" in least else "the sample minimum is unknown")
+        fails.append(f"the backtest does not support it yet (recent sessions only: {ev['trades']:,} modelled trades "
+                     f"over {ev.get('sessions') or 0} sessions, {need_text})")
     out["figures"] = figures
     if fails:
         failing = " and ".join(fails) if len(fails) < 3 else ", ".join(fails[:-1]) + " and " + fails[-1]
         return {**out, "failing": failing, "why": f"Type not proven yet: {figures}, but {failing}"}
     return {**out, "proven": True,
             "line": (f"Type proven: {figures}; backtest {_signed_rupees(float(ev['expectancy_rs']))} per trade over "
-                     f"{ev['trades']:,} modelled trades")}
+                     f"{ev['trades']:,} modelled trades"
+                     + (" (recent sessions only)" if ev.get("basis") == RECENT_ONLY else ""))}
 
 
 def type_label(key: tuple) -> str:
