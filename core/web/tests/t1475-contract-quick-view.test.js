@@ -105,6 +105,19 @@ describe('what the quick view shows', () => {
     expect(v.links.map(l => [l.kind, l.status])).toEqual([['Your trade', 'OPEN'], ['Idea', 'ACTIVE']]);
     expect(v.chartHref).toBe('/chart?trade=O1');
   });
+  // T-2864 (live 5 Nov 09:09 pre-open: '3,010.00 live · Kite stream' with no age, yesterday's candles under 'Today').
+  // Old code: no `at` on the price and the chart line always said 'Today'.
+  it('the price says when it was true and the candles say their own session', () => {
+    const y = {time: Math.floor(Date.parse('2026-10-22T15:25:00+05:30') / 1000), close: 3010};
+    const v = quickViewModel({contract: quickContract({symbol: 'M&M', exchange: 'NSE'}), candles: [y], nowMs: NOW, staleSeconds: 120, closed: true});
+    expect(v.ltp.at).toBe('22 Oct 15:30 IST');
+    expect(v.session).toBe('Thu 22 Oct');
+    const t = {time: sec('11:55:00'), close: 101.5};
+    const today = quickViewModel({contract: quickContract({symbol: 'M&M', exchange: 'NSE'}), candles: [t], nowMs: NOW, staleSeconds: 120});
+    expect(today.ltp.at).toBe('12:00 IST');
+    expect(today.session).toBe('Today');
+    expect(quickViewModel({contract: quickContract({symbol: 'M&M', exchange: 'NSE'}), candles: [], nowMs: NOW}).session).toBe('');
+  });
 });
 
 describe('the openers hand over a contract', () => {

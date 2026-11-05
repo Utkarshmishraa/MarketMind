@@ -105,7 +105,7 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .lead { margin: 8px 0 0; font-size: 14px; line-height: 20px; color: var(--tx); }
 .riskLine { margin: 0; font-size: 14px; line-height: 20px; color: var(--mu); max-width: none; }
 .riskLine[data-unknown='true'] { color: var(--act); }
-.cards { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.cards { margin: 0; --card-min: 130px; gap: 8px; }   /* T-2827: a fit-grid (globals.css) */
 .cardK { background: var(--s1); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; display: grid; grid-template-rows: auto 22px auto; gap: 2px; min-width: 0; }
 .cardK dt { font-size: 12px; line-height: 14px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--dim); }
 .cardK dd { margin: 0; text-align: right; }
@@ -157,7 +157,6 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 /* T-532 (T-529 V2): from 1280 px the ladder sits right of the key cards, the word list under the cards */
 @media (min-width: 1280px) {
 }
-@media (min-width: 1300px) { .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (min-width: 1600px) { }
 .tl { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13.5px; }
 .tl li { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 8px; }
@@ -195,7 +194,6 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   .kv { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
   .table { display: block; width: 100%; min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
-  .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .terms div { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
 
@@ -213,7 +211,7 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 
 /* T-1019: six content cards in three vertical columns; only card bodies scroll on desktop. */
 .performance { display: flex; flex-direction: column; min-height: 0; min-width: 0; gap: 6px; background: transparent; border: 0; padding: 0; }
-.performanceColumns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; min-height: 0; }
+.performanceColumns { --card-min: 280px; gap: 8px; min-height: 0; }   /* T-2827: a fit-grid (globals.css): columns from its own width */
 .performanceColumn { display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; }
 .performanceCard { background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-width: 0; min-height: 0; overflow: visible; }
 .performanceMore { margin-top: 6px; }

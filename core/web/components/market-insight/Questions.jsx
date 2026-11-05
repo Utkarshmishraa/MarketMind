@@ -19,7 +19,9 @@ import { ATM_ROWS } from './options-model';
 import { DASH, clamp, isNum, lakhs, price, strike as fmtStrike } from './lib/format';
 import { exactMoney, fixed, signedNumber } from '@/lib/ui-core/money.js';
 import { formatOiLakh } from './oi-format';
-import { addCutWords, doiBar, ivSmileModel } from './lib/charts';
+import { addCutWords, doiBar, ivCardFact, ivSmileModel } from './lib/charts';
+import { beforeOpenLine } from '@/lib/ui-core/empty-words.js';
+import { useShellSession } from '@/lib/shell-session';
 import { axisPct } from '@/lib/chart-scale';
 import { AGREEMENT_NOTE, MODEL_IV_LABEL, PCR_BAND, RULE_MATCH, SCORE_NOTE, UNCALIBRATED, modelIvNote, patternName, patternText } from './lib/labels';
 import { CODES } from '@/lib/plain-words';
@@ -366,9 +368,12 @@ export function Q3View({ ctx }) {
   const leg = contract ? chainLeg(chain, contract.strike, contract.type) : null;
   const name = contract ? `${fmtStrike(contract.strike)} ${contract.type}` : DASH;
   const loading = cardState(data.chain, ctx).kind === 'LOADING';
+  const shellSession = useShellSession();
   const facts = [
     { label: 'Contract', value: name, sub: loading ? 'Loading option chain…' : !contract ? 'no strike in the loaded chain' : leg ? `${ctx.symbol} · ${contract.atm ? 'nearest strike' : 'picked'}` : 'not in the loaded chain' },
     { label: 'Premium', value: isNum(leg?.lastPrice) ? price(leg.lastPrice) : DASH, sub: 'last traded' },
+    // T-2858: the card says the volatility, or why there is none and when it fills (the smile itself is in the details)
+    ctx.compact ? { label: 'Volatility', ...ivCardFact(chain, beforeOpenLine(shellSession, 'traded option prices')) } : null,
   ];
   return (
     <View ctx={ctx} answer={<AnswerCard id="q3" ctx={ctx} facts={facts} drawers={['chain', 'pvo', 'optionChart']} query={data.chain} />}>

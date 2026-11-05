@@ -4,9 +4,7 @@
 // are URGENCY_WORDS, the same on every page. Quiet is the default: nothing urgent reads info, never red.
 // Section order per market phase is core/config/ui/order.json (pageOrder); a section holding an act item moves ahead.
 import ORDER from '../../config/ui/order.json';
-
-export const URGENCY = Object.freeze(['act', 'watch', 'info']);
-export const URGENCY_WORDS = Object.freeze({act: 'Act now', watch: 'Watch', info: ''});
+import {URGENCY} from './ui-core/urgency-words.js';   // the levels and words (URGENCY_WORDS) live in the shared core
 const isUrgency = value => URGENCY.includes(String(value || '').toLowerCase());
 const urgencyLevel = value => (value === true ? 'act' : isUrgency(value) ? String(value).toLowerCase() : urgencyOf(value));
 
@@ -53,11 +51,13 @@ export function orderSections(page, phase, levelOfSection, configuredOrder = pag
 }
 
 /** The page's sections (objects with an `id`) ordered by orderSections; a section the config does not name keeps its
- *  place after them (never a lost section). `isAct(section)` says whether it holds an act item. */
+ *  incoming place after the named ones of its own urgency (never a lost section, and never a watch section below the
+ *  info ones: T-2862, live 5 Nov: Tomorrow's watchlist under the Dashboard's info cards). `levelOfSection(section)`. */
 export function orderedSections(page, phase, sections, levelOfSection, configuredOrder = pageOrder(page, phase)) {
   const byId = new Map((sections || []).map(s => [s.id, s]));
   const order = orderSections(page, phase, id => levelOfSection(byId.get(id) || {}), configuredOrder).filter(id => byId.has(id));
-  return [...order.map(id => byId.get(id)), ...(sections || []).filter(s => !order.includes(s.id))];
+  const all = [...order.map(id => byId.get(id)), ...(sections || []).filter(s => !order.includes(s.id))];
+  return ownTradesFirst(page, byUrgency(all, s => urgencyLevel(levelOfSection(s))));
 }
 
 /** The level of a group: its most urgent member's (info when empty). */

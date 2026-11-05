@@ -9,6 +9,7 @@ import { BUILDUP_KEYS } from './lib/labels';
 import { chainWalls, positionWords } from '@/lib/option-context';
 import { expiryWords } from '@/lib/market-calendar';
 import { fixed } from '@/lib/ui-core/money.js';
+import { istDate } from '@/lib/ist-format.js';
 import { numberText } from '@/lib/ui-core/fact-format.js';
 import { isNum, strike as fmtStrike } from './lib/format';
 import { LAST_SESSION_SOURCE, lastSessionLabel } from '@/lib/last-session';
@@ -47,7 +48,7 @@ export function optionsKpis({ symbol, oiQuery, staleAfter = null, closed = false
   const common = { asOf, staleAfterS: isNum(staleAfter) ? staleAfter : undefined, closed };
   const reason = withheld || (oiQuery?.error ? `positions not readable: ${oiQuery.error}` : oi ? '' : 'positions not read yet');
   const loading = !withheld && Boolean(oiQuery?.loading) && !oi;
-  const src = f => `oi/analytics/${symbol} ${f}`;
+  const src = f => `${symbol} option chain read from Kite: ${f}`;
   const kpi = (id, label, value, extra) => {
     const missing = Boolean(withheld) || value === null || value === undefined;
     return { id, label, ...common, ...extra, value: missing ? null : value, loading,
@@ -59,28 +60,28 @@ export function optionsKpis({ symbol, oiQuery, staleAfter = null, closed = false
     kpi('atm', 'Nearest strike', isNum(oi?.atm_strike) ? fmtStrike(oi.atm_strike) : null, {
       // T-1086: off-market with no live Kite read the service answers from the last recorded session: say so on the
       // tile and which session in the drawer. T-2507 (design 8.4): the expiry in words ("Expires today", "Expires tomorrow")
-      change: lastSession ? 'last session' : expiryWords(expiry) || (oi?.expiry ? `expires ${expiry?.label || oi.expiry}` : ''),
+      change: lastSession ? 'last session' : expiryWords(expiry) || (oi?.expiry ? `expires ${expiry?.label || istDate(`${oi.expiry}T12:00:00+05:30`)}` : ''),
       state: expiry?.isExpiryDay && !lastSession ? 'act' : 'info',
       help: OPTIONS_KPI_HELP.atm,
       detail: lastSession ? `Market closed and no live Kite read: ${lastSessionLabel(oi.last_session?.date || oi.timestamp)}, from its last recorded option chain.` : undefined,
-      source: src('atm_strike · expiry') }),
+      source: src('the strike nearest the index price and its expiry') }),
     kpi('puts', 'Most put positions at', w.put ? fmtStrike(w.put.strike) : null, {
       change: word(w.put?.strength), state: 'info',
       help: OPTIONS_KPI_HELP.puts,
-      source: src('walls.support_strike · support_strength') }),
+      source: src('the strike with the most open put positions and how far it leads') }),
     kpi('calls', 'Most call positions at', w.call ? fmtStrike(w.call.strike) : null, {
       change: word(w.call?.strength), state: w.call?.weak ? 'act' : 'info',
       help: OPTIONS_KPI_HELP.calls,
-      source: src('walls.resistance_strike · resistance_strength') }),
+      source: src('the strike with the most open call positions and how far it leads') }),
     kpi('pcr', 'Puts vs calls · near price', isNum(oi?.pcr) ? fixed(oi.pcr, 2) : null, {
       change: pcrWords(oi?.pcr), state: 'info',
       help: OPTIONS_KPI_HELP.pcr,
-      source: src('pcr') }),
+      source: src('open put positions divided by open call positions on the strikes near the price') }),
     kpi('straddle', 'Expected move by expiry', isNum(st.combined_premium) ? `±${fixed(st.combined_premium, 1)}` : null, {
       unit: 'pts', change: isNum(st.decay_pct) ? `down ${fixed(st.decay_pct, 1)}% today` : word(st.status), state: 'info',
       help: OPTIONS_KPI_HELP.straddle,
       detail: `Strike ${isNum(st.atm_strike) ? fmtStrike(st.atm_strike) : 'not reported'}. The change is its fall since the session's first snapshot. Status: ${word(st.status) || 'not reported'}.`,
-      source: src('straddle.combined_premium · decay_pct · status') }),
+      source: src('the call plus put price at the nearest strike and its fall since the first snapshot today') }),
   ];
 }
 

@@ -186,6 +186,10 @@
 .ui-chip[data-tone="crit"] { color: var(--crit); background: var(--critBg); border-color: var(--critL); }
 .ui-chip[data-tone="dec"] { color: var(--dec); background: var(--decBg); border-color: var(--decL); }
 .ui-age { font-size: var(--f12); color: var(--faint); white-space: nowrap; }
+/* T-2875: a card's urgency (lib/urgency.js: act now, watch; info says nothing) in its words and the one urgency colour
+   (the [data-urgency] tokens of app/globals.css), with the card's left edge in the same colour */
+.ui-urgency { font-size: var(--f12); font-weight: 600; color: var(--u, var(--text)); white-space: nowrap; }
+.ui-card[data-urgency="act"], .ui-card[data-urgency="watch"] { border-left-color: var(--u, var(--line)); box-shadow: inset 2px 0 0 var(--u, var(--line)); }
 .ui-age[data-state="stale"] { color: var(--act); }
 .ui-age[data-state="stale"].ui-tone[data-tone="crit"] { color: var(--crit); }
 .ui-state { margin: 0; font-size: var(--f12); line-height: 16px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

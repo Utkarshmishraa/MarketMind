@@ -1065,11 +1065,11 @@
     const k = [];
     k.push({id: 'decide', label: 'Ready - verified', loading, value: String(dec.total), unit: dec.total === 1 ? 'idea' : 'ideas', reason: monReason,
       change: newest ? `newest ${istClock(new Date(newest).toISOString())}` : '', state: dec.total ? 'dec' : 'info',
-      asOf: mon, staleAfterS: 60, source: 'GET /monitor queue desk_action TAKE: every check passes (server verdict)'});
+      asOf: mon, staleAfterS: 60, source: 'The ideas service’s checks: every check passes on these ideas now'});
     const top = topReason(wat.rows);
     k.push({id: 'watch', label: 'Being tested on paper', loading, value: String(wat.total), reason: monReason,
       change: wat.total && top ? top : '', state: 'info',
-      asOf: mon, staleAfterS: 60, source: 'GET /monitor queue desk_action WATCH: each with its one blocking reason'});
+      asOf: mon, staleAfterS: 60, source: 'The ideas service’s checks: each idea with the one reason that blocks it'});
     // T-2847: the bell's own record (alert_stats); before today's open with nothing yet the tile says when it fills in
     const today = d.monitor ? alertsToday(d.monitor.alert_stats) : null;
     const pre = beforeOpenWords(desk && desk.phase, now);
@@ -1079,7 +1079,7 @@
       unit: today && !(none && pre) ? (today.needYou === 1 ? 'alert' : 'alerts') : '',
       reason: monReason || (pre && (!today || none) ? `Alerts start when the market opens at ${pre}.` : today ? '' : 'the ideas service sent no alert record today'),
       change: infoText, state: 'info',
-      asOf: mon, staleAfterS: 60, source: 'GET /monitor alert_stats: today’s alerts that need you (critical and action), the same alert record as the bell'});
+      asOf: mon, staleAfterS: 60, source: 'Today’s alerts that need you, information alerts counted beside them: the same alert record as the bell'});
     const b = d.watch?.bias || null;
     const side = b && b.state !== 'UNAVAILABLE' && b.side ? ({CALLS: 'Calls', PUTS: 'Puts', NONE: 'None'}[b.side] || words(b.side)) : null;
     const watchAt = at.watch || null;
@@ -1089,10 +1089,10 @@
     const preSide = !side && pre && !err.watch;
     k.push({id: 'nifty', label: 'Favoured side', loading: !watchAt && !err.watch && !closedContext && !preSide, value: side || (preSide ? 'Not yet' : closedContext ? 'Closed' : null),
       reason: preSide ? `Fills in after the first five-minute candle closes once the market opens at ${pre}.`
-        : closedContext ? context.line : b ? (b.reason || 'NIFTY bias unavailable') : 'GET /desk/watch not readable',
+        : closedContext ? context.line : b ? (b.reason || 'the NIFTY trend rule sent no side') : 'the NIFTY trend rule could not be read',
       change: preSide ? '' : closedContext ? context.age.text : b && b.since_ist ? `since ${b.since_ist}` : '', state: b && b.state === 'STALE' && !preSide ? 'act' : 'info',
       asOf: closedContext ? now : watchAt && b && num(b.age_seconds) ? watchAt - b.age_seconds * 1000 : watchAt, staleAfterS: 600,
-      source: 'GET /desk/watch bias (NIFTY context rule, closed 5-minute bars): context, not a price and not a signal'});
+      source: 'The NIFTY trend rule on closed five-minute candles: context, not a price and not a signal'});
     return k;
   }
   const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, SETTINGS, LANES: DESK_LANES, laneEmpty, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, FOLDED_ON_PHONE, ideaStage, endedCounts, laneOrder, lanesInOrder, viewRows, assetSections: R.assetSections, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, stopFillFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines,

@@ -19,6 +19,7 @@ import {useAgeNow} from './use-now';
 import {UnavailableState} from './StateLine';
 import {drawerText} from './FactRows';   // T-1512: a card's text in the drawer as sentences, not a '·' dump
 import {useFoldMap, useSavedOrder} from './use-viewer-prefs';
+import {URGENCY_WORDS} from '@/lib/ui-core/urgency-words.js';   // T-2875: the one urgency word set
 
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
@@ -182,6 +183,7 @@ function CardView({c, cols, now, open, onFold, grown, onMore, store, grip, drop}
   const at = asMs(c.asOf);
   const sum = open ? '' : foldSummary(c.count, Number.isFinite(at) ? at : null);
   const bodyId = `card-body-${c.id}`;
+  const urgencyWord = c.urgency ? URGENCY_WORDS[c.urgency] || '' : '';
   return (
     <article className="ui-card" data-card={c.id} data-urgency={c.urgency} data-state={state} data-cols={w} data-folded={open ? undefined : true} data-drop={drop || undefined}
       style={w > 1 ? {gridColumn: `span ${w}`} : undefined}>
@@ -197,7 +199,9 @@ function CardView({c, cols, now, open, onFold, grown, onMore, store, grip, drop}
         {c.help ? <button type="button" className="ui-q ui-card-q" data-card-help-btn="" aria-expanded={helpOpen}
           aria-label={`What is ${c.title}?`} title={c.help} onClick={() => setHelpOpen((v) => !v)}>?</button> : null}
         {/* drawn only when it has something, so a chip that arrives later is inserted, never shifts a box (CLS 0) */}
-        {c.chip || age?.chip || (c.full && open) || sum ? <span className="ui-card-right">
+        {c.chip || age?.chip || (c.full && open) || sum || urgencyWord ? <span className="ui-card-right">
+          {/* T-2875: act now / watch said in the one urgency's words and colour on every page (info says nothing) */}
+          {urgencyWord ? <span className="ui-urgency" data-urgency={c.urgency} data-urgency-word="">{urgencyWord}</span> : null}
           {sum ? <span className="ui-fold-sum" data-fold-summary="">{sum}</span> : null}
           {c.chip || null}
           {age?.chip ? <span className="ui-age" data-state={age.state} data-tone={age.tone}>{age.chip}</span> : null}

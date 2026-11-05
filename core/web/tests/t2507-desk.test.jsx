@@ -81,7 +81,7 @@ describe('Room today reads the served room_today, every state (T-2509)', () => {
   });
   it('a body without room_today (an older server) or no body: not known, never a figure of its own', () => {
     expect(roomToday({realised_net: -4000, daily_budget: 18000})).toMatchObject({state: 'NOT_SERVED', value: null, left: null});
-    expect(roomToday(null).reason).toBe('risk-day not readable');
+    expect(roomToday(null).reason).toBe('the trades service did not answer with today’s loss');
   });
 });
 
@@ -92,7 +92,7 @@ describe('Size: money needed per lot states limits only and never suggests a siz
   it('option buying: cash per lot, risk to the stop, what the cash covers; no limit set', () => {
     const v = sizeView(BUY, {budget: {live_cash: 47000}, room: roomToday(RISK_DAY)});
     expect(v.rows.map(r => [r.label, r.value])).toEqual([['1 lot needs (cash)', '₹9,151'], ['Risks to the stop', '₹1,612 per lot with charges'],
-      ['Cash covers', '5 lots (Kite cash ₹47,000)'], ["Today's room allows", 'No limit set']]);
+      ['Round-trip charges', 'Not available: the server sent no charges'], ['Cash covers', '5 lots (Kite cash ₹47,000)'], ["Today's room allows", 'No limit set']]);
     expect(JSON.stringify(v)).not.toMatch(/at most|kelly|smaller strike|Lots that fit/i);
     expect(v.note).toBe('You pick the size; the app never suggests one.');
   });
@@ -101,7 +101,7 @@ describe('Size: money needed per lot states limits only and never suggests a siz
     const v = sizeView(LIST_SELL, {budget: {live_cash: 250000}, margin: {data, loading: false, error: ''}});
     expect(v.margin).toBe(true);
     expect(v.rows.map(r => [r.label, r.value])).toEqual([['1 lot needs (margin)', '₹1,20,000 (Kite, 10:31)'], ['Risks to the stop', '₹4,000 per lot before charges'],
-      ['Margin covers', '2 lots (Kite cash ₹2,50,000)'], ["Today's room allows", 'Not known']]);
+      ['Round-trip charges', 'Not available: the server sent no charges'], ['Margin covers', '2 lots (Kite cash ₹2,50,000)'], ["Today's room allows", 'Not known']]);
     const none = sizeView(LIST_SELL, {margin: {data: {margin_per_lot: null, lots_that_fit_by_margin: null, unavailable: {margin: 'Kite session not valid on this machine today'}}}});
     expect(none.rows[0].value).toBe('Not available: Kite session not valid on this machine today');
     expect(sizeView(LIST_SELL, {margin: {data: null, loading: true}}).rows[0].value).toBe("Not available: reading Kite's margin for this idea…");
@@ -109,7 +109,7 @@ describe('Size: money needed per lot states limits only and never suggests a siz
   it('a list row is never read: it says the margin is read for the selected idea', () => {
     const v = sizeView(LIST_SELL, {});
     expect(v.rows[0]).toMatchObject({label: '1 lot needs (margin)', value: 'Not available: margin read for the selected idea'});
-    expect(v.rows[2].value).toBe('Not available: margin read for the selected idea');
+    expect(v.rows.find(r => r.key === 'covers').value).toBe('Not available: margin read for the selected idea');
   });
   it('the margin read is asked for sells, futures and shorts only, with the contract and the segment', () => {
     expect(marginRequest({option: true, side: 'BUY', exchange: 'NFO', tradingsymbol: 'NIFTY26N0324400CE', lotSize: 75})).toBeNull();
@@ -131,8 +131,24 @@ describe('Size: money needed per lot states limits only and never suggests a siz
     await expect(readSizeMargin(body, refused)).rejects.toThrow('service token missing');
   });
   it("today's room allows whole lots once a limit exists; never when the room is not known", () => {
-    expect(sizeView(BUY, {room: roomToday({room_today: room({state: 'OK', limit: 10000, used: 5000, left: 5000})})}).rows[3].value).toBe('3 lots');
-    expect(sizeView(BUY, {room: roomToday({room_today: room({state: 'UNKNOWN', limit: 10000, reason: 'x'})})}).rows[3].value).toBe('Not known: x');
+    const roomOf = v => v.rows.find(r => r.key === 'room').value;
+    expect(roomOf(sizeView(BUY, {room: roomToday({room_today: room({state: 'OK', limit: 10000, used: 5000, left: 5000})})}))).toBe('3 lots');
+    expect(roomOf(sizeView(BUY, {room: roomToday({room_today: room({state: 'UNKNOWN', limit: 10000, reason: 'x'})})}))).toBe('Not known: x');
+  });
+  // T-2905 (T-373 acceptance; live 5 Nov: 'Risks to the stop ₹4,095 per lot with charges' and no charges figure, no
+  // break-even). Old code: the card dropped the served costs_per_lot and break_even_premium.
+  it('the card shows the served round-trip charges and an option\'s break-even premium', () => {
+    const v = sizeView({...BUY, costs_per_lot: 112.4, break_even_premium: 122.35}, {});
+    const by = Object.fromEntries(v.rows.map(r => [r.key, r.value]));
+    expect(by.charges).toBe('₹112 per lot, in and out');
+    expect(by.breakeven).toBe('122.35 (no gain or loss after charges)');
+    expect(v.rows.map(r => r.key)).toEqual(['need', 'risk', 'charges', 'breakeven', 'covers', 'room']);
+    const fut = sizeView({...LIST_SELL, costs_per_lot: null, unavailable: {...LIST_SELL.unavailable, costs: 'charges and slippage are modelled for option buying only'}}, {});
+    expect(fut.rows.find(r => r.key === 'charges').value).toBe('Not available: charges are worked out for option buying only');
+    expect(fut.rows.some(r => r.key === 'breakeven')).toBe(false);   // not served for this kind: no row
+    const noRates = sizeView({...BUY, costs_per_lot: null, break_even_premium: null, unavailable: {costs: 'charges unknown (costs.yaml unreadable)'}}, {});
+    expect(noRates.rows.find(r => r.key === 'breakeven').value).toBe('Not available: the charge rates could not be read');
+    expect(JSON.stringify(noRates.rows)).not.toMatch(/\.yaml/);
   });
 });
 
@@ -242,6 +258,18 @@ describe('B2: no My trades lane on the Desk', () => {
     expect(V.deskKeyOf('0', false)).toBeNull();
     expect(V.KEY_HELP.find(([k]) => /^1 … \d$/.test(k))).toEqual(['1 … 9', "bring the case file's card in that place into view (flash): 1 is the first card shown"]);
     expect(V.KEY_HELP.some(([, v]) => /\bstep\b/.test(v))).toBe(false);
+  });
+  // T-2852 (live 5 Nov: the sheet listed only a generic "1 … 9"): the help names the open case's cards, one key each, in
+  // the order shown; with no case open it says to select a row. Old code: no keyHelpLines, the sheet read KEY_HELP.
+  it('the help sheet names the open case file\'s cards by key', () => {
+    const lines = V.keyHelpLines(['Decision', 'Money needed per lot', 'Levels']);
+    expect(lines.filter(([k]) => /^\d$/.test(k))).toEqual([['1', 'bring the Decision card into view (flash)'],
+      ['2', 'bring the Money needed per lot card into view (flash)'], ['3', 'bring the Levels card into view (flash)']]);
+    expect(lines.some(([k]) => k.startsWith('1 …'))).toBe(false);
+    expect(lines.map(([k]) => k)).toContain('g then 1-3');
+    expect(V.keyHelpLines(Array.from({length: 12}, (_, i) => `C${i}`)).filter(([k]) => /^\d$/.test(k))).toHaveLength(9);
+    const none = V.keyHelpLines([]);
+    expect(none.find(([k]) => k === '1 … 9')[1]).toMatch(/select a row first/);
   });
   it('an alert on your trade stays CRITICAL and opens that trade on Trades, never a Desk copy', () => {
     expect(withTrade.critical.map(c => c.group.latest.event_id)).toEqual(['stop-P9']);

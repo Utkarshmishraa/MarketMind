@@ -225,7 +225,12 @@ export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelChe
     libraryCard(ai), readCard(ai), sourcesCard(ai),
     {id: 'checked', title: 'Checked answers by task', rows: byTaskRows(list(validation.by_task), (r) => (num(r.pass_rate) === null ? '—' : `${percentOf(r.pass_rate)} pass`),
       (r) => (num(r.pass_rate) !== null && (r.pass_rate as number) < 0.5 ? 'crit' : undefined)), footer: 'Pass: every number matches its evidence'},
-    {id: 'jobs', title: 'AI jobs', rows: list(ai?.jobs).map(rec).map((j) => ({label: String(j.name ?? j.id ?? ''), value: `${j.status ? plainCode(String(j.status)) : '—'} · ${when(j.last_run_at) || 'never run'}`}))},   // T-2142: with the date: a run days ago never reads as today
+    // T-2868: the cadence beside the job's name (a face row stays a few words); the full line is the row's sentence
+    {id: 'jobs', title: 'AI jobs', rows: list(ai?.jobs).map(rec).map((j) => {
+      const name = String(j.name ?? j.id ?? ''), cadence = cadenceWords(j.interval_seconds);
+      const value = `${j.status ? plainCode(String(j.status)) : 'status not sent'} · ${when(j.last_run_at) || 'never run'}`;
+      return {label: `${name} · ${cadence}`, value, sentence: `${name}: ${value}; ${cadence === 'on demand' ? 'no fixed interval: it runs when it is started' : `runs ${cadence}`}.`};
+    })},   // T-2142: with the date: a run days ago never reads as today
     {id: 'admission', title: 'Where each task runs', rows: Object.entries(rec(runtime.admission)).map(([task, d]) => ({label: plainTask(task),
       value: [str(rec(d).action), str(rec(d).model_id)].filter(Boolean).join(' · ') || '—'}))},
   ];
@@ -249,6 +254,16 @@ export function sourceTypeLabel(value: unknown): string {
   if (known) return known;
   const words = key.replace(/[_-]+/g, ' ').toLowerCase();
   return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** T-2868 (live 5 Nov: the AI jobs named no cadence): how often a job runs, from the interval the AI service publishes
+ *  ("every 2 min", "every 6 h"); a job with none published runs when it is started: "on demand" (no fixed interval). */
+export function cadenceWords(seconds: unknown): string {
+  const s = num(seconds);
+  if (s === null || s <= 0) return 'on demand';
+  if (s < 60) return `every ${Math.round(s)} s`;
+  if (s < 3600 || s % 3600) return `every ${Math.round(s / 60)} min`;
+  return `every ${s / 3600} h`;
 }
 
 /** A GPU's name without the vendor words that every card repeats ("NVIDIA GeForce RTX 2060 SUPER" -> "RTX 2060 SUPER"). */

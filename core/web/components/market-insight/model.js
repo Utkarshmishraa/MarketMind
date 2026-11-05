@@ -4,7 +4,7 @@ import {isIsoDay} from '@/lib/market-calendar';
 // the request plan. No React, no fetch. Every number is Kite-derived (Insight data :8004) and never counts as
 // independent confirmation of Kite. Nothing here approves, sizes or places anything.
 import { DASH, isNum, strike as fmtStrike } from './lib/format';
-import { BUILDUP_KEYS, OI_ANALYTICS_PCR_WINDOW, buildupLabel, dataState, pcrWindowLabel } from './lib/labels';
+import { BUILDUP_KEYS, OI_ANALYTICS_PCR_WINDOW, buildupLabel, dataState, pcrWindowLabel, windowWords } from './lib/labels';
 
 // ── structure ───────────────────────────────────────────────────────────────────────────────────────────────────────
 // T-608: `short` is the visible tab label (every question fits as a button, no sideways rail); the full question stays
@@ -165,6 +165,8 @@ export function pcrWindows(entry, oi) {
     corridorWindow: key ? `${pcrWindowLabel(key)} corridor` : 'corridor window not reported',
     recorded: isNum(oi?.pcr) ? oi.pcr : null,
     recordedWindow: OI_ANALYTICS_PCR_WINDOW,
+    // T-2857: the same two windows in plain words (the KPI drawer)
+    corridorWords: windowWords(key), recordedWords: windowWords('ALL_RECORDED'),
   };
 }
 

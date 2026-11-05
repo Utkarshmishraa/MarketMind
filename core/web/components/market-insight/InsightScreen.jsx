@@ -62,8 +62,8 @@ export const DEFAULT_RENDERERS = {
 
 // the readings' "why" lines (were the context band's), now in the KPI drawers and the cards
 const EXPIRY_WHY = 'The contract date Kite lists (never inferred from a weekday). A holiday on the expiry day moves it to the previous trading day (NSE/FAOP/68747). No automatic switch to the next series.';
-const PCR_WHY = 'Two windows, two numbers; neither is a signal. A high PCR can mean put writing or put hedging.';
-const WALLS_WHY = 'The largest put and call OI strikes with their runner-up and margin. Not support or resistance: open interest shows where contracts are open, not who holds them.';
+const PCR_WHY = 'Two windows, two numbers; neither is a signal. A high number can mean put selling or put buying for protection.';
+const WALLS_WHY = 'The strikes with the most open put and call positions, with the next strike and how far they lead. Not support or resistance: open positions show where contracts are open, not who holds them.';
 const BUILDUP_WHY = 'Counts per side over the ATM ±2 corridor since the first recorded snapshot of the same day (not vs the previous session), as the service classes them.';
 const MAXPAIN_WHY = 'Max pain (◇ on the ladder): the strike where the summed intrinsic value of all open options at expiry is smallest, over the recorded ATM ±20 window. Descriptive only: no evidence it attracts the index.';
 
@@ -202,7 +202,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
     </div>,
     puts: <p>Put {wallLine(walls?.put)}. {WALLS_WHY}</p>,
     calls: <p>Call {wallLine(walls?.call)}. {WALLS_WHY}</p>,
-    pcr: <p>{fixed(pcrW.corridor, 2)} puts per call over the {pcrW.corridorWindow}; {fixed(pcrW.recorded, 2)} over the {pcrW.recordedWindow}. {PCR_WHY}</p>,
+    pcr: <p>{fixed(pcrW.corridor, 2)} puts per call over {pcrW.corridorWords}; {fixed(pcrW.recorded, 2)} over {pcrW.recordedWords}. {PCR_WHY}</p>,
   };
   const kpis = optionsKpis({ symbol, oiQuery: data.oi, staleAfter, closed, expiry, withheld })
     .map(k => (DETAIL[k.id] ? { ...k, detail: <>{DETAIL[k.id]}{k.detail ? <p>{k.detail}</p> : null}</> } : k));

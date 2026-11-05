@@ -334,7 +334,7 @@ function EventsList({p, now}) {
 const NOW_KEYS = new Set(['now']);
 function KeyFigures({p, ctx, open}) {
   const cards = keyCards(p, {open, stale: ctx.strip?.stale, lastSync: ctx.strip?.lastSync, now: ctx.now}).filter(c => !open || NOW_KEYS.has(c.key));
-  return <dl className={styles.cards} aria-label="Key figures" data-testid="trade-key-figures">
+  return <dl className={`${styles.cards} fit-grid`} aria-label="Key figures" data-testid="trade-key-figures">
     {cards.map(c => <div key={c.key} className={styles.cardK} data-unknown={c.unknown ? 'true' : undefined}>
       <dt>{c.label}</dt>
       <dd className={styles.num} data-tone={c.tone}>{c.tone === 'up' ? <span className={styles.srOnly}>up </span> : c.tone === 'down' ? <span className={styles.srOnly}>down </span> : null}{c.value}</dd>

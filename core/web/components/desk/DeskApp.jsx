@@ -40,7 +40,7 @@ import {DeskChartKeys} from './DeskChart';
 import {BootMask, PhoneTabs, useBootHold, usePhoneBack, usePhoneTab} from './DeskPhone';
 import {useDeskInPage} from '@/components/alerts-global/desk-presence';
 // T-1607 (part C): keys, the help sheet, the first-run tour and the tab title's CRITICAL count
-import {DeskHelp, DeskTour, TourChip, useDeskKeys, useDeskTour} from './DeskKeys';
+import {DeskHelp, DeskTour, TourChip, caseCardTitles, useDeskKeys, useDeskTour} from './DeskKeys';
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import {readLearn, writeLearn} from '@/components/shell/learn';
 import AfterExitCard from './AfterExitCard';
@@ -142,7 +142,7 @@ function DeskKeys({ctx, tour, src, now}) {
 function useHelp(tour, src, now) {
   const drawer = useDrawer();
   return () => (drawer.openId === 'desk-help' ? drawer.close()
-    : drawer.open({id: 'desk-help', title: 'Desk help', body: <DeskHelp onTour={tour.start} onReview={() => openReview(drawer, src, now)} learn={tour.learn} onLearn={tour.toggleLearn} />}));
+    : drawer.open({id: 'desk-help', title: 'Desk help', body: <DeskHelp onTour={tour.start} onReview={() => openReview(drawer, src, now)} learn={tour.learn} onLearn={tour.toggleLearn} cardTitles={caseCardTitles()} />}));
 }
 function HelpButton({tour, src, now}) {
   const onHelp = useHelp(tour, src, now);
