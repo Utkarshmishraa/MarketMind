@@ -52,7 +52,7 @@ def _book(n_sessions: int, per_session: int = 5) -> tuple[list[dict], list[str]]
 
 
 def _row(trades: list[dict], days: list[str], long_run: list[dict] | None = None) -> list[dict]:
-    recent = bs.recent_report(trades, [], days, None, {}, MIN, "MODELLED|5minute")
+    recent = bs.recent_report(trades, [], days, None, {}, MIN, ("MODELLED|5minute",))
     return bs.recent_only_rows(long_run or [], recent)
 
 
@@ -90,7 +90,7 @@ def test_the_page_read_hands_the_recent_only_rows_to_the_proof_rule(tmp_path):
     r.write_text("", encoding="utf-8")
     summary = {"state": "OK", "families": [dict(STAGED_ROW)], "run": {}}
     out = bs.attach_recent(summary, None, files=lambda: (t, r, {}), minimum=lambda: MIN,
-                           deciding=lambda: "MODELLED|5minute")
+                           deciding=lambda: ("MODELLED|5minute",))
     assert [f["family"] for f in out["families"]] == ["STAGED_BREAKDOWN"]   # the long-run table is unchanged
     evidence = L.families_of(out)
     assert [(f["family"], f.get("basis")) for f in evidence] == [("STAGED_BREAKDOWN", None),
@@ -122,5 +122,5 @@ def test_a_recent_only_backtest_that_reaches_the_minimum_proves_the_type(cfg):  
     assert "the sample minimum is unknown" in card_readiness.type_proof(BREAKDOWN, RECORDS, unknown, cfg)["why"]
 
 
-def test_the_deciding_layer_is_the_risk_gates_option_layer():
-    assert regime_report.option_deciding_layer() == "MODELLED|5minute"
+def test_the_deciding_layers_are_the_risk_gates_layers():
+    assert regime_report.deciding_layers() == ("MODELLED|5minute", "EQUITY|15minute")
