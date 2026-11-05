@@ -14,6 +14,7 @@ describe('NIFTY plan card on a crossed (gap) day', () => {
     const html = renderToStaticMarkup(<NiftyPlanCard view={niftyPlanView(plan('CROSSED'), 24400)} />);
     expect(html).toContain('Plan not clear today: NIFTY opened above the previous-day high 23,961');
     expect(html).not.toContain('not set (');
+    expect(html).toContain('Gap day: no tested plan');   // T-2966: old code left the bias empty with no word
   });
   // T-2881: the card's drawer (Bullish above / Bearish below tiles) gives the same served reason, not "not in today's plan"
   it('the drawer level tiles give the served reason', () => {

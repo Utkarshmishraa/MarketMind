@@ -7,6 +7,8 @@
 import styles from './NiftyPlanCard.module.css';
 import {historyStatus, planLevel as levelText, planLevels, planSide, planStatus, PLAN_SIDE_WORDS} from '@/lib/ui-core/nifty-plan.js';
 
+export const GAP_DAY_WORDS = 'Gap day: no tested plan (the gap-day backtest found none that passes)';
+
 /** Pure: the plan's words from GET /premarket-plan `session_plan` and the NIFTY index price (null: not said). */
 export function niftyPlanView(sessionPlan, niftyLast = null) {
   const sp = sessionPlan || null;
@@ -16,7 +18,10 @@ export function niftyPlanView(sessionPlan, niftyLast = null) {
   const side = planSide(levels, niftyLast);
   // owner 5 Nov 11:05 (gap day: band CROSSED): when the service says why the plan has no levels, the face says it, and
   // the drawer's level tiles give the same reason (T-2881), never "not in today's plan"
-  const crossed = t && t.band === 'CROSSED' && lv.bullish_above == null && lv.bearish_below == null ? String(t.text || '') : '';
+  // T-2966: the 5 Nov gap-day backtest (32 pre-registered plans, holdout read once) found no plan that passes, so a
+  // crossed day also says there is no tested gap-day plan, instead of leaving the bias empty
+  const crossed = t && t.band === 'CROSSED' && lv.bullish_above == null && lv.bearish_below == null
+    ? [String(t.text || ''), GAP_DAY_WORDS].filter(Boolean).join(' · ') : '';
   return {
     available: Boolean(t), reason: sp ? (sp.reason || '') : 'the premarket plan has no session plan',
     setAt: t?.set_at_ist ? `set ${t.set_at_ist} IST` : '', status: planStatus(t), closed: t?.status === 'LAPSED',
