@@ -561,6 +561,11 @@ class MarketContext:
         self._refreshing[symbol] = task
         task.add_done_callback(lambda t: t.cancelled() or t.exception())   # never an unretrieved-exception warning
 
+    def answered(self, symbol: str) -> bool:
+        """T-2840: this process holds an answer for ``symbol`` (good, last good or a shared failure), so a reader that
+        can show it with its own age need not wait for a fresh Insight read."""
+        return symbol in self._cache or symbol in self._last_good
+
     async def get(self, symbol: str, wait: bool = True) -> dict:
         """The base context (no hint) for ``symbol``, cached for cache_seconds.
 

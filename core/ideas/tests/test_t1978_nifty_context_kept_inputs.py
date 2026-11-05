@@ -47,7 +47,10 @@ def test_t1978_an_unrelated_write_reuses_the_kept_inputs_and_a_new_decision_read
             return [_idea("PE", session=datetime.now(IST).date().isoformat())]
 
     class Insight:
-        async def get(self, symbol):
+        def answered(self, symbol):
+            return False
+
+        async def get(self, symbol, wait=True):
             return {"available": False, "reason": "INSIGHT_UNREACHABLE"}
 
     app = FastAPI()
