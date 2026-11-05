@@ -347,6 +347,12 @@ exits:
   extend_targets:
     step_r: 1.0                 # distance between extended targets, in trade R
     count: 3                    # extended targets kept ahead of the price after each extension
+  # Owner decision 5 Nov 2026 13:45 ("Restart the plan"; NIFTY NOV 23450 CE held a day past its trailing stop hit): a
+  # held personal leg still open after its RULE stop was recorded hit restarts the rule plan once per hit
+  # (trades/plan_restart.py): targets, extension and ladder / trail run again from the price, the stop only tightens.
+  # UNCALIBRATED: the wait is the lead's choice (the stop alert gets time to be acted on), no replay evidence.
+  restart_after_stop:
+    after_minutes: 15           # same session: restart only once the hit is this old (an earlier session's hit: at once)
 
 # Entry timing variants for staged ideas (T-185). Replay experiments; default off (approaching ON since 9 Oct 2026, user).
 entry_timing:

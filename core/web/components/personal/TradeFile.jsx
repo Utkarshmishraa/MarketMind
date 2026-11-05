@@ -316,7 +316,7 @@ export function eventLine(e) {
   if (e.type === 'PERSONAL_OPENED' && isNum(e.entry)) return `Opened · ${e.side} ${e.quantity} · average ₹${fixed(e.entry)}`;
   // T-2792: a held trade's levels followed the latest signal (or a looser signal stop was refused): the Tracker's line
   // owner 5 Nov 2026: "Targets extended 13:20 · T4 164.90 · ..." (the rule's extension after the last target)
-  if ((e.type === 'LEVELS_UPDATED' || e.type === 'SIGNAL_STOP_NOT_APPLIED' || e.type === 'TARGETS_EXTENDED') && e.summary) return String(e.summary);
+  if (['LEVELS_UPDATED', 'SIGNAL_STOP_NOT_APPLIED', 'TARGETS_EXTENDED', 'PLAN_RESTARTED'].includes(e.type) && e.summary) return String(e.summary);
   if (e.type === 'TRAIL_MOVED' && isNum(e.level)) return `Stop trailed to ₹${fixed(e.level)}${isNum(e.price) ? ` (peak ₹${fixed(e.price)})` : ''}`;
   if (isNum(e.level)) return `${eventLabel(e)} · ${fixed(e.level)}${isNum(e.price) && Math.abs(Number(e.price) - Number(e.level)) > 1e-6 ? ` (traded ${fixed(e.price)})` : ''}`;
   return `${eventLabel(e)}${isNum(e.price) ? ` · ${fixed(e.price)}` : ''}`;
@@ -421,6 +421,9 @@ export function tradeCards(row, ctx) {
   // owner 5 Nov 2026 13:05: the next target may be the rule's extension after the last target (named, with its
   // distance); a next target the price passed after a recorded stop hit is no target to come (the plan ended there)
   const lvExt = open ? extendedOf(p) : null;
+  // owner 5 Nov 2026 13:45: held past the rule stop, the rule plan restarted (no stop hit since the restart)
+  const restartAt = open && p.level_hits?.restart && !p.level_hits?.stop ? istHM(p.level_hits.restart.at) : null;
+  const restartWords = restartAt ? `Held past the rule stop (restarted ${restartAt}): ` : '';
   const nextN = lvNext ? Number(lvNext.key.slice(1)) : null;
   const sgn = String(p.side || '').toUpperCase() === 'SELL' ? -1 : 1;
   const passedAfterStop = Boolean(lvNext && open && p.level_hits?.stop && isNum(p.ltp) && sgn * (Number(p.ltp) - lvNext.value) >= 0);
@@ -436,7 +439,7 @@ export function tradeCards(row, ctx) {
   const gttOn = open && gtt && (gtt.triggers || []).length;
   // T-1472 (owner 23 Oct): "Targets & stop" and the result card share the first row (the first two cards; targets
   // declares the two rows its levels need), and the targets card never scrolls: every level is in its body; the rule detail is the drawer
-  const targetsBody = <div className={styles.levels}><p className={styles.note} data-testid="levels-lead" title={lvExt?.title}>{lv.available ? `${lv.stopText}${nextWords || (reachedN ? `, targets reached up to T${reachedN}` : '')} (decision support, not advice).`
+  const targetsBody = <div className={styles.levels}><p className={styles.note} data-testid="levels-lead" title={lvExt?.title}>{lv.available ? `${restartWords}${lv.stopText}${nextWords || (reachedN ? `, targets reached up to T${reachedN}` : '')} (decision support, not advice).`
     : `Rule levels are ${UNAVAILABLE} for this trade.`}</p>{open && lv.available && p.levels?.source?.text
     ? <p className={styles.dim} data-testid="levels-source">Levels {p.levels.source.text}.</p> : null}<Ladder p={p} open={open} now={ctx.now} /></div>;
   const resultBody = <div data-testid="trade-summary">
