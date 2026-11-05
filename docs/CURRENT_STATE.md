@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `8ead4567` | 5 Nov 15:49 IST | deploy/gate of 8ead4567, check passed |
-| broker | `8ead4567` | 5 Nov 15:49 IST | deploy/gate of 8ead4567, check passed |
+| ai | `082d0dcb` | 5 Nov 17:52 IST | deploy/gate of 082d0dcb, check passed |
+| broker | `082d0dcb` | 5 Nov 17:52 IST | deploy/gate of 082d0dcb, check passed |
 | collector | `27c31858` | 5 Nov 01:18 IST | deploy collector 27c31858, check passed |
-| ideas | `8ead4567` | 5 Nov 15:49 IST | deploy/gate of 8ead4567, check passed |
-| jobs | `8ead4567` | 5 Nov 15:49 IST | deploy/gate of 8ead4567, check passed |
-| market-data | `8ead4567` | 5 Nov 15:49 IST | deploy/gate of 8ead4567, check passed |
-| trades | `8ead4567` | 5 Nov 15:49 IST | deploy/gate of 8ead4567, check passed |
-| web | `8ead4567` | 5 Nov 15:49 IST | deploy/gate of 8ead4567, check passed |
+| ideas | `082d0dcb` | 5 Nov 17:52 IST | deploy/gate of 082d0dcb, check passed |
+| jobs | `082d0dcb` | 5 Nov 17:52 IST | deploy/gate of 082d0dcb, check passed |
+| market-data | `082d0dcb` | 5 Nov 17:52 IST | deploy/gate of 082d0dcb, check passed |
+| trades | `082d0dcb` | 5 Nov 17:52 IST | deploy/gate of 082d0dcb, check passed |
+| web | `082d0dcb` | 5 Nov 17:52 IST | deploy/gate of 082d0dcb, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 5 Nov 17:52 IST · `082d0dcb` · deployed, check passed · T-2679, T-2786, T-2854, T-2855, T-2860, T-2861, T-2865, T-2866, T-2869, T-2870, T-2871, T-2892, T-2907, T-2909, T-2910, T-2911, T-2912, T-2920, T-2923, T-2927, T-2928, T-2929, T-2944, T-2945, T-2946, T-2952, T-2953, T-2954, T-2955
 - 5 Nov 15:49 IST · `8ead4567` · deployed, check passed · T-2792, T-2813, T-2822, T-2844, T-2846, T-2847, T-2877, T-2878, T-2883, T-2897, T-2901, T-2913, T-2919, T-2921, T-2922
 - 5 Nov 08:05 IST · `c0e9804d` · deployed (market-data), check passed · T-2136, T-2814
 - 5 Nov 07:55 IST · `398c5ad6` · deployed (web), check passed · web at 398c5ad6; no ticket names this commit
 - 5 Nov 07:54 IST · `398c5ad6` · deployed (trades), check passed · T-1151
-- 5 Nov 07:11 IST · `e82af034` · deployed (web), check passed · web at e82af034; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (59):
+**Open P0/P1 tickets** (58):
 
 - T-2897 P0 (in review): After an add a held leg shows three different risk figures (NIFTY26NOV24500CE 5 Nov 11:03: risk_at_stop Rs 11…
 - T-1581 P1 (blocked): Bug: stock ideas are backtested over 2 sessions though they hold up to 10 (Flash) and 63 (Short Term)
@@ -53,7 +53,7 @@
 - T-2757 P1 (todo): Staged T1 at 1.5 R doubles ideas passing the live cost_share loss filter (CE dev trades 22.7k -> 43.0k): revi…
 - T-2759 P1 (todo): EMA 9/20 vs 9/21 study done (64 variants, both indices, 5m/15m): no variant supported; 5m loses 0.16-0.77 R/t…
 - T-2762 P1 (in review): Confirmation groups (mandate 4.1-4.2): 7 groups, one vote each, stored at signal time, trend-contradiction wa…
-- … and 34 more (Development page)
+- … and 33 more (Development page)
 
 **Waits on the owner** (0; the Development page's Needs you rule):
 
