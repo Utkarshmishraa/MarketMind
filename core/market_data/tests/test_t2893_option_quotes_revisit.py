@@ -7,7 +7,6 @@ single-flight) and their last bodies are in `stale_quotes`, labelled KITE_STALE 
 A first sight (a contract never held) still waits as before. SIMULATED Kite held by the test, fixed IST clock, no
 network, no orders."""
 import asyncio
-import time
 from datetime import datetime
 
 from market_data import chain as chain_mod
@@ -47,10 +46,10 @@ def test_a_revisit_75_s_later_is_answered_at_once_while_one_refresh_runs(monkeyp
     async def run():
         await _first_read(kite, data, wanted)
         _age(data, wanted, 75.0)                               # the probe's next visit, past the 60 s window
-        started = time.perf_counter()
-        revisit = await data.option_quotes(wanted)             # Kite now holds every call: a waiting read would block
-        took = time.perf_counter() - started
+        task = asyncio.create_task(data.option_quotes(wanted))   # Kite now holds every call: a waiting read blocks
         await _settle()
+        answered_at_once = task.done()                         # before: still waiting (up to OPTION_QUOTE_WAIT, 2 s)
+        revisit = await task
         assert len(kite.calls) == 2 and sorted(kite.calls[1]) == sorted(f"NFO:{s}" for s in wanted)   # ONE refresh
         again = await data.option_quotes(wanted)               # a second reader joins it: no new Kite call
         await _settle()
@@ -58,10 +57,10 @@ def test_a_revisit_75_s_later_is_answered_at_once_while_one_refresh_runs(monkeyp
         kite.release[-1].set()
         await _settle()
         fresh = await data.option_quotes(wanted)
-        return took, revisit, again, fresh
+        return answered_at_once, revisit, again, fresh
 
-    took, revisit, again, fresh = asyncio.run(run())
-    assert took < 0.2                                          # before: 2.0 s (OPTION_QUOTE_WAIT)
+    answered_at_once, revisit, again, fresh = asyncio.run(run())
+    assert answered_at_once                                    # before: it waited 2.01 s on the held Kite call
     assert revisit["quotes"] == {} and sorted(revisit["pending"]) == sorted(wanted)
     for s in wanted:
         old = revisit["stale_quotes"][s]

@@ -6,7 +6,6 @@ Kite stamps, while ONE background rebuild runs. SIMULATED Kite, fake clock, no s
 from __future__ import annotations
 
 import asyncio
-import time
 
 from market_data import chain as chain_mod
 from market_data.tests.test_t951_insight_chain_queue import setup  # noqa: F401 - the T-951 fixture (clock, kite)
@@ -23,18 +22,16 @@ def test_a_read_while_the_recorder_is_late_is_served_from_the_held_chain(setup):
         await data.option_chain("NIFTY", recorded=True)        # the Recorder's last minute build
         clock.t += chain_mod.RECORD_EVERY + chain_mod.CHAIN_SERVE_STALE + 5   # its next pass is late
         kite.gate = asyncio.Event()                            # Kite is busy: a waiting read would block
-        started = time.perf_counter()
-        served = await asyncio.wait_for(router.option_chain("NIFTY"), 1.0)
-        took = time.perf_counter() - started
+        served = await asyncio.wait_for(router.option_chain("NIFTY"), 1.0)   # Kite never answers: served from memory
         rebuilding = data._refresh_tasks[KEY]
         await asyncio.wait_for(router.option_chain("NIFTY"), 1.0)   # a second reader starts nothing new
         assert data._refresh_tasks[KEY] is rebuilding and not rebuilding.done()
         kite.gate.set()
         await rebuilding
-        return took, served, await router.option_chain("NIFTY")
+        return served, await router.option_chain("NIFTY")
 
-    took, served, after = asyncio.run(run())
-    assert took < 0.2 and served["served_stale"] is True
+    served, after = asyncio.run(run())
+    assert served["served_stale"] is True
     assert served["cache_age_seconds"] == chain_mod.RECORD_EVERY + chain_mod.CHAIN_SERVE_STALE + 5
     assert after["cache_age_seconds"] == 0.0 and kite.option_quote_calls == 2   # one build + ONE background rebuild
 
