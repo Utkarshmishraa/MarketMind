@@ -58,7 +58,7 @@ JOURNAL_FULL = "full"
 KEEP_SECONDS = 30.0
 SERVE_STALE_SECONDS = 120.0
 KEEP_MAX = 8
-SETTLED_KEEP_SECONDS = 6 * 3600.0   # T-2939: a settled session's report on an unchanged data stamp (technical)
+SETTLED_KEEP_SECONDS = 21600.0   # T-2939: 6 h, a settled session's report on an unchanged data stamp (technical)
 
 
 def _settled_stamp(store, session: Date | None):
