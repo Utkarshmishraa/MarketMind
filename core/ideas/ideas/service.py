@@ -33,6 +33,7 @@ from ideas.ideas.equity import daily_contexts, find_setups
 from ideas.ideas.evidence import compute_outcome, entry_event
 from ideas.ideas.index_targets import NIFTY as NIFTY_TARGET, index_targets
 from ideas.ideas.lifecycle import STAGED_FAMILIES, TRACKING_ENDED, Idea, IdeaEvent
+from ideas.ideas import paper_trials
 from ideas.ideas.options import Contract, option_bias
 from ideas.ideas.messages import render_index_levels
 from ideas.ideas.params import QuoteAgeNotConfigured, load_params, quote_max_age_seconds, staged_time
@@ -79,6 +80,8 @@ OPTION_LANE_CHUNK = 4      # T-1312: option underlyings fetched together (= Pass
                            # are saved as soon as simulated
 # the families simulate_options opens (ideas/simulate.py); one per symbol, side and session
 INTRADAY_OPTION_FAMILIES = frozenset({"INTRADAY_BREAKOUT", "INTRADAY_BREAKDOWN"})
+# T-2960 / T-2965 / T-2782: the forward paper trial families (ideas/ideas/paper_trials.py): same-session option ideas
+TRIAL_FAMILIES = paper_trials.FAMILIES
 OPTION_LANE_SESSIONS = 5       # sessions of the 5-minute series the slow option lane re-simulates (simulate_options)
 OPTION_CARRY_MAX_SESSIONS = 10  # T-1887 UNCALIBRATED: sessions a carried intraday option idea is followed (opening incl.)
 FIVE_MINUTE_WINDOW_DAYS = 7    # calendar days of 5-minute bars the slow lane and the volume profile share (five_minute_start)
@@ -249,7 +252,7 @@ def overdue_plan_exit(row: dict, now: datetime, params: dict, premium_bars) -> I
     None when the rule does not apply (yet)."""
     from ideas.ideas.lifecycle import PLAN_EXIT_REASON, plan_exit_time
     from ideas.ideas.simulate import fo_close_at
-    if row.get("kind") != "OPTION" or row.get("family") not in STAGED_FAMILIES | INTRADAY_OPTION_FAMILIES:
+    if row.get("kind") != "OPTION" or row.get("family") not in STAGED_FAMILIES | INTRADAY_OPTION_FAMILIES | TRIAL_FAMILIES:
         return None
     try:
         idea = idea_from_stored(row)
@@ -314,7 +317,8 @@ def ended_untracked_ideas(store: IdeaStore, now: datetime,
     for status in sorted(ENTRY_PENDING_STATUSES | {"ACTIVE"}):
         for row in store.ideas(status=status, limit=5000, events="full"):
             family = row.get("family")
-            if family not in STAGED_FAMILIES and (status != "ACTIVE" or family not in INTRADAY_OPTION_FAMILIES):
+            if (family not in STAGED_FAMILIES | TRIAL_FAMILIES
+                    and (status != "ACTIVE" or family not in INTRADAY_OPTION_FAMILIES)):
                 continue
             if status == "ACTIVE" and params is not None:
                 closed = overdue_plan_exit(row, now, params, premium_bars)
@@ -332,7 +336,7 @@ def ended_untracked_ideas(store: IdeaStore, now: datetime,
                 end(row, "EXPIRED", "IDEA_EXPIRED", close, "session ended before the staged setup triggered")
             elif session is None or opened >= session:
                 continue
-            elif family in STAGED_FAMILIES:
+            elif family in STAGED_FAMILIES | TRIAL_FAMILIES:   # T-2960: a paper trial is followed its own session only
                 end(row, "CLOSED", TRACKING_ENDED, close, STAGED_TRACKING_ENDED_REASON)
             elif option_lane_tracks(opened, session, schedule) is False:
                 last = _last_tracked_session(opened, session, schedule)
@@ -2316,7 +2320,84 @@ class IdeasService:
                                      if v.get("session") == today.isoformat() and v.get("reason") == QUOTE_PENDING),
             # T-2402: symbols worked again at a lane end once their strike quote was fetched; how many were then decided
             strike_second_look=counts["second_look"], strike_second_look_resolved=counts["second_look_resolved"])
+        if commit is not None:   # T-2960 / T-2965 / T-2782: live passes only; a failure is the trials' alone
+            try:
+                await self._paper_trials(clock(), index_list, contracts, session_start, deadline, params, open_ids)
+            except Exception as exc:   # noqa: BLE001 - P3: the trials do nothing this pass, the pass carries on
+                self._card_failed("PAPER_TRIALS", "paper_trial", exc, today)
         return [] if commit is not None else armed_ideas + screen_ideas
+
+    async def _paper_trials(self, at: datetime, index_list: list, contracts: dict[str, list[Contract]],
+                            session_start: datetime, deadline: float, params: dict, open_ids) -> int:
+        """T-2960 / T-2965 / T-2782 (owner 5 Nov 16:10, no shadow mode): the pre-registered forward paper trials on the
+        index bars this pass already holds (ideas/ideas/paper_trials.py). Each trade is saved as its own idea of the
+        trial's family with notify off (reason paper_trial): shown on the Desk as Being tested on paper, never an
+        alert, never Ready to take. An exits-only pass advances the open trial ideas only. Returns ideas saved."""
+        from ideas.ideas import paper_trials as pt
+        today = at.astimezone(IST).date()
+        by_root = {t.root: t for t in index_list}   # the staged index targets by option root (NIFTY, BANKNIFTY)
+        nifty = by_root.get("NIFTY")
+        if nifty is None:
+            return 0
+        nifty1 = self.cache.bars(nifty.token, "1m", session_start)
+        nifty5 = pt.five_minute(nifty1, at)
+        state: dict[str, str] = {}
+        plans = []
+        for trial in pt.TRIALS:
+            target = by_root.get(trial.root)
+            if target is None:
+                state[trial.ticket] = f"{trial.symbol} is not a staged index target today"
+                continue
+            try:
+                p = pt.params_of(trial)
+            except (OSError, ValueError, KeyError) as exc:
+                state[trial.ticket] = f"not run: {exc}"[:200]
+                continue
+            one = nifty1 if target is nifty else self.cache.bars(target.token, "1m", session_start)
+            day = nifty5 if target is nifty else pt.five_minute(one, at)
+            closed = [b for b in one if b.ts + timedelta(minutes=1) <= at]
+
+            def first_open(start, rows=closed):
+                inside = [b for b in rows if start <= b.ts < start + pt.STEP]
+                return float(min(inside, key=lambda b: b.ts).open) if inside else None
+            history = None
+            if trial.kind == "supertrend":
+                five_start = five_minute_start(today)
+                if not any(b.session < today for b in self.cache.bars(target.token, "5m", five_start)):
+                    # the warm-up sessions only (final bars): fetched once a day, never per pass
+                    await self._prefetch([(target.token, "5m", five_start)], at, False, deadline)
+                grouped: dict[date, list[Bar]] = {}
+                for b in self.cache.bars(target.token, "5m", five_start):
+                    if b.session < today:
+                        grouped.setdefault(b.session, []).append(b)
+                history = [sorted(v, key=lambda b: b.ts) for _, v in sorted(grouped.items())]
+            prev = self._prev_context(target.symbol, today)
+            pl, why = pt.plan(trial, p, params, day, first_open, contracts.get(trial.root, []), at, nifty=nifty5,
+                              prev_low=getattr(prev, "low", None), history=history)
+            if pl is None:
+                state[trial.ticket] = why
+                continue
+            plans.append((pl, p, day))
+        if plans:
+            picks = {pl.contract.instrument_token: pl.contract.tradingsymbol for pl, _, _ in plans}
+            await self._lease_picks(picks, params)   # T-2430: on the stream (the paper ledger's quote tape), when on
+            await self._prefetch([(token, "1m", session_start) for token in picks], at, False, deadline)
+        ideas = []
+        for pl, p, day in plans:
+            idea, why = pt.idea_of(pl, p, params, day, self.cache.bars(pl.contract.instrument_token, "1m", session_start),
+                                   contract_payload)
+            state[pl.trial.ticket] = why or ("open" if idea.status == "ACTIVE" else "closed")
+            if idea is not None and (open_ids is None or idea.idea_id in open_ids):
+                ideas.append(idea)
+        self.state["paper_trials"] = {"at": at.isoformat(), "trials": state}
+        # saved only when a trial idea changed since the last pass (a new event or status): no whole-day commit a minute
+        seen = self.state.setdefault("paper_trials_saved", {})
+        changed = [i for i in ideas if seen.get(i.idea_id) != (len(i.events), i.status)]
+        if not changed:
+            return 0
+        saved = await self._commit(changed, [], at, params, {}, None)
+        seen.update({i.idea_id: (len(i.events), i.status) for i in changed})
+        return saved
 
     def _record_near_misses(self, rows: list[tuple[str, dict]], at: datetime, today: date) -> None:
         """T-2040: append each index side's watch-rule near miss to the idea journal (a row only when the blocking

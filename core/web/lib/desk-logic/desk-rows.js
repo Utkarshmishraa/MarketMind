@@ -112,8 +112,11 @@
   ]);
   const assetOf = row => {
     if (/^(STOCK|EQUITY)$/.test(String(row && row.segment || '').toUpperCase())) return 'stock';
-    const lane = row && row.src && typeof row.src === 'object' ? row.src.asset_lane : null;
-    return lane === 'INDEX_OPTION' ? 'index' : 'option';
+    const s = row && row.src && typeof row.src === 'object' ? row.src : null;
+    if (s && s.asset_lane) return s.asset_lane === 'INDEX_OPTION' ? 'index' : 'option';
+    // an idea row of the ideas list (no queue card, e.g. a paper trial's idea): its own option underlying
+    const indexIdea = s && String(s.kind || '').toUpperCase() === 'OPTION' && s.idea_id && indexRoot((s.contract && s.contract.underlying) || s.symbol);
+    return indexIdea ? 'index' : 'option';
   };
   // rows -> Options then Stocks, each in the given order: a lane's rows[0] is its first row on screen (g then 1-4)
   const byAssetOrder = rows => ASSET_SECTIONS.flatMap(s => (rows || []).filter(r => assetOf(r) === s.id));
@@ -629,6 +632,8 @@
     if (!idea || idea.notify !== false) return '';
     const r = idea.silent_reasons && typeof idea.silent_reasons === 'object' ? (idea.silent_reasons['*'] || Object.values(idea.silent_reasons)[0] || {}) : {};
     const code = String(r.reason || 'unknown');
+    // T-2960 / T-2965 / T-2782 (owner 5 Nov 16:10, no shadow mode): a pre-registered forward paper trial's idea
+    if (code === 'paper_trial') return `Being tested on paper: forward paper trial ${r.ticket || ''}`.trim() + ' (pre-registered); it never alerts and is judged by your proof rule after 30 paper ideas';
     if (code === 'min_score') {
       const min = num(limits?.min_equity_score) ? limits.min_equity_score : null;
       return `Not alerted: setup score ${num(idea.score) ? idea.score.toFixed(1) : 'unknown'} is below the alert minimum${min !== null ? ` of ${min}` : ''}`;
@@ -689,13 +694,14 @@
       if (!claim(i.contract?.tradingsymbol, `idea:${i.idea_id}`)) continue;
       const entrySet = num(i.entry) && i.entry > 0;
       const tgt = (Array.isArray(i.targets) ? i.targets : []).filter(num);
+      const trial = String(((i.silent_reasons || {})['*'] || {}).reason || '') === 'paper_trial';   // T-2960
       const lvl = [entrySet ? `E ${price(i.entry)}` : '', num(i.stop) ? `SL ${price(i.stop)}` : '', tgt.length ? `T1 ${price(tgt[0])}` : ''].filter(Boolean).join(' · ');
       out.push(baseRow({key: `paper:${i.idea_id}`, lane: 'entrywait', kind: 'approaching', group: 'notalerted', src: i, symbol: i.contract?.tradingsymbol || i.symbol,
         exchange: i.contract ? 'NFO' : 'NSE', ideaId: i.idea_id, segment: i.kind === 'OPTION' ? 'FNO' : 'STOCK', sortAt: tsOf(i.entry_at || i.events?.[0]?.at),
         name: displayName(i.contract, i.symbol), side: watchSide(ideaSideOf({payload: {}, ...i}, i).label), notAlerted: true,
-        sub: `${words(i.family || 'idea')} · ${ideaTimeLabel(i)} · paper idea · not alerted · not your trade`,
+        sub: `${words(i.family || 'idea')} · ${ideaTimeLabel(i)} · ${trial ? 'paper trial' : 'paper idea · not alerted'} · not your trade`,
         line2: `paper: running · ${ideaTimeLabel(i)}`, dist: '', distPct: null, lvl,
-        metric: entrySet ? price(i.entry) : '—', chip: {text: 'NOT ALERTED', tone: 'info'}, tier: 'info',
+        metric: entrySet ? price(i.entry) : '—', chip: {text: trial ? 'PAPER TRIAL' : 'NOT ALERTED', tone: 'info'}, tier: 'info',
         desk: {action: 'WATCH', reason: notAlertedReason(i, ctx.limits), why: '', risk: '', readySince: null, paper: 'paper: running (not your trade)'}}));
     }
     return out;

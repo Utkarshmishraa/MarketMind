@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 
+from ideas.ideas import paper_trials
 from ideas.ideas.lifecycle import STAGED_FAMILIES, Idea
 
 
@@ -142,6 +143,12 @@ def apply_notification_budget(ideas: list[Idea], params: dict, held_ideas: set[s
     for items in sessions.values():
         used: Counter = Counter()
         for idea in sorted(items, key=lambda i: (i.entry_at, -(i.score or 0), i.symbol)):
+            if paper_trials.is_trial(idea.family):
+                # T-2960 / T-2965 / T-2782 (owner 5 Nov 16:10, no shadow mode): a forward paper trial's idea is shown
+                # as Being tested on paper and never alerts: it takes no slot and is never notified
+                idea.notify = False
+                idea.silent_reasons["*"] = paper_trials.silent_reason(idea.family)
+                continue
             if idea.kind == "OPTION":
                 key, cap, qualifies = "OPTION", (budget["options_per_session"] if limits else float("inf")), True
             else:
