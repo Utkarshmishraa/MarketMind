@@ -572,7 +572,9 @@ def _with_freshness(kept: dict) -> dict:
         freshness = backtest_freshness.current_cached()
     except Exception as exc:  # noqa: BLE001 - as build_summary: stated, never "current"
         freshness = {"state": "UNAVAILABLE", "stale": True, "message": f"freshness unknown ({type(exc).__name__})"}
-    return {**kept, "freshness": freshness}
+    # T-2872: the one attempted-trial count and the yearly trial budget across studies (kept per ledger file stat)
+    from backtest.trial_ledger import study_evidence_now
+    return {**kept, "freshness": freshness, "study_evidence": study_evidence_now()}
 
 
 def page_summary() -> dict:
