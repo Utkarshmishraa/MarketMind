@@ -43,7 +43,7 @@ PARTS = ("brokerage", "stt", "exchange", "ipft", "sebi", "stamp_duty", "gst")
 
 def load_costs(path: Path | None = None) -> dict[str, Any]:
     """config/costs.yaml with its ``config_version`` (content hash). T-2258 / T-2244: read every call (an edit applies on
-    the next call) but parsed once per file content (config_cache, a deep copy per caller): the Tracker's positions read
+    the next call) but parsed once per file content (config_cache, an own copy per caller): the Tracker's positions read
     parsed it once per leg (~6 ms each) and its tick check twice per tick."""
     from config_cache import parse_yaml
     source = Path(path or CONFIG / "costs.yaml")
