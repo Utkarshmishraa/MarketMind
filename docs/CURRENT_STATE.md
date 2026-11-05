@@ -26,7 +26,7 @@
 - 5 Nov 07:10 IST · `e82af034` · deployed (trades), check passed · trades at e82af034; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (78):
+**Open P0/P1 tickets** (79):
 
 - T-1514 P0 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-1121 P1 (in review): a MarketMind page leaks memory in Chrome: one tab grew to 14.9 GB over a trading day (RAM 29.3/31.4 GB, the w…
@@ -53,14 +53,14 @@
 - T-2306 P1 (in review): KT-2 Local development from VS Code: one-click local copy (localhost:3000) with recorded/replay data, debug c…
 - T-2307 P1 (in progress): Playwright to a small browser-only set (owner approved 29 Oct): ~30-40 specs for real-browser behaviour, the…
 - T-2316 P1 (in review): [perf] read risk-day over budget
-- … and 53 more (Development page)
+- … and 54 more (Development page)
 
 **Waits on the owner** (2; the Development page's Needs you rule):
 
 - T-2075 (in review): Phone: Desk Watching keeps price and state readable
 - T-1547 (in review): Verify by hand in a browser: market-rule sources the automated fetch could not read (BSE notices, SEBI PDF, C…
 
-**In-session checks pending** (138; open tickets whose notes say Monday or in session):
+**In-session checks pending** (132; open tickets whose notes say Monday or in session):
 
 - T-1002 (in review): A background loop that fails continuously raises one clear incident, and warnings show the error type
 - T-1005 (in review): One alert per trade: merge idea and own-position alerts for the same instrument
@@ -72,22 +72,22 @@
 - T-1174 (in review): Architecture: a dropped tick (queue overflow) raises a gap event and the existing refill
 - T-1176 (in review): Architecture: one candle owner (Orchestrator reads engine bars + one Insight history endpoint)
 - T-1261 (in review): Alerts button opens the Desk on the alerted card (scroll + flash; 'No active alerts' when none)
-- T-1292 (in review): AI assistant on a Desk card contradicts the card: called a BUY PE 'a long-side idea' and said 'data is live,…
 - T-1314 (in review): Live feed: core index/stock subscriptions pinned, watch cap from config (Kite 3000/connection), Desk contract…
 - T-1317 (in review): live-signals /bars claims gap-free coverage for a series that stopped (NIFTY 50 after 11:21): bar_source trus…
 - T-1344 (in review): Quote tape: record depth and keep quoting THIN contracts until each idea's exit
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
-- T-1362 (in review): Web alert shell: delete the dead watch_only handling (T-1334/T-1301 follow-up)
-- T-1392 (in review): Test a day 7/8: runner via jobs spool + read-only TEST API + Desk Review 'Test a day' section and Desk TEST t…
 - T-1429 (in review): 5-minute option ideas fall behind through the day (slow pass can't reach all candidates)
 - T-1474 (in review): Every page shows information by relevance and urgency (one urgency scale across the app)
-- T-1487 (in review): One in-session deploy lane: Run-Docker -Service refuses in market hours unless called by mm hotfix
 - T-1490 (in review): Health shows a failing ideas pass (DEGRADED after N failed passes or 3 min without a pass)
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
 - T-1514 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-1519 (in review): System: a failing service shows what to do and a safe Restart button
 - T-1552 (in review): Stage 3: lease idea/position option contracts into the stream so their minute bars come from the engine
-- … and 113 more (Development page)
+- T-1553 (in review): Record option-contract tick tapes so stage 3 can be replay-proven
+- T-1554 (in review): Gateway migration 1: limiter counts, MCP fallbacks, diagnostics probe, holdings read through market-data
+- T-1566 (in review): Stop ~19,400 stock option-chain requests a session that market-data answers 400 'Unknown symbol'
+- T-1581 (blocked): Bug: stock ideas are backtested over 2 sessions though they hold up to 10 (Flash) and 63 (Short Term)
+- … and 107 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
