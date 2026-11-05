@@ -623,9 +623,12 @@
       // T-2952: the option card's live verification check "With the NIFTY day: yes / no" (the server's words)
       const day = row.niftyDay;
       const niftyDayRow = day ? kv('With the NIFTY day', `${day.answer} · ${day.detail}`, day.ok === true ? 'ok' : 'act') : null;
+      // T-2961: NIFTY BANK opening-range / staged index cards: the server's "No backtest support since ..." line
+      const supportRow = row.backtestSupport ? kv('Backtest support', row.backtestSupport, 'act') : null;
+      const checks = [niftyDayRow, supportRow].filter(Boolean);
       steps.push({n: 5, id: 'decision', title: 'Verdict', state: 'done', chip: {text: verified ? VERIFIED_CHIP : PAPER_CHIP, tone: verified ? 'ok' : 'mute'},
-        lines: niftyDayRow ? [niftyDayRow] : [], notes: [verified ? `Verified: ${why}.` : `Being tested on paper: ${why}.`, PAPER_NOTE], actions: [],
-        headline: [kv('Status', verified ? VERIFIED_CHIP : PAPER_CHIP, verified ? 'ok' : ''), kv('Why', why), ...(niftyDayRow ? [niftyDayRow] : [])]});
+        lines: checks, notes: [verified ? `Verified: ${why}.` : `Being tested on paper: ${why}.`, PAPER_NOTE], actions: [],
+        headline: [kv('Status', verified ? VERIFIED_CHIP : PAPER_CHIP, verified ? 'ok' : ''), kv('Why', why), ...checks]});
     } else if (kind === 'waiting') {
       const at = row.src.approved_at;
       steps.push({n: 5, id: 'decision', title: 'Decision', state: 'done', chip: {text: 'APPROVED', tone: 'info'}, lines: [], notes: [`Approved by you${at ? ` (${stamp(at)})` : ''} · recorded only.`], actions: [],

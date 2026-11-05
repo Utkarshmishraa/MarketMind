@@ -583,6 +583,8 @@
     return baseRow({soundNote, desk, key: `q:${item.event_id}`, lane: notice ? 'entrywait' : held ? 'held' : entryAlert ? 'hardexit' : 'approve', group: notice ? 'approaching' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null, hardToExit: thin ? hardToExitLine(item) : '', hardToExitFacts: thin ? hardToExitFacts(item) : [],
       side: sideText, pastSl, alertNow, dim: Boolean(na), notActionable: na, levelsAge: !test && typeof item.levels_age === 'string' ? item.levels_age : '',
       niftyDay: niftyDayOf(item, test),   // T-2952: the option card's "With the NIFTY day: yes / no" verification line
+      // T-2961: the server's "No backtest support since BANKNIFTY weekly options ended ..." line (display only)
+      backtestSupport: !test && typeof item.backtest_support === 'string' ? item.backtest_support : '',
       dist: notice ? approachDist(lv.trigger, lv.spot) : toEntryText(prem.vsEntry), distPct: notice ? approachPct(lv.trigger, lv.spot) : (num(prem.vsEntry) ? Math.abs(prem.vsEntry) : null),
       holdLine: held ? backtestHoldLine(item) : '',
       ideaStatus: item.idea_status && typeof item.idea_status === 'object' ? item.idea_status : null,   // T-1586 (display only)
