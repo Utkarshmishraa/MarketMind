@@ -27,6 +27,7 @@ from typing import Any, Awaitable, Callable
 from fastapi import APIRouter, Query
 
 from ideas import pnl_contract
+from shared.contracts.money import rupees
 
 log = logging.getLogger(__name__)
 from ideas.clock import IST
@@ -57,10 +58,6 @@ def _at(value: Any) -> datetime | None:
 def _day_of(value: Any) -> str | None:
     moment = _at(value)
     return moment.astimezone(IST).date().isoformat() if moment else None
-
-
-def _rupees(value: float) -> str:
-    return f"Rs {'-' if value < 0 else ''}{abs(value):,.0f}"
 
 
 def _option_type(item: dict) -> str | None:
@@ -284,7 +281,7 @@ def facts(yours: dict | None, mia: dict, overlap: list[dict]) -> list[str]:
     """Plain-language sentences of what happened; statements of fact only, never a recommendation."""
     out = []
     if yours is not None:
-        net = f"; net after charges {_rupees(yours['net'])}" if yours["net"] is not None else "; day net unknown"
+        net = f"; net after charges {rupees(yours['net'])}" if yours["net"] is not None else "; day net unknown"
         out.append(f"You closed {yours['trades']} trade(s): {yours['wins']} won, {yours['losses']} lost{net}.")
         if yours["open"]:
             out.append(f"{yours['open']} of your trade(s) were still open.")
@@ -297,9 +294,9 @@ def facts(yours: dict | None, mia: dict, overlap: list[dict]) -> list[str]:
         worst = next((g for g in yours["by_underlying"] if g["net"] is not None and g["net"] < 0), None)
         if worst:
             out.append(f"Your largest loss by underlying: {worst['underlying']}, {worst['trades']} trade(s), "
-                       f"{_rupees(worst['net'])}.")
+                       f"{rupees(worst['net'])}.")
     if mia["ideas_alerted"] is not None:
-        net = (f"; paper net after costs {_rupees(mia['net_after_costs'])} at 1 lot each"
+        net = (f"; paper net after costs {rupees(mia['net_after_costs'])} at 1 lot each"
                if mia["net_after_costs"] is not None else "; paper net unknown")
         out.append(f"Alerted {mia['ideas_alerted']} idea(s) (paper, simulated fills): {mia['t1_before_stop']} "
                    f"reached target 1 before the stop, {mia['stopped']} hit the stop first, {mia['open']} still "

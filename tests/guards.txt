@@ -15,6 +15,7 @@ core/ideas/tests/test_settings_registry.py
 core/ideas/tests/test_settings_enforcement.py
 core/ideas/tests/test_t400_no_test_limits.py
 core/ideas/tests/test_t2245_desk_active_list.py   # no core/web script reads a cut position field (walks core/web)
+core/ideas/tests/test_t2823_one_money_formatter.py   # no ideas module writes 'Rs' in a text (walks core/ideas)
 
 # the manifest, the timing marker check and the gate cache inputs check (T-1704, T-1709, T-1708)
 tests/ops/test_t1704_guard_manifest.py

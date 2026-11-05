@@ -173,7 +173,7 @@ def test_t1339_late_band_and_unreadable_times():
     assert LATE_DETAIL_KEY in late.events[0].detail and MISSED_DETAIL_KEY not in late.events[0].detail
     assert MISSED_DETAIL_KEY in naive.events[0].detail                 # unreadable counts as too old
     assert {r["idea_id"]: r["missed"] for r in rows} == {"late": False, "naive": True}
-    assert "now Rs 5.1" in naive.events[0].detail[MISSED_DETAIL_KEY]["message"]
+    assert "now ₹5.10" in naive.events[0].detail[MISSED_DETAIL_KEY]["message"]
 
 
 def test_t1339_max_entry_age_reads_config_and_fails_closed_to_the_default():

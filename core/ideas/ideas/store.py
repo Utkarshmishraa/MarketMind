@@ -17,7 +17,8 @@ from ideas import rule_version
 from ideas.ideas.level_check import ENTRY_TYPES, levels_issue
 from ideas.ideas.lifecycle import STAGED_FAMILIES, Idea, IdeaEvent, event_id_for, instant_key, stable_id
 from ideas.ideas.messages import (DERIVATION_KEY, LATE_DETAIL_KEY, LEVELS_CORRECTED_EVENT, MISSED_DETAIL_KEY,
-                                         MISSED_EVENT, money, render)
+                                         MISSED_EVENT, render)
+from shared.contracts.money import rupee_price
 from ideas.ideas.policy import DUPLICATE_CHECKED
 from ideas.ideas.series import IST, Bar
 from ideas.inbox import ALERT_ONLY, HELD_BACKTEST, Inbox
@@ -1354,7 +1355,7 @@ class IdeaStore:
         points = round(sign * (float(stop["price"]) - float(entry["price"])), 2)
         rupees = round(points * lot, 2) if lot else None
         unit = "per lot" if lot else "per share"
-        amount = money(abs(rupees if rupees is not None else points))
+        amount = rupee_price(abs(rupees if rupees is not None else points))
         result = f"{amount} {'loss' if points < 0 else 'gain'} {unit} on the first"
         hhmm = clk.ist_hhmm(stop_at)
         return {"idea_id": first_id, "family": payload.get("family"),
@@ -1819,7 +1820,7 @@ class IdeaStore:
         when = event.at.astimezone(IST)
         if missed:
             kind, title = MISSED_EVENT, f"MISSED · {subject}"
-            message = missed.get("message") or (f"Missed: the setup triggered at {when:%H:%M} at Rs {event.price}; "
+            message = missed.get("message") or (f"Missed: the setup triggered at {when:%H:%M} at {rupee_price(event.price)}; "
                                                 "not an entry.")
             detail = {"missed": missed}
         else:
@@ -1829,8 +1830,8 @@ class IdeaStore:
                 f"Levels corrected: {subject}",
                 f"This replaces the earlier idea {earlier}, withdrawn because a later pass on closed bars derived "
                 "different levels for the same setup.",
-                f"Corrected {event.type.replace('_', ' ').lower()} {when:%H:%M}: entry Rs {event.price}, stop Rs {stop}, "
-                f"targets {', '.join(f'Rs {t}' for t in targets or [])}.",
+                f"Corrected {event.type.replace('_', ' ').lower()} {when:%H:%M}: entry {rupee_price(event.price)}, stop {rupee_price(stop)}, "
+                f"targets {', '.join(rupee_price(t) for t in targets or [])}.",
                 "Information only: not a new entry. Do not act on the earlier entry alert.",
                 f"{when:%d %b %Y %H:%M IST}"])
             detail = {"replaces": earlier, "entry_event": event.type, "stop": stop, "targets": targets}

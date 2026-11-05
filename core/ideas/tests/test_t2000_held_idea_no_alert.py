@@ -14,7 +14,7 @@ NOW = datetime(2026, 10, 26, 10, 30, tzinfo=IST)
 HOLD = {"gate": "BACKTEST", "status": "HELD_BACKTEST", "code": NEGATIVE_EXPECTANCY_HOLD, "mode": "enforce_negative",
         "reason": "backtest expectancy after costs -322 rupees per lot is negative (n 604)",
         "figures": {"family": "STAGED_BREAKDOWN", "n": 604, "expectancy": -322.4}}
-LINE = "Backtest: this setup lost money - 604 past trades, -Rs 322 each on average"
+LINE = "Backtest: this setup lost money - 604 past trades, −₹322 each on average"
 
 
 @pytest.fixture(scope="module")

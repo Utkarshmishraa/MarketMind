@@ -149,6 +149,21 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         wanted = [s for s in symbols.split(",") if s.strip()][:200]
         return await asyncio.to_thread(profiles, wanted)
 
+    @router.get("/api/ideas/list/index-near-misses")
+    async def index_near_misses(mode: str = "live",
+                                session: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
+        """T-2898: the session's index near misses (T-2040 journal.near_misses: the index staged watch rule's closest
+        approaches and the one condition that blocked each, oldest first). Read only; recording, never a decision.
+        ``session`` defaults to the session now belongs to (shared.session; the IST date on an unverified day)."""
+        import shared.session
+        from ideas.ideas import journal
+        store = store_for(mode)
+        now = clk.now()
+        day = date.fromisoformat(session) if session else (shared.session.session_of(now) or now.astimezone(IST).date())
+        rows = await asyncio.to_thread(journal.near_misses, store, day)
+        return {"session": day.isoformat(), "mode": str(store.mode).upper(), "count": len(rows), "items": rows,
+                "note": "Closest approaches of the index watch rule and what blocked each; information only."}
+
     @router.get("/api/ideas/list")
     async def ideas(request: Request, mode: str = "live", status: str | None = None, limit: int = Query(default=100, ge=1, le=500),
                     notified_only: bool = False, segment: str | None = None,

@@ -179,6 +179,19 @@ def _age_s(as_of, at: datetime) -> float | None:
     return None if moment is None else round((at - moment).total_seconds(), 1)
 
 
+def quote_missing_reason(quote: dict | None, at: datetime) -> str | None:
+    """Why the card's quote is not a usable live quote, or (T-2696: 5 of 2 Nov's 60 decision moments had no quote time
+    and no reason) why its quote time is unknown. None only for an OK / THIN quote that carries its own time."""
+    q = quote or {}
+    if quote is None:
+        return "no live quote fetched for this card"
+    if q.get("verdict") not in ("OK", "THIN"):
+        return _text(f"live quote verdict {q.get('verdict')}: " + "; ".join(str(r) for r in q.get("reasons") or []))
+    if _age_s(q.get("as_of"), at) is None:
+        return _text(f"the {q.get('source') or 'live'} quote carried no quote time")
+    return None
+
+
 def verdict_row(item: dict, at: datetime) -> dict:
     """T-1579: the idea_card_verdicts columns of one annotated card (item["liquidity"], item["risk_gate"],
     item["approval"], as router.annotate_gate leaves them). Missing parts stay None, never invented."""
@@ -198,9 +211,7 @@ def verdict_row(item: dict, at: datetime) -> dict:
             "ltp": _num(q.get("ltp")), "spread_pct": _num(q.get("spread_pct")), "volume_lots": _num(q.get("volume_lots")),
             "oi_lots": _num(q.get("oi_lots")), "quote_as_of": q.get("as_of"), "quote_age_s": _age_s(q.get("as_of"), at),
             "quote_source": _text(q.get("source")),
-            "quote_missing_reason": None if quote is not None and q.get("verdict") in ("OK", "THIN") else _text(
-                "no live quote fetched for this card" if quote is None
-                else f"live quote verdict {q.get('verdict')}: " + "; ".join(str(r) for r in q.get("reasons") or [])),
+            "quote_missing_reason": quote_missing_reason(quote, at),
             "risk_verdict": gate.get("verdict"), "risk_checks_json": json.dumps(checks, separators=(",", ":")),
             "approval_state": approval.get("state"), "approval_reasons_json": json.dumps(reasons, separators=(",", ":"))}
 

@@ -21,7 +21,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-from ideas.guardrails import _rs
+from shared.contracts import money as fmt
 from ideas.ideas import chase as chase_facts
 from ideas.ideas.risk_gate import approval_quote_config, event_time, load_config
 from shared.contracts.numeric import finite_number as _num
@@ -60,11 +60,6 @@ def limits(risk: dict | None = None, quote_cfg: dict | None = None) -> dict:
 
 
 # ── small helpers ────────────────────────────────────────────────────────────────────────────────────────────────────
-def _price(value) -> str:
-    v = _num(value)
-    return "unknown" if v is None else (f"Rs {v:,.0f}" if float(v).is_integer() else f"Rs {v:,.2f}")
-
-
 def _hhmm(value) -> str | None:
     at = event_time(value)
     return at.strftime("%H:%M") if at else None
@@ -160,14 +155,14 @@ def q_made_money(item: dict, lim: dict) -> dict:
         n = int(m.group(1)) if m else None
         trades = f" ({n} past trades)" if n is not None else ""
         threshold = _num(c.get("limit"))
-        basis = (f"Backtest expectancy after costs {_rs(value)}/lot{trades}; below Rs 0 red, above Rs 0 green "
-                 f"(gate minimum {_rs(threshold) if threshold is not None else 'not set'}; at least "
+        basis = (f"Backtest expectancy after costs {fmt.rupees(value)}/lot{trades}; below ₹0 red, above ₹0 green "
+                 f"(gate minimum {fmt.rupees(threshold) if threshold is not None else 'not set'}; at least "
                  f"{min_n:g} trades needed)" if min_n is not None else
-                 f"Backtest expectancy after costs {_rs(value)}/lot{trades}; below Rs 0 red, above Rs 0 green")
+                 f"Backtest expectancy after costs {fmt.rupees(value)}/lot{trades}; below ₹0 red, above ₹0 green")
         if value < 0:
-            return _answer("made_money", RED, f"No: lost {_rs(-value)} per lot on average{trades}", basis)
+            return _answer("made_money", RED, f"No: lost {fmt.rupees(-value)} per lot on average{trades}", basis)
         if value > 0:
-            return _answer("made_money", GREEN, f"Yes: made {_rs(value)} per lot on average{trades}", basis)
+            return _answer("made_money", GREEN, f"Yes: made {fmt.rupees(value)} per lot on average{trades}", basis)
         return _answer("made_money", AMBER, f"Broke even on average{trades}", basis)
     if status == "UNAVAILABLE":
         n = _num(c.get("value")) if c.get("unit") == "trades" else None
@@ -210,7 +205,7 @@ def q_gain_vs_loss(item: dict, f: dict, rupees: dict, lim: dict) -> dict:
     loss = rupees.get("at_stop")
     where = _WORDS_TARGET.get(used, "targets")
     if gain is not None and loss is not None:
-        text = f"Risk {_rs(-loss)} to make {_rs(gain)} ({where})"
+        text = f"Risk {fmt.rupees(-loss)} to make {fmt.rupees(gain)} ({where})"
     else:
         text = f"Possible gain is {value:.2f} times the possible loss"
     colour = GREEN if value >= limit else AMBER if value >= 1.0 else RED
@@ -283,24 +278,24 @@ def q_on_time(item: dict, f: dict, live: dict, lim: dict) -> dict:
     age = f"{live['age_s']:.0f}s old" if live["age_s"] is not None else "age unknown"
     age_lim = f"{lim['quote_age_s']:g}s" if lim.get("quote_age_s") is not None else "not configured"
     if live["stale"]:
-        return _answer("on_time", AMBER, "Price is old; it may have moved", f"live price {_price(price)} is {age} "
+        return _answer("on_time", AMBER, "Price is old; it may have moved", f"live price {fmt.rupee_price(price)} is {age} "
                        f"(fresh means at most {age_lim})")
     buy = f["side"] == "BUY"
     targets = [t for t in f["targets"] if t is not None]
     far = (f["targets"][1] if len(f["targets"]) > 1 and f["targets"][1] is not None else max(targets)) if targets \
         else None
-    fresh = f"live price {_price(price)} ({age}, fresh means at most {age_lim})"
+    fresh = f"live price {fmt.rupee_price(price)} ({age}, fresh means at most {age_lim})"
     if stop is not None and (price <= stop if buy else price >= stop):
-        return _answer("on_time", RED, "No: price is already past the stop", f"{fresh}; stop {_price(stop)}")
+        return _answer("on_time", RED, "No: price is already past the stop", f"{fresh}; stop {fmt.rupee_price(stop)}")
     if far is not None and (price >= far if buy else price <= far):
         return _answer("on_time", RED, "No: price already reached the far target",
-                       f"{fresh}; far target {_price(far)}")
+                       f"{fresh}; far target {fmt.rupee_price(far)}")
     if entry is None or entry <= 0:
         return _answer("on_time", GREEN, "Yes: still early, no entry level yet", f"{fresh}; a watch has no entry")
     chase = round(((live["buy"] - entry) / entry * 100) * (1 if buy else -1), 2)
-    rule = (f"{fresh}; entry {_price(entry)}; buy price {chase:+g}% from entry vs chase limit "
+    rule = (f"{fresh}; entry {fmt.rupee_price(entry)}; buy price {chase:+g}% from entry vs chase limit "
             f"+{chase_lim:g}% (risk.yaml entry.max_premium_chase_percent)" if chase_lim is not None else
-            f"{fresh}; entry {_price(entry)}; chase limit not configured")
+            f"{fresh}; entry {fmt.rupee_price(entry)}; chase limit not configured")
     if chase_lim is not None and chase > chase_lim:
         return _answer("on_time", AMBER, f"Late: price is {chase:.0f}% past the entry level", rule)
     if late:
@@ -323,7 +318,7 @@ def next_text(item: dict, f: dict, live: dict) -> str:
     if f["event"] in ENDED_EVENTS:
         return f"Ended: {ended} at {when}."
     if f["event"] in ("STOP_TO_COST", "STOP_TRAILED"):
-        return f"The stop was moved to {_price(f['pay'].get('price'))} at {when}."
+        return f"The stop was moved to {fmt.rupee_price(f['pay'].get('price'))} at {when}."
     if f["event"] == MISSED_EVENT or isinstance(f["detail"].get(MISSED_KEY), dict):
         return f"Missed: the entry level was reached at {when}; this is not an entry now."
     if f["status"] == "LAPSED":
@@ -344,18 +339,18 @@ def next_text(item: dict, f: dict, live: dict) -> str:
     if f["event"] == "APPROACHING":
         level = _num(f["detail"].get("level"))
         return ("Nothing to do yet. The stock is near its trigger level"
-                + (f" {_price(level)}." if level is not None else "."))
+                + (f" {fmt.rupee_price(level)}." if level is not None else "."))
     entry = f["entry"]
     if entry is None:
         return "No next step is recorded for this card."
     waiting = price is not None and (price < entry if buy else price > entry)
     if f["event"] in ("IDEA", "NEW_IDEA") and f["condition"] != "at" and (price is None or waiting):
         return (f"Nothing to do yet. This becomes a trade only if the {what} "
-                f"{'rises above' if buy else 'falls below'} {_price(entry)}.")
+                f"{'rises above' if buy else 'falls below'} {fmt.rupee_price(entry)}.")
     if f["event"] in ("IDEA", "NEW_IDEA") and f["condition"] != "at":
-        return f"The {what} is now {'above' if buy else 'below'} the entry level {_price(entry)}."
+        return f"The {what} is now {'above' if buy else 'below'} the entry level {fmt.rupee_price(entry)}."
     if f["event"] in ("IDEA", "NEW_IDEA", "ACTIVATED"):
-        return f"The entry level {_price(entry)} was reached at {when}."
+        return f"The entry level {fmt.rupee_price(entry)} was reached at {when}."
     return "No next step is recorded for this card."
 
 

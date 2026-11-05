@@ -64,9 +64,9 @@ def test_full_data_plan():
     assert plan["backdrop"]["regime"]["canonical"] == "TREND_UP" and plan["backdrop"]["india_vix"]["value"] == 13.4
     # T-362 / D-006: a legacy risk.yaml `trading` block is ignored; personal limits are advisory guardrails (off here)
     # T-400: 1R and the daily budget are computed from Kite start-of-day cash; a stale legacy block revives nothing
-    assert "Rs 999" not in plan["risk"]["words"]
+    assert "₹999" not in plan["risk"]["words"]
     # T-882: the plan states the Kite cash fact and what each card shows; no 1R or daily budget sentence
-    assert "Kite start-of-day cash Rs 500,000." in plan["risk"]["words"]
+    assert "Kite start-of-day cash ₹5,00,000." in plan["risk"]["words"]
     assert "No personal risk percent or daily budget" in plan["risk"]["words"]
     assert "1R" not in plan["risk"]["words"] and "Daily budget Rs" not in plan["risk"]["words"]
     assert plan["calendar"]["events_today"][0]["kind"] == "RBI_POLICY" and plan["calendar"]["fno_ban"] == ["IDEA"]

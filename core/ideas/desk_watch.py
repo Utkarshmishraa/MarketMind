@@ -64,6 +64,7 @@ DEFAULTS = {"nifty_bias": {"confirm_bars": 3, "band_atr": 1.0, "bar_minutes": 5}
 
 # T-905 / SSOT-02: every alias form from the one index-name home ("NIFTY FIN SERVICE" read as a stock before)
 from shared.contracts.kite_names import INDEX_ALIASES as INDEX_SYMBOLS  # noqa: E402
+from shared.contracts.money import rupee_price  # noqa: E402
 
 
 def _real(v: Any) -> bool:
@@ -78,10 +79,6 @@ def _parse(value: Any) -> datetime | None:
     except (TypeError, ValueError):
         return None
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
-
-
-def money(v: float | None) -> str:
-    return "—" if not _real(v) else f"₹{v:,.2f}"
 
 
 # ── config ───────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -315,7 +312,7 @@ def truth_checks(*, contract: dict | None, listed: dict | None, today: date, min
     bid, ask = q.get("bid"), q.get("ask")
     sane = _real(bid) and _real(ask) and bid > 0 and ask >= bid
     spread = round((ask - bid) / ((ask + bid) / 2) * 100, 2) if sane else None
-    add("BID_ASK_SANE", sane, f"bid {money(bid)} / ask {money(ask)} · spread {spread:.2f}%" if sane
+    add("BID_ASK_SANE", sane, f"bid {rupee_price(bid, unknown='—')} / ask {rupee_price(ask, unknown='—')} · spread {spread:.2f}%" if sane
         else "no two-sided bid/ask (empty or crossed)")
     add("SPOT_FRESH", spot_age_seconds is not None and spot_age_seconds <= spot_limit_seconds,
         f"NIFTY spot {spot_age_seconds:.0f} s old (limit {spot_limit_seconds:.0f} s)" if spot_age_seconds is not None

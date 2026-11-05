@@ -40,6 +40,7 @@ from datetime import datetime
 
 from ideas.clock import ist_hhmm
 from ideas.ideas.series import IST
+from shared.contracts.money import rupees
 from shared.contracts.numeric import finite_number as _num
 
 
@@ -50,11 +51,6 @@ QUOTED_KINDS = ("OPTION", "FUTURE")   # judged on the live bid / ask of their co
 MODELLED_KINDS = ("OPTION", "FUTURE", "EQUITY")
 LANES = ("items", "blocked", "hard_to_exit", "held", "notices", "watch")
 SIDE_CAP_NOW = "side_cap_now"   # T-2014: the card annotation's same-side cap decision in force (router.mark_side_capped)
-
-
-def rupees(value: float, signed: bool = False) -> str:
-    sign = ("+" if value > 0 else "−" if value < 0 else "") if signed else ("−" if value < 0 else "")
-    return f"{sign}₹{abs(round(value)):,.0f}"
 
 
 def _price(value: float) -> str:
@@ -196,7 +192,7 @@ def backtest_figure(item: dict) -> tuple[bool, str]:
     if exp is None:
         exp = _num(verdict.get("expectancy"))
     if hold is None and verdict.get("verdict") == "ELIGIBLE":
-        return True, "Backtest eligible" + (f" ({rupees(exp, True)}/lot)" if exp is not None else "")
+        return True, "Backtest eligible" + (f" ({rupees(exp, signed=True)}/lot)" if exp is not None else "")
     if exp is not None and exp < 0:
         return False, f"Backtest loses: {rupees(exp)}/lot after costs"
     if exp is None and (text := unavailable_text(verdict, hold)) is not None:
@@ -204,7 +200,7 @@ def backtest_figure(item: dict) -> tuple[bool, str]:
     if hold is not None:
         return False, f"Backtest held it: {hold.get('reason') or hold.get('code') or 'no reason recorded'}"
     if exp is not None and exp > 0:
-        return True, f"Backtest {rupees(exp, True)}/lot after costs"
+        return True, f"Backtest {rupees(exp, signed=True)}/lot after costs"
     return False, f"Backtest unproven: {_no_evidence_why(verdict)}"
 
 
@@ -235,7 +231,7 @@ def backtest_advisory(item: dict) -> dict:
     if t1 is not None:
         facts.append(f"T1 {t1:.0%}" + (f" vs {be:.0%} needed" if be is not None else ""))
     if stressed is not None:
-        facts.append(f"with double costs {rupees(stressed, True)}")
+        facts.append(f"with double costs {rupees(stressed, signed=True)}")
     if exp is not None and (faults := verdict_faults(gate)):   # T-2121: a figure resting on a faulty input says so
         facts.append(f"data note: {FAULT_TEXT.get(faults[0], faults[0])}")
     detail = f" ({', '.join(facts)})" if facts else ""
@@ -244,7 +240,7 @@ def backtest_advisory(item: dict) -> dict:
         return {"text": f"{text} — advisory, not a block", "tone": "warn"}
     head = f"Backtest ({judged_exit_words()})"
     if exp > 0:
-        return {"text": f"{head}: makes {rupees(exp, True)} / lot after costs{detail} — advisory", "tone": "good"}
+        return {"text": f"{head}: makes {rupees(exp, signed=True)} / lot after costs{detail} — advisory", "tone": "good"}
     if exp < 0:
         return {"text": f"{head}: loses {rupees(abs(exp))} / lot after costs{detail} — advisory, not a block",
                 "tone": "warn"}
@@ -394,7 +390,7 @@ def paper_block(item: dict, lv: dict | None = None) -> str | None:
     per_lot = None
     if triggered and now_out is not None and lv["lot"]:
         per_lot = round(sign * (now_out - entry) * lv["lot"], 2)
-        head = f"If {verb} at the trigger: {rupees(per_lot, True)} / {unit} (paper)"
+        head = f"If {verb} at the trigger: {rupees(per_lot, signed=True)} / {unit} (paper)"
     elif triggered:
         head = f"If {verb} at the trigger: result unknown (lot size or exit price missing) (paper)"
     else:

@@ -32,10 +32,10 @@ def test_late_alert_marking_age_and_price_past_entry():
     assert "seen 2 min after its bar closed" in old.events[0].detail[LATE_DETAIL_KEY]["reason"]
     mark = past.events[0].detail[LATE_DETAIL_KEY]
     assert mark["price_past_entry"] and mark["now_price"] == 5.0 and mark["seconds"] == 30.0
-    assert "price now Rs 5 is 19% past the entry Rs 4.2" in mark["reason"]
+    assert "price now ₹5 is 19% past the entry ₹4.20" in mark["reason"]
     assert LATE_DETAIL_KEY not in fresh.events[0].detail
     first = render(past, past.events[0]).splitlines()[0]
-    assert first.startswith(LATE_LABEL) and "price now Rs 5" in first
+    assert first.startswith(LATE_LABEL) and "price now ₹5" in first
 
 
 def test_without_a_chase_limit_or_quote_only_age_decides():

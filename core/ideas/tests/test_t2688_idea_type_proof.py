@@ -4,7 +4,7 @@ is positive after costs over at least card_readiness.type_proof_min_ideas (30) p
 and stay paper-traded; nothing says "Ready to take" and the approve route refuses with the same plain reason; a proven
 type is ready again. Not the backtest gate (D-006).
 
-Old code: a card of a type with 412 paper ideas averaging -Rs 210 after costs was Ready to take and approvable.
+Old code: a card of a type with 412 paper ideas averaging −₹210 after costs was Ready to take and approvable.
 SIMULATED ledger rows and cards, fixed clock; no Kite, no network, no orders."""
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from ideas.tests.test_t362_fail_closed import app, verify, seed  # noqa: F401
 
 NOW = datetime(2026, 11, 2, 11, 0, tzinfo=IST)
 STAGED = ("STAGED_BREAKOUT", "BUY", "OPTION")
-WHY_412 = ("Type not proven yet: 412 paper ideas, -0.21 R, -Rs 210 avg, but the rupee average after costs is not "
+WHY_412 = ("Type not proven yet: 412 paper ideas, -0.21 R, −₹210 avg, but the rupee average after costs is not "
            "positive and the R average after costs is not positive")
 # T-2878: the backtest rows the proof rule reads (a CE row of the family that makes money after costs supports it)
 SUPPORTED = [{"family": "STAGED_BREAKOUT", "side": "CE", "trades": 1200, "expectancy_rs": 40.0,
@@ -90,7 +90,7 @@ def test_fewer_than_30_ideas_is_too_few_to_judge(cfg):
 
 def test_a_break_even_record_is_not_positive(cfg):
     _, out = _verdict({STAGED: rec(50, 0.0)}, cfg)
-    assert out["desk_action"] == desk_action.WATCH and "Rs 0 avg, but the rupee average after costs is not positive" in out["watch_reason"]
+    assert out["desk_action"] == desk_action.WATCH and "₹0 avg, but the rupee average after costs is not positive" in out["watch_reason"]
 
 
 def test_the_type_is_family_side_and_segment(cfg):
@@ -108,7 +108,7 @@ def test_an_unreadable_record_proves_nothing(cfg):
 def test_the_desk_line_names_the_proven_types(cfg):
     records = {STAGED: rec(41, 120.0), ("INTRADAY_BREAKDOWN", "BUY", "OPTION"): rec(412, -210.0)}
     out = card_readiness.proven_types(records, SUPPORTED, cfg)
-    assert out["text"] == "Proven idea types: Staged breakout (option buy) 41 ideas, +0.12 R, +Rs 120 avg"
+    assert out["text"] == "Proven idea types: Staged breakout (option buy) 41 ideas, +0.12 R, +₹120 avg"
     assert [p["label"] for p in out["proven"]] == ["Staged breakout (option buy)"]
     assert card_readiness.proven_types({}, SUPPORTED, cfg)["text"].startswith("Proven idea types: none yet (each needs 30+")
     assert card_readiness.proven_types(None, SUPPORTED, cfg)["text"].startswith("Proven idea types: unknown")

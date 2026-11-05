@@ -16,6 +16,7 @@ from typing import Any, Awaitable, Callable
 
 import shared.session
 from shared.contracts.kite_names import INDEX_DAILY_KEYS, INDEX_SPOT_NAMES
+from shared.contracts.money import rupees
 from ideas.regime_vocab import no_trend_reason, to_canonical
 from ideas import clock as clk
 from ideas.clock import ist_hhmm
@@ -61,11 +62,6 @@ def _num(v: Any) -> float | None:
 def _fmt(v: Any) -> str:
     n = _num(v)
     return "?" if n is None else (f"{n:,.0f}" if abs(n) >= 1000 and n == int(n) else f"{n:,.2f}".rstrip("0").rstrip("."))
-
-
-def _rs(v: Any) -> str:
-    n = _num(v)
-    return "?" if n is None else f"Rs {n:,.0f}"
 
 
 def _reasoned(values: dict, defaults: dict[str, str]) -> dict:
@@ -149,14 +145,29 @@ def backdrop_index(symbol: str, ctx: Any, scan_ctx: dict | None, prev: dict | No
         "pcr": no_ctx, "pcr_band": no_ctx, "resistance_wall": no_ctx, "support_wall": no_ctx, "max_pain": no_ctx})
 
 
-def regime_block(snapshot: dict | None, captured_at: str | None) -> dict:
+def regime_freshness(as_of: Any, marked_stale: Any, now: datetime) -> tuple[bool, str | None]:
+    """T-2818: the ONE freshness rule of the regime reading (the backdrop, the morning brief's bias and the session plan's
+    bias all use it). Stale when the snapshot says so or when it was taken before the newest session (today on a trading
+    day, the last session on a weekend / holiday: G7 #25, Friday's reading is not stale on Saturday; shared.session)."""
+    session_day = shared.session.previous_session(now.astimezone(IST).date(), inclusive=True)
+    try:
+        day = datetime.fromisoformat(str(as_of).replace("Z", "+00:00")).astimezone(IST).date() if as_of else None
+    except ValueError:
+        day = None
+    if day is not None and day < session_day:
+        return True, f"regime snapshot is from {day.isoformat()}, not the session of {session_day.isoformat()}"
+    return (True, "regime snapshot marked stale") if marked_stale else (False, None)
+
+
+def regime_block(snapshot: dict | None, captured_at: str | None, now: datetime) -> dict:
     if not snapshot:
         return {"canonical": None, "native": None, "confidence": None, "as_of": None, "source": "ideas service regime snapshot", "stale": None,
                 "reasons": {"canonical": "no regime snapshot stored yet (it is computed during the session)"}}
     c = to_canonical(snapshot.get("regime"), "ORCHESTRATOR_LIVE", captured_at)
     reason = no_trend_reason(c)
+    stale, stale_reason = regime_freshness(captured_at, snapshot.get("stale"), now)
     return {"canonical": c["canonical"], "native": c["native"], "confidence": snapshot.get("confidence"), "as_of": captured_at,
-            "source": "ideas service regime snapshot", "stale": bool(snapshot.get("stale")),
+            "source": "ideas service regime snapshot", "stale": stale, "stale_reason": stale_reason,
             "vocabulary": c["vocabulary"], "qualifier": c.get("qualifier"),
             "reasons": {"canonical": reason} if reason else {}}
 
@@ -208,7 +219,7 @@ def risk_block(risk: dict | None, budget: dict | None, guard: dict | None = None
     # T-882 (owner 16 Oct: no personal rules): no 1R or daily budget; the plan states the account fact and what cards show
     parts = []
     if equity is not None:
-        parts.append(f"Kite start-of-day cash {_rs(equity)}.")
+        parts.append(f"Kite start-of-day cash {rupees(equity, unknown='?')}.")
     else:
         parts.append(f"Kite start-of-day cash: UNAVAILABLE ({why_base}).")
     parts.append("No personal risk percent or daily budget: each card shows its rupee loss per lot at the stop (all-in) "
@@ -465,7 +476,8 @@ def morning_brief_block(backdrop: dict, calendar: dict, yesterday: dict, now: da
     reason = regime.get("reasons", {}).get("canonical") or no_trend_reason(regime)
     bias = {"value": "UNAVAILABLE" if reason else regime.get("canonical"), "native": regime.get("native"),
             "source": regime.get("source") or "ideas service regime snapshot",
-            "as_of": regime.get("as_of"), "stale": bool(regime.get("stale")), "reason": reason}
+            "as_of": regime.get("as_of"), "stale": bool(regime.get("stale")), "stale_reason": regime.get("stale_reason"),
+            "reason": reason}
 
     idx = backdrop["indices"].get("NIFTY") or {}
     source, stamp = idx.get("source") or idx.get("levels_source"), idx.get("as_of") or idx.get("levels_session")
@@ -609,19 +621,8 @@ def session_plan_block(bias: dict, plans: dict | None, now: datetime, reason: st
     """T-1448: the bias (the brief's, with its as_of and stale flag) and the day's NIFTY plan with its status, levels and
     contracts, plus the last sessions' plans. ``plans`` = read_index_plans(...) or None when the inbox was unreadable."""
     today = now.date()
-    # G7 #25: the bias belongs to the newest session (today on a trading day, the last session on a weekend / holiday):
-    # Friday's snapshot is not "not today" stale on Saturday
-    session_day = shared.session.previous_session(today, inclusive=True)
-    as_of = bias.get("as_of")
-    try:
-        bias_day = datetime.fromisoformat(str(as_of).replace("Z", "+00:00")).astimezone(IST).date() if as_of else None
-    except ValueError:
-        bias_day = None
-    old = bias_day is not None and bias_day < session_day
-    bias_out = {**bias, "stale": bool(bias.get("stale")) or old,
-                "stale_reason": (f"regime snapshot is from {bias_day.isoformat()}, not the session of "
-                                 f"{session_day.isoformat()}" if old
-                                 else "regime snapshot marked stale" if bias.get("stale") else None)}
+    stale, stale_reason = regime_freshness(bias.get("as_of"), bias.get("stale"), now)   # T-2818: the brief's one rule
+    bias_out = {**bias, "stale": stale, "stale_reason": stale_reason}
     if plans is None:
         return {"bias": bias_out, "today": None, "history": [], "status": "UNAVAILABLE",
                 "reason": reason or "the inbox could not be read", "source": "ideas service inbox (INDEX_PLAN by event id)",
@@ -784,7 +785,7 @@ def build_plan(inp: dict, now: datetime | None = None) -> dict:
     plan = {
         "schema": SCHEMA, "label": LABEL, "as_of": now.isoformat(), "session": today.isoformat(),
         "session_mode": (inp.get("mode") or {}).get("mode") if isinstance(inp.get("mode"), dict) else None,
-        "backdrop": {"indices": backdrop, "regime": regime_block(inp.get("regime"), inp.get("regime_at")), "india_vix": vix_block(inp.get("indices"))},
+        "backdrop": {"indices": backdrop, "regime": regime_block(inp.get("regime"), inp.get("regime_at"), now), "india_vix": vix_block(inp.get("indices"))},
         "risk": risk_block(risk, inp.get("budget")),
         "calendar": calendar_block(today, plan_events(today, inp), banned, inp.get("ban_note"), inp.get("holidays"),
                                    inp.get("ban_label"), next_session_after_close(now, inp.get("holidays")),

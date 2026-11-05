@@ -27,6 +27,7 @@ import yaml
 
 from config_cache import load_yaml, parse_yaml
 from ideas import reward_risk
+from shared.contracts.money import rupees
 from ideas.ideas.params import QuoteAgeNotConfigured, quote_max_age_seconds
 from ideas.ideas.series import IST
 from ideas import clock as clk
@@ -600,8 +601,8 @@ def _historical_expectancy(subject, context, config, gate):
             ok = value >= min_exp
             return _check("historical_expectancy", "PASS" if ok else "FAIL", value, min_exp, "rupees",
                           f"{key.replace('|', ' ')}: {n} trades {dev.get('from')}..{dev.get('to')}, T1 rate "
-                          f"{(dev.get('t1_rate') or 0) * 100:.0f}%, Rs {value:,.0f}/lot after costs "
-                          f"{'meets' if ok else 'is below'} the Rs {min_exp:,.0f} minimum (advisory)")
+                          f"{(dev.get('t1_rate') or 0) * 100:.0f}%, {rupees(value)}/lot after costs "
+                          f"{'meets' if ok else 'is below'} the {rupees(min_exp)} minimum (advisory)")
     n = best[1].get("n", 0) if best else 0
     return _check("historical_expectancy", "UNAVAILABLE", n, min_trades, "trades",
                   f"only {n} backtested trades for this symbol and family (minimum {min_trades:g})")
