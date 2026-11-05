@@ -120,6 +120,26 @@ def _left_out(cells: list[dict], listed: int) -> tuple[dict, str | None]:
     return counts, f"none of the {len(cells)} candidate cells can be certified now: " + "; ".join(parts)
 
 
+def run_figures(cert: dict) -> dict:
+    """T-2870 / T-2871 (live 5 Nov: no holdout sessions, cumulative trials, DSR or PBO anywhere on the Backtest page):
+    the last certification run's own figures, as certify.py wrote them (no figure computed here). ``dsr``: the
+    development cells' Deflated Sharpe Ratios (report only, never a gate): how many were measured and the highest;
+    ``pbo``: the probability of backtest overfitting (CSCV, report only) with its state and reason."""
+    cells = cert.get("cells") or []
+    measured = [d for d in (((c.get("development") or {}).get("deflated_sharpe") or {}) for c in cells)
+                if d.get("state") == "OK" and isinstance(d.get("dsr"), (int, float))]
+    best = max(measured, key=lambda d: d["dsr"]) if measured else None
+    dsr_reasons = sorted({str(d.get("reason")) for d in (((c.get("development") or {}).get("deflated_sharpe") or {})
+                                                            for c in cells) if d.get("state") != "OK" and d.get("reason")})
+    pbo = cert.get("pbo") or {}
+    return {"trials": cert.get("trials"), "run_trials": cert.get("run_trials"), "fdr_trials": cert.get("fdr_trials"),
+            "holdout": cert.get("holdout"), "development": cert.get("development"), "embargo": cert.get("embargo"),
+            "dsr": {"measured": len(measured), "cells": len(cells), "best": best["dsr"] if best else None,
+                    "reason": None if measured else (dsr_reasons[0] if dsr_reasons else "no development cell measured")},
+            "pbo": {"state": pbo.get("state") or "UNAVAILABLE", "pbo": pbo.get("pbo"), "splits": pbo.get("splits"),
+                    "trials": pbo.get("trials"), "reason": pbo.get("reason")}}
+
+
 def closest(report: dict | None, gate: dict, validation: dict, version: str | None = None, rules: Any = None) -> dict:
     """The ranked list from one gate_report.json body; states are stated, never guessed. ``rules`` is
     backtest.core.gate_rules (the caller, backtest_summary, owns that import: one reader of the gate's rules)."""
@@ -136,7 +156,7 @@ def closest(report: dict | None, gate: dict, validation: dict, version: str | No
     return {"state": "OK" if rows else "EMPTY", "reason": why_empty, "left_out": left_out,
             "report_version": report.get("config_version"),
             "current": version is None or report.get("config_version") == version,
-            "generated_at": report.get("generated_at"), "holdout": cert.get("holdout"),
+            "generated_at": report.get("generated_at"), "holdout": cert.get("holdout"), "run": run_figures(cert),
             "thresholds": {"trades": gate.get("min_trades"), "sessions": gate.get("min_sessions"),
                            "t_stat": gate.get("min_t_stat"),
                            "fdr_q": (validation.get("backtest_gate") or {}).get("fdr_q"),
