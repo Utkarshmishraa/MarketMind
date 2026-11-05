@@ -88,25 +88,11 @@ def test_reader_reads_market_data_once_per_minute():
     assert down.get()["status"] == "UNAVAILABLE"
 
 
-def test_the_at_open_line_appears_with_the_approximate_basis():
-    """Owner 5 Nov 2026: no basis recorded at the previous close: market-data's approximate estimate (labelled) still
-    gives the Trades expected-open line, with its widened band and the label on the block and every leg."""
-    approx = "KITE_PREVIOUS_CLOSE (approximate: not taken at the NSE close)"
-    est = {**EST, "label": "RESEARCH · APPROXIMATE", "basis_source": approx, "range_pct": [0.6, 2.6],
-           "implied_gap_pct": 1.6, "line": "GIFT NIFTY implies open ~+1.6% (approximate basis) · RESEARCH · APPROXIMATE"}
-    eq = {"id": "e", "status": "OPEN", "kind": "EQUITY", "side": "BUY", "quantity": 10, "ltp": 2500.0}
-    block = at_open.attach([eq], est, NOW)
-    assert block["status"] == "OK" and block["rupees"] == 400.0 and block["range_rupees"] == [150.0, 650.0]
-    assert (block["label"], block["basis_source"], eq["at_open"]["label"]) == ("RESEARCH · APPROXIMATE", approx,
-                                                                              "RESEARCH · APPROXIMATE")
-
-
 # ── owner 5 Nov 2026 (live 01:55: legs_valued 0 / legs_not_valued 4 off-market) ─────────────────────────────────────
 OFF = datetime(2026, 11, 5, 1, 55, tzinfo=IST)
-APPROX = {**EST, "label": "RESEARCH · APPROXIMATE", "implied_gap_pct": 1.7, "range_pct": [0.7, 2.7],
-          "basis_source": "KITE_PREVIOUS_CLOSE (approximate: not taken at the NSE close)",
-          "line": "GIFT NIFTY implies open ~+1.7% (approximate basis from Kite's previous GIFT close, not the NSE close; "
-                  "range +0.7..+2.7%, not scored yet) · RESEARCH · APPROXIMATE"}
+APPROX = {**EST, "label": "RESEARCH", "implied_gap_pct": 1.7, "range_pct": [0.7, 2.7],
+          "basis_source": "GIFT_QUOTE_NEAR_NSE_CLOSE (a recorded GIFT quote within basis.max_minutes_from_close of the close)",
+          "line": "GIFT NIFTY implies open ~+1.7% (range +0.7..+2.7%, not scored yet) · RESEARCH"}
 
 
 def held(**kw):
@@ -147,7 +133,7 @@ def test_off_market_leg_is_valued_from_the_last_close_and_the_iv_of_its_own_pric
     assert out["inputs"]["iv_source"] == at_open.IV_FROM_PRICE and 0.01 < out["inputs"]["iv"] < 3.0
     assert "assumption" not in out and block["legs_assumed_beta"] == 0       # NIFTY moves by its own gap
     lo, hi = out["range_rupees"]
-    assert lo < out["rupees"] < hi and out["label"] == "RESEARCH · APPROXIMATE"
+    assert lo < out["rupees"] < hi and out["label"] == "RESEARCH"
     assert block["line"] == APPROX["line"]
 
 
