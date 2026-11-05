@@ -314,11 +314,17 @@ def listing_start(rows: list[list], index: bool) -> str | None:
 # first session (17 Oct 2016) to Jan 2019 (closes about 2,100-2,600, then about 15,000, while its daily closes were
 # 21,600-31,300), and PIIND's 5-minute bars of 19 sessions of Dec 2018 / Jan 2019 sat at about 1/9 of its daily close:
 # token contamination. The per-bar check (split_valid) only refused the bars at a jump, so the rest of each such day
-# was replayed. An intraday session is now refused whole when one of its closes lies outside its own daily bar's
+# was replayed. An intraday session is now refused whole when one of its prices lies outside its own daily bar's
 # low..high by more than data_quality.MAX_JUMP_PCT (the one jump limit, settings registry data.candle_max_jump_pct): a
 # real intraday close is always inside the session's range; a session without a daily bar is not judged here. On the
 # same copy it also refuses 11 of the first 120 stock series' listing day (a 09:15 bar at a price far from the
 # session's range, before the listing's first trade), never another session of theirs.
+# T-2807 (5 Nov 2026): PIIND's 09:15 bar opened at 79.35 and closed at 852, and single-bar wicks a few thousand times
+# (PRIVISCL) or a twentieth (SUVEN) of the day's level passed, because only the closes were judged: the same rule now
+# judges every price of a bar (open, high, low, close; a real print is always inside the session's daily range).
+PRICES = (("close", 4), ("open", 1), ("high", 2), ("low", 3))
+
+
 def foreign_sessions(rows: list[list], bands: dict[str, tuple[float, float]]) -> dict[str, str]:
     """{ISO session: reason} of the intraday sessions in ``rows`` whose bars are not the instrument's (``bands``: the
     daily bar's (low, high) per session). Pure."""
@@ -331,9 +337,11 @@ def foreign_sessions(rows: list[list], bands: dict[str, tuple[float, float]]) ->
         if day in out or band is None:
             continue
         low, high = band
-        close = float(row[4])
-        if close < low / factor or close > high * factor:
-            out[day] = f"close {close:g} at {str(row[0])[11:16]} outside the daily bar's range {low:g}..{high:g}"
+        for name, i in PRICES:   # T-2807: every price of a bar, not only its close (a bad first-bar open / wick)
+            price = float(row[i])
+            if price < low / factor or price > high * factor:
+                out[day] = f"{name} {price:g} at {str(row[0])[11:16]} outside the daily bar's range {low:g}..{high:g}"
+                break
     return out
 
 

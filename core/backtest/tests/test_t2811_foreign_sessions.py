@@ -37,8 +37,8 @@ def test_a_session_inside_its_daily_range_or_without_a_daily_bar_is_kept(tmp_pat
     rows = five_minute(BAD, price=92.0)
     assert foreign_sessions(rows, {}) == {}                                   # no daily bar: not judged here
     assert foreign_sessions(rows, {BAD.isoformat(): (80.0, 100.0)}) == {}
-    # within the one jump limit (20 %) of the day's low..high: kept; beyond it: refused
-    assert foreign_sessions(rows, {BAD.isoformat(): (110.0, 120.0)}) == {}
+    # within the one jump limit (20 %) of the day's low..high: kept (T-2807: the bar lows of 91 too); beyond it: refused
+    assert foreign_sessions(rows, {BAD.isoformat(): (109.0, 120.0)}) == {}
     assert BAD.isoformat() in foreign_sessions(rows, {BAD.isoformat(): (120.0, 130.0)})
 
 
