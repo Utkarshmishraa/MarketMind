@@ -102,11 +102,22 @@
   // lanes in the same order with its own counts (T-1348 removed the filters, so no tabs or chips come back). A row's section
   // is its segment (FNO = option, CE or PE, buy or sell side; STOCK / EQUITY = stock; every row builder sets it), and the
   // row says "Option" or "Stock".
+  // T-2951 (5 Nov: 19 index option ideas among 824 stock-option ideas): index options are their own first section (the
+  // server's asset_lane INDEX_OPTION on each queue row: ideas only, an index plan row stays where it was), so they are
+  // never buried under stock options.
   const ASSET_SECTIONS = Object.freeze([
-    Object.freeze({id: 'option', title: 'Options', label: 'Option', empty: 'No option rows here.'}),
+    Object.freeze({id: 'index', title: 'Index options', label: 'Index option', empty: 'No index option rows here.'}),
+    Object.freeze({id: 'option', title: 'Stock options', label: 'Option', empty: 'No stock option rows here.'}),
     Object.freeze({id: 'stock', title: 'Stocks (equity)', label: 'Stock', empty: 'No stock rows here.'}),
   ]);
-  const assetOf = row => (/^(STOCK|EQUITY)$/.test(String(row && row.segment || '').toUpperCase()) ? 'stock' : 'option');
+  const assetOf = row => {
+    if (/^(STOCK|EQUITY)$/.test(String(row && row.segment || '').toUpperCase())) return 'stock';
+    const s = row && row.src && typeof row.src === 'object' ? row.src : null;
+    if (s && s.asset_lane) return s.asset_lane === 'INDEX_OPTION' ? 'index' : 'option';
+    // an idea row of the ideas list (no queue card, e.g. a paper trial's idea): its own option underlying
+    const indexIdea = s && String(s.kind || '').toUpperCase() === 'OPTION' && s.idea_id && indexRoot((s.contract && s.contract.underlying) || s.symbol);
+    return indexIdea ? 'index' : 'option';
+  };
   // rows -> Options then Stocks, each in the given order: a lane's rows[0] is its first row on screen (g then 1-4)
   const byAssetOrder = rows => ASSET_SECTIONS.flatMap(s => (rows || []).filter(r => assetOf(r) === s.id));
   // lanes (in display order) -> [{id, title, label, total, lanes}]: every section has every lane, each with only that
@@ -621,6 +632,8 @@
     if (!idea || idea.notify !== false) return '';
     const r = idea.silent_reasons && typeof idea.silent_reasons === 'object' ? (idea.silent_reasons['*'] || Object.values(idea.silent_reasons)[0] || {}) : {};
     const code = String(r.reason || 'unknown');
+    // T-2960 / T-2965 / T-2782 (owner 5 Nov 16:10, no shadow mode): a pre-registered forward paper trial's idea
+    if (code === 'paper_trial') return `Being tested on paper: forward paper trial ${r.ticket || ''}`.trim() + ' (pre-registered); it never alerts and is judged by your proof rule after 30 paper ideas';
     if (code === 'min_score') {
       const min = num(limits?.min_equity_score) ? limits.min_equity_score : null;
       return `Not alerted: setup score ${num(idea.score) ? idea.score.toFixed(1) : 'unknown'} is below the alert minimum${min !== null ? ` of ${min}` : ''}`;
@@ -681,13 +694,14 @@
       if (!claim(i.contract?.tradingsymbol, `idea:${i.idea_id}`)) continue;
       const entrySet = num(i.entry) && i.entry > 0;
       const tgt = (Array.isArray(i.targets) ? i.targets : []).filter(num);
+      const trial = String(((i.silent_reasons || {})['*'] || {}).reason || '') === 'paper_trial';   // T-2960
       const lvl = [entrySet ? `E ${price(i.entry)}` : '', num(i.stop) ? `SL ${price(i.stop)}` : '', tgt.length ? `T1 ${price(tgt[0])}` : ''].filter(Boolean).join(' · ');
       out.push(baseRow({key: `paper:${i.idea_id}`, lane: 'entrywait', kind: 'approaching', group: 'notalerted', src: i, symbol: i.contract?.tradingsymbol || i.symbol,
         exchange: i.contract ? 'NFO' : 'NSE', ideaId: i.idea_id, segment: i.kind === 'OPTION' ? 'FNO' : 'STOCK', sortAt: tsOf(i.entry_at || i.events?.[0]?.at),
         name: displayName(i.contract, i.symbol), side: watchSide(ideaSideOf({payload: {}, ...i}, i).label), notAlerted: true,
-        sub: `${words(i.family || 'idea')} · ${ideaTimeLabel(i)} · paper idea · not alerted · not your trade`,
+        sub: `${words(i.family || 'idea')} · ${ideaTimeLabel(i)} · ${trial ? 'paper trial' : 'paper idea · not alerted'} · not your trade`,
         line2: `paper: running · ${ideaTimeLabel(i)}`, dist: '', distPct: null, lvl,
-        metric: entrySet ? price(i.entry) : '—', chip: {text: 'NOT ALERTED', tone: 'info'}, tier: 'info',
+        metric: entrySet ? price(i.entry) : '—', chip: {text: trial ? 'PAPER TRIAL' : 'NOT ALERTED', tone: 'info'}, tier: 'info',
         desk: {action: 'WATCH', reason: notAlertedReason(i, ctx.limits), why: '', risk: '', readySince: null, paper: 'paper: running (not your trade)'}}));
     }
     return out;
@@ -1195,7 +1209,11 @@
       // T-2431: with nothing Ready to take, the line says why: today's setups counted by what stopped them (the server's
       // one rule, queue.why_none.text; plain words, every segment). Information under the empty list, never a row.
       const whyNone = m.queue && m.queue.why_none && typeof m.queue.why_none.text === 'string' ? m.queue.why_none.text : '';
-      if (def.id === 'decide' && !o.test && whyNone) empty = `${NOTHING_READY} ${whyNone}`;
+      // T-2951: the index options' own count after it (the server's queue.why_none.by_lane), so it is never buried
+      const lanes = m.queue && m.queue.why_none && m.queue.why_none.by_lane;
+      const idxLane = lanes && typeof lanes === 'object' ? lanes.INDEX_OPTION : null;
+      const indexWhy = !lanes || typeof lanes !== 'object' ? '' : idxLane && typeof idxLane.text === 'string' ? ` Index options: ${idxLane.text}.` : ' Index options: no setups today yet.';
+      if (def.id === 'decide' && !o.test && whyNone) empty = `${NOTHING_READY} ${whyNone}${indexWhy}`;
       if (def.id === 'active' && trackerDown) empty = `Positions UNKNOWN: Trade Tracker unavailable (${m.active_reason || 'no reason given'}). Never read this as "no positions".`;
       // T-2689 (2 Nov 2026: 99 of 104 activations bullish): the book's direction count under Ready ("Book today: 99 bullish / 5 bearish")
       const book = def.id === 'decide' && !o.test && m.queue && m.queue.book && typeof m.queue.book.text === 'string' ? `Book ${m.queue.book.text}` : '';

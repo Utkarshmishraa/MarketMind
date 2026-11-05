@@ -1053,6 +1053,27 @@ settings:
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
   note: 'Owner request 2 Nov 2026 (30 min each; type proof 30 ideas, positive after costs). House values, no exchange or broker source, not calibrated.'
+- id: rules.paper_trials
+  group: rules
+  source:
+    kind: manual
+    file: core/ideas/ideas/paper_trials.py
+    key: TRIALS
+  default:
+    T-2960: TRIAL_NIFTY_ORB60 (core/backtest/studies/t2960_nifty_orb60_forward_trial_preregistration.json)
+    T-2965: TRIAL_NIFTY_GAPDOWN_GO (core/backtest/studies/t2965_nifty_gap_down_go_forward_trial_preregistration.json)
+    T-2782: TRIAL_BANKNIFTY_ST30 (core/backtest/studies/t2782_banknifty_st30_forward_trial_preregistration.json)
+  label: Forward paper trials shown as Being tested on paper
+  meaning: 'T-2960 / T-2965 / T-2782 (owner 5 Nov 2026 16:10: no shadow mode). Each pre-registered research rule runs on the live index bars in the staged pass and every trade it would make is stored as its own paper idea (family TRIAL_*), with notify off (reason paper_trial): listed on the Desk under Being tested on paper with its reason, never an alert, never Ready to take, nothing to approve. Every number of a trial (opening range, filters, stop clip, trail, target, delta of the card levels, expiry days) is its pre-registration''s live_params, read only when the file''s sha256 equals the one recorded in TRIALS (a changed file runs nothing: a change is a new pre-registration). Times through shared.session (plan exit, grid open). Out of paper only by the owner''s proof rule (card_readiness type_proof).'
+  unit: list
+  range: 'pre-registered trials only'
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'ideas/ideas/paper_trials.py (TRIALS, params_of), ideas/ideas/service.py IdeasService._paper_trials, ideas/ideas/policy.py apply_notification_budget (notify off, paper_trial)'
+  decided_by: ARCHITECT
+  how_to_change: 'A new or changed trial is a new pre-registration file in core/backtest/studies (committed first, its sha256 recorded in TRIALS); never edit a running trial''s file.'
+  note: 'T-2954 / T-2882 / T-2642 research (5 Nov 2026): thin or out-of-sample-failed evidence, so paper only; judged on forward sessions.'
 - id: rules.confirmation_enabled
   group: rules
   source:

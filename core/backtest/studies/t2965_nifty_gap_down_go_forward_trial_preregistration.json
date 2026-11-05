@@ -1,0 +1,43 @@
+{
+  "id": "T-2965 forward paper trial: gap-down NIFTY 50 continuation - on a session that opens below the previous session's low, buy the ATM PE on the first 5-minute close below the 30-minute opening range; stop at the range high, target 2 R, flat by the plan exit",
+  "written": "2026-11-05 ~21:50 IST, after the T-2882 holdout read and BEFORE any forward session of this trial (the first forward session is the next NSE trading session after this file is committed)",
+  "label": "PAPER TRIAL. A visible 'Being tested on paper' idea on the Desk (owner 5 Nov 2026 16:10: no shadow mode). It never raises an alert, never enters Ready to take and is never Ready - verified until the owner's proof rule passes; nothing here approves, certifies, sizes or places anything",
+  "evidence_so_far": {
+    "study": "T-2882 (core/backtest/studies/t2882_gap_day_plan_preregistration.json; report local-data/reviews/2026-11-05-gap-day-plan.txt)",
+    "result": "NIFTY 50|GAPDN|OR30|GO: development 116 trades +0.109 R / +Rs 324, holdout 59 trades +0.292 R / +Rs 530 (PF 1.45, 95 % CI +0.013..+0.583) but NEGATIVE in the 2022-2024 out-of-sample window (-0.035 R / -Rs 120 over 40): fails the development bar, so the holdout pass is not evidence. The only consistent gap-day pattern",
+    "holdout": "spent: no historical session can judge this trial"
+  },
+  "instrument": {"underlying": "NIFTY 50", "option_root": "NIFTY"},
+  "rules": {
+    "bars": "the live closed 1-minute NIFTY 50 bars of the session, grouped into complete 5-minute bars from the session's first bar (09:15)",
+    "gap_down": "the session's first 5-minute bar OPEN is below the previous session's LOW (the daily context the ideas service holds); no size floor; anything else is not a gap-down day and the trial does nothing",
+    "opening_range": "high / low of the first or_minutes (30) of 5-minute bars (09:15-09:45)",
+    "signal": "the first 5-minute bar after the opening range completes that CLOSES below the range low (PE); a close above the range high first does not cancel it",
+    "window": "the signal bar closes from 09:20 (shared.session.grid_open + 5 min) to entry_until_minutes_before_exit (45) before the plan exit (15:15, ideas.yaml plan_exit through shared.session); outside it no trade that session; one trade a session",
+    "entry": "the open of the next 5-minute index bar; the option leg is the ATM PE (strike nearest the entry spot on the NFO list) of the nearest expiry >= min_days_to_expiry calendar days out; its entry premium is the option's first traded price in that 5-minute slot (1-minute bars)",
+    "stop": "the opening range high, its distance clipped to risk_clip_pct of the entry price; stop first on any 5-minute index bar touching stop and target; an open through the stop fills at that bar's open",
+    "target": "target_r x the clipped risk on the index",
+    "time_exit": "flat at the close of the 5-minute bar ending at the plan exit",
+    "option_exit_price": "the option's last traded price in the 5-minute slot the index rule exits on (an exit at a bar's open takes the option's first price in that slot)",
+    "card_levels": "the card's premium stop and target are the index levels times an ATM delta of option_delta (0.5): a display approximation labelled MODELLED; the exits are decided on the index rules above"
+  },
+  "live_params": {
+    "or_minutes": 30,
+    "signal_minutes": 5,
+    "entry_until_minutes_before_exit": 45,
+    "risk_clip_pct": [0.25, 0.75],
+    "target_r": 2.0,
+    "trail_step_r": null,
+    "reference_target_r": 2.0,
+    "min_days_to_expiry": 2,
+    "option_delta": 0.5
+  },
+  "judged_by": {
+    "rule": "the owner's proof rule (5 Nov 2026), the one card_readiness.type_proof verdict the Desk uses: >= 30 priced LIVE paper ideas of this idea type with mean net rupees per lot after costs > 0 AND mean net R after costs > 0, AND the backtest supports the type, AND the new evidence verified by the owner; until then every idea of it is 'Being tested on paper'",
+    "record": "the one paper ledger (ideas/paper_ledger.py), idea type = family TRIAL_NIFTY_GAPDOWN_GO x side x OPTION",
+    "pace": "gap-down days are rare (NIFTY 50: 209 of about 1,860 sessions 2016-2024, ~1 in 9): 30 ideas need roughly a year of sessions",
+    "never": "no rule above is changed while the trial runs; a change is a new pre-registration and a new trial"
+  },
+  "family": "TRIAL_NIFTY_GAPDOWN_GO",
+  "start": "the first NSE trading session after this file is committed (forward sessions only)"
+}

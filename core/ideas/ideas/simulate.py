@@ -88,25 +88,62 @@ def simulate_equity(symbol: str, daily_bars: list[Bar], intraday_bars: list[Bar]
         bars, prev = intraday.get(session) or [], prior_context(contexts, session)
         if not bars or prev is None:
             continue
-        opened: dict[str, int] = {}
+        cursor: dict[str, int] = {}   # T-2978: the next bar of this session each idea is stepped from
         square_off: datetime | None = None   # T-514: today's cash-short square-off, resolved once when needed
 
         def short_term_free(idea: Idea) -> bool:
             return not any(o is not idea and o.status == "ACTIVE" and o.horizon == "SHORT_TERM" for o in ideas)
 
+        def advance(upto: int) -> None:
+            """T-2978: step every idea through this session's bars before index ``upto``, each from its own cursor, so
+            a new trigger is checked against what was still open at its bar close (live and backtest share this)."""
+            nonlocal square_off
+            k = 0
+            while k < len(ideas):   # a follow-up appended below is stepped from the bar after it opened
+                idea = ideas[k]
+                k += 1
+                is_short = idea.horizon == cash_short.HORIZON and idea.status == "ACTIVE"
+                if is_short and idea.opened_session < session:
+                    # T-514: a cash short must never be carried; one still open from an earlier session (missing
+                    # data) is flagged CARRIED_CASH_SHORT and closed at this session's first price
+                    intraday_square_off(idea, bars[0].open, bars[0].ts, carried=True)
+                    continue
+                if is_short:
+                    square_off = square_off or cash_short.square_off_at(session, params)
+                start = cursor.get(idea.idea_id, 0)
+                cursor[idea.idea_id] = max(start, upto)
+                for j in range(start, upto):
+                    bar = bars[j]
+                    if idea.status != "ACTIVE":
+                        break
+                    if is_short and bar.ts + timedelta(minutes=bar_minutes) > square_off:
+                        break   # T-514: bars after the square-off never move a cash short
+                    free = short_term_free(idea)
+                    events = step_equity(idea, bar, bar_minutes, prev, params, can_convert=free)
+                    if events and events[-1].type == "STOP_HIT" and free:
+                        follow = positional_followup(idea, bar, bar_minutes, prev, params)
+                        if _add_followup(ideas, follow):
+                            cursor[follow.idea_id] = j + 1
+
+        candidates: list[tuple] = []
         if eligible_sessions is None or session in eligible_sessions:
           for setup in find_setups(prev, params):
             if setup.side == "SELL" and not allow_sell:   # T-871: never offered (the setup still feeds the scan)
                 notes.append(Note(symbol, session, cash_short.SELL_NOT_OFFERED,
                                   f"SELL {setup.family} trigger {getattr(setup, 'trigger', None)}: the Equity section is BUY only"))
                 continue
-            if any(i.status == "ACTIVE" and i.horizon in ("FLASH", cash_short.HORIZON) for i in ideas):
-                continue
             result = find_trigger(setup, bars, params, bar_minutes)
             if isinstance(result, str):
                 notes.append(Note(symbol, session, result, f"{setup.side} {setup.family} trigger {setup.trigger}"))
                 continue
-            if result is None:
+            if result is not None:
+                candidates.append((bars.index(result.bar), setup, result))
+        # T-2978: triggers in bar order (stable: setup order on the same bar); every idea is stepped to the trigger
+        # bar's close first, so a FLASH idea closed at 10:00 no longer blocks an 11:00 trigger, and one still open does
+        candidates.sort(key=lambda c: c[0])
+        for index, setup, result in candidates:
+            advance(index + 1)
+            if any(i.status == "ACTIVE" and i.horizon in ("FLASH", cash_short.HORIZON) for i in ideas):
                 continue
             entry_at = result.bar.ts + timedelta(minutes=bar_minutes)
             short = cash_short.is_cash_short("EQUITY", setup.side)
@@ -149,28 +186,11 @@ def simulate_equity(symbol: str, daily_bars: list[Bar], intraday_bars: list[Bar]
             if result.level is not None:
                 idea.events[0].detail.update(trigger_level=result.level, moved_since_trigger=moved)
             ideas.append(idea)
-            opened[idea.idea_id] = bars.index(result.bar) + 1
-        for idea in ideas:   # a follow-up appended below is stepped from the bar after it opened
-            is_short = idea.horizon == cash_short.HORIZON and idea.status == "ACTIVE"
-            if is_short and idea.opened_session < session:
-                # T-514: a cash short must never be carried; one still open from an earlier session (missing data) is
-                # flagged CARRIED_CASH_SHORT and closed at this session's first price
-                intraday_square_off(idea, bars[0].open, bars[0].ts, carried=True)
-                continue
-            if is_short:
+            cursor[idea.idea_id] = index + 1
+        advance(len(bars))
+        for idea in ideas:   # T-514: a cash short still open is squared off at its square-off bar
+            if idea.horizon == cash_short.HORIZON and idea.status == "ACTIVE" and idea.opened_session == session:
                 square_off = square_off or cash_short.square_off_at(session, params)
-            for bar in bars[opened.get(idea.idea_id, 0):]:
-                if idea.status != "ACTIVE":
-                    break
-                if is_short and bar.ts + timedelta(minutes=bar_minutes) > square_off:
-                    break   # T-514: bars after the square-off never move a cash short
-                free = short_term_free(idea)
-                events = step_equity(idea, bar, bar_minutes, prev, params, can_convert=free)
-                if events and events[-1].type == "STOP_HIT" and free:
-                    follow = positional_followup(idea, bar, bar_minutes, prev, params)
-                    if _add_followup(ideas, follow):
-                        opened[follow.idea_id] = bars.index(bar) + 1
-            if is_short and idea.status == "ACTIVE":
                 slot = _square_off_bar(bars, bar_minutes, square_off)
                 if slot is not None and slot.ts + timedelta(minutes=bar_minutes) >= idea.entry_at:
                     intraday_square_off(idea, slot.close, slot.ts + timedelta(minutes=bar_minutes),

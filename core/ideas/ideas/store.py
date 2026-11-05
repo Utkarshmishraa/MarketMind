@@ -19,6 +19,7 @@ from ideas.ideas.lifecycle import STAGED_FAMILIES, Idea, IdeaEvent, event_id_for
 from ideas.ideas.messages import (DERIVATION_KEY, LATE_DETAIL_KEY, LEVELS_CORRECTED_EVENT, MISSED_DETAIL_KEY,
                                          MISSED_EVENT, render)
 from shared.contracts.money import rupee_price
+from ideas.ideas import paper_trials
 from ideas.ideas.policy import DUPLICATE_CHECKED
 from ideas.ideas.series import IST, Bar
 from ideas.inbox import ALERT_ONLY, HELD_BACKTEST, Inbox
@@ -1244,8 +1245,8 @@ class IdeaStore:
         attached once stays attached for the session. Only ideas the pass de-duplicated (``DUPLICATE_CHECKED``: the
         live ideas pass) are judged; replay builders and fixtures are unchanged. The ids this idea replaces (successor
         chain) never hold it: they were withdrawn."""
-        if idea.kind != "OPTION" or not isinstance(idea.contract, dict):
-            return None
+        if idea.kind != "OPTION" or not isinstance(idea.contract, dict) or paper_trials.is_trial(idea.family):
+            return None   # T-2960: a forward paper trial is its own measured rule, never alerted: never attached
         try:
             known = conn.execute("SELECT owner_idea_id FROM idea_contract_attachments WHERE idea_id=? AND mode=?",
                                  (idea.idea_id, self.mode)).fetchone()
@@ -1503,7 +1504,7 @@ class IdeaStore:
         hold_newer shows the newer side's entries as information while the older side is live."""
         from ideas.ideas import direction_arbiter as da
         mine = da.direction(idea.kind, idea.side, idea.contract)
-        if mine is None:
+        if mine is None or paper_trials.is_trial(idea.family):   # T-2960: a paper trial takes no part in the arbiter
             return None
         rule = arbiter.get("rule", "off")
         try:
@@ -1670,13 +1671,15 @@ class IdeaStore:
         from ideas.ideas import direction_arbiter as da
         live = sorted(da.LIVE_STATUSES)
         found = conn.execute(
-            f"SELECT idea_id, kind, side, status, payload_json FROM ideas WHERE mode=? AND opened_session=? AND symbol=?"
-            f" AND idea_id<>? AND status IN ({','.join('?' * len(live))})",
+            f"SELECT idea_id, kind, side, status, family, payload_json FROM ideas WHERE mode=? AND opened_session=?"
+            f" AND symbol=? AND idea_id<>? AND status IN ({','.join('?' * len(live))})",
             (self.mode, idea.opened_session.isoformat(), idea.symbol, idea.idea_id, *live)).fetchall()
         my_word = da.side_word(idea.kind, idea.contract, mine)
         my_label = (idea.contract or {}).get("label") or idea.symbol
         out = []
         for row in found:
+            if paper_trials.is_trial(row["family"]):   # T-2960: a paper trial idea never holds or withdraws a card
+                continue
             payload = json.loads(row["payload_json"] or "{}")
             other = da.direction(row["kind"], row["side"], payload.get("contract"))
             if other is None or other != -mine:

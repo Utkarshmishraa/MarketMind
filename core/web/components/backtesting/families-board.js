@@ -57,9 +57,52 @@ export function familyRows(body) {
       trades: num(f.trades), tradesText: count(f.trades), hit: shareOrUnknown(f.t1_rate),
       years: f.from_session && f.to_session ? `${String(f.from_session).slice(0, 4)}–${String(f.to_session).slice(0, 4)}` : null,
       cert: {state: f.certification || null, ...cert},
+      horizon: horizonText(f.horizon),
     };
   });
   return rows.sort((a, b) => (a.net === null) - (b.net === null) || (b.net ?? 0) - (a.net ?? 0) || a.title.localeCompare(b.title));
+}
+
+const sessionsWord = n => (n === 1 ? '1 session' : `${count(n)} sessions`);
+/**
+ * T-2977 (T-2874): how long one family's backtest trades are held, from the row's own `horizon` (config, the server's
+ * words): `short` on the row, `text` in its card. A horizon the server could not read is said so (never a guess); an
+ * answer from before T-2874 (no horizon) shows nothing.
+ */
+export function horizonText(h) {
+  if (!h || typeof h !== 'object') return null;
+  if (h.state !== 'OK') return {short: 'Hold not known', text: `How long trades are held is not known: ${h.reason || 'no reason given'}.`};
+  const n = num(h.sessions);
+  if (h.label === 'SAME_DAY_PLAN_EXIT') return {short: 'Same day', text: 'Held the same day: flat by the plan exit (15:15 on a regular session).'};
+  if (h.idea_horizon === 'INTRADAY') return {short: 'Same day', text: 'Held the same session: an intraday cash short, flat by the square-off.'};
+  if (n === null) return {short: 'Hold not stated', text: 'How long trades are held is not stated.'};
+  const follow = num(h.follow_up?.sessions);
+  return {short: `Up to ${sessionsWord(n)}`,
+    text: `Held up to ${sessionsWord(n)}${follow === null ? '' : `; after a stop or the time limit a Short Term follow-up is held up to ${sessionsWord(follow)}`}.`};
+}
+
+/**
+ * T-2977 (T-2872): how much searching stands behind the figures (the server's `study_evidence`): attempted trials
+ * across every study, the newest year's trial budget, the holdouts already read. Warning only, never a gate. Glance rows;
+ * null for an answer from before T-2872.
+ */
+export function studyEvidenceRows(body) {
+  const e = body?.study_evidence;
+  if (!e || typeof e !== 'object') return null;
+  if (e.state !== 'OK') return [{key: 'na', label: 'Study record', value: 'Not available', level: 'watch',
+    sentence: `The study record could not be read: ${e.reason || 'no reason given'}. Warning only, never a gate.`}];
+  const rows = [{key: 'trials', label: 'Trials tried', value: count(e.attempted_trials),
+    sentence: `${count(e.attempted_trials)} variants tried across every study and test run so far: the more tried, the more likely a good-looking one is luck. Warning only, never a gate.`}];
+  const y = list(e.years).slice(-1)[0];   // the newest year tried (the server sorts them)
+  if (y) {
+    const over = num(y.over_budget_families) || 0;
+    rows.push({key: 'budget', label: `Budget ${y.year}`, value: `${count(y.trials)} of ${count(y.budget)}`, level: over ? 'watch' : undefined,
+      sentence: `${y.year}: ${count(y.trials)} trials against a budget of ${count(y.budget)} for the ${count(y.families)} idea types tried${over ? `; ${count(over)} idea type${over === 1 ? ' is' : 's are'} over budget` : ''}. Warning only, never a gate.`});
+  }
+  const spent = num(e.holdouts_spent) || 0;
+  rows.push({key: 'holdouts', label: 'Holdouts read', value: count(spent),
+    sentence: `${count(spent)} holdout${spent === 1 ? '' : 's'} already read: each holdout is read once, so a study that read one needs fresh data next. Warning only, never a gate.`});
+  return rows;
 }
 
 /** One scale for every row's range: symmetric around 0 (so 0 sits in the middle of every bar), from the largest size. */

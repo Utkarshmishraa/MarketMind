@@ -1,0 +1,39 @@
+{
+  "id": "T-2782 / T-2769 forward paper trial: NIFTY BANK Supertrend(7,4) direction flip on 30-minute bars, ATM option the flip's way, stop at the Supertrend line, exit on the opposite flip or flat by the plan exit",
+  "written": "2026-11-05 ~21:50 IST, BEFORE any live idea of this trial (T-2770 records the same variant as a nightly research row from 2026-11-05 in backtest.tools.forward_paper_trial; this file makes it a visible paper idea on the Desk from the next NSE trading session after it is committed)",
+  "label": "PAPER TRIAL. A visible 'Being tested on paper' idea on the Desk (owner 5 Nov 2026 16:10: no shadow mode). It never raises an alert, never enters Ready to take and is never Ready - verified until the owner's proof rule passes; nothing here approves, certifies, sizes or places anything",
+  "evidence_so_far": {
+    "study": "T-2642 strategy matrix (core/backtest/studies/t2642_strategy_matrix_preregistration.json; report local-data/reviews/2026-11-05-strategy-matrix.txt): NIFTY BANK|ST(7,4)|30m PROMISING: selection 251 trades +0.182 R (90 % CI +0.048..+0.326), PF 1.55, every selection year positive; out-of-sample 114 trades +0.048 R (CI -0.093..+0.194); DSR 0. Does not carry to NIFTY 50. Live costs are likely worse (cheap weeklies are no longer listed)"
+  },
+  "instrument": {"underlying": "NIFTY BANK", "option_root": "BANKNIFTY"},
+  "rules": {
+    "bars": "closed NIFTY BANK 5-minute bars (the ideas service's 5-minute history of the last sessions for the indicator warm-up, today's from the closed 1-minute bars), 30-minute bars only from 6 complete consecutive 5-minute bars counted from each session's first bar (as T-2642 'series')",
+    "indicator": "shared.contracts.indicators.supertrend(high, low, close, st_period, st_multiplier) of the 30-minute bars across the sessions held (the same function the study used)",
+    "signal": "the first 30-minute bar of the session whose Supertrend direction flips (crossover) inside the window: CE on a flip up, PE on a flip down",
+    "window": "the signal bar closes from 09:20 (shared.session.grid_open + 5 min) to entry_until_minutes_before_exit (45) before the plan exit (15:15, ideas.yaml plan_exit through shared.session); one trade a session",
+    "entry": "the open of the next 5-minute index bar; the option leg is the ATM CE / PE (strike nearest the entry spot on the NFO list) of the nearest expiry >= min_days_to_expiry calendar days out; its entry premium is the option's first traded price in that 5-minute slot (1-minute bars)",
+    "stop": "the Supertrend line at the signal bar, its distance clipped to risk_clip_pct of the entry price; checked on every 5-minute index bar, stop first; an open through the stop fills at that bar's open",
+    "exit": "no profit target; on a later 30-minute bar of the session whose direction flips against the position, out at the next 5-minute bar's open (while that bar is before the plan exit); else flat at the close of the 5-minute bar ending at the plan exit",
+    "option_exit_price": "the option's last traded price in the 5-minute slot the index rule exits on (an exit at a bar's open takes the option's first price in that slot)",
+    "card_levels": "the card's premium stop and reference target are the index levels times an ATM delta of option_delta (0.5): a display approximation labelled MODELLED; the exits are decided on the index rules above"
+  },
+  "live_params": {
+    "signal_minutes": 30,
+    "st_period": 7,
+    "st_multiplier": 4,
+    "entry_until_minutes_before_exit": 45,
+    "risk_clip_pct": [0.35, 1.0],
+    "target_r": null,
+    "trail_step_r": null,
+    "reference_target_r": 2.0,
+    "min_days_to_expiry": 2,
+    "option_delta": 0.5
+  },
+  "judged_by": {
+    "rule": "the owner's proof rule (5 Nov 2026), the one card_readiness.type_proof verdict the Desk uses: >= 30 priced LIVE paper ideas of this idea type with mean net rupees per lot after costs > 0 AND mean net R after costs > 0, AND the backtest supports the type, AND the new evidence verified by the owner; until then every idea of it is 'Being tested on paper'. T-2769 also asks for a minimum out-of-sample trade count before any success",
+    "record": "the one paper ledger (ideas/paper_ledger.py), idea type = family TRIAL_BANKNIFTY_ST30 x side x OPTION; the T-2770 nightly research row stays the MODELLED record of the same rule",
+    "never": "no rule above is changed while the trial runs; a change is a new pre-registration and a new trial"
+  },
+  "family": "TRIAL_BANKNIFTY_ST30",
+  "start": "the first NSE trading session after this file is committed (forward sessions only)"
+}
