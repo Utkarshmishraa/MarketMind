@@ -19,7 +19,7 @@ REAL_OPTION, MODELLED, UNAVAILABLE = "REAL_OPTION", "MODELLED", "UNAVAILABLE"
 
 def load_config(path: Path | None = None) -> dict[str, Any]:
     """config/backtest.yaml with its ``config_version`` (content hash): read every call (an edit applies on the next
-    call) but parsed once per file content (config_cache, a deep copy per caller; 5 Nov: T-2790 resolves the evidence
+    call) but parsed once per file content (config_cache, an own copy per caller; 5 Nov: T-2790 resolves the evidence
     fingerprint once per list read, so a warm Desk refresh must not parse it again, T-1515)."""
     from config_cache import parse_yaml
     source = Path(path or CONFIG_PATH)

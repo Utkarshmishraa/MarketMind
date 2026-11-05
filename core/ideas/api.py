@@ -243,6 +243,10 @@ def create_app(
         from shared.observability.supervisor import stop_tasks
         from ideas.shutdown import on_exit_signal
         restore_signals = on_exit_signal(decision_events.close)
+        # T-2803: FastAPI's per-endpoint source lookup (inspect.getsourcelines) once now, off the loop, not on each
+        # route's first request
+        from ideas.http_perf import warm_endpoint_sources
+        await asyncio.to_thread(warm_endpoint_sources, app)
         # T-2198: last, so the warm reads find every loop and cache they read already in place
         warm.start(startup_warm.asgi_getter(app))
         try:

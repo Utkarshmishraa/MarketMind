@@ -20,7 +20,7 @@ SPLIT_RULE = "chronological_embargo_drop_calibration_v2"   # T-2349: calibration
 
 
 def load_validation(path: Path | None = None) -> dict[str, Any]:
-    """config/validation.yaml, read every call and parsed once per file content (config_cache, a deep copy per caller;
+    """config/validation.yaml, read every call and parsed once per file content (config_cache, an own copy per caller;
     T-1515 / T-2790: the evidence fingerprint reads it once per list read)."""
     from config_cache import parse_yaml
     source = Path(path or VALIDATION_PATH)

@@ -138,6 +138,26 @@ def off_loop_json(endpoint):
     return run_sync
 
 
+def warm_endpoint_sources(app) -> int:
+    """T-2803: FastAPI (0.137, ``fastapi.routing._extract_endpoint_context``) looks up every endpoint's source file and
+    line (``inspect.getsourcefile`` + ``inspect.getsourcelines``: the module read through linecache and the function's
+    block tokenized) for its error messages, on that route's FIRST request, on the event loop, then keeps it per
+    function. Named by the T-2677 replay as a loop cost of the first reads after a start. Called in a worker thread at
+    start-up, before the start-up warm reads, so no request pays it. Returns the endpoints looked up; 0 when this
+    FastAPI has no such step (nothing to warm). Read only: FastAPI's own cache, the same value it would store."""
+    try:
+        from fastapi.routing import _extract_endpoint_context
+    except ImportError:
+        return 0
+    done = 0
+    for route in app.routes:
+        call = getattr(getattr(route, "dependant", None), "call", None)
+        if call is not None:
+            _extract_endpoint_context(call)
+            done += 1
+    return done
+
+
 def etag_matches(if_none_match: str | None, etag: str | None) -> bool:
     """RFC 9110 13.1.2 weak comparison: any listed entity tag (or ``*``) equal to ``etag`` ignoring the W/ prefix."""
     if not if_none_match or not etag:
