@@ -89,15 +89,19 @@ def test_a_held_card_past_its_window_is_not_reopened(store, monkeypatch):
     assert "side_cap_reopened" not in store.last_save
 
 
+HELD_3 = ("Information only: held back by the same-side limit (3 per side): a risk limit (it cuts the worst day), "
+          "not a quality filter")   # T-2914 words
+
+
 def test_desk_says_information_only_for_a_capped_idea_in_any_lane():
     cap = direction_arbiter.side_cap_fact(True, 3, 3, 1)
     item = {"status": "PENDING_APPROVAL", "payload": {"idea_id": "x", "kind": "OPTION", "event_type": "WATCHLIST"},
             desk_action.SIDE_CAP_NOW: cap}
     out = desk_action.verdict(item, "watch", advisory=True)
-    assert out == {"desk_action": "WATCH", "watch_reason": "Information only: 3-per-side limit full",
+    assert out == {"desk_action": "WATCH", "watch_reason": HELD_3,
                    "backtest_advisory": out.get("backtest_advisory")}            # old: "Plan levels only: no entry yet"
     assert desk_action.verdict({**item, "payload": {**item["payload"], "event_type": "IDEA"}}, "items",
-                               advisory=True)["watch_reason"] == "Information only: 3-per-side limit full"
+                               advisory=True)["watch_reason"] == HELD_3
     unread = {**item, desk_action.SIDE_CAP_NOW: {"capped": True, "unreadable": True}}
     assert desk_action.verdict(unread, "items", advisory=True)["desk_action"] == "WATCH"   # fail closed
     free = {k: v for k, v in item.items() if k != desk_action.SIDE_CAP_NOW}

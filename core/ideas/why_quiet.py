@@ -15,6 +15,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 
+from ideas.ideas import direction_arbiter
 from ideas.ideas.series import IST
 
 log = logging.getLogger(__name__)   # routed through shared.observability by the service setup
@@ -29,7 +30,7 @@ REASON_WORDS = {
     "follows_silenced_idea": "follows a held-back idea", "levels_invalid": "levels did not check out",
     "duplicate": "repeat of an alert already shown", "cap": "your daily alert cap was reached",
     # T-2401: holds recorded on the idea's own entry card (idea store), not in idea_notify_log
-    "side_cap": "per-side limit full", "regime_against": "against the market trend",
+    "side_cap": direction_arbiter.SIDE_CAP_COUNT_WORDS, "regime_against": "against the market trend",
     "backtest_hold": "held by the backtest", "direction_conflict": "an opposite idea on the same stock is live",
     "liquidity": "quote too thin to trade", "quote_pending": "no live quote yet",
     "information_only": "shown as information only",

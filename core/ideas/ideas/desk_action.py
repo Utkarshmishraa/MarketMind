@@ -39,6 +39,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from ideas.clock import ist_hhmm
+from ideas.ideas import direction_arbiter
 from ideas.ideas.series import IST
 from shared.contracts.money import rupees
 from shared.contracts.numeric import finite_number as _num
@@ -432,8 +433,9 @@ def side_cap_reason(item: dict) -> str | None:
         return None
     if cap.get("unreadable"):
         return "Information only: the per-side limit could not be checked"
-    limit = cap.get("max_open_same_side")
-    return f"Information only: {limit}-per-side limit full" if limit else "Information only: per-side limit full"
+    limit = cap.get("max_open_same_side")   # T-2914: named as a risk limit, never as a quality verdict
+    held = f"{direction_arbiter.SIDE_CAP_HELD} ({limit} per side)" if limit else direction_arbiter.SIDE_CAP_HELD
+    return f"Information only: {held}: {direction_arbiter.SIDE_CAP_RISK_NOTE}"
 
 
 def readiness_reason(item: dict) -> tuple[str, str] | None:
@@ -657,7 +659,7 @@ def fact_of(item: dict, now: datetime):
 # listed in this order.
 NOT_READY_WORDS = {
     "backtest": "held by the backtest", "paper_only": "paper only (options are being rebuilt)",
-    "side_cap": "per-side limit full", "approved": "already approved", "not_open": "no longer open",
+    "side_cap": direction_arbiter.SIDE_CAP_COUNT_WORDS, "approved": "already approved", "not_open": "no longer open",
     "too_late": "too late to enter", "market_closed": "market closed", "expiry": "contract expiring",
     "liquidity": "failed liquidity", "risk": "failed a risk check", "no_price": "no live price",
     "stopped": "already through the stop", "waiting": "entry not reached yet",

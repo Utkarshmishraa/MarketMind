@@ -17,7 +17,8 @@ def test_a_capped_idea_is_held_by_the_side_cap_not_alerted(store, monkeypatch):
     assert row["family"] == "STAGED_BREAKOUT"
     assert row["held_by"] == {"side_cap": 1}                               # old: {} and "4 alerted"
     assert row["alerted"] == 3 and row["held"] == 1
-    assert row["verdict"] == "3 alerted; 1 held back (1 per-side limit full)"
+    assert row["verdict"] == ("3 alerted; 1 held back (1 same-side limit full, a risk limit that cuts the worst day, "
+                              "not a quality filter)")
 
 
 def test_card_holds_names_each_rule_in_the_store_order():
