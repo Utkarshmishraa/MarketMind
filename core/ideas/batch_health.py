@@ -23,7 +23,7 @@ from fastapi import APIRouter
 
 from ideas.clock import IST
 from shared.data_dirs import BACKTEST_DATA_DIR   # T-2519: the one list of the data folders
-from ideas.http_perf import off_loop_json
+from ideas.http_perf import json_off_loop, off_loop_json
 
 INCIDENT, WARNING = "INCIDENT", "WARNING"
 FAILED_STATES = ("FAILED", "TIMEOUT")
@@ -370,8 +370,9 @@ def ban_fallback(ban_store, day: date) -> dict | None:
     return {"as_of_date": prev.isoformat(), "label": ban_gate.previous_day_label(prev)} if prev else None
 
 
-def snapshot(ban_store, operations=None, *, now: datetime | None = None, idea_connect=None) -> dict:
-    """Live snapshot from the deployed config and state files."""
+def snapshot(ban_store, operations=None, *, now: datetime | None = None, idea_connect=None, steps=None) -> dict:
+    """Live snapshot from the deployed config and state files. ``steps`` (a StepTimer) times each input (T-2693)."""
+    lap = steps.lap if steps is not None else (lambda _name: None)
     from jobs.jobs import ExchangeCalendar, load_settings
     from jobs.runner import StateStore
     from market_events.store import EventStore, data_dir, load_config
@@ -381,16 +382,20 @@ def snapshot(ban_store, operations=None, *, now: datetime | None = None, idea_co
     events_config = load_config()
     calendar = ExchangeCalendar(settings.calendar_file)
     session_today = now.astimezone(IST).date()
+    lap("config")
     incidents, worker_events = [], []
     if operations is not None:
         from ideas.operations import BATCH_ALERT_EVENTS
         incidents = operations.events(BATCH_ALERT_EVENTS, limit=20)
         worker_events = operations.events(WORKER_INCIDENT_EVENTS, limit=100)   # T-1002
+    lap("incidents")
     previous_sessions = calendar.recent_days(session_today - timedelta(days=1), 1, trading_only=True)
     history = minute_history_coverage(previous_sessions[-1]) if previous_sessions else {
         "session": None, "state": "UNAVAILABLE", "files_with_session": 0, "files_total": 0,
         "source": "Windows-backed minute_history archive"}
+    lap("minute_history")
     state = StateStore(settings.state_file).load()
+    lap("state")
     try:
         from ideas import backtest_freshness
         backtest_results = backtest_freshness.current(now, settings=settings, state=state,
@@ -398,21 +403,25 @@ def snapshot(ban_store, operations=None, *, now: datetime | None = None, idea_co
     except Exception as exc:  # noqa: BLE001 - unknown is stated, never "current"
         backtest_results = {"state": "UNAVAILABLE", "stale": True, "observed_at": now.isoformat(),
                             "message": f"Backtest results freshness unknown ({type(exc).__name__}); treat them as not current."}
+    lap("backtest")
     backtest_version = None
     if idea_connect is not None:   # T-1358: only with the live idea store (its stored verdicts are counted)
         from ideas import backtest_version_watch
         backtest_version = backtest_version_watch.current_cached(idea_connect)
+    lap("version")
     result = build_snapshot(settings=settings, state=state,
                           events_config=events_config, source_status=EventStore(data_dir(events_config)).status(),
                           ban_loaded=lambda d: ban_list_loaded(ban_store, d), is_trading_day=calendar.is_trading_day,
                           today=session_today, observed_at=now, incidents=incidents,
                           ban_fallback=lambda d: ban_fallback(ban_store, d), backtest_results=backtest_results,
                           worker_events=worker_events, backtest_version=backtest_version)
+    lap("build")
     result["minute_history_data"] = history
     # T-2063: the after-close chain's own summary (its last job writes it next to the scheduler state, read-only here):
     # each job's result, when the chain ended and "the machine can close at ~HH:MM" from measured run times
     from jobs import chain
     result["chain"] = chain.read_latest(settings)
+    lap("chain")
     return result
 
 
@@ -422,9 +431,17 @@ def build_router(ban_store, operations=None, idea_store=None) -> APIRouter:
     @router.get('/api/ideas/batch-health')
     @off_loop_json   # T-2677: the body is encoded off the event loop
     async def batch_health():
+        # T-2693 (in-app timing 2 Nov 17:09: 1.76 s; 2.1 s alone off-market 5 Nov): each input's time goes out as
+        # Server-Timing and into the request's http_request event (steps_ms), so the slow input is named live
+        from shared.observability.step_timing import SERVER_TIMING, StepTimer
+        steps = StepTimer()
         try:
-            return await asyncio.to_thread(snapshot, ban_store, operations,
+            body = await asyncio.to_thread(snapshot, ban_store, operations, steps=steps,
                                            idea_connect=idea_store.connect if idea_store is not None else None)
+            response = await json_off_loop(body)
+            steps.lap("encode")
+            response.headers[SERVER_TIMING] = steps.header()
+            return response
         except Exception as exc:  # config/state unreadable: say so instead of looking healthy
             return {"observed_at": datetime.now(timezone.utc).isoformat(), "jobs": [], "sources": [],
                     "ban_list": None, "incident_count": 1, "warning_count": 0, "collector_incidents": [],
