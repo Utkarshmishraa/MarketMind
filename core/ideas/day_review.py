@@ -50,6 +50,7 @@ TAGS = {"entry_too_late": "Entry too late", "stop_too_tight": "Stop too tight", 
 NOTE_MAX = 500
 BY_MAX = 64
 CACHE_TTL_S = 60
+CACHE_MAX_SESSIONS = 4    # kept bodies (each ~0.3-1 MB of rows): the sessions a review looks back over (technical)
 LOOKBACK_DAYS = 15          # how far back the default looks for the last completed session (long holiday weeks)
 
 # the card's state on the Desk at the time (inbox status of its entry card; T-2111 lane words: Take with care is gone)
@@ -443,20 +444,76 @@ def invalidate(session: str | None = None) -> None:
             _cache.pop(session, None)
 
 
+def _ledger_built_at(conn, session: str) -> str | None:
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "paper_ledger_runs" not in tables:
+        return None
+    run = conn.execute("SELECT built_at FROM paper_ledger_runs WHERE session=?", (session,)).fetchone()
+    return run["built_at"] if run is not None else None
+
+
+def ledger_version(ledger, session: str) -> str | None:
+    """The session's ledger run stamp (built_at), the kept body's version: one indexed row, never the ledger body.
+    5 Nov (slow list, Paper page 9.1 s): every read, a kept one too, read all the session's LIVE ledger rows only to
+    take this stamp."""
+    if ledger is None or not ledger.exists():
+        return None
+    with ledger.read() as conn:
+        return _ledger_built_at(conn, session)
+
+
 def _ledger_rows(ledger, session: str) -> tuple[dict[str, dict] | None, str | None]:
     """({idea_id: LIVE ledger row}, built_at) for the session, or (None, None) when the ledger has no run for it."""
     if ledger is None or not ledger.exists():
         return None, None
     with ledger.read() as conn:
-        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        if "paper_ledger_runs" not in tables:
-            return None, None
-        run = conn.execute("SELECT built_at FROM paper_ledger_runs WHERE session=?", (session,)).fetchone()
-        if run is None:
+        built_at = _ledger_built_at(conn, session)
+        if built_at is None:
             return None, None
         rows = {r["idea_id"]: dict(r) for r in conn.execute(
             "SELECT * FROM paper_ledger WHERE session=? AND provenance=?", (session, LIVE))}
-    return rows, run["built_at"]
+    return rows, built_at
+
+
+def _bar_source_inputs(names: tuple[str, ...], session: date, config: dict, root: Path) -> list[Path]:
+    """Every file and folder backtest.core.recorded.session_sources reads for ``names`` on ``session``: per series the
+    other replay caches, the backtest's legacy file and its yearly-partition folder (written by an atomic replace, so the
+    folder's mtime moves), the evening 15-minute tail, and the recorder's day folder. A superset is safe (a change
+    anywhere only rebuilds); a missing path counts as its own state, so a file that appears later rebuilds too."""
+    from backtest.core import file_name
+    from backtest.core.data import Cache, nse_symbol
+    from backtest.core.recorded import LIVE_DIRS
+    cache = Cache(root, config)
+    live = root / LIVE_DIRS["bars_1m_live"]
+    paths: list[Path] = [live]
+    pattern = cache.fill.get("stock_15minute")
+    for name in names:
+        symbol = nse_symbol(name, config)
+        for kind in ("5minute", "minute"):
+            paths += [*cache.existing_paths(kind, symbol), cache.own / kind / f"{file_name(symbol)}.json",
+                      cache.partition_dir(kind, symbol)]
+        if pattern:
+            paths.append(cache.root / str(pattern).format(symbol=symbol, file=file_name(symbol)))
+        paths.append(live / f"symbol={file_name(symbol)}" / f"date={session.isoformat()}")
+    return paths
+
+
+def bar_sources(symbols: list, session: date) -> dict:
+    """recorded.session_sources of the session's underlyings, built once per state of the files it reads.
+    5 Nov (slow list: Paper page 9.1 s, Day review 8.0 s; live probe 8.7 s cold, 27 ms kept, the session outcomes
+    build behind it 0.1-0.3 s): the 150 underlyings' bar sources (each a 5-minute and a 1-minute series tail, the gzip
+    partitions read whole) were rebuilt every time the body's 60 s window ran out, although for a reviewed session
+    they change only when the backtest cache or the recording is written. Same answer; config_cache.memo_by_stat."""
+    from backtest.core import data_root, load_config, recorded
+    from config_cache import memo_by_stat
+    names = tuple(sorted({s for s in symbols if s}))
+    config = load_config()
+    root = data_root(config)
+    if root is None or not root.is_dir():
+        return recorded.session_sources(list(names), session, config)
+    return memo_by_stat(("day_review_bar_sources", str(root), session.isoformat(), names),
+                        _bar_source_inputs(names, session, config, root),
+                        lambda: recorded.session_sources(list(names), session, config))
 
 
 def _cards(store, ledger, session: date, costs_cfg, positions, positions_reason) -> dict:
@@ -492,7 +549,7 @@ def view(store, ledger, feedback: FeedbackStore, session: date | None = None, *,
                 "reason": "no completed session found in the market calendar"}
     iso = chosen.isoformat()
     period = review_period(chosen, sched)
-    built_key = _ledger_rows(ledger, iso)[1]
+    built_key = ledger_version(ledger, iso)
     with _lock:
         hit = _cache.get(iso)
     if hit is not None and hit[0] > clk.monotonic() and hit[1] == built_key:
@@ -502,10 +559,12 @@ def view(store, ledger, feedback: FeedbackStore, session: date | None = None, *,
         # T-1800: where each underlying's bars come from that session (Kite, Kite-filled or our own recording, P6(a)).
         # Imported here: the replay data layer imports the market-data gateway client, which alert_review (a user of
         # this module's feedback store) must not load (test_t1343 test_no_market_data_or_broker_client).
-        from backtest.core import recorded
-        body ={**body, "bar_sources": recorded.session_sources([c.get("symbol") for c in body["cards"]], chosen)}
+        body = {**body, "bar_sources": bar_sources([c.get("symbol") for c in body["cards"]], chosen)}
         with _lock:
+            _cache.pop(iso, None)
             _cache[iso] = (clk.monotonic() + CACHE_TTL_S, built_key, body)
+            while len(_cache) > CACHE_MAX_SESSIONS:   # owner 5 Nov: one body per session ever read was kept
+                _cache.pop(next(iter(_cache)))
     marks = feedback.for_session(iso)
     sources = body["bar_sources"]["symbols"]
     cards = [{**c, "feedback": marks.get(c["idea_id"]), "bar_source": (sources.get(c.get("symbol")) or {}).get("source")}

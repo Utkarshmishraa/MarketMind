@@ -528,34 +528,48 @@ def build_router() -> APIRouter:
     the previous store state), while ONE background build replaces it; identical concurrent builds are shared. A new
     rule version (a deploy) or no kept answer yet (covered at start-up by startup_warm) is built while the read waits,
     and a stated read failure is never kept, exactly as before."""
-    import asyncio
-    import math
-    import time
-
-    from config_cache import _stats
-    from ideas.read_flights import KeptAnswers
-
     router = APIRouter()
-    kept = KeptAnswers(time.monotonic, math.inf, math.inf, max_queries=4, keepable=_keepable,
-                       on_error=lambda exc: log.warning("backtest_families_rebuild_failed error=%s", type(exc).__name__))
-    router.families_kept = kept   # tests and diagnosis: the kept answers and the background build in flight
-
-    def key_and_stamp():
-        key = _page_inputs()
-        return key, (_stats(key[2]) if key is not None else None)
+    router.families_kept = FAMILIES_KEPT   # tests and diagnosis: the kept answers and the background build in flight
 
     @router.get("/api/ideas/backtest/families")
     @off_loop_json   # T-2677: the body is encoded off the event loop
     async def backtest_families():   # every SQLite / file read runs in a worker thread
-        key, stamp = await asyncio.to_thread(key_and_stamp)
-        if key is None:
-            return await asyncio.to_thread(_page_build)
-        path, version, inputs = key
-        how, answer = await kept.read((str(path), version), None, stamp,
-                                      lambda: asyncio.to_thread(_kept_page, path, version, inputs))
-        if not _keepable(answer):
-            return answer
-        body = await asyncio.to_thread(_with_freshness, answer)
-        return {**body, "rebuilding": True} if how == "stale" else body
+        return await kept_page_summary()
 
     return router
+
+
+def _families_kept():
+    import math
+    import time
+
+    from ideas.read_flights import KeptAnswers
+    return KeptAnswers(time.monotonic, math.inf, math.inf, max_queries=4, keepable=_keepable,
+                       on_error=lambda exc: log.warning("backtest_families_rebuild_failed error=%s", type(exc).__name__))
+
+
+FAMILIES_KEPT = _families_kept()   # the ONE kept page answer of the process (the Backtest page and the stages read)
+
+
+async def kept_page_summary() -> dict:
+    """page_summary through FAMILIES_KEPT (see build_router): a read after a store write is answered at once from the
+    kept answer (``rebuilding: true``) while one background build replaces it. Owner 5 Nov 2026 (slow list: Stages
+    1.6 s, p50 40 ms): GET /idea-types/stages read page_summary directly, so every read after a gate-store / WAL /
+    trades-file change waited for the full 3-5 s rebuild the Backtest page's own read already avoids."""
+    import asyncio
+
+    from config_cache import _stats
+
+    def key_and_stamp():
+        key = _page_inputs()
+        return key, (_stats(key[2]) if key is not None else None)
+    key, stamp = await asyncio.to_thread(key_and_stamp)
+    if key is None:
+        return await asyncio.to_thread(_page_build)
+    path, version, inputs = key
+    how, answer = await FAMILIES_KEPT.read((str(path), version), None, stamp,
+                                           lambda: asyncio.to_thread(_kept_page, path, version, inputs))
+    if not _keepable(answer):
+        return answer
+    body = await asyncio.to_thread(_with_freshness, answer)
+    return {**body, "rebuilding": True} if how == "stale" else body

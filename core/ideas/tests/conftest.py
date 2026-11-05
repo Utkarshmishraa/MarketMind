@@ -112,11 +112,12 @@ def fresh_liquidity_state():
 def fresh_kept_upstream_answers():
     """Perf sweep 30 Oct: the risk budget's kept margins / Tracker positions answers are process-wide (one per source);
     no test sees another's (nor a background read bound to another test's event loop)."""
-    from ideas import risk_budget_router
-    for kept in (risk_budget_router.KEPT_MARGINS, risk_budget_router.KEPT_POSITIONS):
+    from ideas import backtest_summary, risk_budget_router
+    shared = (risk_budget_router.KEPT_MARGINS, risk_budget_router.KEPT_POSITIONS, backtest_summary.FAMILIES_KEPT)
+    for kept in shared:
         kept.reset()
     yield
-    for kept in (risk_budget_router.KEPT_MARGINS, risk_budget_router.KEPT_POSITIONS):
+    for kept in shared:
         kept.reset()
 
 
