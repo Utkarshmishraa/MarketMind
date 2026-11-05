@@ -60,8 +60,8 @@ def test_session_specific_times_from_the_circulars():
 
 def test_uncited_or_unmodelled_days_are_not_sessions(tmp_path):
     s = ms.load()
-    for day in (date(2024, 3, 2), date(2024, 5, 18)):   # DR-site Saturdays: two windows, not modelled (left out)
-        assert s.day_state(day) == ms.WEEKEND and s.is_trading_day(day) is False
+    for day in (date(2024, 3, 2), date(2024, 5, 18)):   # T-2808: DR-site Saturdays are two-window sessions now
+        assert s.is_trading_day(day) is True               # (MSD60677 / MSD61893; tested in test_t2808_two_window_sessions)
     text = REAL.read_text(encoding="utf-8")
     cut = text.index('  - id: "NSE-MUHURAT-2021"')
     start = text.index("    evidence:", cut)
