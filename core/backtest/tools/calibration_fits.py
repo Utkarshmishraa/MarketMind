@@ -651,8 +651,8 @@ def _ist_naive(stamp: str) -> datetime | None:
     except (TypeError, ValueError):
         return None
     if t.tzinfo is not None:
-        from datetime import timezone
-        t = t.astimezone(timezone(timedelta(hours=5, minutes=30))).replace(tzinfo=None)
+        import shared.session
+        t = t.astimezone(shared.session.IST).replace(tzinfo=None)
     return t
 
 
@@ -731,15 +731,14 @@ def decide_2(n_sessions: int, need: int, err_fit: float, err_cur: float, interva
     return decide(err_fit, err_cur, interval, current, holm_rejected)
 
 
-def run_2(data_root: Path, out: Path, prereg: Path = PREREG_2, holdout: bool = True, log=print) -> dict:
-    """Fits #3-#5 (second pre-registration)."""
+def run_2(data_root: Path, ideas_db: Path, out: Path, prereg: Path = PREREG_2, holdout: bool = True,
+          log=print) -> dict:
+    """Fits #3-#5 (second pre-registration). ``ideas_db``: a read-only copy of the ideas store, given by path."""
+    import option_charges
     from backtest.core import holdout_once
-    from config_cache import parse_yaml
     out.mkdir(parents=True, exist_ok=True)
     live_root = data_root / "replay-data" / "data" / "live_sessions"
-    ideas_db = data_root / "orchestrator-state" / "data" / "orchestrator.sqlite3"
-    costs_path = CORE / "config" / "costs.yaml"
-    costs = parse_yaml(costs_path.read_bytes(), str(costs_path)) or {}
+    costs = option_charges.load_costs()
     need = min_sessions()
     report = {"prereg": prereg.name, "prereg_digest": holdout_once.digest(prereg), "label": "RESEARCH",
               "minimum_sessions": need, "fits": {}, "data": {}}
@@ -841,12 +840,15 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--data", required=True, type=Path, help="a volume-backup day folder (read-only)")
     ap.add_argument("--quotes-db", type=Path, help="read-only copy of the recorded index option chain store (fits #1-#2)")
+    ap.add_argument("--ideas-db", type=Path, help="read-only copy of the recorded ideas store (fits #3-#5)")
     ap.add_argument("--fits", choices=("slippage_volume", "liquidity_chase_age"), default="slippage_volume")
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--no-holdout", action="store_true")
     a = ap.parse_args(argv)
     if a.fits == "liquidity_chase_age":
-        run_2(a.data, a.out, holdout=not a.no_holdout)
+        if a.ideas_db is None:
+            ap.error("--ideas-db is required for the liquidity / chase / age fits")
+        run_2(a.data, a.ideas_db, a.out, holdout=not a.no_holdout)
     else:
         if a.quotes_db is None:
             ap.error("--quotes-db is required for the slippage / volume fits")

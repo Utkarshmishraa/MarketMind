@@ -154,8 +154,8 @@ def _tape_line(ts, tsym, bid, ask, oi=50_000, lot=50, strike=100.0, source="KITE
 
 
 def _costs():
-    from config_cache import parse_yaml
-    return parse_yaml((cf.CORE / "config" / "costs.yaml").read_bytes(), "costs.yaml")
+    import option_charges
+    return option_charges.load_costs()
 
 
 def test_tape_quote_keeps_live_kite_only():
@@ -233,7 +233,7 @@ def _fixture_2(root, n_sessions=8):
     live = root / "replay-data" / "data" / "live_sessions"
     st = root / "orchestrator-state" / "data"
     st.mkdir(parents=True)
-    con = sqlite3.connect(st / "orchestrator.sqlite3")
+    con = sqlite3.connect(st / "ideas-copy.sqlite3")
     con.execute("create table idea_outcomes (idea_id text, mode text, session text, family text, tradingsymbol text, "
                 "entry_detected_at text, entry_latency_s real, entry_price real, risk_points real, realised_r real, "
                 "exit_price real)")
@@ -259,7 +259,8 @@ def test_run_2_end_to_end_on_fixed_data_reads_the_holdout_once(tmp_path):
     _fixture_2(tmp_path / "data")
     prereg = tmp_path / "prereg.json"
     prereg.write_text('{"id": "fixture 2"}', encoding="utf-8")
-    rep = cf.run_2(tmp_path / "data", tmp_path / "out", prereg=prereg, log=lambda *_: None)
+    ideas_db = tmp_path / "data" / "orchestrator-state" / "data" / "ideas-copy.sqlite3"
+    rep = cf.run_2(tmp_path / "data", ideas_db, tmp_path / "out", prereg=prereg, log=lambda *_: None)
     assert rep["data"]["ideas_priced"] == 32
     assert 0.25 <= rep["fits"]["LIQ_MAX_SPREAD"]["fitted"] < 10.0  # TIGHT (0.2 %) good, WIDE (10 %) bad
     assert rep["fits"]["LIQ_MIN_OI_LOTS"]["fitted"] > 20            # WIDE holds 20 lots
@@ -267,4 +268,4 @@ def test_run_2_end_to_end_on_fixed_data_reads_the_holdout_once(tmp_path):
     assert all(f["decision"] == "INSUFFICIENT" for f in rep["fits"].values())   # 8 sessions < 40
     assert (tmp_path / "out" / "development.json").is_file()
     with pytest.raises(SystemExit):
-        cf.run_2(tmp_path / "data", tmp_path / "out2", prereg=prereg, log=lambda *_: None)
+        cf.run_2(tmp_path / "data", ideas_db, tmp_path / "out2", prereg=prereg, log=lambda *_: None)
