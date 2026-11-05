@@ -55,9 +55,9 @@
 - T-2762 P1 (in review): Confirmation groups (mandate 4.1-4.2): 7 groups, one vote each, stored at signal time, trend-contradiction wa…
 - … and 28 more (Development page)
 
-**Waits on the owner** (0; the Development page's Needs you rule):
+**Waits on the owner** (1; the Development page's Needs you rule):
 
-- none
+- T-2917 (in review): Ideas memory grows ~0.17 GB/h all session (1.03 GB 09:39 -> 1.5 GB 12:37); gc.freeze hit its 24 cap by 12:00…
 
 **In-session checks pending** (37; open tickets whose notes say Monday or in session):
 
