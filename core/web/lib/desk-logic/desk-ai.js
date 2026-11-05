@@ -123,7 +123,9 @@
       if (body.available && typeof body.text === 'string' && body.text.trim()) {
         if (guardHit(body.text)) return {status: 'withheld', reason: 'AI text withheld: it mentioned approving, sizing or placing a trade. You decide; the AI only explains.'};
         const sources = librarySources(body.sources);
-        return {status: 'ok', text: withSources(body.text.trim(), sources), sources, provider: body.provider || 'local AI', dataQuality: body.data_quality || null, cached: Boolean(body.cached), at: now()};
+        return {status: 'ok', text: withSources(body.text.trim(), sources), sources, provider: body.provider || 'local AI', dataQuality: body.data_quality || null, cached: Boolean(body.cached), at: now(),
+          // T-2816: the option prices the answer was written from (the server's quote_basis), read against the card's own
+          quoteBasis: body.quote_basis && typeof body.quote_basis === 'object' ? body.quote_basis : null};
       }
       if (body.withheld) return {status: 'withheld', reason: body.reason || 'AI text withheld by the wording guard'};
       return {status: 'unavailable', reason: body.reason || body.detail || 'no answer', off: body.ai_off === true};   // T-1195: AI stopped
@@ -260,5 +262,28 @@
     return m ? m[1] : plain;
   }
 
-  return {REFRESH_MS, createCore, subjectOf, rowExplain, isAlertRow, guardHit, answerFailedCheck, aiFetchJson, librarySources, withSources, briefText, API, WITHHELD_VALIDATION};
+  // T-2816 (live 2 Nov, MAZDOCK 1760 CE: the explanation said "last price 40.95" while the card showed 49.8; the server's
+  // check passes at answer time and a cached answer is re-checked only when read again): the card's option prices now
+  // (the row's item.liquidity, else item.quote_display: the same quote the card reads), and premiumMoved = the first
+  // price the answer STATES from its quote_basis that the card no longer shows ({key, then, now}), else null. The note
+  // then withholds that text and asks again (AiNote). A figure the answer does not state is never compared.
+  const FIGURE = /(?<![\d.])\d+(?:\.\d+)?(?![\d.])/g;
+  const isPrice = v => typeof v === 'number' && Number.isFinite(v) && v > 0;
+  function cardPrices(row) {
+    const item = row && row.src && typeof row.src === 'object' ? row.src : {};
+    const q = [item.liquidity, item.quote_display].find(x => x && typeof x === 'object' && ['bid', 'ask', 'ltp'].some(k => isPrice(x[k])));
+    return q ? Object.fromEntries(['bid', 'ask', 'ltp'].filter(k => isPrice(q[k])).map(k => [k, q[k]])) : {};
+  }
+  function premiumMoved(res, row) {
+    const then = res && res.status === 'ok' && res.quoteBasis && res.quoteBasis.prices && typeof res.quoteBasis.prices === 'object' ? res.quoteBasis.prices : null;
+    if (!then) return null;
+    const stated = (String(res.text || '').match(FIGURE) || []).map(Number);
+    const current = cardPrices(row);
+    for (const [key, value] of Object.entries(then)) {
+      if (!isPrice(value) || !stated.some(f => Math.abs(f - value) < 0.005)) continue;
+      if (isPrice(current[key]) && Math.abs(current[key] - value) >= 0.005) return {key, then: value, now: current[key]};
+    }
+    return null;
+  }
+  return {REFRESH_MS, createCore, subjectOf, rowExplain, cardPrices, premiumMoved, isAlertRow, guardHit, answerFailedCheck, aiFetchJson, librarySources, withSources, briefText, API, WITHHELD_VALIDATION};
 });
