@@ -4273,6 +4273,31 @@ settings:
     timeout_seconds: 300
     max_retries: 1
     kite_heavy: true
+  - name: warm_option_history
+    module: jobs.warm_option_history
+    depends_on:
+    - market-data
+    - trades
+    args:
+    - --session
+    - '{session}'
+    - --symbols
+    - NIFTY,BANKNIFTY
+    - --strikes
+    - '5'
+    - --intervals
+    - 5minute,15minute
+    - --days
+    - '7'
+    - --max-contracts
+    - '60'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 600
+    max_retries: 1
+    kite_heavy: true
   - name: replay_universe
     module: backtest.tools.fetch_universe
     depends_on:

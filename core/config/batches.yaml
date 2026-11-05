@@ -298,6 +298,23 @@ jobs:
     max_retries: 1
     kite_heavy: true                          # T-374 (M-007): it calls Kite historical
 
+  - name: warm_option_history
+    # T-2796 (perf 5 Nov: a new option contract's first chart read waited 0.9-1.3 s on the Kite historical budget):
+    # the next session's likely option contracts (each symbol's ATM +- strikes of the expiry nearest the next session,
+    # and every open option position) read once into market-data's held day pieces, last `days` calendar days, through
+    # the bulk lane (caller jobs, config/kite_limits.yaml). Only once the bars are final (shared.session.settled_since);
+    # in session it reads nothing (DEFERRED). Read-only, never an order. UNCALIBRATED: the lead's first sizes (5 Nov).
+    module: jobs.warm_option_history
+    depends_on: [market-data, trades]
+    args: ["--session", "{session}", "--symbols", "NIFTY,BANKNIFTY", "--strikes", "5", "--intervals",
+           "5minute,15minute", "--days", "7", "--max-contracts", "60"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); the job itself waits for final bars
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 600
+    max_retries: 1
+    kite_heavy: true                          # T-374 (M-007): it calls Kite historical (via market-data)
+
   - name: replay_universe
     # T-201/T-206: daily + 15-minute bars of the replay universe (needs the catalogue above). Makes replay work on
     # every machine from its own Kite data instead of a copy from another machine.
