@@ -8474,7 +8474,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/router/shared.py, class: OPERATIONS, names: ["MONITOR_REUSE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ideas/service.py, class: OPERATIONS, names: ["EQUITY_COMMIT_CHUNK", "FIVE_MINUTE_WINDOW_DAYS", "OPTION_LANE_CHUNK", "OPTION_LANE_SESSIONS", "SECOND_LOOK_WAIT_S", "STOP_WATCH_RECOVER_S", "STOP_WATCH_REPORT_S", "UNTRACKED_SWEEP_S"],
+  - {file: core/ideas/ideas/service.py, class: OPERATIONS, names: ["EQUITY_COMMIT_CHUNK", "FAST_QUOTE_MAX_AGE_S", "FIVE_MINUTE_WINDOW_DAYS", "OPTION_LANE_CHUNK", "OPTION_LANE_SESSIONS", "SECOND_LOOK_WAIT_S", "STOP_WATCH_RECOVER_S", "STOP_WATCH_REPORT_S", "UNTRACKED_SWEEP_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/staged.py, class: PROTOCOL, names: ["LEVEL_INPUTS_VERSION"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}

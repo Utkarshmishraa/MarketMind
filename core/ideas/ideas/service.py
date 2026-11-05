@@ -111,6 +111,10 @@ _EXITS_ONLY: contextvars.ContextVar[frozenset | None] = contextvars.ContextVar("
 # T-2402: longest a fast-pass lane's second look waits for the strike probe's background quote batch. Technical bound, no
 # trading value: the ideas client's option-quote timeout (liquidity._load_batch, at most 3 s) plus a margin.
 SECOND_LOOK_WAIT_S = 3.5
+# T-3007: oldest fast-pass batch quote row (every F&O underlying, read each minute) the slow option lane orders its
+# candidates on when the slow pass's equity screen did not price them. Ordering aid only, no trading value: about two
+# fast cycles, so a stopped fast pass never orders the lane on an old price.
+FAST_QUOTE_MAX_AGE_S = 120.0
 
 
 def quote_pending_strike(strike_liq: StrikeLiquidity | None, chain: list[Contract] | None, side: str) -> str | None:
@@ -446,6 +450,7 @@ class IdeasService:
         self._screen_prices: dict[str, float] = {}   # T-1312: last prices of this slow pass's equity quote screen
         self._staged_seen: dict[str, float] = {}
         self._screen_quotes: dict[str, dict] = {}   # T-2686: this fast pass's batch quote rows (symbol -> row)
+        self._screen_quotes_at = float("-inf")       # T-3007: when those rows were read (clk.monotonic)
         self._shortlist: tuple[str, ...] = ()       # T-2686: the scanner shortlist of the last fast pass, best first
         self._stop_crossed: dict[str, str] = {}   # T-939: ACTIVE idea id -> time of the fresh quote that crossed its stop
         # T-1464 / T-1834: one stop-watch incident (one WARN, a summary every STOP_WATCH_REPORT_S, one recovery line)
@@ -1383,8 +1388,8 @@ class IdeasService:
                                  entries_due: set[str] | None = None) -> list[tuple[str, list[Bar]]]:
         """(symbol, daily bars) of the intraday option lane, in processing order. Who is a candidate is unchanged
         (an active option idea, or no ban block and a daily bias). T-1312 order: the active ones; then the ones the
-        slow pass's equity quote screen prices at / within ``hot_atr`` ATR of their bias-side prior-day level, nearest
-        first (no extra quote call); then the rest least recently reached first (a candidate not reached last pass,
+        slow pass's equity quote screen (T-3007: else the fast pass's last batch quote, ``_lane_prices``) prices at /
+        within ``hot_atr`` ATR of their bias-side prior-day level, nearest first (no extra quote call); then the rest least recently reached first (a candidate not reached last pass,
         failed or past the deadline, keeps its old stamp and so leads the next pass); last the ones that already
         opened their intraday idea today, which cannot make another entry this session (one idea per symbol, side and
         session, simulate.stable_id) and are re-simulated only for the record. Order only: every candidate is still
@@ -1397,7 +1402,7 @@ class IdeasService:
         opened = {i["symbol"] for i in stored if i.get("family") in INTRADAY_OPTION_FAMILIES
                   and i.get("opened_session") == today_iso and i.get("status") != WITHDRAWN}
         candidates, near = [], {}
-        prices = self._screen_prices
+        prices = self._lane_prices()
         for symbol in contracts:
             daily = option_daily.get(symbol)
             if symbol not in tokens or not daily:
@@ -1420,6 +1425,19 @@ class IdeasService:
         if entries_due is not None:   # T-2029 fix 2: priced AT / beyond their entry level and can still enter today
             entries_due.update(s for s, d in near.items() if d <= 0.0 and s not in opened)
         return candidates
+
+    def _lane_prices(self) -> dict[str, float]:
+        """T-3007 (live 5 Nov: PHOENIXLTD, PIDILITIND, AMBER, CAMS intraday breakouts 12-61 min late): the price each
+        option candidate is ordered on. The slow pass's equity screen quotes the equity watchlist only, so an F&O
+        underlying outside it had no price and, even after its breakout, waited for the least recently seen rotation
+        of a budget-bound lane. Now the fast pass's batch quote row of that underlying (read each minute for every F&O
+        underlying, no extra Kite call) fills the gap while at most FAST_QUOTE_MAX_AGE_S old; the slow screen's own
+        price (read this pass) wins. Order only: the signal is still decided on closed bars."""
+        prices: dict[str, float] = {}
+        if clk.monotonic() - self._screen_quotes_at <= FAST_QUOTE_MAX_AGE_S:
+            prices = {s: row["last_price"] for s, row in self._screen_quotes.items() if row.get("last_price")}
+        prices.update(self._screen_prices)
+        return prices
 
     async def _option_lane(self, candidates: list[tuple[str, list[Bar]]], tokens: dict[str, int],
                            contracts: dict[str, list[Contract]], five_start: datetime, now: datetime, deadline: float,
@@ -1800,6 +1818,7 @@ class IdeasService:
                 # T-2686: the scanner shortlist ranks on these same rows (no second quote read)
                 self._screen_quotes = {s: by_name[n.split(":", 1)[-1]] for s, n in names.items()
                                        if n.split(":", 1)[-1] in by_name}
+                self._screen_quotes_at = clk.monotonic()
             except Exception as exc:
                 _log.warning("idea_quote_screen_failed error=%s", type(exc).__name__)
         await self._warm_prev([s for s, _, _ in targets], today)   # T-564: the staged lanes read the same cache
@@ -2218,7 +2237,8 @@ class IdeasService:
                          if s in listed]
         began = clk.monotonic()
         deadline = began + self.tuning.fast_budget_s
-        counts = {"processed": 0, "skipped": 0, "option_series": 0, "second_look": 0, "second_look_resolved": 0}
+        counts = {"processed": 0, "skipped": 0, "option_series": 0, "second_look": 0, "second_look_resolved": 0,
+                  "no_bars": 0, "no_prior_day": 0}
         chunk = max(2, self.tuning.concurrency * 3)
 
         async def run_lane(lane: list, urgent: bool, lane_deadline: float, save_each_chunk: bool,
@@ -2269,9 +2289,12 @@ class IdeasService:
                     continue
                 prev = self._prev_context(symbol, today)
                 bars = self.cache.bars(token, "1m", session_start)
-                if prev is None or not bars:
-                    continue
+                # T-3008: checked this pass even when there is nothing to decide on (no 1-minute bar yet / no prior
+                # day): it used to stay unseen, so screen_oldest_wait_s grew 60 s a minute and hid real starvation
                 self._staged_seen[symbol] = clk.monotonic()
+                if prev is None or not bars:
+                    counts["no_bars" if not bars else "no_prior_day"] += 1
+                    continue
                 if symbol == "NIFTY 50" and open_ids is None:   # the 09:30 INDEX_PLAN card stays NIFTY-only (T-591 adds ideas, not plans)
                     try:   # P3: a failing plan card is that card's failure, never the whole pass's
                         await self._post_index_plan(prev, bars, today, params, contracts.get(root, []))
@@ -2373,6 +2396,8 @@ class IdeasService:
             armed_lane_seconds=round(armed_seconds, 1), fast_screen=len(lane_screen),
             fast_screen_skipped=counts["skipped"] - armed_skipped,
             screen_oldest_wait_s=round(max(screen_waits), 1) if screen_waits else None,
+            # T-3008: reached this pass but nothing to decide on (no 1-minute bar / no prior day); counted as seen
+            fast_no_bars=counts["no_bars"], fast_no_prior_day=counts["no_prior_day"],
             # T-2686: the scanner shortlist this pass: its size, how many it deep-analysed, the longest wait at its start
             scanner_listed=len(shortlist),
             scanner_checked=sum(1 for s in listed if self._staged_seen.get(s, -1.0) >= began),
