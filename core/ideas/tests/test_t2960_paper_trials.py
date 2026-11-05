@@ -244,6 +244,27 @@ def test_a_saved_trial_idea_is_stored_but_never_reaches_the_inbox(tmp_path):
     assert [tuple(r) for r in logged] == [(0, "paper_trial")]
 
 
+def test_the_paper_ledger_records_a_closed_trial_idea_under_its_own_type(tmp_path):
+    """T-2782 test line: the paper ledger records it (the record the owner's proof rule reads); never ready to take."""
+    from ideas import paper_ledger as pl
+    from ideas.ideas.store import IdeaStore
+    from option_charges import load_costs
+    one = orb_day(200)
+    idea, _, _ = run(ORB, one, at(DAY, 13, 30), contracts("NIFTY", range(23900, 24300, 50)),
+                     lambda c: option_bars(one, 24071.0))
+    assert idea.status == "CLOSED"
+    store = IdeaStore(tmp_path / "ideas.sqlite3", "LIVE")
+    store.initialize()
+    store.save_ideas([idea], detected_at=at(DAY, 13, 30), live_session=DAY)
+    ledger = pl.PaperLedger(tmp_path / "ledger.sqlite3")
+    pl.run(store, ledger, DAY, load_costs(), tape_roots=[])
+    with ledger.connect() as conn:
+        rows = [dict(r) for r in conn.execute("SELECT * FROM paper_ledger")]
+    assert [(r["idea_id"], r["family"], r["provenance"], r["status"]) for r in rows] == [
+        (idea.idea_id, "TRIAL_NIFTY_ORB60", "LIVE", "CLOSED")]
+    assert rows[0]["net_r"] is not None
+
+
 def test_the_staged_pass_step_saves_the_trial_ideas_through_the_one_commit():
     """IdeasService._paper_trials on the bars the pass holds: plans, fetches the chosen contract's bars, commits."""
     import asyncio
