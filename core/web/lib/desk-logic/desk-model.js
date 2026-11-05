@@ -625,7 +625,9 @@
       const niftyDayRow = day ? kv('With the NIFTY day', `${day.answer} · ${day.detail}`, day.ok === true ? 'ok' : 'act') : null;
       // T-2961: NIFTY BANK opening-range / staged index cards: the server's "No backtest support since ..." line
       const supportRow = row.backtestSupport ? kv('Backtest support', row.backtestSupport, 'act') : null;
-      const checks = [niftyDayRow, supportRow].filter(Boolean);
+      // T-2778: the advisory news line (RESEARCH: wider swings after news; never a reason to take or skip)
+      const newsRow = row.newsInPlay ? kv('News (RESEARCH)', row.newsInPlay, '') : null;
+      const checks = [niftyDayRow, supportRow, newsRow].filter(Boolean);
       steps.push({n: 5, id: 'decision', title: 'Verdict', state: 'done', chip: {text: verified ? VERIFIED_CHIP : PAPER_CHIP, tone: verified ? 'ok' : 'mute'},
         lines: checks, notes: [verified ? `Verified: ${why}.` : `Being tested on paper: ${why}.`, PAPER_NOTE], actions: [],
         headline: [kv('Status', verified ? VERIFIED_CHIP : PAPER_CHIP, verified ? 'ok' : ''), kv('Why', why), ...checks]});

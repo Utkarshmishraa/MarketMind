@@ -454,6 +454,8 @@ def build(ctx: SimpleNamespace) -> None:
             await asyncio.to_thread(mark_held_windows, items, catalogue_snapshot()[0])
             await asyncio.to_thread(mark_side_capped, store, items)
             await asyncio.to_thread(mark_readiness, store, items)
+            from ideas import news_in_play   # T-2778: the advisory "stock in play" label (RESEARCH, never a gate)
+            await news_in_play.mark(items)
         is_full = full or actionable_row
         if use_cache and mode == "live" and store is live:
             await _shared_rows(store, items, mode, is_full)

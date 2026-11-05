@@ -270,6 +270,45 @@ def _ts(value: str | None) -> float | None:
     return (moment if moment.tzinfo else moment.replace(tzinfo=UTC)).timestamp()
 
 
+SYMBOL_WINDOW_HOURS = (1, 72)   # T-2778: the hours a symbol-count read may ask for
+
+
+def symbol_counts(conn: sqlite3.Connection, *, window_hours: int = 24, now: datetime | None = None) -> dict:
+    """T-2778 (5 Nov 2026 news-impact study: a stock moves 1.3-1.8x its normal size after news): per NSE symbol the
+    stories that name it (tags re-checked as on every read, ``verified_tags``) published (else first captured) within
+    ``window_hours`` before ``now``: {symbols: {SYMBOL: {stories, latest_at}}, window_hours, as_of, status, reason}.
+    A fact about the news store for an advisory label; never a direction, a score or a trade input."""
+    now = now or datetime.now(UTC)
+    hours = max(SYMBOL_WINDOW_HOURS[0], min(SYMBOL_WINDOW_HOURS[1], int(window_hours)))
+    cutoff = now.timestamp() - hours * 3600
+    rows = conn.execute("SELECT payload_json, ingested_at FROM news_items ORDER BY COALESCE(published_at, '') DESC "
+                        "LIMIT ?", (MAX_SCAN,)).fetchall()
+    fresh = []
+    for payload, ingested in rows:
+        story = json.loads(payload)
+        when = story.get("published_at") or ingested
+        ts = _ts(when)
+        if ts is not None and cutoff <= ts <= now.timestamp():
+            fresh.append({**story, "_at": when, "_ts": ts})
+    out: dict[str, dict] = {}
+    for story in verified_tags(fresh):
+        for symbol in story.get("symbols") or []:
+            row = out.setdefault(str(symbol).upper(), {"stories": 0, "latest_at": None, "_ts": 0.0})
+            row["stories"] += 1
+            if story["_ts"] > row["_ts"]:
+                row.update(latest_at=story["_at"], _ts=story["_ts"])
+    info = ingestion(conn)
+    last_ok = _ts(info.get("last_ok_at"))
+    if last_ok is None:
+        status, reason = "UNAVAILABLE", "no news has been ingested by the AI service yet"
+    elif now.timestamp() - last_ok > STALE_AFTER_SECONDS:
+        status, reason = "STALE", "the last successful news run is older than 45 minutes"
+    else:
+        status, reason = "OK", None
+    return {"symbols": {s: {"stories": r["stories"], "latest_at": r["latest_at"]} for s, r in sorted(out.items())},
+            "window_hours": hours, "as_of": now.isoformat(), "status": status, "reason": reason}
+
+
 def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = False, include_us_macro: bool = True,
          min_sources: int = 1, offset: int = 0, limit: int = 18, window_hours: int = 72, now: datetime | None = None) -> dict:
     """The server's list_news filters over the stored stories, newest publication first (undated last)."""

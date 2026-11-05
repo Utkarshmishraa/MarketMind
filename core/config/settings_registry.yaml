@@ -1071,6 +1071,26 @@ settings:
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
   note: 'Owner request 2 Nov 2026 (30 min each; type proof 30 ideas, positive after costs). House values, no exchange or broker source, not calibrated.'
+- id: rules.news_in_play
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: news_in_play
+  default:
+    window_hours: 24
+    refresh_seconds: 300
+  label: 'Stock in play: news in the last hours (advisory, RESEARCH)'
+  meaning: 'T-2778 (5 Nov 2026 news-impact study on our own data: a stock with a fresh company story moved 1.3-1.8x its normal size afterwards; headline sentiment did not tell the direction). A Desk card whose stock had a news story in the last window_hours carries the line "Stock in play: N news stories on X in the last 24 h ... wider swings likely", labelled RESEARCH. Counts from the AI service''s news store, read at most once per refresh_seconds. Information only: never a gate, a score, a size or an approval input (D-006); no label means only that no story was tagged to the stock.'
+  unit: block
+  range: '1 <= window_hours <= 72; refresh_seconds >= 30'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'ideas/news_in_play.py mark (card_annotation.annotate_gate, live Desk reads) -> item.news_in_play, shown by core/web lib/desk-logic (the Verdict step line and a chip); no gate, alert or approval reads it.'
+  decided_by: USER
+  how_to_change: 'Ask your developer or assistant to make the change.'
+  note: 'Research finding, local-data/reviews/2026-11-05-news-impact.txt (14-16 sessions, one results season, a tagger that covers about a quarter of the stocks traded). UNCALIBRATED: 24 h covers overnight news into the next open; re-test after about 60 sessions. T-2779 (a shadow news stance) is not built (owner no-shadow rule, 5 Nov 2026).'
 - id: rules.paper_trials
   group: rules
   source:
@@ -8331,6 +8351,8 @@ code_constants:
   - {file: core/ideas/ideas/rvol.py, class: OPERATIONS, names: ["SESSION_SLOTS_CACHE_SIZE"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/backtest_freshness.py, class: OPERATIONS, names: ["_CACHE_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/news_in_play.py, class: OPERATIONS, names: ["FETCH_TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/data_collection.py, class: OPERATIONS, names: ["_TTL_SECONDS", "_ENGINE_TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
