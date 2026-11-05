@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 05 Nov 2026 11:05 IST (after `4b3c6ed35`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 05 Nov 2026 11:09 IST (after `0b40c5a6e`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 2 | 179 | 17 | 158 | 1388 |
+| Claude | 2 | 179 | 17 | 157 | 1389 |
 | Codex |  | 32 |  | 1 | 362 |
 | User |  |  |  |  | 10 |
-| **All (2159)** | **2** | **211** | **17** | **159** | **1760** |
+| **All (2159)** | **2** | **211** | **17** | **158** | **1761** |
 
 **In Progress:** T-2439 (Claude), T-2307 (Claude)
 
@@ -1424,7 +1424,7 @@ history. MIA's **Development** page reads this file.
 | T-2817 | P2 Observability DB 1.35 GB: the clean-up removes 0 days while 16 are held vs 14 kept; no compaction \| days past 14 archived and removed, file VACUUMed below threshold | Claude | TODO | Opened 5 Nov from the live check of T-1649: 08:45 /api/ideas/operations/storage: orchestrator-observability.sqlite3 1,346,023,424 B; 'holds 16 days but its rule keeps 14'; last clean-up 05 Nov 03:49 removed 0 Test: `live check on the live app`. |
 | T-2818 | P2 · Pre-market plan: the morning brief marks yesterday's regime reading fresh while the session plan marks the same reading stale (one freshness rule) | Claude | TODO | Found 5 Nov by the batch-1 live-check review. Test: `live check`. |
 | T-2819 | P2 · [perf] Test a day Desk read for one minute (desk?at=) returns 14.3 MB in 1.06 s: page the body / send only the minute's rows | Claude | TODO | Found 5 Nov by the batch-1 live-check review. Test: `live check`. |
-| T-2820 | P1 · Every hourly safety copy has FAILED since 30 Oct 15:00 (last good): aiad-state/news.sqlite3 cannot be opened read-only while the services run; copy through the SQLite backup API | Claude | TODO | Found 5 Nov by the batch-1 live-check review. Test: `live check`. |
+| T-2820 | P1 · Every hourly safety copy has FAILED since 30 Oct 15:00 (last good): aiad-state/news.sqlite3 cannot be opened read-only while the services run; copy through the SQLite backup API | Claude | DONE; live 5 Nov 11:00 IST: /api/ideas/operations/storage Hourly safety copy state ok, marketmind-prod-safety/20261105-1100: 23 databases + live files in 19.8 s (commit e82af034); fix 741ee7f3a (stable byte copy of an unopened WAL database) deployed 07:05 | Found 5 Nov by the batch-1 live-check review. Test: `live check`. |
 | T-2821 | P3 holdings_sync_service.py:339 silent 'except Exception: pass' around update_isin_map_from_holdings: log one warning with the error type (acceptance: no bare pass after except Exception in the file; test fails on old code) | Claude | TODO | Opened 5 Nov from the live check of T-2719: b7716dbb6 fixed the snapshot catch (line 318) but holdings_sync_service.py:339-340 still 'except Exception: pass' around update_isin_map_from_holdings at live d13c987dd Test: `live check on the live app`. |
 | T-2822 | P1 · Two answers on whether an idea type is ready: /api/ideas/performance/summary and the Desk say INTRADAY_BREAKDOWN/INTRADAY_BREAKOUT 'PROVEN (ready to take)' (paper proof rule) while /api/ideas/idea-types/stages says RESEARCH; INTRADAY_BREAKOUT expectancy -0.06 R yet Rs 147 avg: one readiness owner and one expectancy basis | Claude | TODO | Found 5 Nov by the batch-4 live-check review. Test: `live check`. |
 | T-2823 | P3 · Server text writes 'Rs 351' instead of the rupee sign (idea-types/stages, research-loop watch-only reasons): one shared money formatter on the server | Claude | TODO | Found 5 Nov by the batch-4 live-check review. Test: `live check`. |
@@ -3718,7 +3718,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-2817 | 2026-11-05 |  |  |  |
 | T-2818 | 2026-11-05 |  |  |  |
 | T-2819 | 2026-11-05 |  |  |  |
-| T-2820 | 2026-11-05 |  |  |  |
+| T-2820 | 2026-11-05 |  |  | 2026-11-05 |
 | T-2821 | 2026-11-05 |  |  |  |
 | T-2822 | 2026-11-05 |  |  |  |
 | T-2823 | 2026-11-05 |  |  |  |
