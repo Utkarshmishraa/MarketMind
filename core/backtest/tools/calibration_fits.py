@@ -363,10 +363,11 @@ def recost_summary(trades: Path, scenarios: dict) -> dict:
             "skipped": skipped}
 
 
-def run(data_root: Path, out: Path, prereg: Path = PREREG, holdout: bool = True, log=print) -> dict:
+def run(data_root: Path, quotes_db: Path, out: Path, prereg: Path = PREREG, holdout: bool = True,
+        log=print) -> dict:
     from backtest.core import holdout_once
     out.mkdir(parents=True, exist_ok=True)
-    db = data_root / "insight-data-state" / "data" / "snapshots.db"
+    db = quotes_db   # the recorded index option chain store (a read-only copy), given by path
     cache = data_root / "replay-data" / "data" / "backtest" / "5minute"
     trades = data_root / "replay-data" / "data" / "backtest" / "trades.jsonl"
     report = {"prereg": str(prereg.name), "prereg_digest": holdout_once.digest(prereg), "label": "RESEARCH",
@@ -448,10 +449,11 @@ def run(data_root: Path, out: Path, prereg: Path = PREREG, holdout: bool = True,
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--data", required=True, type=Path, help="a volume-backup day folder (read-only)")
+    ap.add_argument("--quotes-db", required=True, type=Path, help="read-only copy of the recorded index option chain store")
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--no-holdout", action="store_true")
     a = ap.parse_args(argv)
-    run(a.data, a.out, holdout=not a.no_holdout)
+    run(a.data, a.quotes_db, a.out, holdout=not a.no_holdout)
     return 0
 
 

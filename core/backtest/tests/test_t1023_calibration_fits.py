@@ -89,7 +89,7 @@ def _fixture(root, n_sessions=10):
         d += timedelta(days=1)
     ins = root / "insight-data-state" / "data"
     ins.mkdir(parents=True)
-    con = sqlite3.connect(ins / "snapshots.db")
+    con = sqlite3.connect(ins / "quotes.db")
     con.execute("create table chain_snapshots (id integer primary key, captured_at text, symbol text, expiry text, "
                 "source text, spot real)")
     con.execute("create table chain_rows (snapshot_id integer, strike real, side text, bid real, ask real)")
@@ -128,10 +128,11 @@ def _fixture(root, n_sessions=10):
 
 def test_run_fits_reads_holdout_once_and_refuses_a_second_read(tmp_path):
     _fixture(tmp_path / "data")
+    quotes = tmp_path / "data" / "insight-data-state" / "data" / "quotes.db"
     prereg = tmp_path / "prereg.json"
     prereg.write_text('{"id": "fixture"}', encoding="utf-8")
     out = tmp_path / "out"
-    rep = cf.run(tmp_path / "data", out, prereg=prereg, log=lambda *_: None)
+    rep = cf.run(tmp_path / "data", quotes, out, prereg=prereg, log=lambda *_: None)
     atm, otm, vol = rep["fits"]["SLIP_INDEX_ATM"], rep["fits"]["SLIP_INDEX_OTM"], rep["fits"]["VOL_STOCK_ALL"]
     assert atm["fitted"] == pytest.approx(0.3) and otm["fitted"] == pytest.approx(2.0)
     assert vol["fitted"] == pytest.approx(0.6)
@@ -142,4 +143,4 @@ def test_run_fits_reads_holdout_once_and_refuses_a_second_read(tmp_path):
     assert rep["recost"]["rows"]["REAL_OPTION|ALL"]["charged_0.9"] == -500
     assert rep["recost"]["rows"]["REAL_OPTION|ALL"]["costs_yaml_0.5"] == round(-500 + 90 - 50)
     with pytest.raises(SystemExit):
-        cf.run(tmp_path / "data", tmp_path / "out2", prereg=prereg, log=lambda *_: None)
+        cf.run(tmp_path / "data", quotes, tmp_path / "out2", prereg=prereg, log=lambda *_: None)
