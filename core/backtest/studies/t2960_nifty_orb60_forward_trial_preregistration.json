@@ -1,0 +1,48 @@
+{
+  "id": "T-2960 forward paper trial: NIFTY 50 opening-range (60 min) breakout on 15-minute closes, with the NIFTY-day check, the efficiency-ratio chop filter and a 1 R stepped trail (no fixed target), ATM option, flat by the plan exit",
+  "written": "2026-11-05 ~21:50 IST, after the T-2954 holdout read and BEFORE any forward session of this trial (the first forward session is the next NSE trading session after this file is committed)",
+  "label": "PAPER TRIAL. A visible 'Being tested on paper' idea on the Desk (owner 5 Nov 2026 16:10: no shadow mode). It never raises an alert, never enters Ready to take and is never Ready - verified until the owner's proof rule passes; nothing here approves, certifies, sizes or places anything",
+  "evidence_so_far": {
+    "study": "T-2954 (core/backtest/studies/t2954_variant_search_preregistration.json, sha256 a66a442cdcc0c7c341be5d03e32748b7385f7fd940a0a19c3769f232421f7d23; report local-data/reviews/2026-11-05-backtest-exploration.txt)",
+    "what_met_the_proof_rule": "NIFTY 50|ORB(60)|15m|WITHNIFTY|TRAIL10: the only one of 100 variants: holdout +0.017 R / +Rs 22 a trade over 401 trades, PF 1.02, 95 % CI -0.080..+0.120, BH-adjusted p 0.108 (does not survive the 0.10 false-discovery bar); 2025 -0.003 R, 2026 0.000 R: flat since 2025. A thin edge",
+    "chop_filter": "CHOP_ER held its sign in the T-2954 holdout as a filter on every new cell (paired holdout +0.02..+0.17 R per session); this trial adds it to the winner, so the combination WITHNIFTY + CHOP_ER + TRAIL10 is itself untested: a new hypothesis judged only on forward sessions",
+    "holdout": "spent (holdout_spent_a66a442cdcc0c7c3.json): no historical session can judge this trial"
+  },
+  "instrument": {"underlying": "NIFTY 50", "option_root": "NIFTY", "with_day_reference": "NIFTY 50"},
+  "rules": {
+    "bars": "the live closed 1-minute NIFTY 50 bars of the session, grouped into complete 5-minute bars from the session's first bar (09:15); 15-minute bars only from 3 complete consecutive 5-minute bars counted from the session's first bar (as T-2642 'series')",
+    "opening_range": "high / low of the first or_minutes (60) of 5-minute bars (09:15-10:15)",
+    "signal": "the first 15-minute bar ending after the opening range that CLOSES above its high (CE) or below its low (PE); only that first close counts (one signal a session)",
+    "window": "the signal bar closes from the close of the first 5-minute bar after the continuous open (09:20, shared.session.grid_open) to entry_until_minutes_before_exit (45) before the plan exit (15:15, ideas.yaml plan_exit through shared.session); outside it no trade that session",
+    "with_the_nifty_day": "shared.contracts.nifty_day.with_day(direction, NIFTY 50 session open, NIFTY 50 close of the 5-minute bar ending at the signal close, its close 12 bars earlier or None, with_day_since_open_pct, with_day_m60_against_max_pct)['ok'] (the T-2952 live rule); not ok or not computable = no trade",
+    "chop_filter": "session efficiency ratio at the signal's last 5-minute bar: |close - session open| / sum of |5-minute close changes| since the first bar >= chop_er_min; fewer than 4 bars or a zero path = no trade",
+    "entry": "the open of the next 5-minute index bar; the option leg is the ATM CE / PE (strike nearest the entry spot on the NFO list) of the nearest expiry >= min_days_to_expiry calendar days out; its entry premium is the option's first traded price in that 5-minute slot (1-minute bars)",
+    "stop": "the other side of the opening range, its distance clipped to risk_clip_pct of the entry price; checked on every 5-minute index bar, stop first; an open through the stop fills at that bar's open",
+    "trail": "no profit target; once the best 5-minute close since entry is >= n x trail_step_r R (n >= 1) the stop is raised to entry + (n - 1) x trail_step_r R from the next bar, never lowered",
+    "time_exit": "flat at the close of the 5-minute bar ending at the plan exit",
+    "option_exit_price": "the option's last traded price in the 5-minute slot the index rule exits on (its 1-minute close at that time; an exit at a bar's open takes the option's first price in that slot)",
+    "card_levels": "the card's premium stop and reference target are the index levels times an ATM delta of option_delta (0.5): a display approximation labelled MODELLED; the trial's exits are decided on the index rules above, never on these premium levels"
+  },
+  "live_params": {
+    "or_minutes": 60,
+    "signal_minutes": 15,
+    "entry_until_minutes_before_exit": 45,
+    "with_day_since_open_pct": 0.2,
+    "with_day_m60_against_max_pct": 0.1,
+    "with_day_lookback_bars": 12,
+    "chop_er_min": 0.3,
+    "risk_clip_pct": [0.25, 0.75],
+    "trail_step_r": 1.0,
+    "target_r": null,
+    "reference_target_r": 2.0,
+    "min_days_to_expiry": 2,
+    "option_delta": 0.5
+  },
+  "judged_by": {
+    "rule": "the owner's proof rule (5 Nov 2026), the one card_readiness.type_proof verdict the Desk uses: >= 30 priced LIVE paper ideas of this idea type with mean net rupees per lot after costs > 0 AND mean net R after costs > 0, AND the backtest supports the type, AND the new evidence verified by the owner; until then every idea of it is 'Being tested on paper'",
+    "record": "the one paper ledger (ideas/paper_ledger.py), idea type = family TRIAL_NIFTY_ORB60 x side x OPTION",
+    "never": "no rule above is changed while the trial runs; a change is a new pre-registration and a new trial; the trial is improved, never switched off, on the owner's decision"
+  },
+  "family": "TRIAL_NIFTY_ORB60",
+  "start": "the first NSE trading session after this file is committed (forward sessions only)"
+}
