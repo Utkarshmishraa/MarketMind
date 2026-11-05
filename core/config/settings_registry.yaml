@@ -8034,6 +8034,8 @@ code_constants:
      meaning: "fallback approach thresholds (stop/target fractions) when alerts.yaml is unreadable"}
   - {file: core/ideas/alerts/config.py, name: SAFE_OVERDUE_MINUTES, class: TRADING_VALUE, value: 10.0, status: UNCALIBRATED,
      meaning: "T-1040: minutes after a tracked trade's plan ended before PLAN_EXIT_OVERDUE re-fires once, when alerts.yaml omits or cannot be read"}
+  - {file: core/ideas/ideas/market_now.py, name: WITH_DAY_LOOKBACK_MINUTES, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
+     meaning: "T-2952: the T-2737 H4 'last-60-minute move' window of the With the NIFTY day check (pre-registered in core/backtest/studies/t2737_owner_pattern_preregistration.json; research value, not calibrated)"}
   - {file: core/ideas/ideas/service.py, name: OPTION_CARRY_MAX_SESSIONS, class: TRADING_VALUE, value: 10, status: UNCALIBRATED,
      meaning: "T-1887: sessions (opening incl.) the live option lane keeps following a carried intraday option idea before TRACKING_ENDED"}
   - {file: core/ideas/ideas/scanner_shortlist.py, name: COMPONENT_CAP, class: TRADING_VALUE, value: 3.0, status: UNCALIBRATED,
