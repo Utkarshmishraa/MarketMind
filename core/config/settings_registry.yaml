@@ -95,13 +95,13 @@ settings:
     path: cooldown_after_loss_minutes
   default: 30
   label: 'Wait after a loss: owner preference, warning only'
-  meaning: 'Minutes after a losing trade closes today during which a new entry card and the Desk show a plain warning ("Your cool-down preference is 30 min; the last loss closed 12 min ago."). Never blocks.'
+  meaning: 'Minutes after a losing trade closes today during which a new entry card and the Desk show a plain warning ("Your cool-down preference is 30 min; the last loss closed 12 min ago."). T-2691: the same minutes word the Trades advisory line when you re-enter the same underlying within them after a losing exit ("Advisory: you re-entered NIFTY 4 min after a losing exit ..."). Never blocks.'
   unit: minutes
   range: '> 0 or null (no warning)'
   risk_class: DISPLAY
   status: UNVALIDATED
   enforcement: ADVISORY
-  enforcement_evidence: 'ideas/guardrails.py evaluate (entry cards) and day_pattern (risk-day pattern): read only to WARN; blocking is always False and no gate, approval or size reads it (D-006).'
+  enforcement_evidence: 'ideas/guardrails.py evaluate (entry cards) and day_pattern (risk-day pattern), and trades/keep_gains.py reentry_after_loss (the Trades advisory line, T-2691): read only to WARN; blocking is always False and no gate, approval or size reads it (D-006).'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Owner preference (22 Oct 2026, T-1320 / T-1321, docs/DECISIONS.md), advisory only: not a market rule; no exchange, SEBI or broker rule sets it. 30 is the owner''s earlier value of 5 Oct 2026.'
@@ -195,6 +195,24 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-993 (owner 17 Oct 2026, finding T-981 on his own trades: quick re-entries lose). UNCALIBRATED: the owner named 5 minutes; no study of his trades has set the window yet, and the per-session gave-back record and the re-entry record are the data any future value must come from. Not a market rule; no exchange, SEBI or broker rule sets it.'
+- id: limits.giveback_advisory_pct
+  group: limits
+  source:
+    kind: yaml
+    file: core/config/guardrails.yaml
+    path: giveback_advisory_pct
+  default: 50
+  label: 'Give-back line on Trades: share of the day''s best'
+  meaning: 'Trades shows a plain advisory line once today''s P&L (realised plus open, the one day net) has given back more than this share of the day''s best point ("Advisory: today''s P&L has given back 70% of its best ..."). Words only: never blocks, gates or sizes a trade (D-006).'
+  unit: percent
+  range: '> 0'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'trades/personal_rules.py advisory_limits -> trades/keep_gains.py give_back_advisory (served as day.keep_advisories, shown on Trades > Today); no gate, alert or approval reads it.'
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-2691 (2 Nov 2026: best +39,918 at 12:16, closed +11,839 after 10 more trades). UNCALIBRATED: half the best is a starting value, not derived from his data; the per-session gave-back record (Trades > History > Performance) is the data any future value must come from. Not a market rule.'
 - id: limits.reentry_lookback_days
   group: limits
   source:
@@ -1053,6 +1071,26 @@ settings:
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
   note: 'Owner request 2 Nov 2026 (30 min each; type proof 30 ideas, positive after costs). House values, no exchange or broker source, not calibrated.'
+- id: rules.news_in_play
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: news_in_play
+  default:
+    window_hours: 24
+    refresh_seconds: 300
+  label: 'Stock in play: news in the last hours (advisory, RESEARCH)'
+  meaning: 'T-2778 (5 Nov 2026 news-impact study on our own data: a stock with a fresh company story moved 1.3-1.8x its normal size afterwards; headline sentiment did not tell the direction). A Desk card whose stock had a news story in the last window_hours carries the line "Stock in play: N news stories on X in the last 24 h ... wider swings likely", labelled RESEARCH. Counts from the AI service''s news store, read at most once per refresh_seconds. Information only: never a gate, a score, a size or an approval input (D-006); no label means only that no story was tagged to the stock.'
+  unit: block
+  range: '1 <= window_hours <= 72; refresh_seconds >= 30'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'ideas/news_in_play.py mark (card_annotation.annotate_gate, live Desk reads) -> item.news_in_play, shown by core/web lib/desk-logic (the Verdict step line and a chip); no gate, alert or approval reads it.'
+  decided_by: USER
+  how_to_change: 'Ask your developer or assistant to make the change.'
+  note: 'Research finding, local-data/reviews/2026-11-05-news-impact.txt (14-16 sessions, one results season, a tagger that covers about a quarter of the stocks traded). UNCALIBRATED: 24 h covers overnight news into the next open; re-test after about 60 sessions. T-2779 (a shadow news stance) is not built (owner no-shadow rule, 5 Nov 2026).'
 - id: rules.paper_trials
   group: rules
   source:
@@ -8313,6 +8351,8 @@ code_constants:
   - {file: core/ideas/ideas/rvol.py, class: OPERATIONS, names: ["SESSION_SLOTS_CACHE_SIZE"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/backtest_freshness.py, class: OPERATIONS, names: ["_CACHE_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/news_in_play.py, class: OPERATIONS, names: ["FETCH_TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/data_collection.py, class: OPERATIONS, names: ["_TTL_SECONDS", "_ENGINE_TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}

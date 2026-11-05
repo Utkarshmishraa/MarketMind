@@ -571,6 +571,9 @@
     // T-1348: where the live premium is against the entry (the CHASE flag above already says "past" beyond the limit)
     else if (!notice && !na && !prem.chase && num(prem.vsEntry)) flags.unshift(prem.vsEntry < 0 ? `WAITING ${distText(Math.abs(prem.vsEntry))}% away` : 'ENTRY REACHED');
     if (!test && typeof item.levels_age === 'string' && item.levels_age) flags.push(item.levels_age.split(' (')[0].toUpperCase());   // T-2690: LEVELS ARE 142 MIN OLD
+    // T-2778: the server's advisory "Stock in play" line (news in the last hours; RESEARCH, never a gate)
+    const newsInPlay = !test && item.news_in_play && typeof item.news_in_play.text === 'string' ? item.news_in_play.text : '';
+    if (newsInPlay) flags.push('STOCK IN PLAY');
     // T-2690: the alert price against the price now, on every entry card with both ("alert price 110.55, now 116.33 (+5.2%)")
     const alertNow = !notice && !prem.closed && num(lv.entry) && num(prem.live) && num(prem.vsEntry)
       ? `alert price ${price(lv.entry)}, now ${price(prem.live)} (${prem.vsEntry > 0 ? '+' : prem.vsEntry < 0 ? '−' : ''}${Math.abs(prem.vsEntry).toFixed(1)}%)` : '';
@@ -583,6 +586,9 @@
     return baseRow({soundNote, desk, key: `q:${item.event_id}`, lane: notice ? 'entrywait' : held ? 'held' : entryAlert ? 'hardexit' : 'approve', group: notice ? 'approaching' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null, hardToExit: thin ? hardToExitLine(item) : '', hardToExitFacts: thin ? hardToExitFacts(item) : [],
       side: sideText, pastSl, alertNow, dim: Boolean(na), notActionable: na, levelsAge: !test && typeof item.levels_age === 'string' ? item.levels_age : '',
       niftyDay: niftyDayOf(item, test),   // T-2952: the option card's "With the NIFTY day: yes / no" verification line
+      // T-2961: the server's "No backtest support since BANKNIFTY weekly options ended ..." line (display only)
+      backtestSupport: !test && typeof item.backtest_support === 'string' ? item.backtest_support : '',
+      newsInPlay,   // T-2778 (display only)
       dist: notice ? approachDist(lv.trigger, lv.spot) : toEntryText(prem.vsEntry), distPct: notice ? approachPct(lv.trigger, lv.spot) : (num(prem.vsEntry) ? Math.abs(prem.vsEntry) : null),
       holdLine: held ? backtestHoldLine(item) : '',
       ideaStatus: item.idea_status && typeof item.idea_status === 'object' ? item.idea_status : null,   // T-1586 (display only)

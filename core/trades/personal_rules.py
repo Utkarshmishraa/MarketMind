@@ -325,7 +325,11 @@ def advisory_limits(config_dir: Path | None = None) -> dict:
             "after_exit_minutes": _positive(guard.get("after_exit_card_minutes")),
             "reentry_lookback_days": _positive(guard.get("reentry_lookback_days")),
             # T-993 part 3: the trade-type checklist's lookback on Performance (display value, UNCALIBRATED)
-            "losing_types_lookback_days": _positive(guard.get("losing_types_lookback_days"))}
+            "losing_types_lookback_days": _positive(guard.get("losing_types_lookback_days")),
+            # T-2691: the Trades advisory lines (give-back share of today's best; re-entry after a losing exit within
+            # the owner's one cool-down preference). Words only, never a gate (D-006)
+            "giveback_advisory_pct": _positive(guard.get("giveback_advisory_pct")),
+            "cooldown_after_loss_minutes": _positive(guard.get("cooldown_after_loss_minutes"))}
 
 
 def _positive(value) -> float | None:

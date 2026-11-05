@@ -539,6 +539,25 @@ def create_app(
             return news_contracts.unavailable(f"the AI news store could not be read ({type(exc).__name__})", offset, limit)
         return news_contracts.NewsPage.model_validate(body).model_dump(mode="json")
 
+    @app.get("/v1/news/symbols")
+    def news_symbols(window_hours: int = 24, client: str = Depends(client_guard)) -> dict:
+        """T-2778: how many stored stories name each NSE symbol in the last ``window_hours`` (the Desk's advisory
+        "stock in play" label, read by the ideas service). Read-only; never fetches feeds."""
+        import sqlite3
+
+        from aiad.news import store as news_store
+
+        require_capability(client, "news/read")
+        try:
+            conn = news_store.connect()
+            try:
+                return news_store.symbol_counts(conn, window_hours=window_hours)
+            finally:
+                conn.close()
+        except sqlite3.Error as exc:
+            return {"symbols": {}, "window_hours": window_hours, "as_of": None, "status": "UNAVAILABLE",
+                    "reason": f"the AI news store could not be read ({type(exc).__name__})"}
+
     @app.get("/v1/news/items/{key}")
     def news_item(key: str, client: str = Depends(client_guard)) -> dict:
         from aiad.news import store as news_store

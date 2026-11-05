@@ -3171,9 +3171,14 @@ class PersonalTracker(LivePriceMixin):
             sessions = keep_gains.gave_back_sessions(conn, current if positions_final_at(now, self.cfg) is None else None)
         record = (keep_gains.reentry_record(by_day, date.fromisoformat(current), window, int(lookback))
                   if by_day is not None and window and lookback else None)
-        return {"kept_today": keep_gains.kept_today(row, day_net, None if by_day is None else by_day.get(session, [])),
-                "after_exit": keep_gains.after_exit(records, now, window, record),
-                "gave_back_sessions": sessions}
+        today_legs = None if by_day is None else by_day.get(session, [])
+        kept = keep_gains.kept_today(row, day_net, today_legs)
+        # T-2691: the advisory lines Trades shows (only while the owner's advisory warnings are on, guardrails.yaml)
+        lines = (keep_gains.advisories(kept, today_legs, adv.get("giveback_advisory_pct"),
+                                       adv.get("cooldown_after_loss_minutes"))
+                 if adv.get("guardrails_enabled") else [])
+        return {"kept_today": kept, "after_exit": keep_gains.after_exit(records, now, window, record),
+                "gave_back_sessions": sessions, "keep_advisories": lines}
 
     def note_day_net(self, day_net: dict, now: datetime, close: bool = False) -> dict | None:
         """T-993: record the session's running best of THE day net (keep_gains.record_best). In the session only a LIVE

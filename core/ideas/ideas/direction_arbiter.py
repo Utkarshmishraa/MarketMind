@@ -97,6 +97,14 @@ SIDE_CAP_KEY = "side_cap"
 SIDE_CAP_REASON = "SIDE_CAP"
 SIDE_CAP_SLOT_STATUSES = ("PENDING_APPROVAL", "APPROVED")   # an entry card in one of these keeps its idea's slot
 SIDE_CAP_DEFAULTS = {"enabled": True, "max_open_same_side": 3}
+# T-2914 (research batch 6 Nov 2026, local-data/reviews/2026-11-06-research-batch.txt section 3): the ideas the cap holds
+# back did no better or worse than the first ones of a side (holdout -0.02 / -0.04 R a trade, intervals span 0), but the
+# cap cut the worst day from -70 R to -7.5 R (CE). It stays a RISK limit and every place that names the hold says so in
+# these plain words (the card, the Desk's why-none count, Why no alert): ONE copy of the words.
+SIDE_CAP_HELD = "held back by the same-side limit"
+SIDE_CAP_RISK_NOTE = "a risk limit (it cuts the worst day), not a quality filter"
+# the words in a count ("3 held back (2 same-side limit full, ...)"): the same note, no nested brackets
+SIDE_CAP_COUNT_WORDS = "same-side limit full, a risk limit that cuts the worst day, not a quality filter"
 
 
 def side_cap_settings(params: dict | None = None) -> dict:
@@ -118,7 +126,8 @@ def side_cap_settings(params: dict | None = None) -> dict:
 def side_cap_fact(capped: bool, open_count: int, limit: int, dirn: int) -> dict:
     """The plain fact an entry carries: whether this idea is over the same-side cap."""
     word = WORD.get(dirn, "same-direction")
-    label = (f"SIDE CAP: {open_count} {word} option ideas already open (limit {limit}); this one is information only."
+    label = (f"Information only: {SIDE_CAP_HELD} ({open_count} {word} option ideas already open, limit {limit}): "
+             f"{SIDE_CAP_RISK_NOTE}."
              if capped else f"{open_count} {word} option ideas open before this one (limit {limit}).")
     return {"capped": capped, "open_same_side": open_count, "max_open_same_side": limit, "direction": word,
             "reason": SIDE_CAP_REASON if capped else None, "label": label}

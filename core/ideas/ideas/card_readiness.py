@@ -25,6 +25,13 @@ at +5.2% and lost. CGPOWER's activation reached the inbox 34 min after its bar, 
   "With the NIFTY day: yes / no", the T-2737 H4 rule (market_now.with_day) stamped at its bar close from NIFTY bars
   closed by then. A card not with the day (or not checked: fails closed) is never Ready - verified, even when its type
   is proven; it stays Being tested on paper with that reason.
+* ``no_backtest_support`` (T-2961, research batch 6 Nov 2026, local-data/reviews/2026-11-06-research-batch.txt section
+  6): NIFTY BANK opening-range (INTRADAY_*) and STAGED index cards carry the visible verification line "No backtest
+  support since BANKNIFTY weekly options ended (Nov 2024, NSE/FAOP/64506)": every one of 12 candidate fixes lost in the
+  holdout, and the loss sits after the last BANKNIFTY weekly expiry (13 Nov 2024, NSE/FAOP/64506, 10 Oct 2024,
+  https://archives.nseindia.com/content/circulars/FAOP64506.pdf, retrieved 2026-10-30, the citation of
+  config/backtest.yaml weekly_expiries): holdout +0.014 R a trade before, -0.134 R after. Such a card is never Ready -
+  verified (the proof rule already keeps it out); it is never hidden and stays Being tested on paper.
 
 The thresholds are UNCALIBRATED house values (no exchange or broker source defines them), registered in
 core/config/settings_registry.yaml. Pure: the caller passes ``now`` (ideas.clock) and the settings."""
@@ -241,6 +248,29 @@ def near_plan_exit(now: datetime, cfg: dict) -> str | None:
             f"(no new entry inside {buffer:g} min)")
 
 
+# T-2961: {index option root: (the families its cards come from, the line they carry)}. A research finding, not a
+# tunable: changed only by a new study (the module docstring has its evidence).
+NO_BACKTEST_SUPPORT = {
+    "BANKNIFTY": (frozenset({"INTRADAY_BREAKOUT", "INTRADAY_BREAKDOWN", "STAGED_BREAKOUT", "STAGED_BREAKDOWN"}),
+                  "No backtest support since BANKNIFTY weekly options ended (Nov 2024, NSE/FAOP/64506)"),
+}
+
+
+def backtest_support(idea: dict | None, pay: dict | None) -> str | None:
+    """T-2961: the card's "no backtest support" line when its underlying index and family are in NO_BACKTEST_SUPPORT
+    (the underlying in any alias form, shared.contracts.kite_names.index_root), else None."""
+    from shared.contracts.kite_names import index_root
+    idea, pay = idea or {}, pay or {}
+    contract = pay.get("contract") if isinstance(pay.get("contract"), dict) else {}
+    root = None
+    for name in (idea.get("symbol"), pay.get("symbol"), contract.get("underlying"), contract.get("name")):
+        if (root := index_root(name)) is not None:
+            break
+    rule = NO_BACKTEST_SUPPORT.get(root) if root else None
+    family = str(idea.get("family") or pay.get("family") or "").upper()
+    return rule[1] if rule and family in rule[0] else None
+
+
 NOW_KEY = "readiness_now"   # the card annotation's facts at read time (router.mark_readiness), read by desk_action
 ENTRY_EVENTS = ("IDEA", "ACTIVATED", "NEW_IDEA")
 
@@ -264,7 +294,7 @@ _UNSET = object()
 def annotate(item: dict, idea: dict | None, now: datetime, cfg: dict | None, near=_UNSET,
              records=_UNSET, families: list[dict] | None = None, proofs: dict | None = None) -> dict | None:
     """The read-time readiness facts of one entry card (None for any other row): {target_hit, missed, near_plan_exit,
-    levels, nifty_day + against_day (option cards, T-2952), unproven | proven} (absent keys pass; ``proven`` is the type's proof in words, never a check). ``cfg`` None
+    levels, nifty_day + against_day (option cards, T-2952), no_backtest_support (T-2961), unproven | proven} (absent keys pass; ``proven`` is the type's proof in words, never a check). ``cfg`` None
     (rules unreadable): {"unreadable": why}, which desk_action holds.
     ``near``: near_plan_exit(now, cfg) when the caller already worked it out for many cards (one schedule read).
     ``records``: type_records (None = unreadable: every type unproven); not passed = the type proof is not judged.
@@ -298,6 +328,8 @@ def annotate(item: dict, idea: dict | None, now: datetime, cfg: dict | None, nea
         out["nifty_day"] = {k: day[k] for k in DAY_KEYS if k in day}
         if day["ok"] is not True:
             out["against_day"] = day["text"]
+    if (support := backtest_support(idea, pay)) is not None:   # T-2961: a visible verification line, never hidden
+        out["no_backtest_support"] = support
     if records is not _UNSET:
         key = idea_type(idea, pay)
         proof = proofs.get(key) if proofs is not None else None

@@ -39,6 +39,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from ideas.clock import ist_hhmm
+from ideas.ideas import direction_arbiter
 from ideas.ideas.series import IST
 from shared.contracts.money import rupees
 from shared.contracts.numeric import finite_number as _num
@@ -432,8 +433,9 @@ def side_cap_reason(item: dict) -> str | None:
         return None
     if cap.get("unreadable"):
         return "Information only: the per-side limit could not be checked"
-    limit = cap.get("max_open_same_side")
-    return f"Information only: {limit}-per-side limit full" if limit else "Information only: per-side limit full"
+    limit = cap.get("max_open_same_side")   # T-2914: named as a risk limit, never as a quality verdict
+    held = f"{direction_arbiter.SIDE_CAP_HELD} ({limit} per side)" if limit else direction_arbiter.SIDE_CAP_HELD
+    return f"Information only: {held}: {direction_arbiter.SIDE_CAP_RISK_NOTE}"
 
 
 def readiness_reason(item: dict) -> tuple[str, str] | None:
@@ -441,7 +443,7 @@ def readiness_reason(item: dict) -> tuple[str, str] | None:
     in this order: rules unreadable (fails closed), target already hit (T-2690), against the market now or market
     direction unknown (T-2689: the entry's ``detail.market_now``, stamped at its bar close), contradicted by trend now
     (T-2642: the entry's ``detail.confirmation``, stamped at signal time), missed - arrived late (T-2692), an option
-    card not with the NIFTY day (T-2952), idea type not proven on paper (T-2688). None when none applies (or the card carries none of these facts). Too close to the
+    card not with the NIFTY day (T-2952), no backtest support (T-2961), idea type not proven on paper (T-2688). None when none applies (or the card carries none of these facts). Too close to the
     plan exit is ``near_exit_reason``, judged after the risk gate's own time checks (a closed entry window names itself first)."""
     from ideas.ideas import card_readiness, market_now
     pay = _pay(item)
@@ -461,6 +463,8 @@ def readiness_reason(item: dict) -> tuple[str, str] | None:
         return str(now["missed"]), "missed"
     if now.get("against_day"):   # T-2952: an option card not with the NIFTY day (H4) is never Ready - verified
         return str(now["against_day"]), "against_day"
+    if now.get("no_backtest_support"):   # T-2961: NIFTY BANK opening-range / staged index cards (the line says why)
+        return str(now["no_backtest_support"]), "no_backtest_support"
     if now.get("unproven"):   # T-2688: the idea type is watch only until its paper record is positive
         return str(now["unproven"]), "unproven"
     return None
@@ -500,7 +504,7 @@ NOT_ACTIONABLE = {"target_hit": "Target already hit", "against_market": "Against
                   "near_exit": "Too close to the plan exit", "chased": "Premium already ran",
                   "watch_card": "Watch card - no entry yet", "unreadable": "Not takeable",
                   "unproven": "Watch only - type not proven", "against_trend": "Contradicted by trend now",
-                  "against_day": "Not with the NIFTY day"}
+                  "against_day": "Not with the NIFTY day", "no_backtest_support": "No backtest support"}
 
 
 def verdict(item: dict, lane: str, advisory: bool | None = None) -> dict:
@@ -528,6 +532,8 @@ def _judge(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
     if isinstance(now.get("nifty_day"), dict):   # T-2952: the card's verification line "With the NIFTY day: yes / no"
         day = now["nifty_day"]   # {ok, detail}: the Desk builds "yes / no / unknown" from ok (desk-rows niftyDayOf)
         out["nifty_day"] = {"ok": day.get("ok"), "detail": str(day.get("detail") or "")}
+    if now.get("no_backtest_support"):   # T-2961: the card's visible line, whatever else holds it
+        out["backtest_support"] = str(now["no_backtest_support"])
     status = str(item.get("status") or "").upper()
     if advisory and not item.get("test") and lane != "held" and status != "HELD_BACKTEST":
         out["backtest_advisory"] = backtest_advisory(item)
@@ -618,7 +624,8 @@ def stamp(lanes: dict[str, list[dict]], ready: dict[str, dict] | None = None, ad
             if not isinstance(item, dict):
                 continue
             for key in ("desk_action", "watch_reason", "why_take", "risk_1_lot", "ready_since", "ready_alert_key", "paper",
-                        "backtest_advisory", "not_actionable", "levels_age", "nifty_day", "asset_lane"):
+                        "backtest_advisory", "not_actionable", "levels_age", "nifty_day", "backtest_support",
+                        "asset_lane"):
                 item.pop(key, None)
             out, group = _judge(item, lane, advisory)
             item.update(out)
@@ -657,7 +664,7 @@ def fact_of(item: dict, now: datetime):
 # listed in this order.
 NOT_READY_WORDS = {
     "backtest": "held by the backtest", "paper_only": "paper only (options are being rebuilt)",
-    "side_cap": "per-side limit full", "approved": "already approved", "not_open": "no longer open",
+    "side_cap": direction_arbiter.SIDE_CAP_COUNT_WORDS, "approved": "already approved", "not_open": "no longer open",
     "too_late": "too late to enter", "market_closed": "market closed", "expiry": "contract expiring",
     "liquidity": "failed liquidity", "risk": "failed a risk check", "no_price": "no live price",
     "stopped": "already through the stop", "waiting": "entry not reached yet",
@@ -665,6 +672,7 @@ NOT_READY_WORDS = {
     "target_hit": "target already hit", "near_exit": "too close to the plan exit",
     "unreadable": "readiness rules unreadable", "unproven": "idea type not proven on paper",
     "against_trend": "contradicted by trend now", "against_day": "not with the NIFTY day",
+    "no_backtest_support": "no backtest support (NIFTY BANK since its weekly options ended)",
 }
 
 
