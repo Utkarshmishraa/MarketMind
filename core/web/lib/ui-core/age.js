@@ -65,7 +65,9 @@ export function ageChip(args = {}) {
   const exact = Number.isFinite(at) ? `updated ${ist(at, true)}` : '';
   if (a.state === 'fresh') return {chip: '', exact, state: a.state, tone: a.tone, seconds: a.seconds};
   if (a.state === 'stale') return {chip: `STALE · ${coarseDuration(a.seconds)}`, exact, state: a.state, tone: a.tone, seconds: a.seconds};
-  if (a.state === 'closed') return {chip: `Closed · ${ist(at)}`, exact, state: a.state, tone: a.tone, seconds: a.seconds};
+  // owner 5 Nov 02:06 ("time is not required as it's already displayed on top"): the top bar's clock and status chips say
+  // the time and that the market is closed, so a closed value shows NO chip (its exact time stays the tooltip)
+  if (a.state === 'closed') return {chip: '', exact, state: a.state, tone: a.tone, seconds: a.seconds};
   return {chip: 'No data', exact, state: a.state, tone: a.tone, seconds: null};
 }
 

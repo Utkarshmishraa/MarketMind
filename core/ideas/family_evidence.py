@@ -237,20 +237,9 @@ KEEP_SECONDS = 300.0
 SERVE_STALE_SECONDS = 3600.0
 
 
-def _file_stamp(*paths: Path) -> tuple:
-    out = []
-    for p in paths:
-        try:
-            st = p.stat()
-            out.append((st.st_size, st.st_mtime_ns))
-        except OSError:
-            out.append(None)
-    return tuple(out)
-
-
 def build_router(basis_path: Path | None = None, root: Path | None = None) -> APIRouter:
     from ideas import clock as clk
-    from ideas.read_flights import KeptAnswers
+    from ideas.read_flights import KeptAnswers, file_stamp
     router = APIRouter()
     kept = KeptAnswers(lambda: clk.monotonic(), lambda: KEEP_SECONDS, lambda: SERVE_STALE_SECONDS, 1,
                        on_error=lambda exc: _log.warning("family_evidence_rebuild_failed error=%s", exc))
@@ -258,7 +247,7 @@ def build_router(basis_path: Path | None = None, root: Path | None = None) -> AP
     @router.get("/api/ideas/family-evidence")
     async def family_evidence():
         try:
-            hard = _file_stamp(Path(basis_path or BASIS_PATH), VALIDATION_PATH)
+            hard = file_stamp(Path(basis_path or BASIS_PATH), VALIDATION_PATH)
             return (await kept.read("evidence", hard, None, lambda: asyncio.to_thread(build, basis_path, root)))[1]
         except BasisError as exc:
             _log.warning("family_evidence_unavailable error=%s", exc)

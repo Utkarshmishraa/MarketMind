@@ -42,3 +42,23 @@ candidates:
       activation_filters.underlying_confirm: [true]
     LEVELS_OUT_OF_SCALE:
       stop_atr: [0.36, 0.30]
+
+# T-2642 (owner mandate Part 4.3 + 6, alert outcome intelligence): the cuts of the nightly failure classification
+# (ideas/outcome_records.py) that names why an idea lost or never worked, from the facts stored at signal time and the
+# idea's own recorded exit. REVIEW LABELS ONLY, like the flaw tags above: nothing gates, sizes, routes or silences an
+# alert and no live rule reads them. Several reasons per idea are allowed. UNCALIBRATED: no primary source; chosen
+# before any scoring from the 2 Nov 2026 alerts-vs-trades review cases. Not part of the tag version (only `tags`).
+outcomes:
+  quick_stop_minutes: 30              # a stop this soon after the entry ...
+  false_breakout_max_mfe_r: 0.3       # ... with a best move under this many R = false breakout
+  against_max_mfe_r: 0.1              # best move under this many R before the loss = market moved against at once
+  follow_through_min_mfe_r: 0.5       # never this many R in favour (and no target) = no follow-through
+  stop_before_target_min_mfe_r: 0.5   # stopped first after at least this many R in favour = stop before target
+  min_reward_risk: 1.0                # reward:risk to target 1 at signal under this = poor reward/risk
+  premium_chase_pct: 3.0              # paper entry fill this many % above the card's entry = premium too high
+  theta_hold_minutes: 120             # an option time exit at a loss held at least this long = theta decay
+  iv_crush_pct: -10.0                 # implied volatility change entry -> exit (%) at or under this = IV crush
+  wide_spread_pct: 2.0                # bid/ask spread (% of mid) at the alert above this = wide spread
+  stale_quote_seconds: 60             # the card's quote older than this when it was queued = stale quote
+  slippage_r: 0.1                     # a stop filled this many R beyond the planned stop = slippage
+  late_trigger_minutes: 30            # level cross to activation longer than this = entry too late

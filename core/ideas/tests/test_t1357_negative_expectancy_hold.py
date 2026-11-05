@@ -159,7 +159,7 @@ def test_explicit_advisory_holds_nothing(tmp_path, cells, monkeypatch):
     assert created["neg1:NEW_IDEA"]["payload"]["backtest_gate"]["expectancy"] == -211.0
 
 
-def test_desk_held_list_carries_the_figures_and_approval_is_refused(tmp_path, cells, monkeypatch):
+def test_desk_held_list_carries_the_figures(tmp_path, cells, monkeypatch):
     from ideas.tests.test_t1775_essential_unavailable import essentials_verified
     essentials_verified(monkeypatch)   # T-1775: this test isolates the held-card rule; the essentials are verified
     from ideas.ideas import monitor
@@ -177,11 +177,6 @@ def test_desk_held_list_carries_the_figures_and_approval_is_refused(tmp_path, ce
             figures = rows[held["event_id"]]["payload"]["backtest_hold"]["figures"]
             assert (figures["n"], figures["expectancy"], figures["stressed_expectancy"]) == (406, -211.0, -391.0)
             assert held["event_id"] not in {r["event_id"] for r in body["queue"]["items"] + body["queue"]["blocked"]}
-        # T-2127: a held card is a WATCH row (desk_action.py): refused with its watch reason, written reason or not
-        for reason in ("x", "SIMULATED: owner takes the negative family knowingly"):
-            refused = client.post(f"/api/ideas/inbox/{held['event_id']}/approve", json={"override_reason": reason})
-            assert refused.status_code == 409, refused.text
-            assert "Watch only - do not trade: Backtest loses: −₹211/lot after costs" in refused.json()["detail"]
         assert store.inbox.get(held["event_id"])["status"] == "HELD_BACKTEST"
 
 

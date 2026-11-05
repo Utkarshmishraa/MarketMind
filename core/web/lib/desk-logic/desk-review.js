@@ -20,8 +20,13 @@
   const isNum = v => typeof v === 'number' && Number.isFinite(v);
   // T-2507 wave 1 (audit M5): the shared number formats (lib/ui-core/money.js: half up and binary-safe, 262.725 -> 262.73;
   // the true minus sign; "—" for a missing value), no local copies
-  const {sentenceMoney, signedNumber} = require('../ui-core/money.js');
+  const {sentenceMoney, signedNumber, percentOf} = require('../ui-core/money.js');
   const {sessionStep} = require('../market-calendar.js');
+  const {alertChartHref} = require('../alert-chart-link.js');   // Part 9: the one alert -> Charts link
+  // T-2642 Part 8: TEST rows are recorded sessions replayed: the one vocabulary's label (lib/ui-core/provenance.js)
+  const {provenanceLabel} = require('../ui-core/provenance.js');
+  const REPLAY_WORDS = provenanceLabel('TEST DATA', 'market');
+  const TEST_DATA = `TEST DATA · ${REPLAY_WORDS}`;
   // T-558 (review 9 Oct F5): the row's R / ₹ are the ACTUAL result at the idea's own exit; "if booked at T1" is a separate,
   // labelled COUNTERFACTUAL line, never mixed into what happened. Pure (tested in tests/test_t558_outcomes_honest.js).
   const fin = v => typeof v === 'number' && Number.isFinite(v);
@@ -46,23 +51,19 @@
     if (s?.t1_then_trailed_at_cost) lines.push({k: 'T1 then trailed at cost', v: `${s.t1_then_trailed_at_cost} idea(s) touched T1 and closed at about entry: nothing is booked at T1`});
     return lines;
   };
-  // T-1059 (owner 19 Oct, from the friend's audit ledger) / T-1062: where a row's moment opens. An index option: Insight
-  // Price vs OI on that day and strike, the entry minute pinned; anything else: the Charts page at the entry, with the
-  // idea's levels only when they are prices of that chart (a stock idea, not an option premium). Pure (tested).
-  const INDEX_ROOTS = new Set(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX']);
+  // T-1059 (owner 19 Oct, from the friend's audit ledger) / T-1062 / Part 9 (owner 4 Nov 2026: one navigation path):
+  // where a row's moment opens: the Charts page through the one alert link (lib/alert-chart-link.js): the contract and
+  // its underlying, the entry minute centred and marked, the idea's levels only when they are prices of the opened chart
+  // (an option's premiums on its own chart, a stock idea's on the stock). Pure (tested).
   const finite = v => typeof v === 'number' && Number.isFinite(v);   // num() is defined after the test export below
   function momentHref(r) {
-    const at = r && (r.entry_at || r.triggered_at);
-    const t = Date.parse(String(at || '').replace(' ', 'T'));
-    if (!r || !r.symbol || !Number.isFinite(t)) return null;
-    const option = Boolean(r.tradingsymbol && r.tradingsymbol !== r.symbol);
-    const ist = new Date(t + 19800000).toISOString();
-    if (option && INDEX_ROOTS.has(r.symbol) && r.strike != null) {
-      return `/market-insight?${new URLSearchParams({view: 'pvo', index: r.symbol, date: ist.slice(0, 10), strike: `${Number(r.strike)}${r.option_type || ''}`, at: ist.slice(11, 16)})}`;
-    }
-    const q = new URLSearchParams({symbol: r.symbol, kind: INDEX_ROOTS.has(r.symbol) ? 'index' : 'stock', at: new Date(t).toISOString(), replay: 'entry'});
-    if (!option) [['entry', r.entry], ['stop', r.stop], ['t1', (r.targets || [])[0]]].forEach(([k, v]) => { if (finite(v)) q.set(k, String(v)); });
-    return `/chart?${q}`;
+    if (!r || !r.symbol) return null;
+    const contract = r.tradingsymbol && r.tradingsymbol !== r.symbol ? r.tradingsymbol : null;
+    // an option's premium levels only on the option's own chart (never on the underlying's)
+    const lv = contract || r.strike == null ? [r.entry, r.stop, (r.targets || [])[0]] : [];
+    return alertChartHref({symbol: r.symbol, contract, exchange: r.exchange, strike: r.strike, optionType: r.option_type, expiry: r.expiry,
+      timeframe: r.timeframe, at: r.entry_at || r.triggered_at, what: 'entry',
+      entry: finite(lv[0]) ? lv[0] : null, stop: finite(lv[1]) ? lv[1] : null, t1: finite(lv[2]) ? lv[2] : null});
   }
   // "09:30 → 11:00 · 1 h 30 min": the entry and exit times and how long the idea ran (null pieces left out)
   function spanText(r, F) {
@@ -80,7 +81,6 @@
   // Every testid the old Review carried rides on the block (`testid`, `kind`). Words only from the service and the model.
   // Results by day (GET /session-outcomes?date=)
   const OUTCOME = {T1_BEFORE_STOP: ['T1 before stop', 'info'], STOP_FIRST: ['Stop first', 'crit'], EXPIRED: ['Expired', 'act'], OPEN: ['Open', 'mute'], NOT_ENTERED: ['Not entered', 'mute']};
-  const OUTCOME_INDEX = new Set(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX']);
   function outcomesView(d, day) {
     const s = d.summary || {}, k = s.counts || {};
     const ex = Object.entries(s.excluded_from_live || {});
@@ -108,7 +108,7 @@
       if (r.exit_reason && r.outcome === 'T1_BEFORE_STOP') sum.push({tag: r.exit_reason, tone: 'mute'});
       if (isNum(r.mfe_r)) sum.push({text: `best ${signedNumber(r.mfe_r, 2, ' R')}`, num: true});
       const href = momentHref(r);
-      if (href) sum.push({href, text: r.tradingsymbol && r.tradingsymbol !== r.symbol && OUTCOME_INDEX.has(r.symbol) ? 'Price vs OI at entry ↗' : 'Chart at entry ↗'});
+      if (href) sum.push({href, text: 'Chart at entry ↗'});
       if (r.provenance && r.provenance !== 'LIVE') sum.push({tag: r.provenance, tone: 'test'});
       const g = r.gates || {};
       return {t: 'details', summary: sum, blocks: [{t: 'kv', rows: [{k: 'Regime', v: F.words(r.regime_label || r.regime?.market_regime) || 'not recorded'},
@@ -153,12 +153,6 @@
     const ci = Array.isArray(c.hit_rate_ci) ? `, ${Math.round(c.ci_level * 100)}% range ${pc(c.hit_rate_ci[0])}–${pc(c.hit_rate_ci[1])}` : '';
     return `${counts} (${pc(c.hit_rate)}${ci})${c.net_rupees_1_lot == null ? '' : ` · net ${sentenceMoney(c.net_rupees_1_lot, {sign: true})} (1 lot, paper)`}`;
   }
-  /** T-2532: flawOutcome's short answer for a glance row ("35% of 100", "12 decided · too few"); the sentence is the drawer's. */
-  function flawShort(c) {
-    if (!c || !c.n) return 'None decided';
-    if (c.status !== 'OK') return `${c.n} decided · too few`;
-    return `${Math.round(c.hit_rate * 100)}% of ${c.n}`;
-  }
   // T-1850: the OPEN alert candidates of the nightly search (GET /alert-review/candidates, REPLAY / SIMULATED). A card per
   // candidate: the flaw it targets, the one parameter it changes, development and holdout against the current rules.
   // Approve is disabled with the server's reason until the evidence bar is met (approve_allowed); Reject needs a
@@ -187,40 +181,61 @@
           approve: {disabled: !c.approve_allowed, title: c.approve_allowed ? 'Records your approval only; a ticket, the gate and a deploy follow' : (c.approve_blocked_reason || 'not allowed yet')}};
       })};
   }
-  // T-1346: the nightly candidate search's stored result, in the server's plain words (never 'not built')
-  const CANDIDATE_TAGS = {OPEN: ['to decide', 'act'], NONE_OPEN: ['nothing to decide', 'mute'], UNAVAILABLE: ['not available', 'warn']};
-  const candidatesCard = c => {
-    const tag = CANDIDATE_TAGS[c?.status] || CANDIDATE_TAGS.UNAVAILABLE;
-    return {testid: 'flaw-candidates', title: 'Tuning candidates', tag, blocks: [{t: 'glance', testid: 'flaw-candidates-rows', rows: [{k: 'search',
-      label: 'Nightly search', value: tag[0].charAt(0).toUpperCase() + tag[0].slice(1), sentence: c?.note || 'The tuning-candidate results could not be read; check Operations.'}]}]};
-  };
+  // Owner 5 Nov 2026 ("Alert Flaws UI is too wide to display data which is not understandable"): ONE compact row per
+  // flaw, ranked by harm. The figure the old cards called "ended" is the paper ledger's target-1-first rate: of the
+  // decided paper outcomes (target 1 first / stop first / expired, one per successor chain), the share that hit target
+  // 1 before the stop. The verdict is the server's (ideas/alert_review.py effects: a two-proportion test, Holm across
+  // the testable flaws): "hurts" / "helps" with the point difference, "no clear effect", or "too few to tell" (no
+  // difference shown when a side is below the minimum sample).
+  const VERDICTS = Object.freeze({
+    HURTS: {rank: 0, tone: 'act', text: e => `hurts · ${signedNumber(Math.round(e.diff_pts), 0, ' pts')}`},
+    NO_CLEAR_EFFECT: {rank: 1, tone: 'mute', text: () => 'no clear effect'},
+    HELPS: {rank: 2, tone: 'ok', text: e => `helps · ${signedNumber(Math.round(e.diff_pts), 0, ' pts')}`},
+    TOO_FEW: {rank: 3, tone: 'mute', text: () => 'too few to tell'},
+    NONE: {rank: 4, tone: 'mute', text: () => 'not compared yet'},
+  });
+  const sentenceCase = t => (t ? `${String(t).charAt(0).toUpperCase()}${String(t).slice(1)}` : '');
+  /** One flaw of the board -> its compact row (pure). */
+  function flawRow(x) {
+    const checked = x.chains.TAGGED + x.chains.CLEAR;
+    const e = x.effect || null;
+    const key = e && VERDICTS[e.verdict] ? e.verdict : 'NONE';
+    const v = VERDICTS[key];
+    const both = x.tagged?.status === 'OK' && x.untagged?.status === 'OK';
+    const short = c => (!c || !c.n ? 'none decided' : `${c.n} decided`);
+    // two short parts (a card face holds at most layout.json glanceWords words an element): "hit target 1: 30%" "vs 43% without it"
+    const compare = both ? [`hit target 1: ${percentOf(x.tagged.hit_rate)}`, `vs ${percentOf(x.untagged.hit_rate)} without it`]
+      : [x.tagged?.status !== 'OK' ? `with it: ${short(x.tagged)}` : `without it: ${short(x.untagged)}`, 'too few to compare'];
+    const verdictTitle = key === 'HURTS' || key === 'HELPS' ? `A real difference after allowing for many flaws tested at once (${e.basis}). It goes with the result; that does not prove it causes it.`
+      : key === 'NO_CLEAR_EFFECT' ? `${signedNumber(e.diff_pts, 1, ' points')}: within what chance gives after allowing for many flaws tested at once (${e.basis}).`
+        : key === 'TOO_FEW' ? `Not enough decided paper outcomes on both sides to compare (minimum ${x.tagged?.min_n ?? 'the review minimum'} each).`
+          : 'The review has not compared this flaw yet.';
+    return {tag: x.tag, testid: `flaw-${x.tag}`, title: FLAW_TITLES[x.tag] || F.words(x.tag), kind: (FLAW_KIND[x.kind] || [F.words(x.kind || '')])[0],
+      meaning: x.meaning_short || '', meaningTitle: sentenceCase(x.meaning), count: `${x.chains.TAGGED} of ${checked} alerts`, compare,
+      compareTitle: `With the flaw: ${flawOutcome(x.tagged)}. Without it: ${flawOutcome(x.untagged)}.`,
+      verdict: {key, text: v.text(e), tone: v.tone, title: verdictTitle}, diff: e && isNum(e.diff_pts) ? e.diff_pts : 0, flagged: x.chains.TAGGED,
+      unchecked: x.chains.UNAVAILABLE, uncheckedTitle: (x.unavailable_reasons || []).map(u => `${u.n} × ${u.reason}`).join('; ')};
+  }
+  /** Ranked by harm: hurts (largest drop first), no clear effect (larger drop first), helps, too few (most flagged
+   *  first); the review's own order breaks ties. Pure. */
+  function rankFlaws(rows) {
+    const byCount = k => k === 'TOO_FEW' || k === 'NONE';
+    return rows.map((r, i) => ({r, i})).sort((a, b) => (VERDICTS[a.r.verdict.key].rank - VERDICTS[b.r.verdict.key].rank)
+      || (byCount(a.r.verdict.key) ? b.r.flagged - a.r.flagged : a.r.diff - b.r.diff) || a.i - b.i).map(x => x.r);
+  }
+  /** d = GET /alert-review/board -> {status, statusTitle, rows (ranked), notes}; {empty} when no review is stored. */
   function flawsView(d) {
-    if (d.status !== 'OK') return {status: '', blocks: [{t: 'empty', text: `Not available yet: ${d.reason || 'no alert review stored'}`}]};
+    if (d.status !== 'OK') return {status: '', empty: `Not available yet: ${d.reason || 'no alert review stored'}`, rows: [], notes: []};
     const first = d.sessions[0], last = d.sessions[d.sessions.length - 1];
-    const card = x => {
-      const kind = FLAW_KIND[x.kind] || [x.kind, 'mute'];
-      const checked = x.chains.TAGGED + x.chains.CLEAR;
-      // T-2532: one glance row per fact (a short value); the meaning, the outcomes and why an alert could not be checked
-      // (the list) are each row's sentence, opened in the drawer
-      const blocks = [{t: 'glance', testid: `flaw-${x.tag}-rows`, rows: [
-        {k: 'with', label: 'Alerts with this flaw', value: `${x.chains.TAGGED} of ${checked}`, level: x.chains.TAGGED ? 'watch' : undefined,
-          sentence: `${x.chains.TAGGED} of ${checked} checked alerts had this flaw.`},
-        {k: 'meaning', label: 'What it means', sentence: x.meaning},
-        {k: 'tagged', label: 'Flagged alerts ended', value: flawShort(x.tagged), sentence: `Flagged alerts ended (paper): ${flawOutcome(x.tagged)}`},
-        {k: 'untagged', label: 'Other alerts ended', value: flawShort(x.untagged), sentence: `Other alerts ended (paper): ${flawOutcome(x.untagged)}`},
-        {k: 'unavailable', label: 'Could not check', value: String(x.chains.UNAVAILABLE), testid: `flaw-${x.tag}-unavailable`,
-          items: x.unavailable_reasons.map(u => `${u.n} × ${u.reason}`)},
-      ]}];
-      return {testid: `flaw-${x.tag}`, kind: x.kind, title: FLAW_TITLES[x.tag] || F.words(x.tag), tag: kind, blocks};
-    };
-    const items = d.tags.map(card);
-    items.push(candidatesCard(d.candidates));
-    const notes = [{k: 'comparisons', label: 'Many flaws tested at once', sentence: d.multiple_comparisons}, {k: 'note', label: 'About this review', sentence: d.note}]
+    const rows = rankFlaws(d.tags.map(flawRow));
+    const basis = d.tags.find(t => t.effect?.basis)?.effect.basis;
+    const notes = [{k: 'measure', label: 'What the comparison counts', sentence: 'Of the decided paper outcomes (target 1 first, stop first or expired; repeats counted once), the share that hit target 1 before the stop, for alerts with the flaw against alerts without it.'},
+      {k: 'verdict', label: 'How the verdict is decided', sentence: basis ? sentenceCase(basis) : ''},
+      {k: 'comparisons', label: 'Many flaws tested at once', sentence: d.multiple_comparisons}, {k: 'note', label: 'About this review', sentence: d.note}]
       .filter(r => r.sentence);
     // T-2532: the status on the face is short; the span and the repeats rule are its tooltip
     return {status: `${d.label} · ${d.chains} alerts`,
-      statusTitle: `${d.label} · ${first === last ? first : `${first} to ${last}`} · ${d.chains} alerts (repeats counted once)`,
-      blocks: [{t: 'cards', testid: 'flaw-cards', items}, ...(notes.length ? [{t: 'glance', testid: 'flaw-notes', rows: notes}] : [])]};
+      statusTitle: `${d.label} · ${first === last ? first : `${first} to ${last}`} · ${d.chains} alerts (repeats counted once)`, rows, notes};
   }
 
   // Alert history (GET /alerts/history?date=): every alert today with how it was shown
@@ -229,9 +244,14 @@
     const items = (d && d.items) || [];
     return {capText: `Alerts/day cap: ${cap ? cap : 'no cap'} (change it in the ? menu; your own-trade alerts are never capped)`,
       status: `Today: ${d?.count ?? items.length} · critical ${d?.by_tier?.critical ?? 0} · action ${d?.by_tier?.action ?? 0} · info ${d?.by_tier?.info ?? 0}. Study data: every alert generated today.`,
-      blocks: [items.length ? {t: 'table', headers: ['Time', 'Tier', 'Type', 'Symbol', 'Shown as', 'Summary'],
-        rows: items.map(r => [F.istClock(r.event_at), r.tier, F.words(r.event_type).toLowerCase(), r.name || r.tradingsymbol || r.symbol || '—', shownAs(r), r.summary || ''])}
+      blocks: [items.length ? {t: 'table', headers: ['Time', 'Tier', 'Type', 'Symbol', 'Shown as', 'Summary', 'Chart'],
+        rows: items.map(r => [F.istClock(r.event_at), r.tier, F.words(r.event_type).toLowerCase(), r.name || r.tradingsymbol || r.symbol || '—', shownAs(r), r.summary || '', alertChart(r)])}
         : {t: 'empty', text: 'No alerts recorded today yet.'}]};
+  }
+  /** Part 9: an alert history row's Chart cell: its contract (or symbol) on Charts at the alert time, or '—'. */
+  function alertChart(r) {
+    const href = alertChartHref({symbol: r.symbol || r.tradingsymbol, contract: r.tradingsymbol, at: r.event_at, what: F.words(r.event_type || 'alert').toLowerCase()});
+    return href ? {href, text: 'Chart ›'} : '—';
   }
   const alertsCsvHref = (api, day) => `${api}/alerts/history.csv?date=${encodeURIComponent(day)}`;
 
@@ -301,8 +321,30 @@
     for (let t = a; t <= b; t += 60000) out.push(t);
     return out;
   }
+  /** Part 9 (owner 4 Nov 2026, "Test Data shows nothing"): the slider minute the Desk opens a run at: the first minute at or
+   *  after the run's first row (GET .../desk first_at), so the queue is not empty only because the window's start came
+   *  before any idea. null when the run recorded no row or the first one is outside the steps. */
+  function testDayFirstStep(body, steps) {
+    const first = Date.parse(body?.first_at || '');
+    if (!Number.isFinite(first) || !steps?.length) return null;
+    return steps.find(t => t >= first) ?? null;
+  }
+  /** Part 9: why the TEST queue is empty at the slider minute, in words, with the run's day: the run recorded no idea, or
+   *  none had arrived yet (when the first came), or every one was already decided, lapsed or ended. '' when rows show. */
+  function testDayEmpty(body, run, atMs) {
+    if (!body || !run || (Array.isArray(body.items) && body.items.length)) return '';
+    const day = F.sessionDay(run.session || body.session || '');
+    const at = Number.isFinite(atMs) ? F.istClock(new Date(atMs).toISOString()) : '';
+    const total = Number(body.rows_total);
+    if (total === 0) return `${TEST_DATA} · the Test-a-day run of ${day} recorded no idea, so there is nothing to show. Run another recorded day on Backtest › Test a day.`;
+    const first = Date.parse(body.first_at || '');
+    if (Number.isFinite(first) && Number.isFinite(atMs) && atMs < first) {
+      return `${TEST_DATA} · no idea yet at ${at} IST in the run of ${day}: its first came at ${F.istClock(new Date(first).toISOString())} IST. Move the TEST time.`;
+    }
+    return `${TEST_DATA} · at ${at} IST every idea of the run of ${day} was already decided, lapsed or ended. Move the TEST time back.`;
+  }
   /** The TEST line while the Desk shows a Test-a-day run at the slider time. */
-  const testDayBanner = (run, atMs) => `TEST DATA · Test a day of ${run.session} at ${F.istClock(new Date(atMs).toISOString())} IST (SIMULATED) · never forwarded, never approvable · press Live to return`;
+  const testDayBanner = (run, atMs) => `TEST DATA · Test a day of ${run.session} at ${F.istClock(new Date(atMs).toISOString())} IST (${REPLAY_WORDS}) · never forwarded, never approvable · press Live to return`;
 
   // ── T-1607: Day replay (POST /replay/kite), one set of rules for both Desks (replay-view.js and the React Desk) ─────
   const REPLAY_TFS = Object.freeze([[5, '5m'], [15, '15m'], [60, '1h']]);
@@ -342,7 +384,7 @@
   const replaySummary = (d, session) => `${session} · ${d.summary.candles_replayed} candles · ${d.summary.recorded_alerts} recorded alerts. Ctrl + scroll to zoom, drag to pan. ${(d.limitations || []).join(' ')}`;
 
   const VIEWS = {outcomesView, quietView, flawsView, candidatesView, CANDIDATE_TEXT, alertsView, alertsCsvHref,
-    watchingView, testDayView, testDaySteps, testDayLatest, testDayNoRun, testDayBanner, TEST_DAY_TEXT, REPLAY_TFS, REPLAY_TEXT, replayDefaultDate, replayBars, replayDetail, replaySummary};
+    watchingView, testDayView, testDaySteps, testDayLatest, testDayNoRun, testDayFirstStep, testDayEmpty, testDayBanner, TEST_DAY_TEXT, REPLAY_TFS, REPLAY_TEXT, replayDefaultDate, replayBars, replayDetail, replaySummary};
   // T-2507: `?review=alerts|today` (the alert rail's "see all", the Dashboard's "Ideas today") opens the Review on that
   // section; the id or null
   function sectionFromSearch(search) {

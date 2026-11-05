@@ -9,15 +9,10 @@
 .asset + .asset { border-top: 1px solid var(--line); padding-top: var(--gap); }
 .assethead { display: flex; align-items: baseline; gap: var(--space); margin: 0; padding: 2px 0 0; font-size: var(--f14); font-weight: 700; color: var(--text); }
 .assethead .count { font-weight: 400; color: var(--muted); }
-.lanehead { display: flex; align-items: baseline; gap: var(--space); width: 100%; background: none; border: 0; padding: 2px 0; color: var(--text);
-  font: inherit; font-size: var(--f12); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; text-align: left; cursor: default; }
-button.lanehead { cursor: pointer; }
-.lanehead .count { color: var(--muted); font-weight: 400; }
 .lanesum, .laneempty, .lanebelow { margin: 0; font-size: var(--f12); color: var(--muted); }
 .row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; grid-template-areas: "g name metric" "g sub sub" "g lvl lvl" "g chips chips";
   gap: 1px 6px; width: 100%; min-height: var(--row-card); padding: 6px 8px; text-align: left; background: var(--panel); color: var(--text);
   border: 1px solid var(--line); border-radius: var(--radius); font: inherit; font-size: var(--f12); cursor: pointer; }
-.row[aria-selected="true"] { border-color: var(--focus); background: var(--panel2); }
 .row[data-dim="true"] { opacity: .65; }
 .row[data-pastsl="true"] { border-left: 3px solid var(--crit); }
 .row:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
@@ -123,7 +118,7 @@ button.lanehead { cursor: pointer; }
 /* The tour is the first actionable surface on a phone, so its controls retain a
    touch-sized target even though the shared compact button style is smaller. */
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
-  .touracts :global(.ui-btn) { min-width: 44px; min-height: 44px; }
+  .touracts :global(.ui-btn) { min-width: var(--touch-target); min-height: var(--touch-target); }   /* the one tap size (layout.json touchTarget) */
 }
 /* T-937 / T-1607: the phone boot hold: the Desk is laid out hidden under its mask until every load-time source answered */
 /* T-1607 (desk-chase-warning port: the chase note sat 1,091 px above the screen): the React Desk is the page's main
@@ -131,12 +126,6 @@ button.lanehead { cursor: pointer; }
    scrolled by the browser when a lower row was selected, and the case header left the screen with no way back. It now
    fills the column, so the page template's list scrolls on its own and the case stays in view (the old Desk's columns). */
 .root { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
-/* T-1645: the list's drag handle (DeskList ListGrip) sits in the gap right of the list column, below the KPI strip (the page
-   template's --pad, --kpi-h, --gap and --list-w); the narrowest list it makes and the case pane it always leaves */
-.root { --desk-listw-min: 340px; --desk-case-min-w: 640px; }
-.listgrip { position: absolute; z-index: 5; top: calc(var(--pad) + var(--kpi-h) + var(--gap)); bottom: var(--pad); left: calc(var(--pad) + var(--list-w));
-  width: var(--gap); padding: 0; border: 0; background: transparent; cursor: col-resize; }
-.listgrip:hover, .listgrip:focus-visible { background: var(--line); }
 @media (pointer: coarse) {
   .root a:global(.ui-btn) { display: inline-flex; align-items: center; justify-content: center; }
 }

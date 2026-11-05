@@ -4,7 +4,7 @@
 // head (name, state, why, chart link F, Copy Kite symbol). Pure render from the Tracker payload, risk-day and config; the only write control is "Set my stop"
 // (PC only), which records a stop for R and the outcome and places no order.
 import Popover from '../ui/Popover';
-import {DASH, IN, LEVELS_LABEL, displayNameOf, eventLabel, fmtHold, fmtInt, isNum, kiteExpiryLabel, outcomeLabel, sizingOf, sortedEvents, verdictOf} from '@/lib/personal-trades';
+import {DASH, IN, LEVELS_LABEL, displayNameOf, eventLabel, eventMessage, fmtHold, fmtInt, isNum, kiteExpiryLabel, outcomeLabel, sizingOf, sortedEvents, verdictOf} from '@/lib/personal-trades';
 import {tradeRisk} from '@/lib/open-risk';
 import {formatNumber} from '@/lib/ui-core/intl-cache.js';
 import CopyKiteSymbol from './CopyKiteSymbol';
@@ -18,9 +18,9 @@ import {
   closedReview, entryStopOf, eventsOf, exitAfterStop, exitSourceOf, fillsTable, fmtTradeR, istDay, istHM, partialExit,
   physicalSettlementNote, rowChip, ruleLevels, shortIstDay, squareOffFact, stopMoves, stopReached, stopReachedText, stopSourceWord,
   isOption, timeState, unavailableText, checkWord, UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE,
-  kitePositionLine, openedWords,
+  kitePositionLine, openedWords, atOpenText, atOpenBookTitle,
 } from './model';
-import {closedSentence, keyCards, openSentence, priceLadder, riskSentence, ruleTally, termsFor} from './plain';
+import {atStopWords, closedSentence, keyCards, openSentence, priceLadder, riskSentence, ruleTally, termsFor} from './plain';
 import {LEARN, WHY} from './teaching';
 import {positionPriceStatus} from './live-prices';
 import {executionOf} from './execution';
@@ -30,8 +30,9 @@ import styles from './PersonalTrades.module.css';
 import Loading from '@/components/ui/Loading';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
-import {exactMoney, fixed, signedNumber} from '@/lib/ui-core/money.js';
+import {exactMoney, fixed, sentenceMoney, signedNumber} from '@/lib/ui-core/money.js';
 import {needsYouTier} from '@/lib/alert-view';
+import {openWords} from '@/components/shell/market-panel.js';   // the one few-words reader of the implied open
 
 const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'up' : 'down');
 
@@ -121,6 +122,19 @@ function CarryFacts({ts}) {
   </ul>;
 }
 
+/** T-2764: the expected change at the GIFT NIFTY implied open (the Tracker's at_open), in few words (owner 5 Nov): a leg
+ * (the Now card) or, with `total`, the book's block led by the implied open ("open ~+1.7% · approx · At open ≈ +₹X").
+ * The basis, inputs and reasons are the tooltip; a leg that is not valued shows a muted "At open —". Advisory only. */
+export function AtOpenLine({a, p, testId = 'at-open', total = false}) {
+  const v = atOpenText(a, p);
+  const lead = total ? openWords(a) : null;
+  if (!v && !lead) return null;
+  const text = [lead, v?.text && !(lead && !v.valued) ? v.text : null].filter(Boolean).join(' · ');
+  return <p className={styles.note} data-testid={testId} data-tone={v?.valued ? v.tone : undefined} data-muted={v && !v.valued ? 'true' : undefined}
+    title={(total ? atOpenBookTitle(a) : v?.title) || undefined}>
+    {text} <Tag tier="info">RESEARCH</Tag></p>;
+}
+
 function OpenTrade({p, ctx}) {
   const qty = isNum(p.quantity) ? Math.abs(Number(p.quantity)) : null;
   const lot = isNum(p.lot_size) ? Number(p.lot_size) : null;
@@ -145,9 +159,9 @@ function OpenTrade({p, ctx}) {
     <Details>
     <KV items={[
       ['Side · qty', `${p.side || DASH} ${qty != null ? fmtInt(qty) : DASH}${qty != null && lot ? ` (${fmtInt(qty / lot)} × ${fmtInt(lot)})` : ''}`],
-      ['Average entry', `${fixed(p.avg_price)}`, undefined, `Basis ${p.avg_basis || DASH}`],
+      ['Average entry', `${fixed(p.avg_price)}`, undefined, p.avg_basis ? `Basis: ${plainBasis(p.avg_basis).text}` : undefined],
       [isOption(p) ? 'LTP (premium)' : 'LTP', `${fixed(p.ltp)}${stale ? ' (STALE)' : ''} · ${priceStatus.text}`, undefined, priceStatus.title || (ctx.strip?.lastSync ? `Kite read ${istHM(ctx.strip.lastSync)}` : undefined)],
-      ['Open P&L (gross since entry)', `${exactMoney(p.gross_since_entry, {sign: true})} · ${signedNumber(p.pnl_pct, 2, '%')}`, stale ? undefined : tone(p.gross_since_entry), p.gross_since_entry_basis || p.gross_since_entry_reason],
+      ['Open P&L (gross since entry)', `${exactMoney(p.gross_since_entry, {sign: true})} · ${signedNumber(p.pnl_pct, 2, '%')}`, stale ? undefined : tone(p.gross_since_entry), plainBasis(p.gross_since_entry_basis || p.gross_since_entry_reason).text || undefined],
       ['Now', isNum(p.risk_now?.r_multiple_now) ? fmtTradeR(p.risk_now.r_multiple_now) : `trade R ${UNKNOWN} (no stop recorded at entry)`],
       ['Current stop', isNum(lv.stop) ? `${fixed(lv.stop)} · ${stopSourceWord(lv.source)}` : `${UNKNOWN_VALUE}: no stop set`],
       t[0] != null ? ['T1', `${fixed(t[0])}${qty != null && isNum(p.avg_price) ? ` · ${exactMoney((Number(t[0]) - Number(p.avg_price)) * qty * (p.side === 'SELL' ? -1 : 1), {sign: true})}` : ''}`] : null,
@@ -294,15 +308,29 @@ export function TradeHead({row, ctx}) {
   </div>;
 }
 
+// owner 5 Nov 2026 ("Trail moved 656.00" for a stop moved to 594.30, "Target 1 hit 585.05" for a target of 576.65): an
+// event shows the LEVEL it is about (the target, the stop moved to, the stop hit) and, when different, what traded
+export function eventLine(e) {
+  // T-2794: the opened event says the entry the page uses (the trades service's average now), never the price that
+  // traded when the position was first seen (that, and an average first recorded, are in its tooltip)
+  if (e.type === 'PERSONAL_OPENED' && isNum(e.entry)) return `Opened · ${e.side} ${e.quantity} · average ₹${fixed(e.entry)}`;
+  if (e.type === 'TRAIL_MOVED' && isNum(e.level)) return `Stop trailed to ₹${fixed(e.level)}${isNum(e.price) ? ` (peak ₹${fixed(e.price)})` : ''}`;
+  if (isNum(e.level)) return `${eventLabel(e)} · ${fixed(e.level)}${isNum(e.price) && Math.abs(Number(e.price) - Number(e.level)) > 1e-6 ? ` (traded ${fixed(e.price)})` : ''}`;
+  return `${eventLabel(e)}${isNum(e.price) ? ` · ${fixed(e.price)}` : ''}`;
+}
+
 function EventsList({p, now}) {
   const events = eventsOf(p).length ? sortedEvents(eventsOf(p)) : null;
-  if (events) return <ul className={styles.tl}>{events.map(e => <li key={`${e.type}-${e.at}`}><span className={styles.num}>{istEventTime(e.at, now) || DASH}</span><span title={e.message}>{eventLabel(e)}{isNum(e.price) ? ` · ${fixed(e.price)}` : ''}</span></li>)}</ul>;
+  if (events) return <ul className={styles.tl}>{events.map(e => <li key={`${e.type}-${e.at}`}><span className={styles.num}>{istEventTime(e.at, now) || DASH}</span><span title={eventMessage(e)}>{eventLine(e)}</span></li>)}</ul>;
   if (Array.isArray(p.events) && p.events.length) return <><ul className={styles.tl}>{p.events.map((e, i) => <li key={`${e}-${i}`}><span className={styles.num}>{DASH}</span><span>{eventLabel({type: e, retired: Array.isArray(p.retired_events) && p.retired_events.includes(e)})}</span></li>)}</ul><p className={styles.dim}>Event times are kept for today&apos;s legs only.</p></>;
   return <EmptyState title="No events recorded for this trade" reason="Stop moves, target hits and exits show here as your trade record records them." />;
 }
 
+// owner 5 Nov 2026 ("each fact once, in its home card"): an open leg's Now drawer adds only the price now (and the spot);
+// the P&L is the card's big figure, entry, stop and targets are Targets & stop's, trade R is At the stop's
+const NOW_KEYS = new Set(['now']);
 function KeyFigures({p, ctx, open}) {
-  const cards = keyCards(p, {open, stale: ctx.strip?.stale, lastSync: ctx.strip?.lastSync, now: ctx.now});
+  const cards = keyCards(p, {open, stale: ctx.strip?.stale, lastSync: ctx.strip?.lastSync, now: ctx.now}).filter(c => !open || NOW_KEYS.has(c.key));
   return <dl className={styles.cards} aria-label="Key figures" data-testid="trade-key-figures">
     {cards.map(c => <div key={c.key} className={styles.cardK} data-unknown={c.unknown ? 'true' : undefined}>
       <dt>{c.label}</dt>
@@ -317,8 +345,11 @@ function KeyFigures({p, ctx, open}) {
 // level is one short line in the narrow card (T-1472)
 const wholeRupees = v => (isNum(v) ? `${Number(v) > 0 ? '+' : Number(v) < 0 ? '−' : ''}${formatNumber(Math.round(Math.abs(Number(v))), 'en-IN')}` : '');
 
-function Ladder({p, open}) {
-  const ladder = priceLadder(p, {open});
+function Ladder({p, open, now}) {
+  const ladder = priceLadder(p, {open, now});
+  // owner 5 Nov 2026: the underlying level at which the premium reaches each level (modelled), its own column named
+  // after the leg's underlying (NIFTY, BANKNIFTY, a stock); absent when it could not be modelled
+  const under = open && isOption(p) && Array.isArray(p.underlying_at?.levels) && p.underlying_at.levels.length ? p.underlying_at : null;
   if (!ladder) return <p className={styles.note}>Price ladder: fewer than three prices of this trade are known.</p>;
   // T-1472 (owner 23 Oct: "no scroll in targets card"): one line per level (its note is the tooltip), with the rupees
   // from your entry for the whole position and for one lot. T-1537: one unit per column; the invalidation is an
@@ -326,16 +357,17 @@ function Ladder({p, open}) {
   // the premium header
   const rung = r => <li key={r.key} data-kind={r.kind} data-missing={r.missing ? 'true' : undefined} data-testid={`ladder-${r.key}`} title={`${r.label}: ${r.note}`}>
     <span className={styles.rung} aria-hidden="true" />
-    <span className={styles.rLabel}>{r.label}</span>
+    <span className={styles.rLabel}>{r.label}{r.hit ? <small className={styles.dim} data-testid={`ladder-${r.key}-hit`}> · {r.hit}</small> : null}</span>
     {r.kind === 'invalid' ? <span className={`${styles.num} ${styles.spanNums}`}>{r.value}</span> : <>
       <span className={styles.num}>{r.value}</span>
+      {under ? <span className={styles.num} data-testid={`ladder-${r.key}-under`}>{isNum(r.underlyingAt) ? fixed(r.underlyingAt) : ''}</span> : null}
       <span className={styles.num} data-tone={r.tone}>{wholeRupees(r.rupeesN)}</span>
       <span className={styles.num} data-tone={r.tone} data-testid={`ladder-${r.key}-lot`}>{wholeRupees(r.perLotN)}</span>
     </>}
   </li>;
   const invalid = ladder.find(r => r.kind === 'invalid');
-  return <div className={styles.ladder} aria-label="Price ladder, highest first" data-testid="price-ladder">
-    <div className={styles.ladderHead}><span>{isOption(p) ? 'Level · premium ₹' : 'Level · ₹'}</span><span title={isOption(p) ? 'The option premium, per unit' : 'Price per unit'}>Price</span><span title="The whole position, from your entry, before charges">Position</span><span title="Rupees per lot (one exchange lot), from your entry, before charges">Per lot</span></div>
+  return <div className={styles.ladder} aria-label="Price ladder, highest first" data-testid="price-ladder" data-under={under ? 'true' : undefined}>
+    <div className={styles.ladderHead}><span>{isOption(p) ? 'Level · premium ₹' : 'Level · ₹'}</span><span title={isOption(p) ? 'The option premium, per unit' : 'Price per unit'}>Price</span>{under ? <span title={`${under.name} level at which the premium reaches this level: ${under.label}, ${under.basis || ''}`} data-testid="ladder-under-head">{`${under.name} at`}</span> : null}<span title="The whole position, from your entry, before charges and slippage">Position · before charges</span><span title="Rupees per lot (one exchange lot), from your entry, before charges">Per lot</span></div>
     <ol data-testid="ladder-premium">{ladder.filter(r => r.kind !== 'invalid').map(rung)}</ol>
     {invalid ? <>
       <div className={`${styles.ladderHead} ${styles.ladderUnder}`} data-testid="ladder-underlying-head"><span title={invalid.note}>{`${invalid.underlying} level · ${invalid.unit}`}</span></div>
@@ -380,7 +412,9 @@ export function tradeCards(row, ctx) {
   const risk = open ? riskSentence(p) : null;
   const entryStop = entryStopOf(open ? p : {...p, exit_at: p.exit_at ?? null});
   const lv = ruleLevels(p);
-  const lvT1 = lv.rows.find(r => r.key === 't1');
+  // owner 5 Nov 2026: the lead names the next target not yet reached (a recorded TARGET_n_HIT is reached)
+  const reachedN = open ? Number(p.level_hits?.targets_hit) || 0 : 0;
+  const lvNext = lv.rows.find(r => /^t\d$/.test(r.key) && Number(r.key.slice(1)) > reachedN);
   const kiteLine = open ? kitePositionLine(ctx?.kite, p) : null;
   const sentence = open ? openSentence(p, {stale, lastSync: at}) : closedSentence(p);
   const money = open ? p.gross_since_entry : isNum(p.net_since_entry) ? p.net_since_entry : p.gross_since_entry;
@@ -388,13 +422,12 @@ export function tradeCards(row, ctx) {
   const gttOn = open && gtt && (gtt.triggers || []).length;
   // T-1472 (owner 23 Oct): "Targets & stop" and the result card share the first row (the first two cards; targets
   // declares the two rows its levels need), and the targets card never scrolls: every level is in its body; the rule detail is the drawer
-  const targetsBody = <div className={styles.levels}><p className={styles.note} data-testid="levels-lead">{lv.available ? `${lv.stopText}${lvT1 ? `, first target ₹${fixed(lvT1.value)}` : ''} (decision support, not advice).`
-    : `Rule levels are ${UNAVAILABLE} for this trade.`}</p><Ladder p={p} open={open} /></div>;
+  const targetsBody = <div className={styles.levels}><p className={styles.note} data-testid="levels-lead">{lv.available ? `${lv.stopText}${lvNext ? `, ${reachedN ? 'next' : 'first'} target ₹${fixed(lvNext.value)}` : reachedN ? `, targets reached up to T${reachedN}` : ''} (decision support, not advice).`
+    : `Rule levels are ${UNAVAILABLE} for this trade.`}</p><Ladder p={p} open={open} now={ctx.now} /></div>;
   const resultBody = <div data-testid="trade-summary">
-    <p className={styles.big} data-tone={stale ? undefined : tone(money)}>{exactMoney(money, {sign: true})}<small> {open ? 'before charges' : isNum(p.net_since_entry) ? 'net after charges' : 'gross'}</small></p>
-    {/* in the card the sentence is two lines at most (its whole text is the tooltip and the drawer), so the result card
-        fits one row beside "Targets & stop" at 1366 */}
-    <p className={`${styles.lead} ${styles.clamp2}`} title={sentence} data-testid="trade-sentence">{sentence}</p>
+    {/* owner 5 Nov: the open card's sentence repeated the price and average the tables show: it is the tooltip now */}
+    <p className={styles.big} data-tone={stale ? undefined : tone(money)} title={open ? sentence : undefined}>{sentenceMoney(money, {sign: true})}<small> {open ? 'before charges' : isNum(p.net_since_entry) ? 'net after charges' : 'gross'}</small></p>
+    {open ? <AtOpenLine a={p.at_open} p={p} /> : <p className={`${styles.lead} ${styles.clamp2}`} title={sentence} data-testid="trade-sentence">{sentence}</p>}
     {stale ? <p className={styles.warn}>Prices are STALE (last Kite read {istHM(at)}): P&amp;L is as of then and stop alerts are paused.</p> : null}
     {reached ? <p className={styles.crit} data-testid="stop-reached">STOP REACHED: {stopReachedText(reached)}</p> : null}
     {/* a closed trade's outcome (rule tally) is part of its result card; the full review is that card's drawer */}
@@ -409,8 +442,9 @@ export function tradeCards(row, ctx) {
       detail: <>{resultBody}<KeyFigures p={p} ctx={ctx} open={open} />{open ? null : <Review p={p} ctx={ctx} />}</>},
     {id: 'stop', title: 'At the stop', chip: open && !isNum(p.risk_now?.stop) ? <Tag tier="act">NO STOP</Tag> : null,
       body: <>
-        {risk ? <p className={styles.riskLine} data-unknown={risk.unknown ? 'true' : undefined} data-testid="risk-sentence">{plainBasis(risk.text).text}</p> : null}
-        <p className={styles.lead} data-testid="step-lead">{entryStop.stop != null ? `Your stop at entry was ₹${fixed(entryStop.stop)} (${stopSourceWord(entryStop.source)}). A loss down to the stop is 1 trade R: the risk you planned.` : `No stop was recorded at entry, so trade R is ${UNKNOWN}.`}</p>
+        {/* owner 5 Nov: the stop prices are Targets & stop's; this card keeps the rupee outcome and trade R (the sentence is the tooltip) */}
+        {risk ? <p className={styles.riskLine} data-unknown={risk.unknown ? 'true' : undefined} data-testid="risk-sentence" title={plainBasis(risk.text).text}>{atStopWords(p, risk)}</p> : null}
+        <p className={styles.lead} data-testid="step-lead" title={entryStop.stop != null ? 'A loss down to the stop at entry is 1 trade R: the risk you planned' : undefined}>{open ? (isNum(p.risk_now?.r_multiple_now) ? `Trade R now ${fmtTradeR(p.risk_now.r_multiple_now).replace(' trade R', '')}` : `Trade R ${UNKNOWN_VALUE}`) : entryStop.stop != null ? '1 trade R = the loss down to the stop at entry' : `Trade R ${UNKNOWN_VALUE}: no stop at entry`}</p>
         {open ? <SetStopForm position={p} onSave={ctx.onSetPlan} /> : null}
         {learn.risk ? <p className={styles.learnLine}>{learn.risk}</p> : null}
       </>,

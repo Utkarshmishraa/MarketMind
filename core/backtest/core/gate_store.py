@@ -44,6 +44,7 @@ NOT_RESULT_INPUTS = (   # reached by an import, but no cell or certification dep
                                              # mismatched approval; it changes no cell or certification result
     "backtest/core/coverage.py",       # T-1738: the record of which session each data layer holds (read only)
     "shared/contracts/market_data_client.py",  # HTTP client of the fetch step; the backtest reads the cached files
+    "shared/contracts/kite_history.py",      # T-2797/T-2798: the fetch step's request cap and re-adjust detector
     "shared/observability/",                 # logging
     "jobs/",                                 # the job result line
     "backtest/trial_ledger.py",            # T-1585: trial counts feed the report-only DSR / PBO / budget, no verdict
@@ -55,6 +56,7 @@ IMPLEMENTATION_FILES = (
     "shared/contracts/event_kinds.py",   # T-1530: the one stop-hit kind set (evidence, lifecycle readers)
     "shared/contracts/indicators.py", "shared/contracts/kite_names.py", "shared/contracts/session_date.py",
     "shared/contracts/strikes.py", "market_rates.py",
+    "shared/contracts/option_facts.py",   # 5 Nov: the one IV solver (implied_vol) the staged/confirmation rules call
     "shared/contracts/broker_mis.py",   # T-2235: cash_short reads the MIS square-off times through it (T-1642)
     "shared/session.py", "option_charges.py", "ideas/ideas/cash_short.py", "ideas/ideas/equity.py",
     "ideas/ideas/evidence.py", "ideas/ideas/lifecycle.py", "ideas/ideas/messages.py",
@@ -65,6 +67,7 @@ IMPLEMENTATION_FILES = (
     "shared/contracts/numeric.py", "ideas/reward_risk.py",   # T-1522: the backtest now calls the one parser / R:R helper
     "backtest/core/__init__.py", "backtest/core/certify.py", "backtest/core/cli.py",
     "backtest/core/data.py", "backtest/core/engine.py", "backtest/core/gate_rules.py",
+    "data_quality/__init__.py", "data_quality/validate.py",   # T-2799: the one candle check the data read runs
     "backtest/core/gate_store.py", "backtest/core/incremental.py", "backtest/core/stats.py",
     "backtest/baseline.py",
     "backtest/outcomes.py", "backtest/selection/__init__.py", "backtest/selection/regime.py",
@@ -72,6 +75,8 @@ IMPLEMENTATION_FILES = (
     "config/session_schedule.yaml", "config/session_days.json", "config/market_calendar.json", "config/instruments.yaml",
     "config/selection.yaml", "config/market_rates.yaml", "config/broker_rules.yaml",   # T-1358: regime labels, rates, MIS
     "config/early_exit.yaml",   # T-2348: the one plan exit time (time_stop.last_exit_ist) the idea lifecycle exits at
+    "config/paper_ledger.yaml",   # T-2735: the backtest labels with the paper ledger's newest slippage base
+    "config/event_calendar.yaml", "config/option_guide.yaml",   # 5 Nov: read by shared/contracts/option_facts.py
 )
 VERSIONED_CONFIG = ("ideas.yaml", "strategies.yaml", "costs.yaml", "validation.yaml", "risk.yaml", "backtest.yaml")
 STATUSES = ("PUBLISHED_PRIOR", "UNPROVEN", "DISABLED")

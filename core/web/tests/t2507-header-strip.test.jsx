@@ -84,18 +84,19 @@ describe('the strip as drawn', () => {
     expect(v.risk).toMatchObject({text: '1 open · ₹1,000 at stops', href: '/personal-trades?sort=risk'});
     expect('mode' in v || 'status' in v).toBe(false);
   });
-  it('renders the Ready link to Health and the alerts chip; no "No orders" chip and no System pill on the strip', async () => {
+  it('renders the Ready link to Health in the header chips and the alert count on the bell; no "No orders" chip, no System pill', async () => {
     vi.doMock('@/lib/use-shell-status', () => ({useShellStatus: () => ({...status, busy: false, reload: () => {}, machine: {access: 'owner'}})}));
     const {default: Shell} = await import('../components/shell/Shell.jsx');
     const client = new QueryClient({defaultOptions: {queries: {retry: false}}});
     const html = renderToStaticMarkup(<QueryClientProvider client={client}><Shell pathname="/dashboard" local>x</Shell></QueryClientProvider>);
-    const strip = html.slice(html.indexOf('data-testid="market-status"'), html.indexOf('data-testid="index-ticker"'));
-    const ready = /<a([^>]*data-chip="ready"[^>]*)>([^<]*)<\/a>/.exec(strip);
+    // owner 4 Nov 2026: the chips are in the header (StatusChips), next to the clock
+    const chips = html.slice(html.indexOf('data-testid="status-chips"'), html.indexOf('data-testid="shell-header-end"'));
+    const ready = /<a([^>]*data-chip="ready"[^>]*)>([^<]*)<\/a>/.exec(chips);
     expect(ready?.[2]).toBe('1 to fix: Kite login');
     expect(ready?.[1]).toContain('href="/system"');
-    expect(strip).toContain('data-chip="alerts"');
-    expect(strip).toContain('href="/personal-trades?sort=risk"');
-    expect(strip).not.toMatch(/data-chip="(mode|system)"|>No orders</);
+    expect(html).toContain('data-testid="alerts-button"');
+    expect(chips).toContain('href="/personal-trades?sort=risk"');
+    expect(html).not.toMatch(/data-chip="(mode|system|alerts)"|>No orders</);
     vi.doUnmock('@/lib/use-shell-status');
   });
 });

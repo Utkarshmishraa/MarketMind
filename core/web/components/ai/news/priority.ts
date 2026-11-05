@@ -2,19 +2,19 @@
 // and ranked by what touches the trader, pure (no DOM, no fetch). Stories already mapped (./model StoryView, with the NSE
 // `symbols` each is matched to) plus the trader's own symbols in; out:
 //   mine    one row per stock you have an open position in or hold (positions first, then holdings)
-//   watch   one row per stock on your outside-call watchlist or in a live MarketMind idea today (watchlist first)
+//   watch   one row per stock in a live MarketMind idea today
 //   other   one row per other stock in the news
 //   market  every story that names no stock ("Market-wide", T-2507): those with a channel into Indian markets first
-// A symbol's tie is its highest one (position > holding > watchlist > idea > other); inside a section rows go by tie,
+// A symbol's tie is its highest one (position > holding > idea > other); inside a section rows go by tie,
 // then the newest story first. A row holds EVERY loaded story naming its symbol (newest first), so its count is honest.
 // The stock's move today: Kite's own day change for a holding, else the batched price read the page already has;
 // nothing is invented ("move today not available"). Read only: nothing here is an order, approves or sizes a trade.
 import type {StoryView} from './model';
 
-export type Tie = 'position' | 'holding' | 'watchlist' | 'idea' | 'other';
-export const TIES: readonly Tie[] = ['position', 'holding', 'watchlist', 'idea', 'other'];
+export type Tie = 'position' | 'holding' | 'idea' | 'other';
+export const TIES: readonly Tie[] = ['position', 'holding', 'idea', 'other'];
 /** the one word per tie, on the row chip */
-export const TIE_WORD: Record<Tie, string> = {position: 'Position', holding: 'Holding', watchlist: 'Watchlist', idea: 'Idea', other: 'In the news'};
+export const TIE_WORD: Record<Tie, string> = {position: 'Position', holding: 'Holding', idea: 'Idea', other: 'In the news'};
 export const MOVE_UNAVAILABLE = 'move today not available';
 
 export interface StockMove {pct: number | null; text: string}
@@ -47,12 +47,6 @@ export function positionSymbols(kiteBody: unknown): string[] {
 export function holdingSymbols(rows: ReadonlyArray<unknown> | null | undefined): string[] {
   return [...symbolSet((rows || []).filter((r) => r && Number((r as {quantity?: unknown}).quantity) > 0)
     .map((r) => (r as {symbol?: unknown; tradingsymbol?: unknown}).symbol || (r as {tradingsymbol?: unknown}).tradingsymbol))];
-}
-
-/** Underlyings of the open outside calls (GET outside-calls/watchlist cards: WATCHING or BOUGHT). */
-export function watchlistSymbols(body: unknown): string[] {
-  const cards = (body as {cards?: unknown[]} | null | undefined)?.cards;
-  return [...symbolSet((Array.isArray(cards) ? cards : []).map((c) => (c as {tradingsymbol?: unknown})?.tradingsymbol), true)];
 }
 
 /** Underlyings of today's live MarketMind ideas (the Desk's ideas read). */
@@ -110,12 +104,11 @@ export function symbolKind(symbol: string): SymbolKind {
   return 'stock';
 }
 
-export interface Mine {positions?: string[]; holdings?: string[]; watchlist?: string[]; ideas?: string[]; moves?: ReadonlyMap<string, number>}
+export interface Mine {positions?: string[]; holdings?: string[]; ideas?: string[]; moves?: ReadonlyMap<string, number>}
 
 const WHY: Record<Tie, (s: string) => string> = {
   position: (s) => `You have an open position in ${s}`,
   holding: (s) => `You hold ${s}`,
-  watchlist: (s) => `${s} is on your outside-call watchlist`,
   idea: (s) => `${s} is in a live MarketMind idea today`,
   other: () => 'A stock you do not hold or watch',
 };
@@ -123,7 +116,7 @@ const WHY: Record<Tie, (s: string) => string> = {
 /** The page's grouped, ranked view. */
 export function groupBySymbol(stories: ReadonlyArray<StoryView>, mine: Mine = {}): NewsView {
   const sets: Record<Exclude<Tie, 'other'>, Set<string>> = {position: new Set(mine.positions || []), holding: new Set(mine.holdings || []),
-    watchlist: new Set(mine.watchlist || []), idea: new Set(mine.ideas || [])};
+    idea: new Set(mine.ideas || [])};
   const moves = mine.moves || new Map<string, number>();
   const bySym = new Map<string, StoryView[]>();
   const market: StoryView[] = [];
@@ -149,7 +142,7 @@ export function groupBySymbol(stories: ReadonlyArray<StoryView>, mine: Mine = {}
   });
   rows.sort((a, b) => TIES.indexOf(a.tie) - TIES.indexOf(b.tie) || ms(b.newestAt) - ms(a.newestAt) || a.symbol.localeCompare(b.symbol));
   const mineRows = rows.filter((r) => r.tie === 'position' || r.tie === 'holding');
-  const watchRows = rows.filter((r) => r.tie === 'watchlist' || r.tie === 'idea');
+  const watchRows = rows.filter((r) => r.tie === 'idea');
   return {mine: mineRows, watch: watchRows, other: rows.filter((r) => r.tie === 'other'),
     market: market.sort((x, y) => Number(Boolean(y.india)) - Number(Boolean(x.india)) || newestFirst(x, y))};
 }

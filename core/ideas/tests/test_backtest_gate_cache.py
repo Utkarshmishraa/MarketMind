@@ -173,21 +173,28 @@ def test_gzip_fetch_resumes_mid_symbol_with_contiguous_coverage(tmp_path):
     assert result["status"] == "STOPPED"
     cache = bt_data.Cache(tmp_path, config)
     meta = cache.own_meta("day", "AAA")
-    end = ist(2026, 10, 5, 8, 44, 57)
-    assert datetime.fromisoformat(meta["to"]) == end                       # newest chunk first
-    assert datetime.fromisoformat(meta["from"]) == first.windows[-1][0]    # coverage = the two chunks written
-    assert first.windows[0][1] == end and first.windows[1][1] < first.windows[0][0]
+    # T-2797: coverage = the sessions of the two windows written (oldest first), nothing more
+    sessions = bt_data.Sessions()
+    days_of = lambda windows: {d for lo, hi in windows for d in sessions.between(lo.date(), hi.date())}
+    window = sessions.between(date(2025, 9, 1), date(2026, 10, 5))
+    assert len(first.windows) == 2 and first.windows[0][1] < first.windows[1][0]
+    assert bt_data._in_ranges(meta["asked"], window) == days_of(first.windows)
+    assert datetime.fromisoformat(meta["from"]) == first.windows[0][0]
     assert len(cache.candles("day", "AAA")) == 2
     clock[0] = ist(2026, 10, 5, 16, 0).timestamp()
     second = ChunkClient(clock)
     result = asyncio.run(bt_data.fetch(config, tmp_path, now=now, client_factory=lambda: second, settings=Settings()))
     assert result["status"] == "COMPLETE" and result["written"]["day"] == 1
     meta = cache.own_meta("day", "AAA")
-    assert datetime.fromisoformat(meta["from"]) <= ist(2026, 10, 5, 16, 0) - timedelta(days=400)
+    assert datetime.fromisoformat(meta["from"]) == first.windows[0][0]
     # T-1740: at 16:00 the day bar of 5 Oct is not final yet (CM post-close to 16:00 + 300 s settle): coverage stops
     # at that session's open, so the next run re-reads the day (it used to be sealed at 16:00)
     assert datetime.fromisoformat(meta["to"]) == ist(2026, 10, 5, 9, 15)
-    assert not any(w in first.windows for w in second.windows)            # nothing fetched twice
+    assert bt_data._in_ranges(meta["asked"], window) == set(window) - {date(2026, 10, 5)}
+    # nothing fetched twice but the re-adjust overlap before the newest stored session of the first run (T-2798)
+    held_to = max(lo.date() for lo, _ in first.windows)
+    twice = days_of(first.windows) & days_of(second.windows)
+    assert twice and all(held_to - timedelta(days=7) <= d < held_to for d in twice)
 
 
 def test_plan_counts_requests_time_and_disk_without_any_request(tmp_path):
@@ -198,19 +205,33 @@ def test_plan_counts_requests_time_and_disk_without_any_request(tmp_path):
                                   "universes": {"day": ["fo", "total_market", "vix"], "5minute": ["fo"]},
                                   "intervals": {"day": {"days": 400, "chunk_days": 100},
                                                 "5minute": {"days": 200, "chunk_days": 95}}}}
-    result = bt_data.plan(config, tmp_path, now=ist(2026, 10, 5, 17, 0))
+    now = ist(2026, 10, 5, 17, 0)
+    result = bt_data.plan(config, tmp_path, now=now)
     day, five = result["rows"]
+    sessions = bt_data.Sessions()
+    windows = lambda days, kind: len(bt_data.request_windows(
+        sessions.between((now - timedelta(days=days)).date(), now.date()), bt_data.chunk_cap(kind, {"chunk_days": 100
+                                                                                                   if kind == "day"
+                                                                                                   else 95})))
     assert day["symbols"] == 4                        # AAA, NIFTY 50, CCC, INDIA VIX (AAA once)
-    assert day["requests"] == 4 * 4 and five["symbols"] == 2 and five["requests"] == 2 * 3
-    assert result["requests"] == 22 and result["kite_seconds"] == round(22 / config["fetch"]["rate_limit_per_second"])
+    assert day["requests"] == 4 * windows(400, "day") and five["symbols"] == 2
+    assert five["requests"] == 2 * windows(200, "5minute")
+    total = day["requests"] + five["requests"]
+    assert result["requests"] == total and result["kite_seconds"] == round(total / config["fetch"]["rate_limit_per_second"])
     assert result["bytes"] > 0 and result["network"].startswith("none")
     text = bt_data.format_plan(result)
     assert "no request made" in text and "5minute" in text
-    # an already covered symbol needs no request
-    meta = {"from": ist(2025, 1, 1).isoformat(), "to": ist(2026, 10, 5, 17, 0).isoformat()}
-    bt_data.write_partitioned(bt_data.Cache(tmp_path, config).partition_dir("5minute", "AAA"), [], meta)
-    again = bt_data.plan(config, tmp_path, now=ist(2026, 10, 5, 17, 0))
-    assert again["rows"][1]["requests"] == 3 and again["rows"][1]["already_complete"] == 1
+    # T-2797: a record that claims coverage the store does not hold is not complete
+    meta = {"from": ist(2025, 1, 1).isoformat(), "to": now.isoformat()}
+    directory = bt_data.Cache(tmp_path, config).partition_dir("5minute", "AAA")
+    bt_data.write_partitioned(directory, [], meta)
+    again = bt_data.plan(config, tmp_path, now=now)
+    assert again["rows"][1]["requests"] == five["requests"] and again["rows"][1]["already_complete"] == 0
+    # a store that holds every session needs no request
+    held = [[f"{d.isoformat()}T09:15:00+0530", 1, 1, 1, 1, 1] for d in sessions.between(date(2025, 1, 1), now.date())]
+    bt_data.write_partitioned(directory, held, meta)
+    complete = bt_data.plan(config, tmp_path, now=now)
+    assert complete["rows"][1]["requests"] == windows(200, "5minute") and complete["rows"][1]["already_complete"] == 1
 
 
 # ── regime cells: as of the previous close, no leakage ───────────────────────────────────────────────────────

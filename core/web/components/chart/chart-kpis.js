@@ -59,7 +59,7 @@ export function chartKpis({d, view, staleSeconds, loading = false}) {
   // T-2376 (T-1529 retire): the stop is the Tracker's stop in force only; no fallback to raw levels (a second rule)
   const stop = force && force.known ? finite(force.stop) : null;
   const stopWhat = force && force.known && force.text ? `Stop in force ${force.text}` : `Stop now ${fixed(stop)}`;
-  const STOP_SOURCE = 'Tracker level_sources.in_force (your plan > your GTT > rule) × quantity';
+  const STOP_SOURCE = 'Your recorded stop source (your plan > your GTT > rule) × quantity';
   const t1 = finite(Array.isArray(t?.levels?.targets) ? t.levels.targets[0] : null);
   const open = t && t.status === 'OPEN';
   const noTrade = !t ? 'no trade of yours on this symbol today' : !open ? 'your trade on this symbol is closed' : null;
@@ -79,10 +79,10 @@ export function chartKpis({d, view, staleSeconds, loading = false}) {
         change: moneyMove(-(last - stop) * sign * qty), changeValue: -1, changeKind: 'money', state: closed ? 'info' : (last - stop) * sign <= 0 ? 'crit' : 'info',
         help: CHART_KPI_HELP.stop, detail: `${stopWhat}; rupees for ${fmtQty(qty)} at the stop`, source: STOP_SOURCE, ...base},
     noTrade || t1 === null || last === null
-      ? {id: 't1', label: 'To Target 1', value: null, reason: noTrade || (t1 === null ? 'your trade has no Target 1 recorded' : 'no price yet'), help: CHART_KPI_HELP.t1, source: 'Tracker positions levels.targets[0] × quantity'}
+      ? {id: 't1', label: 'To Target 1', value: null, reason: noTrade || (t1 === null ? 'your trade has no Target 1 recorded' : 'no price yet'), help: CHART_KPI_HELP.t1, source: 'Your recorded target × quantity'}
       : {id: 't1', label: 'To Target 1', value: fixed(Math.abs(t1 - last)), unit: (t1 - last) * sign > 0 ? 'to go' : 'reached',
         change: moneyMove((t1 - last) * sign * qty), changeValue: 1, changeKind: 'money', state: (t1 - last) * sign <= 0 ? 'ok' : 'info',
-        help: CHART_KPI_HELP.t1, detail: `Target 1 ${fixed(t1)}; rupees for ${fmtQty(qty)} there`, source: 'Tracker positions levels.targets[0] × quantity', ...base},
+        help: CHART_KPI_HELP.t1, detail: `Target 1 ${fixed(t1)}; rupees for ${fmtQty(qty)} there`, source: 'Your recorded target × quantity', ...base},
     s ? {id: 'range', label: 'Chart high-low', value: fixed(s.high - s.low), change: `${fixed(s.low)} – ${fixed(s.high)}`.length <= 12 ? `${fixed(s.low)} – ${fixed(s.high)}` : 'high − low',
       state: 'info', help: CHART_KPI_HELP.range, detail: `Low ${fixed(s.low)} · high ${fixed(s.high)} of the shown session, closed candles`, source: 'candles high / low', ...base}
       : {id: 'range', label: 'Chart high-low', value: null, reason: 'no closed candle yet', help: CHART_KPI_HELP.range, source: 'candles high / low'},

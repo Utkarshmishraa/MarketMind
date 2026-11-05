@@ -28,7 +28,8 @@ def _captured(monkeypatch, call) -> str:
     monkeypatch.setattr(sqlite3, "connect", connect)
     call()
     monkeypatch.setattr(sqlite3, "connect", real)
-    found = [s for s in seen if s.startswith("SELECT * FROM notification_inbox")]
+    # T-2195: the rows come as one JSON row (ideas.sqlite_rows.rows_at_once); its inner read is planned with it
+    found = [s for s in seen if s.startswith("SELECT json_group_array(json_array(_n,") and " FROM notification_inbox" in s]
     assert len(found) == 1, seen
     return found[0]
 

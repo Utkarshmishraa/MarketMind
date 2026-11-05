@@ -14,6 +14,7 @@ import {getJson} from '@/lib/get-json';
 import {REVIEW, deskApi} from '@/components/desk/desk-core';
 import BacktestDayReplay from './BacktestDayReplay';
 import GlanceRows from '@/components/ui/GlanceRows';
+import {provenanceLabel} from '@/lib/ui-core/provenance.js';
 import own from './BacktestScreens.module.css';
 
 const STATE_LEVEL = {DONE: 'info', FAILED: 'watch', REFUSED: 'watch'};
@@ -42,9 +43,11 @@ export default function BacktestTestDayRuns() {
     } catch (error) { setMessage(REVIEW.TEST_DAY_TEXT.failed(error.message)); }
     finally { setBusy(false); }
   };
-  const label = <Chip tone="dec">{facts.Label || 'TEST / HISTORICAL REPLAY (SIMULATED)'}</Chip>;
+  // T-2642 Part 8: a recorded day replayed (the one vocabulary); the server's own TEST label stays the run's name
+  const replayLabel = provenanceLabel(facts.Label || 'TEST / HISTORICAL REPLAY (SIMULATED)', 'market');
+  const label = <Chip tone="dec">TEST</Chip>;
   const cards = [
-    {id: 'run', title: 'Run a recorded day', urgency: 'info', chip: label, body: <section aria-label="Recorded-day test" data-testid="backtest-test-day-runs">
+    {id: 'run', title: 'Run a recorded day', urgency: 'info', chip: label, provenance: replayLabel, body: <section aria-label="Recorded-day test" data-testid="backtest-test-day-runs">
       {/* T-2532: what it runs and the change freeze as glance rows (the sentence opens in the drawer) */}
       <GlanceRows scope="test-day" label="Recorded-day test" rows={[
         {key: 'about', label: 'Runs', value: 'One recorded day', sentence: ABOUT},
@@ -60,12 +63,12 @@ export default function BacktestTestDayRuns() {
       {message ? <p className={own.said} role="status">{message}</p> : null}
     </section>},
     // T-2532: one glance row per run (day, state); what it found is the row's sentence; a finished run opens on the Desk
-    {id: 'runs', title: 'Runs', urgency: 'info', count: view.rows.length, body: view.rows.length
+    {id: 'runs', title: 'Runs', urgency: 'info', count: view.rows.length, provenance: replayLabel, body: view.rows.length
       ? <GlanceRows scope="test-day-runs" label="Runs" testId="test-day-runs" rows={view.rows.map(row => ({key: row.id, label: row.session,
         value: String(row.state || 'unknown').charAt(0) + String(row.state || 'unknown').slice(1).toLowerCase(), level: STATE_LEVEL[row.state], sentence: row.text,
         action: row.canShow ? <a className="ui-btn" href={`/orchestrator?testRun=${encodeURIComponent(row.id)}`}>Show on the Desk</a> : null}))} />
       : <p className={own.line} title={REVIEW.TEST_DAY_TEXT.none}>No day tested yet</p>},
-    {id: 'replay', title: 'Day replay', w: 2, urgency: 'info', chip: <Chip tone="info">REPLAY</Chip>, body: <BacktestDayReplay />},
+    {id: 'replay', title: 'Day replay', w: 2, urgency: 'info', provenance: provenanceLabel('REPLAY', 'market'), body: <BacktestDayReplay />},
   ];
   return <main className={own.screen} data-page="backtest-test-day-runs">
     <h1 className="ui-sr">Backtest · Test a day</h1>

@@ -66,6 +66,11 @@ class UserTrade:
     exit: float
     r: float
     outcome: str        # TARGET | STOP | TIME
+    # EMA study (owner 4 Nov 2026): the exit bar's close time and the excursions in R up to the exit (the exit bar's
+    # own extreme capped at the level that closed the trade), so a study can price the holding and report MAE / MFE
+    exit_at: str | None = None
+    mfe_r: float | None = None
+    mae_r: float | None = None
 
 
 def hold_reason(now: datetime) -> str | None:
@@ -200,20 +205,30 @@ def _walk(bars, j, day, risk, target_r, long, exit_by, step) -> UserTrade:
     stop = entry - risk if long else entry + risk
     target = entry + target_r * risk if long else entry - target_r * risk
     last = bars[j]
+    fav = adv = 0.0   # best / worst move in R so far
+
+    def done(exit_price: float, r: float, outcome: str, bar) -> UserTrade:
+        return UserTrade(day.isoformat(), bars[j].ts_open.isoformat(), entry, stop, target, exit_price, round(r, 4),
+                         outcome, (bar.ts_open + step).isoformat(), round(fav, 4), round(adv, 4))
+
     for k in range(j, len(bars)):
         b = bars[k]
         if b.ts_open.date() != day:
             break
         last = b
+        up, down = ((b.h - entry) / risk, (entry - b.l) / risk) if long else ((entry - b.l) / risk, (b.h - entry) / risk)
         if (b.l <= stop) if long else (b.h >= stop):
-            return UserTrade(day.isoformat(), bars[j].ts_open.isoformat(), entry, stop, target, stop, -1.0, "STOP")
+            adv = max(adv, 1.0)
+            fav = max(fav, min(up, target_r))   # a stop bar's high may come after the stop: capped below the target
+            return done(stop, -1.0, "STOP", b)
+        fav, adv = max(fav, up), max(adv, down)
         if (b.h >= target) if long else (b.l <= target):
-            return UserTrade(day.isoformat(), bars[j].ts_open.isoformat(), entry, stop, target, target,
-                             round(target_r, 4), "TARGET")
+            fav = target_r
+            return done(target, target_r, "TARGET", b)
         if (b.ts_open + step).time() >= exit_by:
             break
     r = ((last.c - entry) if long else (entry - last.c)) / risk
-    return UserTrade(day.isoformat(), bars[j].ts_open.isoformat(), entry, stop, target, last.c, round(r, 4), "TIME")
+    return done(last.c, r, "TIME", last)
 
 
 def summarise(trades: Sequence[UserTrade]) -> dict:

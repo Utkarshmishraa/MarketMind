@@ -23,7 +23,9 @@ def test_inbox_decide_admits_no_second_source_status():
 
 
 def test_approve_body_has_no_written_reason_and_the_snapshot_no_release():
-    assert "override_reason" not in inbox_decisions.Decision.model_fields
+    # owner 5 Nov 2026 (Desk simplified): the approve route and its Decision body are retired altogether
+    assert not hasattr(inbox_decisions, "Decision")
+    assert "override_reason" not in Path(inbox_decisions.__file__).read_text(encoding="utf-8")
     assert "override_reason" in links.LinkAdopt.model_fields   # adoption keeps its own reason (still used)
     source = "".join(p.read_text(encoding="utf-8") for p in Path(inbox_decisions.__file__).parent.glob("*.py"))
     assert "also_from" not in source and "released_from" not in source

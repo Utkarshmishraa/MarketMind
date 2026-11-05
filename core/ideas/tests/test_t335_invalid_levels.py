@@ -88,7 +88,7 @@ def test_store_keeps_incoherent_entry_as_evidence_but_never_routes_it(tmp_path):
     assert len(good) == 2
 
 
-def test_approval_card_with_invalid_levels_is_blocked(tmp_path, monkeypatch):
+def test_card_with_invalid_levels_is_blocked(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from ideas.api import create_app
     from ideas.ideas import monitor
@@ -109,10 +109,7 @@ def test_approval_card_with_invalid_levels_is_blocked(tmp_path, monkeypatch):
     with TestClient(create_app(make_settings(path, insight=False))) as client:
         items = {i["event_id"]: i for i in client.get("/api/ideas/inbox").json()["items"]}
         assert "INVALID_LEVELS" in items[ids["bad"]]["blocked_by"] and "blocked_by" not in items[ids["ok"]]
-        refused = client.post(f"/api/ideas/inbox/{ids['bad']}/approve", json={"override_reason": "x" * 30})
-        assert refused.status_code == 409 and "INVALID_LEVELS" in refused.json()["detail"]
-        other = client.post(f"/api/ideas/inbox/{ids['ok']}/approve")   # may fail for other reasons, never this one
-        assert "INVALID_LEVELS" not in str(other.json())
+        assert items[ids["bad"]]["approval"]["state"] == "REFUSED"
 
 
 def test_early_exit_study_uses_the_stop_in_force_at_entry():

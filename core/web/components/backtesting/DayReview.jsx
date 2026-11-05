@@ -11,6 +11,9 @@ import {cardDetail, cardRow, dayStory, familyMarks, groupCards, periodLine, peri
 import {istDateTime} from '@/lib/ist-format';
 import own from './DayReview.module.css';
 import board from './BacktestScreens.module.css';
+import {provenanceLabel} from '@/lib/ui-core/provenance.js';
+
+const PAPER = provenanceLabel('PAPER', 'paper');   // T-2642 Part 8: the one vocabulary
 
 const VERDICT_ORDER = ['worked', 'did_not_work', 'right_to_skip'];
 
@@ -42,7 +45,7 @@ function NoteForm({card, row, body, save}) {
 function detailBody(card, row, body, save) {
   const d = cardDetail(card, body.bar_sources);
   return <div className={own.drawer} data-testid="day-review-detail">
-    <p className={own.label}>PAPER / SIMULATED · 1 lot · decision support only</p>
+    <p className={own.label}>{PAPER} · 1 lot · decision support only</p>
     <Facts rows={d.facts} testid="day-review-facts" />
     <h3 className={own.sub}>What happened</h3>
     <Facts rows={d.outcome} testid="day-review-outcome" />
@@ -97,7 +100,7 @@ function ReviewList({body, state, groups, save, pending, errors, help}) {
       <Chip tone={line.tone}>{line.chip}</Chip><span className={own.dim}>{line.text}</span>
       <span className={own.nav}>
         <button type="button" className="ui-btn" data-testid="day-review-help"
-          onClick={() => drawer.open({id: 'day-review-help', title: 'How to read this', state: <Chip tone="dec">PAPER</Chip>, body: help})}>How to read this</button>
+          onClick={() => drawer.open({id: 'day-review-help', title: 'How to read this', state: <Chip tone="dec">{PAPER}</Chip>, body: help})}>How to read this</button>
         <a href="/paper-ledger" data-testid="day-review-scores">Paper scores</a>
         {body.previous_session ? <a href={link(body.previous_session)} data-testid="day-review-earlier">◂ Earlier session</a> : null}
         {body.later_session ? <a href={link(body.later_session)} data-testid="day-review-later">Later session ▸</a> : null}
@@ -132,7 +135,7 @@ export default function DayReview({session = null}) {
   const cards = ok ? [
     // T-2447 / T-2491 (owner 30 Oct): the day at a glance: outcomes as one stacked bar, then the best and the worst card;
     // the paper net and the cards to review are the KPI strip's; the cards themselves stay in the list
-    {id: 'story', title: 'The day at a glance', chip: <Chip tone="dec">PAPER</Chip>, urgency: 'info', count: story.total, body: <div data-testid="day-review-story" title={story.headline}>
+    {id: 'story', title: 'The day at a glance', provenance: PAPER, urgency: 'info', count: story.total, body: <div data-testid="day-review-story" title={story.headline}>
       {story.segments.length ? <>
         <div className={board.stack} role="img" aria-label={story.headline}>
           {story.segments.map(s => <span key={s.id} className={board.seg1} data-group={s.id} style={{flexGrow: s.count}} title={`${s.label}: ${s.count}`} />)}
@@ -147,7 +150,7 @@ export default function DayReview({session = null}) {
         </div>)}
       </div> : <p className={own.line}>No card priced on paper yet.</p>}
     </div>},
-    {id: 'families', title: 'Your marks by idea type', count: marks.length, body: marks.length ? <table className={board.table} data-testid="day-review-families">
+    {id: 'families', title: 'Your marks by idea type', provenance: PAPER, count: marks.length, body: marks.length ? <table className={board.table} data-testid="day-review-families">
       <thead><tr><th scope="col">Idea type</th><th scope="col">Cards</th><th scope="col">Worked</th><th scope="col">Did not</th><th scope="col">Right to skip</th></tr></thead>
       <tbody>{marks.map(m => <tr key={m.name}><th scope="row">{m.name}</th><td>{m.cards}</td><td>{m.worked}</td><td>{m.did_not_work}</td><td>{m.right_to_skip}</td></tr>)}</tbody>
     </table> : <p className={own.line}>No cards on this session.</p>},

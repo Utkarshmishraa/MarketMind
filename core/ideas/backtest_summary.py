@@ -42,6 +42,7 @@ import re
 from pathlib import Path
 
 from fastapi import APIRouter
+from ideas.http_perf import off_loop_json
 
 log = logging.getLogger(__name__)   # routed through shared.observability by the service setup
 
@@ -485,9 +486,12 @@ def _kept_page(path: Path, version: str, inputs: list[Path]) -> dict:
             raise _NotKept(built)
         return built
     try:
-        return memo_by_stat(("t2362_families", str(path), version), inputs, compute)
+        kept = memo_by_stat(("t2362_families", str(path), version), inputs, compute)
     except _NotKept as failed:
         return failed.summary
+    from ideas.ideas import type_lifecycle
+    type_lifecycle.remember_families(kept.get("families") or [])   # T-2642 Part 8: the Desk's stage line reads these
+    return kept
 
 
 def _with_freshness(kept: dict) -> dict:
@@ -541,6 +545,7 @@ def build_router() -> APIRouter:
         return key, (_stats(key[2]) if key is not None else None)
 
     @router.get("/api/ideas/backtest/families")
+    @off_loop_json   # T-2677: the body is encoded off the event loop
     async def backtest_families():   # every SQLite / file read runs in a worker thread
         key, stamp = await asyncio.to_thread(key_and_stamp)
         if key is None:

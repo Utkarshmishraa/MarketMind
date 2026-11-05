@@ -138,3 +138,29 @@ def test_the_kite_client_read_reports_the_readjustment(tmp_path, monkeypatch):
 
     rows, readjusted = asyncio.run(run())
     assert readjusted is True and all(c[4] < 600 for c in rows) and len(sim.calls) == 2 and len(acquired) == 2
+
+
+def test_eviction_case_a_recheck_with_no_held_bar_in_its_range_drops_a_token_with_older_days(tmp_path):
+    """T-2639: the re-read range holds no bar to compare (e.g. its days were evicted or never read), yet older days of
+    the token are held. Old code: readjusted False and the older, possibly pre-split days kept, so a consumer got a mix
+    of stale and fresh history. Now a move that cannot be checked counts as one: the token is dropped and refetched."""
+    kite, clock = SimulatedKite(), [FRIDAY]
+    cache = _cache(tmp_path, clock)
+    recent = (datetime(2026, 10, 30), datetime(2026, 10, 30, 23, 59, 59))     # Friday: not held
+
+    async def run():
+        before = await cache.get(5, "day", *SPAN, False, kite.fetch)          # older days held
+        kite.factor, clock[0] = 0.5, MONDAY
+        fresh, readjusted = await cache.recheck(5, "day", *recent, False, kite.fetch)
+        calls = len(kite.calls)
+        after = await cache.get(5, "day", *SPAN, False, kite.fetch)
+        calls = len(kite.calls) - calls                                       # the refetch of the dropped days
+        untouched = await cache.recheck(9, "day", *recent, False, kite.fetch)  # nothing of token 9 held: no drop
+        return before, fresh, readjusted, calls, after, untouched
+
+    before, fresh, readjusted, calls, after, untouched = asyncio.run(run())
+    assert readjusted is True and len(fresh) == 1 and fresh[0][4] < 600
+    assert calls == 1 and len(after) == len(before) and all(c[4] < 600 for c in after)
+    assert cache.stats()["readjust_unverified"] == 1 and cache.stats()["readjusted"] == 0
+    assert untouched[1] is False
+    assert asyncio.run(_cache(tmp_path, [MONDAY]).held(5, "day", *SPAN, False)) == after   # disk dropped too

@@ -85,7 +85,10 @@ def _fmt(s: dict | None) -> str:
 def horizon_text(stats: dict) -> str:
     """T-1838: the labelling horizons the stats were built with: option layers use validation.yaml labelling, the stock
     layer each idea's own holding period (T-1581). The header used to print only the option horizon."""
+    same_day = sorted(f for f, h in (stats.get("label_horizons") or {}).items() if h == "SAME_DAY_PLAN_EXIT")
     text = f"option horizon {stats.get('horizon_sessions')} sessions"
+    if same_day:   # T-2735: the families labelled as their cards are traded (flat by the plan exit)
+        text = f"same day by the plan exit for {', '.join(same_day)}; other {text}"
     equity = stats.get("equity_horizon_sessions") or {}
     if equity:
         text += ", stock horizon " + " / ".join(f"{k.lower()} {v}" for k, v in equity.items()) + " sessions"
@@ -329,7 +332,7 @@ def main(argv: list[str] | None = None) -> int:
         from ideas.ideas.lifecycle import time_limit_sessions
         from ideas.ideas.params import load_params
         from backtest.core import engine, stats
-        from option_charges import load_costs
+        from option_charges import backtest_costs, load_costs
         from backtest.splits import load_validation
         root = _root(config)
         run_lock = single_run_lock(root)
@@ -362,6 +365,10 @@ def main(argv: list[str] | None = None) -> int:
         params = load_params()
         meta = {"costs_version": load_costs()["config_version"], "ideas_version": params["config_version"],
                 "horizon_sessions": (validation.get("labelling") or {}).get("horizon_sessions"),
+                # T-2735: each family's label horizon (option cards: same day by the plan exit) and the slippage basis
+                "label_horizons": {f: engine.label_horizon(f, validation.get("labelling") or {})
+                                   for f in (config.get("engine") or {}).get("families") or []},
+                "slippage_source": backtest_costs(load_costs())["slippage_source"],
                 # T-1581: the stock layer labels each idea over its own holding period (option layers: the line above)
                 "equity_horizon_sessions": {h: time_limit_sessions(h, params) for h in ("FLASH", "SHORT_TERM",
                                                                                         "INTRADAY")},

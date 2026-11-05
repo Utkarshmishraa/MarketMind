@@ -41,7 +41,7 @@ describe('quickContract: one clean contract shape from every opener', () => {
     expect(parseChartLink('?trade=O1')).toEqual({kind: 'trade', id: 'O1'});
     expect(parseChartLink('?symbol=NIFTY26O2025000CE&exchange=NFO')).toEqual({kind: 'stock', symbol: 'NIFTY26O2025000CE', exchange: 'NFO'});
     expect(parseChartLink('?symbol=NIFTY')).toEqual({kind: 'index', symbol: 'NIFTY'});
-    expect(parseChartLink('?symbol=RELIANCE&at=2026-10-23T10:00:00Z')).toBeNull();   // a replay link (parseReplayLink's)
+    expect(parseChartLink('?symbol=RELIANCE&at=2026-10-23T10:00:00Z')).toBeNull();   // a replay link (the alert link's, lib/alert-chart-link.js)
     expect(parseChartLink('')).toBeNull();
     // the option keeps its exchange on the Charts page, so its candles resolve (no CAS freeze on a premium)
     expect(resolveView({kind: 'stock', symbol: 'NIFTY26O2025000CE', exchange: 'NFO'}, [])).toMatchObject({chartSymbol: 'NIFTY26O2025000CE', exchange: 'NFO', freezeKind: null});
@@ -81,7 +81,7 @@ describe('what the quick view shows', () => {
     const old = quickLtp({position: null, facts: {ltp: 120.5, ltpAt: NOW - 7 * 60_000, ltpSource: 'option chain snapshot'}});
     expect(old.source).toBe('option chain snapshot');
     expect(ltpFreshness(old, {nowMs: NOW, staleSeconds: 120})).toMatchObject({chip: 'STALE · 7 min', state: 'stale'});
-    expect(ltpFreshness(old, {nowMs: NOW, staleSeconds: 120, closed: true}).chip).toMatch(/^Closed/);
+    expect(ltpFreshness(old, {nowMs: NOW, staleSeconds: 120, closed: true})).toMatchObject({chip: '', state: 'closed'});   // owner 5 Nov: the time and "Closed" only in the top bar
     const candle = quickLtp({lastCandle: {time: sec('11:55:00'), close: 101.5}, historySource: 'kite'});
     expect(candle).toMatchObject({value: 101.5, source: 'last 5-minute candle close · kite', at: sec('12:00:00') * 1000});
     expect(quickLtp({tick: {ltp: 7.1, at: sec('12:02:59')}, facts: {ltp: 1}}).source).toBe('live · Kite stream');

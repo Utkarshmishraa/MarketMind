@@ -143,7 +143,8 @@ describe('the core is loadable by the Desk as plain static ES modules', () => {
     // T-2115: - layout-cards.js and card-scroll.js (retired); T-2114: + viewer-prefs.js (folds and card order; storage passed in)
     // T-1928: + intl-cache.js (the one kept-formatter cache); T-1098: + empty-words.js (the one empty/waiting wording)
     // T-2603: + size.js (the one size format: storage stores and service memory; imports its sibling money.js)
-    expect(files.sort()).toEqual(['age.js', 'backtest-status.js', 'breakpoint.js', 'empty-words.js', 'fact-format.js', 'intl-cache.js', 'kpi-state.js', 'money.js', 'nifty-plan.js', 'plain-words.js', 'rail.js', 'same-data.js', 'size.js', 'ticker.js', 'viewer-prefs.js']);
+    // T-2642 Part 8: + provenance.js (the one provenance vocabulary, no import)
+    expect(files.sort()).toEqual(['age.js', 'backtest-status.js', 'breakpoint.js', 'empty-words.js', 'fact-format.js', 'intl-cache.js', 'kpi-state.js', 'money.js', 'nifty-plan.js', 'plain-words.js', 'provenance.js', 'rail.js', 'same-data.js', 'size.js', 'ticker.js', 'viewer-prefs.js']);
     for (const f of files) {
       const src = readFileSync(join(CORE, f), 'utf8');
       // the one import form a static Desk page can load: a sibling file of this folder by its relative path
@@ -168,7 +169,7 @@ describe('ageChip (T-1445)', () => {
     expect(coarseDuration(59)).toBe('1 min');
   });
   it('closed and unknown', () => {
-    expect(ageChip({asOf: Date.parse('2026-10-23T15:30:00+05:30'), now: Date.parse('2026-10-23T18:00:00+05:30'), closed: true}).chip).toBe('Closed · 15:30');
+    expect(ageChip({asOf: Date.parse('2026-10-23T15:30:00+05:30'), now: Date.parse('2026-10-23T18:00:00+05:30'), closed: true})).toMatchObject({chip: '', state: 'closed', exact: 'updated 15:30:00'});   // owner 5 Nov 02:06: the top bar says the time
     expect(ageChip({asOf: null, now}).chip).toBe('No data');
   });
 });

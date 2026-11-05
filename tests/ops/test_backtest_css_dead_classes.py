@@ -1,5 +1,5 @@
 """T-1787 / T-2491: every class in the Backtest screens' CSS module is used by a component that imports it (as
-<alias>.<name>). T-2491 retired Backtest.module.css and PaperLedger.module.css: Idea families, Paper, Outside calls, Day
+<alias>.<name>). T-2491 retired Backtest.module.css and PaperLedger.module.css: Idea families, Paper, Day
 review, Test a day and Tuning share BacktestScreens.module.css (one visual language), so a class a redesign leaves
 behind fails here. Old file: .stamp and .paperRows were left from removed views."""
 import re

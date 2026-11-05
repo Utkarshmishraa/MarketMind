@@ -428,8 +428,30 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --
   in the jobs container (`--regime-source daily` = the rows' own daily trend, fast; `--since <YYYY-MM-DD>` = a fresh
   holdout; `--format json`). Before the jobs image carries the module, pipe it in (PowerShell, nothing is copied):
   `Get-Content -Raw core\backtest\core\regime_report.py | docker exec -i marketmind-prod-jobs sh -c "cd /opt/mia && python - --out /tmp/t2246" > regime_report.md`
-- About 20 minutes with 3 workers. Editing the ideas / strategies / costs / validation / risk / backtest config or
-  `core/backtest/core/gate_store.py` makes the results stale until this rebuild.
+- About 20 minutes with 3 workers. Editing the ideas / strategies / costs / validation / risk / backtest config,
+  `core/config/paper_ledger.yaml` (T-2735: the backtest's slippage) or `core/backtest/core/gate_store.py` makes the
+  results stale until this rebuild.
+- T-2735 IV benchmark (modelled vs recorded premiums of the REAL_OPTION trades, old constant IV vs `iv_model`,
+  read-only on the cache): `python -m backtest.tools.iv_benchmark --trades <trades.jsonl> --root <data root> --out <file.json>`.
+  T-2736 pre-registered study (development folds; `--holdout` scores the holdout ONCE per pre-registration):
+  `python -m backtest.tools.preregistered_study --prereg backtest/studies/t2736_preregistration.json --trades NAME=FILE ... --out <dir>`.
+  Off-market only; for a run against the live cache use a throwaway container with the replay-data volume mounted `:ro`.
+- T-2645 coverage report (per symbol x store x interval: first/last bar, sessions vs the shared.session calendar, gap
+  ranges, duplicate / invalid bars, short sessions, split/bonus adjustment check, provenance; read-only, no Kite):
+  `python -m backtest.tools.coverage_report --root <data root> --out <dir> --day <YYYY-MM-DD>` (writes
+  `<day>-backtest-coverage.txt` + `.json`; about 40 minutes for the whole cache; off-market only). The nightly volume
+  copy `local-data/volume-backup/<day>/replay-data/data` is a safe `--root` (Windows `.venv-win` python, `PYTHONPATH=core`).
+  T-2799: the merged rows are what the replay reads after the one candle check (`data_quality.split_valid`) and the
+  series-start cut (`data.listing_start`); their `dropped` / `pre-list` columns count what the read path removed.
+  T-2799 / T-2800 tests: `backtest/tests/test_t2799_night_cache_validity.py backtest/tests/test_t2800_past_special_sessions.py`
+  (core, WSL, as the Tests section).
+- T-2770 strategy matrix by timeframe (the research loop's matrix part once, every slice, live families included;
+  writes `<out>/<timeframe>/strategy_matrix_card.json` + `matrix_night.json`, registers nothing):
+  `python -m ideas.research_loop matrix --session <YYYY-MM-DD> --out <dir> [--max-minutes 600]`. In a throwaway jobs
+  container COPY the checkout into the container first (`cp -r /repo/core /repo/deploy /repo/scripts /tmp/repo/`, then
+  `cd /tmp/repo/core`): run straight from a Windows bind mount it is ~10x slower (9p reads), and without `scripts/`
+  the change freeze reads as held all day (every slice STOPPED_FREEZE). Nightly it is the `research_loop` job's
+  `--matrix-minutes` step.
 - Owner-only approval commands (T-1152 / T-1263; never run by a job or an agent), in the jobs container
   (`cd /opt/mia && python -m ...`): `backtest.core.certify approve FAMILY SIDE --ref REFERENCE` binds the approval
   to one evidence manifest (code, settings, dataset, cost model; a later change HOLDs it as MANIFEST_MISMATCH);
@@ -444,6 +466,20 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --job budget_report --force-session <YYYY-MM-DD>"
 # Tests (WSL)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t491_budget_report.py'
+```
+
+## Tomorrow's watchlist (T-2771: RESEARCH list for the next session from the stored closes, read-only inputs, no Kite call)
+
+```powershell
+# One-off right after a deploy (no list yet for the next session): build it from the newest stored close (e.g. Wed 4 Nov
+# -> the list for Thu 5 Nov). Idempotent: an existing list is kept; --force rebuilds; --session YYYY-MM-DD picks the close
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m ideas.tomorrow_watchlist build"
+# What the premarket plan will serve (Morning brief, Desk before 09:15, Dashboard); the GIFT NIFTY gap is added at read time
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m ideas.tomorrow_watchlist show"
+# The after-close job (batches.yaml tomorrow_watchlist, after outcome_records): fired record of that session's list + the next list
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --job tomorrow_watchlist --force-session <YYYY-MM-DD>"
+# Tests (WSL; Vitest of the card: "One client unit-test file" bullet, tests/t2771-tomorrow-watchlist.test.jsx)
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t2771_tomorrow_watchlist.py'
 ```
 
 ## Jobs-owned volume (T-1640: jobs writes only jobs-state; ideas and market-data read it read-only)
@@ -469,8 +505,7 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
   [--tracker-url U | --no-tracker | --trades-file F] [--from-outcomes] [--allow-missing-bars] [--json OUT]`. DEFERRED
   (not a failure) while the session's paper-ledger run or archived 1-minute bars are missing. A live check runs it on
   read-only copies (sqlite3 backup API) in `/dev/shm`, never on the live files.
-- Read: `GET /api/ideas/alert-review/board?weeks=1` (Desk Review > "Alert flaws & tuning"). Desk test:
-  `core/web/tests/e2e/t1601-react-desk-context-review.spec.ts` (targeted Playwright runner).
+- Read: `GET /api/ideas/alert-review/board?weeks=1` (Desk Review > "Alert flaws & tuning").
 
 ## Test a day (T-1383 sandbox: the live idea lanes over one recorded session, SIMULATED, no Kite / network / orders)
 

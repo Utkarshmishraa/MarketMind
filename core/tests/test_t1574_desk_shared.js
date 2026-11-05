@@ -46,9 +46,9 @@ test('withCaseDetail merges only the evidence keys of GET /inbox/{id}; list fiel
   assert.equal(merged.status, row.src.status, 'the list field is not overwritten by the detail');
 });
 
-test('deskKpiFacts (T-2507): Ready, Not takeable now, Alerts today, Favoured side (the page adds Room today), with their age and reason', () => {
+test('deskKpiFacts (T-2507): Ready, Being tested on paper, Alerts today, Favoured side (the page adds Room today), with their age and reason', () => {
   const k = M.deskKpiFacts(desk, {monitor: src.monitor, riskDay: src.riskDay, watch: src.watch, at: {monitor: T0, riskDay: T0, watch: T0}, err: {}}, T0);
-  assert.deepEqual(k.map(x => [x.id, x.label]), [['decide', 'Ready'], ['watch', 'Not takeable now'], ['alerts', 'Alerts today'], ['nifty', 'Favoured side']]);
+  assert.deepEqual(k.map(x => [x.id, x.label]), [['decide', 'Ready - verified'], ['watch', 'Being tested on paper'], ['alerts', 'Alerts today'], ['nifty', 'Favoured side']]);
   assert.ok(!k.some(x => ['open', 'losses', 'daynet'].includes(x.id)), 'open trades, losses in a row and the day net are Trades facts');
   const down = M.deskKpiFacts(desk, {monitorError: 'HTTP 503', at: {}, err: {riskDay: 'x'}}, T0);
   assert.match(down[0].reason, /ideas service not answering \(HTTP 503\)/);

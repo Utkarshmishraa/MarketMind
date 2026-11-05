@@ -99,7 +99,9 @@ def test_day_net_after_the_close_is_the_same_figure_labelled_market_closed(setup
     evening = tracker.positions(at(23, 10), "all")["day"]["day_net"]   # 17:40 UTC, still 28 Oct in IST
     assert evening["value"] == live["value"] and evening["value"] is not None
     assert evening["state"] == "MARKET_CLOSED" and evening["stale"] is False
-    assert evening["label"].startswith("Closed · 28 Oct · last price")
+    # T-2791: the label is the session; the prices' basis and their (read) time are apart, for the tooltip
+    assert evening["label"] == "Closed · 28 Oct" and evening["price_basis"] == "Wed 28 Oct close"
+    assert evening["price_time"].startswith("read ")
 
 
 def test_after_midnight_ist_but_before_midnight_utc_the_closed_session_is_served_never_relabelled_as_today(setup):

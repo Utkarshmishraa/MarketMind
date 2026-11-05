@@ -14,15 +14,17 @@ import math
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
-import yaml
 
 VALIDATION_PATH = Path(__file__).resolve().parents[1] / "config" / "validation.yaml"
 SPLIT_RULE = "chronological_embargo_drop_calibration_v2"   # T-2349: calibration dropped from both sets
 
 
 def load_validation(path: Path | None = None) -> dict[str, Any]:
-    with open(Path(path or VALIDATION_PATH), encoding="utf-8") as handle:
-        return yaml.safe_load(handle) or {}
+    """config/validation.yaml, read every call and parsed once per file content (config_cache, an own copy per caller;
+    T-1515 / T-2790: the evidence fingerprint reads it once per list read)."""
+    from config_cache import parse_yaml
+    source = Path(path or VALIDATION_PATH)
+    return parse_yaml(source.read_bytes(), str(source)) or {}
 
 
 def _sorted_unique(sessions: Iterable[Any]) -> list[Any]:

@@ -5,11 +5,8 @@ import sqlite3
 import threading
 
 import pytest
-from fastapi.testclient import TestClient
 
-from ideas.api import create_app
 from ideas.inbox import Inbox
-from ideas.tests.test_runtime import make_settings
 
 
 def _inbox(tmp_path, test=False, status="PENDING_APPROVAL"):
@@ -121,21 +118,3 @@ def test_migration_is_idempotent_and_adds_the_column_to_a_legacy_table(tmp_path)
     inbox.initialize()
     assert inbox.get("old")["status"] == "APPROVED" and inbox.get("old")["decision_snapshot"] is None
 
-
-def test_api_approval_stores_the_snapshot_that_matches_the_response(tmp_path):
-    settings = make_settings(tmp_path / "o.sqlite3", insight=False)
-    event = {"event_id": "trade-9:TARGET_1_HIT", "event_type": "TARGET_1_HIT", "mode": "PAPER", "underlying": "NIFTY",
-             "provider_symbol": "NFO:NIFTY26OCT25000CE", "event_timestamp": "2026-10-01T06:00:00+00:00",
-             "setup": {"entry": 100, "target_1": 120}, "entry": 100, "stop": 90, "targets": [120, 130]}
-    with TestClient(create_app(settings)) as client:
-        assert client.post("/api/ideas/inbox/events", json=event).json()["inbox_status"] == "PENDING_APPROVAL"
-        approved = client.post(f"/api/ideas/inbox/{event['event_id']}/approve").json()
-        stored = client.get("/api/ideas/inbox", params={"limit": 50}).json()["items"]
-        again = client.post(f"/api/ideas/inbox/{event['event_id']}/approve")
-        missing = client.post("/api/ideas/inbox/nope/approve")
-    row = next(i for i in stored if i["event_id"] == event["event_id"])
-    snap = approved["decision_snapshot"]
-    assert approved["status"] == "APPROVED" and snap == row["decision_snapshot"]
-    assert snap["levels"]["entry"] == 100 and snap["levels"]["stop"] == 90 and snap["levels"]["targets"] == [120, 130]
-    assert snap["risk_gate"]["verdict"] == "N/A" and snap["card"]["message"] == approved["message"]
-    assert again.status_code == 409 and missing.status_code == 404

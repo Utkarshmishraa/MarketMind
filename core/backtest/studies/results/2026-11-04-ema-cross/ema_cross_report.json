@@ -1,0 +1,6533 @@
+{
+  "label": "RESEARCH \u00b7 MODELLED option premium (Black-Scholes, VIX_PATH IV) \u00b7 development sessions only \u00b7 UNPROVEN",
+  "rules": {
+    "stop_atr": 1.0,
+    "target_r": 2.0,
+    "entry_from": "09:20",
+    "entry_until": "14:30",
+    "exit_by": "15:15",
+    "min_days_to_expiry": 2,
+    "slippage_source": "paper_ledger.yaml paper_costs/2 (0.9 % of premium per side)"
+  },
+  "windows": {
+    "development": [
+      "2016-10-18",
+      "2024-04-24",
+      1864
+    ],
+    "range": [
+      "2016-10-18",
+      "2024-04-24"
+    ],
+    "holdout_from": "2024-04-29",
+    "embargo": 2,
+    "selection": [
+      "2016-10-18",
+      "2021-12-31",
+      1292
+    ],
+    "oos": [
+      "2022-01-03",
+      "2024-04-24",
+      572
+    ]
+  },
+  "variants": {
+    "NIFTY 50|5m|CE|EMA9/20|NONE": {
+      "selection": {
+        "trades": 985,
+        "sessions": 985,
+        "win_rate": 0.3137,
+        "breakeven_win_rate": 0.5275,
+        "avg_win_r": 1.4509,
+        "avg_loss_r": -1.6195,
+        "mean_net_r": -0.6563,
+        "total_net_r": -646.43,
+        "mean_net_r_ci95": [
+          -0.75,
+          -0.5617
+        ],
+        "net_rupees_total": -235155,
+        "net_rupees_mean": -239,
+        "profit_factor": 0.508,
+        "max_drawdown_rupees": 239222,
+        "longest_losing_streak": 20,
+        "holding_minutes_median": 25.0,
+        "cost_per_trade_rupees": 234.2,
+        "cost_per_trade_r": 0.6033,
+        "mfe_r_mean": 1.076,
+        "mae_r_mean": 0.817,
+        "underlying_gross_r_mean": -0.0531,
+        "outcomes": {
+          "TARGET": 308,
+          "STOP": 671,
+          "TIME": 6
+        }
+      },
+      "oos": {
+        "trades": 444,
+        "sessions": 444,
+        "win_rate": 0.3041,
+        "breakeven_win_rate": 0.4737,
+        "avg_win_r": 1.6193,
+        "avg_loss_r": -1.4574,
+        "mean_net_r": -0.5219,
+        "total_net_r": -231.74,
+        "mean_net_r_ci95": [
+          -0.6548,
+          -0.393
+        ],
+        "net_rupees_total": -97741,
+        "net_rupees_mean": -220,
+        "profit_factor": 0.527,
+        "max_drawdown_rupees": 105945,
+        "longest_losing_streak": 20,
+        "holding_minutes_median": 25.0,
+        "cost_per_trade_rupees": 188.0,
+        "cost_per_trade_r": 0.4381,
+        "mfe_r_mean": 1.039,
+        "mae_r_mean": 0.824,
+        "underlying_gross_r_mean": -0.0846,
+        "outcomes": {
+          "TARGET": 134,
+          "STOP": 306,
+          "TIME": 4
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 436,
+          "mean_net_r": -0.7298
+        },
+        "TREND_DOWN": {
+          "n": 175,
+          "mean_net_r": -0.2353
+        },
+        "TREND_UP": {
+          "n": 374,
+          "mean_net_r": -0.7676
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 45,
+          "mean_net_r": -0.9163
+        },
+        "2017": {
+          "n": 193,
+          "mean_net_r": -0.9273
+        },
+        "2018": {
+          "n": 184,
+          "mean_net_r": -0.7161
+        },
+        "2019": {
+          "n": 183,
+          "mean_net_r": -0.5179
+        },
+        "2020": {
+          "n": 185,
+          "mean_net_r": -0.6216
+        },
+        "2021": {
+          "n": 195,
+          "mean_net_r": -0.4343
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.9273
+    },
+    "NIFTY 50|5m|CE|EMA9/20|TREND": {
+      "selection": {
+        "trades": 793,
+        "sessions": 793,
+        "win_rate": 0.3127,
+        "breakeven_win_rate": 0.5305,
+        "avg_win_r": 1.4279,
+        "avg_loss_r": -1.6134,
+        "mean_net_r": -0.6623,
+        "total_net_r": -525.18,
+        "mean_net_r_ci95": [
+          -0.7652,
+          -0.562
+        ],
+        "net_rupees_total": -186815,
+        "net_rupees_mean": -236,
+        "profit_factor": 0.507,
+        "max_drawdown_rupees": 192052,
+        "longest_losing_streak": 17,
+        "holding_minutes_median": 25.0,
+        "cost_per_trade_rupees": 233.2,
+        "cost_per_trade_r": 0.606,
+        "mfe_r_mean": 1.068,
+        "mae_r_mean": 0.817,
+        "underlying_gross_r_mean": -0.0541,
+        "outcomes": {
+          "TARGET": 246,
+          "STOP": 539,
+          "TIME": 8
+        }
+      },
+      "oos": {
+        "trades": 342,
+        "sessions": 342,
+        "win_rate": 0.2982,
+        "breakeven_win_rate": 0.4752,
+        "avg_win_r": 1.6078,
+        "avg_loss_r": -1.456,
+        "mean_net_r": -0.5423,
+        "total_net_r": -185.46,
+        "mean_net_r_ci95": [
+          -0.6946,
+          -0.3874
+        ],
+        "net_rupees_total": -75206,
+        "net_rupees_mean": -220,
+        "profit_factor": 0.526,
+        "max_drawdown_rupees": 84624,
+        "longest_losing_streak": 16,
+        "holding_minutes_median": 25.0,
+        "cost_per_trade_rupees": 186.3,
+        "cost_per_trade_r": 0.435,
+        "mfe_r_mean": 1.046,
+        "mae_r_mean": 0.826,
+        "underlying_gross_r_mean": -0.1053,
+        "outcomes": {
+          "TARGET": 100,
+          "STOP": 237,
+          "TIME": 5
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 346,
+          "mean_net_r": -0.762
+        },
+        "TREND_DOWN": {
+          "n": 132,
+          "mean_net_r": -0.1925
+        },
+        "TREND_UP": {
+          "n": 315,
+          "mean_net_r": -0.7496
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 29,
+          "mean_net_r": -0.8344
+        },
+        "2017": {
+          "n": 160,
+          "mean_net_r": -0.9336
+        },
+        "2018": {
+          "n": 140,
+          "mean_net_r": -0.6446
+        },
+        "2019": {
+          "n": 154,
+          "mean_net_r": -0.5216
+        },
+        "2020": {
+          "n": 151,
+          "mean_net_r": -0.6822
+        },
+        "2021": {
+          "n": 159,
+          "mean_net_r": -0.4907
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.9336
+    },
+    "NIFTY 50|5m|CE|EMA9/20|MOMENTUM": {
+      "selection": {
+        "trades": 764,
+        "sessions": 764,
+        "win_rate": 0.2958,
+        "breakeven_win_rate": 0.5326,
+        "avg_win_r": 1.4165,
+        "avg_loss_r": -1.6139,
+        "mean_net_r": -0.7174,
+        "total_net_r": -548.13,
+        "mean_net_r_ci95": [
+          -0.8189,
+          -0.6162
+        ],
+        "net_rupees_total": -212049,
+        "net_rupees_mean": -278,
+        "profit_factor": 0.441,
+        "max_drawdown_rupees": 213299,
+        "longest_losing_streak": 19,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 233.5,
+        "cost_per_trade_r": 0.6126,
+        "mfe_r_mean": 1.02,
+        "mae_r_mean": 0.832,
+        "underlying_gross_r_mean": -0.1048,
+        "outcomes": {
+          "TARGET": 224,
+          "STOP": 532,
+          "TIME": 8
+        }
+      },
+      "oos": {
+        "trades": 328,
+        "sessions": 328,
+        "win_rate": 0.3201,
+        "breakeven_win_rate": 0.4723,
+        "avg_win_r": 1.638,
+        "avg_loss_r": -1.466,
+        "mean_net_r": -0.4723,
+        "total_net_r": -154.92,
+        "mean_net_r_ci95": [
+          -0.6331,
+          -0.3094
+        ],
+        "net_rupees_total": -57802,
+        "net_rupees_mean": -176,
+        "profit_factor": 0.606,
+        "max_drawdown_rupees": 66707,
+        "longest_losing_streak": 18,
+        "holding_minutes_median": 25.0,
+        "cost_per_trade_rupees": 187.5,
+        "cost_per_trade_r": 0.435,
+        "mfe_r_mean": 1.061,
+        "mae_r_mean": 0.815,
+        "underlying_gross_r_mean": -0.0416,
+        "outcomes": {
+          "TARGET": 103,
+          "STOP": 222,
+          "TIME": 3
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 356,
+          "mean_net_r": -0.7926
+        },
+        "TREND_DOWN": {
+          "n": 128,
+          "mean_net_r": -0.3625
+        },
+        "TREND_UP": {
+          "n": 280,
+          "mean_net_r": -0.7842
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 29,
+          "mean_net_r": -0.842
+        },
+        "2017": {
+          "n": 149,
+          "mean_net_r": -0.8857
+        },
+        "2018": {
+          "n": 145,
+          "mean_net_r": -0.6944
+        },
+        "2019": {
+          "n": 143,
+          "mean_net_r": -0.6189
+        },
+        "2020": {
+          "n": 148,
+          "mean_net_r": -0.751
+        },
+        "2021": {
+          "n": 150,
+          "mean_net_r": -0.6094
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.8857
+    },
+    "NIFTY 50|5m|CE|EMA9/20|REGIME": {
+      "selection": {
+        "trades": 374,
+        "sessions": 374,
+        "win_rate": 0.2914,
+        "breakeven_win_rate": 0.5457,
+        "avg_win_r": 1.3711,
+        "avg_loss_r": -1.6473,
+        "mean_net_r": -0.7676,
+        "total_net_r": -287.08,
+        "mean_net_r_ci95": [
+          -0.912,
+          -0.6199
+        ],
+        "net_rupees_total": -109778,
+        "net_rupees_mean": -294,
+        "profit_factor": 0.375,
+        "max_drawdown_rupees": 109778,
+        "longest_losing_streak": 13,
+        "holding_minutes_median": 25.0,
+        "cost_per_trade_rupees": 222.1,
+        "cost_per_trade_r": 0.6327,
+        "mfe_r_mean": 1.077,
+        "mae_r_mean": 0.834,
+        "underlying_gross_r_mean": -0.1235,
+        "outcomes": {
+          "TARGET": 108,
+          "STOP": 263,
+          "TIME": 3
+        }
+      },
+      "oos": {
+        "trades": 154,
+        "sessions": 154,
+        "win_rate": 0.2922,
+        "breakeven_win_rate": 0.4933,
+        "avg_win_r": 1.532,
+        "avg_loss_r": -1.4913,
+        "mean_net_r": -0.6079,
+        "total_net_r": -93.61,
+        "mean_net_r_ci95": [
+          -0.8194,
+          -0.3759
+        ],
+        "net_rupees_total": -39718,
+        "net_rupees_mean": -258,
+        "profit_factor": 0.402,
+        "max_drawdown_rupees": 41209,
+        "longest_losing_streak": 12,
+        "holding_minutes_median": 25.0,
+        "cost_per_trade_rupees": 178.5,
+        "cost_per_trade_r": 0.4794,
+        "mfe_r_mean": 1.013,
+        "mae_r_mean": 0.837,
+        "underlying_gross_r_mean": -0.12,
+        "outcomes": {
+          "TARGET": 45,
+          "STOP": 108,
+          "TIME": 1
+        }
+      },
+      "by_regime_selection": {
+        "TREND_UP": {
+          "n": 374,
+          "mean_net_r": -0.7676
+        }
+      },
+      "walk_forward_years": {
+        "2017": {
+          "n": 117,
+          "mean_net_r": -1.0113
+        },
+        "2018": {
+          "n": 41,
+          "mean_net_r": -0.8306
+        },
+        "2019": {
+          "n": 70,
+          "mean_net_r": -0.6859
+        },
+        "2020": {
+          "n": 75,
+          "mean_net_r": -0.6797
+        },
+        "2021": {
+          "n": 71,
+          "mean_net_r": -0.5031
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -1.0113
+    },
+    "NIFTY 50|5m|CE|EMA9/21|NONE": {
+      "selection": {
+        "trades": 975,
+        "sessions": 975,
+        "win_rate": 0.3179,
+        "breakeven_win_rate": 0.5288,
+        "avg_win_r": 1.4376,
+        "avg_loss_r": -1.6132,
+        "mean_net_r": -0.6432,
+        "total_net_r": -627.1,
+        "mean_net_r_ci95": [
+          -0.7331,
+          -0.5526
+        ],
+        "net_rupees_total": -237147,
+        "net_rupees_mean": -243,
+        "profit_factor": 0.496,
+        "max_drawdown_rupees": 238898,
+        "longest_losing_streak": 20,
+        "holding_minutes_median": 25.0,
+        "cost_per_trade_rupees": 233.2,
+        "cost_per_trade_r": 0.6052,
+        "mfe_r_mean": 1.074,
+        "mae_r_mean": 0.815,
+        "underlying_gross_r_mean": -0.039,
+        "outcomes": {
+          "TARGET": 309,
+          "STOP": 659,
+          "TIME": 7
+        }
+      },
+      "oos": {
+        "trades": 436,
+        "sessions": 436,
+        "win_rate": 0.3028,
+        "breakeven_win_rate": 0.4749,
+        "avg_win_r": 1.6169,
+        "avg_loss_r": -1.4625,
+        "mean_net_r": -0.5302,
+        "total_net_r": -231.17,
+        "mean_net_r_ci95": [
+          -0.661,
+          -0.4016
+        ],
+        "net_rupees_total": -97795,
+        "net_rupees_mean": -224,
+        "profit_factor": 0.517,
+        "max_drawdown_rupees": 102251,
+        "longest_losing_streak": 11,
+        "holding_minutes_median": 25.0,
+        "cost_per_trade_rupees": 187.5,
+        "cost_per_trade_r": 0.4369,
+        "mfe_r_mean": 1.042,
+        "mae_r_mean": 0.831,
+        "underlying_gross_r_mean": -0.0924,
+        "outcomes": {
+          "TARGET": 130,
+          "STOP": 301,
+          "TIME": 5
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 433,
+          "mean_net_r": -0.7108
+        },
+        "TREND_DOWN": {
+          "n": 170,
+          "mean_net_r": -0.2016
+        },
+        "TREND_UP": {
+          "n": 372,
+          "mean_net_r": -0.7662
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 45,
+          "mean_net_r": -0.7746
+        },
+        "2017": {
+          "n": 192,
+          "mean_net_r": -0.9403
+        },
+        "2018": {
+          "n": 181,
+          "mean_net_r": -0.6897
+        },
+        "2019": {
+          "n": 181,
+          "mean_net_r": -0.4539
+        },
+        "2020": {
+          "n": 180,
+          "mean_net_r": -0.6403
+        },
+        "2021": {
+          "n": 196,
+          "mean_net_r": -0.4564
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.9403
+    },
+    "NIFTY 50|5m|CE|EMA9/21|TREND": {
+      "selection": {
+        "trades": 797,
+        "sessions": 797,
+        "win_rate": 0.3162,
+        "breakeven_win_rate": 0.5312,
+        "avg_win_r": 1.4173,
+        "avg_loss_r": -1.6058,
+        "mean_net_r": -0.6499,
+        "total_net_r": -517.99,
+        "mean_net_r_ci95": [
+          -0.7476,
+          -0.5463
+        ],
+        "net_rupees_total": -191673,
+        "net_rupees_mean": -240,
+        "profit_factor": 0.497,
+        "max_drawdown_rupees": 194855,
+        "longest_losing_streak": 17,
+        "holding_minutes_median": 25.0,
+        "cost_per_trade_rupees": 232.7,
+        "cost_per_trade_r": 0.6064,
+        "mfe_r_mean": 1.063,
+        "mae_r_mean": 0.812,
+        "underlying_gross_r_mean": -0.0422,
+        "outcomes": {
+          "TARGET": 250,
+          "STOP": 538,
+          "TIME": 9
+        }
+      },
+      "oos": {
+        "trades": 345,
+        "sessions": 345,
+        "win_rate": 0.2986,
+        "breakeven_win_rate": 0.4763,
+        "avg_win_r": 1.6084,
+        "avg_loss_r": -1.4629,
+        "mean_net_r": -0.546,
+        "total_net_r": -188.35,
+        "mean_net_r_ci95": [
+          -0.6987,
+          -0.3925
+        ],
+        "net_rupees_total": -76385,
+        "net_rupees_mean": -221,
+        "profit_factor": 0.521,
+        "max_drawdown_rupees": 83082,
+        "longest_losing_streak": 9,
+        "holding_minutes_median": 25.0,
+        "cost_per_trade_rupees": 186.1,
+        "cost_per_trade_r": 0.4348,
+        "mfe_r_mean": 1.046,
+        "mae_r_mean": 0.83,
+        "underlying_gross_r_mean": -0.1095,
+        "outcomes": {
+          "TARGET": 100,
+          "STOP": 239,
+          "TIME": 6
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 350,
+          "mean_net_r": -0.7438
+        },
+        "TREND_DOWN": {
+          "n": 132,
+          "mean_net_r": -0.185
+        },
+        "TREND_UP": {
+          "n": 315,
+          "mean_net_r": -0.7405
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 30,
+          "mean_net_r": -0.6273
+        },
+        "2017": {
+          "n": 160,
+          "mean_net_r": -0.8901
+        },
+        "2018": {
+          "n": 140,
+          "mean_net_r": -0.6933
+        },
+        "2019": {
+          "n": 155,
+          "mean_net_r": -0.4972
+        },
+        "2020": {
+          "n": 149,
+          "mean_net_r": -0.6784
+        },
+        "2021": {
+          "n": 163,
+          "mean_net_r": -0.5003
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.8901
+    },
+    "NIFTY 50|5m|CE|EMA9/21|MOMENTUM": {
+      "selection": {
+        "trades": 760,
+        "sessions": 760,
+        "win_rate": 0.3,
+        "breakeven_win_rate": 0.5331,
+        "avg_win_r": 1.4064,
+        "avg_loss_r": -1.6059,
+        "mean_net_r": -0.7022,
+        "total_net_r": -533.69,
+        "mean_net_r_ci95": [
+          -0.8024,
+          -0.5945
+        ],
+        "net_rupees_total": -213812,
+        "net_rupees_mean": -281,
+        "profit_factor": 0.435,
+        "max_drawdown_rupees": 215918,
+        "longest_losing_streak": 18,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 234.4,
+        "cost_per_trade_r": 0.6105,
+        "mfe_r_mean": 1.018,
+        "mae_r_mean": 0.829,
+        "underlying_gross_r_mean": -0.0922,
+        "outcomes": {
+          "TARGET": 226,
+          "STOP": 526,
+          "TIME": 8
+        }
+      },
+      "oos": {
+        "trades": 333,
+        "sessions": 333,
+        "win_rate": 0.3303,
+        "breakeven_win_rate": 0.4757,
+        "avg_win_r": 1.6117,
+        "avg_loss_r": -1.4626,
+        "mean_net_r": -0.447,
+        "total_net_r": -148.87,
+        "mean_net_r_ci95": [
+          -0.5975,
+          -0.2888
+        ],
+        "net_rupees_total": -57426,
+        "net_rupees_mean": -172,
+        "profit_factor": 0.61,
+        "max_drawdown_rupees": 65917,
+        "longest_losing_streak": 9,
+        "holding_minutes_median": 25.0,
+        "cost_per_trade_rupees": 186.9,
+        "cost_per_trade_r": 0.431,
+        "mfe_r_mean": 1.075,
+        "mae_r_mean": 0.817,
+        "underlying_gross_r_mean": -0.0199,
+        "outcomes": {
+          "TARGET": 106,
+          "STOP": 222,
+          "TIME": 5
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 352,
+          "mean_net_r": -0.7769
+        },
+        "TREND_DOWN": {
+          "n": 126,
+          "mean_net_r": -0.2596
+        },
+        "TREND_UP": {
+          "n": 282,
+          "mean_net_r": -0.8067
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 30,
+          "mean_net_r": -0.5493
+        },
+        "2017": {
+          "n": 148,
+          "mean_net_r": -0.8678
+        },
+        "2018": {
+          "n": 147,
+          "mean_net_r": -0.7119
+        },
+        "2019": {
+          "n": 141,
+          "mean_net_r": -0.67
+        },
+        "2020": {
+          "n": 150,
+          "mean_net_r": -0.6905
+        },
+        "2021": {
+          "n": 144,
+          "mean_net_r": -0.5979
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.8678
+    },
+    "NIFTY 50|5m|CE|EMA9/21|REGIME": {
+      "selection": {
+        "trades": 372,
+        "sessions": 372,
+        "win_rate": 0.2903,
+        "breakeven_win_rate": 0.5442,
+        "avg_win_r": 1.3756,
+        "avg_loss_r": -1.6424,
+        "mean_net_r": -0.7662,
+        "total_net_r": -285.03,
+        "mean_net_r_ci95": [
+          -0.907,
+          -0.6284
+        ],
+        "net_rupees_total": -106285,
+        "net_rupees_mean": -286,
+        "profit_factor": 0.387,
+        "max_drawdown_rupees": 106285,
+        "longest_losing_streak": 13,
+        "holding_minutes_median": 25.0,
+        "cost_per_trade_rupees": 221.9,
+        "cost_per_trade_r": 0.6326,
+        "mfe_r_mean": 1.064,
+        "mae_r_mean": 0.831,
+        "underlying_gross_r_mean": -0.1236,
+        "outcomes": {
+          "TARGET": 107,
+          "STOP": 261,
+          "TIME": 4
+        }
+      },
+      "oos": {
+        "trades": 151,
+        "sessions": 151,
+        "win_rate": 0.2914,
+        "breakeven_win_rate": 0.4883,
+        "avg_win_r": 1.5761,
+        "avg_loss_r": -1.5042,
+        "mean_net_r": -0.6066,
+        "total_net_r": -91.6,
+        "mean_net_r_ci95": [
+          -0.8303,
+          -0.3751
+        ],
+        "net_rupees_total": -36936,
+        "net_rupees_mean": -245,
+        "profit_factor": 0.43,
+        "max_drawdown_rupees": 38472,
+        "longest_losing_streak": 12,
+        "holding_minutes_median": 25.0,
+        "cost_per_trade_rupees": 178.9,
+        "cost_per_trade_r": 0.4758,
+        "mfe_r_mean": 1.028,
+        "mae_r_mean": 0.842,
+        "underlying_gross_r_mean": -0.1224,
+        "outcomes": {
+          "TARGET": 44,
+          "STOP": 106,
+          "TIME": 1
+        }
+      },
+      "by_regime_selection": {
+        "TREND_UP": {
+          "n": 372,
+          "mean_net_r": -0.7662
+        }
+      },
+      "walk_forward_years": {
+        "2017": {
+          "n": 117,
+          "mean_net_r": -1.0245
+        },
+        "2018": {
+          "n": 41,
+          "mean_net_r": -0.7559
+        },
+        "2019": {
+          "n": 69,
+          "mean_net_r": -0.7232
+        },
+        "2020": {
+          "n": 74,
+          "mean_net_r": -0.6629
+        },
+        "2021": {
+          "n": 71,
+          "mean_net_r": -0.4961
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -1.0245
+    },
+    "NIFTY 50|5m|PE|EMA9/20|NONE": {
+      "selection": {
+        "trades": 1010,
+        "sessions": 1010,
+        "win_rate": 0.3644,
+        "breakeven_win_rate": 0.5086,
+        "avg_win_r": 1.5067,
+        "avg_loss_r": -1.5592,
+        "mean_net_r": -0.4421,
+        "total_net_r": -446.51,
+        "mean_net_r_ci95": [
+          -0.5337,
+          -0.3452
+        ],
+        "net_rupees_total": -156110,
+        "net_rupees_mean": -155,
+        "profit_factor": 0.634,
+        "max_drawdown_rupees": 158882,
+        "longest_losing_streak": 14,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 206.9,
+        "cost_per_trade_r": 0.5549,
+        "mfe_r_mean": 1.121,
+        "mae_r_mean": 0.791,
+        "underlying_gross_r_mean": 0.094,
+        "outcomes": {
+          "TARGET": 367,
+          "STOP": 640,
+          "TIME": 3
+        }
+      },
+      "oos": {
+        "trades": 451,
+        "sessions": 451,
+        "win_rate": 0.3304,
+        "breakeven_win_rate": 0.4581,
+        "avg_win_r": 1.6917,
+        "avg_loss_r": -1.43,
+        "mean_net_r": -0.3987,
+        "total_net_r": -179.81,
+        "mean_net_r_ci95": [
+          -0.5294,
+          -0.2597
+        ],
+        "net_rupees_total": -64044,
+        "net_rupees_mean": -142,
+        "profit_factor": 0.663,
+        "max_drawdown_rupees": 65295,
+        "longest_losing_streak": 12,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 173.3,
+        "cost_per_trade_r": 0.4123,
+        "mfe_r_mean": 1.09,
+        "mae_r_mean": 0.792,
+        "underlying_gross_r_mean": -0.0057,
+        "outcomes": {
+          "TARGET": 149,
+          "STOP": 301,
+          "TIME": 1
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 448,
+          "mean_net_r": -0.4412
+        },
+        "TREND_DOWN": {
+          "n": 165,
+          "mean_net_r": -0.2269
+        },
+        "TREND_UP": {
+          "n": 397,
+          "mean_net_r": -0.5326
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 39,
+          "mean_net_r": -0.6234
+        },
+        "2017": {
+          "n": 200,
+          "mean_net_r": -0.729
+        },
+        "2018": {
+          "n": 189,
+          "mean_net_r": -0.4082
+        },
+        "2019": {
+          "n": 185,
+          "mean_net_r": -0.4045
+        },
+        "2020": {
+          "n": 202,
+          "mean_net_r": -0.2449
+        },
+        "2021": {
+          "n": 195,
+          "mean_net_r": -0.3843
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.729
+    },
+    "NIFTY 50|5m|PE|EMA9/20|TREND": {
+      "selection": {
+        "trades": 742,
+        "sessions": 742,
+        "win_rate": 0.3787,
+        "breakeven_win_rate": 0.4994,
+        "avg_win_r": 1.5355,
+        "avg_loss_r": -1.5316,
+        "mean_net_r": -0.3701,
+        "total_net_r": -274.58,
+        "mean_net_r_ci95": [
+          -0.4753,
+          -0.2598
+        ],
+        "net_rupees_total": -100030,
+        "net_rupees_mean": -135,
+        "profit_factor": 0.685,
+        "max_drawdown_rupees": 103934,
+        "longest_losing_streak": 9,
+        "holding_minutes_median": 15.0,
+        "cost_per_trade_rupees": 208.6,
+        "cost_per_trade_r": 0.5291,
+        "mfe_r_mean": 1.157,
+        "mae_r_mean": 0.787,
+        "underlying_gross_r_mean": 0.1358,
+        "outcomes": {
+          "TARGET": 280,
+          "STOP": 460,
+          "TIME": 2
+        }
+      },
+      "oos": {
+        "trades": 339,
+        "sessions": 339,
+        "win_rate": 0.3451,
+        "breakeven_win_rate": 0.4517,
+        "avg_win_r": 1.6958,
+        "avg_loss_r": -1.397,
+        "mean_net_r": -0.3296,
+        "total_net_r": -111.72,
+        "mean_net_r_ci95": [
+          -0.4922,
+          -0.1684
+        ],
+        "net_rupees_total": -43068,
+        "net_rupees_mean": -127,
+        "profit_factor": 0.707,
+        "max_drawdown_rupees": 52349,
+        "longest_losing_streak": 14,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 175.0,
+        "cost_per_trade_r": 0.3887,
+        "mfe_r_mean": 1.114,
+        "mae_r_mean": 0.784,
+        "underlying_gross_r_mean": 0.0354,
+        "outcomes": {
+          "TARGET": 117,
+          "STOP": 222,
+          "TIME": 0
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 333,
+          "mean_net_r": -0.3336
+        },
+        "TREND_DOWN": {
+          "n": 125,
+          "mean_net_r": -0.1607
+        },
+        "TREND_UP": {
+          "n": 284,
+          "mean_net_r": -0.5049
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 34,
+          "mean_net_r": -0.639
+        },
+        "2017": {
+          "n": 139,
+          "mean_net_r": -0.6888
+        },
+        "2018": {
+          "n": 143,
+          "mean_net_r": -0.3533
+        },
+        "2019": {
+          "n": 146,
+          "mean_net_r": -0.3016
+        },
+        "2020": {
+          "n": 146,
+          "mean_net_r": -0.1286
+        },
+        "2021": {
+          "n": 134,
+          "mean_net_r": -0.3269
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.6888
+    },
+    "NIFTY 50|5m|PE|EMA9/20|MOMENTUM": {
+      "selection": {
+        "trades": 776,
+        "sessions": 776,
+        "win_rate": 0.3634,
+        "breakeven_win_rate": 0.5078,
+        "avg_win_r": 1.5056,
+        "avg_loss_r": -1.5535,
+        "mean_net_r": -0.4418,
+        "total_net_r": -342.82,
+        "mean_net_r_ci95": [
+          -0.5468,
+          -0.334
+        ],
+        "net_rupees_total": -128549,
+        "net_rupees_mean": -166,
+        "profit_factor": 0.611,
+        "max_drawdown_rupees": 131851,
+        "longest_losing_streak": 13,
+        "holding_minutes_median": 15.0,
+        "cost_per_trade_rupees": 209.5,
+        "cost_per_trade_r": 0.5528,
+        "mfe_r_mean": 1.123,
+        "mae_r_mean": 0.793,
+        "underlying_gross_r_mean": 0.091,
+        "outcomes": {
+          "TARGET": 281,
+          "STOP": 493,
+          "TIME": 2
+        }
+      },
+      "oos": {
+        "trades": 346,
+        "sessions": 346,
+        "win_rate": 0.3468,
+        "breakeven_win_rate": 0.4586,
+        "avg_win_r": 1.6751,
+        "avg_loss_r": -1.4188,
+        "mean_net_r": -0.3458,
+        "total_net_r": -119.64,
+        "mean_net_r_ci95": [
+          -0.5015,
+          -0.1853
+        ],
+        "net_rupees_total": -40815,
+        "net_rupees_mean": -118,
+        "profit_factor": 0.713,
+        "max_drawdown_rupees": 49305,
+        "longest_losing_streak": 14,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 174.0,
+        "cost_per_trade_r": 0.4091,
+        "mfe_r_mean": 1.113,
+        "mae_r_mean": 0.789,
+        "underlying_gross_r_mean": 0.0405,
+        "outcomes": {
+          "TARGET": 120,
+          "STOP": 226,
+          "TIME": 0
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 346,
+          "mean_net_r": -0.4292
+        },
+        "TREND_DOWN": {
+          "n": 120,
+          "mean_net_r": -0.282
+        },
+        "TREND_UP": {
+          "n": 310,
+          "mean_net_r": -0.5177
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 29,
+          "mean_net_r": -0.6109
+        },
+        "2017": {
+          "n": 145,
+          "mean_net_r": -0.7737
+        },
+        "2018": {
+          "n": 147,
+          "mean_net_r": -0.4562
+        },
+        "2019": {
+          "n": 146,
+          "mean_net_r": -0.418
+        },
+        "2020": {
+          "n": 162,
+          "mean_net_r": -0.1778
+        },
+        "2021": {
+          "n": 147,
+          "mean_net_r": -0.3811
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.7737
+    },
+    "NIFTY 50|5m|PE|EMA9/20|REGIME": {
+      "selection": {
+        "trades": 165,
+        "sessions": 165,
+        "win_rate": 0.4121,
+        "breakeven_win_rate": 0.4848,
+        "avg_win_r": 1.6077,
+        "avg_loss_r": -1.513,
+        "mean_net_r": -0.2269,
+        "total_net_r": -37.43,
+        "mean_net_r_ci95": [
+          -0.47,
+          0.0038
+        ],
+        "net_rupees_total": -8411,
+        "net_rupees_mean": -51,
+        "profit_factor": 0.893,
+        "max_drawdown_rupees": 13866,
+        "longest_losing_streak": 9,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 225.5,
+        "cost_per_trade_r": 0.5016,
+        "mfe_r_mean": 1.24,
+        "mae_r_mean": 0.755,
+        "underlying_gross_r_mean": 0.2364,
+        "outcomes": {
+          "TARGET": 68,
+          "STOP": 97,
+          "TIME": 0
+        }
+      },
+      "oos": {
+        "trades": 103,
+        "sessions": 103,
+        "win_rate": 0.3592,
+        "breakeven_win_rate": 0.4466,
+        "avg_win_r": 1.7416,
+        "avg_loss_r": -1.4056,
+        "mean_net_r": -0.2751,
+        "total_net_r": -28.33,
+        "mean_net_r_ci95": [
+          -0.5773,
+          0.0084
+        ],
+        "net_rupees_total": -9068,
+        "net_rupees_mean": -88,
+        "profit_factor": 0.804,
+        "max_drawdown_rupees": 14816,
+        "longest_losing_streak": 9,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 184.4,
+        "cost_per_trade_r": 0.3836,
+        "mfe_r_mean": 1.131,
+        "mae_r_mean": 0.763,
+        "underlying_gross_r_mean": 0.0777,
+        "outcomes": {
+          "TARGET": 37,
+          "STOP": 66,
+          "TIME": 0
+        }
+      },
+      "by_regime_selection": {
+        "TREND_DOWN": {
+          "n": 165,
+          "mean_net_r": -0.2269
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 24,
+          "mean_net_r": -0.4029
+        },
+        "2017": {
+          "n": 18,
+          "mean_net_r": -1.1001
+        },
+        "2018": {
+          "n": 50,
+          "mean_net_r": -0.1279
+        },
+        "2019": {
+          "n": 30,
+          "mean_net_r": 0.0678
+        },
+        "2020": {
+          "n": 19,
+          "mean_net_r": 0.183
+        },
+        "2021": {
+          "n": 24,
+          "mean_net_r": -0.2949
+        }
+      },
+      "positive_years": 0.333,
+      "worst_year": -1.1001
+    },
+    "NIFTY 50|5m|PE|EMA9/21|NONE": {
+      "selection": {
+        "trades": 994,
+        "sessions": 994,
+        "win_rate": 0.3612,
+        "breakeven_win_rate": 0.5082,
+        "avg_win_r": 1.5095,
+        "avg_loss_r": -1.5601,
+        "mean_net_r": -0.4514,
+        "total_net_r": -448.72,
+        "mean_net_r_ci95": [
+          -0.5459,
+          -0.3563
+        ],
+        "net_rupees_total": -151275,
+        "net_rupees_mean": -152,
+        "profit_factor": 0.64,
+        "max_drawdown_rupees": 154492,
+        "longest_losing_streak": 16,
+        "holding_minutes_median": 15.0,
+        "cost_per_trade_rupees": 207.0,
+        "cost_per_trade_r": 0.5545,
+        "mfe_r_mean": 1.109,
+        "mae_r_mean": 0.796,
+        "underlying_gross_r_mean": 0.0844,
+        "outcomes": {
+          "TARGET": 358,
+          "STOP": 633,
+          "TIME": 3
+        }
+      },
+      "oos": {
+        "trades": 442,
+        "sessions": 442,
+        "win_rate": 0.3348,
+        "breakeven_win_rate": 0.4593,
+        "avg_win_r": 1.6837,
+        "avg_loss_r": -1.43,
+        "mean_net_r": -0.3874,
+        "total_net_r": -171.23,
+        "mean_net_r_ci95": [
+          -0.52,
+          -0.2494
+        ],
+        "net_rupees_total": -60861,
+        "net_rupees_mean": -138,
+        "profit_factor": 0.671,
+        "max_drawdown_rupees": 66103,
+        "longest_losing_streak": 12,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 173.1,
+        "cost_per_trade_r": 0.4114,
+        "mfe_r_mean": 1.108,
+        "mae_r_mean": 0.795,
+        "underlying_gross_r_mean": 0.0045,
+        "outcomes": {
+          "TARGET": 148,
+          "STOP": 294,
+          "TIME": 0
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 442,
+          "mean_net_r": -0.441
+        },
+        "TREND_DOWN": {
+          "n": 158,
+          "mean_net_r": -0.166
+        },
+        "TREND_UP": {
+          "n": 394,
+          "mean_net_r": -0.5776
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 37,
+          "mean_net_r": -0.5888
+        },
+        "2017": {
+          "n": 198,
+          "mean_net_r": -0.7602
+        },
+        "2018": {
+          "n": 185,
+          "mean_net_r": -0.474
+        },
+        "2019": {
+          "n": 183,
+          "mean_net_r": -0.4195
+        },
+        "2020": {
+          "n": 198,
+          "mean_net_r": -0.2331
+        },
+        "2021": {
+          "n": 193,
+          "mean_net_r": -0.3409
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.7602
+    },
+    "NIFTY 50|5m|PE|EMA9/21|TREND": {
+      "selection": {
+        "trades": 750,
+        "sessions": 750,
+        "win_rate": 0.3813,
+        "breakeven_win_rate": 0.4997,
+        "avg_win_r": 1.5335,
+        "avg_loss_r": -1.5318,
+        "mean_net_r": -0.3629,
+        "total_net_r": -272.16,
+        "mean_net_r_ci95": [
+          -0.468,
+          -0.2558
+        ],
+        "net_rupees_total": -101559,
+        "net_rupees_mean": -135,
+        "profit_factor": 0.683,
+        "max_drawdown_rupees": 106222,
+        "longest_losing_streak": 9,
+        "holding_minutes_median": 15.0,
+        "cost_per_trade_rupees": 208.9,
+        "cost_per_trade_r": 0.5296,
+        "mfe_r_mean": 1.15,
+        "mae_r_mean": 0.787,
+        "underlying_gross_r_mean": 0.1437,
+        "outcomes": {
+          "TARGET": 285,
+          "STOP": 463,
+          "TIME": 2
+        }
+      },
+      "oos": {
+        "trades": 339,
+        "sessions": 339,
+        "win_rate": 0.3304,
+        "breakeven_win_rate": 0.4501,
+        "avg_win_r": 1.7009,
+        "avg_loss_r": -1.3924,
+        "mean_net_r": -0.3704,
+        "total_net_r": -125.57,
+        "mean_net_r_ci95": [
+          -0.5277,
+          -0.2157
+        ],
+        "net_rupees_total": -49418,
+        "net_rupees_mean": -146,
+        "profit_factor": 0.669,
+        "max_drawdown_rupees": 57254,
+        "longest_losing_streak": 14,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 174.2,
+        "cost_per_trade_r": 0.3872,
+        "mfe_r_mean": 1.097,
+        "mae_r_mean": 0.794,
+        "underlying_gross_r_mean": -0.0052,
+        "outcomes": {
+          "TARGET": 112,
+          "STOP": 226,
+          "TIME": 1
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 335,
+          "mean_net_r": -0.3028
+        },
+        "TREND_DOWN": {
+          "n": 121,
+          "mean_net_r": -0.1198
+        },
+        "TREND_UP": {
+          "n": 294,
+          "mean_net_r": -0.5314
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 32,
+          "mean_net_r": -0.504
+        },
+        "2017": {
+          "n": 141,
+          "mean_net_r": -0.6982
+        },
+        "2018": {
+          "n": 143,
+          "mean_net_r": -0.3679
+        },
+        "2019": {
+          "n": 145,
+          "mean_net_r": -0.2863
+        },
+        "2020": {
+          "n": 151,
+          "mean_net_r": -0.1515
+        },
+        "2021": {
+          "n": 138,
+          "mean_net_r": -0.2942
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.6982
+    },
+    "NIFTY 50|5m|PE|EMA9/21|MOMENTUM": {
+      "selection": {
+        "trades": 788,
+        "sessions": 788,
+        "win_rate": 0.3655,
+        "breakeven_win_rate": 0.5083,
+        "avg_win_r": 1.4995,
+        "avg_loss_r": -1.5504,
+        "mean_net_r": -0.4357,
+        "total_net_r": -343.33,
+        "mean_net_r_ci95": [
+          -0.5329,
+          -0.3264
+        ],
+        "net_rupees_total": -132197,
+        "net_rupees_mean": -168,
+        "profit_factor": 0.605,
+        "max_drawdown_rupees": 137895,
+        "longest_losing_streak": 13,
+        "holding_minutes_median": 15.0,
+        "cost_per_trade_rupees": 209.3,
+        "cost_per_trade_r": 0.5533,
+        "mfe_r_mean": 1.113,
+        "mae_r_mean": 0.792,
+        "underlying_gross_r_mean": 0.0978,
+        "outcomes": {
+          "TARGET": 287,
+          "STOP": 498,
+          "TIME": 3
+        }
+      },
+      "oos": {
+        "trades": 349,
+        "sessions": 349,
+        "win_rate": 0.3381,
+        "breakeven_win_rate": 0.4566,
+        "avg_win_r": 1.6815,
+        "avg_loss_r": -1.4129,
+        "mean_net_r": -0.3667,
+        "total_net_r": -127.98,
+        "mean_net_r_ci95": [
+          -0.5067,
+          -0.2091
+        ],
+        "net_rupees_total": -44459,
+        "net_rupees_mean": -127,
+        "profit_factor": 0.693,
+        "max_drawdown_rupees": 53895,
+        "longest_losing_streak": 15,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 173.8,
+        "cost_per_trade_r": 0.4072,
+        "mfe_r_mean": 1.102,
+        "mae_r_mean": 0.793,
+        "underlying_gross_r_mean": 0.0179,
+        "outcomes": {
+          "TARGET": 118,
+          "STOP": 230,
+          "TIME": 1
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 354,
+          "mean_net_r": -0.3874
+        },
+        "TREND_DOWN": {
+          "n": 121,
+          "mean_net_r": -0.2721
+        },
+        "TREND_UP": {
+          "n": 313,
+          "mean_net_r": -0.5535
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 29,
+          "mean_net_r": -0.6063
+        },
+        "2017": {
+          "n": 146,
+          "mean_net_r": -0.7435
+        },
+        "2018": {
+          "n": 150,
+          "mean_net_r": -0.4666
+        },
+        "2019": {
+          "n": 150,
+          "mean_net_r": -0.426
+        },
+        "2020": {
+          "n": 166,
+          "mean_net_r": -0.2233
+        },
+        "2021": {
+          "n": 147,
+          "mean_net_r": -0.3146
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.7435
+    },
+    "NIFTY 50|5m|PE|EMA9/21|REGIME": {
+      "selection": {
+        "trades": 158,
+        "sessions": 158,
+        "win_rate": 0.4304,
+        "breakeven_win_rate": 0.4837,
+        "avg_win_r": 1.6072,
+        "avg_loss_r": -1.5059,
+        "mean_net_r": -0.166,
+        "total_net_r": -26.23,
+        "mean_net_r_ci95": [
+          -0.4036,
+          0.0724
+        ],
+        "net_rupees_total": -227,
+        "net_rupees_mean": -1,
+        "profit_factor": 0.997,
+        "max_drawdown_rupees": 14235,
+        "longest_losing_streak": 7,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 226.8,
+        "cost_per_trade_r": 0.4975,
+        "mfe_r_mean": 1.247,
+        "mae_r_mean": 0.762,
+        "underlying_gross_r_mean": 0.2911,
+        "outcomes": {
+          "TARGET": 68,
+          "STOP": 90,
+          "TIME": 0
+        }
+      },
+      "oos": {
+        "trades": 101,
+        "sessions": 101,
+        "win_rate": 0.3762,
+        "breakeven_win_rate": 0.4474,
+        "avg_win_r": 1.7415,
+        "avg_loss_r": -1.4098,
+        "mean_net_r": -0.2242,
+        "total_net_r": -22.64,
+        "mean_net_r_ci95": [
+          -0.5186,
+          0.0794
+        ],
+        "net_rupees_total": -5614,
+        "net_rupees_mean": -56,
+        "profit_factor": 0.872,
+        "max_drawdown_rupees": 13102,
+        "longest_losing_streak": 9,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 183.6,
+        "cost_per_trade_r": 0.3858,
+        "mfe_r_mean": 1.189,
+        "mae_r_mean": 0.771,
+        "underlying_gross_r_mean": 0.1287,
+        "outcomes": {
+          "TARGET": 38,
+          "STOP": 63,
+          "TIME": 0
+        }
+      },
+      "by_regime_selection": {
+        "TREND_DOWN": {
+          "n": 158,
+          "mean_net_r": -0.166
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 22,
+          "mean_net_r": -0.3186
+        },
+        "2017": {
+          "n": 16,
+          "mean_net_r": -0.9824
+        },
+        "2018": {
+          "n": 47,
+          "mean_net_r": -0.1684
+        },
+        "2019": {
+          "n": 31,
+          "mean_net_r": -0.0814
+        },
+        "2020": {
+          "n": 19,
+          "mean_net_r": 0.6707
+        },
+        "2021": {
+          "n": 23,
+          "mean_net_r": -0.2528
+        }
+      },
+      "positive_years": 0.167,
+      "worst_year": -0.9824
+    },
+    "NIFTY 50|15m|CE|EMA9/20|NONE": {
+      "selection": {
+        "trades": 382,
+        "sessions": 382,
+        "win_rate": 0.3979,
+        "breakeven_win_rate": 0.4577,
+        "avg_win_r": 1.4833,
+        "avg_loss_r": -1.2518,
+        "mean_net_r": -0.1634,
+        "total_net_r": -62.43,
+        "mean_net_r_ci95": [
+          -0.3042,
+          -0.02
+        ],
+        "net_rupees_total": -29549,
+        "net_rupees_mean": -77,
+        "profit_factor": 0.881,
+        "max_drawdown_rupees": 36390,
+        "longest_losing_streak": 9,
+        "holding_minutes_median": 75.0,
+        "cost_per_trade_rupees": 232.9,
+        "cost_per_trade_r": 0.3044,
+        "mfe_r_mean": 1.081,
+        "mae_r_mean": 0.739,
+        "underlying_gross_r_mean": 0.119,
+        "outcomes": {
+          "TARGET": 106,
+          "STOP": 208,
+          "TIME": 68
+        }
+      },
+      "oos": {
+        "trades": 190,
+        "sessions": 190,
+        "win_rate": 0.3737,
+        "breakeven_win_rate": 0.4278,
+        "avg_win_r": 1.5909,
+        "avg_loss_r": -1.1893,
+        "mean_net_r": -0.1504,
+        "total_net_r": -28.58,
+        "mean_net_r_ci95": [
+          -0.3461,
+          0.0493
+        ],
+        "net_rupees_total": -20412,
+        "net_rupees_mean": -107,
+        "profit_factor": 0.829,
+        "max_drawdown_rupees": 34358,
+        "longest_losing_streak": 9,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 187.6,
+        "cost_per_trade_r": 0.2313,
+        "mfe_r_mean": 1.014,
+        "mae_r_mean": 0.749,
+        "underlying_gross_r_mean": 0.0591,
+        "outcomes": {
+          "TARGET": 49,
+          "STOP": 108,
+          "TIME": 33
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 161,
+          "mean_net_r": -0.1628
+        },
+        "TREND_DOWN": {
+          "n": 83,
+          "mean_net_r": 0.0989
+        },
+        "TREND_UP": {
+          "n": 138,
+          "mean_net_r": -0.322
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 18,
+          "mean_net_r": 0.249
+        },
+        "2017": {
+          "n": 74,
+          "mean_net_r": -0.4111
+        },
+        "2018": {
+          "n": 72,
+          "mean_net_r": 0.021
+        },
+        "2019": {
+          "n": 79,
+          "mean_net_r": -0.1478
+        },
+        "2020": {
+          "n": 68,
+          "mean_net_r": -0.2149
+        },
+        "2021": {
+          "n": 71,
+          "mean_net_r": -0.1651
+        }
+      },
+      "positive_years": 0.333,
+      "worst_year": -0.4111
+    },
+    "NIFTY 50|15m|CE|EMA9/20|TREND": {
+      "selection": {
+        "trades": 310,
+        "sessions": 310,
+        "win_rate": 0.3968,
+        "breakeven_win_rate": 0.4666,
+        "avg_win_r": 1.4431,
+        "avg_loss_r": -1.2625,
+        "mean_net_r": -0.189,
+        "total_net_r": -58.58,
+        "mean_net_r_ci95": [
+          -0.3395,
+          -0.0241
+        ],
+        "net_rupees_total": -42562,
+        "net_rupees_mean": -137,
+        "profit_factor": 0.783,
+        "max_drawdown_rupees": 51013,
+        "longest_losing_streak": 8,
+        "holding_minutes_median": 75.0,
+        "cost_per_trade_rupees": 231.9,
+        "cost_per_trade_r": 0.315,
+        "mfe_r_mean": 1.07,
+        "mae_r_mean": 0.748,
+        "underlying_gross_r_mean": 0.1107,
+        "outcomes": {
+          "TARGET": 83,
+          "STOP": 169,
+          "TIME": 58
+        }
+      },
+      "oos": {
+        "trades": 148,
+        "sessions": 148,
+        "win_rate": 0.3851,
+        "breakeven_win_rate": 0.4196,
+        "avg_win_r": 1.6445,
+        "avg_loss_r": -1.1887,
+        "mean_net_r": -0.0975,
+        "total_net_r": -14.44,
+        "mean_net_r_ci95": [
+          -0.3309,
+          0.1231
+        ],
+        "net_rupees_total": -9784,
+        "net_rupees_mean": -66,
+        "profit_factor": 0.888,
+        "max_drawdown_rupees": 19714,
+        "longest_losing_streak": 8,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 187.3,
+        "cost_per_trade_r": 0.2415,
+        "mfe_r_mean": 1.045,
+        "mae_r_mean": 0.745,
+        "underlying_gross_r_mean": 0.1208,
+        "outcomes": {
+          "TARGET": 42,
+          "STOP": 82,
+          "TIME": 24
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 127,
+          "mean_net_r": -0.1819
+        },
+        "TREND_DOWN": {
+          "n": 58,
+          "mean_net_r": 0.1203
+        },
+        "TREND_UP": {
+          "n": 125,
+          "mean_net_r": -0.3397
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 13,
+          "mean_net_r": 0.1297
+        },
+        "2017": {
+          "n": 65,
+          "mean_net_r": -0.4715
+        },
+        "2018": {
+          "n": 56,
+          "mean_net_r": -0.0949
+        },
+        "2019": {
+          "n": 65,
+          "mean_net_r": 0.0236
+        },
+        "2020": {
+          "n": 51,
+          "mean_net_r": -0.2773
+        },
+        "2021": {
+          "n": 60,
+          "mean_net_r": -0.195
+        }
+      },
+      "positive_years": 0.333,
+      "worst_year": -0.4715
+    },
+    "NIFTY 50|15m|CE|EMA9/20|MOMENTUM": {
+      "selection": {
+        "trades": 273,
+        "sessions": 273,
+        "win_rate": 0.4029,
+        "breakeven_win_rate": 0.4635,
+        "avg_win_r": 1.4364,
+        "avg_loss_r": -1.2411,
+        "mean_net_r": -0.1622,
+        "total_net_r": -44.29,
+        "mean_net_r_ci95": [
+          -0.3259,
+          0.0053
+        ],
+        "net_rupees_total": -22909,
+        "net_rupees_mean": -84,
+        "profit_factor": 0.867,
+        "max_drawdown_rupees": 28221,
+        "longest_losing_streak": 8,
+        "holding_minutes_median": 75.0,
+        "cost_per_trade_rupees": 228.9,
+        "cost_per_trade_r": 0.3054,
+        "mfe_r_mean": 1.096,
+        "mae_r_mean": 0.738,
+        "underlying_gross_r_mean": 0.1244,
+        "outcomes": {
+          "TARGET": 72,
+          "STOP": 144,
+          "TIME": 57
+        }
+      },
+      "oos": {
+        "trades": 126,
+        "sessions": 126,
+        "win_rate": 0.3889,
+        "breakeven_win_rate": 0.4092,
+        "avg_win_r": 1.6788,
+        "avg_loss_r": -1.1629,
+        "mean_net_r": -0.0578,
+        "total_net_r": -7.28,
+        "mean_net_r_ci95": [
+          -0.3041,
+          0.2039
+        ],
+        "net_rupees_total": -4052,
+        "net_rupees_mean": -32,
+        "profit_factor": 0.948,
+        "max_drawdown_rupees": 23773,
+        "longest_losing_streak": 8,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 188.0,
+        "cost_per_trade_r": 0.2279,
+        "mfe_r_mean": 1.015,
+        "mae_r_mean": 0.747,
+        "underlying_gross_r_mean": 0.1348,
+        "outcomes": {
+          "TARGET": 35,
+          "STOP": 69,
+          "TIME": 22
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 109,
+          "mean_net_r": -0.1256
+        },
+        "TREND_DOWN": {
+          "n": 59,
+          "mean_net_r": 0.0853
+        },
+        "TREND_UP": {
+          "n": 105,
+          "mean_net_r": -0.3393
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 14,
+          "mean_net_r": 0.0707
+        },
+        "2017": {
+          "n": 55,
+          "mean_net_r": -0.4996
+        },
+        "2018": {
+          "n": 51,
+          "mean_net_r": 0.0776
+        },
+        "2019": {
+          "n": 60,
+          "mean_net_r": -0.079
+        },
+        "2020": {
+          "n": 47,
+          "mean_net_r": -0.0744
+        },
+        "2021": {
+          "n": 46,
+          "mean_net_r": -0.294
+        }
+      },
+      "positive_years": 0.333,
+      "worst_year": -0.4996
+    },
+    "NIFTY 50|15m|CE|EMA9/20|REGIME": {
+      "selection": {
+        "trades": 138,
+        "sessions": 138,
+        "win_rate": 0.3551,
+        "breakeven_win_rate": 0.4786,
+        "avg_win_r": 1.3588,
+        "avg_loss_r": -1.2473,
+        "mean_net_r": -0.322,
+        "total_net_r": -44.43,
+        "mean_net_r_ci95": [
+          -0.5389,
+          -0.1007
+        ],
+        "net_rupees_total": -28370,
+        "net_rupees_mean": -206,
+        "profit_factor": 0.66,
+        "max_drawdown_rupees": 28370,
+        "longest_losing_streak": 9,
+        "holding_minutes_median": 75.0,
+        "cost_per_trade_rupees": 216.1,
+        "cost_per_trade_r": 0.3136,
+        "mfe_r_mean": 0.997,
+        "mae_r_mean": 0.77,
+        "underlying_gross_r_mean": -0.0076,
+        "outcomes": {
+          "TARGET": 29,
+          "STOP": 80,
+          "TIME": 29
+        }
+      },
+      "oos": {
+        "trades": 54,
+        "sessions": 54,
+        "win_rate": 0.4074,
+        "breakeven_win_rate": 0.4417,
+        "avg_win_r": 1.5106,
+        "avg_loss_r": -1.1949,
+        "mean_net_r": -0.0927,
+        "total_net_r": -5.0,
+        "mean_net_r_ci95": [
+          -0.4822,
+          0.2839
+        ],
+        "net_rupees_total": -2527,
+        "net_rupees_mean": -47,
+        "profit_factor": 0.907,
+        "max_drawdown_rupees": 12633,
+        "longest_losing_streak": 7,
+        "holding_minutes_median": 75.0,
+        "cost_per_trade_rupees": 178.5,
+        "cost_per_trade_r": 0.2579,
+        "mfe_r_mean": 1.029,
+        "mae_r_mean": 0.747,
+        "underlying_gross_r_mean": 0.1589,
+        "outcomes": {
+          "TARGET": 14,
+          "STOP": 29,
+          "TIME": 11
+        }
+      },
+      "by_regime_selection": {
+        "TREND_UP": {
+          "n": 138,
+          "mean_net_r": -0.322
+        }
+      },
+      "walk_forward_years": {
+        "2017": {
+          "n": 42,
+          "mean_net_r": -0.6887
+        },
+        "2018": {
+          "n": 12,
+          "mean_net_r": 0.1417
+        },
+        "2019": {
+          "n": 33,
+          "mean_net_r": -0.2233
+        },
+        "2020": {
+          "n": 26,
+          "mean_net_r": -0.0095
+        },
+        "2021": {
+          "n": 25,
+          "mean_net_r": -0.3836
+        }
+      },
+      "positive_years": 0.2,
+      "worst_year": -0.6887
+    },
+    "NIFTY 50|15m|CE|EMA9/21|NONE": {
+      "selection": {
+        "trades": 373,
+        "sessions": 373,
+        "win_rate": 0.3995,
+        "breakeven_win_rate": 0.4595,
+        "avg_win_r": 1.4797,
+        "avg_loss_r": -1.2578,
+        "mean_net_r": -0.1642,
+        "total_net_r": -61.26,
+        "mean_net_r_ci95": [
+          -0.31,
+          -0.0196
+        ],
+        "net_rupees_total": -22440,
+        "net_rupees_mean": -60,
+        "profit_factor": 0.907,
+        "max_drawdown_rupees": 29872,
+        "longest_losing_streak": 9,
+        "holding_minutes_median": 75.0,
+        "cost_per_trade_rupees": 233.9,
+        "cost_per_trade_r": 0.3033,
+        "mfe_r_mean": 1.075,
+        "mae_r_mean": 0.745,
+        "underlying_gross_r_mean": 0.1163,
+        "outcomes": {
+          "TARGET": 102,
+          "STOP": 204,
+          "TIME": 67
+        }
+      },
+      "oos": {
+        "trades": 179,
+        "sessions": 179,
+        "win_rate": 0.3799,
+        "breakeven_win_rate": 0.4218,
+        "avg_win_r": 1.6327,
+        "avg_loss_r": -1.1912,
+        "mean_net_r": -0.1184,
+        "total_net_r": -21.2,
+        "mean_net_r_ci95": [
+          -0.3328,
+          0.0921
+        ],
+        "net_rupees_total": -16176,
+        "net_rupees_mean": -90,
+        "profit_factor": 0.855,
+        "max_drawdown_rupees": 27878,
+        "longest_losing_streak": 8,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 187.9,
+        "cost_per_trade_r": 0.2318,
+        "mfe_r_mean": 1.014,
+        "mae_r_mean": 0.758,
+        "underlying_gross_r_mean": 0.0895,
+        "outcomes": {
+          "TARGET": 48,
+          "STOP": 101,
+          "TIME": 30
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 152,
+          "mean_net_r": -0.1987
+        },
+        "TREND_DOWN": {
+          "n": 83,
+          "mean_net_r": 0.1583
+        },
+        "TREND_UP": {
+          "n": 138,
+          "mean_net_r": -0.3203
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 17,
+          "mean_net_r": 0.1831
+        },
+        "2017": {
+          "n": 75,
+          "mean_net_r": -0.4736
+        },
+        "2018": {
+          "n": 71,
+          "mean_net_r": 0.0481
+        },
+        "2019": {
+          "n": 75,
+          "mean_net_r": -0.1526
+        },
+        "2020": {
+          "n": 66,
+          "mean_net_r": -0.193
+        },
+        "2021": {
+          "n": 69,
+          "mean_net_r": -0.1173
+        }
+      },
+      "positive_years": 0.333,
+      "worst_year": -0.4736
+    },
+    "NIFTY 50|15m|CE|EMA9/21|TREND": {
+      "selection": {
+        "trades": 307,
+        "sessions": 307,
+        "win_rate": 0.3974,
+        "breakeven_win_rate": 0.4657,
+        "avg_win_r": 1.458,
+        "avg_loss_r": -1.271,
+        "mean_net_r": -0.1865,
+        "total_net_r": -57.25,
+        "mean_net_r_ci95": [
+          -0.3475,
+          -0.028
+        ],
+        "net_rupees_total": -21007,
+        "net_rupees_mean": -68,
+        "profit_factor": 0.891,
+        "max_drawdown_rupees": 30095,
+        "longest_losing_streak": 8,
+        "holding_minutes_median": 75.0,
+        "cost_per_trade_rupees": 233.6,
+        "cost_per_trade_r": 0.3127,
+        "mfe_r_mean": 1.063,
+        "mae_r_mean": 0.75,
+        "underlying_gross_r_mean": 0.1069,
+        "outcomes": {
+          "TARGET": 81,
+          "STOP": 169,
+          "TIME": 57
+        }
+      },
+      "oos": {
+        "trades": 144,
+        "sessions": 144,
+        "win_rate": 0.4028,
+        "breakeven_win_rate": 0.4117,
+        "avg_win_r": 1.7059,
+        "avg_loss_r": -1.1936,
+        "mean_net_r": -0.0258,
+        "total_net_r": -3.71,
+        "mean_net_r_ci95": [
+          -0.2665,
+          0.2288
+        ],
+        "net_rupees_total": -2291,
+        "net_rupees_mean": -16,
+        "profit_factor": 0.973,
+        "max_drawdown_rupees": 14550,
+        "longest_losing_streak": 6,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 189.6,
+        "cost_per_trade_r": 0.2412,
+        "mfe_r_mean": 1.061,
+        "mae_r_mean": 0.743,
+        "underlying_gross_r_mean": 0.1836,
+        "outcomes": {
+          "TARGET": 44,
+          "STOP": 78,
+          "TIME": 22
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 122,
+          "mean_net_r": -0.2134
+        },
+        "TREND_DOWN": {
+          "n": 57,
+          "mean_net_r": 0.2272
+        },
+        "TREND_UP": {
+          "n": 128,
+          "mean_net_r": -0.345
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 12,
+          "mean_net_r": 0.0253
+        },
+        "2017": {
+          "n": 67,
+          "mean_net_r": -0.555
+        },
+        "2018": {
+          "n": 55,
+          "mean_net_r": -0.0065
+        },
+        "2019": {
+          "n": 63,
+          "mean_net_r": -0.0341
+        },
+        "2020": {
+          "n": 51,
+          "mean_net_r": -0.1434
+        },
+        "2021": {
+          "n": 59,
+          "mean_net_r": -0.1789
+        }
+      },
+      "positive_years": 0.167,
+      "worst_year": -0.555
+    },
+    "NIFTY 50|15m|CE|EMA9/21|MOMENTUM": {
+      "selection": {
+        "trades": 273,
+        "sessions": 273,
+        "win_rate": 0.4103,
+        "breakeven_win_rate": 0.4638,
+        "avg_win_r": 1.4342,
+        "avg_loss_r": -1.2404,
+        "mean_net_r": -0.1431,
+        "total_net_r": -39.08,
+        "mean_net_r_ci95": [
+          -0.3041,
+          0.0268
+        ],
+        "net_rupees_total": -15716,
+        "net_rupees_mean": -58,
+        "profit_factor": 0.907,
+        "max_drawdown_rupees": 24447,
+        "longest_losing_streak": 8,
+        "holding_minutes_median": 75.0,
+        "cost_per_trade_rupees": 228.3,
+        "cost_per_trade_r": 0.3016,
+        "mfe_r_mean": 1.104,
+        "mae_r_mean": 0.739,
+        "underlying_gross_r_mean": 0.1393,
+        "outcomes": {
+          "TARGET": 72,
+          "STOP": 143,
+          "TIME": 58
+        }
+      },
+      "oos": {
+        "trades": 126,
+        "sessions": 126,
+        "win_rate": 0.4048,
+        "breakeven_win_rate": 0.4122,
+        "avg_win_r": 1.68,
+        "avg_loss_r": -1.178,
+        "mean_net_r": -0.0212,
+        "total_net_r": -2.67,
+        "mean_net_r_ci95": [
+          -0.2836,
+          0.2293
+        ],
+        "net_rupees_total": -420,
+        "net_rupees_mean": -3,
+        "profit_factor": 0.994,
+        "max_drawdown_rupees": 18422,
+        "longest_losing_streak": 8,
+        "holding_minutes_median": 67.5,
+        "cost_per_trade_rupees": 189.4,
+        "cost_per_trade_r": 0.23,
+        "mfe_r_mean": 1.032,
+        "mae_r_mean": 0.747,
+        "underlying_gross_r_mean": 0.1729,
+        "outcomes": {
+          "TARGET": 37,
+          "STOP": 68,
+          "TIME": 21
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 108,
+          "mean_net_r": -0.1377
+        },
+        "TREND_DOWN": {
+          "n": 62,
+          "mean_net_r": 0.1248
+        },
+        "TREND_UP": {
+          "n": 103,
+          "mean_net_r": -0.3101
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 16,
+          "mean_net_r": 0.1014
+        },
+        "2017": {
+          "n": 56,
+          "mean_net_r": -0.567
+        },
+        "2018": {
+          "n": 51,
+          "mean_net_r": 0.0978
+        },
+        "2019": {
+          "n": 57,
+          "mean_net_r": -0.0135
+        },
+        "2020": {
+          "n": 46,
+          "mean_net_r": 0.0069
+        },
+        "2021": {
+          "n": 47,
+          "mean_net_r": -0.287
+        }
+      },
+      "positive_years": 0.5,
+      "worst_year": -0.567
+    },
+    "NIFTY 50|15m|CE|EMA9/21|REGIME": {
+      "selection": {
+        "trades": 138,
+        "sessions": 138,
+        "win_rate": 0.3623,
+        "breakeven_win_rate": 0.4866,
+        "avg_win_r": 1.3235,
+        "avg_loss_r": -1.2543,
+        "mean_net_r": -0.3203,
+        "total_net_r": -44.2,
+        "mean_net_r_ci95": [
+          -0.5374,
+          -0.1063
+        ],
+        "net_rupees_total": -26578,
+        "net_rupees_mean": -193,
+        "profit_factor": 0.675,
+        "max_drawdown_rupees": 26724,
+        "longest_losing_streak": 8,
+        "holding_minutes_median": 75.0,
+        "cost_per_trade_rupees": 216.9,
+        "cost_per_trade_r": 0.3162,
+        "mfe_r_mean": 0.977,
+        "mae_r_mean": 0.773,
+        "underlying_gross_r_mean": -0.0034,
+        "outcomes": {
+          "TARGET": 28,
+          "STOP": 80,
+          "TIME": 30
+        }
+      },
+      "oos": {
+        "trades": 52,
+        "sessions": 52,
+        "win_rate": 0.4231,
+        "breakeven_win_rate": 0.4284,
+        "avg_win_r": 1.5811,
+        "avg_loss_r": -1.185,
+        "mean_net_r": -0.0147,
+        "total_net_r": -0.77,
+        "mean_net_r_ci95": [
+          -0.4071,
+          0.3908
+        ],
+        "net_rupees_total": 1035,
+        "net_rupees_mean": 20,
+        "profit_factor": 1.041,
+        "max_drawdown_rupees": 8729,
+        "longest_losing_streak": 4,
+        "holding_minutes_median": 67.5,
+        "cost_per_trade_rupees": 181.0,
+        "cost_per_trade_r": 0.2599,
+        "mfe_r_mean": 1.059,
+        "mae_r_mean": 0.737,
+        "underlying_gross_r_mean": 0.2307,
+        "outcomes": {
+          "TARGET": 14,
+          "STOP": 27,
+          "TIME": 11
+        }
+      },
+      "by_regime_selection": {
+        "TREND_UP": {
+          "n": 138,
+          "mean_net_r": -0.3203
+        }
+      },
+      "walk_forward_years": {
+        "2017": {
+          "n": 43,
+          "mean_net_r": -0.743
+        },
+        "2018": {
+          "n": 11,
+          "mean_net_r": 0.2891
+        },
+        "2019": {
+          "n": 33,
+          "mean_net_r": -0.2228
+        },
+        "2020": {
+          "n": 26,
+          "mean_net_r": -0.0333
+        },
+        "2021": {
+          "n": 25,
+          "mean_net_r": -0.2885
+        }
+      },
+      "positive_years": 0.2,
+      "worst_year": -0.743
+    },
+    "NIFTY 50|15m|PE|EMA9/20|NONE": {
+      "selection": {
+        "trades": 407,
+        "sessions": 407,
+        "win_rate": 0.3538,
+        "breakeven_win_rate": 0.4159,
+        "avg_win_r": 1.7558,
+        "avg_loss_r": -1.2499,
+        "mean_net_r": -0.1865,
+        "total_net_r": -75.9,
+        "mean_net_r_ci95": [
+          -0.3269,
+          -0.0371
+        ],
+        "net_rupees_total": -50965,
+        "net_rupees_mean": -125,
+        "profit_factor": 0.814,
+        "max_drawdown_rupees": 55037,
+        "longest_losing_streak": 12,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 209.0,
+        "cost_per_trade_r": 0.2861,
+        "mfe_r_mean": 1.088,
+        "mae_r_mean": 0.773,
+        "underlying_gross_r_mean": 0.064,
+        "outcomes": {
+          "TARGET": 129,
+          "STOP": 246,
+          "TIME": 32
+        }
+      },
+      "oos": {
+        "trades": 190,
+        "sessions": 190,
+        "win_rate": 0.3737,
+        "breakeven_win_rate": 0.4113,
+        "avg_win_r": 1.728,
+        "avg_loss_r": -1.2072,
+        "mean_net_r": -0.1103,
+        "total_net_r": -20.96,
+        "mean_net_r_ci95": [
+          -0.3213,
+          0.0987
+        ],
+        "net_rupees_total": -8541,
+        "net_rupees_mean": -45,
+        "profit_factor": 0.925,
+        "max_drawdown_rupees": 22302,
+        "longest_losing_streak": 10,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 176.0,
+        "cost_per_trade_r": 0.2244,
+        "mfe_r_mean": 1.068,
+        "mae_r_mean": 0.783,
+        "underlying_gross_r_mean": 0.0697,
+        "outcomes": {
+          "TARGET": 58,
+          "STOP": 111,
+          "TIME": 21
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 181,
+          "mean_net_r": -0.2386
+        },
+        "TREND_DOWN": {
+          "n": 65,
+          "mean_net_r": -0.0705
+        },
+        "TREND_UP": {
+          "n": 161,
+          "mean_net_r": -0.1747
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 10,
+          "mean_net_r": -0.6664
+        },
+        "2017": {
+          "n": 78,
+          "mean_net_r": -0.3114
+        },
+        "2018": {
+          "n": 80,
+          "mean_net_r": -0.2914
+        },
+        "2019": {
+          "n": 85,
+          "mean_net_r": -0.1271
+        },
+        "2020": {
+          "n": 79,
+          "mean_net_r": -0.1558
+        },
+        "2021": {
+          "n": 75,
+          "mean_net_r": 0.0198
+        }
+      },
+      "positive_years": 0.167,
+      "worst_year": -0.6664
+    },
+    "NIFTY 50|15m|PE|EMA9/20|TREND": {
+      "selection": {
+        "trades": 290,
+        "sessions": 290,
+        "win_rate": 0.3828,
+        "breakeven_win_rate": 0.4175,
+        "avg_win_r": 1.7792,
+        "avg_loss_r": -1.2752,
+        "mean_net_r": -0.1061,
+        "total_net_r": -30.77,
+        "mean_net_r_ci95": [
+          -0.2845,
+          0.0697
+        ],
+        "net_rupees_total": -15367,
+        "net_rupees_mean": -53,
+        "profit_factor": 0.922,
+        "max_drawdown_rupees": 26432,
+        "longest_losing_streak": 8,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 209.0,
+        "cost_per_trade_r": 0.2783,
+        "mfe_r_mean": 1.112,
+        "mae_r_mean": 0.768,
+        "underlying_gross_r_mean": 0.1275,
+        "outcomes": {
+          "TARGET": 100,
+          "STOP": 172,
+          "TIME": 18
+        }
+      },
+      "oos": {
+        "trades": 135,
+        "sessions": 135,
+        "win_rate": 0.3852,
+        "breakeven_win_rate": 0.3979,
+        "avg_win_r": 1.8372,
+        "avg_loss_r": -1.2142,
+        "mean_net_r": -0.0389,
+        "total_net_r": -5.25,
+        "mean_net_r_ci95": [
+          -0.2927,
+          0.2013
+        ],
+        "net_rupees_total": 3621,
+        "net_rupees_mean": 27,
+        "profit_factor": 1.044,
+        "max_drawdown_rupees": 15155,
+        "longest_losing_streak": 9,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 179.4,
+        "cost_per_trade_r": 0.2194,
+        "mfe_r_mean": 1.078,
+        "mae_r_mean": 0.791,
+        "underlying_gross_r_mean": 0.1237,
+        "outcomes": {
+          "TARGET": 45,
+          "STOP": 79,
+          "TIME": 11
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 130,
+          "mean_net_r": -0.1651
+        },
+        "TREND_DOWN": {
+          "n": 44,
+          "mean_net_r": 0.0123
+        },
+        "TREND_UP": {
+          "n": 116,
+          "mean_net_r": -0.085
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 8,
+          "mean_net_r": -0.8758
+        },
+        "2017": {
+          "n": 54,
+          "mean_net_r": -0.1743
+        },
+        "2018": {
+          "n": 54,
+          "mean_net_r": -0.2067
+        },
+        "2019": {
+          "n": 63,
+          "mean_net_r": -0.0465
+        },
+        "2020": {
+          "n": 60,
+          "mean_net_r": -0.0512
+        },
+        "2021": {
+          "n": 51,
+          "mean_net_r": 0.0552
+        }
+      },
+      "positive_years": 0.167,
+      "worst_year": -0.8758
+    },
+    "NIFTY 50|15m|PE|EMA9/20|MOMENTUM": {
+      "selection": {
+        "trades": 285,
+        "sessions": 285,
+        "win_rate": 0.3754,
+        "breakeven_win_rate": 0.413,
+        "avg_win_r": 1.7818,
+        "avg_loss_r": -1.2535,
+        "mean_net_r": -0.1139,
+        "total_net_r": -32.47,
+        "mean_net_r_ci95": [
+          -0.2794,
+          0.0685
+        ],
+        "net_rupees_total": -14633,
+        "net_rupees_mean": -51,
+        "profit_factor": 0.923,
+        "max_drawdown_rupees": 23640,
+        "longest_losing_streak": 9,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 209.6,
+        "cost_per_trade_r": 0.2783,
+        "mfe_r_mean": 1.14,
+        "mae_r_mean": 0.768,
+        "underlying_gross_r_mean": 0.1211,
+        "outcomes": {
+          "TARGET": 97,
+          "STOP": 167,
+          "TIME": 21
+        }
+      },
+      "oos": {
+        "trades": 132,
+        "sessions": 132,
+        "win_rate": 0.4091,
+        "breakeven_win_rate": 0.407,
+        "avg_win_r": 1.7651,
+        "avg_loss_r": -1.2113,
+        "mean_net_r": 0.0063,
+        "total_net_r": 0.83,
+        "mean_net_r_ci95": [
+          -0.2467,
+          0.2678
+        ],
+        "net_rupees_total": 6195,
+        "net_rupees_mean": 47,
+        "profit_factor": 1.082,
+        "max_drawdown_rupees": 11637,
+        "longest_losing_streak": 11,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 176.7,
+        "cost_per_trade_r": 0.2205,
+        "mfe_r_mean": 1.116,
+        "mae_r_mean": 0.782,
+        "underlying_gross_r_mean": 0.1675,
+        "outcomes": {
+          "TARGET": 44,
+          "STOP": 74,
+          "TIME": 14
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 128,
+          "mean_net_r": -0.1322
+        },
+        "TREND_DOWN": {
+          "n": 48,
+          "mean_net_r": -0.0423
+        },
+        "TREND_UP": {
+          "n": 109,
+          "mean_net_r": -0.1241
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 5,
+          "mean_net_r": -1.1324
+        },
+        "2017": {
+          "n": 52,
+          "mean_net_r": -0.1568
+        },
+        "2018": {
+          "n": 57,
+          "mean_net_r": -0.3151
+        },
+        "2019": {
+          "n": 60,
+          "mean_net_r": -0.075
+        },
+        "2020": {
+          "n": 58,
+          "mean_net_r": -0.0476
+        },
+        "2021": {
+          "n": 53,
+          "mean_net_r": 0.1237
+        }
+      },
+      "positive_years": 0.167,
+      "worst_year": -1.1324
+    },
+    "NIFTY 50|15m|PE|EMA9/20|REGIME": {
+      "selection": {
+        "trades": 65,
+        "sessions": 65,
+        "win_rate": 0.3692,
+        "breakeven_win_rate": 0.393,
+        "avg_win_r": 1.7987,
+        "avg_loss_r": -1.1647,
+        "mean_net_r": -0.0705,
+        "total_net_r": -4.58,
+        "mean_net_r_ci95": [
+          -0.4043,
+          0.2781
+        ],
+        "net_rupees_total": -2649,
+        "net_rupees_mean": -41,
+        "profit_factor": 0.956,
+        "max_drawdown_rupees": 24344,
+        "longest_losing_streak": 4,
+        "holding_minutes_median": 75.0,
+        "cost_per_trade_rupees": 252.1,
+        "cost_per_trade_r": 0.2391,
+        "mfe_r_mean": 1.109,
+        "mae_r_mean": 0.768,
+        "underlying_gross_r_mean": 0.1095,
+        "outcomes": {
+          "TARGET": 20,
+          "STOP": 37,
+          "TIME": 8
+        }
+      },
+      "oos": {
+        "trades": 38,
+        "sessions": 38,
+        "win_rate": 0.3158,
+        "breakeven_win_rate": 0.3896,
+        "avg_win_r": 1.7668,
+        "avg_loss_r": -1.1276,
+        "mean_net_r": -0.2136,
+        "total_net_r": -8.12,
+        "mean_net_r_ci95": [
+          -0.6463,
+          0.2449
+        ],
+        "net_rupees_total": -5040,
+        "net_rupees_mean": -133,
+        "profit_factor": 0.819,
+        "max_drawdown_rupees": 7834,
+        "longest_losing_streak": 6,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 185.5,
+        "cost_per_trade_r": 0.1919,
+        "mfe_r_mean": 0.92,
+        "mae_r_mean": 0.787,
+        "underlying_gross_r_mean": -0.0706,
+        "outcomes": {
+          "TARGET": 9,
+          "STOP": 23,
+          "TIME": 6
+        }
+      },
+      "by_regime_selection": {
+        "TREND_DOWN": {
+          "n": 65,
+          "mean_net_r": -0.0705
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 5,
+          "mean_net_r": -0.5853
+        },
+        "2017": {
+          "n": 3,
+          "mean_net_r": -0.3295
+        },
+        "2018": {
+          "n": 23,
+          "mean_net_r": 0.2191
+        },
+        "2019": {
+          "n": 13,
+          "mean_net_r": -0.2001
+        },
+        "2020": {
+          "n": 10,
+          "mean_net_r": 0.2469
+        },
+        "2021": {
+          "n": 11,
+          "mean_net_r": -0.507
+        }
+      },
+      "positive_years": 0.333,
+      "worst_year": -0.5853
+    },
+    "NIFTY 50|15m|PE|EMA9/21|NONE": {
+      "selection": {
+        "trades": 407,
+        "sessions": 407,
+        "win_rate": 0.3563,
+        "breakeven_win_rate": 0.4179,
+        "avg_win_r": 1.7503,
+        "avg_loss_r": -1.2567,
+        "mean_net_r": -0.1854,
+        "total_net_r": -75.46,
+        "mean_net_r_ci95": [
+          -0.3238,
+          -0.0365
+        ],
+        "net_rupees_total": -53613,
+        "net_rupees_mean": -132,
+        "profit_factor": 0.807,
+        "max_drawdown_rupees": 58122,
+        "longest_losing_streak": 11,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 209.6,
+        "cost_per_trade_r": 0.2844,
+        "mfe_r_mean": 1.101,
+        "mae_r_mean": 0.778,
+        "underlying_gross_r_mean": 0.0649,
+        "outcomes": {
+          "TARGET": 130,
+          "STOP": 246,
+          "TIME": 31
+        }
+      },
+      "oos": {
+        "trades": 186,
+        "sessions": 186,
+        "win_rate": 0.3871,
+        "breakeven_win_rate": 0.4111,
+        "avg_win_r": 1.7265,
+        "avg_loss_r": -1.205,
+        "mean_net_r": -0.0702,
+        "total_net_r": -13.06,
+        "mean_net_r_ci95": [
+          -0.2742,
+          0.1465
+        ],
+        "net_rupees_total": -2847,
+        "net_rupees_mean": -15,
+        "profit_factor": 0.974,
+        "max_drawdown_rupees": 20558,
+        "longest_losing_streak": 8,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 176.3,
+        "cost_per_trade_r": 0.2265,
+        "mfe_r_mean": 1.091,
+        "mae_r_mean": 0.779,
+        "underlying_gross_r_mean": 0.1113,
+        "outcomes": {
+          "TARGET": 59,
+          "STOP": 106,
+          "TIME": 21
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 182,
+          "mean_net_r": -0.2254
+        },
+        "TREND_DOWN": {
+          "n": 64,
+          "mean_net_r": -0.0761
+        },
+        "TREND_UP": {
+          "n": 161,
+          "mean_net_r": -0.1836
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 9,
+          "mean_net_r": -0.2326
+        },
+        "2017": {
+          "n": 77,
+          "mean_net_r": -0.3825
+        },
+        "2018": {
+          "n": 80,
+          "mean_net_r": -0.223
+        },
+        "2019": {
+          "n": 88,
+          "mean_net_r": -0.1288
+        },
+        "2020": {
+          "n": 78,
+          "mean_net_r": -0.1693
+        },
+        "2021": {
+          "n": 75,
+          "mean_net_r": -0.0206
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.3825
+    },
+    "NIFTY 50|15m|PE|EMA9/21|TREND": {
+      "selection": {
+        "trades": 302,
+        "sessions": 302,
+        "win_rate": 0.3808,
+        "breakeven_win_rate": 0.4154,
+        "avg_win_r": 1.7722,
+        "avg_loss_r": -1.2593,
+        "mean_net_r": -0.1049,
+        "total_net_r": -31.69,
+        "mean_net_r_ci95": [
+          -0.2761,
+          0.071
+        ],
+        "net_rupees_total": -14392,
+        "net_rupees_mean": -48,
+        "profit_factor": 0.929,
+        "max_drawdown_rupees": 25878,
+        "longest_losing_streak": 10,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 209.9,
+        "cost_per_trade_r": 0.2794,
+        "mfe_r_mean": 1.122,
+        "mae_r_mean": 0.769,
+        "underlying_gross_r_mean": 0.1323,
+        "outcomes": {
+          "TARGET": 104,
+          "STOP": 176,
+          "TIME": 22
+        }
+      },
+      "oos": {
+        "trades": 139,
+        "sessions": 139,
+        "win_rate": 0.3957,
+        "breakeven_win_rate": 0.3946,
+        "avg_win_r": 1.8344,
+        "avg_loss_r": -1.1954,
+        "mean_net_r": 0.0034,
+        "total_net_r": 0.47,
+        "mean_net_r_ci95": [
+          -0.2514,
+          0.2445
+        ],
+        "net_rupees_total": 6595,
+        "net_rupees_mean": 47,
+        "profit_factor": 1.081,
+        "max_drawdown_rupees": 16044,
+        "longest_losing_streak": 8,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 178.9,
+        "cost_per_trade_r": 0.2234,
+        "mfe_r_mean": 1.095,
+        "mae_r_mean": 0.779,
+        "underlying_gross_r_mean": 0.1698,
+        "outcomes": {
+          "TARGET": 48,
+          "STOP": 78,
+          "TIME": 13
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 137,
+          "mean_net_r": -0.1477
+        },
+        "TREND_DOWN": {
+          "n": 46,
+          "mean_net_r": 0.0377
+        },
+        "TREND_UP": {
+          "n": 119,
+          "mean_net_r": -0.1108
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 8,
+          "mean_net_r": -0.4917
+        },
+        "2017": {
+          "n": 57,
+          "mean_net_r": -0.2319
+        },
+        "2018": {
+          "n": 55,
+          "mean_net_r": -0.1643
+        },
+        "2019": {
+          "n": 65,
+          "mean_net_r": -0.0643
+        },
+        "2020": {
+          "n": 62,
+          "mean_net_r": -0.0378
+        },
+        "2021": {
+          "n": 55,
+          "mean_net_r": 0.0187
+        }
+      },
+      "positive_years": 0.167,
+      "worst_year": -0.4917
+    },
+    "NIFTY 50|15m|PE|EMA9/21|MOMENTUM": {
+      "selection": {
+        "trades": 290,
+        "sessions": 290,
+        "win_rate": 0.369,
+        "breakeven_win_rate": 0.4146,
+        "avg_win_r": 1.7748,
+        "avg_loss_r": -1.2571,
+        "mean_net_r": -0.1384,
+        "total_net_r": -40.14,
+        "mean_net_r_ci95": [
+          -0.3111,
+          0.0345
+        ],
+        "net_rupees_total": -19543,
+        "net_rupees_mean": -67,
+        "profit_factor": 0.9,
+        "max_drawdown_rupees": 28134,
+        "longest_losing_streak": 15,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 209.8,
+        "cost_per_trade_r": 0.2793,
+        "mfe_r_mean": 1.136,
+        "mae_r_mean": 0.777,
+        "underlying_gross_r_mean": 0.1008,
+        "outcomes": {
+          "TARGET": 97,
+          "STOP": 172,
+          "TIME": 21
+        }
+      },
+      "oos": {
+        "trades": 135,
+        "sessions": 135,
+        "win_rate": 0.4148,
+        "breakeven_win_rate": 0.4053,
+        "avg_win_r": 1.7853,
+        "avg_loss_r": -1.2167,
+        "mean_net_r": 0.0285,
+        "total_net_r": 3.85,
+        "mean_net_r_ci95": [
+          -0.2237,
+          0.2855
+        ],
+        "net_rupees_total": 8050,
+        "net_rupees_mean": 60,
+        "profit_factor": 1.106,
+        "max_drawdown_rupees": 10880,
+        "longest_losing_streak": 8,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 175.5,
+        "cost_per_trade_r": 0.2231,
+        "mfe_r_mean": 1.115,
+        "mae_r_mean": 0.771,
+        "underlying_gross_r_mean": 0.1921,
+        "outcomes": {
+          "TARGET": 47,
+          "STOP": 75,
+          "TIME": 13
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 130,
+          "mean_net_r": -0.1794
+        },
+        "TREND_DOWN": {
+          "n": 48,
+          "mean_net_r": -0.0015
+        },
+        "TREND_UP": {
+          "n": 112,
+          "mean_net_r": -0.1495
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 5,
+          "mean_net_r": -0.5178
+        },
+        "2017": {
+          "n": 54,
+          "mean_net_r": -0.1954
+        },
+        "2018": {
+          "n": 57,
+          "mean_net_r": -0.3725
+        },
+        "2019": {
+          "n": 62,
+          "mean_net_r": -0.069
+        },
+        "2020": {
+          "n": 59,
+          "mean_net_r": -0.084
+        },
+        "2021": {
+          "n": 53,
+          "mean_net_r": 0.0655
+        }
+      },
+      "positive_years": 0.167,
+      "worst_year": -0.5178
+    },
+    "NIFTY 50|15m|PE|EMA9/21|REGIME": {
+      "selection": {
+        "trades": 64,
+        "sessions": 64,
+        "win_rate": 0.375,
+        "breakeven_win_rate": 0.4006,
+        "avg_win_r": 1.7841,
+        "avg_loss_r": -1.1923,
+        "mean_net_r": -0.0761,
+        "total_net_r": -4.87,
+        "mean_net_r_ci95": [
+          -0.4293,
+          0.2996
+        ],
+        "net_rupees_total": -4928,
+        "net_rupees_mean": -77,
+        "profit_factor": 0.92,
+        "max_drawdown_rupees": 25927,
+        "longest_losing_streak": 4,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 250.3,
+        "cost_per_trade_r": 0.2347,
+        "mfe_r_mean": 1.082,
+        "mae_r_mean": 0.78,
+        "underlying_gross_r_mean": 0.101,
+        "outcomes": {
+          "TARGET": 20,
+          "STOP": 37,
+          "TIME": 7
+        }
+      },
+      "oos": {
+        "trades": 36,
+        "sessions": 36,
+        "win_rate": 0.3056,
+        "breakeven_win_rate": 0.3972,
+        "avg_win_r": 1.7449,
+        "avg_loss_r": -1.1498,
+        "mean_net_r": -0.2653,
+        "total_net_r": -9.55,
+        "mean_net_r_ci95": [
+          -0.6994,
+          0.1933
+        ],
+        "net_rupees_total": -5656,
+        "net_rupees_mean": -157,
+        "profit_factor": 0.784,
+        "max_drawdown_rupees": 9628,
+        "longest_losing_streak": 7,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 181.8,
+        "cost_per_trade_r": 0.1935,
+        "mfe_r_mean": 0.886,
+        "mae_r_mean": 0.801,
+        "underlying_gross_r_mean": -0.1186,
+        "outcomes": {
+          "TARGET": 8,
+          "STOP": 23,
+          "TIME": 5
+        }
+      },
+      "by_regime_selection": {
+        "TREND_DOWN": {
+          "n": 64,
+          "mean_net_r": -0.0761
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 4,
+          "mean_net_r": 0.4111
+        },
+        "2017": {
+          "n": 3,
+          "mean_net_r": -0.3325
+        },
+        "2018": {
+          "n": 23,
+          "mean_net_r": 0.0316
+        },
+        "2019": {
+          "n": 14,
+          "mean_net_r": -0.2307
+        },
+        "2020": {
+          "n": 9,
+          "mean_net_r": 0.286
+        },
+        "2021": {
+          "n": 11,
+          "mean_net_r": -0.5082
+        }
+      },
+      "positive_years": 0.5,
+      "worst_year": -0.5082
+    },
+    "NIFTY BANK|5m|CE|EMA9/20|NONE": {
+      "selection": {
+        "trades": 993,
+        "sessions": 993,
+        "win_rate": 0.3233,
+        "breakeven_win_rate": 0.4695,
+        "avg_win_r": 1.6381,
+        "avg_loss_r": -1.4498,
+        "mean_net_r": -0.4516,
+        "total_net_r": -448.44,
+        "mean_net_r_ci95": [
+          -0.5406,
+          -0.3587
+        ],
+        "net_rupees_total": -222892,
+        "net_rupees_mean": -224,
+        "profit_factor": 0.598,
+        "max_drawdown_rupees": 223319,
+        "longest_losing_streak": 15,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 227.6,
+        "cost_per_trade_r": 0.4275,
+        "mfe_r_mean": 1.061,
+        "mae_r_mean": 0.823,
+        "underlying_gross_r_mean": -0.0338,
+        "outcomes": {
+          "TARGET": 314,
+          "STOP": 668,
+          "TIME": 11
+        }
+      },
+      "oos": {
+        "trades": 445,
+        "sessions": 445,
+        "win_rate": 0.3303,
+        "breakeven_win_rate": 0.4572,
+        "avg_win_r": 1.6744,
+        "avg_loss_r": -1.4103,
+        "mean_net_r": -0.3913,
+        "total_net_r": -174.12,
+        "mean_net_r_ci95": [
+          -0.5272,
+          -0.2425
+        ],
+        "net_rupees_total": -86964,
+        "net_rupees_mean": -195,
+        "profit_factor": 0.655,
+        "max_drawdown_rupees": 99131,
+        "longest_losing_streak": 19,
+        "holding_minutes_median": 25.0,
+        "cost_per_trade_rupees": 219.0,
+        "cost_per_trade_r": 0.3886,
+        "mfe_r_mean": 1.051,
+        "mae_r_mean": 0.834,
+        "underlying_gross_r_mean": -0.0189,
+        "outcomes": {
+          "TARGET": 142,
+          "STOP": 298,
+          "TIME": 5
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 437,
+          "mean_net_r": -0.4273
+        },
+        "TREND_DOWN": {
+          "n": 178,
+          "mean_net_r": -0.2185
+        },
+        "TREND_UP": {
+          "n": 378,
+          "mean_net_r": -0.5895
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 44,
+          "mean_net_r": -0.6917
+        },
+        "2017": {
+          "n": 198,
+          "mean_net_r": -0.4367
+        },
+        "2018": {
+          "n": 195,
+          "mean_net_r": -0.3513
+        },
+        "2019": {
+          "n": 182,
+          "mean_net_r": -0.5642
+        },
+        "2020": {
+          "n": 179,
+          "mean_net_r": -0.475
+        },
+        "2021": {
+          "n": 195,
+          "mean_net_r": -0.3862
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.6917
+    },
+    "NIFTY BANK|5m|CE|EMA9/20|TREND": {
+      "selection": {
+        "trades": 787,
+        "sessions": 787,
+        "win_rate": 0.3329,
+        "breakeven_win_rate": 0.4713,
+        "avg_win_r": 1.6258,
+        "avg_loss_r": -1.4494,
+        "mean_net_r": -0.4257,
+        "total_net_r": -334.99,
+        "mean_net_r_ci95": [
+          -0.5248,
+          -0.3204
+        ],
+        "net_rupees_total": -156517,
+        "net_rupees_mean": -199,
+        "profit_factor": 0.632,
+        "max_drawdown_rupees": 158212,
+        "longest_losing_streak": 11,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 226.8,
+        "cost_per_trade_r": 0.4276,
+        "mfe_r_mean": 1.081,
+        "mae_r_mean": 0.818,
+        "underlying_gross_r_mean": -0.0075,
+        "outcomes": {
+          "TARGET": 254,
+          "STOP": 522,
+          "TIME": 11
+        }
+      },
+      "oos": {
+        "trades": 383,
+        "sessions": 383,
+        "win_rate": 0.3342,
+        "breakeven_win_rate": 0.4559,
+        "avg_win_r": 1.6762,
+        "avg_loss_r": -1.4043,
+        "mean_net_r": -0.3747,
+        "total_net_r": -143.53,
+        "mean_net_r_ci95": [
+          -0.5265,
+          -0.2291
+        ],
+        "net_rupees_total": -75416,
+        "net_rupees_mean": -197,
+        "profit_factor": 0.65,
+        "max_drawdown_rupees": 84194,
+        "longest_losing_streak": 18,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 217.2,
+        "cost_per_trade_r": 0.3861,
+        "mfe_r_mean": 1.068,
+        "mae_r_mean": 0.826,
+        "underlying_gross_r_mean": -0.0059,
+        "outcomes": {
+          "TARGET": 123,
+          "STOP": 254,
+          "TIME": 6
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 340,
+          "mean_net_r": -0.3853
+        },
+        "TREND_DOWN": {
+          "n": 140,
+          "mean_net_r": -0.1845
+        },
+        "TREND_UP": {
+          "n": 307,
+          "mean_net_r": -0.5803
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 33,
+          "mean_net_r": -0.7187
+        },
+        "2017": {
+          "n": 162,
+          "mean_net_r": -0.4216
+        },
+        "2018": {
+          "n": 151,
+          "mean_net_r": -0.3022
+        },
+        "2019": {
+          "n": 154,
+          "mean_net_r": -0.5284
+        },
+        "2020": {
+          "n": 142,
+          "mean_net_r": -0.4011
+        },
+        "2021": {
+          "n": 145,
+          "mean_net_r": -0.407
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.7187
+    },
+    "NIFTY BANK|5m|CE|EMA9/20|MOMENTUM": {
+      "selection": {
+        "trades": 733,
+        "sessions": 733,
+        "win_rate": 0.3111,
+        "breakeven_win_rate": 0.4739,
+        "avg_win_r": 1.6122,
+        "avg_loss_r": -1.4524,
+        "mean_net_r": -0.4991,
+        "total_net_r": -365.87,
+        "mean_net_r_ci95": [
+          -0.6018,
+          -0.3979
+        ],
+        "net_rupees_total": -187022,
+        "net_rupees_mean": -255,
+        "profit_factor": 0.544,
+        "max_drawdown_rupees": 191041,
+        "longest_losing_streak": 13,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 225.9,
+        "cost_per_trade_r": 0.4329,
+        "mfe_r_mean": 1.039,
+        "mae_r_mean": 0.831,
+        "underlying_gross_r_mean": -0.0749,
+        "outcomes": {
+          "TARGET": 221,
+          "STOP": 504,
+          "TIME": 8
+        }
+      },
+      "oos": {
+        "trades": 344,
+        "sessions": 344,
+        "win_rate": 0.3517,
+        "breakeven_win_rate": 0.4554,
+        "avg_win_r": 1.6801,
+        "avg_loss_r": -1.4049,
+        "mean_net_r": -0.3198,
+        "total_net_r": -110.0,
+        "mean_net_r_ci95": [
+          -0.4737,
+          -0.1724
+        ],
+        "net_rupees_total": -54527,
+        "net_rupees_mean": -159,
+        "profit_factor": 0.714,
+        "max_drawdown_rupees": 73352,
+        "longest_losing_streak": 15,
+        "holding_minutes_median": 22.5,
+        "cost_per_trade_rupees": 222.2,
+        "cost_per_trade_r": 0.3873,
+        "mfe_r_mean": 1.11,
+        "mae_r_mean": 0.812,
+        "underlying_gross_r_mean": 0.0484,
+        "outcomes": {
+          "TARGET": 117,
+          "STOP": 222,
+          "TIME": 5
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 324,
+          "mean_net_r": -0.4935
+        },
+        "TREND_DOWN": {
+          "n": 132,
+          "mean_net_r": -0.2826
+        },
+        "TREND_UP": {
+          "n": 277,
+          "mean_net_r": -0.6089
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 32,
+          "mean_net_r": -0.9181
+        },
+        "2017": {
+          "n": 142,
+          "mean_net_r": -0.4685
+        },
+        "2018": {
+          "n": 144,
+          "mean_net_r": -0.4981
+        },
+        "2019": {
+          "n": 145,
+          "mean_net_r": -0.5312
+        },
+        "2020": {
+          "n": 133,
+          "mean_net_r": -0.4488
+        },
+        "2021": {
+          "n": 137,
+          "mean_net_r": -0.449
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.9181
+    },
+    "NIFTY BANK|5m|CE|EMA9/20|REGIME": {
+      "selection": {
+        "trades": 378,
+        "sessions": 378,
+        "win_rate": 0.2884,
+        "breakeven_win_rate": 0.4798,
+        "avg_win_r": 1.6016,
+        "avg_loss_r": -1.4773,
+        "mean_net_r": -0.5895,
+        "total_net_r": -222.82,
+        "mean_net_r_ci95": [
+          -0.7301,
+          -0.4544
+        ],
+        "net_rupees_total": -121775,
+        "net_rupees_mean": -322,
+        "profit_factor": 0.451,
+        "max_drawdown_rupees": 122709,
+        "longest_losing_streak": 13,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 233.9,
+        "cost_per_trade_r": 0.4507,
+        "mfe_r_mean": 1.028,
+        "mae_r_mean": 0.847,
+        "underlying_gross_r_mean": -0.1368,
+        "outcomes": {
+          "TARGET": 108,
+          "STOP": 268,
+          "TIME": 2
+        }
+      },
+      "oos": {
+        "trades": 158,
+        "sessions": 158,
+        "win_rate": 0.3165,
+        "breakeven_win_rate": 0.4716,
+        "avg_win_r": 1.5844,
+        "avg_loss_r": -1.4142,
+        "mean_net_r": -0.4652,
+        "total_net_r": -73.51,
+        "mean_net_r_ci95": [
+          -0.6785,
+          -0.2388
+        ],
+        "net_rupees_total": -39933,
+        "net_rupees_mean": -253,
+        "profit_factor": 0.54,
+        "max_drawdown_rupees": 40414,
+        "longest_losing_streak": 19,
+        "holding_minutes_median": 25.0,
+        "cost_per_trade_rupees": 211.7,
+        "cost_per_trade_r": 0.4014,
+        "mfe_r_mean": 1.014,
+        "mae_r_mean": 0.834,
+        "underlying_gross_r_mean": -0.069,
+        "outcomes": {
+          "TARGET": 47,
+          "STOP": 108,
+          "TIME": 3
+        }
+      },
+      "by_regime_selection": {
+        "TREND_UP": {
+          "n": 378,
+          "mean_net_r": -0.5895
+        }
+      },
+      "walk_forward_years": {
+        "2017": {
+          "n": 112,
+          "mean_net_r": -0.4658
+        },
+        "2018": {
+          "n": 41,
+          "mean_net_r": -0.8252
+        },
+        "2019": {
+          "n": 75,
+          "mean_net_r": -0.6754
+        },
+        "2020": {
+          "n": 75,
+          "mean_net_r": -0.5591
+        },
+        "2021": {
+          "n": 75,
+          "mean_net_r": -0.5898
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.8252
+    },
+    "NIFTY BANK|5m|CE|EMA9/21|NONE": {
+      "selection": {
+        "trades": 984,
+        "sessions": 984,
+        "win_rate": 0.3211,
+        "breakeven_win_rate": 0.4685,
+        "avg_win_r": 1.6443,
+        "avg_loss_r": -1.4493,
+        "mean_net_r": -0.4559,
+        "total_net_r": -448.56,
+        "mean_net_r_ci95": [
+          -0.5434,
+          -0.3641
+        ],
+        "net_rupees_total": -214857,
+        "net_rupees_mean": -218,
+        "profit_factor": 0.608,
+        "max_drawdown_rupees": 215301,
+        "longest_losing_streak": 15,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 227.6,
+        "cost_per_trade_r": 0.4263,
+        "mfe_r_mean": 1.066,
+        "mae_r_mean": 0.818,
+        "underlying_gross_r_mean": -0.0396,
+        "outcomes": {
+          "TARGET": 309,
+          "STOP": 664,
+          "TIME": 11
+        }
+      },
+      "oos": {
+        "trades": 438,
+        "sessions": 438,
+        "win_rate": 0.3174,
+        "breakeven_win_rate": 0.4559,
+        "avg_win_r": 1.6833,
+        "avg_loss_r": -1.4107,
+        "mean_net_r": -0.4288,
+        "total_net_r": -187.82,
+        "mean_net_r_ci95": [
+          -0.561,
+          -0.292
+        ],
+        "net_rupees_total": -95358,
+        "net_rupees_mean": -218,
+        "profit_factor": 0.623,
+        "max_drawdown_rupees": 107675,
+        "longest_losing_streak": 19,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 218.8,
+        "cost_per_trade_r": 0.388,
+        "mfe_r_mean": 1.03,
+        "mae_r_mean": 0.837,
+        "underlying_gross_r_mean": -0.0572,
+        "outcomes": {
+          "TARGET": 134,
+          "STOP": 299,
+          "TIME": 5
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 434,
+          "mean_net_r": -0.4479
+        },
+        "TREND_DOWN": {
+          "n": 178,
+          "mean_net_r": -0.1067
+        },
+        "TREND_UP": {
+          "n": 372,
+          "mean_net_r": -0.6322
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 44,
+          "mean_net_r": -0.5267
+        },
+        "2017": {
+          "n": 194,
+          "mean_net_r": -0.4978
+        },
+        "2018": {
+          "n": 196,
+          "mean_net_r": -0.3549
+        },
+        "2019": {
+          "n": 181,
+          "mean_net_r": -0.6075
+        },
+        "2020": {
+          "n": 174,
+          "mean_net_r": -0.443
+        },
+        "2021": {
+          "n": 195,
+          "mean_net_r": -0.3703
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.6075
+    },
+    "NIFTY BANK|5m|CE|EMA9/21|TREND": {
+      "selection": {
+        "trades": 794,
+        "sessions": 794,
+        "win_rate": 0.3287,
+        "breakeven_win_rate": 0.4702,
+        "avg_win_r": 1.6318,
+        "avg_loss_r": -1.448,
+        "mean_net_r": -0.4356,
+        "total_net_r": -345.89,
+        "mean_net_r_ci95": [
+          -0.5345,
+          -0.3362
+        ],
+        "net_rupees_total": -157903,
+        "net_rupees_mean": -199,
+        "profit_factor": 0.631,
+        "max_drawdown_rupees": 159020,
+        "longest_losing_streak": 12,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 226.7,
+        "cost_per_trade_r": 0.4279,
+        "mfe_r_mean": 1.084,
+        "mae_r_mean": 0.815,
+        "underlying_gross_r_mean": -0.0172,
+        "outcomes": {
+          "TARGET": 254,
+          "STOP": 529,
+          "TIME": 11
+        }
+      },
+      "oos": {
+        "trades": 374,
+        "sessions": 374,
+        "win_rate": 0.3316,
+        "breakeven_win_rate": 0.453,
+        "avg_win_r": 1.6964,
+        "avg_loss_r": -1.4046,
+        "mean_net_r": -0.3765,
+        "total_net_r": -140.8,
+        "mean_net_r_ci95": [
+          -0.5232,
+          -0.2216
+        ],
+        "net_rupees_total": -72933,
+        "net_rupees_mean": -195,
+        "profit_factor": 0.655,
+        "max_drawdown_rupees": 81179,
+        "longest_losing_streak": 17,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 217.0,
+        "cost_per_trade_r": 0.3833,
+        "mfe_r_mean": 1.063,
+        "mae_r_mean": 0.826,
+        "underlying_gross_r_mean": -0.0116,
+        "outcomes": {
+          "TARGET": 120,
+          "STOP": 249,
+          "TIME": 5
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 346,
+          "mean_net_r": -0.4122
+        },
+        "TREND_DOWN": {
+          "n": 140,
+          "mean_net_r": -0.111
+        },
+        "TREND_UP": {
+          "n": 308,
+          "mean_net_r": -0.6095
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 35,
+          "mean_net_r": -0.5484
+        },
+        "2017": {
+          "n": 159,
+          "mean_net_r": -0.3983
+        },
+        "2018": {
+          "n": 154,
+          "mean_net_r": -0.3032
+        },
+        "2019": {
+          "n": 158,
+          "mean_net_r": -0.6317
+        },
+        "2020": {
+          "n": 140,
+          "mean_net_r": -0.4032
+        },
+        "2021": {
+          "n": 148,
+          "mean_net_r": -0.4082
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.6317
+    },
+    "NIFTY BANK|5m|CE|EMA9/21|MOMENTUM": {
+      "selection": {
+        "trades": 724,
+        "sessions": 724,
+        "win_rate": 0.3094,
+        "breakeven_win_rate": 0.472,
+        "avg_win_r": 1.6267,
+        "avg_loss_r": -1.4542,
+        "mean_net_r": -0.501,
+        "total_net_r": -362.72,
+        "mean_net_r_ci95": [
+          -0.6062,
+          -0.3994
+        ],
+        "net_rupees_total": -179770,
+        "net_rupees_mean": -248,
+        "profit_factor": 0.555,
+        "max_drawdown_rupees": 184628,
+        "longest_losing_streak": 12,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 226.1,
+        "cost_per_trade_r": 0.4326,
+        "mfe_r_mean": 1.051,
+        "mae_r_mean": 0.826,
+        "underlying_gross_r_mean": -0.0782,
+        "outcomes": {
+          "TARGET": 218,
+          "STOP": 499,
+          "TIME": 7
+        }
+      },
+      "oos": {
+        "trades": 333,
+        "sessions": 333,
+        "win_rate": 0.3423,
+        "breakeven_win_rate": 0.4538,
+        "avg_win_r": 1.6887,
+        "avg_loss_r": -1.4031,
+        "mean_net_r": -0.3446,
+        "total_net_r": -114.76,
+        "mean_net_r_ci95": [
+          -0.5017,
+          -0.1829
+        ],
+        "net_rupees_total": -57065,
+        "net_rupees_mean": -171,
+        "profit_factor": 0.696,
+        "max_drawdown_rupees": 68253,
+        "longest_losing_streak": 16,
+        "holding_minutes_median": 25.0,
+        "cost_per_trade_rupees": 220.4,
+        "cost_per_trade_r": 0.3835,
+        "mfe_r_mean": 1.088,
+        "mae_r_mean": 0.822,
+        "underlying_gross_r_mean": 0.02,
+        "outcomes": {
+          "TARGET": 110,
+          "STOP": 218,
+          "TIME": 5
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 323,
+          "mean_net_r": -0.5272
+        },
+        "TREND_DOWN": {
+          "n": 130,
+          "mean_net_r": -0.2004
+        },
+        "TREND_UP": {
+          "n": 271,
+          "mean_net_r": -0.6139
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 32,
+          "mean_net_r": -0.8613
+        },
+        "2017": {
+          "n": 138,
+          "mean_net_r": -0.438
+        },
+        "2018": {
+          "n": 143,
+          "mean_net_r": -0.4834
+        },
+        "2019": {
+          "n": 147,
+          "mean_net_r": -0.5913
+        },
+        "2020": {
+          "n": 129,
+          "mean_net_r": -0.4369
+        },
+        "2021": {
+          "n": 135,
+          "mean_net_r": -0.4616
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.8613
+    },
+    "NIFTY BANK|5m|CE|EMA9/21|REGIME": {
+      "selection": {
+        "trades": 372,
+        "sessions": 372,
+        "win_rate": 0.2742,
+        "breakeven_win_rate": 0.4794,
+        "avg_win_r": 1.6037,
+        "avg_loss_r": -1.4769,
+        "mean_net_r": -0.6322,
+        "total_net_r": -235.18,
+        "mean_net_r_ci95": [
+          -0.7701,
+          -0.4948
+        ],
+        "net_rupees_total": -127382,
+        "net_rupees_mean": -342,
+        "profit_factor": 0.426,
+        "max_drawdown_rupees": 128254,
+        "longest_losing_streak": 13,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 233.6,
+        "cost_per_trade_r": 0.4491,
+        "mfe_r_mean": 1.024,
+        "mae_r_mean": 0.846,
+        "underlying_gross_r_mean": -0.1793,
+        "outcomes": {
+          "TARGET": 101,
+          "STOP": 269,
+          "TIME": 2
+        }
+      },
+      "oos": {
+        "trades": 153,
+        "sessions": 153,
+        "win_rate": 0.3137,
+        "breakeven_win_rate": 0.4698,
+        "avg_win_r": 1.593,
+        "avg_loss_r": -1.4117,
+        "mean_net_r": -0.4691,
+        "total_net_r": -71.77,
+        "mean_net_r_ci95": [
+          -0.677,
+          -0.2544
+        ],
+        "net_rupees_total": -38245,
+        "net_rupees_mean": -250,
+        "profit_factor": 0.544,
+        "max_drawdown_rupees": 38726,
+        "longest_losing_streak": 19,
+        "holding_minutes_median": 25.0,
+        "cost_per_trade_rupees": 210.7,
+        "cost_per_trade_r": 0.3992,
+        "mfe_r_mean": 0.984,
+        "mae_r_mean": 0.837,
+        "underlying_gross_r_mean": -0.0778,
+        "outcomes": {
+          "TARGET": 45,
+          "STOP": 105,
+          "TIME": 3
+        }
+      },
+      "by_regime_selection": {
+        "TREND_UP": {
+          "n": 372,
+          "mean_net_r": -0.6322
+        }
+      },
+      "walk_forward_years": {
+        "2017": {
+          "n": 109,
+          "mean_net_r": -0.5004
+        },
+        "2018": {
+          "n": 41,
+          "mean_net_r": -0.8232
+        },
+        "2019": {
+          "n": 74,
+          "mean_net_r": -0.7411
+        },
+        "2020": {
+          "n": 73,
+          "mean_net_r": -0.569
+        },
+        "2021": {
+          "n": 75,
+          "mean_net_r": -0.6732
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.8232
+    },
+    "NIFTY BANK|5m|PE|EMA9/20|NONE": {
+      "selection": {
+        "trades": 1003,
+        "sessions": 1003,
+        "win_rate": 0.2991,
+        "breakeven_win_rate": 0.4529,
+        "avg_win_r": 1.6907,
+        "avg_loss_r": -1.3999,
+        "mean_net_r": -0.4755,
+        "total_net_r": -476.9,
+        "mean_net_r_ci95": [
+          -0.5584,
+          -0.3866
+        ],
+        "net_rupees_total": -263711,
+        "net_rupees_mean": -263,
+        "profit_factor": 0.554,
+        "max_drawdown_rupees": 266780,
+        "longest_losing_streak": 15,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 214.0,
+        "cost_per_trade_r": 0.3868,
+        "mfe_r_mean": 1.022,
+        "mae_r_mean": 0.83,
+        "underlying_gross_r_mean": -0.0992,
+        "outcomes": {
+          "TARGET": 298,
+          "STOP": 697,
+          "TIME": 8
+        }
+      },
+      "oos": {
+        "trades": 458,
+        "sessions": 458,
+        "win_rate": 0.3231,
+        "breakeven_win_rate": 0.4397,
+        "avg_win_r": 1.7394,
+        "avg_loss_r": -1.3648,
+        "mean_net_r": -0.3617,
+        "total_net_r": -165.67,
+        "mean_net_r_ci95": [
+          -0.4896,
+          -0.2254
+        ],
+        "net_rupees_total": -94873,
+        "net_rupees_mean": -207,
+        "profit_factor": 0.639,
+        "max_drawdown_rupees": 96440,
+        "longest_losing_streak": 14,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 203.2,
+        "cost_per_trade_r": 0.3534,
+        "mfe_r_mean": 1.073,
+        "mae_r_mean": 0.82,
+        "underlying_gross_r_mean": -0.0296,
+        "outcomes": {
+          "TARGET": 148,
+          "STOP": 309,
+          "TIME": 1
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 436,
+          "mean_net_r": -0.4839
+        },
+        "TREND_DOWN": {
+          "n": 174,
+          "mean_net_r": -0.4634
+        },
+        "TREND_UP": {
+          "n": 393,
+          "mean_net_r": -0.4715
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 36,
+          "mean_net_r": -0.6405
+        },
+        "2017": {
+          "n": 197,
+          "mean_net_r": -0.5443
+        },
+        "2018": {
+          "n": 195,
+          "mean_net_r": -0.4455
+        },
+        "2019": {
+          "n": 188,
+          "mean_net_r": -0.6154
+        },
+        "2020": {
+          "n": 192,
+          "mean_net_r": -0.3537
+        },
+        "2021": {
+          "n": 195,
+          "mean_net_r": -0.3905
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.6405
+    },
+    "NIFTY BANK|5m|PE|EMA9/20|TREND": {
+      "selection": {
+        "trades": 769,
+        "sessions": 769,
+        "win_rate": 0.3056,
+        "breakeven_win_rate": 0.4517,
+        "avg_win_r": 1.6872,
+        "avg_loss_r": -1.3898,
+        "mean_net_r": -0.4495,
+        "total_net_r": -345.66,
+        "mean_net_r_ci95": [
+          -0.5496,
+          -0.3555
+        ],
+        "net_rupees_total": -200982,
+        "net_rupees_mean": -261,
+        "profit_factor": 0.563,
+        "max_drawdown_rupees": 203077,
+        "longest_losing_streak": 12,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 214.2,
+        "cost_per_trade_r": 0.3815,
+        "mfe_r_mean": 1.028,
+        "mae_r_mean": 0.827,
+        "underlying_gross_r_mean": -0.0804,
+        "outcomes": {
+          "TARGET": 233,
+          "STOP": 530,
+          "TIME": 6
+        }
+      },
+      "oos": {
+        "trades": 330,
+        "sessions": 330,
+        "win_rate": 0.3091,
+        "breakeven_win_rate": 0.434,
+        "avg_win_r": 1.7511,
+        "avg_loss_r": -1.343,
+        "mean_net_r": -0.3866,
+        "total_net_r": -127.58,
+        "mean_net_r_ci95": [
+          -0.5402,
+          -0.2351
+        ],
+        "net_rupees_total": -88049,
+        "net_rupees_mean": -267,
+        "profit_factor": 0.57,
+        "max_drawdown_rupees": 88856,
+        "longest_losing_streak": 13,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 205.2,
+        "cost_per_trade_r": 0.3375,
+        "mfe_r_mean": 1.057,
+        "mae_r_mean": 0.818,
+        "underlying_gross_r_mean": -0.0727,
+        "outcomes": {
+          "TARGET": 102,
+          "STOP": 228,
+          "TIME": 0
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 342,
+          "mean_net_r": -0.4547
+        },
+        "TREND_DOWN": {
+          "n": 131,
+          "mean_net_r": -0.3549
+        },
+        "TREND_UP": {
+          "n": 296,
+          "mean_net_r": -0.4853
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 31,
+          "mean_net_r": -0.3248
+        },
+        "2017": {
+          "n": 145,
+          "mean_net_r": -0.5241
+        },
+        "2018": {
+          "n": 148,
+          "mean_net_r": -0.4178
+        },
+        "2019": {
+          "n": 151,
+          "mean_net_r": -0.55
+        },
+        "2020": {
+          "n": 148,
+          "mean_net_r": -0.3064
+        },
+        "2021": {
+          "n": 146,
+          "mean_net_r": -0.4751
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.55
+    },
+    "NIFTY BANK|5m|PE|EMA9/20|MOMENTUM": {
+      "selection": {
+        "trades": 759,
+        "sessions": 759,
+        "win_rate": 0.3109,
+        "breakeven_win_rate": 0.4527,
+        "avg_win_r": 1.6921,
+        "avg_loss_r": -1.3996,
+        "mean_net_r": -0.4383,
+        "total_net_r": -332.66,
+        "mean_net_r_ci95": [
+          -0.5399,
+          -0.3349
+        ],
+        "net_rupees_total": -170775,
+        "net_rupees_mean": -225,
+        "profit_factor": 0.609,
+        "max_drawdown_rupees": 176698,
+        "longest_losing_streak": 12,
+        "holding_minutes_median": 15.0,
+        "cost_per_trade_rupees": 216.1,
+        "cost_per_trade_r": 0.389,
+        "mfe_r_mean": 1.018,
+        "mae_r_mean": 0.825,
+        "underlying_gross_r_mean": -0.0656,
+        "outcomes": {
+          "TARGET": 234,
+          "STOP": 520,
+          "TIME": 5
+        }
+      },
+      "oos": {
+        "trades": 325,
+        "sessions": 325,
+        "win_rate": 0.3077,
+        "breakeven_win_rate": 0.4376,
+        "avg_win_r": 1.7417,
+        "avg_loss_r": -1.3553,
+        "mean_net_r": -0.4024,
+        "total_net_r": -130.78,
+        "mean_net_r_ci95": [
+          -0.5613,
+          -0.2359
+        ],
+        "net_rupees_total": -83959,
+        "net_rupees_mean": -258,
+        "profit_factor": 0.567,
+        "max_drawdown_rupees": 84831,
+        "longest_losing_streak": 12,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 204.9,
+        "cost_per_trade_r": 0.3499,
+        "mfe_r_mean": 1.029,
+        "mae_r_mean": 0.817,
+        "underlying_gross_r_mean": -0.0769,
+        "outcomes": {
+          "TARGET": 100,
+          "STOP": 225,
+          "TIME": 0
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 327,
+          "mean_net_r": -0.4843
+        },
+        "TREND_DOWN": {
+          "n": 133,
+          "mean_net_r": -0.3698
+        },
+        "TREND_UP": {
+          "n": 299,
+          "mean_net_r": -0.4184
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 27,
+          "mean_net_r": -0.3945
+        },
+        "2017": {
+          "n": 138,
+          "mean_net_r": -0.5288
+        },
+        "2018": {
+          "n": 144,
+          "mean_net_r": -0.4713
+        },
+        "2019": {
+          "n": 154,
+          "mean_net_r": -0.5292
+        },
+        "2020": {
+          "n": 148,
+          "mean_net_r": -0.2581
+        },
+        "2021": {
+          "n": 148,
+          "mean_net_r": -0.4153
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.5292
+    },
+    "NIFTY BANK|5m|PE|EMA9/20|REGIME": {
+      "selection": {
+        "trades": 174,
+        "sessions": 174,
+        "win_rate": 0.2816,
+        "breakeven_win_rate": 0.4299,
+        "avg_win_r": 1.7815,
+        "avg_loss_r": -1.3434,
+        "mean_net_r": -0.4634,
+        "total_net_r": -80.63,
+        "mean_net_r_ci95": [
+          -0.6648,
+          -0.258
+        ],
+        "net_rupees_total": -53554,
+        "net_rupees_mean": -308,
+        "profit_factor": 0.557,
+        "max_drawdown_rupees": 53554,
+        "longest_losing_streak": 11,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 211.0,
+        "cost_per_trade_r": 0.3308,
+        "mfe_r_mean": 0.974,
+        "mae_r_mean": 0.833,
+        "underlying_gross_r_mean": -0.1552,
+        "outcomes": {
+          "TARGET": 49,
+          "STOP": 125,
+          "TIME": 0
+        }
+      },
+      "oos": {
+        "trades": 104,
+        "sessions": 104,
+        "win_rate": 0.375,
+        "breakeven_win_rate": 0.426,
+        "avg_win_r": 1.7925,
+        "avg_loss_r": -1.3305,
+        "mean_net_r": -0.1594,
+        "total_net_r": -16.57,
+        "mean_net_r_ci95": [
+          -0.442,
+          0.1451
+        ],
+        "net_rupees_total": -11391,
+        "net_rupees_mean": -110,
+        "profit_factor": 0.835,
+        "max_drawdown_rupees": 24289,
+        "longest_losing_streak": 8,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 230.1,
+        "cost_per_trade_r": 0.3246,
+        "mfe_r_mean": 1.141,
+        "mae_r_mean": 0.784,
+        "underlying_gross_r_mean": 0.125,
+        "outcomes": {
+          "TARGET": 39,
+          "STOP": 65,
+          "TIME": 0
+        }
+      },
+      "by_regime_selection": {
+        "TREND_DOWN": {
+          "n": 174,
+          "mean_net_r": -0.4634
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 24,
+          "mean_net_r": -0.7373
+        },
+        "2017": {
+          "n": 17,
+          "mean_net_r": -0.4968
+        },
+        "2018": {
+          "n": 51,
+          "mean_net_r": -0.3381
+        },
+        "2019": {
+          "n": 35,
+          "mean_net_r": -0.8877
+        },
+        "2020": {
+          "n": 22,
+          "mean_net_r": 0.3129
+        },
+        "2021": {
+          "n": 25,
+          "mean_net_r": -0.5221
+        }
+      },
+      "positive_years": 0.167,
+      "worst_year": -0.8877
+    },
+    "NIFTY BANK|5m|PE|EMA9/21|NONE": {
+      "selection": {
+        "trades": 988,
+        "sessions": 988,
+        "win_rate": 0.3178,
+        "breakeven_win_rate": 0.4542,
+        "avg_win_r": 1.6846,
+        "avg_loss_r": -1.4018,
+        "mean_net_r": -0.4209,
+        "total_net_r": -415.88,
+        "mean_net_r_ci95": [
+          -0.5061,
+          -0.3299
+        ],
+        "net_rupees_total": -225346,
+        "net_rupees_mean": -228,
+        "profit_factor": 0.602,
+        "max_drawdown_rupees": 230176,
+        "longest_losing_streak": 13,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 214.1,
+        "cost_per_trade_r": 0.3863,
+        "mfe_r_mean": 1.05,
+        "mae_r_mean": 0.825,
+        "underlying_gross_r_mean": -0.0474,
+        "outcomes": {
+          "TARGET": 310,
+          "STOP": 671,
+          "TIME": 7
+        }
+      },
+      "oos": {
+        "trades": 455,
+        "sessions": 455,
+        "win_rate": 0.3231,
+        "breakeven_win_rate": 0.4405,
+        "avg_win_r": 1.7314,
+        "avg_loss_r": -1.3633,
+        "mean_net_r": -0.3635,
+        "total_net_r": -165.39,
+        "mean_net_r_ci95": [
+          -0.4924,
+          -0.2309
+        ],
+        "net_rupees_total": -100891,
+        "net_rupees_mean": -222,
+        "profit_factor": 0.616,
+        "max_drawdown_rupees": 102457,
+        "longest_losing_streak": 13,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 202.8,
+        "cost_per_trade_r": 0.3537,
+        "mfe_r_mean": 1.081,
+        "mae_r_mean": 0.824,
+        "underlying_gross_r_mean": -0.0298,
+        "outcomes": {
+          "TARGET": 147,
+          "STOP": 307,
+          "TIME": 1
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 432,
+          "mean_net_r": -0.4456
+        },
+        "TREND_DOWN": {
+          "n": 170,
+          "mean_net_r": -0.4066
+        },
+        "TREND_UP": {
+          "n": 386,
+          "mean_net_r": -0.3997
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 36,
+          "mean_net_r": -0.4733
+        },
+        "2017": {
+          "n": 193,
+          "mean_net_r": -0.5032
+        },
+        "2018": {
+          "n": 195,
+          "mean_net_r": -0.4157
+        },
+        "2019": {
+          "n": 185,
+          "mean_net_r": -0.5641
+        },
+        "2020": {
+          "n": 186,
+          "mean_net_r": -0.3291
+        },
+        "2021": {
+          "n": 193,
+          "mean_net_r": -0.2855
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.5641
+    },
+    "NIFTY BANK|5m|PE|EMA9/21|TREND": {
+      "selection": {
+        "trades": 768,
+        "sessions": 768,
+        "win_rate": 0.3151,
+        "breakeven_win_rate": 0.4522,
+        "avg_win_r": 1.6871,
+        "avg_loss_r": -1.3924,
+        "mean_net_r": -0.4221,
+        "total_net_r": -324.14,
+        "mean_net_r_ci95": [
+          -0.5294,
+          -0.3228
+        ],
+        "net_rupees_total": -185872,
+        "net_rupees_mean": -242,
+        "profit_factor": 0.588,
+        "max_drawdown_rupees": 190899,
+        "longest_losing_streak": 12,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 214.5,
+        "cost_per_trade_r": 0.3809,
+        "mfe_r_mean": 1.039,
+        "mae_r_mean": 0.825,
+        "underlying_gross_r_mean": -0.0555,
+        "outcomes": {
+          "TARGET": 239,
+          "STOP": 524,
+          "TIME": 5
+        }
+      },
+      "oos": {
+        "trades": 339,
+        "sessions": 339,
+        "win_rate": 0.3127,
+        "breakeven_win_rate": 0.4356,
+        "avg_win_r": 1.7438,
+        "avg_loss_r": -1.346,
+        "mean_net_r": -0.3799,
+        "total_net_r": -128.79,
+        "mean_net_r_ci95": [
+          -0.5332,
+          -0.2207
+        ],
+        "net_rupees_total": -88891,
+        "net_rupees_mean": -262,
+        "profit_factor": 0.575,
+        "max_drawdown_rupees": 89811,
+        "longest_losing_streak": 13,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 205.7,
+        "cost_per_trade_r": 0.3405,
+        "mfe_r_mean": 1.064,
+        "mae_r_mean": 0.817,
+        "underlying_gross_r_mean": -0.0619,
+        "outcomes": {
+          "TARGET": 106,
+          "STOP": 233,
+          "TIME": 0
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 343,
+          "mean_net_r": -0.4193
+        },
+        "TREND_DOWN": {
+          "n": 130,
+          "mean_net_r": -0.3694
+        },
+        "TREND_UP": {
+          "n": 295,
+          "mean_net_r": -0.4484
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 31,
+          "mean_net_r": -0.2298
+        },
+        "2017": {
+          "n": 146,
+          "mean_net_r": -0.4951
+        },
+        "2018": {
+          "n": 152,
+          "mean_net_r": -0.4253
+        },
+        "2019": {
+          "n": 147,
+          "mean_net_r": -0.475
+        },
+        "2020": {
+          "n": 147,
+          "mean_net_r": -0.3288
+        },
+        "2021": {
+          "n": 145,
+          "mean_net_r": -0.427
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.4951
+    },
+    "NIFTY BANK|5m|PE|EMA9/21|MOMENTUM": {
+      "selection": {
+        "trades": 752,
+        "sessions": 752,
+        "win_rate": 0.3178,
+        "breakeven_win_rate": 0.453,
+        "avg_win_r": 1.695,
+        "avg_loss_r": -1.4037,
+        "mean_net_r": -0.4189,
+        "total_net_r": -315.02,
+        "mean_net_r_ci95": [
+          -0.5277,
+          -0.3178
+        ],
+        "net_rupees_total": -163781,
+        "net_rupees_mean": -218,
+        "profit_factor": 0.62,
+        "max_drawdown_rupees": 171487,
+        "longest_losing_streak": 13,
+        "holding_minutes_median": 15.0,
+        "cost_per_trade_rupees": 215.4,
+        "cost_per_trade_r": 0.3883,
+        "mfe_r_mean": 1.029,
+        "mae_r_mean": 0.826,
+        "underlying_gross_r_mean": -0.0484,
+        "outcomes": {
+          "TARGET": 236,
+          "STOP": 512,
+          "TIME": 4
+        }
+      },
+      "oos": {
+        "trades": 326,
+        "sessions": 326,
+        "win_rate": 0.316,
+        "breakeven_win_rate": 0.4382,
+        "avg_win_r": 1.7343,
+        "avg_loss_r": -1.3529,
+        "mean_net_r": -0.3775,
+        "total_net_r": -123.06,
+        "mean_net_r_ci95": [
+          -0.5357,
+          -0.2259
+        ],
+        "net_rupees_total": -79841,
+        "net_rupees_mean": -245,
+        "profit_factor": 0.586,
+        "max_drawdown_rupees": 80778,
+        "longest_losing_streak": 8,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 205.5,
+        "cost_per_trade_r": 0.3496,
+        "mfe_r_mean": 1.047,
+        "mae_r_mean": 0.811,
+        "underlying_gross_r_mean": -0.0521,
+        "outcomes": {
+          "TARGET": 103,
+          "STOP": 223,
+          "TIME": 0
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 323,
+          "mean_net_r": -0.4362
+        },
+        "TREND_DOWN": {
+          "n": 126,
+          "mean_net_r": -0.4617
+        },
+        "TREND_UP": {
+          "n": 303,
+          "mean_net_r": -0.3827
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 26,
+          "mean_net_r": -0.3431
+        },
+        "2017": {
+          "n": 142,
+          "mean_net_r": -0.4773
+        },
+        "2018": {
+          "n": 144,
+          "mean_net_r": -0.4132
+        },
+        "2019": {
+          "n": 148,
+          "mean_net_r": -0.5299
+        },
+        "2020": {
+          "n": 145,
+          "mean_net_r": -0.2418
+        },
+        "2021": {
+          "n": 147,
+          "mean_net_r": -0.4444
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.5299
+    },
+    "NIFTY BANK|5m|PE|EMA9/21|REGIME": {
+      "selection": {
+        "trades": 170,
+        "sessions": 170,
+        "win_rate": 0.3,
+        "breakeven_win_rate": 0.4304,
+        "avg_win_r": 1.7753,
+        "avg_loss_r": -1.3417,
+        "mean_net_r": -0.4066,
+        "total_net_r": -69.12,
+        "mean_net_r_ci95": [
+          -0.6248,
+          -0.1832
+        ],
+        "net_rupees_total": -45256,
+        "net_rupees_mean": -266,
+        "profit_factor": 0.601,
+        "max_drawdown_rupees": 46454,
+        "longest_losing_streak": 9,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 209.8,
+        "cost_per_trade_r": 0.3309,
+        "mfe_r_mean": 1.014,
+        "mae_r_mean": 0.841,
+        "underlying_gross_r_mean": -0.1,
+        "outcomes": {
+          "TARGET": 51,
+          "STOP": 119,
+          "TIME": 0
+        }
+      },
+      "oos": {
+        "trades": 101,
+        "sessions": 101,
+        "win_rate": 0.3267,
+        "breakeven_win_rate": 0.4257,
+        "avg_win_r": 1.8014,
+        "avg_loss_r": -1.3352,
+        "mean_net_r": -0.3104,
+        "total_net_r": -31.35,
+        "mean_net_r_ci95": [
+          -0.5964,
+          -0.0241
+        ],
+        "net_rupees_total": -22177,
+        "net_rupees_mean": -220,
+        "profit_factor": 0.69,
+        "max_drawdown_rupees": 27837,
+        "longest_losing_streak": 8,
+        "holding_minutes_median": 20.0,
+        "cost_per_trade_rupees": 228.5,
+        "cost_per_trade_r": 0.3233,
+        "mfe_r_mean": 1.095,
+        "mae_r_mean": 0.812,
+        "underlying_gross_r_mean": -0.0198,
+        "outcomes": {
+          "TARGET": 33,
+          "STOP": 68,
+          "TIME": 0
+        }
+      },
+      "by_regime_selection": {
+        "TREND_DOWN": {
+          "n": 170,
+          "mean_net_r": -0.4066
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 23,
+          "mean_net_r": -0.5851
+        },
+        "2017": {
+          "n": 17,
+          "mean_net_r": -0.5109
+        },
+        "2018": {
+          "n": 51,
+          "mean_net_r": -0.276
+        },
+        "2019": {
+          "n": 34,
+          "mean_net_r": -0.771
+        },
+        "2020": {
+          "n": 20,
+          "mean_net_r": 0.3181
+        },
+        "2021": {
+          "n": 25,
+          "mean_net_r": -0.522
+        }
+      },
+      "positive_years": 0.167,
+      "worst_year": -0.771
+    },
+    "NIFTY BANK|15m|CE|EMA9/20|NONE": {
+      "selection": {
+        "trades": 411,
+        "sessions": 411,
+        "win_rate": 0.4039,
+        "breakeven_win_rate": 0.4261,
+        "avg_win_r": 1.5834,
+        "avg_loss_r": -1.1756,
+        "mean_net_r": -0.0613,
+        "total_net_r": -25.18,
+        "mean_net_r_ci95": [
+          -0.1973,
+          0.0846
+        ],
+        "net_rupees_total": -23739,
+        "net_rupees_mean": -58,
+        "profit_factor": 0.923,
+        "max_drawdown_rupees": 32646,
+        "longest_losing_streak": 12,
+        "holding_minutes_median": 75.0,
+        "cost_per_trade_rupees": 226.7,
+        "cost_per_trade_r": 0.2283,
+        "mfe_r_mean": 1.109,
+        "mae_r_mean": 0.751,
+        "underlying_gross_r_mean": 0.1382,
+        "outcomes": {
+          "TARGET": 115,
+          "STOP": 216,
+          "TIME": 80
+        }
+      },
+      "oos": {
+        "trades": 176,
+        "sessions": 176,
+        "win_rate": 0.375,
+        "breakeven_win_rate": 0.3909,
+        "avg_win_r": 1.7814,
+        "avg_loss_r": -1.1434,
+        "mean_net_r": -0.0466,
+        "total_net_r": -8.2,
+        "mean_net_r_ci95": [
+          -0.2587,
+          0.1711
+        ],
+        "net_rupees_total": -507,
+        "net_rupees_mean": -3,
+        "profit_factor": 0.996,
+        "max_drawdown_rupees": 22870,
+        "longest_losing_streak": 9,
+        "holding_minutes_median": 75.0,
+        "cost_per_trade_rupees": 218.0,
+        "cost_per_trade_r": 0.21,
+        "mfe_r_mean": 1.125,
+        "mae_r_mean": 0.764,
+        "underlying_gross_r_mean": 0.1146,
+        "outcomes": {
+          "TARGET": 50,
+          "STOP": 98,
+          "TIME": 28
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 184,
+          "mean_net_r": -0.2339
+        },
+        "TREND_DOWN": {
+          "n": 83,
+          "mean_net_r": 0.194
+        },
+        "TREND_UP": {
+          "n": 144,
+          "mean_net_r": 0.0122
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 19,
+          "mean_net_r": -0.1394
+        },
+        "2017": {
+          "n": 71,
+          "mean_net_r": -0.1972
+        },
+        "2018": {
+          "n": 83,
+          "mean_net_r": -0.0553
+        },
+        "2019": {
+          "n": 82,
+          "mean_net_r": 0.1096
+        },
+        "2020": {
+          "n": 76,
+          "mean_net_r": -0.1479
+        },
+        "2021": {
+          "n": 80,
+          "mean_net_r": -0.021
+        }
+      },
+      "positive_years": 0.167,
+      "worst_year": -0.1972
+    },
+    "NIFTY BANK|15m|CE|EMA9/20|TREND": {
+      "selection": {
+        "trades": 325,
+        "sessions": 325,
+        "win_rate": 0.4062,
+        "breakeven_win_rate": 0.4237,
+        "avg_win_r": 1.5834,
+        "avg_loss_r": -1.1642,
+        "mean_net_r": -0.0483,
+        "total_net_r": -15.69,
+        "mean_net_r_ci95": [
+          -0.2033,
+          0.1035
+        ],
+        "net_rupees_total": -16044,
+        "net_rupees_mean": -49,
+        "profit_factor": 0.932,
+        "max_drawdown_rupees": 29277,
+        "longest_losing_streak": 11,
+        "holding_minutes_median": 75.0,
+        "cost_per_trade_rupees": 225.4,
+        "cost_per_trade_r": 0.2321,
+        "mfe_r_mean": 1.104,
+        "mae_r_mean": 0.749,
+        "underlying_gross_r_mean": 0.1577,
+        "outcomes": {
+          "TARGET": 92,
+          "STOP": 167,
+          "TIME": 66
+        }
+      },
+      "oos": {
+        "trades": 138,
+        "sessions": 138,
+        "win_rate": 0.3913,
+        "breakeven_win_rate": 0.3882,
+        "avg_win_r": 1.7655,
+        "avg_loss_r": -1.1204,
+        "mean_net_r": 0.0089,
+        "total_net_r": 1.23,
+        "mean_net_r_ci95": [
+          -0.2367,
+          0.253
+        ],
+        "net_rupees_total": 5206,
+        "net_rupees_mean": 38,
+        "profit_factor": 1.052,
+        "max_drawdown_rupees": 11411,
+        "longest_losing_streak": 9,
+        "holding_minutes_median": 75.0,
+        "cost_per_trade_rupees": 220.2,
+        "cost_per_trade_r": 0.2145,
+        "mfe_r_mean": 1.144,
+        "mae_r_mean": 0.754,
+        "underlying_gross_r_mean": 0.18,
+        "outcomes": {
+          "TARGET": 41,
+          "STOP": 72,
+          "TIME": 25
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 145,
+          "mean_net_r": -0.2107
+        },
+        "TREND_DOWN": {
+          "n": 52,
+          "mean_net_r": 0.2483
+        },
+        "TREND_UP": {
+          "n": 128,
+          "mean_net_r": 0.0153
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 11,
+          "mean_net_r": -0.0731
+        },
+        "2017": {
+          "n": 65,
+          "mean_net_r": -0.2256
+        },
+        "2018": {
+          "n": 65,
+          "mean_net_r": -0.097
+        },
+        "2019": {
+          "n": 65,
+          "mean_net_r": 0.245
+        },
+        "2020": {
+          "n": 53,
+          "mean_net_r": -0.1415
+        },
+        "2021": {
+          "n": 66,
+          "mean_net_r": -0.0354
+        }
+      },
+      "positive_years": 0.167,
+      "worst_year": -0.2256
+    },
+    "NIFTY BANK|15m|CE|EMA9/20|MOMENTUM": {
+      "selection": {
+        "trades": 284,
+        "sessions": 284,
+        "win_rate": 0.3873,
+        "breakeven_win_rate": 0.4208,
+        "avg_win_r": 1.5975,
+        "avg_loss_r": -1.1607,
+        "mean_net_r": -0.0924,
+        "total_net_r": -26.24,
+        "mean_net_r_ci95": [
+          -0.251,
+          0.0752
+        ],
+        "net_rupees_total": -31818,
+        "net_rupees_mean": -112,
+        "profit_factor": 0.854,
+        "max_drawdown_rupees": 31917,
+        "longest_losing_streak": 9,
+        "holding_minutes_median": 67.5,
+        "cost_per_trade_rupees": 226.8,
+        "cost_per_trade_r": 0.2284,
+        "mfe_r_mean": 1.087,
+        "mae_r_mean": 0.753,
+        "underlying_gross_r_mean": 0.1092,
+        "outcomes": {
+          "TARGET": 77,
+          "STOP": 152,
+          "TIME": 55
+        }
+      },
+      "oos": {
+        "trades": 121,
+        "sessions": 121,
+        "win_rate": 0.3967,
+        "breakeven_win_rate": 0.3872,
+        "avg_win_r": 1.7832,
+        "avg_loss_r": -1.1265,
+        "mean_net_r": 0.0277,
+        "total_net_r": 3.36,
+        "mean_net_r_ci95": [
+          -0.2418,
+          0.2956
+        ],
+        "net_rupees_total": 9825,
+        "net_rupees_mean": 81,
+        "profit_factor": 1.109,
+        "max_drawdown_rupees": 14208,
+        "longest_losing_streak": 9,
+        "holding_minutes_median": 75.0,
+        "cost_per_trade_rupees": 224.0,
+        "cost_per_trade_r": 0.2089,
+        "mfe_r_mean": 1.14,
+        "mae_r_mean": 0.756,
+        "underlying_gross_r_mean": 0.1889,
+        "outcomes": {
+          "TARGET": 36,
+          "STOP": 64,
+          "TIME": 21
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 132,
+          "mean_net_r": -0.2951
+        },
+        "TREND_DOWN": {
+          "n": 49,
+          "mean_net_r": 0.1249
+        },
+        "TREND_UP": {
+          "n": 103,
+          "mean_net_r": 0.064
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 10,
+          "mean_net_r": -0.4789
+        },
+        "2017": {
+          "n": 54,
+          "mean_net_r": -0.1882
+        },
+        "2018": {
+          "n": 57,
+          "mean_net_r": -0.1786
+        },
+        "2019": {
+          "n": 54,
+          "mean_net_r": 0.2789
+        },
+        "2020": {
+          "n": 53,
+          "mean_net_r": -0.1183
+        },
+        "2021": {
+          "n": 56,
+          "mean_net_r": -0.1767
+        }
+      },
+      "positive_years": 0.167,
+      "worst_year": -0.4789
+    },
+    "NIFTY BANK|15m|CE|EMA9/20|REGIME": {
+      "selection": {
+        "trades": 144,
+        "sessions": 144,
+        "win_rate": 0.4375,
+        "breakeven_win_rate": 0.4329,
+        "avg_win_r": 1.4916,
+        "avg_loss_r": -1.1385,
+        "mean_net_r": 0.0122,
+        "total_net_r": 1.76,
+        "mean_net_r_ci95": [
+          -0.2264,
+          0.2375
+        ],
+        "net_rupees_total": -9175,
+        "net_rupees_mean": -64,
+        "profit_factor": 0.908,
+        "max_drawdown_rupees": 14282,
+        "longest_losing_streak": 6,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 238.4,
+        "cost_per_trade_r": 0.2423,
+        "mfe_r_mean": 1.094,
+        "mae_r_mean": 0.715,
+        "underlying_gross_r_mean": 0.2365,
+        "outcomes": {
+          "TARGET": 42,
+          "STOP": 67,
+          "TIME": 35
+        }
+      },
+      "oos": {
+        "trades": 60,
+        "sessions": 60,
+        "win_rate": 0.35,
+        "breakeven_win_rate": 0.3964,
+        "avg_win_r": 1.7899,
+        "avg_loss_r": -1.1757,
+        "mean_net_r": -0.1377,
+        "total_net_r": -8.26,
+        "mean_net_r_ci95": [
+          -0.5001,
+          0.2338
+        ],
+        "net_rupees_total": -4514,
+        "net_rupees_mean": -75,
+        "profit_factor": 0.894,
+        "max_drawdown_rupees": 22140,
+        "longest_losing_streak": 7,
+        "holding_minutes_median": 97.5,
+        "cost_per_trade_rupees": 203.5,
+        "cost_per_trade_r": 0.219,
+        "mfe_r_mean": 1.104,
+        "mae_r_mean": 0.777,
+        "underlying_gross_r_mean": 0.0597,
+        "outcomes": {
+          "TARGET": 16,
+          "STOP": 35,
+          "TIME": 9
+        }
+      },
+      "by_regime_selection": {
+        "TREND_UP": {
+          "n": 144,
+          "mean_net_r": 0.0122
+        }
+      },
+      "walk_forward_years": {
+        "2017": {
+          "n": 41,
+          "mean_net_r": -0.1068
+        },
+        "2018": {
+          "n": 15,
+          "mean_net_r": 0.0007
+        },
+        "2019": {
+          "n": 27,
+          "mean_net_r": 0.2706
+        },
+        "2020": {
+          "n": 30,
+          "mean_net_r": 0.0846
+        },
+        "2021": {
+          "n": 31,
+          "mean_net_r": -0.12
+        }
+      },
+      "positive_years": 0.6,
+      "worst_year": -0.12
+    },
+    "NIFTY BANK|15m|CE|EMA9/21|NONE": {
+      "selection": {
+        "trades": 397,
+        "sessions": 397,
+        "win_rate": 0.403,
+        "breakeven_win_rate": 0.428,
+        "avg_win_r": 1.5741,
+        "avg_loss_r": -1.1781,
+        "mean_net_r": -0.0689,
+        "total_net_r": -27.34,
+        "mean_net_r_ci95": [
+          -0.2076,
+          0.069
+        ],
+        "net_rupees_total": -34684,
+        "net_rupees_mean": -87,
+        "profit_factor": 0.886,
+        "max_drawdown_rupees": 36203,
+        "longest_losing_streak": 12,
+        "holding_minutes_median": 75.0,
+        "cost_per_trade_rupees": 227.0,
+        "cost_per_trade_r": 0.2279,
+        "mfe_r_mean": 1.115,
+        "mae_r_mean": 0.75,
+        "underlying_gross_r_mean": 0.1315,
+        "outcomes": {
+          "TARGET": 110,
+          "STOP": 210,
+          "TIME": 77
+        }
+      },
+      "oos": {
+        "trades": 172,
+        "sessions": 172,
+        "win_rate": 0.3663,
+        "breakeven_win_rate": 0.3899,
+        "avg_win_r": 1.8044,
+        "avg_loss_r": -1.1531,
+        "mean_net_r": -0.0698,
+        "total_net_r": -12.01,
+        "mean_net_r_ci95": [
+          -0.2844,
+          0.1467
+        ],
+        "net_rupees_total": -4296,
+        "net_rupees_mean": -25,
+        "profit_factor": 0.968,
+        "max_drawdown_rupees": 24506,
+        "longest_losing_streak": 12,
+        "holding_minutes_median": 75.0,
+        "cost_per_trade_rupees": 216.6,
+        "cost_per_trade_r": 0.2086,
+        "mfe_r_mean": 1.096,
+        "mae_r_mean": 0.762,
+        "underlying_gross_r_mean": 0.0885,
+        "outcomes": {
+          "TARGET": 48,
+          "STOP": 98,
+          "TIME": 26
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 174,
+          "mean_net_r": -0.2814
+        },
+        "TREND_DOWN": {
+          "n": 84,
+          "mean_net_r": 0.183
+        },
+        "TREND_UP": {
+          "n": 139,
+          "mean_net_r": 0.0449
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 19,
+          "mean_net_r": -0.1442
+        },
+        "2017": {
+          "n": 69,
+          "mean_net_r": -0.1933
+        },
+        "2018": {
+          "n": 79,
+          "mean_net_r": 0.0017
+        },
+        "2019": {
+          "n": 79,
+          "mean_net_r": 0.1703
+        },
+        "2020": {
+          "n": 72,
+          "mean_net_r": -0.2791
+        },
+        "2021": {
+          "n": 79,
+          "mean_net_r": -0.0602
+        }
+      },
+      "positive_years": 0.333,
+      "worst_year": -0.2791
+    },
+    "NIFTY BANK|15m|CE|EMA9/21|TREND": {
+      "selection": {
+        "trades": 318,
+        "sessions": 318,
+        "win_rate": 0.4119,
+        "breakeven_win_rate": 0.422,
+        "avg_win_r": 1.5841,
+        "avg_loss_r": -1.1568,
+        "mean_net_r": -0.0277,
+        "total_net_r": -8.8,
+        "mean_net_r_ci95": [
+          -0.1848,
+          0.12
+        ],
+        "net_rupees_total": -8756,
+        "net_rupees_mean": -28,
+        "profit_factor": 0.962,
+        "max_drawdown_rupees": 25933,
+        "longest_losing_streak": 11,
+        "holding_minutes_median": 75.0,
+        "cost_per_trade_rupees": 227.3,
+        "cost_per_trade_r": 0.2321,
+        "mfe_r_mean": 1.123,
+        "mae_r_mean": 0.741,
+        "underlying_gross_r_mean": 0.1766,
+        "outcomes": {
+          "TARGET": 90,
+          "STOP": 161,
+          "TIME": 67
+        }
+      },
+      "oos": {
+        "trades": 135,
+        "sessions": 135,
+        "win_rate": 0.3852,
+        "breakeven_win_rate": 0.386,
+        "avg_win_r": 1.8044,
+        "avg_loss_r": -1.1345,
+        "mean_net_r": -0.0025,
+        "total_net_r": -0.33,
+        "mean_net_r_ci95": [
+          -0.2578,
+          0.2487
+        ],
+        "net_rupees_total": 4043,
+        "net_rupees_mean": 30,
+        "profit_factor": 1.04,
+        "max_drawdown_rupees": 14793,
+        "longest_losing_streak": 10,
+        "holding_minutes_median": 75.0,
+        "cost_per_trade_rupees": 219.0,
+        "cost_per_trade_r": 0.2125,
+        "mfe_r_mean": 1.13,
+        "mae_r_mean": 0.752,
+        "underlying_gross_r_mean": 0.1622,
+        "outcomes": {
+          "TARGET": 40,
+          "STOP": 72,
+          "TIME": 23
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 138,
+          "mean_net_r": -0.2364
+        },
+        "TREND_DOWN": {
+          "n": 55,
+          "mean_net_r": 0.2456
+        },
+        "TREND_UP": {
+          "n": 125,
+          "mean_net_r": 0.0826
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 12,
+          "mean_net_r": -0.1737
+        },
+        "2017": {
+          "n": 64,
+          "mean_net_r": -0.1917
+        },
+        "2018": {
+          "n": 60,
+          "mean_net_r": -0.0119
+        },
+        "2019": {
+          "n": 64,
+          "mean_net_r": 0.2776
+        },
+        "2020": {
+          "n": 53,
+          "mean_net_r": -0.2109
+        },
+        "2021": {
+          "n": 65,
+          "mean_net_r": -0.0049
+        }
+      },
+      "positive_years": 0.167,
+      "worst_year": -0.2109
+    },
+    "NIFTY BANK|15m|CE|EMA9/21|MOMENTUM": {
+      "selection": {
+        "trades": 280,
+        "sessions": 280,
+        "win_rate": 0.4107,
+        "breakeven_win_rate": 0.4209,
+        "avg_win_r": 1.6062,
+        "avg_loss_r": -1.1676,
+        "mean_net_r": -0.0283,
+        "total_net_r": -7.94,
+        "mean_net_r_ci95": [
+          -0.1945,
+          0.1429
+        ],
+        "net_rupees_total": -12525,
+        "net_rupees_mean": -45,
+        "profit_factor": 0.941,
+        "max_drawdown_rupees": 23788,
+        "longest_losing_streak": 9,
+        "holding_minutes_median": 75.0,
+        "cost_per_trade_rupees": 227.7,
+        "cost_per_trade_r": 0.2272,
+        "mfe_r_mean": 1.128,
+        "mae_r_mean": 0.738,
+        "underlying_gross_r_mean": 0.1654,
+        "outcomes": {
+          "TARGET": 81,
+          "STOP": 146,
+          "TIME": 53
+        }
+      },
+      "oos": {
+        "trades": 118,
+        "sessions": 118,
+        "win_rate": 0.3898,
+        "breakeven_win_rate": 0.3914,
+        "avg_win_r": 1.7763,
+        "avg_loss_r": -1.1423,
+        "mean_net_r": -0.0046,
+        "total_net_r": -0.54,
+        "mean_net_r_ci95": [
+          -0.2687,
+          0.2682
+        ],
+        "net_rupees_total": 5218,
+        "net_rupees_mean": 44,
+        "profit_factor": 1.058,
+        "max_drawdown_rupees": 15315,
+        "longest_losing_streak": 7,
+        "holding_minutes_median": 75.0,
+        "cost_per_trade_rupees": 222.1,
+        "cost_per_trade_r": 0.2072,
+        "mfe_r_mean": 1.114,
+        "mae_r_mean": 0.76,
+        "underlying_gross_r_mean": 0.1547,
+        "outcomes": {
+          "TARGET": 34,
+          "STOP": 64,
+          "TIME": 20
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 128,
+          "mean_net_r": -0.2756
+        },
+        "TREND_DOWN": {
+          "n": 53,
+          "mean_net_r": 0.2258
+        },
+        "TREND_UP": {
+          "n": 99,
+          "mean_net_r": 0.1553
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 9,
+          "mean_net_r": -0.3887
+        },
+        "2017": {
+          "n": 52,
+          "mean_net_r": -0.1216
+        },
+        "2018": {
+          "n": 53,
+          "mean_net_r": -0.0415
+        },
+        "2019": {
+          "n": 55,
+          "mean_net_r": 0.3177
+        },
+        "2020": {
+          "n": 53,
+          "mean_net_r": -0.104
+        },
+        "2021": {
+          "n": 58,
+          "mean_net_r": -0.1359
+        }
+      },
+      "positive_years": 0.167,
+      "worst_year": -0.3887
+    },
+    "NIFTY BANK|15m|CE|EMA9/21|REGIME": {
+      "selection": {
+        "trades": 139,
+        "sessions": 139,
+        "win_rate": 0.4532,
+        "breakeven_win_rate": 0.4362,
+        "avg_win_r": 1.4894,
+        "avg_loss_r": -1.1525,
+        "mean_net_r": 0.0449,
+        "total_net_r": 6.24,
+        "mean_net_r_ci95": [
+          -0.1916,
+          0.2818
+        ],
+        "net_rupees_total": -4024,
+        "net_rupees_mean": -29,
+        "profit_factor": 0.958,
+        "max_drawdown_rupees": 12785,
+        "longest_losing_streak": 5,
+        "holding_minutes_median": 75.0,
+        "cost_per_trade_rupees": 239.5,
+        "cost_per_trade_r": 0.2437,
+        "mfe_r_mean": 1.11,
+        "mae_r_mean": 0.706,
+        "underlying_gross_r_mean": 0.2671,
+        "outcomes": {
+          "TARGET": 41,
+          "STOP": 64,
+          "TIME": 34
+        }
+      },
+      "oos": {
+        "trades": 58,
+        "sessions": 58,
+        "win_rate": 0.3621,
+        "breakeven_win_rate": 0.3927,
+        "avg_win_r": 1.8054,
+        "avg_loss_r": -1.1672,
+        "mean_net_r": -0.0909,
+        "total_net_r": -5.27,
+        "mean_net_r_ci95": [
+          -0.4787,
+          0.293
+        ],
+        "net_rupees_total": -1085,
+        "net_rupees_mean": -19,
+        "profit_factor": 0.973,
+        "max_drawdown_rupees": 19446,
+        "longest_losing_streak": 6,
+        "holding_minutes_median": 90.0,
+        "cost_per_trade_rupees": 202.4,
+        "cost_per_trade_r": 0.2173,
+        "mfe_r_mean": 1.106,
+        "mae_r_mean": 0.749,
+        "underlying_gross_r_mean": 0.0962,
+        "outcomes": {
+          "TARGET": 16,
+          "STOP": 33,
+          "TIME": 9
+        }
+      },
+      "by_regime_selection": {
+        "TREND_UP": {
+          "n": 139,
+          "mean_net_r": 0.0449
+        }
+      },
+      "walk_forward_years": {
+        "2017": {
+          "n": 39,
+          "mean_net_r": -0.0128
+        },
+        "2018": {
+          "n": 15,
+          "mean_net_r": 0.0013
+        },
+        "2019": {
+          "n": 27,
+          "mean_net_r": 0.2889
+        },
+        "2020": {
+          "n": 28,
+          "mean_net_r": 0.0639
+        },
+        "2021": {
+          "n": 30,
+          "mean_net_r": -0.0955
+        }
+      },
+      "positive_years": 0.6,
+      "worst_year": -0.0955
+    },
+    "NIFTY BANK|15m|PE|EMA9/20|NONE": {
+      "selection": {
+        "trades": 384,
+        "sessions": 384,
+        "win_rate": 0.349,
+        "breakeven_win_rate": 0.3984,
+        "avg_win_r": 1.7473,
+        "avg_loss_r": -1.1569,
+        "mean_net_r": -0.1435,
+        "total_net_r": -55.1,
+        "mean_net_r_ci95": [
+          -0.2862,
+          -0.0065
+        ],
+        "net_rupees_total": -60825,
+        "net_rupees_mean": -158,
+        "profit_factor": 0.807,
+        "max_drawdown_rupees": 64512,
+        "longest_losing_streak": 8,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 215.6,
+        "cost_per_trade_r": 0.2103,
+        "mfe_r_mean": 1.075,
+        "mae_r_mean": 0.766,
+        "underlying_gross_r_mean": 0.034,
+        "outcomes": {
+          "TARGET": 109,
+          "STOP": 225,
+          "TIME": 50
+        }
+      },
+      "oos": {
+        "trades": 175,
+        "sessions": 175,
+        "win_rate": 0.36,
+        "breakeven_win_rate": 0.4041,
+        "avg_win_r": 1.6388,
+        "avg_loss_r": -1.1115,
+        "mean_net_r": -0.1214,
+        "total_net_r": -21.24,
+        "mean_net_r_ci95": [
+          -0.3249,
+          0.0856
+        ],
+        "net_rupees_total": -21537,
+        "net_rupees_mean": -123,
+        "profit_factor": 0.843,
+        "max_drawdown_rupees": 28087,
+        "longest_losing_streak": 7,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 202.4,
+        "cost_per_trade_r": 0.1973,
+        "mfe_r_mean": 1.008,
+        "mae_r_mean": 0.795,
+        "underlying_gross_r_mean": 0.0282,
+        "outcomes": {
+          "TARGET": 44,
+          "STOP": 98,
+          "TIME": 33
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 172,
+          "mean_net_r": -0.1322
+        },
+        "TREND_DOWN": {
+          "n": 58,
+          "mean_net_r": 0.095
+        },
+        "TREND_UP": {
+          "n": 154,
+          "mean_net_r": -0.2459
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 14,
+          "mean_net_r": -0.2509
+        },
+        "2017": {
+          "n": 66,
+          "mean_net_r": -0.2483
+        },
+        "2018": {
+          "n": 73,
+          "mean_net_r": -0.2992
+        },
+        "2019": {
+          "n": 77,
+          "mean_net_r": 0.0012
+        },
+        "2020": {
+          "n": 75,
+          "mean_net_r": -0.0011
+        },
+        "2021": {
+          "n": 79,
+          "mean_net_r": -0.169
+        }
+      },
+      "positive_years": 0.167,
+      "worst_year": -0.2992
+    },
+    "NIFTY BANK|15m|PE|EMA9/20|TREND": {
+      "selection": {
+        "trades": 267,
+        "sessions": 267,
+        "win_rate": 0.397,
+        "breakeven_win_rate": 0.3981,
+        "avg_win_r": 1.7186,
+        "avg_loss_r": -1.1367,
+        "mean_net_r": -0.0031,
+        "total_net_r": -0.84,
+        "mean_net_r_ci95": [
+          -0.1791,
+          0.1749
+        ],
+        "net_rupees_total": -5797,
+        "net_rupees_mean": -22,
+        "profit_factor": 0.972,
+        "max_drawdown_rupees": 28790,
+        "longest_losing_streak": 7,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 217.8,
+        "cost_per_trade_r": 0.209,
+        "mfe_r_mean": 1.114,
+        "mae_r_mean": 0.734,
+        "underlying_gross_r_mean": 0.1603,
+        "outcomes": {
+          "TARGET": 85,
+          "STOP": 142,
+          "TIME": 40
+        }
+      },
+      "oos": {
+        "trades": 127,
+        "sessions": 127,
+        "win_rate": 0.4173,
+        "breakeven_win_rate": 0.3912,
+        "avg_win_r": 1.6914,
+        "avg_loss_r": -1.0867,
+        "mean_net_r": 0.0727,
+        "total_net_r": 9.23,
+        "mean_net_r_ci95": [
+          -0.1724,
+          0.3316
+        ],
+        "net_rupees_total": 12186,
+        "net_rupees_mean": 96,
+        "profit_factor": 1.133,
+        "max_drawdown_rupees": 9877,
+        "longest_losing_streak": 8,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 203.2,
+        "cost_per_trade_r": 0.1907,
+        "mfe_r_mean": 1.117,
+        "mae_r_mean": 0.769,
+        "underlying_gross_r_mean": 0.1961,
+        "outcomes": {
+          "TARGET": 38,
+          "STOP": 64,
+          "TIME": 25
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 130,
+          "mean_net_r": 0.0416
+        },
+        "TREND_DOWN": {
+          "n": 45,
+          "mean_net_r": -0.0254
+        },
+        "TREND_UP": {
+          "n": 92,
+          "mean_net_r": -0.0555
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 10,
+          "mean_net_r": -0.1938
+        },
+        "2017": {
+          "n": 37,
+          "mean_net_r": -0.0688
+        },
+        "2018": {
+          "n": 52,
+          "mean_net_r": -0.1615
+        },
+        "2019": {
+          "n": 55,
+          "mean_net_r": 0.0663
+        },
+        "2020": {
+          "n": 53,
+          "mean_net_r": 0.2535
+        },
+        "2021": {
+          "n": 60,
+          "mean_net_r": -0.084
+        }
+      },
+      "positive_years": 0.333,
+      "worst_year": -0.1938
+    },
+    "NIFTY BANK|15m|PE|EMA9/20|MOMENTUM": {
+      "selection": {
+        "trades": 254,
+        "sessions": 254,
+        "win_rate": 0.3583,
+        "breakeven_win_rate": 0.3909,
+        "avg_win_r": 1.7546,
+        "avg_loss_r": -1.1262,
+        "mean_net_r": -0.0941,
+        "total_net_r": -23.9,
+        "mean_net_r_ci95": [
+          -0.2599,
+          0.0774
+        ],
+        "net_rupees_total": -19289,
+        "net_rupees_mean": -76,
+        "profit_factor": 0.905,
+        "max_drawdown_rupees": 40110,
+        "longest_losing_streak": 9,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 216.5,
+        "cost_per_trade_r": 0.2068,
+        "mfe_r_mean": 1.085,
+        "mae_r_mean": 0.762,
+        "underlying_gross_r_mean": 0.0747,
+        "outcomes": {
+          "TARGET": 76,
+          "STOP": 143,
+          "TIME": 35
+        }
+      },
+      "oos": {
+        "trades": 117,
+        "sessions": 117,
+        "win_rate": 0.3846,
+        "breakeven_win_rate": 0.3783,
+        "avg_win_r": 1.8235,
+        "avg_loss_r": -1.1095,
+        "mean_net_r": 0.0185,
+        "total_net_r": 2.17,
+        "mean_net_r_ci95": [
+          -0.2559,
+          0.3066
+        ],
+        "net_rupees_total": 3837,
+        "net_rupees_mean": 33,
+        "profit_factor": 1.043,
+        "max_drawdown_rupees": 12667,
+        "longest_losing_streak": 5,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 208.7,
+        "cost_per_trade_r": 0.1978,
+        "mfe_r_mean": 1.081,
+        "mae_r_mean": 0.791,
+        "underlying_gross_r_mean": 0.1473,
+        "outcomes": {
+          "TARGET": 35,
+          "STOP": 64,
+          "TIME": 18
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 123,
+          "mean_net_r": -0.1035
+        },
+        "TREND_DOWN": {
+          "n": 47,
+          "mean_net_r": -0.0431
+        },
+        "TREND_UP": {
+          "n": 84,
+          "mean_net_r": -0.1089
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 13,
+          "mean_net_r": -0.1753
+        },
+        "2017": {
+          "n": 36,
+          "mean_net_r": -0.4162
+        },
+        "2018": {
+          "n": 51,
+          "mean_net_r": -0.302
+        },
+        "2019": {
+          "n": 49,
+          "mean_net_r": 0.0399
+        },
+        "2020": {
+          "n": 51,
+          "mean_net_r": 0.1631
+        },
+        "2021": {
+          "n": 54,
+          "mean_net_r": -0.028
+        }
+      },
+      "positive_years": 0.333,
+      "worst_year": -0.4162
+    },
+    "NIFTY BANK|15m|PE|EMA9/20|REGIME": {
+      "selection": {
+        "trades": 58,
+        "sessions": 58,
+        "win_rate": 0.3621,
+        "breakeven_win_rate": 0.3305,
+        "avg_win_r": 2.0164,
+        "avg_loss_r": -0.9956,
+        "mean_net_r": 0.095,
+        "total_net_r": 5.51,
+        "mean_net_r_ci95": [
+          -0.2802,
+          0.482
+        ],
+        "net_rupees_total": 11678,
+        "net_rupees_mean": 201,
+        "profit_factor": 1.252,
+        "max_drawdown_rupees": 12858,
+        "longest_losing_streak": 7,
+        "holding_minutes_median": 75.0,
+        "cost_per_trade_rupees": 211.0,
+        "cost_per_trade_r": 0.1776,
+        "mfe_r_mean": 1.117,
+        "mae_r_mean": 0.709,
+        "underlying_gross_r_mean": 0.1993,
+        "outcomes": {
+          "TARGET": 18,
+          "STOP": 29,
+          "TIME": 11
+        }
+      },
+      "oos": {
+        "trades": 39,
+        "sessions": 39,
+        "win_rate": 0.359,
+        "breakeven_win_rate": 0.3987,
+        "avg_win_r": 1.6748,
+        "avg_loss_r": -1.1106,
+        "mean_net_r": -0.1107,
+        "total_net_r": -4.32,
+        "mean_net_r_ci95": [
+          -0.5101,
+          0.3201
+        ],
+        "net_rupees_total": -6717,
+        "net_rupees_mean": -172,
+        "profit_factor": 0.831,
+        "max_drawdown_rupees": 10955,
+        "longest_losing_streak": 5,
+        "holding_minutes_median": 45.0,
+        "cost_per_trade_rupees": 225.0,
+        "cost_per_trade_r": 0.1756,
+        "mfe_r_mean": 0.984,
+        "mae_r_mean": 0.794,
+        "underlying_gross_r_mean": 0.0062,
+        "outcomes": {
+          "TARGET": 10,
+          "STOP": 23,
+          "TIME": 6
+        }
+      },
+      "by_regime_selection": {
+        "TREND_DOWN": {
+          "n": 58,
+          "mean_net_r": 0.095
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 6,
+          "mean_net_r": 0.0215
+        },
+        "2017": {
+          "n": 6,
+          "mean_net_r": 0.3585
+        },
+        "2018": {
+          "n": 18,
+          "mean_net_r": -0.3197
+        },
+        "2019": {
+          "n": 14,
+          "mean_net_r": 0.2544
+        },
+        "2020": {
+          "n": 7,
+          "mean_net_r": 0.3389
+        },
+        "2021": {
+          "n": 7,
+          "mean_net_r": 0.4356
+        }
+      },
+      "positive_years": 0.833,
+      "worst_year": -0.3197
+    },
+    "NIFTY BANK|15m|PE|EMA9/21|NONE": {
+      "selection": {
+        "trades": 376,
+        "sessions": 376,
+        "win_rate": 0.3537,
+        "breakeven_win_rate": 0.3979,
+        "avg_win_r": 1.7542,
+        "avg_loss_r": -1.1591,
+        "mean_net_r": -0.1286,
+        "total_net_r": -48.36,
+        "mean_net_r_ci95": [
+          -0.2767,
+          0.022
+        ],
+        "net_rupees_total": -53734,
+        "net_rupees_mean": -143,
+        "profit_factor": 0.825,
+        "max_drawdown_rupees": 60094,
+        "longest_losing_streak": 8,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 215.0,
+        "cost_per_trade_r": 0.2107,
+        "mfe_r_mean": 1.072,
+        "mae_r_mean": 0.772,
+        "underlying_gross_r_mean": 0.0474,
+        "outcomes": {
+          "TARGET": 108,
+          "STOP": 219,
+          "TIME": 49
+        }
+      },
+      "oos": {
+        "trades": 173,
+        "sessions": 173,
+        "win_rate": 0.3699,
+        "breakeven_win_rate": 0.395,
+        "avg_win_r": 1.6791,
+        "avg_loss_r": -1.0964,
+        "mean_net_r": -0.0696,
+        "total_net_r": -12.04,
+        "mean_net_r_ci95": [
+          -0.2704,
+          0.1445
+        ],
+        "net_rupees_total": -13893,
+        "net_rupees_mean": -80,
+        "profit_factor": 0.894,
+        "max_drawdown_rupees": 22169,
+        "longest_losing_streak": 11,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 203.3,
+        "cost_per_trade_r": 0.1987,
+        "mfe_r_mean": 1.042,
+        "mae_r_mean": 0.787,
+        "underlying_gross_r_mean": 0.0788,
+        "outcomes": {
+          "TARGET": 46,
+          "STOP": 94,
+          "TIME": 33
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 169,
+          "mean_net_r": -0.1328
+        },
+        "TREND_DOWN": {
+          "n": 58,
+          "mean_net_r": 0.0837
+        },
+        "TREND_UP": {
+          "n": 149,
+          "mean_net_r": -0.2065
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 14,
+          "mean_net_r": -0.2504
+        },
+        "2017": {
+          "n": 66,
+          "mean_net_r": -0.1676
+        },
+        "2018": {
+          "n": 72,
+          "mean_net_r": -0.2524
+        },
+        "2019": {
+          "n": 77,
+          "mean_net_r": -0.0402
+        },
+        "2020": {
+          "n": 74,
+          "mean_net_r": -0.0113
+        },
+        "2021": {
+          "n": 73,
+          "mean_net_r": -0.16
+        }
+      },
+      "positive_years": 0.0,
+      "worst_year": -0.2524
+    },
+    "NIFTY BANK|15m|PE|EMA9/21|TREND": {
+      "selection": {
+        "trades": 269,
+        "sessions": 269,
+        "win_rate": 0.4015,
+        "breakeven_win_rate": 0.394,
+        "avg_win_r": 1.7334,
+        "avg_loss_r": -1.1269,
+        "mean_net_r": 0.0214,
+        "total_net_r": 5.77,
+        "mean_net_r_ci95": [
+          -0.1608,
+          0.1992
+        ],
+        "net_rupees_total": 3389,
+        "net_rupees_mean": 13,
+        "profit_factor": 1.017,
+        "max_drawdown_rupees": 30453,
+        "longest_losing_streak": 7,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 215.6,
+        "cost_per_trade_r": 0.2092,
+        "mfe_r_mean": 1.126,
+        "mae_r_mean": 0.735,
+        "underlying_gross_r_mean": 0.1839,
+        "outcomes": {
+          "TARGET": 86,
+          "STOP": 140,
+          "TIME": 43
+        }
+      },
+      "oos": {
+        "trades": 125,
+        "sessions": 125,
+        "win_rate": 0.4,
+        "breakeven_win_rate": 0.3831,
+        "avg_win_r": 1.7282,
+        "avg_loss_r": -1.0731,
+        "mean_net_r": 0.0474,
+        "total_net_r": 5.93,
+        "mean_net_r_ci95": [
+          -0.2061,
+          0.3055
+        ],
+        "net_rupees_total": 5967,
+        "net_rupees_mean": 48,
+        "profit_factor": 1.064,
+        "max_drawdown_rupees": 9877,
+        "longest_losing_streak": 8,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 205.0,
+        "cost_per_trade_r": 0.1906,
+        "mfe_r_mean": 1.112,
+        "mae_r_mean": 0.775,
+        "underlying_gross_r_mean": 0.1734,
+        "outcomes": {
+          "TARGET": 37,
+          "STOP": 64,
+          "TIME": 24
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 129,
+          "mean_net_r": 0.0505
+        },
+        "TREND_DOWN": {
+          "n": 47,
+          "mean_net_r": 0.0457
+        },
+        "TREND_UP": {
+          "n": 93,
+          "mean_net_r": -0.0311
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 11,
+          "mean_net_r": -0.2911
+        },
+        "2017": {
+          "n": 41,
+          "mean_net_r": 0.0756
+        },
+        "2018": {
+          "n": 52,
+          "mean_net_r": -0.1815
+        },
+        "2019": {
+          "n": 55,
+          "mean_net_r": 0.0418
+        },
+        "2020": {
+          "n": 52,
+          "mean_net_r": 0.3027
+        },
+        "2021": {
+          "n": 58,
+          "mean_net_r": -0.0472
+        }
+      },
+      "positive_years": 0.5,
+      "worst_year": -0.2911
+    },
+    "NIFTY BANK|15m|PE|EMA9/21|MOMENTUM": {
+      "selection": {
+        "trades": 251,
+        "sessions": 251,
+        "win_rate": 0.3506,
+        "breakeven_win_rate": 0.3937,
+        "avg_win_r": 1.7368,
+        "avg_loss_r": -1.1278,
+        "mean_net_r": -0.1234,
+        "total_net_r": -30.99,
+        "mean_net_r_ci95": [
+          -0.313,
+          0.0526
+        ],
+        "net_rupees_total": -25482,
+        "net_rupees_mean": -102,
+        "profit_factor": 0.874,
+        "max_drawdown_rupees": 40477,
+        "longest_losing_streak": 9,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 215.4,
+        "cost_per_trade_r": 0.2067,
+        "mfe_r_mean": 1.066,
+        "mae_r_mean": 0.778,
+        "underlying_gross_r_mean": 0.0469,
+        "outcomes": {
+          "TARGET": 71,
+          "STOP": 143,
+          "TIME": 37
+        }
+      },
+      "oos": {
+        "trades": 116,
+        "sessions": 116,
+        "win_rate": 0.3793,
+        "breakeven_win_rate": 0.3787,
+        "avg_win_r": 1.8402,
+        "avg_loss_r": -1.1217,
+        "mean_net_r": 0.0018,
+        "total_net_r": 0.21,
+        "mean_net_r_ci95": [
+          -0.2622,
+          0.2708
+        ],
+        "net_rupees_total": 2032,
+        "net_rupees_mean": 18,
+        "profit_factor": 1.023,
+        "max_drawdown_rupees": 12252,
+        "longest_losing_streak": 5,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 207.1,
+        "cost_per_trade_r": 0.1959,
+        "mfe_r_mean": 1.077,
+        "mae_r_mean": 0.797,
+        "underlying_gross_r_mean": 0.1299,
+        "outcomes": {
+          "TARGET": 35,
+          "STOP": 65,
+          "TIME": 16
+        }
+      },
+      "by_regime_selection": {
+        "RANGE": {
+          "n": 118,
+          "mean_net_r": -0.1419
+        },
+        "TREND_DOWN": {
+          "n": 48,
+          "mean_net_r": -0.0191
+        },
+        "TREND_UP": {
+          "n": 85,
+          "mean_net_r": -0.1567
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 11,
+          "mean_net_r": -0.2518
+        },
+        "2017": {
+          "n": 41,
+          "mean_net_r": -0.3604
+        },
+        "2018": {
+          "n": 48,
+          "mean_net_r": -0.2619
+        },
+        "2019": {
+          "n": 50,
+          "mean_net_r": -0.0834
+        },
+        "2020": {
+          "n": 49,
+          "mean_net_r": 0.1131
+        },
+        "2021": {
+          "n": 52,
+          "mean_net_r": -0.0431
+        }
+      },
+      "positive_years": 0.167,
+      "worst_year": -0.3604
+    },
+    "NIFTY BANK|15m|PE|EMA9/21|REGIME": {
+      "selection": {
+        "trades": 58,
+        "sessions": 58,
+        "win_rate": 0.3621,
+        "breakeven_win_rate": 0.334,
+        "avg_win_r": 1.9847,
+        "avg_loss_r": -0.9953,
+        "mean_net_r": 0.0837,
+        "total_net_r": 4.85,
+        "mean_net_r_ci95": [
+          -0.2924,
+          0.4781
+        ],
+        "net_rupees_total": 12597,
+        "net_rupees_mean": 217,
+        "profit_factor": 1.28,
+        "max_drawdown_rupees": 11144,
+        "longest_losing_streak": 6,
+        "holding_minutes_median": 75.0,
+        "cost_per_trade_rupees": 208.5,
+        "cost_per_trade_r": 0.1784,
+        "mfe_r_mean": 1.095,
+        "mae_r_mean": 0.724,
+        "underlying_gross_r_mean": 0.19,
+        "outcomes": {
+          "TARGET": 18,
+          "STOP": 29,
+          "TIME": 11
+        }
+      },
+      "oos": {
+        "trades": 38,
+        "sessions": 38,
+        "win_rate": 0.3158,
+        "breakeven_win_rate": 0.3856,
+        "avg_win_r": 1.7733,
+        "avg_loss_r": -1.1129,
+        "mean_net_r": -0.2015,
+        "total_net_r": -7.66,
+        "mean_net_r_ci95": [
+          -0.6241,
+          0.2319
+        ],
+        "net_rupees_total": -12527,
+        "net_rupees_mean": -330,
+        "profit_factor": 0.697,
+        "max_drawdown_rupees": 12947,
+        "longest_losing_streak": 5,
+        "holding_minutes_median": 60.0,
+        "cost_per_trade_rupees": 223.2,
+        "cost_per_trade_r": 0.1735,
+        "mfe_r_mean": 0.953,
+        "mae_r_mean": 0.834,
+        "underlying_gross_r_mean": -0.0802,
+        "outcomes": {
+          "TARGET": 9,
+          "STOP": 24,
+          "TIME": 5
+        }
+      },
+      "by_regime_selection": {
+        "TREND_DOWN": {
+          "n": 58,
+          "mean_net_r": 0.0837
+        }
+      },
+      "walk_forward_years": {
+        "2016": {
+          "n": 7,
+          "mean_net_r": -0.1635
+        },
+        "2017": {
+          "n": 6,
+          "mean_net_r": 0.2528
+        },
+        "2018": {
+          "n": 17,
+          "mean_net_r": -0.262
+        },
+        "2019": {
+          "n": 15,
+          "mean_net_r": 0.1548
+        },
+        "2020": {
+          "n": 7,
+          "mean_net_r": 0.3389
+        },
+        "2021": {
+          "n": 6,
+          "mean_net_r": 0.7069
+        }
+      },
+      "positive_years": 0.667,
+      "worst_year": -0.262
+    }
+  }
+}

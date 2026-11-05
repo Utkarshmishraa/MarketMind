@@ -163,37 +163,48 @@ def test_t966_an_expired_plan_is_served_at_once_while_one_background_build_repla
     """T-966 (17 Oct live: GET /premarket-plan took 5.9 s, a cold Insight read, and held the Desk's plan row): past
     cache_seconds a plan younger than serve_while_rebuilding_seconds comes back at once, marked rebuilding with its own
     as_of; ONE background build replaces it. Without the window (old behaviour) every expired read waits for the build."""
+    # R11-37: no wall time. The cache ages on the service's own clock (ideas.clock, a ManualClock moved by the test) and
+    # the contexts source answers only when the test opens the gate, so "at once" means "while the build is held".
+    from ideas import clock as clk
+
     async def scenario(window):
-        builds = {"n": 0, "slow": False}
+        builds = {"n": 0}
+        gate = {"open": None}
 
         async def contexts():
             builds["n"] += 1
-            if builds["slow"]:
-                await asyncio.sleep(0.4)
+            if gate["open"] is not None:
+                await gate["open"].wait()
             return {}
 
         async def ok():
             return {"mode": "PRE_OPEN", "label": "Pre-open"}
 
-        svc = pp.PremarketPlanService({"contexts": contexts, "mode": ok}, cache_seconds=0.05, clock=lambda: NOW,
-                                      serve_while_rebuilding_seconds=window)
-        first = await svc.plan()
-        await asyncio.sleep(0.06)            # the plan is now past cache_seconds
-        builds["slow"] = True
-        loop = asyncio.get_running_loop()
-        t = loop.time()
-        again = await asyncio.gather(svc.plan(), svc.plan(), svc.plan())
-        took = loop.time() - t
-        await asyncio.sleep(0.5)             # the background build lands
-        return first, again, took, builds["n"], svc._cached[1]
+        clock = clk.ManualClock(NOW)
+        with clk.use(clock):
+            svc = pp.PremarketPlanService({"contexts": contexts, "mode": ok}, cache_seconds=0.05, clock=lambda: NOW,
+                                          serve_while_rebuilding_seconds=window)
+            first = await svc.plan()
+            clock.advance(0.06)                  # the plan is now past cache_seconds
+            gate["open"] = asyncio.Event()       # the next build is held until released
+            reads = asyncio.ensure_future(asyncio.gather(svc.plan(), svc.plan(), svc.plan()))
+            for _ in range(5):
+                await asyncio.sleep(0)
+            at_once = reads.done()
+            gate["open"].set()
+            again = await reads
+            if svc._rebuild is not None:
+                await svc._rebuild               # the background build lands
+            return first, again, at_once, builds["n"], svc._cached[1]
 
-    first, again, took, n, latest = asyncio.run(scenario(120.0))
-    assert took < 0.2, f"an expired plan must not wait for the 0.4 s rebuild ({took:.2f} s)"
+    first, again, at_once, n, latest = asyncio.run(scenario(120.0))
+    assert at_once, "an expired plan must not wait for the held rebuild"
     assert all(a["rebuilding"] is True and a["as_of"] == first["as_of"] for a in again)
     assert n == 2, "three reads during one rebuild start ONE background build"
     assert "rebuilding" not in latest and "rebuilding" not in first
-    _, _, took_old, n_old, _ = asyncio.run(scenario(0.0))
-    assert took_old >= 0.35 and n_old == 2   # window 0: the read waits (the reads share one build under the lock)
+    _, again_old, at_once_old, n_old, _ = asyncio.run(scenario(0.0))
+    assert not at_once_old and n_old == 2   # window 0: the read waits (the reads share one build under the lock)
+    assert all("rebuilding" not in a for a in again_old)
 
 
 def test_t1218_morning_brief_uses_existing_levels_and_marks_missing_data():

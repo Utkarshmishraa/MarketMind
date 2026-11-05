@@ -1,27 +1,23 @@
-"""Ideas router: inbox writes: Tracker events, approve and reject (T-2146: moved out of ideas/router.py build_router
-unchanged). Puts decision_snapshot on ctx for the link adoption route."""
+"""Ideas router: inbox writes: Tracker events (T-2146: moved out of ideas/router.py build_router unchanged). Puts
+decision_snapshot on ctx for the link adoption route.
+
+Owner 5 Nov 2026 ("simplify: once an idea is verified it shows on the Desk"): the approve and reject routes are
+retired. Every idea is already followed on paper (the paper ledger and its outcome records); the Desk shows the
+verified ones (desk_action TAKE) and folds the rest into "Being tested on paper". Approval rows stored before stay on
+disk untouched."""
 from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Body, HTTPException
 
-from ideas.ideas.read_views import FULL_STATUSES
-from ideas.ideas.service import IdeasService
-from ideas.ideas.store import IdeaStore
-from ideas.inbox import INFO_ONLY, trade_event_text
-
-
-class Decision(BaseModel):
-    note: str = Field(default="", max_length=500)
+from ideas.inbox import trade_event_text
 
 
 def register(router: APIRouter, ctx: SimpleNamespace) -> None:
-    live, service, store_for, catalogue_snapshot = ctx.live, ctx.service, ctx.store_for, ctx.catalogue_snapshot
-    annotate_gate, approval_decision, desk_watch_reason = ctx.annotate_gate, ctx.approval_decision, ctx.desk_watch_reason
+    live = ctx.live
 
     @router.post("/api/ideas/inbox/events")
     async def accept_event(event: dict = Body(...)):
@@ -37,101 +33,6 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
         return {"status": "accepted", "event_id": item["event_id"], "inbox_status": item["status"]}
-
-    def from_this_pc(request: Request) -> None:
-        """T-1768: approve / reject act only on a write from this PC (the web proxy's loopback marker); the phone views."""
-        from shared.observability.service_token import VIEW_ONLY_REFUSAL, from_this_pc as marked
-        if not marked(request.headers):
-            raise HTTPException(403, VIEW_ONLY_REFUSAL)
-
-    @router.post("/api/ideas/inbox/{event_id}/approve", dependencies=[Depends(from_this_pc)])
-    async def approve(event_id: str, mode: str = "live", body: Decision | None = None):
-        body = body or Decision()
-        from ideas.ideas import monitor, risk_gate
-        if mode == "live":   # T-229: an item whose window has passed lapses (with its reason) instead of approving
-            try:
-                lapsed = await asyncio.to_thread(monitor.check_before_approval, live, event_id, None,
-                                                 catalogue_snapshot()[0])
-            except monitor.MonitoringConfigError as exc:
-                raise HTTPException(409, "Monitoring config invalid; approvals are refused until it is fixed: "
-                                         f"{exc}") from exc
-            if lapsed:
-                raise HTTPException(409, f"Lapsed: {lapsed}. This item is no longer actionable.")
-        risk, risk_version = await asyncio.to_thread(risk_gate.load_config)
-        gate = risk.get("idea_gate") if isinstance(risk.get("idea_gate"), dict) else {}
-        current = await asyncio.to_thread(store_for(mode).inbox.get, event_id)   # T-564: SQLite off the loop
-        status = (current or {}).get("status")
-        if status == INFO_ONLY:   # T-225 enforce, backtest_gate.index_plan: info_only
-            raise HTTPException(409, "Information only (risk.yaml backtest_gate.index_plan: info_only): the NIFTY "
-                                     "09:30 plan has no backtest and cannot be approved.")
-        # T-250 ADR-9: the verdicts shown at this moment are always evaluated (fresh) so they are stored with the approval.
-        # T-362 (fail closed, I-001/Q-001..Q-003/Q-011/X-R-001): approval needs a positive result, not the absence of
-        # a negative one. REFUSED (no live quote on an option, INVALID_LEVELS, a hard FAIL such as the ban list or a
-        # live price past the stop, a notice, risk.yaml unreadable) is never approvable.
-        store = store_for(mode)
-        annotated = None
-        if current is not None:
-            annotated = [dict(current)]
-            await annotate_gate(store, annotated, mode, full=lambda _item: True, use_cache=False)   # T-566: fresh
-            from backtest.core.gate_store import gate_config_version
-            try:
-                live_gate_version = await asyncio.to_thread(gate_config_version)
-            except Exception as exc:
-                import logging
-                logging.getLogger(__name__).warning("approval_gate_version_failed error=%s", type(exc).__name__)
-                live_gate_version = None
-            decision = approval_decision(annotated[0], gate, mode, risk_version is not None,
-                                          risk.get("backtest_gate"), live_gate_version)
-            if decision["never"]:
-                raise HTTPException(409, "Not approvable: " + "; ".join(decision["never"]) + ".")
-            if (status in FULL_STATUSES and (current.get("payload") or {}).get("idea_id")
-                    and (watch := desk_watch_reason(annotated[0], gate)) is not None):
-                # T-2127 (from T-2111, owner 28 Oct): ONE rule for approving: only a card the Desk's take-or-watch rule
-                # (desk_action.py, never re-implemented here) judges TAKE is approvable. A WATCH card (held by the
-                # backtest, a risk-gate BLOCK or UNAVAILABLE, a thin quote, not triggered, unproven) is refused with its
-                # watch_reason and no written reason releases it. Before, a direct POST approved a WATCH row with a
-                # written override reason (the HELD_BACKTEST and OVERRIDE paths, deleted here: a TAKE card has no
-                # override line) although the Desk showed it as "Watch only - do not trade" with no Approve.
-                raise HTTPException(409, f"Not approvable: Watch only - do not trade: {watch}.")
-        snapshot = decision_snapshot(annotated[0], gate_mode=gate.get("mode"), risk_version=risk_version,
-                                     gate_version=live_gate_version) if annotated else None
-        extra = None
-        if mode == "live" and (current or {}).get("category") == "STOCK_IDEA":
-            from ideas.ideas import cash_short
-            if str(((current or {}).get("payload") or {}).get("side") or "").upper() == "SELL" and not cash_short.sell_offered():
-                # T-871: the Equity section is BUY only; a SELL stock card left from before is never handed to the Tracker
-                raise HTTPException(409, "A stock SELL idea is not offered: the Equity section is BUY only (no naked "
-                                         "short selling: SEBI 5 Jan 2024 framework). Nothing was approved.")
-            handoff = await _equity_handoff_payload(current, service, live)
-            if handoff is not None:   # same transaction as the approval: no approval without its outbox row
-                extra = lambda conn, h=handoff: conn.execute(
-                    "INSERT OR IGNORE INTO equity_handoffs(idea_id, payload_json) VALUES (?,?)", h)
-        result = await asyncio.to_thread(decide, event_id, mode, True, body, snapshot, extra)
-        if mode == "live":   # T-229: an approved F&O entry waits for the user's own entry (bookkeeping only)
-            try:
-                link = await asyncio.to_thread(monitor.create_link_on_approval, live, result)
-            except Exception as exc:   # the approval stands; the missing link is visible and logged
-                import logging
-                logging.getLogger(__name__).warning("link_create_failed event_id=%s error=%s", event_id,
-                                                    type(exc).__name__)
-                link = None
-            result = {**result, "link": link}
-            # T-487: the approval record names its link (created after the approval transaction)
-            link_id = (link or {}).get("link_id") if isinstance(link, dict) else None
-            if link_id and snapshot is not None:
-                try:
-                    if await asyncio.to_thread(store.inbox.amend_snapshot, event_id, {"link_id": link_id}) \
-                            and isinstance(result.get("decision_snapshot"), dict):
-                        result["decision_snapshot"] = {**result["decision_snapshot"], "link_id": link_id}   # = stored row
-                except Exception as exc:   # the link row itself carries the event id; this is the convenience copy
-                    import logging
-                    logging.getLogger(__name__).warning("approval_snapshot_link_failed event_id=%s error=%s", event_id,
-                                                        type(exc).__name__)
-        return result
-
-    @router.post("/api/ideas/inbox/{event_id}/reject", dependencies=[Depends(from_this_pc)])
-    async def reject(event_id: str, mode: str = "live", body: Decision | None = None):
-        return await asyncio.to_thread(decide, event_id, mode, False, body)   # T-564: SQLite write off the loop
 
     def decision_snapshot(item: dict, gate_mode: str | None, risk_version=None, gate_version=None,
                           now: datetime | None = None) -> dict:
@@ -174,53 +75,5 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
                 "levels": {k: payload[k] for k in keep if k in payload},
                 "card": {"title": item.get("title"), "message": item.get("message"), "event_at": item.get("event_at"),
                          "category": item.get("category"), "segment": item.get("segment")}}
-
-    def decide(event_id: str, mode: str, approve_it: bool, body: Decision | None, snapshot: dict | None = None,
-               extra=None):
-        store = store_for(mode)
-        try:
-            return store.inbox.decide(event_id, approve_it, (body or Decision()).note, snapshot, extra)
-        except KeyError as exc:
-            raise HTTPException(404, "Inbox item not found") from exc
-        except ValueError as exc:
-            raise HTTPException(409, str(exc)) from exc
-
-    async def _equity_handoff_payload(inbox_item: dict, svc: "IdeasService", store: IdeaStore):
-        """Build an EquityIdea contract for the item being approved; returns (idea_id, json) for the outbox row that
-        Inbox.decide writes in the approval transaction (T-250 ADR-9), or None (logged; the approval still stands)."""
-        import logging
-        _log = logging.getLogger(__name__)
-        from shared.contracts.trades import EquityIdea
-        try:
-            payload = inbox_item.get("payload", {})
-            idea_id = payload.get("idea_id")
-            if not idea_id:
-                return
-            ideas = await asyncio.to_thread(store.ideas, limit=2000)   # T-564: SQLite off the loop
-            idea = next((i for i in ideas if i["idea_id"] == idea_id), None)
-            if not idea:
-                return
-            tokens, _ = await svc.catalogue()
-            token = tokens.get(idea["symbol"])
-            if not token:
-                _log.warning("equity_handoff_no_token symbol=%s idea_id=%s", idea["symbol"], idea_id)
-                return
-            contract = EquityIdea(
-                idea_id=idea_id,
-                symbol=idea["symbol"],
-                side=idea["side"],
-                horizon=idea["horizon"],
-                entry=idea["entry"],
-                stop=idea["stop"],
-                targets=idea["targets"],
-                triggered_at=idea["entry_at"],
-                instrument_token=int(token),
-                score=idea.get("score"),
-                reasons=idea.get("reasons") or [],
-            )
-            from ideas.ideas.store import _json
-            return idea_id, _json(contract.model_dump(mode="json"))
-        except Exception as exc:
-            _log.warning("equity_handoff_failed idea_id=%s error=%s", payload.get("idea_id"), exc)
 
     ctx.decision_snapshot = decision_snapshot

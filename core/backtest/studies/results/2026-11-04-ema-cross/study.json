@@ -1,0 +1,3 @@
+{"title": "EMA 9/20 against 9/21 crossover, NIFTY 50 and NIFTY BANK", "ran": "2026-11-04", "kind": "ema_cross",
+ "tool": "backtest.tools.ema_cross_study", "prereg": "backtest/studies/ema_cross_preregistration.json",
+ "label": "RESEARCH / SIMULATED: modelled option premium, development sessions only; nothing applied"}

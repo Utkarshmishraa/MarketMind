@@ -83,7 +83,9 @@ def load_events(path: Path | None = None) -> list[dict]:
         symbols = item.get("symbols") or []
         out.append({"date": day, "kind": str(item.get("kind") or "OTHER"), "label": str(item.get("label") or ""),
                     "symbols": [str(s).upper() for s in symbols] if isinstance(symbols, list) else [],
-                    "source": str(item.get("source") or "")})
+                    "source": str(item.get("source") or ""),
+                    # T-2684: when the official page was read; verified false = it could not be opened (UNVERIFIED)
+                    "retrieved": str(item.get("retrieved") or "") or None, "verified": item.get("verified") is not False})
     return out
 
 
@@ -130,6 +132,50 @@ def bs_price(spot: float, strike: float, years: float, vol: float, rate: float, 
 def bs_delta(spot: float, strike: float, years: float, vol: float, rate: float, side: str) -> float:
     d1, _ = _d1_d2(spot, strike, years, vol, rate)
     return _cdf(d1) if side == "CE" else _cdf(d1) - 1.0
+
+
+def bs_gamma(spot: float, strike: float, years: float, vol: float, rate: float) -> float:
+    """Black-Scholes gamma (change of delta per 1 point of the underlying); the same for a call and a put."""
+    d1, _ = _d1_d2(spot, strike, years, vol, rate)
+    return _pdf(d1) / (spot * vol * math.sqrt(years))
+
+
+def implied_vol(price: float, spot: float, strike: float, years: float, rate: float, side: str) -> float | None:
+    """Black-Scholes implied volatility (a fraction) solved from an option's price by bisection between 1 % and 300 %;
+    None when the price lies outside that band (or the contract has expired). The ONE solver of the trading code
+    (ideas' staged levels, the backtest tools and trades' expected open share it; was ideas.ideas.options)."""
+    low, high = 0.01, 3.0
+    if years <= 0 or not bs_price(spot, strike, years, low, rate, side) <= price <= bs_price(
+            spot, strike, years, high, rate, side):
+        return None
+    for _ in range(80):
+        mid = (low + high) / 2
+        if bs_price(spot, strike, years, mid, rate, side) < price:
+            low = mid
+        else:
+            high = mid
+    return (low + high) / 2
+
+
+def spot_for_price(price: float, strike: float, years: float, vol: float, rate: float, side: str) -> float | None:
+    """The underlying level at which the Black-Scholes price of the option equals ``price`` (the inverse of bs_price in
+    the spot, at a fixed volatility and time; MODELLED), by bisection between 30 % and 300 % of the strike. A call's
+    price rises with the spot and a put's falls, so the root is unique. None outside that band, for an expired
+    contract or a non-positive price."""
+    if years <= 0 or vol <= 0 or price <= 0 or strike <= 0 or side not in ("CE", "PE"):
+        return None
+    low, high = strike * 0.3, strike * 3.0
+    at_low, at_high = bs_price(low, strike, years, vol, rate, side), bs_price(high, strike, years, vol, rate, side)
+    if not min(at_low, at_high) <= price <= max(at_low, at_high):
+        return None
+    rising = side == "CE"
+    for _ in range(100):
+        mid = (low + high) / 2
+        if (bs_price(mid, strike, years, vol, rate, side) < price) == rising:
+            low = mid
+        else:
+            high = mid
+    return (low + high) / 2
 
 
 def bs_theta_per_day(spot: float, strike: float, years: float, vol: float, rate: float, side: str) -> float:

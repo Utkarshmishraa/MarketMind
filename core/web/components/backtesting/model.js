@@ -5,6 +5,8 @@
 
 import {backtestStatus} from '@/lib/ui-core/backtest-status.js';
 import {percentOf, sentenceMoney} from '@/lib/ui-core/money.js';
+import {alertChartHref} from '@/lib/alert-chart-link';
+import {istDateTimeLong} from '@/lib/ist-format';   // Part 9: the one alert -> Charts link
 
 // ── nightly results per idea type (T-1021, T-1056, T-1063) ─────────────────────────────────────────────────────────
 const FAMILY_NAMES = {
@@ -19,26 +21,18 @@ const tone = v => (v == null ? '' : v < 0 ? 'loss' : 'gain');
 // T-2507 (design 8.3): "Certified" is "Passed all tests" on screen; spec 6.7: no "Unproven" next to a figure
 const VERDICT = {CERTIFIED: 'Passed all tests', REJECTED: 'Failed holdout', NOT_CERTIFIED: 'Not passed yet'};
 const RESULT = {T1_BEFORE_STOP: 'Target 1 before stop', STOP_FIRST: 'Stop first', NEITHER: 'Neither by the time limit'};
-const INDEX = new Set(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX']);
-const when = iso => {
-  const t = new Date(iso);
-  return Number.isNaN(t.getTime()) ? 'unknown' : t.toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false});
-};
+// the one IST date-time format (lib/ist-format.js): "1 Oct 2026, 10:15"; a missing or bad time reads "unknown"
+const when = iso => (iso ? istDateTimeLong(iso) : '') || 'unknown';
 
-/** T-1055 / T-1062: where an alert's moment opens. An index option: Insight Price vs OI on that day and strike with the
- * alert minute pinned. Anything else: the Charts page scrolled to the moment; the idea's levels are drawn only when they
- * are prices of that chart (a stock idea), never an option's premium on the underlying's chart. */
+/** T-1055 / T-1062 / Part 9 (owner 4 Nov 2026: one navigation path): where an alert's moment opens: the Charts page
+ * through the one alert link (lib/alert-chart-link.js): an option's own chart (paired with its underlying) or the stock,
+ * the moment centred and marked; the idea's levels are drawn only when they are prices of the opened chart (a stock idea),
+ * never an option's premium on the underlying's chart. */
 export function chartLink(idea, at, what) {
-  const t = Date.parse(at || '');
-  const option = Boolean(idea?.contract || idea?.strike);
-  if (option && INDEX.has(idea?.symbol) && idea?.strike != null && Number.isFinite(t)) {
-    const ist = new Date(t + 19800000).toISOString();
-    const q = new URLSearchParams({view: 'pvo', index: idea.symbol, date: ist.slice(0, 10), strike: `${Number(idea.strike)}${idea.option_type || ''}`, at: ist.slice(11, 16)});
-    return `/market-insight?${q.toString()}`;
-  }
-  const q = new URLSearchParams({symbol: idea?.symbol || '', kind: INDEX.has(idea?.symbol) ? 'index' : 'stock', at: at || '', replay: what || 'alert'});
-  if (!option) for (const [k, v] of [['entry', idea?.entry], ['stop', idea?.stop], ['t1', idea?.targets?.[0]], ['t2', idea?.targets?.[1]]]) if (v != null) q.set(k, String(v));
-  return `/chart?${q.toString()}`;
+  const option = Boolean(idea?.contract && idea.contract !== idea.symbol);
+  return alertChartHref({symbol: idea?.symbol, contract: option ? idea.contract : null, strike: idea?.strike, optionType: idea?.option_type,
+    expiry: idea?.expiry, timeframe: idea?.timeframe, at, what: what || 'alert',
+    ...(option ? {} : {entry: idea?.entry, stop: idea?.stop, t1: idea?.targets?.[0], t2: idea?.targets?.[1]})});
 }
 
 /** T-1056: a family's newest example wins and stops, newest first, each linked to the chart at its entry. */

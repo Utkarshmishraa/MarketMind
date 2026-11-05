@@ -6,7 +6,7 @@ import {NEEDS_A_LOOK_RULE} from './holdings-view';
 import {mapKiteHoldings} from './model';
 
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
-const HIDDEN = 'Rupee figures are hidden on this host (shown on the trusted PC only, D-31)';
+const HIDDEN = 'Rupee figures are hidden on this host (shown on the trusted PC only)';
 
 /** The figures of the Kite snapshot (sums of what Kite sent; a holding without a value is left out and counted). */
 export function kiteFigures(rows = []) {

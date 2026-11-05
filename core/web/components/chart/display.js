@@ -2,6 +2,9 @@
 // The "Show:" toggles on the toolbar decide which drawn groups reach the canvas. They are display preferences only
 // (T-2340: kept per viewer by the toolbar, toolbar-model.js); turning a group off removes its series data / price lines without refetching anything.
 import { chartColor } from '@/lib/chart-palette';
+import { alertBarTime } from '@/lib/alert-chart-link';
+import { istClock, istDateWeekday } from '@/lib/ist-format';
+import { provenanceLabel } from '@/lib/ui-core/provenance.js';   // T-2642 Part 8: the one vocabulary
 
 // T-1510 (owner 23 Oct 22:30: "simplify the selectors and other indicators on chart", no duplicate controls): the old
 // master switches "Levels" and "Indicators" duplicated the per-group and per-indicator switches and are gone. MIA levels
@@ -92,22 +95,20 @@ export function paintPriceLines(series, previous, lines, show = SHOW_DEFAULT, la
   return drawn.map(l => series.createPriceLine(priceLineOptions(l, show, keep.has(l.id ?? l.title))));
 }
 
-// ── T-1055: a replayed alert opened from the Backtest page (/chart?symbol=&kind=&at=&entry=&stop=&t1=&t2=&replay=) ──────
+// ── T-1055 / Part 9: an alert or idea moment opened from the Desk, Review or Backtest (lib/alert-chart-link.js, the one
+// link and its reader: symbol, contract, timeframe, signal day, alert time, levels) ──────────────────────────────────────
 const SYMBOL = /^[A-Z0-9&_.-]{1,30}$/;
-const num = v => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
-/** The link's fields, or null when it is not a replay link (bad symbol or time: ignored, the chart opens as usual). */
-export function parseReplayLink(search) {
-  const q = new URLSearchParams(search || '');
-  const symbol = String(q.get('symbol') || '').toUpperCase();
-  const at = Date.parse(q.get('at') || '');
-  if (!SYMBOL.test(symbol) || !Number.isFinite(at)) return null;
-  return { symbol, kind: q.get('kind') === 'index' ? 'index' : 'stock', at: Math.floor(at / 1000), what: String(q.get('replay') || 'alert').slice(0, 40),
-    entry: num(q.get('entry')), stop: num(q.get('stop')), t1: num(q.get('t1')), t2: num(q.get('t2')) };
+/** The ALERT mark on the candle that holds the alert time (null when the loaded candles do not reach it). */
+export function alertMarker(link, bars) {
+  const time = link ? alertBarTime(bars, link.at) : null;
+  if (time === null) return null;
+  const hhmm = new Date((link.at + 19800) * 1000).toISOString().slice(11, 16);
+  return { time, position: 'aboveBar', shape: 'arrowDown', color: chartColor('crit'), text: `${String(link.what).toUpperCase().replace(/_/g, ' ')} ${hhmm}` };
 }
 /**
  * T-1475: the Contract quick view's "Open full chart" link: /chart?trade=<Tracker leg id> opens that leg (its fills and
  * levels), /chart?symbol=<Kite symbol>[&exchange=NFO|BFO|BSE] that symbol (an index by its name). Null for anything else
- * (and for a replay link, which parseReplayLink reads).
+ * (and for an alert link, which lib/alert-chart-link.js parseAlertChartLink reads).
  */
 export function parseChartLink(search) {
   const q = new URLSearchParams(search || '');
@@ -127,6 +128,8 @@ export function replayLines(link) {
     .filter(([k]) => link[k] !== null).map(([k, title, tone, style]) => ({ id: `replay:${k}`, group: 'idea', title: `${title} ${link[k]}`, price: link[k], color: chartColor(tone), lineWidth: 1, lineStyle: style }));
 }
 export function replayNote(link) {
-  const when = new Date(link.at * 1000).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
-  return `REPLAY · ${link.symbol} ${String(link.what).toLowerCase().replace(/_/g, ' ')} at ${when} IST (the chart is scrolled there; the dashed REPLAY lines are the replayed idea's levels)`;
+  const when = `${istDateWeekday(link.at * 1000)}, ${istClock(link.at * 1000)}`;   // the one IST format: "Wed 4 Nov, 10:22"
+  const what = String(link.what).toLowerCase().replace(/_/g, ' ');
+  const contract = link.contract ? `${link.contract}${link.strike !== null ? ` (strike ${link.strike}${link.optionType ? ` ${link.optionType}` : ''}${link.expiry ? `, expiry ${link.expiry}` : ''})` : ''} on ${link.symbol}` : link.symbol;
+  return `${provenanceLabel("REPLAY", "market")} · ${contract} ${what} at ${when} IST (the chart is centred there and the candle is marked; dashed REPLAY lines are the idea's levels)`;
 }

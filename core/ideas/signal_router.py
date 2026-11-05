@@ -43,6 +43,7 @@ from ideas.ideas.lifecycle import open_idea, stable_id
 from ideas.ideas.options import choose_contract, premium_levels
 from ideas.ideas.series import IST
 from ideas.ideas.simulate import contract_payload
+from ideas.http_perf import off_loop_json
 
 FAMILY = "INTRADAY_44EMA_PULLBACK"
 # strategy_lab research strategies: recorded and shown on the observed board only, never an inbox item.
@@ -490,6 +491,7 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
                 "notice": "UNPROVEN · UNCALIBRATED rules, not validated on this system. Decision support only."}
 
     @router.get("/api/ideas/signal-engine")
+    @off_loop_json   # T-2677: the body is encoded off the event loop
     async def collector(session: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
         """The only thing the dashboard calls: engine /health (2 s timeout) plus today's signals."""
         base = (engine_url or os.environ.get(ENGINE_URL_ENV) or "http://127.0.0.1:8005").rstrip("/")

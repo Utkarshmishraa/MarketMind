@@ -46,7 +46,7 @@ describe('T-2690 a not-actionable card is greyed and names why', () => {
       expect(view(id).dim).toBe(true);
       expect(view(id).take).toBeNull();
     }
-    expect(view('R1').watch).toBe('Not takeable now · Premium already ran: alert price 110.55, now 117.20 (+6.0%); chase limit 5%');
+    expect(view('R1').watch).toBe('Being tested on paper · Premium already ran: alert price 110.55, now 117.20 (+6.0%); chase limit 5%');
   });
   it('old levels say how old they are', () => {
     expect(view('M1').levelsAge).toBe('Levels are 142 min old (computed 12:24, limit 30 min)');

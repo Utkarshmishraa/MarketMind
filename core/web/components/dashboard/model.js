@@ -141,16 +141,18 @@ export function eventsView(plan, error = '', phase = null, nextDay = phase?.next
   const cal = plan?.calendar;
   if (!cal) return {detail: error || 'The pre-market calendar could not be read.', groups: []};
   const items = Array.isArray(cal.events_today) ? cal.events_today : [];
-  const detail = items.length ? 'Events listed in the pre-market calendar. Check each event and its linked symbols before making a decision.'
-    : `${cal.events_reason || 'No events are listed for today.'} The calendar does not include a last-updated date, so this is not a safety signal.`;
+  // T-2684: each item names its source (official calendar, Kite instrument list, NSE event calendar, exchange calendar);
+  // an empty day says why and names the next listed event
+  const detail = items.length ? 'Events from the official calendars, the Kite instrument list and the NSE calendars, each with its source. Check each event and its linked symbols before making a decision.'
+    : `${cal.events_reason || 'No events are listed for today.'} This is not a safety signal.`;
   const closedDay = ['WEEKEND', 'HOLIDAY'].includes(phase?.id);
-  const groups = closedDay ? [] : [{when: 'Today', items, empty: 'No market events listed for today'}];
+  const groups = closedDay ? [] : [{when: 'Today', items, empty: cal.events_reason || 'No market events listed for today'}];
   if (closedDay || isAfterClose(phase?.id)) {
     const next = cal.events_next || null;
     const day = next?.session || nextDay;
     groups.push({when: day ? `Next session · ${dayLabel(day)}` : 'Next session',
       items: Array.isArray(next?.items) ? next.items : [],
-      empty: next ? 'No market events listed for the next session' : `${NOT_AVAILABLE} · the plan lists today's events only`});
+      empty: next ? (next.reason || 'No market events listed for the next session') : `${NOT_AVAILABLE} · the plan lists today's events only`});
   }
   return {detail, groups};
 }

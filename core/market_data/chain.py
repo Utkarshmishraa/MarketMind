@@ -459,6 +459,14 @@ class InsightData:
                     raise KiteError(f"no Kite instrument token configured for {symbol}", "MISSING")
                 candles = await self.kite.historical(token, "day", start, end, oi=False)
                 move, reason = last_session_move(candles, today)
+                # Live Thu 5 Nov 01:37 (app 71f034586): Kite's daily candles answered without the 4 Nov candle, so the
+                # day's one read kept 3 Nov as the "last session" until the next boundary, and the GIFT NIFTY basis
+                # (needs the previous session) said NO_BASIS. Only the exchange's previous session is the last
+                # session: a shorter answer is a failure, asked again after LAST_SESSION_RETRY (the existing bound).
+                expected = shared.session.previous_session(today).isoformat()
+                if move and move["date"] < expected:
+                    move, reason = None, (f"Kite daily candles hold sessions through {move['date']} only, not the last "
+                                          f"session {expected}; asked again in {int(LAST_SESSION_RETRY)} s")
             except Exception as exc:  # noqa: BLE001 — reported as the row's reason, never raised into a reader
                 move, reason = None, f"Kite daily candles unavailable: {exc}"[:200]
                 # T-1086 (live Sat 24 Oct: Kite login expired, the cards said 'Not available' while /chart showed
@@ -558,11 +566,11 @@ class InsightData:
 
     async def refresh_read_chains(self) -> list[str]:
         """T-1954: the Recorder's half-minute pass. Every chain on its schedule that a reader asked for within
-        CHAIN_IN_USE seconds is rebuilt now (one key after another, the Recorder's own order, so each lands ~30 s after
+        CHAIN_IN_USE seconds is rebuilt now (all together, as the minute pass builds them, so each lands ~30 s after
         its minute build), through the readers' one background rebuild: a reader joins it, a failure is reported on
         what is served (refresh_error, KITE_STALE) and is retried after the TTL, never raised here. An unread chain
         costs nothing: the Recorder's minute build stays its only build. Returns the keys refreshed."""
-        now, done = time.monotonic(), []
+        now, done, running = time.monotonic(), [], []
         for key, (_, build) in list(self._recorded.items()):
             read = self._read_at.get(key)
             if read is None or now - read > CHAIN_IN_USE or not self._on_record_schedule(key):
@@ -570,8 +578,12 @@ class InsightData:
             self._refresh_in_background(key, build)
             task = self._refresh_tasks.get(key)
             if task is not None and not task.done():
-                await task
+                running.append(task)
             done.append(key)
+        # T-2600: the rebuilds run together so their quote reads share the T-1716 batches (one after another, each
+        # was its own Kite /quote calls); a rebuild never raises (its error is reported on what is served)
+        if running:
+            await asyncio.gather(*running)
         return done
 
     async def option_chain_served(self, symbol: str, expiry: str | None = None) -> dict:

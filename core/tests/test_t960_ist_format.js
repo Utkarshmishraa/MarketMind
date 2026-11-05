@@ -10,12 +10,14 @@ const TARGETS = [
   'core/web/lib/desk-logic/alerts-fx.js',
   'core/web/lib/desk-logic/desk-model.js',
   'core/web/lib/desk-logic/desk-review.js',
+  'core/web/lib/desk-logic/desk-ai.js',
+  'core/web/lib/desk-logic/desk-watch.js',
 ];
 
 test('T-960 dashboard files use desk-format.js for every visible time', () => {
   const violations = TARGETS.flatMap(file => {
     const source = fs.readFileSync(path.join(ROOT, file), 'utf8');
-    const calls = [...source.matchAll(/toLocaleTimeString\s*\(|Intl\.DateTimeFormat|hour12\s*:|hourCycle\s*:/g)];
+    const calls = [...source.matchAll(/toLocaleTimeString\s*\(|toLocaleDateString\s*\(|Intl\.DateTimeFormat|hour12\s*:|hourCycle\s*:/g)];
     return calls.map(match => `${file}:${source.slice(0, match.index).split('\n').length}`);
   });
   assert.deepEqual(violations, []);

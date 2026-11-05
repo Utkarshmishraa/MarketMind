@@ -8,6 +8,7 @@ and a peer comparison summary from daily candle snapshots.
 from __future__ import annotations
 
 import json
+import logging
 import math
 from datetime import datetime, timezone
 from shared.data_dirs import BROKER_DATA_DIR   # T-2508: the data keeps its folder (core/server/data)
@@ -18,6 +19,8 @@ import numpy as np
 from src.services import wilder_indicators as _wi
 from src.services.market_config import get_sector_benchmarks
 from src.services.market_data import quiet_info, yahoo_symbol_candidates
+
+_log = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -487,8 +490,8 @@ def get_holding_analysis(
                 live_price = float(p["ltp"])
                 live_source = lp_result["source"]
                 last = live_price  # use live price for open-trade P&L and summary
-    except Exception:
-        pass
+    except Exception as exc:   # R11-23: said, not swallowed; the last candle close is used ("candle")
+        _log.warning("holding analysis: live price read failed: %s", type(exc).__name__)
 
     strategies = [
         {

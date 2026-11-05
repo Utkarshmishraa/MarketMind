@@ -24,6 +24,14 @@ OUTCOMES_CACHE_S = 120.0   # T-1194: how long one session-outcomes report serves
 PLAN_SERVE_STALE_S = 1800.0
 
 
+def jobs_written_stamp(trading_db) -> tuple:
+    """The version of the jobs-written file the plan reads (the paper ledger: Tomorrow's watchlist), main file and
+    -wal (premarket_plan.PremarketPlanService ``stamp``)."""
+    from ideas.paper_ledger import ledger_path
+    from ideas.read_flights import sqlite_stamp
+    return sqlite_stamp(ledger_path(trading_db))
+
+
 def _yaml(path) -> dict:
     try:
         data = load_yaml(path) or {}   # T-1515: parsed once per file content
@@ -135,7 +143,12 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
 
     async def static():
         risk, _ = risk_gate.load_config()
-        return {"risk": risk, "alerts": _yaml(ALERTS_CONFIG), "events": option_facts.load_events(), "holidays": option_facts.holidays()}
+        from ideas.ideas.event_check import read_day_store
+        now = clk.now(IST)
+        # T-2684: the market event downloads (Kite-listed expiries, NSE results / board meetings, RBI) for the Events card
+        rows, why = await asyncio.to_thread(read_day_store, now.date(), now)
+        return {"risk": risk, "alerts": _yaml(ALERTS_CONFIG), "events": option_facts.load_events(), "holidays": option_facts.holidays(),
+                "store_events": rows, "store_events_reason": why}
 
     async def daily():   # T-772: the stored closed daily candles of the indices (no network, no Kite call)
         return {s: await asyncio.to_thread(idea_store.daily_bars, name) for s, name in pp.DAILY_SYMBOLS.items()}
@@ -143,10 +156,15 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
     async def index_plans():   # T-1448: the day's NIFTY plan by its event id (never the paged inbox feed)
         return await asyncio.to_thread(pp.read_index_plans, idea_store.inbox, clk.now(IST).date())
 
-    service = pp.PremarketPlanService({"contexts": contexts, "index_plans": index_plans, "daily": daily, "scanner": scanner, "picks": picks, "indices": indices, "budget": budget,
+    async def watchlist():   # T-2771: Tomorrow's watchlist (the paper-ledger file, read only)
+        from ideas import tomorrow_watchlist_read
+        return await asyncio.to_thread(tomorrow_watchlist_read.read_rows, idea_store.database_path)
+
+    service = pp.PremarketPlanService({"watchlist": watchlist, "contexts": contexts, "index_plans": index_plans, "daily": daily, "scanner": scanner, "picks": picks, "indices": indices, "budget": budget,
                                       "mode": mode, "kite_state": kite_state, "go_no_go": go_no_go, "regime": regime, "ban": ban,
                                       "outcomes": outcomes, "static": static},
-                                     serve_while_rebuilding_seconds=PLAN_SERVE_STALE_S)   # T-966 / T-1677
+                                     serve_while_rebuilding_seconds=PLAN_SERVE_STALE_S,   # T-966 / T-1677
+                                     stamp=lambda: jobs_written_stamp(idea_store.database_path))
     router = APIRouter()
 
     @router.get("/api/ideas/premarket-plan")

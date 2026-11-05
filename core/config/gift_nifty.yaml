@@ -1,0 +1,54 @@
+# GIFT NIFTY pre-open gap estimate (T-2764, owner 4 Nov 2026). Read only by core/market_data/gift_nifty.py.
+# RESEARCH until proven: an estimate, never a forecast, never an order or a gate. Registry: data.gift_nifty.
+#
+# Primary sources (D-004):
+#   * Kite Connect market quotes and instruments, https://kite.trade/docs/connect/v3/market-quotes/ (retrieved
+#     2026-11-04): GET /instruments/:exchange is the CSV dump of the exchange's instruments (exchange, segment, name,
+#     expiry, instrument_type EQ/FUT/CE/PE ...), generated once a day; /quote takes exchange:tradingsymbol (max 500).
+#     NSEIX is not named on that page; Kite staff name it as the exchange of GIFT NIFTY in the instruments file
+#     (https://kite.trade/forum/discussion/13705, Feb-Apr 2024, retrieved 2026-11-04).
+#   * The oddity this file guards against: the same forum thread and https://tradingqna.com/t/160386 (Feb 2024,
+#     retrieved 2026-11-04) report "NSEIX:GIFT NIFTY" (token 291849) answered with tradingsymbol MCXSILVDEX, a
+#     ~10,700 price and a 1970 timestamp. So the contract is resolved from the dump by exchange + name + type (no
+#     hard-coded token), and every quote is checked against it (token, price near NIFTY, a real timestamp).
+#   * Owner 5 Nov 2026: Kite shows GIFT NIFTY as an index. Kite forum https://kite.trade/forum/discussion/14294
+#     ("gift nifty segregation in instruments file seems wrong", Aug 2024, retrieved 2026-11-05): the instruments file
+#     lists GIFT Nifty on exchange NSEIX with instrument_type EQ and segment INDICES; the reply says it is placed
+#     in the non-tradeable indices category (not tradeable via Zerodha). So the index row is read first (exchange +
+#     segment + name) and the near-month future only when the dump holds no index row.
+instrument:
+  exchange: "NSEIX"
+  # The index row Kite shows: segment + `name` (UNVALIDATED: the live PC has not read an NSEIX dump yet). A row that
+  # matches but fails the checks (another symbol, no token, two tokens) is refused, never swapped for the future.
+  index: {segment: "INDICES", names: ["GIFT NIFTY"]}
+  # Fallback only when no index row exists: the near-month future by `name` + type; a name that matches nothing is
+  # refused with the names the dump does hold (the status route shows them). UNVALIDATED.
+  future: {instrument_type: "FUT", names: ["GIFT NIFTY", "NIFTY"]}
+  # A GIFT quote further than this from NIFTY's last value is not GIFT NIFTY (the MCXSILVDEX answer was ~57 % away).
+  # UNCALIBRATED sanity bound (a technical check, no trading value).
+  max_gap_vs_nifty_pct: 10.0
+  # A GIFT quote whose own time is older than this before the read is stale (refused). Every scheduled read falls
+  # inside an NSE IX trading session. UNCALIBRATED sanity bound.
+  max_quote_age_minutes: 120
+basis:
+  # The basis of a session = GIFT price nearest the index close (INDEX.close; the jobs loop's basis read ~15:25) minus
+  # NIFTY's close. A GIFT quote more than this many minutes from that close gives no basis (no estimate rather than a
+  # stale one). UNCALIBRATED.
+  max_minutes_from_close: 15
+live:
+  # Owner 5 Nov 2026: the strip shows GIFT NIFTY live like the other indices, all hours it trades. The index poll asks
+  # market-data; at most one read-only Kite /quote (GIFT + NIFTY) per this many seconds, in the background (a reader
+  # never waits on Kite). UNCALIBRATED (a load bound: well inside Kite's quote rate limit).
+  refresh_seconds: 10
+estimate:
+  # RESEARCH until this many sessions are scored with a stated error (owner 4 Nov 2026: about 30).
+  proven_after_sessions: 30
+  # The range (implied gap +/- mean absolute error) is shown only once this many sessions are scored. UNCALIBRATED.
+  range_after_sessions: 5
+  # A GIFT read older than this is not used for the estimate (labelled stale instead). Owner 5 Nov 2026: a few fixed
+  # reads a day (night ~21:30, morning ~08:30), so the night read still counts in the early morning. UNCALIBRATED.
+  quote_max_age_minutes: 720
+  # Owner 5 Nov 2026: with no basis recorded at the previous NSE close, the live estimate uses GIFT's previous close as
+  # Kite reports it minus NIFTY's official close (labelled APPROXIMATE, never scored). Its range half-width =
+  # range_factor x max(the scored mean absolute error, base_range_pct). UNCALIBRATED (no scored approximate session).
+  approximate_basis: {range_factor: 2.0, base_range_pct: 0.5}

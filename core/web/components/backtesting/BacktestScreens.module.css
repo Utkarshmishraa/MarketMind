@@ -1,5 +1,5 @@
 /* T-1403 P6 / T-2491: the Backtest screens' own bits on the layout tokens (the zones come from lib/ui-core/ui.css). One
-   visual language for Idea families, Paper and Outside calls: the figure first (signed, coloured, with a word), then a
+   visual language for Idea families and Paper: the figure first (signed, coloured, with a word), then a
    small bar, then counts; rows open the drawer. Rows reflow by the card's own width (container queries), never the
    screen's, so a phone never scrolls sideways. */
 .screen { height: 100%; min-height: 0; }
@@ -55,10 +55,21 @@
 /* the paper rows: family · scored · judgeable · the judged scores after costs; a session row: symbol · R · facts */
 .prow { grid-template-columns: minmax(8em, 1.2fr) 4.5em 7.5em minmax(8em, 1.6fr); }
 .prow > :last-child { justify-self: stretch; text-align: left; }
+/* T-2770: the strategy matrix by timeframe (timeframe, idea, earlier years, newest years, verdict) */
+.tfrow { grid-template-columns: 4.5em minmax(8em, 1.6fr) 5.5em 5.5em 6.5em; cursor: default; }
+.tfrow:hover { background: none; }
 .chips { display: flex; flex-wrap: wrap; gap: 2px 10px; min-width: 0; }
 .srow { grid-template-columns: minmax(8em, 1fr) 6em; cursor: default; }
 .srow > :last-child { grid-column: 1 / -1; justify-self: start; }
 .srow:hover { background: none; }
+/* Owner 5 Nov 2026: Backtest > Tuning, one compact row per alert flaw (ranked by harm): name + verdict chip, the
+   meaning muted under it, then "N of M alerts · the comparison" (the not-checkable count muted, its reasons the tooltip) */
+.flaws { list-style: none; margin: 0; padding: 0; }
+.flaws > li { padding: 4px 0; min-width: 0; }
+.flaws > li + li { border-top: 1px solid var(--line); }
+.flawHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 8px; }
+.flawFacts { margin: 0; font-size: var(--f12); font-variant-numeric: tabular-nums; }
+.verdict[data-tone='mute'] { color: var(--muted); background: none; border-style: dashed; }
 @container (max-width: 520px) {
   .prow { grid-template-columns: minmax(0, 1fr) auto; }
   .prow > :last-child { grid-column: 1 / -1; }
@@ -85,7 +96,7 @@
 .table thead th { color: var(--faint); font-weight: 400; }
 .miss::before { content: '\2717  '; color: var(--act); }
 
-/* tiles: a figure first, then one or two short lines (outside calls vs MarketMind, the day's best / worst) */
+/* tiles: a figure first, then one or two short lines (the day's best / worst) */
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(11em, 100%), 1fr)); gap: 6px; }
 .tile { display: grid; gap: 2px; align-content: start; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius); background: none;
   color: var(--text); font: inherit; font-size: var(--f12); text-align: left; cursor: pointer; min-width: 0; }
@@ -103,7 +114,7 @@
 .legend { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 4px 0 0; padding: 0; list-style: none; font-size: var(--f12); color: var(--muted); }
 .legend b { color: var(--text); font-variant-numeric: tabular-nums; }
 
-/* compact forms inside a card (outside call paste, session picker, test a day) */
+/* compact forms inside a card (session picker, test a day) */
 .form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; font-size: var(--f12); color: var(--muted); }
 .form label { display: grid; gap: 2px; min-width: 0; }
 .form .wide { flex: 1 1 100%; }
@@ -129,3 +140,9 @@ table.examples thead th { color: var(--faint); font-weight: 400; }
 }
 .jump { color: var(--text); white-space: nowrap; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* owner 4 Nov 2026: the Performance matrix's column legend under its rows (one short line per column) */
+.legend { margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: var(--f12); color: var(--muted); }
+.legend > div { display: flex; gap: 4px; }
+.legend dt { font-weight: 600; }
+.legend dd { margin: 0; }

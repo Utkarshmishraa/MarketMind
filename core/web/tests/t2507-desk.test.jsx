@@ -48,7 +48,7 @@ const RISK_DAY = {realised_net: -2350.4, pattern: {facts: {losses_in_a_row: 1}},
 describe('the KPI strip: Ready, Not takeable now, Alerts today, Favoured side, Room today', () => {
   const k = deskKpis(desk, {monitor: src.monitor, riskDay: RISK_DAY, sessionDays, at: {monitor: NOW, riskDay: NOW}, err: {}}, NOW);
   it('has these five tiles and no day net, open trades or losses in a row', () => {
-    expect(k.map(x => x.label)).toEqual(['Ready', 'Not takeable now', 'Alerts today', 'Favoured side', 'Room today']);
+    expect(k.map(x => x.label)).toEqual(['Ready - verified', 'Being tested on paper', 'Alerts today', 'Favoured side', 'Room today']);
     expect(k.map(x => x.id)).not.toEqual(expect.arrayContaining(['daynet', 'open', 'losses']));
   });
   it('Not takeable now names its most common reason; Alerts today counts what reached you', () => {
@@ -230,7 +230,7 @@ describe('B2: no My trades lane on the Desk', () => {
     expect(V.deskKeyOf('3', true)).toEqual({id: 'lane', n: 3});
     expect(V.deskKeyOf('4', true)).not.toMatchObject({id: 'lane'});
     expect([1, 2, 3].map(n => V.laneOfKey(withTrade, n).id)).toEqual(['decide', 'watch', 'done']);
-    expect(V.KEY_HELP.find(([k]) => k.startsWith('g then'))).toEqual(['g then 1-3', 'jump to a section: 1 Ready, 2 Not takeable now, 3 Done today']);
+    expect(V.KEY_HELP.find(([k]) => k.startsWith('g then'))).toEqual(['g then 1-3', 'jump to a section: 1 Ready - verified, 2 Being tested on paper, 3 Done today']);
   });
   // T-2578: an idea's alert, idea and evidence steps are in its Decision card's drawer, so the old "1 … 7 that step's
   // card" named cards an idea's case does not draw. Old code: {id: 'step'} for 1-7, nothing for 8 and 9, help "1 … 7".

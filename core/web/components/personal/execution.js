@@ -2,7 +2,8 @@
 // read-only, and the Orchestrator's recorded quote tape at placement). Pure view model: plain facts and the Tracker's
 // lesson line, never advice; nothing here places, modifies or cancels an order.
 
-import {formatDate, formatNumber} from '@/lib/ui-core/intl-cache.js';
+import {formatNumber} from '@/lib/ui-core/intl-cache.js';
+import {istClock} from '@/lib/ist-format';   // R11-28: the one IST clock
 
 const DASH = '—';
 const num = v => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
@@ -12,7 +13,7 @@ export function istHMS(iso) {
   if (!iso) return DASH;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return DASH;
-  return formatDate(d, 'en-GB', {timeZone: 'Asia/Kolkata', hour12: false, hour: 'numeric', minute: 'numeric', second: 'numeric'});
+  return istClock(d, true);
 }
 
 export function fmtWait(seconds) {
@@ -51,7 +52,7 @@ function row(role, f) {
 /** {available, reason, lesson, entryLesson, rows, basis} for the trade file's Execution block. */
 export function executionOf(p) {
   const ex = p?.execution;
-  if (!ex) return {available: false, reason: 'the Tracker sent no execution facts for this trade', rows: []};
+  if (!ex) return {available: false, reason: 'your trade record has no execution facts for this trade', rows: []};
   if (ex.status !== 'AVAILABLE') return {available: false, reason: ex.reason || 'unavailable', rows: []};
   return {
     available: true, lesson: ex.lesson || null, entryLesson: ex.entry_lesson || null, basis: ex.basis || '',

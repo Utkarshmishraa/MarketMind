@@ -62,6 +62,12 @@ def _empty(entry: float, stop: float, reason: str) -> dict:
 
 
 STOP, MARKET = "STOP", "MARKET"   # T-2496 entry orders (rules["entry_order"])
+# T-2735 (diagnosis stage 3: the replay filled 79 % of staged trades exactly at the trigger; live pays the market after
+# reading the card): a buy-stop the trader enters only once the activation bar has closed (the card's first moment).
+# It fills at the open of the next bar of the same IST day, never better than the trigger (a market buy after a
+# trigger that pulled back is not credited the lower price). backtest.yaml engine.fills.stop_entry chooses it.
+STOP_NEXT_OPEN = "STOP_NEXT_OPEN"
+ENTRY_ORDERS = (STOP, MARKET, STOP_NEXT_OPEN)
 
 
 def entry_fill(trigger: float, bars: list, entry_at: datetime, interval: timedelta, order: str):
@@ -73,7 +79,10 @@ def entry_fill(trigger: float, bars: list, entry_at: datetime, interval: timedel
     never at the trigger; otherwise at the trigger (TRIGGER). No such bar: at the trigger (the trigger time is the
     bar's own close, e.g. a 1-minute activation), basis TRIGGER.
     MARKET: an order placed at ``entry_at`` (the signal bar's close) fills at the open of the first bar starting at
-    or after it on the same IST day (NEXT_BAR_OPEN); none = no fill."""
+    or after it on the same IST day (NEXT_BAR_OPEN); none = no fill.
+    STOP_NEXT_OPEN (T-2735): the buy-stop activated by ``entry_at``; the trader acts on the card after that bar closed,
+    so the fill is the next same-day bar's open (NEXT_BAR_OPEN), or the trigger when that open is below it
+    (TRIGGER_FLOOR, conservative); no such bar = no fill."""
     if order == STOP:
         act = next((b for b in bars if b.ts < entry_at <= b.ts + interval), None)
         if act is not None and act.open >= trigger:
@@ -83,6 +92,8 @@ def entry_fill(trigger: float, bars: list, entry_at: datetime, interval: timedel
     nxt = next((b for b in bars if b.ts >= entry_at), None)
     if nxt is None or ist_today(nxt.ts) != ist_today(entry_at):
         return None
+    if order == STOP_NEXT_OPEN and nxt.open < trigger:
+        return trigger, nxt, "TRIGGER_FLOOR"
     return nxt.open, nxt, "NEXT_BAR_OPEN"
 
 
@@ -114,12 +125,14 @@ def label_option_trade(entry: float, stop: float, targets: list[float], lot_size
     window = [b for b in ordered if b.ts + interval > entry_at and (until is None or b.ts < until)]
     planned, order = entry, (rules or {}).get("entry_order")
     fill_bar, fill_basis = None, None
-    if order in (STOP, MARKET):
+    if order in ENTRY_ORDERS:
         filled = entry_fill(entry, ordered, entry_at, interval, order)
         if filled is None:
             return {**_empty(entry, stop, "no bar to fill the entry order after the signal on its day"),
                     "planned_entry": planned, "fill_basis": None}
         entry, fill_bar, fill_basis = filled
+        if order != STOP:   # T-2645: a market fill happens at its bar's open; a bar before it is not the trade's
+            window = [b for b in window if b.ts >= fill_bar.ts]
         if (order == STOP and fill_bar is not None and (until is None or fill_bar.ts < until)
                 and all(b is not fill_bar for b in window)):
             window = [fill_bar] + window
@@ -193,7 +206,7 @@ def label_option_trade(entry: float, stop: float, targets: list[float], lot_size
             "r_multiple": round((exit_price - entry) / risk, 3),
             "net_r_multiple": round(net / (risk * qty), 3) if qty and net is not None else None, "lots": lots, "lot_size": lot_size,
             "bars_used": len(used), "bar_interval_minutes": round(interval.total_seconds() / 60.0, 1),
-            **({"planned_entry": planned, "fill_basis": fill_basis} if order in (STOP, MARKET) else {})}
+            **({"planned_entry": planned, "fill_basis": fill_basis} if order in ENTRY_ORDERS else {})}
 
 
 # ── T-2346: the managed exit (the exit the trader is shown) ──────────────────────────────────────────────────────

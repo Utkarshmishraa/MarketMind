@@ -72,7 +72,7 @@ describe('T-1510 the Charts list is the Desk list', () => {
     const rail = railModel({desk: deskSections(DESK_FIXTURE, {now: NOW})});
     const deskWords = id => desk.lanes.find(l => l.id === id).rows.map(r => { const v = M.rowView(r); return v.take ? v.take.why : v.watch; });
     const railWords = id => rail.find(s => s.lane === id).items.map(i => i.verdict);
-    expect(railWords('decide')).toEqual(['Why take: backtest, time window, liquidity and risk checks pass']);
+    expect(railWords('decide')).toEqual(['Why verified: backtest, time window, liquidity and risk checks pass']);
     expect(railWords('decide')).toEqual(deskWords('decide'));
     expect(railWords('watch').length).toBeGreaterThan(0);
     for (const w of railWords('watch')) expect(w.startsWith(`${R.WATCH_ONLY} · `)).toBe(true);

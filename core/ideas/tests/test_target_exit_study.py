@@ -50,9 +50,11 @@ def test_levels_at_matches_the_live_formula_without_decay_or_scaling():
 
 
 def test_theta_and_sqrt_time_only_lower_the_premium_targets():
-    base = study.levels_at(34.0, 1245.0, CONTRACT, at("10:00"), 25.0, PARAMS)
-    decayed = study.levels_at(34.0, 1245.0, CONTRACT, at("10:00"), 25.0, PARAMS, decay_minutes=2 * 1440)
-    scaled = study.levels_at(34.0, 1245.0, CONTRACT, at("10:00"), 25.0, PARAMS, target_scale=0.5)
+    # the ATR-priced ladder (staged.target_atr); T-2736 made the live ladder R multiples, which theta does not move
+    atr_params = {k: v for k, v in PARAMS.items() if k != "targets_r"}
+    base = study.levels_at(34.0, 1245.0, CONTRACT, at("10:00"), 25.0, atr_params)
+    decayed = study.levels_at(34.0, 1245.0, CONTRACT, at("10:00"), 25.0, atr_params, decay_minutes=2 * 1440)
+    scaled = study.levels_at(34.0, 1245.0, CONTRACT, at("10:00"), 25.0, atr_params, target_scale=0.5)
     assert all(d <= b for d, b in zip(decayed[1], base[1])) and decayed[1][2] < base[1][2]
     assert all(s < b for s, b in zip(scaled[1], base[1])) and scaled[0] == base[0]
 

@@ -1,19 +1,21 @@
 // T-2491 (owner 30 Oct 2026 night: "not satisfied with look and feel ... same details on multiple screens ... all text
 // and nothing meaningful comes out of it until fully read ... too complex"): the Backtest board models and pages. Before
 // it, Idea families opened on sentence cards (What works / What does not work / How current / How to read this / Every
-// idea family in detail behind a button) and repeated the paper and outside-call figures of Backtest › Paper; Paper
+// idea family in detail behind a button) and repeated the paper figures of Backtest › Paper; Paper
 // was a wall of score cards, one per cell. Now: one ranked row per family with a signed figure and a range bar,
 // certification as a have / need checklist, freshness as a KPI + one line, a card only when something is wrong; Paper:
-// one row per family, MarketMind vs outside calls as tiles; the day review as a bar. Fixture reads (REPLAY / PAPER /
-// OUTSIDE CALL figures), no clock, no pixels.
+// one row per family; the day review as a bar. Fixture reads (REPLAY / PAPER figures), no clock, no pixels. Owner 4 Nov:
+// the outside calls (their comparison, form and list) are retired; the net and hit KPIs read the LIVE body's ``recent``.
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 
-const used = {paper: 0, outside: 0};
+const used = {paper: 0};
 vi.mock('@/hooks/useBacktest', () => ({useBacktestFamilies: () => globalThis.__families}));
+vi.mock('@/components/backtesting/ResearchLoop', () => ({useResearchLoopCard: () => null}));   // T-2733 (own test)
+vi.mock('@/components/backtesting/IdeaTypeStages', () => ({useIdeaTypeStagesCard: () => null}));   // T-2642 Part 8 (own test)
 vi.mock('@/hooks/usePaperLedger', () => ({usePaperLedger: kind => { used.paper += 1; return globalThis.__paper?.[kind] || {data: undefined, isError: false, isPending: true}; }}));
-vi.mock('@/components/desk/Monitored', () => ({useMonitoredCard: () => ({id: 'monitored', title: 'Monitored ideas', urgency: 'info'})}));   // T-2687 (own test)
-vi.mock('@/hooks/useOutsideCalls', () => ({useOutsideCalls: () => { used.outside += 1; return globalThis.__outside || {data: undefined, isError: false, isPending: true}; }}));
+vi.mock('@/hooks/usePerformance', () => ({usePerformance: () => ({data: undefined, isError: false, isPending: true}),   // T-2642 (own test)
+  useResearchSummary: () => ({data: undefined, isError: false, isPending: true})}));
 vi.mock('@/hooks/useDayReview', () => ({useDayReview: () => ({data: globalThis.__day, isLoading: false, isError: false}),
   useSaveFeedback: () => ({mutateAsync: async () => ({}), isPending: false})}));
 vi.mock('@/components/ui', () => ({
@@ -30,7 +32,7 @@ vi.mock('@/components/ui', () => ({
 import {attention, barPos, certChecklist, checkFigures, familyRows, rangeScale, statusLine} from '../components/backtesting/families-board';
 import {familyKpis} from '../components/backtesting/backtest-screens';
 import {BacktestFamilies} from '../components/backtesting/BacktestScreens';
-import {bestPerCall, familyScoreRows, paperKpis, sideTile} from '../components/paper-ledger/paper-board';
+import {familyScoreRows, paperKpis} from '../components/paper-ledger/paper-board';
 import BacktestPaper from '../components/paper-ledger/PaperBoard';
 import {dayStory} from '../components/backtesting/day-review';
 import DayReview from '../components/backtesting/DayReview';
@@ -108,7 +110,7 @@ describe('closest to passing: the missing tests named, a have / need checklist i
   it('each failing test in figures by its kind, never a sentence; the card line names the missing tests', () => {
     const v = certChecklist(BODY);
     expect(v.state).toBe('ok');
-    expect(v.rows[0]).toMatchObject({title: 'Staged breakdown · PE', failing: 2, evidence: 'modelled option prices',
+    expect(v.rows[0]).toMatchObject({title: 'Staged breakdown · PE', failing: 2, evidence: 'MODELLED / SYNTHETIC',
       missing: 'Trades, Net per trade, Day-by-day t-score'});
     expect(v.rows[0].checks.map(c => [c.label, c.have, c.need])).toEqual([['Trades', '150', '200'], ['Net per trade', '+₹12', '+₹25+'], ['Day-by-day t-score', '1.23', 'beat 3']]);
     expect(checkFigures({kind: 'share', have: 0.42, need: 0.5})).toEqual({have: '42%', need: '50%+'});
@@ -144,7 +146,7 @@ describe('Idea types page: rows, not text cards; nothing of Paper', () => {
   const ids = html => [...html.matchAll(/data-card="([^"]+)"/g)].map(m => m[1]);
   // T-2507 (design 8.2): the trend split is each idea type's drawer only; Closest to passing names the missing tests
   it('current results: the ranked rows (wide) and closest to passing; no trend, summary, how-to or details cards', () => {
-    used.paper = 0; used.outside = 0;
+    used.paper = 0;
     globalThis.__families = {data: BODY, isError: false, status: 'success'};
     const html = renderToStaticMarkup(<BacktestFamilies />);
     expect(ids(html)).toEqual(['families', 'closest']);
@@ -159,7 +161,7 @@ describe('Idea types page: rows, not text cards; nothing of Paper', () => {
     expect(html).toContain('Idea types, ranked');
     expect(html).toContain('Closest to passing');
     expect(html).not.toMatch(/What works|What does not work|Every idea family in detail|Show the detailed results|Outside calls vs/);
-    expect(used.paper + used.outside, 'Idea families reads no paper or outside-call figures').toBe(0);
+    expect(used.paper, 'Idea families reads no paper figures').toBe(0);
     expect(ids(html).length).toBeLessThanOrEqual(10);
   });
   it('something wrong: "Needs a look" leads as act now', () => {
@@ -180,12 +182,11 @@ describe('Idea types page: rows, not text cards; nothing of Paper', () => {
 const cell = (family, split, n, status, extra = {}) => ({family, rule_version: 'r1', gate_verdict: 'HOLD', split, status, n, min_n: 30, hits: Math.round(n / 2),
   hit_rate: status === 'OK' ? 0.57 : null, hit_rate_ci: status === 'OK' ? [0.44, 0.7] : null, ci_level: 0.95, break_even_after_costs: 0.54,
   expectancy_r: {n, mean: status === 'OK' ? 0.23 : null}, ...extra});
-const LIVE = {status: 'OK', min_n: 30, live_rows: 120, sessions: ['2026-10-29', '2026-10-30'], runs: [{built_at: '2026-10-30T10:53:22Z'}],
+const recent = {weeks: 4, since: '2026-10-02', calls: 899, entered: 899, priced: 514, net_rupees_1_lot_total: -127271.17,
+  score: {status: 'OK', n: 820, min_n: 30, hits: 365, hit_rate: 0.4451, hit_rate_ci: [0.41, 0.48], ci_level: 0.95, break_even_after_costs: 0.6357, expectancy_r: {mean: -0.1064}}};
+const LIVE = {status: 'OK', min_n: 30, live_rows: 120, sessions: ['2026-10-29', '2026-10-30'], runs: [{built_at: '2026-10-30T10:53:22Z'}], recent,
   cells: [cell('BREAKOUT', 'development', 7, 'INSUFFICIENT_SAMPLE'), cell('INTRADAY_BREAKDOWN', 'development', 54, 'OK'),
     cell('INTRADAY_BREAKDOWN', 'holdout', 5, 'INSUFFICIENT_SAMPLE'), cell('BREAKOUT', 'holdout', 12, 'INSUFFICIENT_SAMPLE')]};
-const mmSide = {calls: 899, entered: 899, t1_first: 365, stop_first: 267, expired: 188, open: 314, net_rupees_1_lot_total: -127271.17, priced: 514,
-  score: {status: 'OK', n: 820, min_n: 30, hits: 365, hit_rate: 0.4451, hit_rate_ci: [0.41, 0.48], ci_level: 0.95, break_even_after_costs: 0.6357, expectancy_r: {mean: -0.1064}}};
-const OUTSIDE = {status: 'OK', weeks: 4, since: '2026-10-02', sources: [], calls: [], marketmind: {live: mmSide, held: null}};
 
 describe('Paper: one row per family, numbers first', () => {
   it('groups the scored cells by family: trades scored, how many judgeable, the judged R; judged families first', () => {
@@ -197,7 +198,7 @@ describe('Paper: one row per family, numbers first', () => {
   });
   // T-2507 (design 8.2): "Target 1 first" says what it measures; "Scores built" left (its time is the KPIs' age)
   it('the KPIs: scored trades, MarketMind paper net, Target 1 before the stop against break-even, replay', () => {
-    const k = Object.fromEntries(paperKpis({live: LIVE, replay: {status: 'OK', cells: [1, 2]}, outside: OUTSIDE}).map(x => [x.id, x]));
+    const k = Object.fromEntries(paperKpis({live: LIVE, replay: {status: 'OK', cells: [1, 2]}}).map(x => [x.id, x]));
     expect(Object.keys(k)).toEqual(['paper', 'net', 'hit', 'replay']);
     expect(k.hit.label).toBe('Hit Target 1 before the stop');
     expect(k.paper).toMatchObject({asOf: '2026-10-30T10:53:22Z', stale: false});
@@ -206,32 +207,26 @@ describe('Paper: one row per family, numbers first', () => {
     expect(k.hit).toMatchObject({value: '45%', change: 'break-even 64%'});
     expect(k.replay).toMatchObject({value: '2', change: 'REPLAY / SIMULATED'});
   });
-  it('unanswered reads say why on their KPIs', () => {
-    const k = Object.fromEntries(paperKpis({live: null, replay: null, outside: null, errors: {paper: true, replay: true, outside: true}}).map(x => [x.id, x]));
+  it('unanswered reads say why on their KPIs; a LIVE body without recent figures says so', () => {
+    const k = Object.fromEntries(paperKpis({live: null, replay: null, errors: {paper: true, replay: true}}).map(x => [x.id, x]));
     expect(k.paper.reason).toBe('the paper ledger did not answer');
-    expect(k.net.reason).toBe('the outside-call comparison did not answer');
+    expect(k.net.reason).toBe('the paper ledger did not answer');
     expect(k.replay.reason).toBe('the replay scores did not answer');
+    const old = Object.fromEntries(paperKpis({live: {...LIVE, recent: undefined}, replay: null}).map(x => [x.id, x]));
+    expect(old.net.reason).toBe('no recent paper figures yet');
+    expect(old.hit.reason).toBe('no recent paper figures yet');
   });
-  it('a side as a tile: net after costs first, signed; calls and decided; the server words', () => {
-    // T-2532: the hit-rate words left the tile's face (they are its drawer's lines, sideView)
-    const tile = sideTile('MarketMind ideas (paper)', mmSide);
-    expect(tile).toMatchObject({netText: '−₹1,27,271', tone: 'loss', sub: '899 calls · 820 decided'});
-    expect('words' in tile).toBe(false);
-    expect(sideTile('x', null)).toMatchObject({netText: 'No paper rows yet', tone: 'none'});
-    const month = {sources: [{source: 'A', t1_first: 5, stop_first: 4, expired: 1, net_rupees_1_lot_average: 75}],
-      marketmind: {live: {t1_first: 20, stop_first: 15, expired: 0, net_rupees_1_lot_average: -10}}};
-    expect(bestPerCall(month)).toEqual({value: 'Outside: A · may be luck', text: 'More per call after costs: Outside: A (+₹75); under 30 decided on a side, may be luck.'});
-    expect(bestPerCall({sources: [], marketmind: {live: {net_rupees_1_lot_average: 3}}})).toEqual({value: 'Not enough yet', text: 'Not enough priced calls on both sides to compare yet.'});
-  });
-  it('the page: KPIs, the score source and Day review in the bar, six cards (T-2687: + Monitored), no Idea families figure', () => {
+  it('the page: KPIs, the score source and Day review in the bar, the Performance cards, no outside calls and no Monitored card (retired owner 5 Nov)', () => {
     globalThis.__paper = {LIVE: {data: LIVE, isError: false, isPending: false}, REPLAY: {data: {status: 'OK', cells: []}, isError: false, isPending: false}};
-    globalThis.__outside = {data: OUTSIDE, isError: false, isPending: false};
     const html = renderToStaticMarkup(<BacktestPaper />);
     expect([...html.matchAll(/data-kpi="([^"]+)"/g)].map(m => m[1])).toEqual(['paper', 'net', 'hit', 'replay']);
-    expect([...html.matchAll(/data-card="([^"]+)"/g)].map(m => m[1])).toEqual(['scores', 'sessions', 'outside-compare', 'outside-add', 'outside-list', 'monitored']);
+    // T-2642: + the Performance section (matrix, what each check adds, research summary)
+    expect([...html.matchAll(/data-card="([^"]+)"/g)].map(m => m[1])).toEqual(['scores', 'sessions', 'performance', 'performance-checks',
+      'research-summary']);
+    expect(html).not.toMatch(/outside call|Outside call|OUTSIDE CALL/);
     expect(html).toContain('role="group" aria-label="Score source"');
     expect(html).toContain('data-testid="day-review-link"');
-    expect(html).toContain('PAPER / SIMULATED');
+    expect(html).toContain('LIVE-DATA PAPER OUTCOME');   // T-2642 Part 8: the one vocabulary
     expect((html.match(/data-testid="paper-family-row"/g) || []).length).toBe(4);   // two on the face, the same two in the card's drawer (T-2532)
     expect(html).toContain('Mean R after costs of the scores with enough trades; a row opens every score of that idea type.');
     expect(html).not.toMatch(/Certified|Passed all tests|Results as of|Trades tested|Scores built|by idea family/);

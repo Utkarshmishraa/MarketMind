@@ -120,3 +120,25 @@ def test_t830_no_ledger_yet_is_unavailable_and_nothing_is_created(tmp_path):
 def test_t830_router_is_get_only():
     methods = {m for r in build_router("unused.sqlite3").routes for m in getattr(r, "methods", set())}
     assert methods <= {"GET", "HEAD"}
+
+
+def test_owner_4_nov_recent_is_marketmind_live_paper_only_since_the_span(tmp_path, monkeypatch):
+    """Owner 4 Nov 2026 (outside calls retired): Backtest > Paper's net and hit-rate KPIs read MarketMind's own LIVE
+    paper ideas of the last weeks from the paper-ledger body (``recent``), not from the retired outside-call read. Old
+    code: no ``recent`` block (the KPIs came from GET /api/ideas/outside-calls)."""
+    rows = ([{**r, "net_rupees_1_lot": 100.0} for r in sample(2, 0, sess="2026-10-20")]
+            + [{**r, "net_rupees_1_lot": -40.0} for r in sample(0, 1, sess="2026-10-21")]
+            + [{**r, "net_rupees_1_lot": 999.0} for r in sample(1, 0, sess="2026-09-01")]                 # before the span
+            + [{**r, "net_rupees_1_lot": 999.0} for r in sample(1, 0, sess="2026-10-20", provenance="REPLAY")])
+    out = ps.recent(rows, "2026-10-07")
+    assert (out["calls"], out["entered"], out["priced"], out["net_rupees_1_lot_total"]) == (3, 3, 3, 160.0)
+    assert out["weeks"] == ps.RECENT_WEEKS and out["score"]["n"] == 3 and out["score"]["hits"] == 2
+    assert ps.recent([], "2026-10-07") == {"weeks": ps.RECENT_WEEKS, "since": "2026-10-07", "calls": 0, "entered": 0,
+                                           "priced": 0, "net_rupees_1_lot_total": None, "score": None}
+    from option_charges import load_costs
+    from ideas import clock
+    monkeypatch.setattr(clock, "today", lambda: DAY)
+    ledger = pl.PaperLedger(tmp_path / "ledger.sqlite3")
+    pl.run(session(tmp_path), ledger, DAY, load_costs(), tape_roots=[])
+    body = client(ledger).get("/api/ideas/paper-ledger").json()
+    assert body["recent"]["weeks"] == ps.RECENT_WEEKS and body["recent"]["calls"] == body["live_rows"]

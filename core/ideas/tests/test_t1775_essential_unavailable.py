@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 
 from ideas.ideas import risk_gate
-from ideas.tests.test_t362_fail_closed import NIFTY, OVERRIDE, app, approve, card, seed  # noqa: F401
+from ideas.tests.test_t362_fail_closed import NIFTY, OVERRIDE, app, verify, card, seed  # noqa: F401
 
 
 def essentials_verified(monkeypatch) -> None:
@@ -28,7 +28,7 @@ def _refused_even_with_a_reason(client, eid):
     shown = card(client, eid)
     assert shown["approval"]["state"] == "REFUSED", shown["approval"]
     for body in (None, OVERRIDE):
-        response = approve(client, eid, body)
+        response = verify(client, eid, body)
         assert response.status_code == 409, response.text
     return shown
 
@@ -62,6 +62,6 @@ def test_a_quality_check_that_cannot_run_is_watch_only_and_never_approvable(app,
     client, store, _ = app
     monkeypatch.setitem(risk_gate.CHECKS, "option_volume", _cannot_run)
     seed(store, "quality")
-    assert approve(client, "quality").status_code == 409
-    refused = approve(client, "quality", OVERRIDE)
+    assert verify(client, "quality").status_code == 409
+    refused = verify(client, "quality", OVERRIDE)
     assert refused.status_code == 409 and "Watch only" in refused.text

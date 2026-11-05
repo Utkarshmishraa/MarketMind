@@ -46,6 +46,30 @@ WS_OLD_SOURCE = "KITE_WS_TICK_OLD"
 TICK_SOURCES = (WS_SOURCE, WS_LAST_SOURCE)
 
 
+def closed_price_label(session: str, at: datetime | None, source: str | None) -> str:
+    """Off-market label of an open leg's price: "Last traded price · Wed 4 Nov close · traded 15:29" for a stream tick
+    (its own exchange time; the date too when it is not that session's), "... · read 02:56" for the REST positions
+    snapshot (Kite's last traded price; the time is the read, not the trade)."""
+    return f"Last traded price · {session_close_words(session)} · {price_time_words(session, at, source)}"
+
+
+def session_close_words(session: str) -> str:
+    """The price basis of a closed session: "Wed 4 Nov close" (T-2791: the day net's tooltip says it too)."""
+    day = datetime.fromisoformat(session).date()
+    return f"{day:%a} {day.day} {day:%b} close"
+
+
+def price_time_words(session: str, at: datetime | None, source: str | None) -> str:
+    """What the time of a price is: "traded 15:29" for a stream tick (its exchange time; the date too when it is not
+    that session's), "read 02:56" for a REST snapshot (when MarketMind read it, never a trade time)."""
+    if at is None:
+        return "time unknown"
+    day, local = datetime.fromisoformat(session).date(), at.astimezone(IST)
+    if source in (WS_SOURCE, WS_LAST_SOURCE, WS_OLD_SOURCE):
+        return f"traded {local:%H:%M}" if local.date() == day else f"traded {local.day} {local:%b} {local:%H:%M}"
+    return f"read {local:%H:%M}"
+
+
 def _env_float(name: str, default: float) -> float:
     try:
         return float(os.getenv(name, "") or default)
@@ -403,7 +427,7 @@ class LivePriceMixin:
         `stale` is the server's one answer for every reader (the Desk follows it): in the session, a price older than
         the quote age, or any price not live while the last positions sync is older than it (the staleness ceiling).
         After the close the label is the closed session, the last price and its time, never live or stale."""
-        from trades.personal_trades import _closed_words, market_open, session_day
+        from trades.personal_trades import market_open, session_day
         tick = self.live_tick(pos.get("instrument_token"), now)
         why = None
         if tick is not None:
@@ -429,9 +453,10 @@ class LivePriceMixin:
         if not open_ and market in ("OUTSIDE_SESSION_HOURS", "MARKET_CLOSED_TODAY"):
             word = "market closed"
             # T-2158: overnight the open leg keeps its P&L at the last price, labelled with the session it closed
-            # (shared.session via session_day: 00:20 / 06:30 IST -> the previous session, never the calendar date)
-            label = (f"{_closed_words(session_day(now, self.cfg))} · last price "
-                     f"{at.astimezone(IST).strftime('%H:%M') if at else 'time unknown'}")
+            # (shared.session via session_day: 00:20 / 06:30 IST -> the previous session, never the calendar date).
+            # Owner 5 Nov 03:08: the time said is what it is: a stream tick's own trade time ("traded 15:29"), but a
+            # REST snapshot's time is when MarketMind READ it ("read 02:56"), never the time the contract last traded
+            label = closed_price_label(session_day(now, self.cfg), at, source)
         else:
             word = "live" if source == WS_SOURCE else "last trade" if source == WS_LAST_SOURCE else "delayed"
             label = ("live · Kite stream" if source == WS_SOURCE else

@@ -33,6 +33,8 @@ import {EventsBody, GlossaryBody, HeatBody, HeatControls, IndexToday, MoversBody
 import ResearchDrawer from './ResearchDrawer';
 import NiftyPlanCard, {niftyPlanView, PlanHistory} from './NiftyPlanCard';
 import PhaseCard, {phaseCardView} from './PhaseCard';
+import {WatchlistItems} from '@/components/desk/TomorrowWatchlist';
+import {watchlistView} from '@/lib/tomorrow-watchlist.js';
 import {indexTiles, niftyPlanTiles} from './drawerTiles';
 import {useAiHidden} from '@/lib/ai-visibility';
 
@@ -124,7 +126,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
     news: newsView(news, monitor?.data), gap: gapFor(nifty, phase), closedUntil: closedUntil(config, phase), prevRanges,
     events: eventsView(plan?.data, plan?.error, phase, phase.next || (isAfterClose(phase.id) ? nearestSession(config?.schedule, phase.date, 1) : null)), trend: marketTrend(plan?.data, now),
     planCard: plan?.data?.session_plan ? niftyPlanView(plan.data.session_plan, nifty?.last ?? null) : null,
-    phaseCard: phaseCardView(phase, plan?.data || (plan?.error ? {} : null)),
+    phaseCard: phaseCardView(phase, plan?.data || (plan?.error ? {} : null), insight?.data?.gift_nifty),
     plan: plan?.data, planError: plan?.error || '', planAsOf: plan?.data?.as_of || null, planLoading,
     dashboardAsOf: heatStamp, moverLists,
     readFailures: {
@@ -246,6 +248,11 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
   );
   if (view.phaseCard) cards.push({id: 'phase', title: view.phaseCard.title, urgency: 'info',
     ...(view.phaseCard.asOf ? {asOf: view.phaseCard.asOf, staleAfterS: 24 * 3600} : {}), body: <PhaseCard view={view.phaseCard} />});
+  // T-2771: Tomorrow's watchlist (RESEARCH): the picks for the next session from the last close, and the last list's record
+  const wl = watchlistView(view.plan?.tomorrow_watchlist);
+  if (wl) cards.push({id: 'watchlist', title: wl.title, urgency: 'watch', body: <div data-testid="dashboard-watchlist">
+    <p className={styles.line}>{wl.text} · {wl.label}</p>{wl.gap ? <p className={styles.line}>{wl.gap}</p> : null}
+    <WatchlistItems items={wl.items} />{wl.previous ? <p className={styles.line}>{wl.previous}</p> : null}</div>});
   return finish(cards, true);
 
   function finish(list, withHeat = false) {
@@ -257,7 +264,7 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
       // T-1076: last-close values carry their session date ("last close · Fri 16 Oct"), not just "close"
       footer: <><span className={styles.footText} title="Price moves only, not a recommendation · never an order"><span data-testid="heat-age" title={view.heatFresh?.title || undefined}>{view.heatFresh?.closed && /^last close/.test(view.heatFresh.text || '')
         ? view.heatFresh.text : heatAge.asOf ? <CardAge {...heatAge} /> : null}</span>{view.heatFresh?.closed || heatAge.asOf ? ' · ' : null}Price moves only, not a recommendation · never an order</span><GlossaryLink /></>};
-  const reads = {n50: 'indices', bank: 'indices', niftyplan: 'plan', events: 'plan', phase: 'plan', sectors: 'companies', moves: 'companies', heat: universe.error ? 'companies' : 'catalogue', desk: 'monitor'};
+  const reads = {n50: 'indices', bank: 'indices', niftyplan: 'plan', events: 'plan', phase: 'plan', watchlist: 'plan', sectors: 'companies', moves: 'companies', heat: universe.error ? 'companies' : 'catalogue', desk: 'monitor'};
   const shown = (withHeat ? [...list, heat] : list).map(card => withReadFailure(card, view.readFailures?.[reads[card.id]]));
   const ordered = orderedSections('dashboard', pagePhase, shown, card => card.urgency, pageOrder('dashboard', pagePhase));
   // T-1765: beside the wide heatmap every other card is one column wide (each as tall as its content, T-2115)

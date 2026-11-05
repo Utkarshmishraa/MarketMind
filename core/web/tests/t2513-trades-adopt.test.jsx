@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { configContext } from './support/config-context.js';
 import { TradeHead, tradeCards } from '../components/personal/TradeFile.jsx';
-import { openRowLevels, ruleLevels } from '../components/personal/model.js';
+import { ruleLevels, stopDistance, target1Today } from '../components/personal/model.js';
 import { keyCards, priceLadder } from '../components/personal/plain.js';
 import { adoptOffer, adoptNeed, feedRowOf, runAdopt, tradeEvidence } from '../components/personal/trade-plan-link.js';
 import { adoptIdeaPlan } from '../lib/personal-trades.js';
@@ -94,16 +94,16 @@ describe('T-2513 Track with this plan and the trade evidence on Trades > Selecte
 
 describe('T-2513 Trades reads an open leg\'s levels through lib/position-levels.js positionLevels', () => {
   it('the row, the rule table, the key cards and the ladder take the targets from the one level block, never the raw levels', () => {
-    expect(openRowLevels(OPEN).find(l => l.key === 't1')).toMatchObject({ value: '125.00', title: 'Target 1 (rule)' });
+    expect(target1Today(OPEN)).toMatchObject({ value: 125, source: 'rule' });
     expect(ruleLevels(OPEN).rows.filter(r => /^t\d$/.test(r.key)).map(r => r.value)).toEqual([125, 140]);
     expect(keyCards(OPEN, { open: true, now: NOW }).find(c => c.key === 'target')).toMatchObject({ value: '125.00' });
     expect(priceLadder(OPEN, { open: true }).filter(r => r.kind === 'target' && !r.missing).map(r => r.price)).toEqual([140, 125]);
-    expect(JSON.stringify([openRowLevels(OPEN), ruleLevels(OPEN), keyCards(OPEN, { open: true, now: NOW })])).not.toMatch(/999/);
+    expect(JSON.stringify([target1Today(OPEN), ruleLevels(OPEN), keyCards(OPEN, { open: true, now: NOW })])).not.toMatch(/999/);
   });
 
   it('a leg without the level block has no MIA target (T-1529), and the stop is still the stop in force', () => {
     const bare = { ...OPEN, level_sources: undefined };
-    expect(openRowLevels(bare).find(l => l.key === 't1')).toMatchObject({ value: '—' });
-    expect(openRowLevels(bare).find(l => l.key === 'stop')).toMatchObject({ value: '96.00', secondary: 'rule' });
+    expect(target1Today(bare).value).toBeNull();
+    expect(stopDistance(bare).text).toMatch(/^Stop 96\.00 · /);
   });
 });

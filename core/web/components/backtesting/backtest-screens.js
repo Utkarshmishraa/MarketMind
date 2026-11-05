@@ -8,6 +8,7 @@ import {familiesView, familyName, moneyOrUnknown, shareOrUnknown} from './model'
 import {backtestStatus} from '@/lib/ui-core/backtest-status.js';
 import {trendWord} from '@/lib/ui-core/nifty-plan.js';
 import {LEARN} from './teaching';
+import {provenanceLabel} from '@/lib/ui-core/provenance.js';
 
 const list = v => (Array.isArray(v) ? v : []);
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -65,7 +66,7 @@ export function familyKpis({families, errors = {}}) {
       state: made ? 'ok' : 'info', ...base, help: 'Idea types (each side counted) whose average modelled trade made money after modelled costs, over the long run.', source: 'families[].expectancy_rs > 0'},
     {id: 'lost', label: 'Lose money', value: String(lost), unit: of, change: 'advisory', changeValue: lost ? -1 : undefined, changeKind: 'money',
       // T-1535: a historical loss is a calm fact (advisory, D-011), never the red "act now" state
-      state: 'info', ...base, help: 'Idea types whose average modelled trade lost money after costs; the backtest verdict is advisory (D-011) and never holds a card.', source: 'families[].expectancy_rs < 0'},
+      state: 'info', ...base, help: 'Idea types whose average modelled trade lost money after costs; the backtest verdict is advisory (an owner decision) and never holds a card.', source: 'families[].expectancy_rs < 0'},
     {id: 'passed', label: 'Passed all tests', value: String(certified), unit: `of ${rows.length}`, change: near, state: certified ? 'ok' : 'info', ...base,
       help: 'Idea types that passed every test (enough trades and sessions, the t-score, the false-discovery test and one holdout test).', source: 'families[].certification; closest_to_certified.cells[0].failing'},
     {id: 'trades', label: 'Trades tested', value: trades.toLocaleString('en-IN'), change: years.length ? `${years[0]}-${years[years.length - 1]}` : undefined, state: 'info', ...base,
@@ -185,7 +186,8 @@ const STAGE = {
   REFUSED_SPENT_HOLDOUT: 'Its holdout days are already used',
   REFUSED_REPEAT: 'Its holdout was already judged',
 };
-const EVIDENCE = {REAL_OPTION: 'real option prices', EQUITY: 'share prices', MODELLED: 'modelled option prices'};
+// T-2642 Part 8: a cell's price evidence in the one vocabulary (REAL_OPTION / EQUITY: real past prices; MODELLED)
+const evidenceOf = raw => provenanceLabel(raw || 'MODELLED', 'backtest');
 
 /** One missed test in plain words: what it has, what passing needs, by how much it is short. */
 export function checkText(c) {
@@ -211,7 +213,7 @@ export function closestView(body, limit = 8) {
   return {
     state: all.length ? 'ok' : 'empty', rows: all.slice(0, limit).map(r => ({
       key: `${r.family}|${r.side}|${r.layer}`, rank: r.rank, title: `${familyName(r.family)} · ${r.side}`,
-      evidence: EVIDENCE[r.evidence] || 'modelled prices', stage: STAGE[r.status] || 'Not passed yet',
+      evidence: evidenceOf(r.evidence), stage: STAGE[r.status] || 'Not passed yet',
       misses: `${r.failing} ${r.failing === 1 ? 'test' : 'tests'} to pass`,
       checks: list(r.checks).map(k => ({id: k.id, label: k.label, text: checkText(k)})),
     })), more: Math.max(0, all.length - limit),

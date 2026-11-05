@@ -43,11 +43,6 @@ def test_held_card_approval_is_override_with_the_backtest_loss(tmp_path, cells, 
         assert "expectancy -211 rupees per lot after costs" in first and "stressed -391" in first
         assert "n 406" in first and "T1 59% vs break-even 71%" in first
         assert not approval["never"]
-        # T-2127 (owner 28 Oct, T-2111): the approve route takes TAKE cards only; a held card is a WATCH row and the
-        # written reason no longer releases it (the card file keeps the hold's own line above)
-        refused = client.post(f"/api/ideas/inbox/{held['event_id']}/approve",
-                              json={"override_reason": "SIMULATED: owner takes the negative family knowingly"})
-        assert refused.status_code == 409 and "Watch only - do not trade: Backtest loses" in refused.json()["detail"]
         assert store.inbox.get(held["event_id"])["status"] == "HELD_BACKTEST"
 
 

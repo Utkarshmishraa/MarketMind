@@ -67,20 +67,21 @@ export const LAYOUT = deepFreeze({
       "BANKNIFTY": "Bank Nifty",
       "FINNIFTY": "Fin Nifty",
       "MIDCPNIFTY": "Midcap",
-      "INDIAVIX": "VIX"
+      "INDIAVIX": "VIX",
+      "GIFTNIFTY": "GIFT Nifty"
     },
-    "_phoneMinW": "T-2576: on a phone the index row keeps at least this many px of the strip (one index name and price); the session and Kite words shorten with an ellipsis (their full words are the title and the strip's ?), so the row moves inside the strip and the strip never runs off the screen (it measured 0 px at 384 px)",
+    "_phoneMinW": "T-2576: on a phone the index row keeps at least this many px of the strip (one index name and price); T-2764 (owner 4 Nov): nothing in the price strip is cut: the index row wraps to another line inside the strip instead",
     "phoneMinW": 120
   },
   "alertsRail": {
     "_about": "T-2116 (owner 29 Oct): the right alerts rail is CLOSED on every page and width when a page loads (nothing remembers it open). It opens only from the alert icon in the header (the count of open alerts, critical highlighted); the icon again, Esc, a click outside or a page change close it. Open, it lies over the page at the breakpoint's box width (bp.*.box; the full width on a phone). Rule: lib/ui-core/rail.js.",
     "openOnLoad": false
   },
+  "sideMaxPct": 45,
   "bp": {
     "1366": {
       "box": 280,
-      "list": 400,
-      "picker": 260,
+      "side": 320,
       "cols": {
         "full": 3,
         "list": 2
@@ -89,8 +90,7 @@ export const LAYOUT = deepFreeze({
     },
     "1600": {
       "box": 320,
-      "list": 440,
-      "picker": 280,
+      "side": 360,
       "cols": {
         "full": 4,
         "list": 3
@@ -99,8 +99,7 @@ export const LAYOUT = deepFreeze({
     },
     "1920": {
       "box": 320,
-      "list": 480,
-      "picker": 300,
+      "side": 400,
       "cols": {
         "full": 4,
         "list": 3
@@ -149,6 +148,11 @@ export const LAYOUT = deepFreeze({
     "_about": "T-2170 (owner 29 Oct: one scroll area per page, the shell's main content container): the Charts page's stock search list never scrolls inside. shown = the matches listed at first (the list is as tall as its rows); step = how many more each 'Show more' press adds; typing narrows the list and starts again at shown.",
     "shown": 8,
     "step": 8
+  },
+  "tuning": {
+    "_about": "owner 4 Nov 2026 ('the tuning page shows a list on the left with infinite scroll and the other side is empty'): Backtest > Tuning's Alert flaws card lists the first flawsInCard flaws on its face (in the review's order); 'All N flaws' opens the full list in the drawer, so the card never grows into a page-long list beside empty columns. Owner 5 Nov 2026 ('Alert Flaws UI is too wide to display data'): each flaw is one compact row ranked by harm (three short lines), so the face lists flawsInCard of them and the card takes flawsW grid columns (one: no wider than its rows need). With no tuning candidate waiting there is no separate Tuning candidates card (a tall empty column): the Alert flaws card ends with one 'None waiting' row.",
+    "flawsInCard": 6,
+    "flawsW": 1
   },
   "dashboardHeat": {
     "_about": "T-1765 (owner 24 Oct: 'i want the heatmap to be visible in the center currently its too low and feels like hiding below... other cards can be moved around'): the Dashboard heatmap's size by the grid's drawn column count; T-2507 (design 8.2, owner 31 Oct) puts it in its urgency's place, an Info card after the Watch cards (order.json), instead of the second card. w = columns it takes (T-2115: its height is its content's, up to tile.maxVh). On a listed column count every other card is one column wide (a two-column card cannot sit beside the wide heatmap). A column count not listed keeps the default size (the 2-column narrow window lists it under More, t1643). colMin = the narrowest sector column of the map in px (the map flows its sector blocks into as many columns as fit): T-2507 H (owner 31 Oct: square tiles) two square tiles and the block's frame, 2 x tile.size + tile.gap + 2 x (tile.gap + 1 px border) = 168. Two tiles a row suit the NIFTY 50's many one- and two-company sectors (three a row left a third of the small blocks empty and made the map ~25 % taller). It gives five columns in the 870 px map at 1366x768 and the 922 px map at 1920x1080 (5 x 168 + 4 x the 4 px column gap = 856), four in the 762 px map at 1600, one column of four tiles in a 352 px phone card.",

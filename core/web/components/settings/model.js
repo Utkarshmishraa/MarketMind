@@ -5,7 +5,7 @@
 import {hmText, istNow} from '@/lib/market-calendar';
 import {KITE_TOKEN, kiteValidUntil} from '@/lib/kite-state';
 import {plainText, statusWord} from '@/lib/plain-words';
-import {istStamp} from '@/lib/ist-format';
+import {istDateWeekday, istStamp} from '@/lib/ist-format';
 
 // T-1801 sweep: shown as words; the raw status stays in data-* attributes and the server answers.
 export const UNAVAILABLE = statusWord('UNAVAILABLE');
@@ -49,10 +49,8 @@ const ANCHOR_WORDS = {
   'CM_CAS.open': 'the cash market open',
   'FO.close': 'the F&O close',
 };
-const dayWords = iso => {
-  const d = /^\d{4}-\d{2}-\d{2}$/.test(String(iso || '')) ? new Date(`${iso}T12:00:00+05:30`) : null;
-  return d ? d.toLocaleDateString('en-IN', {weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata'}) : null;
-};
+// R11-28: the one IST weekday date ("Mon 19 Oct", lib/ist-format.js)
+const dayWords = iso => (/^\d{4}-\d{2}-\d{2}$/.test(String(iso || '')) ? istDateWeekday(`${iso}T12:00:00+05:30`) || null : null);
 /**
  * {text, title, when}: the clock time a registry value means. `field` = '' for a value that is itself an anchor, or the
  * key inside a block (time_stop.last_exit_ist). A literal 'HH:MM' is shown as it is. An anchor the server did not

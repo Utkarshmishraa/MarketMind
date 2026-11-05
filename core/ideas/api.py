@@ -205,6 +205,8 @@ def create_app(
         sentinel = loop_watchdog.StallSentinel()
         sentinel.start()
         loop_watchdog.install_gc_pauses()   # live 2 Nov: each garbage collection's pause, in /status event_loop.gc
+        from ideas import gc_policy   # T-2677: a slow full collection freezes the long-lived heap it just walked
+        gc_policy.install(loop_watchdog.GC)
         sv.spawn("loop_watchdog", lambda: loop_watchdog.lag_monitor(sentinel=sentinel), required=False)
         if os.getenv("IDEAS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
             # T-261: the fast loop beats per pass and every 30 s while it waits; 900 s covers a stale-day scan (~235
@@ -241,6 +243,10 @@ def create_app(
         from shared.observability.supervisor import stop_tasks
         from ideas.shutdown import on_exit_signal
         restore_signals = on_exit_signal(decision_events.close)
+        # T-2803: FastAPI's per-endpoint source lookup (inspect.getsourcelines) once now, off the loop, not on each
+        # route's first request
+        from ideas.http_perf import warm_endpoint_sources
+        await asyncio.to_thread(warm_endpoint_sources, app)
         # T-2198: last, so the warm reads find every loop and cache they read already in place
         warm.start(startup_warm.asgi_getter(app))
         try:
@@ -411,10 +417,8 @@ def create_app(
     from ideas.premarket_plan_router import build_router as build_premarket_plan_router; app.include_router(build_premarket_plan_router(repo, idea_store, app.state.picks_service, ban_list_store, market, config))   # T-337 game plan, read-only
     from ideas.session_outcomes_router import build_router as build_session_outcomes_router; app.include_router(build_session_outcomes_router(idea_store, getattr(config, "trade_tracker_url", None)))   # T-236 (R-082) session outcomes
     from ideas.quote_tape_router import build_router as build_quote_tape_router; app.include_router(build_quote_tape_router())   # T-977 recorded book at a moment (Tracker execution facts), read-only
-    from ideas.monitored import build_router as build_monitored_router; app.include_router(build_monitored_router(idea_store))   # T-2687 ideas you chose to monitor and what happened after (PAPER, read-only)
     from ideas.paper_ledger_router import build_router as build_paper_ledger_router; app.include_router(build_paper_ledger_router(config.database_path))   # T-829/T-830 paper ledger (PAPER / SIMULATED), read-only
     from ideas.alert_review_router import build_router as build_alert_review_router; app.include_router(build_alert_review_router(config.database_path))   # T-1343 nightly alert review flaw board (PAPER / SIMULATED), read-only
-    from ideas.outside_calls_router import build_router as build_outside_calls_router; app.include_router(build_outside_calls_router(config.database_path, watch_market=watch_market, tracker_url=getattr(config, "trade_tracker_url", None), regime_source=lambda: idea_store.regime_source() if idea_store.regime_source else None))   # T-2218 outside benchmark + T-2435 your watchlist (search, marks, live cards): OUTSIDE CALL, never an order or approval
     from ideas.day_review_router import build_router as build_day_review_feedback_router; app.include_router(build_day_review_feedback_router(idea_store, config.database_path, getattr(config, "trade_tracker_url", None)))   # T-1594 Day review: the session's cards after the close + the owner's marks (PAPER / SIMULATED)
     from ideas.strategy_register import build_router as build_strategy_register_router; app.include_router(build_strategy_register_router(config.database_path, idea_store))   # owner 22 Oct: rules and strategies with their results and changelog, read-only
     from ideas.backtest_summary import build_router as build_backtest_summary_router; app.include_router(build_backtest_summary_router())   # T-1021 Backtest page: per-family results, read-only
@@ -489,6 +493,7 @@ def create_app(
     from ideas.settings_overview import router as settings_overview_router; app.include_router(settings_overview_router(config))   # R-091: read-only settings catalogue
     from ideas.config_context import router as config_context_router; app.include_router(config_context_router())   # T-1208: the web's one config/context read (schedule, calendar, rules, facts, Insight context), read-only
     from ideas.risk_budget_router import build_router as build_risk_budget_router; app.include_router(build_risk_budget_router(repo, getattr(config, "trade_tracker_url", None), config.insight_data_url))   # T-323 / T-400: computed sizing display, no enforcement
+    from ideas.research_loop_router import build_router as build_research_loop_router; app.include_router(build_research_loop_router(repo, config.database_path))   # T-2733 research loop: read + owner-only approve / reject / roll back (ui_prefs)
     from ideas.runtime_switches import build_router as build_switches_router; app.include_router(build_switches_router(repo))   # T-2430: the owner's live option-bar switches (ui_prefs; owner-only POST), read every pass
 
     @app.get('/api/ideas/watch/catalogue')
@@ -514,6 +519,18 @@ def create_app(
             raise HTTPException(503, str(exc)) from exc
         return {'items': [r for r in rows if r['exchange'] == 'NFO' and r['underlying'] == underlying],
             'mode': 'WATCH_ONLY'}
+
+    @app.get('/api/ideas/watch/search')
+    async def watch_search(q: str = Query('', max_length=80)):
+        """The Research page's option contract search over the catalogue in memory (no Kite call per search)."""
+        from ideas import clock as clk
+        from ideas.contract_search import search
+        try:
+            rows = await watch_market.catalogue()
+        except ValueError as exc:
+            raise HTTPException(503, 'the Kite instrument list is not loaded yet; try again shortly') from exc
+        return {'items': search(rows, q, clk.today()), 'query': q, 'mode': 'WATCH_ONLY',
+            'source': 'Kite instrument list (in memory; no Kite call per search)'}
 
     @app.get('/api/ideas/watch/related')
     async def related_market(instrument_token: int = Query(gt=0)):

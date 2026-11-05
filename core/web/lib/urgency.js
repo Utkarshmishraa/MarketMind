@@ -34,7 +34,7 @@ export function pageOrder(page, phase) {
 // section's urgency (Closed today after the close on Trades). The one rule: per page, the section ids that hold the
 // trader's own open trades. T-2507 B2: the Desk has none (your trades are on Trades).
 export const OWN_TRADES_FIRST = Object.freeze({
-  trades: Object.freeze(['open', 'carried']), // Trades: Open now, Open · carried
+  trades: Object.freeze(['open']),            // Trades: Open (carried legs are a chip on the card, owner 5 Nov)
   chart: Object.freeze(['desk-active']),      // the Charts rail's copy of the Desk's My trades lane (desk-list.js)
 });
 

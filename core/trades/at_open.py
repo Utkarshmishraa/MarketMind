@@ -1,0 +1,364 @@
+"""T-2764 (owner 4 Nov 2026): each held position's expected value change at the implied NIFTY open.
+
+ONE estimate: market-data's GIFT NIFTY implied open (GET /api/market/gift-nifty, market_data/gift_nifty.py), read here
+and never recomputed. Per open leg, the underlying is moved by the implied gap and the leg is re-valued:
+  * option: delta and gamma (Black-Scholes, shared.contracts.option_facts; the Greeks are MODELLED) at the leg's entry
+    implied volatility the rule levels were priced with, or, when that is unknown, the IV solved from the leg's own last
+    option price (``iv_source`` says which);
+  * future: one point per point of the underlying; equity: the price moves by the gap.
+The underlying's price is the data collector's live quote, or off-market market-data's last price (an index's
+last-session close from GET /api/market/indices, a stock's last traded price from GET /api/market/quotes;
+``spot_source`` says which). Market-data stays the one owner of prices: no Kite call here.
+Beta: MarketMind computes no beta, so the NIFTY gap moves any other underlying (BANKNIFTY, a stock) at an ASSUMED
+beta of 1, said on the leg (``assumption``) and counted on the block (``legs_assumed_beta``).
+The band is the same arithmetic at the two ends of the estimate's range. RESEARCH until the estimate is proven;
+advisory only: nothing here sizes, approves or places anything.
+"""
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+from datetime import date, datetime
+
+import httpx
+
+from shared.contracts import option_facts
+from shared.contracts.kite_names import index_root
+
+PATH = "/api/market/gift-nifty"
+INDICES_PATH = "/api/market/indices"
+QUOTES_PATH = "/api/market/quotes"
+CACHE_SECONDS = 60.0         # technical bound: the estimate changes at most every 5 min (loop.gift_nifty)
+BASIS = {"OPTION": "delta + gamma (modelled), underlying moved by the implied gap",
+         "FUTURE": "one point per point of the underlying, moved by the implied gap",
+         "EQUITY": "price moved by the implied gap"}
+BETA_ASSUMPTION = "NIFTY's gap applied at an assumed beta of 1 (no beta is measured)"
+IV_ENTRY, IV_FROM_PRICE = "entry IV of the rule levels", "IV from last option price"
+
+
+def _num(value) -> float | None:
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    return out if out == out and abs(out) != float("inf") else None
+
+
+def _base() -> str:
+    return os.getenv("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004").strip().rstrip("/")
+
+
+class EstimateReader:
+    """market-data's estimate, at most one read per CACHE_SECONDS (a failed read is its reason, kept as long)."""
+
+    def __init__(self, base: str | None = None, transport: httpx.BaseTransport | None = None, clock=time.monotonic):
+        self.base = (base or _base()).strip().rstrip("/")
+        self.transport, self.clock = transport, clock
+        self._kept: tuple[float, dict] | None = None
+        self._lock = threading.Lock()
+
+    def get(self) -> dict:
+        with self._lock:
+            if self._kept and self.clock() - self._kept[0] < CACHE_SECONDS:
+                return self._kept[1]
+            try:
+                with httpx.Client(transport=self.transport, timeout=httpx.Timeout(3.0, connect=1.0)) as client:
+                    response = client.get(f"{self.base}{PATH}", headers={"X-MarketMind-Caller": "trades-at-open"})
+                body = response.json() if response.status_code == 200 else {
+                    "status": "UNAVAILABLE", "reason": f"market-data answered HTTP {response.status_code}"}
+            except (httpx.HTTPError, ValueError, json.JSONDecodeError) as exc:
+                body = {"status": "UNAVAILABLE", "reason": f"GIFT NIFTY estimate not readable ({type(exc).__name__})"}
+            self._kept = (self.clock(), body if isinstance(body, dict) else {"status": "UNAVAILABLE"})
+            return self._kept[1]
+
+
+class SpotReader:
+    """Off-market underlying prices from market-data (no Kite call here): an index's last-session close from the index
+    list, a stock's last traded price from the quote batch. Each answer {price, source} or {reason} is kept
+    CACHE_SECONDS; a quote still being fetched by market-data is not kept (asked again on the next read)."""
+
+    def __init__(self, base: str | None = None, transport: httpx.BaseTransport | None = None, clock=time.monotonic):
+        self.base = (base or _base()).strip().rstrip("/")
+        self.transport, self.clock = transport, clock
+        self._kept: dict[str, tuple[float, dict]] = {}
+        self._lock = threading.Lock()
+
+    def _client(self) -> httpx.Client:
+        return httpx.Client(transport=self.transport, timeout=httpx.Timeout(3.0, connect=1.0),
+                            headers={"X-MarketMind-Caller": "trades-at-open"})
+
+    def _indices(self, roots: set[str]) -> dict[str, dict]:
+        try:
+            with self._client() as client:
+                response = client.get(f"{self.base}{INDICES_PATH}")
+            body = response.json() if response.status_code == 200 else None
+        except (httpx.HTTPError, ValueError, json.JSONDecodeError) as exc:
+            return {r: {"reason": f"market-data index list not readable ({type(exc).__name__})"} for r in roots}
+        if not isinstance(body, dict):
+            return {r: {"reason": f"market-data index list answered HTTP {response.status_code}"} for r in roots}
+        rows = {str(row.get("symbol") or "").upper(): row for row in body.get("indices") or [] if isinstance(row, dict)}
+        out = {}
+        for root in roots:
+            row = rows.get(root) or {}
+            last = row.get("last_session") if isinstance(row.get("last_session"), dict) else {}
+            close = _num(last.get("close"))
+            out[root] = ({"price": close, "source": f"{root} last-session close {last.get('date')} (market-data)",
+                          "kind": "close", "date": last.get("date")}
+                         if close and close > 0 else
+                         {"reason": row.get("last_session_reason") or f"market-data has no last close for {root}"})
+        return out
+
+    def _stocks(self, names: set[str]) -> tuple[dict[str, dict], set[str]]:
+        wanted = {name: f"NSE:{name}" for name in names}
+        try:
+            with self._client() as client:
+                response = client.get(f"{self.base}{QUOTES_PATH}", params=[("symbols", s) for s in wanted.values()])
+            body = response.json() if response.status_code == 200 else None
+        except (httpx.HTTPError, ValueError, json.JSONDecodeError) as exc:
+            return {n: {"reason": f"market-data quote not readable ({type(exc).__name__})"} for n in names}, set()
+        if not isinstance(body, dict):
+            return {n: {"reason": f"market-data quotes answered HTTP {response.status_code}"} for n in names}, set()
+        quotes, pending = body.get("quotes") or {}, set(body.get("pending") or [])
+        out, waiting = {}, set()
+        for name, key in wanted.items():
+            price = _num((quotes.get(key) or {}).get("last_price"))
+            if price and price > 0:
+                out[name] = {"price": price, "source": f"{name} last traded price (market-data quote)", "kind": "last_trade"}
+            elif key in pending:
+                out[name] = {"reason": f"market-data is still fetching the {name} quote"}
+                waiting.add(name)
+            else:
+                out[name] = {"reason": f"market-data has no last price for {name}"}
+        return out, waiting
+
+    def get(self, underlyings) -> dict[str, dict]:
+        """{underlying: {price, source} | {reason}} for the names given (index aliases or NSE stock symbols)."""
+        names = {str(u).strip().upper() for u in underlyings if u}
+        with self._lock:
+            now = self.clock()
+            fresh = {n: kept[1] for n in names if (kept := self._kept.get(n)) and now - kept[0] < CACHE_SECONDS}
+            todo = names - set(fresh)
+            roots = {n: index_root(n) for n in todo}
+            got: dict[str, dict] = {}
+            waiting: set[str] = set()
+            if any(roots.values()):
+                by_root = self._indices({r for r in roots.values() if r})
+                got.update({n: by_root[r] for n, r in roots.items() if r})
+            stocks = {n for n, r in roots.items() if not r}
+            if stocks:
+                answered, waiting = self._stocks(stocks)
+                got.update(answered)
+            for name, answer in got.items():
+                if name not in waiting:
+                    self._kept[name] = (now, answer)
+            return {**fresh, **got}
+
+
+def _direction(view: dict) -> tuple[float, float] | None:
+    qty = _num(view.get("quantity"))
+    if not qty:
+        return None
+    sold = str(view.get("side") or "").upper() == "SELL" or qty < 0
+    return (-1.0 if sold else 1.0), abs(qty)
+
+
+def _expiry(value) -> date | None:
+    try:
+        return date.fromisoformat(str(value)[:10]) if value else None
+    except ValueError:
+        return None
+
+
+def leg_change(view: dict, gap_pct: float, now: datetime, rate: float,
+               vol: float | None = None) -> tuple[float | None, str | None]:
+    """(rupees, None) for ONE open leg if the underlying gaps by ``gap_pct`` %, or (None, why not). ``vol``: the leg's
+    implied volatility (a fraction; see option_inputs)."""
+    held = _direction(view)
+    if held is None:
+        return None, "no open quantity"
+    sign, units = held
+    kind = str(view.get("kind") or "").upper()
+    if kind in ("EQUITY", "FUTURE"):
+        price = _num(view.get("ltp"))
+        return (None, "no last price") if not price else (round(sign * units * price * gap_pct / 100, 2), None)
+    if kind != "OPTION":
+        return None, f"{kind or 'this'} leg is not modelled"
+    spot, strike = _num(view.get("underlying_ltp")), _num(view.get("strike"))
+    side, expiry = view.get("option_type"), _expiry(view.get("expiry"))
+    vol = _num(vol)
+    if not (spot and strike and side in ("CE", "PE") and expiry):
+        return None, "underlying price, strike or expiry unknown"
+    if not vol or vol <= 0:
+        return None, "no implied volatility for this leg (entry IV unknown): delta not modelled"
+    years = option_facts.years_between(now, expiry)
+    if years <= 0:
+        return None, "the contract expires before the next open"
+    delta = option_facts.bs_delta(spot, strike, years, vol, rate, side)
+    gamma = option_facts.bs_gamma(spot, strike, years, vol, rate)
+    move = spot * gap_pct / 100
+    return round(sign * units * (delta * move + 0.5 * gamma * move * move), 2), None
+
+
+def option_inputs(item: dict, entry_vol, spots: dict, now: datetime, rate: float) -> tuple[dict, dict]:
+    """(the leg with its spot filled, the inputs block {spot, spot_source, spot_kind live / close / last_trade, spot_date
+    of a close, iv, iv_source, ...}) for an option leg (owner 5 Nov 03:08: the page says "from its 4 Nov close" from
+    these fields, never by reading the source sentence): the
+    collector's live underlying price, else market-data's last price (``spots``); the entry IV, else the IV solved from
+    the leg's own last option price at that spot. Missing pieces keep their reason."""
+    leg, inputs = dict(item), {}
+    spot = _num(item.get("underlying_ltp"))
+    if spot and spot > 0:
+        inputs.update(spot=spot, spot_source="live underlying quote (data collector)", spot_kind="live")
+    else:
+        answer = spots.get(str(item.get("underlying") or "").strip().upper()) or {}
+        spot = _num(answer.get("price"))
+        if spot and spot > 0:
+            leg["underlying_ltp"] = spot
+            inputs.update(spot=spot, spot_source=answer.get("source"),
+                          **{f"spot_{k}": answer[k] for k in ("kind", "date") if answer.get(k)})
+        else:
+            inputs["spot_reason"] = answer.get("reason") or item.get("underlying_reason") or "underlying price unknown"
+    vol = _num(entry_vol)
+    if vol and vol > 0:
+        inputs.update(iv=round(vol, 4), iv_source=IV_ENTRY)
+    else:
+        price, strike, expiry = _num(item.get("ltp")), _num(item.get("strike")), _expiry(item.get("expiry"))
+        side = item.get("option_type")
+        years = option_facts.years_between(now, expiry) if expiry else 0.0
+        solved = (option_facts.implied_vol(price, spot, strike, years, rate, side)
+                  if price and price > 0 and spot and strike and side in ("CE", "PE") and years > 0 else None)
+        if solved:
+            inputs.update(iv=round(solved, 4), iv_source=IV_FROM_PRICE, option_price=price)
+        else:
+            inputs["iv_reason"] = ("entry IV unknown and no IV solves from the last option price"
+                                   if spot else "entry IV unknown (no underlying price to solve one)")
+    return leg, inputs
+
+
+def _assumption(item: dict) -> str | None:
+    """The beta assumption a leg needs: none for NIFTY itself, said for any other underlying."""
+    kind = str(item.get("kind") or "").upper()
+    name = item.get("underlying") if kind in ("OPTION", "FUTURE") else (item.get("underlying")
+                                                                       or item.get("tradingsymbol"))
+    return None if index_root(name) == "NIFTY" else BETA_ASSUMPTION
+
+
+def needed_spots(items: list[dict]) -> set[str]:
+    """The underlyings of open option legs that have no live underlying price (asked of SpotReader)."""
+    return {str(i.get("underlying")).strip().upper() for i in items
+            if i.get("status") == "OPEN" and str(i.get("kind") or "").upper() == "OPTION" and i.get("underlying")
+            and not (_num(i.get("underlying_ltp")) or 0) > 0}
+
+
+UNDERLYING_AT_LABEL = "model estimate"
+UNDERLYING_AT_BASIS = ("the underlying level at which the option's Black-Scholes price equals the level (inverted at "
+                       "the time now and the IV shown, shared.contracts.option_facts); changes with IV and time")
+
+
+def _ladder_prices(item: dict) -> list[float]:
+    """Every premium the Targets & stop table shows for an open option leg (targets, the stop in force, the rule stop
+    and its trail, the stop at entry, your plan / GTT levels, the entry and the price now)."""
+    lv = item.get("levels") if isinstance(item.get("levels"), dict) else {}
+    force = ((item.get("level_sources") or {}).get("in_force") or {}) if isinstance(item.get("level_sources"), dict) else {}
+    plan = item.get("user_plan") if isinstance(item.get("user_plan"), dict) else {}
+    gtt = item.get("broker_gtt") if isinstance(item.get("broker_gtt"), dict) else {}
+    values = [*(lv.get("targets") or []), lv.get("stop"), lv.get("current_stop"), lv.get("trailing_stop"),
+              force.get("stop"), plan.get("stop"), *(plan.get("targets") or []),
+              *[t.get("trigger") for t in gtt.get("triggers") or [] if isinstance(t, dict)],
+              item.get("avg_price"), item.get("ltp")]
+    return sorted({round(v, 2) for v in (_num(x) for x in values) if v is not None and v > 0})
+
+
+def attach_underlying_at(items: list[dict], now: datetime, vols: dict | None = None, spots: dict | None = None) -> None:
+    """Owner 5 Nov 2026 ("the value of NIFTY at which each target will be hit"): each OPEN option leg gains
+    ``underlying_at`` {name, label, basis, inputs, levels: [{premium, underlying}]} — its OWN underlying (NIFTY,
+    BANKNIFTY, a stock) at which the premium reaches each level of its table, from the same inputs as the expected
+    open (option_inputs: the live or last underlying price, the entry IV else the IV from the last price) — or
+    {name, unavailable} with the reason. MODELLED, information only."""
+    rate = option_facts.load_config()["model"]["risk_free_rate"]
+    for item in items:
+        if item.get("status") != "OPEN" or str(item.get("kind") or "").upper() != "OPTION":
+            continue
+        name = str(item.get("underlying") or "underlying")
+        _, inputs = option_inputs(item, (vols or {}).get(item.get("id")), spots or {}, now, rate)
+        strike, side, expiry = _num(item.get("strike")), item.get("option_type"), _expiry(item.get("expiry"))
+        vol, years = _num(inputs.get("iv")), option_facts.years_between(now, expiry) if expiry else 0.0
+        why = (inputs.get("spot_reason") if not inputs.get("spot") else inputs.get("iv_reason") if not vol
+               else "strike, option type or expiry unknown" if not (strike and side in ("CE", "PE") and years > 0)
+               else None)
+        if why:
+            item["underlying_at"] = {"name": name, "label": UNDERLYING_AT_LABEL, "unavailable": why}
+            continue
+        # Owner 5 Nov 03:40 (live: the Now row read NIFTY 23,888 against its 23,960.60 close): the ladder is anchored on
+        # the leg's own last price at the current underlying, so the Now row IS the underlying now; the IV that prices
+        # the leg there (implied from its last premium) maps every other level. The entry IV only when that fails.
+        ltp = _num(item.get("ltp"))
+        anchored = option_facts.implied_vol(ltp, inputs["spot"], strike, years, rate, side) if ltp else None
+        if anchored:
+            vol, inputs = anchored, {**inputs, "iv": round(anchored, 4), "iv_source": "IV from last option price"}
+        levels = []
+        for premium in _ladder_prices(item):
+            spot = option_facts.spot_for_price(premium, strike, years, vol, rate, side)
+            if spot is not None:
+                levels.append({"premium": premium, "underlying": round(spot, 2)})
+        item["underlying_at"] = {"name": name, "label": UNDERLYING_AT_LABEL, "basis": UNDERLYING_AT_BASIS,
+                                 "inputs": inputs, "levels": levels}
+
+
+def attach(items: list[dict], estimate: dict, now: datetime, vols: dict | None = None,
+           spots: dict | None = None) -> dict:
+    """Each OPEN item gains ``at_open`` {rupees, range_rupees, basis, label, inputs, assumption} or {unavailable}; the
+    answer is the page's block: the estimate's line, label and the total of the legs that could be
+    valued (with its band). ``spots``: SpotReader's answer for the legs without a live underlying price."""
+    label = estimate.get("label") or "RESEARCH"
+    block = {"status": estimate.get("status") or "UNAVAILABLE", "label": label, "line": estimate.get("line"),
+             "reason": estimate.get("reason"), "target_session": estimate.get("target_session"),
+             "basis_source": estimate.get("basis_source"),
+             "implied_gap_pct": estimate.get("implied_gap_pct"), "range_pct": estimate.get("range_pct"),
+             "summary": estimate.get("summary"), "advisory": "advisory only, never an order",
+             "rupees": None, "range_rupees": None, "legs_valued": 0, "legs_not_valued": 0, "legs_assumed_beta": 0}
+    gap = _num(estimate.get("implied_gap_pct"))
+    if block["status"] != "OK" or gap is None:
+        return block
+    rng = estimate.get("range_pct") if isinstance(estimate.get("range_pct"), list) else None
+    rate = option_facts.load_config()["model"]["risk_free_rate"]
+    total, lo_sum, hi_sum, banded = 0.0, 0.0, 0.0, rng is not None
+    for item in items:
+        if item.get("status") != "OPEN":
+            continue
+        leg, inputs, vol = item, None, (vols or {}).get(item.get("id"))
+        if str(item.get("kind") or "").upper() == "OPTION":
+            leg, inputs = option_inputs(item, vol, spots or {}, now, rate)
+            vol = inputs.get("iv")
+        rupees, why = leg_change(leg, gap, now, rate, vol)
+        if rupees is None:
+            if inputs and why and why.startswith("underlying") and inputs.get("spot_reason"):
+                why = f"{why}: {inputs['spot_reason']}"
+            elif inputs and why and why.startswith("no implied volatility") and inputs.get("iv_reason"):
+                why = f"no implied volatility for this leg ({inputs['iv_reason']}): delta not modelled"
+            item["at_open"] = {"unavailable": why, "label": label, **({"inputs": inputs} if inputs else {})}
+            block["legs_not_valued"] += 1
+            continue
+        out = {"rupees": rupees, "range_rupees": None, "basis": BASIS.get(str(item.get("kind") or "").upper()),
+               "label": label, "gap_pct": gap}
+        if inputs:
+            out["inputs"] = inputs
+        if (assumed := _assumption(item)) is not None:
+            out["assumption"] = assumed
+            block["legs_assumed_beta"] += 1
+        if rng:
+            ends = sorted(v for v in (leg_change(leg, end, now, rate, vol)[0] for end in rng[:2]) if v is not None)
+            if len(ends) == 2:
+                out["range_rupees"] = ends
+                lo_sum, hi_sum = lo_sum + ends[0], hi_sum + ends[1]
+            else:
+                banded = False
+        item["at_open"] = out
+        total += rupees
+        block["legs_valued"] += 1
+    if block["legs_valued"]:
+        block["rupees"] = round(total, 2)
+        block["range_rupees"] = [round(lo_sum, 2), round(hi_sum, 2)] if banded else None
+    return block

@@ -27,11 +27,11 @@ describe('Holdings off-market: tiles, cards and rows say the same (T-1811)', () 
   const view = buildHoldingsView({rows: ROWS, stories: [], closed: true});
   const kpis = holdingsKpis({kite: kiteFigures(ROWS), kiteAt: READ_AT, needsLook: view.actNow.length, showRupees: true, closed: true});
   const cards = holdingsViewCards(view, {showRupees: true, kiteAt: READ_AT, closed: true});
-  it('every card with an age is Closed with its read time, as the tiles are; none is STALE', () => {
+  it('no card or tile with an age shows a chip off-market (the top bar says the time), as the tiles; none is STALE', () => {
     const all = [...chips(kpis), ...chips(cards)];
     expect(cards.map(c => c.title)).toEqual(expect.arrayContaining(['Keep an eye on', 'Concentration and sectors']));
     expect(all.length).toBeGreaterThanOrEqual(6);
-    all.forEach(([, chip]) => expect(chip).toBe('Closed · 11:43'));
+    all.forEach(([, chip]) => expect(chip).toBe(''));
   });
   it('the tiles and the cards take the one age', () => {
     expect(holdingsAge(READ_AT, true)).toEqual({asOf: READ_AT, staleAfterS: 300, closed: true});

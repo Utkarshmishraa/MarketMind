@@ -1,0 +1,67 @@
+# T-2642 (owner mandate Part 4.1-4.2: no alert just because one indicator flashes; independent dimensions, no double
+# counting). ideas/ideas/confirmation.py groups the indicators the ideas service already computes (one maths:
+# shared/contracts/indicators.py) into independent groups. Each indicator belongs to exactly ONE group, and a group
+# casts ONE vote (confirms / contradicts / mixed / no data / stale) however many of its indicators agree. The block is
+# stored on every new entry event at signal time (detail.confirmation) and shown on the Desk card.
+# It changes no lane by itself: only a group listed in watch_on_contradiction that CONTRADICTS adds a watch reason
+# ("Contradicted by trend now"); every other verdict is information for the performance matrix (ideas/performance.py)
+# to measure each group's incremental value. Every threshold below is an UNCALIBRATED house value (no exchange or
+# broker source defines them); the overlap of the indicators on stored bars is measured by
+# `python -m ideas.confirmation_overlap` (local-data/reviews/2026-11-05-indicator-overlap.txt).
+schema_version: 1
+enabled: true
+bar_minutes: 5               # the indicators are judged on completed 5-minute bars of the underlying
+max_bar_age_minutes: 10      # the last completed bar older than this before the signal: the bar groups are STALE
+history_bars: 400            # at most this many completed bars are read (about 5 sessions)
+groups:
+  price_structure:
+    label: Price structure
+    indicators: [orb, prev_day_levels, swing_structure, retest]
+  trend:
+    label: Trend
+    indicators: [ema_alignment, ema_slope, supertrend, adx]
+    qualifiers: [adx]        # ADX says how strong a trend is, not its side: a weak ADX turns "confirms" into "mixed"
+  momentum:
+    label: Momentum
+    indicators: [rsi, roc]
+  volatility:
+    label: Volatility
+    indicators: [atr_percentile, bb_width_percentile, vix_regime]
+  participation:
+    label: Participation
+    indicators: [vwap_side, relative_volume, breadth]
+  derivatives:
+    label: Derivatives
+    indicators: [open_interest, implied_volatility, delta, expiry_distance]
+  execution:
+    label: Execution quality
+    indicators: [spread, liquidity, quote_freshness]
+# a group here that CONTRADICTS the card keeps it Watch only (alert-quality, fails closed: unreadable rules hold too)
+watch_on_contradiction: [trend]
+thresholds:
+  orb_minutes: 15            # the opening range: the session's first 15 minutes
+  swing_lookback_bars: 36    # swing highs / lows of the last 36 bars (3 hours)
+  retest_atr_fraction: 0.25  # a pull-back within a quarter of the 5-minute ATR of the broken level is a retest
+  ema_fast: 20
+  ema_slow: 50
+  ema_slope_bars: 3
+  ema_slope_min_pct: 0.02    # EMA 20 moved at least 0.02 % over 3 bars to have a slope
+  adx_period: 14
+  adx_min: 20                # ADX below 20: a weak trend
+  rsi_period: 14
+  rsi_bull: 55
+  rsi_bear: 45
+  roc_period: 12
+  roc_min_pct: 0.15
+  atr_period: 14
+  percentile_min_bars: 50    # fewer values than this: no percentile (no data)
+  atr_percentile_min: 20     # the 5-minute ATR in the lowest 20 % of its recent values: too quiet to reach a target
+  bb_period: 20
+  bb_k: 2
+  bb_width_percentile_min: 20
+  vix_percentile_max: 90     # India VIX in its top 10 % of a year: premiums expensive, moves erratic
+  relative_volume_bars: 20
+  relative_volume_min: 1.5
+  expiry_min_sessions: 1     # an option with no session left before expiry day: theta decay against a buyer
+  delta_min_abs: 0.25
+  delta_max_abs: 0.80

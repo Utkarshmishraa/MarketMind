@@ -9,12 +9,13 @@ import MarketInsightSwitch from '../components/market-insight/MarketInsightSwitc
 import { InsightScreenView, drawerBody, gridCards, keepCardOrder, optionsScreen } from '../components/market-insight/InsightScreen.jsx';
 import { optionsKpis } from '../components/market-insight/options-model.js';
 import { ChartDrawer } from '../components/market-insight/parts.jsx';
-import { LiquidityVisual } from '../components/market-insight/Questions.jsx';
 import OiLadder, { ladderRows, spotPosition } from '../components/market-insight/OiLadder.jsx';
 import {
-  DRAWERS, QUESTIONS, QUESTION_IDS, liquidity, liquidityChecks, parseDeepLink, pickerContracts, requestPlan,
-  toLots, ageText,
+  DRAWERS, QUESTIONS, QUESTION_IDS, parseDeepLink, requestPlan,
+  toLots,
 } from '../components/market-insight/model.js';
+import * as insightModel from '../components/market-insight/model.js';
+import * as insightQuestions from '../components/market-insight/Questions.jsx';
 import { TEACH } from '../components/market-insight/teach.js';
 import { glossaryEntry, glossaryFor } from '../lib/glossary.js';
 import { insightContext } from '../hooks/useMarketInsight';
@@ -84,13 +85,10 @@ describe('single Market insight page', () => {
     expect(stock).not.toContain('data-testid="research-options-detail"');
   });
 
-  it('parses the desk deep link and adds a strike outside ATM ±2 to the Q3 picker', () => {
+  it('parses the desk deep link; a deep-linked strike is the contract of the volatility card', () => {
     expect(parseDeepLink({ index: 'banknifty', q: 'Q3', strike: '25200ce' })).toEqual({ index: 'BANKNIFTY', q: 'q3', strike: { strike: 25200, type: 'CE' }, pvo: null });
     expect(parseDeepLink(new URLSearchParams('index=FOO&q=x&strike=abc'))).toEqual({ index: null, q: null, strike: null, pvo: null });
-    const picks = pickerContracts(F.CHAIN, { strike: 24800, type: 'PE' });
-    expect(picks.filter(c => !c.linked).map(c => `${c.strike}${c.type}`)).toEqual(['24900CE', '24950CE', '25000CE', '25050CE', '25100CE', '24900PE', '24950PE', '25000PE', '25050PE', '25100PE']);
-    expect(picks.at(-1)).toMatchObject({ strike: 24800, type: 'PE', linked: true });
-    expect(T({ q: 'q3', strike: { strike: 24800, type: 'PE' } })).toContain('24800 PE · deep link');
+    expect(T({ q: 'q3', strike: { strike: 24800, type: 'PE' } })).toContain('Contract 24800 PE');
   });
 });
 
@@ -108,9 +106,6 @@ describe('T-534 audit readability fixes', () => {
     expect(table).toMatch(/formatOiLakh\(r\.pe_oi\)/);
   });
 
-  it('explains that a LIVE source omitted its time stamp', () => {
-    expect(ageText({ kind: 'LIVE', age: null })).toBe('time not reported by source');
-  });
 });
 
 describe('charts only on demand: no chart instance or chart request until a drawer opens', () => {
@@ -319,7 +314,7 @@ describe('context band and questions', () => {
     // T-895 / T-1402: the band became the KPIs (+ their drawers); T-2507: "OI share" and the Max pain card are gone (max
     // pain is the ladder's ◇ marker, explained in its drawer), the near-the-money counts are plain-word signals
     for (const part of ['Nearest strike', 'Expiry Tue 13 Oct', 'Most put positions at', 'Most call positions at', 'Puts vs calls · near price',
-      'Expected move by expiry', 'Positions by strike', 'Change in positions today', 'Near-price signals', 'What this means', 'Easy to trade?', 'Find a contract',
+      'Expected move by expiry', 'Positions by strike', 'Change in positions today', 'Near-price signals', 'What this means', 'Volatility by strike', 'Find a contract',
       '1.13 puts per call over the ATM ±2 strikes corridor; 1.12 over the recorded ATM ±20 window', 'Put 24900', 'Call 25200', 'WEAK',
       'Max pain 24950', 'descriptive', 'since 09:15 today', 'Kite-derived']) expect(t).toContain(part);
     for (const gone of ['OI share', 'ATM straddle', 'At the money', 'Rules · Reference', 'Liquidity and cost', 'Near-the-money signals'])
@@ -358,7 +353,6 @@ describe('context band and questions', () => {
     for (const part of ['CE OI (L · lots)', '1,05,333 lots', '95.00', 'Lots = units ÷ 75', 'max pain']) expect(table).toContain(part);
     expect(toLots(7900000, 75)).toBe(105333);
     expect(toLots(7900000, null)).toBeNull();
-    expect([ageText({ age: 42 }), ageText({ age: 600 }), ageText({ age: 30734 })]).toEqual(['42 s', '10 min', '8 h 32 min']);
   });
 
   it('Q2 (T-895): build-up grid with a glyph and a word per cell, counts as glyphs, share of open OI as a bar', () => {
@@ -373,15 +367,17 @@ describe('context band and questions', () => {
     expect(t).not.toMatch(/[Ww]riter pressure|[Dd]ominant writer|[Dd]ominant side/);
   });
 
-  it('Q3: bid/ask from depth, spread in ₹, ₹/lot and % against the config limit, lots, cost of 1 lot', () => {
+  it('Part 9: Q3 keeps the premium and the model IV by strike; the separate liquidity comparison is gone', () => {
     const t = T({ q: 'q3' });
-    for (const part of ['Is it liquid, and what does it cost?', 'Liquidity and cost · 25000 CE', '25000 CE · ATM', '25100 PE', 'Quotes · ATM ±2', 'bid 120.4', 'ask 120.6', '₹0.20 · 0.17% of mid · ₹15.00/lot', 'limit ≤ 2%',
-      '42,667 lots · 32.00 L units', 'limit ≥ 100 lots', 'limit ≥ 500 lots', '₹9,037.5 (premium × lot 75)', 'model IV (spot, no dividend) ⓘ', '◆ MODEL',
-      'risk settings: option quality (not yet confirmed from an official source)', 'Contract 25000 CE', 'Premium 120.5', 'Spread 0.17% ₹0.20 · ₹15.00/lot', '1 lot ₹9,038 premium × 75',
+    for (const part of ['What does it cost, and how volatile is it?', 'model IV (spot, no dividend) ⓘ', '◆ MODEL', 'Contract 25000 CE', 'Premium 120.5',
       '11.8% at ATM 25000', 'Full option chain', 'Price vs positions', 'Option chart']) expect(t).toContain(part);
+    // old code: the "Easy to trade?" card's picker, spread / volume / OI meters against the limits and the ATM ±2 quotes table
+    for (const gone of ['Liquidity and cost', 'Quotes · ATM ±2', 'bid 120.4', 'limit ≤ 2%', 'Cost of 1 lot', 'Spread 0.17%', 'On this snapshot']) expect(t).not.toContain(gone);
+    expect(view({})).not.toMatch(/data-card="liquidity"|data-viz="liquidity"|data-viz="quotes"|data-viz="picker"/);
+    for (const fn of ['liquidity', 'liquidityChecks', 'pickerContracts']) expect(insightModel[fn]).toBeUndefined();
+    for (const fn of ['LiquidityVisual', 'QuoteRows']) expect(insightQuestions[fn]).toBeUndefined();
     // T-895 (audit M37, M15, B.5): no IV percentile promise, no "largest OI beyond the strike" line, no UNAVAILABLE delta/theta row
     expect(t).not.toMatch(/percentile|in the way|above the strike|Delta \/ theta/);
-    expect(liquidity({ lastPrice: 10 }, { lotSize: 75, maxSpreadPct: 2 }).spread).toBeNull();
   });
 
   it('Rules · Reference (T-895, was Q4): rule readings unvalidated, rule agreement index under its own name, scores and cut-offs uncalibrated', () => {
@@ -447,8 +443,8 @@ describe('teaching layer', () => {
 });
 
 // T-608 (user 9 Oct ~18:50): every question is a visible tab, OI 30 / questions 70, nothing scrolls sideways, and
-// Liquidity and cost as visuals. SIMULATED fixture payloads only.
-describe('T-608 question tabs, compact tables and liquidity visuals', () => {
+// (Part 9, owner 4 Nov 2026: the liquidity visuals are removed.) SIMULATED fixture payloads only.
+describe('T-608 question tabs and compact tables', () => {
   it('T-1402: every question is a card of the grid, its view once on the page, beside the OI ladder', () => {
     const html = view({ q: 'q3' });
     for (const x of QUESTIONS.filter(q => q.id !== 'ref')) expect([...html.matchAll(new RegExp(`data-question="${x.id}"`, 'g'))]).toHaveLength(1);
@@ -484,7 +480,7 @@ describe('T-608 question tabs, compact tables and liquidity visuals', () => {
     // (t2561-options-loading-cards.test.jsx)
     const pending = optionsScreen({ symbol: 'NIFTY', symbols: ['NIFTY'], pair: 'NIFTY_BANKNIFTY', q: 'q1', ui: UI, now: F.NOW, actions,
       renderers: FIXTURE_RENDERERS, data: { ...SCREEN_DATA, oi: { data: null, error: '', loading: true } } });
-    expect(pending.cards.map(c => c.id)).toEqual(['ladder', 'change', 'signals', 'means', 'liquidity', 'find']);
+    expect(pending.cards.map(c => c.id)).toEqual(['ladder', 'change', 'signals', 'means', 'iv', 'find']);
     expect(pending.kpis.every(k => k.loading)).toBe(true);
     // once placed (an index switch reloads the reads), the grid stays
     expect(optionsScreen({ symbol: 'NIFTY', symbols: ['NIFTY'], pair: 'NIFTY_BANKNIFTY', q: 'q1', ui: UI, now: F.NOW, actions, placed: true,
@@ -502,7 +498,7 @@ describe('T-608 question tabs, compact tables and liquidity visuals', () => {
   const skeletons = html => (html.match(/data-ui="loading"[\s\S]*?<\/div>/)?.[0].match(/aria-hidden="true"/g) || []).length;
 
   it('T-2582: the grid is placed once OI has answered while the ATM ±2 read is still pending', () => {
-    expect(screenWith(ATM_PENDING).cards.map(c => c.id)).toEqual(expect.arrayContaining(['ladder', 'change', 'signals', 'means', 'liquidity', 'find']));
+    expect(screenWith(ATM_PENDING).cards.map(c => c.id)).toEqual(expect.arrayContaining(['ladder', 'change', 'signals', 'means', 'iv', 'find']));
   });
 
   it('T-2582: while ATM ±2 is pending the two ATM cards show the shared skeleton in their reserved boxes, with a status', () => {
@@ -557,64 +553,6 @@ describe('T-608 question tabs, compact tables and liquidity visuals', () => {
     expect(requestPlan({ q: 'ref', drawer: 'confluence' }).has('confluence')).toBe(true);
     expect(requestPlan({ q: 'q4' })).toEqual(requestPlan({ q: 'ref' }));
     expect(text(view({ q: 'q3', drawer: 'chain' }))).toContain('Full option chain');
-  });
-
-  it('liquidityChecks: spread % of mid and volume / OI in lots against the risk.yaml limits; misses FAIL, gaps UNAVAILABLE', () => {
-    const limits = F.CONTEXT_CONFIG.option_quality;
-    const leg = F.CHAIN.strikes[4].CE;
-    const ok = liquidityChecks(leg, { lotSize: 75, limits });
-    expect(ok.spread).toEqual({ status: 'PASS', value: 0.17, limit: 2 });
-    expect(ok.volume).toEqual({ status: 'PASS', value: 42666.67, limit: 100 });
-    expect(ok.oi).toEqual({ status: 'PASS', value: 105333.33, limit: 500 });
-    expect(ok.verdict).toBe('OK');
-    expect(ok.cost).toEqual({ atLtp: 9037.5, atAsk: 9045, askAbove: 7.5 });
-    const thin = liquidityChecks({ ...leg, bidprice: 10, askPrice: 11, totalTradedVolume: 75 * 99, openInterest: 75 * 500 }, { lotSize: 75, limits });
-    expect([thin.spread.status, thin.volume.status, thin.oi.status, thin.verdict]).toEqual(['FAIL', 'FAIL', 'PASS', 'THIN']);
-    const none = liquidityChecks({ lastPrice: 10 }, { lotSize: 75, limits });
-    expect(none.spread).toMatchObject({ status: 'UNAVAILABLE', reason: 'no bid/ask in this snapshot' });
-    expect(none.volume).toMatchObject({ status: 'UNAVAILABLE', reason: 'volume missing from this snapshot' });
-    expect(none.verdict).toBe('NO QUOTE');
-    expect(liquidityChecks({ ...leg, bidprice: 0 }, { lotSize: 75, limits }).spread.reason).toBe('no two-sided bid/ask in this snapshot');
-    const noLot = liquidityChecks(leg, { lotSize: null, limits });
-    expect(noLot.volume.reason).toBe('lot size not reported, so units cannot be converted to lots');
-    expect(noLot.cost.atLtp).toBeNull();
-    const noLimits = liquidityChecks(leg, { lotSize: 75, limits: null });
-    expect(noLimits.spread.reason).toBe('risk.yaml option_quality.max_bid_ask_spread_percent missing');
-    expect(noLimits.verdict).toBe('NO QUOTE');   // a missing limit never passes
-    expect(liquidityChecks(null, { lotSize: 75, limits })).toBeNull();
-  });
-
-  it('LiquidityVisual: bid/ask bar, a chip, meter and age per check, and the cost of one lot as a stacked bar', () => {
-    const st = { kind: 'LIVE', label: 'LIVE', age: 30 };
-    const limits = F.CONTEXT_CONFIG.option_quality;
-    const leg = F.CHAIN.strikes[4].CE;
-    const html = renderToStaticMarkup(<LiquidityVisual checks={liquidityChecks(leg, { lotSize: 75, limits })} chainSt={st} oiChange={150000} baselineText="vs previous session" />);
-    expect(html).toContain('data-viz="bid-ask"');
-    expect(html).toContain('title="Δ +1.50 L vs previous session"');   // T-895: the ΔOI window in the tooltip
-    expect(html).toMatch(/aria-label="Bid 120.4, ask 120.6, last 120.5"/);
-    expect(html).toMatch(/<b style="left:50(\.\d+)?%" title="last 120.5"/);
-    for (const name of ['Spread', 'Volume today', 'Open interest']) expect(html).toMatch(new RegExp(`data-check="${name}" data-status="PASS"`));
-    expect(html.match(/role="img" aria-label="(Spread|Volume|Open interest)[^"]*against a (maximum|minimum)/g)).toHaveLength(3);
-    expect(html.match(/data-good="true"/g)).toHaveLength(3);
-    expect(html).toMatch(/data-seg="ltp" style="width:99\.\d+%"/);
-    expect(html).toMatch(/data-seg="ask" style="width:0\.\d+%"/);
-    const t = text(html);
-    for (const part of ['On this snapshot OK', 'chain LIVE 30 s · Kite-derived', '₹0.20 · 0.17% of mid · ₹15.00/lot', 'limit ≤ 2% · LIVE 30 s',
-      '1,05,333 lots · 79.00 L units · Δ +1.50 L', '₹9,037.5 (premium × lot 75) · ₹9,045.0 at the ask (+₹7.5)',
-      'Charges and slippage are not included in this snapshot']) expect(t).toContain(part);
-
-    const stale = { kind: 'STALE', label: 'STALE', age: 600 };
-    const thin = renderToStaticMarkup(<LiquidityVisual checks={liquidityChecks({ ...leg, bidprice: 10, askPrice: 11, totalTradedVolume: 75 * 99 }, { lotSize: 75, limits })} chainSt={stale} baselineText="" />);
-    expect(thin).toMatch(/data-check="Spread" data-status="FAIL"/);
-    expect(thin).toContain('the ideas service gate (risk_gate.py) counts it FAIL; the ideas liquidity card (liquidity.py) calls it THIN');
-    expect(text(thin)).toContain('On this snapshot THIN');
-    expect(text(thin)).toContain('STALE 10 min');
-    expect(text(thin)).toContain('last 120.5 (outside bid/ask)');
-
-    const gap = text(renderToStaticMarkup(<LiquidityVisual checks={liquidityChecks({ lastPrice: 10 }, { lotSize: 75, limits })} chainSt={st} baselineText="" />));
-    for (const part of ['On this snapshot NO QUOTE', 'Bid and ask are not available: no depth in this snapshot', 'Not available: no bid/ask in this snapshot',
-      'Not available: volume missing from this snapshot', '₹750.0 (premium × lot 75)']) expect(gap).toContain(part);
-    expect(text(renderToStaticMarkup(<LiquidityVisual checks={null} />))).toContain('Liquidity details are not available: this contract is missing from the loaded option chain.');
   });
 });
 

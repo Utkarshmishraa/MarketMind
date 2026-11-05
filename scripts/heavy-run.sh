@@ -218,12 +218,15 @@ heavy_tmp_space() {   # dir who -> 0 when dir has HEAVY_TMP_MIN_FREE_MB free; el
 }
 heavy_tmp_report() {   # dir -> its top-level entries, largest first: MB, age in minutes, path. Read-only (lists, never
   # removes: the lead decides what goes)
-  local d="${1:-/dev/shm}" now e
+  local d="${1:-/dev/shm}" now e kb
   now=$(date +%s)
   echo "$d: $(heavy_tmp_free_mb "$d") MB free"
   for e in "$d"/* "$d"/.[!.]*; do
     [ -e "$e" ] || continue
-    printf '%8s MB %8s min  %s\n' "$(du -sm "$e" 2>/dev/null | cut -f1)" "$(( (now - $(stat -c %Y "$e")) / 60 ))" "$e"
+    # whole MB rounded down from KB: du -sm rounds UP to the next MB, so a 3 MB folder read 4 on ext4 (/var/tmp, the
+    # nightly's temp) and 3 on tmpfs (T-2651: the nightly's ops suite failed on that)
+    kb="$(du -sk "$e" 2>/dev/null | cut -f1)"
+    printf '%8s MB %8s min  %s\n' "$(( ${kb:-0} / 1024 ))" "$(( (now - $(stat -c %Y "$e")) / 60 ))" "$e"
   done | sort -rn
 }
 

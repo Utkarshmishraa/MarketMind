@@ -8,28 +8,27 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `2be6745b` | 2 Nov 20:05 IST | deploy/gate of 2be6745b, check passed |
-| broker | `2be6745b` | 2 Nov 20:05 IST | deploy/gate of 2be6745b, check passed |
-| collector | `49de133f` | 2 Nov 18:19 IST | deploy collector 49de133f, check passed |
-| ideas | `2be6745b` | 2 Nov 20:05 IST | deploy/gate of 2be6745b, check passed |
-| jobs | `2be6745b` | 2 Nov 20:05 IST | deploy/gate of 2be6745b, check passed |
-| market-data | `2be6745b` | 2 Nov 20:05 IST | deploy/gate of 2be6745b, check passed |
-| trades | `2be6745b` | 2 Nov 20:05 IST | deploy/gate of 2be6745b, check passed |
-| web | `2be6745b` | 2 Nov 20:05 IST | deploy/gate of 2be6745b, check passed |
+| ai | `70f90995` | 5 Nov 03:50 IST | deploy/gate of 70f90995, check passed |
+| broker | `70f90995` | 5 Nov 03:50 IST | deploy/gate of 70f90995, check passed |
+| collector | `27c31858` | 5 Nov 01:18 IST | deploy collector 27c31858, check passed |
+| ideas | `70f90995` | 5 Nov 03:50 IST | deploy/gate of 70f90995, check passed |
+| jobs | `70f90995` | 5 Nov 03:50 IST | deploy/gate of 70f90995, check passed |
+| market-data | `70f90995` | 5 Nov 03:50 IST | deploy/gate of 70f90995, check passed |
+| trades | `aef44896` | 5 Nov 05:52 IST | deploy/gate of aef44896, check passed |
+| web | `aef44896` | 5 Nov 05:53 IST | deploy/gate of aef44896, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 2 Nov 20:05 IST · `2be6745b` · deployed, check passed · T-2688
-- 2 Nov 18:34 IST · `ff4e48a8` · deployed, check passed · T-2689, T-2690, T-2692, T-2694
-- 2 Nov 18:19 IST · `49de133f` · collector deployed, check passed · collector at 49de133f; no ticket names this commit
-- 2 Nov 18:15 IST · `49de133f` · deployed, check passed · T-2641, T-2669, T-2685, T-2686, T-2687
-- 2 Nov 16:06 IST · `c0ef779e` · collector deployed, check passed · collector at c0ef779e; no ticket names this commit
+- 5 Nov 05:53 IST · `aef44896` · deployed (web), check passed · web at aef44896; no ticket names this commit
+- 5 Nov 05:52 IST · `aef44896` · deployed (trades), check passed · T-2645, T-2677, T-2791, T-2794, T-2797, T-2798, T-2799, T-2800, T-2804, T-2809
+- 5 Nov 03:50 IST · `70f90995` · deployed, check passed · T-2795
+- 5 Nov 03:40 IST · `1d2d4550` · deployed, check passed · T-2790
+- 5 Nov 03:15 IST · `ff94feb7` · deployed, check passed · every service at ff94feb7; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (62):
+**Open P0/P1 tickets** (78):
 
 - T-1514 P0 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
-- T-2494 P0 (in review): Market-data ingestion audit and fixes: data loss, duplicates, gaps, timestamps, races, blocking, retries, rec…
 - T-1121 P1 (in review): a MarketMind page leaks memory in Chrome: one tab grew to 14.9 GB over a trading day (RAM 29.3/31.4 GB, the w…
 - T-1429 P1 (in review): 5-minute option ideas fall behind through the day (slow pass can't reach all candidates)
 - T-1581 P1 (blocked): Bug: stock ideas are backtested over 2 sessions though they hold up to 10 (Flash) and 63 (Short Term)
@@ -40,9 +39,7 @@
 - T-1652 P1 (in review): Special sessions: watchdog in_freeze/ai_warm_decision, Insight expiry holiday shift and session-page MIS disp…
 - T-1911 P1 (in review): Trailed stop hit gets no plan-exit-overdue alert and no PLAN_STOP close kind (monitor._PLAN_END_KIND lacks TR…
 - T-1928 P1 (in review): Slow pages 25 Oct: Backtest 7.9 s, Dev board 6.1 s, System 5.3 s, Desk 5.1 s to finish (budget 3 s) while eac…
-- T-1976 P1 (in review): Kite historical calls pinned at the limiter target all session (150/min, ~59 s waited per minute), driven by…
 - T-2067 P1 (in review): Live signals: a mid-session restart replays the day's spool ON the event loop (26 Oct: 1.16 M ticks 8 s at 10…
-- T-2098 P1 (in review): After-close chain: backtest_tail DEFERRED every night (16:00 start < 16:05 day-bars-final) and never re-runs…
 - T-2127 P1 (in review): Approve route still accepts a written-reason approval for a WATCH row when called directly; it must refuse an…
 - T-2139 P1 (in review): After T-2050: the Tracker's STOP_HIT / TRAILING_STOP_HIT price alert still fires on MIA's trailed stop, not t…
 - T-2178 P1 (in review): Owner's OnePlus Open (698 x 616 CSS px, dpr 3.25) gets the one-column phone layout and feels bloated: phone r…
@@ -53,14 +50,17 @@
 - T-2302 P1 (blocked): KT-1 Handover (owner 29 Oct, end-of-project task): the owner runs MarketMind independently - one guided walkt…
 - T-2303 P1 (in review): KT-3 System walkthrough for a developer: architecture, services, data flow, one ticket end to end
 - T-2304 P1 (in review): KT-4 Operator runbook: daily routine, deploy/hotfix/rollback, collector deploy, incidents, Kite login, night…
-- … and 37 more (Development page)
+- T-2306 P1 (in review): KT-2 Local development from VS Code: one-click local copy (localhost:3000) with recorded/replay data, debug c…
+- T-2307 P1 (in progress): Playwright to a small browser-only set (owner approved 29 Oct): ~30-40 specs for real-browser behaviour, the…
+- T-2316 P1 (in review): [perf] read risk-day over budget
+- … and 53 more (Development page)
 
 **Waits on the owner** (2; the Development page's Needs you rule):
 
 - T-2075 (in review): Phone: Desk Watching keeps price and state readable
 - T-1547 (in review): Verify by hand in a browser: market-rule sources the automated fetch could not read (BSE notices, SEBI PDF, C…
 
-**In-session checks pending** (144; open tickets whose notes say Monday or in session):
+**In-session checks pending** (137; open tickets whose notes say Monday or in session):
 
 - T-1002 (in review): A background loop that fails continuously raises one clear incident, and warnings show the error type
 - T-1005 (in review): One alert per trade: merge idea and own-position alerts for the same instrument
@@ -87,7 +87,7 @@
 - T-1514 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-1519 (in review): System: a failing service shows what to do and a safe Restart button
 - T-1552 (in review): Stage 3: lease idea/position option contracts into the stream so their minute bars come from the engine
-- … and 119 more (Development page)
+- … and 112 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in

@@ -1,4 +1,4 @@
-"""T-2439 part 1 (from T-2435): your watchlist's contract search finds SENSEX / BANKEX options. The watch catalogue read
+"""T-2439 part 1: the Research contract search (ideas/contract_search.py) finds SENSEX / BANKEX options. The watch catalogue read
 only the NSE and NFO instrument lists, so a BSE F&O (BFO) contract was never found. Now it also reads BFO, keeps only the
 BSE index options there (a BSE stock option never joins an NSE stock's contracts), and a BFO list that cannot be read
 leaves the NSE / NFO rows answering. Fails on the old code: no BFO row in the catalogue, so the search finds nothing.
@@ -6,13 +6,13 @@ A fake catalogue port only (no Insight, no Kite); fixed day."""
 from __future__ import annotations
 
 import asyncio
-from datetime import date
+from datetime import date, datetime, timezone
 
 import pytest
 
 from ideas import watch_market
 from ideas.ideas import ports
-from ideas.outside_watchlist import search
+from ideas.contract_search import search
 
 DAY = date(2026, 11, 2)
 
@@ -42,6 +42,9 @@ class Port:
 
 @pytest.fixture(autouse=True)
 def _day(monkeypatch):
+    # the whole clock is fixed: the catalogue load dates its lists by clk.now (a real 5 Nov dropped the 4 Nov expiry)
+    fixed = datetime(DAY.year, DAY.month, DAY.day, 4, 30, tzinfo=timezone.utc)   # 10:00 IST
+    monkeypatch.setattr(watch_market.clk, 'now', lambda tz=timezone.utc: fixed.astimezone(tz))
     monkeypatch.setattr(watch_market.clk, 'today', lambda: DAY)
 
 

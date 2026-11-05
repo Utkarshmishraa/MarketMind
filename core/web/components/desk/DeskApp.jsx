@@ -24,7 +24,7 @@ import {useCaseDetail, useDeskNow, useDeskReads, useDeskRefresh} from './useDesk
 import {useDeskActions} from './useDeskActions';
 import {useAiCore} from './AiNote';
 import {useAiHidden} from '@/lib/ai-visibility';
-import DeskList, {ListGrip, laneFoldKeys, useDeskFolds} from './DeskList';
+import DeskList, {laneFoldKeys, useDeskFolds} from './DeskList';
 import DeskCase from './DeskCase';
 import {caseCards, pendingCaseCards} from './deskCards';
 import ReviewDrawer, {REVIEW_KEY} from './ReviewDrawer';
@@ -43,10 +43,9 @@ import {useDeskInPage} from '@/components/alerts-global/desk-presence';
 import {DeskHelp, DeskTour, TourChip, useDeskKeys, useDeskTour} from './DeskKeys';
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import {readLearn, writeLearn} from '@/components/shell/learn';
-import DeskOutsideWatchlist from './DeskOutsideWatchlist';   // T-2435 your watchlist of outside calls
-import DeskMonitored from './Monitored';   // T-2687 the ideas you chose to monitor and what happened after
 import AfterExitCard from './AfterExitCard';
 import ScannerLine from './ScannerLine';
+import TomorrowWatchlist from './TomorrowWatchlist';
 
 /** T-2507 (design 8.4.6): when this viewer last looked at the Desk (per-viewer convenience, this browser only): read once
  *  on arrival, written when the page is hidden or left. null = no earlier look known. */
@@ -193,7 +192,7 @@ export default function DeskApp() {
   const src = useMemo(() => M.srcBundle({...reads, testQueue: test.queue}), [reads, test.queue]);
   const desk = useMemo(() => M.buildDesk(src, {now, isAcked, isSnoozed: acks.isSnoozed,
     thinShown: (key, raw) => M.stickyVerdict(thin.current, key, raw, reads.at.monitor || 0), loading: !reads.monitor && !reads.monitorError, ...test.opts}),
-  [src, now, isAcked, acks, reads.at.monitor, reads.monitor, reads.monitorError, test.on, test.cap, test.capOpen, test.loading, test.error]); // eslint-disable-line react-hooks/exhaustive-deps
+  [src, now, isAcked, acks, reads.at.monitor, reads.monitor, reads.monitorError, test.on, test.cap, test.capOpen, test.loading, test.error, test.opts.testEmpty, test.noRun]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setPhase(desk.phase?.id || null); }, [desk.phase?.id]);
   useEffect(() => { aiCore.observeRows(desk.rows); }, [desk.rows, aiCore]);
 
@@ -280,19 +279,16 @@ export default function DeskApp() {
   const crit = desk.critical?.length || 0;
   useEffect(() => { setPageTitle(M.composeTitle(crit, baseTitle())); }, [crit]);
   useEffect(() => () => setPageTitle(null), []);
+  // Part 9 (owner 4 Nov 2026): Review, Watching and Live | TEST data are one right-aligned group at the top of the list,
+  // above its first row (visible without scrolling; it wraps on a phone)
+  const views = <><ReviewButton src={src} now={now} /><WatchingButton /><TestSwitch test={test} onChange={offQueueRow} /></>;
   const list = <DeskList desk={env.phone ? phoneTab.list(desk) : desk} selected={selected} flash={focusMark?.key || null} glossary={glossary} onSelect={setSelected} bp={env.bp} phone={env.phone} folds={folds} setFold={setFold}
-    isAcked={isAcked} laneFoot={lane => <CapLine lane={lane} test={test} />} since={lastLook} riskDay={reads.riskDay} />;
+    isAcked={isAcked} laneFoot={lane => <CapLine lane={lane} test={test} />} since={lastLook} riskDay={reads.riskDay} controls={views} />;
   const top = (
     <>
-      <DeskMonitored notAdded={actions.notAdded} />
-      <DeskOutsideWatchlist />
       <div className={styles.switchbar} data-testid="desk-switch">
-        <ReviewButton src={src} now={now} />
-        <WatchingButton />
-        <TestSwitch test={test} onChange={offQueueRow} />
         <TourChip tour={tour} />
         <HelpButton tour={tour} src={src} now={now} />
-
       </div>
       <TestBanner test={test} />
       {/* T-1607: the Desk's state lines, urgent first (desk-view.js stateLines, as the old Desk) */}
@@ -307,6 +303,8 @@ export default function DeskApp() {
       <AfterExitCard afterExit={reads.monitor?.closed_today?.day?.after_exit} now={now} />
       {/* T-2686: the scanner shortlist (stage 1 of the ideas funnel): the stocks analysed first, and why */}
       <ScannerLine scanner={reads.watch?.scanner} />
+      {/* T-2771: Tomorrow's watchlist (RESEARCH), before the open only */}
+      <TomorrowWatchlist block={reads.plan?.tomorrow_watchlist} />
       <DeskTour tour={tour} />
       <DeskKeys ctx={keyCtx} tour={tour} src={src} now={now} />
       <ReviewFromUrl src={src} now={now} />
@@ -331,7 +329,6 @@ export default function DeskApp() {
       <DeskLiveProvider value={live}>
       <PageLayout label="Desk" kpis={kpis} list={env.phone ? null : list}
         top={top} cards={cards}>{cards ? null : <span />}</PageLayout>
-      {env.phone ? null : <ListGrip host={rootRef} />}
       </DeskLiveProvider>
     </div>
   );

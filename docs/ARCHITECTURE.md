@@ -187,7 +187,7 @@ Volumes are listed in `deploy/docker/data-volumes.json`, stores in `core/config/
 | Volume | Writer | Main stores | Read-only readers |
 |---|---|---|---|
 | `orchestrator-state` | ideas | ideas/ideas/alerts/inbox, evidence, operations log | jobs |
-| `jobs-state` | jobs | paper ledger, job history, market events, archive | ideas, market-data |
+| `jobs-state` | jobs | paper ledger (incl. outcome records, research loop, tomorrow's watchlist), job history, market events, archive | ideas, market-data |
 | `tracker-state` | trades | your trades (`tracker.sqlite3`) | jobs |
 | `insight-data-state` | market-data (jobs for nightly history) | option-chain snapshots, instruments, history-days cache | collector |
 | `replay-data` (shared volume; per-store writer in `owners.yaml`) | collector (ticks, bars, spool, signals), market-data and ideas (quote tapes), jobs (history, backtest cache, day checks) | Parquet ticks / bars, `engine.sqlite3`, minute history | server |
@@ -240,6 +240,17 @@ Budgets in `core/config/ui/perf-budget.json` are enforced by the gate. Tests che
   expectancy after costs is negative; on a version mismatch the last complete negative figure still holds. Held cards
   are approvable with a written reason (`backtest/core/gate_store.py`, `gate_rules.py`).
 - **Alert review** (T-1343): nightly flaw tags per live alert with paper outcomes; board in Desk Review.
+- **Outcome intelligence** (T-2642, *merged, not yet live*): the nightly `outcome_records` job writes one record per
+  idea (lifecycle state, failure reasons, the signal-time facts copied from the idea store and the paper ledger row)
+  and the daily / weekly research summary into the paper-ledger file (`idea_outcome_records`, `research_summaries`);
+  `GET /api/ideas/performance*` serves the matrix (paper live, replay and modelled backtest kept apart) to Backtest ›
+  Paper. Review labels and reports only (`ideas/outcome_records.py`, `ideas/performance.py`).
+- **Tomorrow's watchlist** (T-2771, RESEARCH, advisory): the after-close `tomorrow_watchlist` job (after
+  `outcome_records`) ranks the F&O stocks and indices on their stored closes (the scanner shortlist scoring on day bars,
+  the equity setup detectors, NR7, 52-week high, next-session events), keeps the top N with each pick's idea type,
+  level, backtest / paper record and lifecycle stage, and records which picks of the previous list became ideas and
+  how they ended; one row per session in the paper-ledger file (`tomorrow_watchlist`, jobs writes, ideas reads). The
+  premarket plan serves it with the GIFT NIFTY gap of its session: Morning brief, a Desk line before 09:15, Dashboard.
 - **Test a day** (T-1383): a sealed sandbox (`backtest/sandbox`: no network, no subprocess, no live DB) runs the live
   engines on a recorded day.
 - **Automatic tuning with one-click approval** (T-1346): nightly candidate search, holdout scored once, forward paper
@@ -283,7 +294,7 @@ Structure moves of 29 Oct, half B (no behaviour change, `543472879:docs/reviews/
   stop in force and its sources, closed-trade R and rule review, give-back, re-entry, entries history, own plan) are
   `trades/personal_rules.py`; `personal_trades.py` keeps `PersonalTracker`, its routes, the session calendar
   functions (T-904) and the patched `market_open` / `quiet_since`.
-- AIAD's knowledge routes are `ai/api/knowledge_routes.py`, registered by `create_app` at their old places (route
+- AIAD's knowledge routes are `ai/src/aiad/api/knowledge_routes.py`, registered by `create_app` at their old places (route
   table and order unchanged): the service-client set `/v1/knowledge/*` and the UI set `/v1/data/knowledge/*`. The two
   sets differ in guard and default limits, so both stay until a client-contract change merges them (review A4).
 
@@ -336,7 +347,20 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   one contract; a trade is a completed leg. Realised is FIFO; `anchor_entry` (first fill) anchors the rule levels.
   The P&L contract (T-620, `pnl_contract`, `TRACKER_PNL_CONTRACT_V1`): `gross_since_entry`, `charges_since_entry`,
   `net_since_entry`, `pnl_today`, `charges_today`, `net_today`, each with a `_reason`; unknown is null, never 0; every
-  service passes these through and never recomputes them. Personal trades never count in MIA's risk-day state. Kite
+  service passes these through and never recomputes them. An open leg whose fills were never stored gets
+  `gross_since_entry` ESTIMATED from Kite's average entry at the row price (basis `ESTIMATE_AVERAGE_ENTRY_NO_FILLS`)
+  and `net_since_entry_estimate` (entry + exit charges as one order per side); its `pnl` / `unrealised` stay null. A
+  read with no fills for a contract (journal not captured yet, or after midnight the new day's empty journal) never
+  wipes the fills a leg kept from an earlier read of the same session: the leg is rebuilt from them while they add up
+  to Kite's quantity (`leg_from_stored`, T-2804). The Tracker's journal read names the broker session
+  (`session_date`, `_journal_day`: after midnight the previous session until Kite resets its book), never the server's
+  calendar day (T-2809). A leg carried from an earlier session is seeded with its own entry fills from the broker
+  service's stored fills (`carried_entries`: net quantity added back over the stored sessions to Kite's overnight
+  quantity proves where the leg started; FIFO remainder, each fill listed with its `session`, carry basis
+  `STORED_SESSION_FILLS_FIFO_V1`); only when the store does not hold them is its entry Kite's average, said in
+  `fills_reason` with the store's reason (Kite `/trades` is today only). The
+  open risk at the stops (day block, `/risk-day`) sums each open leg's `risk_now` inputs (since entry, `since_entry` in
+  `risk_inputs`), a locked-profit leg counting 0. Personal trades never count in MIA's risk-day state. Kite
   returns only today's orders; older history comes from the daily `trade_journal` capture and a Console tradebook CSV
   import. Costs (`config/costs.yaml`) cover bought options only; other kinds report gross. Tracker settings are
   environment variables read in `trades/personal_trades.py` (defaults there).
@@ -417,12 +441,12 @@ inventory test):
 | Server FastAPI | — | 116 declarations | Server |
 | Orchestrator FastAPI | — | 157 declarations | Orchestrator |
 | Trade Tracker FastAPI | — | 30 declarations | Tracker |
-| Insight Data FastAPI | — | 38 declarations | Insight Data |
+| Insight Data FastAPI | — | 40 declarations | Insight Data |
 
 Waves: 1, the Settings credential save: Complete as part of the broker feature extraction.
 2, broker and account routes: All 10 route modules delegate to a shared controller and server service with response
 DTOs.
 The migration remains incomplete: waves 3–6 are still open (portfolio and trades, market insight and charts, the
 remaining pages, the Python routers).
-The migration is complete only when all 15 pages and all 353 declared HTTP handlers are accounted for in their target
+The migration is complete only when all 15 pages and all 355 declared HTTP handlers are accounted for in their target
 layers.

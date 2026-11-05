@@ -6,6 +6,7 @@
 // tests/t1516-storage-model.test.js; the page is StorageView.jsx.
 import {plain, plainText} from '@/lib/plain-words';
 import {sizeText} from '@/lib/ui-core/size.js';
+import {istClock, istDate} from '@/lib/ist-format';   // R11-29: the one IST format
 
 const list = v => (Array.isArray(v) ? v : []);
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -82,12 +83,11 @@ export function storeRows(view, now = Date.now()) {
   });
 }
 
-const IST_WHEN = new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
 /** "last good 22 Oct 04:30" (IST) of a copy: the time of its newest good run, else of its newest run */
 const backupWhen = row => {
   const at = Date.parse(row.last_ok_at || row.at || '');
   if (!Number.isFinite(at)) return '';
-  return `${row.last_ok_at ? 'last good' : 'last run'} ${IST_WHEN.format(at).replace(',', '')}`;
+  return `${row.last_ok_at ? 'last good' : 'last run'} ${istDate(at)} ${istClock(at)}`;
 };
 
 /** The KPI strip, urgency first: copies, the Docker disk, the backup drive, what is stored (with the measured age). */

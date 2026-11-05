@@ -94,6 +94,24 @@ def score_cell(rows: list[dict], cfg: dict | None = None) -> dict:
     return block
 
 
+def rate_differences(pairs: dict, cfg: dict | None = None) -> dict:
+    """Owner 5 Nov 2026: do two score_cell blocks' target-1-first rates differ? ``pairs`` = {key: (cell a, cell b)};
+    only pairs with both cells OK (n >= min_n) are tested: a pooled two-proportion test each, Holm across the tested
+    pairs at alpha = 1 - ci_level. -> {key: {"p", "p_adjusted", "differs", "diff_pts" (a - b, points)}}; untested
+    keys are absent."""
+    from backtest.baseline import holm, two_proportion_p
+    cfg = cfg or _settings()
+    alpha = round(1.0 - float(cfg.get("ci_level", 0.95)), 6)
+    pvals = {k: (two_proportion_p(a["hits"], a["n"], b["hits"], b["n"]) if a.get("status") == OK and b.get("status") == OK
+                 else None) for k, (a, b) in pairs.items()}
+    out = {}
+    for k, (adjusted, rejected) in holm(pvals, alpha).items():
+        a, b = pairs[k]
+        out[k] = {"p": pvals[k], "p_adjusted": adjusted, "differs": rejected,
+                  "diff_pts": round((a["hit_rate"] - b["hit_rate"]) * 100, 1)}
+    return {"alpha": alpha, "tested": len(out), "pairs": out}
+
+
 def priced_rows(rows: list[dict]) -> list[dict]:
     """The ledger's priced rows: CLOSED with an after-costs result (the one definition: score_cell, type_records)."""
     return [r for r in rows if r["status"] == "CLOSED" and r.get("net_r") is not None]
@@ -107,11 +125,21 @@ def type_key(family, side, kind) -> tuple[str, str, str]:
     return (str(family or "UNKNOWN"), str(side or "BUY").upper(), str(kind or "").upper())
 
 
+def proof_provenance(row: dict):
+    """T-2642 Part 8: the vocabulary member of one ledger row (shared.contracts.provenance, context paper) from the ONE
+    record rule (provenance.record_label, as ideas/outcome_records: an option without a recorded quote fill is MODELLED)."""
+    from shared.contracts import provenance
+    return provenance.of(provenance.record_label(row, row, None), "paper")
+
+
 def type_records(rows: list[dict]) -> dict[tuple[str, str, str], dict]:
     """T-2688: {(family, side, kind): {n, mean_net_rupees}} over the LIVE priced rows of the ledger: n priced paper
-    ideas and their mean net rupees per lot after costs (the ledger's own net_rupees_1_lot; no outcome recomputed)."""
+    ideas and their mean net rupees per lot after costs (the ledger's own net_rupees_1_lot; no outcome recomputed).
+    T-2642 Part 8: only a LIVE-DATA PAPER OUTCOME counts as proof; a MODELLED row (an option filled without a recorded
+    quote), a replay or a test row never does."""
+    from shared.contracts.provenance import counts_as_paper_proof
     groups: dict[tuple[str, str, str], list[float]] = {}
-    for r in priced_rows([r for r in rows if r["provenance"] == LIVE]):
+    for r in priced_rows([r for r in rows if r["provenance"] == LIVE and counts_as_paper_proof(proof_provenance(r))]):
         if r.get("net_rupees_1_lot") is None:
             continue
         groups.setdefault(type_key(r.get("family"), r.get("side"), r.get("kind")), []).append(float(r["net_rupees_1_lot"]))
@@ -133,7 +161,7 @@ def type_records_of(ledger: PaperLedger) -> dict[tuple[str, str, str], dict]:
         if _TYPE_CACHE.get("key") == key:
             return _TYPE_CACHE["records"]
         rows = [dict(r) for r in conn.execute(
-            "SELECT provenance, status, family, side, kind, net_r, net_rupees_1_lot FROM paper_ledger "
+            "SELECT provenance, status, family, side, kind, entry_fill_basis, net_r, net_rupees_1_lot FROM paper_ledger "
             "WHERE provenance=? AND status='CLOSED'", (LIVE,))]
     records = type_records(rows)
     _TYPE_CACHE.update(key=key, records=records)
@@ -283,15 +311,35 @@ def unavailable(reason: str) -> dict:
     return _envelope(status="UNAVAILABLE", reason=reason)
 
 
+RECENT_WEEKS = 4   # Backtest > Paper's KPI span (display only): MarketMind's own LIVE paper ideas of the last 4 weeks
+
+
+def recent(rows: list[dict], since: str, weeks: int = RECENT_WEEKS) -> dict:
+    """MarketMind's own LIVE paper ideas from ``since`` (an IST session date): calls, entered, priced, the net rupees
+    for 1 lot after costs and the one score_cell block of the entered rows (the same scorer, the same minimum)."""
+    live = [r for r in rows if r["provenance"] == LIVE and r["session"] >= since]
+    entered = [r for r in live if r.get("entry_fill") is not None or r.get("outcome") in DECIDED]
+    net = [float(r["net_rupees_1_lot"]) for r in entered if r.get("net_rupees_1_lot") is not None]
+    return {"weeks": weeks, "since": since, "calls": len(live), "entered": len(entered), "priced": len(net),
+            "net_rupees_1_lot_total": round(sum(net), 2) if net else None,
+            "score": score_cell(entered) if entered else None}
+
+
 def scores_view(ledger: PaperLedger) -> dict:
-    """GET body: every cell's honest block. Read only (never creates the ledger file)."""
+    """GET body: every cell's honest block, plus ``recent`` (MarketMind's own LIVE paper ideas of the last
+    RECENT_WEEKS weeks). Read only (never creates the ledger file)."""
+    from datetime import timedelta
+
+    from ideas import clock as clk
     if not ledger.exists():
         return unavailable("the paper ledger has not been built yet (nightly batch job paper_ledger)")
     with ledger.read() as conn:
         rows = _rows(conn)
         runs = [dict(r) for r in conn.execute("SELECT session, built_at, rows, live_rows, open_rows FROM paper_ledger_runs"
                                               " ORDER BY session")]
-    return _envelope(status="OK", sessions=[r["session"] for r in runs], runs=runs, **score(rows))
+    since = (clk.today() - timedelta(days=7 * RECENT_WEEKS)).isoformat()
+    return _envelope(status="OK", sessions=[r["session"] for r in runs], runs=runs, recent=recent(rows, since),
+                     **score(rows))
 
 
 def replay_session_view(ledger: PaperLedger, session: str) -> dict:

@@ -319,11 +319,13 @@ def test_the_guide_uses_the_exchange_calendar_for_days_to_expiry_and_flags_the_e
 
 # ── events and IV percentile (T-320) ─────────────────────────────────────────
 def test_the_shipped_event_calendar_is_valid_and_primary_sourced():
-    # T-483 (9 Oct 2026): it no longer ships empty; every entry is a primary-sourced RBI MPC decision day
+    # T-483 (9 Oct 2026): it no longer ships empty; T-2684: RBI, MoSPI and FOMC dates, each from its official page
     events = option_facts.load_events()
     text = (option_facts.CONFIG_DIR / "event_calendar.yaml").read_text(encoding="utf-8")
     assert "schema_version: 1" in text and events
-    assert all(e["kind"] == "RBI_POLICY" and e["source"].startswith("https://www.rbi.org.in/") for e in events)
+    rbi = [e for e in events if e["kind"] == "RBI_POLICY"]
+    assert rbi and all(e["source"].startswith("https://www.rbi.org.in/") for e in rbi)
+    assert all(e["source"].startswith("https://") and e["retrieved"] for e in events)
 
 
 def test_load_events_skips_malformed_entries_and_never_invents(tmp_path):

@@ -80,7 +80,10 @@ describe('Backtest mapper', () => {
     expect([win.kind, loss.kind]).toEqual(['win', 'loss']);
     expect(loss).toMatchObject({result: 'Stop first · stop', net: '−₹840', levels: '1400.00 · 1388.00 · 1424.00'});
     expect(win.levels).toBe('120.00 · 108.00 · 140.00 (premium)');
-    expect(win.chart.startsWith('/market-insight?view=pvo&index=NIFTY')).toBe(true);
+    // Part 9 (one path): the option's own chart on Charts, its premium never drawn on the index chart
+    const w = new URL(win.chart, 'http://x');
+    expect([w.pathname, w.searchParams.get('symbol'), w.searchParams.get('entry')]).toEqual(['/chart', 'NIFTY', null]);
+    expect(w.searchParams.get('contract')).toMatch(/^NIFTY/);
     const q = new URL(loss.chart, 'http://x').searchParams;
     expect([q.get('symbol'), q.get('entry'), q.get('stop'), q.get('t1')]).toEqual(['RELIANCE', '1400', '1388', '1424']);
     expect(chartLink({symbol: 'TCS', entry: 1}, '2026-10-16T11:40:00+05:30', 'STOP_HIT')).toMatch(/^\/chart\?symbol=TCS&kind=stock/);

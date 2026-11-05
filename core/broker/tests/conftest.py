@@ -68,6 +68,20 @@ def _isolate_server_background_state(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolate_index_catalogue(monkeypatch, tmp_path):
+    """T-2657: the last good index catalogue is process state and a disk copy; each test starts with neither (its own
+    tmp store) and its background rebuild is joined before the next test."""
+    from src.services.market_data import dashboard_market
+    state = dashboard_market._catalogue_state
+    state.update(version=None, result=None, worker=None)
+    monkeypatch.setattr(dashboard_market, "_catalogue_path", lambda: tmp_path / "index_catalogue.json")
+    yield
+    if state["worker"] is not None:
+        state["worker"].join(5)
+    state.update(version=None, result=None, worker=None)
+
+
+@pytest.fixture(autouse=True)
 def _no_tracker_login_nudge(monkeypatch):
     """T-914 / T-2122: a test login must never nudge a Tracker that happens to run on this machine; the sync request is a
     no-op unless a test restores it (tests/test_t914_tracker_login_sync.py)."""

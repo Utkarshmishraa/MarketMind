@@ -266,3 +266,41 @@ def test_same_inputs_a_minute_apart_give_the_same_annotation():
     b = evaluate("NIFTY", date(2026, 12, 4), date(2026, 12, 8), now=NOW.replace(minute=31), sources=_sources(),
                  calendar=_cal(), universe=None, holidays=set())
     assert a == b
+
+
+# -- T-2777: the session after a results date is flagged (2.7x a normal move on our data), never blocked -------------
+def _results_on(day, **kw):
+    return _sources([_event("RESULTS", day, "RELIANCE", title="Financial Results")], rbi=("2027-02-05",), **kw)
+
+
+def test_t2777_results_yesterday_flag_the_session_after():
+    out = evaluate("RELIANCE", date(2026, 12, 4), date(2026, 12, 4), now=NOW, sources=_results_on("2026-12-03"),
+                   calendar=_cal(), universe={"RELIANCE"}, holidays=set())
+    assert out["flag"] == "EVENT_IN_WINDOW" and out["state"] == STATE_EVENT
+    assert [(e["kind"], e["date"]) for e in out["events"]] == [("RESULTS", "2026-12-03")]
+    assert "session after" in out["events"][0]["label"] and out["checklist_item"]["blocks"] is False
+    assert out["gate"] is False and out["information_only"] is True
+
+
+def test_t2777_older_results_are_not_flagged():
+    out = evaluate("RELIANCE", date(2026, 12, 4), date(2026, 12, 4), now=NOW, sources=_results_on("2026-12-02"),
+                   calendar=_cal(), universe={"RELIANCE"}, holidays=set())
+    assert out["flag"] is None and out["state"] == STATE_NONE
+
+
+def test_t2777_the_session_after_skips_the_weekend_and_holidays():
+    fresh = "2026-12-04T16:05:00+05:30"                     # Friday's after-close batch
+    monday = datetime(2026, 12, 7, 10, 0, tzinfo=IST)
+    out = evaluate("RELIANCE", date(2026, 12, 7), date(2026, 12, 7), now=monday,
+                   sources=_results_on("2026-12-04", success=fresh), calendar=_cal(), universe={"RELIANCE"},
+                   holidays=set())
+    assert out["flag"] == "EVENT_IN_WINDOW" and out["events"][0]["date"] == "2026-12-04"
+    tuesday = datetime(2026, 12, 8, 10, 0, tzinfo=IST)     # Monday a holiday: Tuesday is the session after
+    out = evaluate("RELIANCE", date(2026, 12, 8), date(2026, 12, 8), now=tuesday,
+                   sources=_results_on("2026-12-04", success=fresh), calendar=_cal(), universe={"RELIANCE"},
+                   holidays={"2026-12-07"})
+    assert out["flag"] == "EVENT_IN_WINDOW"
+    out = evaluate("RELIANCE", date(2026, 12, 8), date(2026, 12, 8), now=tuesday,
+                   sources=_results_on("2026-12-04", success="2026-12-07T16:05:00+05:30"), calendar=_cal(),
+                   universe={"RELIANCE"}, holidays=set())
+    assert out["flag"] is None and out["state"] == STATE_NONE   # Monday was the session after, not Tuesday

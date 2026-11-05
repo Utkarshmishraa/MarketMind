@@ -87,7 +87,8 @@ def test_t1922_nightly_records_both_trials_once_and_skips_before_start(tmp_path)
         staged_days.append(session)
         return {v: [1.0, -2.0] for v in variants}
 
-    later = {"T-1350": "not started", "T-2347": "not started"}   # T-1350 / T-2347 start 30 Oct
+    later = {"T-1350": "not started", "T-2347": "not started",   # T-1350 / T-2347 start 30 Oct
+             "T-2770": "not started"}                            # T-2770 starts 5 Nov
     assert fpt.nightly("2026-10-23", tmp_path, extract, rec, staged) == {"T-1839": "not started",
                                                                           "T-1342": "not started", **later}
     assert not extracted and not staged_days

@@ -8,6 +8,7 @@ import {evaluate} from './model';
 import itemLevels from '../../lib/position-levels.js';
 import fmtCore from '../../lib/desk-logic/fmt-core.js';
 import {tradeLinkOf} from './alert-count';
+import {istClock} from '../../lib/ist-format.js';   // R11-26: the one IST clock
 import {railCounts} from '../../lib/alert-view.js';   // T-2592: the one alert view-model
 
 const WORD = {
@@ -15,7 +16,6 @@ const WORD = {
   TARGET_HIT: 'TARGET', STOP_APPROACHING: 'NEAR STOP', TARGET_APPROACHING: 'NEAR TARGET', EARLY_EXIT_WARNING: 'WARNING',
   PLAN_EXIT_NEAR: 'EXIT TIME NEAR', QUOTE_STALE: 'DATA', WATCH_LOST: 'DATA', MONITORING_FAILED: 'DATA', TRAIL_PROFIT: 'TRAIL',
   APPROACHING: 'NEW IDEA', ENTRY_DETECTED: 'ENTRY FOUND', SERVICE_DOWN: 'SERVICE', MIA_STOP_REACHED: 'RULE TRAIL',
-  OUTSIDE_CALL_LEVEL: 'YOUR WATCHLIST',   // T-2435: an outside call you added reached a level
 };
 const TIER = {critical: 'crit', warn: 'act', good: 'ok', info: 'info'};
 const str = (v) => (v === null || v === undefined ? '' : String(v));
@@ -107,8 +107,7 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
 export function checkedView(feedAt, now, pollMs) {
   if (!Number.isFinite(feedAt) || !Number.isFinite(now)) return {text: 'Not checked yet', stale: false};
   const s = Math.max(0, Math.round((now - feedAt) / 1000));
-  let clock = '';
-  try { clock = new Date(feedAt).toLocaleTimeString('en-GB', {timeZone: 'Asia/Kolkata', hourCycle: 'h23'}); } catch { clock = ''; }
+  const clock = istClock(feedAt, true);
   const age = s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h`;
   return {text: `Checked ${clock} · ${age}`, stale: now - feedAt > 2 * pollMs + 5000};
 }

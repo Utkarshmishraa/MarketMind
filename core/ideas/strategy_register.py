@@ -37,6 +37,7 @@ from fastapi import APIRouter
 from config_cache import load_yaml
 from shared.data_dirs import BACKTEST_DATA_DIR   # T-2519: the one list of the data folders
 from ideas.backtest_summary import certification_of
+from ideas.http_perf import off_loop_json
 
 _log = logging.getLogger(__name__)
 MIA = Path(__file__).resolve().parents[1]
@@ -411,6 +412,7 @@ def build_router(trading_db: "str | Path", idea_store=None, config_dir: Path | N
                      research=lambda: research_counts(research_ledger_path(config_dir)))
 
     @router.get("/api/ideas/strategy-register")
+    @off_loop_json   # T-2677: the body is encoded off the event loop
     async def strategy_register():
         return await asyncio.to_thread(compute)
 

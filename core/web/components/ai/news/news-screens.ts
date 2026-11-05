@@ -1,7 +1,7 @@
 // T-1403 P7 / T-2490 / T-2507 (design 8.2, "Which stories touch my trades, watchlist and the market?"): the News KPI strip,
 // pure (unit-tested in tests/t2490-news-view.test.ts), one tile per card in the cards' order, then freshness:
 //   1 Your trades and holdings  your positions and holdings in the news (stocks), and in how many stories
-//   2 Watchlist and ideas       your watchlist and today's ideas in the news (stocks)
+//   2 Today's ideas             today's ideas in the news (stocks)
 //   3 Market-wide               stories that name no stock (a channel into Indian markets first)
 //   4 Newest                    how long ago the newest story shown was published
 //   5 Feed                      is the news feed being read (failed sources by name in its drawer, outlets that answered)
@@ -30,7 +30,7 @@ export const NEWS_STALE_AFTER_S = 900;
  *  it is amber or red. Plain words only (tests/t2567-kpi-help.test.js). */
 export const NEWS_KPI_HELP = Object.freeze({
   yours: 'How many of your open positions and holdings are named in the stories shown, from the news feed matched to your Kite positions and holdings. Amber means at least one: read its stories first.',
-  watch: 'How many stocks on your watchlist or in today’s ideas are named in the stories shown, from the news feed. It is never red; read them before you take one of those ideas.',
+  watch: 'How many stocks in today’s ideas are named in the stories shown, from the news feed. It is never red; read them before you take one of those ideas.',
   market: 'Stories that name no single stock, such as rates, currency, money flows, sectors or indices, from the news feed. It is never red; they can move the whole market at once.',
   newest: 'How long ago the newest story shown was published, from the news feed. It is never red; a long gap can mean a quiet market or a slow feed, so check Feed next to it.',
   feed: 'Whether the news feed is being read and when it last answered, from the news service. Amber or red means the feed has stopped or is late: the stories shown may be old.',
@@ -38,7 +38,7 @@ export const NEWS_KPI_HELP = Object.freeze({
 
 const IDS = [
   ['yours', 'Your trades and holdings', NEWS_KPI_HELP.yours, 'news tickers × your Kite positions and holdings'],
-  ['watch', 'Watchlist and ideas', NEWS_KPI_HELP.watch, 'news tickers × your watchlist and the Desk ideas'],
+  ['watch', 'Today’s ideas', NEWS_KPI_HELP.watch, 'news tickers × the Desk ideas'],
   ['market', 'Market-wide', NEWS_KPI_HELP.market, 'news items naming no stock · indiaImpact'],
   ['newest', 'Newest', NEWS_KPI_HELP.newest, 'max publishedAt'],
   ['feed', 'Feed', NEWS_KPI_HELP.feed, 'news feed state (ingestion, AI)'],
@@ -59,7 +59,7 @@ export interface NewsKpiInput {
   /** the stories shown (filtered), and their by-symbol view */
   stories: ReadonlyArray<StoryView>;
   view: NewsView;
-  /** the reads of your positions / holdings / watchlist / ideas: still loading, read (some may be missing), or none answered */
+  /** the reads of your positions / holdings / ideas: still loading, read (some may be missing), or none answered */
   mineState?: 'loading' | 'ok' | 'none';
   aiOff?: boolean;
   /** T-1296: 'AI busy · status N s old' when the AI status read was slow (never 'off') */
@@ -93,7 +93,7 @@ export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {storie
     return [{id: i0, label: l0, value: null, loading: true, help: h0, source: s0}, {id: i1, label: l1, value: null, loading: true, help: h1, source: s1},
       marketKpi, newestKpi, feedKpi];
   }
-  const noneWhy = 'your positions, holdings, watchlist and ideas could not be read';
+  const noneWhy = 'your positions, holdings and ideas could not be read';
   const stories_ = (rows: ReadonlyArray<SymbolRow>) => new Set(rows.flatMap((r) => r.stories.map((s) => s.key))).size;
   const count = (id: string, label: string, help: string, source: string, rows: ReadonlyArray<SymbolRow>, tone: NewsKpi['state']): NewsKpi =>
     (mineState === 'none' ? {id, label, value: null, reason: noneWhy, help, source, ...base}
@@ -132,7 +132,7 @@ export interface CardPlanInput {
 
 const titled = (t: string, n: number) => `${t} · ${n}`;
 
-/** The cards in reading order (design 8.2): your trades and holdings (act), watchlist and ideas (watch), market-wide
+/** The cards in reading order (design 8.2): your trades and holdings (act), today's ideas (watch), market-wide
  *  stories (no stock named), then other stocks. Empty sections are left out; a feed that failed, is empty or matches
  *  nothing is ONE line. */
 export function newsCardPlan(view: NewsView, {status, error = '', loaded, matching, refreshing = false, noSources = '', mineState = 'ok', unread = []}: CardPlanInput): CardPlan[] {
@@ -151,13 +151,13 @@ export function newsCardPlan(view: NewsView, {status, error = '', loaded, matchi
   const out: CardPlan[] = [];
   if (view.mine.length) out.push({id: 'mine', title: titled('Your trades and holdings', view.mine.length), urgency: 'act', count: view.mine.length, rows: view.mine, footer});
   if (view.watch.length) {
-    out.push({id: 'watch', title: titled('Watchlist and ideas', view.watch.length), urgency: 'watch', count: view.watch.length, rows: view.watch,
+    out.push({id: 'watch', title: titled('Today’s ideas', view.watch.length), urgency: 'watch', count: view.watch.length, rows: view.watch,
       footer: view.mine.length ? undefined : footer});
   }
   if (!view.mine.length && !view.watch.length) {
     out.push({id: 'yours', title: 'Your trades and holdings', urgency: 'info', footer,
-      line: mineState === 'loading' ? 'Reading your positions, holdings, watchlist and ideas…'
-        : mineState === 'none' ? 'Your positions, holdings, watchlist and ideas could not be read, so no story is matched to them.'
+      line: mineState === 'loading' ? 'Reading your positions, holdings and ideas…'
+        : mineState === 'none' ? 'Your positions, holdings and ideas could not be read, so no story is matched to them.'
           : 'No story shown names a stock you hold, trade, watch or have an idea on.'});
   }
   if (view.market.length) out.push({id: 'market', title: titled('Market-wide', view.market.length), urgency: 'info', count: view.market.length, stories: view.market});

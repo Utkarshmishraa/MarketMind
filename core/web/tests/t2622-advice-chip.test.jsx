@@ -10,12 +10,12 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {latestAdvisory, rowChip, rowView} from '../components/personal/model.js';
 import {istRecentTime} from '../lib/ist-format.js';
 
-const ev = (type, iso, price) => ({type, at: iso, price, message: `${type} (fixture)`, retired: false});
+const ev = (type, iso, price, level) => ({type, at: iso, price, level, message: `${type} (fixture)`, retired: false});
 // Friday 30 Oct 2026 in UTC (IST = UTC + 5:30): 14:13, 14:18, 14:32, 14:33, 14:45, 14:54, 15:14 IST
 const EVENTS = [
   ev('PERSONAL_OPENED', '2026-10-30T08:43:10Z', 132.8),
   ev('TRAIL_MOVED', '2026-10-30T08:48:06Z', 144.5),
-  ev('TARGET_1_HIT', '2026-10-30T09:02:27Z', 155.1),
+  ev('TARGET_1_HIT', '2026-10-30T09:02:27Z', 155.1, 155.1),
   ev('TRAIL_MOVED', '2026-10-30T09:03:15Z', 157.5),
   ev('TRAILING_STOP_HIT', '2026-10-30T09:15:05Z', 140.0),
   ev('PLAN_EXIT_NEAR', '2026-10-30T09:24:30Z', 134.45),
@@ -46,9 +46,9 @@ describe('T-2622 the Trades row and trade file show the latest advice with its t
 
   it('ranks plan exit > trailing stop > target, the most recent within a rank wins', () => {
     const noPlan = {...LEG, events: EVENTS.filter(e => e.type !== 'PLAN_EXIT_REACHED')};
-    expect(latestAdvisory(noPlan, SUN).word).toBe('Trailing stop hit · Fri 14:45');
+    expect(latestAdvisory(noPlan, SUN).word).toBe('Rule exit hit · Fri 14:45');
     const twoTrails = {...LEG, events: [...noPlan.events, ev('TRAILING_STOP_HIT', '2026-10-30T09:30:00Z', 139)]};
-    expect(latestAdvisory(twoTrails, SUN).word).toBe('Trailing stop hit · Fri 15:00');
+    expect(latestAdvisory(twoTrails, SUN).word).toBe('Rule exit hit · Fri 15:00');
   });
 
   it('a target hit recorded against another level than today\'s Target 1 says so', () => {

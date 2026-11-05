@@ -28,7 +28,8 @@ def idea_types_proven_unless_testing_it(request, monkeypatch):
     """T-2688 (owner 2 Nov 2026 night): an idea type is watch only until its paper record is proven. Test stores have
     no paper ledger, so the older suites, which test approvals and the other readiness steps, read every type as
     proven; test_t2688_idea_type_proof.py runs the real rule."""
-    if request.module.__name__.endswith("test_t2688_idea_type_proof"):
+    if request.module.__name__.endswith(("test_t2688_idea_type_proof", "test_t2642_provenance_lifecycle",
+                                         "test_owner_5nov_desk_simplify")):
         return
     from ideas.ideas import card_readiness
     monkeypatch.setattr(card_readiness, "unproven", lambda *a, **k: None)

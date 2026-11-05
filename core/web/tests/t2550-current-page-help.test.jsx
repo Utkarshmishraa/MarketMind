@@ -8,7 +8,7 @@ const pages={
 '/portfolio':['Needs a look','Keep an eye on','Concentration'],
 '/market-insight':['Positions by strike','Near-price signals','Find a contract','Expected move by expiry'],
 '/chart':['Trade levels','Chart high-low','Past ideas on this symbol','Open in Trades'],
-'/news':['Your trades and holdings','Watchlist and ideas','Market-wide','Other stocks'],
+'/news':['Your trades and holdings','Today’s ideas','Market-wide','Other stocks'],
 '/system':['Needs fixing','Trading readiness','Automation','Data collection'],
 };
 describe('Current page help',()=>{

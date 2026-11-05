@@ -86,21 +86,29 @@ def _rupees(value: float) -> str:
 
 
 def unproven(key: tuple, records: dict | None, cfg: dict) -> str | None:
-    """'Watch only: this idea type is not proven yet (paper: N ideas, ...; needs a positive record over 30+)', or None
-    when the type's paper record is proven (n >= type_proof_min_ideas and mean net after costs above the floor)."""
+    """The one-line reason a card is still being tested on paper (owner 5 Nov 2026 wording): 'Type not proven yet: 23 of
+    30 paper ideas' or '... 412 paper ideas, -Rs 210 average after costs (needs a positive average)'; None when the
+    type's paper record is proven (n >= type_proof_min_ideas and mean net after costs above the floor)."""
     need = cfg["type_proof_min_ideas"]
-    tail = f"needs a positive record over {need}+"
     if records is None:
-        return f"Watch only: this idea type is not proven yet (its paper record could not be read; {tail})"
+        return f"Type not proven yet: its paper record could not be read (needs {need}+ paper ideas)"
     rec = records.get(tuple(key)) or {"n": 0, "mean_net_rupees": None}
     n, mean = int(rec["n"]), rec.get("mean_net_rupees")
-    ideas = f"{n} idea{'' if n == 1 else 's'}"
     if n < need or mean is None:
-        return f"Watch only: this idea type is not proven yet (paper: {ideas}, too few to judge; {tail})"
+        return f"Type not proven yet: {n} of {need} paper ideas"
     if float(mean) > cfg["type_proof_min_mean_net_rupees"]:
         return None
-    return (f"Watch only: this idea type is not proven yet (paper: {ideas}, {_rupees(float(mean))} average after "
-            f"costs; {tail})")
+    return (f"Type not proven yet: {n} paper ideas, {_rupees(float(mean))} average after costs "
+            "(needs a positive average)")
+
+
+def proven_line(key: tuple, records: dict | None) -> str | None:
+    """Owner 5 Nov 2026 (the Desk's 'why verified'): 'Type proven on paper: 42 ideas, Rs 310 average after costs', the
+    record of a type ``unproven`` passed; None when the record has no figures to name (words only, never a check)."""
+    rec = (records or {}).get(tuple(key)) or {}
+    if rec.get("n") is None or rec.get("mean_net_rupees") is None:
+        return None
+    return f"Type proven on paper: {rec['n']} ideas, {_rupees(float(rec['mean_net_rupees']))} average after costs"
 
 
 def type_label(key: tuple) -> str:
@@ -207,7 +215,7 @@ _UNSET = object()
 def annotate(item: dict, idea: dict | None, now: datetime, cfg: dict | None, near=_UNSET,
              records=_UNSET) -> dict | None:
     """The read-time readiness facts of one entry card (None for any other row): {target_hit, missed, near_plan_exit,
-    levels, unproven} (absent keys pass). ``cfg`` None (rules unreadable): {"unreadable": why}, which desk_action holds.
+    levels, unproven | proven} (absent keys pass; ``proven`` is the type's paper record in words, never a check). ``cfg`` None (rules unreadable): {"unreadable": why}, which desk_action holds.
     ``near``: near_plan_exit(now, cfg) when the caller already worked it out for many cards (one schedule read).
     ``records``: type_records (None = unreadable: every type unproven); not passed = the type proof is not judged."""
     pay = item.get("payload") if isinstance(item.get("payload"), dict) else {}
@@ -230,8 +238,12 @@ def annotate(item: dict, idea: dict | None, now: datetime, cfg: dict | None, nea
     detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else None
     if (lv := levels_age(detail, item.get("event_at"), cfg)) is not None:
         out["levels"] = lv
-    if records is not _UNSET and (why := unproven(idea_type(idea, pay), records, cfg)) is not None:
-        out["unproven"] = why   # T-2688
+    if records is not _UNSET:
+        key = idea_type(idea, pay)
+        if (why := unproven(key, records, cfg)) is not None:
+            out["unproven"] = why   # T-2688
+        elif (line := proven_line(key, records)) is not None:
+            out["proven"] = line   # owner 5 Nov: the first words of "why verified"
     return out
 
 

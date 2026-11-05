@@ -10,7 +10,7 @@ const M = require('../lib/desk-logic/desk-model.js');
 
 const NOW = Date.parse('2026-11-02T07:05:00Z');   // 12:35 IST
 const at = min => new Date(NOW - min * 60000).toISOString();
-const WHY = 'Watch only: this idea type is not proven yet (paper: 412 ideas, -Rs 210 average after costs; needs a positive record over 30+)';
+const WHY = 'Type not proven yet: 412 paper ideas, -Rs 210 average after costs (needs a positive average)';
 const card = (id, over = {}) => ({event_id: `E-${id}`, status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', segment: 'FNO', event_at: at(1),
   payload: {symbol: 'SIMCO', event_type: 'ACTIVATED', side: 'BUY', price: 110.55, idea_id: id,
     contract: {tradingsymbol: `SIMCO26NOV${id}CE`, option_type: 'CE', lot_size: 100, underlying: 'SIMCO'}, detail: {stop: 81.1, targets: [132.35]}},

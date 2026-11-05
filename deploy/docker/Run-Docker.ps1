@@ -134,10 +134,12 @@ if ($Action -eq 'feed-up') {
 }
 if ($Action -eq 'feed-up' -and $Stack -eq 'prod') {
     # T-2123: the collector changes only outside the change freeze, through `mm deploy collector`; no -AllowInSession
-    # override. A stopped collector may be STARTED (-StartOnly: same image, nothing to interrupt) any time.
+    # override. -StartOnly never changes a running collector (it starts a stopped one from the same image, or does
+    # nothing), so it is allowed any time. 4 Nov 08:38 IST: refusing it for a running collector made `mm start` report
+    # "collector start FAILED" while the collector ran healthy on its recorded image.
     . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
     $feedHold = Get-ChangeFreezeHold -Now $Now
-    if ($feedHold.Held -and -not ($StartOnly -and -not $FeedRunning)) {
+    if ($feedHold.Held -and -not $StartOnly) {
         throw "T-2123: the collector is not changed $($feedHold.Start)-$($feedHold.End) IST on trading day $($feedHold.Day) (no override); deploy it after $($feedHold.End) IST: scripts\mm.ps1 deploy collector <sha>"
     }
 }
@@ -539,16 +541,31 @@ try {
                 throw "T-2442: -NoBuild: not every image of $sha8 exists (missing: $($missing -join ', ')); nothing was started or stopped. Deploy a gated commit: scripts\mm.ps1 deploy <sha>"
             }
             if (-not $reused) {
-                # T-1201: several role images share one recipe (ideas/broker/trades/market-data; jobs). Build
-                # one of each recipe first so the full build reuses the layers instead of running the same pip install twice
-                # in parallel (22 Oct 02:40: the duplicate jobs build failed to reach PyPI while collector built).
-                if ($Service.Count -eq 0) {
-                    & docker @dockerArgs build ideas jobs
-                    if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
+                # T-2633: production builds only the images whose inputs (Get-MmImageInputs: the git blobs each image is
+                # built from) changed since the commit the service runs now; the others take that commit's image (same
+                # content), so the restart plan below keeps their containers running. The dev stack builds as before.
+                $buildServices = @($Service)
+                if ($Stack -eq 'prod') {
+                    $runs = @{}
+                    $desired = Get-MmDesiredMap -LocalData $LocalData -Services $imageServices
+                    foreach ($svc in $imageServices) { $runs[$svc] = @($desired[$svc], (Get-MmContainerBuildSha "$Project-$svc")) }
+                    $same = Restore-MmUnchangedImages -Services $imageServices -Repo $repoRoot -FullSha $sha -Candidates $runs -Tag $env:MARKETMIND_IMAGE_TAG
+                    $buildServices = @($imageServices | Where-Object { $_ -notin $same.Reused })
+                    Write-Host (Format-MmInputsLine -Result $same -Build $buildServices) -ForegroundColor Cyan
                 }
-                & docker @dockerArgs @buildProfile build @Service
-                if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
-                if ($Stack -eq 'prod') { Save-MmShaTags -Services $imageServices -Sha8 $sha8 -Tag $env:MARKETMIND_IMAGE_TAG }
+                if ($buildServices.Count -gt 0 -or $Stack -ne 'prod') {
+                    # T-1201: several role images share one recipe (ideas/broker/trades/market-data; jobs). Build
+                    # one of each recipe first so the full build reuses the layers instead of running the same pip install
+                    # twice in parallel (22 Oct 02:40: the duplicate jobs build failed to reach PyPI while collector built).
+                    $firstOfRecipe = @(@('ideas', 'jobs') | Where-Object { $_ -in $buildServices })
+                    if ($Service.Count -eq 0 -and $firstOfRecipe.Count -gt 0) {
+                        & docker @dockerArgs build @firstOfRecipe
+                        if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
+                    }
+                    & docker @dockerArgs @buildProfile build @buildServices
+                    if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
+                    if ($Stack -eq 'prod') { Save-MmShaTags -Services $buildServices -Sha8 $sha8 -Tag $env:MARKETMIND_IMAGE_TAG }
+                }
             }
             # T-946: every data volume exists with its service owner; refused when a volume is still empty while its D:
             # folder holds data (Migrate-ToVolumes.ps1 has not run). The dev stack starts empty volumes (replay seeded below).

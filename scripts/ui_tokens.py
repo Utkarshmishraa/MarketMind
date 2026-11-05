@@ -43,7 +43,7 @@ def _block(selector: str, decls: list[tuple[str, str]], indent: str = "") -> str
 
 
 def _bp_decls(bp: dict) -> list[tuple[str, str]]:
-    return [("rail-w", _px(bp["box"])), ("list-w", _px(bp["list"])), ("picker-w", _px(bp["picker"])),
+    return [("rail-w", _px(bp["box"])), ("side-w", _px(bp["side"])),
             ("cols-full", str(bp["cols"]["full"])), ("cols-list", str(bp["cols"]["list"])), ("kpis", str(bp["kpis"]))]
 
 
@@ -70,7 +70,9 @@ def render_css(tokens: dict, layout: dict) -> str:
              # T-2205: the Charts page's chart area fills the page height; a pair splits it (LiveChart.module.css)
              ("chart-split-underlying", str(layout["chartFill"]["split"]["underlying"])), ("chart-split-contract", str(layout["chartFill"]["split"]["contract"])),
              ("chart-pane-min-h", _px(layout["chartFill"]["paneMinH"])), ("chart-single-min-h", _px(layout["chartFill"]["singleMinH"])),
-             ("chart-below-h", _px(layout["chartFill"]["belowH"]))]
+             ("chart-below-h", _px(layout["chartFill"]["belowH"])),
+             # Part 9: the one left-column width of every page with a left menu, never more than sideMaxPct of its grid
+             ("side-col", f"min(var(--side-w), {layout['sideMaxPct']}%)")]
     bps = layout["bp"]
     widths = sorted(int(k) for k in bps if k.isdigit())
     base += _bp_decls(bps[str(widths[0])])

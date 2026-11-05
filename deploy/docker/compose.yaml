@@ -509,6 +509,7 @@ services:
       ORCHESTRATOR_URL: http://ideas:8001
       ORCHESTRATOR_API_BASE_URL: http://ideas:8001
       SIGNAL_ENGINE_URL: http://collector:8005
+      INSIGHT_DATA_BASE_URL: http://market-data:8004   # T-2764: the GIFT NIFTY estimate read (expected value at the open)
     volumes:
       # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind
@@ -806,6 +807,7 @@ services:
       AIAD_BIND_HOST: 0.0.0.0
       AIAD_SERVICE_HOST: ai
       AIAD_MIA_URL: http://ideas:8001   # T-1881: without it the evidence intake asked 127.0.0.1 (the ai container itself)
+      AIAD_MARKET_DATA_URL: http://market-data:8004   # T-2775: the news tagger's stock names from the Kite instrument list
       AIAD_OLLAMA_URL: http://host.docker.internal:11434
       AIAD_OLLAMA_DOCKER_HOST: "1"
       AIAD_OLLAMA_HOST: windows_host

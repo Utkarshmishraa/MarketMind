@@ -110,6 +110,15 @@ def trailing_step(entry: float, initial_stop: float, targets: list[float], param
     rules.pop("time_stop", None)
     trail = rules.get("trailing") or {}
     state = dict(state or {})
+    # owner 5 Nov 2026 (NIFTY NOV 23450 CE: the table's stop at entry 436.10 but the trail was measured from 437.35, a
+    # stop recomputed at each trail call from that moment's inputs): R is entry - the stop the trade is TRACKED on.
+    # The caller sends the levels it tracks (``initial_stop`` / ``targets``) and those win over a fresh recompute.
+    tracked_stop = _num(state.get("initial_stop"))
+    tracked_targets = [t for t in (_num(v) for v in state.get("targets") or []) if t is not None]
+    if tracked_stop is not None and tracked_stop > 0:
+        initial_stop = tracked_stop
+    if tracked_targets:
+        targets = tracked_targets
     peak = _num(state.get("peak"))
     current = _num(state.get("stop")) or initial_stop
     out = {"mode": trail.get("mode", "off"), "step_r": trail.get("step_r"), "lock_r": trail.get("lock_r"),
@@ -228,8 +237,9 @@ def compute(req: dict, *, ctx: DailyContext | None, spot: float | None, spot_sou
         targets = list(targets)
         trailing = trailing_step(entry, stop, targets, staged, norm["trail_state"], now)
         base.update(stop=stop, targets=targets, underlying_invalidation=invalidation, trailing=trailing,
-                    method="staged.staged_levels: ideas.yaml staged.target_atr / stop_atr underlying moves priced "
-                           "with the entry implied volatility; trailing = exits.trailing (lifecycle.manage_exits)")
+                    method="staged.staged_levels: stop = ideas.yaml staged.stop_atr underlying move priced with the "
+                           "entry implied volatility; targets = staged.targets_r x the premium risk (T-2736; "
+                           "target_atr when targets_r is unset); trailing = exits.trailing (lifecycle.manage_exits)")
         base["inputs"]["implied_vol"] = vol
     else:
         target, stop = flash_levels(norm["side"], entry, ctx, params)

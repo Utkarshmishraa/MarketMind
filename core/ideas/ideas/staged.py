@@ -19,13 +19,14 @@ import yaml
 import market_rates
 import shared.session
 from shared.contracts.kite_names import INDEX_ROOT_ALIASES
+from shared.contracts.option_facts import implied_vol
 from ideas.ideas.equity import DailyContext
 from ideas.ideas import loss_filters
 from ideas.ideas.evidence import entry_evidence
 from ideas.ideas.lifecycle import Idea, IdeaEvent, stable_id, step_option
 from ideas.ideas.messages import DERIVATION_KEY
 from ideas.ideas.params import staged_time
-from ideas.ideas.options import (EXPIRY_WEEK_SESSIONS, Contract, bs_price, expiry_week_notice, implied_vol,
+from ideas.ideas.options import (EXPIRY_WEEK_SESSIONS, Contract, bs_price, expiry_week_notice,
                                         session_eligible, sessions_to_expiry)
 from ideas.ideas.rvol import SlotProfile, relative_volume, slot_of
 from ideas.ideas.series import IST, Bar
@@ -612,7 +613,7 @@ def _approach_scan(prev: DailyContext, bars: list[Bar], side: str, rule: dict, p
     return None
 
 
-LEVEL_INPUTS_VERSION = 1
+LEVEL_INPUTS_VERSION = 2   # T-2736: 2 = targets may be R multiples of the premium risk (staged.targets_r)
 
 
 def staged_level_inputs(entry: float, spot: float, contract: Contract, at: datetime, atr: float,
@@ -633,6 +634,9 @@ def staged_level_inputs(entry: float, spot: float, contract: Contract, at: datet
             "years": (expiry_at - at).total_seconds() / (365 * 86400), "risk_free_rate": rate,
             "stop_atr": float(params["stop_atr"]), "target_atr": [float(m) for m in params["target_atr"]],
             "min_risk_pct": float(params["min_risk_pct"]),
+            # T-2736 (owner 2 Nov 2026: "target 1 at 1.5-2 times the risk"): when set, the targets are these multiples
+            # of the premium risk (entry - stop) above the entry; target_atr then only prices nothing
+            **({"targets_r": [float(m) for m in params["targets_r"]]} if params.get("targets_r") else {}),
             # T-876: the premium tick the levels are rounded to (contract tick_size, else the 0.05 fallback)
             "tick_size": float(contract.tick_size) if contract.tick_size else OPTION_TICK,
             "tick_source": "instrument" if contract.tick_size else "fallback"}
@@ -640,7 +644,10 @@ def staged_level_inputs(entry: float, spot: float, contract: Contract, at: datet
 
 def levels_from_inputs(inputs: dict) -> tuple[float, tuple[float, float, float], float, float] | None:
     """Pure pricing of the staged levels from ``staged_level_inputs`` (no schedule, rates file, config or clock):
-    targets/stop = ATR-multiple underlying moves priced with the entry's implied volatility."""
+    the stop = an ATR-multiple underlying move priced with the entry's implied volatility (never closer than
+    ``min_risk_pct``); the targets = ATR-multiple underlying moves priced the same way, or (T-2736, inputs with
+    ``targets_r``) entry + m x (entry - stop) for each R multiple m, on the tick. Inputs stored before T-2736 have no
+    ``targets_r`` and reprice exactly as they were built."""
     entry, spot, atr, strike = inputs["entry"], inputs["spot"], inputs["atr"], inputs["strike"]
     years, rate, option_type = inputs["years"], inputs["risk_free_rate"], inputs["option_type"]
     vol = implied_vol(entry, spot, strike, years, rate, option_type)
@@ -648,10 +655,13 @@ def levels_from_inputs(inputs: dict) -> tuple[float, tuple[float, float, float],
         return None
     sign = 1 if option_type == "CE" else -1
     tick = inputs.get("tick_size")   # T-876; inputs stored before it have none: the 0.05 fallback they were priced with
-    targets = tuple(nice_premium(bs_price(spot + sign * m * atr, strike, years, vol, rate, option_type), tick=tick)
-                    for m in inputs["target_atr"])
     stop_raw = bs_price(spot - sign * inputs["stop_atr"] * atr, strike, years, vol, rate, option_type)
     stop = nice_premium(min(stop_raw, entry * (1 - inputs["min_risk_pct"] / 100)), round_down=True, tick=tick)
+    if inputs.get("targets_r"):
+        targets = tuple(nice_premium(entry + m * (entry - stop), tick=tick) for m in inputs["targets_r"])
+    else:
+        targets = tuple(nice_premium(bs_price(spot + sign * m * atr, strike, years, vol, rate, option_type), tick=tick)
+                        for m in inputs["target_atr"])
     if not (stop < entry < targets[0] < targets[1] < targets[2]):
         return None
     return stop, targets, round(vol, 4), round(spot - sign * inputs["stop_atr"] * atr, 2)
@@ -971,6 +981,25 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
         for event in idea.events:
             event.detail.setdefault(DERIVATION_KEY, {"rvol_profile": mark})
     return ideas
+
+
+def approach_spot(symbol: str, prev: DailyContext, bars: list[Bar], side: str, params: dict, now: datetime,
+                  stored_approaching: Mapping[str, datetime | None] | None) -> float | None:
+    """T-2402 (live 2-4 Nov: 25 of 33 APPROACHING notices 30-260 min late, each first saved with the idea's later
+    WATCHLIST / entry): the spot an APPROACHING-only side's contract is chosen at (``_approaching_only``), so the live
+    pass can probe that strike's quote like a watch side's. Before, only sides with a watch / signal were probed, the
+    APPROACHING-only side's strike had no quote, the chooser refused it (fail closed) and no idea was saved until the
+    setup itself came. None when the side has no new notice by ``now`` (rule off, the idea already stored, or no
+    approach): the same conditions ``simulate_staged`` applies to a side without a setup."""
+    rule = (params.get("entry_timing") or {}).get("approaching") or {}
+    closed = [b for b in bars if b.ts + timedelta(minutes=1) <= now]
+    if not rule.get("enabled") or not closed:
+        return None
+    root = "NIFTY" if symbol == "NIFTY 50" else symbol
+    if stored_approaching is not None and stable_id("STAGED", root, side, closed[0].session, 1) in stored_approaching:
+        return None   # a stored idea: its side keeps the strike rule alone (no probe needed)
+    approach = find_approaching(prev, closed, side, rule, params, symbol)
+    return approach[1] if approach is not None else None
 
 
 def _emit_approaching(idea: Idea, prev: DailyContext, side: str, approach: tuple) -> None:

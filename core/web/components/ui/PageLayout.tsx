@@ -1,6 +1,6 @@
 'use client';
 // T-1398 (T-1394 section 3): the one page template below the header: KPI strip (this page's KPIs only), then the
-// content (an optional list column of var(--list-w) or the Charts picker, and the main column: an optional case card
+// content (an optional left menu column of var(--side-col), components/ui/SideNav, and the main column: an optional case card
 // over the card grid), and the one drawer over the content. Every page ticket (P1-P8) fills these zones; the zones
 // themselves are the same on every page. Presentation only.
 import {useEffect, useRef, type ReactNode} from 'react';
@@ -11,9 +11,8 @@ import CardGrid, {type GridCard} from './CardGrid';
 export interface PageLayoutProps {
   kpis?: Kpi[];
   cards?: GridCard[];
-  /** the list column (Desk, Trades) or the Charts picker */
+  /** the left menu column (Desk, Trades, day review): components/ui/SideNav, var(--side-col) wide (Part 9) */
   list?: ReactNode;
-  listKind?: 'list' | 'picker';
   /** a fixed block over the grid (the Desk case card) */
   top?: ReactNode;
   /** a page whose main column is not a card grid passes it here instead of `cards` */
@@ -25,7 +24,7 @@ export interface PageLayoutProps {
   fill?: boolean;
 }
 
-export default function PageLayout({kpis, cards, list, listKind = 'list', top, children, drawers, label, fill = false}: PageLayoutProps) {
+export default function PageLayout({kpis, cards, list, top, children, drawers, label, fill = false}: PageLayoutProps) {
   const hasList = Boolean(list);
   const pageRef = useRef<HTMLDivElement>(null);
   // T-2419 (owner 30 Oct: selecting a card far down the Desk / Charts list jumped the page to the top): with a list
@@ -46,7 +45,7 @@ export default function PageLayout({kpis, cards, list, listKind = 'list', top, c
     <div className="ui-page" ref={pageRef} data-ui-page={label} data-kpis={kpis && kpis.length ? 'yes' : 'none'}>
       <DrawerProvider>
         {kpis && kpis.length ? <KpiStrip kpis={kpis} label={`${label}: key figures`} /> : null}
-        <div className="ui-content" data-list={hasList ? listKind : undefined}>
+        <div className="ui-content" data-list={hasList ? 'side' : undefined}>
           {hasList ? <div className="ui-list" role="region" aria-label={`${label}: list`}>{list}</div> : null}
           <div className="ui-main">
             {top || null}

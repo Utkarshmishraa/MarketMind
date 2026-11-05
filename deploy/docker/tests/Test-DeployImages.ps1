@@ -301,6 +301,80 @@ $upBlock = $rdText.Substring($rdText.IndexOf("        'up' {"), $rdText.IndexOf(
 Check 'Run-Docker: every app up takes its words from Get-MmUpArgs (no hand-written up)' (([regex]::Matches($upBlock, 'Get-MmUpArgs')).Count -eq 3 -and $upBlock -notmatch "@\('up', '--detach'")
 Check 'Run-Docker: the dev whole-set up passes -WholeSet' ($upBlock -match 'Get-MmUpArgs -Service \$Service -WholeSet\b')
 
+# 11. T-2633 (5 Nov: every full deploy rebuilt every image and the restart plan then had nothing to keep unless the build
+# cache happened to give byte-identical layers; ai was recreated on every deploy for "no build stamp to compare").
+# Old code: no per-service input fingerprint, every image built; a stamp-less container always recreated.
+$fx = Join-Path ([IO.Path]::GetTempPath()) "mm-deployimages-inputs-$PID"
+New-Item -ItemType Directory -Force -Path $fx | Out-Null
+try {
+    foreach ($k in @(Get-ChildItem Env: | Where-Object { $_.Name -like 'GIT_*' } | ForEach-Object { $_.Name } | Select-Object -Unique)) { [Environment]::SetEnvironmentVariable($k, $null, 'Process') }
+    $g = @('-C', $fx, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false')
+    & git -C $fx init -q 2>$null | Out-Null
+    function Put([string]$rel, [string]$text) { $p = Join-Path $fx $rel; New-Item -ItemType Directory -Force -Path (Split-Path $p) | Out-Null; Set-Content -LiteralPath $p -Value $text -Encoding ascii }
+    function Commit([string]$msg) { & git @g add -A; & git @g commit -q -m $msg | Out-Null; return (& git -C $fx rev-parse HEAD).Trim() }
+    Put 'core/web/page.js' 'one'; Put 'core/config/a.yaml' 'one'; Put 'core/ideas/x.py' 'one'; Put 'core/ideas/tests/test_x.py' 'one'
+    Put 'core/docs/BOARD.md' 'one'; Put 'ai/src/r.py' 'one'; Put 'ai/pyproject.toml' 'one'; Put 'docs/designs/ux-register.json' 'one'
+    Put 'docs/notes.md' 'one'; Put 'deploy/docker/compose.yaml' 'one'; Put 'deploy/docker/Run-Docker.ps1' 'one'; Put 'scripts/tool.py' 'one'
+    Put 'deploy/docker/context-paths.txt' "core`nai/src`nai/pyproject.toml`nre:^docs/designs/ux-register\.json$"
+    $c = [ordered]@{}
+    $c.base = Commit 'base'
+    Put 'core/web/page.js' 'two'; $c.web = Commit 'web only'
+    Put 'core/ideas/tests/test_x.py' 'two'; Put 'core/docs/BOARD.md' 'two'; Put 'docs/notes.md' 'two'; Put 'scripts/tool.py' 'two'; $c.neutral = Commit 'tests, board, notes, tooling'
+    Put 'core/ideas/x.py' 'two'; $c.ideas = Commit 'ideas code'
+    Put 'core/config/a.yaml' 'two'; $c.config = Commit 'config'
+    Put 'ai/src/r.py' 'two'; $c.ai = Commit 'ai code'
+    Put 'deploy/docker/compose.yaml' 'two'; $c.compose = Commit 'compose'
+    Put 'docs/designs/ux-register.json' 'two'; $c.register = Commit 'runtime design register'
+    $expect = [ordered]@{ web = 'web'; neutral = ''; ideas = 'ideas'; config = 'web,ideas'; ai = 'ai'; compose = 'web,ideas,ai'; register = 'ideas' }
+    $names = @($c.Keys)
+    for ($i = 1; $i -lt $names.Count; $i++) {
+        $now = $c[$names[$i]]; $before = $c[$names[$i - 1]]
+        $changed = @(@('web', 'ideas', 'ai') | Where-Object { (Get-MmImageInputs -Service $_ -Repo $fx -FullSha $now) -ne (Get-MmImageInputs -Service $_ -Repo $fx -FullSha $before) })
+        Check "inputs: a '$($names[$i])' commit changes the images of [$($expect[$names[$i]])] (got [$($changed -join ',')])" (($changed -join ',') -eq $expect[$names[$i]])
+    }
+    Check 'inputs: every Python service shares one recipe (trades = ideas = jobs)' ((Get-MmImageInputs -Service trades -Repo $fx -FullSha $c.ideas) -eq (Get-MmImageInputs -Service jobs -Repo $fx -FullSha $c.ideas))
+    Check 'inputs: a commit without context-paths.txt cannot be told (empty = build)' ((Get-MmImageInputs -Service web -Repo $fx -FullSha '0000000000000000000000000000000000000000') -eq '')
+
+    # the deploy of the 'ideas' commit while every service runs the 'web' commit: web and ai keep their images, the
+    # Python images are built
+    $run8 = Get-MmSha8 $c.web; $new8 = Get-MmSha8 $c.ideas
+    $global:Images = @{}; foreach ($s in $all) { $global:Images["marketmind/${s}:$run8"] = "id-$s-run"; $global:Images["marketmind/${s}:prod"] = "id-$s-run" }
+    $runs = @{}; foreach ($s in $all) { $runs[$s] = @($run8, '') }
+    $global:Calls.Clear()
+    $res = Restore-MmUnchangedImages -Services $all -Repo $fx -FullSha $c.ideas -Candidates $runs -Tag 'prod'
+    $py = @($all | Where-Object { $_ -notin @('web', 'ai') })
+    Check "reuse: web and ai reused from the running commit ($($res.Reused -join ','))" ((@($res.Reused) -join ',') -eq (@($all | Where-Object { $_ -in @('web', 'ai') }) -join ',') -and $res.From['web'] -eq $run8)
+    Check 'reuse: their :<new sha8> is the running image (the restart plan keeps the container)' ($global:Images["marketmind/web:$new8"] -eq 'id-web-run' -and $global:Images["marketmind/ai:$new8"] -eq 'id-ai-run' -and $global:Images['marketmind/web:prod'] -eq 'id-web-run')
+    Check 'reuse: no Python image is tagged for the new commit (they are built)' (@($py | Where-Object { $global:Images.ContainsKey("marketmind/${_}:$new8") }).Count -eq 0)
+    Check 'reuse: no build and no compose call' (@($global:Calls | Where-Object { $_ -match 'build|compose' }).Count -eq 0)
+    $line = Format-MmInputsLine -Result $res -Build $py
+    Check "reuse line names the reused and the built images: $line" ($line -like "T-2633: image inputs unchanged, image reused (no build): web (from $run8), ai (from $run8); building: *ideas*")
+    # a running commit whose image is gone: built, never guessed
+    $global:Images.Remove("marketmind/ai:$run8"); $global:Images.Remove("marketmind/ai:$new8")
+    $res = Restore-MmUnchangedImages -Services @('ai') -Repo $fx -FullSha $c.ideas -Candidates $runs
+    Check 'reuse: the running image missing = build' (@($res.Reused).Count -eq 0)
+    # the running commit has other inputs (ai changed): built
+    $global:Images["marketmind/ai:$(Get-MmSha8 $c.config)"] = 'id-ai-cfg'
+    $res = Restore-MmUnchangedImages -Services @('ai', 'web') -Repo $fx -FullSha $c.ai -Candidates @{ ai = @((Get-MmSha8 $c.config)); web = @() }
+    Check 'reuse: other inputs or no running commit = build' (@($res.Reused).Count -eq 0)
+} finally { Remove-Item -LiteralPath $fx -Recurse -Force -ErrorAction SilentlyContinue }
+
+# 11b. T-2633: the ai container carries no build stamp (its config never names it); with the same image and the same
+# config hash under this deploy's stamp it keeps running. Old code: recreated on every full deploy.
+$global:Refs = @{ 'marketmind/ai:prod' = @{ Id = 'idx-ai'; Platform = 'plat-ai' }; 'idx-ai-run' = @{ Id = 'idx-ai-run'; Platform = 'plat-ai' } }
+$global:Ctrs = @{ 'marketmind-prod-ai' = @{ Image = 'idx-ai-run'; Running = $true; Env = @('HOME=/tmp'); Hash = 'h-ai' } }
+$global:Hashes = @{ 'ai@cccc3333' = 'h-ai' }
+$env:MARKETMIND_BUILD_SHA = 'cccc3333'
+$plan = Get-MmRestartPlan -Services @('ai') -Prefix $prodName -Tag 'prod' -ComposeArgs @('compose')
+Check "restart plan: an unchanged stamp-less ai keeps running ($($plan.Recreate -join ','))" ((@($plan.Keep) -join ',') -eq 'ai' -and @($plan.Recreate).Count -eq 0 -and $env:MARKETMIND_BUILD_SHA -eq 'cccc3333')
+$global:Hashes = @{ 'ai@cccc3333' = 'h-ai-changed' }
+$plan = Get-MmRestartPlan -Services @('ai') -Prefix $prodName -Tag 'prod' -ComposeArgs @('compose')
+Check 'restart plan: a stamp-less ai whose config changed is recreated' ((@($plan.Recreate) -join ',') -eq 'ai' -and $plan.Why['ai'] -eq 'compose config changed')
+Remove-Item Env:\MARKETMIND_BUILD_SHA
+$plan = Get-MmRestartPlan -Services @('ai') -Prefix $prodName -Tag 'prod' -ComposeArgs @('compose')
+Check 'restart plan: no stamp at all = recreate (never keep on doubt)' ((@($plan.Recreate) -join ',') -eq 'ai' -and $plan.Why['ai'] -eq 'no build stamp to compare')
+$global:Refs = @{}; $global:Ctrs = @{}; $global:Hashes = @{}
+
 if ($bad) { Write-Output "FAILED: $bad check(s)"; exit 1 }
 Write-Output 'PASSED'
 exit 0

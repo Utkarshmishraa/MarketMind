@@ -11,6 +11,7 @@
   const {rText} = require('../r-format.js');   // T-2155: the one R text (a trade's own R)
   const {plainText: plainWords} = require('../ui-core/plain-words.js');   // T-2229: a server reason in words (no build hashes)
   const {percentOf, sentenceMoney, signedNumber} = require('../ui-core/money.js');   // T-2507: the shared money and percent formats
+  const {provenanceLabel} = require('../ui-core/provenance.js');   // T-2642 Part 8: TEST rows are a historical replay
   const {dayLabel, expiryInfo, expiryWords} = require('../market-calendar.js');   // T-2507: the one day label ("Fri 9 Oct")
   const {levelsOfItem, riskText} = require('../position-levels.js');   // T-2383: a card's levels, one place (shared with the Alert box)
   const {needsYou} = require('../alert-view.js');   // T-2592: the one alert view-model (needs you)
@@ -35,7 +36,7 @@
   // idea's Active stage; personal ones are tracked live with their alerts); a closed trade leaves the desk (Personal
   // trades). Ended today = the ideas that fired today and ended (lapsed, rejected, skipped, expired, stopped, target,
   // paper results), in the time order they first fired (D-05 / T-592). Stacked / phone order mirrors the old one.
-  const NOTHING_READY = 'Nothing is ready to take now.';
+  const NOTHING_READY = 'Nothing verified now.';
   const LANES = Object.freeze([
     // T-2507 B2 (lead, 31 Oct 2026): your open trades, for the Charts rail only (components/chart/desk-list.js, T-2196:
     // first in its list). The Desk shows no trades lane (desk-model.js buildDesk); open trades live on Trades.
@@ -45,13 +46,17 @@
     // (orchestrator/ideas/desk_action.py: every check passes), each with its Why take line and the risk for 1 lot. Every
     // other idea, notice, plan level or held card is Watch only ("Watch only - do not trade" and its one blocking reason,
     // no buy wording, no Approve). Take with care and Waiting for entry price are gone (their rows are Watch only).
-    {id: 'decide', title: 'Ready', empty: `${NOTHING_READY} A card moves here only when every check passes.`},
-    {id: 'watch', title: 'Not takeable now', empty: 'Nothing waiting.'},
+    // Owner 5 Nov 2026 ("simplify: once an idea is verified it shows on the Desk"): the main list is the verified ideas
+    // only (the server's TAKE: the idea type proven on paper per T-2688 AND every live check passes); everything else is
+    // one folded line "Being tested on paper", read-only, each idea with its one-line reason (the paper ledger follows
+    // every idea; nothing to approve).
+    {id: 'decide', title: 'Ready - verified', empty: `${NOTHING_READY} An idea shows here only when its type is proven on paper and every live check passes.`},
+    {id: 'watch', title: 'Being tested on paper', empty: 'No idea is being tested on paper now.'},
     {id: 'done', title: 'Done today', empty: 'No idea has ended today.', footer: true},
   ]);
   // T-1348: each row's phase (row.lane: active, waiting, approve, entrywait, ended, hardexit, held). My trades holds your
   // open trades; an ended idea is Done today; every other row, an idea you approved that waits for your entry included
-  // (T-2507 B2), is Ready only on the server's TAKE verdict (sectionOf), else Not takeable now.
+  // (T-2507 B2), is Ready - verified only on the server's TAKE verdict (sectionOf), else Being tested on paper.
   const SECTION_OF = Object.freeze({active: 'active', ended: 'done'});
   // T-2111: the server's verdict on a queue row (desk_action.py): {action: 'TAKE' | 'WATCH', reason, why, risk, readySince,
   // paper}. A row without one (an older server) is Watch only: fails closed, never Ready to take.
@@ -72,13 +77,13 @@
       readySince: take && s.ready_since ? String(s.ready_since) : null, paper: !take && typeof s.paper === 'string' ? s.paper : '',
       backtest: backtestAdvisory(s)};
   }
-  const WATCH_ONLY = 'Not takeable now';
+  const WATCH_ONLY = 'Being tested on paper';
   // T-2152: the one take-or-watch wording of a card, for the Desk card and the Charts rail alike: a Ready to take card says
   // why ("Why take: ..."), a Watch only card says so with its one blocking reason; a test card on TAKE says neither
   function verdictText(row) {
     const d = row && row.desk;
     if (!d) return {why: '', watch: ''};
-    return {why: d.action === 'TAKE' && !row.test && d.why ? `Why take: ${d.why}` : '', watch: d.action !== 'TAKE' ? `${WATCH_ONLY} · ${d.reason}` : ''};
+    return {why: d.action === 'TAKE' && !row.test && d.why ? `Why verified: ${d.why}` : '', watch: d.action !== 'TAKE' ? `${WATCH_ONLY} · ${d.reason}` : ''};
   }
   // T-2111 ("no buy wording" on a Watch only card): its side names the direction, never the order word: "CE · bullish"
   // for a bought CE, "short CE · option selling", "long · stock" / "short · stock idea" for cash
@@ -118,7 +123,7 @@
   }
   // T-1348 / T-2114 (owner 28-29 Oct): every lane folds (DeskList, remembered per viewer); until the viewer chooses,
   // Finished is folded, and on a phone Watch only too (My trades and Ready to take stay open everywhere).
-  const FOLDED_BY_DEFAULT = Object.freeze(['done']);
+  const FOLDED_BY_DEFAULT = Object.freeze(['watch', 'done']);   // owner 5 Nov: the paper line starts folded
   const FOLDED_ON_PHONE = Object.freeze(['watch', 'done']);
   const TIER_RANK = {critical: 4, action: 3, decide: 2, info: 1};
 
@@ -1044,7 +1049,10 @@
     const trackerDown = m.active == null && Boolean(src.monitor);
     // T-612 (Q2 / Q4): open positions only; a closed (or closing) leg leaves the desk for Personal trades
     (m.active || []).filter(r => !r.closing).forEach(r => rows.push(positionRow(r, now, phase)));
-    (m.waiting || []).forEach(w => rows.push(waitingRow(w, ideasById)));
+    // Part 9 (owner 4 Nov 2026: "never mix test records into live screens"): with TEST data on, the idea lanes hold only
+    // the run's (SIMULATED) rows: today's live waiting, ended and watch-only ideas stay off them (your open trades and their
+    // CRITICAL alerts stay, so a stop is never hidden by TEST)
+    if (!o.test) (m.waiting || []).forEach(w => rows.push(waitingRow(w, ideasById)));
     // T-1563: held cards with their family's backtest values; T-2128: every card with the body's shared market-wide facts
     const q = o.test ? src.testQueue : joinBacktestFamilies(joinSharedFacts(m)).queue;
     const tctx = {...ctx, test: Boolean(o.test)};
@@ -1070,9 +1078,9 @@
     // T-1348 / T-863: Waiting for entry never repeats a contract or an idea that has a row above (or a notice row there)
     const taken = new Set();
     rows.forEach(r => { if (r.symbol) taken.add(String(r.symbol)); if (r.ideaId) taken.add(`idea:${r.ideaId}`); });
-    const ended = endedRows({monitor: m, history: src.history, ideas: src.ideas, rows}, now);
+    const ended = o.test ? [] : endedRows({monitor: m, history: src.history, ideas: src.ideas, rows}, now);
     ended.forEach(r => { if (r.ideaId) taken.add(`idea:${r.ideaId}`); });   // an idea that ended is not waiting for its entry
-    rows.push(...entryWaitRows({queueWatch: q?.watch, ideas: src.ideas, taken}, tctx), ...ended);
+    rows.push(...entryWaitRows({queueWatch: q?.watch, ideas: o.test ? [] : src.ideas, taken}, tctx), ...ended);
     const reviewRows = watchingRows({picks: src.picks, observed: src.observed}, tctx);   // Desk › Watching
     // T-870 / T-872: every idea row carries its family's basis and measured edge (new optional field; display only).
     // Waiting / paper / ended rows carry it when their family is known.
@@ -1149,7 +1157,8 @@
         else if (o.testError) empty = `TEST data unavailable: ${o.testError}. Nothing is inferred.`;
         // T-1946: no finished run to show: why (useDeskTest testNoRun: the last run's failure in words) and how to start one
         else if (!src.testQueue) { empty = o.testNoRun || 'No finished Test-a-day run yet. To start one: Backtest › Test a day, pick a recorded day and press Run this day.'; title = `${def.title} · no finished Test-a-day run`; }
-        else if (!src.testQueue.day) empty = 'No TEST rows in this run at this time.';
+        // Part 9: an empty instant says why (no idea yet and when the first came, or all decided), with the run's day
+        else if (!src.testQueue.day) empty = o.testEmpty || `TEST DATA · ${provenanceLabel('TEST DATA', 'market')} · no TEST rows in this run at this time. Move the TEST time.`;
         const tq = src.testQueue;
         if (tq?.day && !tq.today) title = `${def.title} · TEST of ${dayLabel(tq.day)} (latest replay; none today)`;
         else if (tq?.day) title = `${def.title} · TEST of today`;

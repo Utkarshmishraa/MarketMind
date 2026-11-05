@@ -1,8 +1,8 @@
 // @vitest-environment node
 // T-2490 (owner 30 Oct 2026: "look at the screen and understand what has to be done"): the News page model. Stories
-// grouped BY SYMBOL and ranked positions > holdings > watchlist > ideas > other stocks > stories naming no stock; the KPI
+// grouped BY SYMBOL and ranked positions > holdings > ideas > other stocks > stories naming no stock; the KPI
 // strip answers "what touches me, how big is the move, how new" in numbers; one-line empty / loading / error states;
-// nothing shown twice. Fixture stories, positions, holdings, watchlist and ideas (SIMULATED); fixed clock.
+// nothing shown twice. Fixture stories, positions, holdings and ideas (SIMULATED); fixed clock.
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
@@ -10,7 +10,7 @@ import {renderToStaticMarkup, renderToString} from 'react-dom/server';
 import {DrawerProvider} from '../components/ui/Drawer';
 import {mapStory, rowTime, storyAi} from '../components/ai/news/model';
 import {symbolKind, groupBySymbol, holdingSymbols, ideaSymbols, movesBySymbol, moveText, positionSymbols, symbolsNeedingPrice,
-  underlyingOf, watchlistSymbols, MOVE_UNAVAILABLE} from '../components/ai/news/priority';
+  underlyingOf, MOVE_UNAVAILABLE} from '../components/ai/news/priority';
 import {newsCardPlan, newsKpis, NEWS_STALE_AFTER_S} from '../components/ai/news/news-screens';
 import {Move, NewsToolbar, StoryFull, StoryRows, SymbolRows} from '../components/ai/news/NewsBoard';
 import {storiesOn} from '../lib/story-match';
@@ -32,9 +32,8 @@ const stories = [
 ];
 const kite = {net: [{tradingsymbol: 'RELIANCE26NOVFUT', quantity: 250}, {tradingsymbol: 'NIFTY2511324500CE', quantity: 0}]};
 const holdings = [{symbol: 'INFY', quantity: 10, dayChangePct: -1.2}, {symbol: 'SBIN', quantity: 0}];
-const watchlist = {cards: [{tradingsymbol: 'TATAMOTORS26NOV900CE'}]};
-const ideas = {ideas: [{payload: {contract: {underlying: 'HDFCBANK'}}}]};
-const mine = {positions: positionSymbols(kite), holdings: holdingSymbols(holdings), watchlist: watchlistSymbols(watchlist), ideas: ideaSymbols(ideas)};
+const ideas = {ideas: [{payload: {contract: {underlying: 'HDFCBANK'}}}, {payload: {contract: {tradingsymbol: 'TATAMOTORS26NOV900CE'}}}]};
+const mine = {positions: positionSymbols(kite), holdings: holdingSymbols(holdings), ideas: ideaSymbols(ideas)};
 const moves = movesBySymbol(holdings, {prices: [{symbol: 'RELIANCE', ltp: 1030, close: 1000}, {symbol: 'TATAMOTORS', ltp: 0, close: 0}]});
 const view = groupBySymbol(stories, {...mine, moves});
 const page = {fetchedAt: '2026-10-30T05:59:00Z', total: 120, ingestion: {sourceCount: 18, errors: [{source: 'Reuters RSS', error: 'timeout'}]}, items: []} as any;
@@ -44,14 +43,14 @@ describe('T-2490 your own symbols', () => {
   it('reads the underlying of a contract and ignores closed positions and sold shares', () => {
     expect(underlyingOf('RELIANCE26NOVFUT')).toBe('RELIANCE');
     expect(underlyingOf('M&M26NOV3000CE')).toBe('M&M');
-    expect(mine).toEqual({positions: ['RELIANCE'], holdings: ['INFY'], watchlist: ['TATAMOTORS'], ideas: ['HDFCBANK']});
+    expect(mine).toEqual({positions: ['RELIANCE'], holdings: ['INFY'], ideas: ['HDFCBANK', 'TATAMOTORS']});
   });
 });
 
 describe('T-2490 grouping by symbol and ranking', () => {
-  it('one row per symbol, ranked position > holding > watchlist > idea > other; stories naming no stock apart', () => {
+  it('one row per symbol, ranked position > holding > idea > other; stories naming no stock apart', () => {
     expect(view.mine.map((r) => [r.symbol, r.tie])).toEqual([['RELIANCE', 'position'], ['INFY', 'holding']]);
-    expect(view.watch.map((r) => [r.symbol, r.tie])).toEqual([['TATAMOTORS', 'watchlist'], ['HDFCBANK', 'idea']]);
+    expect(view.watch.map((r) => [r.symbol, r.tie])).toEqual([['TATAMOTORS', 'idea'], ['HDFCBANK', 'idea']]);
     expect(view.other.map((r) => r.symbol)).toEqual(['SBIN']);   // NIFTY is an index: market-wide, not a stock
     // T-2507: one Market-wide list of the stories naming no stock, a channel into Indian markets first (was "India effect")
     expect(view.market.map((s) => s.title)).toEqual(['Rupee falls', 'Index rally', 'Undated oil story']);
@@ -65,7 +64,7 @@ describe('T-2490 grouping by symbol and ranking', () => {
   });
   it('says why in plain words and marks an India-effect symbol', () => {
     expect(view.mine.map((r) => r.why)).toEqual(['You have an open position in RELIANCE', 'You hold INFY']);
-    expect(view.watch.map((r) => r.why)).toEqual(['TATAMOTORS is on your outside-call watchlist', 'HDFCBANK is in a live MarketMind idea today']);
+    expect(view.watch.map((r) => r.why)).toEqual(['TATAMOTORS is in a live MarketMind idea today', 'HDFCBANK is in a live MarketMind idea today']);
     expect(groupBySymbol(stories, {positions: ['INFY'], holdings: ['INFY']}).mine[0].why).toBe('You hold INFY and have an open position in it');
     expect(view.other[0].india).toBe(true);
   });
@@ -111,7 +110,7 @@ describe('T-2490 refinements: what a symbol is, and card widths', () => {
 describe('T-2490 KPI strip', () => {
   it('T-2507 (design 8.2): one tile per card in the cards\' order, then Newest and Feed; no vanity counts, no index prices', () => {
     const k = newsKpis([page], {stories, view, now: NOW});
-    expect(k.map((x) => x.label)).toEqual(['Your trades and holdings', 'Watchlist and ideas', 'Market-wide', 'Newest', 'Feed']);
+    expect(k.map((x) => x.label)).toEqual(['Your trades and holdings', 'Today’s ideas', 'Market-wide', 'Newest', 'Feed']);
     const v = byId(k);
     expect(v.yours).toMatchObject({value: '2', unit: 'stocks', change: '3 stories', state: 'act'});   // RELIANCE, INFY: b c f
     expect(v.watch).toMatchObject({value: '2', unit: 'stocks', change: '2 stories', state: 'dec'});    // TATAMOTORS, HDFCBANK: d e
@@ -132,8 +131,8 @@ describe('T-2490 KPI strip', () => {
     expect(none.yours).toMatchObject({value: '0', state: 'info'});
     expect(none.watch).toMatchObject({value: '0', state: 'info'});
     const unread = byId(newsKpis([page], {stories, view: groupBySymbol(stories, {}), mineState: 'none', now: NOW}));
-    expect(unread.yours).toMatchObject({value: null, reason: 'your positions, holdings, watchlist and ideas could not be read'});
-    expect(unread.watch).toMatchObject({value: null, reason: 'your positions, holdings, watchlist and ideas could not be read'});
+    expect(unread.yours).toMatchObject({value: null, reason: 'your positions, holdings and ideas could not be read'});
+    expect(unread.watch).toMatchObject({value: null, reason: 'your positions, holdings and ideas could not be read'});
     const loading = newsKpis([page], {stories, view, mineState: 'loading', now: NOW});
     expect(loading.slice(0, 2).every((x) => x.loading)).toBe(true);
     expect(loading[4].value).toBe('Partial');
@@ -151,10 +150,10 @@ describe('T-2490 KPI strip', () => {
 
 describe('T-2490 cards', () => {
   const ok = {status: 'ok' as const, loaded: 9, matching: 9};
-  it('reading order (T-2507): your trades and holdings (act), watchlist and ideas (watch), market-wide, then other stocks', () => {
+  it('reading order (T-2507): your trades and holdings (act), today’s ideas (watch), market-wide, then other stocks', () => {
     const plan = newsCardPlan(view, ok);
     expect(plan.map((p) => [p.id, p.urgency, p.count])).toEqual([['mine', 'act', 2], ['watch', 'watch', 2], ['market', 'info', 3], ['other', 'info', 1]]);
-    expect(plan.map((p) => p.title)).toEqual(['Your trades and holdings · 2', 'Watchlist and ideas · 2', 'Market-wide · 3', 'Other stocks · 1']);
+    expect(plan.map((p) => p.title)).toEqual(['Your trades and holdings · 2', 'Today’s ideas · 2', 'Market-wide · 3', 'Other stocks · 1']);
     expect(plan.some((p) => /India effect/.test(p.title))).toBe(false);
     expect(plan.length).toBeLessThanOrEqual(10);
   });
@@ -162,8 +161,8 @@ describe('T-2490 cards', () => {
     const plan = newsCardPlan(groupBySymbol(stories, {}), {...ok, unread: ['positions (Kite)']});
     expect(plan[0]).toMatchObject({id: 'yours', title: 'Your trades and holdings', line: 'No story shown names a stock you hold, trade, watch or have an idea on.', footer: 'Not read: positions (Kite)'});
     expect(newsCardPlan(groupBySymbol(stories, {}), {...ok, mineState: 'none', unread: ['a', 'b']})[0]).toMatchObject({
-      line: 'Your positions, holdings, watchlist and ideas could not be read, so no story is matched to them.', footer: undefined});
-    expect(newsCardPlan(groupBySymbol(stories, {}), {...ok, mineState: 'loading'})[0].line).toBe('Reading your positions, holdings, watchlist and ideas…');
+      line: 'Your positions, holdings and ideas could not be read, so no story is matched to them.', footer: undefined});
+    expect(newsCardPlan(groupBySymbol(stories, {}), {...ok, mineState: 'loading'})[0].line).toBe('Reading your positions, holdings and ideas…');
     expect(newsCardPlan(view, {...ok, unread: ['ideas']})[0].footer).toBe('Not read: ideas');
   });
   it('loading, error, empty feed, refreshing and no match are each one line', () => {

@@ -36,7 +36,7 @@
   "2025-01-29": "OPEN",
   "2025-01-30": "OPEN",
   "2025-01-31": "OPEN",
-  "2025-02-01": "WEEKEND",
+  "2025-02-01": "OPEN",
   "2025-02-02": "WEEKEND",
   "2025-02-03": "OPEN",
   "2025-02-04": "OPEN",
@@ -298,7 +298,7 @@
   "2025-10-18": "WEEKEND",
   "2025-10-19": "WEEKEND",
   "2025-10-20": "OPEN",
-  "2025-10-21": "HOLIDAY",
+  "2025-10-21": "OPEN",
   "2025-10-22": "HOLIDAY",
   "2025-10-23": "OPEN",
   "2025-10-24": "OPEN",
@@ -737,6 +737,146 @@
   "2026-12-31": "OPEN"
  },
  "special": {
+  "2025-02-01": {
+   "id": "NSE-BUDGET-2025",
+   "valid_from": "2025-02-01",
+   "valid_to": "2025-02-01",
+   "verified_on": "2026-11-05",
+   "sources": [
+    "https://nsearchives.nseindia.com/content/circulars/CMTR65729.pdf",
+    "https://nsearchives.nseindia.com/content/circulars/FAOP65730.pdf"
+   ],
+   "circulars": [
+    "NSE/CMTR/65729",
+    "NSE/FAOP/65730"
+   ],
+   "index_option_expiry_instant": "15:30",
+   "segments": {
+    "CM_CAS": {
+     "continuous": [
+      "09:15",
+      "15:30"
+     ],
+     "preopen": [
+      "09:00",
+      "09:15"
+     ],
+     "postclose": [
+      "15:40",
+      "16:00"
+     ],
+     "trade_modification_end": "16:15",
+     "close_method": "VWAP_LAST_30_MIN",
+     "official_close_known_at": "15:30"
+    },
+    "CM_NONCAS": {
+     "continuous": [
+      "09:15",
+      "15:30"
+     ],
+     "preopen": [
+      "09:00",
+      "09:15"
+     ],
+     "postclose": [
+      "15:40",
+      "16:00"
+     ],
+     "trade_modification_end": "16:15",
+     "close_method": "VWAP_LAST_30_MIN",
+     "official_close_known_at": "15:30"
+    },
+    "FO": {
+     "continuous": [
+      "09:15",
+      "15:30"
+     ],
+     "trade_modification_end": "16:15",
+     "close_method": "VWAP_LAST_30_MIN",
+     "official_close_known_at": "15:30"
+    },
+    "INDEX": {
+     "continuous": [
+      "09:15",
+      "15:30"
+     ],
+     "close_method": "INDEX_FROM_CONSTITUENT_CLOSES",
+     "official_close_known_at": "15:30"
+    }
+   },
+   "special": true,
+   "name": "Union Budget live trading session",
+   "session_span": [
+    "09:00",
+    "16:15"
+   ]
+  },
+  "2025-10-21": {
+   "id": "NSE-MUHURAT-2025",
+   "valid_from": "2025-10-21",
+   "valid_to": "2025-10-21",
+   "verified_on": "2026-11-05",
+   "sources": [
+    "https://nsearchives.nseindia.com/content/circulars/CMTR70319.pdf",
+    "https://nsearchives.nseindia.com/content/circulars/FAOP70320.pdf"
+   ],
+   "circulars": [
+    "NSE/CMTR/70319",
+    "NSE/FAOP/70320"
+   ],
+   "index_option_expiry_instant": "14:45",
+   "segments": {
+    "CM_CAS": {
+     "continuous": [
+      "13:45",
+      "14:45"
+     ],
+     "preopen": [
+      "13:30",
+      "13:45"
+     ],
+     "postclose": [
+      "14:55",
+      "15:05"
+     ],
+     "trade_modification_end": "15:15"
+    },
+    "CM_NONCAS": {
+     "continuous": [
+      "13:45",
+      "14:45"
+     ],
+     "preopen": [
+      "13:30",
+      "13:45"
+     ],
+     "postclose": [
+      "14:55",
+      "15:05"
+     ],
+     "trade_modification_end": "15:15"
+    },
+    "FO": {
+     "continuous": [
+      "13:45",
+      "14:45"
+     ],
+     "trade_modification_end": "14:55"
+    },
+    "INDEX": {
+     "continuous": [
+      "13:45",
+      "14:45"
+     ]
+    }
+   },
+   "special": true,
+   "name": "Diwali Muhurat trading",
+   "session_span": [
+    "13:30",
+    "15:15"
+   ]
+  },
   "2026-02-01": {
    "id": "NSE-BUDGET-2026",
    "valid_from": "2026-02-01",

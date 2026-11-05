@@ -46,8 +46,9 @@ from ideas.ideas.pacing import LimiterDeadline, RateLimiter, next_bar_close, sec
 from ideas.ideas.stop_watch import STOP_CROSSED, STOP_CLEAR, STOP_STALE, STOP_UNAVAILABLE, stop_quote_state
 from ideas.ideas.entries import IDEA_ENTRY_EVENTS, label_late_entries, log_late_entries, max_entry_age_s
 from ideas.ideas.ranking import bias_level_distance, equity_shortfall
-from ideas.ideas.staged import (choose_staged_contract, find_breakout_at, find_watch, first_stage,  # noqa: F401
-                                       index_levels, is_index_symbol, simulate_staged, special_session_skip,
+from ideas.ideas.staged import (approach_spot, choose_staged_contract, find_breakout_at, find_watch,  # noqa: F401
+                                       first_stage, index_levels, is_index_symbol, simulate_staged,
+                                       special_session_skip,
                                        NO_LIQUID_STRIKE, QUOTE_PENDING, QUOTE_PENDING_TEXT, StrikeLiquidity,
                                        watch_near_miss)
 from ideas.ideas.series import IST, Bar
@@ -427,7 +428,7 @@ class IdeasService:
 
     def params(self) -> dict:
         """config/ideas.yaml (load_params). T-1568/T-1719: called on the event loop by every pass and signal; load_params
-        parses the YAML once per content (config_cache.parse_yaml, T-1669) and hands each caller its own deep copy, so
+        parses the YAML once per content (config_cache.parse_yaml, T-1669) and hands each caller its own copy, so
         an edit applies on the next call without a restart. T-2430: the owner's live switches (option_bars_source,
         option_bars_lease_picks; ideas.runtime_switches) are laid over the file's values."""
         return runtime_switches.apply(load_params())
@@ -912,9 +913,8 @@ class IdeasService:
         whole day (stored ideas this pass did not re-simulate join as read-only context), exactly as when every pass
         re-simulated everything, so a partial pass cannot hand out a slot twice. Only the fresh ideas are saved."""
         open_ids = _EXITS_ONLY.get()   # G7 #21: an exits-only pass saves the exits of open ideas only
-        fresh_slow, fresh_staged = exits_only(fresh_slow, open_ids), exits_only(fresh_staged, open_ids)
-        fresh = fresh_slow + fresh_staged
-        if not fresh:
+        fresh_slow = exits_only(fresh_slow, open_ids)
+        if not fresh_slow + fresh_staged:
             return 0
         async with self.save_lock:
             today = now.astimezone(IST).date()
@@ -925,6 +925,13 @@ class IdeasService:
             # already replaced one and withdrew it again on every disagreement.
             if any(i.get("status") == WITHDRAWN for i in stored):
                 fresh_staged = await asyncio.to_thread(self.store.resolve_successors, fresh_staged)
+            # T-2402 late TIME_EXIT (live 3-4 Nov: all 12 'levels corrected' replacements still ACTIVE at 15:15 got
+            # their plan exit only from the 16:00 sweep, 0 of 77 other staged ideas): the exits-only filter keeps the
+            # STORED open ids, but a replacement's derivation carries its withdrawn original's id until the successor
+            # walk above re-keys it, so filtering before the walk dropped every closing-auction exit of a replacement
+            fresh_staged = exits_only(fresh_staged, open_ids)
+            if not fresh_slow + fresh_staged:
+                return 0
             # T-1491: events stored before the bar-time key keep their stored ids, so the budget, the silencing and
             # the backtest gate below see them as stored (save_ideas does the same; this keeps their ids in step)
             fresh_staged = await asyncio.to_thread(self.store.adopt_stored, fresh_staged)
@@ -977,6 +984,9 @@ class IdeasService:
             # T-2689: every new entry carries which way NIFTY is going now (slope, side of its average, 5-min swing
             # structure); against it, or unknown, the store keeps the card as information only (fails closed)
             self._stamp_market_now(fresh, known, detected, params)
+            # T-2642 (mandate Part 4.1-4.2): every new entry carries its confirmation block (one vote per independent
+            # indicator group); a trend that contradicts it keeps it Watch only (desk_action), the rest is information
+            await asyncio.to_thread(self._stamp_confirmation, fresh, known, detected, params)
             chase_limit = (risk_gate.load_config()[0].get("entry") or {}).get("max_premium_chase_percent")
             self.last_late = label_late_entries(fresh, known, detected, self.tuning.latency_target_s,
                                                 max_entry_age_s(params), self._live_price,
@@ -1007,6 +1017,70 @@ class IdeasService:
         start = shared.session.fetch_start(detected.astimezone(IST).date())
         bars = self.cache.bars(NIFTY_TARGET.token, "1m", start) if cfg is not None else []
         market_now.stamp(fresh, known, bars, cfg, unreadable)
+
+    def _stamp_confirmation(self, fresh: list[Idea], known: set, detected: datetime, params: dict) -> None:
+        """T-2642: stamp ideas/ideas/confirmation on this pass's new entry events from what this process already holds:
+        the underlying's 5-minute bars (slow pass) and today's 1-minute bars (fast pass) in the bar cache, the previous
+        session's levels already loaded (_prev), the contract's last live quote (liquidity), India VIX's stored daily
+        closes (one read per call) and risk.yaml option_quality. No Kite request. An unreadable config/confirmation.yaml
+        stamps every new entry as not checked: held (fails closed)."""
+        from ideas.ideas import confirmation, direction_arbiter, options, vix_context
+        try:
+            cfg, why = confirmation.settings(), None
+        except (OSError, KeyError, TypeError, ValueError) as exc:
+            cfg, why = None, f"config/confirmation.yaml could not be read ({type(exc).__name__})"
+        if cfg is None and why is None:
+            return
+        if not any(e.type in confirmation.ENTRY_EVENTS and e.event_id not in known for i in fresh for e in i.events):
+            return
+        tokens = dict((getattr(self, "_catalogue_memo", None) or (None, ({}, {})))[1][0])
+        try:
+            tokens.update({t.symbol: t.token for t in index_targets(params.get("staged"))[0]})
+        except Exception:  # noqa: BLE001 - instruments.yaml unreadable: NIFTY 50 only
+            _log.warning("confirmation_index_targets_unreadable", exc_info=True)
+        tokens.setdefault(NIFTY_TARGET.symbol, NIFTY_TARGET.token)
+        try:
+            vix = vix_context.vix_context(self.store.daily_bars(vix_context.DAILY_KEY), detected)
+        except Exception as exc:  # noqa: BLE001 - VIX is one reading of the volatility group: no data, never a stop
+            vix = {"state": "UNAVAILABLE", "reason": f"India VIX not read ({type(exc).__name__})"}
+        limits = (risk_gate.load_config()[0].get("option_quality") or {}) if cfg is not None else {}
+        rate = (params.get("options") or {}).get("risk_free_rate")
+        try:
+            age_limit = quote_max_age_seconds()
+        except QuoteAgeNotConfigured:
+            age_limit = None
+        minutes = f"{cfg['bar_minutes']}m" if cfg is not None else "5m"
+
+        def quote_of(idea: Idea) -> tuple[dict | None, str | None, float | None]:
+            symbol = str((idea.contract or {}).get("tradingsymbol") or "").upper()
+            if idea.kind != "OPTION" or not symbol:
+                return None, None, None
+            entry = liquidity.CACHE.get(liquidity._live_key(symbol))
+            raw = entry[1] if entry and isinstance(entry[1], dict) else None
+            if raw is None:
+                return None, None, None
+            try:
+                age = (detected - datetime.fromisoformat(str(raw.get("timestamp")).replace("Z", "+00:00"))).total_seconds()
+            except (TypeError, ValueError):
+                return None, None, None
+            if age_limit is None or age > age_limit:
+                return None, "stale", max(age, 0.0)
+            chain = liquidity.chain_from_contract_quote(raw, str((idea.contract or {}).get("underlying") or idea.symbol))
+            return liquidity.build_quote(chain, idea.contract, limits, detected), "fresh", max(age, 0.0)
+
+        def inputs_for(idea: Idea, event: IdeaEvent) -> confirmation.Inputs:
+            day = event.at.astimezone(IST).date()
+            token = tokens.get(idea.symbol)
+            history = self.cache.bars(token, minutes, five_minute_start(day)) if token else []
+            session = self.cache.bars(token, "1m", shared.session.fetch_start(day)) if token else []
+            quote, state, age = quote_of(idea)
+            return confirmation.Inputs(
+                direction=direction_arbiter.direction(idea.kind, idea.side, idea.contract), at=event.at,
+                bars=confirmation.merge_bars(history, session, event.at, cfg["bar_minutes"], cfg["history_bars"]),
+                prev=self._prev.get((idea.symbol, day)), kind=idea.kind, contract=idea.contract, quote=quote,
+                quote_state=state, quote_age_s=age, vix=vix, rate=rate if isinstance(rate, (int, float)) else None,
+                sessions_to_expiry=options.sessions_to_expiry)
+        confirmation.stamp(fresh, known, cfg, inputs_for, why)
 
     def _live_price(self, idea: Idea) -> float | None:
         """T-1339: the live price a 'missed' row quotes, read from what this process already holds (no request): an
@@ -2116,6 +2190,7 @@ class IdeasService:
             await self._prefetch_profiles(batch, ready, today, session_start, at, urgent, lane_deadline, params)
             plans = []
             near_misses: list[tuple[str, dict]] = []
+            notice_only: dict[str, set[str]] = defaultdict(set)   # T-2402: APPROACHING-only sides of this chunk
             for (symbol, token, root), ok in zip(batch, ready):
                 if not ok:
                     counts["skipped"] += 1
@@ -2137,6 +2212,9 @@ class IdeasService:
                         # T-361: the same causal, closed-bucket first stage as simulate_staged (never a forming bucket)
                         setup, signal = first_stage(symbol, prev, bars, side, params["staged"], at, profile)
                         spot = setup.spot_at_watch if setup else signal[1] if signal else None
+                        if spot is None and (spot := approach_spot(symbol, prev, bars, side, params["staged"], at,
+                                                                   approached)) is not None:
+                            notice_only[symbol].add(side)   # T-2402: probe its strike; no option bars needed
                         if spot is not None:
                             spots.append((side, spot))
                         if live and symbol in index_syms:   # T-2040: which watch condition held this side back
@@ -2160,7 +2238,8 @@ class IdeasService:
                         pick = choose_staged_contract(contracts.get(root, []), spot, side, today, prev.atr,
                                                       params["staged"], symbol in index_syms, strike_liq.get(root))
                         if pick is not None:
-                            picks.append(pick)
+                            if side not in notice_only[symbol]:   # an APPROACHING-only idea reads no premium bars
+                                picks.append(pick)
                         elif (coming := quote_pending_strike(strike_liq.get(root), contracts.get(root), side)):
                             pending[symbol] = target_of[symbol]   # T-2402: the lane's second look works it again
                             pending_quotes.add(coming)

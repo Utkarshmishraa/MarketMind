@@ -123,10 +123,36 @@ def test_only_the_api_mounts_the_user_strategy_router_and_nothing_imports_user_m
         except (SyntaxError, UnicodeDecodeError):
             continue
         hit = sorted(i for i in imps if any(i == u or i.startswith(u + ".") for u in USER_MODULES))
-        if hit and not (name == MOUNT and hit == ["ideas.user_strategies_router",
-                                                  "ideas.user_strategies_router.build_router"]):
+        research = name in RESEARCH_READERS and all(i.startswith(("strategy_lab.user_spec", "strategy_lab.user_replay"))
+                                                    for i in hit)
+        if hit and not research and not (name == MOUNT and hit == ["ideas.user_strategies_router",
+                                                                   "ideas.user_strategies_router.build_router"]):
             offenders.append(f"{name}: {hit}")
     assert not offenders, "only ideas/api.py may import a user-strategy module:\n" + "\n".join(offenders)
+
+
+# Exception (reasoned, for the owner's review; the lead tickets it): offline research tools that replay a CLOSED
+# user-strategy spec with the one rule replay (strategy_lab.user_replay.evaluate) instead of a second engine. They may
+# import only user_spec / user_replay (never the store or the router), and nothing may import them (CLI tools only).
+RESEARCH_READERS = {
+    "backtest.tools.ema_cross_study": "owner request 4 Nov 2026: EMA 9/20 vs 9/21 crossover study on the user-strategy "
+                                      "replay (no new engine); research only, run offline in a throwaway container",
+}
+
+
+def test_research_readers_of_user_modules_are_leaves():
+    importers = []
+    for path in sorted(MIA.rglob("*.py")):
+        rel = path.relative_to(MIA)
+        if "tests" in rel.parts or "node_modules" in rel.parts or rel.parts[0] in ("web", "docs"):
+            continue
+        name = ".".join(rel.with_suffix("").parts).removesuffix(".__init__")
+        try:
+            imps = _imports(name, path)
+        except (SyntaxError, UnicodeDecodeError):
+            continue
+        importers += [f"{name} -> {r}" for r in RESEARCH_READERS if any(i == r or i.startswith(r + ".") for i in imps)]
+    assert not importers, "a research reader of the user-strategy modules must stay a CLI leaf:\n" + "\n".join(importers)
 
 
 def test_only_the_user_store_names_the_user_database():

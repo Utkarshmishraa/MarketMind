@@ -114,6 +114,8 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `paper_replay` | `ideas.paper_replay` | close + 30 min | trading days | each | 5 min | - |
 | `family_ladder` | `ideas.family_ladder` | close + 30 min | trading days | latest | 5 min | - |
 | `alert_review` | `ideas.alert_review` | close + 30 min | trading days | each | 5 min | - |
+| `outcome_records` | `ideas.outcome_records` | close + 30 min | trading days | each | 5 min | - |
+| `tomorrow_watchlist` | `ideas.tomorrow_watchlist` | close + 30 min | trading days | latest | 5 min | - |
 | `knowledge_refresh` | `jobs.aiad_intake` | close + 30 min | trading days | latest | 15 min | - |
 | `news_summaries` | `jobs.aiad_intake` | close + 30 min | trading days | latest | 15 min | - |
 | `budget_report` | `ideas.budget_report` | close + 30 min | trading days | each | 5 min | - |
@@ -127,6 +129,7 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `forward_paper_trial` | `backtest.tools.forward_paper_trial` | close + 30 min | trading days | each | 60 min | - |
 | `sandbox_candidates` | `backtest.sandbox.candidates` | close + 30 min | trading days | latest | 150 min | - |
 | `user_strategies_replay` | `strategy_lab.user_replay` | close + 30 min | trading days | latest | 40 min | - |
+| `research_loop` | `ideas.research_loop` | close + 30 min | trading days | latest | 165 min | - |
 | `chain_summary` | `jobs.chain` | close + 30 min | trading days | latest | 2 min | - |
 <!-- /batches-table -->
 

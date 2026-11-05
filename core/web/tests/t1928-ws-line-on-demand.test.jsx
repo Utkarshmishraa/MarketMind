@@ -19,7 +19,7 @@ vi.mock('../lib/get-json.js', () => ({getJson: async (url) => {
 vi.mock('next/navigation', () => ({usePathname: () => '/dashboard', useRouter: () => ({push: () => {}})}));
 vi.mock('next/link', () => ({default: ({href, prefetch, children, ...rest}) => <a href={href} {...rest}>{children}</a>}));   // eslint-disable-line no-unused-vars
 
-let createRoot, QueryClient, QueryClientProvider, useShellStatus, MarketPanel;
+let createRoot, QueryClient, QueryClientProvider, useShellStatus, StatusChips;
 beforeAll(async () => {
   vi.useFakeTimers({now: NOW, toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout']});
   installMiniDom();
@@ -31,7 +31,7 @@ beforeAll(async () => {
   ({createRoot} = await import('react-dom/client'));
   ({QueryClient, QueryClientProvider} = await import('@tanstack/react-query'));
   ({useShellStatus} = await import('../lib/use-shell-status.js'));
-  ({default: MarketPanel} = await import('../components/shell/MarketPanel.jsx'));
+  ({default: StatusChips} = await import('../components/shell/StatusChips.jsx'));   // owner 4 Nov 2026: the chips' details
   await import('../components/shell/MarketWhy.jsx');   // T-2524: the details' lazy code, here before the fake clock runs
 });
 afterAll(() => { vi.useRealTimers(); delete globalThis.IS_REACT_ACT_ENVIRONMENT; });
@@ -39,10 +39,10 @@ afterAll(() => { vi.useRealTimers(); delete globalThis.IS_REACT_ACT_ENVIRONMENT;
 const flush = ms => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const streamReads = () => reads.filter(u => u.endsWith('/api/shell/stream')).length;
 
-/** The shell's status hook feeding the Market panel, as Shell.jsx wires them (`learn` = the details are shown). */
+/** The shell's status hook feeding the header's status chips, as Shell.jsx wires them (`learn` = the details are shown). */
 function Strip({learn}) {
   const status = useShellStatus();
-  return <MarketPanel status={status} now={Date.now()} risk={null} learn={learn} />;
+  return <StatusChips status={status} now={Date.now()} risk={null} learn={learn} />;
 }
 
 describe('T-1928: the shell reads the WS line only while the panel details show it', () => {

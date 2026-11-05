@@ -44,10 +44,6 @@ SPEC_7_6 = {
                         "producer": "host watchdog service-alerts.json -> alerts/ops_facts.report_from_watchdog (monitor worker)"},
     "plan_exit_overdue": {"kinds": ("PLAN_EXIT_OVERDUE",),
                           "producer": "monitor worker pass (ideas/monitor.report_overdue) -> service.report_plan_exit_overdue_in"},
-    # T-2435 (owner 30 Oct: "both me and system is aware of it"): not a MASTER-SPEC 7.6 row; one alert per level (entry,
-    # stop, each target) and outside call on the owner's watchlist. An OUTSIDE CALL: never a MarketMind idea
-    "outside_call_level": {"kinds": ("OUTSIDE_CALL_LEVEL",),
-                           "producer": "monitor worker pass (ideas/monitor._report_outside, outside_watchlist.report_levels_in) -> service.report_in"},
 }
 
 

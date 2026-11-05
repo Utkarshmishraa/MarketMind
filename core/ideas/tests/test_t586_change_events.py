@@ -15,7 +15,7 @@ from datetime import date, datetime, time as dtime
 
 import httpx
 
-from shared.observability.service_token import LOOPBACK_WRITE_HEADER, service_headers
+from shared.observability.service_token import service_headers
 import pytest
 
 from ideas import events as change_events
@@ -234,22 +234,6 @@ def test_creating_an_idea_emits_new_idea_within_one_second(server):
         assert ident == f"{data['epoch']}-{data['seq']}" and data["schema"] == 1 and data["status"] == "ACTIVE"
         # The idea's inbox item is announced in the same commit.
         reader.next(lambda f: f[1] == "change" and f[3]["type"] == "inbox_changed")
-    finally:
-        reader.close()
-
-def test_an_inbox_decision_emits_inbox_changed(server):
-    app, base = server
-    store = app.state.ideas_service.store
-    store.inbox.accept(event_id="t586-inbox-1", source="IDEAS", category="STOCK_IDEA", title="SIMULATED",
-                       message="SIMULATED idea for T-586", payload={"idea_id": "t586-x", "kind": "EQUITY"})
-    reader = _Reader(_url(base))
-    try:
-        response = httpx.post(f"{base}/api/ideas/inbox/t586-inbox-1/reject", json={"note": "test"}, timeout=10,
-                              headers={**service_headers(), LOOPBACK_WRITE_HEADER: "1"})   # T-1190: a write needs the service token
-        assert response.status_code == 200, response.text
-        _, _, _, data = reader.next(lambda f: f[1] == "change" and f[3]["type"] == "inbox_changed"
-                                    and f[3]["ids"] == ["t586-inbox-1"])
-        assert data["status"] == "REJECTED"
     finally:
         reader.close()
 

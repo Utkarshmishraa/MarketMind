@@ -280,7 +280,7 @@ def test_index_intraday_cells_are_reported_not_testable_instead_of_zero_rows(mon
     session = date(2026, 10, 5)
     bars = _bars(session, 0)                                       # Kite index candles: volume 0
     daily = [Bar(datetime(2026, 9, 1, 9, 15, tzinfo=IST) + timedelta(days=k), 24900, 25000, 24800, 24950, 0)
-             for k in range(30)]
+             for k in range(31)]   # to 1 Oct, the previous session of 5 Oct (2 Oct a holiday; T-2797)
 
     class Cache:
         def bars(self, interval, symbol):

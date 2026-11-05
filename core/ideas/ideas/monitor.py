@@ -1272,10 +1272,16 @@ def _alert_load(store, cfg: dict, alerts: list[dict], lifecycle: list[dict], now
         alert["tier"] = alert_budget.tier_of(alert, acfg)
     select = reads.select if reads is not None else store.inbox.select
     scan, statuses = acfg["stats_scan_limit"], [PENDING, "APPROVED", "REJECTED", LAPSED]
-    rows = select(statuses=[ALERT_ONLY], oldest_first=False, limit=scan)
-    rows = rows + select(statuses=statuses, categories=["TRADE"], oldest_first=False, limit=scan)
+    # T-2790 (live 4 Nov: build.finish.alert_stats 0.39 s mean): the statistics count today's alerts only, but each
+    # build read the newest stats_scan_limit rows of EVERY day per source (3,877 rows on the 4 Nov copy, 541 of them
+    # today's) and the inbox changes on nearly every build, so the reuse memo rarely held. The reads now start at
+    # held_floor(today) (T-1736's one floor of an IST day's stored times): every row of today sorts at or after it, so
+    # compute_stats (today's rows only) counts the same rows.
+    since = held_floor(now.astimezone(IST).date())
+    rows = select(statuses=[ALERT_ONLY], oldest_first=False, limit=scan, not_before=since)
+    rows = rows + select(statuses=statuses, categories=["TRADE"], oldest_first=False, limit=scan, not_before=since)
     rows += [i for i in select(statuses=statuses, categories=cfg["queue_categories"],
-                               oldest_first=False, limit=scan) if queue_kind(i, cfg) == "lifecycle"]
+                               oldest_first=False, limit=scan, not_before=since) if queue_kind(i, cfg) == "lifecycle"]
     seen: dict[str, dict] = {}
     for row in rows + lifecycle:
         if row.get("event_at") or row.get("received_at"):
@@ -1382,23 +1388,17 @@ async def _exit_values(state: dict, quotes, now: datetime, watch: bool = False) 
     cards = [(item, c) for item, c in cards if isinstance(c, dict) and c.get("tradingsymbol")
              and (item.get("payload") or {}).get("idea_id")]
     state["liquidity_watch"] = []
-    # T-2435: the open outside-call watchlist contracts (worker pass only, capped by alerts.yaml outside_watchlist) ride
-    # the SAME batched read: no other quote request
-    outside = state.get("outside_contracts") or [] if watch else []
-    if not rows and not (watch and cards) and not outside:
+    if not rows and not (watch and cards):
         return
     contracts = [{"tradingsymbol": str(r["tradingsymbol"]).upper(), "instrument_token": r.get("instrument_token"),
                   "lot_size": r.get("lot_size"), "strike": r.get("strike"),
                   "option_type": r.get("option_type")} for r in rows]
     contracts += [c for _, c in cards]
-    contracts += outside
     try:
         answers = await quotes(contracts)
         failed = None
     except Exception as exc:  # noqa: BLE001 - every row then says why (labelled LTP fallback)
         answers, failed = {}, f"option quote read failed ({type(exc).__name__})"
-    if outside:
-        state["outside_answers"] = {c["tradingsymbol"]: (answers or {}).get(c["tradingsymbol"]) for c in outside}
     limits = option_quality()
     missing = failed or "no live quote came back for this contract in this read"
     for row in rows:
@@ -1517,29 +1517,16 @@ def _proven_types(store) -> dict:
     except Exception:  # noqa: BLE001 - unreadable rules: every entry card is held (card_annotation.mark_readiness)
         _log.warning("card_readiness_rules_unreadable", exc_info=True)
         cfg = None
-    return card_readiness.proven_types(card_readiness.type_records(getattr(store, "database_path", None)), cfg)
-
-
-def _outside_items(store, rows, now: datetime) -> list[dict]:
-    """T-2435: the open outside-call watchlist (ideas/outside_watchlist.py) of the store's trading database;
-    [] when unreadable (logged; ideas and positions are never affected)."""
-    from ideas import outside_watchlist
+    records = card_readiness.type_records(getattr(store, "database_path", None))
+    out = card_readiness.proven_types(records, cfg)
+    # T-2642 Part 8: every idea type's lifecycle stage for the card's evidence ("Paper testing: 23 of 30 ideas, ...")
     try:
-        return outside_watchlist.open_items(store.database_path, rows, now.astimezone(IST).date())["items"]
-    except Exception:  # noqa: BLE001 - retried on the next pass
-        _log.warning("outside_watchlist_read_failed", exc_info=True)
-        return []
-
-
-def _report_outside(store, state: dict, now: datetime) -> None:
-    """T-2435: the watchlist's level alerts reported to the one alert service (worker pass only, never a GET)."""
-    from ideas import outside_watchlist
-    try:
-        with store.connect() as conn:
-            outside_watchlist.report_levels_in(conn, state.get("outside_items") or [], state.get("outside_answers") or {},
-                                               now, getattr(store, "change_bus", None))
-    except Exception:  # noqa: BLE001 - retried on the next pass (a level alerts once: the service keeps its ref)
-        _log.warning("outside_watchlist_report_failed", exc_info=True)
+        from ideas.ideas import type_lifecycle
+        out["stages"] = type_lifecycle.desk_stages(records, cfg)
+    except Exception:  # noqa: BLE001 - information only: no stage line, the proven line above is unchanged
+        _log.warning("idea_type_stages_unreadable", exc_info=True)
+        out["stages"] = {}
+    return out
 
 
 def _report_liquidity(store, subjects: list[dict] | None, now: datetime) -> None:
@@ -1596,11 +1583,6 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
                                     persist_early_exit, writes)
     if writes and getattr(store, "mode", "LIVE") == "LIVE":   # T-1187: the worker pass only, never a GET
         await asyncio.to_thread(report_monitoring, store, state, tracker_reason, now)
-    live_pass = writes and getattr(store, "mode", "LIVE") == "LIVE"
-    if quotes is not None and live_pass:   # T-2435: the outside-call watchlist contracts join the pass's one quote read
-        state["outside_items"] = await asyncio.to_thread(_outside_items, store, rows, now)
-        from ideas import outside_watchlist
-        state["outside_contracts"] = outside_watchlist.quote_contracts(state["outside_items"])
     if quotes is not None:
         t = stage_timing.clock()
         try:
@@ -1610,8 +1592,6 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
         if writes and getattr(store, "mode", "LIVE") == "LIVE":   # T-1335: the worker pass only, never a GET
             await asyncio.to_thread(stage_timing.timed, "build.liquidity_watch", _report_liquidity, store,
                                     state.get("liquidity_watch"), now)
-            if state.get("outside_items"):   # T-2435: one alert per level and outside call, in session only
-                await asyncio.to_thread(_report_outside, store, state, now)
     if writes and getattr(store, "mode", "LIVE") == "LIVE":   # T-1345: the worker pass only, never a GET (T-442)
         await asyncio.to_thread(stage_timing.timed, "build.alert_snapshots", record_shown_cards, store, state, cfg, now)
     state["writes"] = writes   # T-2111: only the worker pass reports a TAKE transition to the alert service

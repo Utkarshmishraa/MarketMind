@@ -35,6 +35,89 @@ def _num(value) -> float | None:
     return number if number == number and abs(number) != float("inf") else None
 
 
+def event_level(payload: dict) -> float | None:
+    """Owner 5 Nov 2026 (NIFTY NOV 23450 CE: "Target 1 hit 585.05" beside a table Target 1 of 576.65, "Trail moved
+    656.00" for a stop moved to 594.30): the LEVEL a stored event is about, never the price that traded. TARGET_n_HIT ->
+    the target reached; TRAIL_MOVED -> the stop moved to; a stop hit -> the stop hit. Events stored before the `level`
+    key read it from what they did record (the rule targets at the time, new_stop / current_stop, the trail detail);
+    an own-plan event without it, or any other type, -> None (never a guess)."""
+    kind = str(payload.get("event_type") or "")
+    level = _num(payload.get("level"))
+    if level is not None:
+        return level
+    mine = payload.get("plan_basis") == "USER_PLAN"
+    if kind.startswith("TARGET_") and kind.endswith("_HIT") and not mine:
+        try:
+            n = int(kind.split("_")[1])
+        except ValueError:
+            return None
+        targets = (payload.get("levels") or {}).get("targets") or []
+        return _num(targets[n - 1]) if 0 < n <= len(targets) else None
+    if kind == "TRAIL_MOVED":
+        return _num(payload.get("new_stop")) if payload.get("new_stop") is not None else _num(payload.get("current_stop"))
+    if kind in STOP_HIT_KINDS and not mine and payload.get("stop_source") in (None, "MIA_RULE"):
+        trail = (payload.get("detail") or {}).get("trail") or {}
+        return _num(trail.get("stop")) if trail.get("stop") is not None else _num(payload.get("current_stop"))
+    return None
+
+
+OPENED = "PERSONAL_OPENED"
+
+
+def opened_text(pos: dict, exits_today: int | None) -> str:
+    """T-2794 (live 3 Nov 13:53, NIFTY NOV 23450 CE: "BUY 65 at avg 484.025" while the fill was 519.60): the opened
+    event's sentence states only an entry it knows. With today's fills leg the average is the fills' own. Without one,
+    Kite's net ``average_price`` is the DAY's buy average, so after a lot of the same contract was closed earlier that
+    day it blends the closed lot in ((448.45 + 519.60) / 2 = 484.025): it is then said as a blend, never as the entry."""
+    qty = abs(pos.get("quantity") or 0)
+    head = f"{pos['tradingsymbol']} {pos.get('side')} {qty}"
+    avg = _num(pos.get("avg_price"))
+    if pos.get("avg_basis") != "KITE_NET_AVERAGE":
+        return f"{head} at an average {avg} (your fills) is now tracked."
+    if exits_today:
+        return (f"{head} is now tracked; its entry is not known yet: Kite's day average {avg} blends the {exits_today} "
+                "closed earlier today in this contract (your fills give the entry).")
+    return f"{head} at Kite's average {avg} is now tracked."
+
+
+def opened_event_view(payload: dict, view: dict) -> dict:
+    """T-2794: the served fields of a PERSONAL_OPENED event, said with the entry the rest of the page uses (the record's
+    average now, ``view['avg_price']``): ``entry`` and a ``message`` "Opened 3 Nov 13:53 · BUY 65 · traded ₹514.80 when
+    first seen; average now ₹519.60". The stored ``price`` is the last traded price when the Tracker first saw the
+    position (never a fill); an average first recorded that differs from today's is named for what it was (Kite's day
+    average at that read). The stored payload is never rewritten (evidence)."""
+    at = datetime.fromisoformat(str(payload.get("event_timestamp")).replace("Z", "+00:00")).astimezone(IST)
+    entry, first = _num(view.get("avg_price")), _num(payload.get("avg_price"))
+    seen = _num(payload.get("price"))
+    qty = abs(payload.get("quantity") or view.get("quantity") or 0)
+    parts = [f"Opened {at.day} {at:%b %H:%M}", f"{payload.get('side') or view.get('side')} {qty}"]
+    said = [f"traded ₹{seen:,.2f} when first seen"] if seen is not None else []
+    said.append(f"average now ₹{entry:,.2f}" if entry is not None else "average not known")
+    text = f"{' · '.join(parts)} · {'; '.join(said)}"
+    if first is not None and entry is not None and abs(first - entry) > 1e-6:
+        text += (f" (the {first:g} recorded when first seen was Kite's day average at that read, which blends any lot "
+                 "of this contract closed earlier that day)")
+    return {"entry": entry, "side": payload.get("side") or view.get("side"), "quantity": qty, "message": f"{text}."}
+
+
+def recorded_hits(events: list | None) -> dict:
+    """The rule-level hits recorded on a leg, from its events (view rows {type, at, level, traded}): the highest target
+    number reached with each hit, and the stop hit (the first one). The verdict and the Targets & stop table read this,
+    so a level that was reached and left is never shown as still to come."""
+    targets, stop = {}, None
+    for e in events or []:
+        kind = str((e or {}).get("type") or "")
+        if kind.startswith("TARGET_") and kind.endswith("_HIT"):
+            try:
+                n = int(kind.split("_")[1])
+            except ValueError:
+                continue
+            targets.setdefault(n, {"n": n, "at": e.get("at"), "level": e.get("level"), "traded": e.get("traded")})
+        elif kind in STOP_HIT_KINDS and stop is None:
+            stop = {"type": kind, "at": e.get("at"), "level": e.get("level"), "traded": e.get("traded")}
+    return {"targets_hit": max(targets, default=0), "targets": [targets[n] for n in sorted(targets)], "stop": stop}
+
+
 def lots_of(quantity, lot_size, fallback=None):
     """Lots = |quantity| / lot_size of THIS record (a closed leg's quantity is the leg's opened quantity). The server's
     `lots` is the live net quantity of the row last read, so a leg scaled out to 1 lot before its last exit kept
@@ -88,6 +171,12 @@ def _fmt_rupees(value: float | None, signed: bool = True) -> str:
     return f"{sign}₹{_indian(abs(value))}"
 
 
+def _hit_time(at) -> str:
+    """'Wed 10:17' (IST) for an event time, as the row chip says it; '' when unknown."""
+    parsed = _parse(at) if at else None
+    return parsed.astimezone(IST).strftime("%a %H:%M") if parsed else ""
+
+
 def verdict_for(p: dict) -> dict | None:
     """THE verdict (R-083, T-253): HOLD / BOOK / EXIT from the stop, its trail and the targets ONLY, one
     implementation, server side; the clients render it and compute nothing. No TIGHTEN, no limit stop.
@@ -118,12 +207,23 @@ def verdict_for(p: dict) -> dict | None:
     force_stop = _num(force.get("stop"))
     active = force_stop if force_stop is not None else rule_active
     source = force.get("source") if force_stop is not None else "MIA_RULE"
+    kind = (("the trailing stop" if trail is not None and active == trail else "the stop") if source == "MIA_RULE"
+            else STOP_SOURCE_LABEL.get(source, "the stop"))
     if s * (ltp - active) <= 0:
-        kind = (("the trailing stop" if trail is not None and active == trail else "the stop") if source == "MIA_RULE"
-                else STOP_SOURCE_LABEL.get(source, "the stop"))
         return {"action": "EXIT", "tone": "bad", "stop": active, "advised_stop": None, "reason": "STOP",
                 "headline": f"Exit — LTP {_fmt_price(ltp)} is at or through {kind} {_fmt_price(active)}"}
-    reached = sum(1 for t in targets if s * (ltp - t) >= 0)
+    hits = recorded_hits(p.get("events"))
+    hit = hits["stop"]
+    if hit and _num(hit.get("level")) is not None and abs(_num(hit["level"]) - active) < 1e-6:
+        # owner 5 Nov 2026 (chip "Trailing stop hit · Wed 10:17" beside "T1 reached · next T2" for a leg whose T2 and
+        # trailing stop were both recorded): the stop in force WAS hit; the price coming back does not undo that
+        when = _hit_time(hit.get("at"))
+        traded = f" (traded {_fmt_price(_num(hit.get('traded')))})" if _num(hit.get("traded")) is not None else ""
+        return {"action": "EXIT", "tone": "bad", "stop": active, "advised_stop": None, "reason": "STOP_HIT_RECORDED",
+                "hit_at": hit.get("at"),
+                "headline": f"Exit — {kind} {_fmt_price(active)} was hit {when}{traded}; LTP now {_fmt_price(ltp)}"}
+    # a target reached earlier stays reached when the price comes back below it (the recorded TARGET_n_HIT)
+    reached = max(sum(1 for t in targets if s * (ltp - t) >= 0), min(hits["targets_hit"], len(targets)))
     if targets and reached == len(targets):
         return {"action": "EXIT", "tone": "good", "stop": active, "advised_stop": None, "reason": "ALL_TARGETS",
                 "headline": f"Exit — every target reached (T{len(targets)} {_fmt_price(targets[-1])})"}

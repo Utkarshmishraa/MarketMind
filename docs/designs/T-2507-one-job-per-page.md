@@ -214,7 +214,7 @@ Cards: Watch *Trade levels* (one list) · Info *Chart high-low* · *Past ideas o
 Learn → Help. The toolbar groups its about 20 toggles into 3 menus (Lines, Indicators, Options lines).
 
 ### News
-KPIs: **Your trades and holdings** (n) · **Watchlist and ideas** (n) · **Market-wide** (n) · **Newest** (age) ·
+KPIs: **Your trades and holdings** (n) · **Today's ideas** (n) · **Market-wide** (n) · **Newest** (age) ·
 **Feed** (OK / age). Cards in that order, then *Other stocks*. Rename "India effect, no stock named" → "Market-wide".
 
 ### Backtest > Idea types

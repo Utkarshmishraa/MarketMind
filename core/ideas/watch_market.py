@@ -101,7 +101,6 @@ class WatchMarket:
         return await self._load()
 
     async def _load(self):
-        from zoneinfo import ZoneInfo
         async with self.lock:
             if self.rows and clk.monotonic() - self.loaded_at < 3600:
                 return self.rows
@@ -110,7 +109,7 @@ class WatchMarket:
             port = ports.catalogue()   # T-1390: a sandbox run's recorded catalogue; None = the live Insight request
             for exchange in CATALOGUE_EXCHANGES:
                 try:
-                    got = await self._instruments(port, exchange, clk.now(ZoneInfo('Asia/Kolkata')).date())
+                    got = await self._instruments(port, exchange, clk.today())
                     # BFO: the BSE index options only (SENSEX, BANKEX); a BSE stock option never joins an NSE stock's
                     # contracts (the ideas build their contracts by underlying name)
                     rows.extend([r for r in got if r.get('underlying') in BSE_INDEX_NAMES] if exchange == 'BFO' else got)
@@ -121,7 +120,7 @@ class WatchMarket:
             if not rows:
                 raise ValueError('Kite returned no supported instruments')
             self.rows, self.loaded_at = rows, clk.monotonic()
-            self.loaded_day, self.loaded_wall = clk.now(ZoneInfo('Asia/Kolkata')).date(), clk.epoch()
+            self.loaded_day, self.loaded_wall = clk.today(), clk.epoch()
             return rows
 
     async def _instruments(self, port, exchange, today):
@@ -147,7 +146,7 @@ class WatchMarket:
         from zoneinfo import ZoneInfo
         from datetime import datetime
         day = getattr(self, 'loaded_day', None)
-        if not self.rows or day != clk.now(ZoneInfo('Asia/Kolkata')).date():
+        if not self.rows or day != clk.today():
             return None, None
         return self.rows, datetime.fromtimestamp(self.loaded_wall, ZoneInfo('Asia/Kolkata')).isoformat()
 

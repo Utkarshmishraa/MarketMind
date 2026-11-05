@@ -90,7 +90,7 @@ describe('M1 / T-2514 one Kite state behind the header, Health and Kite and acco
     expect(kiteChip({operations: header(ok)}, now, {id: 'SESSION'}).text).toBe('Kite OK until 06:00');
     expect(kiteTabView({item: kiteItem(header(ok).header), phase: {id: 'SESSION'}, now}).code).toBe('CONNECTED');
     const dev = {state: 'dev', machine: 'dev', words: 'Dev PC: no Kite login, by design'};
-    expect(kiteChip({operations: header(dev)}, now, null).text).toBe('dev PC: no Kite');
+    expect(kiteChip({operations: header(dev)}, now, null).text).toBe('Dev PC');
     expect(kiteTabView({item: kiteItem(header(dev).header), now}).code).toBe('DEV_PC');
     // the broker body only adds the Kite tab's details: no key saved, the login time
     expect(kiteTabView({item: kiteItem(header({state: 'unconfigured', level: 'act'}).header), status: {hasApiKey: false}, now}).code)

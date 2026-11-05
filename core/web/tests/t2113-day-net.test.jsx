@@ -14,7 +14,7 @@ const NOW = Date.parse('2026-10-28T10:30:00+00:00');  // 16:00 IST (fixed clock,
 const DAY_NET = { version: 'DAY_NET_V2', date: '2026-10-28', value: -11030.89, gross: -10859.75, closed_gross: -2400,
   open_gross: -8459.75, m2m: { label: "today's move from the previous close", gross: -13222.5, realised: -2400, unrealised: -10822.5, reason: null },
   charges: 171.14, charges_closed: 72.37, charges_open: 98.77, legs: 4, open_legs: 3, reason: null,
-  basis: 'day net = realised today + open P&L today at the latest price - charges paid today', source: 'Trade Tracker: your Kite fills',
+  basis: 'day net = realised today + open P&L today at the latest price - charges paid today', source: 'your trade record: your Kite fills',
   as_of: AS_OF, stale: false, state: 'LIVE', label: 'live' };
 // the Tracker day block as sent: the closed-legs-only figures are still there (closed_net), the screens must not use them
 const day = (dn = DAY_NET) => ({ date: '2026-10-28', trades: 1, open_legs: 3, entries_today: 2, wins: 0, losses: 1, realised: -2400,
@@ -32,7 +32,7 @@ describe('T-2113 one day net on every screen (28 Oct shape)', () => {
   it('every figure carries its source and its own as-of time', () => {
     const trades = tradesTile();
     expect(trades.asOf).toBe(AS_OF);
-    expect(trades.source).toMatch(/day\.day_net/);
+    expect(trades.source).toMatch(/^Your trade record, day net: /);
     expect(dayNetView(day()).partsLine).toBe('Kite positions P&L −₹10,860 (closed −₹2,400, open −₹8,460) − charges ₹171 paid today');
     expect(dayNetView(day()).m2mLine).toBe("Today's move from the previous close: −₹13,223 before charges (not the day net)");
   });
@@ -83,7 +83,7 @@ describe('T-2113 V2 headline = Kite positions P&L minus charges (29 Oct shape)',
   const V2 = { version: 'DAY_NET_V2', date: '2026-10-29', value: 16931.37, gross: 19603.15, closed_gross: 19612.75, open_gross: -9.6,
     charges: 2671.78, charges_closed: 2647.6, charges_open: 24.18, legs: 15, open_legs: 1, reason: null,
     m2m: { label: "today's move from the previous close", gross: 27909.4, realised: 27919, unrealised: -9.6, reason: null, basis: 'M2M' },
-    basis: "Kite positions P&L (from each leg's entry) minus today's charges", source: 'Trade Tracker: your Kite fills',
+    basis: "Kite positions P&L (from each leg's entry) minus today's charges", source: 'your trade record: your Kite fills',
     as_of: AS_OF, stale: false, state: 'LIVE', label: 'live' };
   const day29 = { ...day(V2), date: '2026-10-29', trades: 14, open_legs: 1, unrealised: -9.6 };
   it('Trades shows 16,931 as the headline, never the M2M 25,238', () => {

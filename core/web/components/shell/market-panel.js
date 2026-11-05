@@ -18,6 +18,7 @@ import {dataFreshness} from '../../lib/data-freshness.js';
 import {headerReadiness, kiteItem} from '../../lib/readiness.js';
 import {LAST_SESSION_SOURCE, lastSessionLabel} from '../../lib/last-session';
 import {LAYOUT} from '../../lib/ui-layout.js';
+import {signedNumber} from '../../lib/ui-core/money.js';
 
 // The indices the endpoint serves (read 22 Oct), in panel order, with their plain names. SENSEX is not served (owner:
 // "no SENSEX for now").
@@ -66,7 +67,7 @@ export function dayLine(phase, ctx) {
 
 /**
  * The Kite chip: "Kite OK until 06:00" (a Kite login ends at 06:00 IST the next day), "Kite logged out", "Kite not
- * verified", "dev PC: no Kite". T-2514: ONE Kite reading, the server's kite item (core/ideas/header_facts.py kite_item,
+ * verified", "Dev PC" (no Kite here). T-2514: ONE Kite reading, the server's kite item (core/ideas/header_facts.py kite_item,
  * served in the board's header.readiness, which also knows the machine role); this only picks the chip's words and tone
  * (logged out is red while the market can trade). The quote age is the Data chip's, not this one's.
  */
@@ -76,7 +77,7 @@ export function kiteChip(status, now, phase) {
     if (status?.operationsPending && !status?.operationsError) return {text: 'Kite …', full: 'Reading the Kite status', tone: 'info'};
     return {text: 'Kite not known', full: 'The Kite status could not be read (the readiness answer did not arrive)', tone: 'act'};
   }
-  if (k.state === 'dev') return {text: 'dev PC: no Kite', full: `${k.words}: Kite is never logged in here (one login per key would log the live PC out)`, tone: 'info'};
+  if (k.state === 'dev') return {text: 'Dev PC', full: `Dev PC, no Kite. ${k.words}: Kite is never logged in here (one login per key would log the live PC out)`, tone: 'info'};
   if (k.state === 'connected') {
     return {text: `Kite OK until ${KITE_TOKEN.expiresAt}`, full: `Logged in; good until ${kiteValidUntil(now)} (Kite ends every login then)`, tone: 'ok'};
   }
@@ -134,6 +135,8 @@ export function indicesView(status, now, phase) {
   };
   list.push({...(vix && Number.isFinite(num(vix.current)) ? vixRow()
     : {name: VIX, last: '—', change: '—', tone: 'info', age: '—', ageState: 'unavailable'}), short: shortIndexName(VIX_SYMBOL, VIX)});
+  const gift = giftView(body?.gift_nifty);
+  if (gift.row) list.push(gift.row);
   const age = sharedAge(list, staleAfterS);
   // one short line (it fits the rail); the full sentence and the server's reason are its title
   let state = 'live', warn = '', warnTitle = '';
@@ -153,7 +156,53 @@ export function indicesView(status, now, phase) {
     warn = `Prices ${worst} old: stops still watched`;
     warnTitle = `Index prices ${worst} old: stops are still checked from the trade feed`;
   }
-  return {rows: list, age, state, warn, warnTitle};
+  return {rows: list, age, state, warn, warnTitle, implied: gift.implied};
+}
+
+/**
+ * T-2764 (owner 4 Nov): the strip's GIFT NIFTY row and its implied-open line, from market-data's ONE estimate riding on
+ * the index poll (body.gift_nifty; no maths here: every figure and the words of the line are the server's). The row is
+ * GIFT's live value (owner 5 Nov: live like the other indices, all hours it trades; else the newest recorded read), its
+ * time in its title (NSE IX hours differ, so it never joins the shared price age); its change is GIFT's move since the
+ * last NSE close (or Kite's change vs its previous close, when no read at that close exists). The line shows only while an open is ahead
+ * (status OK), with its label (RESEARCH until proven); otherwise nothing, the reason in the row's title.
+ */
+export function giftView(g) {
+  if (!g || typeof g !== 'object') return {row: null, implied: null};
+  // owner 5 Nov: the live value (market-data's GIFT quote, refreshed with the index poll at all hours GIFT trades)
+  // first; the last recorded read only when no live value is held
+  const live = g.live && Number.isFinite(num(g.live.ltp)) ? g.live : null;
+  const q = live ? {ltp: live.ltp, at: live.quote_time || live.read_at, tradingsymbol: live.tradingsymbol}
+    : (g.last_quote || null);
+  const ltp = num(q?.ltp);
+  const pct = live ? num(live.change_pct) : g.status === 'OK' ? num(g.gift_change_pct) : NaN;
+  const at = q?.at ? istClock(q.at) : '';
+  const why = g.status === 'OK' ? '' : (g.reason || '');
+  const since = live?.reference === 'KITE_PREVIOUS_CLOSE' ? 'change since its previous close (Kite)'
+    : 'change since the last NSE close';
+  const when = live ? (live.state === 'LIVE' ? `live ${at} IST` : `last trade ${at} IST`) : `recorded ${at} IST`;
+  const row = Number.isFinite(ltp) ? {
+    name: 'GIFT NIFTY', short: shortIndexName('GIFTNIFTY', 'GIFT NIFTY'), last: PRICE.format(ltp), lastValue: ltp,
+    change: Number.isFinite(pct) ? `${pct > 0 ? '▲' : pct < 0 ? '▼' : '•'} ${pct > 0 ? '+' : pct < 0 ? '−' : ''}${Math.abs(pct).toFixed(2)}%` : '—',
+    tone: changeTone(pct, 'price'), age: '', ageState: 'gift', marked: false,
+    title: [`GIFT NIFTY ${q.tradingsymbol || ''} (NSE IX)`.trim(), at ? when : '',
+      Number.isFinite(pct) ? since : '', why].filter(Boolean).join(' · '),
+  } : null;
+  const words = openWords(g);
+  const implied = words ? {text: words, label: 'RESEARCH', title: [g.line, g.advisory].filter(Boolean).join(' · ')} : null;
+  return {row, implied};
+}
+
+/**
+ * Owner 5 Nov 2026 02:00 (live: the strip and Trades showed the whole estimate sentence): the few words of market-data's
+ * implied NIFTY open, "open ~+1.7% · approx" (approximate basis) or "open ~+0.4%"; the full `line` (basis, range, score)
+ * is the tooltip. ONE reader: the market strip and the Trades expected-open total both call it. null = no estimate.
+ */
+export function openWords(g) {
+  const gap = num(g?.implied_gap_pct);
+  if (!g || g.status !== 'OK' || !Number.isFinite(gap)) return null;
+  const approx = /APPROXIMATE/i.test(`${g.basis_source || ''} ${g.label || ''}`);
+  return `open ~${signedNumber(gap, 1, '%')}${approx ? ' · approx' : ''}`;
 }
 
 /**

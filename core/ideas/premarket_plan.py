@@ -235,13 +235,34 @@ def next_session_after_close(now: datetime, holidays: set[str] | None, schedule:
     return shared.session.next_session(date.fromisoformat(close), holidays, schedule)
 
 
+EVENTS_LOOKAHEAD_DAYS = 21   # T-2684: calendar days the "next:" words look ahead (display only, not a market rule)
+
+
 def _event_rows(events: list[dict], day: date) -> list[dict]:
-    return [{"kind": e["kind"], "label": e["label"], "symbols": e["symbols"], "source": e.get("source", "config/event_calendar.yaml")}
+    return [{"kind": e["kind"], "label": e["label"], "symbols": e.get("symbols") or [],
+             "source": e.get("source") or "config/event_calendar.yaml", "source_url": e.get("source_url")}
             for e in events if e.get("date") == day]
 
 
+def no_events_reason(after: date, events: list[dict], store_reason: str | None = None) -> str:
+    """T-2684: why a day lists no event, with the next listed one ('no scheduled event today; next: NIFTY weekly
+    options expiry Mon 9 Nov'). Says which sources could not be read, so an empty day is never read as 'all clear'."""
+    later = [e for e in events if isinstance(e.get("date"), date) and e["date"] > after and e.get("kind") != "HOLIDAY"]
+    if later:
+        nxt = min(later, key=lambda e: e["date"])
+        text = f"next: {nxt['label']} {nxt['date']:%a} {nxt['date'].day} {nxt['date']:%b} ({nxt.get('source') or 'config/event_calendar.yaml'})"
+    else:
+        text = f"none listed in the next {EVENTS_LOOKAHEAD_DAYS} days"
+    if store_reason:
+        text += f"; expiries and results not read: {store_reason}"
+    return text
+
+
 def calendar_block(today: date, events: list[dict], banned: list[str] | None, ban_note: str | None,
-                   holidays: set[str] | None, ban_label: str | None = None, next_session: date | None = None) -> dict:
+                   holidays: set[str] | None, ban_label: str | None = None, next_session: date | None = None,
+                   store_reason: str | None = None) -> dict:
+    """``events``: ``event_check.day_events`` rows (official calendar, market event downloads, exchange calendar)
+    from today on; ``store_reason``: why the market event downloads could not be read (said in the empty-day words)."""
     todays = _event_rows(events, today)
     adjacent = None
     reason = None
@@ -267,13 +288,18 @@ def calendar_block(today: date, events: list[dict], banned: list[str] | None, ba
                 flags.append(f"{later:%A} is an exchange holiday")
             later += timedelta(days=1)
         adjacent = flags
-    out = {"events_today": todays, "events_reason": "no entries for today in config/event_calendar.yaml (the file ships empty; nothing is invented)" if not todays else None,
+    nexts = _event_rows(events, next_session) if next_session is not None else []
+    out = {"events_today": todays,
+           "events_reason": f"no scheduled event today; {no_events_reason(today, events, store_reason)}" if not todays else None,
            "fno_ban": banned, "holiday_adjacent": adjacent,
            # user 9 Oct 2026: set when today's list is missing and the previous trading day's list is used
            "fno_ban_label": ban_label if banned is not None else None,
            # T-2509 F6: after the close, at weekends and on holidays the next session's events (null in session)
-           "events_next": {"session": next_session.isoformat(), "items": _event_rows(events, next_session)}
-           if next_session is not None else None}
+           "events_next": {"session": next_session.isoformat(), "items": nexts,
+                           "reason": None if nexts else f"no scheduled event that session; {no_events_reason(next_session, events, store_reason)}"}
+           if next_session is not None else None,
+           "events_sources": "official calendar (config/event_calendar.yaml), market event downloads (Kite instrument "
+                             "list, NSE event calendar), NSE exchange calendar"}
     out["reasons"] = {k: v for k, v in {"fno_ban": (ban_note or "F&O ban list not available") if banned is None else None, "holiday_adjacent": reason}.items() if v}
     return out
 
@@ -479,7 +505,7 @@ def morning_brief_block(backdrop: dict, calendar: dict, yesterday: dict, now: da
     pcr = idx
     pcr_value = _source_level("NIFTY PCR", pcr.get("pcr"), pcr.get("source"), pcr.get("as_of") or pcr.get("close_session"), bool(pcr.get("stale")), pcr.get("reasons", {}).get("pcr"))
     vix_value = _source_level("India VIX", vix.get("value"), vix.get("source"), vix.get("as_of"), bool(vix.get("stale")), vix.get("reasons", {}).get("value"))
-    events = {"items": calendar.get("events_today") or [], "source": "config/event_calendar.yaml", "as_of": now.isoformat(),
+    events = {"items": calendar.get("events_today") or [], "source": calendar.get("events_sources") or "config/event_calendar.yaml", "as_of": now.isoformat(),
               "reason": calendar.get("events_reason")}
     bans = {"items": calendar.get("fno_ban"), "source": calendar.get("fno_ban_label") or "F&O ban list",
             "as_of": now.isoformat(), "reason": calendar.get("reasons", {}).get("fno_ban")}
@@ -729,6 +755,19 @@ def read_go_no_go(verify_dir: Path | None = None) -> dict:
     return {"verdict": m.group(1) if m else None, "at": at, "reason": None if m else "latest go/no-go file has no verdict line"}
 
 
+def plan_events(today: date, inp: dict) -> list[dict]:
+    """T-2684: the dated events from today for EVENTS_LOOKAHEAD_DAYS (event_check.day_events: the official calendar,
+    the market event downloads, the exchange calendar). An unreadable schedule keeps the calendar and download rows."""
+    from ideas.ideas.event_check import day_events
+    end = today + timedelta(days=EVENTS_LOOKAHEAD_DAYS)
+    kwargs = {"calendar": inp.get("events") or [], "store_rows": inp.get("store_events"), "schedule": inp.get("schedule")}
+    try:
+        return day_events(today, end, **kwargs)
+    except Exception:   # noqa: BLE001 - display only: the schedule could not be read; the dated rows still show
+        _log.warning("premarket_plan_day_events_failed", exc_info=True)
+        return day_events(today, end, **kwargs, exchange=False)
+
+
 # -- the plan --------------------------------------------------------------------------------------------------------------
 def build_plan(inp: dict, now: datetime | None = None) -> dict:
     now = (now or clk.now()).astimezone(IST)
@@ -747,8 +786,9 @@ def build_plan(inp: dict, now: datetime | None = None) -> dict:
         "session_mode": (inp.get("mode") or {}).get("mode") if isinstance(inp.get("mode"), dict) else None,
         "backdrop": {"indices": backdrop, "regime": regime_block(inp.get("regime"), inp.get("regime_at")), "india_vix": vix_block(inp.get("indices"))},
         "risk": risk_block(risk, inp.get("budget")),
-        "calendar": calendar_block(today, inp.get("events") or [], banned, inp.get("ban_note"), inp.get("holidays"),
-                                   inp.get("ban_label"), next_session_after_close(now, inp.get("holidays"))),
+        "calendar": calendar_block(today, plan_events(today, inp), banned, inp.get("ban_note"), inp.get("holidays"),
+                                   inp.get("ban_label"), next_session_after_close(now, inp.get("holidays")),
+                                   inp.get("store_events_reason")),
         "watch": watch_block(inp.get("picks"), scanner, banned),
         "yesterday": yesterday,
         "checklist": checklist_block(inp.get("kite_state"), inp.get("go_no_go"), scanner, inp.get("mode"), quiet_window(risk, inp.get("alerts"), today),
@@ -762,6 +802,11 @@ def build_plan(inp: dict, now: datetime | None = None) -> dict:
     plan["evening_recap"] = evening_recap_block(inp.get("today_outcomes"), inp.get("today_outcomes_date"), now)
     plan["session_plan"] = session_plan_block(plan["morning_brief"]["bias"], plans, now,
                                               None if plans is not None else "the ideas service inbox could not be read")
+    # T-2771: Tomorrow's watchlist (RESEARCH): the stored list with the GIFT NIFTY implied gap of the same session
+    from ideas import tomorrow_watchlist_read
+    gift = (inp.get("indices") or {}).get("gift_nifty") if isinstance(inp.get("indices"), dict) else None
+    plan["tomorrow_watchlist"] = tomorrow_watchlist_read.view_of(inp.get("watchlist"), gift, now)
+    plan["morning_brief"]["watchlist"] = {k: plan["tomorrow_watchlist"].get(k) for k in ("state", "text", "count", "previous")}
     return plan
 
 
@@ -781,12 +826,20 @@ class PremarketPlanService:
     each up to their 3 s deadline): off-market (shared.session.quiet_since: no price, scan or tick can change) a plan
     built inside the current quiet spell is served at once at ANY age, marked ``rebuilding`` with its own ``as_of``,
     while the one background build replaces it. In the session, and when the calendar cannot say (None), the window
-    above holds as before."""
+    above holds as before.
+
+    5 Nov 2026 (live 01:19: the jobs service built tomorrow's watchlist into the paper-ledger file after the plan was
+    built, and the next read still said "not built yet"): off-market is quiet for prices, NOT for the after-close jobs,
+    which write the paper-ledger file the plan reads. ``stamp`` (a cheap, synchronous version of those jobs-written
+    files, read_flights.sqlite_stamp) is taken when a build starts; a kept plan whose stamp has moved is never served
+    while it rebuilds: the read waits for the build, so a job's new rows show on the very next read."""
 
     def __init__(self, sources: dict[str, Source], cache_seconds: float = 15.0, clock: Callable[[], datetime] | None = None,
-                 serve_while_rebuilding_seconds: float = 0.0) -> None:
+                 serve_while_rebuilding_seconds: float = 0.0, stamp: Callable[[], Any] | None = None) -> None:
         self.sources, self.cache_seconds = sources, cache_seconds
         self.serve_while_rebuilding_seconds = serve_while_rebuilding_seconds
+        self.stamp = stamp
+        self._stamp_at_build: Any = None
         self.clock = clock or clk.now
         self._cached: tuple[float, dict] | None = None
         self._built_at: datetime | None = None   # T-2216: when the cached plan's build started (self.clock)
@@ -803,13 +856,27 @@ class PremarketPlanService:
     async def plan(self) -> dict:
         hit = self._cached
         age = clk.monotonic() - hit[0] if hit else None
-        if hit and self.cache_seconds <= age and (age < self.serve_while_rebuilding_seconds or self._quiet_kept()):
+        if hit and self.cache_seconds <= age and self._stamp_kept() \
+                and (age < self.serve_while_rebuilding_seconds or self._quiet_kept()):
             loop = asyncio.get_running_loop()
             if self._rebuild is None or self._rebuild.done() or self._rebuild.get_loop() is not loop:
                 self._rebuild = loop.create_task(self._build())
                 self._rebuild.add_done_callback(lambda t: t.cancelled() or t.exception())
             return {**hit[1], "rebuilding": True}
         return await self._build()
+
+    def _read_stamp(self) -> Any:
+        if self.stamp is None:
+            return None
+        try:
+            return self.stamp()
+        except Exception as exc:   # noqa: BLE001 - a missing file is None in the stamp; this is a broken seam, said
+            _log.warning("premarket_plan_stamp_unreadable error=%s", type(exc).__name__)
+            return ("unreadable", type(exc).__name__)
+
+    def _stamp_kept(self) -> bool:
+        """The jobs-written files the kept plan was built from are unchanged (no stamp given: always kept)."""
+        return self.stamp is None or self._read_stamp() == self._stamp_at_build
 
     def _quiet_kept(self) -> bool:
         """T-2216: the cached plan was built inside the current quiet spell (fails closed: None means in session or
@@ -825,13 +892,14 @@ class PremarketPlanService:
             if self._cached and clk.monotonic() - self._cached[0] < self.cache_seconds:
                 return self._cached[1]
             started = self.clock()   # T-2216: a plan whose sources were read before the close never counts as quiet
+            stamp = self._read_stamp()   # before the sources are read: a write during the build moves it again
             names = [n for n in self.sources if n != "static"]
             values = dict(zip(names, await asyncio.gather(*(self._one(n) for n in names))))
             inp: dict[str, Any] = dict((await self._one("static")) or {}) if "static" in self.sources else {}
             inp.update(contexts=values.get("contexts"), scanner=values.get("scanner"), picks=values.get("picks"),
                        indices=values.get("indices"), budget=values.get("budget"), mode=values.get("mode"),
                        kite_state=values.get("kite_state"), go_no_go=values.get("go_no_go"), daily=values.get("daily"),
-                       index_plans=values.get("index_plans"))
+                       index_plans=values.get("index_plans"), watchlist=values.get("watchlist"))
             try:   # T-766: verified holiday calendar coverage (the single effective-dated schedule, D-003)
                 import shared.session
                 inp["calendar"] = shared.session.load().coverage(self.clock().astimezone(IST).date())
@@ -846,5 +914,5 @@ class PremarketPlanService:
             inp.update(outcomes=out.get("body"), outcomes_date=out.get("date"),
                        today_outcomes=out.get("today_body"), today_outcomes_date=out.get("today_date"))
             plan = build_plan(inp, self.clock())
-            self._cached, self._built_at = (clk.monotonic(), plan), started
+            self._cached, self._built_at, self._stamp_at_build = (clk.monotonic(), plan), started, stamp
             return plan

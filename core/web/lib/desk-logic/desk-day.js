@@ -182,7 +182,7 @@
     if (!p || p.enabled === false || !['WARN', 'UNKNOWN'].includes(p.status)) return null;
     const checks = (Array.isArray(p.checks) ? p.checks : []).filter(c => c && typeof c === 'object');
     const warnings = (Array.isArray(p.warnings) ? p.warnings : []).filter(Boolean).map(String);
-    const tipEnd = 'Your own preferences (config/guardrails.yaml); advisory only: nothing is blocked, gated or changed (D-006).';
+    const tipEnd = 'Your own preferences (config/guardrails.yaml); advisory only: nothing is blocked, gated or changed.';
     if (p.status === 'UNKNOWN') {
       const why = checks.map(c => String(c.text || '').replace(/^unknown:\s*/i, '')).find(Boolean) || warnings[0] || 'no reason given';
       const text = `Loss warnings unavailable: your trades today could not be read (${why})`;

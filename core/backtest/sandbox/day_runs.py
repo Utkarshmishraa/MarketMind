@@ -181,7 +181,13 @@ def report(run_id: str, runs: Path | None = None) -> dict:
 
 
 def _ro(path: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)   # read-only: never a write to a run
+    """A FINISHED run's sandbox store (desk_at opens it only once status.json says DONE, written after both child
+    processes exited, so nothing writes it again). Runtime review 4 Nov item 7 (40 HTTP 500 in 5 ms on 3 Nov 01:29
+    IST): the sandbox is a WAL database (IdeaStore.connect) and ideas mounts jobs-state read-only; once it is closed it
+    has no -wal / -shm, and a ``mode=ro`` open must then create the -shm ("unable to open database file",
+    https://www.sqlite.org/wal.html#readonly, read 4 Nov 2026). ``immutable=1`` never touches -wal / -shm and is safe
+    only because the run is final; a live store is never opened this way."""
+    conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro&immutable=1", uri=True)   # never a write to a run
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -223,16 +229,23 @@ def desk_at(run_id: str, at: datetime, runs: Path | None = None) -> dict:
     finally:
         conn.close()
     items = []
+    times = []
     for row in rows:
         received = _epoch(row.get("received_at"))
+        if received is not None:
+            times.append(received)
         if received is None or received > when:
             continue
         shown = status_at(row, when)
         if shown != "PENDING":
             continue
         items.append({**row, "status": shown, "test": True})
+    # Part 9 (owner 4 Nov 2026, "Test Data shows nothing"): the slider opened at the window's start, before the run's first
+    # row, so the Desk drew an empty TEST queue with no reason. The answer now says how many rows the run recorded and when
+    # its first one came, so the Desk opens there and an empty instant says why.
+    first = datetime.fromtimestamp(min(times), timezone.utc).isoformat() if times else None
     return {"mode": "REPLAY", "test": True, "label": LABEL, "run_id": run_id, "session": status.get("session"),
-            "at": at.isoformat(), "items": items}
+            "at": at.isoformat(), "items": items, "rows_total": len(rows), "first_at": first}
 
 
 # ----------------------------------------------------------------------------- the jobs worker

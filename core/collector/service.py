@@ -29,7 +29,7 @@ import shared.data_dirs   # T-2519: the one list of the data folders
 
 from .config import MIA_ROOT, Config, ConfigError, load_config
 from .guard import apply_cpu_guard, gpu_evidence
-from .health import build_health, capture_state, count_signals, disabled_config_health, disk_free_mb
+from .health import build_health, capture_state, count_signals, disabled_config_health, disk_free_mb, readiness
 from .types import Bar, MarketContext, Signal, SymbolState
 from .telemetry import emitter
 
@@ -1280,6 +1280,7 @@ class Engine:
         out["consumer_errors"] = {"ticks": self.collector.consumer_errors if self.collector else 0,
                                   "tick_loop": self.tick_loop_errors}
         out["capture"] = capture_state(self.cfg, in_session, stats)
+        out["readiness"] = readiness(stats, out["capture"])   # Kite auth / ticks flowing, apart from /health/live
         return out
 
     # -- scanner / per-stock indicators (R-088; display only) -------------------------------------------------------
@@ -1434,9 +1435,20 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
         if engine is None:
             body = disabled_config_health(config_error or "unknown", gpu_evidence())
             body["capture"] = capture_state(None, session_open(datetime.now(timezone.utc), load_calendar()), None)
+            body["readiness"] = readiness(None, body["capture"])
         else:
             body = await asyncio.to_thread(engine.health)
         return JSONResponse(jsonable_encoder(body), status_code=200 if body["capture"]["healthy"] else 503)
+
+    @app.get("/health/ready")
+    async def health_ready():
+        """Readiness apart from liveness: Kite auth and ticks flowing in session (health.readiness). REPORTING ONLY:
+        always 200 with the state in the body; no healthcheck, watchdog restart or deploy reads it as a gate."""
+        if engine is None:
+            cap = capture_state(None, session_open(datetime.now(timezone.utc), load_calendar()), None)
+            return readiness(None, cap)
+        body = await asyncio.to_thread(engine.health)
+        return body["readiness"]
 
     @app.get("/capture/minutes")
     async def capture_minutes(date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$")):

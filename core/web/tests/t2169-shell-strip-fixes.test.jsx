@@ -7,7 +7,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 
 vi.mock('next/navigation', () => ({usePathname: () => '/dashboard', useRouter: () => ({push: () => {}})}));
 
-import MarketPanel from '../components/shell/MarketPanel.jsx';
+import StatusChips from '../components/shell/StatusChips.jsx';   // owner 4 Nov 2026: the "?" moved with the chips to the header
 
 const NOW = Date.parse('2026-10-29T11:00:00+05:30');
 const css = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
@@ -31,7 +31,7 @@ const mediaBlock = (src, head) => {
 };
 
 describe('T-2169 the status strip "?" is a small themed mark, not a painted button', () => {
-  const html = renderToStaticMarkup(<MarketPanel status={null} now={NOW} risk={null} />);
+  const html = renderToStaticMarkup(<StatusChips status={null} now={NOW} risk={null} />);
   const button = html.match(/<button[^>]*data-control="status-why"[^>]*>(.*?)<\/button>/);
 
   it('the button carries no ui-q face; the ? mark is an inner ui-q span', () => {

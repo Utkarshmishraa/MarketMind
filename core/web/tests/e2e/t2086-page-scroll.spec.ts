@@ -14,10 +14,11 @@ for (const [width, height] of [[384, 800], [1197, 900], [1366, 768], [1920, 1080
         await openNew(page, fx, {fixedTime: new Date('2026-10-27T11:05:00+05:30'), override: u => u.pathname.endsWith('/monitor')
           ? {...fx.snapshot, active: [], waiting: [], alerts: [], queue: {items, held: [], blocked: [], hard_to_exit: [], notices: [], watch: []}} : undefined});
         if (width === 384) {
-          await page.getByTestId('desk-phone-tabs').locator('[data-tab="watch"]').click();   // T-2507: the Ready / Not takeable now / Done today tabs
+          await page.getByTestId('desk-phone-tabs').locator('[data-tab="watch"]').click();   // the Ready - verified / Being tested on paper / Done today tabs
           await unfoldAll(page);   // the phone folds the Watch only section
         }
         await readyNew(page);
+        await unfoldAll(page);   // owner 5 Nov 2026: Being tested on paper starts folded everywhere
         const row = page.locator('[data-asset="stock"] > section[data-lane="watch"] [data-testid="desk-row"]').last();
         await row.scrollIntoViewIfNeeded();
         const key = await row.getAttribute('data-key');

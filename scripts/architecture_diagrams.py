@@ -84,6 +84,8 @@ JOB_WORDS = {
     "paper_ledger": "paper results of every entered idea",
     "paper_replay": "replay of the candidate rule versions",
     "alert_review": "flaw tags per entered idea",
+    "outcome_records": "outcome record per idea + research summary",
+    "tomorrow_watchlist": "next session's watchlist + last list's fired record",
     "family_ladder": "demotes a family whose paper results fall",
     "alert_candidates": "replays one-change alert candidates at night",
     "forward_paper_trial": "records the session's forward paper trials (simulated) at night",
@@ -98,6 +100,7 @@ JOB_WORDS = {
     "backtest_certify": "holdout certification of family cells",
     "backtest_stale_rebuild": "after-close gate cache rebuild when the code changed it",
     "user_strategies_replay": "your own strategies, research only",
+    "research_loop": "bounded search, live-vs-backtest drift, morning research report, candidates for approval",
     "chain_summary": "checks every job, writes the summary, then the host rests",
 }
 

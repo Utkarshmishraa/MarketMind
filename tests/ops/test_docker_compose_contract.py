@@ -66,7 +66,7 @@ def test_windows_runner_can_recreate_named_services_only():
     # T-791: a market-hours fix to one service must not restart the signal engine (minutes of warm-up).
     runner = DOCKER_RUNNER.read_text(encoding="utf-8")
     assert "[string[]]$Service = @()" in runner
-    assert "& docker @dockerArgs @buildProfile build @Service" in runner   # T-1172: + the ai profile on a full build
+    assert "& docker @dockerArgs @buildProfile build @buildServices" in runner   # T-1172: + the ai profile on a full build
     helper = (DOCKER_RUNNER.parent / "DeployImages.ps1").read_text(encoding="utf-8-sig")
     assert "if ($named.Count -gt 0) { $words += '--no-deps' }" in helper   # T-2508: Get-MmUpArgs
     assert "if (-not $WholeSetUp) {" in runner and "$dockerArgs += Get-MmUpArgs -Service $Service" in runner
@@ -508,6 +508,8 @@ def test_t795_aiad_is_private_reaches_only_host_ollama_and_its_token_is_a_read_o
     # T-1881: the evidence intake and market explain reach MIA's ideas service over backend (the default
     # 127.0.0.1:8001 is the ai container itself: every intake run was DEGRADED, "MIA is not reachable")
     assert env["AIAD_MIA_URL"] == "http://ideas:8001" and "backend" in services["ideas"]["networks"]
+    # T-2775: the news tagger's stock names come from market-data's Kite instrument list (read-only GET, backend)
+    assert env["AIAD_MARKET_DATA_URL"] == "http://market-data:8004" and "backend" in services["market-data"]["networks"]
     assert aiad["read_only"] is True and aiad["cap_drop"] == ["ALL"] and aiad["user"] == "10001:10001"
     assert {m["target"]: m["source"] for m in aiad["volumes"]}["/var/lib/aiad"] == "aiad-state"   # T-946: a volume
     gpu = aiad["deploy"]["resources"]["reservations"]["devices"]

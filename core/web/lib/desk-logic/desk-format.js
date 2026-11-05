@@ -212,7 +212,7 @@
     const unit = o.unitWord || (o.option ? 'unit' : 'share');
     const status = String(o.status || '').toUpperCase();
     const triggered = status === 'TRIGGERED';
-    const lead = o.lead || (triggered ? 'Triggered' : 'Not takeable now');
+    const lead = o.lead || (triggered ? 'Triggered' : 'Being tested on paper');
     const levels = `${num(o.stop) ? `a stop at ${rs(o.stop)}${num(risk) ? ` (${rs(risk)} ${stopSide}, risk per ${unit})` : ''}` : `a stop ${UNK}`}${t.length ? ` and a first target at ${rs(t[0])}` : ''}`;
     const tail = o.tail || (triggered ? 'Tracked on paper; nothing to approve.' : 'Nothing to approve now.');
     const sentence = !num(trig) ? `${lead}: the trigger price of ${name} is ${UNK}. ${tail}`
@@ -286,7 +286,7 @@
 
   /** One line per word, beginner wording (shown under the key figures). */
   const PLAIN_TERMS = Object.freeze({
-    R: 'R = this trade\'s own risk at its stop (no personal 1R exists, T-882). 0.5 R = half of it.',
+    R: 'R = this trade\'s own risk at its stop (no personal 1R exists). 0.5 R = half of it.',
     tradeR: '1 trade R = what this trade loses if its stop at entry is hit. +2 trade R = a profit twice that size.',
     stopAtEntry: 'The stop when the trade was entered; trade R is measured from it even after the stop moves.',
     charges: 'Brokerage, STT, exchange fees, stamp duty and GST. Net = gross − charges.',

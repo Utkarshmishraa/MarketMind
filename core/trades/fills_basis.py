@@ -131,15 +131,30 @@ def build_legs(fills: list[dict], carries: dict[str, dict] | None = None) -> dic
             qty = int(carry["quantity"])
             leg = _new_leg(key, 1, "BUY" if qty > 0 else "SELL")
             leg.update(carried=True, carry_basis=carry.get("basis"), opened_qty=abs(qty), max_quantity=abs(qty))
-            price = _num(carry.get("price"))
-            if price is None:
-                leg["_unknown"] = True
+            lots = carry.get("lots")
+            if lots:
+                # T-2809: the carried quantity as its own entry fills of earlier sessions (``carried_entries``: the
+                # FIFO remainder, each lot at its fill's price, listed with its session), so today's exits are FIFO
+                # against them like any leg's; each entry order is its own order (brokerage is per order)
+                for lot in lots:
+                    lot_qty, lot_price = int(lot["qty"]), float(lot["price"])
+                    leg["_lots"].append([lot_qty, lot_price])
+                    leg["_open_value"] += lot_qty * lot_price
+                    okey = "carry:" + _order_key(lot["row"])
+                    leg["_orders"][okey] = (leg["_orders"].get(okey) or 0.0) + lot_qty * lot_price
+                    leg["_orders_open"][okey] = leg["_orders"][okey]
+                    leg["_fill_list"].append(dict(lot["row"]))
+                leg["first_entry_price"] = _num(carry.get("first_entry_price")) or float(lots[0]["price"])
             else:
-                leg["_open_value"], leg["first_entry_price"] = price * abs(qty), price
-            leg["_lots"].append([abs(qty), price])
-            # the carried quantity was bought/sold in an earlier session: one order of its value (assumed)
-            leg["_orders"]["carry"] = None if price is None else price * abs(qty)
-            leg["_orders_open"]["carry"] = leg["_orders"]["carry"]
+                price = _num(carry.get("price"))
+                if price is None:
+                    leg["_unknown"] = True
+                else:
+                    leg["_open_value"], leg["first_entry_price"] = price * abs(qty), price
+                leg["_lots"].append([abs(qty), price])
+                # the carried quantity was bought/sold in an earlier session: one order of its value (assumed)
+                leg["_orders"]["carry"] = None if price is None else price * abs(qty)
+                leg["_orders_open"]["carry"] = leg["_orders"]["carry"]
             legs.append(leg)
         for fill in rows:
             remaining, price, side = int(fill["quantity"]), float(fill["price"]), fill["side"]
@@ -195,14 +210,15 @@ def _finish(leg: dict) -> dict:
     orders = leg.pop("_orders")
     opens, closes = leg.pop("_orders_open"), leg.pop("_orders_close")
     # T-391.BE1: each Kite fill of this leg (oldest first), the same fills the figures above are built from. The
-    # carried quantity is not a fill of today and is not listed (`carried` says so).
+    # carried quantity is not a fill of today: listed only when its own entry fills are known (T-2809: rows with
+    # ``carried`` and their ``session``), else not listed (`carried` says so).
     leg["fill_list"] = leg.pop("_fill_list")
     leg["fill_count"] = len(leg["fill_list"])
     # value of each executed order in this leg (brokerage is per order; a capped-% tariff needs each order's value)
     leg["order_values"] = None if any(v is None for v in orders.values()) else [round(v, 2) for v in orders.values()]
     # T-400 (review M1): the same split by side of the leg, for the day facts of an OPEN leg (entry charges paid,
     # partial-exit charges). The carried quantity's order was placed in an earlier session: it is not a charge of today.
-    today_opens = {k: v for k, v in opens.items() if k != "carry"}
+    today_opens = {k: v for k, v in opens.items() if not str(k).startswith("carry")}
     leg["entry_order_values"] = (None if any(v is None for v in today_opens.values())
                                  else [round(v, 2) for v in today_opens.values()])
     leg["entry_value_today"] = round(sum(today_opens.values()), 4) if leg["entry_order_values"] is not None else None
@@ -467,8 +483,9 @@ DAY_NET_BASIS = ("Kite positions P&L (from each leg's entry) minus today's charg
 DAY_NET_M2M_LABEL = "today's move from the previous close"
 DAY_NET_M2M_BASIS = ("today's move from the previous close (Kite's day / M2M view): realised today + open P&L today, "
                      "a carried quantity marked from the previous session close; before charges; not the day net")
-DAY_NET_SOURCE = ("Trade Tracker: your Kite fills (FIFO legs), the latest Kite price of each open leg, charges from "
-                  "config/costs.yaml (estimate, not the broker contract note)")
+# plain words: the Trades drawer shows this line as it is (no "Tracker" service name on screen)
+DAY_NET_SOURCE = ("your trade record: your Kite fills (oldest fills closed first), the latest Kite price of each open "
+                  "leg, charges from config/costs.yaml (estimate, not the broker contract note)")
 
 
 def day_net(legs: list[dict]) -> dict:
@@ -525,20 +542,158 @@ def parse_fill(raw: dict) -> dict | None:
     return out
 
 
+# T-2809: the carry price of a carried leg from its own entry fills in the server's stored broker fills
+STORED_CARRY_BASIS = "STORED_SESSION_FILLS_FIFO_V1"
+
+
+def _signed(fill: dict) -> int:
+    return int(fill["quantity"]) if fill["side"] == "BUY" else -int(fill["quantity"])
+
+
+def carried_entries(sessions: list[tuple[str, list[dict | None]]], key: str, overnight: int) -> dict:
+    """T-2809: the entry fills of the quantity Kite carried overnight in contract ``key`` (signed ``overnight``), from
+    the server's stored broker fills of the sessions before the read's day (``sessions``: (session, parsed fills),
+    NEWEST first). Kite's GET /trades is "all executed trades for the day" (https://kite.trade/docs/connect/v3/orders/,
+    retrieved 2026-11-05), so an earlier session's entry is only in the store.
+
+    The leg's start is proven by the fills, never assumed: the contract's net signed quantity is added up backwards
+    over the newest sessions until it equals Kite's ``overnight``; the position before that window was then flat (net
+    quantity is additive whatever FIFO did inside). The window's fills (oldest first) must build an OPEN last leg on
+    the carried side whose open quantity is the carried quantity (``build_legs``, the same FIFO as today's legs).
+    Returns {"lots": the FIFO remainder oldest first [{"qty", "price", "row"}], "price": their average, "sessions",
+    "first_entry_price", "entry_at", "entry_session", "realised_before"} or {"reason": plain words}. Pure."""
+    if not overnight:
+        return {"reason": "nothing was carried overnight"}
+    total, window = 0, None
+    for i, (session, fills) in enumerate(sessions):
+        if any(f is None for f in fills):
+            return {"reason": f"a stored fill of {session} is unusable"}
+        total += sum(_signed(f) for f in fills if contract_key(f) == key)
+        if total == overnight:
+            window = sessions[:i + 1]
+            break
+    if window is None:   # ``more``: an older session may still complete the window
+        return {"more": True, "reason": f"the server's stored fills of the last {len(sessions)} sessions do not add "
+                                        "up to the quantity Kite carried"}
+    tagged, where = [], {}
+    for session, fills in reversed(window):
+        for f in fills:
+            if contract_key(f) == key:
+                tagged.append(f)
+                where[(str(f.get("trade_id")), f["at"])] = session
+    legs = build_legs(tagged).get(key) or []
+    leg = legs[-1] if legs else None
+    side = "BUY" if overnight > 0 else "SELL"
+    if leg is None or leg["status"] != "OPEN" or leg["side"] != side or leg["open_quantity"] != abs(overnight) \
+            or leg["open_avg"] is None:
+        return {"reason": "the server's stored fills do not leave the carried quantity open on its side"}
+    closed, lots = int(leg["closed_qty"]), []
+    for row in leg["fill_list"]:   # FIFO: the leg's oldest entry fills were closed first
+        if row["effect"] != "OPEN":
+            continue
+        used = min(closed, int(row["qty"]))
+        closed -= used
+        if int(row["qty"]) > used:
+            session = where.get((str(row.get("trade_id")), row["time"]))
+            lots.append({"qty": int(row["qty"]) - used, "price": float(row["price"]),
+                         "row": {**row, "qty": int(row["qty"]) - used, "session": session, "carried": True}})
+    qty = sum(lot["qty"] for lot in lots)
+    if qty != abs(overnight):
+        return {"reason": "the server's stored fills do not leave the carried quantity open on its side"}
+    first = leg["fill_list"][0]
+    return {"lots": lots, "price": round(sum(lot["qty"] * lot["price"] for lot in lots) / qty, 4),
+            "sessions": sorted({lot["row"]["session"] for lot in lots if lot["row"]["session"]}),
+            "first_entry_price": leg["first_entry_price"], "entry_at": leg["entry_at"],
+            "entry_session": where.get((str(first.get("trade_id")), first["time"])),
+            "realised_before": leg["realised"]}
+
+
+def lots_from_rows(rows: list[dict]) -> list[dict]:
+    """T-2809: the carried entry lots a record kept in its ``fill_list`` (rows marked ``carried``), for a rebuild."""
+    return [{"qty": int(r["qty"]), "price": float(r["price"]), "row": dict(r)} for r in rows if r.get("carried")]
+
+
+# T-2804: a leg rebuilt from the fills a record kept from an earlier read of the same session (never from Kite's average)
+STORED_FILLS_SOURCE = "STORED_FROM_EARLIER_FILLS_READ"
+
+
+def leg_from_stored(pos: dict, held: int | None, day: str) -> dict | None:
+    """T-2804 (live 5 Nov 03:49 IST: all four open legs lost their fills): the OPEN leg of a stored record rebuilt from
+    the fills it kept (``fill_list``, plus the carried quantity of ``carry_day`` for a carried leg), for a read that has
+    no fills leg of its own for the contract (the trade journal not captured yet after a restart, or the new calendar
+    day's empty journal after midnight while Kite still lists the session's book). Only when those fills are of the
+    read's session ``day`` (``session_realised``, set by the last fills read) and still add up to Kite's signed held
+    quantity ``held`` on the record's side; otherwise None (the caller labels an estimate). Pure; same FIFO as above."""
+    rows = pos.get("fill_list")
+    known = pos.get("session_realised") or {}
+    key = str(pos.get("position_key") or "")
+    parts = key.split("|")
+    if not isinstance(rows, list) or known.get("session") != day or not held or len(parts) != 3 \
+            or pos.get("product_reconciliation"):
+        return None
+    exchange, symbol, product = parts
+    sign = 1 if pos.get("side") == "BUY" else -1
+    carries = None
+    if pos.get("carried") or pos.get("carried_into") == day:
+        cd = pos.get("carry_day") or {}
+        qty = abs(int(_num(cd.get("quantity")) or 0))
+        if cd.get("day") != day or not qty:
+            return None
+        carries = {key: {"quantity": sign * qty, "price": _num(cd.get("carry_price")), "basis": pos.get("carry_basis")}}
+    elif not rows:
+        return None
+    try:
+        lots = lots_from_rows(rows)
+        if carries and lots:   # T-2809: the carried quantity's own entry fills, when the record kept them
+            if sum(lot["qty"] for lot in lots) != sign * carries[key]["quantity"]:
+                return None
+            carries[key]["lots"] = lots
+        fills = [{"trade_id": r.get("trade_id"), "order_id": r.get("order_id"), "symbol": symbol, "exchange": exchange,
+                  "product": product, "side": r["side"], "quantity": int(r["qty"]), "price": float(r["price"]),
+                  "at": str(r["time"]), **{n: r[n] for n in _ORDER_EVIDENCE if r.get(n)}}
+                 for r in rows if not r.get("carried")]
+    except (KeyError, TypeError, ValueError):
+        return None
+    legs = build_legs(fills, carries).get(key) or []
+    if len(legs) != 1:
+        return None
+    leg = legs[0]
+    if leg["status"] != "OPEN" or leg["side"] != pos.get("side") or sign * leg["open_quantity"] != held:
+        return None
+    leg.update(leg_no=pos.get("leg_no") or 1, session=day, fills_source=STORED_FILLS_SOURCE)
+    if carries:
+        cd = pos["carry_day"]
+        leg.update(carry_quantity=abs(int(_num(cd.get("quantity")) or 0)), carry_price=_num(cd.get("carry_price")),
+                   carry_prev_close=_num(cd.get("prev_close")))
+    return leg
+
+
 def open_leg_charges(kind: str | None, product: str | None, side: str | None, entry_value_today: float | None,
                      entry_orders: list[float] | None, exit_value: float | None, exit_orders: list[float] | None,
-                     cfg: dict | None, exchange: str | None = None, tradingsymbol: str | None = None) -> dict:
+                     cfg: dict | None, exchange: str | None = None, tradingsymbol: str | None = None,
+                     estimate_value: float | None = None) -> dict:
     """T-400 (review M1): actual charges already paid on an OPEN leg today, split into the entry orders and the
-    partial-exit orders (contract-note rounding per part, no slippage). None where an input is unknown."""
-    out = {"entry": None, "partial_exit": None, "reason": None}
+    partial-exit orders (contract-note rounding per part, no slippage). None where an input is unknown.
+    ``estimate_value`` (owner 5 Nov 2026, live: every card "Risk not known" on legs whose fills were never stored, e.g.
+    carried legs recorded before T-391.BE1): the leg's average entry x open quantity. When the entry fills are unknown
+    the entry charges are ESTIMATED from it as one order with the same costs.yaml formula (``entry_basis`` ESTIMATE,
+    ``reason`` says so), so the risk at the stop is known; without it they stay None."""
+    out = {"entry": None, "partial_exit": None, "reason": None, "entry_basis": "FILLS"}
     if cfg is None:
         out["reason"] = "costs config unavailable"
         return out
-    if entry_orders is None or entry_value_today is None:
-        out["reason"] = "entry fills unknown for this leg"
-        return out
     buy_side = side == "BUY"
-    if not entry_orders:
+    if entry_orders is None or entry_value_today is None:
+        if estimate_value is None or estimate_value <= 0:
+            out["reason"] = "entry fills unknown for this leg"
+            return out
+        ch = charges(kind, product, estimate_value if buy_side else 0.0, 0.0 if buy_side else estimate_value,
+                     [estimate_value], cfg, orders_basis="ESTIMATE_AVG_ENTRY_X_QUANTITY", exchange=exchange,
+                     tradingsymbol=tradingsymbol)
+        out.update(entry=ch.get("total"), entry_basis="ESTIMATE",
+                   reason=ch.get("reason") or "estimate: entry fills not stored, entry charges from the average entry x "
+                                              "quantity as one order (config/costs.yaml rates)")
+    elif not entry_orders:
         out["entry"] = 0.0      # carried from an earlier session and nothing added today: no entry charge today
     else:
         ch = charges(kind, product, entry_value_today if buy_side else 0.0, 0.0 if buy_side else entry_value_today,
@@ -632,6 +787,37 @@ NET_SINCE_ENTRY_BASIS = "net_since_entry = gross_since_entry - charges_since_ent
 NET_TODAY_BASIS = "net_today = pnl_today - charges_today (closed leg; a carried lot from the previous session close)"
 OPEN_CHARGES_REASON = ("leg still open: its charges are final only when it closes (charges paid so far: "
                        "risk_inputs.entry_charges / partial_exit_charges)")
+# Owner 5 Nov 2026 (live: every open card's P&L "—" on legs whose fills were never stored, e.g. carried legs recorded
+# before T-391.BE1, although the price, average and quantity were known): such a leg's open P&L is ESTIMATED from the
+# average entry (Kite's net average) at the row price. Kite's blended average can differ from the FIFO average after a
+# re-entry (the 5 Oct fault), so the figure is labelled and the fills-basis fields (pnl / unrealised) stay unknown.
+NO_FILLS_BASIS = "KITE_NET_AVERAGE_NO_FILLS"
+GROSS_NO_FILLS_BASIS = ("ESTIMATE_AVERAGE_ENTRY_NO_FILLS: open quantity x (price - average entry (fills not stored)); "
+                        "before charges")
+NET_ESTIMATE_BASIS = ("ESTIMATE: gross since entry - entry charges - exit charges at the row price, one order per side "
+                      "(config/costs.yaml rates); charges are final only when the leg closes")
+
+
+def open_estimate(pos: dict, cfg: dict | None) -> dict | None:
+    """An OPEN leg without stored fills (NO_FILLS_BASIS): gross since entry = side x (row price - average entry) x open
+    quantity, and the net if it closed at that price = gross - the entry and exit charges as one order per side (the
+    one ``charges`` formula, labelled ESTIMATE). None when the leg is not such a leg or its average, quantity, side or
+    price is unknown (then the contract keeps its own reason)."""
+    if pos.get("status") != "OPEN" or pos.get("pnl_basis") != NO_FILLS_BASIS:
+        return None
+    avg, ltp, qty = _num(pos.get("avg_price")), _num(pos.get("ltp")), abs(_num(pos.get("quantity")) or 0)
+    side = pos.get("side")
+    if avg is None or avg <= 0 or ltp is None or not qty or side not in ("BUY", "SELL"):
+        return None
+    gross = unrealised({"status": "OPEN", "side": side, "open_avg": avg, "open_quantity": qty}, ltp)
+    entry_v, exit_v = round(avg * qty, 2), round(ltp * qty, 2)
+    buy, sell = (entry_v, exit_v) if side == "BUY" else (exit_v, entry_v)
+    ch = charges(pos.get("kind"), pos.get("product"), buy, sell, [entry_v, exit_v], cfg,
+                 "ESTIMATE_AVG_ENTRY_AND_PRICE_ONE_ORDER_PER_SIDE", exchange=pos.get("exchange"),
+                 tradingsymbol=pos.get("tradingsymbol"))
+    total = ch.get("total")
+    return {"gross": gross, "charges": total, "net": None if total is None else round(gross - total, 2),
+            "reason": None if total is not None else f"estimated charges unknown: {ch.get('reason') or 'costs.yaml'}"}
 
 
 def pnl_contract(pos: dict, cfg: dict | None, carried: bool, square_off_cfg: dict | None = None) -> dict:
@@ -667,6 +853,15 @@ def pnl_contract(pos: dict, cfg: dict | None, carried: bool, square_off_cfg: dic
            "net_since_entry_basis": NET_SINCE_ENTRY_BASIS, "net_today_basis": NET_TODAY_BASIS,
            "charges_source": CHARGES_SOURCE}
     if not closed:
+        est = open_estimate(pos, cfg) if gross is None else None
+        if est is not None:
+            out.update(gross_since_entry=est["gross"], gross_since_entry_basis=GROSS_NO_FILLS_BASIS,
+                       gross_since_entry_reason=None)
+        out.update(net_since_entry_estimate=None if est is None else est["net"],
+                   charges_since_entry_estimate=None if est is None else est["charges"],
+                   net_since_entry_estimate_basis=NET_ESTIMATE_BASIS if est is not None else None,
+                   net_since_entry_estimate_reason=(est["reason"] if est is not None else
+                                                    "estimated only for a leg whose fills are not stored"))
         out.update(charges_since_entry=None, charges_since_entry_reason=OPEN_CHARGES_REASON,
                    charges_since_entry_basis=None, charges_since_entry_parts=None,
                    charges_today=None, charges_today_reason=OPEN_CHARGES_REASON, charges_today_scope=None,

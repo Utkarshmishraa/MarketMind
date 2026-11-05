@@ -106,6 +106,17 @@ loop:
   # the F&O close) on a session day, every 30 min otherwise. AI off (the ai service not running) = skipped, logged once.
   aiad_intake: {session_from_ist: "CM_CAS.open-30m", session_to_ist: "FO.close+5m", session_every_minutes: 2,
                 other_every_minutes: 30}
+  # T-2764 (owner 5 Nov 2026: a few fixed reads, not every 5 minutes): GIFT NIFTY reads (POST
+  # http://market-data:8004/api/market/gift-nifty/record?slot=..: one read-only Kite /quote) on verified trading days
+  # only: basis ~15:25 (10 min after the index close: GIFT then vs NIFTY's close is the basis), night 21:30, morning
+  # ~08:30 (after the owner's Kite login; Kite not logged in = skipped, tried again at the retries ~08:45 / ~09:00
+  # while no morning read succeeded), last pre-open ~09:05. The estimate uses the latest read before the open. A slot
+  # starts within grace_minutes of its time; when the stack starts on a trading day before the open, one start-up read
+  # (skipped when a read for the coming open exists), tried every startup_retry_minutes until it works or the open.
+  # Only while the stack runs (the night rest stops it). Policy times (owner), anchors via shared.session.
+  gift_nifty: {basis_read_ist: "INDEX.close+10m", night_read_ist: "21:30", morning_read_ist: "CM_CAS.open-45m",
+               morning_retry_ist: ["CM_CAS.open-30m", "CM_CAS.open-15m"], preopen_read_ist: "CM_CAS.open-10m",
+               grace_minutes: 10, startup_retry_minutes: 5}
 
 # Job fields:
 #   name               unique id (state key)
@@ -287,7 +298,7 @@ jobs:
     require_output: true                      # T-252: exit 0 with no files present is FAILED
 
   - name: scoreboard
-    # Daily outcome scoreboard for the live session (T-182): accuracy, net rupees after costs, vs Liquide.
+    # Daily outcome scoreboard for the live session (T-182): accuracy, net rupees after costs.
     module: backtest.tools.scoreboard
     args: ["--sessions", "{session}", "--mode", "live"]
     schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
@@ -360,6 +371,43 @@ jobs:
     kite_heavy: false
     config_error_exit_codes: [2]              # idea database not found / config/alert_review.yaml unreadable
     require_output: true
+
+  - name: outcome_records
+    # T-2642 (owner mandate Part 4.3 + 6): one outcome record per idea of the session (lifecycle state, failure
+    # reasons, the signal-time facts copied from the idea store, the paper ledger row above) and the daily + weekly
+    # research summary (ideas/outcome_records.py, ideas/performance.py), into the paper-ledger file. Review labels and
+    # reports only, never a rule change or an order. Local data only, no Kite call. Read by GET /api/ideas/performance*.
+    module: ideas.outcome_records
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 300                      # local reads, seconds in practice
+    max_retries: 0                            # a transient failure is retried by later passes (T-930 back-off)
+    kite_heavy: false
+    config_error_exit_codes: [2]              # idea database not found / config/alert_review.yaml outcomes unreadable
+    require_output: false                     # a session with no idea is a normal result
+
+  - name: tomorrow_watchlist
+    # T-2771 (owner 5 Nov): Tomorrow's watchlist (ideas/tomorrow_watchlist.py, RESEARCH, advisory only). First records
+    # which picks of the list FOR this session became ideas and how they ended (the outcome records above), then ranks
+    # the F&O stocks and indices on the session's stored closes (the scanner shortlist's scoring on day bars + the
+    # equity setup detectors, NR7, 52-week high, next-session events) and keeps the top N with each pick's idea type,
+    # level and backtest / paper / lifecycle evidence, into the paper-ledger file (table tomorrow_watchlist). An
+    # existing list is kept (idempotent); a missed session runs on the next start (catch-up). Exit 1 = the session's
+    # day bars are not stored yet (the ideas service's daily scan writes them): retried by the back-off. Local data
+    # only, no Kite call, never an order. Read by GET /api/ideas/premarket-plan (Morning brief, Desk, Dashboard).
+    module: ideas.tomorrow_watchlist
+    args: ["night", "--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order
+    not_before: day_bars_final
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 300                      # local reads, seconds in practice
+    max_retries: 0                            # a transient failure is retried by later passes (T-930 back-off)
+    kite_heavy: false
+    config_error_exit_codes: [2]              # idea database not found / config/tomorrow_watchlist.yaml unreadable
+    require_output: false                     # a session with nothing to rank is a normal result
 
   - name: knowledge_refresh
     # T-2143 (owner 29 Oct: "RAG is not visible and not used"): AIAD's knowledge index refresh (POST
@@ -583,6 +631,30 @@ jobs:
     timeout_seconds: 2400   # 40 min hard kill; the job's own budget is 30 min
     max_retries: 0          # one run per strategy per night; the next night tries again
     kite_heavy: true        # CPU work beside the live stack: also deferred inside the live window
+
+  - name: research_loop
+    # T-2733 (owner 2 Nov: the system backtests, tunes and reports by itself; the owner only approves): ideas/research_loop.py
+    # in three steps, in order: (1) the T-1154 bounded search (backtest.tools.param_search) on DEVELOPMENT folds of each
+    # family x side, least recently searched first, inside --max-minutes for the night (preparation counts) and
+    # --max-trials new variants per family, resumable, the holdout never loaded, stopped at the change freeze; (2) live
+    # paper vs the replay of the same sessions / the backtest per family x side x regime (drift, Benjamini-Hochberg);
+    # (3) the morning research report and the CANDIDATE changes, into the paper-ledger file (table research_loop).
+    # Listed after the backtest run / certification (it reads their trades file and figures) and outcome_records (the
+    # paper record), before chain_summary. Nothing applies without the owner's approval (Backtest > Research loop).
+    # Local data only, no Kite call, never an order. Budgets UNCALIBRATED (2 Nov night: 120 trials/family, dev only).
+    # T-2770 (owner 5 Nov): after the search, the pre-registered strategy matrix one timeframe slice at a time (5m, 15m,
+    # 30m, 60m, daily; with the live families re-sampled on 5m-60m), least recently run first, inside --matrix-minutes
+    # (the first slice of a night always starts, so a short budget still moves on one slice a night).
+    module: ideas.research_loop
+    args: ["night", "--session", "{session}", "--max-minutes", "60", "--max-trials", "120", "--matrix-minutes", "60"]
+    schedule: {after_close_minutes: 30, hold: night}   # in the after-close chain; never inside the market-day hold
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 9900   # the 60-minute search + 60-minute matrix budgets, one slice's overrun and the report
+    max_retries: 0          # resumable: the next night continues where this one stopped
+    kite_heavy: true        # CPU beside the live stack: under the live-window guard
+    config_error_exit_codes: [2]   # idea database not found
+    require_output: false          # a night with nothing new to search is a normal result
 
   - name: chain_summary
     # T-2063 (owner 26 Oct): the chain's LAST job. Checks every job's recorded result for the session, writes ONE

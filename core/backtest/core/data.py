@@ -4,7 +4,9 @@ Reading merges the backtest cache (``<root>/backtest/<interval>/<SYMBOL>.json``)
 listed in ``config/backtest.yaml`` ``data.existing``; nothing existing is ever deleted or rewritten. With
 ``data.storage: gzip_yearly`` (T-225) the backtest's own cache is ``<interval>/<SYMBOL>/<YYYY>.json.gz`` plus a
 ``meta.json`` coverage record, written after every request chunk so a 10-year load resumes mid-symbol; a legacy
-``<SYMBOL>.json`` file is still read and counts as coverage. ``plan()`` estimates a fetch without any request.
+``<SYMBOL>.json`` file is still read and counts as coverage. T-2797: the coverage record is the exchange sessions the
+own store asked of Kite (``asked``), never the existing caches' span; T-2798: a Kite re-adjustment (the shared
+detector) refetches the whole stored span. ``plan()`` estimates a fetch without any request.
 
 Fetching respects a configurable blackout (no request 08:45-15:45 IST on a day that is or may be a session) and pacing.
 Market requests go through the Insight service's shared Kite client and limiter. Each file is written atomically
@@ -236,7 +238,7 @@ def full_session_bars(session: date, interval: str, index: bool = False) -> int 
     """Bars of one complete ``interval`` session on ``session``, from the session schedule (shared.session, the one
     owner of market hours), or None (no era for that day). ``day``: one bar. Stock candles span the CM_CAS continuous
     session (T-492); index candles run to the CM non-CAS close (Kite's index series, as the minute archive keeps them:
-    fetch_minute_history.INDEX_MINUTE_END). Batch 2 review (24 Oct): the full count was the newest cached session's
+    data_quality.INDEX_BAR_END). Batch 2 review (24 Oct): the full count was the newest cached session's
     own count, so a short or special previous session (Muhurat) let an incomplete one pass as full."""
     if interval == "day":
         return 1
@@ -248,6 +250,64 @@ def full_session_bars(session: date, interval: str, index: bool = False) -> int 
 def _is_index(config: dict, symbol: str) -> bool:
     fetch = config.get("fetch") or {}
     return symbol in set((fetch.get("index_symbols") or {}).values()) or symbol == fetch.get("vix_symbol")
+
+
+# T-2799 (5 Nov coverage report): the merged series the replay reads used 453 invalid 5-minute bars (open 0 on
+# 2018-12-14 ...) and 8 invalid daily bars, because only the minute archive ran the validity check. Every stock / index
+# series is now checked by THE one check (data_quality.split_valid, the minute archive's; index bars to the CM_NONCAS
+# close by data_quality.keep_index_tail) when it is read; option premiums are never checked by it (its docstring).
+def valid_candles(rows: list[list], kind: str, index: bool) -> tuple[list[list], list[dict]]:
+    """(rows kept, refused rows with reasons) of one ``kind`` (day / Kite intraday interval) series; any other kind
+    (options_minute) is returned unchanged."""
+    minutes = 1440 if kind == "day" else INTERVAL_MINUTES.get(kind)
+    if minutes is None or not rows:
+        return rows, []
+    from data_quality import keep_index_tail, split_valid
+    label = "INDEX" if index else "STOCK"
+    kept, refused = split_valid(rows, kind=label, interval_minutes=minutes)
+    if minutes < 1440:
+        tail, refused = keep_index_tail(refused, label)
+        if tail:
+            kept = merge_candles(kept, tail)
+    return kept, refused
+
+
+# T-2799: bars from before a listing or under a reused instrument token (RAINBOW x680 after a 721-session hole,
+# DELHIVERY x86, KFINTECH x27, IRFC x0.028, TARC, PTCIL, RATEGAIN, AARTIPHARM, BECTORFOOD in the 5 Nov report). The
+# repository holds no listing date or token history for the backtest (Kite's instrument list has neither), so the
+# evidence rule of the report decides: the bars before a hole of at least LISTING_GAP_SESSIONS exchange sessions that
+# is followed by an open more than LISTING_JUMP times (or less than 1/LISTING_JUMP of) the last close before it are
+# not this instrument's. HEURISTIC (UNCALIBRATED), not a market rule: a real gap or an unadjusted split of x10 after
+# a month without trading is not seen in the data; a jump without such a hole (PRIVISCL, SUVEN) is not cut.
+LISTING_GAP_SESSIONS = 20
+LISTING_JUMP = 10.0
+
+
+def listing_start(rows: list[list], index: bool) -> str | None:
+    """The ISO session from which a stock series is the instrument's own (the latest such cut), or None (no cut;
+    indices never). ``rows``: valid candles sorted by time."""
+    if index or not rows:
+        return None
+    first_open: dict[str, float] = {}
+    last_close: dict[str, float] = {}
+    for row in rows:
+        day = str(row[0])[:10]
+        first_open.setdefault(day, float(row[1]))
+        last_close[day] = float(row[4])
+    held = list(first_open)
+    schedule = shared.session.load()
+    cut = None
+    for a, b in zip(held, held[1:]):
+        ratio = first_open[b] / last_close[a] if last_close[a] > 0 else 0.0
+        if 1 / LISTING_JUMP <= ratio <= LISTING_JUMP:
+            continue
+        day, end, missing = date.fromisoformat(a) + timedelta(days=1), date.fromisoformat(b), 0
+        while day < end and missing < LISTING_GAP_SESSIONS:
+            missing += bool(schedule.may_be_session(day))
+            day += timedelta(days=1)
+        if missing >= LISTING_GAP_SESSIONS:
+            cut = b
+    return cut
 
 
 class Cache:
@@ -264,6 +324,7 @@ class Cache:
         self._captured: dict[str, list[Contract]] | None = None     # T-1583: captured option contracts, read once
         self.fill = data.get("evening_fill") or {}                  # T-1741: Kite data on disk for a missed session
         self.filled: dict[tuple[str, str], dict[date, str]] = {}    # (kind, symbol) -> {session: fill source}
+        self.refused: dict[tuple[str, str], dict] = {}             # T-2799: (kind, symbol) -> what the check dropped
 
     def _paths(self, kind: str, symbol: str) -> list[Path]:
         own = self.own / kind / f"{file_name(symbol)}.json"
@@ -293,25 +354,57 @@ class Cache:
         legacy = self.own / kind / f"{file_name(symbol)}.json"
         return _read_meta(legacy) if legacy.is_file() else {}
 
-    def candles(self, kind: str, symbol: str) -> list[list]:
-        # T-820: when Kite re-adjusted this symbol (corporate action), the refetched archive file carries a 'readjusted'
-        # header and is the one consistent series. The backtest's own older copies hold UNADJUSTED candles and would win
-        # on duplicate timestamps (pre-split prices beside adjusted ones), so they are not merged in. Each file is read once.
-        existing = set(self.existing_paths(kind, symbol))
-        series, adjusted = [], []
+    def payloads(self, kind: str, symbol: str) -> list[tuple[Path, dict]]:
+        """(path, parsed file) of every readable cache file of one series, in merge order (``_paths``). T-2645: the
+        coverage report reads each file once and passes them to ``candles``."""
+        out = []
         for p in self._paths(kind, symbol):
             if not p.is_file():
                 continue
             try:
-                payload = _read_json(p)
+                out.append((p, _read_json(p)))
             except (OSError, ValueError, EOFError):
                 continue
+        return out
+
+    def candles(self, kind: str, symbol: str, payloads: list[tuple[Path, dict]] | None = None) -> list[list]:
+        # T-820: when Kite re-adjusted this symbol (corporate action), the refetched archive file carries a 'readjusted'
+        # header and is the one consistent series. The backtest's own older copies hold UNADJUSTED candles and would win
+        # on duplicate timestamps (pre-split prices beside adjusted ones), so they are not merged in. Each file is read once.
+        # T-2798: the backtest's own yearly store refetched whole after a re-adjustment (its meta.json 'readjusted'
+        # header) is such a consistent series too; the evening caches and older copies then never override it.
+        existing = set(self.existing_paths(kind, symbol))
+        partitions = self.partition_dir(kind, symbol)
+        own_readjusted = (self.own_meta(kind, symbol).get("readjusted") if (partitions / "meta.json").is_file()
+                          else None)
+        series, adjusted = [], []
+        for p, payload in (self.payloads(kind, symbol) if payloads is None else payloads):
             rows = payload.get("candles") or []
             if p in existing and payload.get("readjusted"):
                 adjusted.append(rows)
                 self.readjusted_symbols[(kind, symbol)] = str((payload["readjusted"] or {}).get("detected_at", ""))
+            elif own_readjusted and p.parent == partitions:
+                adjusted.append(rows)
+                self.readjusted_symbols[(kind, symbol)] = str(own_readjusted.get("detected_at", ""))
             series.append(rows)
-        return self._vix_fill(kind, symbol, merge_candles(*(adjusted or series)))
+        return self._checked(kind, symbol, self._vix_fill(kind, symbol, merge_candles(*(adjusted or series))))
+
+    def _checked(self, kind: str, symbol: str, rows: list[list]) -> list[list]:
+        """T-2799: the merged series without invalid bars (``valid_candles``) and without the bars from before the
+        instrument's own series starts (``listing_start``); what was dropped is kept in ``refused`` (the coverage
+        report prints it), never dropped silently."""
+        index = _is_index(self.config, symbol)
+        kept, refused = valid_candles(rows, kind, index)
+        cut = listing_start(kept, index) if kind in INTERVAL_MINUTES or kind == "day" else None
+        before = [r for r in kept if str(r[0])[:10] < cut] if cut else []
+        if before:
+            kept = kept[len(before):]
+        if refused or before:
+            self.refused[(kind, symbol)] = {"invalid": len(refused), "invalid_sample": refused[:3],
+                                            "before_listing": len(before), "series_start": cut}
+        else:
+            self.refused.pop((kind, symbol), None)
+        return kept
 
     def _vix_fill(self, kind: str, symbol: str, rows: list[list]) -> list[list]:
         """T-1741: INDIA VIX sessions after the newest Kite-cached one, from the evening ``vix_history`` CSV (Kite,
@@ -352,7 +445,8 @@ class Cache:
         pattern = self.fill.get(f"stock_{interval}")
         if not pattern:
             return []
-        return bars_from_kite(_read_candles(self.root / str(pattern).format(symbol=symbol, file=file_name(symbol))))
+        rows = _read_candles(self.root / str(pattern).format(symbol=symbol, file=file_name(symbol)))
+        return bars_from_kite(valid_candles(rows, interval, _is_index(self.config, symbol))[0])   # T-2799
 
     def daily(self, symbol: str) -> list[Bar]:
         return self.bars("day", symbol)
@@ -815,13 +909,115 @@ def missing_spans(meta: dict, start: datetime, end: datetime) -> list[tuple[date
     return spans
 
 
-def _span_from_existing(cache: Cache, kind: str, symbol: str) -> dict:
-    """Coverage already present in the existing caches (so they are not fetched again)."""
-    rows = merge_candles(*(_read_candles(p) for p in cache.existing_paths(kind, symbol) if p.is_file()))
-    if not rows:
-        return {}
-    parse = lambda s: bars_from_kite([[s, 0, 0, 0, 0, 0]])[0].ts
-    return {"from": parse(rows[0][0]).isoformat(), "to": parse(rows[-1][0]).isoformat()}
+# ── own-store coverage by exchange session (T-2797) ───────────────────────────────────────────────────────────────
+# 5 Nov coverage report: the night fetch took the EVENING caches' span as its own coverage when its meta.json was new
+# (``_span_from_existing``) and recorded one from/to range, so its own store never fetched what only the evening
+# caches held: 2025-07-22 missing in 680 of 750 daily series (own store to 2025-07-21, the evening cache's rolling
+# window from 2025-07-23) and the yearly files lacking 2025-07-22..2026-10-13 while meta.json claimed 2016..2026-11-04.
+# Now meta.json records ``asked``: the exchange sessions (shared.session) this store asked of Kite and stored the
+# answer for (an empty answer counts: before a listing, a suspension), as ranges of consecutive sessions. A fetch
+# asks exactly the sessions not in it, in request windows no wider than the Kite per-request cap
+# (shared.contracts.kite_history HISTORY_MAX_DAYS), and records them after every window (resumable).
+COVERAGE_BASIS = "exchange sessions asked of Kite and stored by this store (T-2797)"
+READJUST_DIR = "_readjust"   # T-2798: a whole-span refetch is staged here until complete, then swapped in
+
+
+class Sessions:
+    """Days that are or may be exchange sessions (shared.session ``may_be_session``: weekends and verified closed days
+    skipped, an UNKNOWN weekday counts, so a fetch asks rather than assumes), memoised per day for one run."""
+
+    def __init__(self) -> None:
+        self.schedule = shared.session.load()
+        self.memo: dict[date, bool] = {}
+
+    def between(self, first: date, last: date) -> list[date]:
+        out, day = [], first
+        while day <= last:
+            if day not in self.memo:
+                self.memo[day] = bool(self.schedule.may_be_session(day))
+            if self.memo[day]:
+                out.append(day)
+            day += timedelta(days=1)
+        return out
+
+    def final_through(self, cap: datetime) -> date:
+        """The newest day whose bars a fetch capped at ``cap`` (``coverage_end``) may record: fetch_start(day) < cap."""
+        day = cap.astimezone(IST).date()
+        while shared.session.fetch_start(day) >= cap:
+            day -= timedelta(days=1)
+        return day
+
+
+def _ranges(days: set[date], sessions: list[date]) -> list[list[str]]:
+    """``days`` as [first, last] ISO ranges of consecutive entries of ``sessions`` (non-session days never split)."""
+    out: list[list[str]] = []
+    run_start = prev = None
+    for day in sessions:
+        if day in days:
+            if run_start is None:
+                run_start = day
+            prev = day
+        elif run_start is not None:
+            out.append([run_start.isoformat(), prev.isoformat()])
+            run_start = None
+    if run_start is not None:
+        out.append([run_start.isoformat(), prev.isoformat()])
+    return out
+
+
+def _in_ranges(ranges: list, sessions: list[date]) -> set[date]:
+    spans = sorted((date.fromisoformat(a), date.fromisoformat(b)) for a, b in ranges or [])
+    out: set[date] = set()
+    for a, b in spans:
+        out.update(sessions[bisect_left(sessions, a):bisect_left(sessions, b + timedelta(days=1))])
+    return out
+
+
+def _partition_rows(directory: Path, years: set[str] | None = None) -> list[list]:
+    """Candles of a yearly-partition store (every year, or only ``years``)."""
+    paths = sorted(directory.glob("*.json.gz")) if directory.is_dir() else []
+    return merge_candles(*(_read_candles(p) for p in paths if years is None or p.name[:4] in years))
+
+
+def migrated_asked(directory: Path, meta: dict) -> tuple[list[list[str]], str | None]:
+    """(asked ranges, newest held session) for a meta.json written before T-2797 (one from/to range, possibly taken
+    from the evening caches): only what the partitions really hold counts, plus the sessions between the recorded
+    ``from`` and the first held one (the oldest request window was asked of Kite and answered nothing: before a
+    listing). Reads the partitions once; the result is written with the next window."""
+    held = sorted({date.fromisoformat(str(r[0])[:10]) for r in _partition_rows(directory)})
+    if not held:
+        return [], None
+    first = held[0]
+    if meta.get("from"):
+        first = min(first, datetime.fromisoformat(str(meta["from"])).astimezone(IST).date())
+    sessions = Sessions().between(first, held[-1])
+    days = set(held) | {d for d in sessions if d <= held[0]}
+    return _ranges(days, sessions), held[-1].isoformat()
+
+
+def request_windows(days: list[date], chunk_days: int) -> list[tuple[date, date]]:
+    """Sorted ``days`` grouped into request windows of at most ``chunk_days`` calendar days (first to last day)."""
+    out: list[tuple[date, date]] = []
+    for day in days:
+        if out and (day - out[-1][0]).days < chunk_days:
+            out[-1] = (out[-1][0], day)
+        else:
+            out.append((day, day))
+    return out
+
+
+def chunk_cap(kind: str, spec: dict) -> int:
+    """Calendar days one request window may span: the interval's chunk_days, never past the Kite per-request cap
+    (shared.contracts.kite_history HISTORY_MAX_DAYS) less one day (a window runs from a session's open to a later close)."""
+    from shared.contracts.kite_history import HISTORY_MAX_DAYS
+    return max(1, min(int(spec["chunk_days"]), int(HISTORY_MAX_DAYS.get(kind, spec["chunk_days"])) - 1))
+
+
+def _window_bounds(a: date, b: date, end: datetime) -> tuple[datetime, datetime]:
+    """A request window: the open of ``a`` to the close of ``b`` (shared.session), never past ``end``; the window
+    holding ``end``'s own day runs to ``end`` (a session not final yet is read, not recorded)."""
+    hi = end if b >= end.astimezone(IST).date() else min(shared.session.fetch_end(b), end)
+    return shared.session.fetch_start(a), hi
 
 
 def _progress(path: Path, update: dict) -> None:
@@ -865,39 +1061,182 @@ def _later(a: str | None, b: datetime, pick) -> str:
     return pick([b] + ([datetime.fromisoformat(a)] if a else [])).isoformat()
 
 
+def own_coverage(cache: Cache, kind: str, symbol: str, want_start: datetime, end: datetime, cap: datetime,
+                 sessions: Sessions, meta: dict | None = None) -> dict:
+    """T-2797: what one own store holds and what a fetch at ``end`` must ask: ``asked`` (set of sessions), ``held_to``
+    (newest stored session), ``sessions`` (every session from the oldest asked one to ``end``), ``through`` (the
+    newest session the fetch may record, ``cap``) and ``wanted``: the sessions from ``want_start`` not asked yet plus
+    those not final yet up to ``end`` (read tonight, recorded by a later fetch). Never the evening caches' span."""
+    meta = cache.own_meta(kind, symbol) if meta is None else meta
+    if "asked" in meta:
+        ranges, held_to = meta.get("asked") or [], meta.get("held_to")
+    else:
+        ranges, held_to = migrated_asked(cache.partition_dir(kind, symbol), meta)
+    start = want_start.astimezone(IST).date()
+    # up to the newest day already opened at ``end`` (a session that has not opened yet has nothing to ask)
+    days = sessions.between(min([start] + [date.fromisoformat(r[0]) for r in ranges]), sessions.final_through(end))
+    asked = _in_ranges(ranges, days)
+    through = sessions.final_through(cap)
+    wanted = [d for d in days if d >= start and (d > through or d not in asked)]
+    return {"asked": asked, "held_to": held_to, "sessions": days, "through": through, "wanted": wanted,
+            "migrated": "asked" not in meta, "to": meta.get("to") if "asked" in meta else None}
+
+
+def _record(base: dict, state: dict, extra: dict | None = None) -> dict:
+    """meta.json from a coverage state: ``asked`` ranges and ``held_to``; from / to (the first asked session's open,
+    the newest recorded moment) kept for readers of the earlier format."""
+    ranges = _ranges(state["asked"], state["sessions"])
+    return {**base, "coverage_basis": COVERAGE_BASIS, "asked": ranges, "held_to": state.get("held_to"),
+            "from": shared.session.fetch_start(date.fromisoformat(ranges[0][0])).isoformat() if ranges else None,
+            "to": state.get("to"), "fetched_at": datetime.now(timezone.utc).isoformat(), **(extra or {})}
+
+
+async def _ask(client, base: str, headers: dict, pacer: Pacer, token: int, kind: str, directory: Path,
+               record_base: dict, state: dict, days: list[date], end: datetime, cap: datetime, chunk: int,
+               config: dict, extra: dict | None = None) -> list[list]:
+    """Ask Kite for ``days`` window by window, merging each answer into ``directory`` and recording the window's final
+    sessions as asked right after it (a stop mid-way resumes at the next window). Returns every row received."""
+    received: list[list] = []
+    for a, b in request_windows(days, chunk):
+        lo, hi = _window_bounds(a, b, end)
+        rows = await _historical(client, base, headers, pacer, token, kind, lo, hi, chunk, config)
+        received += rows
+        state["asked"].update(d for d in state["sessions"] if a <= d <= min(b, state["through"]))
+        newest = max((str(r[0])[:10] for r in rows), default=None)
+        if newest and (state.get("held_to") is None or newest > state["held_to"]):
+            state["held_to"] = newest
+        state["to"] = _later(state.get("to"), min(hi, cap), max)
+        write_partitioned(directory, rows, _record(record_base, state, extra))
+    return received
+
+
+READJUST_BASIS = ("Kite re-adjusts past candles on a corporate-action ex-date (shared.contracts.kite_history); "
+                  "the whole stored span was refetched and replaced")
+
+
+def _readjust_paths(cache: Cache, kind: str, symbol: str) -> tuple[Path, Path]:
+    """(staging store, swapped-out old store) of a whole-span refetch (T-2798)."""
+    base = cache.own / READJUST_DIR / kind
+    return base / file_name(symbol), base / f"{file_name(symbol)}.old"
+
+
+def _swap_in(cache: Cache, kind: str, symbol: str) -> None:
+    """Replace the store by its completed refetch: old store aside, staging in, old deleted. A stop between the two
+    renames is finished by the next run (the staging store is complete; the store is missing)."""
+    import shutil
+    staging, old = _readjust_paths(cache, kind, symbol)
+    target = cache.partition_dir(kind, symbol)
+    if target.exists():
+        if old.exists():
+            shutil.rmtree(old)
+        target.replace(old)
+    staging.replace(target)
+    if old.exists():
+        shutil.rmtree(old)
+
+
+def store_conflicts(cache: Cache, kind: str, symbol: str, own_rows: list[list],
+                    checked: dict | None = None) -> list[tuple[str, str]]:
+    """T-2798: (candle timestamp, store) where the own store and an existing (evening) store both hold the candle and
+    its close differs (the shared re-adjust detector): one of them was read before a Kite re-adjustment. Which one is
+    stale is decided by asking Kite for that session again, never assumed. ``checked``: store -> the newest candle
+    Kite already confirmed the own store at (that store is stale up to there). Sorted; no request here."""
+    from shared.contracts.kite_history import moved_closes
+    out: list[tuple[str, str]] = []
+    for path in cache.existing_paths(kind, symbol):
+        if path.is_file():
+            store = path.relative_to(cache.root).as_posix()
+            out += [(ts, store) for ts in (m.split(" ")[0] for m in moved_closes(own_rows, _read_candles(path)))
+                    if ts > str((checked or {}).get(store, ""))]
+    return sorted(out)
+
+
 async def _fetch_partitioned(client, base: str, headers: dict, pacer: Pacer, cache: Cache, kind: str, symbol: str,
                              underlying: str, token: int, want_start: datetime, end: datetime, spec: dict,
-                             gap: timedelta, config: dict, cap: datetime | None = None) -> str:
-    """gzip_yearly storage: fetch the missing spans chunk by chunk, writing partitions + coverage after each chunk
-    (older history newest-first, so the recorded coverage is always one contiguous range). Returns
-    'written', 'skipped' or 'failed'; BlackoutReached / SessionExpired propagate (the run is resumable).
-    T-1740: the recorded ``to`` never passes ``cap`` (``coverage_end``)."""
+                             gap: timedelta, config: dict, cap: datetime | None = None,
+                             sessions: Sessions | None = None) -> str:
+    """gzip_yearly storage. T-2797: asks Kite for exactly the sessions this store has not asked (``own_coverage``),
+    window by window, recording them after each window (resumable). T-1740: nothing past ``cap`` (``coverage_end``)
+    is recorded. T-2798 (stocks): the request also re-reads READJUST_OVERLAP_DAYS of stored sessions before the
+    newest one, and asks again (once) the newest candle where the own store and an evening store disagree; a moved
+    close (the shared detector) means Kite re-adjusted the history: the whole stored span is refetched into a staging
+    store and swapped in when complete, with a ``readjusted`` header (the merge then prefers it, ``Cache.candles``).
+    Returns 'written', 'skipped' or 'failed'; BlackoutReached / SessionExpired / SourceDown propagate."""
     import httpx
+    from shared.contracts.kite_history import READJUST_OVERLAP_DAYS, moved_closes
 
-    meta = cache.own_meta(kind, symbol)
-    covered = meta if meta.get("from") else _span_from_existing(cache, kind, symbol)
-    spans = [(a, b) for a, b in missing_spans(covered, want_start, end) if b - a >= gap]
-    if not spans:
-        return "skipped"
-    record = {"symbol": symbol, "underlying": underlying, "kind": kind.upper(), "instrument_token": token,
-              "interval": kind, "source": "KITE_HISTORICAL", "format": "gzip_yearly",
-              "from": covered.get("from"), "to": covered.get("to")}
-    have_from = datetime.fromisoformat(covered["from"]) if covered.get("from") else None
+    cap = cap or end
+    sessions = sessions or Sessions()
+    chunk = chunk_cap(kind, spec)
+    record_base = {"symbol": symbol, "underlying": underlying, "kind": kind.upper(), "instrument_token": token,
+                   "interval": kind, "source": "KITE_HISTORICAL", "format": "gzip_yearly"}
+    directory = cache.partition_dir(kind, symbol)
+    staging, _ = _readjust_paths(cache, kind, symbol)
     try:
-        for a, b in spans:
-            backwards = have_from is None or b <= have_from
-            for lo, hi in chunks(a, b, int(spec["chunk_days"]), backwards):
-                rows = await _historical(client, base, headers, pacer, token, kind, lo, hi, int(spec["chunk_days"]),
-                                         config)
-                # Kite has no bars before a listing date: `from` records what was asked for, the partitions what exists.
-                record["from"] = _later(record.get("from"), lo, min)
-                record["to"] = _later(record.get("to"), min(hi, cap) if cap is not None else hi, max)
-                record["fetched_at"] = datetime.now(timezone.utc).isoformat()
-                write_partitioned(cache.partition_dir(kind, symbol), rows, record)
+        if staging.is_dir():                     # a whole-span refetch in progress (or swapped half-way): finish it
+            return await _refetch_whole(client, base, headers, pacer, cache, kind, symbol, token, want_start, end,
+                                        cap, sessions, chunk, config, record_base)
+        meta = cache.own_meta(kind, symbol)
+        state = own_coverage(cache, kind, symbol, want_start, end, cap, sessions, meta)
+        wanted = state["wanted"]
+        if wanted and all(d > state["through"] for d in wanted) and end - shared.session.fetch_start(wanted[0]) < gap:
+            wanted = []                          # only a session not final yet, read moments ago
+        probe: tuple[str, str] | None = None
+        check: list[list] = []
+        checked = dict(meta.get("store_checked") or {})
+        if wanted and state["held_to"] and not _is_index(config, symbol):
+            held_to = date.fromisoformat(state["held_to"])
+            overlap = {d for d in state["asked"] if held_to - timedelta(days=READJUST_OVERLAP_DAYS) <= d < held_to}
+            check = _partition_rows(directory, {str(d.year) for d in overlap} | {str(held_to.year)})
+            conflicts = store_conflicts(cache, kind, symbol, check, checked)
+            probe = conflicts[-1] if conflicts else None   # the newest disagreeing candle is asked of Kite again
+            wanted = sorted(set(wanted) | overlap | ({date.fromisoformat(probe[0][:10])} if probe else set()))
+        if not wanted:
+            if state["migrated"]:                # the corrected coverage is recorded even when nothing is asked
+                write_partitioned(directory, [], _record(record_base, state))
+            return "skipped"
+        if probe:                                # if Kite confirms the own store, that store is stale up to here
+            checked[probe[1]] = probe[0]
+        fresh = await _ask(client, base, headers, pacer, token, kind, directory, record_base, state, wanted, end, cap,
+                           chunk, config, {"store_checked": checked} if checked else None)
+        moved = moved_closes(check, fresh) if check else []
+        if moved:
+            log.warning("backtest_history_readjusted", extra={"log_event": "backtest_history_readjusted",
+                        "log_fields": {"kind": kind, "symbol": symbol, "moved": moved[:3]}})
+            print(f"{kind} {symbol}: history re-adjusted by Kite ({moved[0]}); whole span refetched", flush=True)
+            first = min([want_start.astimezone(IST).date()] + sorted(state["asked"])[:1])
+            _write(staging / "meta.json", {**record_base, "asked": [], "span_from": first.isoformat(),
+                                            "readjusted": {"detected_at": datetime.now(IST).isoformat(timespec="seconds"),
+                                                           "moved": moved[:3], "basis": READJUST_BASIS}})
+            return await _refetch_whole(client, base, headers, pacer, cache, kind, symbol, token, want_start, end,
+                                        cap, sessions, chunk, config, record_base)
     except (httpx.HTTPError, ValueError, KeyError) as exc:
         log.warning("backtest_fetch_failed", extra={"log_event": "backtest_fetch_failed",
                     "log_fields": {"kind": kind, "symbol": symbol, "error": type(exc).__name__}})
         return "failed"
+    return "written"
+
+
+async def _refetch_whole(client, base: str, headers: dict, pacer: Pacer, cache: Cache, kind: str, symbol: str,
+                         token: int, want_start: datetime, end: datetime, cap: datetime, sessions: Sessions,
+                         chunk: int, config: dict, record_base: dict) -> str:
+    """T-2798: continue the staged whole-span refetch (resumable: its own ``asked``); swap it in once every session
+    of the span is asked. The old store stays the one read until then."""
+    staging, _ = _readjust_paths(cache, kind, symbol)
+    meta = _read_json_or_empty(staging / "meta.json")
+    span_from = date.fromisoformat(meta.get("span_from") or want_start.astimezone(IST).date().isoformat())
+    days = sessions.between(span_from, sessions.final_through(end))
+    state = {"asked": _in_ranges(meta.get("asked") or [], days), "held_to": meta.get("held_to"), "sessions": days,
+             "through": sessions.final_through(cap), "to": meta.get("to")}
+    wanted = [d for d in days if d > state["through"] or d not in state["asked"]]
+    extra = {"span_from": span_from.isoformat(), "readjusted": meta.get("readjusted") or {}}
+    if wanted:
+        await _ask(client, base, headers, pacer, token, kind, staging, record_base, state, wanted, end, cap, chunk,
+                   config, extra)
+    _swap_in(cache, kind, symbol)
+    final = _read_json_or_empty(cache.partition_dir(kind, symbol) / "meta.json")
+    final.pop("span_from", None)
+    _write(cache.partition_dir(kind, symbol) / "meta.json", final)
     return "written"
 
 
@@ -933,6 +1272,8 @@ def plan(config: dict | None = None, root: Path | None = None, now: datetime | N
     bytes_per_bar = float((plan_cfg.get("bytes_per_bar") or {}).get(fmt, 60))
     end = (now or datetime.now(timezone.utc)).astimezone(IST)
     gap = timedelta(minutes=float(fetch_cfg.get("min_gap_minutes", 15)))
+    sessions = Sessions()
+    through = sessions.final_through(end)
     underlyings = cache.underlyings()
     if symbols:
         underlyings = [s for s in underlyings if s in set(symbols)] + [s for s in symbols if s not in set(underlyings)]
@@ -959,9 +1300,14 @@ def plan(config: dict | None = None, root: Path | None = None, now: datetime | N
         requests = complete = 0
         missing_days = 0.0
         for symbol, _ in pairs:
-            meta = cache.own_meta(kind, symbol)
-            covered = meta if meta.get("from") else _span_from_existing(cache, kind, symbol)
-            spans = [(a, b) for a, b in missing_spans(covered, want_start, end) if b - a >= gap]
+            if fmt == "gzip_yearly":   # T-2797: the sessions the store has not asked (re-adjust probes not counted)
+                wanted = [d for d in own_coverage(cache, kind, symbol, want_start, end, end, sessions)["wanted"]
+                          if d <= through]
+                complete += not wanted
+                requests += len(request_windows(wanted, chunk_cap(kind, spec)))
+                missing_days += len(wanted) * 365.25 / per_year
+                continue
+            spans = [(a, b) for a, b in missing_spans(cache.own_meta(kind, symbol), want_start, end) if b - a >= gap]
             if not spans:
                 complete += 1
             for a, b in spans:
@@ -1101,6 +1447,7 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
                     continue
                 want_start = end - timedelta(days=int(spec["days"]))
                 gap = timedelta(minutes=float(fetch_cfg.get("min_gap_minutes", 15)))
+                sessions = Sessions()
                 for symbol, underlying in kind_symbols(root, config, kind, ordered, symbols):
                     token = tokens.get(symbol)
                     if token is None:
@@ -1112,7 +1459,7 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
                     if storage_format(config) == "gzip_yearly":
                         status = await _fetch_partitioned(client, base, headers, pacer, cache, kind, symbol,
                                                           underlying, token, want_start, end, spec, gap, config,
-                                                          cap=cap)
+                                                          cap=cap, sessions=sessions)
                         if status == "skipped":
                             skipped += 1
                             continue
@@ -1129,8 +1476,9 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
                         continue
                     path = cache.own / kind / f"{file_name(symbol)}.json"
                     meta = _read_meta(path) if path.is_file() else {}
-                    covered = meta if meta.get("from") else _span_from_existing(cache, kind, symbol)
                     # Gaps shorter than fetch.min_gap_minutes are not worth a request (a re-run seconds later).
+                    # T-2797: coverage is this file's own record only, never the evening caches' span.
+                    covered = meta
                     spans = [(a, b) for a, b in missing_spans(covered, want_start, end) if b - a >= gap]
                     if not spans:
                         skipped += 1

@@ -300,6 +300,8 @@ class BarCacheStore:
             o, h, l, c, v, PRIMARY KEY (token, interval, ts)) WITHOUT ROWID;
     """
 
+    LOAD_SERIES_PER_READ = 64   # T-2803: ~20 reads for a full day's cache, each a few MB of JSON (bounded memory)
+
     def __init__(self, path: Path) -> None:
         self.path = Path(path)
         self._lock = threading.Lock()     # the fast and the slow pass flush from worker threads
@@ -324,20 +326,31 @@ class BarCacheStore:
 
     def load(self, day: date) -> dict[tuple[int, str], tuple[datetime, dict[datetime, Bar], list[datetime]]]:
         """The series stored for ``day``, ready for ``BarCache.install``: key -> (since, bars by open time, sorted
-        open times). {} for a new day (the file is emptied)."""
+        open times). {} for a new day (the file is emptied).
+
+        T-2803: the bars come back LOAD_SERIES_PER_READ series at a time, each read ONE sqlite3 step
+        (``ideas.sqlite_rows.tuples_at_once``), not one step per bar: CPython's sqlite3 hands the GIL over around every
+        step and waits up to the switch interval to take it back while another thread runs Python, so the 4 Nov
+        after-close restore (1,174 series, 431k bars) took 170 s beside one busy thread (1.6 s alone). Same values and
+        types (a REAL travels as 17-digit text and is read back exactly; integers and text as stored)."""
+        from ideas.sqlite_rows import tuples_at_once
         with self._lock, self._connect() as conn:
             self._day(conn, day)
-            out = {(int(t), i): (datetime.fromisoformat(s).astimezone(IST), {}, [])
-                   for t, i, s in conn.execute("SELECT token, interval, since FROM bar_cache_series")}
-            for t, i, ts, o, h, l, c, v in conn.execute(
-                    "SELECT token, interval, ts, o, h, l, c, v FROM bar_cache_bars ORDER BY token, interval, ts"):
-                series = out.get((int(t), i))
-                if series is None:
-                    continue
-                bar_ts = datetime.fromisoformat(ts).astimezone(IST)
-                if bar_ts >= series[0]:
-                    series[1][bar_ts] = Bar(bar_ts, o, h, l, c, v)
-                    series[2].append(bar_ts)
+            stored = tuples_at_once(conn, "bar_cache_series", ("token", "interval", "since"), order="token, interval")
+            out = {(int(t), i): (datetime.fromisoformat(s).astimezone(IST), {}, []) for t, i, s in stored}
+            for n in range(0, len(stored), self.LOAD_SERIES_PER_READ):
+                lo, hi = stored[n], stored[min(n + self.LOAD_SERIES_PER_READ, len(stored)) - 1]
+                for t, i, ts, o, h, l, c, v in tuples_at_once(
+                        conn, "bar_cache_bars", ("token", "interval", "ts", "o", "h", "l", "c", "v"),
+                        where="(token, interval) >= (?, ?) AND (token, interval) <= (?, ?)", order="token, interval, ts",
+                        params=(lo[0], lo[1], hi[0], hi[1])):
+                    series = out.get((int(t), i))
+                    if series is None:
+                        continue
+                    bar_ts = datetime.fromisoformat(ts).astimezone(IST)
+                    if bar_ts >= series[0]:
+                        series[1][bar_ts] = Bar(bar_ts, o, h, l, c, v)
+                        series[2].append(bar_ts)
             for _, _, keys in out.values():
                 keys.sort()                             # already in order (one offset): a linear check
             return out

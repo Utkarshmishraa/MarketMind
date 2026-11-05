@@ -3,18 +3,15 @@
   "trades": {
     "preopen": [
       "open",
-      "carried",
       "closedToday"
     ],
     "session": [
       "open",
-      "carried",
       "closedToday"
     ],
     "closed": [
       "closedToday",
-      "open",
-      "carried"
+      "open"
     ]
   },
   "desk": {
@@ -35,9 +32,39 @@
     ]
   },
   "dashboard": {
-    "preopen": ["desk", "phase", "niftyplan", "n50", "bank", "events", "sectors", "moves", "heat"],
-    "session": ["desk", "niftyplan", "n50", "bank", "events", "sectors", "moves", "heat", "phase"],
-    "closed": ["desk", "phase", "niftyplan", "n50", "bank", "events", "sectors", "moves", "heat"]
+    "preopen": [
+      "desk",
+      "phase",
+      "niftyplan",
+      "n50",
+      "bank",
+      "events",
+      "sectors",
+      "moves",
+      "heat"
+    ],
+    "session": [
+      "desk",
+      "niftyplan",
+      "n50",
+      "bank",
+      "events",
+      "sectors",
+      "moves",
+      "heat",
+      "phase"
+    ],
+    "closed": [
+      "desk",
+      "phase",
+      "niftyplan",
+      "n50",
+      "bank",
+      "events",
+      "sectors",
+      "moves",
+      "heat"
+    ]
   },
   "options": {
     "preopen": [
@@ -45,7 +72,7 @@
       "change",
       "signals",
       "means",
-      "liquidity",
+      "iv",
       "find",
       "nolive"
     ],
@@ -54,7 +81,7 @@
       "change",
       "signals",
       "means",
-      "liquidity",
+      "iv",
       "find",
       "nolive"
     ],
@@ -63,7 +90,7 @@
       "change",
       "means",
       "signals",
-      "liquidity",
+      "iv",
       "find",
       "nolive"
     ]

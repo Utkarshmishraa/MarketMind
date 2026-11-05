@@ -102,7 +102,7 @@
   // `oneR`, `oneRAvailable`, `cap`, `oneRText` and `capText` stay in the shape and are always null: no personal 1R or
   // capital cap exists, even when an older server body still carries one. Information only (D-006).
   function sizingFacts({entry, stop, lotSize, budget, server}) {
-    const src = 'sizing facts (/api/ideas/risk-budget, config/risk_budget.yaml; T-400, T-882)';
+    const src = 'sizing facts (/api/ideas/risk-budget, config/risk_budget.yaml)';
     const s = server && typeof server === 'object' && ('lots_that_fit' in server || 'lots_that_fit_by_risk' in server || 'fit' in server) ? server : null;
     const oneR = null, cap = null, oneRText = null, capText = null;   // T-887: no personal 1R or capital cap
     if (s) {
@@ -359,7 +359,7 @@
       text: entries === null ? 'Entries —' : `Entries ${entries}${limit !== null ? `/${limit}` : ''}${reached ? ' !' : ''}`,
       title: [reached && a.text ? a.text : null,
         `Counting basis: ${(a && a.basis) || 'entry = a leg opened today (first fill); carried legs are not entries'}.`,
-        limit !== null ? `Advisory limit ${limit} (${a.source || 'guardrails.yaml trades_per_day'}); information only, nothing is blocked (D-006).` : 'No advisory trades-per-day limit in the day block.',
+        limit !== null ? `Advisory limit ${limit} (${a.source || 'guardrails.yaml trades_per_day'}); information only, nothing is blocked.` : 'No advisory trades-per-day limit in the day block.',
         a && a.history && a.history.basis ? `History basis: ${a.history.basis}.` : null].filter(Boolean).join(' ')};
     return {entries: entriesFact};
   }
@@ -428,7 +428,7 @@
         kv('Tier', row.approvable ? 'Decide now (no siren)' : row.chip.text, row.approvable ? '' : row.chip.tone === 'crit' ? 'crit' : row.chip.tone === 'act' ? 'act' : ''),
         ...(row.soundNote ? [kv('Sound', row.soundNote)] : [])]});
     else if (row.lane === 'ended' && row.stage) steps.push({n: 1, id: 'alert', title: 'Ended', state: 'done', chip: {text: row.stage.label, tone: row.chip.tone}, lines: [kv('Ended', `${row.stage.label}${row.stage.at ? ` ${istClock(row.stage.at)}` : ''}`), ...(row.stage.reason ? [kv('Reason', row.stage.reason)] : []), ...(row.stage.paperText ? [kv('Paper', row.stage.paperText)] : [])],
-      notes: ['Ended today: read-only. It stays listed in the time order it first fired (D-05).', row.stage.paper ? 'Paper: the engine kept tracking an idea you did not approve; its result is information only and never sounds.' : ''].filter(Boolean), actions: [],
+      notes: ['Ended today: read-only. It stays listed in the time order it first fired.', row.stage.paper ? 'Paper: the engine kept tracking an idea you did not approve; its result is information only and never sounds.' : ''].filter(Boolean), actions: [],
       headline: [kv('Ended', `${row.stage.label}${row.stage.at ? ` ${istClock(row.stage.at)}` : ''}`, row.chip.tone === 'crit' ? 'crit' : ''), ...(row.stage.reason ? [kv('Reason', row.stage.reason)] : []), ...(row.stage.paperText ? [kv('Paper', row.stage.paperText)] : []), kv('First fired', row.sortAt > 0 ? istClock(new Date(row.sortAt).toISOString()) : 'UNKNOWN')]});
     else steps.push({n: 1, id: 'alert', title: 'Alert', state: 'done', chip: {text: 'NONE', tone: 'mute'}, lines: [], notes: [kind === 'pick' || kind === 'observed' || kind === 'watch' || kind === 'approaching' ? 'Information only; no acknowledgement needed.' : 'No alert on this row.'], actions: [],
       headline: [], chipText: 'Alert · none'});
@@ -605,7 +605,7 @@
           kv('Break-even', be),
           ...cardFactLines(row.src),
           kv('Capital', `1 lot ${sentenceMoney(sz.notional)}`)],
-        notes: [`Source: ${sz.source}; today GET /api/ideas/risk-day. Facts only (T-882): no personal limit applies; nothing is enforced or ordered. The stop is never tightened to fit.`,
+        notes: [`Source: ${sz.source}; today GET /api/ideas/risk-day. Facts only: no personal limit applies; nothing is enforced or ordered. The stop is never tightened to fit.`,
           ...(row.src?._detail === 'error' ? [`The card's evidence read failed (${row.src._detail_reason || 'network'}): server sizing and card facts are missing until it answers (retrying).`] : []),
           ...(sz.notes || []), ...disc], actions: [],
         headline: [
@@ -614,18 +614,15 @@
           kv('Kite cash', num(budget?.live_cash) ? sentenceMoney(budget.live_cash) : 'UNAVAILABLE', num(budget?.live_cash) ? '' : 'act'),
           kv('Worst case', num(sz.worstCase) ? `${sentenceMoney(sz.worstCase)}/lot (${it.c ? 'premium' : 'price'} to 0)` : 'UNAVAILABLE', num(sz.worstCase) ? '' : 'act')]});
     } else steps.push(NA(4, 'risk', 'Risk and size', 'Not applicable to this row.'));
-    // 5 Decision. T-1184 (owner 24 Oct, spec 7.3): approving = "I want MarketMind to monitor this system alert"; never an
-    // order, never "you own the position", never a way past the gates
+    // 5 Verdict. Owner 5 Nov 2026 ("simplify: once an idea is verified it shows on the Desk"): no Monitor / Reject
+    // buttons. A verified idea (the server's TAKE: its type proven on paper and every live check passed) says why; every
+    // other idea is tested on paper automatically (the paper ledger follows every idea) and says why it is not verified.
     if (kind === 'idea') {
-      const acts = [];
-      if (!readOnly && row.approval.mode === 'approve') acts.push({id: 'approve', label: APPROVE_LABEL, title: `${APPROVE_LABEL}: ${APPROVE_MEANS}`, item: row.src});
-      if (!readOnly && row.approval.mode !== 'none') acts.push({id: 'reject', label: 'Reject', item: row.src});
-      steps.push({n: 5, id: 'decision', title: 'Decision', state: row.approval.mode !== 'none' ? 'dec' : 'done', chip: {text: row.approval.mode !== 'none' ? 'YOUR DECISION' : 'NOT APPROVABLE', tone: row.approval.mode !== 'none' ? 'dec' : 'mute'},
-        lines: [], notes: [row.approval.reason, readOnly && row.approval.mode !== 'none' ? 'Read-only here: approve or reject on the desk PC (remote writes are refused).' : '', `${APPROVE_LABEL}: ${APPROVE_MEANS}.`].filter(Boolean), actions: acts,
-        headline: row.approval.mode !== 'none'
-          ? [kv('Status', readOnly ? 'YOUR DECISION · on the desk PC' : 'YOUR DECISION', 'dec'),
-            ...(row.approval.short ? [kv('Note', row.approval.short, 'act')] : []), kv('Records', 'your decision only · nothing is ordered')]
-          : [kv('Status', row.chip.text, row.chip.tone === 'crit' ? 'crit' : row.chip.tone === 'act' ? 'act' : ''), kv('Why', row.approval.short || row.approval.reason)]});
+      const verified = row.desk && row.desk.action === 'TAKE' && !row.test;
+      const why = verified ? row.desk.why || 'every check passes' : (row.desk && row.desk.reason) || row.approval.short || row.approval.reason;
+      steps.push({n: 5, id: 'decision', title: 'Verdict', state: 'done', chip: {text: verified ? VERIFIED_CHIP : PAPER_CHIP, tone: verified ? 'ok' : 'mute'},
+        lines: [], notes: [verified ? `Verified: ${why}.` : `Being tested on paper: ${why}.`, PAPER_NOTE], actions: [],
+        headline: [kv('Status', verified ? VERIFIED_CHIP : PAPER_CHIP, verified ? 'ok' : ''), kv('Why', why)]});
     } else if (kind === 'waiting') {
       const at = row.src.approved_at;
       steps.push({n: 5, id: 'decision', title: 'Decision', state: 'done', chip: {text: 'APPROVED', tone: 'info'}, lines: [], notes: [`Approved by you${at ? ` (${stamp(at)})` : ''} · recorded only.`], actions: [],
@@ -633,8 +630,8 @@
     } else if (kind === 'decided' || kind === 'ended') steps.push({n: 5, id: 'decision', title: 'Decision', state: 'done', chip: {text: words(row.src.status), tone: 'mute'}, lines: [], notes: [decisionNote(row.src)], actions: [],
       headline: [kv('Status', `${words(row.src.status)}${row.src.decided_at ? ` ${istClock(row.src.decided_at)}` : ''}`), ...(row.src.decision_note ? [kv('Reason', decisionNote(row.src).replace(/^[a-z ]+:\s*/, ''))] : []),
         ...(kind === 'ended' && row.stage?.approved != null ? [kv('Approved', row.stage.approved ? 'yes' : 'no (paper)')] : [])]});
-    else if (watchKind) steps.push(NA(5, 'decision', 'Decision', 'No Monitor / Reject: information only, watch only.', 'information only'));
-    else steps.push(NA(5, 'decision', 'Decision', 'Nothing to approve.', 'nothing to approve'));
+    else if (watchKind) steps.push(NA(5, 'decision', 'Verdict', 'Information only: tested on paper automatically.', 'information only'));
+    else steps.push(NA(5, 'decision', 'Verdict', 'Nothing to decide.', 'nothing to decide'));
     // 6 My trade
     if (kind === 'waiting') {
       const acts = readOnly ? [] : [{id: 'took', label: 'I took this', link: row.src.link_id}, {id: 'skip', label: 'Skip', link: row.src.link_id}];
@@ -773,9 +770,9 @@
     alert: 'Only alerts about trades you hold can interrupt. Acknowledge means "seen"; it changes no state.',
     idea: 'Points and ₹ per lot are read from the idea\'s own levels; the entry is a stop-limit trigger.',
     evidence: 'Gates check alert quality (ban list, time, spread, volume). A check that cannot run is UNAVAILABLE and never counts as PASS. Look at the backtest n and the after-cost result first.',
-    risk: 'Lots that fit = what your Kite cash covers (T-882: no personal risk budget). The stop is never tightened to fit.',
-    decision: 'Monitor this idea records your decision only. There is no plain key for it, on purpose.',
-    trade: 'Fills, the live price with its age, the current stop and the targets. A stale price pauses stop and target alerts. Profit and loss is on Personal trades (T-612).',
+    risk: 'Lots that fit = what your Kite cash covers (no personal risk budget). The stop is never tightened to fit.',
+    decision: 'The verdict: Ready - verified, or being tested on paper with its one reason. Nothing to approve; nothing is ordered.',
+    trade: 'Fills, the live price with its age, the current stop and the targets. A stale price pauses stop and target alerts. Profit and loss is on Personal trades.',
     outcome: 'Written from your own rules and fills after the close; it is not advice.',
   };
   function whyLine(row) {
@@ -835,7 +832,7 @@
       const limitsOn = Boolean(reasons.session_budget || reasons.window || reasons.sector);
       const why = seg === 'FNO'
         ? (limitsOn ? 'F&O count limits are ON (session cap, one per 15-minute window, one per sector), so some ideas were held back. ' : 'F&O has no count limit (your decision, 8 Oct): every idea whose gates all pass is alerted. ')
-          + 'An idea that fails a check (risk, ban list, liquidity, entry not reached, time window) is never dropped: it is listed under Not takeable now with its one blocking reason. The backtest result is shown on every card as advice, never as a block (owner, 29 Oct). '
+          + 'An idea that fails a check (risk, ban list, liquidity, entry not reached, time window) is never dropped: it is listed under Being tested on paper with its one blocking reason. The backtest result is shown on every card as advice, never as a block (owner, 29 Oct). '
           + 'Only an idea that passes every check is Ready, and only that change makes a sound. '
           + 'A duplicate is the same underlying and option type already alerted this session. Held-back ideas are still tracked (Review -> Paper ideas). '
           + 'The count-limit switch is notifications.fno_count_limits in config/ideas.yaml (off since 8 Oct). Counts start from when this record was added.'
@@ -990,7 +987,7 @@
     return {shown, head, hidden: !head, expanded: shown === list.length};
   }
   // T-1401: a folded footer section's short title (its full title, with the newest time, is the tooltip)
-  const FOOTER_SHORT = Object.freeze({done: 'Done today'});
+  const FOOTER_SHORT = Object.freeze({done: 'Done today', watch: 'Being tested on paper'});
   // The read bundle buildDesk / caseSteps / ticketOf take, from the Desk's reads (one shape for both Desks)
   function srcBundle(d) {
     const r = d || {};
@@ -1027,9 +1024,10 @@
     }
     return {...row, src: {...s, _detail: (detail && detail.state) || 'loading', _detail_reason: (detail && detail.reason) || null}};
   }
-  // T-1184 (spec 7.3): the approve button's words, one place
-  const APPROVE_LABEL = 'Monitor this idea';
-  const APPROVE_MEANS = 'MarketMind monitors this alert for you (entry, stop, targets). It records your decision only: no order is placed, it is not a trade of yours and the gates still apply';
+  // Owner 5 Nov 2026: the words of an idea's one verdict (the server's desk_action), one place
+  const VERIFIED_CHIP = 'READY - VERIFIED';
+  const PAPER_CHIP = 'BEING TESTED ON PAPER';
+  const PAPER_NOTE = 'Every idea is tracked on paper automatically (the paper ledger); nothing is ordered and there is nothing to approve.';
   // T-2507 (design 8.2 Desk, owner 31 Oct 2026): the strip answers "which idea do I take, watch or reject": Ready, Not
   // takeable now (with its most common reason), Alerts today and Favoured side; the page adds Room today (lib/room-today.js).
   // Open trades, the day net and losses in a row are Trades facts (the header carries the open count; the losses warning
@@ -1052,11 +1050,11 @@
     const dec = lane('decide'), wat = lane('watch');
     const newest = Math.max(0, ...dec.rows.map(r => r.sortAt || 0));
     const k = [];
-    k.push({id: 'decide', label: 'Ready', loading, value: String(dec.total), unit: dec.total === 1 ? 'idea' : 'ideas', reason: monReason,
+    k.push({id: 'decide', label: 'Ready - verified', loading, value: String(dec.total), unit: dec.total === 1 ? 'idea' : 'ideas', reason: monReason,
       change: newest ? `newest ${istClock(new Date(newest).toISOString())}` : '', state: dec.total ? 'dec' : 'info',
       asOf: mon, staleAfterS: 60, source: 'GET /monitor queue desk_action TAKE: every check passes (server verdict)'});
     const top = topReason(wat.rows);
-    k.push({id: 'watch', label: 'Not takeable now', loading, value: String(wat.total), reason: monReason,
+    k.push({id: 'watch', label: 'Being tested on paper', loading, value: String(wat.total), reason: monReason,
       change: wat.total && top ? top : '', state: 'info',
       asOf: mon, staleAfterS: 60, source: 'GET /monitor queue desk_action WATCH: each with its one blocking reason'});
     const day = deskDayLine(desk, d.monitor);

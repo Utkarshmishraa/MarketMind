@@ -38,12 +38,13 @@ from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.kite_names import index_spot_name   # T-850: NIFTY -> "NIFTY 50" for the underlying spot
 from shared.contracts.session_date import IST   # the one IST (was a second copy here)
 from trades import account_reads, delivery, fills_basis, holdings_sale_repair, idea_match, keep_gains, trade_advice
-from trades.live_ticks import LivePriceMixin   # 8 Oct 2026: live position prices from the Kite stream
+from trades.live_ticks import LivePriceMixin, price_time_words, session_close_words   # 8 Oct 2026: live position prices from the Kite stream
 from trades.personal_rules import (
     PLAN_BASES, _fmt_rupees, _iso, _num, _parse, _plan_exit_at, _plan_source, _superseded_carry_close,
     advisory_limits, advisory_rules, closed_r, closed_rule_review, entries_advisory, entries_history, entry_stop_of,
-    exit_slip, exits_today_of, level_sources, lots_of, no_stop_reason_of, own_plan, set_leg_anchor, sizing_for,
-    stop_in_force, stop_side_problem, verdict_for,
+    OPENED, event_level, exit_slip, exits_today_of, level_sources, opened_event_view, opened_text, lots_of,
+    no_stop_reason_of, own_plan, set_leg_anchor, sizing_for,
+    recorded_hits, stop_in_force, stop_side_problem, verdict_for,
 )
 
 SOURCE = "PERSONAL"
@@ -320,6 +321,13 @@ def market_open(now: datetime, cfg: PersonalConfig) -> tuple[bool, str]:
     return True, "OPEN"
 
 
+# T-2804: why a leg's fills table is empty, in plain words (shown on the page as "Not available: ...")
+FILLS_EARLIER_SESSION = ("bought in an earlier session: Kite lists only today's trades and the server's stored fills "
+                         "do not show this trade's entry, so its entry is your Kite average price (an estimate)")
+FILLS_NOT_READ_YET = ("your Kite trades have not listed this trade's fills yet; its figures are estimated from your "
+                      "average entry until the next read has them")
+FILLS_NOT_KEPT = "this trade's record keeps its totals but not each fill (recorded before fills were kept)"
+
 POSITION_FILTERS = ("all", "open", "closed")
 POLL_FLOOR_SECONDS = 2.0   # never read Kite positions faster than this, whatever the environment says
 # Time-awareness audit G5 #12: a failed account read while the market is quiet waits offhours_seconds x 2^(failures-1),
@@ -409,6 +417,7 @@ class PersonalTracker(LivePriceMixin):
         self._account_wake = asyncio.Event()
         self._last_gtts: dict | None = None
         self._last_fills: list[dict] | None = None
+        self._last_fills_day: str | None = None   # T-2809: the broker session those fills were asked for
         self._positions_sig: tuple | None = None
         self._last_positions_read: float | None = None   # monotonic; POLL_FLOOR_SECONDS spacing holds for events too
         self.state: dict[str, Any] = {"last_sync_at": None, "last_sync_status": None, "last_error": None,
@@ -422,6 +431,8 @@ class PersonalTracker(LivePriceMixin):
         self._monotonic = _monotonic
         # T-2389: (contract key, quantity sold from holdings) -> (monotonic at, holding carry) of the holdings read
         self._holding_carry_cache: dict[tuple[str, int], tuple[float, dict]] = {}
+        # T-2809: per read day, the server's stored fills of earlier sessions and each carried contract's entry fills
+        self._carry_entry_cache: dict[str, Any] = {}
         self._last_manual: float | None = None
         # T-914: a pending "read now" request (the server after a Kite login) and when the last one was accepted.
         self._sync_requested = False
@@ -762,10 +773,11 @@ class PersonalTracker(LivePriceMixin):
                 for row in body.get("open", []):
                     row["broker_gtt"] = broker_gtt_for(row, snapshot)
                 body["holding_carries"] = await self._holding_carries(client, body)   # T-2389
-                if account_reads.FILLS in reads or self._last_fills is None:
-                    fills = await self._fetch_fills(client)
+                journal_day = self._journal_day(body, now)   # T-2809: the broker session, not the calendar day
+                if account_reads.FILLS in reads or self._last_fills is None or journal_day != self._last_fills_day:
+                    fills = await self._fetch_fills(client, journal_day, now)
                     self.reads.note_read(account_reads.FILLS, fills is not None)
-                    self._last_fills = fills
+                    self._last_fills, self._last_fills_day = fills, journal_day
                 else:
                     fills = copy.deepcopy(self._last_fills)   # the stored copy never changes with a pass
         async with self._lock:
@@ -903,9 +915,76 @@ class PersonalTracker(LivePriceMixin):
             body = response.json() if response.status_code == 200 else None
         except (httpx.HTTPError, ValueError):
             return None
-        if not isinstance(body, dict) or not isinstance(body.get("items"), list):
+        # T-2809: only a stored answer is an answer (NOT_CAPTURED_YET after a server restart lists no items, which is
+        # "no data yet", never "no fills")
+        if not isinstance(body, dict) or not isinstance(body.get("items"), list) \
+                or body.get("status") not in ("AVAILABLE", "NO_CAPTURED_HISTORY"):
             return None
         return [fills_basis.parse_fill(r) for r in body["items"]]
+
+    async def _carried_entries(self, client: httpx.AsyncClient, net: dict, today: str) -> dict[str, dict]:
+        """T-2809: per contract Kite carried overnight (not a delivery: T-2389), the carried quantity's own entry fills
+        from the server's stored broker fills of the sessions before ``today`` (fills_basis.carried_entries), so a
+        carried leg's P&L, charges and risk are fills-based instead of "your Kite average (an estimate)". Kite's GET
+        /trades lists only the day's trades (https://kite.trade/docs/connect/v3/orders/, retrieved 2026-11-05); the
+        broker service's capture keeps every session's fills, read here through its existing read-only route GET
+        /kite/trade-journal?session_date= (``_stored_fills``), session by session backwards (shared.session on the
+        Tracker calendar) until the fills prove where the leg started, at most CARRY_REPAIR_MAX_SESSIONS. Earlier
+        sessions do not change: the store reads and answers are kept for the read day; an unreadable store is asked
+        again at the next read. {key: carried_entries result} (a result without ``lots`` carries the reason)."""
+        wanted = {key: int(_num(row.get("overnight_quantity")) or 0) for key, row in net.items()
+                  if not delivery.is_delivery(row) and int(_num(row.get("overnight_quantity")) or 0)}
+        if not wanted:
+            return {}
+        sched = tracker_schedule(self.cfg)
+        if sched is None:
+            return {}
+        found_by = self._carry_cache(today)["found"]
+        out = {}
+        for key, overnight in wanted.items():
+            found = found_by.get((key, overnight))
+            if found is None:
+                found = await self._entries_from_store(client, key, overnight, today, sched)
+                if found is None:
+                    continue   # the store could not be read: the estimate stays, asked again at the next read
+                found_by[(key, overnight)] = found
+            out[key] = found
+        return out
+
+    def _carry_cache(self, today: str) -> dict:
+        """T-2809: the earlier sessions' stored fills and carried-entry answers of the read day ``today`` (cleared
+        when the day changes): an earlier session's fills do not change, so each is read once a day per process."""
+        cache = self._carry_entry_cache
+        if cache.get("day") != today:
+            cache.clear()
+            cache.update(day=today, sessions={}, found={})
+        return cache
+
+    async def _session_fills(self, client: httpx.AsyncClient, session: str, today: str) -> list[dict | None] | None:
+        """One earlier session's stored fills of that session (``_stored_fills``), kept for the read day ``today``;
+        None (not kept) when the store could not be read. Shared by the carried entries and the carry-in repair."""
+        store = self._carry_cache(today)["sessions"]
+        if session not in store:
+            parsed = await self._stored_fills(client, session)
+            if parsed is None:
+                return None
+            store[session] = [f for f in parsed if f is None or session_day(_parse(f["at"]), self.cfg) == session]
+        return store[session]
+
+    async def _entries_from_store(self, client: httpx.AsyncClient, key: str, overnight: int, today: str,
+                                  sched: shared.session.Schedule) -> dict | None:
+        sessions: list[tuple[str, list]] = []
+        day, found = date.fromisoformat(today), {"reason": "no earlier session"}
+        for _ in range(self.CARRY_REPAIR_MAX_SESSIONS):
+            day = shared.session.previous_session(day, schedule=sched)
+            fills = await self._session_fills(client, day.isoformat(), today)
+            if fills is None:
+                return None
+            sessions.append((day.isoformat(), fills))
+            found = fills_basis.carried_entries(sessions, key, overnight)
+            if not found.get("more"):
+                return found
+        return found
 
     def _from_row(self, row: dict) -> dict:
         quantity = delivery.trade_quantity(row)   # T-2389: a delivery row's holdings part is not a trade
@@ -919,18 +998,40 @@ class PersonalTracker(LivePriceMixin):
                 "side": "BUY" if (quantity or 0) > 0 else "SELL"}
 
     # ── fills basis (T-253): legs, averages and P&L come from fills, never from Kite's day-average price ──
-    async def _fetch_fills(self, client: httpx.AsyncClient) -> list[dict] | None:
-        """Today's executed fills from the server's read-only trade journal. None when unavailable or unusable: the
-        Tracker then keeps Kite's position figures and every fills-derived number is unknown (never 0)."""
+    def _journal_day(self, body: dict, now: datetime) -> str:
+        """T-2809: the broker session whose fills the positions read ``body`` describes, asked of the trade journal.
+        The journal read without a date is the server's CALENDAR day, so after midnight IST it was the new day's empty
+        journal while Kite still lists the previous session's book (Kite's docs give no reset time; observed ~06:00-
+        08:00 IST). The same rule as ``_read_day`` with no fills: the session ``now`` belongs to (shared.session on
+        the Tracker calendar: 00:30 / 07:45 IST -> the previous session), moved to the next session once Kite shows an
+        open leg of that session as carried overnight (its book was reset)."""
+        net = {position_key(r): r for r in body.get("net") or []}
+        with self.repo.connect() as conn:
+            stored = self._open_rows(conn)
+        return self._read_day(None, net, stored, now)
+
+    async def _fetch_fills(self, client: httpx.AsyncClient, session: str, now: datetime) -> list[dict] | None:
+        """The executed fills of the broker ``session`` (``_journal_day``) from the server's read-only trade journal
+        (GET /kite/trade-journal?session_date=). None when unavailable or unusable: the Tracker then keeps Kite's
+        position figures and every fills-derived number is unknown (never 0). A session after the server's calendar
+        day (Kite's book reset on a weekend morning for the next session) has no fills yet: [] without a call. An
+        earlier session the server captured during or after it but holds no fills of (NO_CAPTURED_HISTORY) had none."""
+        if session > now.astimezone(IST).date().isoformat():
+            return []
         try:
             _local(self.cfg.server_base)
-            response = await client.get(self.cfg.server_base + "/kite/trade-journal")
+            response = await client.get(self.cfg.server_base + "/kite/trade-journal", params={"session_date": session})
             if response.status_code != 200:
                 return None
             body = response.json()
         except (httpx.HTTPError, ValueError):
             return None
-        if not isinstance(body, dict) or body.get("status") != "AVAILABLE" or not isinstance(body.get("items"), list):
+        if not isinstance(body, dict) or not isinstance(body.get("items"), list):
+            return None
+        captured = _parse(body.get("captured_at")) if isinstance(body.get("captured_at"), str) else None
+        empty_ok = (body.get("status") == "NO_CAPTURED_HISTORY" and not body["items"] and captured is not None
+                    and session_day(captured, self.cfg) >= session)
+        if body.get("status") != "AVAILABLE" and not empty_ok:
             return None
         fills = [fills_basis.parse_fill(r) for r in body["items"]]
         return None if any(f is None for f in fills) else fills
@@ -958,9 +1059,13 @@ class PersonalTracker(LivePriceMixin):
         sched = tracker_schedule(self.cfg)
         return shared.session.next_session(date.fromisoformat(day), schedule=sched).isoformat() if sched else day
 
-    def _legs(self, body: dict, fills: list[dict] | None, now: datetime, day: str) -> dict[str, list[dict]] | None:
+    def _legs(self, body: dict, fills: list[dict] | None, now: datetime, day: str,
+              entries: dict[str, dict] | None = None) -> dict[str, list[dict]] | None:
         """Legs per contract of the broker ``day`` (``_read_day``). A contract whose fills do not add up to Kite's net
-        quantity is left out (its figures fall back to Kite's and the leg figures are unknown)."""
+        quantity is left out (its figures fall back to Kite's and the leg figures are unknown). T-2809: a carried
+        quantity whose own entry fills the server's store holds (``entries``, ``_carried_entries``) is seeded with
+        those fills (FIFO, priced per fill, listed with their session) instead of a carry price derived from Kite's
+        net average."""
         if fills is None:
             return None
         fills = [f for f in fills if session_day(_parse(f["at"]), self.cfg) == day]
@@ -986,10 +1091,17 @@ class PersonalTracker(LivePriceMixin):
             # flat contract: Kite's `pnl` is the whole-contract result; its `realised` is 0.0 on flat NFO rows
             # (live, 8 Oct 2026), so it is never used here (fills_basis.carry_price)
             flat = None if row.get("quantity") else _num(row.get("pnl"))
-            price, basis = fills_basis.carry_price(overnight, _num(row.get("average_price")), by_key.get(key, []), flat)
+            found = (entries or {}).get(key) or {}
+            if found.get("lots"):   # T-2809: the carried quantity's own entry fills (server's stored fills)
+                price, basis = found["price"], fills_basis.STORED_CARRY_BASIS
+            else:
+                price, basis = fills_basis.carry_price(overnight, _num(row.get("average_price")), by_key.get(key, []),
+                                                       flat)
             # T-539: Kite's close_price (previous session close) marks the carried quantity for TODAY's P&L
             carries[key] = {"quantity": overnight, "price": price, "basis": basis,
                             "prev_close": _num(row.get("close_price"))}
+            if found.get("lots"):
+                carries[key].update(lots=found["lots"], first_entry_price=found["first_entry_price"])
         legs = fills_basis.build_legs(fills, carries)
         # A broker product conversion changes the current holding's product, not its executed fills.
         # Move only one unambiguous OPEN leg; never net unrelated product histories together.
@@ -1072,7 +1184,9 @@ class PersonalTracker(LivePriceMixin):
             carry = carries.get(key)
             if carry and legs[key] and legs[key][0]["carried"]:
                 legs[key][0].update(carry_quantity=abs(int(carry["quantity"])), carry_price=carry["price"],
-                                    carry_prev_close=carry["prev_close"])
+                                    carry_prev_close=carry["prev_close"],
+                                    carry_entries_reason=None if carry.get("lots") or carry.get("from_holdings")
+                                    else ((entries or {}).get(key) or {}).get("reason"))
                 if carry.get("from_holdings"):   # T-2389: the shares sold from holdings, entry = the holding's average
                     legs[key][0].update(close_kind=delivery.SOLD_FROM_HOLDINGS, holding=carry["holding"],
                                         holding_reason=carry["holding_reason"])
@@ -1099,11 +1213,15 @@ class PersonalTracker(LivePriceMixin):
                             "reason": None if close is not None else "Kite close_price missing for this contract"}
 
     def _overlay_leg(self, pos: dict, leg: dict | None, ltp: float | None, now: datetime | None = None,
-                     row: dict | None = None) -> None:
+                     row: dict | None = None, day: str | None = None) -> None:
         """Set the per-leg figures from the single fills computation (or leave Kite's, flagged, when no leg). The
-        anchor entry comes from ``set_leg_anchor`` only (T-2031); ``row`` is the Kite row (its exit quantity today)."""
-        sign = 1 if pos.get("side") == "BUY" else -1
-        qty = abs(pos.get("quantity") or 0)
+        anchor entry comes from ``set_leg_anchor`` only (T-2031); ``row`` is the Kite row (its exit quantity today).
+        T-2804: a read with no fills leg for the contract (journal not captured yet, or after midnight the new calendar
+        day's empty journal) no longer wipes the fills an earlier read of the same session ``day`` stored: the leg is
+        rebuilt from them while they still add up to Kite's held quantity (fills_basis.leg_from_stored)."""
+        if leg is None and row is not None and day is not None:
+            leg = fills_basis.leg_from_stored(pos, delivery.trade_quantity(row), day)
+        pos["fills_source"] = None if leg is None else leg.get("fills_source")
         if leg is not None and now is not None:
             self._set_carry_day(pos, leg, now)
         if leg is not None:
@@ -1117,15 +1235,18 @@ class PersonalTracker(LivePriceMixin):
                        entry_value_today=leg.get("entry_value_today"),
                        exit_order_values=leg.get("exit_order_values"), exit_value=leg.get("exit_value"),
                        fill_list=leg.get("fill_list"))
+            if leg.get("fills_source") != fills_basis.STORED_FILLS_SOURCE:   # a rebuild keeps the last read's reason
+                pos["carry_entries_reason"] = leg.get("carry_entries_reason")   # T-2809
             # T-2168: the realised figure a fills read gave for its session, kept apart from `realised` (which a later
             # no-fills read sets to unknown): what the carry-in takes as booked in that session (_booked_in)
             pos["session_realised"] = {"session": leg.get("session"), "realised": pnl["realised"],
                                        "open_quantity": leg["open_quantity"], "at": _iso(now) if now else None}
         else:
             # Fills missing or disagreeing with Kite's net quantity: Kite's blended average can be wrong for a
-            # re-entered contract (the 5 Oct fault), so no P&L is computed from it. Unknown stays unknown ("—");
-            # the average is the level anchor only while the contract had no exit today (T-2031, set_leg_anchor).
-            pos.update(realised=None, pnl_basis="KITE_NET_AVERAGE_NO_FILLS", unrealised=None,
+            # re-entered contract (the 5 Oct fault), so no fills-basis P&L is computed from it (pnl / unrealised stay
+            # unknown); the P&L contract labels an ESTIMATE from it instead (fills_basis.open_estimate, owner 5 Nov).
+            # The average is the level anchor only while the contract had no exit today (T-2031, set_leg_anchor).
+            pos.update(realised=None, pnl_basis=fills_basis.NO_FILLS_BASIS, unrealised=None,
                        entry_order_values=None, entry_value_today=None, exit_order_values=None, exit_value=None,
                        fill_list=None)
         set_leg_anchor(pos, leg, exits_today=exits_today_of(row, pos.get("side")), now=now)
@@ -1257,13 +1378,12 @@ class PersonalTracker(LivePriceMixin):
             return unknown("no earlier session")
         fills: list[dict] = []
         for session in sessions:
-            parsed = await self._stored_fills(client, session)
+            parsed = await self._session_fills(client, session, today)   # T-2809: one read per session and day
             if parsed is None:
                 return None
             if any(f is None for f in parsed):
                 return unknown(f"a stored fill of {session} is unusable")
-            mine = [f for f in parsed if fills_basis.contract_key(f) == key
-                    and session_day(_parse(f["at"]), self.cfg) == session]
+            mine = [f for f in parsed if fills_basis.contract_key(f) == key]
             if session == first and not mine:
                 return unknown(f"the server's store has no fills of this contract for {session}")
             fills += mine
@@ -1457,7 +1577,8 @@ class PersonalTracker(LivePriceMixin):
         with self.repo.connect() as conn:
             stored = self._open_rows(conn)
         today = self._read_day(fills, net, stored, now)   # T-2158: the broker day of this read, never the calendar's
-        legs = self._legs(body, fills, now, today)
+        entries = await self._carried_entries(client, net, today) if fills is not None else {}   # T-2809
+        legs = self._legs(body, fills, now, today, entries)
         self._mark_carried_in(stored, net, now, today)
         await self._repair_carry_in(client, stored, now, today)
         for key in [k for k in self._missing if k in current or k not in stored]:
@@ -1526,19 +1647,19 @@ class PersonalTracker(LivePriceMixin):
                        "levels": None, "levels_at_entry": None, "levels_requested_at": None, "events_seen": [],
                        "targets_hit": 0, "peak": None, "trail_state": None, "current_stop": None,
                        "anchor_entry": None, **fresh}
-                self._overlay_leg(pos, leg, fresh["ltp"], now, row)
+                self._overlay_leg(pos, leg, fresh["ltp"], now, row, today)
                 with self.repo.connect() as conn:
                     self._save(conn, pos, now)
-                    self._emit(conn, pos, "PERSONAL_OPENED", "", pos["ltp"], now,
-                               f"{pos['tradingsymbol']} {pos['side']} {abs(pos['quantity'] or 0)} at avg "
-                               f"{pos['avg_price']} is now tracked.")
+                    exits = exits_today_of(row, pos.get("side"))   # T-2794: a blended Kite average is said as one
+                    self._emit(conn, pos, OPENED, "", pos["ltp"], now, opened_text(pos, exits),
+                               {"avg_basis": pos.get("avg_basis"), "exits_today": exits})
                 opened += 1
             else:
                 # Adding or reducing size changes the average and quantity only; the levels stay anchored to the
                 # leg's first entry (T-253, trade-analysis F5): no re-request, no moved stop or target.
                 old_qty, old_avg = abs(pos.get("quantity") or 0), _num(pos.get("avg_price"))
                 pos.update(fresh)
-                self._overlay_leg(pos, leg, fresh["ltp"], now, row)
+                self._overlay_leg(pos, leg, fresh["ltp"], now, row, today)
                 self._position_added(pos, old_qty, old_avg, now)
             await self._ensure_levels(client, pos, now)
             if pos.get("kind") == "OPTION":
@@ -1649,7 +1770,8 @@ class PersonalTracker(LivePriceMixin):
                 if n > pos.get("targets_hit", 0) and sign * (ltp - target) >= 0 and not stop_hit:
                     pos["targets_hit"] = n
                     if self._emit(conn, pos, f"TARGET_{n}_HIT", str(target), ltp, now,
-                                  f"{name} traded {ltp} — rule target {n} ({target}) reached."):
+                                  f"{name} traded {ltp} — rule target {n} ({target}) reached.",
+                                  {"level": target, "plan_basis": levels.get("basis") or "RULE_LEVELS"}):
                         pos["events_seen"].append(f"TARGET_{n}_HIT")
             loss = self._loss_text(pos, stop)
             if not stop_hit and sign * (ltp - stop) <= 0:
@@ -1660,7 +1782,7 @@ class PersonalTracker(LivePriceMixin):
                     kind, what, key = "TRAILING_STOP_HIT", f"the rule trailing stop {stop} ({trail['text']})", ""
                 else:
                     kind, what, key = "STOP_HIT", f"the rule stop {stop}", ""
-                extra = {"stop_source": force["source"]}
+                extra = {"stop_source": force["source"], "level": stop}
                 if trail:
                     extra["detail"] = {"trail": trail}
                 if self._emit(conn, pos, kind, key, ltp, now,
@@ -1730,8 +1852,11 @@ class PersonalTracker(LivePriceMixin):
             pos["peak"] = max(_num(pos.get("peak")) or entry, peak)
             return
         pos["peak"] = peak
+        # owner 5 Nov 2026: the trail is measured on the levels this leg is tracked on (its stop at entry and its
+        # targets, the table's), never on levels the ideas service recomputes at the moment of the trail call
         answer = await self._levels(client, pos, {**state, "peak": peak, "stop": stop,
-                                                  "targets_hit": pos.get("targets_hit", 0)})
+                                                  "targets_hit": pos.get("targets_hit", 0),
+                                                  "initial_stop": initial, "targets": list(targets)})
         moved = (answer.get("trailing") or {}) if answer.get("status") == "AVAILABLE" else {}
         new_stop = _num(moved.get("trailing_stop"))
         with self.repo.connect() as conn:
@@ -1740,7 +1865,7 @@ class PersonalTracker(LivePriceMixin):
                 pos["levels"]["trailing"] = moved
                 self._emit(conn, pos, "TRAIL_MOVED", str(new_stop), ltp, now,
                            f"{name}: the trailing rule moves the stop from {stop} to {new_stop} (peak {peak}).",
-                           {"previous_stop": stop, "new_stop": new_stop, "peak": peak})
+                           {"previous_stop": stop, "new_stop": new_stop, "peak": peak, "level": new_stop})
             self._save(conn, pos, now)
 
     @staticmethod
@@ -1864,18 +1989,32 @@ class PersonalTracker(LivePriceMixin):
                                       "order values; not the broker contract note", **extra}
         force = stop_in_force(pos)   # T-2003: the one stop (owner plan > broker GTT > MIA rule)
         stop, source = force["stop"], force["source"]
+        open_qty = abs(pos.get("quantity") or 0) or None
+        avg = _num(pos.get("avg_price"))
+        # owner 5 Nov 2026: since entry (risk_now), a leg whose fills were never stored has its entry charges ESTIMATED
+        # from the average entry x quantity (labelled); the day basis keeps "unknown" (today's orders are not known)
+        estimate = round(avg * open_qty, 2) if not day_basis and avg and open_qty else None
         paid = fills_basis.open_leg_charges(pos.get("kind"), pos.get("product"), pos.get("side"),
                                             _num(pos.get("entry_value_today")), pos.get("entry_order_values"),
                                             _num(pos.get("exit_value")), pos.get("exit_order_values"), costs_cfg,
-                                            exchange=pos.get("exchange"), tradingsymbol=pos.get("tradingsymbol"))
-        open_qty = abs(pos.get("quantity") or 0) or None
-        avg = _num(pos.get("avg_price"))
+                                            exchange=pos.get("exchange"), tradingsymbol=pos.get("tradingsymbol"),
+                                            estimate_value=estimate)
+        if day_basis:
+            # owner 5 Nov 2026 (live: top bar "4 open · risk not known" while every leg's risk_now had its risk): the
+            # open risk at the stops is measured as risk_now is (since entry, estimated entry charges when no fills
+            # are stored), so the day block and /risk-day sum the same per-leg figure; the day basis above stays for
+            # the worst-case day (`used`)
+            since = self._risk_inputs(pos, costs_cfg)
+            extra["since_entry"] = {k: since[k] for k in ("avg_entry", "entry_charges", "entry_charges_basis",
+                                                          "entry_charges_reason")}
         if day_basis and carried:
             avg = self._open_avg_today(pos, avg, open_qty)
         return {"status": "OPEN", "name": name, "side": pos.get("side"), "kind": pos.get("kind"),
                 "exchange": pos.get("exchange"), "tradingsymbol": pos.get("tradingsymbol"),
                 "product": pos.get("product"), "realised_gross": realised,
                 "entry_charges": paid["entry"], "partial_exit_charges": paid["partial_exit"],
+                "entry_charges_basis": paid["entry_basis"],
+                "entry_charges_reason": paid["reason"] if paid["entry_basis"] == "ESTIMATE" else None,
                 "avg_entry": avg, "open_quantity": open_qty,
                 "current_stop": stop, "stop_source": source, **extra}
 
@@ -1950,13 +2089,13 @@ class PersonalTracker(LivePriceMixin):
                     hits["targets_hit"] = n
                     if self._emit(conn, pos, f"TARGET_{n}_HIT", f"USER_PLAN|{target}", ltp, now,
                                   f"{name} traded {ltp} — your target {n} ({target}) reached{src}.",
-                                  {"plan_basis": "USER_PLAN"}):
+                                  {"plan_basis": "USER_PLAN", "level": target}):
                         seen.append(f"TARGET_{n}_HIT")
             if not hits.get("stop_hit") and sign * (ltp - stop) <= 0:
                 hits["stop_hit"] = True
                 if self._emit(conn, pos, "STOP_HIT", f"USER_PLAN|{stop}", ltp, now,
                               f"{name} traded {ltp} — at or through your stop {stop}{src}.{self._loss_text(pos, stop)} "
-                              f"No SL-M on options: exit with a limit order.", {"plan_basis": "USER_PLAN"}):
+                              f"No SL-M on options: exit with a limit order.", {"plan_basis": "USER_PLAN", "level": stop}):
                     seen.append("STOP_HIT")
             self._save(conn, pos, now)
 
@@ -2412,10 +2551,35 @@ class PersonalTracker(LivePriceMixin):
         self._open_figures(day, open_now, today)
         day["day_net"] = self._served_day_net(self._day_net(records, priced, today, now), today, now)
         day.update(self._keep_gains(day["day_net"], records, now))
+        # T-2764: each open leg's expected change at the GIFT NIFTY implied open (market-data's ONE estimate; RESEARCH)
+        expected = self._at_open(items, now, {p["id"]: ((p.get("levels") or {}).get("inputs") or {}).get("implied_vol")
+                                              for p in open_now}) if status != "closed" else None
         return {"as_of": _iso(now), "source": SOURCE, "items": items, "sync": dict(self.state), "filter": status,
-                "superseded": superseded,
+                "superseded": superseded, "at_open": expected,
                 "day": day, "quote": self.quote_state(now),
                 "label": "Your positions (personal trades) — rule levels, decision support only, no orders placed"}
+
+    _at_open_reader = None    # T-2764: market-data's GIFT NIFTY estimate reader (one per process, cached 60 s)
+    _at_open_spots = None     # market-data's off-market underlying prices (at_open.SpotReader, cached 60 s)
+
+    def _at_open(self, items: list[dict], now: datetime, vols: dict) -> dict | None:
+        """T-2764: the expected-open block and each open leg's ``at_open`` (trades.at_open); None when it cannot be built
+        (information only: a failure never fails the positions read)."""
+        try:
+            from trades import at_open
+            if PersonalTracker._at_open_reader is None:
+                PersonalTracker._at_open_reader = at_open.EstimateReader()
+                PersonalTracker._at_open_spots = at_open.SpotReader()
+            estimate = PersonalTracker._at_open_reader.get()
+            # off-market the collector has no underlying LTP: market-data's last close / last price stands in (labelled)
+            wanted = at_open.needed_spots(items)
+            spots = PersonalTracker._at_open_spots.get(wanted) if wanted else {}
+            # owner 5 Nov 2026: the underlying level at each level of the Targets & stop table (same inputs)
+            at_open.attach_underlying_at(items, now, vols, spots)
+            return at_open.attach(items, estimate, now, vols, spots)
+        except Exception:  # noqa: BLE001 - logged; the rows stay without the line
+            log.warning("at_open_failed", exc_info=True)
+            return None
 
     async def shared_positions(self, status: str = "open") -> bytes:
         """T-2258: ``positions(status)`` as JSON bytes for the other MIA services' reads: built at most once per
@@ -2441,8 +2605,9 @@ class PersonalTracker(LivePriceMixin):
         """An OPEN leg re-marked at THE price every row shows (position_price, T-1327) and that price block."""
         price = self.position_price(pos, now)
         un = self._unrealised(pos, price["ltp"]) if price["ltp"] is not None else None
-        if un is not None and price["ltp"] != pos.get("ltp"):
-            pos = {**pos, "ltp": price["ltp"], "unrealised": un, "pnl": un}
+        if price["ltp"] is not None and price["ltp"] != pos.get("ltp"):
+            # a leg without stored fills has no fills-basis P&L but its contract estimate is at this price too
+            pos = {**pos, "ltp": price["ltp"], **({"unrealised": un, "pnl": un} if un is not None else {})}
         return pos, price
 
     def _day_net(self, records: list[dict], priced: list[tuple[dict, dict]], today: str, now: datetime) -> dict:
@@ -2500,14 +2665,17 @@ class PersonalTracker(LivePriceMixin):
                 if stale_legs else f"stale · last positions read older than {self.cfg.quote_max_age_seconds:g} s"))
         elif open_:
             out.update(stale=False, state="LIVE", label="live")
+        elif market in ("OUTSIDE_SESSION_HOURS", "MARKET_CLOSED_TODAY"):
+            # T-2791 (5 Nov: "Closed · 4 Nov · last price 02:56"): the label is the closed session only; the prices'
+            # basis is that session's close, and their time is said for what it is ("read 02:56" for a REST snapshot,
+            # "traded 15:29" for a stream tick), in the tooltip only (owner 5 Nov: a card shows a time only when stale)
+            oldest = min(((_parse(p.get("price_at")), p.get("source")) for _, p in priced if p.get("price_at")),
+                         default=(None, None), key=lambda t: t[0])
+            out.update(stale=False, state="MARKET_CLOSED", label=_closed_words(today),
+                       price_basis=session_close_words(today),
+                       price_time=price_time_words(today, *oldest) if priced else None)
         else:
-            at = _parse(out["as_of"])
-            out.update(stale=False, state="MARKET_CLOSED" if market in ("OUTSIDE_SESSION_HOURS", "MARKET_CLOSED_TODAY")
-                       else "SESSION_UNKNOWN",
-                       label=f"{_closed_words(today)} · last price "
-                             f"{at.astimezone(IST).strftime('%H:%M') if at else 'time unknown'}"
-                       if market in ("OUTSIDE_SESSION_HOURS", "MARKET_CLOSED_TODAY")
-                       else f"market session unknown ({market})")
+            out.update(stale=False, state="SESSION_UNKNOWN", label=f"market session unknown ({market})")
         if out["legs"] == 0 and out["value"] is not None:
             out["label"] = f"no trades today · {out['label']}"   # ₹0 is the day, said as such (never "not available")
         return out
@@ -2778,14 +2946,23 @@ class PersonalTracker(LivePriceMixin):
                 "risk": {"rupees_to_stop": risk.get("rupees_to_stop"), "reward_risk": risk.get("reward_risk"),
                          "rr_used": risk.get("rr_used"),
                          "checks": [dict(c) for c in risk.get("checks") or [] if isinstance(c, dict)]},
+                # owner 5 Nov 2026: `price` is what traded when the event fired; `level` is the level the event is
+                # about (the target reached, the stop moved TO, the stop hit), as the levels were at that moment
                 "events": [{"type": e["event_type"], "at": e["event_timestamp"], "price": e["price"],
+                            "traded": e["price"], "level": event_level(e),
                             "message": e["message"], "latency_seconds": e.get("latency_seconds"),
                             "retired": e["event_type"] in retired,
-                            "retired_label": "retired rule" if e["event_type"] in retired else None}
+                            "retired_label": "retired rule" if e["event_type"] in retired else None,
+                            # T-2794: the opened event says the entry the page uses (the average now), labelled
+                            **(opened_event_view(e, {"avg_price": entry, "side": pos.get("side"),
+                                                     "quantity": pos.get("quantity")})
+                               if e["event_type"] == OPENED else {})}
                            for retired in (retired_event_types(),) for e in self.events_for(pos["id"])],
                 "carry_outcomes": self.carry_outcomes_for(pos["id"]),
                 "idea_link": self.idea_link_for(pos["id"])}
         view["user_plan"] = pos.get("user_plan")
+        # owner 5 Nov 2026: the levels reached so far (with time and traded price) for the Targets & stop table
+        view["level_hits"] = recorded_hits(view["events"])
         view["level_sources"] = level_sources(pos)   # T-1311: one level source, MIA vs yours (T-1529: closed legs too)
         view["price_source"], view["price_at"] = pos.get("price_source"), pos.get("price_at")   # live tick vs REST
         if price is not None:   # T-1327: the price block every reader shows: source, its own time, age, label
@@ -2882,12 +3059,24 @@ class PersonalTracker(LivePriceMixin):
     @staticmethod
     def _fills_view(pos: dict) -> dict:
         """T-391.BE1: the leg's Kite fills (time, side, qty, price, trade id, order id, OPEN/CLOSE effect) and their
-        count, from the same fills the leg figures are built from. Older records have none: null + reason."""
+        count, from the same fills the leg figures are built from. Older records have none: null + reason.
+        T-2804: the reason in plain words, and a leg bought in an earlier session says why its entry fill cannot be
+        listed: Kite's GET /trades is "all executed trades for the day" (https://kite.trade/docs/connect/v3/orders/,
+        retrieved 2026-11-05), so its entry is Kite's average price, labelled an estimate.
+        T-2809: a carried leg lists its own entry fills from the server's stored fills (rows with ``carried`` and their
+        ``session``); only when the store does not hold them is the entry the estimate, said with the store's reason."""
         rows = pos.get("fill_list")
+        carried = bool(pos.get("carried")) or bool(pos.get("carried_into"))
+        earlier = FILLS_EARLIER_SESSION + (f" ({pos['carry_entries_reason']})" if pos.get("carry_entries_reason")
+                                           else "")
         if not isinstance(rows, list):
-            return {"fills": None, "fill_count": None, "fills_reason":
-                    "fills not stored for this leg (no fills read, or recorded before T-391.BE1)"}
-        return {"fills": [{k: f.get(k) for k in ("time", "side", "qty", "price", "trade_id", "order_id", "effect")}
+            reason = (FILLS_NOT_KEPT if pos.get("status") != "OPEN" else
+                      earlier if carried else FILLS_NOT_READ_YET)
+            return {"fills": None, "fill_count": None, "fills_reason": reason}
+        if carried and not rows and pos.get("status") == "OPEN":
+            return {"fills": None, "fill_count": 0, "fills_reason": earlier}
+        return {"fills": [{**{k: f.get(k) for k in ("time", "side", "qty", "price", "trade_id", "order_id", "effect")},
+                           **({"session": f.get("session"), "carried": True} if f.get("carried") else {})}
                           for f in rows], "fill_count": len(rows), "fills_reason": None,
                 "fills_basis": "KITE_FILLS_TRADE_JOURNAL"}
 

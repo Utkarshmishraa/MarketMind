@@ -45,10 +45,16 @@ class StoreUpstream(Upstream):
         super().__init__()
         self.stored: dict[str, list[dict]] | None = {}   # None: a stored-session read fails (404)
         self.session_reads: list[str] = []
+        self.journal_reads: list[str | None] = []   # every journal read's session (T-2809)
 
     def handler(self, request: httpx.Request) -> httpx.Response:
+        # T-2809: every journal read names its session; a session the store holds is served from it (while the journal
+        # is up: ``fills`` None = the server is down for every read), any other is the live journal (``fills``)
         session = request.url.params.get("session_date")
-        if request.url.path != "/kite/trade-journal" or not session:
+        if request.url.path == "/kite/trade-journal":
+            self.journal_reads.append(session)
+        if request.url.path != "/kite/trade-journal" or not session \
+                or (self.stored is not None and (session not in self.stored or self.fills is None)):
             return super().handler(request)
         assert request.method == "GET"
         self.calls.append((request.method, request.url.path, None))
@@ -99,7 +105,8 @@ def test_a_carry_in_keeps_the_realised_part_of_the_last_fills_read_not_a_later_u
     tracker, upstream, repo = env
     session_28(tracker, upstream)
     read(upstream, tracker, at(D29, 0, 20), [row(500, 30.0, 33.0)], None)
-    assert stored(repo)["realised"] is None                           # the no-fills read: unknown, as before
+    # T-2804: the no-fills read of the same session rebuilds the leg from the fills it kept (was: unknown)
+    assert stored(repo)["realised"] == 2000.0 and stored(repo)["fills_source"] == "STORED_FROM_EARLIER_FILLS_READ"
     read(upstream, tracker, at(D29, 6, 55), [row(500, 30.0, 33.0, overnight=500, close=33.0)], [])
     pos = stored(repo)
     assert pos["carried_into"] == "2026-10-29"
@@ -163,7 +170,10 @@ def test_b_without_the_sessions_fills_in_the_store_the_figure_stays_unknown_with
     repair = pos["carry_in"]["realised_before_repair"]
     assert repair["status"] == "NOT_REPAIRABLE" and "2026-10-28" in repair["reason"]
     assert "repair_history" not in pos
-    assert upstream.session_reads == ["2026-10-28"]
+    # T-2809: a session the store does not hold is served by the live journal in this mock; the 28th was asked by the
+    # two reads of the 28th, the 00:20 journal read (still the 28th's session) and ONE store read at 06:55 (the
+    # carried-entry lookup and the repair share it), never again
+    assert upstream.journal_reads.count("2026-10-28") == 4
     item = tracker.positions(at(D29, 9, 20, 30), "open")["items"][0]
     assert item["gross_since_entry"] is None
 
@@ -190,4 +200,6 @@ def test_b_a_failed_store_read_is_retried_at_the_next_sync(env):
     upstream.stored = {"2026-10-28": FILLS_28}
     read(upstream, tracker, at(D29, 9, 20), [row(500, 30.0, 36.0, overnight=500, close=33.0)], [])
     assert stored(repo)["carry_in"]["realised_before"] == 2000.0
-    assert upstream.session_reads == ["2026-10-28", "2026-10-28"]
+    # server down: the 00:20 / 06:55 journal reads (T-2809: named by session) and the 06:55 repair; at 09:20 the 28th
+    # is read once (T-2809: the carried-entry lookup and the repair share it per day)
+    assert upstream.session_reads == ["2026-10-28", "2026-10-29", "2026-10-28", "2026-10-28"]

@@ -287,7 +287,9 @@ def build_dataset(config: dict, sessions: list[date] | None = None, ideas: list[
             "labelled_sessions": sorted({r["session"] for r in rows if r["label"] is not None}),
             "label_source": label_source, "news": {"status": news.status, "detail": news.detail,
                                                    "coverage_start": news.coverage_start.isoformat()
-                                                   if news.coverage_start else None},
+                                                   if news.coverage_start else None,
+                                                   "coverage_end": news.coverage_end.isoformat()
+                                                   if news.coverage_end else None},
             "vix_available": bool(market.vix()), "label_status_counts": _counts(rows, "label_status"),
             "mode": "SHADOW — research only, no live effect"}
     return rows, meta

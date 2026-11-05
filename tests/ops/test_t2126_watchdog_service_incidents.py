@@ -16,7 +16,7 @@ TIER1 = [s["name"] for s in wd.SERVICES if s["tier"] == 1]
 
 def inspect_row(service, health="healthy", status="running"):
     return {"Id": f"id-{service}".ljust(12, "0"), "Name": f"/marketmind-prod-{service}", "RestartCount": 0,
-            "Config": {"Image": f"marketmind/{service}:prod", "Labels": {"com.docker.compose.service": service}},
+            "Config": {"Image": f"marketmind/{service}:prod", "Labels": {"com.docker.compose.service": service, "com.docker.compose.container-number": "1"}},
             "State": {"Status": status, "StartedAt": "2026-10-28T12:00:00Z", "Health": {"Status": health} if health else None}}
 
 

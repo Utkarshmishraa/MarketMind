@@ -13,6 +13,8 @@ const PAGES = ['/dashboard', '/orchestrator', '/personal-trades', '/market-insig
 const SIZES = [[LAYOUT.viewports.laptop.w, LAYOUT.viewports.laptop.h, '1366'], [LAYOUT.viewports.desktop.w, LAYOUT.viewports.desktop.h, '1920']] as const;
 const shell = (page: Page) => page.locator('[data-shell="app"]');
 const panel = (page: Page) => page.getByTestId('market-panel');
+// owner 4 Nov 2026: the status chips are in the header, once, next to the clock (StatusChips)
+const chips = (page: Page) => page.getByTestId('status-chips');
 
 for (const [w, h, bp] of SIZES) {
   test(`T-1399 every page at ${w}x${h}: one header line with the clock, the Market strip under it, the alerts rail on the icon, no footer`, async ({page}) => {
@@ -64,16 +66,16 @@ test('T-1399 / T-2507 Market strip: session, Kite until, prices and capture, Rea
   await mockShell(page);
   await page.setViewportSize({width: 1366, height: 768});
   await page.goto('/backtesting');
-  const p = panel(page);
-  await expect(p.locator('[data-chip="phase"]')).toHaveText(/^IN SESSION · 3 h 1\d min left$/);
-  await expect(p.locator('[data-chip="mode"]')).toHaveCount(0);   // T-2507: "No orders" is in the ? menu, not the strip
-  await expect(p.locator('[data-chip="system"]')).toHaveCount(0);   // T-2507: the Ready chip replaced the System pill
-  await expect(p.locator('[data-chip="kite"]')).toHaveText('Kite OK until 06:00');
-  await expect(p.locator('[data-chip="data"]')).toHaveText('Prices 7 s · capture OK');   // T-2509: the board's header.data
-  await expect(p.locator('[data-chip="ready"]')).toHaveAttribute('href', '/system');
-  await expect(p.locator('[data-chip="alerts"]')).toBeVisible();
-  await expect(p.getByTestId('market-open-risk')).toHaveText('3 open · ₹16,394 at stops');
-  await expect(p.getByTestId('market-open-risk')).toHaveAttribute('href', '/personal-trades?sort=risk');
+  const p = panel(page), c = chips(page);
+  await expect(c.locator('[data-chip="phase"]')).toHaveText(/^IN SESSION · 3 h 1\d min left$/);
+  await expect(c.locator('[data-chip="mode"]')).toHaveCount(0);   // T-2507: "No orders" is in the ? menu, not the strip
+  await expect(c.locator('[data-chip="system"]')).toHaveCount(0);   // T-2507: the Ready chip replaced the System pill
+  await expect(c.locator('[data-chip="kite"]')).toHaveText('Kite OK until 06:00');
+  await expect(c.locator('[data-chip="data"]')).toHaveText('Prices 7 s · capture OK');   // T-2509: the board's header.data
+  await expect(c.locator('[data-chip="ready"]')).toHaveAttribute('href', '/system');
+  await expect(page.getByTestId('alerts-button')).toBeVisible();   // owner 4 Nov: the alert count is the bell, no second chip
+  await expect(c.getByTestId('market-open-risk')).toHaveText('3 open · ₹16,394 at stops');
+  await expect(c.getByTestId('market-open-risk')).toHaveAttribute('href', '/personal-trades?sort=risk');
   await expect(p).not.toContainText(/P&L|42,264|realised/i);
   const rows = await p.locator('tr[data-index]').evaluateAll(trs => trs.map(tr => [...tr.children].map(c => c.textContent)));
   expect(rows).toEqual([   // T-2580: short plain names (layout.json ticker.shortNames)
@@ -92,11 +94,11 @@ test('T-1399 / T-2507 Market strip: session, Kite until, prices and capture, Rea
   expect(await p.locator('text=SENSEX').count(), 'no SENSEX for now (owner)').toBe(0);
   // each part in full words, including the Kite stream and the system health that left the footer (T-2580: off a phone
   // the header ? menu's Learn mode opens them; the strip's own "?" is a phone control)
-  await expect(p.locator('[data-control="status-why"]')).toBeHidden();
+  await expect(c.locator('[data-control="status-why"]')).toBeHidden();
   await page.getByTestId('shell-header').locator('[data-control="menu"]').click();
   await page.getByRole('menu', {name: 'Help and display'}).locator('[data-control="learn"]').click();
-  await expect(p.getByTestId('market-why')).toContainText('Kite stream connected');
-  await expect(p.getByTestId('market-why-ready')).toBeVisible();
+  await expect(c.getByTestId('market-why')).toContainText('Kite stream connected');
+  await expect(c.getByTestId('market-why-ready')).toBeVisible();
 });
 
 test('T-1399 Market panel honest states: stale prices, prices not readable, market closed, Kite logged out', async ({page}) => {
@@ -126,13 +128,13 @@ test('T-1399 Market panel honest states: stale prices, prices not readable, mark
   await page.unrouteAll({behavior: 'ignoreErrors'});
   await mockShell(page, {kite: {connected: false, hasCredentials: true, tokenExpired: true, tokenUnverified: false}});
   await page.goto('/backtesting');
-  await expect(panel(page).locator('[data-chip="kite"]')).toHaveText('Kite logged out');
-  await expect(panel(page).locator('[data-chip="kite"]')).toHaveAttribute('data-tone', 'crit');
-  await expect(panel(page).getByTestId('kite-warn').getByRole('link', {name: 'System › Kite and accounts'})).toHaveAttribute('href', '/system?view=kite');
+  await expect(chips(page).locator('[data-chip="kite"]')).toHaveText('Kite logged out');
+  await expect(chips(page).locator('[data-chip="kite"]')).toHaveAttribute('data-tone', 'crit');
+  await expect(chips(page).getByTestId('kite-warn').getByRole('link', {name: 'System › Kite and accounts'})).toHaveAttribute('href', '/system?view=kite');
   // the strip keeps its height in every state, so the page under it never moves
   expect(Math.round((await panel(page).boundingBox())!.height)).toBe(LAYOUT.stripH);
-  const cut = await panel(page).locator('[data-testid="kite-warn"], [data-chip]').evaluateAll(els => els.filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent));
-  expect(cut, 'nothing in the panel is cut off').toEqual([]);
+  const cut = await chips(page).locator('[data-testid="kite-warn"], [data-chip]').evaluateAll(els => els.filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent));
+  expect(cut, 'no status chip is cut off').toEqual([]);
 });
 
 test('T-1399 one /api/market/indices request per poll for the whole app (pages read the shell copy)', async ({page}) => {
@@ -160,9 +162,9 @@ test('T-1399 every old footer item has its new place (owner 22 Oct 19:05: lose n
   await page.setViewportSize({width: 1366, height: 768});
   await page.goto('/personal-trades');
   const hdr = page.getByTestId('shell-header');
-  // status pills of the old footer / top bar -> the Market panel
+  // status pills of the old footer / top bar -> the header's status chips (owner 4 Nov 2026)
   // (T-2507: the System pill became the Ready chip; "No orders" is a fixed fact in the ? menu, checked below)
-  for (const chip of ['phase', 'kite', 'data', 'ready']) await expect(panel(page).locator(`[data-chip="${chip}"]`), chip).toBeVisible();
+  for (const chip of ['phase', 'kite', 'data', 'ready']) await expect(chips(page).locator(`[data-chip="${chip}"]`), chip).toBeVisible();
   // clock, Refresh + refreshed time -> header right end
   await expect(hdr.locator('[data-chip="clock"]')).toHaveAttribute('title', /12:03 IST · .* · refreshed \d+ s ago/);
   await expect(hdr.locator('[data-control="refresh"]')).toHaveAttribute('title', /refreshed \d+ s ago/);
@@ -176,8 +178,8 @@ test('T-1399 every old footer item has its new place (owner 22 Oct 19:05: lose n
   await expect(page.locator('html')).toHaveAttribute('data-density', 'compact');
   await menu.locator('[data-control="learn"]').click();
   // (T-2507: "No orders" is the ? menu's fixed line, checked above; the panel's words explain its own chips)
-  await expect(panel(page).getByTestId('market-why'), 'Learn mode explains the panel').toContainText('Open risk only, never P&L');
-  await expect(panel(page).locator('[data-chip="ws"]'), 'the Kite stream in full words').toHaveCount(1);
+  await expect(chips(page).getByTestId('market-why'), 'Learn mode explains the chips').toContainText('Open risk only, never P&L');
+  await expect(chips(page).locator('[data-chip="ws"]'), 'the Kite stream in full words').toHaveCount(1);
   await menu.locator('[data-control="help"]').click();
   await expect(page.getByRole('dialog', {name: 'Keyboard shortcuts'})).toBeVisible();
   await page.keyboard.press('Escape');
@@ -193,7 +195,7 @@ test('T-1399 every old footer item has its new place (owner 22 Oct 19:05: lose n
   await expect(hdr.getByRole('navigation', {name: 'Pages'}).getByRole('link')).toHaveText(['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'News', 'Backtest', 'System']);
 });
 
-test('T-1399 no price, session, Kite or open risk outside the Market panel (shell level)', async ({page}) => {
+test('T-1399 / owner 4 Nov: the status chips only in the header group, no prices in the header (shell level)', async ({page}) => {
   await page.clock.setFixedTime(SHELL_NOW);
   await mockShell(page);
   await page.setViewportSize({width: 1366, height: 768});
@@ -207,8 +209,8 @@ test('T-1399 no price, session, Kite or open risk outside the Market panel (shel
       const hdr = (document.querySelector('[data-testid="shell-header"]') as HTMLElement).innerText;
       return {chips, hdrMoney: /₹|Rs\b|risk|NIFTY|SENSEX|VIX|No orders|Kite (OK|logged|STALE)|IN SESSION|CLOSED/i.test(hdr)};
     });
-    expect(outside.chips, `${path}: status chips only in the panel`).toEqual([]);
-    expect(outside.hdrMoney, `${path}: no status, prices or money in the header`).toBe(false);
+    expect(outside.chips, `${path}: status chips only in the header group`).toEqual([]);
+    expect(outside.hdrMoney, `${path}: no index prices in the header`).toBe(false);
   }
 });
 

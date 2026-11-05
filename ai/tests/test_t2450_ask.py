@@ -14,7 +14,7 @@ from aiad.security.clients import create_client
 from aiad.storage.db import connect, migrate
 
 FACTS = {
-    "symbol": "TATAMOTORS", "as_of": "2026-10-30T09:02:00+00:00", "data_mode": "LIVE session",
+    "symbol": "TATASTEEL", "as_of": "2026-10-30T09:02:00+00:00", "data_mode": "LIVE session",
     "items": {
         "price": {"available": True, "last": 812.5, "change_pct": 1.4, "source": "Kite", "time": "14:32"},
         "levels": {"available": True, "support": 801.0, "resistance": 826.0, "source": "MarketMind levels"},
@@ -22,7 +22,7 @@ FACTS = {
         "ban_list": {"available": True, "in_ban": False},
     },
 }
-DOC = {"documentId": "d1", "title": "Tata Motors September sales up", "publishedAt": "2026-10-30T05:00:00+00:00",
+DOC = {"documentId": "d1", "title": "Tata Steel September sales up", "publishedAt": "2026-10-30T05:00:00+00:00",
        "sourceType": "news", "sourceName": "Economic Times", "citations": [{"excerpt": "sales rose 9 per cent"}]}
 
 
@@ -57,28 +57,28 @@ def test_facts_in_checked_sentences_out_with_sources_provider_and_history(svc, m
     client, token, _, db = svc
     seen: list = []
     monkeypatch.setattr(api_app, "run_intelligence",
-                        answer_with("TATAMOTORS last traded at 812.5 at 14:32 (Kite). Support is 801 and resistance "
+                        answer_with("TATASTEEL last traded at 812.5 at 14:32 (Kite). Support is 801 and resistance "
                                     "is 826. The trend is not available.", seen))
-    r = client.post("/v1/ask", json={"question": "How is TATAMOTORS doing today?", "facts": FACTS}, headers=auth(token))
+    r = client.post("/v1/ask", json={"question": "How is TATASTEEL doing today?", "facts": FACTS}, headers=auth(token))
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["available"] is True and body["withheld"] is None and body["advisory"] is True
-    assert body["sentences"] == ["TATAMOTORS last traded at 812.5 at 14:32 (Kite).",
+    assert body["sentences"] == ["TATASTEEL last traded at 812.5 at 14:32 (Kite).",
                                  "Support is 801 and resistance is 826.", "The trend is not available."]
     assert body["provider"]["label"] == "Local AI (qwen3:8b) · explanation only · not advice"
-    assert body["subject"] == "TATAMOTORS" and len(body["conversation_id"]) == 32
+    assert body["subject"] == "TATASTEEL" and len(body["conversation_id"]) == 32
     assert [s["title"] for s in body["sources"]] == [DOC["title"]]
     sent = seen[0]["evidence"]
     assert sent["facts"]["price"]["last"] == 812.5 and sent["library"][0]["source"] == "Economic Times"
     # a follow-up in the same conversation: the subject and the earlier turn come from AIAD's database
     r2 = client.post("/v1/ask", json={"question": "And what is the news?", "facts": {},
                                       "conversation_id": body["conversation_id"]}, headers=auth(token))
-    assert r2.json()["subject"] == "TATAMOTORS"
+    assert r2.json()["subject"] == "TATASTEEL"
     earlier = seen[1]["evidence"]["earlier_in_this_conversation"]
-    assert earlier[0]["question"] == "How is TATAMOTORS doing today?" and "812.5" in earlier[0]["answer"]
+    assert earlier[0]["question"] == "How is TATASTEEL doing today?" and "812.5" in earlier[0]["answer"]
     conn = connect(db)
     rows = conn.execute("SELECT conversation_id, question FROM ask_messages ORDER BY id").fetchall()
-    assert [q for _, q in rows] == ["How is TATAMOTORS doing today?", "And what is the news?"]
+    assert [q for _, q in rows] == ["How is TATASTEEL doing today?", "And what is the news?"]
     assert {c for c, _ in rows} == {body["conversation_id"]}
 
 
@@ -96,7 +96,7 @@ def test_advice_wording_is_never_returned_and_an_advice_question_gets_the_fixed_
     client, token, _, db = svc
     monkeypatch.setattr(api_app, "run_intelligence",
                         answer_with("It last traded at 812.5. You should buy it now before it runs."))
-    body = client.post("/v1/ask", json={"question": "Should I buy TATAMOTORS now?", "facts": FACTS},
+    body = client.post("/v1/ask", json={"question": "Should I buy TATASTEEL now?", "facts": FACTS},
                        headers=auth(token)).json()
     assert body["sentences"] == [ask.ADVICE_LINE, "It last traded at 812.5."]
     assert body["withheld"] == ask.WITHHELD_WORDS and "buy it" not in str(body)

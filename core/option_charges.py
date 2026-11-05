@@ -43,7 +43,7 @@ PARTS = ("brokerage", "stt", "exchange", "ipft", "sebi", "stamp_duty", "gst")
 
 def load_costs(path: Path | None = None) -> dict[str, Any]:
     """config/costs.yaml with its ``config_version`` (content hash). T-2258 / T-2244: read every call (an edit applies on
-    the next call) but parsed once per file content (config_cache, a deep copy per caller): the Tracker's positions read
+    the next call) but parsed once per file content (config_cache, an own copy per caller): the Tracker's positions read
     parsed it once per leg (~6 ms each) and its tick check twice per tick."""
     from config_cache import parse_yaml
     source = Path(path or CONFIG / "costs.yaml")
@@ -51,6 +51,42 @@ def load_costs(path: Path | None = None) -> dict[str, Any]:
     cfg = parse_yaml(raw, str(source)) or {}
     cfg["config_version"] = sha256(raw).hexdigest()[:12]
     return cfg
+
+
+PAPER_COSTS = CONFIG / "paper_ledger.yaml"
+
+
+def paper_cost_bases(path: Path | None = None) -> list[dict]:
+    """T-1593 / T-2735: the paper ledger's dated slippage bases (config/paper_ledger.yaml ``cost_bases``), oldest
+    first. The ONE reader of that file: the paper ledger picks the base of a trade's session
+    (``ideas.paper_ledger.cost_base``) and the backtest labels every trade with the newest (:func:`backtest_costs`). A
+    malformed file raises (callers label the rows COSTS_UNAVAILABLE, never a guess)."""
+    from config_cache import parse_yaml
+    from datetime import date
+    source = Path(path or PAPER_COSTS)
+    data = parse_yaml(source.read_bytes(), str(source)) or {}
+    return sorted(({"version": str(b["version"]), "from_session": date.fromisoformat(str(b["from_session"])),
+                    "fallback_pct_of_premium_per_side": float(b["fallback_pct_of_premium_per_side"])}
+                   for b in data["cost_bases"]), key=lambda b: b["from_session"])
+
+
+def backtest_costs(costs: dict, path: Path | None = None) -> dict:
+    """T-2735 (owner 2 Nov 2026: "increase the slippage"): the costs the backtest labels trades with: costs.yaml with
+    ``slippage.fallback_pct_of_premium_per_side`` replaced by the paper ledger's NEWEST cost base (0.9 % per side,
+    paper_costs/2, the measured half-spread of stock-option entry cards), so the backtest and the paper ledger charge
+    ONE value. The newest base applies to every replayed date: it is the best measured estimate of the spread, not a
+    dated fee (the paper ledger dates its bases only so past paper P&L is never rewritten). ``slippage_source`` names
+    the base. Without a base, costs.yaml's own fallback stands (labelled)."""
+    bases = paper_cost_bases(path)
+    out = {**costs, "slippage": dict(costs.get("slippage") or {})}
+    if not bases:
+        out["slippage_source"] = "costs.yaml slippage.fallback_pct_of_premium_per_side"
+        return out
+    newest = bases[-1]
+    out["slippage"]["fallback_pct_of_premium_per_side"] = newest["fallback_pct_of_premium_per_side"]
+    out["slippage_source"] = (f"paper_ledger.yaml {newest['version']} "
+                              f"({newest['fallback_pct_of_premium_per_side']:g} % of premium per side)")
+    return out
 
 
 def _rate(cfg: dict, block: str, key: str) -> float | None:

@@ -1,0 +1,481 @@
+"""T-2771 (owner 5 Nov 2026: "when we backtest, is the user shown which stocks got selected in the scan for the next
+day market?"): Tomorrow's watchlist. RESEARCH, advisory only: nothing here creates, approves, sizes, routes or orders
+anything, and no live rule reads it.
+
+After the close, the F&O stocks and indices are ranked on their CLOSING facts, with no second scanner:
+* the live scanner shortlist's scoring (ideas/ideas/scanner_shortlist.score_symbol, T-2686) applied to the day bar:
+  the day's gap, its volume against the 20-session average, a close beyond the previous day's high / low and the
+  strength against NIFTY 50;
+* the daily facts the live list cannot see: a close near the day's high / low (tomorrow's previous-day levels), a
+  narrow-range day (NR7 squeeze), the equity families' own setup detectors (ideas/ideas/equity.find_setups: trend
+  breakout, trend pullback), the distance to the 52-week high, and results / board meetings / expiries on the next
+  session (the market_events downloads, ideas/ideas/event_check.read_day_store).
+The top ``top_n`` (config/tomorrow_watchlist.yaml, UNCALIBRATED) are the list. Each pick names the idea type that could
+trigger and at what level, and that type's evidence: the backtest family row (ideas/backtest_summary), the paper
+record (card_readiness.type_records) and the ONE lifecycle stage (ideas/ideas/type_lifecycle.stage).
+
+Reads attach the GIFT NIFTY implied gap (market-data's one estimate, recorded from 06:30) when it is for the list's
+session (``view``); a read never writes. The next session's after-close run records which picks fired (became ideas)
+and how those ideas ended (ideas/outcome_records rows), so every list is scored against what happened.
+
+Store: table ``tomorrow_watchlist`` of the paper-ledger file (written by the jobs container, read only by the ideas
+service, as outcome_records / research_loop), one row per target session.
+
+Batch job (config/batches.yaml ``tomorrow_watchlist``, after outcome_records):
+    python -m ideas.tomorrow_watchlist night --session YYYY-MM-DD
+records the fired picks of the list FOR that session, then builds the list for the next session when none exists
+(idempotent: an existing list is never rebuilt; the scheduler's start-up catch-up runs it for a missed session). One-off
+(docs/COMMANDS.md): ``python -m ideas.tomorrow_watchlist build`` builds the list for the session after the newest stored
+close when none exists (``--force`` rebuilds). Exit 2 = configuration / missing input (not retried); 1 = the session's
+day bars are not stored yet (retried by the scheduler's back-off).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import sys
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any, Iterable, Mapping
+
+import yaml
+
+import shared.session
+from shared.contracts.kite_names import INDEX_DAILY_KEYS, INDEX_SPOT_NAMES
+from ideas import clock as clk
+from ideas.clock import IST
+from ideas.ideas import scanner_shortlist as shortlist
+from ideas.tomorrow_watchlist_read import ADVISORY, LABEL, read, read_rows, view_of
+
+_log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
+
+SCHEMA = "tomorrow_watchlist/1"
+CONFIG_FILE = Path(__file__).resolve().parents[1] / "config" / "tomorrow_watchlist.yaml"
+TABLE = """
+CREATE TABLE IF NOT EXISTS tomorrow_watchlist (
+  target_session TEXT PRIMARY KEY, built_from TEXT NOT NULL, built_at TEXT NOT NULL, body_json TEXT NOT NULL,
+  fired_json TEXT, tracked_at TEXT);
+"""
+KEY_TO_ROOT = {key: root for root, key in INDEX_DAILY_KEYS.items()}
+# The previous-day-level option family a close near the day's high (up) / low (down) could trigger: an index's staged
+# rule, a stock's intraday rule (one pair per line, never a second copy of lifecycle.STAGED_FAMILIES)
+LEVEL_FAMILY = {
+    ("INDEX", "up"): "STAGED_BREAKOUT",
+    ("INDEX", "down"): "STAGED_BREAKDOWN",
+    ("STOCK", "up"): "INTRADAY_BREAKOUT",
+    ("STOCK", "down"): "INTRADAY_BREAKDOWN",
+}
+WON_STATES = ("TARGET_HIT", "MANAGED_PROFIT_EXIT")
+LOST_STATES = ("STOP_HIT",)
+
+
+@dataclass(frozen=True)
+class Settings:
+    """config/tomorrow_watchlist.yaml (settings registry research.tomorrow_watchlist). UNCALIBRATED."""
+    top_n: int = 12
+    near_atr: float = 0.3
+    narrow_range_sessions: int = 7
+    high52_within_pct: float = 3.0
+    scores: dict = field(default_factory=lambda: {"near_level": 1.0, "narrow_range": 1.0, "setup": 1.5, "high52": 1.0,
+                                                  "results": 1.0, "expiry": 0.5})
+
+
+def load_settings(path: Path = CONFIG_FILE) -> Settings:
+    """Raises when the file or a key is missing (the job's configuration error)."""
+    block = (yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {})["tomorrow_watchlist"]
+    scores = {k: float(v) for k, v in dict(block["scores"]).items()}
+    out = Settings(top_n=int(block["top_n"]), near_atr=float(block["near_atr"]),
+                   narrow_range_sessions=int(block["narrow_range_sessions"]),
+                   high52_within_pct=float(block["high52_within_pct"]), scores=scores)
+    if out.top_n < 1 or out.narrow_range_sessions < 2:
+        raise ValueError("config/tomorrow_watchlist.yaml: top_n >= 1 and narrow_range_sessions >= 2")
+    return out
+
+
+# ── pure ranking ─────────────────────────────────────────────────────────────────────────────────────────────────
+def _pct(value: float | None, base: float | None) -> float | None:
+    return None if value is None or not base else (value - base) / base * 100.0
+
+
+def _price(value: float) -> str:
+    return f"{value:,.2f}"
+
+
+# The live list's words describe a moving price; at the close they describe the day.
+_CLOSING_WORDS = {"above yesterday's high": "closed above the previous day's high",
+                  "below yesterday's low": "closed below the previous day's low"}
+
+
+def _closing_reason(reason: str) -> str:
+    if reason in _CLOSING_WORDS:
+        return _CLOSING_WORDS[reason]
+    return f"{reason} today" if reason.startswith(("opened", "volume")) or "than NIFTY" in reason else reason
+
+
+def display_name(key: str) -> str:
+    """The name a trader knows: the option root for an index (NIFTY_50 -> NIFTY), the stock symbol otherwise."""
+    return KEY_TO_ROOT.get(key, key)
+
+
+def _type(family: str, side: str, kind: str, level: float, words: str) -> dict:
+    return {"family": family, "side": side, "kind": kind, "level": round(level, 2), "words": words}
+
+
+def candidate_types(key: str, today, setups: Iterable) -> list[dict]:
+    """The idea types that could trigger next session and their levels: the previous-day-level option families on the
+    side the close leans to (an index: the staged rule; a stock: the intraday rule), and every equity setup found."""
+    segment = "INDEX" if key in KEY_TO_ROOT else "STOCK"
+    up_family, down_family = LEVEL_FAMILY[(segment, "up")], LEVEL_FAMILY[(segment, "down")]
+    nearer_high = (today.high - today.close) <= (today.close - today.low)
+    out = [_type(up_family, "BUY", "OPTION", today.high, f"option buy (CE) on a break above {_price(today.high)}")
+           if nearer_high else
+           _type(down_family, "BUY", "OPTION", today.low, f"option buy (PE) on a break below {_price(today.low)}")]
+    for s in setups:
+        verb = "above" if s.side == "BUY" else "below"
+        what = "trend breakout" if s.family == "BREAKOUT" else "trend pullback"
+        out.append(_type(s.family, s.side, "EQUITY", s.trigger,
+                         f"stock {'buy' if s.side == 'BUY' else 'sell'} ({what}) {verb} {_price(s.trigger)}"))
+    return out
+
+
+def score_close(key: str, bars: list, *, nifty_change: float | None, events: list[dict], params: dict,
+                cfg: Settings, shortlist_cfg: shortlist.ShortlistSettings | None = None) -> dict | None:
+    """One stock's / index's pick from its closed daily bars (the last bar = the session ranked), or None when it has
+    too little history or no reason. ``events``: the market_events rows of the NEXT session for this name."""
+    from ideas.ideas.equity import daily_contexts, find_setups
+    if len(bars) < 2:
+        return None
+    lookback = int(params["equity"]["breakout"]["lookback_sessions"])
+    ctxs = daily_contexts(key, list(bars), lookback=lookback)
+    today, prev = ctxs[-1], ctxs[-2]
+    quote = {"last_price": today.close, "open": today.open, "close": prev.close, "volume": today.volume}
+    score, words = shortlist.score_symbol(quote, prev, nifty_change=nifty_change, collector=None, near=None,
+                                          hot_atr=0.0, vwap=None, elapsed=1.0,
+                                          cfg=shortlist_cfg or shortlist.ShortlistSettings())
+    reasons = [_closing_reason(w) for w in words]
+    pts = cfg.scores
+    if today.atr:
+        to_high, to_low = (today.high - today.close) / today.atr, (today.close - today.low) / today.atr
+        if min(to_high, to_low) <= cfg.near_atr:
+            high = to_high <= to_low
+            score += pts["near_level"]
+            reasons.append(f"closed near the day's {'high' if high else 'low'} "
+                           f"{_price(today.high if high else today.low)} (tomorrow's previous-day level)")
+    span = [b.high - b.low for b in bars[-cfg.narrow_range_sessions:]]
+    if len(span) == cfg.narrow_range_sessions and span[-1] < min(span[:-1]):
+        score += pts["narrow_range"]
+        reasons.append(f"narrowest day range in {cfg.narrow_range_sessions} sessions (a squeeze)")
+    setups = find_setups(today, params)
+    for s in setups:
+        score += pts["setup"]
+        reasons.append(("trend breakout setup" if s.family == "BREAKOUT" else "trend pullback setup")
+                       + f" ({'up' if s.side == 'BUY' else 'down'})")
+    if today.hh252_sessions and today.hh252_sessions >= 252 and today.hh252:
+        below = (today.hh252 - today.close) / today.hh252 * 100.0
+        if below <= cfg.high52_within_pct:
+            score += pts["high52"]
+            reasons.append("at its 52-week high" if below <= 0 else f"{below:.1f}% below its 52-week high")
+    event_words = []
+    for e in events:
+        kind = e.get("event_type")
+        if kind in ("RESULTS", "BOARD_MEETING"):
+            score += pts["results"]
+            event_words.append("results due next session" if kind == "RESULTS" else "board meeting next session")
+        elif kind == "EXPIRY":
+            score += pts["expiry"]
+            event_words.append("contract expiry next session")
+    reasons += sorted(set(event_words))
+    if score <= 0:
+        return None
+    return {"symbol": display_name(key), "daily_key": key, "segment": "INDEX" if key in KEY_TO_ROOT else "STOCK",
+            "score": round(score, 2), "reasons": reasons, "close": round(today.close, 2),
+            "day_high": round(today.high, 2), "day_low": round(today.low, 2), "previous_close": round(prev.close, 2),
+            "change_pct": None if _pct(today.close, prev.close) is None else round(_pct(today.close, prev.close), 2),
+            "types": candidate_types(key, today, setups)}
+
+
+def rank(bars_by_key: Mapping[str, list], session: date, *, events_by_name: Mapping[str, list[dict]], params: dict,
+         cfg: Settings, nifty_key: str = "NIFTY_50") -> dict:
+    """{picks, universe, skipped, nifty_change_pct}: every name whose last stored bar is ``session`` is ranked; ties by
+    symbol so the same bars give the same list."""
+    def closed(bars):
+        return [b for b in bars if b.session <= session]
+
+    nifty = closed(bars_by_key.get(nifty_key) or [])
+    nifty_change = (_pct(nifty[-1].close, nifty[-2].close)
+                    if len(nifty) >= 2 and nifty[-1].session == session else None)
+    picks, skipped = [], 0
+    for key in sorted(bars_by_key):
+        bars = closed(bars_by_key[key])
+        if not bars or bars[-1].session != session:
+            skipped += 1
+            continue
+        pick = score_close(key, bars, nifty_change=nifty_change, params=params, cfg=cfg,
+                           events=events_by_name.get(display_name(key).upper()) or [])
+        if pick is not None:
+            picks.append(pick)
+    picks.sort(key=lambda p: (-p["score"], p["symbol"]))
+    for i, p in enumerate(picks[:cfg.top_n], 1):
+        p["rank"] = i
+    return {"picks": picks[:cfg.top_n], "candidates": len(picks), "universe": len(bars_by_key), "skipped": skipped,
+            "nifty_change_pct": None if nifty_change is None else round(nifty_change, 2)}
+
+
+# ── evidence (pure) ────────────────────────────────────────────────────────────────────────────────────────────────
+def evidence(key: tuple, families: list[dict] | None, records: dict | None, rule: dict | None) -> dict:
+    """The type's backtest result, paper record and lifecycle stage (type_lifecycle.stage, never a second ladder)."""
+    from ideas.ideas.card_readiness import _rupees
+    from ideas.ideas.type_lifecycle import stage, type_of_backtest_row
+    st = stage(key, families, records, rule)
+    rows = [f for f in families or [] if type_of_backtest_row(f) == tuple(key) and int(f.get("trades") or 0) > 0]
+    backtest = None
+    if rows:
+        n = sum(int(f["trades"]) for f in rows)
+        exp = [(int(f["trades"]), f.get("expectancy_rs")) for f in rows if f.get("expectancy_rs") is not None]
+        mean = round(sum(k * v for k, v in exp) / sum(k for k, _ in exp), 2) if exp else None
+        cert = "CERTIFIED" if any(f.get("certification") == "CERTIFIED" for f in rows) else "NOT_CERTIFIED"
+        backtest = {"trades": n, "expectancy_rs": mean, "certification": cert,
+                    "text": f"Backtest: {n:,} modelled trades"
+                            + (f", {_rupees(mean)} per trade after costs" if mean is not None else "")
+                            + (", certified" if cert == "CERTIFIED" else ", not certified")}
+    rec = (records or {}).get(tuple(key)) if records is not None else None
+    paper = None if records is None else {
+        "n": int((rec or {}).get("n") or 0), "mean_net_rupees": (rec or {}).get("mean_net_rupees"),
+        "text": (f"Paper: {int(rec['n'])} idea{'' if int(rec['n']) == 1 else 's'}"
+                 + (f", {_rupees(float(rec['mean_net_rupees']))} avg" if rec.get("mean_net_rupees") is not None else ""))
+                if rec and int(rec.get("n") or 0) else "Paper: no idea yet"}
+    return {"label": st["label"], "stage": st["state"], "stage_text": st["text"],
+            "backtest": backtest if families is not None else None,
+            "backtest_text": (backtest or {}).get("text") or ("Backtest: could not be read" if families is None
+                                                              else "Backtest: no modelled trade"),
+            "paper": paper, "paper_text": (paper or {}).get("text") or "Paper: could not be read"}
+
+
+def attach_evidence(picks: list[dict], families: list[dict] | None, records: dict | None, rule: dict | None) -> None:
+    from ideas.paper_scores import type_key
+    for p in picks:
+        for t in p["types"]:
+            t["evidence"] = evidence(type_key(t["family"], t["side"], t["kind"]), families, records, rule)
+
+
+# ── store ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+def write(ledger, body: dict) -> None:
+    with ledger.connect() as conn:
+        conn.executescript(TABLE)
+        conn.execute("INSERT OR REPLACE INTO tomorrow_watchlist (target_session, built_from, built_at, body_json, "
+                     "fired_json, tracked_at) VALUES (?,?,?,?,NULL,NULL)",
+                     (body["target_session"], body["built_from"], body["built_at"],
+                      json.dumps(body, sort_keys=True, default=str)))
+
+
+def save_fired(ledger, target: str, fired: dict, at: str) -> None:
+    with ledger.connect() as conn:
+        conn.executescript(TABLE)
+        conn.execute("UPDATE tomorrow_watchlist SET fired_json=?, tracked_at=? WHERE target_session=?",
+                     (json.dumps(fired, sort_keys=True, default=str), at, target))
+
+
+# ── build (reads the stores) ─────────────────────────────────────────────────────────────────────────────────────────
+def _stored_keys(store, session: date) -> list[str]:
+    with store.connect() as conn:
+        return [r[0] for r in conn.execute("SELECT DISTINCT symbol FROM idea_daily_bars WHERE session=?",
+                                           (session.isoformat(),))]
+
+
+def fno_names() -> set[str] | None:
+    """The F&O underlyings of the Kite instrument list (the event check's universe read, one reader of that file);
+    None when unreadable."""
+    try:
+        from ideas.ideas.event_check import shared_inputs
+        return shared_inputs()["universe"]
+    except Exception:  # noqa: BLE001 - unreadable: every stored name is ranked, stated in the notes
+        _log.warning("tomorrow_watchlist_fno_list_unreadable", exc_info=True)
+        return None
+
+
+def universe(keys: Iterable[str], fno: set[str] | None) -> list[str]:
+    """F&O stocks and indices among the stored names (India VIX is not tradable: never a pick)."""
+    from ideas.ideas.vix_context import DAILY_KEY as VIX_KEY
+    out = []
+    for key in keys:
+        if key == VIX_KEY:
+            continue
+        if key in KEY_TO_ROOT or fno is None or key.upper() in fno:
+            out.append(key)
+    return sorted(out)
+
+
+def next_events(target: date, now: datetime) -> tuple[dict[str, list[dict]], str | None]:
+    """{NAME: [rows]} of the market_events downloads dated on ``target`` (as known at ``now``)."""
+    from ideas.ideas.event_check import read_day_store
+    rows, why = read_day_store(target, now)
+    out: dict[str, list[dict]] = {}
+    for r in rows or []:
+        if str(r.get("date") or "")[:10] == target.isoformat() and r.get("symbol"):
+            out.setdefault(str(r["symbol"]).upper(), []).append(r)
+    return out, why
+
+
+def type_evidence_inputs(trading_db) -> tuple[list[dict] | None, dict | None, dict | None]:
+    """(backtest family rows, paper type records, proof rule): each None when unreadable (stated on every pick)."""
+    from ideas.ideas import card_readiness, type_lifecycle
+    try:
+        from ideas import backtest_summary
+        families = type_lifecycle.families_of(backtest_summary.page_summary())
+    except Exception:  # noqa: BLE001 - unreadable backtest: stated on every pick
+        _log.warning("tomorrow_watchlist_backtest_unreadable", exc_info=True)
+        families = None
+    return families, card_readiness.type_records(trading_db), type_lifecycle.rule()
+
+
+def build(store, session: date, *, now: datetime, cfg: Settings, params: dict, fno: set[str] | None,
+          events: tuple[dict, str | None], evidence_inputs: tuple) -> dict:
+    """The list for the session after ``session`` from the stored closes of ``session``."""
+    target = shared.session.next_session(session)
+    keys = universe(_stored_keys(store, session), fno)
+    bars = {k: store.daily_bars(k) for k in keys}
+    ranked = rank(bars, session, events_by_name=events[0], params=params, cfg=cfg)
+    attach_evidence(ranked["picks"], *evidence_inputs)
+    notes = [ADVISORY, "Scores and cut-offs are UNCALIBRATED (config/tomorrow_watchlist.yaml); each list is scored "
+                       "against the next session (which picks became ideas and how they ended)."]
+    if fno is None:
+        notes.append("The Kite F&O list could not be read: every stored stock was ranked.")
+    if events[1]:
+        notes.append(f"Events not checked: {events[1]}.")
+    return {"schema": SCHEMA, "label": LABEL, "target_session": target.isoformat(), "built_from": session.isoformat(),
+            "built_at": now.isoformat(timespec="seconds"), **ranked,
+            "settings": {"top_n": cfg.top_n, "near_atr": cfg.near_atr, "narrow_range_sessions": cfg.narrow_range_sessions,
+                         "high52_within_pct": cfg.high52_within_pct, "status": "UNCALIBRATED"},
+            "notes": notes}
+
+
+def closes_stored(store, session: date) -> bool:
+    """The session's day bars are in the store: the ideas service's daily scan writes NIFTY 50 after every stock."""
+    last = store.last_daily_session("NIFTY_50")
+    return last is not None and last >= session
+
+
+def ensure(store, ledger, session: date, *, force: bool = False, **inputs) -> tuple[str, dict | None]:
+    """("BUILT", body) or ("KEPT", existing) or ("NO_CLOSES", None). Idempotent: a list that exists is kept."""
+    target = shared.session.next_session(session).isoformat()
+    have = read(ledger, target)
+    if have is not None and not force:
+        return "KEPT", have["body"]
+    if not closes_stored(store, session):
+        return "NO_CLOSES", None
+    body = build(store, session, **inputs)
+    write(ledger, body)
+    return "BUILT", body
+
+
+# ── next session: which picks fired ──────────────────────────────────────────────────────────────────────────────────
+def _names(pick: dict) -> set[str]:
+    root = KEY_TO_ROOT.get(pick.get("daily_key") or "")
+    out = {str(pick.get("symbol") or "").upper(), str(pick.get("daily_key") or "").upper()}
+    if root:
+        out |= {root.upper(), str(INDEX_SPOT_NAMES.get(root) or "").upper()}
+    out.discard("")
+    return out
+
+
+def fired(body: dict, ideas: list[dict], records: list[dict]) -> dict:
+    """Which picks of the list became ideas on its session and how those ideas ended (the outcome records, by idea
+    id). An idea of a type the pick named is ``matched``; any idea on the name counts as fired."""
+    from ideas.ideas.card_readiness import _rupees
+    by_id = {r.get("idea_id"): r for r in records}
+    rows, won, lost, net = [], 0, 0, 0.0
+    for p in body.get("picks") or []:
+        names = _names(p)
+        types = {(t["family"], t["side"], t["kind"]) for t in p.get("types") or []}
+        hits = []
+        for i in ideas:
+            if str(i.get("symbol") or "").upper() not in names and str(i.get("underlying") or "").upper() not in names:
+                continue
+            rec = by_id.get(i.get("idea_id")) or {}
+            key = (str(i.get("family") or ""), str(i.get("side") or "BUY").upper(), str(rec.get("kind") or i.get("kind") or "").upper())
+            r = rec.get("net_rupees_1_lot")
+            hits.append({"idea_id": i.get("idea_id"), "family": key[0], "side": key[1], "kind": key[2],
+                         "matched": key in types, "state": rec.get("state"), "net_rupees_1_lot": r})
+            if r is not None:
+                net += float(r)
+            if rec.get("state") in WON_STATES or (r is not None and r > 0 and rec.get("state") not in LOST_STATES):
+                won += 1
+            elif rec.get("state") in LOST_STATES or (r is not None and r < 0):
+                lost += 1
+        rows.append({"symbol": p.get("symbol"), "fired": bool(hits), "ideas": hits})
+    n, k = len(rows), sum(1 for r in rows if r["fired"])
+    text = f"{k} of {n} pick{'' if n == 1 else 's'} became ideas"
+    if k:
+        text += f"; {won} ended in profit, {lost} in a loss" + (f" ({_rupees(net)} per lot, paper)" if net else "")
+    return {"picks": rows, "count": n, "fired": k, "matched": sum(1 for r in rows if any(h["matched"] for h in r["ideas"])),
+            "won": won, "lost": lost, "net_rupees_1_lot": round(net, 2), "text": text}
+
+
+def track(store, ledger, session: date, now: datetime) -> dict | None:
+    """Record the fired picks of the list for ``session``; None when no list was made for it."""
+    from ideas import outcome_records
+    have = read(ledger, session.isoformat())
+    if have is None:
+        return None
+    ideas = store.ideas(session=session.isoformat(), limit=2000, events="none")
+    result = fired(have["body"], ideas, outcome_records.read_records(ledger, [session.isoformat()]))
+    save_fired(ledger, session.isoformat(), result, now.isoformat(timespec="seconds"))
+    return result
+
+
+# ── CLI ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def _inputs(trading_db, now: datetime) -> dict:
+    from ideas.ideas.params import load_params
+    return {"now": now, "cfg": load_settings(), "params": load_params(), "fno": fno_names(),
+            "evidence_inputs": type_evidence_inputs(trading_db)}
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="T-2771 Tomorrow's watchlist (RESEARCH, advisory; never an order).")
+    parser.add_argument("action", choices=("night", "build", "show"))
+    parser.add_argument("--session", default=None, help="IST session date YYYY-MM-DD whose closes are ranked "
+                                                        "(night: the session that just closed; build: default newest stored)")
+    parser.add_argument("--force", action="store_true", help="build: rebuild a list that exists")
+    parser.add_argument("--db", default=None, help="trading database (default: ORCHESTRATOR_DB_PATH)")
+    args = parser.parse_args(argv)
+    from ideas.config import trading_db_path
+    from ideas.ideas.store import IdeaStore
+    from ideas.paper_ledger import PaperLedger, ledger_path, report_job
+    db = Path(args.db) if args.db else trading_db_path()
+    if not db.is_file():
+        print(f"CONFIG: idea database not found: {db}", file=sys.stderr, flush=True)
+        return 2
+    store, ledger, now = IdeaStore(db, "LIVE"), PaperLedger(ledger_path(db)), clk.now()   # store: read use only
+    if args.action == "show":
+        print(json.dumps(view_of(read_rows(db), None, now), indent=2, default=str))
+        return 0
+    session = date.fromisoformat(args.session) if args.session else store.last_daily_session("NIFTY_50")
+    if session is None:
+        print("CONFIG: no stored NIFTY 50 close (the ideas service's daily scan has not run here)", file=sys.stderr)
+        return 2
+    try:
+        inputs = _inputs(db, now)
+    except (OSError, KeyError, TypeError, ValueError, yaml.YAMLError) as exc:
+        print(f"CONFIG: config/tomorrow_watchlist.yaml or ideas.yaml unreadable ({type(exc).__name__}: {exc})",
+              file=sys.stderr, flush=True)
+        return 2
+    tracked = track(store, ledger, session, now) if args.action == "night" else None
+    state, body = ensure(store, ledger, session, force=args.force, events=next_events(
+        shared.session.next_session(session), now), **inputs)
+    if state == "NO_CLOSES":
+        print(f"the {session} day bars are not stored yet (the ideas service's daily scan writes them after the "
+              f"close); try again later", file=sys.stderr, flush=True)
+        return 1
+    detail = (f"tomorrow's watchlist {body['target_session']} from {session} closes: "
+              f"{len(body.get('picks') or [])} picks ({'built' if state == 'BUILT' else 'kept, already built'})"
+              + (f"; {session} list: {tracked['text']}" if tracked else ""))
+    if args.action == "night":
+        report_job(1, 1, 1, detail=detail)
+    print(detail)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

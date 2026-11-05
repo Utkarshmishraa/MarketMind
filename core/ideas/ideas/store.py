@@ -20,7 +20,10 @@ from ideas.ideas.messages import (DERIVATION_KEY, LATE_DETAIL_KEY, LEVELS_CORREC
 from ideas.ideas.policy import DUPLICATE_CHECKED
 from ideas.ideas.series import IST, Bar
 from ideas.inbox import ALERT_ONLY, HELD_BACKTEST, Inbox
+from ideas.sqlite_rows import SchemaCache, rows_at_once
 from ideas import clock as clk
+
+DAILY_BAR_COLUMNS = ("session", "open", "high", "low", "close", "volume")
 
 # T-229 (RC5): an IDEA_EXPIRED followed by a later ACTIVATED / NEW_IDEA of the same idea was stamped at a cut-off that
 # had not arrived. Such events stay in the database (append-only evidence) with this void_reason; read models skip them.
@@ -381,6 +384,7 @@ class IdeaStore:
 
     def __init__(self, database_path: Path, mode: str) -> None:
         self.database_path, self.mode = Path(database_path), mode
+        self._schema = SchemaCache()   # T-2300: tables / columns, re-read when the schema version moves
         self.inbox = Inbox(self.database_path, test=mode == "REPLAY")
         # T-229: () -> (catalogue rows | None, loaded_at | None) from the cached Kite instrument list (never a fetch).
         self.catalogue_source = None
@@ -614,8 +618,11 @@ class IdeaStore:
                              [(symbol, b.session.isoformat(), b.open, b.high, b.low, b.close, b.volume) for b in bars])
 
     def daily_bars(self, symbol: str) -> list[Bar]:
+        # T-2671 / T-2672 (case file card_facts up to 3.1 s, watch 3.1 s in session; 4 Nov copy beside one busy
+        # thread: NIFTY_50's 319 bars 1 ms alone -> 280 ms): one sqlite3 step for the whole series (sqlite_rows)
         with self.connect() as conn:
-            rows = conn.execute("SELECT * FROM idea_daily_bars WHERE symbol=? ORDER BY session", (symbol,)).fetchall()
+            rows = rows_at_once(conn, "idea_daily_bars", DAILY_BAR_COLUMNS, where="symbol=?", params=(symbol,),
+                                order="session")
         return [Bar(datetime.combine(date.fromisoformat(r["session"]), datetime.min.time(), IST), r["open"], r["high"],
                     r["low"], r["close"], r["volume"]) for r in rows]
 
@@ -1030,6 +1037,8 @@ class IdeaStore:
                             if notice is not None:
                                 created.append(notice)
                             continue
+                    if not test and self._superseded_notice(idea, event, detected, ready_cfg):
+                        continue   # T-2402: stored as evidence, never a heads-up for a stage already passed
                     if self._log_notify(conn, idea, event, None, held=hold is not None) is not None:
                         continue   # T-1315: another family's idea already alerted this contract (or this is its follow-up)
                     if not test and hold is None:
@@ -1619,9 +1628,10 @@ class IdeaStore:
         with self.connect() as conn:
             for start in range(0, len(ids), 500):
                 chunk = ids[start:start + 500]
-                for row in conn.execute(
-                        "SELECT idea_id, direction, capped, open_same_side, max_open_same_side FROM idea_side_cap"
-                        f" WHERE mode=? AND idea_id IN ({','.join('?' * len(chunk))})", (self.mode, *chunk)):
+                for row in rows_at_once(   # T-2670: one sqlite3 step per chunk (card annotation of every list read)
+                        conn, "idea_side_cap", ("idea_id", "direction", "capped", "open_same_side", "max_open_same_side"),
+                        where=f"mode=? AND idea_id IN ({','.join('?' * len(chunk))})", params=(self.mode, *chunk),
+                        order="idea_id"):
                     out[row["idea_id"]] = da.side_cap_fact(bool(row["capped"]), row["open_same_side"],
                                                            row["max_open_same_side"], row["direction"])
         return out
@@ -1739,6 +1749,25 @@ class IdeaStore:
         shown = {r["idea_id"] for r in rows}
         return next((i for i in reversed(replaced) if i in shown), None)
 
+    def _superseded_notice(self, idea: Idea, event, detected: datetime, ready_cfg: dict | None) -> bool:
+        """T-2402 (live 2-4 Nov: 25 of 33 APPROACHING and 16 WATCHLIST notices 30-260 min after their bar, every one
+        derived on the idea's FIRST save together with its later stage, e.g. ICICIGI APPROACHING 10:35 shown at 14:55
+        with the 14:55 entry): an early notice (EARLY_NOTICE_TYPES) past the entry-age limit whose idea already holds a
+        later stage in this same derivation is no longer a heads-up: the level it watched was crossed. It is stored
+        as evidence (idea_events) and counted, never routed. A late notice that is still the idea's newest stage keeps
+        the T-2402 LATE label. No limit readable (ready_cfg None): nothing is suppressed."""
+        if event.type not in self.EARLY_NOTICE_TYPES or ready_cfg is None or event is idea.events[-1]:
+            return False
+        from ideas.ideas import card_readiness
+        minutes = card_readiness.lateness_minutes(event.at, detected)
+        if minutes is None or minutes <= ready_cfg["max_age_s"] / 60:
+            return False
+        later = idea.events[idea.events.index(event) + 1]
+        self.last_save["late_notices_superseded"] = self.last_save.get("late_notices_superseded", 0) + 1
+        _log.info("idea_late_notice_superseded idea_id=%s event=%s minutes=%.0f by=%s", idea.idea_id, event.type,
+                  minutes, later.type)
+        return True
+
     def _entry_notice(self, conn: sqlite3.Connection, idea: Idea, event, subject: str, missed: dict | None,
                       earlier: str | None) -> dict | None:
         """T-1339: an entry that may not reach the owner as an entry (``missed`` too old, or the successor of the
@@ -1751,6 +1780,13 @@ class IdeaStore:
         _log.warning("idea_entry_not_offered idea_id=%s event=%s reason=%s earlier=%s", idea.idea_id, event.type,
                      reason, earlier or "-")
         if posted is not None:
+            return None
+        if missed and idea.status in IDEA_TERMINAL_STATUS:
+            # T-2402 (live 2-4 Nov: 17 of 31 MISSED rows 30-202 min late, e.g. UNIONBANK IDEA 11:10 + CANCELLED 11:11
+            # both first seen at 14:32): the idea already ended in the derivation that first saw it, so a MISSED row
+            # has nothing left to act on. The rule stays recorded in idea_notify_log (missed_entry) and the events as
+            # evidence; no inbox row.
+            self.last_save["missed_ended"] = self.last_save.get("missed_ended", 0) + 1
             return None
         when = event.at.astimezone(IST)
         if missed:
@@ -2002,9 +2038,10 @@ class IdeaStore:
                 return []
             where.append(f"idea_id IN ({','.join('?' * len(idea_ids))})")
             params += list(idea_ids)
-        query = "SELECT * FROM idea_position_links" + (" WHERE " + " AND ".join(where) if where else "")
-        with self.connect() as conn:
-            return [self._link(r) for r in conn.execute(query + " ORDER BY approved_at, link_id", params).fetchall()]
+        with self.connect() as conn:   # T-2673: one sqlite3 step (sqlite_rows; 49 links 1 -> 130 ms beside a busy thread)
+            rows = rows_at_once(conn, "idea_position_links", self._schema.names(conn, "idea_position_links"),
+                                where=" AND ".join(where), params=params, order="approved_at, link_id")
+        return [self._link(r) for r in rows]
 
     def transition_link(self, link_id: str, to: str, *, only_from: tuple[str, ...], reason: str, at: str,
                         basis: str | None = None, position_id: str | None = None, clear_position: bool = False,
@@ -2190,12 +2227,11 @@ class IdeaStore:
             logging.getLogger(__name__).warning("backtest_gate_skipped", exc_info=True)
             return {}
 
-    @staticmethod
-    def _notified_sql(conn: sqlite3.Connection, include_void: bool) -> str:
+    def _notified_sql(self, conn: sqlite3.Connection, include_void: bool) -> str:
         """T-927: the /ideas?notified_only filter in SQL, so LIMIT / OFFSET count notified ideas (it was applied in
         Python to the newest 5000 ideas). Same rule as before: ``notify`` missing or truthy, and at least one of the
         returned (non-voided) events is not in ``silent_events``."""
-        columns = {c["name"] for c in conn.execute("PRAGMA table_info(idea_events)")}
+        columns = set(self._schema.names(conn, "idea_events"))
         void = "" if include_void or "void_reason" not in columns else " AND e.void_reason IS NULL"
         kind = "json_type(ideas.payload_json, '$.notify')"
         value = "json_extract(ideas.payload_json, '$.notify')"
@@ -2265,15 +2301,17 @@ class IdeaStore:
             where.append(f"idea_id IN ({','.join('?' * len(wanted))})")
             params += wanted
         with self.connect() as conn:
-            quarantine = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='idea_quarantine'"
-                                      ).fetchone() is not None
+            # T-2300: the rows come in ONE sqlite3 step each (ideas.sqlite_rows: a GIL hand-off per row made this read
+            # 0.5-1 s in session); table / column facts from the schema cache, not a metadata scan per read
+            tables = self._schema.tables(conn)
+            quarantine = "idea_quarantine" in tables
             if quarantine and not include_quarantined:
                 where.append("idea_id NOT IN (SELECT idea_id FROM idea_quarantine)")
             if notified_only:
                 where.append(self._notified_sql(conn, include_void))
-            query ="SELECT payload_json FROM ideas" + (" WHERE " + " AND ".join(where) if where else "") + \
-                " ORDER BY entry_at DESC, idea_id LIMIT ? OFFSET ?"
-            rows = conn.execute(query, (*params, limit, max(0, offset))).fetchall()
+            rows = rows_at_once(conn, "ideas", ["payload_json"], where=" AND ".join(where),
+                                order="entry_at DESC, idea_id", params=params, tail="LIMIT ? OFFSET ?",
+                                tail_params=(limit, max(0, offset)))
             ideas = [with_display_name(json.loads(r["payload_json"])) for r in rows]
             if quarantine and include_quarantined and ideas:
                 marked = self.quarantined_ids(conn)
@@ -2282,22 +2320,21 @@ class IdeaStore:
                     if idea["idea_id"] in marked:
                         idea["provenance"] = REPLAYED_INTO_LIVE
             # SELECT-only readers (backtest tools) may open a database that was never migrated
-            columns = {c["name"] for c in conn.execute("PRAGMA table_info(idea_events)")}
+            event_columns = self._schema.names(conn, "idea_events")
+            columns = set(event_columns)
             voidable = "void_reason" in columns
             stamped = "detected_at" in columns
             by_id = {idea["idea_id"]: idea for idea in ideas}
             for idea in ideas:
                 idea["events"] = []
             ids = sorted(by_id)
-            tables = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             for start in range(0, len(ids), 500):
                 chunk = ids[start:start + 500]
                 marks = ",".join("?" * len(chunk))
                 if events != "none":
-                    sql = (f"SELECT * FROM idea_events WHERE idea_id IN ({marks})"
-                           + ("" if include_void or not voidable else " AND void_reason IS NULL")
-                           + " ORDER BY idea_id, at, rowid")
-                    for e in conn.execute(sql, chunk):
+                    for e in rows_at_once(conn, "idea_events", event_columns, order="idea_id, at, rowid", params=chunk,
+                                          where=f"idea_id IN ({marks})"
+                                          + ("" if include_void or not voidable else " AND void_reason IS NULL")):
                         item = {"event_id": e["event_id"], "type": e["type"], "at": e["at"], "price": e["price"],
                                 "detail": json.loads(e["detail_json"]), "message": e["message"]}
                         if stamped:
@@ -2313,13 +2350,15 @@ class IdeaStore:
                             item[REDERIVED_COLUMN] = json.loads(e[REDERIVED_COLUMN])
                         by_id[e["idea_id"]]["events"].append(item)
                 if "idea_annotations" in tables:
-                    for a in conn.execute(f"SELECT idea_id, kind, note, created_at FROM idea_annotations"
-                                          f" WHERE idea_id IN ({marks}) ORDER BY annotation_id", chunk):
+                    for a in rows_at_once(conn, "idea_annotations", ["idea_id", "kind", "note", "created_at"],
+                                          where=f"idea_id IN ({marks})", order="annotation_id", params=chunk):
                         by_id[a["idea_id"]].setdefault("lifecycle_flags", []).append(
                             {"kind": a["kind"], "note": a["note"], "created_at": a["created_at"]})
                 if "idea_contract_attachments" in tables:   # T-1352: other lanes that fired on this idea's contract
-                    for a in conn.execute(f"SELECT * FROM idea_contract_attachments WHERE owner_idea_id IN ({marks})"
-                                          f" ORDER BY first_at, idea_id", chunk):
+                    for a in rows_at_once(conn, "idea_contract_attachments",
+                                          self._schema.names(conn, "idea_contract_attachments"),
+                                          where=f"owner_idea_id IN ({marks})", order="first_at, idea_id, rowid",
+                                          params=chunk):
                         at = datetime.fromisoformat(a["first_at"]).astimezone(IST) if a["first_at"] else None
                         by_id[a["owner_idea_id"]].setdefault("attached", []).append(
                             {"idea_id": a["idea_id"], "family": a["family"], "label": a["label"],
@@ -2329,8 +2368,10 @@ class IdeaStore:
                                      f"{f' at {at:%H:%M}' if at else ''}: recorded here, not a separate idea"})
                 if "idea_direction_conflicts" in tables:   # T-1353: both sides of a direction conflict carry it
                     from ideas.ideas.direction_arbiter import older_fact
-                    for c in conn.execute(f"SELECT * FROM idea_direction_conflicts WHERE idea_id IN ({marks})"
-                                          f" OR other_idea_id IN ({marks}) ORDER BY idea_at", chunk + chunk):
+                    for c in rows_at_once(conn, "idea_direction_conflicts",
+                                          self._schema.names(conn, "idea_direction_conflicts"),
+                                          where=f"idea_id IN ({marks}) OR other_idea_id IN ({marks})",
+                                          order="idea_at, rowid", params=chunk + chunk):
                         posted = datetime.fromisoformat(c["idea_at"]).astimezone(IST) if c["idea_at"] else None
                         base = {"rule": c["rule"], "action": c["action"], "session": c["session"]}
                         if c["idea_id"] in by_id:
@@ -2440,19 +2481,20 @@ class IdeaStore:
         """{idea_id: idea} with non-voided events, for the T-229 lapse sweep and monitor (no session scan)."""
         ids = sorted({i for i in idea_ids if i})
         found: dict[str, dict] = {}
-        with self.connect() as conn:
+        with self.connect() as conn:   # T-2670: one sqlite3 step per query (sqlite_rows; every list read's readiness)
             for start in range(0, len(ids), 500):
                 chunk = ids[start:start + 500]
-                for row in conn.execute(f"SELECT payload_json FROM ideas WHERE idea_id IN ({','.join('?' * len(chunk))})",
-                                        chunk):
+                marks = ",".join("?" * len(chunk))
+                for row in rows_at_once(conn, "ideas", ["payload_json"], where=f"idea_id IN ({marks})", params=chunk,
+                                        order="idea_id"):
                     idea = with_display_name(json.loads(row["payload_json"]))
                     found[idea["idea_id"]] = idea
                 for idea_id in chunk:
                     if idea_id in found:
                         found[idea_id]["events"] = []
-                for e in conn.execute(f"SELECT event_id, idea_id, type, at, price FROM idea_events WHERE idea_id IN"
-                                      f" ({','.join('?' * len(chunk))}) AND void_reason IS NULL ORDER BY at, rowid",
-                                      chunk):
+                for e in rows_at_once(conn, "idea_events", ["event_id", "idea_id", "type", "at", "price"],
+                                      where=f"idea_id IN ({marks}) AND void_reason IS NULL", params=chunk,
+                                      order="at, rowid"):
                     if e["idea_id"] in found:
                         found[e["idea_id"]]["events"].append({"event_id": e["event_id"], "type": e["type"],
                                                               "at": e["at"], "price": e["price"]})

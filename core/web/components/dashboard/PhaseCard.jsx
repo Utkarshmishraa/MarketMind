@@ -9,6 +9,7 @@
 // the header strip; the plan's levels are the NIFTY plan card's. Pure view + markup; display only, never a signal.
 import {dayLabel} from '@/lib/market-calendar';
 import {yesterdayLine} from './model';
+import {briefLine} from '@/lib/tomorrow-watchlist.js';
 import {EVENING_NOTES_HREF} from '@/components/personal/evening-notes';
 import styles from './Dashboard.module.css';
 
@@ -19,8 +20,22 @@ export const PHASE_LINKS = Object.freeze({
   notes: {href: EVENING_NOTES_HREF, text: 'Add evening notes ›'},
 });
 
+/**
+ * T-2764 (owner 4 Nov): the GIFT NIFTY implied-open line, market-data's ONE estimate as served (its words, label RESEARCH
+ * until proven); only while an open is ahead (status OK), else no line. Display only, never a signal.
+ */
+export function giftLine(gift) {
+  return gift && gift.status === 'OK' && typeof gift.line === 'string' && gift.line ? gift.line : null;
+}
+
 /** The phase card for the market phase (lib/session-phase.js ids): {title, lines, links, asOf} or null. */
-export function phaseCardView(phase, plan) {
+export function phaseCardView(phase, plan, gift = null) {
+  const view = phaseCardBase(phase, plan);
+  const line = giftLine(gift);
+  return view && line ? {...view, lines: [line, ...view.lines]} : view;
+}
+
+function phaseCardBase(phase, plan) {
   const id = phase?.id;
   if (id === 'WEEKEND' || id === 'HOLIDAY') {
     return {title: 'Last session', lines: [phase.last ? `Last session: ${dayLabel(phase.last)}` : 'Last session not known (calendar unread)'],
@@ -33,7 +48,10 @@ export function phaseCardView(phase, plan) {
   }
   if (!plan) return null;
   const y = yesterdayLine(plan);
-  if (id === 'EARLY' || id === 'PREOPEN') return {title: 'Morning brief', lines: [y.text], links: [], asOf: y.asOf};
+  if (id === 'EARLY' || id === 'PREOPEN') {
+    const watch = briefLine(plan.morning_brief);   // T-2771: "Tomorrow's watchlist: 12 picks for today" (RESEARCH)
+    return {title: 'Morning brief', lines: watch ? [y.text, watch] : [y.text], links: [], asOf: y.asOf};
+  }
   if (['SESSION', 'AUCTION', 'POSTAUCTION'].includes(id)) return {title: 'Yesterday\'s result', lines: [y.text], links: [], asOf: y.asOf};
   return null;
 }

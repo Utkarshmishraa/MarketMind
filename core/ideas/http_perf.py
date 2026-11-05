@@ -21,21 +21,60 @@ from typing import Any
 
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, Response
-from starlette.middleware.gzip import GZipMiddleware
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.middleware.gzip import GZipMiddleware, GZipResponder
 
 import shared.session
 
 from ideas.clock import IST
 
 
+class OffLoopGZipResponder(GZipResponder):
+    """T-2677: Starlette's gzip responder, but a whole (single-message) body is compressed in a worker thread.
+
+    Replay of the 4 Nov copy (the real app, the in-session read mix): Starlette compressed every body at level 9 on the
+    event loop, and ``gzip.py:write`` was the largest share (25 %) of the loop thread's samples inside its late wake-ups
+    (a 0.5-1 MB list or inbox body each time). zlib releases the GIL while it deflates, so in a worker thread the loop
+    keeps serving. Same level, same headers (Vary, Content-Encoding, Content-Length), same decoded bytes; streamed
+    bodies and small or excluded ones take Starlette's own path unchanged."""
+
+    async def send_with_compression(self, message) -> None:
+        if (message["type"] != "http.response.body" or self.started or self.content_encoding_set
+                or self.content_type_is_excluded or message.get("more_body", False)
+                or len(message.get("body", b"")) < self.minimum_size):
+            await super().send_with_compression(message)
+            return
+        self.started = True
+        body = await asyncio.to_thread(self.apply_compression, message.get("body", b""), more_body=False)
+        headers = MutableHeaders(raw=self.initial_message["headers"])
+        headers.add_vary_header("Accept-Encoding")
+        if body != message["body"]:
+            headers["Content-Encoding"] = self.content_encoding
+            headers["Content-Length"] = str(len(body))
+            message["body"] = body
+        await self.send(self.initial_message)
+        await self.send(message)
+
+
+class OffLoopGZip(GZipMiddleware):
+    """GZipMiddleware with ``OffLoopGZipResponder`` for clients that accept gzip (T-2677)."""
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] == "http" and "gzip" in Headers(scope=scope).get("Accept-Encoding", ""):
+            await OffLoopGZipResponder(self.app, self.minimum_size, compresslevel=self.compresslevel)(
+                scope, receive, send)
+            return
+        await super().__call__(scope, receive, send)
+
+
 class SelectiveGZip:
-    """Wraps Starlette's GZipMiddleware but passes SSE and image routes straight through (gzip would buffer an
-    event stream, and PNG is already compressed)."""
+    """Wraps the gzip middleware (OffLoopGZip, T-2677) but passes SSE and image routes straight through (gzip would
+    buffer an event stream, and PNG is already compressed)."""
 
     def __init__(self, app, minimum_size: int = 1024, bypass_paths: tuple[str, ...] = ("/api/ideas/events",),
                  bypass_suffixes: tuple[str, ...] = ("/image", ".png")):
         self.app = app
-        self.gzip = GZipMiddleware(JsonETag(app), minimum_size=minimum_size)   # T-570: ETag inside the gzip layer
+        self.gzip = OffLoopGZip(JsonETag(app), minimum_size=minimum_size)   # T-570: ETag inside the gzip layer
         self.bypass_paths, self.bypass_suffixes = bypass_paths, bypass_suffixes
 
     async def __call__(self, scope, receive, send):
@@ -73,6 +112,50 @@ async def json_off_loop(content: Any) -> Response:
     sync handler. The Desk's list reads (inbox 0.8 MB, ideas 0.85 MB, session outcomes 1 MB live) each held the loop
     0.2-0.7 s, so the Desk's ~40 parallel load reads queued behind them (3-6 s each). Same bytes, worker thread."""
     return await asyncio.to_thread(json_body, content)
+
+
+def off_loop_json(endpoint):
+    """T-2677: a route that returns a dict has it encoded off the event loop (FastAPI runs ``jsonable_encoder`` and
+    ``json.dumps`` of a returned dict on the loop, for a sync handler too). Live 3 Nov 06:58-06:59 IST the loop stopped
+    2.0-5.0 s three times inside that encoder while the Desk's Test-a-day slider read 4.8 MB (up to 15 MB) desk bodies;
+    the alert history (~120 KB, 1,300 reads a day) and paper-ledger bodies were encoded the same way. A sync handler
+    stays sync (its body is encoded in the same threadpool step), an async one awaits ``json_off_loop``. Same bytes as
+    before (``json_body``); a handler's own Response passes through. Only for routes answering 200 (the default)."""
+    import functools
+    import inspect
+
+    if inspect.iscoroutinefunction(endpoint):
+        @functools.wraps(endpoint)
+        async def run_async(*args, **kwargs):
+            body = await endpoint(*args, **kwargs)
+            return body if isinstance(body, Response) else await json_off_loop(body)
+        return run_async
+
+    @functools.wraps(endpoint)
+    def run_sync(*args, **kwargs):
+        body = endpoint(*args, **kwargs)
+        return body if isinstance(body, Response) else json_body(body)
+    return run_sync
+
+
+def warm_endpoint_sources(app) -> int:
+    """T-2803: FastAPI (0.137, ``fastapi.routing._extract_endpoint_context``) looks up every endpoint's source file and
+    line (``inspect.getsourcefile`` + ``inspect.getsourcelines``: the module read through linecache and the function's
+    block tokenized) for its error messages, on that route's FIRST request, on the event loop, then keeps it per
+    function. Named by the T-2677 replay as a loop cost of the first reads after a start. Called in a worker thread at
+    start-up, before the start-up warm reads, so no request pays it. Returns the endpoints looked up; 0 when this
+    FastAPI has no such step (nothing to warm). Read only: FastAPI's own cache, the same value it would store."""
+    try:
+        from fastapi.routing import _extract_endpoint_context
+    except ImportError:
+        return 0
+    done = 0
+    for route in app.routes:
+        call = getattr(getattr(route, "dependant", None), "call", None)
+        if call is not None:
+            _extract_endpoint_context(call)
+            done += 1
+    return done
 
 
 def etag_matches(if_none_match: str | None, etag: str | None) -> bool:

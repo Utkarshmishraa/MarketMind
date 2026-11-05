@@ -43,6 +43,7 @@ def vix_context(bars: list, now: datetime) -> dict:
     if len(window) < MIN_SESSIONS:
         out["reason"] = f"only {len(window)} sessions of India VIX history (need {MIN_SESSIONS} for a percentile)"
         return out
-    out["percentile_1y"] = round(100.0 * sum(1 for c in window if c <= close) / len(window), 1)
+    from shared.observability.percentile import percent_rank   # T-2642: the one percent rank
+    out["percentile_1y"] = round(percent_rank(window, close), 1)
     out["state"] = "OK"
     return out

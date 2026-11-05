@@ -135,7 +135,7 @@ def test_expiry_is_taken_from_the_contract_display_date():
     assert liquidity._expiry_iso({}) is None
 
 
-def test_approve_is_refused_without_a_quote_and_when_thin(tmp_path, monkeypatch):
+def test_card_liquidity_without_a_quote_thin_and_ok(tmp_path, monkeypatch):
     from ideas.tests.test_t1775_essential_unavailable import essentials_verified
     essentials_verified(monkeypatch)   # T-1775: this test isolates the liquidity rule; the essentials are verified
     from ideas.ideas import monitor
@@ -160,33 +160,22 @@ def test_approve_is_refused_without_a_quote_and_when_thin(tmp_path, monkeypatch)
     with TestClient(create_app(settings)) as client:
         item = client.get("/api/ideas/inbox").json()["items"][0]
         assert item["liquidity"]["verdict"] == "NO_QUOTE" and item["blocked_by"] == ["LIQUIDITY_NO_QUOTE"]
-        refused = client.post("/api/ideas/inbox/liq-1/approve",
-                              json={"override_reason": "SIMULATED: must not override a missing quote"})
-        assert refused.status_code == 409 and "Liquidity NO_QUOTE" in refused.json()["detail"]
-        assert store.inbox.get("liq-1")["status"] == "PENDING_APPROVAL"
         fresh = datetime.now(timezone.utc).isoformat()
         state["chain"] = chain(ce=leg(volume=1_000), ts=fresh)
         from ideas.ideas.router import shared as router_shared
         monkeypatch.setattr(router_shared, "kept_clock", lambda: float("inf"))   # past the kept-list window
-        thin = client.get("/api/ideas/inbox").json()["items"][0]
+        # the case file's fresh read takes its own quote (the retired approve route did before 5 Nov)
+        thin = client.get("/api/ideas/inbox/liq-1", params={"fresh": "true"}).json()["item"]
         # owner 22 Oct 2026 (docs/DECISIONS.md): THIN is approvable with a written reason, never REFUSED; it keeps
         # its hard-to-exit line. Old code: blocked_by LIQUIDITY_THIN, approval REFUSED, every approve 409.
         assert thin["liquidity"]["verdict"] == "THIN" and "blocked_by" not in thin
         assert thin["hard_to_exit"]["line"].startswith("hard to exit: volume ")
         assert thin["approval"]["state"] == "OVERRIDE", thin["approval"]
         assert any(r.startswith("Liquidity THIN: ") for r in thin["approval"]["override"])
-        bare = client.post("/api/ideas/inbox/liq-1/approve", json={})
-        assert bare.status_code == 409 and store.inbox.get("liq-1")["status"] == "PENDING_APPROVAL"
         state["chain"] = chain(ts=fresh)
-        good = client.get("/api/ideas/inbox").json()["items"][0]
+        good = client.get("/api/ideas/inbox/liq-1", params={"fresh": "true"}).json()["item"]
         assert good["liquidity"]["verdict"] == "OK" and "blocked_by" not in good and "hard_to_exit" not in good
         assert good["liquidity"]["volume_lots"] == 200
-        state["chain"] = chain(ce=leg(volume=1_000), ts=fresh)
-        # T-2127: a thin card is a WATCH row (desk_action.py), so the written reason no longer releases it
-        refused = client.post("/api/ideas/inbox/liq-1/approve",
-                              json={"override_reason": "SIMULATED: accept the thin book, small size"})
-        assert refused.status_code == 409 and "Watch only - do not trade" in refused.json()["detail"], refused.text
-        assert store.inbox.get("liq-1")["status"] == "PENDING_APPROVAL"
 
 
 # ── T-526: stock underlyings have no Insight chain; the one contract is quoted instead ──────────────────────────
@@ -779,14 +768,13 @@ def test_t1293_kite_missing_or_unlisted_is_never_covered_by_an_older_quote(monke
     assert unlisted["verdict"] == "NO_QUOTE" and "not an option contract" in unlisted["reasons"][0]
 
 
-def test_t1296_reads_never_wait_but_the_approval_path_does():
+def test_t1296_reads_never_wait():
     # live 22 Oct 10:30: /monitor p50 7.4 s and /inbox p50 10 s while every GET waited for ~50 contracts' quotes
+    # (owner 5 Nov 2026: the approve route, the one path that waited, is retired)
     import inspect
-    from ideas.ideas.router import card_annotation, inbox_decisions
+    from ideas.ideas.router import card_annotation
     source = inspect.getsource(card_annotation)
     assert "timeout=GET_QUOTE_WAIT_S" in source and card_annotation.GET_QUOTE_WAIT_S <= 1.0
-    assert ("await annotate_gate(store, annotated, mode, full=lambda _item: True, use_cache=False)"
-            in inspect.getsource(inbox_decisions))   # approve: fresh
 
 
 # ── T-1566: no chain request for an underlying market-data does not serve ────────────────────────────────────────────

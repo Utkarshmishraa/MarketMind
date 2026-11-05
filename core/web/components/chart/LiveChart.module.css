@@ -35,20 +35,15 @@
 .btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--s2); color: var(--tx); border-radius: 6px; padding: 5px 11px; cursor: pointer; font-size: 14px; min-height: 32px; }
 .btn:hover { background: var(--s3); }
 
-.grid { display: grid; grid-template-columns: minmax(250px, 23%) minmax(0, 1fr) minmax(280px, 23%); gap: 10px; align-items: start; }   /* T-610: side panels 23% each (were 240 / 280 px) */
+.grid { display: grid; grid-template-columns: var(--side-col) minmax(0, 1fr) minmax(280px, 23%); gap: 10px; align-items: start; }   /* Part 9: the symbol rail is the one left-menu width (layout.json bp.*.side, the Desk's too); T-610: the context panel 23% */
 .rail, .context { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .rail { background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
 .railHead { margin: 0 0 4px; font-size: 12px; letter-spacing: .07em; color: var(--dim); text-transform: uppercase; font-weight: 600; display: flex; gap: 6px; align-items: center; }
-.railSection > summary { cursor: pointer; list-style: none; }
-.railSection > summary::-webkit-details-marker { display: none; }
-.railSection > summary::after { content: '▾'; margin-left: auto; color: var(--dim); }
-.railSection:not([open]) > summary::after { content: '▸'; }
-.railCount { color: var(--dim); font-size: 12px; }
+.railSection { display: flex; flex-direction: column; gap: 2px; min-width: 0; }   /* Part 9: a section of the one left menu (SideHead) */
 .railHead kbd { font-size: 12px; border: 1px solid var(--line2); border-radius: 3px; padding: 0 4px; letter-spacing: 0; }
 .railList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .railItem { width: 100%; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 5px 8px; cursor: pointer; display: flex; flex-direction: column; min-height: 32px; }
 .railItem:hover { background: var(--s2); }
-.railItem[aria-current='true'] { background: var(--s3); border-color: var(--line2); }
 .railLabel { font-weight: 600; font-size: 14px; overflow-wrap: break-word; }
 /* T-1510: a Desk row's long price / phase line wraps inside the rail (the rail never scrolls sideways) */
 .railItem { min-width: 0; max-width: 100%; }
@@ -173,7 +168,7 @@
 }
 /* below 1180 px the context panel moves under the chart */
 @media (max-width: 1180px) {
-  .grid { grid-template-columns: 220px minmax(0, 1fr); }
+  .grid { grid-template-columns: var(--side-col) minmax(0, 1fr); }
   .context { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
   .root { --chartH: 520px; }
 }
@@ -184,7 +179,7 @@
   .grid { grid-template-columns: minmax(0, 1fr); }
   .rail { flex-direction: column; overflow: visible; gap: 12px; }
   .railSection, .watchTools { flex: none; min-width: 0; width: 100%; }
-  .railSection[data-rail^='desk-'][open] { flex: none; width: 100%; min-width: 0; max-width: 100%; }   /* T-1510: the Desk lanes */
+  .railSection[data-rail^='desk-'][data-open] { flex: none; width: 100%; min-width: 0; max-width: 100%; }   /* T-1510: the Desk lanes */
   .tables { grid-template-columns: minmax(0, 1fr); }
   .context { grid-template-columns: minmax(0, 1fr); }
   /* T-2118 (owner 28 Oct, B10): one chart fills the width; the symbol list and the context fold under it */
@@ -198,7 +193,7 @@
    overflowed. Now the chart takes the height left after the notes (no column scroll); one compact toolbar row from
    1181 px; narrower side panels; compact indicator chips; the 'why?' buttons are a small (i) with the same name. */
 @media (min-width: 1181px) {
-  .grid { grid-template-columns: minmax(180px, 15%) minmax(0, 1fr) minmax(210px, 18%); }   /* T-1403: floors = the T-1020 minimums (rail 180, context 210), so the 280 px Alert box rail still leaves the chart 60 % */
+  .grid { grid-template-columns: var(--side-col) minmax(0, 1fr) minmax(210px, 18%); }   /* Part 9: the rail = the one left-menu width; T-1403: the context floor 210 */
   .segWrap { flex: none; gap: 4px; }
   .main { display: flex; flex-direction: column; }
   /* T-1051 (owner 18 Oct: 'details at the bottom not visible, scroll at a very small area'): the notes show in full and the

@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import asyncio
 from argparse import Namespace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from jobs import result as job_result
+from shared.contracts.kite_history import READJUST_OVERLAP_DAYS
 from backtest.core import cli
 from backtest.core import data as bt_data
 from backtest.tests.test_t1740_coverage_finality import FRI, Market, _config, _fetch, _root, ist
@@ -39,7 +40,9 @@ def test_the_next_nights_chain_re_reads_the_evening_day_bar(tmp_path):
     asyncio.run(bt_data.fetch(_config(), root, now=lambda: ist(MON, 16, 30), client_factory=lambda: night,
                               session=MON.isoformat()))
     aaa = [(a, b) for t, a, b in night.windows if t == "10"]
-    assert aaa == [(ist(FRI, 9, 15), ist(MON, 16, 30))]                               # Fri read again
+    # Fri read again; T-2798: the same request re-reads READJUST_OVERLAP_DAYS of stored sessions before it (a stock)
+    overlap_from = FRI - timedelta(days=READJUST_OVERLAP_DAYS)
+    assert aaa == [(ist(overlap_from, 9, 15), ist(MON, 16, 30))]
     assert datetime.fromisoformat(cache.own_meta("day", "AAA")["to"]) == ist(MON, 9, 15)
 
 

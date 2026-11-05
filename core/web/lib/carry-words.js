@@ -3,6 +3,7 @@
 // T-2100 (owner 28 Oct 2026): a carried option (NRML / CNC, expiry after today) has no plan exit; the Desk's MY
 // TRADES row and the Trades position card show what holding it means instead. The numbers are the Tracker's
 // (time_facts.carry, built once in core/orchestrator/option_guide.py time_facts); this file only puts them into words.
+const {sentenceMoney} = require('./ui-core/money.js');   // R11-13: the one rupee format
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const num = v => typeof v === 'number' && Number.isFinite(v);
 
@@ -20,7 +21,7 @@ function carryWords(timeFacts) {
   const day = dayMonth(c.expiry);
   const sessions = num(c.sessions_left) ? ` · ${c.sessions_left} session${c.sessions_left === 1 ? '' : 's'} left` : '';
   const cost = num(c.holding_cost_rupees_per_lot_day)
-    ? `Holding cost ≈ ₹${Math.round(c.holding_cost_rupees_per_lot_day).toLocaleString('en-IN')} per lot per day (time decay, approximate)`
+    ? `Holding cost ≈ ${sentenceMoney(c.holding_cost_rupees_per_lot_day)} per lot per day (time decay, approximate)`
     : 'Holding cost per day: not available (no implied volatility or spot for this leg)';
   return {
     expiry: `${kind}${day ? ` ${day}` : ''}${sessions}`,
