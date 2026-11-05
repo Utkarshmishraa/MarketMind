@@ -405,13 +405,17 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                     "last_session": fallback, "live_error": str(exc)[:200],
                     "basis": "last recorded session's option chain (market closed, no live Kite read)"}
         day = (result.get("timestamp") or datetime.now(IST).isoformat())[:10]
-        # one expiry: the chain this payload shows (the recorder keeps the two nearest; mixing them zigzagged)
-        result["timeline"] = await asyncio.to_thread(store.timeline, symbol, day, result.get("expiry"))
-        # T-2424: the minutes the recorder did not capture, labelled (the chart shows the note, never a filled bar)
-        result["timeline_gaps"] = await asyncio.to_thread(store.gaps, day)
+        # T-2842 (perf probe 5 Nov: /api/oi/analytics over its 500 ms budget): the three snapshot-store reads below were
+        # awaited one after another, each its own trip through the shared worker-thread pool (busy with the signal
+        # models in session); they are independent reads of the WAL database, so they now run together.
+        # One expiry: the chain this payload shows (the recorder keeps the two nearest; mixing them zigzagged).
+        # T-2424: the gaps are the minutes the recorder did not capture, labelled (the chart shows the note).
+        result["timeline"], result["timeline_gaps"], previous = await asyncio.gather(
+            asyncio.to_thread(store.timeline, symbol, day, result.get("expiry")),
+            asyncio.to_thread(store.gaps, day),
+            asyncio.to_thread(store.previous_chain_oi, symbol, datetime.now(IST).date().isoformat(),
+                              result.get("expiry")))
         result["timeline_status"] = gap_note(result["timeline_gaps"])
-        previous = await asyncio.to_thread(store.previous_chain_oi, symbol, datetime.now(IST).date().isoformat(),
-                                            result.get("expiry"))
         if previous:
             result["last_session"] = previous
         return result
