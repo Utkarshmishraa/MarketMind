@@ -7,6 +7,7 @@ from it.
 """
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import time
 from typing import Any, Callable
@@ -23,6 +24,17 @@ def start() -> dict:
     return stages
 
 
+@contextlib.contextmanager
+def scope():
+    """``start()`` for one block only (T-3013: one ideas pass); the caller's own dict (or none) is back after it."""
+    stages: dict = {}
+    token = _STAGES.set(stages)
+    try:
+        yield stages
+    finally:
+        _STAGES.reset(token)
+
+
 def current() -> dict | None:
     return _STAGES.get()
 
@@ -31,6 +43,13 @@ def lap(name: str, started: float) -> None:
     stages = _STAGES.get()
     if stages is not None:
         stages[name] = round(stages.get(name, 0.0) + time.monotonic() - started, 4)
+
+
+def add(name: str, value: float) -> None:
+    """A count (or any number) added to stage ``name``; no-op without a dict (T-3013: commits per pass)."""
+    stages = _STAGES.get()
+    if stages is not None:
+        stages[name] = stages.get(name, 0) + value
 
 
 def timed(name: str, fn: Callable[..., Any], *args, **kwargs) -> Any:

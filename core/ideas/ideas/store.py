@@ -1313,6 +1313,16 @@ class IdeaStore:
             return {r["idea_id"] for r in conn.execute(
                 "SELECT idea_id FROM idea_contract_attachments WHERE mode=? AND session=?", (self.mode, session.isoformat()))}
 
+    def open_ids_before(self, session: date) -> frozenset[str]:
+        """T-3013: ids of the stored ideas opened before ``session`` that have not ended (status not in
+        IDEA_TERMINAL_STATUS). Only these past-session ideas can still get a new event from a live save: any other
+        past-session derivation is skipped (never stored, T-365) or frozen (TERMINAL, history_check)."""
+        terminal = sorted(IDEA_TERMINAL_STATUS)
+        with self.connect() as conn:
+            return frozenset(r["idea_id"] for r in conn.execute(
+                f"SELECT idea_id FROM ideas WHERE opened_session<? AND status NOT IN ({','.join('?' * len(terminal))})",
+                (session.isoformat(), *terminal)))
+
     def _reentry_after_stop(self, conn: sqlite3.Connection, idea: Idea) -> dict | None:
         """T-1351: the latest earlier idea of this session on the same contract (stock: symbol and side; option: the
         underlying, side and CE / PE) that ended at its stop before this idea's first event, as a plain fact with its
