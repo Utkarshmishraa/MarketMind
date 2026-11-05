@@ -8,7 +8,8 @@
 Reads ``trades.jsonl`` and ``rejected_candidates.jsonl`` of the last ``run`` (config/backtest.yaml data); it never writes
 into the cache, changes no trading value and decides nothing: evidence for the owner's regime-conditioned Ready decision.
 
-Cells: family x side x layer (MODELLED|5minute, MODELLED|minute, REAL_OPTION|minute) x regime (TREND_UP / RANGE /
+Cells: family x side x layer (MODELLED|5minute, MODELLED|minute, REAL_OPTION|minute, and T-2924 EQUITY|15minute for the
+cash families BREAKOUT / PULLBACK) x regime (TREND_UP / RANGE /
 TREND_DOWN / unknown, plus ALL). Figures per cell (the gate's own :func:`stats.cell_metrics`, 1 lot): n, expectancy after
 costs, stressed expectancy (slippage x gate_cache.cost_stress_multiplier), T1 hit rate vs the cost-adjusted break-even
 rate, net R (net rupees / initial risk) with a session-clustered bootstrap interval. A cell below the certification
@@ -44,7 +45,9 @@ from backtest.core.stats import LABELLED, bootstrap, cell_metrics, horizon_close
 
 REGIMES = ("TREND_UP", "RANGE", "TREND_DOWN", "unknown")
 ALL = "ALL"
-LAYERS = ("MODELLED|5minute", "MODELLED|minute", "REAL_OPTION|minute")
+# T-2924: EQUITY|15minute is the cash families' layer (the gate's deciding EQUITY layer); without it every BREAKOUT /
+# PULLBACK trade was dropped from this report and from the Backtest page's recent windows
+LAYERS = ("MODELLED|5minute", "MODELLED|minute", "REAL_OPTION|minute", "EQUITY|15minute")
 CURRENT, OLD = "all three filters (in force)", "old rule (no loss filters)"
 TOO_FEW = "too few to judge"
 LOSS_FILTER = "LOSS_FILTER"
@@ -194,13 +197,15 @@ def certification_minimum() -> dict | None:
     return {"min_trades": int(gate["min_trades"]), "min_sessions": int(gate["min_sessions"])}
 
 
-def option_deciding_layer() -> str | None:
-    """T-2901: risk.yaml backtest_gate.layers.OPTION (the layer that decides an option idea's backtest figure, e.g.
-    MODELLED|5minute) through the same parse; None when unreadable or not one of this report's LAYERS."""
+def deciding_layers() -> tuple[str, ...]:
+    """T-2901 / T-2924: risk.yaml backtest_gate.layers (the layer that decides an idea kind's backtest figure: OPTION
+    MODELLED|5minute, EQUITY EQUITY|15minute) through the same parse, in this report's LAYERS order; only the values
+    that are one of LAYERS, () when unreadable. An option family has no EQUITY trade and a cash family no option one,
+    so one family's figure never adds two layers of the same signal."""
     from backtest.core import gate_store
     gate = (gate_store._blocks_source(gate_store.CONFIG_DIR)[0] or {}).get("backtest_gate") or {}
-    layer = (gate.get("layers") or {}).get("OPTION")
-    return layer if layer in LAYERS else None
+    wanted = set((gate.get("layers") or {}).values())
+    return tuple(layer for layer in LAYERS if layer in wanted)
 
 
 def _num(value, digits: int = 0) -> str:

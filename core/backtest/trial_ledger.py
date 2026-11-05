@@ -81,10 +81,16 @@ def study_rows(ticket: str, module: str, layers: list[str], evaluated_at: str, c
                family: str) -> list[dict]:
     """One row per non-baseline variant (the first of the module's VARIANTS is the baseline, the live rule) per layer."""
     variants = list(getattr(importlib.import_module(module), "VARIANTS"))
+    return study_rows_for(ticket, module, layers, evaluated_at, config_version, family, variants[1:])
+
+
+def study_rows_for(ticket: str, module: str, layers: list[str], evaluated_at: str, config_version: str,
+                   family: str, variants: list[str]) -> list[dict]:
+    """One row per given variant per layer (T-2758: a pre-registered study names its trials in its own file)."""
     return [{"source": "STUDY", "scope": "RESEARCH", "ticket": ticket, "study": module, "family": family,
              "layer": layer, "variant": name, "evaluated_at": evaluated_at, "config_version": config_version,
              "status": "STUDY_VARIANT", "development": None}
-            for layer in layers for name in variants[1:]]
+            for layer in layers for name in variants]
 
 
 def register(rows: list[dict], path: Path = STUDY_REGISTER) -> int:

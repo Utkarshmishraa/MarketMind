@@ -5435,7 +5435,7 @@ settings:
       - from: '2021-01-11'
         to: '2024-11-19'
       MIDCPNIFTY:
-      - from: '2023-04-24'
+      - from: '2022-01-24'
         to: '2024-11-18'
     fallback_strike_step_pct: 1.0
     strikes_each_side: 15
@@ -5452,24 +5452,42 @@ settings:
           status: UNVALIDATED
         BANKNIFTY:
           from: '2005-06-13'
-          status: UNVALIDATED
+          status: VALIDATED
+          source:
+            url: https://nsearchives.nseindia.com/content/circulars/faop6245.htm
+            title: 'NSE/F&O/120/2005 (10 Jun 2005): Introduction of futures and options contracts on BANKNIFTY, available for trading from June 13, 2005'
+            retrieved: '2026-11-05'
         FINNIFTY:
           from: '2021-01-11'
-          status: UNVALIDATED
+          status: VALIDATED
+          source:
+            url: https://nsearchives.nseindia.com/content/circulars/FAOP46924.pdf
+            title: 'NSE/FAOP/46924 (6 Jan 2021): F&O on Nifty Financial Services Index (NSE/FAOP/46603, 10 Dec 2020) w.e.f. January 11, 2021, symbol FINNIFTY'
+            retrieved: '2026-11-05'
         MIDCPNIFTY:
           from: '2022-01-24'
-          status: UNVALIDATED
+          status: VALIDATED
+          source:
+            url: https://nsearchives.nseindia.com/content/circulars/FAOP50968.pdf
+            title: 'NSE/FAOP/50968 (10 Jan 2022): Introduction of F&O contracts on Nifty Midcap Select Index w.e.f. January 24, 2022'
+            retrieved: '2026-11-05'
         NIFTYNXT50:
           from: '2024-04-24'
-          status: UNVALIDATED
+          status: VALIDATED
+          source:
+            url: https://nsearchives.nseindia.com/content/circulars/FAOP61629.pdf
+            title: 'NSE/FAOP/61629 (18 Apr 2024): Introduction of F&O contracts on Nifty Next 50 Index w.e.f. April 24, 2024'
+            retrieved: '2026-11-05'
   label: Backtest modelled options
   meaning: 'Volatility and strike assumptions for modelled option premiums. T-2496: the dated NSE per-index expiry
     weekdays, strike intervals and lot sizes are in backtest.yaml engine.contract_history, each row with its NSE circular
     (URL, title, retrieved date) or UNVALIDATED with the reason; the last weeklies are from NSE/FAOP/64506. T-2735
     (owner 2 Nov 2026): iv_model VIX_PATH = the IV level from the INDIA VIX / NIFTY realised-vol ratio at the previous
     close and an IV that falls as the underlying rises (spot_elasticity fitted on development daily data, UNCALIBRATED);
-    fo_membership = only sessions on which the underlying was derivatives-eligible (index launch dates UNVALIDATED, NFO
-    catalogue snapshots for stocks; sessions without a point-in-time list are not evaluated).'
+    fo_membership = only sessions on which the underlying was derivatives-eligible (index launch dates from the NSE
+    launch circulars, T-2758, the NIFTY 2001 date UNVALIDATED; NFO catalogue snapshots for stocks; sessions without a
+    point-in-time list are not evaluated). T-2758: MIDCPNIFTY weeklies from its 24 Jan 2022 launch (NSE/FAOP/50968,
+    NSE/FAOP/54335).'
   evidence:
   - url: https://archives.nseindia.com/content/circulars/FAOP64506.pdf
     title: 'NSE/FAOP/64506, 10 Oct 2024: weekly index options other than NIFTY discontinued; last weeklies BANKNIFTY 13 Nov, MIDCPNIFTY 18 Nov, FINNIFTY 19 Nov 2024'
@@ -5477,6 +5495,12 @@ settings:
   - url: https://archives.nseindia.com/content/circulars/FAOP68747.pdf
     title: 'NSE/FAOP/68747, 25 Jun 2025: NSE equity derivatives expire on Tuesday from 1 Sep 2025'
     retrieved: '2026-10-30'
+  - url: https://nsearchives.nseindia.com/content/circulars/FAOP50968.pdf
+    title: 'NSE/FAOP/50968, 10 Jan 2022: MIDCPNIFTY F&O w.e.f. 24 Jan 2022 with 7 serial weekly contracts'
+    retrieved: '2026-11-05'
+  - url: https://archives.nseindia.com/content/circulars/FAOP54335.pdf
+    title: 'NSE/FAOP/54335, 7 Nov 2022: MIDCPNIFTY weeklies 7 -> 4 from 7 Dec 2022, existing weeklies kept'
+    retrieved: '2026-11-05'
   unit: block
   range: see keys
   risk_class: TRADING_RULE

@@ -232,12 +232,13 @@ def _families(report: dict | None, rule_set: str, layers: tuple[str, ...] | None
 
 
 def recent_report(trades: list[dict], cf: list[dict], sessions: list[str], previous: str | None,
-                  gate_cache: dict, minimum: dict | None, deciding: str | None = None) -> dict:
+                  gate_cache: dict, minimum: dict | None, deciding: tuple[str, ...] = ()) -> dict:
     """Pure: per (family, side) the last 20 / 60 tested sessions, the sessions after ``previous`` (the previous run's
     covered_through), the loss-filter effect over the last 60 sessions and the REAL_OPTION sample, each one
     regime_report.build of the same rows (daily regime, the gate's own). T-2901: ``deciding`` (risk.yaml
-    backtest_gate.layers.OPTION) adds ``deciding``, the last-60 figure of that one layer (the long-run row's layer, so
-    the 5-minute and 1-minute replays of one signal are not counted twice)."""
+    backtest_gate.layers: regime_report.deciding_layers) adds ``deciding``, the last-60 figure of the family's deciding
+    layer (the long-run row's layer, so the 5-minute and 1-minute replays of one signal are not counted twice; T-2924:
+    EQUITY|15minute for the cash families)."""
     from backtest.core import regime_report as rr
     if not sessions:
         return {"state": "UNAVAILABLE", "reason": "no tested session in the last run's trades", "families": {}}
@@ -258,7 +259,7 @@ def recent_report(trades: list[dict], cf: list[dict], sessions: list[str], previ
     old = _families(reports[span], rr.OLD)
     prev = _families(since_prev, rr.CURRENT)
     reals = _families(real, rr.CURRENT, (REAL_OPTION,))
-    decides = _families(reports[span], rr.CURRENT, (deciding,)) if deciding else {}
+    decides = _families(reports[span], rr.CURRENT, tuple(deciding)) if deciding else {}
     families = {}
     for key in sorted(set().union(*current.values(), old, prev, reals)):
         kept, before = _figure(current[span].get(key, []), minimum), _figure(old.get(key, []), minimum)
@@ -274,7 +275,8 @@ def recent_report(trades: list[dict], cf: list[dict], sessions: list[str], previ
             **{f"last_{w}": _figure(current[w].get(key, []), minimum) for w in WINDOWS},
             "since_previous_run": _figure(prev.get(key, []), minimum) if new_sessions else None,
             "loss_filter": loss_filter, "real_option": _figure(reals.get(key, []), minimum),
-            "deciding": ({**got, "layer": deciding} if (got := _figure(decides.get(key, []), minimum)) else None)}
+            "deciding": ({**got, "layer": "+".join(sorted({c["layer"] for c in decides[key]}))}
+                         if (got := _figure(decides.get(key, []), minimum)) else None)}
     return {"state": "OK", "windows": {str(w): {"sessions": min(w, len(sessions)), "from_session": starts[w],
                                                   "to_session": sessions[-1]} for w in WINDOWS},
             "previous_run": {"covered_through": previous, "new_sessions": new_sessions},
@@ -341,7 +343,7 @@ def _recent_files() -> tuple[Path, Path, dict]:
 
 def attach_recent(summary: dict, reader: Any = None, files: Callable[[], tuple[Path, Path, dict]] | None = None,
                   minimum: Callable[[], dict | None] | None = None,
-                  deciding: Callable[[], str | None] | None = None) -> dict:
+                  deciding: Callable[[], tuple[str, ...]] | None = None) -> dict:
     """Adds ``recent`` to the summary and to each family row, and (T-2901) ``recent_only_families``; any failure is
     stated, never zero, never raised."""
     from config_cache import memo_by_stat
@@ -351,7 +353,7 @@ def attach_recent(summary: dict, reader: Any = None, files: Callable[[], tuple[P
         if not trades_path.is_file():
             raise FileNotFoundError(f"no trades file at {trades_path}")
         least = (minimum or rr.certification_minimum)()
-        layer = (deciding or rr.option_deciding_layer)()
+        layer = tuple((deciding or rr.deciding_layers)())
         previous = previous_covered(reader, summary.get("run")) if reader is not None else None
 
         def compute() -> dict:
@@ -377,7 +379,9 @@ def recent_only_rows(rows: list[dict], recent: dict) -> list[dict]:
     an index session has no volume for the INTRADAY rules (NO_VOLUME_HISTORY), so INTRADAY_BREAKOUT / _BREAKDOWN have
     trades only in the holdout sessions and no development cell: the Backtest page had no row for them and the proof
     rule (card_readiness.type_proof) read "no backtest of this type" although the backtest replays them with the live
-    rule functions. One row each from the deciding layer's last-60-session figure, labelled ``basis`` RECENT_ONLY with
+    rule functions. T-2924: the cash families BREAKOUT / PULLBACK have the same hole (their stock sessions count only
+    from the first NIFTY Total Market snapshot, mid-October 2026, until the CM bhavcopy universe is built) and get
+    their row from the EQUITY|15minute layer. One row each from the deciding layer's last-60-session figure, labelled ``basis`` RECENT_ONLY with
     the certification minimum it is judged against; never certified (the holdout verdict needs development cells).
     Kept beside ``families`` (``recent_only_families``) so no reader takes it for a long-run figure. Pure."""
     from ideas.ideas.type_lifecycle import RECENT_ONLY
