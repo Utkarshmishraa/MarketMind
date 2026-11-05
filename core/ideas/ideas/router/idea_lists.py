@@ -80,7 +80,7 @@ DESK_OPENING_DETAIL = ("stop", "targets", "reasons")
 
 def desk_events(items: list[dict]) -> None:
     """Trim each idea's events to DESK_EVENT_KEYS (the first event keeps DESK_OPENING_DETAIL; APPROACHING events keep
-    DESK_APPROACH_DETAIL). Used for GET /ideas?notified_only=true (the desk lists), in place."""
+    DESK_APPROACH_DETAIL). Used for GET /ideas?notified_only=true and the Desk's carry=true session list, in place."""
     for item in items:
         events = item.get("events")
         if not isinstance(events, list):
@@ -248,8 +248,10 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
             day = store.resolve_session(session)
             items = [i for i in items if i.get("opened_session") == day or i.get("status") not in CARRY_ENDED
                      or ended_in_session(i, day)]   # T-1752: ended in this session: kept, as on the undated list
-        if notified_only and events == "compact":
-            desk_events(items)   # T-927: the desk list's event shape (events=full keeps every event field)
+        # T-927: the desk list's event shape (events=full keeps every event field). T-2877: the Desk's session list
+        # (carry=true) lists every idea, notified or not (owner 5 Nov), and keeps the same slim events
+        if (notified_only or carry) and events == "compact":
+            desk_events(items)
         from ideas.ideas import paper_only
         paper_only.stamp_all(items)   # T-2018: every option idea row says PAPER ONLY on the Desk's ideas read
         steps.lap("shape")

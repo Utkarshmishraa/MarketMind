@@ -50,7 +50,8 @@ export function useDeskReads({outcomes = false} = {}) {
       picks: by.picks.data ?? null, observed: by.observed.data ?? null, plan: by.plan.data ?? null, budget: by.budget.data ?? null,
       session: session || null, sessionDays, riskDay: risk.error ? null : risk.data ?? null,
       ideas: ideas ? ideas.items || [] : null,
-      limits: cfg ? {...(cfg.risk_limits || {}), backtest_gate: cfg.backtest_gate || null, staged: cfg.parameters?.staged || null} : null,
+      limits: cfg ? {...(cfg.risk_limits || {}), backtest_gate: cfg.backtest_gate || null, staged: cfg.parameters?.staged || null,
+        min_equity_score: cfg.parameters?.notifications?.min_equity_score ?? null} : null,   // T-2877: a not-alerted idea's minimum
       history: by.history.data ? M.decidedEntriesToday(by.history.data.items) : null,
       alertHistory: by.alertHistory.data ? (Array.isArray(by.alertHistory.data.items) ? by.alertHistory.data.items : []) : null,
       dayPolicy: by.dayPolicy.data ?? null,

@@ -10,7 +10,7 @@
   const {percentOf, sentenceMoney, signedNumber} = require('../ui-core/money.js');   // T-2507: the shared rupee format (whole rupees, true minus)
   const {moneyFromEntry} = require('./fmt-core.js');   // T-2376: the one per-lot money rule
   const TF = require('../trade-focus.js');   // where an alert on your own trade opens (shared with the alert rail)
-  const {needsYou} = require('../alert-view.js');   // T-2592: the one alert view-model (needs you)
+  const {needsYou, alertsToday} = require('../alert-view.js');   // T-2592: the one alert view-model (needs you, today's count)
   const {num, price, words, istClock, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
   // T-1655: the Desk list's row model (buildDesk and everything it uses) lives in desk-rows.js, shared with the Charts list
@@ -790,6 +790,7 @@
     // T-525 (user 9 Oct: "clicking a card should load Why am I seeing this"): index watch and paper-idea rows say why too
     if (row.kind === 'watch' && s.payload?.contract) return {text: `${(s.payload.detail?.reasons || [])[0] || 'Watching the level'}. The entry alert follows only if the rule confirms; information only, nothing to approve yet.`, term: 'Rule match (unproven)', source: 'ideas.yaml staged (watchlist)'};
     if (row.kind === 'watch') { const p = s.payload || {}; return {text: `${p.symbol || s.symbol || 'NIFTY'} index levels from today's staged plan${num(p.bullish_above) ? `: above ${price(p.bullish_above)} the call (CE) levels apply` : ''}${num(p.bearish_below) ? `; below ${price(p.bearish_below)} the put (PE) levels apply` : ''}. Information only; nothing to approve.`, term: null, source: 'ideas.yaml staged (index plan)'}; }
+    if (row.kind === 'approaching' && row.notAlerted) return {text: `${row.desk?.reason || 'Not alerted'}. A paper idea the ideas service tracks (running on paper); it sent no alert, so it is listed here with that reason. Information only, not your trade.`, term: 'Rule match (unproven)', source: 'ideas.yaml notifications'};
     if (row.kind === 'approaching') return {text: `Paper idea in the ${words(s.status || 'watch').toLowerCase()} stage: the price is near its level. The engine posts the entry only on its own rule; information only, not your trade.`, term: 'Rule match (unproven)', source: 'ideas.yaml staged'};
     return {text: s.decision_note || s.title || '', term: null, source: null};
   }
@@ -804,9 +805,7 @@
   // decision 8 Oct 2026: F&O has no count limit (ideas.yaml notifications.fno_count_limits: false); every gate still
   // decides, so the F&O line says how many were alerted, how many failed a gate (still listed for review: To decide ->
   // Blocked / Held, from monitor.queue) and how many were duplicates of an earlier alert. Nothing here changes a setting.
-  const REASON_TEXT = {session_budget: 'over the session count limit', window: 'one per 15-min window', sector: 'one per sector', duplicate_option: 'duplicate of an earlier alert',
-    follows_silenced_idea: 'follows a held-back idea', min_score: 'score below the minimum', levels_invalid: 'levels did not check out',
-    contract_expired: 'contract already expired', contract_invalid_contract: 'contract not in the Kite list of today', unknown: 'reason not recorded'};
+  const REASON_TEXT = R.REASON_TEXT;   // T-2877: one map (desk-rows.js), also the Desk's not-alerted idea rows
   const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || `${one}s`)}`;
   function silencedLine(silenced, segment, queue) {
     if (!silenced || typeof silenced !== 'object' || !silenced.by_segment) return null;
@@ -844,11 +843,15 @@
   // T-1348 (owner 22 Oct ~15:00: "one day strip ... no duplicate counts"): the ONE line of the day: ideas ready and the
   // alerts that reached you today; the per-segment counts, the kept-for-review list and the info-alert count are its
   // details (the Alerts today drawer). T-2507: the open-trade count left it (a Trades fact; the header carries it).
+  // T-2847 (live 5 Nov: the tile read "Not available" while the bell showed 10): the count is the server's one alert
+  // record of today (monitor.alert_stats, lib/alert-view.js alertsToday: the bell's tiers), never a second count from the
+  // notification summary; the per-segment idea lines stay its details.
   function deskDayLine(desk, monitor) {
     const lane = id => (desk && desk.lanes ? desk.lanes.find(l => l.id === id) : null);
     const decide = lane('decide') ? lane('decide').toDecide : 0;
     const segs = silencedLine(monitor?.silenced, 'ALL', monitor?.queue) || [];
-    const alerted = segs.length ? segs.reduce((n, l) => n + l.alerted, 0) : null;
+    const today = alertsToday(monitor?.alert_stats);
+    const alerted = today ? today.needYou : null;
     const info = infoAlertLine(desk);
     const text = `${decide} ready · ${alerted === null ? 'alerts —' : `${alerted} alerts today`}`;
     return {decide, alerted, text, details: segs, info, kept: keptForReview(monitor?.silenced, 'ALL'),
@@ -1039,6 +1042,13 @@
     for (const r of rows) { const h = reasonHead(r.desk && r.desk.reason); if (h) n.set(h, (n.get(h) || 0) + 1); }
     return [...n.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
   }
+  // T-2847: "09:15 IST (in 12 min)" before today's open on a trading day (desk-rows phaseOf: the served schedule's F&O
+  // open), '' otherwise
+  function beforeOpenWords(phase, now) {
+    if (!phase || !phase.beforeOpen || !phase.foOpen) return '';
+    const mins = num(phase.foOpenAt) && num(now) ? Math.max(0, Math.ceil((phase.foOpenAt - now) / 60000)) : null;
+    return `${phase.foOpen} IST${num(mins) && mins > 0 ? ` (in ${mins} min)` : ''}`;
+  }
   // T-1401: each KPI from one field the Desk already reads, with the age of that read and its basis. `reads`: {monitor,
   // monitorError, watch, niftyCtx, at: {source: epoch ms}, err: {source: message}}. The drawer body is the caller's (by id).
   function deskKpiFacts(desk, reads, now) {
@@ -1057,18 +1067,27 @@
     k.push({id: 'watch', label: 'Being tested on paper', loading, value: String(wat.total), reason: monReason,
       change: wat.total && top ? top : '', state: 'info',
       asOf: mon, staleAfterS: 60, source: 'GET /monitor queue desk_action WATCH: each with its one blocking reason'});
-    const day = deskDayLine(desk, d.monitor);
-    k.push({id: 'alerts', label: 'Alerts today', loading, value: day.alerted === null ? null : String(day.alerted),
-      reason: monReason || 'GET /monitor has no notification summary', change: day.info || '', state: 'info',
-      asOf: mon, staleAfterS: 60, source: 'GET /monitor silenced (alerts that reached you today)'});
+    // T-2847: the bell's own record (alert_stats); before today's open with nothing yet the tile says when it fills in
+    const today = d.monitor ? alertsToday(d.monitor.alert_stats) : null;
+    const pre = beforeOpenWords(desk && desk.phase, now);
+    const none = today && !today.needYou && !today.info;
+    const infoText = today && today.info ? `${today.info} information alert${today.info === 1 ? '' : 's'} (no sound)` : '';
+    k.push({id: 'alerts', label: 'Alerts today', loading, value: today ? (none && pre ? 'None yet' : String(today.needYou)) : pre ? 'None yet' : null,
+      unit: today && !(none && pre) ? (today.needYou === 1 ? 'alert' : 'alerts') : '',
+      reason: monReason || (pre && (!today || none) ? `Alerts start when the market opens at ${pre}.` : today ? '' : 'the ideas service sent no alert record today'),
+      change: infoText, state: 'info',
+      asOf: mon, staleAfterS: 60, source: 'GET /monitor alert_stats: today’s alerts that need you (critical and action), the same alert record as the bell'});
     const b = d.watch?.bias || null;
     const side = b && b.state !== 'UNAVAILABLE' && b.side ? ({CALLS: 'Calls', PUTS: 'Puts', NONE: 'None'}[b.side] || words(b.side)) : null;
     const watchAt = at.watch || null;
     const context = niftyContextCard(d.niftyCtx, {now, receivedAt: at.niftyCtx || null, error: err.niftyCtx, phase: desk.phase});
     const closedContext = !side && context.state === 'closed';
-    k.push({id: 'nifty', label: 'Favoured side', loading: !watchAt && !err.watch && !closedContext, value: side || (closedContext ? 'Closed' : null),
-      reason: closedContext ? context.line : b ? (b.reason || 'NIFTY bias unavailable') : 'GET /desk/watch not readable',
-      change: closedContext ? context.age.text : b && b.since_ist ? `since ${b.since_ist}` : '', state: b && b.state === 'STALE' ? 'act' : 'info',
+    // T-2847: before the open the NIFTY rule has no closed candle of today yet: "Not yet", with when it fills in
+    const preSide = !side && pre && !err.watch;
+    k.push({id: 'nifty', label: 'Favoured side', loading: !watchAt && !err.watch && !closedContext && !preSide, value: side || (preSide ? 'Not yet' : closedContext ? 'Closed' : null),
+      reason: preSide ? `Fills in after the first five-minute candle closes once the market opens at ${pre}.`
+        : closedContext ? context.line : b ? (b.reason || 'NIFTY bias unavailable') : 'GET /desk/watch not readable',
+      change: preSide ? '' : closedContext ? context.age.text : b && b.since_ist ? `since ${b.since_ist}` : '', state: b && b.state === 'STALE' && !preSide ? 'act' : 'info',
       asOf: closedContext ? now : watchAt && b && num(b.age_seconds) ? watchAt - b.age_seconds * 1000 : watchAt, staleAfterS: 600,
       source: 'GET /desk/watch bias (NIFTY context rule, closed 5-minute bars): context, not a price and not a signal'});
     return k;
