@@ -14,19 +14,19 @@
 | ideas | `70f90995` | 5 Nov 03:50 IST | deploy/gate of 70f90995, check passed |
 | jobs | `70f90995` | 5 Nov 03:50 IST | deploy/gate of 70f90995, check passed |
 | market-data | `70f90995` | 5 Nov 03:50 IST | deploy/gate of 70f90995, check passed |
-| trades | `70f90995` | 5 Nov 03:50 IST | deploy/gate of 70f90995, check passed |
-| web | `70f90995` | 5 Nov 03:50 IST | deploy/gate of 70f90995, check passed |
+| trades | `aef44896` | 5 Nov 05:52 IST | deploy/gate of aef44896, check passed |
+| web | `aef44896` | 5 Nov 05:53 IST | deploy/gate of aef44896, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 5 Nov 05:53 IST · `aef44896` · deployed (web), check passed · web at aef44896; no ticket names this commit
+- 5 Nov 05:52 IST · `aef44896` · deployed (trades), check passed · T-2645, T-2677, T-2791, T-2794, T-2797, T-2798, T-2799, T-2800, T-2804, T-2809
 - 5 Nov 03:50 IST · `70f90995` · deployed, check passed · T-2795
 - 5 Nov 03:40 IST · `1d2d4550` · deployed, check passed · T-2790
 - 5 Nov 03:15 IST · `ff94feb7` · deployed, check passed · every service at ff94feb7; no ticket names this commit
-- 5 Nov 03:02 IST · `a99e737b` · deployed (web), check passed · web at a99e737b; no ticket names this commit
-- 5 Nov 02:57 IST · `eeb3b6e8` · deployed, check passed · T-2654, T-2657, T-2670, T-2671, T-2672, T-2673, T-2789
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (79):
+**Open P0/P1 tickets** (78):
 
 - T-1514 P0 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-1121 P1 (in review): a MarketMind page leaks memory in Chrome: one tab grew to 14.9 GB over a trading day (RAM 29.3/31.4 GB, the w…
@@ -53,7 +53,7 @@
 - T-2306 P1 (in review): KT-2 Local development from VS Code: one-click local copy (localhost:3000) with recorded/replay data, debug c…
 - T-2307 P1 (in progress): Playwright to a small browser-only set (owner approved 29 Oct): ~30-40 specs for real-browser behaviour, the…
 - T-2316 P1 (in review): [perf] read risk-day over budget
-- … and 54 more (Development page)
+- … and 53 more (Development page)
 
 **Waits on the owner** (2; the Development page's Needs you rule):
 
