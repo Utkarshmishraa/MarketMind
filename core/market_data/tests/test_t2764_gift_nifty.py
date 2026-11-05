@@ -358,3 +358,15 @@ def test_line_shows_the_range_and_error_once_scored():
     est = {"implied_gap_pct": 0.6, "range_pct": [0.3, 0.9],
            "summary": {"sessions": 12, "mean_abs_error_pct": 0.3, "label": "RESEARCH"}}
     assert g.line_text(est) == "GIFT NIFTY implies open ~+0.6% (range +0.3..+0.9%, error ±0.3% from 12 sessions) · RESEARCH"
+
+
+def test_owner_5nov_0756_an_implausible_kite_gift_close_gives_no_basis_and_no_strip_change():
+    """Live 5 Nov 07:56: after Kite's reset its GIFT previous close was 23240 vs NIFTY's 23960.60 close (-3%): the
+    approximate basis was -720.6 and the open read +4.6%, the strip +4.46%. Such a close is not GIFT's close."""
+    from market_data import gift_nifty as g
+    cfg = g.load_config()
+    assert g.plausible_close(23950.0, 23960.6, cfg) is True   # last night's Kite GIFT close
+    assert g.plausible_close(23240.0, 23960.6, cfg) is False
+    live = {"live": {"ltp": 24277.0, "tradingsymbol": "GIFT NIFTY", "kite_previous_close": 23240.0}}
+    from datetime import date
+    assert g.approximate_basis(date(2026, 11, 4), live, {"date": "2026-11-04", "close": 23960.6}, cfg) is None

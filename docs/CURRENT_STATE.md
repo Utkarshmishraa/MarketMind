@@ -14,16 +14,16 @@
 | ideas | `e82af034` | 5 Nov 07:09 IST | deploy/gate of e82af034, check passed |
 | jobs | `d13c987d` | 5 Nov 07:05 IST | deploy/gate of d13c987d, check passed |
 | market-data | `d13c987d` | 5 Nov 07:05 IST | deploy/gate of d13c987d, check passed |
-| trades | `e82af034` | 5 Nov 07:10 IST | deploy/gate of e82af034, check passed |
-| web | `e82af034` | 5 Nov 07:11 IST | deploy/gate of e82af034, check passed |
+| trades | `398c5ad6` | 5 Nov 07:54 IST | deploy/gate of 398c5ad6, check passed |
+| web | `398c5ad6` | 5 Nov 07:55 IST | deploy/gate of 398c5ad6, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 5 Nov 07:55 IST · `398c5ad6` · deployed (web), check passed · web at 398c5ad6; no ticket names this commit
+- 5 Nov 07:54 IST · `398c5ad6` · deployed (trades), check passed · T-2813
 - 5 Nov 07:11 IST · `e82af034` · deployed (web), check passed · web at e82af034; no ticket names this commit
 - 5 Nov 07:10 IST · `e82af034` · deployed (trades), check passed · trades at e82af034; no ticket names this commit
 - 5 Nov 07:09 IST · `e82af034` · deployed (ideas), check passed · T-2792, T-2812
-- 5 Nov 07:05 IST · `d13c987d` · deployed, check passed · T-2803, T-2806
-- 5 Nov 05:53 IST · `aef44896` · deployed (web), check passed · web at aef44896; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (78):

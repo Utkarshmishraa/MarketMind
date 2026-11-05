@@ -495,6 +495,17 @@ def take_score(store: GiftStore, session: date, now: datetime, actual_open: floa
     return row
 
 
+def plausible_close(gift_close: float | None, nifty_close: float | None, cfg: dict) -> bool:
+    """Kite's GIFT previous close can be GIFT's close only when it lies within estimate.approximate_basis
+    .max_close_vs_nifty_pct of NIFTY's official close (live 5 Nov 07:56: 23240 vs 23960.60 after Kite's reset)."""
+    if not gift_close or not nifty_close:
+        return False
+    limit = _num((cfg.get("estimate") or {}).get("approximate_basis", {}).get("max_close_vs_nifty_pct"))
+    if limit is None:
+        limit = _num(cfg["instrument"].get("max_gap_vs_nifty_pct"))
+    return limit is None or abs(gift_close / nifty_close - 1) * 100 <= limit
+
+
 def approximate_basis(previous: date, live: dict | None, nifty_last: dict | None, cfg: dict) -> dict | None:
     """The labelled fallback basis of ``previous`` (owner 5 Nov 2026), used only when none was recorded at its close:
     GIFT's previous close as Kite reports it (the live quote's ohlc.close) minus NIFTY's official close of ``previous``
@@ -505,8 +516,7 @@ def approximate_basis(previous: date, live: dict | None, nifty_last: dict | None
     if not gift_close or not nifty_close or not value.get("tradingsymbol") \
             or str((nifty_last or {}).get("date") or "") != previous.isoformat():
         return None
-    limit = _num(cfg["instrument"].get("max_gap_vs_nifty_pct"))
-    if limit is not None and abs(gift_close / nifty_close - 1) * 100 > limit:
+    if not plausible_close(gift_close, nifty_close, cfg):
         return None
     return {"session": previous.isoformat(), "tradingsymbol": value["tradingsymbol"], "gift_at": None,
             "gift_ltp": gift_close, "nifty_close": nifty_close, "basis": round(gift_close - nifty_close, 2),
@@ -684,6 +694,11 @@ def status_view(store: GiftStore, cfg: dict, now: datetime, last: Recording | No
                 live: dict | None = None, nifty_last: dict | None = None) -> dict[str, Any]:
     """The route's answer: the estimate, the strip's live value (``live``: GiftLive.read) and the last recording's
     outcome (why nothing is shown, in words). ``nifty_last``: NIFTY's last-session close for the approximate basis."""
+    value = (live or {}).get("live")
+    if isinstance(value, dict) and value.get("reference") == "KITE_PREVIOUS_CLOSE"             and _num((nifty_last or {}).get("close"))             and not plausible_close(_num(value.get("reference_price")), _num((nifty_last or {}).get("close")), cfg):
+        # 5 Nov 07:56: Kite's GIFT previous close after its reset was not GIFT's close; no change is shown from it
+        live = {**live, "live": {**value, "change": None, "change_pct": None, "reference": None,
+                                 "reference_reason": "Kite's GIFT previous close is not GIFT's close (too far from NIFTY's close)"}}
     out = {**current_estimate(store, cfg, now, live=live, nifty_last=nifty_last), **(live or {})}
     if last is not None:
         out["last_recording"] = {"status": last.status, "detail": last.detail}
@@ -693,6 +708,6 @@ def status_view(store: GiftStore, cfg: dict, now: datetime, last: Recording | No
     return out
 
 
-__all__ = ["APPROXIMATE_BASIS", "RECORDED_BASIS", "approximate_basis", "GiftLive", "GiftMismatch", "GiftStore", "NOT_LOGGED_IN", "close_reference", "live_view", "Recording", "STARTUP", "current_estimate", "estimate_at",
+__all__ = ["APPROXIMATE_BASIS", "RECORDED_BASIS", "approximate_basis", "plausible_close", "GiftLive", "GiftMismatch", "GiftStore", "NOT_LOGGED_IN", "close_reference", "live_view", "Recording", "STARTUP", "current_estimate", "estimate_at",
            "estimate_cutoff", "implied_open", "line_text", "load_config", "preopen_start", "record", "resolve_contract", "score", "status_view",
            "store_path", "summarise", "take_basis", "take_score", "target_session", "validate_quote"]
