@@ -1,15 +1,12 @@
 """Small read-only client for the shared Insight market-data service (T-287)."""
 from __future__ import annotations
 
-import os
 from datetime import datetime
 from typing import Any
 
 import httpx
 
-
-def base_url() -> str:
-    return os.getenv("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004").rstrip("/")
+from shared.contracts.market_data_client import base_url   # T-2643: the one market-data URL rule
 
 
 # T-963: the instrument dump has one reader and one cache policy, broker_positions.instrument_catalogue

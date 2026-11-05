@@ -4,10 +4,10 @@ import csv
 import io
 import math
 import logging
-import os
 from datetime import date
 
 from shared.contracts.kite_names import INDEX_EXCHANGE, INDEX_SPOT_NAMES
+from shared.contracts import market_data_client
 from ideas import clock as clk
 
 
@@ -130,7 +130,7 @@ class WatchMarket:
         import httpx
         try:
             response = await self.manager.client.get(
-                f"{os.getenv('INSIGHT_DATA_BASE_URL', 'http://127.0.0.1:8004').rstrip('/')}/api/market/instruments/{exchange}")
+                f"{market_data_client.base_url()}/api/market/instruments/{exchange}")
         except httpx.HTTPError as exc:
             raise ValueError(f'Insight catalogue network failure ({type(exc).__name__})') from exc
         if response.status_code != 200:

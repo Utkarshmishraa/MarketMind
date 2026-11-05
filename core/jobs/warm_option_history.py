@@ -28,6 +28,7 @@ from datetime import date, datetime, timedelta
 import httpx
 
 import shared.session
+from shared.contracts import market_data_client
 from shared.session import IST
 
 DOWN = 3
@@ -84,7 +85,7 @@ def run(session: date, *, now: datetime | None = None, symbols: tuple[str, ...] 
                                                             "or the calendar cannot say): nothing read"}
     close = shared.session.quiet_since(now, sched)
     following = shared.session.next_session(close.date(), schedule=sched)
-    base = os.getenv("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004").strip().rstrip("/")
+    base = market_data_client.base_url()
     tracker = os.getenv("TRADE_TRACKER_URL", "http://127.0.0.1:8002").strip().rstrip("/")
     headers = {"X-MarketMind-Caller": CALLER}
     notes: list[str] = []

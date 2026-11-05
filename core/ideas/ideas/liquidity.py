@@ -118,8 +118,8 @@ _CHAIN_INCIDENTS = IncidentLog(_log, "idea_quote_chain_failed", monotonic=lambda
 
 
 def _base() -> str:
-    from ideas.loopback_url import require_loopback
-    return require_loopback(os.getenv("INSIGHT_DATA_BASE_URL"), "http://127.0.0.1:8004", "INSIGHT_DATA_BASE_URL")
+    from ideas.loopback_url import market_data_url
+    return market_data_url()
 
 
 # T-1557 (23 Oct: ~3,560 of this module's Kite quote reads reached market-data untagged, caller "unknown"): every

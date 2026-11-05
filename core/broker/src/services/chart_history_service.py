@@ -35,6 +35,7 @@ from typing import Any, Callable
 
 import numpy as np
 from shared.observability.step_timing import StepTimer
+from shared.contracts import market_data_client
 
 from src.services import wilder_indicators as wi
 
@@ -52,7 +53,6 @@ except ImportError:  # pragma: no cover - mia root not on sys.path
 _log = logging.getLogger(__name__)
 
 IST = timezone(timedelta(hours=5, minutes=30))
-INSIGHT_DATA_BASE = os.getenv("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004").rstrip("/")
 CANDLE_DIR = BROKER_DATA_DIR / "zerodha"
 
 INTERVAL_MINUTES: dict[str, int] = {"minute": 1, "3minute": 3, "5minute": 5, "10minute": 10, "15minute": 15,
@@ -422,7 +422,7 @@ def parse_rows(raw: list, interval: str) -> list[dict]:
 async def _read_page(client: Any, token: int, interval: str, start: datetime, end: datetime, **extra) -> dict:
     """One market_data history read (the only history source; T-1176): its JSON body, Kite errors raised."""
     params = {"from": _ist(start).strftime("%Y-%m-%d %H:%M:%S"), "to": _ist(end).strftime("%Y-%m-%d %H:%M:%S"), **extra}
-    response = await client.get(f"{INSIGHT_DATA_BASE}/api/market/historical/{token}/{interval}", params=params,
+    response = await client.get(f"{market_data_client.base_url()}/api/market/historical/{token}/{interval}", params=params,
                                 headers={"X-MarketMind-Caller": "server-chart"})   # T-1313 caller tag
     status = int(getattr(response, "status_code", 0))
     if response_session_expired(response):          # Kite 401/403 or the gateway's TOKEN_EXPIRED (T-763)

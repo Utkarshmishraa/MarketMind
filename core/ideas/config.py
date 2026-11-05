@@ -99,9 +99,8 @@ def load_settings() -> Settings:
     db_path = trading_db_path()
 
     kite_env_file = Path(os.getenv("SERVER_KITE_ENV_FILE", str(BROKER_ENV_FILE))).expanduser()
-    from ideas.loopback_url import require_loopback
-    insight_data_url = require_loopback(os.getenv("INSIGHT_DATA_BASE_URL", "").strip() or None, "http://127.0.0.1:8004",
-                                        "INSIGHT_DATA_BASE_URL")
+    from ideas.loopback_url import market_data_url
+    insight_data_url = market_data_url()   # T-2643: the one market-data URL rule
     zerodha_api_key, zerodha_access_token = _kite_credentials(kite_env_file)
 
     _project_root = Path(__file__).resolve().parent.parent

@@ -19,7 +19,6 @@ the estimate is proven; advisory only: nothing here sizes, approves or places an
 from __future__ import annotations
 
 import json
-import os
 import threading
 import time
 from datetime import date, datetime, timezone
@@ -28,6 +27,7 @@ from pathlib import Path
 import httpx
 
 from shared.contracts import option_facts
+from shared.contracts import market_data_client
 from shared.contracts.kite_names import index_root
 
 PATH = "/api/market/gift-nifty"
@@ -52,7 +52,7 @@ def _num(value) -> float | None:
 
 
 def _base() -> str:
-    return os.getenv("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004").strip().rstrip("/")
+    return market_data_client.base_url()   # T-2643: the one market-data URL rule
 
 
 def _start_thread(fn) -> None:

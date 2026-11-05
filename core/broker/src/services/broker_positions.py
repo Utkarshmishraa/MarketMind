@@ -24,6 +24,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import httpx
+from shared.contracts import market_data_client
 
 try:  # T-374: shared per-key Kite budget; absent in a standalone checkout = no extra spacing
     import kite_limiter as _kite_limiter
@@ -246,8 +247,6 @@ class InstrumentsUnavailable(ValueError):
     """Today's instrument list for an exchange could not be read."""
 
 
-def _insight_base() -> str:
-    return os.getenv("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004").rstrip("/")
 
 
 def _ist_day() -> str:
@@ -283,7 +282,7 @@ def parse_instruments(text: str) -> dict[int, dict]:
 
 def _fetch_catalogue(exchange: str, client: httpx.Client | None = None) -> list[dict]:
     """The single HTTP read of the Insight instrument dump. Raises InstrumentsUnavailable on any failure."""
-    url = f"{_insight_base()}/api/market/instruments/{exchange}"
+    url = f"{market_data_client.base_url()}/api/market/instruments/{exchange}"
     timeout = max(_timeout(), 15.0)
     try:
         if client is not None:

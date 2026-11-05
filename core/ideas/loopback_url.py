@@ -62,6 +62,13 @@ def is_internal_service_url(url: object) -> bool:
         return False
 
 
+def market_data_url(url: str | None = None) -> str:
+    """T-2643: market-data's base URL for ideas: ``url`` (a setting or an injected URL), else the one env rule
+    (shared.contracts.market_data_client.base_url); a trusted local service only, else :8004 (the SSRF guard below)."""
+    from shared.contracts import market_data_client as mdc
+    return require_loopback(url or mdc.base_url() or None, mdc.DEFAULT_URL, mdc.BASE_URL_ENV)
+
+
 def require_loopback(url: str | None, default: str, name: str = "service URL") -> str:
     """Return ``url`` (no trailing slash) if it points at a trusted local service, else ``default``."""
     if not url:

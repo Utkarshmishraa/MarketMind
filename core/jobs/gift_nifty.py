@@ -17,10 +17,11 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 
 import httpx
+
+from shared.contracts import market_data_client
 
 DOWN = 3
 NO_LOGIN = 4
@@ -30,7 +31,7 @@ SCORE_PATH = "/api/market/gift-nifty/score"
 
 def run(transport: httpx.BaseTransport | None = None, timeout: float = 30.0, slot: str | None = None,
         score: str | None = None) -> tuple[int, dict]:
-    base = os.getenv("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004").strip().rstrip("/")
+    base = market_data_client.base_url()
     path, params = (SCORE_PATH, {"session": score}) if score else (PATH, {"slot": slot} if slot else None)
     try:
         with httpx.Client(transport=transport, timeout=httpx.Timeout(timeout, connect=5.0)) as client:
