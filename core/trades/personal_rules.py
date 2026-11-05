@@ -103,10 +103,17 @@ def opened_event_view(payload: dict, view: dict) -> dict:
 def recorded_hits(events: list | None) -> dict:
     """The rule-level hits recorded on a leg, from its events (view rows {type, at, level, traded}): the highest target
     number reached with each hit, and the stop hit (the first one). The verdict and the Targets & stop table read this,
-    so a level that was reached and left is never shown as still to come."""
-    targets, stop = {}, None
+    so a level that was reached and left is never shown as still to come.
+    Owner 5 Nov 2026 13:45: a PLAN_RESTARTED (held past the rule stop, trades.plan_restart) ends the hit stop before it:
+    ``stop`` is the first stop hit after the latest restart, ``restart`` the latest restart {at, summary,
+    stop_before_restart} (None without one)."""
+    targets, stop, restart = {}, None, None
     for e in events or []:
         kind = str((e or {}).get("type") or "")
+        if kind == "PLAN_RESTARTED":
+            restart = {"at": e.get("at"), "summary": e.get("summary"), "stop_before_restart": stop}
+            stop = None
+            continue
         if kind.startswith("TARGET_") and kind.endswith("_HIT"):
             try:
                 n = int(kind.split("_")[1])
@@ -115,7 +122,8 @@ def recorded_hits(events: list | None) -> dict:
             targets.setdefault(n, {"n": n, "at": e.get("at"), "level": e.get("level"), "traded": e.get("traded")})
         elif kind in STOP_HIT_KINDS and stop is None:
             stop = {"type": kind, "at": e.get("at"), "level": e.get("level"), "traded": e.get("traded")}
-    return {"targets_hit": max(targets, default=0), "targets": [targets[n] for n in sorted(targets)], "stop": stop}
+    return {"targets_hit": max(targets, default=0), "targets": [targets[n] for n in sorted(targets)], "stop": stop,
+            "restart": restart}
 
 
 def lots_of(quantity, lot_size, fallback=None):
@@ -178,6 +186,18 @@ def _hit_time(at) -> str:
 
 
 def verdict_for(p: dict) -> dict | None:
+    """THE verdict (``_verdict``); a leg whose rule plan restarted after its stop was hit (owner 5 Nov 2026 13:45,
+    trades.plan_restart) says so first: "Held past the rule stop (restarted 13:50) · ..."."""
+    out = _verdict(p)
+    restart = recorded_hits(p.get("events"))["restart"]
+    if out is None or restart is None or out.get("reason") in ("STOP", "STOP_HIT_RECORDED"):
+        return out
+    at = _parse(restart["at"]) if restart.get("at") else None
+    when = f" (restarted {at.astimezone(IST):%H:%M})" if at else " (restarted)"
+    return {**out, "restarted_at": restart.get("at"), "headline": f"Held past the rule stop{when} · {out['headline']}"}
+
+
+def _verdict(p: dict) -> dict | None:
     """THE verdict (R-083, T-253): HOLD / BOOK / EXIT from the stop, its trail and the targets ONLY, one
     implementation, server side; the clients render it and compute nothing. No TIGHTEN, no limit stop.
 

@@ -15,6 +15,7 @@ export const WHY = {
   expires: 'This contract expires today. Time value is zero at expiry; a stock option held in the money is physically settled.',
   earlyExit: 'An early-exit warning from your trade record fired on this position (see the events).',
   planExitReached: 'The plan exit time passed with the position still open (your trade record\'s latest advice on this leg, with its time). Advice from the rule levels: your stop in force is what is watched.',
+  planRestarted: 'Held past the rule stop: the rule stop was hit and you still hold the trade, so the rule plan started again from the price (a new stop that only tightens and new targets). Advice only: your own plan or GTT stop still wins.',
   trailHit: 'Rule exit hit: the price traded at or through the rule trailing stop (the latest advice on this leg, with its time), so the rule said exit. Advice only: your stop in force is what is watched.',
   targetHit: 'The price reached a rule target (the latest advice on this leg, with its time and the level it was recorded against). Advice only, not an order.',
   stopSet: 'A stop is recorded and nothing needs attention now. This is your trade record\'s state, not advice to hold.',

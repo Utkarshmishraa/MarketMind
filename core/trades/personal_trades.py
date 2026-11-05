@@ -37,7 +37,7 @@ import shared.session
 from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.kite_names import index_spot_name   # T-850: NIFTY -> "NIFTY 50" for the underlying spot
 from shared.contracts.session_date import IST   # the one IST (was a second copy here)
-from trades import account_reads, delivery, fills_basis, holdings_sale_repair, idea_match, keep_gains, signal_levels, target_extension, trade_advice
+from trades import account_reads, delivery, fills_basis, holdings_sale_repair, idea_match, keep_gains, plan_restart, signal_levels, target_extension, trade_advice
 from trades.live_ticks import REST_SOURCE, LivePriceMixin, price_time_words, session_close_words   # 8 Oct 2026: live position prices from the Kite stream
 from trades.personal_rules import (
     PLAN_BASES, _fmt_rupees, _iso, _num, _parse, _plan_exit_at, _plan_source, _superseded_carry_close,
@@ -65,7 +65,7 @@ def _signal_engine_symbol(symbol: str) -> str:
 EVENT_TYPES = ("PERSONAL_OPENED", "STOP_NEAR", "STOP_HIT", "TRAILING_STOP_HIT", "TARGET_n_HIT", "TRAIL_MOVED",
                "PERSONAL_CLOSED", "POSITION_ADDED", "PLAN_EXIT_NEAR", "PLAN_EXIT_REACHED", "USER_STOP_MOVED", "WATCH_LOST",
                "MIA_STOP_REACHED", signal_levels.LEVELS_UPDATED, signal_levels.SIGNAL_STOP_NOT_APPLIED,
-               target_extension.TARGETS_EXTENDED)
+               target_extension.TARGETS_EXTENDED, plan_restart.PLAN_RESTARTED)
 # T-905 / SSOT-04: retired types (LIMIT_STOP_ADVISED, LIMIT_LOSS_EXIT, and the DAILY_LIMIT_* / DAILY_BUDGET_* types of
 # the removed personal limits, T-400 / T-887) have ONE home, config/alerts.yaml `retired.events`, read through
 # shared.contracts.alert_types (was LEGACY_EVENT_TYPES + RETIRED_EVENT_TYPES here and a different copy on the Desk).
@@ -88,7 +88,8 @@ ALERT_CLASS = {"STOP_HIT": "CRITICAL", "TRAILING_STOP_HIT": "CRITICAL", "PLAN_EX
                "STOP_NEAR": "ACTION", "PLAN_EXIT_NEAR": "ACTION",
                "POSITION_ADDED": "INFO", "USER_STOP_MOVED": "INFO", "WATCH_LOST": "ACTION", MIA_STOP_REACHED: "INFO",
                signal_levels.LEVELS_UPDATED: "INFO", signal_levels.SIGNAL_STOP_NOT_APPLIED: "INFO",   # T-2792
-               target_extension.TARGETS_EXTENDED: "INFO"}   # owner 5 Nov 2026: the plan extended after the last target
+               target_extension.TARGETS_EXTENDED: "INFO",
+               plan_restart.PLAN_RESTARTED: "INFO"}   # owner 5 Nov 2026 13:45: the rule plan restarted (held past its stop)   # owner 5 Nov 2026: the plan extended after the last target
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 log = logging.getLogger(__name__)
 
@@ -1875,6 +1876,48 @@ class PersonalTracker(LivePriceMixin):
             self._save(conn, pos, now)
 
     async def _check(self, client, pos: dict, now: datetime) -> None:
+        """The price checks of one leg (``_check_levels``), after restarting the rule plan of a leg held past its rule
+        stop hit (owner 5 Nov 2026 13:45, ``plan_restart``): one PLAN_RESTARTED event with the restarted plan's stop
+        (after the ladder / trail of this check) and next target."""
+        restart = self._restart_plan(pos, now)
+        await self._check_levels(client, pos, now)
+        if restart is not None:
+            text, _summary, extra = plan_restart.event(pos, restart, now)
+            with self.repo.connect() as conn:
+                self._emit(conn, pos, plan_restart.PLAN_RESTARTED, f"R{len(pos.get('plan_restarts') or [])}",
+                           pos.get("ltp"), now, text, extra)
+                self._save(conn, pos, now)
+
+    def _restart_plan(self, pos: dict, now: datetime) -> dict | None:
+        """Owner 5 Nov 2026 13:45: a leg still open after its rule stop was recorded hit restarts the rule plan once per
+        hit (``plan_restart.due``): the hit leaves the plan state (events_seen), the restart is recorded on the leg."""
+        seen = pos.get("events_seen") or []
+        if not STOP_HIT_KINDS & set(seen) or own_plan(pos) is not None or not self._premium_today(pos, now):
+            return None
+        kinds = sorted(STOP_HIT_KINDS)
+        with self.repo.connect() as conn:
+            row = conn.execute(f"SELECT at, type, payload FROM personal_events WHERE position_id=? AND type IN "
+                               f"({','.join('?' * len(kinds))}) ORDER BY at DESC, rowid DESC LIMIT 1",
+                               (pos["id"], *kinds)).fetchone()
+        if row is None:
+            return None
+        payload = json.loads(row["payload"])
+        hit = {"type": row["type"], "at": row["at"], "level": event_level(payload),
+               "stop_source": payload.get("stop_source")}
+        if not plan_restart.due(pos, hit, now, plan_restart.load_config()):
+            return None
+        restart = plan_restart.record(pos, hit, now)
+        pos["events_seen"] = [e for e in seen if e not in STOP_HIT_KINDS]
+        pos["plan_restarts"] = [*(pos.get("plan_restarts") or []), restart]
+        return restart
+
+    @staticmethod
+    def _plan_key(pos: dict, key: str) -> str:
+        """A stop event of a restarted plan is its own event (event ids are leg + type + key)."""
+        n = len(pos.get("plan_restarts") or [])
+        return f"R{n}|{key}" if n else key
+
+    async def _check_levels(self, client, pos: dict, now: datetime) -> None:
         """STOP_HIT / STOP_NEAR / TARGET_n_HIT / TRAIL_MOVED against the leg's own anchor entry and current stop.
         Each at most once per leg per level (event_id = leg id + type + level). The stop alerted is the stop in force
         (T-2139: your plan / GTT when in force, else MIA's rule stop and its trail; never a rupee budget, R-083).
@@ -1923,11 +1966,12 @@ class PersonalTracker(LivePriceMixin):
             if not stop_hit and sign * (ltp - stop) <= 0:
                 trail = None if yours else self._trail_detail(conn, pos, initial, stop)
                 if yours:
-                    kind, what, key = "STOP_HIT", f"{force['label']} {stop}", f"{force['source']}|{stop}"
+                    kind, what, key = "STOP_HIT", f"{force['label']} {stop}", self._plan_key(pos, f"{force['source']}|{stop}")
                 elif trail:   # T-1115: the stop hit is the trailed one: say so and show where it came from
-                    kind, what, key = "TRAILING_STOP_HIT", f"the rule trailing stop {stop} ({trail['text']})", ""
+                    kind, what, key = ("TRAILING_STOP_HIT", f"the rule trailing stop {stop} ({trail['text']})",
+                                     self._plan_key(pos, ""))
                 else:
-                    kind, what, key = "STOP_HIT", f"the rule stop {stop}", ""
+                    kind, what, key = "STOP_HIT", f"the rule stop {stop}", self._plan_key(pos, "")
                 extra = {"stop_source": force["source"], "level": stop}
                 if trail:
                     extra["detail"] = {"trail": trail}
@@ -1951,7 +1995,7 @@ class PersonalTracker(LivePriceMixin):
                            f"the stop in force and still holds. Information only: the rule level is a reference.",
                            {"stop_source": force["source"], "stop_in_force": stop})
             elif not stop_hit and near and near.get("broken"):
-                if self._emit(conn, pos, "STOP_HIT", "INVALIDATION", ltp, now,
+                if self._emit(conn, pos, "STOP_HIT", self._plan_key(pos, "INVALIDATION"), ltp, now,
                               f"{name}: {near['symbol']} closed a {near['timeframe']} bar at {near['bar_close']:,.2f}, "
                               f"through the underlying invalidation {near['level']:,.2f}, before the premium stop "
                               f"{stop}.{loss} No SL-M on options: exit with a limit order."):
@@ -1971,14 +2015,14 @@ class PersonalTracker(LivePriceMixin):
                            f"the rule level is a reference, not your stop.",
                            {"stop_source": force["source"], "stop_in_force": stop})
             elif not stop_hit and not yours and near and near.get("touched"):
-                self._emit(conn, pos, "STOP_NEAR", f"{near['path']}|{near['level']}", ltp, now,
+                self._emit(conn, pos, "STOP_NEAR", self._plan_key(pos, f"{near['path']}|{near['level']}"), ltp, now,
                            f"{name}: {near['symbol']} {near['spot']:,.2f} touched the invalidation "
                            f"{near['level']:,.2f}; no {near['timeframe']} bar has closed through it and the premium "
                            f"{ltp} is {'above' if sign > 0 else 'below'} the stop in force, the rule stop "
                            f"{stop}. Watch it: a close through is the rule stop.{loss}",
                            {"stop_source": force["source"] or "MIA_RULE", "stop_in_force": stop})
             elif not stop_hit and not yours and near and near.get("near"):
-                self._emit(conn, pos, "STOP_NEAR", f"{near['path']}|{near['level']}", ltp, now,
+                self._emit(conn, pos, "STOP_NEAR", self._plan_key(pos, f"{near['path']}|{near['level']}"), ltp, now,
                            f"{name}: {near['symbol']} {near['spot']:,.2f} is {near['distance']:g} pts "
                            f"({near['distance_atr']:.1f} ATR {near['timeframe']}) from the invalidation "
                            f"{near['level']:,.2f}: one average bar from the stop in force, the rule stop "

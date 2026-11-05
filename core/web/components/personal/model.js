@@ -105,6 +105,9 @@ const ADVISORY = Object.freeze([
   // owner 5 Nov 03:08: "Trailing stop hit" beside "Stop 594.30 · 4.4% away" read as a contradiction: the chip says the
   // RULE said exit; the stop in force is the card's stop line
   {re: /^TRAILING_STOP_HIT$/, rank: 2, why: 'trailHit', word: () => 'Rule exit hit'},
+  // owner 5 Nov 2026 13:45: held past the rule stop, the rule plan restarted (trades.plan_restart); a later stop hit
+  // (same rank, later) says "Rule exit hit" again
+  {re: /^PLAN_RESTARTED$/, rank: 2, why: 'planRestarted', word: () => 'Held past the rule stop'},
   {re: /^TARGET_(\d+)_HIT$/, rank: 1, why: 'targetHit', word: m => `Target ${m[1]} hit`},
 ]);
 
@@ -130,7 +133,7 @@ export function latestAdvisory(p = {}, now = Date.now()) {
   const {spec, e} = best;
   const m = spec.re.exec(e.type);
   const when = istRecentTime(e.at, now);
-  let word = `${spec.word(m)} · ${when}`;
+  let word = spec.why === 'planRestarted' ? `${spec.word(m)} (restarted ${when})` : `${spec.word(m)} · ${when}`;
   if (spec.why === 'targetHit') {
     // the level the hit was recorded against, said beside today's when they differ (the row shows today's)
     const today = m[1] === '1' ? target1Today(p).value : null;
@@ -140,7 +143,8 @@ export function latestAdvisory(p = {}, now = Date.now()) {
     }
   }
   const traded = isNum(e.price) ? ` at ${exactMoney(e.price)}` : '';
-  const said = spec.why === 'trailHit' ? `The rule's trailing stop was hit ${when}${traded} (the rule said exit).`
+  const said = spec.why === 'planRestarted' ? `${e.summary || 'The rule plan restarted'}: you still held after the rule stop was hit, so the rule plan started again from the price.`
+    : spec.why === 'trailHit' ? `The rule's trailing stop was hit ${when}${traded} (the rule said exit).`
     : spec.why === 'planExitReached' ? `Your plan's exit was reached ${when}${traded} (the plan said exit).`
       : `Rule target ${m[1]} was reached ${when}${traded}.`;
   return {type: e.type, at: e.at, rank: spec.rank, why: spec.why, word, title: said};
@@ -558,7 +562,7 @@ export function openCardView(p = {}, ctx = {}, chip = {}) {
   const priceStatus = positionPriceStatus(p, ctx.priceQuote, ctx.now);
   const stop = stopDistance(p);
   // owner 5 Nov 03:08: an advice chip says what happened AND where the stop in force is now, with the card's numbers
-  const advice = ['trailHit', 'planExitReached', 'targetHit'].includes(chip.why);
+  const advice = ['trailHit', 'planExitReached', 'targetHit', 'planRestarted'].includes(chip.why);
   const still = advice && stop.stop != null ? `You still hold it; your stop in force is now ${exactMoney(stop.stop)}${stop.where ? `, ${stop.where}` : ''}.` : '';
   return {
     urgent: chip.tier && chip.tier !== 'info' ? {word: sentenceCase(chip.word), tier: chip.tier, title: [chip.title, still].filter(Boolean).join(' ') || undefined} : null,
