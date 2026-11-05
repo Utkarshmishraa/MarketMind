@@ -15,8 +15,14 @@ const rowEl = key => document.querySelector(`[data-testid="react-desk"] [data-te
 
 /** T-2578: bring the case file's `n`th card (1-based, in the order shown: the viewer's own card order included) into view
  *  and flash it. True when the case has that many cards. */
+const CASE_CARDS = '[data-testid="react-desk"] article.ui-card[data-card]';   // the case's grid
+/** T-2852: the open case file's card titles in the order shown: the cards keys 1-9 flash, named in the help sheet. */
+export function caseCardTitles() {
+  if (typeof document === 'undefined') return [];
+  return [...document.querySelectorAll(CASE_CARDS)].map(a => a.querySelector('.ui-card-title')?.textContent || '');
+}
 function flashCard(n) {
-  const card = document.querySelectorAll('[data-testid="react-desk"] article.ui-card[data-card]')[n - 1];   // the case's grid
+  const card = document.querySelectorAll(CASE_CARDS)[n - 1];
   if (!card) return false;
   document.querySelectorAll('[data-testid="react-desk"] [data-flash="true"]').forEach(node => node.removeAttribute('data-flash'));
   card.scrollIntoView({block: 'nearest'}); card.setAttribute('data-flash', 'true');
@@ -86,7 +92,7 @@ export function useDeskKeys(ctx) {
 }
 
 /** The help sheet (the old Desk's ? popover): keys, sound, the tour, the glossary and Review. */
-export function DeskHelp({onTour, onReview, learn = false, onLearn = null}) {
+export function DeskHelp({onTour, onReview, learn = false, onLearn = null, cardTitles = []}) {
   const drawer = useDrawer();
   const [on, setOn] = useState(Boolean(learn));   // the sheet is drawn once; it shows its own switch's state
   return (
@@ -96,7 +102,7 @@ export function DeskHelp({onTour, onReview, learn = false, onLearn = null}) {
         <button type="button" className="ui-btn" data-testid="desk-learn" aria-pressed={on} title="Adds one plain-words explanation line to each case card"
           onClick={() => { setOn(v => !v); onLearn(); }}>{on ? 'Learn mode: ON (switch off)' : 'Learn mode: OFF (switch on)'}</button></> : null}
       <h3>Keys (no key approves or rejects)</h3>
-      <dl className={styles.keys}>{V.KEY_HELP.map(([k, v]) => <div key={k}><dt><kbd>{k}</kbd></dt><dd>{v}</dd></div>)}</dl>
+      <dl className={styles.keys}>{V.keyHelpLines(cardTitles).map(([k, v]) => <div key={k}><dt><kbd>{k}</kbd></dt><dd>{v}</dd></div>)}</dl>
       <h3>Sound, alerts/day</h3>
       <p className={styles.state}>Sound: one on / off button in the app&apos;s header (loudness = your system volume). Alerts/day: Settings.</p>
       <h3>Tour</h3>

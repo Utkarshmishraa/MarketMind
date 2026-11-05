@@ -520,6 +520,15 @@
   const KEY_HELP=Object.freeze([['j / ↓, k / ↑','next / previous row'],['Enter','into the case file'],['1 … 9',"bring the case file's card in that place into view (flash): 1 is the first card shown"],['Esc','clear the flash · back to the list · close the chart or a popover'],
     ['a','acknowledge the selected row\'s alert'],['Shift+A','acknowledge all ACTION alerts (never CRITICAL)'],['s','snooze the selected ACTION alert 15 min (never CRITICAL)'],
     ['c','copy the Kite symbol'],['f','open the chart (reference only)'],['g then 1-3','jump to a section: 1 Ready - verified, 2 Being tested on paper, 3 Done today'],['?','this sheet']]);
+  // T-2852 (live 5 Nov: the sheet said only "1 … 9 the card in that place"): the help names the open case file's cards,
+  // one key each, in the order shown (the same cards the keys flash); with no case open it says to select a row first.
+  // cardTitles: the case's card titles in display order. -> the sheet's lines (KEY_HELP with the card keys in words).
+  function keyHelpLines(cardTitles){
+    const titles=(cardTitles||[]).map(t=>String(t||'').trim()).filter(Boolean).slice(0,9);
+    const cards=titles.length?titles.map((t,i)=>[String(i+1),`bring the ${t} card into view (flash)`])
+      :[['1 … 9','with a row selected, bring its case file’s cards into view (flash) in the order shown: select a row first to see their names here']];
+    return KEY_HELP.flatMap(line=>(/^1 … \d$/.test(line[0])?cards:[line]));
+  }
   const SNOOZE_KEY_MIN=15;
   const typingIn=t=>Boolean(t&&(/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName||'')||t.isContentEditable));
   function deskKeyOf(k,gPending){
@@ -607,5 +616,5 @@
   }
   return Object.freeze({ticketOf,factCards,wordCount,phraseCut,caseHead,kindLabel,WARN_RANK,levelsCardOf,CARD_ORDER,CARD_NAMES,
     chartSourceOf,chartLevelsOf,chartLevelList,chartStatus,CHART_TFS,chartDefaultTf,chartRequest,testBanner,monitorDownLine,capLineOf,looseTagOf,looseAckRow,alertLineOf,displayMarks,PHONE_TABS,phoneTabOf,phoneTabCounts,
-    KEY_HELP,SNOOZE_KEY_MIN,typingIn,deskKeyOf,ackTargetOf,snoozeTargetOf,ackAllTargets,laneOfKey,BOOT_HOLD_MAX_MS,bootPhase,BELOW_LANES,belowText,DECIDE_NOTE,stateLines,lossLine,alertLoadLine,entriesLine});
+    KEY_HELP,keyHelpLines,SNOOZE_KEY_MIN,typingIn,deskKeyOf,ackTargetOf,snoozeTargetOf,ackAllTargets,laneOfKey,BOOT_HOLD_MAX_MS,bootPhase,BELOW_LANES,belowText,DECIDE_NOTE,stateLines,lossLine,alertLoadLine,entriesLine});
 });

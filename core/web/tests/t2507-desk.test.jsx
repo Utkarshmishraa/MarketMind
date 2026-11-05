@@ -243,6 +243,18 @@ describe('B2: no My trades lane on the Desk', () => {
     expect(V.KEY_HELP.find(([k]) => /^1 … \d$/.test(k))).toEqual(['1 … 9', "bring the case file's card in that place into view (flash): 1 is the first card shown"]);
     expect(V.KEY_HELP.some(([, v]) => /\bstep\b/.test(v))).toBe(false);
   });
+  // T-2852 (live 5 Nov: the sheet listed only a generic "1 … 9"): the help names the open case's cards, one key each, in
+  // the order shown; with no case open it says to select a row. Old code: no keyHelpLines, the sheet read KEY_HELP.
+  it('the help sheet names the open case file\'s cards by key', () => {
+    const lines = V.keyHelpLines(['Decision', 'Money needed per lot', 'Levels']);
+    expect(lines.filter(([k]) => /^\d$/.test(k))).toEqual([['1', 'bring the Decision card into view (flash)'],
+      ['2', 'bring the Money needed per lot card into view (flash)'], ['3', 'bring the Levels card into view (flash)']]);
+    expect(lines.some(([k]) => k.startsWith('1 …'))).toBe(false);
+    expect(lines.map(([k]) => k)).toContain('g then 1-3');
+    expect(V.keyHelpLines(Array.from({length: 12}, (_, i) => `C${i}`)).filter(([k]) => /^\d$/.test(k))).toHaveLength(9);
+    const none = V.keyHelpLines([]);
+    expect(none.find(([k]) => k === '1 … 9')[1]).toMatch(/select a row first/);
+  });
   it('an alert on your trade stays CRITICAL and opens that trade on Trades, never a Desk copy', () => {
     expect(withTrade.critical.map(c => c.group.latest.event_id)).toEqual(['stop-P9']);
     const hit = M.focusTarget(withTrade, 'stop-P9', () => false);
