@@ -486,29 +486,6 @@ def _ledger_rows(ledger, session: str) -> tuple[dict[str, dict] | None, str | No
     return rows, built_at
 
 
-def _bar_source_inputs(names: tuple[str, ...], session: date, config: dict, root: Path) -> list[Path]:
-    """Every file and folder backtest.core.recorded.session_sources reads for ``names`` on ``session``: per series the
-    other replay caches, the backtest's legacy file and its yearly-partition folder (written by an atomic replace, so the
-    folder's mtime moves), the evening 15-minute tail, and the recorder's day folder. A superset is safe (a change
-    anywhere only rebuilds); a missing path counts as its own state, so a file that appears later rebuilds too."""
-    from backtest.core import file_name
-    from backtest.core.data import Cache, nse_symbol
-    from backtest.core.recorded import LIVE_DIRS
-    cache = Cache(root, config)
-    live = root / LIVE_DIRS["bars_1m_live"]
-    paths: list[Path] = [live]
-    pattern = cache.fill.get("stock_15minute")
-    for name in names:
-        symbol = nse_symbol(name, config)
-        for kind in ("5minute", "minute"):
-            paths += [*cache.existing_paths(kind, symbol), cache.own / kind / f"{file_name(symbol)}.json",
-                      cache.partition_dir(kind, symbol)]
-        if pattern:
-            paths.append(cache.root / str(pattern).format(symbol=symbol, file=file_name(symbol)))
-        paths.append(live / f"symbol={file_name(symbol)}" / f"date={session.isoformat()}")
-    return paths
-
-
 def bar_sources(symbols: list, session: date) -> dict:
     """recorded.session_sources of the session's underlyings, built once per state of the files it reads.
     5 Nov (slow list: Paper page 9.1 s, Day review 8.0 s; live probe 8.7 s cold, 27 ms kept, the session outcomes
@@ -523,7 +500,7 @@ def bar_sources(symbols: list, session: date) -> dict:
     if root is None or not root.is_dir():
         return recorded.session_sources(list(names), session, config)
     return memo_by_stat(("day_review_bar_sources", str(root), session.isoformat(), names),
-                        _bar_source_inputs(names, session, config, root),
+                        recorded.session_source_inputs(names, session, config, root),
                         lambda: recorded.session_sources(list(names), session, config))
 
 

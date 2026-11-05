@@ -66,6 +66,27 @@ def session_source(cache: Cache, symbol: str, session: date, recorded: set[str])
     return RECORDED_LIVE if file_name(symbol) in recorded else MISSING   # the recorder's partition name (sandbox/ports)
 
 
+def session_source_inputs(names, session: date, config: dict, root: Path) -> list[Path]:
+    """Every file and folder ``session_sources`` reads for ``names`` on ``session`` (T-2918: next to the reader it
+    describes, one owner; ideas.day_review keys its memo on their state): per series the other replay caches, the
+    backtest's legacy file and its yearly-partition folder (written by an atomic replace, so the folder's mtime moves),
+    the evening 15-minute tail, and the recorder's day folder. A superset is safe (a change anywhere only rebuilds); a
+    missing path counts as its own state, so a file that appears later rebuilds too."""
+    cache = Cache(root, config)
+    live = root / LIVE_DIRS["bars_1m_live"]
+    paths: list[Path] = [live]
+    pattern = cache.fill.get("stock_15minute")
+    for name in names:
+        symbol = nse_symbol(name, config)
+        for kind in ("5minute", "minute"):
+            paths += [*cache.existing_paths(kind, symbol), cache.own / kind / f"{file_name(symbol)}.json",
+                      cache.partition_dir(kind, symbol)]
+        if pattern:
+            paths.append(cache.root / str(pattern).format(symbol=symbol, file=file_name(symbol)))
+        paths.append(live / f"symbol={file_name(symbol)}" / f"date={session.isoformat()}")
+    return paths
+
+
 def session_sources(underlyings: list[str], session: date, config: dict | None = None) -> dict:
     """Per underlying of a reviewed session: the bar source and its words. UNAVAILABLE when no data root exists."""
     config = config if config is not None else load_config()
