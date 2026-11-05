@@ -520,19 +520,45 @@ def _type_words(t: dict) -> str:
     return f"{t['family'].replace('_', ' ').lower().capitalize()} {t['side']} {t.get('kind') or ''}".strip()
 
 
-def build_report(*, session: str, mat: dict, backtest: dict, proof: Callable[[tuple], str | None] | None,
+def _readiness(proof: Callable[[tuple], dict] | None, family: str, side: str, kind: str) -> dict:
+    """The type's readiness words from card_readiness.type_proof (T-2878: the one verdict; never judged here)."""
+    verdict = proof((family, side, kind)) if proof else None
+    if verdict is None:
+        return {"readiness": "WATCH ONLY", "readiness_reason": "proof rule unreadable"}
+    return {"readiness": "PROVEN (ready to take)" if verdict["proven"] else "WATCH ONLY",
+            "readiness_reason": verdict["why"]}
+
+
+def _ready_line(status: list[dict]) -> str:
+    return (f"{len(status)} idea types on paper; {sum(1 for s in status if s['readiness'].startswith('PROVEN'))} proven "
+            "(ready to take), the rest watch only.")
+
+
+def with_current_proof(report: dict | None, proof: Callable[[tuple], dict] | None) -> dict | None:
+    """T-2878: a stored morning report read with TODAY's proof verdict (card_readiness.type_proof over the current
+    paper ledger and backtest), so the report never says PROVEN while the Desk says watch only. Read only."""
+    if not isinstance(report, dict) or not isinstance(report.get("status"), list):
+        return report
+    out = dict(report)
+    for name in ("status", "best", "weak"):
+        out[name] = [{**s, **_readiness(proof, s["family"], s["side"], s["kind"])} for s in report.get(name) or []]
+    lines = list(report.get("lines") or [])
+    out["lines"] = [_ready_line(out["status"])] + lines[1:]
+    return out
+
+
+def build_report(*, session: str, mat: dict, backtest: dict, proof: Callable[[tuple], dict] | None,
                  daily: dict | None, search: dict | None, drift_: dict | None, candidates: list[dict]) -> dict:
     """Every line from the stored evidence; the local AI may only rephrase it (``ai_text`` stays None here)."""
     bt = {(f["family"], f["side"]): f for f in backtest.get("families") or []}
     status = []
     for t in mat.get("by_type") or []:
         f = bt.get((t["family"], t["side"])) or {}
-        unproven = proof((t["family"], t["side"], t["kind"])) if proof else "proof rule unreadable"
         status.append({"family": t["family"], "side": t["side"], "kind": t["kind"], "closed": t["closed"],
                        "expectancy_r": t["expectancy_r"], "expectancy_r_ci": t["expectancy_r_ci"],
                        "win_rate": t["win_rate"], "sample": t["sample"],
-                       "readiness": "PROVEN (ready to take)" if unproven is None else "WATCH ONLY",
-                       "readiness_reason": unproven, "certification": f.get("certification") or "NO_BACKTEST",
+                       **_readiness(proof, t["family"], t["side"], t["kind"]),
+                       "certification": f.get("certification") or "NO_BACKTEST",
                        "backtest_expectancy_rs": f.get("expectancy_rs")})
     judged = [s for s in status if s["expectancy_r"] is not None]
     best = sorted((s for s in judged if s["expectancy_r"] > 0), key=lambda s: -s["expectancy_r"])[:3]
@@ -546,8 +572,7 @@ def build_report(*, session: str, mat: dict, backtest: dict, proof: Callable[[tu
     false_conf = [r for r in inc if r["verdict"] == "no added value"]
     regimes = [r for r in mat.get("by_regime") or [] if r.get("expectancy_r") is not None]
     experiments = (search or {}).get("families") or []
-    lines = [f"{len(status)} idea types on paper; {sum(1 for s in status if s['readiness'].startswith('PROVEN'))} proven "
-             "(ready to take), the rest watch only."]
+    lines = [_ready_line(status)]
     if best:
         lines.append("Best: " + "; ".join(f"{_type_words(s)} {s['expectancy_r']:+.2f} R per idea ({s['closed']})" for s in best) + ".")
     if weak:
@@ -638,8 +663,9 @@ def run_night(ledger: PaperLedger, session: str, *, search: Callable[[list[dict]
     return body
 
 
-def _proof_rule(ledger: PaperLedger):
-    """T-2688's one readiness rule (ideas/ideas/card_readiness.unproven) over the paper ledger's type records."""
+def proof_rule(ledger: PaperLedger, families: list[dict] | None):
+    """T-2878's one proof verdict (ideas/ideas/card_readiness.type_proof) over the paper ledger's type records and
+    ``families`` (the backtest family rows; None = unreadable: nothing is proven). None when the rule is unreadable."""
     try:
         from ideas.ideas import card_readiness
         from ideas.ideas.params import load_params
@@ -648,7 +674,13 @@ def _proof_rule(ledger: PaperLedger):
     except Exception as exc:  # noqa: BLE001 - the report says the rule is unreadable, never "proven"
         _log.warning("research_loop_proof_unreadable error=%s", type(exc).__name__)
         return None
-    return lambda key: card_readiness.unproven(key, records, cfg)
+    return lambda key: card_readiness.type_proof(key, records, families, cfg)
+
+
+def current_proof(ledger: PaperLedger):
+    """The proof verdict at read time: the backtest rows the page route kept (type_lifecycle.kept_families)."""
+    from ideas.ideas.type_lifecycle import kept_families
+    return proof_rule(ledger, kept_families())
 
 
 # ── owner decisions: versioned config rows in the ideas store (ui_prefs) ───────────────────────────────────────────
@@ -835,7 +867,8 @@ def view(repo, ledger: PaperLedger, cfg: dict | None = None) -> dict:
         return {**base, "status": "UNAVAILABLE", "reason": "the research loop has not run yet (nightly job research_loop)",
                 "candidates": [], "configs": in_force}
     return {**base, "status": "OK", "session": latest["session"], "built_at": latest.get("built_at"),
-            "steps": latest.get("steps"), "report": latest.get("report"), "drift": latest.get("drift"),
+            "steps": latest.get("steps"), "report": with_current_proof(latest.get("report"), current_proof(ledger)),
+            "drift": latest.get("drift"),
             "search": {k: (latest.get("search") or {}).get(k) for k in ("families", "budget", "mode")},
             "candidates": candidates, "configs": in_force}
 
@@ -950,7 +983,10 @@ def main(argv=None) -> int:
         matrix = matrix_runner(session, ledger.database_path.parent / "research_loop" / "matrix",
                                trades if trades is not None and trades.is_file() else None, args.matrix_minutes,
                                trial_ledger.ledger_path(Path(root)))
-    body = run_night(ledger, session, search=search, proof=_proof_rule(ledger), matrix=matrix)
+    from ideas import performance
+    bt = performance.backtest_families(None)   # the same backtest rows the report reads (one page read, kept)
+    body = run_night(ledger, session, search=search, matrix=matrix,
+                     proof=proof_rule(ledger, bt["families"] if bt.get("status") == "OK" else None))
     failed = [s["name"] for s in body["steps"] if s["state"] == "FAILED"]
     fams = (body.get("search") or {}).get("families") or []
     slices = (body.get("matrix") or {}).get("timeframes") or []

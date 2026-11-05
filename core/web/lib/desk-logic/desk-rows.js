@@ -50,7 +50,7 @@
     // only (the server's TAKE: the idea type proven on paper per T-2688 AND every live check passes); everything else is
     // one folded line "Being tested on paper", read-only, each idea with its one-line reason (the paper ledger follows
     // every idea; nothing to approve).
-    {id: 'decide', title: 'Ready - verified', empty: `${NOTHING_READY} An idea shows here only when its type is proven on paper and every live check passes.`},
+    {id: 'decide', title: 'Ready - verified', empty: `${NOTHING_READY} An idea shows here only when its type is proven (paper record and backtest) and every live check passes.`},
     {id: 'watch', title: 'Being tested on paper', empty: 'No idea is being tested on paper now.'},
     {id: 'done', title: 'Done today', empty: 'No idea has ended today.', footer: true},
   ]);

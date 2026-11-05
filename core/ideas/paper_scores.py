@@ -133,17 +133,20 @@ def proof_provenance(row: dict):
 
 
 def type_records(rows: list[dict]) -> dict[tuple[str, str, str], dict]:
-    """T-2688: {(family, side, kind): {n, mean_net_rupees}} over the LIVE priced rows of the ledger: n priced paper
-    ideas and their mean net rupees per lot after costs (the ledger's own net_rupees_1_lot; no outcome recomputed).
-    T-2642 Part 8: only a LIVE-DATA PAPER OUTCOME counts as proof; a MODELLED row (an option filled without a recorded
-    quote), a replay or a test row never does."""
+    """T-2688: {(family, side, kind): {n, mean_net_rupees, mean_net_r}} over the LIVE priced rows of the ledger: n
+    priced paper ideas, their mean net rupees per lot after costs (the ledger's own net_rupees_1_lot) and, on the SAME
+    rows, their mean net R after costs (the ledger's net_r; T-2878: the owner's proof rule needs both positive). No
+    outcome is recomputed. T-2642 Part 8: only a LIVE-DATA PAPER OUTCOME counts as proof; a MODELLED row (an option
+    filled without a recorded quote), a replay or a test row never does."""
     from shared.contracts.provenance import counts_as_paper_proof
-    groups: dict[tuple[str, str, str], list[float]] = {}
+    groups: dict[tuple[str, str, str], list[tuple[float, float]]] = {}
     for r in priced_rows([r for r in rows if r["provenance"] == LIVE and counts_as_paper_proof(proof_provenance(r))]):
         if r.get("net_rupees_1_lot") is None:
             continue
-        groups.setdefault(type_key(r.get("family"), r.get("side"), r.get("kind")), []).append(float(r["net_rupees_1_lot"]))
-    return {key: {"n": len(nets), "mean_net_rupees": round(sum(nets) / len(nets), 2)} for key, nets in groups.items()}
+        groups.setdefault(type_key(r.get("family"), r.get("side"), r.get("kind")), []).append(
+            (float(r["net_rupees_1_lot"]), float(r["net_r"])))
+    return {key: {"n": len(pairs), "mean_net_rupees": round(sum(p[0] for p in pairs) / len(pairs), 2),
+                  "mean_net_r": round(sum(p[1] for p in pairs) / len(pairs), 4)} for key, pairs in groups.items()}
 
 
 _TYPE_CACHE: dict = {}
