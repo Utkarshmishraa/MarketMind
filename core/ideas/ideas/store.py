@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
+import threading
 from contextlib import contextmanager
 from dataclasses import asdict, fields, replace
 from datetime import date, datetime, timedelta, timezone
@@ -212,6 +213,30 @@ def rederived_mark(event_at: datetime, version: tuple[str, str], live_since: str
 # Event-detail keys dropped from non-first events in the compact list view (the full record stays one call away).
 _COMPACT_DROP = {"backtest_gate", "backtest_hold", "evidence", "reasons"}
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
+# T-2940 / T-2925 (5 Nov: the Desk list p95 745 ms, its build's `rows` step 300 ms alone off-market and 600 ms with
+# events=full; the monitor reads today's ideas the same way): every compact read decoded every event of every idea
+# (~5 MB of detail JSON for the Desk's 400 ideas) to drop most of it again, although an idea's events are append-only.
+# Compact reads keep each idea's compact events with the stamp of its stored events (count, newest rowid, the void
+# and provenance stamps that an UPDATE may set); an idea whose stamp moved is decoded again. Bounded (technical).
+EVENTS_MEMO_MAX = 4000
+
+
+def _compact(events: list[dict]) -> list[dict]:
+    """The compact list view of one idea's events: no message except on the last event, no heavy detail keys after
+    the first (new dicts; ``events`` is not changed)."""
+    last, out = len(events) - 1, []
+    for index, event in enumerate(events):
+        item = {k: v for k, v in event.items() if k != "message" or index == last}
+        if index:
+            item["detail"] = {k: v for k, v in event["detail"].items() if k not in _COMPACT_DROP}
+        out.append(item)
+    return out
+
+
+def _reentry_fact(events: list[dict]) -> dict | None:
+    """T-1351: the re-entry fact stamped on the idea's first entry event (read from the full events)."""
+    return next(((e["detail"].get("evidence") or {}).get(REENTRY_KEY) for e in events
+                 if isinstance((e["detail"].get("evidence") or {}).get(REENTRY_KEY), dict)), None)
 
 
 def second_lifecycle_start(events: list[tuple[str, str, bool]]) -> int | None:
@@ -385,6 +410,9 @@ class IdeaStore:
     def __init__(self, database_path: Path, mode: str) -> None:
         self.database_path, self.mode = Path(database_path), mode
         self._schema = SchemaCache()   # T-2300: tables / columns, re-read when the schema version moves
+        # T-2940: idea_id -> (stamp of its stored events, compact events, re-entry fact); EVENTS_MEMO_MAX ideas
+        self._events_memo: dict[str, tuple] = {}
+        self._events_memo_lock = threading.Lock()
         self.inbox = Inbox(self.database_path, test=mode == "REPLAY")
         # T-229: () -> (catalogue rows | None, loaded_at | None) from the cached Kite instrument list (never a fetch).
         self.catalogue_source = None
@@ -2255,6 +2283,24 @@ class IdeaStore:
                 (session, *families)).fetchall()
         return {r["idea_id"]: datetime.fromisoformat(r["approached"]) if r["approached"] else None for r in rows}
 
+    def _event_stamps(self, conn, idea_ids: list[str], voidable: bool, columns: set) -> dict[str, tuple]:
+        """T-2940: {idea_id: stamp of its non-void stored events} in one step (no detail decoded): the count, the newest
+        rowid (an append or a replace moves it) and the lengths of the columns an UPDATE may set later."""
+        extra = [c for c in (*PROVENANCE_COLUMNS, REDERIVED_COLUMN) if c in columns]
+        inner = (f"SELECT json_array(idea_id, count(*), max(rowid){''.join(f', total(length({c}))' for c in extra)})"
+                 f" AS s FROM idea_events WHERE idea_id IN ({','.join('?' * len(idea_ids))})"
+                 + (" AND void_reason IS NULL" if voidable else "") + " GROUP BY idea_id")
+        # one sqlite3 step for the whole chunk (T-2300: a GIL hand-off per row made reads slow beside busy threads)
+        found = json.loads(conn.execute(f"SELECT json_group_array(json(s)) FROM ({inner})", idea_ids).fetchone()[0])
+        return {row[0]: tuple(row[1:]) for row in found}
+
+    def _remember_events(self, idea_id: str, stamp, compact_events: list[dict], reentry) -> None:
+        with self._events_memo_lock:
+            self._events_memo.pop(idea_id, None)
+            self._events_memo[idea_id] = (stamp, compact_events, reentry)
+            while len(self._events_memo) > EVENTS_MEMO_MAX:   # the idea kept longest ago goes first
+                self._events_memo.pop(next(iter(self._events_memo)))
+
     def ideas(self, status: str | None = None, limit: int = 200, session: str | None = None,
               include_void: bool = False, offset: int = 0, events: str = "full",
               idea_id: str | None = None, idea_ids: list[str] | None = None,
@@ -2328,13 +2374,24 @@ class IdeaStore:
             for idea in ideas:
                 idea["events"] = []
             ids = sorted(by_id)
+            # T-2940 / T-2925: compact reads (the Desk list, the monitor's today ideas) keep each idea's compact events
+            memo_mode = events == "compact" and not include_void
+            memo_hits: dict[str, tuple] = {}
             for start in range(0, len(ids), 500):
                 chunk = ids[start:start + 500]
                 marks = ",".join("?" * len(chunk))
                 if events != "none":
-                    for e in rows_at_once(conn, "idea_events", event_columns, order="idea_id, at, rowid", params=chunk,
-                                          where=f"idea_id IN ({marks})"
-                                          + ("" if include_void or not voidable else " AND void_reason IS NULL")):
+                    fetch = chunk
+                    if memo_mode:
+                        stamps = self._event_stamps(conn, chunk, voidable, columns)
+                        kept = {i: hit for i in chunk if (hit := self._events_memo.get(i)) is not None
+                                and hit[0] == stamps.get(i)}   # taken now: another read may evict meanwhile
+                        fetch = [i for i in chunk if i not in kept]
+                    fetch_marks = ",".join("?" * len(fetch))
+                    for e in (rows_at_once(conn, "idea_events", event_columns, order="idea_id, at, rowid", params=fetch,
+                                           where=f"idea_id IN ({fetch_marks})"
+                                           + ("" if include_void or not voidable else " AND void_reason IS NULL"))
+                              if fetch else []):
                         item = {"event_id": e["event_id"], "type": e["type"], "at": e["at"], "price": e["price"],
                                 "detail": json.loads(e["detail_json"]), "message": e["message"]}
                         if stamped:
@@ -2349,6 +2406,14 @@ class IdeaStore:
                         if REDERIVED_COLUMN in columns and e[REDERIVED_COLUMN]:   # T-1729
                             item[REDERIVED_COLUMN] = json.loads(e[REDERIVED_COLUMN])
                         by_id[e["idea_id"]]["events"].append(item)
+                    if memo_mode:
+                        for idea_id in fetch:   # built now: kept compact with the stamp they were read at
+                            full = by_id[idea_id]["events"]
+                            kept[idea_id] = (stamps.get(idea_id), _compact(full), _reentry_fact(full))
+                            self._remember_events(idea_id, *kept[idea_id])
+                        for idea_id in chunk:   # a fresh copy for the caller (it may trim or pop keys)
+                            memo_hits[idea_id] = hit = kept[idea_id]
+                            by_id[idea_id]["events"] = [{**e, "detail": dict(e["detail"])} for e in hit[1]]
                 if "idea_annotations" in tables:
                     for a in rows_at_once(conn, "idea_annotations", ["idea_id", "kind", "note", "created_at"],
                                           where=f"idea_id IN ({marks})", order="annotation_id", params=chunk):
@@ -2385,18 +2450,14 @@ class IdeaStore:
                                  "other_side": c["idea_side"], "other_since": c["idea_at"],
                                  "note": older_fact(dict(c), f"{posted:%H:%M}" if posted else None)})
         for idea in ideas:   # T-1351: the re-entry fact stamped on the idea's first entry event
-            fact = next(((e["detail"].get("evidence") or {}).get(REENTRY_KEY) for e in idea.get("events") or []
-                         if isinstance((e["detail"].get("evidence") or {}).get(REENTRY_KEY), dict)), None)
+            hit = memo_hits.get(idea["idea_id"])
+            fact = hit[2] if hit is not None else _reentry_fact(idea.get("events") or [])
             if fact is not None:
                 idea[REENTRY_KEY] = fact
         if events == "compact":
             for idea in ideas:
-                last = len(idea["events"]) - 1
-                for index, event in enumerate(idea["events"]):
-                    if index != last:
-                        event.pop("message", None)
-                    if index:
-                        event["detail"] = {k: v for k, v in event["detail"].items() if k not in _COMPACT_DROP}
+                if idea["idea_id"] not in memo_hits:   # kept events are compact already
+                    idea["events"] = _compact(idea["events"])
         elif events == "none":
             for idea in ideas:
                 idea.pop("events", None)
