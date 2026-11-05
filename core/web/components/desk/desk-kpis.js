@@ -20,7 +20,7 @@ export function roomTodayKpi(reads, now) {
   const room = roomToday(r.riskDay, {session: sessionToday(r.sessionDays, now)});   // T-2624: the served calendar says if today is a session
   return {id: 'room', label: 'Room today', loading: !r.riskDay && !at.riskDay && !err.riskDay, value: room.value,
     reason: room.reason, change: room.change, state: room.tone, asOf: at.riskDay || null, staleAfterS: 120,
-    source: 'GET /risk-day room_today (your own daily-loss limit; advisory, nothing is blocked)',
+    source: 'The trades service: today’s loss against your own daily loss limit (a warning only, nothing is blocked)',
     help: DESK_KPI_HELP.room, room};
 }
 

@@ -27,7 +27,7 @@ const TONE = Object.freeze({OK: 'ok', NEAR: 'act', OVER: 'crit', NO_LIMIT: 'info
  */
 export function roomToday(riskDay, {session = null} = {}) {
   const d = obj(riskDay);
-  if (!d) return {state: 'UNKNOWN', limit: null, used: null, left: null, streak: null, value: null, change: '', tone: 'info', reason: 'risk-day not readable'};
+  if (!d) return {state: 'UNKNOWN', limit: null, used: null, left: null, streak: null, value: null, change: '', tone: 'info', reason: 'the trades service did not answer with today’s loss'};
   const r = obj(d.room_today);
   if (!r || !Object.hasOwn(TONE, r.state)) {
     return {state: 'NOT_SERVED', limit: null, used: null, left: null, streak: null, value: null, change: '', tone: 'info',

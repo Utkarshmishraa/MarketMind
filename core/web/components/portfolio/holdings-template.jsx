@@ -52,20 +52,20 @@ export function holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook = null
   const count = kite ? `${k.valued.length} ${k.valued.length === 1 ? 'stock' : 'stocks'}` : '';
   return [
     {id: 'value', label: 'Holdings value', ...base, loading, value: shown(k.total), reason: why || (k.total === null && kite ? 'Kite sent no last price for any holding' : undefined),
-      change: count, help: HOLDINGS_KPI_HELP.value, source: 'Kite holdings: sum of quantity x last price',
+      change: count, help: HOLDINGS_KPI_HELP.value, source: 'Your Kite holdings: quantity times last price, added up',
       detail: <>{broker ? <p>{broker.title}: {broker.detail}</p> : null}{k.excluded ? <p>{k.excluded} holding(s) left out: Kite sent no value for them.</p> : null}</>},
     {id: 'today', label: 'Today', ...base, loading, value: shown(k.dayRs, {sign: true}) ?? (showRupees === false && isNum(k.dayPct) ? percentWords(k.dayPct) : null),
       reason: kite && k.dayPct === null ? 'Kite sent no day change for these holdings' : why || undefined,
       change: percentWords(k.dayPct), changeValue: k.dayPct ?? undefined, changeKind: 'price',
-      help: HOLDINGS_KPI_HELP.today, source: 'Kite holdings rows: dayChangePct weighted by quantity x ltp'},
+      help: HOLDINGS_KPI_HELP.today, source: 'Your Kite holdings: each one’s change today, weighted by what it is worth'},
     {id: 'pnl', label: 'Total P&L', ...base, loading, value: shown(k.pnl, {sign: true}), reason: why || (k.pnl === null && kite ? 'Kite sent no P&L for these holdings' : undefined),
       change: percentWords(k.pnlPct), changeValue: closed && k.pnl < 0 ? undefined : k.pnl ?? undefined, changeKind: 'money', numeric: k.pnl,
       state: closed && k.pnl < 0 ? 'info' : undefined,
       rules: closed && k.pnl < 0 ? [] : [{op: '<', value: 0, state: 'crit'}, {op: '>', value: 0, state: 'ok'}],
-      help: HOLDINGS_KPI_HELP.pnl, source: 'Kite holdings rows: sum(pnl)'},
+      help: HOLDINGS_KPI_HELP.pnl, source: 'Your Kite holdings: profit or loss since you bought them, added up'},
     {id: 'needs', label: 'Needs a look', ...base, loading: !kite && !kiteReason, value: kite && isNum(needsLook) ? String(needsLook) : null, unit: needsLook === 1 ? 'stock' : 'stocks',
       reason: kiteReason || undefined, change: kite ? NEEDS_A_LOOK_RULE : '', numeric: needsLook,
       rules: [{op: '>', value: 0, state: 'act'}, {op: '==', value: 0, state: 'ok'}],
-      help: HOLDINGS_KPI_HELP.needs, source: 'Kite holdings rows: day change and P&L'},
+      help: HOLDINGS_KPI_HELP.needs, source: 'Your Kite holdings: change today and profit or loss since you bought them'},
   ];
 }

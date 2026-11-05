@@ -81,7 +81,7 @@ describe('Room today reads the served room_today, every state (T-2509)', () => {
   });
   it('a body without room_today (an older server) or no body: not known, never a figure of its own', () => {
     expect(roomToday({realised_net: -4000, daily_budget: 18000})).toMatchObject({state: 'NOT_SERVED', value: null, left: null});
-    expect(roomToday(null).reason).toBe('risk-day not readable');
+    expect(roomToday(null).reason).toBe('the trades service did not answer with today’s loss');
   });
 });
 
