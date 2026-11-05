@@ -235,7 +235,10 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
         opt = dw.SIDE_OPTION[side]
         since = datetime.fromisoformat(bias["since"]) if bias.get("since") else None
         pick = lambda close: choose_staged_contract(contracts, close, opt, today, atr or 0.0, staged, True)  # noqa: E731
-        chosen = dw.contract_with_hysteresis(readings, since, pick, cfg["contract_confirm_bars"])
+        # T-2930: the chooser runs once per good reading since the side was set (up to ~75 a day, each walking the
+        # ~400 NIFTY contracts and their sessions to expiry): pure CPU, in a worker thread, not on the event loop
+        chosen = await asyncio.to_thread(dw.contract_with_hysteresis, readings, since, pick,
+                                         cfg["contract_confirm_bars"])
         if chosen is None:
             return {**base, "reason": f"the staged chooser named no {opt} contract (no 100-point strike / expiry with "
                                       f">= {staged.get('index_min_sessions_to_expiry')} trading sessions)"}
