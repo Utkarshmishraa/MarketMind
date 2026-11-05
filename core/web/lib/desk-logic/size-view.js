@@ -16,6 +16,10 @@
   const {istClock} = require('../ist-format.js');
   const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
   const lots = n => `${n} lot${n === 1 ? '' : 's'}`;
+  const price2 = v => v.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  /** T-2905: why the server has no charges, in words (its reason names a settings file). */
+  const chargesWhy = reason => (/option buying only/.test(String(reason || '')) ? 'charges are worked out for option buying only'
+    : reason ? 'the charge rates could not be read' : 'the server sent no charges');
   const NOTE = 'You pick the size; the app never suggests one.';
   const NOT_SELECTED = 'margin read for the selected idea';
   const DERIVATIVES = new Set(['NFO', 'BFO', 'MCX', 'CDS', 'BCD']);
@@ -69,6 +73,17 @@
     const risk = allIn !== null ? allIn : atStop;
     rows.push({key: 'risk', label: 'Risks to the stop', value: risk === null ? 'Not available' : `${sentenceMoney(risk)} per lot${allIn !== null ? ' with charges' : ' before charges'}`,
       tone: risk === null ? 'act' : 'crit'});
+    // T-2905 (T-373 acceptance; live 5 Nov: the card said 'with charges' but no charges figure and no break-even): the
+    // server's round trip entry -> stop of 1 lot and, for an option, the premium at which the trade nets zero after
+    // every charge (risk_budget.idea_sizing costs_per_lot, break_even_premium); nothing is computed here
+    const costs = num(s.costs_per_lot);
+    rows.push({key: 'charges', label: 'Round-trip charges', value: costs !== null ? `${sentenceMoney(costs)} per lot, in and out` : `Not available: ${chargesWhy(un.costs)}`,
+      tone: costs !== null ? '' : 'mute'});
+    if (Object.prototype.hasOwnProperty.call(s, 'break_even_premium')) {
+      const be = num(s.break_even_premium);
+      rows.push({key: 'breakeven', label: 'Break-even premium', value: be !== null ? `${price2(be)} (no gain or loss after charges)` : `Not available: ${chargesWhy(un.costs)}`,
+        tone: be !== null ? '' : 'mute'});
+    }
     if (isMargin) {
       const covers = md ? num(md.lots_that_fit_by_margin) : null;
       rows.push({key: 'covers', label: 'Margin covers', value: covers !== null ? `${lots(covers)}${cash.cash !== null ? ` (Kite cash ${sentenceMoney(cash.cash)})` : ''}` : `Not available: ${mWhy}`,
