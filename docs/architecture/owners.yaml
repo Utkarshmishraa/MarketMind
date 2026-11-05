@@ -137,7 +137,7 @@ domains:
     store: "Parquet `bars_1m`, `minute_history`"
     writers: [core/collector/, core/market_data/]
     readers: "all"
-    gap: "GAP: 4 builders (ideas ideas/pipeline, server chart cache): T-1176 (owner)"
+    gap: "fetch: one path (T-1176 DONE); 1m -> N-min maths still in 7 places (collector bars, ideas bar_source / confirmation / paper_trials, backtest data, server chart cache): T-2988"
     checks:
       - fact: kite_history   # T-1176: market_data is the ONE Kite REST history gateway
         allowed: [core/market_data/]
@@ -190,7 +190,7 @@ domains:
     store: "`engine.sqlite3`"
     writers: [core/collector/]
     readers: "ideas (copy in `engine_signals`)"
-    gap: "GAP: stored twice (ideas keeps a copy in `engine_signals`); no fix ticket yet"
+    gap: "GAP: stored twice (ideas keeps a copy in `engine_signals`: T-2837, next collector deploy); outcomes computed twice (collector signal_outcomes, read by nothing; ideas observed_signal_outcomes): T-2989"
 
   - id: ideas
     domain: "Decisions, ideas, risk and alert gates, approval inbox"
@@ -246,7 +246,7 @@ domains:
     store: "tracker SQLite"
     writers: [core/trades/]
     readers: "Desk"
-    gap: "T-1044"
+    gap: "written by ideas (idea_position_links) and trades (personal_idea_link_events, idea_match): T-1044 (blocked)"
 
   - id: research
     domain: "Strategy configs, research, certification"
