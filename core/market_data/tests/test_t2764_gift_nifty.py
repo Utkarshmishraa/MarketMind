@@ -273,6 +273,30 @@ def test_no_estimate_without_a_basis_or_after_a_roll(tmp_path):
     assert g.current_estimate(store, CFG, at(5, 8, 1))["status"] == "ROLLED"
 
 
+def test_t2910_the_index_rows_roll_check_compares_the_instrument_not_only_the_symbol(tmp_path):
+    """T-2910: the INDEX row's tradingsymbol is always 'GIFT NIFTY', so the old symbol-only check never fired for it.
+    Another instrument token under the same symbol (Kite re-mapped the row) is not like-for-like: ROLLED."""
+    store = g.GiftStore(tmp_path / "gift.sqlite3")
+    store.add_quote({"at": at(4, 15, 25).isoformat(), "target_session": "2026-11-05", "tradingsymbol": "GIFT NIFTY",
+                     "instrument_token": 291849, "expiry": "", "ltp": 23990.0})
+    store.set_basis({"session": "2026-11-04", "tradingsymbol": "GIFT NIFTY", "gift_at": at(4, 15, 25).isoformat(),
+                     "gift_ltp": 23990.0, "nifty_close": 23900.0, "basis": 90.0, "recorded_at": at(4, 15, 40).isoformat()})
+    store.add_quote({"at": at(5, 8, 0).isoformat(), "target_session": "2026-11-05", "tradingsymbol": "GIFT NIFTY",
+                     "instrument_token": 291849, "expiry": "", "ltp": 24100.0})
+    assert g.current_estimate(store, CFG, at(5, 8, 1))["status"] == "OK"          # the same instrument: an estimate
+    store.add_quote({"at": at(5, 8, 30).isoformat(), "target_session": "2026-11-05", "tradingsymbol": "GIFT NIFTY",
+                     "instrument_token": 777001, "expiry": "", "ltp": 24120.0})
+    est = g.current_estimate(store, CFG, at(5, 8, 31))
+    assert est["status"] == "ROLLED" and "token 291849 -> 777001" in est["reason"]
+    # the near-close basis (no basis row) carries the instrument of the quote it came from
+    store2 = g.GiftStore(tmp_path / "g2.sqlite3")
+    store2.add_quote({"at": at(4, 15, 25).isoformat(), "target_session": "2026-11-05", "tradingsymbol": "GIFT NIFTY",
+                      "instrument_token": 291849, "expiry": "", "ltp": 23990.0})
+    store2.add_quote({"at": at(5, 8, 30).isoformat(), "target_session": "2026-11-05", "tradingsymbol": "GIFT NIFTY",
+                      "instrument_token": 777001, "expiry": "", "ltp": 24120.0})
+    assert g.current_estimate(store2, CFG, at(5, 8, 31), nifty_last=NIFTY_LAST)["status"] == "ROLLED"
+
+
 def test_gift_rides_the_indices_answer_live(tmp_path, monkeypatch):
     """The strip's ONE index poll (/api/market/indices) carries GIFT NIFTY's live value from the index row, off-market
     too (00:30 IST here is outside NSE hours; GIFT trades), next to the NIFTY rows."""

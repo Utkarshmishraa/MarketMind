@@ -321,6 +321,15 @@ class GiftStore:
             return [dict(r) for r in conn.execute("SELECT * FROM gift_quotes WHERE at >= ? AND at <= ? ORDER BY at",
                                                   (start.isoformat(), end.isoformat()))]
 
+    def quote_at(self, at: str | None) -> dict | None:
+        """The stored quote taken at ``at`` (a basis row's gift_at), or None."""
+        if not at:
+            return None
+        with self._conn() as conn:
+            self._schema(conn)
+            row = conn.execute("SELECT * FROM gift_quotes WHERE at = ?", (at,)).fetchone()
+        return dict(row) if row else None
+
     def latest(self, target: date | None = None, before: datetime | None = None,
                since: datetime | None = None) -> dict | None:
         q, args = "SELECT * FROM gift_quotes WHERE 1=1", []
@@ -520,10 +529,30 @@ def near_close_basis(store: "GiftStore", cfg: dict, now: datetime, previous: dat
     gift_close = _num(ref.get("gift_ltp"))
     if not plausible_close(gift_close, nifty_close, cfg):
         return None
-    latest = store.latest()
-    return {"session": previous.isoformat(), "tradingsymbol": (latest or {}).get("tradingsymbol") or "GIFT NIFTY",
-            "gift_at": ref.get("gift_at"), "gift_ltp": gift_close, "nifty_close": nifty_close,
-            "basis": round(gift_close - nifty_close, 2), "basis_source": NEAR_CLOSE_BASIS}
+    return {"session": previous.isoformat(), "tradingsymbol": ref.get("tradingsymbol"),
+            "instrument_token": ref.get("instrument_token"), "gift_at": ref.get("gift_at"), "gift_ltp": gift_close,
+            "nifty_close": nifty_close, "basis": round(gift_close - nifty_close, 2), "basis_source": NEAR_CLOSE_BASIS}
+
+
+def rolled_since(store: GiftStore, basis: dict, quote: dict) -> str | None:
+    """Why the quote is not like-for-like with the basis, or None. T-2910 (5 Nov 2026): Kite's GIFT NIFTY INDEX row
+    (the contract read first; the 5 Nov NSEIX dump holds only it, token 291849, no futures) keeps the tradingsymbol
+    'GIFT NIFTY' for ever, so a symbol compare alone never fires for it. The check is the instrument itself: another
+    tradingsymbol (the near-month FUT fallback: a roll to the next expiry) or another instrument_token (Kite re-mapped
+    the row: the forum-reported MCXSILVDEX answer, or a re-listed index). A roll inside the index row (its value moving
+    to the next futures expiry) is invisible in both; it is measured as a basis jump by the GIFT gap study (T-2908)
+    from history, never guessed here."""
+    if basis.get("tradingsymbol") and basis["tradingsymbol"] != quote["tradingsymbol"]:
+        return (f"GIFT contract rolled ({basis['tradingsymbol']} -> {quote['tradingsymbol']}) since the basis: "
+                "no like-for-like estimate")
+    token = basis.get("instrument_token")
+    if token is None:
+        token = (store.quote_at(basis.get("gift_at")) or {}).get("instrument_token")
+    now_token = quote.get("instrument_token")
+    if token is not None and now_token is not None and int(token) != int(now_token):
+        return (f"GIFT instrument changed (token {int(token)} -> {int(now_token)}) since the basis: "
+                "no like-for-like estimate")
+    return None
 
 
 def estimate_at(store: GiftStore, target: date, before: datetime | None, schedule=None,
@@ -542,9 +571,9 @@ def estimate_at(store: GiftStore, target: date, before: datetime | None, schedul
         basis = fallback
     if basis is None:
         return {"status": "NO_BASIS", "reason": f"no GIFT price at the {previous.isoformat()} NSE close (basis unknown)"}
-    if basis["tradingsymbol"] != quote["tradingsymbol"]:
-        return {"status": "ROLLED", "reason": f"GIFT contract rolled ({basis['tradingsymbol']} -> "
-                                              f"{quote['tradingsymbol']}) since the basis: no like-for-like estimate"}
+    rolled = rolled_since(store, basis, quote)
+    if rolled:
+        return {"status": "ROLLED", "reason": rolled}
     at = datetime.fromisoformat(quote["at"])
     if max_age is not None and before is not None and before - at > max_age:
         return {"status": "STALE", "reason": f"last GIFT NIFTY quote {at:%H:%M} IST is too old", "gift_at": quote["at"]}
@@ -602,13 +631,16 @@ def close_reference(store: GiftStore, cfg: dict, now: datetime, schedule=None) -
         return None
     basis = store.basis(session)
     if basis is not None:
-        return {"session": session.isoformat(), "gift_at": basis["gift_at"], "gift_ltp": basis["gift_ltp"]}
+        quote = store.quote_at(basis["gift_at"]) or {}
+        return {"session": session.isoformat(), "gift_at": basis["gift_at"], "gift_ltp": basis["gift_ltp"],
+                "tradingsymbol": basis["tradingsymbol"], "instrument_token": quote.get("instrument_token")}
     span = timedelta(minutes=float(cfg["basis"]["max_minutes_from_close"]))
     near = store.quotes_between(close - span, close + span)
     if not near:
         return None
     best = min(near, key=lambda r: abs(datetime.fromisoformat(r["at"]) - close))
-    return {"session": session.isoformat(), "gift_at": best["at"], "gift_ltp": best["ltp"]}
+    return {"session": session.isoformat(), "gift_at": best["at"], "gift_ltp": best["ltp"],
+            "tradingsymbol": best["tradingsymbol"], "instrument_token": best.get("instrument_token")}
 
 
 NO_CLOSE_READ = "no GIFT NIFTY read at the last NSE close: change not known"
@@ -702,5 +734,5 @@ def status_view(store: GiftStore, cfg: dict, now: datetime, last: Recording | No
 
 
 __all__ = ["NEAR_CLOSE_BASIS", "NO_CLOSE_READ", "RECORDED_BASIS", "near_close_basis", "plausible_close", "GiftLive", "GiftMismatch", "GiftStore", "NOT_LOGGED_IN", "close_reference", "live_view", "Recording", "STARTUP", "current_estimate", "estimate_at",
-           "estimate_cutoff", "implied_open", "line_text", "load_config", "preopen_start", "record", "resolve_contract", "score", "status_view",
+           "estimate_cutoff", "implied_open", "line_text", "load_config", "preopen_start", "record", "resolve_contract", "rolled_since", "score", "status_view",
            "store_path", "summarise", "take_basis", "take_score", "target_session", "validate_quote"]
