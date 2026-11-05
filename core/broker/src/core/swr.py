@@ -108,6 +108,21 @@ class SWRCache(Generic[V]):
             with self._lock:
                 self._refreshing.discard(key)
 
+    def warm(self, key: Hashable = None, spawn: Callable[[Callable[[], None]], None] | None = None) -> bool:
+        """T-2738: start ONE background load for ``key`` when nothing is held for it yet (a service start), so the first
+        reader is served at once instead of waiting for every slow input. False when held or already loading."""
+        with self._lock:
+            start = key not in self._entries and key not in self._refreshing
+            if start:
+                self._refreshing.add(key)
+        if start:
+            run = (lambda: self._refresh(key))
+            if spawn is None:
+                threading.Thread(target=run, name=f"swr-{self.name}-warm", daemon=True).start()
+            else:
+                spawn(run)
+        return start
+
     def get(self, key: Hashable = None) -> Entry[V]:
         """The entry to serve for ``key`` (see the module doc)."""
         with self._lock:

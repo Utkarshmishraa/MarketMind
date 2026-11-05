@@ -134,7 +134,8 @@ def test_unconfigured_is_503_fixed_code(monkeypatch):
     assert response.status_code == 503 and response.json() == {"detail": "KITE_NOT_CONFIGURED"}
 
 
-def test_cache_one_upstream_call_per_ten_seconds():
+def test_cache_one_upstream_call_per_ten_seconds(monkeypatch):
+    monkeypatch.setattr(ms, "_spawn", lambda fn: fn())   # the background refresh, run in place
     calls, clock = [], [1000.0]
     client = kite(calls=calls)
     first = ms.margins(client, now=lambda: clock[0])
@@ -144,6 +145,50 @@ def test_cache_one_upstream_call_per_ten_seconds():
     clock[0] += 0.2   # 10.1 s after the read
     ms.margins(client, now=lambda: clock[0])
     assert len(calls) == 2
+
+
+# ── T-2843 (live 5 Nov 09:17: /kite/margins 514 ms p95 against 500 ms: every read after 10 s waited for Kite) ──────────
+def test_t2843_an_answer_past_ten_seconds_is_served_at_once_while_one_background_read_replaces_it(monkeypatch):
+    """Old: the read 10.1 s after the last answer called Kite while the caller waited."""
+    monkeypatch.setattr(ms, "_stale_seconds", lambda: ms.STALE_SECONDS)   # in the watched hours
+    started, calls, clock = [], [], [1000.0]
+    monkeypatch.setattr(ms, "_spawn", started.append)
+    client = kite(calls=calls)
+    first = ms.margins(client, now=lambda: clock[0])
+    clock[0] += 30
+    served = [ms.margins(client, now=lambda: clock[0]) for _ in range(3)]
+    assert len(calls) == 1 and all(s == first for s in served)   # no wait on Kite; fetched_at labels its age
+    assert len(started) == 1                                     # ONE refresh, not one per reader
+    started[0]()
+    assert len(calls) == 2
+    assert ms.margins(client, now=lambda: clock[0])["fetched_at"] >= first["fetched_at"]
+    assert len(started) == 1 and len(calls) == 2                 # fresh again: no refresh, no Kite call
+
+
+def test_t2843_in_the_watched_hours_an_answer_older_than_the_stale_window_waits_for_kite(monkeypatch):
+    monkeypatch.setattr(ms, "_stale_seconds", lambda: ms.STALE_SECONDS)
+    started, calls, clock = [], [], [0.0]
+    monkeypatch.setattr(ms, "_spawn", started.append)
+    client = kite(calls=calls)
+    ms.margins(client, now=lambda: clock[0])
+    clock[0] += ms.STALE_SECONDS + 1
+    ms.margins(client, now=lambda: clock[0])
+    assert len(calls) == 2 and started == []
+
+
+def test_t2843_a_failed_refresh_is_said_on_the_next_read_and_a_failure_is_never_served_as_held(monkeypatch):
+    monkeypatch.setattr(ms, "_stale_seconds", lambda: float("inf"))   # off-market: no age limit
+    started, clock = [], [0.0]
+    monkeypatch.setattr(ms, "_spawn", started.append)
+    ms.margins(kite(), now=lambda: clock[0])
+    clock[0] += 60
+    assert ms.margins(kite(status=403), now=lambda: clock[0])["opening_balance"] == 245431.6
+    started[0]()                                                  # the refresh meets an expired session
+    with pytest.raises(ms.MarginsError) as error:
+        ms.margins(kite(), now=lambda: clock[0])
+    assert error.value.code == "SESSION_INVALID"
+    clock[0] += 11                                                # a held failure is never served stale: Kite again
+    assert ms.margins(kite(), now=lambda: clock[0])["opening_balance"] == 245431.6
 
 
 def test_cache_errors_are_held_at_most_ten_seconds():

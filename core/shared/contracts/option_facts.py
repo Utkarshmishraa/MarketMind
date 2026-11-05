@@ -374,7 +374,8 @@ def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | 
                            "expiry_note": None}
     if isinstance(expiry, date):
         out["dte_calendar"] = (expiry - today).days
-        out["dte_trading"] = shared.session.sessions_between(today, expiry, holiday_set)   # T-2107: one counter
+        # T-2107 / T-2849: the one sessions-to-expiry count (today not counted, the expiry day counted)
+        out["dte_trading"] = shared.session.trading_sessions_to_expiry(today, expiry, holidays=holiday_set)
         out["expires_today"] = expiry == today
         if out["expires_today"]:
             out["expiry_note"] = ("EXPIRES TODAY: time value is zero at expiry; holding a bought option to expiry in "
@@ -387,6 +388,7 @@ def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | 
     if not rule["applies"] and isinstance(expiry, date):
         kind = expiry_kind(tradingsymbol, underlying)
         out["carry"] = {"expiry": expiry.isoformat(), "expiry_kind": kind, "sessions_left": out["dte_trading"],
+                        "sessions_left_basis": shared.session.SESSIONS_TO_EXPIRY_BASIS,
                         "holding_cost_rupees_per_lot_day": None, "theta_per_day_points": None,
                         "holding_cost_label": HOLDING_COST_LABEL, "gap_note": GAP_NOTE, "unavailable": {}}
         if kind is None:

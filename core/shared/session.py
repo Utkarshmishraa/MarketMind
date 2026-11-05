@@ -813,9 +813,15 @@ def option_expiry_at(expiry: date, schedule: Schedule | None = None) -> datetime
     return datetime.combine(expiry, t, IST)
 
 
+# T-2849 (live 5 Nov: Trades "12 sessions left", System "13 trading days counting today" for one expiry): the words
+# of the ONE sessions-to-expiry count (trading_sessions_to_expiry) every screen shows next to the number.
+SESSIONS_TO_EXPIRY_BASIS = "trading sessions after today, the expiry day counted"
+
+
 def trading_sessions_to_expiry(day: date, expiry: date, schedule: Schedule | None = None,
-                               holidays: dict | None = None) -> int:
-    """T-597 (decision D-22): NSE trading sessions from ``day`` to ``expiry``.
+                               holidays: dict | set | None = None) -> int:
+    """T-597 (decision D-22): NSE trading sessions from ``day`` to ``expiry``. T-2849: the one count every screen shows
+    (Trades' carried option, System's coming expiries), labelled ``SESSIONS_TO_EXPIRY_BASIS``.
 
     Convention (expert panel, docs/reviews/2026-10/postsession-2026-10-09/expert-D19-D22.md §0): the entry day is
     NOT counted and the expiry day IS counted, i.e. the number of trading days d with ``day < d <= expiry``. For a

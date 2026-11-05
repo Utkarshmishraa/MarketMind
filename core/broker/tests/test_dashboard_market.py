@@ -97,3 +97,63 @@ def test_t1328_dashboard_quotes_route_answers_200_when_the_market_data_service_i
     response=TestClient(app).get('/kite/dashboard/quotes',params=[('symbols','NSE:A')])
     assert response.status_code==200
     assert response.json()['quotes']==[{'instrument':'NSE:A','status':'PENDING'}] and response.json()['error']
+
+
+# -- T-2880 (live 5 Nov 10:13: /kite/dashboard/quotes 801 ms p95 against 500 ms: every read waited for market-data) ----
+def _counting_source(calls, price=105):
+    stamp=datetime.now(timezone.utc).isoformat()
+    def source(request):
+        calls.append(request.url.path)
+        return httpx.Response(200,json={'provider':'KITE','mode':'MONITOR_ONLY','quotes':{
+            'NSE:A':{'last_price':price+len(calls),'ohlc':{'close':100},'timestamp':stamp}}})
+    return source
+
+
+def test_t2880_a_batch_answered_seconds_ago_is_served_without_asking_market_data_again(monkeypatch):
+    monkeypatch.setattr(market,'_marketdata_base_url',lambda:'http://127.0.0.1:8004')
+    calls,clock=[],[1000.0];monkeypatch.setattr(market.time,'monotonic',lambda:clock[0])
+    with httpx.Client(transport=httpx.MockTransport(_counting_source(calls))) as client:
+        first=market.quotes(['NSE:A'],client)
+        clock[0]+=market.QUOTES_FRESH_S-0.1
+        again=market.quotes(['NSE:A'],client)
+    assert calls==['/api/market/quotes'] and again['quotes']==first['quotes']
+    assert again['answered_at']==first['answered_at'] and again['answer_age_s']==round(market.QUOTES_FRESH_S-0.1,1)
+
+
+def test_t2880_an_older_batch_is_served_at_once_while_one_background_read_replaces_it(monkeypatch):
+    """Old: every read called market-data and waited for its answer (and, behind it, for Kite REST)."""
+    monkeypatch.setattr(market,'_marketdata_base_url',lambda:'http://127.0.0.1:8004')
+    monkeypatch.setattr(market,'_quotes_stale_s',lambda:market.QUOTES_STALE_S)   # in the watched hours
+    calls,started,clock=[],[],[1000.0]
+    monkeypatch.setattr(market.time,'monotonic',lambda:clock[0]);monkeypatch.setattr(market,'_spawn',started.append)
+    source=_counting_source(calls)
+    monkeypatch.setattr(market.httpx,'Client',lambda **kw:_REAL_CLIENT(transport=httpx.MockTransport(source)))
+    first=market.quotes(['NSE:A'])
+    clock[0]+=10
+    served=[market.quotes(['NSE:A']) for _ in range(3)]
+    assert len(calls)==1 and all(s['quotes']==first['quotes'] for s in served)   # no wait; the row re-aged by its own time
+    assert all(s['answered_at']==first['answered_at'] and s['answer_age_s']==10.0 for s in served)
+    assert len(started)==1                                                       # ONE refresh, not one per reader
+    started[0]()
+    assert len(calls)==2 and market.quotes(['NSE:A'])['quotes'][0]['last_price']==107
+    clock[0]+=market.QUOTES_STALE_S+1                                            # past the window: this read waits
+    market.quotes(['NSE:A'])
+    assert len(calls)==3 and len(started)==1
+
+
+def test_t2880_a_failed_background_read_keeps_the_answer_and_is_tried_again(monkeypatch):
+    monkeypatch.setattr(market,'_marketdata_base_url',lambda:'http://127.0.0.1:8004')
+    monkeypatch.setattr(market,'_quotes_stale_s',lambda:float('inf'))           # off-market: no age limit
+    started,clock=[],[0.0]
+    monkeypatch.setattr(market.time,'monotonic',lambda:clock[0]);monkeypatch.setattr(market,'_spawn',started.append)
+    with httpx.Client(transport=httpx.MockTransport(_counting_source([]))) as client:
+        first=market.quotes(['NSE:A'],client)
+    monkeypatch.setattr(market.httpx,'Client',lambda **kw:_REAL_CLIENT(transport=httpx.MockTransport(
+        lambda r:httpx.Response(503,json={'detail':'busy'}))))
+    clock[0]+=3600
+    assert market.quotes(['NSE:A'])['quotes']==first['quotes']
+    started[0]()
+    assert market.quotes(['NSE:A'])['quotes']==first['quotes'] and len(started)==2
+
+
+_REAL_CLIENT=httpx.Client

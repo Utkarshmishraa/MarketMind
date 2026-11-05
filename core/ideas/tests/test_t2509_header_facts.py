@@ -368,7 +368,7 @@ def test_ban_item_names_the_fetch_attempts_and_the_next_automatic_try(ban, level
 
 
 @pytest.mark.parametrize("now, contracts, line, words_end", [
-    (NOW, CONTRACTS, "NIFTY weekly Tue 3 Nov · 3 trading days counting today and the expiry day · then weekly Mon 9 Nov",
+    (NOW, CONTRACTS, "NIFTY weekly Tue 3 Nov · 2 trading sessions left after today (expiry day counted) · then weekly Mon 9 Nov",
      "a trading day"),
     (datetime(2026, 11, 3, 5, 0, tzinfo=timezone.utc), CONTRACTS,
      "NIFTY expires today · no fresh entry on expiring contracts (minimum days to expiry 2) · plan exit 15:15 · "

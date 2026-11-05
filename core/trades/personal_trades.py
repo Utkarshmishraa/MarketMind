@@ -587,12 +587,40 @@ class PersonalTracker(LivePriceMixin):
                     return candidate
         raise RuntimeError("too many re-opened positions for one key and day")
 
+    @staticmethod
+    def _in_chunks(conn, sql: str, ids) -> list:
+        """``sql`` (with one ``{marks}`` placeholder list) run over the ids in chunks of 500 (SQLite's variable cap)."""
+        ids = sorted({str(i) for i in ids if i})
+        rows: list = []
+        for start in range(0, len(ids), 500):
+            chunk = ids[start:start + 500]
+            rows.extend(conn.execute(sql.format(marks=",".join("?" * len(chunk))), chunk).fetchall())
+        return rows
+
+    @classmethod
+    def _events_by_id(cls, conn, ids) -> dict[str, list[dict]]:
+        """T-2683: the stored events of these legs, each leg's in (at, rowid) order: one query instead of one per leg."""
+        out: dict[str, list[dict]] = {}
+        for row in cls._in_chunks(conn, "SELECT position_id, payload FROM personal_events WHERE position_id IN "
+                                        "({marks}) ORDER BY at, rowid", ids):
+            out.setdefault(row["position_id"], []).append(json.loads(row["payload"]))
+        return out
+
+    @classmethod
+    def _idea_links_by_id(cls, conn, ids) -> dict[str, dict | None]:
+        """T-2683: each leg's newest idea-link event as ``idea_link_for`` answers it (None after an UNLINK)."""
+        newest: dict[str, Any] = {}
+        for row in cls._in_chunks(conn, "SELECT position_id, event_id, action, idea_id, recorded_at FROM "
+                                        "personal_idea_link_events WHERE position_id IN ({marks}) ORDER BY rowid", ids):
+            newest[row["position_id"]] = row
+        return {pid: None if row["action"] == "UNLINK" else
+                {"event_id": row["event_id"], "idea_id": row["idea_id"], "recorded_at": row["recorded_at"]}
+                for pid, row in newest.items()}
+
     def events_for(self, position_id: str) -> list[dict]:
         self.initialize()
         with self.repo.connect() as conn:
-            rows = conn.execute("SELECT payload FROM personal_events WHERE position_id=? ORDER BY at, rowid",
-                                (position_id,)).fetchall()
-        return [json.loads(r["payload"]) for r in rows]
+            return self._events_by_id(conn, [position_id]).get(position_id, [])
 
     def carry_outcomes_for(self, position_id: str) -> list[dict]:
         self.initialize()
@@ -605,12 +633,18 @@ class PersonalTracker(LivePriceMixin):
     def idea_link_for(self, position_id: str) -> dict | None:
         self.initialize()
         with self.repo.connect() as conn:
-            row = conn.execute("SELECT event_id, action, idea_id, recorded_at "
-                               "FROM personal_idea_link_events WHERE position_id=? "
-                               "ORDER BY rowid DESC LIMIT 1", (position_id,)).fetchone()
-        if row is None or row["action"] == "UNLINK":
-            return None
-        return {"event_id": row["event_id"], "idea_id": row["idea_id"], "recorded_at": row["recorded_at"]}
+            return self._idea_links_by_id(conn, [position_id]).get(position_id)
+
+    @staticmethod
+    def _idea_of(user: dict | None, match: dict | None) -> dict | None:
+        """The one rule of ``trade_idea`` over the owner's link and the recorded match."""
+        if user is not None:
+            same = match is not None and match.get("idea_id") == user.get("idea_id")
+            return {"idea_id": user.get("idea_id"), "basis": "USER_LINK",
+                    "idea_entry": match.get("idea_entry") if same else None}
+        if match is not None and match.get("state") == idea_match.IDEA and match.get("idea_id"):
+            return {"idea_id": match["idea_id"], "basis": match.get("basis"), "idea_entry": match.get("idea_entry")}
+        return None
 
     def trade_idea(self, position_id: str) -> dict | None:
         """T-2928 / T-2929: the idea this leg came from: the owner's own link (``idea_link_for``), else the recorded
@@ -619,13 +653,15 @@ class PersonalTracker(LivePriceMixin):
         user = self.idea_link_for(position_id)
         with self.repo.connect() as conn:
             match = idea_match.matches_for(conn, [position_id]).get(position_id)
-        if user is not None:
-            same = match is not None and match.get("idea_id") == user.get("idea_id")
-            return {"idea_id": user.get("idea_id"), "basis": "USER_LINK",
-                    "idea_entry": match.get("idea_entry") if same else None}
-        if match is not None and match.get("state") == idea_match.IDEA and match.get("idea_id"):
-            return {"idea_id": match["idea_id"], "basis": match.get("basis"), "idea_entry": match.get("idea_entry")}
-        return None
+        return self._idea_of(user, match)
+
+    def _closed_lookups(self, ids) -> dict:
+        """T-2683 (live 2 Nov: the closed-trades rebuild 318-432 ms p95, ~4 SQLite connections per leg): every closed
+        leg's events, idea link and idea match in ONE connection, a few chunked queries."""
+        ids = list(ids)
+        with self.repo.connect() as conn:
+            return {"events": self._events_by_id(conn, ids), "links": self._idea_links_by_id(conn, ids),
+                    "matches": idea_match.matches_for(conn, ids)}
 
     def record_idea_link(self, position_id: str, body: dict) -> dict | None:
         """Record the user's explicit personal-trade link to an idea; this is annotation only."""
@@ -3506,7 +3542,7 @@ class PersonalTracker(LivePriceMixin):
         costs_for = None
         with self.repo.connect() as conn:
             rows = conn.execute("SELECT payload FROM personal_positions WHERE status='CLOSED'").fetchall()
-            records = trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in rows])
+        records = [json.loads(r["payload"]) for r in rows]
         # T-405 (legacy rows written before the fix and not yet repaired, T-407): an earlier session's record closed
         # with no fills on the day a carried leg record of that day exists is the same position; listing both counted
         # it twice. It is left out exactly as in the positions view (_superseded_carry_close).
@@ -3514,16 +3550,19 @@ class PersonalTracker(LivePriceMixin):
         for pos in records:
             if pos.get("carried"):
                 carried_by_day.setdefault(self._session_day(pos), set()).add(pos.get("position_key"))
+        # T-2683: only the range's legs are hydrated and looked up (the carried set above needs payload keys only)
+        in_range = [(pos, closed) for pos in records
+                    if start <= (closed := _parse(pos["closed_at"]).astimezone(IST).date()) <= end]
+        with self.repo.connect() as conn:
+            trade_advice.hydrate(conn, [pos for pos, _ in in_range])
+        lookups = self._closed_lookups([pos["id"] for pos, _ in in_range])
         items, superseded = [], []
-        for pos in records:
-            closed = _parse(pos["closed_at"]).astimezone(IST)
-            if not start <= closed.date() <= end:
-                continue
-            day = closed.date().isoformat()
+        for pos, closed in in_range:
+            day = closed.isoformat()
             if _superseded_carry_close(pos, day, carried_by_day.get(day, set())):
                 superseded.append(pos["id"])
                 continue
-            items.append(self._closed_view(pos, costs_cfg, costs_for))
+            items.append(self._closed_view(pos, costs_cfg, costs_for, lookups))
         items.sort(key=lambda i: i["exit_at"])
         # T-977: execution facts of each leg from the recorded orders (read only) and the period's exit-wait pattern
         from trades import order_history
@@ -3546,7 +3585,7 @@ class PersonalTracker(LivePriceMixin):
                                 "Outcome NO_STOP_RECORDED: no stop was recorded for the leg (the rule levels "
                                 "were unavailable or the leg opened and closed between two reads), so R is unknown."]}
 
-    def _closed_view(self, pos: dict, costs_cfg, costs_for) -> dict:
+    def _closed_view(self, pos: dict, costs_cfg, costs_for, lookups: dict | None = None) -> dict:
         entry, exit_ = pos.get("entry_price") if pos.get("entry_price") is not None else pos.get("avg_price"), \
             pos.get("exit_price")
         quantity = abs(pos.get("closed_quantity") or pos.get("quantity") or 0) or None
@@ -3568,7 +3607,8 @@ class PersonalTracker(LivePriceMixin):
         user_plan = pos.get("user_plan") or {}
         r = closed_r(pos, net)
         trade_risk = r["trade_risk"]
-        types = [e["event_type"] for e in self.events_for(pos["id"])]
+        pre = lookups if lookups is not None else self._closed_lookups([pos["id"]])
+        types = [e["event_type"] for e in pre["events"].get(pos["id"], [])]
         slip = exit_slip(pos, types, quantity, trade_risk)
         opened, closed = _parse(pos.get("opened_at")), _parse(pos.get("closed_at"))
         first = next((t for t in types if t in {"TARGET_1_HIT", *STOP_HIT_KINDS}), None)
@@ -3591,7 +3631,7 @@ class PersonalTracker(LivePriceMixin):
                 "net_pnl_reason": net_reason, "pnl_basis": pos.get("pnl_basis"),
                 **{k: r[k] for k in ("r_multiple", "r_gross", "r_net", "r_basis")},
                 # T-2928: the idea the leg came from (the owner's link, else its recorded match), kept after close
-                "idea_link": (idea := self.trade_idea(pos["id"])),
+                "idea_link": (idea := self._idea_of(pre["links"].get(pos["id"]), pre["matches"].get(pos["id"]))),
                 "exit_slip": slip, "review": self.rule_review(pos, types, slip, idea),
                 "user_stop_moves": (user_plan.get("moves") or []) if user_plan else [],
                 "hold_minutes": round((closed - opened).total_seconds() / 60, 1) if opened and closed else None,
