@@ -24,11 +24,19 @@ the real Kite 1-minute bars of listed contracts in the cache (``options_minute``
    with a session-bootstrap interval. IV sensitivity: the model run again at ``IV_SCALES`` x its IV. A check: the
    recorded relabel on all recorded bars must reproduce the trades file's own net (``reproduced``).
 
+4. **study** (``premium_study``, T-2998, ``--study-fit-end``): candidate refinements of the model's IV, a skew in
+   log-moneyness x = ln(K/S) (``SKEW``), a term per days-to-expiry bucket (``SHORT_DATED``) and both (``BOTH``), as a
+   multiplier exp(f) on the configured IV (``SurfaceVol``), fitted per INDEX / STOCK on the snapshot points of the
+   sessions up to the fit end and scored on the later ones: level error, return error over the holding and the
+   per-trade net gap vs the recorded relabel (session bootstrap), with the decision rule ``study_verdict``. RESEARCH:
+   the engine never reads a candidate.
+
 Not measured (no input on disk): bid/ask spread (bars carry trades, not quotes) and quote latency; the costs include
 the paper ledger's slippage. Daily bhavcopy settlement prices (``fo_bhavcopy_iv``) are end-of-day only and never
 turned into intraday fills (mandate part 8).
 
     python -m backtest.tools.iv_benchmark --trades <trades.jsonl> [--root DATA] --out <file.json> [--text <file.txt>]
+        [--study-fit-end YYYY-MM-DD]
 """
 from __future__ import annotations
 
@@ -128,12 +136,9 @@ class _Underlying:
         return self._iv[key]
 
 
-def snapshot_benchmark(ctx, minutes=SAMPLE_MINUTES, min_premium: float = MIN_PREMIUM) -> dict:
-    """Measurement 1 (module docstring) over every captured contract of ``ctx.cache``."""
-    level: dict[str, list[float]] = defaultdict(list)
-    iv_gap: dict[str, list[float]] = defaultdict(list)
-    skipped: dict[str, int] = defaultdict(int)
-    variants = _variants(ctx.model)
+def _snapshot_points(ctx, minutes, min_premium: float, skipped: dict):
+    """The snapshot points of measurement 1: (underlying, kind, contract, option bar, underlying bar, observed IV)
+    for every traded recorded option bar at a sample minute (one underlying in memory at a time)."""
     wanted: dict[date, set] = {}
     for underlying, contracts in sorted(ctx.cache.captured_contracts().items()):
         und = _Underlying(ctx, underlying)
@@ -152,23 +157,33 @@ def snapshot_benchmark(ctx, minutes=SAMPLE_MINUTES, min_premium: float = MIN_PRE
                 if spot is None or spot.close <= 0:
                     skipped["no underlying bar"] += 1
                     continue
-                money = moneyness_bucket(moneyness(spot.close, contract.strike, contract.option_type))
-                dte = dte_bucket(b.session, contract.expiry)
                 observed = implied_vol(b.close, spot.close, contract.strike, _years(contract, b.ts), ctx.rate,
                                        contract.option_type)
-                for name, spec in variants.items():
-                    vol = und.iv(b.session, spec)
-                    if vol is None:
-                        skipped[f"no iv {name}"] += 1
-                        continue
-                    priced = engine.premium_bars([spot], contract, vol, ctx.rate, 1)[0].close
-                    for key in _keys(name, kind, money, dte):
-                        level[key].append(priced / b.close - 1)
-                        if observed is not None:
-                            sigma = vol(spot.close) if callable(vol) else vol
-                            iv_gap[key].append(100 * (sigma - observed))
-                    if observed is None:
-                        skipped[f"no observed iv {name}"] += 1
+                yield und, kind, contract, b, spot, observed
+
+
+def snapshot_benchmark(ctx, minutes=SAMPLE_MINUTES, min_premium: float = MIN_PREMIUM) -> dict:
+    """Measurement 1 (module docstring) over every captured contract of ``ctx.cache``."""
+    level: dict[str, list[float]] = defaultdict(list)
+    iv_gap: dict[str, list[float]] = defaultdict(list)
+    skipped: dict[str, int] = defaultdict(int)
+    variants = _variants(ctx.model)
+    for und, kind, contract, b, spot, observed in _snapshot_points(ctx, minutes, min_premium, skipped):
+        money = moneyness_bucket(moneyness(spot.close, contract.strike, contract.option_type))
+        dte = dte_bucket(b.session, contract.expiry)
+        for name, spec in variants.items():
+            vol = und.iv(b.session, spec)
+            if vol is None:
+                skipped[f"no iv {name}"] += 1
+                continue
+            priced = engine.premium_bars([spot], contract, vol, ctx.rate, 1)[0].close
+            for key in _keys(name, kind, money, dte):
+                level[key].append(priced / b.close - 1)
+                if observed is not None:
+                    sigma = vol(spot.close) if callable(vol) else vol
+                    iv_gap[key].append(100 * (sigma - observed))
+            if observed is None:
+                skipped[f"no observed iv {name}"] += 1
     return {"points": len(level.get("new", [])), "skipped": dict(skipped),
             "level_error": {k: _stats(v) for k, v in sorted(level.items())},
             "iv_gap_vol_points": {k: _stats(v) for k, v in sorted(iv_gap.items())}}
@@ -251,8 +266,18 @@ def _net(label: dict) -> float | None:
     return label.get("net_rupees")
 
 
-def flip_one(ctx, row: dict, und: _Underlying, option_bars: list, scales=IV_SCALES) -> dict | str:
-    """Measurement 3 for one REAL_OPTION row: {recorded, model, model@scale..., order, reproduced} or a skip reason."""
+def _scale_models(scales) -> dict:
+    """flip_one's default models: the configured IV, then at each of ``scales`` x that IV."""
+    return {"model": lambda vol, contract, session: vol,
+            **{f"model_iv_x{s}": (lambda vol, contract, session, s=s: _scaled(vol, s)) for s in scales}}
+
+
+def flip_one(ctx, row: dict, und: _Underlying, option_bars: list, scales=IV_SCALES, models: dict | None = None
+             ) -> dict | str:
+    """Measurement 3 for one REAL_OPTION row: {recorded, model, model@scale..., order, reproduced, return_error} or a
+    skip reason. ``models`` (T-2998): {name: f(configured vol, contract, session) -> vol} in place of the scales;
+    ``return_error`` = per model, its premium return minus the recorded one from the first matched minute at or after
+    the entry to the last matched minute, % points."""
     session = date.fromisoformat(row["session"])
     contract = Contract(row["contract"], 1, row["symbol"], date.fromisoformat(row["expiry"]), float(row["strike"]),
                         row["side"], int(row.get("lot_size") or 1))
@@ -277,13 +302,18 @@ def flip_one(ctx, row: dict, und: _Underlying, option_bars: list, scales=IV_SCAL
     order = order or _orders(row)[0]
     spots = [spot_at[b.ts] for b in matched]
     ref = before[-1]
-    out = {"order": order, "reproduced": reproduced, "recorded": _label(ctx, row, contract, matched, 1.0, order)}
-    for name, scale in (("model", 1.0), *((f"model_iv_x{s}", s) for s in scales)):
-        priced = engine.premium_bars(spots, contract, _scaled(vol, scale), ctx.rate, 1)
+    out = {"order": order, "reproduced": reproduced, "recorded": _label(ctx, row, contract, matched, 1.0, order),
+           "return_error": {}}
+    first, last = matched[ref + 1], matched[-1]
+    for name, adjust in (models or _scale_models(scales)).items():
+        priced = engine.premium_bars(spots, contract, adjust(vol, contract, session), ctx.rate, 1)
         k = priced[ref].close / matched[ref].close if matched[ref].close > 0 else None
         if not k or priced[ref].close <= 0:
             return "model premium zero at the entry"
         out[name] = _label(ctx, row, contract, priced, k, order)
+        if first.close > 0 and priced[ref + 1].close > 0:
+            out["return_error"][name] = 100 * ((priced[-1].close / priced[ref + 1].close - 1)
+                                               - (last.close / first.close - 1))
     return out
 
 
@@ -338,6 +368,295 @@ def flip_benchmark(rows: list[dict], ctx, scales=IV_SCALES) -> dict:
                        "per_trade_diff_rupees": mean, "diff_ci95": ci, "diff_p": p}
         families[key] = cell
     return {"trades": total, "reproduced": reproduced, "skipped": dict(skipped), "groups": families}
+
+
+# ── T-2998: candidate refinements of the premium model, fitted on the early minutes and scored on the later ones ──
+# RESEARCH only: nothing here is read by the engine; a refinement goes to the owner before any backtest uses it.
+
+CANDIDATES = ("SKEW", "SHORT_DATED", "BOTH")   # f = a + b x + c x^2 | d[dte bucket] | d[dte bucket] + b x + c x^2
+BASE = "MODEL"                                 # the configured model, unchanged
+FIT_Y_CLIP = 1.0            # |ln(observed IV / model IV)| above this is a solver outlier: clipped before the fit
+FACTOR_CLIP = (0.5, 3.0)    # the candidate's IV multiplier exp(f) stays inside this
+X_CLIP = 0.3                # ln(K/S) beyond this is priced at the edge (no extrapolation of the quadratic)
+MIN_FIT_POINTS = 30         # a class / days-to-expiry bucket with fewer fit points gets no term
+MIN_JUDGED_TRADES = 20      # a class with fewer held-out trades is judged on level only (its trade gap is reported)
+WORSE_CELL = 0.01           # a cell whose median absolute level error grows more than this (1 point) is listed
+MIN_CELL_POINTS = 30
+
+
+def log_moneyness(spot: float, strike: float) -> float:
+    """x = ln(K/S): one value for a call and a put at the same strike (put-call parity: one IV per strike)."""
+    return math.log(strike / spot)
+
+
+def _solve(rows: list[list[float]], ys: list[float]) -> list[float]:
+    """Ordinary least squares by the normal equations (a handful of columns), Gauss-Jordan with partial pivoting."""
+    k = len(rows[0])
+    a = [[sum(r[i] * r[j] for r in rows) for j in range(k)] + [sum(r[i] * y for r, y in zip(rows, ys))]
+         for i in range(k)]
+    for i in range(k):
+        a[i][i] += 1e-12
+    for col in range(k):
+        pivot = max(range(col, k), key=lambda r: abs(a[r][col]))
+        a[col], a[pivot] = a[pivot], a[col]
+        for r in range(k):
+            if r != col and a[col][col]:
+                f = a[r][col] / a[col][col]
+                a[r] = [x - f * y for x, y in zip(a[r], a[col])]
+    return [a[i][k] / a[i][i] if a[i][i] else 0.0 for i in range(k)]
+
+
+def fit_surface(points: list[tuple[str, float, str, float]], candidate: str) -> dict:
+    """Fit one candidate per class from (kind, x, dte bucket, y = ln(observed IV / model IV)) points:
+    {kind: {"a", "b", "c", "d": {bucket: term}, "n"}}. y is clipped to +-FIT_Y_CLIP."""
+    by_kind: dict[str, list] = defaultdict(list)
+    for kind, x, dte, y in points:
+        by_kind[kind].append((max(-X_CLIP, min(X_CLIP, x)), dte, max(-FIT_Y_CLIP, min(FIT_Y_CLIP, y))))
+    out = {}
+    for kind, pts in sorted(by_kind.items()):
+        cell = {"a": 0.0, "b": 0.0, "c": 0.0, "d": {}, "n": len(pts)}
+        if len(pts) >= MIN_FIT_POINTS:
+            counts: dict[str, int] = defaultdict(int)
+            for _, dte, _ in pts:
+                counts[dte] += 1
+            buckets = [d for _, _, d in DTE if counts[d] >= MIN_FIT_POINTS] if candidate != "SKEW" else []
+            skew = candidate in ("SKEW", "BOTH")
+            rows = [([1.0] if candidate == "SKEW" else []) + [1.0 if dte == d else 0.0 for d in buckets]
+                    + ([x, x * x] if skew else []) for x, dte, _ in pts]
+            coef = _solve(rows, [y for _, _, y in pts])
+            if candidate == "SKEW":
+                cell.update(a=coef[0], b=coef[1], c=coef[2])
+            else:
+                cell["d"] = dict(zip(buckets, coef[:len(buckets)]))
+                if skew:
+                    cell.update(b=coef[-2], c=coef[-1])
+        out[kind] = {k: (round(v, 5) if isinstance(v, float) else
+                         {d: round(t, 5) for d, t in v.items()} if isinstance(v, dict) else v) for k, v in cell.items()}
+    return out
+
+
+class SurfaceVol:
+    """A candidate's IV at a price: the configured IV (a constant or an ``IvPath``) x exp(a + b x + c x^2 + d), with
+    x = ln(K/S) clipped to +-X_CLIP and the multiplier clipped to FACTOR_CLIP; d is the contract's days-to-expiry
+    term for the session. Callable like ``IvPath``, so ``engine.premium_bars`` prices it unchanged."""
+    __slots__ = ("base", "strike", "a", "b", "c")
+
+    def __init__(self, base, strike: float, cell: dict, dte: str) -> None:
+        self.base, self.strike = base, strike
+        self.a = cell.get("a", 0.0) + (cell.get("d") or {}).get(dte, 0.0)
+        self.b, self.c = cell.get("b", 0.0), cell.get("c", 0.0)
+
+    def __call__(self, spot: float) -> float:
+        sigma = self.base(spot) if callable(self.base) else self.base
+        if spot <= 0:
+            return sigma
+        x = max(-X_CLIP, min(X_CLIP, log_moneyness(spot, self.strike)))
+        return sigma * min(max(math.exp(self.a + self.b * x + self.c * x * x), FACTOR_CLIP[0]), FACTOR_CLIP[1])
+
+
+def surface_vol(base, contract: Contract, session: date, surface: dict, kind: str):
+    cell = surface.get(kind)
+    return SurfaceVol(base, contract.strike, cell, dte_bucket(session, contract.expiry)) if cell else base
+
+
+def _part(session: date, fit_end: date) -> str:
+    return "FIT" if session <= fit_end else "SCORE"
+
+
+def study_snapshot(ctx, fit_end: date, minutes=SAMPLE_MINUTES, min_premium: float = MIN_PREMIUM) -> dict:
+    """The snapshot points once (configured model), the candidates fitted on the FIT part only, then every model
+    scored on both parts: level error and IV gap by class / moneyness / days to expiry."""
+    skipped: dict[str, int] = defaultdict(int)
+    points = []
+    for und, kind, contract, b, spot, observed in _snapshot_points(ctx, minutes, min_premium, skipped):
+        vol = und.iv(b.session, ctx.model)
+        if vol is None:
+            skipped["no model iv"] += 1
+            continue
+        points.append((b.session, kind, contract, spot, b.close, vol, observed))
+    fit = [(kind, log_moneyness(spot.close, c.strike), dte_bucket(s, c.expiry),
+            math.log(observed / (vol(spot.close) if callable(vol) else vol)))
+           for s, kind, c, spot, _, vol, observed in points if observed and _part(s, fit_end) == "FIT"]
+    surfaces = {name: fit_surface(fit, name) for name in CANDIDATES}
+    level: dict[str, list[float]] = defaultdict(list)
+    iv_gap: dict[str, list[float]] = defaultdict(list)
+    for session, kind, contract, spot, close, base, observed in points:
+        part = _part(session, fit_end)
+        money = moneyness_bucket(moneyness(spot.close, contract.strike, contract.option_type))
+        dte = dte_bucket(session, contract.expiry)
+        for name in (BASE, *CANDIDATES):
+            vol = base if name == BASE else surface_vol(base, contract, session, surfaces[name], kind)
+            priced = engine.premium_bars([spot], contract, vol, ctx.rate, 1)[0].close
+            sigma = vol(spot.close) if callable(vol) else vol
+            for key in (f"{part}|{name}", f"{part}|{name}|{kind}", f"{part}|{name}|{kind}|m={money}",
+                        f"{part}|{name}|{kind}|dte={dte}"):
+                level[key].append(priced / close - 1)
+                if observed is not None:
+                    iv_gap[key].append(100 * (sigma - observed))
+    return {"points": len(points), "fit_points": len(fit), "skipped": dict(skipped), "surfaces": surfaces,
+            "level_error": {k: _stats(v) for k, v in sorted(level.items())},
+            "iv_gap_vol_points": {k: _stats(v) for k, v in sorted(iv_gap.items())}}
+
+
+def study_trades(rows: list[dict], ctx, surfaces: dict, fit_end: date) -> dict:
+    """Every REAL_OPTION trade relabelled (flip_one) on the recorded bars and on each model's bars: per part (SCORE,
+    and ALL_SESSIONS for reference) and group (ALL, INDEX / STOCK, family, family|class): the per-trade net gap model -
+    recorded with the session-bootstrap interval, the summed nets, the same-outcome share and the return error."""
+    real = sorted((r for r in rows if r.get("layer") == engine.REAL_OPTION and r.get("net_rupees") is not None),
+                  key=lambda r: (r["symbol"], r["session"]))
+    names = (BASE, *CANDIDATES)
+    skipped: dict[str, int] = defaultdict(int)
+    groups: dict[str, list[dict]] = defaultdict(list)
+    reproduced = total = 0
+    und: _Underlying | None = None
+    for row in real:
+        if und is None or und.underlying != row["symbol"]:
+            und = _Underlying(ctx, row["symbol"])
+        kind = kind_of(row["symbol"], ctx.config)
+        models = {BASE: lambda vol, contract, session: vol,
+                  **{n: (lambda vol, contract, session, n=n: surface_vol(vol, contract, session, surfaces[n], kind))
+                     for n in CANDIDATES}}
+        got = flip_one(ctx, row, und, ctx.cache.option_minutes(row["contract"]), models=models)
+        if isinstance(got, str):
+            skipped[got] += 1
+            continue
+        if got["recorded"].get("net_rupees") is None or any(got[n].get("net_rupees") is None for n in names):
+            skipped["unlabelled on the matched minutes"] += 1
+            continue
+        total += 1
+        reproduced += got["reproduced"]
+        item = {"session": row["session"], "recorded": got["recorded"]["net_rupees"],
+                "outcome": got["recorded"]["outcome"], **{n: got[n] for n in names},
+                "return_error": got["return_error"]}
+        for part in (_part(date.fromisoformat(row["session"]), fit_end), "ALL_SESSIONS"):
+            for key in ("ALL", kind, row["family"], f"{row['family']}|{kind}"):
+                groups[f"{part}|{key}"].append(item)
+    cells = {}
+    for key, items in sorted(groups.items()):
+        cell = {"n": len(items), "recorded_net_rupees": round(sum(i["recorded"] for i in items), 2)}
+        for n in names:
+            diffs: dict[str, list[float]] = defaultdict(list)
+            for i in items:
+                diffs[i["session"]].append(i[n]["net_rupees"] - i["recorded"])
+            mean, ci, p = _paired_bootstrap(dict(diffs))
+            ret = [i["return_error"][n] for i in items if n in i["return_error"]]
+            cell[n] = {"net_rupees": round(sum(i[n]["net_rupees"] for i in items), 2),
+                       "per_trade_gap_rupees": mean, "gap_ci95": ci, "gap_p": p,
+                       "same_outcome_share": round(sum(i[n]["outcome"] == i["outcome"] for i in items) / len(items), 3),
+                       "return_error_pct_points": _stats(ret)}
+        cells[key] = cell
+    return {"trades": total, "reproduced": reproduced, "skipped": dict(skipped), "groups": cells}
+
+
+def study_verdict(snapshot: dict, trades: dict) -> dict:
+    """The decision rule written before scoring (SCORE part): a candidate is RECOMMENDED only if the ALL per-trade gap
+    and the ALL median absolute level error both shrink and no class (INDEX / STOCK) gets worse on either (a class
+    with fewer than MIN_JUDGED_TRADES held-out trades on level only). Also the worsened cells (n >= MIN_CELL_POINTS)."""
+    lv, groups = snapshot.get("level_error") or {}, trades.get("groups") or {}
+
+    def level(name, key=""):
+        return (lv.get(f"SCORE|{name}{key}") or {}).get("median_abs")
+
+    def gap(name, key):
+        v = ((groups.get(f"SCORE|{key}") or {}).get(name) or {}).get("per_trade_gap_rupees")
+        return abs(v) if v is not None else None
+
+    out = {}
+    for name in CANDIDATES:
+        checks, reasons = [], []
+
+        def check(label, new, old):
+            ok = new is not None and old is not None and new < old if label.startswith("ALL") else \
+                new is None or old is None or new <= old
+            checks.append(ok)
+            if not ok:
+                reasons.append(f"{label}: {new} vs base {old}")
+
+        check("ALL per-trade gap |Rs|", gap(name, "ALL"), gap(BASE, "ALL"))
+        check("ALL level median abs", level(name), level(BASE))
+        for kind in ("INDEX", "STOCK"):
+            check(f"{kind} level median abs", level(name, f"|{kind}"), level(BASE, f"|{kind}"))
+            if (groups.get(f"SCORE|{kind}") or {}).get("n", 0) >= MIN_JUDGED_TRADES:
+                check(f"{kind} per-trade gap |Rs|", gap(name, kind), gap(BASE, kind))
+        worse = []
+        prefix = f"SCORE|{name}|"
+        for key, cell in lv.items():
+            if key.startswith(prefix) and cell.get("n", 0) >= MIN_CELL_POINTS:
+                base = lv.get(f"SCORE|{BASE}|{key[len(prefix):]}") or {}
+                if base.get("n") and cell["median_abs"] - base["median_abs"] > WORSE_CELL:
+                    worse.append(f"{key[len(prefix):]} {100 * base['median_abs']:.1f}% -> "
+                                 f"{100 * cell['median_abs']:.1f}%")
+        out[name] = {"recommended": all(checks), "failed": reasons, "worse_cells": worse}
+    return out
+
+
+def premium_study(rows: list[dict], ctx, fit_end: date) -> dict:
+    snapshot = study_snapshot(ctx, fit_end)
+    trades = study_trades(rows, ctx, snapshot["surfaces"], fit_end)
+    return {"fit_end": fit_end.isoformat(), "snapshot": snapshot, "trades": trades,
+            "verdict": study_verdict(snapshot, trades), "model_base": ctx.model.get("iv_model"),
+            "label": "RESEARCH: candidate premium models vs recorded Kite option premiums; no setting changed"}
+
+
+def study_text(study: dict, header: str = "") -> str:
+    snap, trades, verdict = study["snapshot"], study["trades"], study["verdict"]
+    lv, ivg, groups = snap["level_error"], snap["iv_gap_vol_points"], trades["groups"]
+    names = (BASE, *CANDIDATES)
+
+    def gap(part, key, n):
+        c = (groups.get(f"{part}|{key}") or {}).get(n) or {}
+        return (f"Rs {c['per_trade_gap_rupees']:+.0f} {tuple(c['gap_ci95']) if c.get('gap_ci95') else ''}"
+                if c.get("per_trade_gap_rupees") is not None else "-")
+
+    lines = [header.rstrip(), "", "0. BOTTOM LINE (held-out part: sessions after " + study["fit_end"] + ")", "=" * 100]
+    for n in CANDIDATES:
+        v = verdict[n]
+        lines.append(f"- {n}: {'RECOMMENDED' if v['recommended'] else 'not recommended'}"
+                     + (f" (fails: {'; '.join(v['failed'])})" if v["failed"] else ""))
+    lines.append(f"  per-trade net gap model - recorded, ALL held-out trades (n "
+                 f"{(groups.get('SCORE|ALL') or {}).get('n', 0)}): " + ", ".join(f"{n} {gap('SCORE', 'ALL', n)}"
+                                                                                  for n in names))
+    lines.append("  median abs level error, held out: " + ", ".join(
+        f"{n} {_pct(lv.get(f'SCORE|{n}'), 'median_abs')} (signed {_pct(lv.get(f'SCORE|{n}'))})" for n in names))
+    lines += ["", f"1. FITTED TERMS (FIT part, {snap['fit_points']} points with an observed IV; f in ln IV units)",
+              "=" * 100]
+    for n in CANDIDATES:
+        for kind, c in snap["surfaces"][n].items():
+            d = " ".join(f"{b}:{t:+.3f}" for b, t in c["d"].items())
+            lines.append(f"  {n:11s} {kind:5s} n {c['n']:6d}  a {c['a']:+.3f} b {c['b']:+.3f} c {c['c']:+.3f}"
+                         + (f"  d {d}" if d else ""))
+    for part in ("SCORE", "FIT"):
+        lines += ["", f"2{'a' if part == 'SCORE' else 'b'}. LEVEL ERROR, {part} part (median signed / median abs, "
+                  "IV gap vp; per model)", "=" * 100]
+        for kind in ("INDEX", "STOCK"):
+            cells = [""] + [f"|m={m}" for _, _, m in MONEYNESS] + [f"|dte={d}" for _, _, d in DTE]
+            for cell in cells:
+                head = lv.get(f"{part}|{BASE}|{kind}{cell}") or {}
+                if not head.get("n"):
+                    continue
+                row = "  ".join(f"{_pct(lv.get(f'{part}|{n}|{kind}{cell}')):>7s}/"
+                                f"{_pct(lv.get(f'{part}|{n}|{kind}{cell}'), 'median_abs'):>6s} "
+                                f"{_vp(ivg.get(f'{part}|{n}|{kind}{cell}')):>6s}" for n in names)
+                lines.append(f"  {kind + cell:16s} n {head['n']:6d}  {row}")
+        lines.append("  columns: " + ", ".join(names))
+    for part in ("SCORE", "ALL_SESSIONS"):
+        lines += ["", f"3{'a' if part == 'SCORE' else 'b'}. TRADES, {part}: per-trade net gap (model - recorded, Rs, "
+                  "95 % session bootstrap) and return error (median % points)", "=" * 100]
+        for key, c in groups.items():
+            if not key.startswith(part + "|"):
+                continue
+            ret = "  ".join(f"{n} {c[n]['return_error_pct_points'].get('median', 0):+.2f}" for n in names
+                            if c[n]["return_error_pct_points"].get("n"))
+            lines.append(f"  {key[len(part) + 1:]:26s} n {c['n']:4d} recorded Rs {c['recorded_net_rupees']:+,.0f}")
+            lines.append("      gap  " + "  ".join(f"{n} {gap(part, key[len(part) + 1:], n)}" for n in names))
+            lines.append("      ret  " + ret)
+    lines += ["", "4. CELLS WORSE THAN THE BASE MODEL (held out, median abs level error up > 1 point, n >= 30)",
+              "=" * 100]
+    for n in CANDIDATES:
+        lines.append(f"  {n}: " + ("; ".join(verdict[n]["worse_cells"]) or "none"))
+    lines += ["", f"trades relabelled {trades['trades']} (reproduce the trades file's net: {trades['reproduced']}); "
+              f"skipped: snapshot {snap['skipped']}, trades {trades['skipped']}"]
+    return "\n".join(lines) + "\n"
 
 
 # ── report ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -414,6 +733,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", required=True)
     parser.add_argument("--text", help="also write the plain-text report here (method header from --header)")
     parser.add_argument("--header", help="a text file put above the report (the method, written first)")
+    parser.add_argument("--study-fit-end", type=date.fromisoformat,
+                        help="T-2998: run the premium model study instead (fit on sessions up to this date, score on "
+                             "the later ones)")
     args = parser.parse_args(argv)
     config = load_config()
     root = Path(args.root) if args.root else data_root(config)
@@ -424,12 +746,19 @@ def main(argv: list[str] | None = None) -> int:
                 rows.append(json.loads(line))
     cache = Cache(root, config)
     ctx = engine.Context(config, cache)
+    header = Path(args.header).read_text(encoding="utf-8") if args.header else ""
+    if args.study_fit_end:
+        study = premium_study(rows, ctx, args.study_fit_end)
+        Path(args.out).write_text(json.dumps(study, indent=2), encoding="utf-8")
+        if args.text:
+            Path(args.text).write_text(study_text(study, header), encoding="utf-8")
+        print(json.dumps({n: v["recommended"] for n, v in study["verdict"].items()}))
+        return 0
     report = {"snapshot": snapshot_benchmark(ctx), "trades": benchmark(rows, cache, config),
               "flip": flip_benchmark(rows, ctx), "model_new": ctx.model.get("iv_model"),
               "label": "RESEARCH: MODELLED vs recorded Kite option premiums; no setting changed"}
     Path(args.out).write_text(json.dumps(report, indent=2), encoding="utf-8")
     if args.text:
-        header = Path(args.header).read_text(encoding="utf-8") if args.header else ""
         Path(args.text).write_text(text_report(report, header), encoding="utf-8")
     print(json.dumps({k: report[k].get("points", report[k].get("trades")) for k in ("snapshot", "trades", "flip")}))
     return 0
