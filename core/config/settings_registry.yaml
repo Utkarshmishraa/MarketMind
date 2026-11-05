@@ -5652,6 +5652,26 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: backtest.modelled_premium_benchmark
+  group: ops
+  source:
+    kind: yaml
+    file: core/config/backtest.yaml
+    path: modelled_premium_benchmark
+  default:
+    measured_on: '2026-11-06'
+    trades: 1191
+    model_gain_rs_per_trade: 180
+    ci95_rs_per_trade: [94, 261]
+  label: Modelled option prices benchmark
+  meaning: 'T-2997: how much kinder the modelled (Black-Scholes) option prices were than the recorded Kite prices on the same 1,191 trades (6 Nov 2026 benchmark, T-2647): +Rs 180 a trade (likely +94 to +261). Every backtest figure from modelled option prices is shown as an upper bound with this figure (Backtest page rows, certification list, Desk past results and stage line). Display only: no gate or certification reads it; a modelled figure is never certified.'
+  unit: block
+  range: see keys
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: 'Replace the figures when the benchmark (backtest.tools.iv_benchmark) is run again: ask your developer or assistant.'
 - id: safety.host_guard
   group: safety
   source:

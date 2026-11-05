@@ -115,7 +115,10 @@ def test_a_recent_only_backtest_that_reaches_the_minimum_proves_the_type(cfg):  
     families = _row(trades, days)
     assert families[0]["enough"] is True and families[0]["sessions"] == 45
     proof = card_readiness.type_proof(BREAKDOWN, RECORDS, families, cfg)
-    assert proof["proven"] is True and proof["line"].endswith("over 225 modelled trades (recent sessions only)")
+    # T-2997: the row's deciding layer is MODELLED, so the line also says the figure is an upper bound
+    assert proof["proven"] is True and proof["line"].endswith(
+        f"over 225 modelled trades (recent sessions only). {families[0]['upper_bound']['text']}")
+    assert families[0]["upper_bound"]["text"].startswith("Modelled option prices: an upper bound")
     losing = [{**families[0], "expectancy_rs": -5.0}]
     assert card_readiness.type_proof(BREAKDOWN, RECORDS, losing, cfg)["proven"] is False
     unknown = [{**families[0], "enough": None, "minimum": None}]

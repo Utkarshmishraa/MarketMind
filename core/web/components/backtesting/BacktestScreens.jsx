@@ -98,6 +98,7 @@ function FamilyDetail({c, row, basis, learn}) {
     <ul className={own.list}>{c.lines.map(l => <li key={l.id} className={own.line} data-line={l.id}>{l.text}</li>)}</ul>
     <p className={own.line}>Tests: <span className="ui-chip" data-tone={row.cert.tone}>{row.cert.word}</span> · sessions {c.sessions}</p>
     {row.horizon ? <p className={own.line} data-testid="backtest-horizon">{row.horizon.text}</p> : null}
+    {row.bound ? <p className={own.line} data-testid="backtest-upper-bound">{row.bound}</p> : null}
     {c.regimes.length ? <><h3 className={own.sub}>Long run by market trend</h3>
       <ul className={own.list} data-testid="backtest-regimes">{c.regimes.map(g => <li key={g.key} className={own.line}>{g.text}</li>)}</ul></> : null}
     {c.lossFilter ? <><h3 className={own.sub}>Loss filters</h3><p className={own.line} data-testid="backtest-loss-filter">{c.lossFilter}</p></> : null}
@@ -126,7 +127,7 @@ export function FamilyRows({rows, cards, basis, learn}) {
         <button type="button" className={own.row} data-testid="backtest-family-row" data-family-key={r.key} data-tone={r.tone}
           title={`${r.title}: ${r.word}, ${r.netText} per trade after costs (long run) · open the full card`}
           onClick={() => openFamily(drawer, r, c, basis, learn)}>
-          <span className={own.name}>{r.title}{r.horizon ? <span className={own.dim} data-testid="family-horizon" title={r.horizon.text}> · {r.horizon.short}</span> : null}</span>
+          <span className={own.name}>{r.title}{r.horizon ? <span className={own.dim} data-testid="family-horizon" title={r.horizon.text}> · {r.horizon.short}</span> : null}{r.bound ? <span className={own.dim} data-testid="family-upper-bound" title={r.bound}> · upper bound</span> : null}</span>
           <Fig text={r.netText} tone={r.tone} title={`${r.word} per trade after costs, long run`} />
           <RangeBar row={r} max={max} />
           <span className={own.num}>{r.recent ? <><span className={own.sr}>Last 20 sessions </span><Fig text={r.recent.text} tone={r.recent.tone} />{r.recent.few ? <span title="below the certification minimum: may be luck">*</span> : null}</> : '—'}</span>
@@ -216,12 +217,13 @@ export function BacktestFamilies({family = null}) {
               rows={issues.map(i => ({key: i.id, testId: `issue-${i.id}`, label: i.label, value: i.value, level: 'watch', sentence: i.text}))} />} : null,
           {id: 'families', title: 'Idea types, ranked', w: 2, urgency: 'info', count: rows.length, provenance: MODELLED, help: FAMILY_HELP.families,
             body: <FamilyRows rows={rows} cards={famCards} basis={how.basis} learn={learn} />,
-            footer: 'Long run, after costs · advisory'},
+            // T-2997: rows from modelled option prices say "upper bound"; the footer says what that means, once
+            footer: rows.some(r => r.bound) ? `Long run, after costs · advisory · ${rows.find(r => r.bound).bound}` : 'Long run, after costs · advisory'},
           // T-2923: idea types with recent-session evidence only, beside the long-run table, labelled (never a long-run figure)
           recentOnly.length ? {id: 'recentonly', title: 'Recent sessions only', urgency: 'info', count: recentOnly.length, provenance: MODELLED,
             help: FAMILY_HELP.recentOnly, chip: <Chip tone="act">RECENT ONLY</Chip>,
             body: <ul className={own.list} data-testid="backtest-recent-only">{recentOnly.map(r => <li key={r.key} className={own.line} data-testid="recent-only-row" title={r.text}>
-              <b>{r.title}</b> <Fig text={r.value} tone={r.tone} /> · {r.trades} · <span className="ui-chip" data-tone={r.cert.tone}>{r.cert.word}</span></li>)}</ul>,
+              <b>{r.title}</b> <Fig text={r.value} tone={r.tone} /> · {r.trades} · <span className="ui-chip" data-tone={r.cert.tone}>{r.cert.word}</span>{r.bound ? <span data-testid="recent-only-upper-bound"> · {r.bound}</span> : null}</li>)}</ul>,
             footer: 'Last 60 sessions only, after costs · not a long-run figure · advisory'} : null,
           check.state === 'missing' ? null : check.state === 'na' ? {id: 'closest', title: 'Closest to passing', state: 'na', reason: check.reason}
             : {id: 'closest', title: 'Closest to passing', urgency: 'info', count: check.rows.length, provenance: MODELLED, help: FAMILY_HELP.closest,
