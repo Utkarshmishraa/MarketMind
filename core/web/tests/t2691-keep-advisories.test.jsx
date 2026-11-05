@@ -8,7 +8,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {keepAdvisoryLines} from '../lib/keep-gains.js';
 import KeepAdvisories from '../components/personal/KeepAdvisories.jsx';
 
-const GIVE = 'Advisory: today\'s P&L has given back 70% of its best (best Rs 39,918 at 12:16, now Rs 11,839, 10 trades since; your give-back line is 50%). A fact about your own trades, not advice; nothing is blocked.';
+const GIVE = 'Advisory: today\'s P&L has given back 70% of its best (best ₹39,918 at 12:16, now ₹11,839, 10 trades since; your give-back line is 50%). A fact about your own trades, not advice; nothing is blocked.';
 const REENTRY = 'Advisory: you re-entered NIFTY 4 min after a losing exit (exit 12:31, re-entry 12:35; your cool-down preference is 30 min). A fact about your own trades, not advice; nothing is blocked.';
 const DAY = {keep_advisories: [{kind: 'give_back', text: GIVE}, {kind: 'reentry_after_loss', text: REENTRY}]};
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/\s+/g, ' ').trim();

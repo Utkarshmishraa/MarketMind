@@ -36,8 +36,8 @@ KEPT_2NOV = {"session": DAY, "state": "OK", "best": 39918.0, "best_at": at("12:1
 def test_give_back_past_the_line_says_so_in_plain_words():
     line = keep_gains.give_back_advisory(KEPT_2NOV, 50.0)
     assert line["kind"] == "give_back" and line["given_back_pct"] == 70
-    assert line["text"] == ("Advisory: today's P&L has given back 70% of its best (best Rs 39,918 at 12:16, now "
-                            "Rs 11,839, 10 trades since; your give-back line is 50%). A fact about your own trades, "
+    assert line["text"] == ("Advisory: today's P&L has given back 70% of its best (best ₹39,918 at 12:16, now "
+                            "₹11,839, 10 trades since; your give-back line is 50%). A fact about your own trades, "
                             "not advice; nothing is blocked.")
     assert keep_gains.give_back_advisory(KEPT_2NOV, 75.0) is None                       # 70% is not past 75%
     assert keep_gains.give_back_advisory({**KEPT_2NOV, "state": "NO_GAIN"}, 50.0) is None

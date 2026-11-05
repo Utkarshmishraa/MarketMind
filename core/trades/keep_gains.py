@@ -26,6 +26,7 @@ import json
 from datetime import date, datetime, timedelta
 
 from trades.personal_rules import _iso, _num, _parse
+from shared.contracts.money import rupees
 from shared.contracts.session_date import IST
 
 KEEP_BASIS = ("the day net every screen shows (each leg's P&L from its own entry, minus the charges paid today); the "
@@ -162,11 +163,6 @@ def after_exit(today_records: list[dict], now: datetime, window_minutes: float |
 
 
 # ── T-2691: the advisory lines on Trades ─────────────────────────────────────────────────────────────────────────────
-def _rupees(value: float) -> str:
-    sign = "-" if value < 0 else ""
-    return f"{sign}Rs {abs(value):,.0f}"
-
-
 def give_back_advisory(kept: dict, pct_limit: float | None) -> dict | None:
     """{kind, given_back_pct, limit_pct, text} when today's day net (realised + open, ``kept_today``) has given back MORE
     than ``pct_limit`` per cent of the day's best point; None otherwise, when the best is not above zero or no limit."""
@@ -178,8 +174,8 @@ def give_back_advisory(kept: dict, pct_limit: float | None) -> dict | None:
         return None
     when = _parse(kept.get("best_at"))
     since = kept.get("trades_since")
-    parts = [f"best {_rupees(best)}" + (f" at {when.astimezone(IST):%H:%M}" if when else ""),
-             f"now {_rupees(float(kept['now']))}"] + ([f"{since} trade{'' if since == 1 else 's'} since"]
+    parts = [f"best {rupees(best)}" + (f" at {when.astimezone(IST):%H:%M}" if when else ""),
+             f"now {rupees(float(kept['now']))}"] + ([f"{since} trade{'' if since == 1 else 's'} since"]
                                                        if isinstance(since, int) else [])
     return {"kind": "give_back", "given_back_pct": round(pct), "limit_pct": pct_limit,
             "text": (f"Advisory: today's P&L has given back {round(pct)}% of its best ({', '.join(parts)}; your "
