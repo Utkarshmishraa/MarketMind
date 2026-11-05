@@ -59,7 +59,7 @@
 
 - T-2917 (in review): Ideas memory grows ~0.17 GB/h all session (1.03 GB 09:39 -> 1.5 GB 12:37); gc.freeze hit its 24 cap by 12:00…
 
-**In-session checks pending** (45; open tickets whose notes say Monday or in session):
+**In-session checks pending** (46; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
@@ -86,7 +86,7 @@
 - T-2691 (todo): Trader give-back and re-entry awareness (advisory, never a block): 2 Nov peak +39,918 at 12:16, closed +11,83…
 - T-2740 (in review): [perf] api ideas /api/ideas/paper-ledger over budget
 - T-2760 (in review): Still slow: inbox 'annotate' card facts (up to 630 ms) and the ideas list 'links' step (497 ms once); test_t1…
-- … and 20 more (Development page)
+- … and 21 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
