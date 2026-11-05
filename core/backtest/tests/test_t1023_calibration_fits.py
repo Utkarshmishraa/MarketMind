@@ -31,6 +31,12 @@ def test_moneyness_and_classes():
     assert cf.slip_class(0.0, 0) == "SLIP_INDEX_NEAR_EXPIRY"
 
 
+def test_quote_window_is_the_preregistered_minutes_on_the_recorded_sessions():
+    from datetime import time
+    for d in (date(2026, 10, 15), date(2026, 11, 5)):
+        assert cf.quote_window(d) == (time(9, 20), time(15, 10))
+
+
 def test_abs_loss_minimiser_is_the_median():
     vals = [0.2, 0.3, 0.3, 0.4, 2.5]
     row = cf.abs_loss_row(vals)

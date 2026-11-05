@@ -38,7 +38,7 @@ VOL_GRID = np.round(np.arange(30, 121) * 0.01, 2)            # 0.30 .. 1.20
 SLIP_CURRENT, VOL_CURRENT = 0.5, 0.7
 BACKTEST_SLIP_PCT = 0.9      # what the trades were charged (paper_costs/2 via option_charges.backtest_costs)
 BOOT, SEED, ALPHA = 2000, 1023, 0.05
-SNAP_FROM, SNAP_TO = time(9, 20), time(15, 10)               # pre-registered quote minutes (multiples of 5)
+SNAP_AFTER_OPEN_MIN, SNAP_BEFORE_CLOSE_MIN = 5, 30           # pre-registered quote minutes: 09:20-15:10 in the 2026 FO era
 MIN_MID = 1.0
 ATM_BAND, OTM_MAX, NEAR_EXPIRY_DAYS = 0.015, 0.05, 2
 SLIP_CLASSES = ("SLIP_INDEX_ATM", "SLIP_INDEX_OTM", "SLIP_INDEX_NEAR_EXPIRY")
@@ -201,6 +201,15 @@ def quote_sessions(db: Path) -> list[str]:
         return sorted(r[0] for r in rows)
 
 
+def quote_window(day: date) -> tuple[time, time]:
+    """The quote minutes of a session from the one session owner (shared.session FO): open + 5 min to close - 30 min
+    (09:20-15:10 IST on every recorded chain session, 15 Oct - 5 Nov 2026)."""
+    import shared.session
+    sched = shared.session.load()
+    start = datetime.combine(day, sched.open_time(day, "FO", any_day=True)) + timedelta(minutes=SNAP_AFTER_OPEN_MIN)
+    return start.time(), sched.minutes_before_close(day, "FO", SNAP_BEFORE_CLOSE_MIN, any_day=True)
+
+
 def quote_tables(db: Path, sessions: list[str]) -> dict:
     """{class: {"table": S x G, "counts": S, "sum_h": S, "values": [...]}} for the given sessions only."""
     out = {c: {"table": [], "counts": [], "sum_h": [], "values": []} for c in SLIP_CLASSES}
@@ -212,9 +221,10 @@ def quote_tables(db: Path, sessions: list[str]) -> dict:
             nxt = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
             per = defaultdict(list)
             d0 = date.fromisoformat(day)
+            snap_from, snap_to = quote_window(d0)
             for captured, expiry, spot, strike, side, bid, ask in conn.execute(q, (day, nxt)):
                 ts = datetime.fromisoformat(captured)
-                if ts.minute % 5 or not (SNAP_FROM <= ts.time().replace(second=0) <= SNAP_TO):
+                if ts.minute % 5 or not (snap_from <= ts.time().replace(second=0) <= snap_to):
                     continue
                 h = half_spread_pct(bid, ask)
                 if h is None:
