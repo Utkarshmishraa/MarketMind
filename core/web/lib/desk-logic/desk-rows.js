@@ -297,8 +297,13 @@
     // in every phase (the server label of the closing auction alone is ~60 characters; "frozen" is on the index quotes)
     const short = id === 'opening' ? `QUIET TO ${istClock(policy.quiet_until)}`
       : id === 'last' ? (num(closesIn) ? `LAST ${Math.ceil(closesIn / 60)} MIN` : 'CLOSING') : label;
+    // T-2847: before today's open on a trading day (pre-open, or closed earlier in the morning): the open time comes from
+    // the served schedule (F&O continuous start), so the Desk's empty tiles say when they fill in; never a coded time
+    const foOpen = Array.isArray(seg.FO?.continuous) ? seg.FO.continuous[0] : null;
+    const foOpenAt = todayAtMs(now, foOpen);
+    const beforeOpen = s.trading_day === true && (mode === 'PRE_OPEN' || (mode === 'CLOSED' && num(foOpenAt) && now < foOpenAt));
     return {id, label, short, quiet, closesIn, foClose: foEnd, foCloseAt: foEndAt, indexClose: indexEnd, indexFrozen: Boolean(indexFrozen), verified: s.calendar_verified !== false && s.schedule?.verified !== false,
-      newAlertsAllowed: s.schedule?.new_alerts_allowed !== false};
+      newAlertsAllowed: s.schedule?.new_alerts_allowed !== false, beforeOpen: Boolean(beforeOpen), foOpen, foOpenAt: num(foOpenAt) ? foOpenAt : null};
   }
   // EXPIRES TODAY with a countdown to the F&O close of the schedule (no broker auto-exit time is shown).
   // T-2507 (design 8.4.1): days to expiry in the one calendar's words (lib/market-calendar.js expiryWords: "Expires
@@ -582,6 +587,26 @@
   // a row above (src.taken: tradingsymbols and 'idea:<id>' of To decide, waiting, Hard to exit, Held, My trades and the
   // APPROACHING notices already in this section). Information only: nothing here is approvable.
   const ENTRY_WAIT_STATUSES = Object.freeze(['WATCHLIST', 'APPROACHING', 'WATCH', 'WATCH_ONLY', 'PENDING']);
+  // GET /monitor silenced reasons (and an idea's own silent_reasons, ideas notify budget) in plain words; desk-model.js
+  // silencedLine and keptForReview read them from here
+  const REASON_TEXT = Object.freeze({session_budget: 'over the session count limit', window: 'one per 15-min window', sector: 'one per sector', duplicate_option: 'duplicate of an earlier alert',
+    follows_silenced_idea: 'follows a held-back idea', min_score: 'score below the minimum', levels_invalid: 'levels did not check out',
+    contract_expired: 'contract already expired', contract_invalid_contract: 'contract not in the Kite list of today', unknown: 'reason not recorded'});
+  // T-2877 (live 5 Nov 09:30, QPOWER PULLBACK: an ACTIVE idea the notify budget kept silent had no inbox card, and the
+  // Desk's ideas read kept only notified ideas, so it was on no list). Owner 5 Nov: every idea is listed, Ready - verified
+  // or Being tested on paper with its one reason. An idea the ideas service did not alert (idea.notify false, its
+  // silent_reasons rule) says so; the minimum score is the ideas config's notifications.min_equity_score.
+  const LIVE_PAPER_STATUSES = Object.freeze(['ACTIVE']);
+  function notAlertedReason(idea, limits) {
+    if (!idea || idea.notify !== false) return '';
+    const r = idea.silent_reasons && typeof idea.silent_reasons === 'object' ? (idea.silent_reasons['*'] || Object.values(idea.silent_reasons)[0] || {}) : {};
+    const code = String(r.reason || 'unknown');
+    if (code === 'min_score') {
+      const min = num(limits?.min_equity_score) ? limits.min_equity_score : null;
+      return `Not alerted: setup score ${num(idea.score) ? idea.score.toFixed(1) : 'unknown'} is below the alert minimum${min !== null ? ` of ${min}` : ''}`;
+    }
+    return `Not alerted: ${REASON_TEXT[code] || words(code).toLowerCase()}${num(r.cap) ? ` (${r.cap})` : ''}`;
+  }
   function entryWaitRows(src, ctx) {
     const out = [];
     const taken = src.taken || new Set();
@@ -627,7 +652,23 @@
         lvl: entrySet ? `E ${price(i.entry)}` : approachText(level, spot, ap.distance_atr),
         metric: entrySet ? price(i.entry) : level !== null ? `trigger ${price(level)}` : '—', chip: {text: entrySet ? 'WAITING' : waitChip(approachPct(level, spot)), tone: 'info'}, tier: 'info',
         // T-2111: an idea with no Desk card yet is Watch only (its server verdict comes with its card)
-        desk: {action: 'WATCH', reason: entrySet ? `Entry not triggered: wait for ${price(i.entry)}` : 'Entry not set yet: approaching its trigger', why: '', risk: '', readySince: null, paper: ''}}));
+        desk: {action: 'WATCH', reason: [entrySet ? `Entry not triggered: wait for ${price(i.entry)}` : 'Entry not set yet: approaching its trigger', notAlertedReason(i, ctx.limits)].filter(Boolean).join(' · '), why: '', risk: '', readySince: null, paper: ''}}));
+    }
+    // T-2877: a running (ACTIVE) paper idea of today with no card of its own: the ideas service did not alert it, so it
+    // has no inbox card; listed under Being tested on paper with that reason (never Ready: it has no server verdict)
+    for (const i of (src.ideas || []).filter(x => x && x.notify === false && LIVE_PAPER_STATUSES.includes(String(x.status).toUpperCase())
+      && (x.opened_session || istDay(x.events?.[0]?.at || x.entry_at || '')) === today)) {
+      if (!claim(i.contract?.tradingsymbol, `idea:${i.idea_id}`)) continue;
+      const entrySet = num(i.entry) && i.entry > 0;
+      const tgt = (Array.isArray(i.targets) ? i.targets : []).filter(num);
+      const lvl = [entrySet ? `E ${price(i.entry)}` : '', num(i.stop) ? `SL ${price(i.stop)}` : '', tgt.length ? `T1 ${price(tgt[0])}` : ''].filter(Boolean).join(' · ');
+      out.push(baseRow({key: `paper:${i.idea_id}`, lane: 'entrywait', kind: 'approaching', group: 'notalerted', src: i, symbol: i.contract?.tradingsymbol || i.symbol,
+        exchange: i.contract ? 'NFO' : 'NSE', ideaId: i.idea_id, segment: i.kind === 'OPTION' ? 'FNO' : 'STOCK', sortAt: tsOf(i.entry_at || i.events?.[0]?.at),
+        name: displayName(i.contract, i.symbol), side: watchSide(ideaSideOf({payload: {}, ...i}, i).label), notAlerted: true,
+        sub: `${words(i.family || 'idea')} · ${ideaTimeLabel(i)} · paper idea · not alerted · not your trade`,
+        line2: `paper: running · ${ideaTimeLabel(i)}`, dist: '', distPct: null, lvl,
+        metric: entrySet ? price(i.entry) : '—', chip: {text: 'NOT ALERTED', tone: 'info'}, tier: 'info',
+        desk: {action: 'WATCH', reason: notAlertedReason(i, ctx.limits), why: '', risk: '', readySince: null, paper: 'paper: running (not your trade)'}}));
     }
     return out;
   }
@@ -1286,7 +1327,7 @@
   const api = Object.freeze({stamp, paperOnlyOf, SETTINGS, LANES, SECTION_OF, sectionOf, deskVerdict, WATCH_ONLY, verdictText, ASSET_SECTIONS, assetOf, assetSections, FOLDED_BY_DEFAULT, FOLDED_ON_PHONE, tierOfAlert, RETIRED_ALERT_TYPES,
     SERVICE_ALERT_KINDS, serviceKindOf, groupAlerts, rText, premiumFacts,
     hardToExitLine, levelsOfItem, displayName, phaseOf, expiryFacts, positionPriceWord,
-    PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, backtestFigures, pastResults, watchingRows, entryWaitRows,
+    PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, backtestFigures, pastResults, watchingRows, entryWaitRows, REASON_TEXT, notAlertedReason,
     ideaStage, endedCounts, closedRows, orderLane, OPTION_SYM, FUTURE_SYM, sellMarked, ideaSideOf,
     INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, VERDICT_WORDS,
     familyEvidence, joinBacktestFamilies, joinSharedFacts, decidedEntriesToday, buildDesk, capFold, floodGroups, marketClosed,

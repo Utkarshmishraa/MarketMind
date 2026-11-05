@@ -31,7 +31,7 @@ from typing import Awaitable, Callable
 # cache key). alerts/history is left out: its loader adds today's IST date, which the page computes.
 DESK_READS: tuple[tuple[str, str], ...] = (
     ("monitor", "/api/ideas/monitor?mode=live&view=desk"),
-    ("ideas", "/api/ideas/list?mode=live&limit=400&notified_only=true&session=latest&carry=true"),
+    ("ideas", "/api/ideas/list?mode=live&limit=400&session=latest&carry=true"),
     ("history", "/api/ideas/inbox?mode=live&limit=200&view=history"),
     ("watch", "/api/ideas/desk/watch"),
     ("observed", "/api/ideas/observed-signals"),

@@ -15,7 +15,7 @@
     // the Against the plan line (against-plan.js, T-2507) is the Desk's only use of this read: no plan row or strip (T-2486)
     plan: {url: `${API_BASE}/premarket-plan`, ms: 60000}, session: {url: `${API_BASE}/session/mode`, ms: 30000},
     budget: {url: `${API_BASE}/risk-budget`, ms: 60000}, riskDay: {url: `${API_BASE}/risk-day`, ms: 30000},
-    ideas: {url: `${API_BASE}/list?mode=live&limit=400&notified_only=true&session=latest&carry=true`, ms: 60000}, config: {url: `${API_BASE}/list/config`, ms: 300000},
+    ideas: {url: `${API_BASE}/list?mode=live&limit=400&session=latest&carry=true`, ms: 60000}, config: {url: `${API_BASE}/list/config`, ms: 300000},
     history: {url: `${API_BASE}/inbox?mode=live&limit=200&view=history`, ms: 60000}, testMode: {url: `${API_BASE}/test-mode`, ms: 60000},
     outcomes: {url: `${API_BASE}/session-outcomes`, ms: 60000, lane: 'later'},
     // the SAME source key alert-acks.js polls (60 s); its loader adds today's IST date (?date=)

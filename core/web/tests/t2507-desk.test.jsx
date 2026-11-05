@@ -37,7 +37,9 @@ const sessionDays = {days: Object.fromEntries([...days.map(d => [d, 'OPEN']), ['
   from: '2026-10-28', to: '2026-11-03', verified: true};
 const SILENCED = {by_segment: {FNO: {shown: 5, silenced: 0, by_reason: {}}, STOCK: {shown: 1, silenced: 0, by_reason: {}}}};
 const src = {session: {mode: 'LIVE', calendar_verified: true}, limits: {}, sessionDays,
+  // T-2847: today's alert record (ideas compute_stats): 6 alerts that need you, the bell's tiers
   monitor: {config: {}, active: [], waiting: [], alerts: [], silenced: SILENCED,
+    alert_stats: {day: '2026-10-28', total: 9, by_tier: {critical: 1, action: 5, info: 3}, groups_by_tier: {critical: 1, action: 5, info: 3}, count_tiers: ['action', 'critical']},
     queue: {items: [TAKE, W1, W2, W3], blocked: [], hard_to_exit: [], held: [], notices: [], watch: []}}};
 const desk = M.buildDesk(M.srcBundle(src), {now: NOW});
 // T-2509: the server's room_today (core/ideas/room_today.py room), SIMULATED
