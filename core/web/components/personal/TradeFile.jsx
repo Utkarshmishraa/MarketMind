@@ -314,6 +314,8 @@ export function eventLine(e) {
   // T-2794: the opened event says the entry the page uses (the trades service's average now), never the price that
   // traded when the position was first seen (that, and an average first recorded, are in its tooltip)
   if (e.type === 'PERSONAL_OPENED' && isNum(e.entry)) return `Opened · ${e.side} ${e.quantity} · average ₹${fixed(e.entry)}`;
+  // T-2792: a held trade's levels followed the latest signal (or a looser signal stop was refused): the Tracker's line
+  if ((e.type === 'LEVELS_UPDATED' || e.type === 'SIGNAL_STOP_NOT_APPLIED') && e.summary) return String(e.summary);
   if (e.type === 'TRAIL_MOVED' && isNum(e.level)) return `Stop trailed to ₹${fixed(e.level)}${isNum(e.price) ? ` (peak ₹${fixed(e.price)})` : ''}`;
   if (isNum(e.level)) return `${eventLabel(e)} · ${fixed(e.level)}${isNum(e.price) && Math.abs(Number(e.price) - Number(e.level)) > 1e-6 ? ` (traded ${fixed(e.price)})` : ''}`;
   return `${eventLabel(e)}${isNum(e.price) ? ` · ${fixed(e.price)}` : ''}`;
@@ -423,7 +425,8 @@ export function tradeCards(row, ctx) {
   // T-1472 (owner 23 Oct): "Targets & stop" and the result card share the first row (the first two cards; targets
   // declares the two rows its levels need), and the targets card never scrolls: every level is in its body; the rule detail is the drawer
   const targetsBody = <div className={styles.levels}><p className={styles.note} data-testid="levels-lead">{lv.available ? `${lv.stopText}${lvNext ? `, ${reachedN ? 'next' : 'first'} target ₹${fixed(lvNext.value)}` : reachedN ? `, targets reached up to T${reachedN}` : ''} (decision support, not advice).`
-    : `Rule levels are ${UNAVAILABLE} for this trade.`}</p><Ladder p={p} open={open} now={ctx.now} /></div>;
+    : `Rule levels are ${UNAVAILABLE} for this trade.`}</p>{open && lv.available && p.levels?.source?.text
+    ? <p className={styles.dim} data-testid="levels-source">Levels {p.levels.source.text}.</p> : null}<Ladder p={p} open={open} now={ctx.now} /></div>;
   const resultBody = <div data-testid="trade-summary">
     {/* owner 5 Nov: the open card's sentence repeated the price and average the tables show: it is the tooltip now */}
     <p className={styles.big} data-tone={stale ? undefined : tone(money)} title={open ? sentence : undefined}>{sentenceMoney(money, {sign: true})}<small> {open ? 'before charges' : isNum(p.net_since_entry) ? 'net after charges' : 'gross'}</small></p>

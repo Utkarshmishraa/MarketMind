@@ -37,7 +37,7 @@ import shared.session
 from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.kite_names import index_spot_name   # T-850: NIFTY -> "NIFTY 50" for the underlying spot
 from shared.contracts.session_date import IST   # the one IST (was a second copy here)
-from trades import account_reads, delivery, fills_basis, holdings_sale_repair, idea_match, keep_gains, trade_advice
+from trades import account_reads, delivery, fills_basis, holdings_sale_repair, idea_match, keep_gains, signal_levels, trade_advice
 from trades.live_ticks import LivePriceMixin, price_time_words, session_close_words   # 8 Oct 2026: live position prices from the Kite stream
 from trades.personal_rules import (
     PLAN_BASES, _fmt_rupees, _iso, _num, _parse, _plan_exit_at, _plan_source, _superseded_carry_close,
@@ -64,7 +64,7 @@ def _signal_engine_symbol(symbol: str) -> str:
 # stop). They are no longer produced; stored events keep their type and the UI labels them "retired rule".
 EVENT_TYPES = ("PERSONAL_OPENED", "STOP_NEAR", "STOP_HIT", "TRAILING_STOP_HIT", "TARGET_n_HIT", "TRAIL_MOVED",
                "PERSONAL_CLOSED", "POSITION_ADDED", "PLAN_EXIT_NEAR", "PLAN_EXIT_REACHED", "USER_STOP_MOVED", "WATCH_LOST",
-               "MIA_STOP_REACHED")
+               "MIA_STOP_REACHED", signal_levels.LEVELS_UPDATED, signal_levels.SIGNAL_STOP_NOT_APPLIED)
 # T-905 / SSOT-04: retired types (LIMIT_STOP_ADVISED, LIMIT_LOSS_EXIT, and the DAILY_LIMIT_* / DAILY_BUDGET_* types of
 # the removed personal limits, T-400 / T-887) have ONE home, config/alerts.yaml `retired.events`, read through
 # shared.contracts.alert_types (was LEGACY_EVENT_TYPES + RETIRED_EVENT_TYPES here and a different copy on the Desk).
@@ -85,7 +85,8 @@ def retired_event_types() -> frozenset[str]:
 MIA_STOP_REACHED = "MIA_STOP_REACHED"
 ALERT_CLASS = {"STOP_HIT": "CRITICAL", "TRAILING_STOP_HIT": "CRITICAL", "PLAN_EXIT_REACHED": "CRITICAL",
                "STOP_NEAR": "ACTION", "PLAN_EXIT_NEAR": "ACTION",
-               "POSITION_ADDED": "INFO", "USER_STOP_MOVED": "INFO", "WATCH_LOST": "ACTION", MIA_STOP_REACHED: "INFO"}
+               "POSITION_ADDED": "INFO", "USER_STOP_MOVED": "INFO", "WATCH_LOST": "ACTION", MIA_STOP_REACHED: "INFO",
+               signal_levels.LEVELS_UPDATED: "INFO", signal_levels.SIGNAL_STOP_NOT_APPLIED: "INFO"}   # T-2792
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 log = logging.getLogger(__name__)
 
@@ -1655,13 +1656,14 @@ class PersonalTracker(LivePriceMixin):
                                {"avg_basis": pos.get("avg_basis"), "exits_today": exits})
                 opened += 1
             else:
-                # Adding or reducing size changes the average and quantity only; the levels stay anchored to the
-                # leg's first entry (T-253, trade-analysis F5): no re-request, no moved stop or target.
+                # Adding or reducing size changes the average and quantity only (T-253, trade-analysis F5): no
+                # re-request, no moved stop or target. T-2792: the levels follow the latest signal (_follow_signal).
                 old_qty, old_avg = abs(pos.get("quantity") or 0), _num(pos.get("avg_price"))
                 pos.update(fresh)
                 self._overlay_leg(pos, leg, fresh["ltp"], now, row, today)
                 self._position_added(pos, old_qty, old_avg, now)
             await self._ensure_levels(client, pos, now)
+            await self._follow_signal(client, pos, now)   # T-2792: the latest signal plan of the contract
             if pos.get("kind") == "OPTION":
                 pos["underlying_quote"] = await self._underlying(client, pos.get("underlying"), now)
             if price_alerts and self._quote_ok(quote_at, now):
@@ -1734,6 +1736,59 @@ class PersonalTracker(LivePriceMixin):
         elif not have:
             pos["levels"] = levels
         with self.repo.connect() as conn:
+            self._save(conn, pos, now)
+
+    async def _signal_plan(self, client, pos: dict) -> dict:
+        """T-2792: the ideas service's latest ACTIVE signal plan for this leg's contract and side (read-only)."""
+        _local(self.cfg.orchestrator_base)
+        try:
+            response = await client.get(self.cfg.orchestrator_base + "/api/ideas/signal-plan", headers=service_headers(),
+                                        params={"tradingsymbol": pos["tradingsymbol"], "side": pos.get("side") or ""})
+            response.raise_for_status()
+            body = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            return {"status": "UNAVAILABLE", "reasons": [f"ideas signal plan unreachable ({type(exc).__name__})"]}
+        if not isinstance(body, dict) or body.get("status") not in ("ACTIVE", "NO_SIGNAL", "UNAVAILABLE"):
+            return {"status": "UNAVAILABLE", "reasons": ["invalid signal plan body"]}
+        if body["status"] == "ACTIVE" and (_num(body.get("stop")) is None or not body.get("targets")
+                                           or any(_num(t) is None for t in body["targets"])):
+            return {"status": "UNAVAILABLE", "reasons": ["signal plan without a usable stop and targets"]}
+        return body
+
+    async def _follow_signal(self, client, pos: dict, now: datetime) -> None:
+        """T-2792 (owner 5 Nov 2026 06:35): a held leg follows the latest MarketMind signal levels of its contract
+        (trades.signal_levels: targets follow, a stop only tightens, your own plan / GTT stop wins, no signal keeps the
+        levels). Asked every plan_recheck_seconds; an unreachable ideas service changes nothing."""
+        why = signal_levels.skip_reason(pos)
+        if why == "your plan":
+            pos["levels_source"] = signal_levels.own_plan_source()
+        if why:
+            return
+        asked = _parse(pos.get("signal_checked_at"))
+        if asked is not None and (now - asked).total_seconds() < self.cfg.plan_recheck_seconds:
+            return
+        plan = await self._signal_plan(client, pos)
+        pos["signal_checked_at"] = _iso(now)
+        if plan.get("status") == "UNAVAILABLE":
+            return
+        previous = pos.get("levels_source")
+        if plan["status"] == "NO_SIGNAL":
+            pos["levels_source"] = signal_levels.ended_source(previous, now)
+            return
+        plan = {**plan, "stop": float(plan["stop"]), "targets": [float(t) for t in plan["targets"]]}
+        key = signal_levels.plan_key(plan)
+        if (previous or {}).get("kind") == "SIGNAL" and previous.get("key") == key and not previous.get("ended_at"):
+            return   # the same plan version as last time: nothing new
+        out = signal_levels.follow(pos, plan, now)
+        if "targets" in out["changes"]:
+            pos["levels"] = {**(pos.get("levels") or {}), "targets": out["changes"]["targets"]}
+        if "current_stop" in out["changes"]:
+            pos["current_stop"] = out["changes"]["current_stop"]
+        pos["levels_source"] = out["source"]
+        with self.repo.connect() as conn:
+            if out["event"] is not None:
+                kind, text, extra = out["event"]
+                self._emit(conn, pos, kind, key, pos.get("ltp"), now, text, extra)
             self._save(conn, pos, now)
 
     async def _check(self, client, pos: dict, now: datetime) -> None:
@@ -1875,11 +1930,13 @@ class PersonalTracker(LivePriceMixin):
         and reads them from its stored current_stop). None when the stop was never trailed (the plain STOP_HIT)."""
         if _num(stop) is None or _num(initial) is None or _num(stop) == _num(initial):
             return None
-        rows = conn.execute("SELECT at, payload FROM personal_events WHERE position_id=? AND type='TRAIL_MOVED' "
-                            "ORDER BY at, rowid", (pos["id"],)).fetchall()
+        rows = conn.execute("SELECT at, type, payload FROM personal_events WHERE position_id=? AND type IN (?, ?) "
+                            "ORDER BY at, rowid", (pos["id"], "TRAIL_MOVED", signal_levels.LEVELS_UPDATED)).fetchall()
         history, previous = [], _num(initial)
         for row in rows:
             payload = json.loads(row["payload"])
+            if row["type"] == signal_levels.LEVELS_UPDATED and payload.get("new_stop") is None:
+                continue   # T-2792: a signal update that moved only the targets is no stop move
             to = _num(payload["new_stop"] if payload.get("new_stop") is not None else payload.get("current_stop"))
             start = _num(payload["previous_stop"]) if payload.get("previous_stop") is not None else previous
             history.append({"at": row["at"], "from": start, "to": to, "peak": _num(payload.get("peak"))})
@@ -2940,7 +2997,9 @@ class PersonalTracker(LivePriceMixin):
                            "current_stop": pos.get("current_stop"),
                            "underlying_invalidation": levels.get("underlying_invalidation"),
                            "method": levels.get("method"), "label": levels.get("label"),
-                           "config_version": levels.get("config_version"), "reasons": levels.get("reasons") or []},
+                           "config_version": levels.get("config_version"), "reasons": levels.get("reasons") or [],
+                           # T-2792: where the levels come from now ("from the 10:42 signal", "set at entry; ...")
+                           "source": pos.get("levels_source")},
                 # T-1322: MIA's entry checks (e.g. risk_reward FAIL) for the weak-entry chip and the evening review
                 # T-1522: reward_risk on the gate's basis (rr_used names the target), from the one helper
                 "risk": {"rupees_to_stop": risk.get("rupees_to_stop"), "reward_risk": risk.get("reward_risk"),
@@ -2951,6 +3010,7 @@ class PersonalTracker(LivePriceMixin):
                 "events": [{"type": e["event_type"], "at": e["event_timestamp"], "price": e["price"],
                             "traded": e["price"], "level": event_level(e),
                             "message": e["message"], "latency_seconds": e.get("latency_seconds"),
+                            "summary": e.get("summary"),   # T-2792: "Targets updated 10:45 · T2 627.90 → 640.10"
                             "retired": e["event_type"] in retired,
                             "retired_label": "retired rule" if e["event_type"] in retired else None,
                             # T-2794: the opened event says the entry the page uses (the average now), labelled

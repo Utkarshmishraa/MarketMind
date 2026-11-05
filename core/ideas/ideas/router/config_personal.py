@@ -66,6 +66,14 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         from ideas.ideas.levels import levels_for
         return await levels_for(service, body)
 
+    @router.get("/api/ideas/signal-plan")
+    async def signal_plan(tradingsymbol: str, side: str):
+        """T-2792 (owner 5 Nov 2026: held trades follow the latest MarketMind signal levels): the latest ACTIVE signal
+        plan on this contract and side (ideas.ideas.levels.latest_signal_plan). Read-only; never sizes, approves or
+        places anything."""
+        from ideas.ideas.levels import latest_signal_plan
+        return await latest_signal_plan(service, tradingsymbol, side)
+
     @router.get("/api/ideas/personal/positions")
     async def personal_positions():
         """Read-only pass-through of the Tracker's open personal positions, so the Markets tab can chart the user's

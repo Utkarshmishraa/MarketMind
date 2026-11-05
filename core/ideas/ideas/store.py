@@ -2466,6 +2466,52 @@ class IdeaStore:
                     f"SELECT idea_id, status FROM ideas WHERE idea_id IN ({','.join('?' * len(chunk))})", chunk))
         return found
 
+    # T-2792: the idea events that move a live idea's stop (lifecycle.manage_exits / the T1 stop-to-cost rule)
+    LEVEL_EVENT_TYPES = ("STOP_TRAILED", "STOP_TO_COST")
+
+    def latest_signal_plan(self, tradingsymbol: str, side: str, open_statuses) -> dict | None:
+        """T-2792 (owner 5 Nov 2026): the newest idea of this store's mode whose position is open (``open_statuses``,
+        picks.OPEN_STATUSES) on this exact contract (the F&O ``contract.tradingsymbol``, else a stock idea's symbol)
+        and side, quarantined replay rows left out. {idea_id, family, status, stop, targets, signal_at, levels_at};
+        ``levels_at`` = its last stop move (STOP_TRAILED / STOP_TO_COST), else its entry. None when there is none or its
+        levels are unusable (no positive stop, no target). Read-only."""
+        symbol, side = str(tradingsymbol or "").strip().upper(), str(side or "").strip().upper()
+        statuses = sorted({str(s) for s in open_statuses})
+        if not symbol or side not in ("BUY", "SELL") or not statuses:
+            return None
+        with self.connect() as conn:
+            quarantine = ("AND idea_id NOT IN (SELECT idea_id FROM idea_quarantine)"
+                          if "idea_quarantine" in self._schema.tables(conn) else "")
+            row = conn.execute(
+                f"SELECT idea_id, status, entry_at, payload_json FROM ideas WHERE mode=? AND side=?"
+                f" AND status IN ({','.join('?' * len(statuses))})"
+                " AND (upper(json_extract(payload_json, '$.contract.tradingsymbol'))=?"
+                "      OR (json_extract(payload_json, '$.contract') IS NULL AND upper(symbol)=?))"
+                f" {quarantine} ORDER BY entry_at DESC, idea_id LIMIT 1",
+                (self.mode, side, *statuses, symbol, symbol)).fetchone()
+            if row is None:
+                return None
+            moved = conn.execute(
+                f"SELECT MAX(at) AS at FROM idea_events WHERE idea_id=?"
+                f" AND type IN ({','.join('?' * len(self.LEVEL_EVENT_TYPES))})"
+                + (" AND void_reason IS NULL" if "void_reason" in self._schema.names(conn, "idea_events") else ""),
+                (row["idea_id"], *self.LEVEL_EVENT_TYPES)).fetchone()
+        payload = json.loads(row["payload_json"])
+
+        def number(value):
+            try:
+                out = float(value)
+            except (TypeError, ValueError):
+                return None
+            return out if out == out and out > 0 else None
+        stop = number(payload.get("stop"))
+        targets = [t for t in (number(v) for v in payload.get("targets") or []) if t is not None]
+        if stop is None or not targets:
+            return None
+        return {"idea_id": row["idea_id"], "family": payload.get("family"), "status": row["status"], "stop": stop,
+                "targets": targets, "signal_at": row["entry_at"],
+                "levels_at": (moved["at"] if moved and moved["at"] else row["entry_at"])}
+
     def triggered_today(self, session) -> list[tuple[str, str, dict]]:
         """T-2689: (kind, side, {"option_type"}) of every idea of ``session`` (a date) of this store's mode that
         triggered (a non-voided ACTIVATED / NEW_IDEA event), withdrawn ideas excluded: the book's direction count."""
