@@ -35,3 +35,14 @@ export function screenshotPayload({dataUrl, filename, symbol, note, now}) {
 
 /** The line after a screenshot save. */
 export const screenshotSaved = r => (r?.duplicate ? 'Already saved earlier (same image)' : `Screenshot saved${r?.sha256_prefix ? ` (${r.sha256_prefix})` : ''}`);
+
+/** One note save (the form's rule, T-2307: tested without a browser). Nothing happens while the box is empty or a save
+ *  is pending; the words stay in the box until the save answers (cleared on success, kept with the reason on a failure).
+ *  `ui` = {setSaving, setText, setMessage}; `save()` resolves once the server stored the note. -> true when saved. */
+export async function saveNoteFlow({text, saving}, save, ui) {
+  if (!String(text || '').trim() || saving) return false;
+  ui.setSaving(true);
+  try { await save(); ui.setText(''); ui.setMessage('Note saved'); return true; }
+  catch (err) { ui.setMessage(err?.message || 'Note not saved'); return false; }
+  finally { ui.setSaving(false); }
+}

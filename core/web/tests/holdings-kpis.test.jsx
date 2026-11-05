@@ -1,7 +1,9 @@
 // T-2507 C (design 8.2 Trades > Holdings): four tiles (Holdings value, Today, Total P&L, Needs a look); cash leaves the
 // page (the Desk's Size card owns it) and the imported list is its own card, not a tile. The Needs a look card writes its
 // rule on its face.
+import {readFileSync} from 'node:fs';
 import {describe, expect, it} from 'vitest';
+import QuoteAge from '../components/portfolio/QuoteAge';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {holdingsKpis, kiteFigures} from '../components/portfolio/holdings-template.jsx';
 import {buildHoldingsView, NEEDS_A_LOOK_RULE} from '../components/portfolio/holdings-view.js';
@@ -26,5 +28,18 @@ describe('Trades > Holdings KPIs', () => {
     const card = holdingsViewCards(view, {showRupees: true}).find(c => c.id === 'act-now');
     expect(card.title).toBe('Needs a look');
     expect(renderToStaticMarkup(card.body)).toContain('Down today and below your buy price');
+  });
+});
+
+// T-2307 (moved from the Playwright spec t1604-holdings-fit.spec.ts, "Kite holding price shows its close basis and
+// timestamp"): a holding priced at a close says that basis and its IST time, and the Kite table passes both on.
+describe('Kite holding price basis', () => {
+  it('a close-priced holding reads "close 23 Oct, 15:59"', () => {
+    const html = renderToStaticMarkup(<QuoteAge basis="close" asOf="2026-10-23T10:29:00Z" checkedAt="2026-10-23T11:00:00Z" />);
+    expect(html).toMatch(/data-testid="quote-age"[^>]*>close 23 Oct, 15:59</);
+  });
+  it('the Kite holdings table gives each row its price basis and time', () => {
+    const page = readFileSync(new URL('../components/portfolio/PortfolioPage.jsx', import.meta.url), 'utf8');
+    expect(page).toMatch(/basis=\{row\.priceBasis \|\| row\.price_basis\} asOf=\{row\.priceAsOf \|\| row\.price_as_of\}/);
   });
 });
