@@ -62,6 +62,8 @@ describe('T-2169 no visible scrollbar under the narrow-screen menu, page tabs or
 
   it('no shell rule draws a thin scrollbar', () => {
     expect(SHELL_CSS).not.toMatch(/scrollbar-width:\s*thin/);
-    expect(rule(SHELL_CSS, '.ticker::-webkit-scrollbar')).toMatch(/display:\s*none/);
+    // T-2767: the index row wraps inside the strip (T-2764) and never scrolls, so it has no scrollbar to hide
+    expect(rule(SHELL_CSS, '.ticker')).toMatch(/overflow:\s*hidden/);
+    expect(SHELL_CSS).not.toMatch(/\.ticker[^{]*\{[^}]*overflow-x:\s*auto/);
   });
 });
