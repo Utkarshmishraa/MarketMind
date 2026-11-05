@@ -26,7 +26,7 @@
 - 5 Nov 07:10 IST · `e82af034` · deployed (trades), check passed · trades at e82af034; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (62):
+**Open P0/P1 tickets** (63):
 
 - T-1514 P0 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-1429 P1 (in review): 5-minute option ideas fall behind through the day (slow pass can't reach all candidates)
@@ -53,7 +53,7 @@
 - T-2450 P1 (in review): Redesign 7/7 (order 1): Ask MarketMind - a chat page under /ai: ask about a share, index, option or the marke…
 - T-2451 P1 (in review): AI faster and steadier: answers dropped at 120 s vs 150 s, AI label on fixed-sentence text, model unloads aft…
 - T-2509 P1 (in review): Backend for the Desk: margin per lot (Kite margin calculator) and an advisory daily-loss limit; readiness and…
-- … and 37 more (Development page)
+- … and 38 more (Development page)
 
 **Waits on the owner** (0; the Development page's Needs you rule):
 
