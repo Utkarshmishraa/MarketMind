@@ -52,6 +52,13 @@ describe('session words come from the session/mode answer, never a clock literal
     expect(sessionWords({...PRE_OPEN, as_of: '2026-11-08T17:50:00+05:30', opens_in_seconds: 600}).opensAt).toBe('18:00');
   });
 
+  it('T-2855/T-2865: a whole-second countdown from a stamp with a fraction still names the 09:15 open, never 09:14', () => {
+    const live = {...PRE_OPEN, as_of: '2026-11-05T09:03:20.693+05:30', opens_in_seconds: 699};
+    expect(sessionWords(live)).toEqual({phase: 'before', opensAt: '09:15'});
+    expect(text(inShell(live, <EmptyState title="No alerts on your trades" today />))).toBe('No alerts on your trades Market opens at 09:15');
+    expect(emptyLine({state: 'waiting', what: 'Kite fills', session: live})).toBe('Waiting for Kite fills · Expected from 09:15');
+  });
+
   it('off-market says closed / holiday; in session, unknown or not read yet adds nothing', () => {
     expect(sessionWords(AFTER_CLOSE).phase).toBe('closed');
     expect(sessionWords(WEEKEND).phase).toBe('closed');

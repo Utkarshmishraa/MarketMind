@@ -31,7 +31,10 @@ export function sessionWords(session) {
   const asOf = session?.as_of ? Date.parse(session.as_of) : NaN;
   if (mode === 'PRE_OPEN') {
     const secs = session?.opens_in_seconds;
-    const fromAnswer = typeof secs === 'number' && Number.isFinite(secs) ? hmOf(asOf + secs * 1000) : '';
+    // T-2855/T-2865: the countdown is whole seconds from a stamp with a fraction (09:03:20.693 + 699 s = 09:14:59.693), so
+    // the open instant is rounded to its minute (09:15, the session owner's open), never cut down to 09:14
+    const fromAnswer = typeof secs === 'number' && Number.isFinite(secs) && Number.isFinite(asOf)
+      ? hmOf(Math.round((asOf + secs * 1000) / 60000) * 60000) : '';
     return {phase: 'before', opensAt: fromAnswer || scheduleOpen(session)};
   }
   if (mode === 'HOLIDAY') return {phase: 'holiday', opensAt: null};
