@@ -7423,8 +7423,9 @@ settings:
     path: basis
   default:
     max_minutes_from_close: 15
+    max_close_vs_nifty_pct: 1.5
   label: GIFT NIFTY basis window
-  meaning: 'T-2764. The basis of a session is the GIFT price nearest the index close (the read just before the close, about 15:25) minus NIFTY''s close; a GIFT quote further than this from the close gives no basis (no estimate instead of a stale one).'
+  meaning: 'T-2764. The basis of a session is the GIFT price nearest the index close (the read just before the close, about 15:25) minus NIFTY''s close; a GIFT quote further than max_minutes_from_close from the close gives no basis (no estimate instead of a stale one), nor one further than max_close_vs_nifty_pct from NIFTY''s close. T-2912: Kite''s GIFT previous close is never a basis.'
   unit: minutes
   range: '> 0'
   risk_class: DISPLAY
@@ -7442,7 +7443,7 @@ settings:
   default:
     refresh_seconds: 10
   label: GIFT NIFTY live value refresh
-  meaning: 'T-2764 (owner 5 Nov 2026). The top strip shows GIFT NIFTY live like the other indices, at all hours it trades: market-data reads it with at most one read-only Kite quote call per refresh_seconds, started by the index poll in the background; its change is since the last NSE close (GIFT at the read nearest that close), or Kite''s change vs its previous close when no such read exists.'
+  meaning: 'T-2764 (owner 5 Nov 2026). The top strip shows GIFT NIFTY live like the other indices, at all hours it trades: market-data reads it with at most one read-only Kite quote call per refresh_seconds, started by the index poll in the background; its change is since the last NSE close (GIFT at the read nearest that close); with no such read no change is shown (T-2912: never Kite''s previous close).'
   unit: seconds
   range: '>= 1'
   risk_class: DISPLAY
@@ -7461,12 +7462,8 @@ settings:
     proven_after_sessions: 30
     range_after_sessions: 5
     quote_max_age_minutes: 720
-    approximate_basis:
-      range_factor: 2.0
-      base_range_pct: 0.5
-      max_close_vs_nifty_pct: 1.5
   label: GIFT NIFTY estimate proof and range
-  meaning: 'T-2764 (owner 4 Nov 2026). The implied open is labelled RESEARCH until proven_after_sessions sessions are scored (the latest read before the open vs the actual open, error and direction hit); its range (gap +/- mean absolute error) is shown from range_after_sessions scored sessions; a GIFT read older than quote_max_age_minutes is not used (owner 5 Nov: a few fixed reads a day, so the night read still counts early in the morning). Owner 5 Nov: with no basis recorded at the previous NSE close, the live estimate uses GIFT''s previous close as Kite reports it minus NIFTY''s official close, labelled APPROXIMATE and never scored; its range half-width = approximate_basis.range_factor x max(scored mean absolute error, base_range_pct) (UNCALIBRATED).'
+  meaning: 'T-2764 (owner 4 Nov 2026). The implied open is labelled RESEARCH until proven_after_sessions sessions are scored (the latest read before the open vs the actual open, error and direction hit); its range (gap +/- mean absolute error) is shown from range_after_sessions scored sessions; a GIFT read older than quote_max_age_minutes is not used (owner 5 Nov: a few fixed reads a day, so the night read still counts early in the morning). T-2912 (5 Nov): Kite''s GIFT previous close is never a basis (it changed through one day); with no GIFT price recorded at the previous NSE close there is no estimate.'
   unit: sessions / minutes
   range: '>= 1'
   risk_class: DISPLAY

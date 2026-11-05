@@ -35,6 +35,10 @@ basis:
   # NIFTY's close. A GIFT quote more than this many minutes from that close gives no basis (no estimate rather than a
   # stale one). UNCALIBRATED.
   max_minutes_from_close: 15
+  # A GIFT price at the NSE close further than this from NIFTY's close gives no basis (the GIFT-NIFTY basis is normally
+  # tens of points). UNCALIBRATED sanity bound. T-2912 (5 Nov 2026): Kite's GIFT 'previous close' is never a basis or
+  # the strip's change reference: it read 23,950 at night, 23,240 after Kite's morning reset and 24,374 at noon on one day.
+  max_close_vs_nifty_pct: 1.5
 live:
   # Owner 5 Nov 2026: the strip shows GIFT NIFTY live like the other indices, all hours it trades. The index poll asks
   # market-data; at most one read-only Kite /quote (GIFT + NIFTY) per this many seconds, in the background (a reader
@@ -48,11 +52,3 @@ estimate:
   # A GIFT read older than this is not used for the estimate (labelled stale instead). Owner 5 Nov 2026: a few fixed
   # reads a day (night ~21:30, morning ~08:30), so the night read still counts in the early morning. UNCALIBRATED.
   quote_max_age_minutes: 720
-  # Owner 5 Nov 2026: with no basis recorded at the previous NSE close, the live estimate uses GIFT's previous close as
-  # Kite reports it minus NIFTY's official close (labelled APPROXIMATE, never scored). Its range half-width =
-  # range_factor x max(the scored mean absolute error, base_range_pct). UNCALIBRATED (no scored approximate session).
-  # 5 Nov 07:56 live: after Kite's morning reset its GIFT 'previous close' read 23240 against NIFTY's 23960.60 close
-  # (-3%), so the basis was -720 and the open read +4.6%. A Kite previous close further than this from NIFTY's close is
-  # not GIFT's close: no approximate basis and no strip change from it. UNCALIBRATED (GIFT-NIFTY basis is normally tens
-  # of points).
-  approximate_basis: {range_factor: 2.0, base_range_pct: 0.5, max_close_vs_nifty_pct: 1.5}
