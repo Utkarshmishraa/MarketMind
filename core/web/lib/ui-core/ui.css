@@ -226,7 +226,7 @@
 .ui-tab:hover { color: var(--text); }
 .ui-tab[aria-current="page"] { background: var(--panel2); color: var(--text); }
 /* T-2574: the tabs that do not fit are links in a More menu at the end of the row (nav.js foldTabs, layout.json header.tabChars) */
-.ui-tab-more { border: 0; background: none; font: inherit; font-size: var(--f14); cursor: pointer; }
+.ui-tab-more { border: 0; background: none; font: inherit; font-size: var(--f14); line-height: 18px; cursor: pointer; }   /* T-2971: font: inherit had reset the tab's line height (a 29 px More beside 26 px tabs) */
 .ui-tab-menu { display: grid; gap: 2px; padding: 6px; background: var(--panel); border: 1px solid var(--lineStrong); border-radius: var(--radius);
   box-shadow: 0 10px 30px rgba(0, 0, 0, .4); }
 .ui-tab-menu > a { padding: 6px 8px; border-radius: var(--r-control); color: var(--text); text-decoration: none; font-size: var(--f14); }
@@ -244,6 +244,14 @@
    --tap-min is the floor in force (0 with a mouse): a fixed-height row that holds a control grows to it with
    max(<its height>, var(--tap-min)) instead of a second coarse-pointer rule (the phone index ticker, Shell.module.css). */
 :root { --tap-min: 0px; }
+/* T-2971 (owner 5 Nov: "the buttons on the screens are bloated ... nothing should be bloated on any resolution"): THE
+   control size config, with a mouse; a touch screen adds the --tap-min floor above (and nothing else). Every control of
+   every page draws from it: --ctl-h is the one least height of a page's own button, select or text box (the comfort
+   density rule and the page modules read it; no module keeps its own 32 / 36 / 38 / 44 px copy), and the bounds below are
+   what a control may reach: height per kind, the font, the padding, and the room beyond its own words (--ctl-fit-slack)
+   before it counts as stretched. e2e t2971-control-size reads these values from the page, so a bound changes here only. */
+:root { --ctl-h: 24px; --ctl-h-max: 28px; --ctl-chip-h-max: 22px; --ctl-tab-h-max: 28px; --ctl-field-h-max: 28px;
+  --ctl-font-max: 14px; --ctl-pad-x-max: 12px; --ctl-pad-y-max: 6px; --ctl-fit-slack: 16px; }
 @media (pointer: coarse) {
   :root { --tap-min: var(--touch-target); }
   :where(a[href], button, summary, select, input:not([type='hidden'], [type='checkbox'], [type='radio']), [role='button'], [role='tab'],

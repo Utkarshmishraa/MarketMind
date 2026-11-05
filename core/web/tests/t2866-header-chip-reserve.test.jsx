@@ -18,16 +18,20 @@ describe('T-2866 the status chips take their room from the first frame', () => {
     const html = renderToStaticMarkup(<StatusChips status={{}} now={NaN} risk={null} />);
     const drawn = [...html.matchAll(/data-chip="([a-z]+)"/g)].map((m) => m[1]);
     const tokens = read('../app/ui-tokens.css'), css = read('../components/shell/Shell.module.css');
-    for (const chip of drawn.filter((c) => c !== 'ready')) {
+    for (const chip of drawn) {   // T-2970: the Ready chip too
       expect(LAYOUT.header.chipCh[chip], chip).toBeGreaterThan(0);
       expect(tokens).toContain(`--chip-${chip}-w: ${LAYOUT.header.chipCh[chip]}ch;`);
       expect(css).toContain(`.chip[data-chip='${chip}'] { min-width: var(--chip-${chip}-w); }`);
     }
-    expect(drawn).toEqual(expect.arrayContaining(['phase', 'kite', 'data', 'risk']));
+    expect(drawn).toEqual(expect.arrayContaining(['phase', 'kite', 'data', 'ready', 'risk']));
+    // T-2970: the loading Ready chip is '…' inside the room of 'Ready' (its accessible name keeps 'Checking…')
+    const loading = renderToStaticMarkup(<StatusChips status={{operationsPending: true}} now={NaN} risk={null} />);
+    expect(loading).toMatch(/data-chip="ready"[^>]*aria-label="Checking…: open System › Health"[^>]*>…<\/a>/);
   });
 
   it('the reserve covers the usual answer words, so the loading frame is never the narrower one', () => {
-    const usual = {phase: 'PRE-OPEN', kite: 'Kite OK until 06:00', data: 'Prices closed · capture OK', risk: 'No open trades'};
+    // T-2970: the session chip carries its countdown ('IN SESSION · 3 h 19 min left'); 'PRE-OPEN' alone left it 7ch wide
+    const usual = {phase: 'IN SESSION · 3 h 19 min left', kite: 'Kite OK until 06:00', data: 'Prices closed · capture OK', ready: 'Ready', risk: '3 open · ₹16,394 at stops'};
     // a character of the 12 px sans face is narrower than 1ch (the "0" width): the usual words fit inside their reserve
     for (const [chip, words] of Object.entries(usual)) expect(LAYOUT.header.chipCh[chip], chip).toBeGreaterThanOrEqual(Math.ceil(words.length * 0.8));
   });

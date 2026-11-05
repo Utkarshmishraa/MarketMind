@@ -39,12 +39,13 @@ export const LAYOUT = deepFreeze({
     ],
     "_tabChars": "T-2574: the most characters of page-tab labels the header draws in its row (Backtest's five tabs, 45 characters, fit at 1366 x 768; System's six, 71, made the header 1,503 px wide). A page whose tabs need more keeps the open tab and, in order, every tab that still fits; the rest are links in a More menu at the end of the row. Rule: components/shell/nav.js foldTabs.",
     "tabChars": 48,
-    "_chipCh": "T-2866 (live 5 Nov: at 1366 the header was one row while the status chips said 'Session …' / 'Kite …', then wrapped to two rows when their words arrived and pushed the Market strip and the page down 17 px, CLS 0.15-0.22): the least width of each status chip in characters, its usual words (phase CLOSED / PRE-OPEN, kite 'Kite OK until 06:00', data 'Prices closed · capture OK', risk '3 open · ₹33,524 at stops'), so the first frame takes the room the answer takes and the header settles once. Rule: components/shell/Shell.module.css .chip[data-chip].",
+    "_chipCh": "T-2866 (live 5 Nov: at 1366 the header was one row while the status chips said 'Session …' / 'Kite …', then wrapped to two rows when their words arrived and pushed the Market strip and the page down 17 px, CLS 0.15-0.22): the least width of each status chip in characters, its usual words (phase 'IN SESSION · 3 h 19 min left' / 'CLOSED · opens in 14 h 59 min': T-2970, 7ch held only 'CLOSED' and the chip widened after load, header CLS 0.0039; kite 'Kite OK until 06:00', data 'Prices closed · capture OK', risk '3 open · ₹33,524 at stops'; T-2970: kite 16 and risk 20 were a few px short of those words (measured 127 / 168 px in 122 / 153 px), ready = 'Ready', whose loading frame is '…'), so the first frame takes the room the answer takes and the header settles once. Rule: components/shell/Shell.module.css .chip[data-chip].",
     "chipCh": {
-      "phase": 7,
-      "kite": 16,
+      "phase": 25,
+      "kite": 17,
       "data": 22,
-      "risk": 20
+      "ready": 7,
+      "risk": 22
     }
   },
   "marketPanel": {
