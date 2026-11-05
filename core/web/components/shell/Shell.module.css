@@ -112,6 +112,12 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
   min-width: 0; padding: 3px 0; font-size: var(--f12); line-height: 18px; color: var(--muted); }
 .chip { flex: none; box-sizing: border-box; min-height: 20px; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--r-control);
   white-space: nowrap; color: var(--text); text-decoration: none; }
+/* T-2866: each chip keeps the width of its usual words (layout.json header.chipCh), so "Session …" turning into its
+   answer never wraps the header to a second row after the first frame (it pushed the strip and the page 17 px down) */
+.chip[data-chip='phase'] { min-width: var(--chip-phase-w); }
+.chip[data-chip='kite'] { min-width: var(--chip-kite-w); }
+.chip[data-chip='data'] { min-width: var(--chip-data-w); }
+.chip[data-chip='risk'] { min-width: var(--chip-risk-w); }
 .chip[data-tone='act'] { border-color: var(--actL); }
 .chip[data-tone='crit'] { border-color: var(--critL); color: var(--crit); }
 .chip a { color: inherit; }
