@@ -51,6 +51,9 @@ REST_SERVE_STALE_MAX = 300.0
 # instruments in one go" (https://kite.trade/docs/connect/v3/market-quotes/, retrieved 22 Oct 2026); 200 stays well
 # inside it and inside kite.QUOTE_BATCH (400), so a fetch is always exactly ONE Kite /quote call.
 OPTION_QUOTE_FETCH_MAX = 200
+# 5 Nov 2026: past this many held option-quote bodies, the ones no read can be answered with any more are dropped
+# (_drop_unservable_quotes). Technical bound, no trading value: a few reads' worth of contracts.
+OPTION_QUOTE_HELD_MAX = 1_000
 # T-1314 (T-1305 live profile 22 Oct: option-quotes waited its full 2.0 s on Kite REST, the quote budget at ~80%): a
 # contract is answered first from the signal engine's live Kite WebSocket ticks (POST /ticks/latest, tier C: the read
 # also keeps the contract subscribed); Kite REST (/quote) is only the fallback for contracts with no fresh, two-sided
@@ -508,11 +511,45 @@ class InsightData:
         return await self._root_contracts(self.config(symbol)["option_root"])
 
     async def _root_contracts(self, root: str) -> tuple[list[date], list[dict]]:
-        rows = [r for r in await self.kite.instruments("NFO")
-                if r.get("name") == root and r.get("instrument_type") in ("CE", "PE") and r.get("segment") == "NFO-OPT"]
+        """(unexpired expiries, every NFO-OPT CE/PE row) of one option root. 5 Nov (live): every chain build, and from
+        now every chain read (chain_key), scanned the whole ~90 000-row NFO list on the event loop for one root; the list
+        is now grouped by root once per loaded list (the _option_index rule: rebuilt only when the cached list
+        changes). Same rows, same order, same expiries."""
+        rows = await self.kite.instruments("NFO")
+        if getattr(self, "_roots_src", None) is not rows:
+            grouped: dict[str, list[dict]] = {}
+            for r in rows:
+                if r.get("instrument_type") in ("CE", "PE") and r.get("segment") == "NFO-OPT":
+                    grouped.setdefault(r.get("name"), []).append(r)
+            self._roots = {name: (sorted({date.fromisoformat(r["expiry"]) for r in group if r.get("expiry")}), group)
+                           for name, group in grouped.items()}
+            self._roots_src = rows
+        expiries, group = self._roots.get(root, ([], []))
         today = datetime.now(IST).date()
-        expiries = sorted({date.fromisoformat(r["expiry"]) for r in rows if r.get("expiry")} - set(), key=lambda d: d)
-        return [e for e in expiries if e >= today], rows
+        return [e for e in expiries if e >= today], group
+
+    async def chain_key(self, symbol: str, expiry: str | None) -> tuple[str, str | None]:
+        """(cache key, expiry to build with) of one chain read. 5 Nov 2026 12:30 (live, incident "Market data: Option
+        chain" 1.3 s, orchestrator-liquidity p95 2.9 s): decisions' liquidity check asks ``?expiry=<the front expiry>``,
+        which was its own key ``chain:NIFTY:2026-11-09`` beside the Recorder's ``chain:NIFTY:`` (expiry None) for the
+        SAME chain. That key was never on the Recorder's schedule (served only 30 s, rebuilt by its readers), so a read
+        every few minutes waited for an inline Kite build (index + 82 option quotes: two Kite /quote calls, each behind
+        ~1.2 s of the shared 0.8/s budget) and every read past the 3 s TTL cost a duplicate build. The front expiry (and
+        any non-date expiry, which _build_chain also reads as the front) now maps to the front key: _build_chain picks
+        the same expiry either way, so the chain is identical. The mapping is used only while the held front chain (if
+        any) is of that expiry, so a held chain of an earlier front is never answered for a later one."""
+        sym = symbol.upper()
+        if expiry and expiry[:1].isdigit():
+            try:
+                expiries, _ = await self.contracts(sym)
+            except KiteError:
+                return f"chain:{sym}:{expiry}", expiry       # the build answers the error as before
+            if not expiries or expiry != expiries[0].isoformat():
+                return f"chain:{sym}:{expiry}", expiry
+            held = self._cache.get(f"chain:{sym}:")
+            if held is not None and (held[1] or {}).get("expiry") != expiry:
+                return f"chain:{sym}:{expiry}", expiry
+        return f"chain:{sym}:", None
 
     async def instrument_facts(self, symbol: str) -> dict:
         """Contract facts for one underlying straight from Kite's instrument list (R-068: Kite is the source
@@ -551,7 +588,7 @@ class InsightData:
     async def option_chain(self, symbol: str, expiry: str | None = None, recorded: bool = False) -> dict:
         """A chain no older than the TTL (waits for the Kite build): the minute recorder's read (``recorded``: T-1954,
         the Recorder then also refreshes this chain at the half-minute while it is read, refresh_read_chains)."""
-        key = f"chain:{symbol.upper()}:{expiry or ''}"
+        key, expiry = await self.chain_key(symbol, expiry)
         build = lambda: self._build_chain(symbol.upper(), expiry)   # noqa: E731 - the one build of this key
         if recorded:
             self._recorded[key] = (time.monotonic(), build)
@@ -592,7 +629,7 @@ class InsightData:
         of requests (p50 5.6 s). Now an expired chain up to CHAIN_SERVE_STALE s old is answered at once while ONE
         background rebuild runs. Freshness stays the reader's judgement from the chain's own Kite quote ``timestamp``
         (unchanged); ``built_at`` / ``cache_age_seconds`` / ``refresh_error`` say how old the build is."""
-        key = f"chain:{symbol.upper()}:{expiry or ''}"
+        key, expiry = await self.chain_key(symbol, expiry)   # 5 Nov: the front expiry asked by date = the front key
         self._read_at[key] = time.monotonic()   # T-1954: a read chain gets the Recorder's half-minute refresh
         # T-1955 / T-2392 / T-2397 (live 30 Oct: OI analytics FINNIFTY / MIDCPNIFTY 1.4 s in session, every probe): the
         # Recorder's minute pass builds 8 chains through the shared quote budget, so it often ends after the half-minute
@@ -604,9 +641,16 @@ class InsightData:
         on_schedule = self._on_record_schedule(key)
         held = self._cache.get(key)
         missed = held is not None and time.monotonic() - held[0] >= CHAIN_SERVE_STALE
+        # 5 Nov 2026 (live: the Desk watch read 3.5 s, decisions' chain reads p95 2.9 s against their 3 s timeout): a
+        # chain of a named expiry the Recorder does not build (a later series) is read about once a minute, so its build
+        # was always past the 30 s window and every read waited for an inline Kite build. Such a chain is now answered
+        # from its last build up to LIVE_MAX_AGE_SECONDS old while ONE background rebuild runs; past that no build could
+        # still be live, so the read waits as before. The label is judged on every read from the chain's own Kite quote
+        # stamps (KITE_STALE past LIVE_MAX_AGE_SECONDS; consumers accept only *_LIVE), so an old chain is never live.
+        window = (RECORD_EVERY + CHAIN_SERVE_STALE if on_schedule
+                  else LIVE_MAX_AGE_SECONDS if expiry else CHAIN_SERVE_STALE)
         chain = await self._cached(key, lambda: self._build_chain(symbol.upper(), expiry),
-                                   serve_stale=self._serve_window(
-                                       key, RECORD_EVERY + CHAIN_SERVE_STALE if on_schedule else CHAIN_SERVE_STALE),
+                                   serve_stale=self._serve_window(key, window),
                                    refresh_on_read=not on_schedule or missed)
         hit = self._cache.get(key)
         age = round(time.monotonic() - hit[0], 1) if hit and hit[1] is chain else None
@@ -1072,6 +1116,20 @@ class InsightData:
             tape = getattr(self, "tape", None)
             if body and tape is not None:
                 tape.record(body)
+        if len(self._optquote_wall) > OPTION_QUOTE_HELD_MAX:
+            self._drop_unservable_quotes()
+
+    def _drop_unservable_quotes(self) -> None:
+        """5 Nov 2026 (live: market-data 445 of 640 MB, +258 MB in the hour; decisions' liquidity check quotes a changing
+        set of stock option contracts, ~12 Kite calls a minute of up to 120 contracts each): every option-quote body
+        (Kite's five-level depth included) stayed in ``_cache`` for the life of the process, one per contract ever
+        asked, although a body past serve_window (_held_quote with OPTION_QUOTE_SERVE_STALE, the longest rule any read
+        uses) is never answered again. Those bodies are dropped; every answer is unchanged (a dropped body was already
+        'not cached' to every reader), and a body held after the close (served whatever its age) stays."""
+        since = shared.session.quiet_since(datetime.now(IST))
+        for symbol in [s for s in self._optquote_wall if self._held_quote(s, OPTION_QUOTE_SERVE_STALE, since) is None]:
+            self._cache.pop(f"optquote:{symbol}", None)
+            self._optquote_wall.pop(symbol, None)
 
     def _optquote_ttl(self) -> float:
         return max(self.ttl, OPTION_QUOTE_TTL)

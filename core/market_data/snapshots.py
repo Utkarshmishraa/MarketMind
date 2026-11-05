@@ -517,6 +517,15 @@ class SnapshotStore:
             old = self._day_reads.pop(key, None)
             if old is not None:
                 self._day_rows -= old[2]
+            # 5 Nov 2026 (live: market-data 445 of 640 MB): in session the day's version changes every recorded minute,
+            # and a value is answered only under the version it was read with, so every held read of this symbol and
+            # day under an OLDER snapshot (a smaller newest id) can never be answered again; it stayed until the LRU
+            # bound pushed it out (a read for another strike range, range or kind of the same day kept its whole-day
+            # rows). Dropped now; a read under a newer version, if another thread already holds one, stays.
+            newest = version[1] or 0
+            for stale in [k for k, held in self._day_reads.items()
+                          if k[1] == symbol and k[2] == day and (held[0][1] or 0) < newest]:
+                self._day_rows -= self._day_reads.pop(stale)[2]
             if rows <= DAY_READ_MAX_ROWS:
                 self._day_reads[key] = (version, value, rows)
                 self._day_rows += rows
@@ -589,6 +598,7 @@ class Recorder:
         # per symbol when its chain starts failing, the repeats counted, one info line when it records again
         self._incident = IncidentLog(log, "snapshot_failed")
         self._tail_checked: date | None = None      # T-2494: the session whose close-time tail was already labelled
+        self._next_expiry: dict[str, str | None] = {}   # symbol -> the next expiry the last pass recorded (5 Nov)
 
     def _missed(self, minute: datetime, reason: str) -> None:
         stamp = minute.isoformat()
@@ -673,12 +683,29 @@ class Recorder:
         saved, failed = 0, 0
 
         async def chains_of(symbol: str) -> list[dict]:
-            chain = await self.data.option_chain(symbol, recorded=True)
+            # 5 Nov 2026 (live kite_market_request events 12:40 IST): the next expiry's chain was built only after the
+            # front one, so its index quote missed the 1.5 s quote cache and cost a Kite /quote call of its own (4 per
+            # pass, 07:11:03 / :06 / :07 / :08 UTC) and the pass held the quote budget ~1.2 s longer. The next expiry
+            # the last pass found is now built together with the front chain: one shared index quote, all option quotes
+            # in one batch (3 calls per pass). The front chain's own expiry list still decides; when it names another
+            # next expiry (the series rolled), that one is built after it, as before. Same chains, same save order.
+            known = self._next_expiry.get(symbol)
+            reads = [self.data.option_chain(symbol, recorded=True)]
+            if known:
+                reads.append(self.data.option_chain(symbol, known, recorded=True))
+            built = await asyncio.gather(*reads, return_exceptions=True)
+            if isinstance(built[0], BaseException):
+                raise built[0]
+            chain = built[0]
             chains = [chain]
             expiries = sorted({str(expiry) for expiry in chain.get("expiry_list", []) if expiry})
-            if chain.get("expiry") and len(expiries) > 1:
-                second = await self.data.option_chain(symbol, expiries[1], recorded=True)
-                if second.get("expiry") != expiries[1]:
+            wanted = expiries[1] if chain.get("expiry") and len(expiries) > 1 else None
+            self._next_expiry[symbol] = wanted
+            if wanted:
+                second = built[1] if known == wanted else await self.data.option_chain(symbol, wanted, recorded=True)
+                if isinstance(second, BaseException):
+                    raise second
+                if second.get("expiry") != wanted:
                     raise ValueError(f"{symbol} returned an unexpected second expiry")
                 chains.append(second)
             return chains
