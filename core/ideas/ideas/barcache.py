@@ -39,7 +39,7 @@ from pathlib import Path
 
 import shared.session
 from shared.contracts.kite_history import HISTORY_COMPLETE_GRACE_SECONDS
-from ideas.ideas.series import IST, Bar
+from ideas.ideas.series import IST, Bar, untrack
 
 INTERVAL_MINUTES = {"1m": 1, "3m": 3, "5m": 5, "15m": 15, "60m": 60}
 _LAST_SECOND = timedelta(seconds=1)
@@ -276,6 +276,7 @@ class BarCache:
             rows[bar.ts] = bar
         if unsorted:                     # rare (Kite returns bars in order): one sort here, never on a read
             keys.sort()
+        untrack(fresh)                   # T-2917: the day's rows are never walked by the collector (series.untrack)
         cut = bisect_left(keys, min(self._since[key], start))
         for ts in keys[:cut]:
             del rows[ts]
@@ -351,8 +352,9 @@ class BarCacheStore:
                     if bar_ts >= series[0]:
                         series[1][bar_ts] = Bar(bar_ts, o, h, l, c, v)
                         series[2].append(bar_ts)
-            for _, _, keys in out.values():
+            for _, rows, keys in out.values():
                 keys.sort()                             # already in order (one offset): a linear check
+                untrack(rows.values())                  # T-2917: restored rows are untracked like merged ones
             return out
 
     def write(self, day: date, ops: list[tuple[int, str, datetime, bool, list[Bar]]]) -> int:
