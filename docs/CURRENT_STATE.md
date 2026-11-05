@@ -20,7 +20,7 @@
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
 - 5 Nov 17:52 IST · `082d0dcb` · deployed, check passed · T-2679, T-2786, T-2854, T-2855, T-2860, T-2861, T-2865, T-2866, T-2869, T-2870, T-2871, T-2886, T-2892, T-2907, T-2909, T-2910, T-2911, T-2912, T-2920, T-2923, T-2927, T-2928, T-2929, T-2944, T-2945, T-2946, T-2948, T-2952, T-2953, T-2954, T-2955
-- 5 Nov 15:49 IST · `8ead4567` · deployed, check passed · T-2792, T-2813, T-2822, T-2844, T-2846, T-2847, T-2877, T-2878, T-2883, T-2897, T-2901, T-2913, T-2919, T-2921, T-2922
+- 5 Nov 15:49 IST · `8ead4567` · deployed, check passed · T-2767, T-2792, T-2813, T-2822, T-2844, T-2846, T-2847, T-2877, T-2878, T-2883, T-2897, T-2901, T-2913, T-2919, T-2921, T-2922
 - 5 Nov 08:05 IST · `c0e9804d` · deployed (market-data), check passed · T-2136, T-2814
 - 5 Nov 07:55 IST · `398c5ad6` · deployed (web), check passed · web at 398c5ad6; no ticket names this commit
 - 5 Nov 07:54 IST · `398c5ad6` · deployed (trades), check passed · T-1151
