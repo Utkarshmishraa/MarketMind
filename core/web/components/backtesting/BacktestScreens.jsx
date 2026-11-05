@@ -22,7 +22,7 @@ import {istStamp} from '@/lib/ist-format';
 import {sentenceMoney} from '@/lib/ui-core/money.js';
 import {readLearn} from '@/components/shell/learn';
 import {familyCards, familyKpis, howToRead} from './backtest-screens';
-import {attention, barPos, certChecklist, familyRows, rangeScale, statusLine} from './families-board';
+import {attention, barPos, certChecklist, certifyRunView, familyRows, rangeScale, recentOnlyRows, statusLine} from './families-board';
 import GlanceRows from '@/components/ui/GlanceRows';
 import {useIdeaTypeStagesCard} from '@/components/backtesting/IdeaTypeStages';   // T-2642 Part 8 lifecycle per idea type
 import {provenanceLabel} from '@/lib/ui-core/provenance.js';
@@ -34,6 +34,8 @@ export const FAMILY_HELP = Object.freeze({
   families: 'Every idea type replayed on past data each night: average result per trade after costs; a row opens its full card.',
   closest: 'Idea types nearest to passing every statistical test, with the tests each still misses.',
   stages: 'Where each idea type stands: research, backtested, paper testing, proven, ready for your review.',
+  recentOnly: 'Idea types with trades only in the recent sessions (none in the long-run development days), so they have no long-run figure and cannot pass the tests yet.',
+  certRun: 'The figures of the last certification run: its holdout days, every trial counted so far, and two overfitting checks (deflated Sharpe ratio, PBO) that are reported, never used as a test.',
 });
 
 // T-2642 Part 8: the nightly backtest's figures are modelled trades (the one vocabulary, on each card)
@@ -56,10 +58,10 @@ function Levels({text}) {
 export function Examples({rows}) {
   if (!rows.length) return <p className={own.line}>No example trades stored yet: they appear after the next nightly backtest run.</p>;
   return <div className={own.examplesWrap}><table className={own.examples} data-testid="backtest-examples">
-    <thead><tr><th scope="col">Entry (IST)</th><th scope="col">Traded</th><th scope="col">Entry · stop · T1</th><th scope="col">Result</th><th scope="col">Net</th><th scope="col"><span className={own.sr}>Chart</span></th></tr></thead>
+    <thead><tr><th scope="col">Entry (IST)</th><th scope="col">Traded</th><th scope="col">Entry · stop · T1</th><th scope="col">Lot</th><th scope="col">Result</th><th scope="col">Net</th><th scope="col"><span className={own.sr}>Chart</span></th></tr></thead>
     <tbody>{rows.map(t => <tr key={t.key} data-kind={t.kind}>
       <td>{t.entry}</td><th scope="row" title={t.symbol}><Traded symbol={t.symbol} traded={t.traded} /></th><td><Levels text={t.levels} /></td>
-      <td>{t.result}</td><td className={own.fig} data-tone={t.netTone}>{t.net}</td>
+      <td data-testid="example-lot">{t.lot}</td><td>{t.result}</td><td className={own.fig} data-tone={t.netTone}>{t.net}</td>
       <td><a className={own.jump} href={t.chart}>Chart ↗</a></td>
     </tr>)}</tbody>
   </table></div>;
@@ -188,6 +190,8 @@ export function BacktestFamilies({family = null}) {
   const how = howToRead(body, view);
   const rows = familyRows(body);
   const check = certChecklist(body);
+  const certRun = certifyRunView(body, istStamp);
+  const recentOnly = recentOnlyRows(body);
   const issues = attention(body);
   const line = statusLine(body, istStamp);
   const help = <div data-testid="backtest-how">
@@ -210,12 +214,24 @@ export function BacktestFamilies({family = null}) {
           {id: 'families', title: 'Idea types, ranked', w: 2, urgency: 'info', count: rows.length, provenance: MODELLED, help: FAMILY_HELP.families,
             body: <FamilyRows rows={rows} cards={famCards} basis={how.basis} learn={learn} />,
             footer: 'Long run, after costs · advisory'},
+          // T-2923: idea types with recent-session evidence only, beside the long-run table, labelled (never a long-run figure)
+          recentOnly.length ? {id: 'recentonly', title: 'Recent sessions only', urgency: 'info', count: recentOnly.length, provenance: MODELLED,
+            help: FAMILY_HELP.recentOnly, chip: <Chip tone="act">RECENT ONLY</Chip>,
+            body: <ul className={own.list} data-testid="backtest-recent-only">{recentOnly.map(r => <li key={r.key} className={own.line} data-testid="recent-only-row" title={r.text}>
+              <b>{r.title}</b> <Fig text={r.value} tone={r.tone} /> · {r.trades} · <span className="ui-chip" data-tone={r.cert.tone}>{r.cert.word}</span></li>)}</ul>,
+            footer: 'Last 60 sessions only, after costs · not a long-run figure · advisory'} : null,
           check.state === 'missing' ? null : check.state === 'na' ? {id: 'closest', title: 'Closest to passing', state: 'na', reason: check.reason}
             : {id: 'closest', title: 'Closest to passing', urgency: 'info', count: check.rows.length, provenance: MODELLED, help: FAMILY_HELP.closest,
               body: check.state === 'empty' ? <>{check.old ? <GlanceRows scope="closest" label="Closest to passing" rows={oldRow(check)} /> : null}
                 <p className={own.line} data-testid="closest-empty" title="No idea type is waiting on its tests.">{check.why ? `None can pass yet: ${check.why}` : 'None waiting on tests'}</p></> : <Closest v={check} />,
               detail: <Checklist v={check} />,
               full: check.more ? <p className={own.line}>And {check.more} more further away</p> : undefined},
+          // T-2870 / T-2871: the last certification run's own figures (holdout, trials so far, DSR, PBO)
+          certRun ? {id: 'certrun', title: 'Last certification run', urgency: 'info', provenance: MODELLED, help: FAMILY_HELP.certRun,
+            body: <GlanceRows scope="certrun" label="Last certification run" testId="backtest-certify-run"
+              rows={[...(certRun.old ? [{key: 'old', label: 'This run', value: 'Older rules', level: 'watch', sentence: certRun.old}] : []),
+                ...certRun.rows.map(r => ({key: r.key, testId: `certify-${r.key}`, label: r.label, value: r.value, sentence: r.sentence}))]} />,
+            footer: certRun.when} : null,
           stages ? {...stages, help: FAMILY_HELP.stages} : null,
         ].filter(Boolean);
   const top = view && !view.unavailable ? <StatusBar line={line} help={help} openKey={family} rows={rows} cards={famCards} basis={how.basis} learn={learn} /> : null;

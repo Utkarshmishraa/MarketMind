@@ -144,7 +144,7 @@ describe('the core is loadable by the Desk as plain static ES modules', () => {
     // T-1928: + intl-cache.js (the one kept-formatter cache); T-1098: + empty-words.js (the one empty/waiting wording)
     // T-2603: + size.js (the one size format: storage stores and service memory; imports its sibling money.js)
     // T-2642 Part 8: + provenance.js (the one provenance vocabulary, no import)
-    expect(files.sort()).toEqual(['age.js', 'backtest-status.js', 'breakpoint.js', 'empty-words.js', 'fact-format.js', 'intl-cache.js', 'kpi-state.js', 'money.js', 'nifty-plan.js', 'plain-words.js', 'provenance.js', 'rail.js', 'same-data.js', 'size.js', 'ticker.js', 'viewer-prefs.js']);
+    expect(files.sort()).toEqual(['age.js', 'backtest-status.js', 'breakpoint.js', 'empty-words.js', 'fact-format.js', 'intl-cache.js', 'kpi-state.js', 'money.js', 'nifty-plan.js', 'plain-words.js', 'provenance.js', 'rail.js', 'same-data.js', 'size.js', 'viewer-prefs.js']);
     for (const f of files) {
       const src = readFileSync(join(CORE, f), 'utf8');
       // the one import form a static Desk page can load: a sibling file of this folder by its relative path

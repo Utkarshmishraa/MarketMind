@@ -27,7 +27,7 @@ import { liveResult } from '@/lib/use-live-query';
 import { PRICE_AXIS_PX, RIGHT_OFFSET, createTimeSync } from './time-sync';
 import { liveBar, nextLiveCandle, liveIntervalSeconds, liveOhlcText } from './live-candle';
 import { LiveChartView } from './LiveChartView';
-import { alertMarker, drawnLines, drawnMarkers, sessionDividers, paintPriceLines, parseChartLink, replayLines, replayNote } from './display';
+import { alertMarker, chartLinkTimeframe, drawnLines, drawnMarkers, sessionDividers, paintPriceLines, parseChartLink, replayLines, replayNote } from './display';
 import { alertWindow, parseAlertChartLink } from '@/lib/alert-chart-link';   // Part 9: the one alert -> chart link
 import { chartToggleDefaults, flipToggle, readChartToggles, writeChartToggles } from './toolbar-model';
 import { oiOverlay, oiSymbol } from './oi-levels';
@@ -160,6 +160,9 @@ export default function LiveChart({ config }) {
       // T-1475: the quick view's "Open full chart" (/chart?trade= or ?symbol=[&exchange=]) opens on that contract
       const open = parseChartLink(window.location.search);
       if (open) { pickedDefault.current = true; setSelection(open); }
+      // T-2907: a link's ?tf= opens on that timeframe (it was ignored: the page opened on its 15-minute default)
+      const tf = chartLinkTimeframe(window.location.search);
+      if (tf) { setRange(r => rangeForTimeframe(tf, r)); setTimeframe(tf); }
       return;
     }
     pickedDefault.current = true;

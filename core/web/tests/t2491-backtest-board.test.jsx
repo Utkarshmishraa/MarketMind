@@ -29,7 +29,7 @@ vi.mock('@/components/ui', () => ({
   </div>,
 }));
 
-import {attention, barPos, certChecklist, checkFigures, familyRows, rangeScale, statusLine} from '../components/backtesting/families-board';
+import {attention, barPos, certChecklist, certifyRunView, checkFigures, familyRows, rangeScale, recentOnlyRows, statusLine} from '../components/backtesting/families-board';
 import {familyKpis} from '../components/backtesting/backtest-screens';
 import {BacktestFamilies} from '../components/backtesting/BacktestScreens';
 import {familyScoreRows, paperKpis} from '../components/paper-ledger/paper-board';
@@ -260,6 +260,44 @@ describe('Day review: the day at a glance, nothing the KPIs show', () => {
     expect(html).toMatch(/<table[^>]*data-testid="day-review-families"/);
     expect(html).toContain('data-testid="day-review-help"');
     expect([...html.matchAll(/data-review-card="([^"]+)"/g)].map(m => m[1]).sort()).toEqual(['s1', 't1']);
+  });
+});
+
+// T-2870 / T-2871 (live 5 Nov: no holdout sessions, cumulative trials, DSR or PBO anywhere on Backtest) and T-2923 (the
+// recent-sessions-only idea types, summary.recent_only_families, were not shown): two cards beside the long-run table
+describe('the last certification run and the recent-sessions-only idea types', () => {
+  const RUN = {trials: 412, run_trials: 130, fdr_trials: 9, holdout: {from: '2024-04-30', to: '2026-11-04', sessions: 620},
+    dsr: {measured: 2, cells: 6, best: 0.62, reason: null}, pbo: {state: 'OK', pbo: 0.4211, splits: 70, trials: 412, reason: null}};
+  const RECENT_ONLY = [{family: 'INTRADAY_BREAKDOWN', side: 'PE', basis: 'RECENT_ONLY', trades: 235, expectancy_rs: 233.86, sessions: 13, enough: false,
+    minimum: {min_trades: 200, min_sessions: 40}, certification: 'NOT_CERTIFIED',
+    text: 'Recent sessions only: 235 modelled trades over 13 sessions of the last 60 tested (holdout, not certified); no trade in the development sessions'}];
+  const body = {...BODY, recent_only_families: RECENT_ONLY,
+    closest_to_certified: {...BODY.closest_to_certified, generated_at: '2026-11-04T11:27:58Z', run: RUN}};
+  it('the run figures as glance rows: holdout sessions, trials so far, deflated Sharpe and PBO (report only)', () => {
+    const v = certifyRunView(body, () => '4 Nov, 16:57 IST');
+    expect(v.rows.map(r => [r.label, r.value])).toEqual([['Holdout', '620 sessions'], ['Trials so far', '412'],
+      ['Deflated Sharpe', '0.62'], ['Overfitting chance', expect.stringMatching(/^42/)]]);
+    expect(v.rows[1].sentence).toBe('412 trials counted across every run (130 in this run); the false-discovery test covered 9 cells.');
+    expect(v.rows.slice(2).every(r => /Report only, never a test\.$/.test(r.sentence))).toBe(true);
+    expect(v.when).toBe('Last certification run 4 Nov, 16:57 IST');
+    const none = certifyRunView({closest_to_certified: {run: {...RUN, dsr: {measured: 0, best: null, reason: '2 observations (needs 3)'},
+      pbo: {state: 'UNAVAILABLE', reason: 'no trial has per-block results'}}}});
+    expect(none.rows.slice(2).map(r => r.value)).toEqual(['Not measured', 'Not measured']);
+    expect(none.rows[3].sentence).toMatch(/not measured: no trial has per-block results/);
+    expect(certifyRunView(BODY)).toBeNull();   // an answer without the run figures: no card
+  });
+  it('the page: both cards after the long-run table, the recent rows labelled as recent only', () => {
+    globalThis.__families = {data: body, isError: false, status: 'success'};
+    const html = renderToStaticMarkup(<BacktestFamilies />);
+    expect([...html.matchAll(/data-card="([^"]+)"/g)].map(m => m[1])).toEqual(['families', 'recentonly', 'closest', 'certrun']);
+    const recent = html.slice(html.indexOf('data-card="recentonly"'), html.indexOf('data-card="closest"'));
+    expect(recent).toContain('RECENT ONLY');
+    expect(recent).toMatch(/Intraday breakdown · PE/);
+    expect(recent).toContain('235 trades · 13 sessions (needs 200 trades over 40 sessions)');
+    expect(recent).toContain('not a long-run figure');
+    expect(recentOnlyRows(body)[0]).toMatchObject({value: '+₹234 per trade', cert: {word: 'Not passed yet'}});
+    expect(html).toContain('data-testid="backtest-certify-run"');
+    expect(html).toContain('Last certification run 4 Nov');
   });
 });
 

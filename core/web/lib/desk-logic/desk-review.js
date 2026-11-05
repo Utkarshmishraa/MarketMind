@@ -134,9 +134,14 @@
     if (d.state === 'UNAVAILABLE') return {status: null, blocks: [{t: 'empty', text: `Why-no-alert summary unavailable: ${d.reason || 'no reason given'}`}]};
     const gateText = g => (!g ? 'not recorded' : [g.verdict, g.code, g.mode && `(${g.mode})`].filter(Boolean).join(' ') || 'not recorded');
     const rows = Array.isArray(d.families) ? d.families : [];
+    // T-2920 (follow-up of T-2913, owner 5 Nov 12:40: "37 ideas vs 63 held back" did not add up): the row reads
+    // setups found = alerted + held back + waiting (the server's fields); an answer without them shows "—", never a sum
+    const count = v => (typeof v === 'number' && Number.isFinite(v) ? String(v) : '—');
     return {status: `Session ${d.session || day} · updated ${F.istClock(d.as_of)} IST · ${d.basis || ''}`,
-      blocks: rows.length ? [{t: 'table', testid: 'why-quiet', head: true, headers: ['Idea family', 'Ideas', 'Alerted', 'Held back', 'Backtest gate', 'Why'],
-        rowData: rows.map(r => ({family: r.family})), rows: rows.map(r => [F.words(r.family), String(r.ideas || 0), String(r.alerted || 0), String(r.held || 0), r.gate_text || gateText(r.gate), r.verdict || ''])}]
+      blocks: rows.length ? [{t: 'table', testid: 'why-quiet', head: true,
+        headers: ['Idea family', 'Setups found', 'Alerted', 'Held back', 'Waiting for entry', 'Backtest gate', 'Why'],
+        rowData: rows.map(r => ({family: r.family})), rows: rows.map(r => [F.words(r.family), count(r.setups), String(r.alerted || 0), String(r.held || 0),
+          count(r.waiting), r.gate_text || gateText(r.gate), r.verdict || ''])}]
         : [{t: 'empty', text: 'No idea family produced anything on this session yet.'}]};
   }
 

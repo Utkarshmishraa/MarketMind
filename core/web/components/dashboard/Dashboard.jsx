@@ -227,7 +227,10 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
   const planBody = view.planCard ? <NiftyPlanCard view={view.planCard} />
     : view.planLoading ? <Loading label="Loading the NIFTY plan" lines={3} />
       : <p className="ui-state" data-testid="nifty-plan-status">No NIFTY plan recorded for this session.</p>;
-  cards.push({id: 'niftyplan', title: 'NIFTY plan', urgency: 'watch', body: <div className={styles.planBox} data-reserved-lines="3">{planBody}</div>,
+  // T-2860: before the open the day's plan is not set yet; the market trend and the levels are the Morning brief's
+  const briefLink = view.phaseCard?.anchor
+    ? <p className={styles.line} data-testid="nifty-plan-brief-link"><a href={`#${view.phaseCard.anchor}`}>Market trend and levels before the open: see the Morning brief ›</a></p> : null;
+  cards.push({id: 'niftyplan', title: 'NIFTY plan', urgency: 'watch', body: <div className={styles.planBox} data-reserved-lines="3">{planBody}{briefLink}</div>,
     detail: <><FactTiles tiles={niftyPlanTiles(view.planCard || {}, now)} label="NIFTY plan: figures" testId="nifty-plan-tiles" />
       <h3>Last sessions</h3><PlanHistory history={view.planCard?.history || []} /></>});
   cards.push(

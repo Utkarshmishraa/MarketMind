@@ -98,6 +98,56 @@ export function certChecklist(body, limit = 3) {
   };
 }
 
+/**
+ * T-2870 / T-2871 (live 5 Nov: no holdout sessions, cumulative trials, DSR or PBO on any Backtest view): the last
+ * certification run's own figures (closest_to_certified.run, as certify.py wrote them; nothing computed here), one
+ * glance row each: label, short value, its sentence. DSR and PBO are report-only checks: they never pass or fail a
+ * test. null for an answer without them (before the server change, or no certification run).
+ */
+export function certifyRunView(body, istStamp = v => v) {
+  const c = body?.closest_to_certified;
+  const run = c?.run;
+  if (!run || typeof run !== 'object') return null;
+  const h = run.holdout || {};
+  const span = h.from && h.to ? ` (${shortDay(h.from)} – ${shortDay(h.to)})` : '';
+  const rows = [
+    {key: 'holdout', label: 'Holdout', value: num(h.sessions) === null ? 'Not stated' : `${count(h.sessions)} sessions`,
+      sentence: num(h.sessions) === null ? 'The run did not state its holdout sessions.'
+        : `${count(h.sessions)} holdout sessions${span}: kept apart, each judged once.`},
+    {key: 'trials', label: 'Trials so far', value: num(run.trials) === null ? 'Not stated' : count(run.trials),
+      sentence: num(run.trials) === null ? 'The run did not state its trial count.'
+        : `${count(run.trials)} trials counted across every run${num(run.run_trials) === null ? '' : ` (${count(run.run_trials)} in this run)`}${num(run.fdr_trials) === null ? '' : `; the false-discovery test covered ${count(run.fdr_trials)} cells`}.`},
+  ];
+  const dsr = run.dsr || {};
+  rows.push(num(dsr.best) === null
+    ? {key: 'dsr', label: 'Deflated Sharpe', value: 'Not measured', sentence: `Deflated Sharpe ratio not measured: ${dsr.reason || 'no reason given'}. Report only, never a test.`}
+    : {key: 'dsr', label: 'Deflated Sharpe', value: dsr.best.toFixed(2),
+      sentence: `Deflated Sharpe ratio, best of ${count(dsr.measured)} measured cells: ${dsr.best.toFixed(2)} (the chance the edge is real after the trials so far; near 1 is strong). Report only, never a test.`});
+  const pbo = run.pbo || {};
+  rows.push(pbo.state === 'OK' && num(pbo.pbo) !== null
+    ? {key: 'pbo', label: 'Overfitting chance', value: shareOrUnknown(pbo.pbo),
+      sentence: `Probability of backtest overfitting (PBO): ${shareOrUnknown(pbo.pbo)}${num(pbo.splits) === null ? '' : ` over ${count(pbo.splits)} splits`}${num(pbo.trials) === null ? '' : ` of ${count(pbo.trials)} trials`} (lower is better). Report only, never a test.`}
+    : {key: 'pbo', label: 'Overfitting chance', value: 'Not measured', sentence: `Probability of backtest overfitting (PBO) not measured: ${pbo.reason || 'no reason given'}. Report only, never a test.`});
+  return {rows, when: c.generated_at ? `Last certification run ${istStamp(c.generated_at)}` : 'Last certification run: time not stated',
+    old: c.current === false ? 'From a certification run for older rules.' : null};
+}
+
+/**
+ * T-2923 (follow-up of T-2901): the idea types that have only recent-session evidence (summary.recent_only_families:
+ * no trade in the development sessions, so no long-run figure and no certification), beside the long-run table and
+ * labelled as such. The server's figures and words; one row each.
+ */
+export function recentOnlyRows(body) {
+  return list(body?.recent_only_families).map(r => {
+    const v = num(r.expectancy_rs);
+    const min = r.minimum || {};
+    return {key: `${r.family}-${r.side}`, title: `${familyName(r.family)} · ${r.side}`, netText: moneyOrUnknown(v), tone: toneOf(v),
+      value: `${moneyOrUnknown(v)} per trade`,
+      trades: `${count(r.trades)} trades · ${count(r.sessions)} sessions${r.enough ? '' : ` (needs ${count(min.min_trades)} trades over ${count(min.min_sessions)} sessions)`}`,
+      cert: certChip(r.certification), text: r.text || 'Recent sessions only: not a long-run figure.'};
+  });
+}
+
 /** The exit the figures judge (T-2421), short; null when the answer does not say. */
 export function exitText(body) {
   return body?.judged_exit ? `Figures judge the ${body.judged_exit}, after costs` : null;

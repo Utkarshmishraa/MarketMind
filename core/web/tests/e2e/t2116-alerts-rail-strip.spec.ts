@@ -81,27 +81,19 @@ for (const [w, h] of SIZES) {
   });
 }
 
-test('T-2116 the index row: moves on a narrow screen, holds on hover, still with reduced motion, static when it fits', async ({page}) => {
+test('T-2764 / T-2767 the index row: on a narrow screen it wraps inside the strip, never moves and is drawn once', async ({page}) => {
   await page.clock.setFixedTime(SHELL_NOW);
-  // no waiting alert: a waiting critical's notice lies over this strip by design (T-2160), and since T-1999 the alerts are
-  // read when the page starts, so it would be there before the hover (the old 1.5 s first read let the hover win a race)
+  // no waiting alert: a waiting critical's notice lies over this strip by design (T-2160)
   await mockShell(page, {alerts: {...ALERTS_VIEW, alerts: [], alerts_derived: [], active: []}});
   await page.setViewportSize({width: 384, height: 800});
   await page.emulateMedia({reducedMotion: 'no-preference'});   // the suite's default is reduce (playwright.config.ts)
   await page.goto('/backtesting');
   const ticker = page.getByTestId('index-ticker');
-  await expect(ticker).toHaveAttribute('data-ticker', 'marquee', {timeout: 30_000});
-  // the moving loop is two copies; only the first is read (no duplicate rows for screen readers or tests)
-  await expect(page.locator('[data-testid="market-panel"] tr[data-index]')).toHaveCount(5);
-  await expect(ticker.locator('table[data-copy="true"]')).toHaveAttribute('aria-hidden', 'true');
-  await ticker.hover();
-  await expect(ticker.locator('[class*="tickerTrack"]')).toHaveCSS('animation-play-state', 'paused');
-  await page.emulateMedia({reducedMotion: 'reduce'});
-  await expect(ticker).toHaveAttribute('data-ticker', 'scroll');
-  await expect(ticker.locator('table[data-copy="true"]')).toHaveCount(0);
-  await page.emulateMedia({reducedMotion: 'no-preference'});
-  await page.setViewportSize({width: LAYOUT.viewports.desktop.w, height: LAYOUT.viewports.desktop.h});
-  await expect(ticker).toHaveAttribute('data-ticker', 'static');
+  await expect(page.locator('[data-testid="market-panel"] tr[data-index]')).toHaveCount(5, {timeout: 30_000});
+  await expect(ticker.locator('table')).toHaveCount(1);
+  await expect(ticker.locator('[class*="tickerTrack"]')).toHaveCSS('animation-name', 'none');
+  const fits = await ticker.evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
+  expect(fits, 'the row wraps inside the strip, nothing hidden sideways').toBe(true);
 });
 
 test('T-2117 phone: the compact menu (icons + short labels) never pushes the first content card below 300 px', async ({page}) => {

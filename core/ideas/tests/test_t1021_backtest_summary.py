@@ -88,6 +88,15 @@ def test_t1056_the_nightly_store_keeps_the_newest_wins_and_stops_per_family(tmp_
     assert [(g["kind"], g["outcome"]) for g in got] == [("loss", "STOP_FIRST"), ("win", "T1_BEFORE_STOP")]
 
 
+def test_t2869_an_example_trade_keeps_its_lot_size_basis():
+    """T-2869 (live 5 Nov: the Backtest example rows had no lot-size basis): each stored example carries the engine's
+    lot_size_basis (DATED_LOT = the NSE lot of that expiry; CURRENT_CATALOGUE = today's lot; CONTRACT = a real option)."""
+    from backtest.core import gate_store
+    trade = {"family": "staged", "side": "PE", "outcome": "STOP_FIRST", "entry_at": "2026-10-01T10:00:00+05:30",
+             "symbol": "NIFTY", "lot_size": 75, "quantity": 75, "lot_size_basis": "DATED_LOT"}
+    assert gate_store.pick_samples([trade])[0]["trade"]["lot_size_basis"] == "DATED_LOT"
+
+
 def test_t1063_after_a_version_change_the_last_results_show_labelled_as_an_older_version(monkeypatch):
     monkeypatch.setattr("ideas.backtest_freshness.current_cached", lambda now=None: {"state": "CURRENT", "stale": False})
 
