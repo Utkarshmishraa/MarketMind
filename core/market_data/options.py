@@ -69,6 +69,28 @@ def implied_volatility(price, spot, strike, years, call: bool):
     return round(mid * 100, 2)
 
 
+PARITY_STRIKES = 3   # T-2956: the at-the-money strikes whose call/put pair gives the implied spot (median)
+
+
+def parity_spot(pairs, years: float, spot=None):
+    """T-2956: the spot the option prices imply, by put-call parity (call - put + strike x e^(-rT)), as the median over
+    the ``PARITY_STRIKES`` strikes nearest ``spot`` that quote both sides; None when no pair quotes. It carries what
+    the index spot leaves out (dividends to expiry, the futures basis), so a deep in-the-money call priced below
+    'spot - discounted strike' (5 Nov: 9 of 41 NIFTY calls, 596 vs a 600 floor) still gets an IV. ``pairs``: iterable
+    of (strike, call_ltp, put_ltp)."""
+    if not years or years <= 0:
+        return None
+    rows = [(float(k), float(c), float(p)) for k, c, p in pairs if _num(k) and _num(c) and _num(p) and c > 0 and p > 0]
+    if not rows:
+        return None
+    if _num(spot):
+        rows.sort(key=lambda r: abs(r[0] - float(spot)))
+    implied = sorted(c - p + k * math.exp(-RISK_FREE_RATE * years) for k, c, p in rows[:PARITY_STRIKES])
+    mid = len(implied) // 2
+    value = implied[mid] if len(implied) % 2 else (implied[mid - 1] + implied[mid]) / 2
+    return round(value, 2) if value > 0 else None
+
+
 def years_to_expiry(expiry: date, now: datetime) -> float:
     # T-360: the settlement instant from the session schedule (15:30 in both eras: the index close is set by the
     # closing auction, options trade on at intrinsic to 15:40; XD-007). No schedule row -> 15:30 (unchanged value).
@@ -99,7 +121,8 @@ def buildup(price_change, oi_change, price_pct=None, oi_pct=None, min_price_pct=
     return "SHORT_COVERING" if price_change > 0 else "LONG_UNWINDING"
 
 
-def option_side(quote: dict | None, *, strike: float, expiry: date, spot, now: datetime | None, call: bool, prev_oi=None) -> dict:
+def option_side(quote: dict | None, *, strike: float, expiry: date, spot, now: datetime | None, call: bool, prev_oi=None,
+                iv_spot=None) -> dict:
     """One CE or PE entry in the Insight option-chain shape, built from one Kite quote."""
     q = quote or {}
     ltp = _num(q.get("last_price"))
@@ -108,7 +131,8 @@ def option_side(quote: dict | None, *, strike: float, expiry: date, spot, now: d
     oi = _num(q.get("oi"))
     oi_change = int(oi - prev_oi) if oi is not None and _num(prev_oi) is not None else None
     bid, ask = best((q.get("depth") or {}).get("buy")), best((q.get("depth") or {}).get("sell"))
-    iv = implied_volatility(ltp, spot, strike, years_to_expiry(expiry, now), call) if ltp and spot and now is not None else None
+    basis = iv_spot or spot   # T-2956: the parity-implied spot of this expiry when the chain has one
+    iv = implied_volatility(ltp, basis, strike, years_to_expiry(expiry, now), call) if ltp and basis and now is not None else None
     return {
         "strikePrice": strike, "expiryDate": expiry.isoformat(),
         "lastPrice": ltp, "change": change,
@@ -120,7 +144,7 @@ def option_side(quote: dict | None, *, strike: float, expiry: date, spot, now: d
         "buildup": buildup(change, oi_change),
         "tradingsymbol": q.get("_tradingsymbol"),
         "instrument_token": q.get("_instrument_token") or q.get("instrument_token"),
-        "iv_source": "MODELLED_FROM_QUOTE" if iv is not None else None,
+        "iv_source": ("MODELLED_FROM_QUOTE_PARITY_SPOT" if iv_spot else "MODELLED_FROM_QUOTE") if iv is not None else None,
         "timestamp": _ist_stamp(q.get("timestamp") or q.get("last_trade_time")),
         # T-976: the contract's own last trade (Kite quote last_trade_time), so a card can say how long ago anything
         # traded (16 Oct: IEX 107 PE showed an 11-minute-old LTP as if it were the price). None when Kite sends none.

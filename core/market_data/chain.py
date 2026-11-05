@@ -19,7 +19,7 @@ import shared.session
 import stream_quote
 from single_flight import Flight, SingleFlight
 from market_data.kite import QUOTE_CACHE_TTL, KiteClient, KiteError
-from market_data.options import IST, IV_BASIS, analytics, option_side
+from market_data.options import IST, IV_BASIS, _num, analytics, option_side, parity_spot, years_to_expiry
 from market_data.domain.chain_view import (ATM_BAND_STEPS, ENGINE_TICK_MAX_AGE, FEED_REST, FEED_WS,
                                             active_strikes_from_chain, build_is_final, completed_days, equity_quote,
                                             kite_time, last_session_boundary, last_session_move,
@@ -715,6 +715,13 @@ class InsightData:
         session_day = (as_of or datetime.now(IST)).date().isoformat()
         self._ensure_prev_oi(session_day, [r["instrument_token"] for r in by_key.values()], date.fromisoformat(session_day))
         prev_ready = all((session_day, r["instrument_token"]) in self._prev_oi for r in by_key.values())
+        years = years_to_expiry(chosen, as_of) if as_of is not None else None
+
+        def _ltp(strike, side):
+            inst = by_key.get((strike, side))
+            return _num((quotes.get(f"NFO:{inst['tradingsymbol']}") or {}).get("last_price")) if inst else None
+        # T-2956: one parity-implied spot for this expiry (the ATM call/put pairs), the IV basis of every strike
+        iv_spot = parity_spot(((k, _ltp(k, "CE"), _ltp(k, "PE")) for k in window), years, spot) if years else None
         chain_rows = []
         for strike in window:
             row = {"strikePrice": strike, "expiryDate": chosen.isoformat()}
@@ -725,11 +732,12 @@ class InsightData:
                     q["_tradingsymbol"] = inst["tradingsymbol"]
                     q["_instrument_token"] = inst["instrument_token"]
                 prev = self._prev_oi.get((session_day, inst["instrument_token"])) if inst else None
-                row[side] = option_side(q, strike=strike, expiry=chosen, spot=spot, now=as_of, call=side == "CE", prev_oi=prev)
+                row[side] = option_side(q, strike=strike, expiry=chosen, spot=spot, now=as_of, call=side == "CE", prev_oi=prev,
+                                        iv_spot=iv_spot)
             chain_rows.append(row)
         stats = analytics(chain_rows, spot, atm, step)
         lot = next((int(r["lot_size"]) for r in contracts if r.get("lot_size")), None)
-        return label_chain({"symbol": symbol, "spot_price": spot, "atm_strike": atm, "strike_step": step, "lot_size": lot,
+        return label_chain({"symbol": symbol, "spot_price": spot, "iv_spot": iv_spot, "atm_strike": atm, "strike_step": step, "lot_size": lot,
                 "expiry": chosen.isoformat(), "expiry_list": [e.isoformat() for e in expiries[:6]],
                 "pcr": stats["pcr"], "pcr_atm_5": stats["pcr_atm_5"], "max_pain": stats["max_pain"],
                 "total_ce_oi": stats["total_ce_oi"], "total_pe_oi": stats["total_pe_oi"],
@@ -737,7 +745,9 @@ class InsightData:
                 "timestamp": as_of.isoformat() if as_of else None,
                 "built_at": datetime.now(IST).isoformat(),   # T-951: when this chain was built (served from cache)
                 "oi_change_status": "READY" if prev_ready else "LOADING (previous-session OI is being fetched)",
-                "iv_basis": IV_BASIS, "_analytics": stats}, datetime.now(IST))
+                "iv_basis": IV_BASIS if iv_spot is None else {**IV_BASIS, "label": "model IV (spot implied by the at-the-money call/put pairs)",
+                                                              "model": "BLACK_SCHOLES_PARITY_SPOT", "iv_spot": iv_spot},
+                "_analytics": stats}, datetime.now(IST))
 
     def _ensure_prev_oi(self, session_day: str, tokens: list[str], day: date) -> None:
         missing = [t for t in tokens if (session_day, t) not in self._prev_oi]
